@@ -3,19 +3,310 @@
   "repo": "shadcn-ui/next-template",
   "category": "Tailwind dashboard",
   "baseUrl": "http://localhost:3000",
-  "timestamp": "2026-06-15T10:10:47Z",
+  "timestamp": "2026-06-16T10:05:59Z",
   "aiEnabled": false,
   "baselineRuns": [
-    { "route": "/", "url": "http://localhost:3000/", "result": {"url":"http://localhost:3000/","error":"frontguard run failed"} },
-    { "route": "/dashboard", "url": "http://localhost:3000/dashboard", "result": {"url":"http://localhost:3000/dashboard","error":"frontguard run failed"} },
-    { "route": "/dashboard/settings", "url": "http://localhost:3000/dashboard/settings", "result": {"url":"http://localhost:3000/dashboard/settings","error":"frontguard run failed"} },
-    { "route": "/dashboard/analytics", "url": "http://localhost:3000/dashboard/analytics", "result": {"url":"http://localhost:3000/dashboard/analytics","error":"frontguard run failed"} }
+    { "route": "/", "url": "http://localhost:3000/", "result": {"note":"--update-baselines emits no JSON"} },
+    { "route": "/dashboard", "url": "http://localhost:3000/dashboard", "result": {"note":"--update-baselines emits no JSON"} },
+    { "route": "/dashboard/settings", "url": "http://localhost:3000/dashboard/settings", "result": {"note":"--update-baselines emits no JSON"} },
+    { "route": "/dashboard/analytics", "url": "http://localhost:3000/dashboard/analytics", "result": {"note":"--update-baselines emits no JSON"} }
   ]
   ,
   "recheckRuns": [
     { "route": "/", "url": "http://localhost:3000/", "result": {"url":"http://localhost:3000/","error":"frontguard run failed"} },
-    { "route": "/dashboard", "url": "http://localhost:3000/dashboard", "result": {"url":"http://localhost:3000/dashboard","error":"frontguard run failed"} },
-    { "route": "/dashboard/settings", "url": "http://localhost:3000/dashboard/settings", "result": {"url":"http://localhost:3000/dashboard/settings","error":"frontguard run failed"} },
-    { "route": "/dashboard/analytics", "url": "http://localhost:3000/dashboard/analytics", "result": {"url":"http://localhost:3000/dashboard/analytics","error":"frontguard run failed"} }
+    { "route": "/dashboard", "url": "http://localhost:3000/dashboard", "result": {
+  "summary": {
+    "total": 6,
+    "passed": 6,
+    "regressions": 0,
+    "warnings": 0,
+    "newPages": 0,
+    "errors": 0
+  },
+  "timing": {
+    "discovery": 1,
+    "render": 1846,
+    "compare": 1488,
+    "ai": 0,
+    "total": 3359
+  },
+  "diffs": [
+    {
+      "route": "/",
+      "label": "Home",
+      "viewport": 375,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/",
+      "label": "Home",
+      "viewport": 768,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/",
+      "label": "Home",
+      "viewport": 1440,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/page",
+      "label": "/page",
+      "viewport": 375,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/page",
+      "label": "/page",
+      "viewport": 768,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/page",
+      "label": "/page",
+      "viewport": 1440,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    }
+  ],
+  "config": {
+    "baseUrl": "http://localhost:3000/dashboard",
+    "viewports": [
+      375,
+      768,
+      1440
+    ],
+    "browsers": [
+      "chromium"
+    ],
+    "threshold": 0.1,
+    "outputDir": "./frontguard-report"
+  }
+} },
+    { "route": "/dashboard/settings", "url": "http://localhost:3000/dashboard/settings", "result": {
+  "summary": {
+    "total": 6,
+    "passed": 6,
+    "regressions": 0,
+    "warnings": 0,
+    "newPages": 0,
+    "errors": 0
+  },
+  "timing": {
+    "discovery": 1,
+    "render": 1853,
+    "compare": 1376,
+    "ai": 0,
+    "total": 3258
+  },
+  "diffs": [
+    {
+      "route": "/",
+      "label": "Home",
+      "viewport": 375,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/",
+      "label": "Home",
+      "viewport": 768,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/",
+      "label": "Home",
+      "viewport": 1440,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/page",
+      "label": "/page",
+      "viewport": 375,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/page",
+      "label": "/page",
+      "viewport": 768,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/page",
+      "label": "/page",
+      "viewport": 1440,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    }
+  ],
+  "config": {
+    "baseUrl": "http://localhost:3000/dashboard/settings",
+    "viewports": [
+      375,
+      768,
+      1440
+    ],
+    "browsers": [
+      "chromium"
+    ],
+    "threshold": 0.1,
+    "outputDir": "./frontguard-report"
+  }
+} },
+    { "route": "/dashboard/analytics", "url": "http://localhost:3000/dashboard/analytics", "result": {
+  "summary": {
+    "total": 6,
+    "passed": 6,
+    "regressions": 0,
+    "warnings": 0,
+    "newPages": 0,
+    "errors": 0
+  },
+  "timing": {
+    "discovery": 1,
+    "render": 1837,
+    "compare": 1584,
+    "ai": 0,
+    "total": 3448
+  },
+  "diffs": [
+    {
+      "route": "/",
+      "label": "Home",
+      "viewport": 375,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/",
+      "label": "Home",
+      "viewport": 768,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/",
+      "label": "Home",
+      "viewport": 1440,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/page",
+      "label": "/page",
+      "viewport": 375,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/page",
+      "label": "/page",
+      "viewport": 768,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    },
+    {
+      "route": "/page",
+      "label": "/page",
+      "viewport": 1440,
+      "browser": "chromium",
+      "status": "pass",
+      "diffPercentage": 0,
+      "hasBaselineImage": false,
+      "hasCurrentImage": false,
+      "hasDiffImage": false
+    }
+  ],
+  "config": {
+    "baseUrl": "http://localhost:3000/dashboard/analytics",
+    "viewports": [
+      375,
+      768,
+      1440
+    ],
+    "browsers": [
+      "chromium"
+    ],
+    "threshold": 0.1,
+    "outputDir": "./frontguard-report"
+  }
+} }
   ]
 }
