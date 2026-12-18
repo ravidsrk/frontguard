@@ -25,6 +25,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.67.0",
     "@eslint/js": "^10.0.1",
+    "@frontguard/playwright-published": "npm:@frontguard/playwright@0.2.2",
     "@readme/openapi-parser": "^10.0.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^7.0.1",

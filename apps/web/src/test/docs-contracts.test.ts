@@ -195,6 +195,72 @@ describe('copyable documentation contracts', () => {
     }
   });
 
+  it('documents artifact-only ignore rules for default and custom Playwright baseline paths', () => {
+    const examples = snippets('playwright/setup');
+
+    for (const directory of ['__visual_baselines__', 'artifacts/visual']) {
+      const rules = examples.flatMap((snippet) =>
+        snippet.split('\n').filter((line) => line.startsWith(`${directory}/`)),
+      );
+      expect(rules).toEqual([`${directory}/*.current.png`, `${directory}/*.diff.png`]);
+    }
+  });
+
+  it('matches the Playwright setup to the installed published example package and clock requirement', () => {
+    // The @frontguard/playwright workspace can be ahead of this registry-installed alias.
+    const publishedPackage = ts.resolveModuleName(
+      '@frontguard/playwright-published',
+      resolve(repoRoot, 'apps/web/src/test/docs-contracts.test.ts'),
+      { moduleResolution: ts.ModuleResolutionKind.Bundler },
+      ts.sys,
+    ).resolvedModule;
+    if (publishedPackage?.packageId?.name !== '@frontguard/playwright') {
+      throw new Error('The published Playwright example package is missing');
+    }
+    const publishedVersion = publishedPackage.packageId.version;
+    const setup = articleElement('playwright/setup');
+    const examples = snippets('playwright/setup');
+
+    expect(setup.textContent).toContain('Playwright 1.45 or later');
+    expect(examples, `Setup must install the pinned registry package ${publishedVersion}`).toContain(
+      `$ npm install -D @playwright/test @frontguard/playwright@${publishedVersion}`,
+    );
+    const testExamples = examples.filter((example) => example.includes("from '@frontguard/playwright'"));
+    expect(testExamples).toHaveLength(1);
+    expect(testExamples[0]).toContain("visualTest(page, 'pricing-annual')");
+    expect(setup.querySelector('a[href="/docs/playwright/api"]')).not.toBeNull();
+
+    const options = articleElement('playwright/api');
+    expect(options.textContent).toContain(`The published ${publishedVersion} package`);
+    expect(options.textContent).toContain('baseline, current, and diff PNGs');
+    const declarations = ts.createSourceFile(
+      publishedPackage.resolvedFileName,
+      readFileSync(publishedPackage.resolvedFileName, 'utf8'),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const optionsDeclaration = declarations.statements.find(
+      (statement): statement is ts.InterfaceDeclaration =>
+        ts.isInterfaceDeclaration(statement) && statement.name.text === 'VisualTestOptions',
+    );
+    expect(optionsDeclaration).toBeDefined();
+    const publishedHeading = [...options.querySelectorAll('h3')].find(
+      (heading) => heading.textContent === 'Published package',
+    );
+    const publishedRows = [
+      ...(publishedHeading?.nextElementSibling?.querySelectorAll<HTMLTableRowElement>('tbody tr') ??
+        []),
+    ];
+    expect(publishedRows.map((row) => row.cells[0].textContent).sort()).toEqual(
+      optionsDeclaration?.members.map((member) => member.name?.getText(declarations)).sort(),
+    );
+    const publishedTypes = new Map(
+      publishedRows.map((row) => [row.cells[0].textContent, row.cells[1].textContent]),
+    );
+    expect(publishedTypes.get('freezeTime')).toBe('boolean | number');
+    expect(publishedTypes.get('ai')).toBe("boolean | { provider: 'openai' | 'anthropic', model?: string }");
+  });
+
   it('keeps skills/frontguard Playwright reference and apps/demo free of stale options and CDN scripts', () => {
     const pwRef = readFileSync(`${repoRoot}/skills/frontguard/references/playwright.md`, 'utf8');
     expect(pwRef).toContain('FRONTGUARD_UPDATE=1');

@@ -702,47 +702,49 @@ $ FRONTGUARD_UPDATE=1 npx playwright test`,
     'playwright/setup',
     'Setup & Installation',
     'Reference',
-    ['Install', 'Configure', 'Practical test recipes', 'Review'],
+    ['Install', 'Configure', 'Practical test recipes', 'Hosted Chromium', 'Review'],
     `${lead(
-      'Add @frontguard/playwright to any existing @playwright/test project in two commands and start asserting component and full-page visual stability.',
+      'Add @frontguard/playwright to a Playwright test suite to capture and compare screenshots.',
     )}${figure(
       '/images/docs/playwright-storybook-workflow.jpg',
       'Playwright Setup and Baseline Workflow',
       'FIG 01 · @FRONTGUARD/PLAYWRIGHT — IN-TEST VISUAL ASSERTION & __visual_baselines__ STORAGE',
     )}${h2('Install')}${code(
       'terminal',
-      `$ npm install -D @playwright/test @frontguard/playwright`,
+      `$ npm install -D @playwright/test @frontguard/playwright@0.2.2`,
     )}${h2('Configure')}${p(
       'Call visualTest after navigation. The package reuses the current Playwright page, captures a PNG, and writes baseline/current/diff files under the configured baselineDir.',
     )}${p(
-      'Add actual and diff outputs to your .gitignore while committing accepted baseline PNGs so teammates and CI compare against the same reference images:',
+      'Ignore generated current and diff images in .gitignore. Commit approved baseline PNGs so teammates and CI compare against the same reference images. These rules cover the default baseline directory.',
     )}${code(
       '.gitignore',
-      `# Commit __visual_baselines__/*-baseline.png, ignore transient failure artifacts:
-__visual_baselines__/*-actual.png
-__visual_baselines__/*-diff.png`,
-    )}${h2('Practical test recipes')}${h3('Recipe 1: Component-Scoped Visual Assertion with Anti-Flake Locks')}${code(
+      `__visual_baselines__/*.current.png
+__visual_baselines__/*.diff.png`,
+    )}${p(
+      `When you set ${ic("baselineDir: 'artifacts/visual'")}, use the directory path relative to the .gitignore file. For a root-level test run and a root-level .gitignore, use these rules.`,
+    )}${code(
+      '.gitignore',
+      `artifacts/visual/*.current.png
+artifacts/visual/*.diff.png`,
+    )}${h2('Practical test recipes')}${h3('Fix the clock before loading the page')}${p(
+      'This recipe requires Playwright 1.45 or later for page.clock. Set the clock before navigation if the app reads the date during its initial render. The freezeTime option runs at capture time, after the app may have computed its initial state.',
+    )}${code(
       'tests/pricing-card.spec.ts',
       `import { test, expect } from '@playwright/test'
 import { visualTest } from '@frontguard/playwright'
 
-test('annual pricing card matches baseline without third-party noise', async ({ page }) =&gt; {
+test('annual pricing view matches its baseline', async ({ page }) =&gt; {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 1))
   await page.goto('/pricing')
   await page.getByRole('tab', { name: 'Annual' }).click()
 
-  const result = await visualTest(page, 'pricing-annual-card', {
-    selector: '[data-testid="pro-tier-card"]',
-    threshold: 0.005,
-    waitForStable: true,
-    freezeTime: '2026-01-01T00:00:00Z',
-    seedRandom: 42,
-    blockUrls: ['*intercom.io*', '*googletagmanager.com*'],
-    redactSensitive: true,
-    captureAriaSnapshot: true,
-  })
-
+  const result = await visualTest(page, 'pricing-annual')
   expect(result.passed).toBe(true)
 })`,
+    )}${p(
+      `Version 0.2.2 takes a page screenshot. For component selectors and other options available from a development checkout, see the ${a('/docs/playwright/api', 'Playwright API reference')}.`,
+    )}${h2('Hosted Chromium')}${p(
+      `The published package also accepts a Page from ${ic('chromium.connectOverCDP()')}. Use the same browser environment for the baseline and later comparisons. The clock example was verified in local Chrome and a dedicated ${a('https://cloudbrowser.tv/virtual-browser', 'Cloudbrowser virtual browser')}, with separate baselines for the two environments.`,
     )}${h2('Review')}${p(
       'A newly created Playwright baseline passes with isNewBaseline: true, so review and commit it rather than assuming an independent approval occurred.',
     )}`,
@@ -770,26 +772,32 @@ test('annual pricing card matches baseline without third-party noise', async ({ 
   options?: VisualTestOptions,
 ): Promise&lt;VisualTestResult&gt;`,
     )}${h2('Options')}${p(
-      'Options include threshold, selector (component-scoped locator capture), fullPage, mask, maskRegions, redactSensitive, waitForStable, freezeTime (boolean, epoch ms number, or ISO 8601 date string), seedRandom (boolean or numeric PRNG seed), blockUrls (URL patterns to block during capture), captureAriaSnapshot (stores the ARIA tree beside the PNG and diffs it as text; a mismatch does not change passed), textSnapshot (json and markdown selectors stored the same way), optional AI (openai, anthropic, gemini, or custom baseUrl), baselineDir, and update. Threshold is the fraction of pixels that may differ (0-1).',
-    )}${table(
+      'The published 0.2.2 package captures the page. Use the options in the first table with the npm install command in the setup guide.',
+    )}${h3('Published package')}${table(
       ['Option', 'Type', 'Default', 'Description'],
       [
         ['threshold', 'number (0-1)', '0.01', 'Fraction of pixels allowed to differ before passed becomes false (0.01 = 1%).'],
+        ['fullPage', 'boolean', 'true', 'Capture the full scrollable page height.'],
+        ['freezeTime', 'boolean | number', 'false', 'Fix the clock at capture time. Pass true for the Unix epoch, or a Unix timestamp in milliseconds.'],
+        ['mask', 'string[]', 'undefined', 'Hide matching elements before screenshot capture.'],
+        ['maskRegions', 'Array&lt;{ x, y, width, height }&gt;', 'undefined', 'Cover the specified rectangles before capture.'],
+        ['ai', "boolean | { provider: 'openai' | 'anthropic', model?: string }", 'false', 'Run optional vision analysis after a failed comparison.'],
+        ['baselineDir', 'string', "'__visual_baselines__'", 'Directory where baseline, current, and diff PNGs are stored.'],
+        ['update', 'boolean', 'process.env.FRONTGUARD_UPDATE === "1"', 'Overwrite the existing baseline PNG with the current capture.'],
+      ],
+    )}${h3('Additional options in a development checkout')}${table(
+      ['Option', 'Type', 'Default', 'Description'],
+      [
         ['selector', 'string', 'undefined', 'CSS selector to capture a specific component instead of the full viewport.'],
-        ['fullPage', 'boolean', 'true', 'Capture the full scrollable page height (ignored when selector is set).'],
         ['waitForStable', 'boolean | { maxAttempts?: number, intervalMs?: number }', 'false', 'Wait for fonts, then compare consecutive captures using threshold. Defaults: maxAttempts 3, intervalMs 80.'],
         ['redactSensitive', 'boolean | string[]', 'false', 'Mask password, credit-card (autocomplete^="cc-"), one-time-code, and [data-frontguard-redact] / [data-sensitive] elements (plus any custom selectors) before capture.'],
-        ['freezeTime', 'boolean | number | string', 'undefined', 'Freeze page.clock and Date.now() via epoch ms or ISO 8601 string (e.g., "2026-01-01T00:00:00Z").'],
         ['seedRandom', 'boolean | number', 'undefined', 'Override Math.random() with a deterministic Mulberry32 PRNG (true uses seed 42).'],
         ['blockUrls', 'string[]', 'undefined', 'Abort matching network requests via page.route() during capture and clean up afterward.'],
         ['captureAriaSnapshot', 'boolean', 'false', 'Store the ARIA tree beside the PNG and diff it as text. A mismatch does not change passed. axe-core remains the accessibility plugin.'],
         ['textSnapshot', '{ json?: string, markdown?: string }', 'undefined', 'Selectors whose text is stored as .json or .md beside the PNG. A mismatch does not change passed.'],
-        ['mask', 'string[]', 'undefined', 'CSS selectors to cover with solid neutral boxes before screenshot capture.'],
-        ['maskRegions', 'Array&lt;{ x, y, width, height }&gt;', 'undefined', 'Explicit pixel bounding boxes to mask out of comparison.'],
-        ['ai', "boolean | { provider: 'openai'|'anthropic'|'gemini', model?, baseUrl?, maxOutputTokens?, timeoutMs? }", 'false', 'Run optional BYOK vision analysis when a diff exceeds threshold. A failure is returned as aiError and logged once per run.'],
-        ['baselineDir', 'string', "'__visual_baselines__'", 'Directory where baseline, actual, and diff PNGs are stored.'],
-        ['update', 'boolean', 'process.env.FRONTGUARD_UPDATE === "1"', 'Overwrite the existing baseline PNG with the current capture.'],
       ],
+    )}${p(
+      `In a development checkout, ${ic('freezeTime')} also accepts an ISO 8601 string. ${ic('ai')} adds Gemini, a custom ${ic('baseUrl')}, ${ic('maxOutputTokens')}, and ${ic('timeoutMs')}. When ${ic('selector')} is set, the screenshot captures that element and skips the ${ic('fullPage')} setting.`,
     )}${h2('Result')}${p(
       'The result includes passed, diffPercentage, baselinePath, currentPath, optional diffPath, boolean settled when waitForStable is enabled, clusters with bbox/rawDiffPixels/targetSelector, optional ariaSnapshot and AI output, SSIM, and isNewBaseline. Compare the returned result in your test; the function does not call a Playwright assertion for you.',
     )}${table(
@@ -802,14 +810,16 @@ test('annual pricing card matches baseline without third-party noise', async ({ 
         ['baselinePath', 'string', 'File path to the baseline PNG.'],
         ['currentPath', 'string', 'File path to the current PNG.'],
         ['diffPath', 'string | undefined', 'File path to the diff PNG when one was written.'],
-        ['clusters', 'PlaywrightDiffCluster[]', '8-connected spatial diff regions: { id, bbox: { x, y, width, height }, rawDiffPixels, targetSelector? }.'],
-        ['settled', 'boolean | undefined', 'Whether captures converged within maxAttempts; present when waitForStable is enabled.'],
-        ['blockedRequestsCount', 'number', 'Number of network requests aborted by blockUrls.'],
-        ['ariaSnapshot', 'string', 'Playwright ARIA tree YAML/text snapshot when captureAriaSnapshot: true.'],
-        ['textSnapshots', "Array<{ kind, status, path, excerpt? }>", 'Text diff beside the PNG. status is match, mismatch, new, or error. A mismatch excerpt does not change passed.'],
+        ['clusters', 'PlaywrightDiffCluster[]', 'Development checkout. Spatial diff regions with an ID, bounding box, changed pixel count, and optional target selector.'],
+        ['settled', 'boolean | undefined', 'Development checkout. Whether captures converged within maxAttempts when waitForStable is enabled.'],
+        ['blockedRequestsCount', 'number', 'Development checkout. Number of network requests aborted by blockUrls.'],
+        ['ariaSnapshot', 'string', 'Development checkout. Playwright ARIA tree snapshot when captureAriaSnapshot is true.'],
+        ['textSnapshots', "Array&lt;{ kind, status, path, excerpt? }&gt;", 'Development checkout. Text diff beside the PNG. Status is match, mismatch, new, or error. A mismatch does not change passed.'],
         ['ai', '{ classification: string, severity: string, explanation: string } | undefined', 'Optional vision model triage result when ai is enabled and a diff occurred.'],
       ],
-    )}${h2('Inspecting spatial clusters in tests')}${code(
+    )}${h2('Inspecting spatial clusters in tests')}${p(
+      'This recipe uses the development package from a local Frontguard checkout.',
+    )}${code(
       'tests/checkout-regression.spec.ts',
       `import { test, expect } from '@playwright/test'
 import { visualTest } from '@frontguard/playwright'
