@@ -1,6 +1,6 @@
 # Frontguard Slack app manifest.
 #
-# Deploy target: Cloudflare Workers (see ../wrangler.toml). Host the worker
+# Deploy target: Cloudflare Workers (see ./wrangler.toml). Host the worker
 # behind `slack.frontguard.dev` (either via a Workers custom route or the
 # stock `*.workers.dev` subdomain — update the URLs below to match).
 #

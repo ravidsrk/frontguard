@@ -5,6 +5,7 @@
  */
 
 import type { BrowserEngine, FrontguardConfig, IgnoreRule, RouteEntry } from '../core/types.js';
+import { resolveRouteModes } from '../core/config.js';
 
 export interface AgedIgnore {
   scope: string;
@@ -34,10 +35,18 @@ function routeViewports(entry: RouteEntry, config: FrontguardConfig): number[] {
   return config.viewports;
 }
 
-function shotsFor(path: string, viewports: number[], browsers: BrowserEngine[]): string[] {
+function shotsFor(
+  path: string,
+  viewports: number[],
+  browsers: BrowserEngine[],
+  modes: Array<{ name?: string }> = [{ name: undefined }],
+): string[] {
   const shots: string[] = [];
   for (const viewport of viewports) {
-    for (const browser of browsers) shots.push(`${path} @ ${viewport}px [${browser}]`);
+    for (const mode of modes) {
+      const suffix = mode.name ? ` (${mode.name})` : '';
+      for (const browser of browsers) shots.push(`${path} @ ${viewport}px${suffix} [${browser}]`);
+    }
   }
   return shots;
 }
@@ -61,12 +70,13 @@ export function collectAgedIgnores(
   const allShots = routes.map((entry) => ({
     path: rpath(entry),
     viewports: routeViewports(entry, config),
+    modes: resolveRouteModes(entry, config.modes),
   }));
 
   const consider = (
     scope: string,
     rule: IgnoreRule,
-    targets: { path: string; viewports: number[] }[],
+    targets: { path: string; viewports: number[]; modes: Array<{ name?: string }> }[],
   ): void => {
     if (!rule.since) {
       undated.push({ scope, label: ruleLabel(rule) });
@@ -79,14 +89,14 @@ export function collectAgedIgnores(
       label: ruleLabel(rule),
       since: rule.since,
       ageDays,
-      shots: targets.flatMap((target) => shotsFor(target.path, target.viewports, config.browsers)),
+      shots: targets.flatMap((target) => shotsFor(target.path, target.viewports, config.browsers, target.modes)),
     });
   };
 
   for (const rule of config.ignore) consider('global', rule, allShots);
   for (const entry of routes) {
     if (typeof entry === 'string' || !entry.ignore) continue;
-    const targets = [{ path: entry.path, viewports: routeViewports(entry, config) }];
+    const targets = [{ path: entry.path, viewports: routeViewports(entry, config), modes: resolveRouteModes(entry, config.modes) }];
     for (const rule of entry.ignore) consider(entry.path, rule, targets);
   }
   return { aged, undated, shotsKnown };

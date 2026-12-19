@@ -18,8 +18,8 @@ Frontguard gives frontend teams a local, inspectable screenshot comparison loop 
 </p>
 
 <p align="center">
-  <img src="./demo/frontguard-demo.gif" alt="Frontguard demo: init, doctor, run, AI classification" width="720"/><br/>
-  <em>📽️ Demo: <code>frontguard init</code> → <code>doctor</code> → <code>run</code> → AI classification.</em>
+  <img src="./demo/frontguard-demo.gif" alt="Frontguard pre-release demo placeholder card" width="720"/><br/>
+  <em>Pre-release fixture card (illustrative placeholder, not a recorded live run).</em>
 </p>
 
 > ### Published package line: 0.2.2
@@ -145,7 +145,7 @@ export default {
 
   // Deterministic stabilization controls:
   waitForStability: true,               // Poll consecutive frames until pixel variance < 0.05%
-  redactSensitive: true,                // Mask password/email/token inputs & scrub DOM snapshots
+  redactSensitive: true,                // Mask password, credit-card, OTP & [data-frontguard-redact] inputs and scrub DOM snapshots
   freezeTime: '2026-01-01T00:00:00Z',   // Lock page.clock and Date.now() (boolean | epoch ms | ISO string)
   seedRandom: 42,                       // Override Math.random() with deterministic Mulberry32 PRNG
   blockUrls: [                          // Abort flaky third-party network requests during render
@@ -322,6 +322,8 @@ export default {
 | `frontguard guide [topic] [--json]`  | Print offline reference guides (`setup`, `diffing`, `mcp`, `playwright`, `ci`)          |
 | `frontguard update-baselines --confirm-baselines` | Accept current screenshots as new baselines. Exits 2 and writes nothing without the flag. |
 | `frontguard review --confirm-baselines` | Accept failing, new, and missing shots one at a time. `--from` copies a CI report byte for byte and exits 2 on a fingerprint mismatch. |
+| `frontguard prune-baselines`         | Remove orphaned baselines on `frontguard-baselines` not matching current config (`--dry-run` supported) |
+| `frontguard ignores`                 | Audit configured ignore rules and flag stale entries past `--older-than <days>`          |
 | `frontguard monitor`                 | Monitor live production URLs for visual regressions                                     |
 | `frontguard accept-fix <id>`         | Mark a suggested fix as accepted (improves future suggestions)                          |
 | `frontguard reject-fix <id>`         | Mark a suggested fix as rejected (negative training signal)                             |
@@ -336,7 +338,7 @@ export default {
 - `--threshold <ratio>` — Changed-pixel ratio threshold on a `0–1` scale (`0.01` = 1%)
 - `--wait-for-stability` — Wait for consecutive animation frames to converge before capturing
 - `--redact-sensitive` — Redact password, payment, and `[data-frontguard-redact]` inputs and scrub DOM snapshots before capture
-- `--color-scheme <scheme>` — Emulate `light` or `dark` `prefers-color-scheme`. This compares against the same baseline file as the default scheme until named capture modes exist, and warns when the stored scheme differs. The warning does not change the exit code.
+- `--color-scheme <scheme>` — Emulate `light` or `dark` `prefers-color-scheme`. Compares against the same baseline file as the default scheme unless named capture modes (`modes` in `frontguard.config.ts`) are configured, and warns when the stored scheme differs. The warning does not change the exit code.
 - `--freeze-time [timestamp]` — Freeze `Date.now()` / `new Date()` (boolean default, epoch ms, or ISO 8601 date string)
 - `--seed-random [seed]` — Seed `Math.random()` with a deterministic PRNG (`true` or numeric seed)
 - `--block-urls <patterns...>` — Abort matching third-party / analytics / ad request URLs during render
@@ -419,10 +421,10 @@ packages/
 │   ├── diff/         # Pixelmatch + SSIM / Chroma-SSIM / CW-SSIM + DOM cluster attribution
 │   ├── storage/      # Git orphan branch baselines (frontguard-baselines)
 │   ├── report/       # Console, JSON, 4-mode HTML workbench, GitHub PR reporters
-│   ├── plugins/      # Accessibility, perf budgets, third-party scripts, Figma, monitor
+│   ├── plugins/      # Accessibility, perf budgets, third-party scripts, Figma, monitor, text-snapshot
 │   └── utils/        # Redaction, logging, retry
 ├── playwright/       # @frontguard/playwright — in-test visualTest() assertion helper
-├── mcp/              # @frontguard/mcp — 7-tool MCP server (local report + Cloud API)
+├── mcp/              # @frontguard/mcp — 8-tool MCP server (6 read + 2 opt-in write; local report + Cloud API)
 ├── cloud-api/        # Cloudflare Workers + D1 + R2 (/v1/runs, /v1/baselines, /v1/cas)
 └── create-frontguard-plugin/
 apps/
@@ -452,7 +454,7 @@ FRONTGUARD_GEMINI_KEY=AIza...
 FRONTGUARD_OPENAI_BASE_URL=https://openrouter.ai/api/v1 # optional OpenAI-compatible endpoint
 FRONTGUARD_DEBUG_AI=1 # optional: dump each model request/response to .frontguard-debug/ai/
 
-# Local Report Mode for @frontguard/mcp (optional, auto-detects ./frontguard-report/report.json)
+# Local Report Mode for @frontguard/mcp (explicit opt-in; required to read a local JSON report)
 FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json
 
 # Opt-in anonymous usage telemetry (off by default unless set)

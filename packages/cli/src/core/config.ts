@@ -246,6 +246,12 @@ const routePathSchema = z
     message: "route.path must start with '/' and stay within baseUrl origin",
   });
 
+/** Valid named capture mode identifier (matches review/prune safe-mode contract). */
+const modeNameSchema = z
+  .string()
+  .regex(/^[a-zA-Z0-9_-]+$/, 'Mode names must match /^[a-zA-Z0-9_-]+$/')
+  .refine((value) => value !== 'default', 'Mode name "default" is reserved');
+
 /**
  * Zod schema for a per-route configuration object.
  * Allows overriding threshold / ignore / viewport / actions / colorScheme per route.
@@ -266,12 +272,12 @@ const routeConfigSchema = z.object({
   freezeTime: freezeTimeSchema.optional(),
   seedRandom: z.union([z.boolean(), z.number()]).optional(),
   blockUrls: z.array(z.string().min(1)).optional(),
-  mode: z.string().min(1).optional(),
+  mode: modeNameSchema.optional(),
   modes: z
     .union([
       z.literal(false),
-      z.array(z.string().min(1)),
-      z.record(z.string().min(1), captureModeSchema),
+      z.array(modeNameSchema),
+      z.record(modeNameSchema, captureModeSchema),
     ])
     .optional(),
 });
@@ -509,9 +515,13 @@ export const configSchema = z.object({
         .int()
         .positive(),
     )
+    .min(1, "Config error at `viewports`: must contain at least one viewport")
     .default([375, 768, 1440]),
 
-  browsers: z.array(browserEngineSchema).default(["chromium"]),
+  browsers: z
+    .array(browserEngineSchema)
+    .min(1, "Config error at `browsers`: must contain at least one browser")
+    .default(["chromium"]),
 
   /**
    * Pixel-diff threshold as a fraction `0–1` (e.g. `0.1` = 10%).
@@ -669,7 +679,7 @@ export const configSchema = z.object({
   colorScheme: colorSchemeSchema.optional(),
 
   /** Named capture mode bundles ('light', 'dark', reducedMotion, forcedColors, contrast, locale, timezoneId). */
-  modes: z.record(z.string().min(1), captureModeSchema).optional(),
+  modes: z.record(modeNameSchema, captureModeSchema).optional(),
 
   /** Redact sensitive inputs (password, cc-*, [data-frontguard-redact]) in screenshots and DOM snapshots. */
   redactSensitive: z

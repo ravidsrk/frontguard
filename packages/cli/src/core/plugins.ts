@@ -191,6 +191,18 @@ export class PluginManager {
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async runHook(hook: string, ...args: unknown[]): Promise<any> {
+    if (hook === 'onError') {
+      let handled = false;
+      for (const plugin of this.plugins) {
+        const hookFn = (plugin as unknown as Record<string, unknown>)[hook];
+        if (typeof hookFn === 'function') {
+          const result = await hookFn.call(plugin, ...args);
+          if (result === true) handled = true;
+        }
+      }
+      return handled ? true : args[0];
+    }
+
     const currentArgs = [...args];
 
     for (const plugin of this.plugins) {

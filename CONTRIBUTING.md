@@ -125,19 +125,21 @@ Frontguard's release flow is fully reproducible and lives in
 [`scripts/release.sh`](./scripts/release.sh) — no hidden steps, no out-of-band
 publishes. Maintainers cutting a new version:
 
-1. Bump `VERSION` and run `npm run stats` so `scripts/stats.json` reflects
-   the new build.
+1. Bump `VERSION`, run `npm run sync-version`, and run `npm run stats` so
+   every manifest and `scripts/stats.json` reflects the new build.
 2. Update [`CHANGELOG.md`](./CHANGELOG.md): move `[Unreleased]` content into
    a dated `[X.Y.Z] - YYYY-MM-DD` section, leave a fresh `[Unreleased]`
    placeholder.
-3. `bash scripts/release.sh --dry-run` — verifies `npm pack --dry-run` for
-   every workspace, validates manifests for the four marketplaces, drafts
-   `.release-notes/X.Y.Z.md`. No `NPM_TOKEN` needed; nothing mutates.
+3. `bash scripts/release.sh --dry-run --require-prepared` — verifies
+   `npm pack --dry-run` for every workspace, validates manifests for the four
+   marketplaces, and drafts release notes under `$RELEASE_EVIDENCE_DIR/release-notes.md`
+   (outside the worktree). No `NPM_TOKEN` needed; nothing mutates.
 4. Commit, push, and `git tag -a vX.Y.Z -m "..."` + `git push origin vX.Y.Z`.
    [`.github/workflows/release.yml`](./.github/workflows/release.yml) takes
-   over: runs `--dry-run` again as a CI sanity check, then publishes with the
-   `NPM_TOKEN` repo secret (provenance-signed via GitHub Actions OIDC). The
-   marketplace submission URLs are emitted as a workflow summary.
+   over: runs `--dry-run` again as a CI sanity check, then publishes using
+   npm OIDC Trusted Publishing (Node 24 / npm 11.5.1+) or the `NPM_TOKEN`
+   repo secret with provenance. The marketplace submission URLs are emitted
+   as a workflow summary.
 
 The script is idempotent — already-published versions are skipped via the
 `npm view <pkg>@<version>` check — so re-runs are safe. Scoped packages are

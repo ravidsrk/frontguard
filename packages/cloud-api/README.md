@@ -24,7 +24,7 @@ and does not turn billing on.
 - `src/billing/` — Stripe Checkout source and webhook signature verification
   (SDK-free, Workers-compatible). Not a live billing deployment.
 - `src/routes/` — Hono sub-routers (`auth`, `keys`, `screenshots`, `monitors`,
-  `dashboard`, `teams`, `billing`).
+  `dashboard`, `teams`, `billing`, `cas`).
 - `src/storage/screenshots.ts` — R2 + metadata persistence for screenshot
   PNGs produced by the sandbox.
 - `src/processor.ts` — Run pipeline. Spins up a Daytona sandbox with
@@ -41,8 +41,9 @@ npm run dev               # wrangler dev — Workers runtime
 ```
 
 `process.env` is not available on Workers; every secret/binding is read
-from `env` via Hono's `c.env`. The repo has a pre-commit gate (see
-`tsconfig.json`) that keeps `process.env` out of `src/`.
+from `env` via Hono's `c.env`. The Workers `tsconfig.json` types against
+`@cloudflare/workers-types` (excluding Node-only snapshot scripts) so accidental
+Node-global usage is caught by `npm run typecheck --workspace=packages/cloud-api`.
 
 ## Tests
 

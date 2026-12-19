@@ -216,7 +216,8 @@ export async function checkConfig(cwd: string = process.cwd()): Promise<CheckRes
 
     // Distinguish "no config file" from "config file is broken".
     const isMissing =
-      /not found/i.test(message) || /no .*config/i.test(message);
+      !/cannot find module/i.test(message) &&
+      (/config file.*not found/i.test(message) || /no .*config/i.test(message));
 
     if (isMissing) {
       return {

@@ -110,6 +110,8 @@ export interface SuggestedFix {
   explanation: string;
   /** Optional CSS selector or file hint the patch targets. */
   target?: string;
+  /** Optional FixPatternDB identifier recorded for `accept-fix` / `reject-fix`. */
+  patternId?: string;
 }
 
 /**
@@ -585,7 +587,7 @@ export interface Route {
   /** Whether this route requires authentication. */
   auth?: boolean;
   /** How this route was discovered. */
-  discoveredVia?: 'crawl' | 'filesystem' | 'config' | 'sitemap' | 'storybook' | 'ladle' | 'histoire';
+  discoveredVia?: 'crawl' | 'filesystem' | 'config' | 'sitemap' | 'storybook' | 'ladle' | 'histoire' | 'monitor';
   /** Per-route pixel-diff threshold (fraction 0–1). Overrides global `threshold` when set. */
   threshold?: number;
   /** Per-route ignore rules, merged with global rules during comparison. */

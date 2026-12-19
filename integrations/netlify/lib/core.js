@@ -211,6 +211,7 @@ export function parseGitHubRepo(repositoryUrl) {
  * @param {string} opts.previewUrl
  * @param {string[]} [opts.routes]
  * @param {string} [opts.projectId]
+ * @param {{ repo: string, prNumber?: number, sha?: string, branch?: string }} [opts.github]
  * @param {number} [opts.requestTimeoutMs]
  * @param {typeof fetch} [fetchImpl]
  * @returns {Promise<{ id: string, statusUrl?: string }>}
@@ -227,6 +228,7 @@ export async function triggerRun(opts, fetchImpl = fetch) {
       url: opts.previewUrl,
       routes: (opts.routes ?? ['/']).map((path) => ({ path })),
       ...(opts.projectId ? { projectId: opts.projectId } : {}),
+      ...(opts.github ? { github: opts.github } : {}),
     }),
     signal: AbortSignal.timeout(opts.requestTimeoutMs ?? DEFAULT_TRIGGER_TIMEOUT_MS),
   });
@@ -349,26 +351,29 @@ export function summarizeResults(results) {
     const s = r && typeof r === 'object' ? r.status : undefined;
     if (s === 'regression' || s === 'changed') summary.regressions += 1;
     else if (s === 'warning') summary.warnings += 1;
-    else if (s === 'failed') summary.failed += 1;
-    else if (s === 'passed' || s === 'new_baseline') summary.passed += 1;
+    else if (s === 'failed' || s === 'error') summary.failed += 1;
+    else if (s === 'passed' || s === 'pass' || s === 'unchanged' || s === 'new_baseline') summary.passed += 1;
   }
   return summary;
 }
 
 /**
  * Validates that a URL uses `https:` and encodes characters that could break
- * out of Markdown links or inject HTML in PR comments.
+ * out of Markdown links or inject HTML in PR comments. When `baseUrl` is
+ * provided, relative paths (such as Cloud API's `/v1/reports/<id>`) resolve
+ * against that base URL before validation.
  *
  * @param {string | null | undefined} rawUrl
+ * @param {string | null | undefined} [baseUrl]
  * @returns {string | null}
  */
-export function sanitizeMarkdownUrl(rawUrl) {
+export function sanitizeMarkdownUrl(rawUrl, baseUrl) {
   if (typeof rawUrl !== 'string') return null;
   const trimmed = rawUrl.trim();
   if (!trimmed || CONTROL_CHARS.test(trimmed) || /\s/.test(trimmed)) return null;
   let parsed;
   try {
-    parsed = new URL(trimmed);
+    parsed = baseUrl && trimmed.startsWith('/') ? new URL(trimmed, baseUrl) : new URL(trimmed);
   } catch {
     return null;
   }
@@ -402,15 +407,16 @@ export function escapeMarkdownInline(value) {
  *
  * @param {{ status: string, results?: Array<{ status?: string, route?: string, viewport?: number, diffPercentage?: number }> | null, reportUrl?: string | null }} run
  * @param {string} previewUrl
+ * @param {string | null | undefined} [apiUrl]
  * @returns {string}
  */
-export function renderSummary(run, previewUrl) {
+export function renderSummary(run, previewUrl, apiUrl) {
   // Derive the icon from isFailingRun so a completed-with-regressions run shows
   // ❌, consistent with the fail-build decision.
   const icon = isFailingRun(run) ? '❌' : '✅';
   const safePreview = sanitizeMarkdownUrl(previewUrl);
   const safeStatus = escapeMarkdownInline(run.status);
-  const safeReport = sanitizeMarkdownUrl(run.reportUrl);
+  const safeReport = sanitizeMarkdownUrl(run.reportUrl, apiUrl);
   const lines = [
     `## ${icon} Frontguard visual check`,
     '',

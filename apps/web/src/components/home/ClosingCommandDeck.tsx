@@ -39,17 +39,11 @@ const INSTALL_STEPS: ReadonlyArray<InstallStep> = [
   },
   {
     num: "03",
-    title: "Run your first comparison",
-    cmd: "npx -p @frontguard/cli frontguard run",
-    note: "Start your app in another terminal, then run Frontguard against your local server.",
-  },
-  {
-    num: "04",
-    title: "Promote reviewed baselines",
+    title: "Capture reviewed baselines",
     cmd: "npx -p @frontguard/cli frontguard update-baselines --confirm-baselines",
     note: (
       <>
-        After inspecting the HTML diff workbench, promote reviewed snapshots to
+        Start your app in another terminal, inspect it, and save reviewed snapshots to
         the{" "}
         <code style={{ fontFamily: MONO, color: "var(--text-primary)" }}>
           frontguard-baselines
@@ -57,6 +51,12 @@ const INSTALL_STEPS: ReadonlyArray<InstallStep> = [
         orphan branch.
       </>
     ),
+  },
+  {
+    num: "04",
+    title: "Run comparisons on every change",
+    cmd: "npx -p @frontguard/cli frontguard run",
+    note: "Compares renders against the reviewed baseline branch and writes the 4-mode HTML diff workbench.",
   },
 ];
 
@@ -234,9 +234,13 @@ export function ClosingCommandDeck() {
           >
             CI note: Direct{" "}
             <code style={{ fontFamily: MONO, color: "var(--text-secondary)" }}>
-              npx -p @frontguard/cli frontguard run --ci
+              npx -p @frontguard/cli frontguard run
             </code>{" "}
-            is recommended while external Action smoke is still pending.
+            (scaffolded with{" "}
+            <code style={{ fontFamily: MONO, color: "var(--text-secondary)" }}>
+              frontguard init --ci
+            </code>
+            ) is recommended while external Action smoke is still pending.
           </div>
         </div>
       </div>

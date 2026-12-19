@@ -7,8 +7,8 @@
  * `promote_baseline` and `accept_baseline` are registered only when
  * `FRONTGUARD_MCP_WRITES=1`, so editor agents (Claude Code, Cursor, Copilot)
  * can call the read tools in-loop without a baseline write. Both write tools
- * record whole-run approval through the same endpoint; neither promotes
- * screenshots.
+ * call Cloud API `POST /v1/baselines/:runId/approve` to record whole-run
+ * approval and promote cloud baselines; both are refused in local-report mode.
  * Supports both Cloud API mode and local CLI report mode (`FRONTGUARD_LOCAL_REPORT`).
  *
  * The server starts even without `FRONTGUARD_API_KEY` set — the SDK lists
@@ -73,7 +73,7 @@ import {
 } from './tools/index.js';
 
 const SERVER_NAME = '@frontguard/mcp';
-const SERVER_VERSION = '0.2.3';
+const SERVER_VERSION = '0.3.0';
 export const MCP_REGISTRY_NAME = 'io.github.ravidsrk/frontguard';
 export const SUPPORTED_MCP_PROTOCOL_VERSIONS = [
   '2026-07-28',

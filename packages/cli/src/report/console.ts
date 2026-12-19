@@ -296,21 +296,25 @@ export class ConsoleReporter implements Reporter {
     console.log(chalk.dim(`  ${'─'.repeat(routeColWidth + browserColWidth + viewports.length * 9)}`));
 
     // Rows
+    const modeKeys = [...new Set(result.diffs.map((d) => d.mode ?? ''))];
     for (const route of routes) {
       for (const browser of browsers) {
-        if (!result.diffs.some((d) => d.route.path === route && d.browser === browser)) continue;
-        const cells = viewports.map((vp) => {
-          const diff = result.diffs.find(
-            (d) => d.route.path === route && d.viewport === vp && d.browser === browser,
-          );
-          if (!diff) return chalk.dim(padCenter('–', 8));
-          const icon = STATUS_ICONS[diff.status] ?? chalk.dim('?');
-          return padCenter(icon, 8);
-        });
+        for (const mode of modeKeys) {
+          if (!result.diffs.some((d) => d.route.path === route && d.browser === browser && (d.mode ?? '') === mode)) continue;
+          const cells = viewports.map((vp) => {
+            const diff = result.diffs.find(
+              (d) => d.route.path === route && d.viewport === vp && d.browser === browser && (d.mode ?? '') === mode,
+            );
+            if (!diff) return chalk.dim(padCenter('–', 8));
+            const icon = STATUS_ICONS[diff.status] ?? chalk.dim('?');
+            return padCenter(icon, 8);
+          });
 
-        const routeLabel = padRight(sanitizeConsoleText(route), routeColWidth);
-        const browserLabel = padRight(sanitizeConsoleText(browser), browserColWidth);
-        console.log(`  ${routeLabel}${browserLabel}${cells.join(' ')}`);
+          const routeDisplay = mode ? `${route} (${mode})` : route;
+          const routeLabel = padRight(sanitizeConsoleText(routeDisplay), routeColWidth);
+          const browserLabel = padRight(sanitizeConsoleText(browser), browserColWidth);
+          console.log(`  ${routeLabel}${browserLabel}${cells.join(' ')}`);
+        }
       }
     }
 

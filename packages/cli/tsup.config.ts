@@ -55,6 +55,7 @@ export default defineConfig([
       'cli/index': 'src/cli/index.ts',
       'cli/review-command': 'src/cli/review-command.ts',
       'cli/prune-baselines': 'src/cli/prune-baselines.ts',
+      'cli/guide': 'src/cli/guide.ts',
     },
     format: ['esm'],
     target: 'node18',

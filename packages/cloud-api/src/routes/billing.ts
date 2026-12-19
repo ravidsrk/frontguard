@@ -139,6 +139,16 @@ billingRoutes.post('/webhook', async (c) => {
     return c.json({ handled: false, reason: 'team_not_resolved', type: billing.type });
   }
 
+  const team = await store.getTeam(teamId);
+  if (
+    team &&
+    billing.created &&
+    team.stripeLastEventCreated &&
+    billing.created < team.stripeLastEventCreated
+  ) {
+    return c.json({ handled: false, reason: 'stale_event', type: billing.type, teamId });
+  }
+
   // Idempotency guard: skip duplicate Stripe webhook deliveries for the same event.id.
   if (billing.eventId) {
     const fresh = await store.recordStripeEvent(
@@ -156,16 +166,6 @@ billingRoutes.post('/webhook', async (c) => {
         teamId,
       });
     }
-  }
-
-  const team = await store.getTeam(teamId);
-  if (
-    team &&
-    billing.created &&
-    team.stripeLastEventCreated &&
-    billing.created < team.stripeLastEventCreated
-  ) {
-    return c.json({ handled: false, reason: 'stale_event', type: billing.type, teamId });
   }
 
   if (billing.paymentFailed) {

@@ -747,7 +747,8 @@ app.post("/v1/run", async (c) => {
       if (
         typeof run.duration === "number" &&
         Number.isFinite(run.duration) &&
-        run.duration > 0
+        run.duration > 0 &&
+        !(await store.accountWritesClosed(userId))
       ) {
         const minutes = Math.max(1, Math.ceil(run.duration / 60_000));
         try {
@@ -986,12 +987,21 @@ app.delete("/v1/runs/:id", async (c) => {
 // ---------------------------------------------------------------------------
 app.get("/v1/usage", async (c) => {
   const store = c.get("store");
-  const usage = await store.getUsage(c.get("userId"), currentMonth());
+  const userId = c.get("userId");
+  const [usage, user] = await Promise.all([
+    store.getUsage(userId, currentMonth()),
+    store.getUser(userId),
+  ]);
+  const plan = getPlan(user?.plan);
   return c.json({
     runs: usage.runsCount,
     screenshots: usage.screenshotsCount,
     period: "current_month",
-    limits: { runs: 500, screenshots: 35000 },
+    plan: plan.id,
+    limits: {
+      runs: plan.limits.runsPerMonth,
+      screenshots: plan.limits.screenshotsPerMonth,
+    },
   });
 });
 
