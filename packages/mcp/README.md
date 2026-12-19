@@ -154,7 +154,7 @@ Cloud `approveRun` records approval metadata. It is not a production path. Do no
 - _"What regressed on PR 42 in acme/shop?"_ → calls `list_regressions` with `{"pr_id": 42, "repo": "acme/shop"}`.
 - _"Inspect the DOM around the first diff cluster and show the suggested fix."_ → calls `inspect_diff_cluster_dom` with `{"diff_id": "run_local:/pricing:1440:chromium"}`, then `get_suggested_fix` with the same `diff_id`.
 - _"Check this candidate CSS patch against the diff cluster."_ → calls `verify_css_patch` with `{"diff_id": "run_local:/pricing:1440:chromium", "target_selector": ".pricing-card", "css_patch": ".pricing-card { min-width: 0; }"}`. A static `pass` is not a visual fix; re-run `frontguard run` to confirm the pixels.
-- _"Record approval for the reviewed cloud run."_ → an agent should not do this. With writes enabled, `promote_baseline` and `accept_baseline` record approval metadata only, and local report approval does not replace PNG baselines. A human uses the CLI `frontguard update-baselines` workflow for local baseline writes.
+- _"Record approval for the reviewed cloud run."_ → an agent should not do this. With writes enabled (`FRONTGUARD_MCP_WRITES=1`), `promote_baseline` and `accept_baseline` record cloud approval metadata only and refuse local-report mode. A human uses the CLI `frontguard update-baselines --confirm-baselines` workflow for local baseline writes.
 
 ## Modes: Local Report Mode vs Cloud API Mode
 
@@ -188,6 +188,7 @@ The cloud client requires `https://` (allowing `http://` only for loopback hosts
 | `FRONTGUARD_LOCAL_REPORT` | no (explicit opt-in) | Path to a local JSON report file or report directory for read-only zero-key mode |
 | `FRONTGUARD_API_KEY` | yes (in Cloud API mode) | Bearer key validated on cloud API tool calls |
 | `FRONTGUARD_API_URL` | yes (in Cloud API mode) | Self-hosted `https://` `cloud-api` base URL (or `http://localhost:8787` for local dev) |
+| `FRONTGUARD_MCP_WRITES` | no (default unset) | Set to `1` to register opt-in write tools (`promote_baseline`, `accept_baseline`). Default is read-only (6 tools). |
 
 There is no hosted default. The server starts on stdio even when credentials are
 missing (so `tools/list` works); set `FRONTGUARD_LOCAL_REPORT` explicitly to use local report mode.

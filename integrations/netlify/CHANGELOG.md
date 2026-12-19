@@ -1,5 +1,17 @@
 # @frontguard/netlify-plugin
 
+## 0.3.0
+
+### Minor Changes
+
+- Raise minimum supported Node.js from 20 to 22 (`engines.node: ">=22"`).
+- Support `projectId` / `FRONTGUARD_PROJECT_ID` and forward `github` PR metadata to `POST /v1/run`.
+
+### Patch Changes
+
+- Count `'error'`, `'pass'`, and `'unchanged'` statuses accurately in summaries and resolve relative `reportUrl` links against `apiUrl`.
+- Normalize package metadata (`repository`).
+
 ## 0.2.2
 
 ### Patch Changes

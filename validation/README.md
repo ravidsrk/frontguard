@@ -8,10 +8,11 @@ than against toy fixtures.
 
 ## Why
 
-The #1 pain point with existing visual regression tools is false positives
-(~40% of runs in the broader market). The only honest way to validate that
-Frontguard's anti-flake multi-render consensus + AI classification actually move
-that number is to point it at diverse, real codebases and inspect the results.
+False positives from rendering noise are a top reason teams abandon visual
+regression suites. The only honest way to validate Frontguard's deterministic
+capture controls, pixel gate, and optional advisory AI classification is to
+point the harness at diverse, real codebases and record exact results and their
+limits.
 
 ## Files
 
@@ -23,7 +24,7 @@ that number is to point it at diverse, real codebases and inspect the results.
 
 ## Requirements
 
-- **node** (>= 20) and **npx**
+- **node** (>= 22) and **npx**
 - **git**
 - **jq**
 - Optional: **pnpm** / **yarn** (auto-detected from each repo's lockfile)
@@ -94,25 +95,18 @@ Each run writes `results/<name>.json` with this shape:
 What to look at in each `result`:
 
 - **status / verdict** — `pass` vs `fail` for the route.
-- **classification** — Frontguard's AI label for any diff:
-  - `regression` — a genuine, unintended visual change. _This is what we want
-    to catch._
-  - `intentional` — a deliberate design change. Should not block.
-  - `content_update` — dynamic/data-driven change (e.g. a new blog post). Should
-    not block.
-- **flake / consensus** — whether multi-render consensus suppressed a flaky diff.
-  A high suppression count on first runs is expected; persistent flake is a
-  signal to investigate.
+- **classification** — optional advisory AI label for a failing diff (does not change pixel pass/fail):
+  - `regression` — an unintended visual change.
+  - `intentional` — a deliberate design change.
+  - `content_update` — dynamic/data-driven change (e.g. a new blog post).
+- **flake / consensus** — whether opt-in multi-render consensus (`antiFlakeRenders`) suppressed a flaky diff.
+  Persistent flake across renders is a signal to investigate.
 
 ### How to judge a run "good"
 
-1. **Baseline run** (first run on a repo) should produce baselines with **zero
-   false failures** — every route should pass since nothing has changed.
-2. **Re-run with no code changes** should be **100% green**. Any failure here is
-   a false positive — the metric we're driving to zero.
-3. **Run after an intentional UI tweak** should classify the change as
-   `intentional` (not `regression`).
+1. **Baseline capture** (`frontguard update-baselines --confirm-baselines`) establishes accepted baselines on `frontguard-baselines`.
+2. **Re-run with no code changes** (`frontguard run`) should be **100% green**. Any failure here is a false positive on the pixel gate.
+3. **Seeded mutations** (`--pixel`) verify recall across single- and multi-viewport mutations (`results-pixel.md`).
 
-Aggregate the per-route `classification` counts across all 5 repos to compute
-the harness-level false-positive rate. A summary of a manual run lives in
-[`results-v0.2.md`](./results-v0.2.md).
+Summaries of recorded runs live in [`results-v0.2.md`](./results-v0.2.md),
+[`results-pixel.md`](./results-pixel.md), and [`results-overflow.md`](./results-overflow.md).

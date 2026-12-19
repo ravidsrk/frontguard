@@ -10,7 +10,7 @@ const DOCS_CONTENT = path.resolve(WEB_ROOT, 'src/lib/docs-content.ts')
 const OUT_PATH = path.resolve(WEB_ROOT, 'public/sitemap.xml')
 
 const SITE = 'https://frontguard.dev'
-const LASTMOD = '2026-06-19'
+const LASTMOD = '2026-12-19'
 
 const MARKETING = [
   { loc: `${SITE}/`, priority: '1.0', changefreq: 'weekly' },
@@ -22,7 +22,7 @@ const MARKETING = [
 ]
 
 const src = fs.readFileSync(DOCS_CONTENT, 'utf8')
-const slugs = [...src.matchAll(/\{\s*id:\s*"([^"]+)"/g)].map((m) => m[1])
+const slugs = [...src.matchAll(/makeArticle\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1])
 
 if (slugs.length !== 37) {
   throw new Error(`Expected 37 doc slugs, found ${slugs.length}`)

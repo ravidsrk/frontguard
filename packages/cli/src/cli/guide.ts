@@ -24,7 +24,7 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
     content: `# Setup, Discovery & Route Actions
 
 ## 1. Initialize Configuration
-Run \`npx @frontguard/cli init\` or create \`frontguard.config.ts\`:
+Run \`npx -p @frontguard/cli frontguard init\` or create \`frontguard.config.ts\`:
 
 \`\`\`ts
 import { defineConfig } from '@frontguard/cli';
@@ -54,7 +54,7 @@ export default defineConfig({
 });
 \`\`\`
 
-\`colorScheme\` and \`--color-scheme\` change emulation only. Until named capture modes exist, that run compares against the same baseline file as the default scheme (\`baselines/<route>/<viewport>/<browser>.png\`) and warns when the stored scheme differs. The warning does not change the exit code. Two route entries that share a path, viewport, and browser are a config error.
+\`colorScheme\` and \`--color-scheme\` change emulation only on the default baseline file (\`baselines/<route>/<viewport>/<browser>.png\`) and warn when the stored scheme differs without changing the exit code. Use named capture \`modes\` (\`modes: { light: { colorScheme: 'light' }, dark: { colorScheme: 'dark' } }\`) for separate mode-keyed baselines (\`baselines/<route>/<viewport>/<mode>/<browser>.png\`). Two route entries that share a path, viewport, mode, and browser are a config error.
 
 ## 2. Automatic Route & Storybook Discovery
 - **Filesystem discovery**: Automatically detects Next.js App Router (including route groups and parallel slot filtering), Next.js Pages, Remix (\`_index\` and pathless layouts), SvelteKit, and Nuxt routes when \`routes\` is omitted.
@@ -86,13 +86,13 @@ export default defineConfig({
 ## 2. Managing Baselines (\`frontguard-baselines\`)
 - Capture or update baselines:
   \`\`\`bash
-  npx @frontguard/cli update-baselines --confirm-baselines
+  npx -p @frontguard/cli frontguard update-baselines --confirm-baselines
   \`\`\`
 - Baselines are committed in a single batched worktree transaction to the \`frontguard-baselines\` Git orphan branch alongside \`manifest.json\` (which records SHA-256 digests and \`snapshots\` per viewport/browser). Byte-identical PNG blobs are skipped during writes to deduplicate Git object storage, and your working tree stays 100% free of binary PNG clutter.
 - Prune shots the full config no longer declares, and drop history that is not a merge-base ancestor. The default is a dry run. \`--routes\`, \`--shard\`, and \`FRONTGUARD_SHARD\` refuse, because those runs do not see every baseline. See \`docs/baselines.md\`.
   \`\`\`bash
-  npx @frontguard/cli prune-baselines
-  npx @frontguard/cli prune-baselines --apply
+  npx -p @frontguard/cli frontguard prune-baselines
+  npx -p @frontguard/cli frontguard prune-baselines --apply
   \`\`\``,
   },
   {
@@ -110,13 +110,16 @@ Add \`@frontguard/mcp\` to \`.mcp.json\` or \`.cursor/mcp.json\`:
   "mcpServers": {
     "frontguard": {
       "command": "npx",
-      "args": ["-y", "@frontguard/mcp"]
+      "args": ["-y", "@frontguard/mcp"],
+      "env": {
+        "FRONTGUARD_LOCAL_REPORT": "./frontguard-report/report.json"
+      }
     }
   }
 }
 \`\`\`
 
-Works against local CLI reports (\`./frontguard-report/report.json\` or \`FRONTGUARD_LOCAL_REPORT\`) with zero cloud account required, or against Frontguard Cloud when \`FRONTGUARD_API_URL\` and \`FRONTGUARD_API_KEY\` are set (there is no hosted default).
+Generate \`./frontguard-report/report.json\` with \`npx -p @frontguard/cli frontguard run --output json > frontguard-report/report.json\` and set \`FRONTGUARD_LOCAL_REPORT\` for zero-cloud local mode, or set \`FRONTGUARD_API_URL\` and \`FRONTGUARD_API_KEY\` for self-hosted Cloud API mode (there is no hosted default).
 
 ## 2. Available Tools (six read tools)
 1. \`list_regressions\`: List regression rows for \`pr_id\`: a PR number, a run ID (a local report is \`run_local\` unless it sets an id), or \`"latest"\` for the newest run, which in local-report mode is the report's run. Rows come worst first, each with a \`diffId\` and a \`clusterCount\`. Optional \`repo\`, \`limit\` (default 25, max 200), and \`cursor\` (pass back \`nextCursor\` for the next page).
@@ -176,18 +179,18 @@ Run with \`FRONTGUARD_UPDATE=1 npx playwright test\` or pass \`{ update: true }\
       'Run deterministic Linux rendering via --docker, fetch/update the frontguard-baselines orphan branch in CI, and upload HTML diff reports.',
     content: `# Hermetic Docker Rendering & CI Workflows
 
-## 1. Cross-OS Determinism with \`--docker\`
-macOS CoreText and Linux FreeType render subpixel font glyphs differently. Run with \`--docker\` on macOS/Windows laptops to execute inside the pinned Playwright Ubuntu container so local baselines match Linux CI byte-for-byte:
+## 1. Container Rendering with \`--docker\`
+macOS CoreText and Linux FreeType render subpixel font glyphs differently. Build the repository's pinned Linux Playwright image locally (\`https://frontguard.dev/docs/cross-os-rendering\`) and run with \`--docker\` to execute inside that Linux container (cross-host equivalence has not been measured):
 
 \`\`\`bash
-npx @frontguard/cli run --docker --url http://localhost:3000
+npx -p @frontguard/cli frontguard run --docker --url http://localhost:3000
 \`\`\`
 (\`localhost\` / \`127.0.0.1\` URLs are automatically rewritten to \`host.docker.internal\` inside the container.)
 
 ## 2. GitHub Actions Workflow Pattern
 1. Fetch the \`frontguard-baselines\` branch before running:
-   \`git fetch origin refs/heads/frontguard-baselines:refs/heads/frontguard-baselines || true\`
-2. Run \`npx @frontguard/cli run --url http://127.0.0.1:3000\`
+   \`git fetch --no-tags origin +refs/heads/frontguard-baselines:refs/remotes/origin/frontguard-baselines\`
+2. Run \`npx -p @frontguard/cli frontguard run --url http://127.0.0.1:3000\`
 3. Upload \`./frontguard-report/\` as a workflow artifact on failure for side-by-side HTML inspection.`,
   },
 ] as const;

@@ -1,8 +1,8 @@
 # Frontguard Roadmap
 
-*Last updated: 2026-11-07. Anchored to [`docs/archive/completion/DEFINITION.md`](./archive/completion/DEFINITION.md) (frozen local-and-CI launch contract), [`docs/archive/completion/SHIPLOG.md`](./archive/completion/SHIPLOG.md) (launch gate **GO** on `2026-10-19`), and the post-launch backlog tracked in [#283](https://github.com/ravidsrk/frontguard/issues/283) (children [#284](https://github.com/ravidsrk/frontguard/issues/284)–[#299](https://github.com/ravidsrk/frontguard/issues/299) from the first research pass, [#301](https://github.com/ravidsrk/frontguard/issues/301)–[#310](https://github.com/ravidsrk/frontguard/issues/310) from the second, and [#321](https://github.com/ravidsrk/frontguard/issues/321) from the follow-up — **all 27 child items now shipped and verified on `main`**). The reports, source notes and query logs are in the [research archive](archive/reports/README.md).*
+*Last updated: 2026-12-19. Anchored to [`docs/archive/completion/DEFINITION.md`](./archive/completion/DEFINITION.md) (frozen local-and-CI launch contract), [`docs/archive/completion/SHIPLOG.md`](./archive/completion/SHIPLOG.md) (launch gate **GO** on `2026-10-19`), and the post-launch backlog tracked in [#283](https://github.com/ravidsrk/frontguard/issues/283) (children [#284](https://github.com/ravidsrk/frontguard/issues/284)–[#299](https://github.com/ravidsrk/frontguard/issues/299) from the first research pass, [#301](https://github.com/ravidsrk/frontguard/issues/301)–[#310](https://github.com/ravidsrk/frontguard/issues/310) from the second, and [#321](https://github.com/ravidsrk/frontguard/issues/321) from the follow-up — **all 27 child items now shipped and verified on `main`**). The reports, source notes and query logs are in the [research archive](archive/reports/README.md).*
 
-> **Status note (2026-10-19):** Source is at **v0.2.3** (`0.2.2` published on npm with unreleased changelog entries ahead of that tag). The binding launch gate in [`docs/archive/completion/DEFINITION.md`](./archive/completion/DEFINITION.md) is **GO**: `main` is green across `lint`, `build`, `test` (Node 22 & 24), `e2e`, `audit`, and `docs-links`; `frontguard.dev` and `www.frontguard.dev` serve the live `frontguard-web` Worker with `/privacy`, `/terms`, and `/status` returning HTTP 200 and no unbuilt `$29` hosted tier advertised on `/pricing`; D1 Time Travel restore, Worker rollback, and the red-`main` CI failure alert (`#280`) have all been verified with captured evidence.
+> **Status note (2026-12-19):** Source is prepared for **v0.3.0** (`0.2.2` is published on npm; `v0.2.3` npm publish failed on missing npm auth and is superseded by `v0.3.0`). The binding launch gate in [`docs/archive/completion/DEFINITION.md`](./archive/completion/DEFINITION.md) is **GO**: `main` is green across `lint`, `build`, `test` (Node 22 & 24), `e2e`, `audit`, and `docs-links`; `frontguard.dev` and `www.frontguard.dev` serve the live `frontguard-web` Worker with `/privacy`, `/terms`, and `/status` returning HTTP 200 and no unbuilt `$29` hosted tier advertised on `/pricing`; D1 Time Travel restore, Worker rollback, and the red-`main` CI failure alert (`#280`) have all been verified with captured evidence.
 >
 > **Supersession of the `2026-06-29` roadmap:** Earlier revisions of this file described `packages/cloud-api`, Stripe billing, and the GitHub App / Slack / Vercel / Netlify integrations as a live, shipped cloud platform and listed `$29/mo Pro` / `$49/mo Monitoring` / `$99/mo Business` pricing. Per [`docs/archive/completion/DEFINITION.md`](./archive/completion/DEFINITION.md) §0 and §4, Frontguard's completed scope is an **excellent local-and-CI visual regression CLI**. The cloud service and marketplace integrations exist as **source in this repository** and are **not deployed** (`api.frontguard.dev` does not resolve; hosted plans are not generally available). Deploying `cloud-api` is forbidden until the three hard gates in [#293](https://github.com/ravidsrk/frontguard/issues/293) are closed.
 
@@ -75,7 +75,7 @@ A bounded follow-up on **2026-10-20** checked the merged roadmap and open tracke
    - **Pass/fail is deterministic.** `pixelmatch` controls exit codes `0 / 1 / 2`. A deterministic `ssimFallback` override applies when structural similarity clears `ssimThreshold: 0.98` and no severe local cluster exists.
    - **AI is advisory and grounded.** Vision models classify diffs after a pixel failure, attribute spatial diff clusters to DOM selectors, and propose CSS fixes that are re-rendered in an isolated sandbox. On the default compare path, model output never passes a failing pixel check or overwrites a baseline.
      - Experimental judge mode (`--mode judge --experimental`) reads no baselines. Its notes are advisory and do not set exit `1`. The protocol is [`docs/judge-protocol.md`](./judge-protocol.md). This repo has not published a Frontguard judge accuracy figure ([#286](https://github.com/ravidsrk/frontguard/issues/286)).
-   - **Approval belongs to a human.** The shipped agent skill and the Action do not enforce that yet ([#287](https://github.com/ravidsrk/frontguard/issues/287)).
+   - **Approval belongs to a human.** Frontguard enforces human-confirmed writes via `--confirm-baselines`, read-only MCP default, Action write guards, and stop-at-evidence agent skill guidance ([#287](https://github.com/ravidsrk/frontguard/issues/287)).
 
 4. **The follow-up found a route-selection gap.**
    - Changing a public SVG used by `/` alongside a source edit to `/about` selects only `/about`. The real parser and resolver reproduced the omission at `main` commit `1eef667`; the empty-set fallback does not protect a nonempty but incomplete selection ([#321](https://github.com/ravidsrk/frontguard/issues/321), [executable evidence](archive/research_notes/Frontguard%20roadmap%20follow-up/smart-filter-repro.mjs)). No browser or end-to-end CLI verdict was measured.
@@ -84,7 +84,7 @@ A bounded follow-up on **2026-10-20** checked the merged roadmap and open tracke
 
 ---
 
-## 2. What Is Shipped & Verified (`v0.1`–`v0.2.3`)
+## 2. What Is Shipped & Verified (`v0.1`–`v0.3.0`)
 
 Everything below ships in the published local-and-CI packages (`@frontguard/cli`, `@frontguard/playwright`, `@frontguard/mcp`, `create-frontguard-plugin`, and `action.yml`) and is covered by the green CI pipeline and launch-gate evidence.
 
@@ -110,12 +110,13 @@ Everything below ships in the published local-and-CI packages (`@frontguard/cli`
   - A self-contained 4-mode HTML diff inspector (`packages/cli/src/report/html.ts`, 1,403 lines): Side-by-Side, Swipe Curtain, Onion Skin and Diff Heatmap, plus a spatial cluster table and keyboard navigation.
   - GitHub PR Markdown comments with `renderImageGrid()` thumbnails backed by `imageUpload` (Cloudflare R2, AWS S3, GitHub Actions artifacts, or local disk).
 - ✅ **CLI commands & onboarding (`cli/`)** — `init`, `doctor` (Node, browser, config and git diagnostics), `run`, `update-baselines`, `review` (shot-by-shot human baseline acceptance with `--from` artifact verification; [#305](https://github.com/ravidsrk/frontguard/issues/305)), `ignores` (`--older-than` aged ignore-mask inventory; [#298](https://github.com/ravidsrk/frontguard/issues/298)), `monitor` (`--once`, `--watch`/`--interval`, `--history`, webhook alerts), `accept-fix`, `reject-fix`, `export-patterns` and `plugin`.
-- ✅ **5 built-in plugins & 9 lifecycle hooks (`plugins/`, `create-frontguard-plugin`)**:
+- ✅ **6 built-in plugins & 9 lifecycle hooks (`plugins/`, `create-frontguard-plugin`)**:
   1. **Accessibility (`plugins/accessibility.ts`)** — An `@axe-core/playwright` WCAG audit in the same render pass. Options are `impact`, `rules`, `excludeRules` and `failOnViolation`; violations are warnings unless `failOnViolation: true`, which also blocks baseline updates ([#288](https://github.com/ravidsrk/frontguard/issues/288), [#302](https://github.com/ravidsrk/frontguard/issues/302)). Findings are fused into the optional AI analysis prompts.
-  2. **Performance budgets (`plugins/perf-budgets.ts`)** — LCP, CLS, FCP, TTFB and transfer-size budgets, correlated inline with visual diffs and run-over-run regressions (`trackRegressions`).
+  2. **Performance budgets (`plugins/perf-budgets.ts`)** — LCP, CLS, TTFB, DOMContentLoaded, load time, transfer-size, resource-count, and DOM-node budgets, correlated inline with visual diffs and run-over-run regressions (`trackRegressions`).
   3. **Third-party scripts (`plugins/third-party-scripts.ts`)** — Inventories external `<script src>` origins per route and flags newly added or removed third-party domains.
   4. **Figma design compliance (`plugins/figma.ts`)** — Compares live rendered routes against exported Figma frames.
   5. **Production URL monitor (`plugins/monitor.ts`)** — Scheduled or one-shot live URL drift checks, with webhook and Slack alerting.
+  6. **Text snapshots (`plugins/text-snapshot.ts`)** — Optional ARIA, JSON, and Markdown text snapshots stored beside baseline PNGs without altering pixel pass/fail ([#299](https://github.com/ravidsrk/frontguard/issues/299)).
 - ✅ **Optional BYOK AI triage, sandbox fix verification & experimental judge (`diff/ai-vision.ts`, `diff/ai-fix.ts`, `diff/model-judge.ts`, `sandbox/`, `storage/fix-patterns.ts`)**
   - Multi-provider BYOK vision analysis (OpenAI, Anthropic, Gemini, custom `baseUrl`), with DOM text fenced as untrusted.
   - Candidate CSS patch generation, verified by re-rendering with local Playwright (`sandbox/local.ts`) or Daytona (`sandbox/daytona.ts`).
@@ -124,7 +125,7 @@ Everything below ships in the published local-and-CI packages (`@frontguard/cli`
 - ✅ **Demo & comparison guides (`demo/`, `apps/web/src/lib/docs-content.ts`)** — Committed `demo/frontguard-demo.gif` and `demo/frontguard-demo.svg` assets, plus comparison and migration guides (`frontguard-vs-percy`, `frontguard-vs-chromatic`, `migrate-from-backstopjs`, `migrate-from-lost-pixel`). *(Closes the `2026-06-29` roadmap's demo-recording follow-up.)*
 
 ### Playwright In-Test Package (`@frontguard/playwright`)
-- ✅ `visualTest()` and `expectVisual()` assertions with `__visual_baselines__/` storage, SSIM calculation, connected-component cluster extraction, DOM selector attribution, `mask` / `maskRegions`, `redactSensitive`, `freezeTime`, `seedRandom`, `blockUrls` and `waitForStable`. Optional `captureAriaSnapshot` and `textSnapshot` store a text file next to the PNG and diff it as text. A mismatch is reported on its own. It does not change `passed`, and axe-core remains the accessibility plugin ([#299](https://github.com/ravidsrk/frontguard/issues/299)).
+- ✅ `visualTest()` assertions with `__visual_baselines__/` storage, SSIM calculation, connected-component cluster extraction, DOM selector attribution, `mask` / `maskRegions`, `redactSensitive`, `freezeTime`, `seedRandom`, `blockUrls` and `waitForStable`. Optional `captureAriaSnapshot` and `textSnapshot` store a text file next to the PNG and diff it as text. A mismatch is reported on its own. It does not change `passed`, and axe-core remains the accessibility plugin ([#299](https://github.com/ravidsrk/frontguard/issues/299)).
 
 ### Agentic MCP Server (`@frontguard/mcp`)
 - ✅ A stdio JSON-RPC 2.0 server, built on `@modelcontextprotocol/sdk` `^1.32.2`, supporting both `2025-11-25` and `2026-07-28` (`server/discover` + `initialize` negotiation) with MCP Registry metadata (`packages/mcp/server.json`, `io.github.ravidsrk/frontguard`; [#310](https://github.com/ravidsrk/frontguard/issues/310)) and deterministic `tools/list` ordering across eight tools with `annotations` ([#307](https://github.com/ravidsrk/frontguard/issues/307)), `outputSchema`, and `structuredContent`:
@@ -187,7 +188,7 @@ All actionable post-launch engineering work tracked under parent issue [#283](ht
    - Dimension mismatches are padded and judged by that same gate.
    - Screenshot runs install the Playwright browser build matching the capturing package.
 9. ✅ **[#285](https://github.com/ravidsrk/frontguard/issues/285) — Re-run pixel validation on the current tree with true-positive fixtures.**
-   - HTML/CSS mutation operators, with recall bucketed by how many viewports show the change (`validation/results-v0.3.md`).
+   - HTML/CSS mutation operators, with recall bucketed by how many viewports show the change (`validation/results-pixel.md`).
 
 ### Next — Give Humans, Not Agents, the Merge Gate (Completed)
 
@@ -195,7 +196,7 @@ All actionable post-launch engineering work tracked under parent issue [#283](ht
 11. ✅ **[#304](https://github.com/ravidsrk/frontguard/issues/304) — Run a verify-only full check in GitHub merge queues.**
     - Documents `merge_group`, renders all routes and refuses writes on queue runs, exits `1` on regression, and resolves merge-queue base refs in `smartFilter`.
 12. ✅ **[#305](https://github.com/ravidsrk/frontguard/issues/305) — Add a human `frontguard review` command that accepts shots one at a time.**
-    - Accept, skip or quit per shot (`packages/cli/src/cli/review.ts`).
+    - Accept, skip or quit per shot (`packages/cli/src/cli/review-command.ts`).
     - `--from` a downloaded CI artifact, byte for byte, refused on a fingerprint mismatch, with an audit line per acceptance and no network calls.
 13. ✅ **[#306](https://github.com/ravidsrk/frontguard/issues/306) — Design PR-scoped approvals and merge-base baseline selection for the orphan branch.**
     - Decision record ([`docs/decisions/306-pr-scoped-approvals.md`](./decisions/306-pr-scoped-approvals.md)) plus merge-base selection and SHA-256-keyed approval helpers (`packages/cli/src/storage/baseline-selection.ts`).
@@ -205,9 +206,9 @@ All actionable post-launch engineering work tracked under parent issue [#283](ht
 16. ✅ **[#289](https://github.com/ravidsrk/frontguard/issues/289) — Discover Ladle, Histoire and Storybook 9–11 stories.**
     - Discovery and fixtures for Storybook 9, 10 and 11 alpha, Ladle (`meta.json`), and Histoire (`packages/cli/src/discovery/storybook.ts`).
 17. ✅ **[#290](https://github.com/ravidsrk/frontguard/issues/290) — Prune PNG history on the `frontguard-baselines` orphan branch.**
-    - Stale-shot removal (`frontguard update-baselines --prune` / `--prune-dry-run`), refusing to prune from filtered or sharded runs and preserving merge-base commits.
+    - Stale-shot removal (`frontguard prune-baselines`, dry-run by default and `--apply` to write), refusing to prune from filtered or sharded runs and preserving merge-base commits.
 18. ✅ **[#291](https://github.com/ravidsrk/frontguard/issues/291) — Split `pipeline.ts` at 1,422 lines and drop the stale `index.tsx` refactor.**
-    - Modularized into `pipeline.ts`, `pipeline-discover.ts`, `pipeline-run.ts`, `pipeline-update.ts`, `pipeline-ai.ts`, and `pipeline-Plugins.ts`.
+    - Modularized into `pipeline.ts`, `pipeline-batch.ts`, `pipeline-discover.ts`, `pipeline-errors.ts`, `pipeline-judge.ts`, `pipeline-result.ts`, `pipeline-run.ts`, and `pipeline-update.ts`.
 19. ✅ **[#292](https://github.com/ravidsrk/frontguard/issues/292) — Enforce coverage thresholds in the CLI Vitest config.**
     - Enforced in `packages/cli/vitest.config.ts`.
 
@@ -220,7 +221,7 @@ All actionable post-launch engineering work tracked under parent issue [#283](ht
 22. ✅ **[#295](https://github.com/ravidsrk/frontguard/issues/295) — Design S3-backed baseline storage only after the `cloud-api` gates.**
     - Architecture decision record ([`docs/decisions/295-s3-baseline-storage.md`](./decisions/295-s3-baseline-storage.md)) and content-addressed S3 baseline layout helper (`packages/cli/src/storage/s3-baseline-layout.ts`, `packages/cli/test/storage/s3-baseline-layout.test.ts`).
 23. ✅ **[#298](https://github.com/ravidsrk/frontguard/issues/298) — Surface aged ignore masks for a human to drop.**
-    - `frontguard ignores --older-than <days>` (`packages/cli/src/cli/ignores.ts`).
+    - `frontguard ignores --older-than <days>` (`packages/cli/src/cli/aged-ignores.ts`).
 24. ✅ **[#299](https://github.com/ravidsrk/frontguard/issues/299) — Add optional ARIA and non-image text snapshots that do not gate pixels.**
     - Optional `captureAriaSnapshot` and `textSnapshot` in `@frontguard/cli` and `@frontguard/playwright`.
 25. ✅ **[#308](https://github.com/ravidsrk/frontguard/issues/308) — Report horizontal viewport overflow without gating.**
@@ -230,7 +231,7 @@ All actionable post-launch engineering work tracked under parent issue [#283](ht
 27. ✅ **[#310](https://github.com/ravidsrk/frontguard/issues/310) — MCP server protocol compatibility (`2025-11-25` & `2026-07-28`) and MCP Registry packaging.**
     - Protocol negotiation (`2025-11-25` and `2026-07-28`), `server/discover` discovery handler, deterministic `tools/list`, `packages/mcp/server.json` (`io.github.ravidsrk/frontguard`), `scripts/sync-version.ts` synchronization, and `.github/workflows/release.yml` registry publication (`packages/mcp/test/protocol-compatibility.test.ts`).
 28. ✅ **[#296](https://github.com/ravidsrk/frontguard/issues/296) — Add CLI OpenTelemetry without deploying the `cloud-api` exporter.**
-    - Opt-in CLI OTel trace export (`packages/cli/src/core/telemetry-otel.ts`).
+    - Opt-in CLI OTel trace export (`packages/cli/src/utils/otel.ts`).
 29. ✅ **[#297](https://github.com/ravidsrk/frontguard/issues/297) — Audit `apps/web` accessibility separately from the CLI `axe-core` plugin.**
     - Automated `apps/web` accessibility test suite (`apps/web/src/test/a11y.test.tsx`).
 
@@ -260,7 +261,7 @@ All actionable post-launch engineering work tracked under parent issue [#283](ht
 - **Origin limits on MCP-triggered renders** (the MCP server launches no browser) **and a "fail closed on zero comparisons" issue** (the CLI and Action already exit with an error when nothing was compared).
 - **Git LFS, or sharding as a headline feature.** No in-window demand: sharding requests total 3 👍.
 - **Re-filing already-shipped local capabilities.** These already ship: SSIM / chroma-SSIM / CW-SSIM (`ssimFallback`), Storybook `/index.json` discovery, CSS and coordinate ignore masks, the `@axe-core/playwright` plugin, anti-flake controls (`freezeTime`, `seedRandom`, `blockUrls`, `waitForStability`), Firefox and WebKit capture, `smartFilter` changed-file scoping, local MCP `report.json` inspection, experimental judge mode, the external validation harness, and the 4-mode HTML diff report.
-- **Stale god-file refactors (`apps/web/src/routes/index.tsx`, `html.ts`, `docs-content.ts`).** `apps/web/src/routes/index.tsx` is 91 lines. Only `packages/cli/src/core/pipeline.ts` (1,422 lines) is tracked for modularization ([#291](https://github.com/ravidsrk/frontguard/issues/291)).
+- **Stale god-file refactors (`apps/web/src/routes/index.tsx`, `html.ts`, `docs-content.ts`).** `apps/web/src/routes/index.tsx` is concise, and `packages/cli/src/core/pipeline.ts` was modularized under [#291](https://github.com/ravidsrk/frontguard/issues/291).
 - **Premature cloud deployment, live billing, or marketplace submissions.** Deploying `packages/cloud-api`, turning on Stripe billing, or submitting GitHub App / Slack / Vercel / Netlify marketplace listings stays off the near-term backlog until [#293](https://github.com/ravidsrk/frontguard/issues/293) is closed.
 - **Native mobile app screenshots (iOS Simulator / Android Emulator), a Puppeteer abstraction, browser extensions, or video-replay diffing.** These are different rendering pipelines and audiences, and they dilute focus from deterministic Playwright-based web visual regression testing.
 

@@ -27,7 +27,7 @@ import { runDoctor } from './doctor.js';
 import { loadPruneBaselines } from './load-prune.js';
 import { collectAgedIgnores, formatAgedIgnores } from './aged-ignores.js';
 import { runInit } from './init.js';
-import { GUIDE_TOPICS, getGuideTopic, formatGuideIndex } from './guide.js';
+import { loadGuide } from './load-guide.js';
 import { maybeRunInDocker } from './run.js';
 import { comparisonExitCode, runExitCode } from './exit-code.js';
 import { baselineWriteBlockReason } from './baseline-confirm.js';
@@ -119,10 +119,15 @@ export async function buildConfig(
   }
 
   if (opts.viewports && typeof opts.viewports === 'string') {
-    config.viewports = opts.viewports
+    const rawViewports = opts.viewports
       .split(',')
-      .map((v: string) => parseInt(v.trim(), 10))
-      .filter((v: number) => !isNaN(v) && v > 0);
+      .map((v: string) => v.trim())
+      .filter(Boolean);
+    const parsedViewports = rawViewports.map((v: string) => (/^\d+$/.test(v) ? Number(v) : NaN));
+    if (parsedViewports.length === 0 || parsedViewports.some((v: number) => !Number.isInteger(v) || v <= 0)) {
+      throw new Error(`Invalid --viewports value "${opts.viewports}": expected comma-separated positive integers`);
+    }
+    config.viewports = parsedViewports;
   }
 
   if (opts.browsers && typeof opts.browsers === 'string') {
@@ -151,8 +156,11 @@ export async function buildConfig(
     config.verifyFixes = true;
   }
 
-  if (opts.fixSandbox && typeof opts.fixSandbox === 'string') {
-    config.fixSandbox = opts.fixSandbox === 'daytona' ? 'daytona' : 'local';
+  if (opts.fixSandbox !== undefined) {
+    if (opts.fixSandbox !== 'local' && opts.fixSandbox !== 'daytona') {
+      throw new Error(`Invalid --fix-sandbox value "${String(opts.fixSandbox)}": expected "local" or "daytona"`);
+    }
+    config.fixSandbox = opts.fixSandbox;
   }
 
   if (opts.redactSensitive === true) {
@@ -163,7 +171,10 @@ export async function buildConfig(
     config.waitForStability = config.waitForStability ?? true;
   }
 
-  if (opts.colorScheme === 'light' || opts.colorScheme === 'dark') {
+  if (opts.colorScheme !== undefined) {
+    if (opts.colorScheme !== 'light' && opts.colorScheme !== 'dark') {
+      throw new Error(`Invalid --color-scheme value "${String(opts.colorScheme)}": expected "light" or "dark"`);
+    }
     config.colorScheme = opts.colorScheme;
   }
 
@@ -346,7 +357,7 @@ export async function main(argv?: string[]): Promise<number> {
     )
     .option('--generate-fixes', 'Generate AI-powered CSS fixes for regressions (requires AI)')
     .option('--verify-fixes', 'Verify generated fixes in a sandbox (implies --generate-fixes)')
-    .option('--fix-sandbox <kind>', 'Sandbox for fix verification: local or daytona', 'local')
+    .option('--fix-sandbox <kind>', 'Sandbox for fix verification: local or daytona')
     .option('--mode <mode>', 'Run mode: compare (baseline diff) or judge (AI design eval, beta)', 'compare')
     .option('--experimental', 'Enable experimental features (required for --mode judge)')
     .option('--redact-sensitive', 'Mask password/credit-card/sensitive inputs before screenshot capture')
@@ -564,7 +575,11 @@ export async function main(argv?: string[]): Promise<number> {
     .option('--mode <mode>', 'Run mode. judge cannot be combined with a baseline write.')
     .option('-u, --url <url>', 'Base URL to test')
     .option('-r, --routes <routes>', 'Comma-separated routes')
+    .option('-v, --viewports <vp>', 'Comma-separated viewport widths')
+    .option('-b, --browsers <br>', 'Comma-separated browsers')
     .option('-c, --config <path>', 'Config file path')
+    .option('--all-routes', 'Render every discovered route')
+    .option('--docker', 'Run inside the repository-source renderer image')
     .option('--redact-sensitive', 'Mask password/credit-card/sensitive inputs before screenshot capture')
     .option('--wait-for-stability', 'Wait for consecutive frames to converge before screenshot capture')
     .option('--color-scheme <scheme>', 'Emulate light or dark. Same baseline file; warns if the stored scheme differs')
@@ -713,7 +728,7 @@ export async function main(argv?: string[]): Promise<number> {
     .description('Monitor live production URLs for visual regressions')
     .option('-u, --url <urls>', 'Comma-separated URLs to monitor (overrides config)')
     .option('-c, --config <path>', 'Config file path')
-    .option('-t, --threshold <ratio>', 'Alert threshold ratio from 0 to 1 (0.05 = 5%)', '0.05')
+    .option('-t, --threshold <ratio>', 'Alert threshold ratio from 0 to 1 (default: 0.05)')
     .option('--webhook <url>', 'Webhook URL for alerts (Slack, Discord, etc.)')
     .option('--history-dir <dir>', 'Directory to store run history', '.frontguard/monitor-history')
     .option('--interval <minutes>', 'Run repeatedly every N minutes (daemon mode)')
@@ -748,17 +763,18 @@ export async function main(argv?: string[]): Promise<number> {
           ? opts.url.split(',').map((u: string) => u.trim()).filter(Boolean)
           : undefined;
 
-        const parsedThreshold = parseThresholdRatio(opts.threshold as string);
-        const alertThreshold = parsedThreshold.ratio;
-        if (parsedThreshold.legacyPercentage) {
+        const parsedThreshold =
+          typeof opts.threshold === 'string' ? parseThresholdRatio(opts.threshold) : undefined;
+        if (parsedThreshold?.legacyPercentage) {
           logger.warn(
-            `Threshold percentage syntax (${opts.threshold}) is deprecated; use the ratio ${alertThreshold}.`,
+            `Threshold percentage syntax (${opts.threshold}) is deprecated; use the ratio ${parsedThreshold.ratio}.`,
           );
         }
 
         const runOnce = async (): Promise<number> => {
           const config = await buildConfig({ ...opts, url: urls?.[0] ?? opts.url });
           telemetryConfig = config.telemetry;
+          const alertThreshold = parsedThreshold ? parsedThreshold.ratio : (opts.config ? config.threshold : 0.05);
           const monitorUrls = urls ?? resolveMonitorUrls(config.routes, config.baseUrl);
 
           const monitorPlugin = createMonitorPlugin({
@@ -1002,6 +1018,7 @@ export async function main(argv?: string[]): Promise<number> {
     .option('--json', 'Output structured JSON for automated coding agents')
     .action(async (topic?: string, opts?: { json?: boolean }) => {
       try {
+        const { GUIDE_TOPICS, getGuideTopic, formatGuideIndex } = await loadGuide();
         if (!topic) {
           if (opts?.json) {
             process.stdout.write(

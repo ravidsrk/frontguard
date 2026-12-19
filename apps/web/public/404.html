@@ -10,8 +10,8 @@
   <link rel="icon" type="image/x-icon" href="/favicon.ico" />
   <style>
     /* Brand-matched 404: warm near-black canvas, single amber accent,
-       Space Grotesk + JetBrains Mono, sharp corners (radius 0). Mirrors the
-       design tokens in src/index.css and the CSS shield from ui/Logo.tsx. */
+       Geist + JetBrains Mono, sharp corners (radius 0). Mirrors the
+       design tokens in src/styles/app.css and the shield in components/BrandMark.tsx. */
     :root {
       --canvas: #0d0c0b;
       --panel: #131210;
@@ -29,7 +29,7 @@
       margin: 0;
       background: var(--canvas);
       color: var(--ink-mid);
-      font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+      font-family: 'Geist', system-ui, -apple-system, sans-serif;
       line-height: 1.6;
       display: flex;
       align-items: center;
@@ -43,7 +43,7 @@
       text-align: center;
     }
     /* CSS shield mark (no SVG) — five-point polygon with a canvas-colored
-       center seam, matching ui/Logo.tsx. */
+       center seam, matching components/BrandMark.tsx. */
     .mark {
       position: relative;
       display: inline-block;
@@ -71,7 +71,7 @@
       margin: 0 0 0.75rem;
     }
     h1 {
-      font-family: 'Space Grotesk', system-ui, sans-serif;
+      font-family: 'Geist', system-ui, sans-serif;
       color: var(--ink-hi);
       font-size: clamp(1.75rem, 6vw, 2.5rem);
       font-weight: 700;

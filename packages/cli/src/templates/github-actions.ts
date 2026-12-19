@@ -166,7 +166,11 @@ ${packageManagerSetup}
           fi
 
           WORKSPACE_ROOT=$(node -e 'const fs=require("node:fs"),p=require("node:path");console.log(fs.realpathSync(p.resolve(process.argv[1])))' "$GITHUB_WORKSPACE")
-          REPORT_ROOT=$(node -e 'const fs=require("node:fs"),p=require("node:path");console.log(fs.realpathSync(p.resolve(process.argv[1])))' "$REPORT_PATH")
+          if [ -e "$REPORT_PATH" ]; then
+            REPORT_ROOT=$(node -e 'const fs=require("node:fs"),p=require("node:path");console.log(fs.realpathSync(p.resolve(process.argv[1])))' "$REPORT_PATH")
+          else
+            REPORT_ROOT=$(node -e 'const fs=require("node:fs"),p=require("node:path");let cur=p.resolve(process.argv[1]);const tail=[];while(!fs.existsSync(cur)){const parent=p.dirname(cur);if(parent===cur)break;tail.unshift(p.basename(cur));cur=parent;}console.log(p.join(fs.realpathSync(cur),...tail))' "$REPORT_PATH")
+          fi
           case "$REPORT_ROOT" in
             "$WORKSPACE_ROOT"|"$WORKSPACE_ROOT"/*) ;;
             *)
@@ -188,6 +192,7 @@ ${packageManagerSetup}
           # Optional — enable AI classification by adding these secrets:
           # FRONTGUARD_OPENAI_KEY: \${{ secrets.FRONTGUARD_OPENAI_KEY }}
           # FRONTGUARD_ANTHROPIC_KEY: \${{ secrets.FRONTGUARD_ANTHROPIC_KEY }}
+          # FRONTGUARD_GEMINI_KEY: \${{ secrets.FRONTGUARD_GEMINI_KEY }}
 
       - name: Upload Frontguard report
         # GitHub.com rejects any v3 reference (A-13). Skip upload on GHES (no v4+ backend).

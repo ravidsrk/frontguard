@@ -261,27 +261,41 @@ describe('dispatchAlertsWithState (dedup + snooze)', () => {
   const mon: Monitor = {
     id: 'm1', userId: 'u1', name: 'Prod', url: 'https://x.com',
     routes: ['/'], viewports: [1440], intervalMinutes: 60, alertThreshold: 0.05,
-    alerts: { slack: 'https://hook' }, enabled: true, createdAt: '2026-01-01T00:00:00Z',
+    alerts: { slack: 'https://hooks.slack.com/services/T000/B000/XXXX' }, enabled: true, createdAt: '2026-01-01T00:00:00Z',
   };
   const sample: MonitorAlert[] = [
     { url: 'https://x.com', route: '/', viewport: 1440, diffPercentage: 20, threshold: 0.05 },
   ];
   const okFetch = (async () => new Response('{}', { status: 200 })) as unknown as typeof fetch;
+  const failFetch = (async () => new Response('err', { status: 500 })) as unknown as typeof fetch;
+  const publicDns = { resolveHost: async () => ['54.230.1.1'] };
 
   it('sends the first time and records fingerprint', async () => {
     const store = new InMemoryStore();
     const now = new Date('2026-01-01T12:00:00Z');
-    const res = await dispatchAlertsWithState({}, store, mon, sample, now, okFetch);
+    const res = await dispatchAlertsWithState({}, store, mon, sample, now, okFetch, publicDns);
     expect(res.reason).toBe('sent');
+    expect(res.deliveries[0]?.ok).toBe(true);
     const state = await store.getAlertState('m1');
     expect(state?.lastFingerprint).toBe(alertFingerprint(sample));
+  });
+
+  it('does not suppress retries when all alert deliveries fail', async () => {
+    const store = new InMemoryStore();
+    const now = new Date('2026-01-01T12:00:00Z');
+    const first = await dispatchAlertsWithState({}, store, mon, sample, now, failFetch, publicDns);
+    expect(first.deliveries[0]?.ok).toBe(false);
+    expect(await store.getAlertState('m1')).toBeNull();
+    const retry = await dispatchAlertsWithState({}, store, mon, sample, now, okFetch, publicDns);
+    expect(retry.reason).toBe('sent');
+    expect(retry.deliveries[0]?.ok).toBe(true);
   });
 
   it('suppresses a duplicate identical regression set', async () => {
     const store = new InMemoryStore();
     const now = new Date('2026-01-01T12:00:00Z');
-    await dispatchAlertsWithState({}, store, mon, sample, now, okFetch);
-    const res = await dispatchAlertsWithState({}, store, mon, sample, now, okFetch);
+    await dispatchAlertsWithState({}, store, mon, sample, now, okFetch, publicDns);
+    const res = await dispatchAlertsWithState({}, store, mon, sample, now, okFetch, publicDns);
     expect(res.reason).toBe('duplicate');
     expect(res.deliveries).toEqual([]);
   });

@@ -20,7 +20,7 @@ function StatusPage() {
       summary="This page reports release readiness, not infrastructure uptime for a hosted service."
     >
       <h2>Open-source CLI</h2>
-      <p>Published npm packages are available for local use. Source version 0.2.3 is a release candidate and has not been published yet.</p>
+      <p>Published npm packages are available for local use. Source version 0.3.0 is a release candidate and has not been published yet.</p>
       <h2>GitHub Action</h2>
       <p>External consumer smoke is pending. There is no public copy-ready Action workflow until the pinned CLI is published, the mutable tag advances, and both positive and negative controls pass.</p>
       <h2>Docker renderer</h2>

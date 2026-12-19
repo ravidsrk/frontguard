@@ -97,7 +97,7 @@ export function decideCommand(cmd: SlackCommand): CommandDecision {
   if (!trimmed) return { kind: 'help' };
   const [sub, ...rest] = trimmed.split(/\s+/);
 
-  if (sub === 'status') {
+  if (sub?.toLowerCase() === 'status') {
     if (rest.length === 0) {
       return {
         kind: 'status_invalid',

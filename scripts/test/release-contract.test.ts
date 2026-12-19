@@ -23,7 +23,7 @@ const releaseWorkflow = readFileSync(
   'utf8',
 );
 const fixtureRoots: string[] = [];
-const version = '0.2.3';
+const version = '0.3.0';
 const sourceSha = '1234567890abcdef1234567890abcdef12345678';
 const packages = [
   ['packages/cli', '@frontguard/cli'],
@@ -94,8 +94,12 @@ function createFixture(prepared = false) {
     `#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$NPM_LOG"
-if [ "\${1:-}" = "pack" ]; then
+if [ "\${1:-}" = "--version" ]; then
+  printf '%s\n' "\${FAKE_NPM_VERSION:-11.6.0}"
+elif [ "\${1:-}" = "pack" ]; then
   printf '[{"filename":"fixture.tgz","files":[]}]\n'
+elif [ "\${1:-}" = "view" ]; then
+  exit 1
 fi
 `,
   );
@@ -171,7 +175,7 @@ describe('release script contract', () => {
     expect(npmCalls).toContain('run build --workspaces --if-present');
     expect(npmCalls.filter((call) => call === 'pack --dry-run --json')).toHaveLength(5);
     expect(npmCalls.join('\n')).not.toMatch(/(?:^|\s)(?:publish|view|access)(?:\s|$)/);
-    expect(output).toContain('Source 0.2.3 remains under [Unreleased]');
+    expect(output).toContain('Source 0.3.0 remains under [Unreleased]');
     expect(output).toContain('external publication was suppressed');
     expect(snapshotFiles(fixture.root)).toEqual(before);
     expect(existsSync(path.join(fixture.root, '.release-notes'))).toBe(false);
@@ -203,21 +207,21 @@ describe('release script contract', () => {
       env: {
         GITHUB_ACTIONS: 'true',
         GITHUB_EVENT_NAME: 'push',
-        GITHUB_REF: 'refs/tags/v0.2.4',
-        GITHUB_REF_NAME: 'v0.2.4',
+        GITHUB_REF: 'refs/tags/v0.3.1',
+        GITHUB_REF_NAME: 'v0.3.1',
         GITHUB_REF_TYPE: 'tag',
         RELEASE_APPROVED_SHA: sourceSha,
         RELEASE_IMMUTABLE: 'true',
       },
-      message: "must exactly match 'v0.2.3'",
+      message: "must exactly match 'v0.3.0'",
     },
     {
       name: 'unapproved commit',
       env: {
         GITHUB_ACTIONS: 'true',
         GITHUB_EVENT_NAME: 'push',
-        GITHUB_REF: 'refs/tags/v0.2.3',
-        GITHUB_REF_NAME: 'v0.2.3',
+        GITHUB_REF: 'refs/tags/v0.3.0',
+        GITHUB_REF_NAME: 'v0.3.0',
         GITHUB_REF_TYPE: 'tag',
         RELEASE_APPROVED_SHA: 'ffffffffffffffffffffffffffffffffffffffff',
         RELEASE_IMMUTABLE: 'true',
@@ -234,6 +238,76 @@ describe('release script contract', () => {
     expect(existsSync(fixture.npmLog) ? readFileSync(fixture.npmLog, 'utf8') : '').not.toContain(
       'publish',
     );
+  });
+
+  it('publishes via OIDC Trusted Publishing on npm >= 11.5.1 when NPM_TOKEN is unset', () => {
+    const fixture = createFixture(true);
+    write(
+      path.join(fixture.fakeBin, 'git'),
+      `#!/usr/bin/env bash
+set -euo pipefail
+if [ "\${1:-}" = "rev-parse" ]; then
+  printf '%s\n' '${sourceSha}'
+elif [ "\${1:-}" = "status" ]; then
+  exit 0
+fi
+`,
+    );
+    chmodSync(path.join(fixture.fakeBin, 'git'), 0o755);
+
+    const result = runRelease(fixture, ['--skip-build', '--only-npm'], {
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'oidc-token',
+      ACTIONS_ID_TOKEN_REQUEST_URL: 'https://token.actions.githubusercontent.com/oidc',
+      FAKE_NPM_VERSION: '11.6.0',
+      GITHUB_ACTIONS: 'true',
+      GITHUB_EVENT_NAME: 'push',
+      GITHUB_REF: 'refs/tags/v0.3.0',
+      GITHUB_REF_NAME: 'v0.3.0',
+      GITHUB_REF_TYPE: 'tag',
+      NPM_TOKEN: '',
+      RELEASE_APPROVED_SHA: sourceSha,
+      RELEASE_IMMUTABLE: 'true',
+    });
+    const output = `${result.stdout}${result.stderr}`;
+
+    expect(result.status, output).toBe(0);
+    expect(output).toContain('Using GitHub Actions OIDC Trusted Publishing');
+    const npmCalls = readFileSync(fixture.npmLog, 'utf8').trim().split('\n');
+    expect(npmCalls.filter((call) => call.startsWith('publish '))).toHaveLength(5);
+  });
+
+  it('rejects OIDC publication when npm is older than 11.5.1 and NPM_TOKEN is unset', () => {
+    const fixture = createFixture(true);
+    write(
+      path.join(fixture.fakeBin, 'git'),
+      `#!/usr/bin/env bash
+set -euo pipefail
+if [ "\${1:-}" = "rev-parse" ]; then
+  printf '%s\n' '${sourceSha}'
+elif [ "\${1:-}" = "status" ]; then
+  exit 0
+fi
+`,
+    );
+    chmodSync(path.join(fixture.fakeBin, 'git'), 0o755);
+
+    const result = runRelease(fixture, ['--skip-build', '--only-npm'], {
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'oidc-token',
+      ACTIONS_ID_TOKEN_REQUEST_URL: 'https://token.actions.githubusercontent.com/oidc',
+      FAKE_NPM_VERSION: '10.9.2',
+      GITHUB_ACTIONS: 'true',
+      GITHUB_EVENT_NAME: 'push',
+      GITHUB_REF: 'refs/tags/v0.3.0',
+      GITHUB_REF_NAME: 'v0.3.0',
+      GITHUB_REF_TYPE: 'tag',
+      NPM_TOKEN: '',
+      RELEASE_APPROVED_SHA: sourceSha,
+      RELEASE_IMMUTABLE: 'true',
+    });
+    const output = `${result.stdout}${result.stderr}`;
+
+    expect(result.status).not.toBe(0);
+    expect(output).toContain('npm >= 11.5.1');
   });
 });
 
@@ -275,12 +349,18 @@ describe('release workflow contract', () => {
     expect(releaseJob).toContain('releaseStatus == "prepared"');
   });
 
-  it('marks current 0.2.3 source as prepared in CHANGELOG.md with all published packages', () => {
+  it('runs publish-npm on Node 24 for npm OIDC Trusted Publishing', () => {
+    const publishJob = workflowJob('publish-npm');
+    expect(publishJob).toContain('node-version: 24');
+    expect(publishJob).toContain('id-token: write');
+  });
+
+  it('marks current 0.3.0 source as prepared in CHANGELOG.md with all published packages', () => {
     const currentVersion = readFileSync(path.join(repoRoot, 'VERSION'), 'utf8').trim();
     const changelog = readFileSync(path.join(repoRoot, 'CHANGELOG.md'), 'utf8');
-    expect(currentVersion).toBe('0.2.3');
+    expect(currentVersion).toBe('0.3.0');
     expect(changelog).toContain('## [Unreleased]');
-    expect(changelog).toMatch(/^## \[0\.2\.3\] - \d{4}-\d{2}-\d{2}$/m);
+    expect(changelog).toMatch(/^## \[0\.3\.0\] - \d{4}-\d{2}-\d{2}$/m);
     for (const [, name] of packages) {
       expect(changelog).toContain(`- \`${name}@${currentVersion}\``);
     }

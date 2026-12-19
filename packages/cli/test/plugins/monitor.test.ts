@@ -154,12 +154,12 @@ describe('createMonitorPlugin', () => {
     expect(routes[0]).toEqual({
       path: 'https://example.com',
       label: 'https://example.com',
-      discoveredVia: 'config',
+      discoveredVia: 'monitor',
     });
     expect(routes[1]).toEqual({
       path: 'https://staging.example.com/pricing',
       label: 'https://staging.example.com/pricing',
-      discoveredVia: 'config',
+      discoveredVia: 'monitor',
     });
   });
 

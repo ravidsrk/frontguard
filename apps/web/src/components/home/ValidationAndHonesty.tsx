@@ -140,7 +140,7 @@ export function ValidationAndHonesty() {
                 className="fg-link"
                 style={s("color: var(--text-primary); text-decoration: none;")}
               >
-                Published results JSON →
+                Published results report →
               </a>
               <a
                 href={VALIDATION_METHODOLOGY_URL}
@@ -149,7 +149,7 @@ export function ValidationAndHonesty() {
                 className="fg-link"
                 style={s("color: var(--text-secondary); text-decoration: none;")}
               >
-                Reproduction script (validate-v020.mjs) →
+                Validation harness (validation/README.md) →
               </a>
             </div>
           </div>

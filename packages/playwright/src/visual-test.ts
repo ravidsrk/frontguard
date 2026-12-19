@@ -145,6 +145,25 @@ export async function visualTest(
     const clock = (page as { clock?: { setFixedTime?: (t: number) => Promise<void> } }).clock;
     if (clock?.setFixedTime) {
       await clock.setFixedTime(frozenTs).catch(() => {});
+      await page
+        .evaluate((fixedTs: number) => {
+          const OrigDate = window.Date;
+          const FrozenDate = class extends OrigDate {
+            constructor(...args: unknown[]) {
+              if (args.length === 0) {
+                super(fixedTs);
+              } else {
+                // @ts-expect-error spread into Date constructor
+                super(...args);
+              }
+            }
+            static now() {
+              return fixedTs;
+            }
+          };
+          window.Date = FrozenDate as DateConstructor;
+        }, frozenTs)
+        .catch(() => {});
     } else {
       await page.addInitScript(`{
         const __ts = ${frozenTs};
@@ -157,25 +176,6 @@ export async function visualTest(
       }`);
       await page.reload();
     }
-    await page
-      .evaluate((fixedTs: number) => {
-        const OrigDate = window.Date;
-        const FrozenDate = class extends OrigDate {
-          constructor(...args: unknown[]) {
-            if (args.length === 0) {
-              super(fixedTs);
-            } else {
-              // @ts-expect-error spread into Date constructor
-              super(...args);
-            }
-          }
-          static now() {
-            return fixedTs;
-          }
-        };
-        window.Date = FrozenDate as DateConstructor;
-      }, frozenTs)
-      .catch(() => {});
   }
 
   // Seed Math.random with deterministic Mulberry32 PRNG if requested.
@@ -354,12 +354,13 @@ export async function visualTest(
       const intervalMs = Math.max(0, stableCfg.intervalMs ?? 80);
       let prev = await takeCapture();
       settled = false;
+      const stableTolerance = Math.min(opts.threshold, 0.0005);
       for (let attempt = 1; attempt < maxAttempts; attempt++) {
         if (intervalMs > 0) {
           await new Promise((r) => setTimeout(r, intervalMs));
         }
         const next = await takeCapture();
-        if (prev.equals(next) || compareImages(prev, next, opts.threshold).passed) {
+        if (prev.equals(next) || compareImages(prev, next, stableTolerance).passed) {
           prev = next;
           settled = true;
           break;

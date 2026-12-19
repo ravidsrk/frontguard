@@ -331,11 +331,11 @@ export const CHECKLIST_FEATURES = [
   },
   {
     title: "Pre-capture actions",
-    desc: "Run click, hover, fill, scroll, and waitForSelector steps per route before taking the screenshot.",
+    desc: "Run click, hover, fill, press, wait, and waitForSelector steps per route before taking the screenshot.",
   },
   {
     title: "PII & input redaction",
-    desc: "Masks password, email, and [data-sensitive] elements and scrubs [REDACTED] in DOM snapshots.",
+    desc: "Masks password, credit-card (cc-*), one-time-code, and [data-frontguard-redact] / [data-sensitive] elements and scrubs [REDACTED] in DOM snapshots.",
   },
   {
     title: "Parallel render pool",
@@ -443,6 +443,11 @@ export const PLUGINS = [
     name: "Monitor",
     tag: "HISTORY",
     desc: "Production visual monitoring & alerting.",
+  },
+  {
+    name: "Text Snapshots",
+    tag: "ARIA / TEXT",
+    desc: "Optional ARIA, JSON, and Markdown diffs beside PNGs.",
   },
 ] as const;
 

@@ -23,6 +23,7 @@ import type { Store } from './db/store.js';
 import { currentMonth } from './db/store.js';
 import { can } from './db/teams.js';
 import { NO_COMPARISON_ERROR, processRun, type ProcessorEnv } from './processor.js';
+import { approvalsToReviewEvents, evaluateMultiUserReviews } from './review-policy.js';
 import { dispatchAlertsWithState, type MonitorAlert, type AlertEnv } from './alerts/index.js';
 import { getPlan, hasFeature } from './billing/plans.js';
 import { plannedScreenshotCount } from './limits.js';
@@ -192,7 +193,8 @@ async function resolveMonitorBaseline(
     const runIds = [...new Set(refs.map((r) => runIdFromR2Key(r.r2Key)).filter((id): id is string => id != null))];
     for (const runId of runIds) {
       const approvals = await store.listApprovals(runId);
-      if (approvals[0]?.status === 'approved') {
+      const tally = evaluateMultiUserReviews(approvalsToReviewEvents(approvals));
+      if (tally.approved) {
         const restore = baselineRestoreFromRefs(refs, bucket);
         if (restore) return restore;
       }
@@ -367,26 +369,29 @@ export async function runMonitor(
     leasedUntil: undefined,
   });
 
-  // Meter runs, screenshots, and monotonic sandbox minutes against the owning pool.
-  const month = currentMonth(now);
-  const screenshotCount = plannedScreenshotCount(monitor.routes, monitor.viewports, ['chromium']);
-  const sandboxMinutes = totalDurationMs > 0 ? Math.max(1, Math.ceil(totalDurationMs / 60_000)) : 0;
-  let meterTeamId: string | undefined;
-  if (access.teamId) {
-    const team = await store.getTeam(access.teamId);
-    if (team && getPlan(team.plan).id !== 'free') {
-      meterTeamId = team.id;
+  // Meter runs, screenshots, and monotonic sandbox minutes against the owning pool
+  // unless the user's account has been closed for erasure.
+  if (!(await store.accountWritesClosed(monitor.userId))) {
+    const month = currentMonth(now);
+    const screenshotCount = plannedScreenshotCount(monitor.routes, monitor.viewports, ['chromium']);
+    const sandboxMinutes = totalDurationMs > 0 ? Math.max(1, Math.ceil(totalDurationMs / 60_000)) : 0;
+    let meterTeamId: string | undefined;
+    if (access.teamId) {
+      const team = await store.getTeam(access.teamId);
+      if (team && getPlan(team.plan).id !== 'free') {
+        meterTeamId = team.id;
+      }
     }
-  }
-  if (meterTeamId) {
-    await store.incrementTeamUsage(meterTeamId, month, 1, screenshotCount);
-    if (sandboxMinutes > 0) {
-      await store.addTeamSandboxMinutes(meterTeamId, month, sandboxMinutes);
-    }
-  } else {
-    await store.incrementUsage(monitor.userId, month, 1, screenshotCount);
-    if (sandboxMinutes > 0) {
-      await store.addSandboxMinutes(monitor.userId, month, sandboxMinutes);
+    if (meterTeamId) {
+      await store.incrementTeamUsage(meterTeamId, month, 1, screenshotCount);
+      if (sandboxMinutes > 0) {
+        await store.addTeamSandboxMinutes(meterTeamId, month, sandboxMinutes);
+      }
+    } else {
+      await store.incrementUsage(monitor.userId, month, 1, screenshotCount);
+      if (sandboxMinutes > 0) {
+        await store.addSandboxMinutes(monitor.userId, month, sandboxMinutes);
+      }
     }
   }
 
