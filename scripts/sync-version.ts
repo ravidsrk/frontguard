@@ -132,6 +132,28 @@ const FILE_EDITS: Array<{ file: string; edits: RequiredEdit[] }> = [
     ],
   },
   {
+    file: "apps/web/public/openapi.json",
+    edits: [
+      {
+        find: /("version":\s*")[^"]+("\s*,)/g,
+        replace: `$1${version}$2`,
+        label: "OpenAPI contract version",
+        expected: 1,
+      },
+    ],
+  },
+  {
+    file: "apps/web/src/components/Nav.tsx",
+    edits: [
+      {
+        find: /\bv\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\b/g,
+        replace: `v${version}`,
+        label: "web nav version badge",
+        expected: 1,
+      },
+    ],
+  },
+  {
     file: "apps/web/src/lib/docs-content.ts",
     edits: [
       {

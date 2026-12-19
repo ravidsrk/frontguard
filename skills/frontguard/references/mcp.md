@@ -5,7 +5,7 @@
 ## Operating Modes
 
 1. **Local Report Mode (Zero Cloud Account Required)**:
-   - Set `FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json`, or run in a directory containing `./frontguard-report/report.json` with `FRONTGUARD_API_KEY` unset.
+   - Explicitly set `FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json` (the server never auto-loads reports when unset).
    - The report is one run. Its id is `run_local` unless the report sets `id`, and `pr_id: "latest"` always reads it.
 2. **Cloud API Mode**:
    - Set `FRONTGUARD_API_URL` (required; there is no hosted default) and `FRONTGUARD_API_KEY=fg_...`.
@@ -37,7 +37,7 @@
 | `recent_runs` | optional `repo`, `branch`, `limit` (default 10, max 50) | Newest-first run summaries with `runId` and `regressionsCount` |
 | `list_horizontal_overflow` | optional `run_id` (newest run when omitted), `flagged_only` (default true), `limit`, `cursor` | Visible unclipped boxes past the right edge, largest `overflowPx` first. It does not change the pixel result |
 | `promote_baseline` | `run_id`, `confirm_reviewed: true`; optional `routes` | Not an agent step. Unregistered unless `FRONTGUARD_MCP_WRITES=1`. Records whole-run approval through the same endpoint as `accept_baseline` and promotes no screenshots. Local-report mode refuses it and does not write `frontguard-baselines`. `confirm_reviewed: true` is UX only, not a human review |
-| `accept_baseline` | `run_id`, `confirm_all_regressions_reviewed: true` | Not an agent step. Unregistered unless `FRONTGUARD_MCP_WRITES=1`. Records whole-run approval metadata; screenshot promotion is not implemented |
+| `accept_baseline` | `run_id`, `confirm_all_regressions_reviewed: true` | Not an agent step. Unregistered unless `FRONTGUARD_MCP_WRITES=1`. Records whole-run approval metadata in Cloud API mode; screenshot promotion is not implemented. Local-report mode refuses it |
 
 The two list tools page: pass `nextCursor` back as `cursor` until it is null. Every tool returns `structuredContent` and the same object as compact JSON text.
 

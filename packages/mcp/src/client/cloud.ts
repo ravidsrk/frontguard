@@ -810,7 +810,7 @@ export function createLocalReportClient(reportPath: string): CloudClient {
       return new Response(
         JSON.stringify({
           error:
-            'Local report mode is read-only and never modifies report files or baselines. Run `npx frontguard update-baselines --confirm-baselines` to update local baselines.',
+            'Local report mode is read-only and never modifies report files or baselines. Run `npx -p @frontguard/cli frontguard update-baselines --confirm-baselines` to update local baselines.',
         }),
         { status: 405 },
       );

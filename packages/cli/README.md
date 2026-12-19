@@ -92,6 +92,9 @@ Once `@frontguard/cli` is installed as a dependency, the `frontguard` bin is on 
 | `frontguard doctor`                  | Diagnose environment readiness (Node, Playwright, browsers, config, git)                |
 | `frontguard guide [topic] [--json]`  | Print offline reference guides (`setup`, `diffing`, `mcp`, `playwright`, `ci`)          |
 | `frontguard update-baselines --confirm-baselines` | Accept current screenshots as new baselines. Refuses, exit 2, without the flag. |
+| `frontguard review --confirm-baselines` | Accept failing, new, and missing shots one at a time (`--from` imports a CI report) |
+| `frontguard prune-baselines`         | Remove orphaned baselines on `frontguard-baselines` (`--dry-run` supported)             |
+| `frontguard ignores`                 | Audit configured ignore rules and flag stale entries past `--older-than <days>`          |
 | `frontguard monitor`                 | Monitor live production URLs for visual regressions                                     |
 | `frontguard accept-fix <id>`         | Mark a suggested fix as accepted (improves future suggestions)                          |
 | `frontguard reject-fix <id>`         | Mark a suggested fix as rejected (negative training signal)                             |
@@ -106,7 +109,7 @@ Once `@frontguard/cli` is installed as a dependency, the `frontguard` bin is on 
 - `--threshold <ratio>` — Changed-pixel ratio threshold (`0–1` scale; `0.01` = 1%)
 - `--wait-for-stability` — Wait for consecutive animation frames to converge before capturing
 - `--redact-sensitive` — Redact password, payment, and `[data-frontguard-redact]` inputs and scrub DOM snapshots before capture
-- `--color-scheme <scheme>` — Emulate `light` or `dark` `prefers-color-scheme`. This compares against the same baseline file as the default scheme until named capture modes exist, and warns when the stored scheme differs. The warning does not change the exit code.
+- `--color-scheme <scheme>` — Emulate `light` or `dark` `prefers-color-scheme`. Compares against the same baseline file as the default scheme unless named capture modes (`modes` in `frontguard.config.ts`) are configured, and warns when the stored scheme differs. The warning does not change the exit code.
 - `--freeze-time [timestamp]` — Freeze `Date.now()` / `new Date()` (boolean default, epoch ms, or ISO 8601 date string)
 - `--seed-random [seed]` — Seed `Math.random()` with a deterministic PRNG (`true` or numeric seed)
 - `--block-urls <patterns...>` — Abort matching third-party / analytics / ad request URLs during render
@@ -218,7 +221,7 @@ Histoire is read from `histoire.json` while its native visual testing is still u
 This block is sample output, not a measured run. `smartFilter` falls back to rendering all routes when it cannot prove a smaller set.
 
 ```
- frontguard v0.2.3
+ frontguard v0.3.0
 
  🔍 Discovering routes... found 47 routes
  📊 12/47 routes affected by changed files

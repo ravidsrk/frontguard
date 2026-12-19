@@ -6,10 +6,13 @@ pieces also live as standalone files under [`docs/launch/`](./launch/) for easy
 copy-paste.
 
 **Product one-liner:** Frontguard is a CLI-first, open-source visual regression
-testing tool. It uses AI vision (OpenAI/Anthropic, bring-your-own-key) to
-classify every diff as `regression`, `intentional`, or `content_update`, kills
-flake with multi-render consensus, and stores baselines on a git orphan branch
-so your `main` never bloats. MIT licensed and self-hostable.
+testing tool built on Playwright. Deterministic pixelmatch + localized 16×16
+window checks control pass/fail, deterministic anti-flake controls (clock
+freeze, PRNG seeding, request blocking, frame stability, optional multi-render
+consensus) tame rendering noise, optional BYOK AI vision (OpenAI, Anthropic,
+Gemini, or custom OpenAI-compatible endpoints) adds advisory diff explanations,
+and baselines live on a git orphan branch so your `main` never bloats. MIT
+licensed.
 
 **Key links**
 
@@ -35,7 +38,7 @@ Full draft: [`docs/launch/devto-article.md`](./launch/devto-article.md).
 
 ## 2. Show HN
 
-> Title: **Show HN: Frontguard – open-source visual regression testing that uses AI to kill false positives**
+> Title: **Show HN: Frontguard – open-source CLI visual regression testing with git orphan baselines and optional BYOK AI review**
 
 Full draft: [`docs/launch/show-hn.md`](./launch/show-hn.md).
 

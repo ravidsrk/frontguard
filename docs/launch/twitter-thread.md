@@ -1,7 +1,7 @@
 # X / Twitter Thread
 
 > 8 tweets. Hook → problem → solution (3 pillars) → demo → honesty → CTA.
-> Keep each under 280 chars. Attach a short demo GIF to tweet 6.
+> Keep each under 280 chars. Attach a real recorded clip before posting.
 
 ---
 
@@ -10,51 +10,50 @@
 Everyone adds visual regression tests. Then everyone mutes the channel they post
 to.
 
-The problem was never detecting changes. It's that ~40% of "failures" aren't real
-bugs.
+The problem was never detecting changed pixels. It's noisy renders and baseline
+PNG bloat on `main`.
 
-We built Frontguard to fix exactly that. 🧵
+We built Frontguard to fix that. 🧵
 
 ---
 
 **2/ (problem)**
 
-The failure mode you know: run goes red, you open the diff, and it's a 2px font
-shift. Or a date that changed. Or a lazy image. Or nothing visible at all.
+The failure mode you know: run goes red, you open the diff, and it's a ticking
+clock, a random chart, a third-party widget, or a mid-frame animation.
 
-Once red "usually means nothing," the tool is dead. Worse than no tests.
+Once red "usually means nothing," the tool is dead.
 
 ---
 
 **3/ (why existing tools don't cut it)**
 
-Percy → hits a $399/mo pricing cliff fast.
-Chromatic → great, but Storybook-locked.
-BackstopJS → unmaintained.
-Lost Pixel → archived.
+Percy → starts ~$199/mo, quote-walled overages.
+Chromatic → great, but Storybook-centered ($179/mo).
+BackstopJS → low activity.
+Lost Pixel → archived April 2026.
 
-Nothing open + maintained that treats false positives as THE problem. So we built
-it.
+We wanted a modern, MIT, CLI-first Playwright runner.
 
 ---
 
 **4/ (solution — pillar 1)**
 
-Frontguard classifies diffs with AI vision (OpenAI/Anthropic, bring-your-own-key).
+Deterministic `pixelmatch` + a 16×16 localized window guard stay the pass/fail
+gate — models never silently pass a regression.
 
-Every change is labeled: regression / intentional / content_update.
-
-You get "the button lost its background" — not "47 pixels changed."
+Optional BYOK AI vision (OpenAI / Anthropic / Gemini / Ollama) adds advisory
+plain-English context on failures.
 
 ---
 
 **5/ (solution — pillars 2 & 3)**
 
-🌀 Anti-flake: renders each page multiple times, only trusts diffs that repeat. Most
-flake is single-frame.
+🔒 Anti-flake: clock freeze, PRNG seed, request blocking, frame stability, plus
+opt-in multi-render consensus.
 
-🌿 Baselines live on a git orphan branch — versioned with your code, zero bloat on
-main.
+🌿 Baselines live on a git orphan branch — versioned with your code, zero bloat
+on `main`.
 
 CLI-first. Playwright-native.
 
@@ -62,33 +61,33 @@ CLI-first. Playwright-native.
 
 **6/ (demo)**
 
-It's one command:
+Capture reviewed baselines, then compare:
 
-  npx -p @frontguard/cli frontguard run --url http://localhost:3000
+  npx -p @frontguard/cli frontguard update-baselines --confirm-baselines
+  npx -p @frontguard/cli frontguard run
 
-…or 3 lines with @playwright via @frontguard/playwright.
+…or use `visualTest(page, 'home')` in `@frontguard/playwright`, plus
+`@frontguard/mcp` for coding agents.
 
-Demo 👇 (capture → diff → AI verdict in seconds)
-
-[attach demo gif]
+[attach recorded clip]
 
 ---
 
 **7/ (honesty)**
 
-Not magic: you depend on a model API and pay per judged diff (the anti-flake
-pre-filter keeps that small). The classifier can be wrong on edge cases, so you
-stay in the loop with approve/reject. We're publishing real false-positive numbers
-as we validate.
+Not magic: cross-OS font rendering still favors Linux/Docker baselines, and
+optional AI triage is advisory only. Humans stay in control of baseline writes
+with explicit confirmation (`--confirm-baselines` / `frontguard review`).
 
 ---
 
 **8/ (CTA)**
 
-Frontguard is MIT, self-hostable, npm-installable today.
+Frontguard is MIT, local-first, and on npm today (`@frontguard/cli`,
+`@frontguard/playwright`, `@frontguard/mcp`).
 
-If you've ever muted a visual-test channel, I want your eyes on this — especially
-where the classifier gets it wrong.
+If you've ever muted a visual-test channel, try it on a real repo and open an
+issue where it breaks.
 
 ⭐ Repo: github.com/ravidsrk/frontguard
 🌐 frontguard.dev

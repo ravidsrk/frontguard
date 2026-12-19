@@ -28,7 +28,7 @@ Frontguard is an open-source CLI with pre-release cloud components. The CLI is M
 - Configurable consensus — projects can opt into multiple captures per route; pixel comparison uses SSIM as a fallback
 - Optional AI classification — screenshot evidence, basic route metadata, and optional accessibility findings go directly to the configured OpenAI, Anthropic, or Gemini provider (or a custom OpenAI-compatible `baseUrl`)
 - Experimental fixes — CSS suggestions and sandbox verification are separate opt-ins; unverified suggestions remain labeled
-- Plugin architecture — nine lifecycle hooks; built-ins for accessibility (axe-core), Figma compare, perf budgets, monitor, third-party-script drift
+- Plugin architecture — nine lifecycle hooks; built-ins for accessibility (axe-core), Figma compare, perf budgets, monitor, third-party-script drift, and text snapshots
 - CI-ready — generated workflows preserve JSON and HTML artifacts; source PR reporting remains pending external release validation
 - Cloud source included — Cloudflare Workers + D1 + R2 implementation is in the repository; hosted onboarding is pre-release and the Docker renderer is repository-source-only
 
@@ -45,7 +45,7 @@ App terminal (leave running; use your project's command, such as the example bel
 npm run dev
 ```
 
-Frontguard terminal (uses the generated config; commands include `init`, `doctor`, `guide`, `update-baselines`, `run`, `monitor`, and `plugin`):
+Frontguard terminal (uses the generated config; commands include `init`, `doctor`, `guide`, `update-baselines`, `run`, `review`, `prune-baselines`, `ignores`, `monitor`, `accept-fix`, `reject-fix`, `export-patterns`, and `plugin`):
 
 ```bash
 npx -p @frontguard/cli frontguard doctor

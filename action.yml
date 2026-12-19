@@ -14,7 +14,7 @@
 # GENERATED BODY — do not edit the steps below. Edit `packages/cli/action.template.yml`
 # and run `node packages/cli/scripts/sync-root-action.mjs`.
 #
-# Sub-path consumers (`uses: ravidsrk/frontguard/packages/cli@0.2.3`) continue
+# Sub-path consumers (`uses: ravidsrk/frontguard/packages/cli@0.3.0`) continue
 # to resolve against `packages/cli/action.yml` — that file is intentionally
 # preserved.
 
@@ -79,13 +79,13 @@ runs:
     - name: Install Frontguard
       shell: bash
       env:
-        FRONTGUARD_CLI_VERSION: '0.2.3'
+        FRONTGUARD_CLI_VERSION: '0.3.0'
       run: npm install -g "@frontguard/cli@${FRONTGUARD_CLI_VERSION}"
 
     - name: Install Playwright browsers
       shell: bash
       env:
-        FRONTGUARD_CLI_VERSION: '0.2.3'
+        FRONTGUARD_CLI_VERSION: '0.3.0'
         IN_BROWSERS: ${{ inputs.browsers }}
       run: |
         set -euo pipefail
@@ -140,7 +140,8 @@ runs:
         write_github_output() {
           local key="$1"
           local value="$2"
-          local delim="ghadelim_$(openssl rand -hex 8)"
+          local delim
+          delim="ghadelim_$(openssl rand -hex 8)"
           {
             printf '%s<<%s\n' "$key" "$delim"
             printf '%s\n' "$value"
@@ -152,7 +153,10 @@ runs:
           write_github_output url "$IN_URL"
           echo "Preview URL: $IN_URL (from input)"
         elif [ -n "${VERCEL_URL:-}" ]; then
-          PREVIEW_URL="https://${VERCEL_URL}"
+          case "$VERCEL_URL" in
+            http://*|https://*) PREVIEW_URL="$VERCEL_URL" ;;
+            *) PREVIEW_URL="https://${VERCEL_URL}" ;;
+          esac
           write_github_output url "$PREVIEW_URL"
           echo "Preview URL: $PREVIEW_URL (Vercel)"
         elif [ -n "${VERCEL_PREVIEW_URL:-}" ]; then
@@ -168,7 +172,10 @@ runs:
           write_github_output url "$CF_PAGES_URL"
           echo "Preview URL: $CF_PAGES_URL (Cloudflare Pages)"
         elif [ -n "${RAILWAY_STATIC_URL:-}" ]; then
-          PREVIEW_URL="https://${RAILWAY_STATIC_URL}"
+          case "$RAILWAY_STATIC_URL" in
+            http://*|https://*) PREVIEW_URL="$RAILWAY_STATIC_URL" ;;
+            *) PREVIEW_URL="https://${RAILWAY_STATIC_URL}" ;;
+          esac
           write_github_output url "$PREVIEW_URL"
           echo "Preview URL: $PREVIEW_URL (Railway)"
         elif [ -n "${RENDER_EXTERNAL_URL:-}" ]; then
@@ -186,6 +193,10 @@ runs:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         FRONTGUARD_OPENAI_KEY: ${{ env.FRONTGUARD_OPENAI_KEY }}
         FRONTGUARD_ANTHROPIC_KEY: ${{ env.FRONTGUARD_ANTHROPIC_KEY }}
+        FRONTGUARD_GEMINI_KEY: ${{ env.FRONTGUARD_GEMINI_KEY }}
+        FRONTGUARD_OPENAI_BASE_URL: ${{ env.FRONTGUARD_OPENAI_BASE_URL }}
+        FRONTGUARD_ANTHROPIC_BASE_URL: ${{ env.FRONTGUARD_ANTHROPIC_BASE_URL }}
+        FRONTGUARD_GEMINI_BASE_URL: ${{ env.FRONTGUARD_GEMINI_BASE_URL }}
         IN_URL: ${{ steps.preview-url.outputs.url }}
         IN_ROUTES: ${{ inputs.routes }}
         IN_VIEWPORTS: ${{ inputs.viewports }}

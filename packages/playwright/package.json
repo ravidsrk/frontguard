@@ -1,14 +1,14 @@
 {
   "name": "@frontguard/playwright",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "AI-powered visual regression testing for Playwright. 3 lines to visual test any page.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     }
   },
   "files": [
@@ -33,11 +33,15 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/ravidsrk/frontguard"
+    "url": "git+https://github.com/ravidsrk/frontguard.git",
+    "directory": "packages/playwright"
   },
   "homepage": "https://frontguard.dev",
   "bugs": {
     "url": "https://github.com/ravidsrk/frontguard/issues"
+  },
+  "engines": {
+    "node": ">=22"
   },
   "peerDependencies": {
     "@playwright/test": ">=1.40.0"

@@ -4,7 +4,7 @@
 
 `FrontguardConfig.imageUpload` (`packages/cli/src/storage/image-upload.ts`) **already covers S3 and Cloudflare R2 uploads for PR comment thumbnails** (baseline, current, and diff preview PNGs linked from pull request comments).
 
-This design record (`#295`) covers **baseline bytes only** as an optional alternative to the `frontguard-baselines` git orphan branch when a repository's baseline corpus grows large enough that storing binary PNG history in git becomes undesirable, while `prune-baselines` (`#307`) covers git orphan branch size management in the meantime.
+This design record (`#295`) covers **baseline bytes only** as an optional alternative to the `frontguard-baselines` git orphan branch when a repository's baseline corpus grows large enough that storing binary PNG history in git becomes undesirable, while `prune-baselines` (`#290`) covers git orphan branch size management in the meantime.
 
 No S3 bucket, cloud credential, or production CLI flag is provisioned or enabled by default.
 
@@ -30,6 +30,6 @@ Baseline objects and pointers combine:
    - Reading a baseline fetches the PNG bytes addressed by `sha256` and hands the raw `Buffer` to `compareScreenshot` (`pixelmatch`). S3 storage never alters pixel comparison math or thresholds.
 2. **Who can promote**:
    - Only an explicit human-confirmed promotion (`actorKind: 'human'`, `confirmBaselines: true`, `axeBlocked !== true`) or a merge of a human-reviewed PR approval record (`#306`) can advance a branch pointer record.
-   - **Never store a model decision as a baseline record**: AI classifications (`intentional`, `content_update`) and judge-mode verdicts (`#291`) are rejected at the storage boundary and can never write or advance a baseline pointer.
+   - **Never store a model decision as a baseline record**: AI classifications (`intentional`, `content_update`) and judge-mode verdicts (`#286`) are rejected at the storage boundary and can never write or advance a baseline pointer.
 3. **Zero live credentials / flags**:
    - Tested strictly against an in-memory object store in unit tests; no bucket, credential, or production config flag is added.

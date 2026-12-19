@@ -178,7 +178,7 @@ export function isAllowedPreviewUrl(
   if (!previewUrl) return false;
   try {
     const url = new URL(previewUrl);
-    if (url.protocol !== 'https:') return false;
+    if (url.protocol !== 'https:' || url.username || url.password) return false;
     const host = url.hostname.toLowerCase();
     if (isPrivateOrLoopbackHost(host)) return false;
     if (host === 'vercel.app' || host.endsWith('.vercel.app')) return true;
@@ -223,7 +223,7 @@ export function decideFromWebhook(payload: VercelWebhookPayload): WebhookDecisio
   return {
     trigger: true,
     reason: 'Preview deployment succeeded',
-    previewUrl: dep.url.startsWith('http') ? dep.url : `https://${dep.url}`,
+    previewUrl: /^https?:\/\//i.test(dep.url) ? dep.url : `https://${dep.url}`,
     projectId: payload.payload.project?.id,
     teamId: teamId ?? undefined,
     configurationId: configurationId ?? undefined,

@@ -234,8 +234,8 @@ export function ComparisonAndPlugins() {
             not available
           </div>
           <div>
-            Based on public documentation and pricing as of March 2026 · Lost
-            Pixel archived February 2026
+            Based on public documentation and pricing as of June 2026 · Lost
+            Pixel archived April 2026
           </div>
         </div>
       </div>

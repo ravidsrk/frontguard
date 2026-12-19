@@ -1,22 +1,22 @@
 {
   "name": "@frontguard/mcp",
   "mcpName": "io.github.ravidsrk/frontguard",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "Model Context Protocol server for Frontguard — lets in-IDE agents (Claude Code, Cursor, Copilot) query visual regressions and suggested fixes.",
   "type": "module",
   "bin": {
-    "frontguard-mcp": "./dist/index.js"
+    "frontguard-mcp": "dist/index.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     },
     "./tools": {
-      "import": "./dist/tools/index.js",
-      "types": "./dist/tools/index.d.ts"
+      "types": "./dist/tools/index.d.ts",
+      "import": "./dist/tools/index.js"
     }
   },
   "scripts": {
@@ -51,7 +51,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/ravidsrk/frontguard",
+    "url": "git+https://github.com/ravidsrk/frontguard.git",
     "directory": "packages/mcp"
   },
   "homepage": "https://frontguard.dev",

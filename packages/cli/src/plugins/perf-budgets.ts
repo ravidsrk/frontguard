@@ -124,16 +124,30 @@ export const PERF_COLLECTION_SCRIPT = `
       var entries = performance.getEntriesByType('resource');
       var navEntries = performance.getEntriesByType('navigation');
       var nav = navEntries[0] || {};
-      
+      var lcpEntries = performance.getEntriesByType('largest-contentful-paint') || [];
+      var lcpVal = typeof window.__fg_lcp === 'number'
+        ? window.__fg_lcp
+        : (lcpEntries.length > 0 ? lcpEntries[lcpEntries.length - 1].startTime : undefined);
+      var clsEntries = performance.getEntriesByType('layout-shift') || [];
+      var clsVal = typeof window.__fg_cls === 'number'
+        ? window.__fg_cls
+        : (clsEntries.length > 0
+            ? clsEntries.reduce(function(s, e) { return s + (e.hadRecentInput ? 0 : (e.value || 0)); }, 0)
+            : undefined);
+
       var metrics = {
         resources: entries.length,
         pageWeight: entries.reduce(function(s, r) { return s + (r.transferSize || 0); }, 0),
-        ttfb: nav.responseStart ? nav.responseStart - nav.requestStart : 0,
-        domContentLoaded: nav.domContentLoadedEventEnd ? nav.domContentLoadedEventEnd - nav.navigationStart : 0,
+        ttfb: nav.responseStart ? Math.max(0, nav.responseStart - (nav.requestStart || 0)) : 0,
+        domContentLoaded: nav.domContentLoadedEventEnd
+          ? Math.max(0, nav.domContentLoadedEventEnd - (nav.startTime || 0))
+          : 0,
       };
-      
+      if (typeof lcpVal === 'number' && isFinite(lcpVal)) metrics.lcp = lcpVal;
+      if (typeof clsVal === 'number' && isFinite(clsVal)) metrics.cls = clsVal;
+
       window.__frontguard_perf = metrics;
-      
+
       var el = document.createElement('script');
       el.type = 'application/json';
       el.id = '__frontguard_perf_data';
@@ -214,19 +228,8 @@ export function checkBudgets(
   return violations;
 }
 
-/**
- * Format a metric value for display.
- */
-function _formatMetric(value: number | undefined, unit: string): string {
-  if (value === undefined) return '-';
-  if (unit === 'KB') return `${value.toFixed(0)}KB`;
-  if (unit === 'ms' || unit === 's') return `${(value / 1000).toFixed(1)}s`;
-  if (unit === 'reqs') return `${value}`;
-  return `${value.toFixed(2)}`;
-}
-
-function metricKey(rpath: string, viewport: number): string {
-  return `${rpath}@${viewport}`;
+function metricKey(rpath: string, viewport: number, mode?: string): string {
+  return mode ? `${rpath}@${viewport}@${mode}` : `${rpath}@${viewport}`;
 }
 
 /**
@@ -319,7 +322,7 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
       for (const shot of shots) {
         const metrics = shot.perfMetrics ?? extractMetricsFromSnapshot(shot.domSnapshot);
         if (metrics) {
-          const key = metricKey(shot.route.path, shot.viewport);
+          const key = metricKey(shot.route.path, shot.viewport, shot.mode ?? shot.route.mode);
           metricsMap.set(key, metrics);
         }
       }
@@ -334,8 +337,8 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
       hasBudgetFailures = false;
 
       for (const diff of diffs) {
-        const key = metricKey(diff.route.path, diff.viewport);
-        const metrics = metricsMap.get(key);
+        const key = metricKey(diff.route.path, diff.viewport, diff.mode ?? diff.route.mode);
+        const metrics = metricsMap.get(key) ?? metricsMap.get(metricKey(diff.route.path, diff.viewport));
 
         if (!metrics) continue;
 

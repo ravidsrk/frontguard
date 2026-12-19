@@ -1,5 +1,16 @@
 # create-frontguard-plugin
 
+## 0.3.0
+
+### Minor Changes
+
+- Raise minimum supported Node.js from 20 to 22 (`engines.node: ">=22"`).
+- Add `--help`/`-h`, `--version`/`-V`, and `--template <basic|lifecycle|reporter>` (`-t`) CLI flags.
+
+### Patch Changes
+
+- Include `LICENSE`, `repository`, `homepage`, `bugs`, `author`, `prepublishOnly`, and `publishConfig` (`access: "public"`, `provenance: true`).
+
 ## 0.2.2
 
 ### Patch Changes
