@@ -15,7 +15,7 @@ export default function RootLayout({
 
   return (
     <html lang="en">
-      <body className="bg-[#0d0c0b] bg-stone-950 text-stone-100 antialiased">
+      <body className="bg-[#0d0c0b] text-stone-100 antialiased">
         <nav className="border-b border-stone-800 px-6 py-4">
           <div className="mx-auto flex max-w-6xl items-center justify-between">
             <a href="/" className="text-xl font-bold text-amber-400">

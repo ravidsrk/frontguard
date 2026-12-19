@@ -83,6 +83,17 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
 
   log(`Testing ${decision.previewUrl} (${decision.reason})`);
 
+  const repo = parseGitHubRepo(ctx.REPOSITORY_URL);
+  const prNumber = decision.reviewId ? Number(decision.reviewId) : undefined;
+  const github = repo
+    ? {
+        owner: repo.owner,
+        repo: repo.repo,
+        ...(Number.isInteger(prNumber) && prNumber > 0 ? { prNumber } : {}),
+        ...(ctx.COMMIT_REF ? { commitSha: ctx.COMMIT_REF } : {}),
+      }
+    : undefined;
+
   let run;
   try {
     const triggered = await triggerRun({
@@ -91,6 +102,7 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
       previewUrl: decision.previewUrl,
       routes: inputs.routes,
       projectId: process.env.FRONTGUARD_PROJECT_ID || inputs.projectId,
+      ...(github ? { github } : {}),
     });
     log(`Run queued: ${triggered.id}`);
     run = await pollRun({ apiUrl, apiKey, runId: triggered.id });
@@ -107,14 +119,13 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
 
   // Best-effort PR comment.
   const githubToken = process.env.GITHUB_TOKEN || inputs.githubToken;
-  const repo = parseGitHubRepo(ctx.REPOSITORY_URL);
   if (githubToken && repo && decision.reviewId) {
     const ok = await postPrComment({
       token: githubToken,
       owner: repo.owner,
       repo: repo.repo,
       prNumber: decision.reviewId,
-      body: renderSummary(run, decision.previewUrl),
+      body: renderSummary(run, decision.previewUrl, apiUrl),
     });
     log(ok ? 'Posted results to PR.' : 'Could not post PR comment (non-blocking).');
   }

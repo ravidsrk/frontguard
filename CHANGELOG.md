@@ -7,38 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
+> Note: Tag `v0.2.3` created a GitHub Release without publishing to npm because npm authentication failed; `0.3.0` is the first npm release since `0.2.2` and supersedes `0.2.3`.
+
+### Breaking Changes
+
+- Raise minimum supported Node.js from 20 to 22 (`engines.node: ">=22"`) across all five published npm packages (`@frontguard/cli`, `@frontguard/playwright`, `@frontguard/mcp`, `create-frontguard-plugin`, `@frontguard/netlify-plugin`). Node.js 20 is EOL.
+- `@frontguard/mcp` structured output updates:
+  - `list_regressions` moves run fields (`runId`, `reportUrl`, `prNumber`, `repo`, `commitSha`) to the top level, adds `clusterCount` per row, adds pagination (`limit` default 25 / max 200, `cursor`, `total`, `count`, `nextCursor`), accepts `pr_id: "latest"`, and drops the ignored `branch` input.
+  - `list_horizontal_overflow` adds pagination (`limit`, `cursor`, `total`, `count`, `nextCursor`) and returns flagged rows only unless `flagged_only: false`, largest overflow first.
+  - `verify_css_patch` returns `staticCheck` (`pass` | `fail`), `rendered: false`, and `nextStep` instead of `recommendation`.
+  - `promote_baseline` returns `approvalRecorded: true`, `screenshotsPromoted: false`, and `reviewedRoutes` instead of `promoted` and `promotedRoutes`.
+
 ### Added
 
-- `ai.maxCalls` caps model calls per run (analysis, fix generation and judge mode). Calls past the cap are skipped and reported in the stage summary and the JSON report; a skip never changes a pixel result. `ai.maxOutputTokens` and `ai.timeoutMs` set the per-call output cap and HTTP timeout.
-- The JSON report has `aiUsage`: one record per model call (provider, model, input and output tokens, latency, attempts, outcome) plus totals and budget skips. When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, `frontguard.analyze` and `frontguard.fix` spans carry call, error, skip and token counts.
-- `FRONTGUARD_DEBUG_AI=1` writes each model request (images replaced by size and hash, keys redacted) and the raw response to `.frontguard-debug/ai/`.
-- `npm run eval:ai --workspace=packages/cli` scores a provider and model on synthetic and rendered cases with per-class precision and recall. `--fixes` re-renders generated patches against the baseline. `--mock` needs no key and runs on every PR. A weekly workflow runs the live eval for each provider whose key is configured.
+- `ai.maxCalls` caps model calls per run (analysis, fix generation, and judge mode). Calls past the cap are skipped and reported in the stage summary and JSON report; a skip never changes a pixel result. `ai.maxOutputTokens` and `ai.timeoutMs` set the per-call output cap and HTTP timeout.
+- The JSON report includes `aiUsage`: one record per model call (provider, model, input and output tokens, latency, attempts, outcome) plus totals and budget skips. When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, `frontguard.analyze` and `frontguard.fix` spans carry call, error, skip, and token counts.
+- `FRONTGUARD_DEBUG_AI=1` writes each model request (images replaced by size and hash, keys redacted) and raw response to `.frontguard-debug/ai/`.
+- `npm run eval:ai --workspace=packages/cli` scores a provider and model on synthetic and rendered cases with per-class precision and recall (`--fixes` re-renders patches; `--mock` runs without keys on every PR).
 - `@frontguard/playwright` returns `aiError` (`provider`, `model`, `kind`, `status`, `message`) when AI analysis was requested but failed, and logs one warning per error kind per run.
+- Named capture modes (`modes` in `frontguard.config.ts`) with `colorScheme`, `reducedMotion`, `forcedColors`, `contrast`, `locale`, and `timezoneId`, mode-keyed baselines (`baselines/<route>/<viewport>/<mode>/<browser>.png`), and full mode propagation across reports, uploads, accessibility audits, and aged-ignore reporting.
+- `frontguard update-baselines` now accepts `-v/--viewports`, `-b/--browsers`, `--all-routes`, and `--docker`.
+- `create-frontguard-plugin` now supports `--help`/`-h`, `--version`/`-V`, and `--template <basic|lifecycle|reporter>` (`-t`).
+- Performance budgets plugin now collects real LCP and CLS measurements via `PerformanceObserver` init scripts alongside TTFB, DOMContentLoaded, load time, transfer size, resource count, and DOM nodes.
+- Release workflow (`release.yml` + `scripts/release.sh`) supports GitHub Actions npm OIDC Trusted Publishing on Node 24 (`npm >= 11.5.1`) as well as `NPM_TOKEN` fallback with `0600` temp `.npmrc`.
 
 ### Changed
 
-- Default AI models are now `gpt-6-luna` (OpenAI), `claude-sonnet-5-5` (Anthropic) and `gemini-3.5-flash-lite` (Gemini), the vendors' listed replacements. Set `ai.model` to keep another model.
-- Requests to the providers' own APIs ask for schema-constrained JSON (OpenAI strict `response_format`, Anthropic `output_config.format`, Gemini `responseJsonSchema`). Custom `baseUrl` endpoints keep the prompt-only contract. OpenAI requests send `max_completion_tokens`; Gemini sends the key in the `x-goog-api-key` header.
-- Anthropic requests to Claude 5 Opus, Sonnet, Fable and Mythos models opt into server-side refusal fallback (`fallbacks: "default"`).
-- One transport now serves CLI analysis, fix generation, judge mode and the Playwright plugin. It retries only rate limits, server errors, timeouts and network failures, and its errors say what to change: an unavailable default model, a bad key, an answer cut off at the output cap, or a refusal.
-- `@frontguard/playwright` uses the CLI's prompt, schema, taxonomy (`regression` / `intentional` / `content_update`; severity `critical` / `warning` / `info`) and defaults, adds `confidence`, sends the pixel diff overlay, and crops screenshots to 5,000 px tall and 800 px wide before sending.
-- The fix prompt no longer says it receives a git diff. A `gitDiff` passed through the library API is fenced and capped. Judge mode fences the route path like analysis does.
-- Removed the unmaintained `validate-ai*.ts` scripts and their March 2026 results; `eval:ai` replaces them.
-- `@frontguard/mcp` list tools are bounded. `list_regressions` and `list_horizontal_overflow` take `limit` (default 25, max 200) and `cursor`, and return `total`, `count` (rows in this page) and `nextCursor`. A cursor from a different run, filter or report revision is refused. `list_regressions` sorts regression and error rows before changed rows, then by `diffPercentage`; `list_horizontal_overflow` returns flagged rows only unless `flagged_only` is false, largest overflow first.
-- `list_regressions` moves run fields (`runId`, `reportUrl`, `prNumber`, `repo`, `commitSha`) to the top level, adds `clusterCount` to each row, accepts `pr_id: "latest"` (the newest run, or the local report's run), and drops the ignored `branch` input.
-- `verify_css_patch` returns `staticCheck` (`pass` | `fail`), `rendered: false` and `nextStep` instead of `recommendation`, and says it renders nothing. `promote_baseline` returns `approvalRecorded: true`, `screenshotsPromoted: false` and `reviewedRoutes` instead of `promoted` and `promotedRoutes`.
-- MCP text blocks are compact JSON. Cloud-api errors drop HTML, cap the body at 300 characters, name the method and path, and add a hint for the status; local-report errors get a local hint.
+- Default AI models are now `gpt-6-luna` (OpenAI), `claude-sonnet-5-5` (Anthropic), and `gemini-3.5-flash-lite` (Gemini). Set `ai.model` to override.
+- Provider API requests use schema-constrained JSON (OpenAI strict `response_format`, Anthropic `output_config.format`, Gemini `responseJsonSchema`), `max_completion_tokens` for OpenAI, and `x-goog-api-key` header for Gemini; custom `baseUrl` endpoints retain the prompt-only contract.
+- Anthropic server-side refusal fallback (`fallbacks: "default"`) is opt-in via `ai.allowFallback: true` (default `false`).
+- Unified AI transport serves CLI analysis, fix generation, judge mode, and `@frontguard/playwright` with typed errors, selective retries, and screenshot cropping/downscaling (5,000 px tall / 800 px wide).
+- `@frontguard/playwright` adopts the CLI's prompt, schema, taxonomy (`regression` / `intentional` / `content_update`; severity `critical` / `warning` / `info`), `confidence`, and diff overlay.
+- Pin Playwright to `1.65.0` across `@frontguard/cli`, `@frontguard/playwright`, Dockerfiles, and GitHub Actions.
+- Update workspace dependencies (`@daytona/sdk` `0.242.0`, `hono` `4.13`, `better-sqlite3` `13.2`, `vite` `8.4`, `next` `16.4.6`, `wrangler` `4.176`) and overrides to clear all production and dev `npm audit` vulnerabilities (0 vulnerabilities).
+- Switch CI and action-smoke workflow jobs from stalled CodeBuild runners to `ubuntu-latest`, and update pinned `actions/checkout` (`v7.0.1`) and `actions/github-script` (`v9.0.0`).
+- MCP text blocks are compact JSON; Cloud API errors strip HTML, cap bodies at 300 chars, name method/path, and add status hints; local-report errors include local hints.
+- Extract `frontguard guide` into a lazy sibling chunk (`dist/cli/load-guide.js`) so the CLI entrypoint stays well below the 425 KB bundle budget.
+- Remove unmaintained `validate-ai*.ts` scripts in favor of `eval:ai`.
 
 ### Fixed
 
-- AI analysis with `provider: 'anthropic'` and no `model` failed on every run because the default model was retired on 2026-06-15.
-- `@frontguard/playwright` no longer drops AI failures silently.
-- The docs no longer say the model receives cropped Set-of-Mark evidence. It receives the downscaled baseline, current and diff screenshots plus the DOM selectors under each changed cluster.
-- The agent skill's MCP reference, `frontguard guide mcp`, `agents.md`, `llms.txt`, `llms-full.txt` and the MCP docs page listed tools and parameters the server does not have (`get_diff_details`, `accept_suggestion`, `run_visual_check`, `pr_or_run_id`). A contract test now checks every documented tool and example argument against the live server.
-- `get_suggested_fix` says fixes need an `ai` provider and `generateFixes: true`; `list_regressions` names the report's run id when nothing matches in local-report mode.
+- `@frontguard/cli`:
+  - Fix `frontguard monitor` end-to-end by allowing `discoveredVia: 'monitor'` URLs through SSRF-checked HTTP validation (keeping strict origin-bound SSRF guard for all other routes) and making polling loops abort cleanly without lingering timers.
+  - Fix `perf-budgets` `domContentLoaded` calculation (`nav.startTime || 0`), add mode-aware metric keys, and remove dead code.
+  - Fix `fingerprint.ts` to record and detect `ladle` and `histoire` capture runners alongside `storybook` and `playwright`.
+  - Fix `PluginManager.runHook('onError')` so boolean returns accumulate without corrupting the `Error` passed to subsequent plugins.
+  - Wire generated CSS fix candidates into SQLite `fix-patterns.db` (`recordCandidate` with `accepted = -1`, never overwriting human decisions) and attach `patternId` to `SuggestedFix`.
+  - Propagate capture `mode` across error diffs, JSON/HTML/console/GitHub PR reports, image uploads, accessibility dedup/context options, and aged-ignore inventory; remove duplicate projected-capture log line.
+  - Validate named capture modes (`modeNameSchema`), non-empty `viewports`/`browsers`, `--fix-sandbox`, `--color-scheme`, and `--viewports`; remove misleading default flag overrides on `--fix-sandbox` and `monitor --threshold`.
+  - Fix `frontguard doctor` so broken config imports (`Cannot find module`) report as critical failures instead of "no config file found".
+  - Harden `action-run.sh`, `action.template.yml`, `Dockerfile`, and `docker/Dockerfile` (`realpathSync` guard, `set -u` safety, `FRONTGUARD_GEMINI_KEY` + `*_BASE_URL` forwarding, scheme normalization on `VERCEL_URL`/`RAILWAY_STATIC_URL`, `--platform=linux/amd64` + `--omit=optional`).
+  - Fix AI analysis default Anthropic model retirement and fix prompt/judge fencing.
+- `@frontguard/playwright`:
+  - Prevent double-wrapping `FrozenDate` when `page.clock` is absent, tighten `waitForStable` frame-convergence tolerance, and stop dropping AI failures silently.
+- `@frontguard/mcp`:
+  - Add `verified?: boolean` to `cloudSuggestedFixOutputSchema`, fix `npx -p @frontguard/cli frontguard update-baselines --confirm-baselines` instructions, and align docs/schemas across all 8 tools.
+- `@frontguard/cloud-api` & OpenAPI:
+  - Enforce post-erasure `accountWritesClosed` guards across teams, invitations, projects, sandbox minutes, and scheduler runs.
+  - Return real per-plan limits from `GET /v1/usage` via `getPlan()`.
+  - Evaluate promotion gates BEFORE persisting team approvals or dashboard screenshot decisions, and wire multi-user review checks into `scheduler.ts`.
+  - Check Stripe `stale_event` BEFORE recording `stripe_events`, only persist alert `lastFingerprint` when at least one delivery succeeds, and fix usage-warning `upgradeUrl`.
+  - Align `openapi.json` with live erasure, baseline approval, and team review schemas/status codes.
+- Integrations (`@frontguard/netlify-plugin`, Slack, Vercel):
+  - Count `'error'`/`'pass'`/`'unchanged'` in Netlify/Slack summaries, resolve relative `reportUrl` against `apiUrl`, forward `github` linkage in Netlify, handle case-insensitive Slack statuses, enforce `VERCEL_INTEGRATION_SECRET`, and harden Vercel preview URL scheme/credential checks.
+- Package metadata, web app, docs, skills, and launch kit:
+  - Normalize `bin`, `exports` (`types` before `import`), `repository`, `engines`, `publishConfig`, and `LICENSE` files across all five published npm packages.
+  - Reconcile web app (`frontguard.dev`), sitemap generator, docs, READMEs, agent skills, and launch drafts with the verified product contract.
 
+### Published packages
+
+- `@frontguard/cli@0.3.0`
+- `@frontguard/playwright@0.3.0`
+- `@frontguard/mcp@0.3.0`
+- `create-frontguard-plugin@0.3.0`
+- `@frontguard/netlify-plugin@0.3.0`
 
 ## [0.2.3] - 2026-11-11
+
+> Note: GitHub Release `v0.2.3` was created without publishing to npm due to npm auth failure; all changes below are included in `0.3.0`.
 
 ### Added
 

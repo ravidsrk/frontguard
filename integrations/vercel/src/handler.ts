@@ -70,6 +70,8 @@ export interface HandlerEnv {
   FRONTGUARD_API_URL?: string;
   /** Frontguard API key used to submit runs. */
   FRONTGUARD_API_KEY?: string;
+  /** Shared secret required by Cloud API `POST /v1/integrations/vercel/install`. */
+  VERCEL_INTEGRATION_SECRET?: string;
   /**
    * Comma-separated routes to test on each preview deployment. Mirrors the
    * `routes` field of `frontguard.config.ts`. Defaults to `/` on the API side.
@@ -264,12 +266,16 @@ export function createVercelApp() {
     // runs triggered by this integration are billed to the right workspace.
     if (c.env?.FRONTGUARD_API_URL && c.env?.FRONTGUARD_API_KEY) {
       try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${c.env.FRONTGUARD_API_KEY}`,
+        };
+        if (c.env.VERCEL_INTEGRATION_SECRET) {
+          headers['X-Vercel-Integration-Secret'] = c.env.VERCEL_INTEGRATION_SECRET;
+        }
         await fetch(`${c.env.FRONTGUARD_API_URL.replace(/\/+$/, '')}/v1/integrations/vercel/install`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${c.env.FRONTGUARD_API_KEY}`,
-          },
+          headers,
           body: JSON.stringify({
             configurationId,
             vercelTeamId: integration.teamId,

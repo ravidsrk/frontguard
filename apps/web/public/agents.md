@@ -1,6 +1,6 @@
 # Frontguard Agent Guide
 
-Frontguard is AI-powered frontend visual regression testing for web teams. It renders pages, compares screenshots to baselines, classifies visual changes, and returns fix suggestions so coding agents can identify UI regressions before they ship.
+Frontguard is open-source frontend visual regression testing for web teams, with deterministic pixel comparison and optional model-assisted review. It renders pages, compares screenshots to baselines, and optionally classifies visual changes and suggests CSS fixes so coding agents can identify UI regressions before they ship.
 
 > **Pre-release cloud status:** `api.frontguard.dev` is not a live default endpoint. The API and MCP surfaces below describe repository interfaces for development against a verified deployment. Cloud baseline approval currently records approval but does not promote screenshots, so do not use it as a baseline update workflow.
 
@@ -31,7 +31,7 @@ Six read tools are always registered. The two write tools, `promote_baseline` an
 | `verify_css_patch`         | `GET /v1/runs/:id` or local report                                   | Statically check a candidate CSS patch: syntax, a deny list, and whether `target_selector` matches a selector recorded for the diff. It renders nothing; re-run `frontguard run` to confirm the pixels.                      |
 | `list_horizontal_overflow` | `GET /v1/runs/:id` (`GET /v1/runs` without `run_id`) or local report | List visible unclipped boxes past the right edge, largest first, flagged rows only by default. Pages hold 25 rows by default. This does not change the pixel result.                                                         |
 | `promote_baseline`         | `POST /v1/baselines/:runId/approve`                                  | Not registered unless `FRONTGUARD_MCP_WRITES=1`. Records whole-run approval through the same endpoint as `accept_baseline` and promotes no screenshots. Local-report mode refuses it and does not write baselines.           |
-| `accept_baseline`          | `POST /v1/baselines/:runId/approve`                                  | Not registered unless `FRONTGUARD_MCP_WRITES=1`. Record run approval; screenshot promotion is not implemented yet.                                                                                                           |
+| `accept_baseline`          | `POST /v1/baselines/:runId/approve`                                  | Not registered unless `FRONTGUARD_MCP_WRITES=1`. Records run approval metadata in Cloud API mode; screenshot promotion is not implemented yet. Local-report mode refuses it.                                                 |
 
 Useful REST routes for agent workflows:
 

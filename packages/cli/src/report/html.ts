@@ -474,7 +474,7 @@ function renderRouteDetail(path: string, diffs: DiffResult[], index: number, res
     return `<div class="diff-card status-${statusToken}${hasClusters ? ' bboxes-visible' : ''}" data-view-mode="side-by-side"${clustersAttr}>
         <div class="diff-header">
           ${statusIcon(diff.status)}
-          <span class="diff-label">${diff.viewport}px · ${escapeHtml(String(diff.browser))}</span>
+          <span class="diff-label">${diff.viewport}px · ${escapeHtml(String(diff.browser))}${diff.mode ? ` · ${escapeHtml(diff.mode)}` : ''}</span>
           ${pills.join('\n          ')}
           <span class="diff-percentage">${diff.diffPercentage.toFixed(2)}% changed</span>
         </div>

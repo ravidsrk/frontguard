@@ -13,10 +13,17 @@
  * @module index
  */
 
-import { mkdirSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildSpec, generateFiles, type GeneratedFile } from './templates.js';
+import {
+  buildSpec,
+  generateFiles,
+  type GeneratedFile,
+  type PluginTemplate,
+} from './templates.js';
+
+const VALID_TEMPLATES = new Set<PluginTemplate>(['basic', 'lifecycle', 'reporter']);
 
 /** Parsed CLI arguments. */
 export interface ScaffoldArgs {
@@ -24,7 +31,11 @@ export interface ScaffoldArgs {
   description?: string;
   author?: string;
   directory?: string;
+  template?: PluginTemplate;
   force?: boolean;
+  help?: boolean;
+  version?: boolean;
+  invalidTemplate?: string;
 }
 
 /** Parses argv (excluding node + script) into {@link ScaffoldArgs}. */
@@ -33,10 +44,19 @@ export function parseArgs(argv: string[]): ScaffoldArgs {
   const positionals: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--description' || a === '-d') args.description = argv[++i];
+    if (a === '--help' || a === '-h') args.help = true;
+    else if (a === '--version' || a === '-V') args.version = true;
+    else if (a === '--description' || a === '-d') args.description = argv[++i];
     else if (a === '--author' || a === '-a') args.author = argv[++i];
     else if (a === '--directory' || a === '-C') args.directory = argv[++i];
-    else if (a === '--force' || a === '-f') args.force = true;
+    else if (a === '--template' || a === '-t') {
+      const value = argv[++i] ?? '';
+      if (VALID_TEMPLATES.has(value as PluginTemplate)) {
+        args.template = value as PluginTemplate;
+      } else {
+        args.invalidTemplate = value;
+      }
+    } else if (a === '--force' || a === '-f') args.force = true;
     else if (!a.startsWith('-')) positionals.push(a);
   }
   args.name = positionals[0] ?? '';
@@ -79,17 +99,46 @@ export function writeProject(
   return written;
 }
 
+const USAGE =
+  'Usage: create-frontguard-plugin <name> [--template <basic|lifecycle|reporter>] [--description <text>] [--author <name>] [--directory <dir>] [--force]\n';
+
+function readOwnVersion(): string {
+  try {
+    const pkgPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: string };
+    return pkg.version ?? '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+
 /** Runs the scaffolder. Returns the process exit code. */
 export function run(argv: string[]): number {
   const args = parseArgs(argv);
-  if (!args.name) {
+  if (args.help) {
+    process.stdout.write(USAGE);
+    return 0;
+  }
+  if (args.version) {
+    process.stdout.write(`${readOwnVersion()}\n`);
+    return 0;
+  }
+  if (args.invalidTemplate !== undefined) {
     process.stderr.write(
-      'Usage: create-frontguard-plugin <name> [--description <text>] [--author <name>] [--directory <dir>] [--force]\n',
+      `Error: invalid --template "${args.invalidTemplate}". Expected one of: basic, lifecycle, reporter\n`,
     );
     return 1;
   }
+  if (!args.name) {
+    process.stderr.write(USAGE);
+    return 1;
+  }
 
-  const spec = buildSpec(args.name, { description: args.description, author: args.author });
+  const spec = buildSpec(args.name, {
+    description: args.description,
+    author: args.author,
+    template: args.template,
+  });
   const targetDir = resolve(args.directory ?? spec.packageName);
   const files = generateFiles(spec);
 

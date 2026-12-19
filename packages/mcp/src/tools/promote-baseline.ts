@@ -70,7 +70,7 @@ export async function promoteBaseline(
 
   if (client.mode === 'local-report') {
     throw new Error(
-      'Baseline promotion is not supported in local-report mode and does not write the frontguard-baselines branch. The local write is the CLI command `npx frontguard update-baselines --confirm-baselines`. Setting confirm_reviewed: true is not a human review.',
+      'Baseline promotion is not supported in local-report mode and does not write the frontguard-baselines branch. The local write is the CLI command `npx -p @frontguard/cli frontguard update-baselines --confirm-baselines`. Setting confirm_reviewed: true is not a human review.',
     );
   }
 

@@ -481,9 +481,14 @@ sessionDashboardRoutes.post('/monitors/:id/alerts', async (c) => {
       }
     }
     const threshold = Number(form.alertThreshold);
+    const existingPagerDuty = m.alerts?.pagerduty;
     const alerts =
-      slack || email.length
-        ? { ...(slack ? { slack } : {}), ...(email.length ? { email } : {}) }
+      slack || email.length || existingPagerDuty
+        ? {
+            ...(slack ? { slack } : {}),
+            ...(email.length ? { email } : {}),
+            ...(existingPagerDuty ? { pagerduty: existingPagerDuty } : {}),
+          }
         : undefined;
     const patch: Partial<Monitor> = { alerts };
     if (Number.isFinite(threshold) && threshold >= 0 && threshold <= 1) {
@@ -725,26 +730,22 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
 
   const shots = await store.listScreenshots(runId);
   const validDiffIds = new Set(shots.filter((s) => s.type === 'diff').map((s) => s.id));
-  const accepted: string[] = [];
-  for (const id of uniqueDiffIds) {
-    if (!validDiffIds.has(id)) continue;
-    await store.addScreenshotDecision({
-      id: crypto.randomUUID(),
-      screenshotId: id,
-      runId,
-      userId,
-      decision: 'accepted',
-      createdAt: new Date().toISOString(),
-    });
-    accepted.push(id);
-  }
+  const accepted = uniqueDiffIds.filter((id) => validDiffIds.has(id));
 
-  // If every diff was accepted, evaluate the multi-user review promotion gate
-  // before flipping the run-level baselinesApproved flag.
+  // If every diff is being accepted, evaluate the multi-user review promotion gate
+  // BEFORE persisting screenshot_decisions or flipping baselinesApproved.
   let promoted = false;
   if (validDiffIds.size > 0 && accepted.length === validDiffIds.size) {
     const run = await store.getRun(runId);
     const existingApprovals = await store.listApprovals(runId);
+    const existingDecisions = await store.listScreenshotDecisions(runId);
+    const perDiffRejections = existingDecisions
+      .filter((d) => d.decision === 'rejected')
+      .map((d) => ({
+        reviewerUserId: d.userId,
+        status: 'rejected' as const,
+        createdAt: d.createdAt,
+      }));
     const nowIso = new Date().toISOString();
     const events = approvalsToReviewEvents([
       {
@@ -753,6 +754,7 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
         createdAt: nowIso,
       },
       ...existingApprovals,
+      ...perDiffRejections,
     ]);
     const gate = evaluatePromotionGate({
       reviews: events,
@@ -766,9 +768,31 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
       }
       return c.json({ error: gate.reason }, 409);
     }
+    for (const id of accepted) {
+      await store.addScreenshotDecision({
+        id: crypto.randomUUID(),
+        screenshotId: id,
+        runId,
+        userId,
+        decision: 'accepted',
+        createdAt: nowIso,
+      });
+    }
     await store.updateRun(runId, { baselinesApproved: true });
     await promoteRunCurrentScreenshotsToBaseline(store, runId);
     promoted = true;
+  } else {
+    const nowIso = new Date().toISOString();
+    for (const id of accepted) {
+      await store.addScreenshotDecision({
+        id: crypto.randomUUID(),
+        screenshotId: id,
+        runId,
+        userId,
+        decision: 'accepted',
+        createdAt: nowIso,
+      });
+    }
   }
 
   if (contentType.includes('application/json')) {

@@ -534,7 +534,7 @@ fixSandbox: <span style="color: #98c379;">'local'</span>, <span style="color: #5
 <span style="color: #7c746b;">$</span> npm run build --workspace=packages/cli
 <span style="color: #7c746b;">$</span> npm pack ./packages/cli --pack-destination packages/cli/docker
 <span style="color: #7c746b;">$</span> mv packages/cli/docker/frontguard-cli-*.tgz packages/cli/docker/frontguard-cli.tgz
-<span style="color: #7c746b;">$</span> docker build --platform linux/amd64 -t frontguard/render:0.2.3 packages/cli/docker</pre>
+<span style="color: #7c746b;">$</span> docker build --platform linux/amd64 -t frontguard/render:0.3.0 packages/cli/docker</pre>
         </div>
         <p style="font-size: 16px; line-height: 1.65; color: #c8c0b6; margin: 0 0 16px;">After the image is built, invoke it from a configured project. A container cannot reach a host app through localhost, so this staging example overrides baseUrl deliberately.</p>
         <div style="background: #121110; border: 1px solid #2a2622; margin-bottom: 36px;">

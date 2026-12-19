@@ -67,7 +67,7 @@ const tiers: Tier[] = [
       'Experimental fix generation + opt-in verification',
       'Git-native baselines',
       'Generated CI workflow + HTML artifact',
-      'All 5 built-in plugins',
+      'All 6 built-in plugins',
     ],
   },
   {
@@ -142,7 +142,7 @@ const faqs = [
   },
   {
     q: 'What environment variables does Frontguard read?',
-    a: 'For AI: FRONTGUARD_OPENAI_KEY, FRONTGUARD_ANTHROPIC_KEY, or FRONTGUARD_GEMINI_KEY (plus FRONTGUARD_OPENAI_BASE_URL for custom OpenAI-compatible endpoints). The Playwright plugin also accepts unprefixed OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY when present. MCP and cloud-development tools support local report mode via FRONTGUARD_LOCAL_REPORT or require an explicit FRONTGUARD_API_URL and FRONTGUARD_API_KEY; there is no live hosted default. frontguard doctor reads the same AI names as the runtime.',
+    a: 'For AI: FRONTGUARD_OPENAI_KEY, FRONTGUARD_ANTHROPIC_KEY, or FRONTGUARD_GEMINI_KEY (plus FRONTGUARD_{OPENAI,ANTHROPIC,GEMINI}_BASE_URL for custom endpoints). Both the CLI and Playwright plugin also fall back to unprefixed OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY when present. MCP supports zero-cloud local report mode when FRONTGUARD_LOCAL_REPORT is set, or an explicit FRONTGUARD_API_URL and FRONTGUARD_API_KEY; there is no live hosted default.',
   },
   {
     q: 'OpenAI or Anthropic — which should I use?',
@@ -154,7 +154,7 @@ const faqs = [
   },
   {
     q: 'Is there an MCP server for in-IDE agents?',
-    a: '@frontguard/mcp exposes 8 tools for coding agents: list_regressions, get_suggested_fix, recent_runs, accept_baseline, inspect_diff_cluster_dom, verify_css_patch, list_horizontal_overflow, and promote_baseline. It works locally against ./frontguard-report/report.json (or FRONTGUARD_LOCAL_REPORT) without a server, or against an explicit FRONTGUARD_API_URL deployment.',
+    a: '@frontguard/mcp registers 6 read tools by default (list_regressions, get_suggested_fix, recent_runs, inspect_diff_cluster_dom, verify_css_patch, list_horizontal_overflow), plus 2 opt-in write tools (accept_baseline and promote_baseline) only when FRONTGUARD_MCP_WRITES=1. Set FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json for zero-cloud local mode (write tools are refused in local mode), or point FRONTGUARD_API_URL at a self-operated Cloud API deployment.',
   },
   {
     q: "What's the data retention policy for screenshots?",

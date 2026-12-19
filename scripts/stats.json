@@ -1,20 +1,20 @@
 {
-  "version": "0.2.3",
-  "testFiles": 99,
-  "sourceFiles": 92,
+  "version": "0.3.0",
+  "testFiles": 104,
+  "sourceFiles": 101,
   "plugins": 6,
   "bundleSize": {
-    "tarballBytes": 821206,
-    "tarballKB": 802,
-    "unpackedBytes": 3078737,
-    "unpackedKB": 3007
+    "tarballBytes": 1066139,
+    "tarballKB": 1041,
+    "unpackedBytes": 3943649,
+    "unpackedKB": 3851
   },
   "display": {
-    "testFiles": "99 test files",
-    "sourceFiles": "92 source files",
+    "testFiles": "104 test files",
+    "sourceFiles": "101 source files",
     "plugins": "6 built-in plugins",
-    "version": "v0.2.3",
-    "bundle": "802KB"
+    "version": "v0.3.0",
+    "bundle": "1041KB"
   },
   "source": "derived-from-source"
 }

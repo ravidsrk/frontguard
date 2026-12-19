@@ -97,6 +97,9 @@ export function joinStoryUrl(base: string, previewPath: string): string {
  * `new URL`, which replaces that directory, and enforces origin-bound paths.
  */
 export function pageUrl(base: string, path: string, discoveredVia?: string): string {
+  if (discoveredVia === 'monitor') {
+    return assertHttpUrl(path, 'monitor URL').href;
+  }
   const baseObj = assertHttpUrl(base, 'baseUrl');
   if (discoveredVia === 'ladle' || discoveredVia === 'histoire') {
     return joinStoryUrl(base, path);

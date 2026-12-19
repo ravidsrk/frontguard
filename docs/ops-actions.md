@@ -45,8 +45,12 @@ docker manifest inspect frontguard/render:$(cat VERSION)  # expect a valid manif
 **Unblocks:** the public `ravidsrk/frontguard@v0` integration.
 
 The source Action must not be treated as released while its pinned CLI version
-is unavailable. After the reviewed commit lands, publish the exact version from
-`VERSION`, then advance `v0` to that commit. From a separate public fixture
+is unavailable. After the reviewed commit lands, ensure npm OIDC Trusted
+Publishing (preferred, Node 24 / npm 11.5.1+) or a valid `NPM_TOKEN` secret is
+configured for all 5 packages (`@frontguard/cli`, `@frontguard/playwright`,
+`@frontguard/mcp`, `create-frontguard-plugin`, `@frontguard/netlify-plugin`),
+tag and push `v$(cat VERSION)` to publish the exact version from `VERSION`,
+then advance `v0` to that commit. From a separate public fixture
 repository, run both required controls without `continue-on-error`:
 
 1. Seed and push `frontguard-baselines`, then verify an unchanged page passes.
@@ -91,23 +95,29 @@ Confirm the Action remains marked pre-release and the legal links resolve.
 
 ---
 
-## OPS — Deploy cloud-api Worker (C7 data-model fixes)
+## OPS — Deploy cloud-api Worker (GATED / DO NOT DEPLOY — superseded by `#293`)
 
-**Unblocks:** cloud-1, cloud-9, mcp-1, mcp-2, mcp-7, mcp-9 (full closure — the
-code is merged; the live API only serves the fixes after a deploy)
+> **Status: Gated (`packages/cloud-api/README.md`, `#293`).** Do **not** run
+> `npm run deploy --workspace=packages/cloud-api` or expose `api.frontguard.dev`
+> until the three production deployment gates in `#293` (erasure path,
+> production restore drill, and baseline-verified completion status) are
+> validated in a target environment. Kept here as historical queue context only.
 
-**Action:**
+**Unblocks:** cloud-1, cloud-9, mcp-1, mcp-2, mcp-7, mcp-9 (self-hosted or
+post-gate cloud deployments only; `api.frontguard.dev` is not live).
+
+**Action (post-gate only):**
 
 ```bash
 npm run build --workspace=packages/cloud-api
 npm run deploy --workspace=packages/cloud-api
 ```
 
-**Verification:**
+**Verification (post-gate against your verified deployment URL):**
 
 ```bash
-# /health and the report footer now track package.json (cloud-9)
-curl -s https://api.frontguard.dev/health   # expect {"status":"ok","version":"0.2.0"}
+# /health and the report footer track package.json (cloud-9)
+curl -s https://your-frontguard-api.example.com/health   # expect {"status":"ok","version":"<VERSION>"}
 ```
 
 No D1 migration is required for C7: `run.github` (mcp-1) and `suggestedFix`

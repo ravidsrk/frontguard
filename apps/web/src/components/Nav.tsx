@@ -60,7 +60,7 @@ export function Nav({ active }: { active?: ActivePage }) {
               "font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-muted); padding: 2px 7px; border: 1px solid var(--border); border-radius: 4px; margin-left: 4px; text-decoration: none;",
             )}
           >
-            v0.2.3
+            v0.3.0
           </Link>
         </div>
 

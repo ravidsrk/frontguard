@@ -179,6 +179,11 @@ async function loadPlaywright(): Promise<typeof import('playwright') | null> {
 interface AuditPageSetup {
   storageState?: string;
   colorScheme?: ColorScheme;
+  reducedMotion?: 'reduce' | 'no-preference';
+  forcedColors?: 'active' | 'none';
+  contrast?: 'more' | 'less' | 'no-preference';
+  locale?: string;
+  timezoneId?: string;
   viewportHeight?: number;
   pageTimeout?: number;
   waitForSelector?: string;
@@ -204,15 +209,16 @@ async function auditUrl(
   const browser = await pw.chromium.launch({ headless: true, args: chromiumLaunchArgs() });
   const timeoutMs = setup.pageTimeout ?? 30_000;
   try {
-    const contextOptions: {
-      viewport: { width: number; height: number };
-      storageState?: string;
-      colorScheme?: ColorScheme;
-    } = {
+    const contextOptions: Record<string, unknown> = {
       viewport: { width: viewport, height: setup.viewportHeight ?? 720 },
     };
     if (setup.storageState) contextOptions.storageState = setup.storageState;
     if (setup.colorScheme) contextOptions.colorScheme = setup.colorScheme;
+    if (setup.reducedMotion) contextOptions.reducedMotion = setup.reducedMotion;
+    if (setup.forcedColors) contextOptions.forcedColors = setup.forcedColors;
+    if (setup.contrast) contextOptions.contrast = setup.contrast;
+    if (setup.locale) contextOptions.locale = setup.locale;
+    if (setup.timezoneId) contextOptions.timezoneId = setup.timezoneId;
     const context = await browser.newContext(contextOptions);
     const page = await context.newPage();
     await page.goto(url, { waitUntil: 'networkidle', timeout: timeoutMs });
@@ -326,16 +332,18 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
       const baseUrl = ctx.config.baseUrl;
       const results: AccessibilityResult[] = [];
 
-      // De-duplicate by route+viewport (browsers don't change a11y outcome).
+      // De-duplicate by route+viewport+mode (browsers don't change a11y outcome, but modes can).
       const seen = new Set<string>();
       const auditFailures: string[] = [];
       for (const shot of shots) {
-        const key = `${shot.route.path}:${shot.viewport}`;
+        const modeName = shot.mode ?? shot.route.mode ?? '';
+        const key = modeName ? `${shot.route.path}:${shot.viewport}:${modeName}` : `${shot.route.path}:${shot.viewport}`;
         if (seen.has(key)) continue;
         seen.add(key);
 
         try {
           const url = pageUrl(baseUrl, shot.route.path, shot.route.discoveredVia);
+          const modeCfg = shot.modeConfig ?? shot.route.modeConfig;
           const raw = await auditUrl(
             AxeBuilder as never,
             pw,
@@ -344,7 +352,12 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
             config,
             {
               storageState: ctx.config.auth?.storageState,
-              colorScheme: shot.route.colorScheme ?? ctx.config.colorScheme,
+              colorScheme: modeCfg?.colorScheme ?? shot.route.colorScheme ?? ctx.config.colorScheme,
+              reducedMotion: modeCfg?.reducedMotion,
+              forcedColors: modeCfg?.forcedColors,
+              contrast: modeCfg?.contrast,
+              locale: modeCfg?.locale,
+              timezoneId: modeCfg?.timezoneId,
               viewportHeight: ctx.config.viewportHeight,
               pageTimeout: ctx.config.pageTimeout,
               waitForSelector: shot.route.waitForSelector,

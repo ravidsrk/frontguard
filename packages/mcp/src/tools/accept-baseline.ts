@@ -50,7 +50,7 @@ export async function acceptBaseline(
   }
   if (client.mode === 'local-report') {
     throw new Error(
-      'accept_baseline is not supported in local-report mode: local JSON reports are read-only and never modified. Run `npx frontguard update-baselines --confirm-baselines` to update local baselines.',
+      'accept_baseline is not supported in local-report mode: local JSON reports are read-only and never modified. Run `npx -p @frontguard/cli frontguard update-baselines --confirm-baselines` to update local baselines.',
     );
   }
   const runId = assertValidRunId(input.run_id);

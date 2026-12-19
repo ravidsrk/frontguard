@@ -54,6 +54,7 @@ export async function uploadImages(
       route: diff.route.path,
       viewport: diff.viewport,
       browser: diff.browser,
+      ...(diff.mode ? { mode: diff.mode } : {}),
     };
 
     const jobs: Array<{
