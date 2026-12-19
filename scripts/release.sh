@@ -328,11 +328,30 @@ if [ "$DRY_RUN" -eq 1 ]; then
   ok "Dry-run complete. Local validation, build, and pack ran; external publication was suppressed."
 else
   info "Publishing npm packages"
-  [ -n "${NPM_TOKEN:-}" ] || fail "NPM_TOKEN env var required for publication."
   NPMRC_PATH="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/frontguard-npmrc.$$"
-  printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$NPMRC_PATH"
-  export NPM_CONFIG_USERCONFIG="$NPMRC_PATH"
+  ( umask 077 && : > "$NPMRC_PATH" )
+  chmod 600 "$NPMRC_PATH"
   trap 'rm -f "$NPMRC_PATH"' EXIT
+
+  if [ -n "${NPM_TOKEN:-}" ]; then
+    printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$NPMRC_PATH"
+    ok "Using NPM_TOKEN authentication for npm publication"
+  elif [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+    npm_ver="$(npm --version)"
+    if ! node -e '
+      const parts = process.argv[1].split(".").map((n) => parseInt(n, 10) || 0);
+      const [maj = 0, min = 0, pat = 0] = parts;
+      const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+      process.exit(ok ? 0 : 1);
+    ' "$npm_ver"; then
+      fail "npm OIDC Trusted Publishing requires npm >= 11.5.1 (found $npm_ver); run on Node 24 or set NPM_TOKEN."
+    fi
+    printf 'registry=https://registry.npmjs.org/\n' > "$NPMRC_PATH"
+    ok "Using GitHub Actions OIDC Trusted Publishing (npm $npm_ver)"
+  else
+    fail "Publication requires npm OIDC Trusted Publishing (ACTIONS_ID_TOKEN_REQUEST_URL/TOKEN with npm >= 11.5.1) or NPM_TOKEN."
+  fi
+  export NPM_CONFIG_USERCONFIG="$NPMRC_PATH"
 
   for entry in "${NPM_PACKAGES[@]}"; do
     pkg_path="${entry%%:*}"
@@ -348,7 +367,7 @@ else
     fi
     (cd "$ROOT_DIR/$pkg_path" && run npm publish "${publish_flags[@]}")
 
-    if [[ "$pkg_name" == @*/* ]]; then
+    if [ -n "${NPM_TOKEN:-}" ] && [[ "$pkg_name" == @*/* ]]; then
       if ! run npm access set status=public "$pkg_name"; then
         warn "$pkg_name: failed to set access=public; verify registry access manually"
       fi

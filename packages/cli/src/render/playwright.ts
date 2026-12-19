@@ -292,10 +292,7 @@ export async function renderPages(
     return [];
   }
 
-  logger.info(
-    `Projected captures: ${tasks.length} (${routes.length} routes × ${config.viewports.length} viewports × ${config.browsers.length} browsers)`,
-  );
-
+  // Remove duplicate Projected captures log (pipeline-run logs projected count).
   // --- Launch all required browsers once ---------------------------------------
   const browserMap = new Map<BrowserEngine, Browser>();
 
@@ -500,6 +497,12 @@ export async function executeTask(
       if (typeof (page as { addInitScript?: unknown }).addInitScript === 'function') {
         await page.addInitScript(`{let __fg_seed=(${Number(seedVal)}>>>0)||42;Math.random=function(){let t=(__fg_seed+=0x6D2B79F5);t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};}`);
       }
+    }
+
+    // --- Observe LCP & CLS before navigation when perf plugin is active -------
+    const hasPerfScript = typeof (config as { _perfScript?: string })._perfScript === 'string';
+    if (hasPerfScript && typeof (page as { addInitScript?: unknown }).addInitScript === 'function') {
+      await page.addInitScript(`{try{window.__fg_cls=0;new PerformanceObserver(function(l){var e=l.getEntries();if(e.length)window.__fg_lcp=e[e.length-1].startTime;}).observe({type:'largest-contentful-paint',buffered:true});new PerformanceObserver(function(l){l.getEntries().forEach(function(e){if(!e.hadRecentInput)window.__fg_cls+=(e.value||0);});}).observe({type:'layout-shift',buffered:true});}catch{}}`);
     }
 
     // --- Navigate --------------------------------------------------------------

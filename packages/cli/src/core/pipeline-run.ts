@@ -293,7 +293,7 @@ async function runCapturedPipeline(
     return sum + vpCount * modeCount * config.browsers.length;
   }, 0);
   logger.info(
-    `Projected captures: ${totalCombinations} (${fr.length} route(s) × ${config.viewports.length} viewport(s) × ${config.browsers.length} browser(s))`,
+    `Projected captures: ${totalCombinations} (${fr.length} route(s) × ${config.viewports.length} viewport(s)${globalModeCount > 1 ? ` × ${globalModeCount} mode(s)` : ''} × ${config.browsers.length} browser(s))`,
   );
 
   // -----------------------------------------------------------------------
@@ -416,6 +416,10 @@ async function runCapturedPipeline(
           // Resolve the effective threshold: per-route override wins over global.
           const effectiveThreshold = resolveThreshold(shot.route, config.threshold);
 
+          const rawShotMode = shot.mode ?? shot.route.mode;
+          const shotMode = typeof rawShotMode === 'string' ? rawShotMode.trim() : '';
+          const hasNamedShotMode = shotMode.length > 0 && shotMode !== 'default';
+
           if (!Buffer.isBuffer(shot.buffer) || shot.buffer.length === 0) {
             const renderError =
               shot.consoleErrors.find((message) => message.startsWith('Render error:')) ??
@@ -425,6 +429,7 @@ async function runCapturedPipeline(
               route: shot.route,
               viewport: shot.viewport,
               browser: shot.browser,
+              ...(hasNamedShotMode ? { mode: shotMode } : {}),
               status: 'error',
               diffPercentage: 0,
               error: renderError,
@@ -432,9 +437,6 @@ async function runCapturedPipeline(
               ...(shot.redactedCount !== undefined ? { redactedCount: shot.redactedCount } : {}),
             };
           } else {
-            const rawShotMode = shot.mode ?? shot.route.mode;
-            const shotMode = typeof rawShotMode === 'string' ? rawShotMode.trim() : '';
-            const hasNamedShotMode = shotMode.length > 0 && shotMode !== 'default';
             const baseline = hasNamedShotMode
               ? await storage.readBaseline(
                   shot.route.path,
@@ -804,6 +806,13 @@ async function runCapturedPipeline(
                 patternLookup: cachedPattern ? () => cachedPattern : undefined,
               });
               if (fix) {
+                if (patternsOn && !cachedPattern) {
+                  const rec = patternDB.recordCandidate(fix, contextHashFor(diff, fix.category), {
+                    route: diff.route.path,
+                    viewport: diff.viewport,
+                  });
+                  if (rec) fix.patternId = rec.id;
+                }
                 diff.suggestedFix = fix;
                 // Optional sandbox verification (cost-aware, opt-in).
                 if (config.verifyFixes && config.baseUrl) {

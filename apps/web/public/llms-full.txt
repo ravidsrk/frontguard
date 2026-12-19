@@ -29,7 +29,7 @@ Frontguard is an open-source CLI with pre-release cloud components. The CLI is M
 - Configurable consensus — projects can opt into multiple captures per route; pixel comparison uses SSIM as a fallback
 - Optional AI classification — screenshot evidence, basic route metadata, and optional accessibility findings go directly to the configured OpenAI, Anthropic, or Gemini provider (or a custom OpenAI-compatible `baseUrl`)
 - Experimental fixes — CSS suggestions and sandbox verification are separate opt-ins; unverified suggestions remain labeled
-- Plugin architecture — nine lifecycle hooks; built-ins for accessibility (axe-core), Figma compare, perf budgets, monitor, third-party-script drift
+- Plugin architecture — nine lifecycle hooks; built-ins for accessibility (axe-core), Figma compare, perf budgets, monitor, third-party-script drift, and text snapshots
 - CI-ready — generated workflows preserve JSON and HTML artifacts; source PR reporting remains pending external release validation, and remote thumbnails require a configured `imageUpload` backend
 - Cloud source included — Cloudflare Workers + D1 + R2 implementation is in the repository; hosted and Docker onboarding are pre-release
 
@@ -114,7 +114,8 @@ export default defineConfig({
 
 - `FRONTGUARD_OPENAI_KEY` / `FRONTGUARD_ANTHROPIC_KEY` / `FRONTGUARD_GEMINI_KEY` — AI provider key (`FRONTGUARD_OPENAI_BASE_URL` for custom OpenAI-compatible endpoints). The Playwright plugin also accepts unprefixed `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` when present. `frontguard doctor` reads exactly the same names the runtime reads.
 - `FRONTGUARD_DEBUG_AI=1` — write each model request (images replaced by size and hash) and raw response to `.frontguard-debug/ai/`.
-- `FRONTGUARD_LOCAL_REPORT` — local JSON report path (defaults to `./frontguard-report/report.json`) for `@frontguard/mcp` local mode.
+- `FRONTGUARD_LOCAL_REPORT` — explicit local JSON report path (for example `./frontguard-report/report.json`) to run `@frontguard/mcp` in local mode without Cloud API credentials.
+- `FRONTGUARD_MCP_WRITES=1` — opt-in flag to register the two MCP write tools (`promote_baseline`, `accept_baseline`); unset by default (read-only).
 - `FRONTGUARD_API_URL` / `FRONTGUARD_API_KEY` — a verified self-hosted or future hosted cloud endpoint.
 
 ---
@@ -155,10 +156,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v7
+        with:
+          fetch-depth: 1
+      - run: git fetch origin frontguard-baselines:frontguard-baselines || true
+      - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci
-      - run: npx playwright install --with-deps
+      - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm start & npx wait-on http://localhost:3000 --timeout 60000
       - run: npx -p @frontguard/cli frontguard run --url http://localhost:3000
@@ -171,8 +175,9 @@ pending.
 
 ```yaml
 visual:
-  image: mcr.microsoft.com/playwright:focal
+  image: mcr.microsoft.com/playwright:v1.65.0-jammy
   script:
+    - git fetch origin frontguard-baselines:frontguard-baselines || true
     - npm ci
     - npm run build
     - npm start &
@@ -189,7 +194,7 @@ visual:
 
 ## MCP server
 
-`@frontguard/mcp` exposes six read tools to in-IDE agents (Claude Code, Cursor, Cline, Copilot) across local report mode (`FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json` or automatic fallback when `./frontguard-report/report.json` is present and `FRONTGUARD_API_KEY` is unset) and a verified Cloud API deployment (`FRONTGUARD_API_URL` + `FRONTGUARD_API_KEY`). Two write tools are registered only with `FRONTGUARD_MCP_WRITES=1`, and agents should not call them. There is no live default hosted endpoint, and neither write tool promotes screenshots:
+`@frontguard/mcp` exposes six read tools to in-IDE agents (Claude Code, Cursor, Cline, Copilot) across local report mode (`FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json`, explicitly set) and a verified Cloud API deployment (`FRONTGUARD_API_URL` + `FRONTGUARD_API_KEY`). Two write tools are registered only with `FRONTGUARD_MCP_WRITES=1`, and agents should not call them. There is no live default hosted endpoint, and neither write tool promotes screenshots:
 
 - `list_regressions(pr_id, repo?, limit?, cursor?)` — `pr_id` is a PR number, a run id, or `"latest"` (the newest run; in local report mode, the report's run). Rows come worst first, 25 per page by default (max 200), each with a `diffId` and `clusterCount`; pass `nextCursor` back as `cursor`
 - `inspect_diff_cluster_dom(diff_id, cluster_id?)` — cluster bounding boxes with recorded target selectors, classification, explanation, and suggested fix
@@ -198,7 +203,7 @@ visual:
 - `list_horizontal_overflow(run_id?, flagged_only?, limit?, cursor?)` — visible unclipped boxes past the right edge, flagged rows only by default; this does not change the pixel result
 - `recent_runs(repo?, branch?, limit?)`
 - `promote_baseline(run_id, routes?, confirm_reviewed: true)` — write tool: records whole-run cloud approval through the same endpoint as `accept_baseline` and promotes no screenshots; refused in local report mode
-- `accept_baseline(run_id, confirm_all_regressions_reviewed: true)` — write tool: run-scoped cloud approval metadata, not per-diff
+- `accept_baseline(run_id, confirm_all_regressions_reviewed: true)` — write tool: run-scoped cloud approval metadata, not per-diff; refused in local report mode
 
 ```bash
 FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json npx -y @frontguard/mcp

@@ -148,14 +148,18 @@ teamRoutes.post("/", async (c) => {
       400,
     );
   const store = c.get("store");
+  const userId = c.get("userId");
+  if (await store.accountWritesClosed(userId)) {
+    return c.json({ error: "Account erasure in progress" }, 409);
+  }
   const team = {
     id: crypto.randomUUID(),
     name: parsed.data.name,
     plan: "free",
     createdAt: new Date().toISOString(),
   };
-  await store.createTeam(team, c.get("userId"));
-  await logActivity(store, team.id, c.get("userId"), "team.created", team.id, {
+  await store.createTeam(team, userId);
+  await logActivity(store, team.id, userId, "team.created", team.id, {
     name: team.name,
   });
   return c.json({ ...team, role: "owner" }, 201);
@@ -330,6 +334,9 @@ teamRoutes.post("/:id/invitations", async (c) => {
 teamRoutes.post("/invitations/accept", async (c) => {
   const store = c.get("store");
   const userId = c.get("userId");
+  if (await store.accountWritesClosed(userId)) {
+    return c.json({ error: "Account erasure in progress" }, 409);
+  }
   const body = (await c.req.json().catch(() => ({}))) as { token?: string };
   if (!body.token) return c.json({ error: "Missing token" }, 400);
 
@@ -515,7 +522,11 @@ teamRoutes.get("/:id/projects", async (c) => {
 teamRoutes.post("/:id/projects", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
-  const guard = await requireCap(store, id, c.get("userId"), "run_tests");
+  const userId = c.get("userId");
+  if (await store.accountWritesClosed(userId)) {
+    return c.json({ error: "Account erasure in progress" }, 409);
+  }
+  const guard = await requireCap(store, id, userId, "run_tests");
   if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
   const parsed = projectSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success)
@@ -640,12 +651,11 @@ teamRoutes.post(
       comment: parsed.data.comment,
       createdAt: new Date().toISOString(),
     };
-    await store.addApproval(approval);
 
     if (parsed.data.status === "approved") {
-      const allApprovals = await store.listApprovals(runId);
+      const existingApprovals = await store.listApprovals(runId);
       const gate = evaluatePromotionGate({
-        reviews: approvalsToReviewEvents(allApprovals),
+        reviews: approvalsToReviewEvents([approval, ...existingApprovals]),
         actorKind: parsed.data.actorKind ?? "human",
         confirmHumanReview: parsed.data.confirmHumanReview ?? true,
         judgeMode: parsed.data.judgeMode ?? false,
@@ -665,21 +675,24 @@ teamRoutes.post(
         );
         return c.json(
           {
-            reviewed: true,
+            reviewed: false,
             status: parsed.data.status,
             promoted: false,
             error: gate.reason,
             tally: gate.tally,
-            approval,
           },
           409,
         );
       }
 
+      await store.addApproval(approval);
       await store.updateRun(runId, { baselinesApproved: true });
       await promoteRunCurrentScreenshotsToBaseline(store, runId);
-    } else if (run.baselinesApproved) {
-      await store.updateRun(runId, { baselinesApproved: false });
+    } else {
+      await store.addApproval(approval);
+      if (run.baselinesApproved) {
+        await store.updateRun(runId, { baselinesApproved: false });
+      }
     }
 
     await logActivity(

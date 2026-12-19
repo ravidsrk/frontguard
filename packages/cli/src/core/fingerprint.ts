@@ -213,13 +213,26 @@ export function captureRunnerForWrite(
   route: Pick<Route, 'discoveredVia'>,
   existing?: string,
 ): string {
-  if (route.discoveredVia === 'storybook') return 'storybook';
+  if (
+    route.discoveredVia === 'storybook' ||
+    route.discoveredVia === 'ladle' ||
+    route.discoveredVia === 'histoire'
+  ) {
+    return route.discoveredVia;
+  }
   if (existing && !DISCOVERED_CAPTURE_RUNNERS.has(existing)) return existing;
   return 'routes';
 }
 
 function runtimeCaptureRunner(route: Pick<Route, 'discoveredVia'>): string {
-  return route.discoveredVia === 'storybook' ? 'storybook' : 'routes';
+  if (
+    route.discoveredVia === 'storybook' ||
+    route.discoveredVia === 'ladle' ||
+    route.discoveredVia === 'histoire'
+  ) {
+    return route.discoveredVia;
+  }
+  return 'routes';
 }
 
 export function emptyBaselineManifest(): BaselineManifest {

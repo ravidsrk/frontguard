@@ -49,7 +49,7 @@ describe('web deployment workflow contract', () => {
   it('verifies release-status copy and logs the deployed SHA', () => {
     expect(workflow).toContain('The CLI is public. Integrations remain pre-release.');
     expect(workflow).toContain(
-      'Source version 0.2.3 is a release candidate and has not been published yet.',
+      'Source version 0.3.0 is a release candidate and has not been published yet.',
     );
     expect(workflow).toContain('Canonical deployed SHA: $deployed_sha');
     expect(workflow).toContain('Deployed SHA: \\`$GITHUB_SHA\\`');

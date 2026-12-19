@@ -4,13 +4,22 @@ set -euo pipefail
 write_github_output() {
   local key="$1"
   local value="$2"
-  local delim="ghadelim_$(openssl rand -hex 8)"
+  local delim
+  delim="ghadelim_$(openssl rand -hex 8)"
   {
     printf '%s<<%s\n' "$key" "$delim"
     printf '%s\n' "$value"
     printf '%s\n' "$delim"
   } >> "$GITHUB_OUTPUT"
 }
+
+IN_URL="${IN_URL:-}"
+IN_ROUTES="${IN_ROUTES:-}"
+IN_VIEWPORTS="${IN_VIEWPORTS:-}"
+IN_BROWSERS="${IN_BROWSERS:-}"
+IN_THRESHOLD="${IN_THRESHOLD:-}"
+IN_CONFIG="${IN_CONFIG:-}"
+IN_UPDATE_BASELINES="${IN_UPDATE_BASELINES:-}"
 
 if [ -n "$IN_VIEWPORTS" ] && ! echo "$IN_VIEWPORTS" | grep -Eq '^[0-9]+(,[0-9]+)*$'; then
   echo "Invalid viewports input: $IN_VIEWPORTS" >&2
@@ -108,7 +117,11 @@ else
   REPORT_PATH=$(jq -r '.config.outputDir' "$RESULT_JSON")
 
   WORKSPACE_ROOT=$(node -e 'const fs=require("node:fs"),p=require("node:path");console.log(fs.realpathSync(p.resolve(process.argv[1])))' "${GITHUB_WORKSPACE:-$PWD}")
-  REPORT_ROOT=$(node -e 'const fs=require("node:fs"),p=require("node:path");console.log(fs.realpathSync(p.resolve(process.argv[1])))' "$REPORT_PATH")
+  if [ -e "$REPORT_PATH" ]; then
+    REPORT_ROOT=$(node -e 'const fs=require("node:fs"),p=require("node:path");console.log(fs.realpathSync(p.resolve(process.argv[1])))' "$REPORT_PATH")
+  else
+    REPORT_ROOT=$(node -e 'const fs=require("node:fs"),p=require("node:path");let cur=p.resolve(process.argv[1]);const tail=[];while(!fs.existsSync(cur)){const parent=p.dirname(cur);if(parent===cur)break;tail.unshift(p.basename(cur));cur=parent;}console.log(p.join(fs.realpathSync(cur),...tail))' "$REPORT_PATH")
+  fi
   case "$REPORT_ROOT" in
     "$WORKSPACE_ROOT"|"$WORKSPACE_ROOT"/*) ;;
     *)
@@ -128,7 +141,11 @@ if [ "$RUN_FAILED" -eq 1 ]; then
 fi
 
 write_github_output regressions "$REGRESSIONS"
-write_github_output report-path "$REPORT_PATH"
+if [ -d "$REPORT_PATH" ] && [ -n "$(ls -A "$REPORT_PATH" 2>/dev/null)" ]; then
+  write_github_output report-path "$REPORT_PATH"
+else
+  write_github_output report-path ""
+fi
 
 if [ "$RUN_EXIT" -eq 2 ] || [ "$ERRORS" -gt 0 ] || [ "$TOTAL" -eq 0 ]; then
   write_github_output status "error"

@@ -38,47 +38,42 @@ export const RELEASES: Release[] = [
     tagBorder: '#3a2a18',
     tagBg: '#1a130b',
     date: 'on main',
-    title: '0.2.3 (RC): Fail-closed pipeline & production hardening',
+    title: '0.3.0 (RC): Node 22, named capture modes, unified AI & full-stack hardening',
     summary:
-      'Release candidate 0.2.3 hardens the comparison pipeline to fail closed, enforces read-only baseline checks, keeps AI classifications advisory, and closes route-discovery, plugin, and Cloud API schema gaps.',
+      'Release candidate 0.3.0 raises minimum Node.js to 22, adds named capture modes, unified multi-provider AI with budget caps and evals, bounded MCP pagination, and full-stack CLI/Playwright/MCP/Cloud API hardening.',
     groups: [
       {
         kind: 'changed',
         items: [
           {
-            term: 'Fail-closed pipeline & read-only baselines',
+            term: 'Node.js 22 minimum & Playwright 1.65.0',
             detail:
-              ': empty comparisons, render/storage/AI errors, rejected judge calls, and diverged CI baselines fail closed; baseline writes require explicit update mode.',
+              ': raises engines.node to >=22 across all five packages (Node 20 is EOL), updates Playwright to 1.65.0, and clears all production and dev npm audit advisories.',
           },
           {
-            term: 'Deterministic AI pass/fail contract',
+            term: 'Fail-closed pipeline, named capture modes & read-only baselines',
             detail:
-              ': AI classifications and fix suggestions are advisory annotations and never silently downgrade failing pixel diffs.',
+              ': adds named capture modes (colorScheme, reducedMotion, forcedColors, contrast, locale, timezoneId) with mode-keyed baselines, explicit --confirm-baselines writes, frontguard review, prune-baselines, and ignores commands.',
           },
           {
-            term: 'Framework route discovery & Storybook 8 cache',
+            term: 'Unified BYOK AI transport, budget caps & eval harness',
             detail:
-              ': Next.js App Router route groups/parallel slots, Remix _index routes, and Storybook 8 static parameter caches are resolved accurately.',
+              ': defaults to gpt-6-luna / claude-sonnet-5-5 / gemini-3.5-flash-lite with schema-constrained JSON, ai.maxCalls budgets, aiUsage telemetry, FRONTGUARD_DEBUG_AI, and npm run eval:ai while keeping pixelmatch as the sole pass/fail gate.',
           },
           {
-            term: 'Plugin, Git worktree & Cloud API hardening',
+            term: 'Bounded MCP server & Cloud API hardening',
             detail:
-              ': Perf Budgets DOM script injection, Figma buffer cleanup, batch Git orphan baseline commits, D1 schema/migration sync, and webhook/SSRF guards.',
+              ': adds pagination (limit/cursor/nextCursor) to list_regressions and list_horizontal_overflow, honest staticCheck/approvalRecorded contracts, post-erasure write guards, pre-write promotion gates, and OpenAPI parity.',
           },
           {
             term: 'Perceptual diffing v2 & spatial DOM-cluster attribution',
             detail:
-              ': connected-component diff bounding boxes, spatial cluster targetSelector DOM attribution, region-scoped chroma YCbCr SSIM + 4-orientation CW-SSIM, localized anti-dilution guard, and Set-of-Mark cropping.',
+              ': pixelmatch 8 with 16×16 localized window guard, connected-component diff bounding boxes, spatial cluster targetSelector DOM attribution, region-scoped chroma YCbCr SSIM + 4-orientation CW-SSIM, and optional text snapshots.',
           },
           {
-            term: 'Visual Cortex MCP tools & Cloud CAS deduplication',
+            term: 'CLI agent guide, anti-flake controls & story discovery',
             detail:
-              ': adds inspect_diff_cluster_dom, verify_css_patch, and promote_baseline to @frontguard/mcp with local report fallback, plus SHA-256 Git CAS manifest tracking and Cloud CAS endpoints.',
-          },
-          {
-            term: 'CLI agent guide, anti-flake controls & multi-provider AI',
-            detail:
-              ': adds frontguard guide [topic] (--json), waitForStability multi-frame convergence, redactSensitive DOM/HTML input masking, freezeTime ISO / seedRandom / blockUrls anti-flake controls, pre-capture route actions with colorScheme emulation, and Google Gemini + custom baseUrl AI provider support.',
+              ': adds frontguard guide [topic] (--json), waitForStability multi-frame convergence, redactSensitive DOM/HTML input masking, freezeTime / seedRandom / blockUrls controls, per-route actions, and Storybook 7–11 / Ladle / Histoire discovery.',
           },
         ],
       },
@@ -86,9 +81,9 @@ export const RELEASES: Release[] = [
         kind: 'security',
         items: [
           {
-            term: 'HTTP security headers & supply-chain updates',
+            term: 'HTTP security headers, SSRF guards & npm OIDC Trusted Publishing',
             detail:
-              ': strict CSP/HSTS/frame-ancestors headers on frontguard.dev, monitor SSRF validation, and updated transitive dependencies.',
+              ': strict CSP/HSTS/frame-ancestors headers on frontguard.dev, monitor/Slack/Vercel SSRF and auth hardening, 0 npm audit vulnerabilities, and Node 24 OIDC Trusted Publishing support.',
           },
         ],
       },

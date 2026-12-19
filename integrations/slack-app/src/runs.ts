@@ -301,21 +301,33 @@ export async function pollRunUntilTerminal(opts: {
 /**
  * Counts regressions and warnings in a polled run.
  */
-export function summarizeRun(run: CloudRunStatus, fallbackUrl: string): RunSummary {
+export function summarizeRun(
+  run: CloudRunStatus,
+  fallbackUrl: string,
+  apiBaseUrl?: string,
+): RunSummary {
   const results = run.results ?? [];
   let regressions = 0;
   let warnings = 0;
   for (const r of results) {
     const status = r && typeof r === 'object' ? r.status : undefined;
-    if (status === 'regression' || status === 'changed' || status === 'failed') regressions++;
+    if (status === 'regression' || status === 'changed' || status === 'failed' || status === 'error') regressions++;
     else if (status === 'warning') warnings++;
+  }
+  let reportUrl = run.reportUrl ?? undefined;
+  if (reportUrl && reportUrl.startsWith('/') && apiBaseUrl) {
+    try {
+      reportUrl = new URL(reportUrl, apiBaseUrl).href;
+    } catch {
+      /* keep raw reportUrl */
+    }
   }
   return {
     url: run.url ?? fallbackUrl,
     total: results.length,
     regressions,
     warnings,
-    reportUrl: run.reportUrl ?? undefined,
+    reportUrl,
   };
 }
 
@@ -350,7 +362,11 @@ export async function postSlackResponse(
  * still-running run. Escapes all untrusted `mrkdwn` fields to neutralize
  * `<!channel>`/`<!here>`/`<!everyone>` and formatting injection.
  */
-export function buildFollowUpResponse(run: CloudRunStatus, fallbackUrl: string): {
+export function buildFollowUpResponse(
+  run: CloudRunStatus,
+  fallbackUrl: string,
+  apiBaseUrl?: string,
+): {
   response_type: 'in_channel' | 'ephemeral';
   text: string;
   blocks: unknown[];
@@ -395,7 +411,7 @@ export function buildFollowUpResponse(run: CloudRunStatus, fallbackUrl: string):
     };
   }
 
-  const summary = summarizeRun(run, fallbackUrl);
+  const summary = summarizeRun(run, fallbackUrl, apiBaseUrl);
   const safeUrl = escapeSlackMrkdwn(summary.url);
   const headline =
     summary.regressions > 0
@@ -442,7 +458,7 @@ export async function deliverRunResult(opts: {
       maxWaitMs: opts.maxWaitMs,
       intervalMs: opts.intervalMs,
     });
-    const followUp = buildFollowUpResponse(final, opts.url);
+    const followUp = buildFollowUpResponse(final, opts.url, opts.apiBaseUrl);
     const posted = opts.responseUrl
       ? await postSlackResponse(opts.responseUrl, followUp, opts.fetchImpl)
       : { ok: false };

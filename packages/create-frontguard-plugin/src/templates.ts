@@ -7,6 +7,8 @@
  * @module templates
  */
 
+export type PluginTemplate = 'basic' | 'lifecycle' | 'reporter';
+
 /** Specification for a new plugin project. */
 export interface PluginSpec {
   /** Short name (e.g. `slack`). Used in the package name + plugin `name`. */
@@ -17,6 +19,8 @@ export interface PluginSpec {
   description: string;
   /** Author string (optional). */
   author?: string;
+  /** Template preset (`basic`, `lifecycle`, or `reporter`). */
+  template?: PluginTemplate;
 }
 
 /** A generated file: relative path + contents. */
@@ -40,13 +44,17 @@ export function toShortName(input: string): string {
 }
 
 /** Builds a {@link PluginSpec} from a raw name + options. */
-export function buildSpec(rawName: string, opts: { description?: string; author?: string } = {}): PluginSpec {
+export function buildSpec(
+  rawName: string,
+  opts: { description?: string; author?: string; template?: PluginTemplate } = {},
+): PluginSpec {
   const shortName = toShortName(rawName);
   return {
     shortName,
     packageName: `${PLUGIN_PREFIX}${shortName}`,
     description: opts.description ?? `A Frontguard plugin: ${shortName}`,
     author: opts.author,
+    ...(opts.template ? { template: opts.template } : {}),
   };
 }
 
@@ -92,6 +100,38 @@ function indexTs(spec: PluginSpec): string {
   const typeName = pascal(spec.shortName);
   const fnName = `create${typeName}Plugin`;
   const safeDesc = sanitizeJsDocText(spec.description);
+  const template = spec.template ?? 'basic';
+  const extraHooks =
+    template === 'lifecycle'
+      ? `
+    beforeDiscover(config) {
+      return config;
+    },
+    afterDiscover(routes) {
+      return routes;
+    },
+    beforeRender(input) {
+      return input;
+    },
+    afterRender(shots) {
+      return shots;
+    },
+    afterCompare(diffs) {
+      return diffs;
+    },
+    onError() {
+      return false;
+    },
+    teardown() {
+      // Release any open connections or temporary files.
+    },`
+      : template === 'reporter'
+        ? `
+    teardown() {
+      // Flush buffered report output.
+    },`
+        : '';
+
   return `/**
  * ${safeDesc}
  *
@@ -105,14 +145,20 @@ function indexTs(spec: PluginSpec): string {
 export interface FrontguardPlugin {
   name: string;
   setup?(ctx: unknown): void | Promise<void>;
+  beforeDiscover?(config: unknown, ctx: unknown): unknown;
+  afterDiscover?(routes: unknown[], config: unknown, ctx: unknown): unknown;
+  beforeRender?(input: unknown, ctx: unknown): unknown;
+  afterRender?(shots: unknown[], ctx: unknown): unknown;
+  afterCompare?(diffs: unknown[], ctx: unknown): unknown;
   afterRun?(result: unknown, ctx: unknown): void | Promise<void>;
+  onError?(error: Error, stage: string, ctx: unknown): boolean | void | Promise<boolean | void>;
   teardown?(): void | Promise<void>;
 }
 
 /** Configuration for the ${spec.shortName} plugin. */
 export interface ${typeName}Options {
   /** Example option — replace with your own. */
-  enabled?: boolean;
+  enabled?: boolean;${template === 'reporter' ? '\n  /** Optional destination path or endpoint for report output. */\n  outputPath?: string;' : ''}
 }
 
 /**
@@ -129,7 +175,7 @@ export function ${fnName}(options: ${typeName}Options = {}): FrontguardPlugin {
     setup() {
       if (!enabled) return;
       // One-time setup: validate config, authenticate, etc.
-    },
+    },${extraHooks}
     async afterRun(result) {
       if (!enabled) return;
       // React to the completed run (post results, send alerts, etc.).

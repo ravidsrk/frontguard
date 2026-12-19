@@ -4,7 +4,7 @@ import { orphanBaselinePath } from './storage/screenshots.js';
 import { assertSafeRoutePaths } from './security/render-target.js';
 
 /** Pinned CLI release — constant so Workers/Docker bundles do not depend on relative fs reads. */
-export const FRONTGUARD_CLI_VERSION = '0.2.3'; // allow-version-drift
+export const FRONTGUARD_CLI_VERSION = '0.3.0'; // allow-version-drift
 
 // ---------------------------------------------------------------------------
 // Types

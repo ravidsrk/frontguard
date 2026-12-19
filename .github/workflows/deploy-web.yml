@@ -24,7 +24,7 @@ jobs:
       contents: read
       deployments: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
 
@@ -144,7 +144,7 @@ jobs:
           done
 
           grep -Fq 'The CLI is public. Integrations remain pre-release.' "$evidence_dir/status.body"
-          grep -Fq 'Source version 0.2.3 is a release candidate and has not been published yet.' "$evidence_dir/status.body"
+          grep -Fq 'Source version 0.3.0 is a release candidate and has not been published yet.' "$evidence_dir/status.body"
           node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' "$evidence_dir/openapi.body"
           node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' "$evidence_dir/mcp.body"
 

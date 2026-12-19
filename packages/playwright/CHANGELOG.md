@@ -1,5 +1,18 @@
 # @frontguard/playwright
 
+## 0.3.0
+
+### Minor Changes
+
+- Raise minimum supported Node.js from 20 to 22 (`engines.node: ">=22"`).
+- Adopt the CLI's unified AI transport, prompt, schema, taxonomy, `confidence`, `aiError` reporting, `allowFallback`, and diff overlay cropping/downscaling.
+- Upgrade to `pixelmatch` 8 with 16×16 localized window guard (`windowMax`), CLI-parity `ssimOverride`, CI fail-closed missing-baseline handling (`missingBaseline`), and optional ARIA/JSON/Markdown text snapshots.
+
+### Patch Changes
+
+- Prevent double-wrapping `FrozenDate` when `page.clock` is absent and tighten `waitForStable` frame-convergence tolerance.
+- Normalize package metadata (`exports`, `repository`, `engines`).
+
 ## 0.2.2
 
 ### Patch Changes

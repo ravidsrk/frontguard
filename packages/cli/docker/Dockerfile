@@ -78,7 +78,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # -----------------------------------------------------------------------------
-# Node modules layout: the Microsoft base ships Node 20 + a global pnpm/npm.
+# Node modules layout: the Microsoft base ships Node 26 + npm/yarn.
 # We install the CLI globally so `frontguard` is on PATH for any user.
 # -----------------------------------------------------------------------------
 WORKDIR /opt/frontguard
@@ -89,7 +89,7 @@ WORKDIR /opt/frontguard
 # the image self-contains the exact CLI bits the user has in their repo.
 COPY frontguard-cli.tgz /opt/frontguard/frontguard-cli.tgz
 
-RUN npm install -g /opt/frontguard/frontguard-cli.tgz \
+RUN npm install -g --omit=optional /opt/frontguard/frontguard-cli.tgz \
  && npm cache clean --force \
  && rm -f /opt/frontguard/frontguard-cli.tgz
 

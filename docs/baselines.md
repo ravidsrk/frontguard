@@ -1,6 +1,6 @@
 # Baseline storage
 
-`frontguard-baselines` is a git orphan branch in the project repository. The current accepted PNG for each shot is `baselines/<route>/<viewport>/<browser>.png`. `manifest.json` records the SHA-256 of those bytes, the viewport, the browser, and `sourceCommitSha` for the default-branch commit that set represents. Color scheme, actions, and labels are not part of the path.
+`frontguard-baselines` is a git orphan branch in the project repository. The current accepted PNG for each shot is `baselines/<route>/<viewport>/<browser>.png`, or `baselines/<route>/<viewport>/<mode>/<browser>.png` when named capture modes (`modes` in `frontguard.config.ts`) are configured. `manifest.json` records the SHA-256 of those bytes, the viewport, the browser, optional mode, and `sourceCommitSha` for the default-branch commit that set represents. Top-level `--color-scheme`, actions, and labels (without named modes) are not part of the path.
 
 This store is not:
 
