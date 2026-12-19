@@ -237,7 +237,7 @@ export function FeatureBentoGrid() {
                   ),
                 }}
               >
-                5 Built-in plugins:
+                6 Built-in plugins:
               </span>
               {PLUGINS.map((p) => (
                 <span

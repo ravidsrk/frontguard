@@ -1,11 +1,28 @@
 {
   "name": "create-frontguard-plugin",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "Scaffold a new Frontguard plugin project",
+  "author": "Ravindra Kumar <ravidsrk@gmail.com>",
   "license": "MIT",
   "type": "module",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ravidsrk/frontguard.git",
+    "directory": "packages/create-frontguard-plugin"
+  },
+  "homepage": "https://frontguard.dev",
+  "bugs": {
+    "url": "https://github.com/ravidsrk/frontguard/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "bin": {
-    "create-frontguard-plugin": "./dist/index.js"
+    "create-frontguard-plugin": "dist/index.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -25,7 +42,8 @@
     "build": "tsc",
     "pretest": "npm run build",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

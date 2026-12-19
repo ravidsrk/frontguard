@@ -78,17 +78,22 @@ export function buildImageKey(params: {
   route: string;
   viewport: number;
   browser: string;
+  mode?: string;
   type: 'baseline' | 'current' | 'diff';
 }): string {
   const safeProject = sanitizeKeySegment(params.project, 'project');
   const safeRunId = sanitizeKeySegment(params.runId, 'run');
   const safeBrowser = sanitizeKeySegment(params.browser, 'chromium');
+  const safeMode =
+    typeof params.mode === 'string' && params.mode.trim() && params.mode.trim() !== 'default'
+      ? `-${sanitizeKeySegment(params.mode.trim(), 'mode')}`
+      : '';
   const safeRoute =
     params.route
       .replace(/^\/+/, '')
       .replace(/\.\.+/g, '_')
       .replace(/[^a-zA-Z0-9._-]+/g, '_') || 'root';
-  return `${safeProject}/${safeRunId}/${safeRoute}-${params.viewport}-${safeBrowser}-${params.type}.png`;
+  return `${safeProject}/${safeRunId}/${safeRoute}-${params.viewport}${safeMode}-${safeBrowser}-${params.type}.png`;
 }
 
 // ---------------------------------------------------------------------------

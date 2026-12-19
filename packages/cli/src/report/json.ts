@@ -54,6 +54,7 @@ interface SerializedDiff {
   label?: string;
   viewport: number;
   browser: string;
+  mode?: string;
   status: string;
   diffPercentage: number;
   windowMax?: number;
@@ -82,6 +83,7 @@ interface SerializedDiff {
     confidence: number;
     explanation: string;
     target?: string;
+    patternId?: string;
   };
   fixVerification?: {
     fixApplied: boolean;
@@ -158,6 +160,7 @@ function serializeDiff(diff: DiffResult): SerializedDiff {
     label: diff.route.label,
     viewport: diff.viewport,
     browser: diff.browser,
+    ...(diff.mode ? { mode: diff.mode } : {}),
     status: diff.status,
     diffPercentage: diff.diffPercentage,
     ...(diff.windowMax !== undefined ? { windowMax: diff.windowMax } : {}),
@@ -209,6 +212,7 @@ function serializeDiff(diff: DiffResult): SerializedDiff {
       confidence: diff.suggestedFix.confidence,
       explanation: diff.suggestedFix.explanation,
       target: diff.suggestedFix.target,
+      ...(diff.suggestedFix.patternId ? { patternId: diff.suggestedFix.patternId } : {}),
     };
   }
 

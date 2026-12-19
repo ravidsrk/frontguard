@@ -271,7 +271,12 @@ export async function sendUsageWarningEmail(
     return { channel: 'email', ok: false, error: 'No recipients' };
   }
   const pct = Math.round((data.used / data.limit) * 100);
-  const upgradeUrl = (env.PUBLIC_BASE_URL ?? 'https://frontguard.dev') + '/pricing';
+  const rawPublic = env.PUBLIC_BASE_URL?.replace(/\/+$/, '');
+  const siteBase =
+    rawPublic && !/^https:\/\/api\.frontguard\.dev$/i.test(rawPublic)
+      ? rawPublic
+      : 'https://frontguard.dev';
+  const upgradeUrl = `${siteBase}/pricing`;
   const tone = data.tier === 95 ? 'critical' : 'warning';
   const subject = `[Frontguard] ${pct}% of monthly runs used on the ${data.plan} plan`;
   const html = `<h2>${pct}% of your monthly run quota is used</h2>
@@ -396,13 +401,16 @@ export async function dispatchAlertsWithState(
 
   const deliveries = await dispatchAlerts(env, monitor, alerts, fetchImpl, opts);
 
-  // Record the fingerprint so an identical regression set won't re-alert.
-  await store.setAlertState({
-    monitorId: monitor.id,
-    lastFingerprint: fingerprint,
-    lastAlertAt: now.toISOString(),
-    snoozedUntil: state?.snoozedUntil,
-  });
+  // Only record the fingerprint when at least one channel succeeded (or no
+  // channel was configured) so transient delivery outages can retry on the next tick.
+  if (deliveries.length === 0 || deliveries.some((d) => d.ok)) {
+    await store.setAlertState({
+      monitorId: monitor.id,
+      lastFingerprint: fingerprint,
+      lastAlertAt: now.toISOString(),
+      snoozedUntil: state?.snoozedUntil,
+    });
+  }
 
   return { reason: 'sent', deliveries };
 }

@@ -42,10 +42,11 @@ review the target, then explicitly create baselines:
 ```bash
 npm exec --yes --package="@frontguard/cli@0.2.2" -- frontguard run \
   --config apps/demo/frontguard.config.ts \
-  --update-baselines \
-  --confirm-baselines
+  --update-baselines
 git push origin frontguard-baselines
 ```
+
+> Note: `@frontguard/cli@0.3.0+` requires `--confirm-baselines` alongside `--update-baselines` (or `frontguard update-baselines --confirm-baselines`) so baseline writes always need explicit human confirmation.
 
 Subsequent comparisons are read-only:
 

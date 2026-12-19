@@ -1,11 +1,11 @@
 {
   "name": "@frontguard/cli",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "Local visual regression testing with reviewed git baselines and optional model-assisted analysis.",
   "type": "module",
   "bin": {
-    "frontguard": "./dist/cli/index.js",
-    "frontguard-render": "./bin/frontguard-render"
+    "frontguard": "dist/cli/index.js",
+    "frontguard-render": "bin/frontguard-render"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -56,7 +56,8 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/ravidsrk/frontguard"
+    "url": "git+https://github.com/ravidsrk/frontguard.git",
+    "directory": "packages/cli"
   },
   "homepage": "https://frontguard.dev",
   "bugs": {
@@ -69,7 +70,7 @@
     "@storybook/csf-tools": "^8.6.14",
     "chalk": "^6.0.0",
     "commander": "^15.1.0",
-    "hono": "^4.13.17",
+    "hono": "^4.13.18",
     "ora": "^10.0.0",
     "pixelmatch": "^8.0.0",
     "playwright": "1.65.0",
@@ -79,8 +80,8 @@
   },
   "optionalDependencies": {
     "@axe-core/playwright": "~4.14.0",
-    "@daytona/sdk": "^0.231.0",
-    "better-sqlite3": "^13.0.3"
+    "@daytona/sdk": "^0.242.0",
+    "better-sqlite3": "^13.2.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",

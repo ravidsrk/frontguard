@@ -14,7 +14,7 @@ When enabled, each instrumented command sends at most one small event containing
 | `version` | `0.2.2` | Frontguard version |
 | `routes` | `12` | Number of routes tested (count only) |
 | `regressions` | `2` | Number of regressions found (count only) |
-| `aiProvider` | `openai` / `anthropic` / `none` | Which AI backend, if any |
+| `aiProvider` | `openai` / `anthropic` / `gemini` / `none` | Which AI backend, if any |
 | `antiFlake` | `true` | Whether anti-flake rendering was on |
 | `ci` | `github-actions` | Coarse CI environment label |
 | `durationMs` | `4200` | Execution time |
@@ -95,7 +95,7 @@ There is **no published retention period** for events received by the default co
 
 These traces are separate from the usage events above. The CLI posts them only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Unset means no export and no network call. `FRONTGUARD_TELEMETRY` does not turn them on.
 
-The exporter is a small `fetch` of OTLP/HTTP JSON. It does not use the `@opentelemetry/*` SDK. Root `package.json` overrides pin those packages because `@daytona/sdk` depends on them. `packages/cloud-api/src/otel/index.ts` is a separate hand-rolled metrics exporter for the cloud API. Do not set `OTEL_EXPORTER_OTLP_ENDPOINT` on a production cloud deploy from the CLI change. Traces do not decide pass or fail. pixelmatch still does.
+The exporter is a small `fetch` of OTLP/HTTP JSON. It does not use the `@opentelemetry/*` SDK. `packages/cloud-api/src/otel/index.ts` is a separate hand-rolled metrics exporter for the cloud API. Do not set `OTEL_EXPORTER_OTLP_ENDPOINT` on a production cloud deploy from the CLI change. Traces do not decide pass or fail. pixelmatch still does.
 
 Spans are `frontguard.capture`, `frontguard.compare`, and `frontguard.baseline_write` when baselines are written. Each span can carry `frontguard.shots`, a count. The payload has no URL, path, DOM, screenshot, or error message. The service name is `frontguard-cli`.
 

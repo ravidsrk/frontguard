@@ -651,25 +651,29 @@ export class GitHubPRReporter implements Reporter {
     lines.push(`|:---|:---|${vpHeaders.map(() => ':---:').join('|')}|`);
 
     // Table rows
+    const modeKeys = [...new Set(result.diffs.map((d) => d.mode ?? ''))];
     for (const route of routes) {
       for (const browser of browsers) {
-        if (!result.diffs.some((d) => d.route.path === route && d.browser === browser)) continue;
-        const cells = viewports.map((vp) => {
-          const diff = result.diffs.find(
-            (d) => d.route.path === route && d.viewport === vp && d.browser === browser,
-          );
-          if (!diff) return '–';
-          switch (diff.status) {
-            case 'pass': return '✓';
-            case 'changed': return '⚠';
-            case 'regression': return '✘';
-            case 'new': return '★';
-            case 'error': return '✘';
-            case 'flaky': return '⚠';
-            default: return '–';
-          }
-        });
-        lines.push(`| ${markdownCode(route)} | ${escapeMarkdownText(browser)} | ${cells.join(' | ')} |`);
+        for (const mode of modeKeys) {
+          if (!result.diffs.some((d) => d.route.path === route && d.browser === browser && (d.mode ?? '') === mode)) continue;
+          const cells = viewports.map((vp) => {
+            const diff = result.diffs.find(
+              (d) => d.route.path === route && d.viewport === vp && d.browser === browser && (d.mode ?? '') === mode,
+            );
+            if (!diff) return '–';
+            switch (diff.status) {
+              case 'pass': return '✓';
+              case 'changed': return '⚠';
+              case 'regression': return '✘';
+              case 'new': return '★';
+              case 'error': return '✘';
+              case 'flaky': return '⚠';
+              default: return '–';
+            }
+          });
+          const label = mode ? `${markdownCode(route)} (${escapeMarkdownText(mode)})` : markdownCode(route);
+          lines.push(`| ${label} | ${escapeMarkdownText(browser)} | ${cells.join(' | ')} |`);
+        }
       }
     }
 

@@ -57,6 +57,7 @@ Then add it to `netlify.toml`:
 | `failBuild`     | `false`                      | Fail the Netlify deploy when the run reports any regression.               |
 | `productionToo` | `false`                      | Also run on the `production` deploy context.                               |
 | `githubToken`   | —                            | Token to post PR comments. **Prefer the env var `GITHUB_TOKEN`.**          |
+| `projectId`     | —                            | Optional Frontguard project ID to scope baseline lookups and runs. **Prefer the env var `FRONTGUARD_PROJECT_ID`.** |
 
 ### Secrets (Netlify UI → Site settings → Environment variables)
 
@@ -65,6 +66,7 @@ Then add it to `netlify.toml`:
 - `FRONTGUARD_API_URL` — **recommended**. Base URL of your self-hosted cloud-api
   (`https:`). Takes precedence over `inputs.apiUrl` in `netlify.toml` so
   untrusted deploy-preview branches cannot redirect API requests.
+- `FRONTGUARD_PROJECT_ID` — optional. Frontguard project ID to scope runs and baseline lookups (takes precedence over `inputs.projectId`).
 - `GITHUB_TOKEN` — optional. Enables PR comments. A fine-grained PAT or
   GitHub App token with `issues:write` / `pull_requests:write` is enough.
 
@@ -93,6 +95,8 @@ inputs:
   - name: productionToo
     default: false
   - name: githubToken
+  - name: projectId
+    required: false
 ```
 
 ## How it picks the URL
@@ -121,14 +125,14 @@ regression. A run is considered failing when **any** of the following holds:
 Warnings and new-baseline results do **not** fail the build.
 
 The full pass/fail rule is implemented in
-[`lib/core.js`](./lib/core.js#L218) (`isFailingRun`) — it mirrors the cloud
+[`lib/core.js`](./lib/core.js#L454) (`isFailingRun`) — it mirrors the cloud
 API's own `deriveOutcome` logic so the Netlify build and the GitHub Check
 agree on the verdict.
 
 ## Local development
 
 ```bash
-npm test         # vitest, 36 tests
+npm test         # vitest, 55 tests
 npm run typecheck # tsc --noEmit on the JS sources (checkJs: true)
 ```
 
@@ -200,8 +204,7 @@ it inspects `run.results[].status` per the actual cloud API response shape
 (see [`packages/cloud-api/src/types.ts`](https://github.com/ravidsrk/frontguard/blob/main/packages/cloud-api/src/types.ts)).
 If you had `failBuild = true` set and assumed it was working, expect real
 regressions to start failing your deploys after upgrading. Audit recent
-deploys against
-[app.frontguard.dev](https://app.frontguard.dev) first.
+deploys against your self-hosted Frontguard dashboard first.
 
 ## License
 

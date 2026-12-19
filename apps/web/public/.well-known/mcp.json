@@ -1,7 +1,7 @@
 {
   "name": "@frontguard/mcp",
-  "description": "Pre-release Frontguard MCP server for querying a verified cloud API deployment. No default hosted endpoint is live.",
-  "version": "0.2.3",
+  "description": "Frontguard MCP server for querying local JSON reports (FRONTGUARD_LOCAL_REPORT) or a verified Cloud API deployment. No default hosted endpoint is live.",
+  "version": "0.3.0",
   "documentation": "https://frontguard.dev/agents.md",
   "package": {
     "registry": "npm",
@@ -23,15 +23,26 @@
   },
   "env": [
     {
+      "name": "FRONTGUARD_LOCAL_REPORT",
+      "required": false,
+      "description": "Path to a local JSON report written by `frontguard run --output json > frontguard-report/report.json`. Enables offline local-report mode with no Cloud API credentials.",
+      "example": "./frontguard-report/report.json"
+    },
+    {
       "name": "FRONTGUARD_API_URL",
-      "required": true,
-      "description": "Verified Frontguard API deployment URL. No default hosted endpoint is live."
+      "required": false,
+      "description": "Verified Frontguard API deployment URL (required for Cloud API mode when FRONTGUARD_LOCAL_REPORT is unset). No default hosted endpoint is live."
     },
     {
       "name": "FRONTGUARD_API_KEY",
-      "required": true,
-      "description": "Frontguard API key.",
+      "required": false,
+      "description": "Frontguard API key (required for Cloud API mode when FRONTGUARD_LOCAL_REPORT is unset).",
       "example": "fg_live_xxx"
+    },
+    {
+      "name": "FRONTGUARD_MCP_WRITES",
+      "required": false,
+      "description": "Set to `1` to register the opt-in write tools (`promote_baseline`, `accept_baseline`). Unset by default (read-only)."
     }
   ],
   "tools": [

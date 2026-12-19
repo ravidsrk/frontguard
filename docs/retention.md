@@ -2,7 +2,7 @@
 
 This document records the storage, retention, and deletion behavior currently implemented by the local CLI and pre-release cloud code.
 
-_Last updated: 2026-08-29._
+_Last updated: 2026-12-19._
 
 ## Local CLI
 
@@ -15,10 +15,11 @@ The CLI keeps these artifacts locally unless you separately send them elsewhere:
 | Monitoring history and temporary CLI state | `.frontguard/` |
 | Route URLs and configuration | Your config and generated reports |
 
-AI analysis sends the configured inputs to OpenAI or Anthropic using your API
-key. Anonymous usage telemetry is disabled by default and is sent only after
-explicit opt-in; see [telemetry.md](./telemetry.md). The local CLI does not
-automatically upload screenshots to Frontguard Cloud.
+AI analysis sends the configured inputs to OpenAI, Anthropic, Gemini, or a
+configured OpenAI-compatible `baseUrl` using your API key. Anonymous usage
+telemetry is disabled by default and is sent only after explicit opt-in; see
+[telemetry.md](./telemetry.md). The local CLI does not automatically upload
+screenshots to Frontguard Cloud.
 
 ### Delete local data
 
@@ -43,6 +44,8 @@ previously described here.
 - Plan-based pruning currently applies to monitor-run history only.
 - General run history, screenshots, and team activity do not have automated
   time-based retention enforcement.
+- `DELETE /v1/account` marks the account's writes closed and erases user-owned
+  runs, baselines, and reports in source (`packages/cloud-api`).
 - `DELETE /v1/teams/:id` immediately attempts to delete team run blobs and then
   deletes team-scoped database records. There is no 30-day recovery window.
 - Object deletion is best-effort. A failed object-store deletion does not block

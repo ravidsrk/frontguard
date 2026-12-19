@@ -176,6 +176,37 @@ export class FixPatternDB {
   }
 
   /**
+   * Records a generated fix candidate as pending (`accepted = -1`) so humans
+   * can accept or reject it later via `accept-fix <id>` / `reject-fix <id>`.
+   * Never overwrites an existing human decision (`accepted = 0 | 1`).
+   */
+  recordCandidate(
+    fix: SuggestedFix,
+    contextHash: string,
+    meta?: { route?: string; viewport?: number },
+  ): FixPattern | null {
+    if (!this.db) return null;
+    const id = patternId(contextHash, fix.patch);
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        'INSERT INTO fix_patterns (id, category, css_patch, context_hash, accepted, accept_count, confidence, created_at, last_used_at, route, viewport) VALUES (?, ?, ?, ?, -1, 0, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET last_used_at = excluded.last_used_at',
+      )
+      .run(
+        id,
+        fix.category,
+        fix.patch,
+        contextHash,
+        fix.confidence,
+        now,
+        now,
+        meta?.route ?? null,
+        meta?.viewport ?? null,
+      );
+    return this.getById(id);
+  }
+
+  /**
    * Finds a previously-accepted fix for the given context, but only if it has
    * been accepted at least `minAccepted` times (default 3) and never rejected.
    * Returns the most-recent matching CSS patch, or `null`.
@@ -209,9 +240,16 @@ export class FixPatternDB {
   /** Marks an existing pattern accepted/rejected by id. Returns true if found. */
   setAccepted(id: string, accepted: boolean): boolean {
     if (!this.db) return false;
+    const now = new Date().toISOString();
     const res = this.db
-      .prepare(`UPDATE fix_patterns SET accepted = ? WHERE id = ?`)
-      .run(accepted ? 1 : 0, id);
+      .prepare(
+        `UPDATE fix_patterns
+         SET accepted = ?,
+             accept_count = CASE WHEN ? = 1 THEN accept_count + 1 ELSE 0 END,
+             last_used_at = ?
+         WHERE id = ?`,
+      )
+      .run(accepted ? 1 : 0, accepted ? 1 : 0, now, id);
     return Number(res.changes) > 0;
   }
 

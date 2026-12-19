@@ -15,12 +15,12 @@
   "type": "module",
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     },
     "./render-target": {
-      "import": "./src/security/render-target.ts",
-      "types": "./src/security/render-target.ts"
+      "types": "./src/security/render-target.ts",
+      "import": "./src/security/render-target.ts"
     }
   },
   "scripts": {
@@ -36,14 +36,14 @@
     "lint": "eslint src/"
   },
   "dependencies": {
-    "@daytona/sdk": "^0.231.0",
-    "hono": "^4.13.17",
+    "@daytona/sdk": "^0.242.0",
+    "hono": "^4.13.18",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.6",
-    "better-sqlite3": "^13.0.3",
+    "better-sqlite3": "^13.2.0",
     "eslint": "^10.14.0",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15",

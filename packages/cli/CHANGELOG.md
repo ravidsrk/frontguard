@@ -1,6 +1,21 @@
 # Changelog
 
-## 0.2.3 (unreleased)
+## 0.3.0
+
+### Minor Changes
+
+- Raise minimum supported Node.js from 20 to 22 (`engines.node: ">=22"`).
+- Add named capture modes (`modes` in `frontguard.config.ts`) with mode-keyed baselines and full propagation across reporters, uploads, accessibility audits, and aged-ignore reporting.
+- Add `frontguard review`, `frontguard prune-baselines`, `frontguard ignores`, `frontguard guide`, optional text snapshots, horizontal overflow reporting, and CLI OTLP tracing.
+- Add `ai.maxCalls` / `maxOutputTokens` / `timeoutMs`, `aiUsage`, `FRONTGUARD_DEBUG_AI=1`, `eval:ai`, unified BYOK AI transport (`gpt-6-luna` / `claude-sonnet-5-5` / `gemini-3.5-flash-lite`), and opt-in `allowFallback`.
+- Add `-v/--viewports`, `-b/--browsers`, `--all-routes`, and `--docker` to `frontguard update-baselines`, and collect LCP & CLS in the performance budgets plugin.
+
+### Patch Changes
+
+- Upgrade to `pixelmatch` 8 (with 16×16 localized window guard), pin Playwright to `1.65.0`, update `@daytona/sdk` to `0.242.0` and `better-sqlite3` to `13.2`, clearing all npm audit advisories.
+- Fix `frontguard monitor` URL validation and abortable polling, `perf-budgets` DCL calculation, `fingerprint` Ladle/Histoire runner tracking, `PluginManager.runHook('onError')`, SQLite `fix-patterns` candidate recording, `doctor` broken-config diagnostics, strict CLI/config validation, lazy `guide` chunking, and GitHub Action / Dockerfiles.
+
+## 0.2.3 (unreleased — superseded by 0.3.0)
 
 ### Patch Changes
 

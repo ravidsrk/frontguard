@@ -23,80 +23,80 @@ If you've run pixel-diffing in CI, you know the failure mode. A run goes red.
 You open the diff. It's... a 2px anti-aliasing shift on a font. Or a date that
 changed. Or an ad slot that loaded differently. Or nothing you can even see.
 
-In practice, somewhere around **40% of visual-diff runs fail for reasons that
-aren't real regressions.** Once your team learns that a red run is *probably*
-fine, the tool is dead. It's worse than no tests, because it costs attention and
-returns false alarms. Every "approve all" click is the system training your
-engineers to ignore it.
+Once your team learns that a red run is *probably* fine, the tool is dead. It's
+worse than no tests, because it costs attention and returns false alarms. Every
+"approve all" click is the system training your engineers to ignore it.
 
-So the bar for a visual regression tool in 2026 isn't "can it detect pixel
-differences." Pixelmatch has done that for a decade. The bar is: **can it tell a
-real regression apart from noise without a human babysitting it.**
+So the bar for a visual regression tool in 2026 isn't just "can it detect pixel
+differences." Pixelmatch has done that for a decade. The bar is: **deterministic,
+hermetic captures with inspectable diffs, human-controlled baselines, and
+optional plain-English triage when something actually breaks.**
 
 ## Why the existing options fall short
 
-- **Percy** is solid but hits a pricing cliff fast — the jump to ~$399/mo lands
-  the moment you have enough screenshots to be useful. Visual testing shouldn't
-  be a luxury good.
-- **Chromatic** is excellent *if your world is Storybook*. If you want to test
-  real, deployed pages with real data and real routing, you're fighting the
-  tool.
-- **BackstopJS** was the open-source default for years and is effectively
-  unmaintained now.
-- **Lost Pixel** showed promise and then got archived.
+- **Percy** is solid but hits a pricing cliff fast — desktop entry starts around
+  $199/mo with quote-walled overages. Visual testing shouldn't be a luxury good.
+- **Chromatic** is excellent *if your world is Storybook* (Starter at $179/mo).
+  If you want to test real, deployed pages with real data and real routing,
+  you're fighting the tool.
+- **BackstopJS** was the open-source default for years and now has low activity.
+- **Lost Pixel** showed promise and was archived in April 2026.
 
-That leaves a gap: an open, maintained, CLI-first tool that treats false
-positives as the primary enemy. So we built one.
+That leaves a gap: an open, maintained, CLI-first tool that keeps pass/fail
+deterministic while tackling rendering noise and review ergonomics head-on. So
+we built one.
 
 ## What Frontguard does differently
 
 Frontguard is **CLI-first** and **Playwright-native**. There's no SaaS you're
-forced into, no dashboard you have to live in. You run:
+forced into, no dashboard you have to live in. You capture reviewed baselines
+explicitly, then run:
 
 ```bash
 npm exec --yes --package="@frontguard/cli@0.2.2" -- frontguard run --url http://localhost:3000
 ```
 
-…and it captures, diffs, and *judges*. Three ideas do the heavy lifting.
+…and it captures, compares with `pixelmatch` + a 16×16 localized window guard +
+perceptual SSIM fallback, and generates a self-contained 4-mode HTML diff
+workbench. Three ideas do the heavy lifting.
 
-### 1. AI classification instead of raw pixel diffs
+### 1. Deterministic pixel gate + optional advisory AI triage
 
-When pixels differ, Frontguard sends the before/after to a vision model
-(OpenAI or Anthropic — **bring your own key**, your images never go through us)
-and asks it to classify the change as one of:
+Pass/fail is always decided deterministically by `pixelmatch` (never by an
+uncalibrated model silently waving through a real regression). When you want
+plain-English context on a failing diff, you can optionally point Frontguard at
+a vision model (OpenAI, Anthropic, Gemini, or any OpenAI-compatible `baseUrl`
+like Ollama/OpenRouter — **bring your own key**, your images never go through
+us) to add an advisory classification (`regression`, `intentional`, or
+`content_update`), severity, explanation, and spatial DOM cluster attribution:
 
-- `regression` — an unintended visual break. Fail the build.
-- `intentional` — a deliberate design change. Update the baseline.
-- `content_update` — dynamic content like a new blog title or a product price.
-  Not a bug.
+This gives reviewers "at 375px the sidebar overlaps the main content" alongside
+the raw pixel heatmap, while keeping exit codes deterministic and human review
+explicit.
 
-This is the difference between "47 pixels changed in this region" and "the
-submit button lost its background color." The second one is actionable; the
-first one is why people mute the channel.
+### 2. Deterministic anti-flake controls + opt-in multi-render consensus
 
-### 2. Anti-flake multi-render consensus
-
-Flake usually comes from rendering, not from your code: fonts that load late,
-animations mid-frame, lazy images, sub-pixel layout jitter. Frontguard renders
-each target **multiple times** and only treats a difference as real if it shows
-up consistently across renders. Transient, single-frame artifacts get filtered
-before the AI ever sees them — which keeps both the noise *and* your token bill
-down.
+Flake usually comes from rendering, not from your code: clocks ticking,
+`Math.random()`, third-party analytics/chat scripts, animations mid-frame, and
+sub-pixel layout jitter. Frontguard gives you built-in capture locks
+(`freezeTime`, `seedRandom`, `blockUrls`, `waitForStability`, `redactSensitive`)
+plus opt-in multi-render consensus (`antiFlakeRenders: 3`) that only flags
+differences repeating across renders.
 
 ### 3. Git-orphan-branch baselines
 
 Baseline images are big and binary, and committing them to `main` bloats your
-repo forever. Frontguard stores baselines on a dedicated **git orphan branch**,
-so they're versioned alongside your code (full history, easy rollback) without
-weighing down your working branches. No external blob store required.
+repo forever. Frontguard stores baselines on a dedicated **git orphan branch**
+(`frontguard-baselines`), so they're versioned alongside your code (full
+history, easy rollback, safe pruning) without weighing down your working
+branches. No external blob store required.
 
-## Open-source and self-hostable by default
+## Open-source and local-first by default
 
 Frontguard is **MIT licensed**. The latest registry-verified release of the CLI
 (`@frontguard/cli`) and Playwright integration (`@frontguard/playwright`) is
-`0.2.2`. You can run the whole thing in your own CI with your own model keys and
-never talk to a server we control. If you want a hosted option later, fine — but
-the floor is "you own all of it."
+`0.2.2`. You can run the whole thing locally or in your own CI with zero SaaS
+dependency (and with your own model keys if you opt into AI triage).
 
 ```ts
 import { test, expect } from '@playwright/test';
@@ -111,12 +111,13 @@ test('home page', async ({ page }) => {
 
 ## The honest caveats
 
-This isn't magic. AI classification means you depend on a model API and pay per
-judged diff (mitigated by the anti-flake pre-filter, but non-zero). Vision models
-occasionally misjudge an edge case, so Frontguard keeps you in the loop with an
-explicit approve/reject step rather than silently auto-approving. And it's young
-— we're actively validating against real repos and publishing the false-positive
-numbers as we go.
+This isn't magic. Cross-OS font rasterization (macOS CoreText vs Linux FreeType)
+still means CI baselines should come from Linux or a pinned Docker renderer.
+Optional AI classification is advisory and unmeasured on a general benchmark, so
+Frontguard never lets a model override a pixel failure or overwrite a baseline —
+humans stay in the loop with explicit review and confirmation (`frontguard
+update-baselines --confirm-baselines` / `frontguard review`). And we publish
+exact local validation results (and their limits) right in the repo.
 
 But the core bet is one I'm confident in: the next decade of visual testing is
 won by whoever makes the results *trustworthy*, not whoever diffs pixels fastest.

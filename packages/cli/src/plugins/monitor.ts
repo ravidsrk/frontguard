@@ -250,7 +250,7 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
       return config.urls.map((url) => ({
         path: url,
         label: url,
-        discoveredVia: 'config' as const,
+        discoveredVia: 'monitor' as const,
       }));
     },
 
@@ -448,14 +448,27 @@ export interface PollingLoopOptions {
 /** Create a {@link PollingController}. */
 export function createPollingController(): PollingController {
   let stopRequested = false;
+  const listeners = new Set<() => void>();
   return {
     stop() {
       stopRequested = true;
+      for (const listener of listeners) listener();
+      listeners.clear();
     },
     get stopped() {
       return stopRequested;
     },
-  };
+    onStop(fn: () => void) {
+      if (stopRequested) {
+        fn();
+        return () => {};
+      }
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    },
+  } as PollingController;
 }
 
 /**
@@ -470,7 +483,25 @@ export async function runPollingLoop(
   controller: PollingController,
   options: PollingLoopOptions,
 ): Promise<number> {
-  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const ctrl = controller as PollingController & { onStop?: (fn: () => void) => () => void };
+  const sleep =
+    options.sleep ??
+    ((ms: number) =>
+      new Promise<void>((resolve) => {
+        if (controller.stopped) {
+          resolve();
+          return;
+        }
+        const onStop = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        const unsub = ctrl.onStop?.(onStop);
+        const timer = setTimeout(() => {
+          unsub?.();
+          resolve();
+        }, ms);
+      }));
   let iterations = 0;
 
   while (!controller.stopped) {

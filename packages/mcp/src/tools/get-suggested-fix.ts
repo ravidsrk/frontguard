@@ -51,6 +51,7 @@ const cloudSuggestedFixOutputSchema = z.object({
   confidence: z.number(),
   explanation: z.string(),
   target: z.string().optional(),
+  verified: z.boolean().optional(),
 });
 
 export const getSuggestedFixOutputSchema = z.object({

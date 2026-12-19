@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Frontguard Cloud API",
-    "version": "0.2.3",
+    "version": "0.3.0",
     "description": "OpenAPI contract for the agent and CI-facing pre-release Frontguard Cloud API surface. No default hosted endpoint is live. This document is derived from packages/cloud-api/src/index.ts and the mounted route modules under packages/cloud-api/src/routes, and intentionally excludes browser session, OAuth, Stripe billing, and API-key bootstrap routes.",
     "x-generated-from": [
       "packages/cloud-api/src/index.ts",
@@ -414,6 +414,23 @@
             "$ref": "#/components/parameters/RunIdPath"
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "actorKind": { "type": "string", "enum": ["human", "agent"] },
+                  "confirmHumanReview": { "type": "boolean" },
+                  "judgeMode": { "type": "boolean" },
+                  "axeBlocked": { "type": "boolean" },
+                  "axeViolationSummary": { "type": "string", "maxLength": 500 }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Baseline approval recorded.",
@@ -436,11 +453,20 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequestError"
+          },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
           },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "description": "Promotion blocked by review policy, judge mode, or accessibility violations."
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -2391,6 +2417,9 @@
           "404": {
             "$ref": "#/components/responses/NotFoundError"
           },
+          "409": {
+            "description": "Promotion blocked by review policy, judge mode, or accessibility violations."
+          },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
@@ -4230,6 +4259,23 @@
           "comment": {
             "type": "string",
             "maxLength": 2000
+          },
+          "actorKind": {
+            "type": "string",
+            "enum": ["human", "agent"]
+          },
+          "confirmHumanReview": {
+            "type": "boolean"
+          },
+          "judgeMode": {
+            "type": "boolean"
+          },
+          "axeBlocked": {
+            "type": "boolean"
+          },
+          "axeViolationSummary": {
+            "type": "string",
+            "maxLength": 500
           }
         },
         "additionalProperties": false
@@ -4434,20 +4480,16 @@
       },
       "AccountErasureResponse": {
         "type": "object",
-        "required": ["erased", "userId", "deleted"],
+        "required": ["erased", "userId", "runs", "baselines", "reports"],
         "properties": {
           "erased": { "type": "boolean" },
           "userId": { "type": "string" },
-          "soleOwnerTeamIds": {
-            "type": "array",
-            "items": { "type": "string" }
-          },
-          "deleted": {
-            "type": "object",
-            "additionalProperties": { "type": "integer" }
-          }
+          "runs": { "type": "integer", "minimum": 0 },
+          "baselines": { "type": "integer", "minimum": 0 },
+          "reports": { "type": "integer", "minimum": 0 },
+          "reason": { "type": "string" }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       }
     }
   }

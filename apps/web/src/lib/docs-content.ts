@@ -459,18 +459,33 @@ $ npx -p @frontguard/cli frontguard run`,
           'frontguard guide diffing --json',
         ],
         [
+          'frontguard review',
+          'Launch the local interactive HTTP review UI to inspect diffs and update baselines.',
+          'frontguard review --port 4242',
+        ],
+        [
+          'frontguard prune-baselines',
+          'Remove orphaned baselines on frontguard-baselines that no longer match configured routes, viewports, browsers, or modes.',
+          'frontguard prune-baselines --dry-run',
+        ],
+        [
+          'frontguard ignores',
+          'Audit configured ignore rules and flag stale or aged entries past their review window.',
+          'frontguard ignores --max-age-days 90',
+        ],
+        [
           'frontguard monitor',
           'Poll or run a one-shot visual check against a live production/staging URL and record history under .frontguard/monitor-history.',
           'frontguard monitor --url https://example.com --threshold 0.05 --once',
         ],
         [
           'frontguard accept-fix &lt;id&gt;',
-          'Record a candidate CSS fix as accepted in the local .frontguard/fix-patterns.json database.',
+          'Record a candidate CSS fix as accepted in the local .frontguard/fix-patterns.db SQLite database.',
           'frontguard accept-fix 1',
         ],
         [
           'frontguard reject-fix &lt;id&gt;',
-          'Record a candidate CSS fix as rejected (negative signal in .frontguard/fix-patterns.json).',
+          'Record a candidate CSS fix as rejected (negative signal in .frontguard/fix-patterns.db).',
           'frontguard reject-fix 1',
         ],
         [
@@ -501,9 +516,9 @@ $ frontguard monitor --history`,
         ['--threshold &lt;ratio&gt;', 'number (0-1)', 'Maximum allowed changed-pixel ratio (e.g., 0.01 = 1%).'],
         ['--viewports &lt;list&gt;', 'numbers', 'Override viewport widths with one comma-separated list (e.g., --viewports 375,768,1440).'],
         ['--browsers &lt;list&gt;', 'chromium | firefox | webkit', 'Browsers to render across.'],
-        ['--color-scheme &lt;scheme&gt;', 'light | dark', 'Emulate prefers-color-scheme before rendering. Compares against the same baseline file as the default scheme until named capture modes exist, and warns when the stored scheme differs. The warning does not change the exit code.'],
-        ['--wait-for-stability', 'boolean', 'Poll consecutive animation frames until pixel variance converges (< 0.05%) before capture.'],
-        ['--redact-sensitive', 'boolean', 'Mask password/email/tel inputs and [data-frontguard-redact] elements and scrub DOM snapshots prior to capture.'],
+        ['--color-scheme &lt;scheme&gt;', 'light | dark', 'Emulate prefers-color-scheme before rendering. Compares against the same baseline file as the default scheme unless named capture modes (modes in frontguard.config.ts) are configured, and warns when the stored scheme differs. The warning does not change the exit code.'],
+        ['--wait-for-stability', 'boolean', 'Poll consecutive animation frames until pixel variance converges (&lt; 0.05%) before capture.'],
+        ['--redact-sensitive', 'boolean', 'Mask password, credit-card (autocomplete^="cc-"), one-time-code, and [data-frontguard-redact] / [data-sensitive] elements and scrub DOM snapshots prior to capture.'],
         ['--freeze-time [timestamp]', 'boolean | number | ISO string', 'Lock page.clock and Date.now() to a fixed epoch ms or ISO 8601 timestamp (e.g., 2026-01-01T00:00:00Z).'],
         ['--seed-random [seed]', 'boolean | number', 'Inject a deterministic Mulberry32 PRNG overriding Math.random() (default seed: 42).'],
         ['--block-urls &lt;patterns...&gt;', 'string[]', 'Abort matching third-party network requests (ads, analytics, live chat widgets) during page load.'],
@@ -592,7 +607,7 @@ $ frontguard monitor --history`,
         ['seedRandom', 'boolean | number', 'undefined', 'Override Math.random() with a seeded Mulberry32 PRNG.'],
         ['blockUrls', 'string[]', '[]', 'Abort third-party URLs matching glob/substring patterns before capture.'],
         ['ignore', 'Array&lt;{ selector?: string, rect?: Rect, description?: string, since?: string }&gt;', '[]', 'Hide or mask volatile DOM elements or pixel rects (e.g., live tickers, video players) during capture.'],
-        ['ai', '{ provider, model?, baseUrl?, maxCalls?, maxOutputTokens?, timeoutMs? }', 'undefined', 'Optional BYOK vision triage (openai, anthropic, gemini). maxCalls caps model calls per run; skipped calls are reported in aiUsage and leave pixel results unchanged.'],
+        ['ai', '{ provider, model?, baseUrl?, maxCalls?, maxOutputTokens?, timeoutMs?, allowFallback? }', 'undefined', 'Optional BYOK vision triage (openai, anthropic, gemini). maxCalls caps model calls per run; skipped calls are reported in aiUsage and leave pixel results unchanged. allowFallback opts in to Anthropic server-side refusal fallback (default false).'],
         ['plugins', 'FrontguardPlugin[]', '[]', 'Registered 9-hook lifecycle plugins (accessibility, performance budgets, script inventory, custom).'],
         ['outputDir', 'string', "'./frontguard-report'", 'Directory for HTML and images. JSON output is written to stdout; redirect it to save a file.'],
       ],
@@ -636,7 +651,7 @@ $ frontguard monitor --history`,
       'Deterministic Rendering and Anti-Flake Engine',
       'FIG 02 · DETERMINISTIC STABILIZATION GATES — CLOCK FREEZE · PRNG SEED · NETWORK GUARD · FRAME CONVERGENCE · PII REDACTION',
     )}${p(
-      'Optional controls include colorScheme (light or dark), waitForStability for multi-frame layout convergence, redactSensitive for masking password/email/token fields and scrubbing DOM snapshots, freezeTime (boolean, epoch ms number, or ISO 8601 date string), seedRandom (boolean or numeric PRNG seed), blockUrls (URL glob or substring patterns to abort before rendering), per-route actions (click, hover, fill, press, waitForSelector, wait), masks, region-scoped Chroma-SSIM (YCbCr) and CW-SSIM cluster similarity with spatial cluster.targetSelector DOM attribution, configurable multi-render consensus, telemetry opt-in, and multi-provider BYOK analysis (openai, anthropic, gemini, or custom baseUrl / FRONTGUARD_OPENAI_BASE_URL). Verify an option against the installed package version before adding it.',
+      'Optional controls include colorScheme (light or dark), named capture modes, waitForStability for multi-frame layout convergence, redactSensitive for masking password, credit-card, one-time-code, and [data-frontguard-redact] / [data-sensitive] fields and scrubbing DOM snapshots, freezeTime (boolean, epoch ms number, or ISO 8601 date string), seedRandom (boolean or numeric PRNG seed), blockUrls (URL glob or substring patterns to abort before rendering), per-route actions (click, hover, fill, press, waitForSelector, wait), masks, region-scoped Chroma-SSIM (YCbCr) and CW-SSIM cluster similarity with spatial cluster.targetSelector DOM attribution, configurable multi-render consensus, telemetry opt-in, and multi-provider BYOK analysis (openai, anthropic, gemini, or custom baseUrl / FRONTGUARD_OPENAI_BASE_URL). Verify an option against the installed package version before adding it.',
     )}`,
   ),
 
@@ -650,7 +665,7 @@ $ frontguard monitor --history`,
     ['Behavior', 'Example', 'Baseline model', 'When to use Playwright vs CLI'],
     `${note(
       'SEPARATE BASELINE MODEL.',
-      'The Playwright package stores files in __visual_baselines__ by default. Unlike ordinary CLI runs, visualTest creates a missing baseline and reports isNewBaseline: true.',
+      'The Playwright package stores files in __visual_baselines__ by default. Locally, unlike ordinary CLI runs, visualTest creates a missing baseline and reports isNewBaseline: true. When CI is set and update is false, a missing baseline fails closed (passed: false, missingBaseline: true) instead of passing silently.',
     )}${lead(
       '@frontguard/playwright lets you run perceptual visual regression assertions directly inside your existing @playwright/test suites: right after complex multi-step user journeys, authenticated session setups, or mocked network responses.',
     )}${figure(
@@ -658,7 +673,7 @@ $ frontguard monitor --history`,
       'Playwright and Storybook Visual Workflow',
       'FIG 01 · @FRONTGUARD/PLAYWRIGHT & STORYBOOK — COMPONENT-SCOPED CAPTURE, SPATIAL CLUSTERS & MULTI-VIEWPORT DIFFING',
     )}${h2('Behavior')}${p(
-      'When you call visualTest(page, name, options) inside a Playwright test, Frontguard captures the page (or a specific component via selector), applies any requested anti-flake overrides (freezeTime, seedRandom, blockUrls, waitForStable, redactSensitive), and compares the capture against __visual_baselines__/&lt;name&gt;-baseline.png using Pixelmatch + SSIM + 8-connected spatial diff clustering.',
+      'When you call visualTest(page, name, options) inside a Playwright test, Frontguard captures the page (or a specific component via selector), applies any requested anti-flake overrides (freezeTime, seedRandom, blockUrls, waitForStable, redactSensitive), and compares the capture against __visual_baselines__/&lt;baseline-key&gt;.png (keyed by test, name, project, browser, platform, viewport, and digest) using Pixelmatch, a 16×16 localized window guard, SSIM, and 8-connected spatial diff clustering.',
     )}${h2('Example')}${code(
       'visual.spec.ts',
       `import { test, expect } from '@playwright/test'
@@ -789,7 +804,7 @@ test('annual pricing view matches its baseline', async ({ page }) =&gt; {
       ['Option', 'Type', 'Default', 'Description'],
       [
         ['selector', 'string', 'undefined', 'CSS selector to capture a specific component instead of the full viewport.'],
-        ['waitForStable', 'boolean | { maxAttempts?: number, intervalMs?: number }', 'false', 'Wait for fonts, then compare consecutive captures using threshold. Defaults: maxAttempts 3, intervalMs 80.'],
+        ['waitForStable', 'boolean | { maxAttempts?: number, intervalMs?: number }', 'false', 'Compare consecutive captures at a tight frame-stability tolerance (at most 0.05% diff) until two frames settle. Defaults: maxAttempts 3, intervalMs 80.'],
         ['redactSensitive', 'boolean | string[]', 'false', 'Mask password, credit-card (autocomplete^="cc-"), one-time-code, and [data-frontguard-redact] / [data-sensitive] elements (plus any custom selectors) before capture.'],
         ['seedRandom', 'boolean | number', 'undefined', 'Override Math.random() with a deterministic Mulberry32 PRNG (true uses seed 42).'],
         ['blockUrls', 'string[]', 'undefined', 'Abort matching network requests via page.route() during capture and clean up afterward.'],
@@ -797,25 +812,36 @@ test('annual pricing view matches its baseline', async ({ page }) =&gt; {
         ['textSnapshot', '{ json?: string, markdown?: string }', 'undefined', 'Selectors whose text is stored as .json or .md beside the PNG. A mismatch does not change passed.'],
       ],
     )}${p(
-      `In a development checkout, ${ic('freezeTime')} also accepts an ISO 8601 string. ${ic('ai')} adds Gemini, a custom ${ic('baseUrl')}, ${ic('maxOutputTokens')}, and ${ic('timeoutMs')}. When ${ic('selector')} is set, the screenshot captures that element and skips the ${ic('fullPage')} setting.`,
+      `In a development checkout, ${ic('freezeTime')} also accepts an ISO 8601 string. ${ic('ai')} adds Gemini, a custom ${ic('baseUrl')}, ${ic('maxOutputTokens')}, ${ic('timeoutMs')}, and ${ic('allowFallback')}. When ${ic('selector')} is set, the screenshot captures that element and skips the ${ic('fullPage')} setting.`,
     )}${h2('Result')}${p(
-      'The result includes passed, diffPercentage, baselinePath, currentPath, optional diffPath, boolean settled when waitForStable is enabled, clusters with bbox/rawDiffPixels/targetSelector, optional ariaSnapshot and AI output, SSIM, and isNewBaseline. Compare the returned result in your test; the function does not call a Playwright assertion for you.',
-    )}${table(
+      'Compare the returned result in your test. The function does not call a Playwright assertion for you.',
+    )}${h3('Published result')}${table(
       ['Field', 'Type', 'Description'],
       [
-        ['passed', 'boolean', 'True if diffPercentage <= threshold (or if a new baseline was created).'],
+        ['passed', 'boolean', 'True if diffPercentage is at most threshold or a new baseline was written.'],
         ['diffPercentage', 'number (0-1)', 'Ratio of changed pixels to total pixels (0.015 = 1.5%).'],
-        ['ssim', 'number (0-1)', 'Structural similarity score between baseline and current image (1.0 = identical).'],
+        ['ssim', 'number | undefined', 'Structural similarity score between baseline and current image (1.0 = identical).'],
         ['isNewBaseline', 'boolean', 'True when no prior baseline existed and a new baseline PNG was written.'],
         ['baselinePath', 'string', 'File path to the baseline PNG.'],
         ['currentPath', 'string', 'File path to the current PNG.'],
         ['diffPath', 'string | undefined', 'File path to the diff PNG when one was written.'],
-        ['clusters', 'PlaywrightDiffCluster[]', 'Development checkout. Spatial diff regions with an ID, bounding box, changed pixel count, and optional target selector.'],
-        ['settled', 'boolean | undefined', 'Development checkout. Whether captures converged within maxAttempts when waitForStable is enabled.'],
-        ['blockedRequestsCount', 'number', 'Development checkout. Number of network requests aborted by blockUrls.'],
-        ['ariaSnapshot', 'string', 'Development checkout. Playwright ARIA tree snapshot when captureAriaSnapshot is true.'],
-        ['textSnapshots', "Array&lt;{ kind, status, path, excerpt? }&gt;", 'Development checkout. Text diff beside the PNG. Status is match, mismatch, new, or error. A mismatch does not change passed.'],
         ['ai', '{ classification: string, severity: string, explanation: string } | undefined', 'Optional vision model triage result when ai is enabled and a diff occurred.'],
+      ],
+    )}${h3('Additional results in a development checkout')}${p(
+      'The development comparison checks both threshold and the largest differing-pixel count in a 16×16 window. An SSIM override can pass a borderline comparison. In CI a missing baseline fails when update mode is off.',
+    )}${table(
+      ['Field', 'Type', 'Description'],
+      [
+        ['windowMax', 'number | undefined', 'Largest differing-pixel count in any 16×16 window. More than 64 fails the localized diff check.'],
+        ['ssimOverride', 'boolean | undefined', 'True when a borderline pixel diff passed via the SSIM override.'],
+        ['missingBaseline', 'boolean | undefined', 'True when CI failed because no baseline existed and update mode was off.'],
+        ['clusters', 'PlaywrightDiffCluster[] | undefined', 'Spatial diff regions with an ID, bounding box, changed pixel count, and optional target selector.'],
+        ['settled', 'boolean | undefined', 'Whether captures converged within maxAttempts when waitForStable is enabled.'],
+        ['blockedRequestsCount', 'number | undefined', 'Number of network requests aborted by blockUrls.'],
+        ['ariaSnapshot', 'string | undefined', 'Playwright ARIA tree snapshot when captureAriaSnapshot is true.'],
+        ['textSnapshots', "Array&lt;{ kind, status, path, excerpt? }&gt; | undefined", 'Text diff beside the PNG. Status is match, mismatch, new, or error. A mismatch does not change passed.'],
+        ['ai', 'AIAnalysisResult | undefined', 'Development vision output adds confidence and an optional suggestedFix.'],
+        ['aiError', 'AIErrorInfo | undefined', 'Structured reason why ai is absent when analysis was requested but failed.'],
       ],
     )}${h2('Inspecting spatial clusters in tests')}${p(
       'This recipe uses the development package from a local Frontguard checkout.',
@@ -989,7 +1015,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; ./frontguard-result.j
       'EXPERIMENTAL.',
       'Suggestion generation and sandbox verification are separate opt-ins. Suggestions can exist without verification.',
     )}${lead(
-      'Frontguard can propose minimal CSS patches for detected layout regressions, test those candidate rules by injecting them into a live browser sandbox, and store accepted patterns locally in .frontguard/fix-patterns.json.',
+      'Frontguard can propose minimal CSS patches for detected layout regressions, test those candidate rules by injecting them into a live browser sandbox, and store accepted patterns locally in .frontguard/fix-patterns.db.',
     )}${figure(
       '/images/docs/closed-loop-ai-fix-sandbox.jpg',
       'Closed-Loop AI CSS Fix and Sandbox Verification Engine',
@@ -1011,7 +1037,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; ./frontguard-result.j
     )}${h2('Verification')}${p(
       'With generateFixes and verifyFixes enabled, Frontguard can apply a CSS suggestion in a sandbox, re-render, and label the outcome Verified or Unverified. A verified result is automatically recorded as an accepted local fix-pattern signal when that database is available.',
     )}${h2('Fix-pattern CLI workflow')}${p(
-      'You can curate the local fix-pattern store (.frontguard/fix-patterns.json) so recurring layout issues are matched locally before calling an external model:',
+      'You can curate the local fix-pattern store (.frontguard/fix-patterns.db) so recurring layout issues are matched locally before calling an external model:',
     )}${code(
       'terminal: managing local fix patterns',
       `# Mark suggestion #1 from the latest run as accepted:
@@ -1417,7 +1443,7 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
     'guides/github-actions',
     'GitHub Actions',
     'Guides',
-    ['Generated workflow', 'Complete PR workflow YAML', 'Baseline workflow', 'Composite Action'],
+    ['Generated workflow', 'Complete PR workflow YAML', 'Baseline workflow', 'Composite Action', 'Merge queue'],
     `${lead(
       'Set up two-lane visual regression governance in GitHub Actions: a read-only Pull Request check that compares against origin/frontguard-baselines, and an explicit manual workflow for promoting new baselines.',
     )}${figure(
@@ -1685,7 +1711,7 @@ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/repor
         ['get_suggested_fix', 'diff_id', 'Returns a stored suggested fix if one exists. Fixes exist only when the run had an ai provider and generateFixes: true.'],
         ['verify_css_patch', 'diff_id, css_patch, target_selector', 'Statically checks CSS syntax, a deny list, and whether target_selector matches a selector recorded for the diff. It renders nothing and does not apply the patch: staticCheck pass comes with rendered: false.'],
         ['promote_baseline', 'run_id, confirm_reviewed: true; optional routes', 'Write tool, registered only with FRONTGUARD_MCP_WRITES=1; agents should not call it. Cloud API mode only: records whole-run approval through the same endpoint as accept_baseline and promotes no screenshots. routes must include every changed route. Refuses local-report mode.'],
-        ['accept_baseline', 'run_id, confirm_all_regressions_reviewed: true', 'Write tool, registered only with FRONTGUARD_MCP_WRITES=1. Records whole-run approval metadata in the local JSON report or Cloud API; does not replace screenshot baselines.'],
+        ['accept_baseline', 'run_id, confirm_all_regressions_reviewed: true', 'Write tool, registered only with FRONTGUARD_MCP_WRITES=1. Cloud API mode only: records whole-run approval metadata; does not replace screenshot baselines. Refused in local-report mode.'],
         ['recent_runs', 'optional repo, branch, limit', 'Lists runs, including the local run ID when reading a JSON report.'],
         ['list_horizontal_overflow', 'optional run_id, flagged_only, limit, cursor', 'Lists horizontal overflow from the JSON report, largest overflow first, 25 per page by default (max 200). A flagged row is a visible unclipped box past the right edge; only flagged rows are returned unless flagged_only is false. It does not change the pixel result.'],
       ],
@@ -1703,7 +1729,7 @@ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/repor
         body: 'Call verify_css_patch with diff_id, css_patch and target_selector. It is a static check and renders nothing. When staticCheck is pass, apply the reviewed code edit yourself and re-run Frontguard to confirm the pixels.',
       },
     ])}${h2('Approval limit')}${p(
-      'promote_baseline and accept_baseline are registered only when FRONTGUARD_MCP_WRITES=1, and agents should not call them. MCP promotion is refused in local-report mode and does not write the frontguard-baselines branch. The local write is the CLI command frontguard update-baselines --confirm-baselines, which a human runs. An agent setting confirm_reviewed: true on itself is not a human review, and an advisory caption cannot set that flag. Cloud approveRun is not a production path; do not point the MCP client at a production host. accept_baseline can mark a JSON report approved, but it does not replace screenshot baselines. Cloud tools record approval metadata only; cloud screenshot promotion is not implemented.',
+      'promote_baseline and accept_baseline are registered only when FRONTGUARD_MCP_WRITES=1, and agents should not call them. Both tools are refused in local-report mode and never modify local JSON reports or the frontguard-baselines branch. The local write is the CLI command frontguard update-baselines --confirm-baselines, which a human runs. An agent setting confirm_reviewed: true on itself is not a human review, and an advisory caption cannot set that flag. Cloud approveRun is not a production path; do not point the MCP client at a production host. Cloud tools record approval metadata only; cloud screenshot promotion is not implemented.',
     )}`,
   ),
 
@@ -2089,10 +2115,10 @@ $ npx -p @frontguard/cli frontguard run --url "https://my-app-git-feat-branch.ve
 $ npm run build --workspace=packages/cli
 $ npm pack ./packages/cli --pack-destination packages/cli/docker
 $ mv packages/cli/docker/frontguard-cli-*.tgz packages/cli/docker/frontguard-cli.tgz
-$ docker build --platform linux/amd64 -t frontguard/render:0.2.3 packages/cli/docker
-$ docker image inspect frontguard/render:0.2.3`,
+$ docker build --platform linux/amd64 -t frontguard/render:0.3.0 packages/cli/docker
+$ docker image inspect frontguard/render:0.3.0`,
     )}${h2('Running with --docker')}${p(
-      'After the image is built, invoke it from a configured project. A container cannot reach a host app through localhost, so this staging example overrides baseUrl deliberately.',
+      'After the image is built, invoke it from a configured project. For local apps on localhost or 127.0.0.1, --docker automatically rewrites the URL to host.docker.internal (adding --add-host=host.docker.internal:host-gateway on Linux); you can also override baseUrl explicitly for staging.',
     )}${code(
       'configured project terminal',
       `$ npx -p @frontguard/cli frontguard run --docker --url https://staging.example.com`,
@@ -2127,6 +2153,7 @@ $ npx -y @frontguard/mcp  # works locally with FRONTGUARD_LOCAL_REPORT or requir
         ['@frontguard/playwright', 'import { visualTest }', 'In-test visual regression helper for @playwright/test suites.'],
         ['@frontguard/mcp', 'frontguard-mcp (stdio)', 'Model Context Protocol server for AI coding agents: six read tools, plus two write tools only with FRONTGUARD_MCP_WRITES=1.'],
         ['create-frontguard-plugin', 'create-frontguard-plugin', 'CLI scaffolder for custom TypeScript lifecycle plugins.'],
+        ['@frontguard/netlify-plugin', 'Netlify Build Plugin', 'Pre-release Netlify build plugin that triggers an explicit self-hosted Frontguard Cloud API deployment on deploy previews.'],
       ],
     )}${h2('Repository manifests')}${p(
       'Source code is hosted at https://github.com/ravidsrk/frontguard under the MIT License, with machine-readable documentation published at /llms.txt, /llms-full.txt, /agents.md, and /openapi.json.',
