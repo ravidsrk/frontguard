@@ -10,7 +10,7 @@
 
 import chalk from 'chalk';
 import ora, { type Ora } from 'ora';
-import type { Reporter, PipelineStage, RunResult } from '../core/types.js';
+import type { DiffResult, Reporter, PipelineStage, RunResult } from '../core/types.js';
 import { redact } from '../utils/redact.js';
 
 // Strip ANSI CSI/OSC/DCS/ESC sequences and C0/C1 control chars (preserving \n and \t).
@@ -27,15 +27,21 @@ export function sanitizeConsoleText(text: string): string {
 // ---------------------------------------------------------------------------
 
 const STAGE_LABELS: Record<PipelineStage, string> = {
-  init: '⚙  Loading config',
-  discover: '🔍 Discovering routes',
-  filter: '📊 Filtering',
-  render: '🖥  Rendering',
-  compare: '🔍 Comparing',
-  analyze: '🤖 Analyzing',
-  fix: '🔧 Generating fixes',
-  report: '📄 Reporting',
+  init: 'Loading config',
+  discover: 'Discovering routes',
+  filter: 'Filtering',
+  render: 'Rendering',
+  compare: 'Comparing',
+  analyze: 'Analyzing',
+  fix: 'Generating fixes',
+  report: 'Reporting',
 };
+
+/** Works whether or not the CLI is installed in the project. */
+const CLI_COMMAND = 'npx -p @frontguard/cli frontguard';
+
+/** How many changed areas to name under one shot. The report lists all of them. */
+const MAX_AREAS = 3;
 
 const STATUS_ICONS: Record<string, string> = {
   pass: chalk.green('✓'),
@@ -64,6 +70,9 @@ function progressBar(current: number, total: number, width = 20): string {
 export class ConsoleReporter implements Reporter {
   private spinner: Ora | null = null;
   private currentStage: PipelineStage | null = null;
+
+  /** @param options.report - Set to false when the command writes no HTML report. */
+  constructor(private readonly options: { report?: boolean } = {}) {}
 
   onStageStart(stage: PipelineStage, detail?: string): void {
     this.currentStage = stage;
@@ -130,10 +139,11 @@ export class ConsoleReporter implements Reporter {
       const hasNewPages = result.summary.newPages > 0;
 
       if (!hasRegressions && !hasWarnings && !hasErrors && !hasNewPages) {
-        console.log(chalk.green.bold('  ✅ All pages match baselines'));
+        console.log(chalk.green.bold('  ✓ All pages match baselines'));
         console.log('');
       } else {
         this.printRegressions(result);
+        this.printErrors(result);
         this.printWarnings(result);
         this.printNewPages(result);
       }
@@ -149,6 +159,7 @@ export class ConsoleReporter implements Reporter {
     this.printPerformance(result);
     this.printThirdPartyScripts(result);
     this.printSummary(result);
+    this.printNextStep(result);
   }
 
   // -------------------------------------------------------------------------
@@ -159,7 +170,7 @@ export class ConsoleReporter implements Reporter {
     const judgements = result.judgements;
     if (!judgements || judgements.length === 0) return;
 
-    console.log(chalk.bold('  🧪 JUDGE VERDICTS'));
+    console.log(chalk.bold('  JUDGE VERDICTS'));
     console.log('');
     for (const j of judgements) {
       const statusLabel = j.error
@@ -200,12 +211,12 @@ export class ConsoleReporter implements Reporter {
     if (!a11y || a11y.length === 0) return;
     const withViolations = a11y.filter((r) => r.violations.length > 0);
     if (withViolations.length === 0) {
-      console.log(chalk.green('  ♿ Accessibility: no violations'));
+      console.log(chalk.green('  ✓ Accessibility: no violations'));
       console.log('');
       return;
     }
     const total = withViolations.reduce((n, r) => n + r.violations.length, 0);
-    console.log(chalk.yellow.bold(`  ♿ ACCESSIBILITY (${total} violation${total !== 1 ? 's' : ''})`));
+    console.log(chalk.yellow.bold(`  ⚠ ACCESSIBILITY (${total} violation${total !== 1 ? 's' : ''})`));
     console.log('');
     for (const r of withViolations) {
       console.log(chalk.yellow(`    ${sanitizeConsoleText(r.route)} @ ${r.viewport}px`));
@@ -233,7 +244,7 @@ export class ConsoleReporter implements Reporter {
       (p) => p.violations.length > 0 || (p.regressions?.length ?? 0) > 0,
     );
     if (perf.length === 0) return;
-    console.log(chalk.yellow.bold('  ⚡ PERFORMANCE'));
+    console.log(chalk.yellow.bold('  ⚠ PERFORMANCE'));
     console.log('');
     for (const p of perf) {
       console.log(chalk.yellow(`    ${sanitizeConsoleText(p.route)} @ ${p.viewport}px`));
@@ -263,7 +274,7 @@ export class ConsoleReporter implements Reporter {
       (t) => t.added.length > 0 || t.removed.length > 0,
     );
     if (changed.length === 0) return;
-    console.log(chalk.cyan.bold('  🧩 THIRD-PARTY SCRIPTS'));
+    console.log(chalk.cyan.bold('  THIRD-PARTY SCRIPTS'));
     console.log('');
     for (const t of changed) {
       console.log(chalk.cyan(`    ${sanitizeConsoleText(t.route)} @ ${t.viewport}px`));
@@ -290,8 +301,12 @@ export class ConsoleReporter implements Reporter {
     // Header
     const vpHeaders = viewports.map((vp) => chalk.dim(padCenter(`${vp}px`, 8)));
     const routeColWidth = Math.max(30, ...routes.map((r) => r.length + 2));
-    const browserColWidth = Math.max(10, ...browsers.map((browser) => browser.length + 2));
-    const header = `  ${chalk.bold(padRight('Route', routeColWidth))}${chalk.bold(padRight('Browser', browserColWidth))}${vpHeaders.join(' ')}`;
+    // The same browser on every row says nothing.
+    const browserColWidth = browsers.length > 1
+      ? Math.max(10, ...browsers.map((browser) => browser.length + 2))
+      : 0;
+    const browserHeader = browserColWidth > 0 ? chalk.bold(padRight('Browser', browserColWidth)) : '';
+    const header = `  ${chalk.bold(padRight('Route', routeColWidth))}${browserHeader}${vpHeaders.join(' ')}`;
     console.log(header);
     console.log(chalk.dim(`  ${'─'.repeat(routeColWidth + browserColWidth + viewports.length * 9)}`));
 
@@ -312,7 +327,7 @@ export class ConsoleReporter implements Reporter {
 
           const routeDisplay = mode ? `${route} (${mode})` : route;
           const routeLabel = padRight(sanitizeConsoleText(routeDisplay), routeColWidth);
-          const browserLabel = padRight(sanitizeConsoleText(browser), browserColWidth);
+          const browserLabel = browserColWidth > 0 ? padRight(sanitizeConsoleText(browser), browserColWidth) : '';
           console.log(`  ${routeLabel}${browserLabel}${cells.join(' ')}`);
         }
       }
@@ -325,31 +340,44 @@ export class ConsoleReporter implements Reporter {
   // Regressions Detail
   // -------------------------------------------------------------------------
 
-  private printDiffTelemetry(diff: RunResult['diffs'][number]): void {
-    const metricParts: string[] = [];
-    if (diff.ssim !== undefined) {
-      metricParts.push(`SSIM ${(diff.ssim * 100).toFixed(1)}%`);
+  /** What changed: how much, against which limit, and where on the page. */
+  private printChange(diff: DiffResult, result: RunResult): void {
+    const limit = (diff.route.threshold ?? result.config.threshold) * 100;
+    const limitText = `${Number(limit.toFixed(4))}%`;
+    const percent = diff.diffPercentage > 0 && diff.diffPercentage < 0.01
+      ? 'less than 0.01'
+      : diff.diffPercentage.toFixed(2);
+    console.log(`    ${percent}% of pixels changed ${chalk.dim(`(limit ${limitText})`)}`);
+    if (diff.windowMax !== undefined && diff.diffPercentage <= limit) {
+      console.log(
+        chalk.dim(`    Within the limit, but packed into one spot: ${diff.windowMax} of 256 pixels in a 16×16 square (limit 64)`),
+      );
     }
-    if (diff.clusters && diff.clusters.length > 0) {
-      const largest = diff.clusters[0];
-      let clusterDesc = `${diff.clusters.length} cluster${diff.clusters.length !== 1 ? 's' : ''} — largest (${largest.bbox.x}, ${largest.bbox.y}) ${largest.bbox.width}×${largest.bbox.height}px`;
-      if (largest.targetSelector) {
-        clusterDesc += ` → ${sanitizeConsoleText(largest.targetSelector)}`;
-      }
-      const simParts: string[] = [];
-      if (largest.chromaSSIM !== undefined) {
-        simParts.push(`Chroma SSIM ${(largest.chromaSSIM * 100).toFixed(1)}%`);
-      }
-      if (largest.cwSSIM !== undefined) {
-        simParts.push(`CW-SSIM ${(largest.cwSSIM * 100).toFixed(1)}%`);
-      }
-      if (simParts.length > 0) {
-        clusterDesc += ` [${simParts.join(', ')}]`;
-      }
-      metricParts.push(clusterDesc);
+
+    const clusters = diff.clusters ?? [];
+    for (const { bbox, targetSelector } of clusters.slice(0, MAX_AREAS)) {
+      const place = `${bbox.width}×${bbox.height}px at (${bbox.x}, ${bbox.y})`;
+      console.log(
+        targetSelector
+          ? `    ${chalk.bold(sanitizeConsoleText(targetSelector))} ${chalk.dim(place)}`
+          : `    ${place}`,
+      );
     }
-    if (metricParts.length > 0) {
-      console.log(chalk.dim(`    Metrics: ${metricParts.join(' · ')}`));
+    if (clusters.length > MAX_AREAS) {
+      const more = clusters.length - MAX_AREAS;
+      console.log(chalk.dim(`    and ${more} more area${more === 1 ? '' : 's'}`));
+    }
+
+    const largest = clusters[0];
+    const score = (name: string, value: number | undefined): string[] =>
+      value === undefined ? [] : [`${name} ${(value * 100).toFixed(1)}%`];
+    const metrics = [
+      ...score('SSIM', diff.ssim),
+      ...score('Chroma SSIM', largest?.chromaSSIM),
+      ...score('CW-SSIM', largest?.cwSSIM),
+    ];
+    if (metrics.length > 0) {
+      console.log(chalk.dim(`    Similarity: ${metrics.join(' · ')}`));
     }
 
     if (diff.dimensionNote) {
@@ -380,11 +408,7 @@ export class ConsoleReporter implements Reporter {
     for (const diff of regressions) {
       const label = `${sanitizeConsoleText(diff.route.path)} @ ${diff.viewport}px`;
       console.log(chalk.red(`    ${label}`));
-      console.log(chalk.dim(`    Diff: ${diff.diffPercentage.toFixed(2)}% pixels changed`));
-      if (diff.windowMax !== undefined && diff.windowMax > 64) {
-        console.log(chalk.dim(`    16×16 window: ${diff.windowMax} differing pixels (limit 64)`));
-      }
-      this.printDiffTelemetry(diff);
+      this.printChange(diff, result);
 
       if (diff.aiAnalysis) {
         const ai = diff.aiAnalysis;
@@ -417,7 +441,7 @@ export class ConsoleReporter implements Reporter {
               ? chalk.yellow('⚠ unverified')
               : chalk.dim('suggested');
         console.log(
-          chalk.cyan(`    🔧 Fix available `) +
+          chalk.cyan(`    Fix available `) +
             chalk.dim(
               `(${Math.round(fix.confidence * 100)}% confidence, ${sanitizeConsoleText(fix.category)}) `,
             ) +
@@ -430,6 +454,23 @@ export class ConsoleReporter implements Reporter {
         }
       }
 
+      console.log('');
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Errors Detail
+  // -------------------------------------------------------------------------
+
+  private printErrors(result: RunResult): void {
+    const errors = result.diffs.filter((d) => d.status === 'error');
+    if (errors.length === 0) return;
+
+    console.log(chalk.red.bold(`  ✘ ERRORS (${errors.length}) — these shots could not be compared`));
+    console.log('');
+    for (const diff of errors) {
+      console.log(chalk.red(`    ${sanitizeConsoleText(diff.route.path)} @ ${diff.viewport}px`));
+      console.log(`    ${sanitizeConsoleText(diff.error ?? 'No reason was recorded.')}`);
       console.log('');
     }
   }
@@ -448,8 +489,7 @@ export class ConsoleReporter implements Reporter {
     for (const diff of warnings) {
       const label = `${sanitizeConsoleText(diff.route.path)} @ ${diff.viewport}px`;
       console.log(chalk.yellow(`    ${label}`));
-      console.log(chalk.dim(`    Diff: ${diff.diffPercentage.toFixed(2)}% pixels changed`));
-      this.printDiffTelemetry(diff);
+      this.printChange(diff, result);
 
       if (diff.aiAnalysis) {
         console.log(chalk.dim(`    AI: `) + sanitizeConsoleText(diff.aiAnalysis.explanation));
@@ -513,17 +553,17 @@ export class ConsoleReporter implements Reporter {
           `  ★ BASELINES UPDATED (${result.summary.newPages}) — accepted and committed locally`,
         ),
       );
-      console.log(chalk.dim('  Share them with CI: git push origin frontguard-baselines'));
       console.log('');
       return;
     }
 
-    console.log(
-      chalk.blue.bold(
-        `  ★ NEW PAGES (${result.summary.newPages}) — current captures were not accepted as baselines`,
-      ),
-    );
-    console.log(chalk.dim('  Review them, then run `frontguard update-baselines --confirm-baselines` to accept them.'));
+    console.log(chalk.blue.bold(`  ★ NEW PAGES (${result.summary.newPages}) — no baseline to compare with yet`));
+    console.log('');
+    const pages = result.diffs.filter((d) => d.status === 'new');
+    for (const path of new Set(pages.map((d) => d.route.path))) {
+      const sizes = [...new Set(pages.filter((d) => d.route.path === path).map((d) => `${d.viewport}px`))];
+      console.log(`    ${sanitizeConsoleText(path)} ${chalk.dim(`@ ${sizes.join(', ')}`)}`);
+    }
     console.log('');
   }
 
@@ -554,9 +594,9 @@ export class ConsoleReporter implements Reporter {
 
     console.log(`  ${parts.join(chalk.dim(' · '))}`);
 
-    // Report path
-    const reportPath = sanitizeConsoleText(`${config.outputDir}/report.html`);
-    console.log(chalk.dim(`  Report: ${reportPath}`));
+    if (this.options.report !== false) {
+      console.log(`  Report: ${sanitizeConsoleText(`${config.outputDir}/report.html`)}`);
+    }
 
     // Timing
     const totalSec = (timing.total / 1000).toFixed(1);
@@ -568,6 +608,30 @@ export class ConsoleReporter implements Reporter {
     ].filter(Boolean).join(', ');
 
     console.log(chalk.dim(`  Done in ${totalSec}s${breakdown ? ` (${breakdown})` : ''}`));
+    console.log('');
+  }
+
+  /** The last thing on screen is what to do now. A run that passed needs nothing. */
+  private printNextStep(result: RunResult): void {
+    if (result.baselineRefusal) return;
+    if (result.baselineUpdate) {
+      console.log('  Next: open the report and check the screenshots, then share them with CI:');
+      console.log(`    ${chalk.cyan('git push origin frontguard-baselines')}`);
+      console.log('');
+      return;
+    }
+    if (result.summary.regressions + result.summary.newPages === 0 || result.diffs.length === 0) return;
+
+    if (this.options.report === false) {
+      console.log('  Next: run the comparison to see what changed and accept it:');
+      console.log(`    ${chalk.cyan(`${CLI_COMMAND} run`)}`);
+    } else {
+      console.log('  Next: open the report to compare each one.');
+      const where = process.env.CI ? 'download the report and save it as the baseline' : 'save it as the baseline';
+      const from = process.env.CI ? '--from <report folder> ' : '';
+      console.log(`  If a change is right, ${where}:`);
+      console.log(`    ${chalk.cyan(`${CLI_COMMAND} review ${from}--confirm-baselines`)}`);
+    }
     console.log('');
   }
 }

@@ -226,6 +226,20 @@ describe('GitOrphanStorage maxBuffer (install-2)', () => {
     await expect(storage.readBaseline('/missing', 1440, 'chromium')).resolves.toBeNull();
   });
 
+  it('keeps git output off the terminal when a page is new or a baseline is written', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const storage = new GitOrphanStorage(repoDir, { mode: 'update' });
+      await storage.init();
+      await storage.writeBaseline('/home', 1440, 'chromium', Buffer.from('png'));
+      await expect(storage.readBaseline('/missing', 1440, 'chromium')).resolves.toBeNull();
+      const printed = stderr.mock.calls.map(([chunk]) => String(chunk)).join('');
+      expect(printed).not.toMatch(/fatal:|Preparing worktree/);
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
   it('propagates git failures instead of treating them as missing baselines', async () => {
     const storage = new GitOrphanStorage(repoDir, { mode: 'update' });
     await storage.init();

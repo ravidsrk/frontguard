@@ -265,8 +265,6 @@ async function writeUpdatedBaselines(
 
       writeSpan.end('ok', { 'frontguard.shots': written });
       rp.onStageComplete('compare', `Wrote ${written} baseline(s)`);
-      logger.info(`✅ Updated ${written} baseline(s) successfully`);
-      logger.info('To share these baselines with CI, run: git push origin frontguard-baselines');
     }
 
     timing.total = Math.round(performance.now() - totalStart);

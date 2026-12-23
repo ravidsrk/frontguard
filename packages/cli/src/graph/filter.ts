@@ -165,7 +165,7 @@ export async function smartFilter(
 
   // If no entry files were found, we can't do dependency analysis
   if (allEntryFiles.length === 0) {
-    logger.info('No route entry files found — rendering all routes');
+    logger.debug('No route entry files found — rendering all routes');
     return includeAll(routes, 'no route entry files found on disk');
   }
 
