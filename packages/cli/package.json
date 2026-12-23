@@ -20,7 +20,7 @@
     }
   },
   "scripts": {
-    "build": "tsup && cp src/render/overflow-probe.js dist/overflow-probe.js",
+    "build": "tsup && cp src/render/overflow-probe.js dist/overflow-probe.js && cp -R src/report/assets/. dist/report-assets/",
     "dev": "tsup --watch",
     "test": "vitest run --pool=forks --exclude='test/e2e/**'",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",

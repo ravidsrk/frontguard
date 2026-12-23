@@ -420,7 +420,7 @@ packages/
 │   ├── render/       # Playwright rendering engine + deterministic anti-flake gates
 │   ├── diff/         # Pixelmatch + SSIM / Chroma-SSIM / CW-SSIM + DOM cluster attribution
 │   ├── storage/      # Git orphan branch baselines (frontguard-baselines)
-│   ├── report/       # Console, JSON, 4-mode HTML workbench, GitHub PR reporters
+│   ├── report/       # Console, JSON, HTML review report, GitHub PR reporters
 │   ├── plugins/      # Accessibility, perf budgets, third-party scripts, Figma, monitor, text-snapshot
 │   └── utils/        # Redaction, logging, retry
 ├── playwright/       # @frontguard/playwright — in-test visualTest() assertion helper
