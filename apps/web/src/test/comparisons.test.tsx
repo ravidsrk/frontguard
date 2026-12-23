@@ -1,84 +1,78 @@
-import { act, render, screen, within } from '@testing-library/react'
-import { RouterProvider } from '@tanstack/react-router'
-import { MATRIX, VENDORS } from '../routes/comparisons/-data'
-import { getRouter } from '../router'
+import { fireEvent, screen, within } from '@testing-library/react'
+import { MATRIX, MATRIX_GROUPS, TOOLS, VENDORS } from '../routes/comparisons/-data'
+import { renderAt } from './render-at'
 
-async function renderComparisons() {
-  const router = getRouter()
-  await act(async () => {
-    await router.navigate({ to: '/comparisons' })
-  })
-  return render(<RouterProvider router={router} />)
-}
+const MARKS: Record<string, string> = { '✓': 'Yes', '◐': 'Partly', '✕': 'No' }
 
 describe('/comparisons', () => {
-  it('renders the hero heading', async () => {
-    await renderComparisons()
+  it('compares six tools in fifteen rows, with the value from the data in every cell', async () => {
+    await renderAt('/comparisons')
     expect(
       screen.getByRole('heading', { level: 1, name: /frontguard vs\. everyone else/i }),
     ).toBeInTheDocument()
-  })
-
-  it('renders the four alternatives strip with exact statuses', async () => {
-    await renderComparisons()
-    const items = screen.getAllByTestId('alternative')
-    expect(items).toHaveLength(4)
-    expect(within(items[0]).getByText('hosted review workflow')).toBeInTheDocument()
-    expect(within(items[1]).getByText('Storybook-centered')).toBeInTheDocument()
-    expect(within(items[2]).getByText('low recent activity')).toBeInTheDocument()
-    expect(within(items[3]).getByText('sunset')).toBeInTheDocument()
-  })
-
-  it('renders a 15-row × 6-vendor matrix with exact floor values', async () => {
-    await renderComparisons()
     expect(VENDORS).toHaveLength(6)
-    for (const vendor of VENDORS) {
-      expect(screen.getByRole('columnheader', { name: vendor })).toBeInTheDocument()
-    }
-    expect(screen.getAllByRole('rowheader')).toHaveLength(MATRIX.length)
     expect(MATRIX).toHaveLength(15)
 
-    for (const row of MATRIX) {
-      expect(screen.getByRole('rowheader', { name: row.capability })).toBeInTheDocument()
+    const table = within(screen.getByRole('table'))
+    expect(table.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([...VENDORS])
+    for (const { capability, cells } of MATRIX) {
+      const row = table.getByRole('rowheader', { name: capability }).closest('tr')!
+      expect(within(row).getAllByRole('cell').map((cell) => {
+        const mark = within(cell).queryByRole('img')?.getAttribute('aria-label')
+        return [mark, cell.textContent].filter(Boolean).join(' ')
+      })).toEqual(
+        cells.map((value) => {
+          const mark = MARKS[value[0]]
+          return mark ? `${mark} ${value.slice(1).trim()}`.trim() : value
+        }),
+      )
     }
-
-    expect(screen.getByText('Waitlist')).toBeInTheDocument()
-    expect(screen.getByText('$199/mo')).toBeInTheDocument()
-    expect(screen.getByText('$179/mo')).toBeInTheDocument()
-    expect(screen.getByText('n/a (CLI)')).toBeInTheDocument()
-    expect(screen.getByText('$0.008')).toBeInTheDocument()
-    expect(screen.getByText('Low activity')).toBeInTheDocument()
+    for (const group of MATRIX_GROUPS) {
+      expect(table.getByText(group.name)).toHaveAttribute('scope', 'rowgroup')
+    }
   })
 
-  it('renders four head-to-head cards and four migration links', async () => {
-    await renderComparisons()
-    expect(screen.getAllByRole('article')).toHaveLength(4)
-    const migrations = screen.getAllByTestId('migration')
-    expect(migrations).toHaveLength(4)
-    migrations.forEach((card) => {
-      expect(card).toHaveAttribute('target', '_blank')
-      expect(card).toHaveAttribute('rel', 'noopener noreferrer')
-      expect(card.getAttribute('href')).toContain('frontguard.dev/docs')
-    })
+  it('puts the tool you pick next to Frontguard on a phone', async () => {
+    await renderAt('/comparisons')
+    const picked = () =>
+      screen
+        .getAllByRole('columnheader')
+        .filter((header) => header.className === 'fg-matrix-picked')
+        .map((header) => header.textContent)
+    const select = screen.getByRole('combobox', { name: 'Compare Frontguard with' })
+    expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual(VENDORS.slice(1))
+    expect(picked()).toEqual(['Percy'])
+    fireEvent.change(select, { target: { value: String(VENDORS.indexOf('Argos')) } })
+    expect(picked()).toEqual(['Argos'])
   })
 
-  it('links matrix sources to docs/research.md', async () => {
-    await renderComparisons()
-    const link = screen.getByRole('link', { name: /docs\/research\.md/i })
+  it('says when to choose each of the other tools, and links to more', async () => {
+    await renderAt('/comparisons')
+    const choices = screen.getAllByRole('article')
+    expect(choices).toHaveLength(VENDORS.length - 1)
+    for (const [i, tool] of TOOLS.entries()) {
+      expect(VENDORS).toContain(tool.name)
+      expect(within(choices[i]).getByRole('heading', { level: 3, name: tool.name })).toBeInTheDocument()
+      expect(choices[i]).toHaveTextContent(tool.chooseThem)
+      expect(choices[i]).toHaveTextContent(tool.chooseUs)
+      expect(within(choices[i]).getByRole('link', { name: tool.link.label })).toHaveAttribute(
+        'href',
+        `/docs/${tool.link.doc}`,
+      )
+    }
+    expect(choices.at(-1)).toHaveTextContent('nobody works on it any more')
+  })
+
+  it('links the facts to docs/research.md and says when they were checked', async () => {
+    await renderAt('/comparisons')
+    const link = screen.getByRole('link', { name: 'docs/research.md' })
     expect(link).toHaveAttribute('href', expect.stringContaining('/blob/main/docs/research.md'))
-  })
-
-  it('renders vendor column headers and price cells in the page output', async () => {
-    const { container } = await renderComparisons()
-    expect(screen.getByRole('columnheader', { name: 'Chromatic' })).toBeInTheDocument()
-    expect(screen.getByText('$179/mo')).toBeInTheDocument()
-    expect(container.textContent).toContain('Percy')
-    expect(container.textContent).toContain('$0.008')
+    expect(link.parentElement).toHaveTextContent('Checked in June 2026')
   })
 
   it('describes explicit baseline acceptance', async () => {
-    const { container } = await renderComparisons()
-    expect(container.textContent).toContain('accept them with one baseline-update command')
+    const { container } = await renderAt('/comparisons')
+    expect(container.textContent).toContain('look at the screenshots, then accept them with one command')
     expect(container.textContent).not.toContain('you have baselines in one run')
   })
 })

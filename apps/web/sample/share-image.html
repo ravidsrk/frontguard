@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- The picture that chat apps and social networks show for a link to the site. build.mjs turns it into public/og-image.png. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Share image</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@500;600&display=block">
+<style>
+  /* The shop is drawn at 1.2 times its size on a phone. The Pay button is 314 × 55 at (38, 851) there. */
+  :root { --shop: 468px; --up: -746px; --seam: calc(var(--shop) / 2); }
+  * { box-sizing: border-box; margin: 0; }
+  body { display: grid; grid-template-columns: 640px 560px; width: 1200px; height: 630px; overflow: hidden; background: #0d0c0b; color: #f5f1ea; font: 500 26px/1.3 'IBM Plex Sans'; }
+  .words { display: flex; flex-direction: column; justify-content: space-between; padding: 60px 0 58px 64px; }
+  .words img { display: block; width: 250px; }
+  h1 { font-weight: 600; font-size: 82px; line-height: 0.98; letter-spacing: -0.042em; }
+  p { color: #c8c0b6; }
+  .stage { position: relative; background: #24211d; }
+  .shop { position: absolute; inset: 72px 46px 0; overflow: hidden; }
+  .shop img { position: absolute; top: var(--up); left: 0; width: var(--shop); }
+  .shop img + img { clip-path: inset(0 0 0 var(--seam)); }
+  .button { position: absolute; top: calc(var(--up) + 1013px); left: 37px; width: 394px; height: 82px; border: 4px solid #e5484d; border-radius: 8px; }
+  .seam { position: absolute; inset: 0 auto 0 calc(50% - 2px); width: 4px; background: #e8862e; }
+  .seam span { position: absolute; top: 20px; font-weight: 600; font-size: 25px; white-space: nowrap; }
+  .seam span:first-child { right: 18px; }
+  .seam span:last-child { left: 18px; }
+</style>
+</head>
+<body>
+  <div class="words">
+    <img src="../public/logo/frontguard-logo.svg" alt="">
+    <h1>Catch the<br>regression,<br>not the noise.</h1>
+    <p>Open source visual regression testing</p>
+  </div>
+  <div class="stage">
+    <div class="shop">
+      <img src="../src/assets/sample/checkout-approved.webp" alt="">
+      <img src="../src/assets/sample/checkout-changed.webp" alt="">
+      <div class="button"></div>
+    </div>
+    <div class="seam"><span>Approved</span><span>This change</span></div>
+  </div>
+</body>
+</html>

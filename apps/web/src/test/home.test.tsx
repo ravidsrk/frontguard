@@ -1,15 +1,16 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { RouterProvider } from '@tanstack/react-router'
-import { getRouter } from '../router'
+import { act, fireEvent, screen, within } from '@testing-library/react'
+import { NPM_IS_BEHIND, PUBLISHED_VERSION, SITE_VERSION } from '../lib/release'
+import { SAMPLE_CHANGE, SAMPLE_CONFIG, SAMPLE_RUN } from '../lib/sample-run'
+import { VALIDATION, partitionRepos } from '../lib/validation-data'
+import { MATRIX, VENDORS } from '../routes/comparisons/-data'
 import { Route } from '../routes/index'
+import { renderAt } from './render-at'
+
+const CLI = 'npx -p @frontguard/cli'
 
 describe('home route — real product content', () => {
   beforeEach(async () => {
-    const router = getRouter()
-    await act(async () => {
-      await router.navigate({ to: '/' })
-    })
-    render(<RouterProvider router={router} />)
+    await renderAt('/')
   })
 
   it('renders the hero h1 with exact product copy', () => {
@@ -18,123 +19,141 @@ describe('home route — real product content', () => {
         level: 1,
         // jsdom 29 renders <br> as display:inline, so the accessible name has no
         // space at the line break; tolerate the missing whitespace.
-        name: /^Catch the regression,\s*not the noise\.$/,
+        name: /^Catch the\s*regression,\s*not the noise\.$/,
       }),
     ).toBeInTheDocument()
   })
 
-  it('renders a semantic main landmark, skip link, and accessible copy buttons', () => {
+  it('renders a semantic main landmark and a skip link to it', () => {
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content')
     expect(screen.getByRole('link', { name: 'Skip to main content' })).toHaveAttribute(
       'href',
       '#main-content',
     )
-    expect(
-      screen.getByRole('button', { name: 'Copy command: npm install @frontguard/cli' }),
-    ).toHaveAttribute('type', 'button')
-    expect(
-      screen.getByRole('button', {
-        name: 'Copy command: npx -p @frontguard/cli frontguard init --ci',
-      }),
-    ).toHaveAttribute('type', 'button')
-    expect(
-      screen.getByRole('button', { name: 'Copy frontguard.config.ts' }),
-    ).toHaveAttribute('type', 'button')
   })
 
-  it('renders the interactive hero optical viewfinder with viewport switching and split-curtain slider', () => {
-    const viewfinder = screen.getByTestId('hero-optical-viewfinder')
-    expect(viewfinder).toBeInTheDocument()
-    expect(within(viewfinder).getByText(/✘ REGRESSION · 1\.84%/i)).toBeInTheDocument()
-
-    const vp375 = within(viewfinder).getByRole('button', { name: '375px' })
-    fireEvent.click(vp375)
-    expect(vp375).toHaveAttribute('aria-pressed', 'true')
-    expect(within(viewfinder).getByText(/✘ REGRESSION · 3\.12%/i)).toBeInTheDocument()
-
-    const slider = within(viewfinder).getByRole('slider', {
-      name: /hero baseline vs current split slider/i,
-    })
-    fireEvent.change(slider, { target: { value: '75' } })
-    expect(within(viewfinder).getByText('75%')).toBeInTheDocument()
-  })
-
-  it('renders the interactive visual diff inspector and switches between inspection modes via click and keyboard', () => {
-    const inspector = screen.getByTestId('visual-diff-inspector')
-    expect(inspector).toBeInTheDocument()
-    expect(within(inspector).getByRole('tabpanel')).toHaveAttribute(
-      'id',
-      'diff-panel-cluster-ssim',
-    )
-    expect(within(inspector).getByText(/CONNECTED-COMPONENT CLUSTER OVERLAY/i)).toBeInTheDocument()
-    expect(within(inspector).getByText(/Chroma SSIM \(YCbCr\)/i)).toBeInTheDocument()
-
-    const stabilityBtn = within(inspector).getByRole('button', { name: /waitForStability/i })
-    expect(stabilityBtn).toHaveAttribute('aria-pressed', 'true')
-    fireEvent.click(stabilityBtn)
-    expect(stabilityBtn).toHaveAttribute('aria-pressed', 'false')
-
-    const tablist = within(inspector).getByRole('tablist', {
-      name: /visual diff inspection view/i,
-    })
-    fireEvent.keyDown(tablist, { key: 'ArrowLeft' })
-    expect(within(inspector).getByText(/BASELINE · frontguard-baselines/i)).toBeInTheDocument()
-    expect(within(inspector).getByText(/CURRENT · PR branch render/i)).toBeInTheDocument()
-
-    fireEvent.keyDown(tablist, { key: 'End' })
-    expect(within(inspector).getByText(/inspect_diff_cluster_dom → verify_css_patch/i)).toBeInTheDocument()
-  })
-
-  it('renders the published validation limits instead of unsupported market statistics', () => {
-    expect(
-      screen.getByText('route rechecks completed in the published local harness'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText('fixture repositories booted successfully'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText('classifier accuracy was not measured in that run'),
-    ).toBeInTheDocument()
-    expect(screen.getByText('macOS only; cross-OS equivalence remains unproven')).toBeInTheDocument()
-  })
-
-  it('renders all nine plugin lifecycle hook names', () => {
-    const hooks = screen.getByText(
-      /setup · beforeDiscover · afterDiscover · beforeRender · afterRender · afterCompare · afterRun · onError · teardown/,
-    )
-    expect(hooks).toBeInTheDocument()
-  })
-
-  it('shows explicit baseline acceptance in the CLI install flow', () => {
-    expect(screen.getByText(/Start your app in another terminal/)).toBeInTheDocument()
-    expect(
-      screen.getByText(/frontguard update-baselines --confirm-baselines/),
-    ).toBeInTheDocument()
-    expect(screen.getByText(/generated config/)).toHaveTextContent('baseUrl')
-    expect(screen.queryByText(/frontguard run --url/)).not.toBeInTheDocument()
-  })
-
-  it('routes all primary onboarding CTAs to /docs/quick-start with zero TODO placeholders', () => {
-    const navCta = screen.getByRole('link', { name: /Get started →/i })
-    const heroCta = screen.getByRole('link', { name: /Read the docs →/i })
-    const closingCta = screen.getByRole('link', { name: /Get started in Docs →/i })
-
-    expect(navCta).toHaveAttribute('href', '/docs/quick-start')
-    expect(heroCta).toHaveAttribute('href', '/docs/quick-start')
-    expect(closingCta).toHaveAttribute('href', '/docs/quick-start')
-
-    expect(document.querySelectorAll('.fg-todo-note')).toHaveLength(0)
+  it('sends people to the quick start or to a real report', () => {
+    const main = within(screen.getByRole('main'))
+    for (const name of ['Get started', 'Follow the quick start']) {
+      expect(main.getByRole('link', { name })).toHaveAttribute('href', '/docs/quick-start')
+    }
+    for (const name of ['See a real report', /Open the report$/]) {
+      expect(main.getByRole('link', { name })).toHaveAttribute('href', '/sample-report/index.html')
+    }
     expect(document.body.textContent).not.toMatch(/\bTODO:/)
-    for (const el of document.querySelectorAll('[title]')) {
-      expect(el.getAttribute('title')).not.toMatch(/\bTODO:/)
+  })
+
+  it('lets you move the line between the approved page and the changed one', () => {
+    const slider = screen.getByRole('slider', { name: /approved page and this change/i })
+    expect(slider).toHaveValue('50')
+    fireEvent.change(slider, { target: { value: '75' } })
+    expect(slider).toHaveValue('75')
+    expect(slider.closest<HTMLElement>('.fg-split')?.style.getPropertyValue('--seam')).toBe('75%')
+    expect(screen.getByAltText(/approved checkout page .* Pay \$77\.00 button/)).toBeInTheDocument()
+    expect(screen.getByAltText(/Where the Pay button was, there is only white/)).toBeInTheDocument()
+  })
+
+  it('goes from setup to approving a change in commands you can copy', () => {
+    const buttons = screen.getAllByRole('button', { name: /^Copy command: / })
+    expect(buttons.map((button) => button.getAttribute('aria-label')?.replace('Copy command: ', ''))).toEqual([
+      `${CLI} frontguard init --ci`,
+      `${CLI} playwright install chromium`,
+      `${CLI} frontguard update-baselines --confirm-baselines`,
+      'git push origin frontguard-baselines',
+      `${CLI} frontguard run`,
+      `${CLI} frontguard review --confirm-baselines`,
+      `${CLI} frontguard init --ci`,
+    ])
+    for (const button of buttons) expect(button).toHaveAttribute('type', 'button')
+    expect(screen.getByText(/Start your app in another terminal/)).toHaveTextContent('baseUrl')
+    expect(document.body.textContent).not.toContain('frontguard run --url')
+  })
+
+  it('shows the config and the output of the sample run', () => {
+    expect(screen.getByRole('button', { name: 'Copy frontguard.config.ts' })).toBeInTheDocument()
+    expect(document.body.textContent).toContain(SAMPLE_CONFIG)
+
+    const terminal = screen.getByText('frontguard run', { selector: 'figcaption *' }).closest('figure')
+    for (const line of SAMPLE_RUN) {
+      expect(terminal?.textContent).toContain(line.map(([text]) => text).join('').trim())
+    }
+    expect(terminal?.textContent).toContain(`${SAMPLE_CHANGE.percent}% of pixels changed (limit ${SAMPLE_CHANGE.limit}%)`)
+    expect(terminal?.textContent).toContain(SAMPLE_CHANGE.selector)
+    expect(
+      screen.getByRole('heading', {
+        name: `${SAMPLE_CHANGE.percent}% changed. The limit is ${SAMPLE_CHANGE.limit}%. It still failed.`,
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('says what the version on npm does differently, for as long as npm is behind', () => {
+    const link = screen.queryByRole('link', { name: 'What is different' })
+    if (!NPM_IS_BEHIND) {
+      expect(link).not.toBeInTheDocument()
+      return
+    }
+    expect(link).toHaveAttribute('href', '/docs/installation#if-you-use-the-npm-version')
+    const note = link!.closest('.fg-note')
+    expect(note).toHaveTextContent(`This is version ${SITE_VERSION}. npm still has ${PUBLISHED_VERSION}.`)
+    expect(note).toHaveTextContent('lets a small change like this pass with a warning')
+  })
+
+  it('switches between the places to run it by click and by keyboard', () => {
+    const tabs = screen.getAllByRole('tab')
+    const shown = () => screen.getByRole('tabpanel')
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      'Command line',
+      'GitHub Actions',
+      'Playwright tests',
+      'Coding agents',
+    ])
+    expect(shown()).toHaveAccessibleName('Command line')
+
+    fireEvent.click(tabs[2])
+    expect(shown()).toHaveAccessibleName('Playwright tests')
+    expect(shown()).toHaveTextContent("import { visualTest } from '@frontguard/playwright'")
+
+    fireEvent.keyDown(tabs[2], { key: 'ArrowRight' })
+    expect(tabs[3]).toHaveFocus()
+    expect(shown()).toHaveTextContent('An 8-tool MCP server')
+    expect(shown()).toHaveTextContent('"FRONTGUARD_LOCAL_REPORT": "./frontguard-report/report.json"')
+
+    fireEvent.keyDown(tabs[3], { key: 'ArrowRight' })
+    expect(tabs[0]).toHaveFocus()
+    fireEvent.keyDown(tabs[0], { key: 'End' })
+    expect(tabs[3]).toHaveAttribute('aria-selected', 'true')
+    expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([tabs[3]])
+  })
+
+  it('gates the unvalidated Action and describes AI as optional assistance', () => {
+    expect(document.body.textContent).not.toContain('ravidsrk/frontguard@v0')
+    expect(screen.getByText(/packaged Action/)).toHaveTextContent('not ready for you to use yet')
+    expect(
+      screen.getByRole('heading', { name: 'AI can explain a change. It never decides whether the run passes.' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Leave it off, which is the default/)).toBeInTheDocument()
+  })
+
+  it('renders the numbers of the validation run, and what it did not test', () => {
+    const { aggregate, repos } = VALIDATION
+    const errors = repos.reduce((sum, repo) => sum + repo.recheckError, 0)
+    const section = screen.getByRole('heading', { name: /What we tested, and what we haven/ }).closest('section')!
+    expect(section).toHaveTextContent(
+      `${aggregate.recheckPositiveCount}false alarms on the ${aggregate.recheckRouteCount} page checks that finished. We started ${aggregate.recheckRouteCount + errors}; ${errors} stopped with an error.`,
+    )
+    expect(within(section).getByText(`${aggregate.reposBooted} of ${aggregate.reposAttempted}`)).toBeInTheDocument()
+    expect(within(section).getAllByTestId('skipped-repo')).toHaveLength(partitionRepos().skipped.length)
+
+    const untested = within(section).getByRole('heading', { name: 'Not tested yet' }).parentElement
+    for (const limit of [/real regressions/, /Mac match pictures taken on Linux/, /AI review is right/, /GitHub Action/]) {
+      expect(untested).toHaveTextContent(limit)
     }
   })
 
-  it('keeps home page counts and paths consistent with the product', () => {
-    expect(screen.getByText(/8-tool MCP server/i)).toBeInTheDocument()
-    expect(screen.queryByText(/7-tool MCP server/i)).not.toBeInTheDocument()
-    expect(screen.getByText('./frontguard-report/report.json')).toBeInTheDocument()
-    expect(screen.getByText(/"classification": "regression"/)).toBeInTheDocument()
+  it('links to the comparison with its real size', () => {
+    expect(
+      screen.getByRole('link', { name: `Compare ${MATRIX.length} capabilities across ${VENDORS.length} tools` }),
+    ).toHaveAttribute('href', '/comparisons')
   })
 
   it('reports clipboard failure honestly on home copy buttons', async () => {
@@ -144,53 +163,26 @@ describe('home route — real product content', () => {
         configurable: true,
         value: { writeText: () => Promise.reject(new Error('denied')) },
       })
-      const btn = screen.getByRole('button', {
-        name: 'Copy command: npm install @frontguard/cli',
-      })
+      const button = screen.getByRole('button', { name: `Copy command: ${CLI} frontguard run` })
       await act(async () => {
-        fireEvent.click(btn)
+        fireEvent.click(button)
       })
-      expect(btn.textContent).toBe('Copy failed')
+      expect(button.textContent).toBe('Copy failed')
     } finally {
       if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
       else Reflect.deleteProperty(navigator, 'clipboard')
     }
   })
 
-  it('gates the unvalidated Action and describes AI as optional assistance', () => {
-    expect(screen.queryByText('ravidsrk/frontguard@v0')).not.toBeInTheDocument()
-    expect(screen.getByText(/external Action smoke is still pending/i)).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: /Optional model-assisted classification for visual diffs/i }),
-    ).toBeInTheDocument()
-    expect(screen.queryByText(/Kills the #1 pain/i)).not.toBeInTheDocument()
-  })
-
   it('exposes privacy, terms, status, and support paths', () => {
-    expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
-    expect(screen.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms')
-    expect(screen.getByRole('link', { name: 'Status' })).toHaveAttribute('href', '/status')
-    expect(screen.getByRole('link', { name: 'Support' })).toHaveAttribute(
+    const footer = within(screen.getByRole('contentinfo'))
+    expect(footer.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
+    expect(footer.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms')
+    expect(footer.getByRole('link', { name: 'Status' })).toHaveAttribute('href', '/status')
+    expect(footer.getByRole('link', { name: 'Support' })).toHaveAttribute(
       'href',
       'https://github.com/ravidsrk/frontguard/issues',
     )
-  })
-
-  it('renders the comparison summary heading and deep link', () => {
-    expect(
-      screen.getByRole('heading', {
-        name: 'Experimental CSS suggestion verification, clearly labeled.',
-      }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: /See all 15 capabilities across 6 tools/i }),
-    ).toHaveAttribute('href', '/comparisons')
-  })
-
-  it('renders validation harness numbers from the real payload', () => {
-    expect(screen.getByRole('heading', { name: /Numbers from a real harness/i })).toBeInTheDocument()
-    expect(screen.getAllByText('2 / 5').length).toBeGreaterThan(0)
-    expect(screen.getAllByTestId('skipped-repo')).toHaveLength(3)
   })
 })
 

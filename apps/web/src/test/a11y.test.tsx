@@ -1,20 +1,19 @@
 import { createRequire } from 'node:module'
-import { act, cleanup, render } from '@testing-library/react'
-import { RouterProvider } from '@tanstack/react-router'
+import { cleanup } from '@testing-library/react'
 import { chromium, type Browser, type Page } from 'playwright'
-import { getRouter } from '../router'
 import { FIRST_DOC_SLUG } from '../lib/docs-content'
 import siteCss from '../styles.css?raw'
+import { renderAt } from './render-at'
 
 /**
  * Marketing-site accessibility check for issue #297.
  * axe-core runs in Chromium against the routed page markup. This is not the
  * CLI accessibility plugin, and it does not gate pixelmatch.
  *
- * Keyboard pass — Chromium itself moves focus and activates the link:
+ * Keyboard pass — Chromium itself moves focus and activates the controls:
  * - Tab through the header (skip link, brand, primary nav)
- * - Enter on the focused primary link
- * The test fails if that control is not in the tab sequence or Enter does not activate it.
+ * - Enter on the focused primary link, and on the menu button of the phone layout
+ * The test fails if a control is not in the tab sequence or Enter does not activate it.
  *
  * jsdom cannot compute contrast (no canvas, no pseudo-elements, unresolved
  * custom properties). Playwright applies apps/web/src/styles.css for real.
@@ -46,45 +45,38 @@ type AxeReport = {
   inapplicable: { id: string }[]
 }
 
-type RouteCase = {
-  id: string
-  to: string
-  pathname: string
-  primaryName: RegExp
-  tabStops: string[]
-}
-
-const ROUTES: RouteCase[] = [
-  {
-    id: 'home',
-    to: '/',
-    pathname: '/',
-    primaryName: /^get started/i,
-    tabStops: ['Skip to main content', 'frontguard', 'features', 'pricing', 'docs', 'changelog'],
-  },
-  {
-    id: 'docs',
-    to: '/docs',
-    pathname: `/docs/${FIRST_DOC_SLUG}`,
-    primaryName: /^home$/,
-    tabStops: [
-      'Skip to main content',
-      'frontguard',
-      'home',
-      'pricing',
-      'compare',
-      'changelog',
-      'github',
-    ],
-  },
-  {
-    id: 'pricing',
-    to: '/pricing',
-    pathname: '/pricing',
-    primaryName: /^get started/i,
-    tabStops: ['Skip to main content', 'frontguard', 'features', 'pricing', 'docs', 'changelog'],
-  },
+/** The header is the same on every page. The docs index redirects to its first article. */
+const ROUTES = [
+  { id: 'home', to: '/', pathname: '/' },
+  { id: 'docs', to: '/docs', pathname: `/docs/${FIRST_DOC_SLUG}` },
+  { id: 'pricing', to: '/pricing', pathname: '/pricing' },
 ]
+
+const HEADER = [
+  'Skip to main content',
+  'frontguard',
+  'Docs',
+  'Pricing',
+  'Compare',
+  'Changelog',
+  'GitHub',
+  'Get started',
+]
+
+/** Every other kind of page, and the docs article with the most in it. */
+const MORE_PAGES = [
+  '/comparisons',
+  '/changelog',
+  '/brand',
+  '/status',
+  '/privacy',
+  '/nothing-here',
+  '/docs/cli/configuration',
+  '/docs/nothing-here',
+]
+
+const DESKTOP = { width: 1280, height: 800 }
+const PHONE = { width: 390, height: 844 }
 
 /**
  * Violations removed from the failure set. Keep the reason on the same line
@@ -101,7 +93,7 @@ async function headerTabNames(page: Page): Promise<string[]> {
     await page.keyboard.press('Tab')
     const name = await page.evaluate(() => {
       const el = document.activeElement
-      const header = document.querySelector('header.fg-nav, header.fg-docs-header')
+      const header = document.querySelector('header.fg-nav')
       if (!(el instanceof HTMLElement) || !header || el === document.body) return null
       const inHeader = header.contains(el)
       const before = (header.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING) !== 0
@@ -115,7 +107,7 @@ async function headerTabNames(page: Page): Promise<string[]> {
 }
 
 function siteHeader(): HTMLElement {
-  const header = document.querySelector<HTMLElement>('header.fg-nav, header.fg-docs-header')
+  const header = document.querySelector<HTMLElement>('header.fg-nav')
   if (!header) throw new Error('site header was not rendered')
   return header
 }
@@ -145,20 +137,11 @@ function formatRule(rule: AxeRule): string {
   return `${rule.id} [${rule.impact ?? 'unknown'}] ${rule.help}${error}\n${nodes}`
 }
 
-async function renderRoute(to: string) {
-  const router = getRouter()
-  await act(async () => {
-    await router.navigate({ to: to as '/' })
-  })
-  const view = render(<RouterProvider router={router} />)
-  return { ...view, router }
-}
-
-async function audit(to: string): Promise<{ report: AxeReport; pathname: string }> {
-  const { router } = await renderRoute(to)
+async function audit(to: string, viewport = DESKTOP): Promise<{ report: AxeReport; pathname: string }> {
+  const { router } = await renderAt(to)
   const html = renderedDocument()
   if (!browser) throw new Error('chromium was not launched')
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  const page = await browser.newPage({ viewport })
   try {
     await page.setContent(html, { waitUntil: 'load' })
     await page.addScriptTag({ path: axeScript })
@@ -174,6 +157,16 @@ async function audit(to: string): Promise<{ report: AxeReport; pathname: string 
   } finally {
     await page.close()
   }
+}
+
+function expectNoViolations(report: AxeReport) {
+  for (const rule of report.violations) {
+    if (rule.id in WAIVERS) {
+      expect(WAIVERS[rule.id].trim().length, `${rule.id} waiver needs a reason`).toBeGreaterThan(0)
+    }
+  }
+  const violations = report.violations.filter((rule) => !(rule.id in WAIVERS))
+  expect(violations.map(formatRule).join('\n\n')).toBe('')
 }
 
 describe('marketing site accessibility', () => {
@@ -200,23 +193,34 @@ describe('marketing site accessibility', () => {
         expect.arrayContaining([
           'html-has-lang',
           'document-title',
-          'button-name',
           'link-name',
           'color-contrast',
           'landmark-one-main',
           'page-has-heading-one',
         ]),
       )
+      expectNoViolations(report)
+    },
+    30000,
+  )
 
-      for (const rule of report.violations) {
-        if (rule.id in WAIVERS) {
-          expect(WAIVERS[rule.id].trim().length, `${rule.id} waiver needs a reason`).toBeGreaterThan(
-            0,
-          )
-        }
-      }
-      const violations = report.violations.filter((rule) => !(rule.id in WAIVERS))
-      expect(violations.map(formatRule).join('\n\n')).toBe('')
+  it.each([...ROUTES.map((route) => route.to), ...MORE_PAGES])(
+    'runs axe on the phone layout of %s',
+    async (to) => {
+      const { report } = await audit(to, PHONE)
+      // The menu button is there on every page.
+      expect(report.passes.map((rule) => rule.id)).toEqual(
+        expect.arrayContaining(['button-name', 'link-name', 'color-contrast', 'page-has-heading-one']),
+      )
+      expectNoViolations(report)
+    },
+    30000,
+  )
+
+  it.each(MORE_PAGES)(
+    'runs axe on the desktop layout of %s',
+    async (to) => {
+      expectNoViolations((await audit(to)).report)
     },
     30000,
   )
@@ -224,23 +228,14 @@ describe('marketing site accessibility', () => {
   it.each(ROUTES)(
     'Tab reaches header controls on $id and Enter activates the primary link',
     async (route) => {
-      const { router } = await renderRoute(route.to)
+      const { router } = await renderAt(route.to)
       expect(router.state.location.pathname).toBe(route.pathname)
       if (!browser) throw new Error('chromium was not launched')
-      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+      const page = await browser.newPage({ viewport: DESKTOP })
       try {
         const html = renderedDocument()
         await page.setContent(html, { waitUntil: 'load' })
-        const names = await headerTabNames(page)
-        expect(names, `${route.id} tab sequence`).toEqual(expect.arrayContaining(route.tabStops))
-        let previous = -1
-        for (const stop of route.tabStops) {
-          const index = names.findIndex((name, i) => i > previous && name === stop)
-          expect(index, `${route.id} Tab missed "${stop}" in ${names.join(' | ')}`).toBeGreaterThan(
-            previous,
-          )
-          previous = index
-        }
+        expect(await headerTabNames(page), `${route.id} tab sequence`).toEqual(HEADER)
 
         await page.setContent(html, { waitUntil: 'load' })
         await page.evaluate(() => {
@@ -258,8 +253,7 @@ describe('marketing site accessibility', () => {
             true,
           )
         })
-        const header = page.locator('header.fg-nav, header.fg-docs-header').first()
-        const primary = header.getByRole('link', { name: route.primaryName })
+        const primary = page.locator('header.fg-nav').getByRole('link', { name: 'Get started' })
         let reached = false
         for (let i = 0; i < 40; i++) {
           await page.keyboard.press('Tab')
@@ -280,4 +274,33 @@ describe('marketing site accessibility', () => {
     },
     30000,
   )
+
+  it('opens and closes the phone menu from the keyboard', async () => {
+    await renderAt('/')
+    if (!browser) throw new Error('chromium was not launched')
+    const page = await browser.newPage({ viewport: PHONE })
+    try {
+      await page.setContent(renderedDocument(), { waitUntil: 'load' })
+      const button = page.getByRole('button', { name: 'Menu' })
+      const menu = page.getByRole('navigation', { name: 'Menu' })
+      expect(await headerTabNames(page)).toEqual([
+        'Skip to main content',
+        'frontguard',
+        'Get started',
+        'Menu',
+      ])
+
+      await button.focus()
+      await page.keyboard.press('Enter')
+      expect(await menu.isVisible()).toBe(true)
+      await page.keyboard.press('Tab')
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Docs')
+
+      await page.keyboard.press('Escape')
+      expect(await menu.isVisible()).toBe(false)
+      expect(await button.evaluate((el) => el === document.activeElement)).toBe(true)
+    } finally {
+      await page.close()
+    }
+  }, 30000)
 })
