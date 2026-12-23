@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,18 +7,23 @@ import { defineConfig, type Options } from 'tsup';
 const packageDir = dirname(fileURLToPath(import.meta.url));
 
 /**
+ * Files the CLI reads at runtime instead of bundling: the overflow probe and
+ * the HTML report's stylesheet and script.
+ *
  * `tsup --watch` does not run the package.json `cp`. The first entry also
- * wipes `dist/`, so a fresh watch would drop the runtime probe and overflow
- * reports would silently disappear. Copy after every esbuild pass.
+ * wipes `dist/`, so a fresh watch would drop these files: overflow reports
+ * would silently disappear and the HTML report would lose its styles. Copy
+ * after every esbuild pass.
  */
-function copyOverflowProbe(): NonNullable<Options['esbuildPlugins']>[number] {
+function copyRuntimeFiles(): NonNullable<Options['esbuildPlugins']>[number] {
   return {
-    name: 'copy-overflow-probe',
+    name: 'copy-runtime-files',
     setup(build) {
       build.onEnd(() => {
         const dest = join(packageDir, 'dist');
         mkdirSync(dest, { recursive: true });
         copyFileSync(join(packageDir, 'src/render/overflow-probe.js'), join(dest, 'overflow-probe.js'));
+        cpSync(join(packageDir, 'src/report/assets'), join(dest, 'report-assets'), { recursive: true });
       });
     },
   };
@@ -65,7 +70,7 @@ export default defineConfig([
     sourcemap: true,
     external: EXTERNAL,
     banner: { js: '#!/usr/bin/env node' },
-    esbuildPlugins: [copyOverflowProbe()],
+    esbuildPlugins: [copyRuntimeFiles()],
     esbuildOptions(options) {
       options.minifyWhitespace = true;
     },
@@ -81,7 +86,7 @@ export default defineConfig([
     splitting: false,
     sourcemap: true,
     external: EXTERNAL,
-    esbuildPlugins: [copyOverflowProbe()],
+    esbuildPlugins: [copyRuntimeFiles()],
   },
   // Library entries — no shebang
   {
@@ -97,7 +102,7 @@ export default defineConfig([
     splitting: false,
     sourcemap: true,
     external: EXTERNAL,
-    esbuildPlugins: [copyOverflowProbe()],
+    esbuildPlugins: [copyRuntimeFiles()],
     esbuildOptions(options) {
       options.minifyWhitespace = true;
     },

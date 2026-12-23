@@ -1,0 +1,173 @@
+/**
+ * Drives the HTML report in Chromium: moving between shots, comparing, deciding,
+ * and the commands it builds from those decisions.
+ */
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { HTMLReporter } from '../../src/report/html.js';
+import type { DiffResult, FrontguardConfig, RunResult } from '../../src/core/types.js';
+import { createTempDir, createTestPng } from '../fixtures/helpers.js';
+
+const png = createTestPng(300, 1600, 240, 240, 240);
+
+function shot(path: string, viewport: number, overrides: Partial<DiffResult> = {}): DiffResult {
+  return {
+    route: { path },
+    viewport,
+    browser: 'chromium',
+    status: 'regression',
+    diffPercentage: 5,
+    baselineImage: png,
+    currentImage: png,
+    diffImage: png,
+    clusters: [
+      { id: 1, bbox: { x: 30, y: 1400, width: 120, height: 40 }, rawDiffPixels: 4800, area: 4800, density: 1, centroid: { x: 90, y: 1420 }, targetSelector: 'button.pay' },
+      { id: 2, bbox: { x: 10, y: 100, width: 40, height: 40 }, rawDiffPixels: 1600, area: 1600, density: 1, centroid: { x: 30, y: 120 } },
+    ],
+    ...overrides,
+  };
+}
+
+const newPage = (path: string, viewport: number): DiffResult =>
+  shot(path, viewport, { status: 'new', diffPercentage: 0, baselineImage: undefined, diffImage: undefined, clusters: undefined });
+
+const passed = (path: string): DiffResult =>
+  shot(path, 390, { status: 'pass', diffPercentage: 0, baselineImage: undefined, currentImage: undefined, diffImage: undefined, clusters: undefined });
+
+describe('HTML report in a browser', () => {
+  let browser: Browser;
+  let context: BrowserContext;
+  let page: Page;
+  const cleanups: Array<() => void> = [];
+  const errors: string[] = [];
+
+  beforeAll(async () => {
+    browser = await chromium.launch();
+  }, 30_000);
+
+  afterEach(async () => {
+    await context?.close();
+    for (const cleanup of cleanups.splice(0)) cleanup();
+    expect(errors.splice(0)).toEqual([]);
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  async function open(diffs: DiffResult[], width = 1280, height = 800): Promise<void> {
+    const { dir, cleanup } = createTempDir();
+    cleanups.push(cleanup);
+    const count = (status: string): number => diffs.filter((d) => d.status === status).length;
+    const result = {
+      summary: { total: diffs.length, passed: count('pass'), regressions: count('regression'), warnings: 0, newPages: count('new'), errors: count('error') },
+      diffs,
+      timing: { discovery: 1, render: 1, compare: 1, ai: 0, total: 3 },
+      config: { baseUrl: 'http://localhost:3000', threshold: 0.01, outputDir: dir } as FrontguardConfig,
+    } as RunResult;
+    await new HTMLReporter().writeReport(result, dir);
+    context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    page = await context.newPage();
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('request', (request) => {
+      if (!request.url().startsWith('file:') && !request.url().startsWith('data:')) errors.push(`loaded ${request.url()}`);
+    });
+    await page.goto(pathToFileURL(join(dir, 'report.html')).href);
+    // The first jump to a change happens on the next frame.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  }
+
+  const active = (): Promise<string | null> => page.locator('.shot.is-active').getAttribute('data-label');
+  const nextSteps = (): Promise<string[]> => page.locator('#next-steps .cmd pre').allTextContents();
+
+  it('opens on the first change and scrolls it into view', async () => {
+    await open([passed('/'), shot('/checkout', 390)]);
+    expect(await active()).toBe('/checkout at 390 px');
+    expect(await page.locator('.shot:visible').count()).toBe(1);
+    const area = page.locator('.shot.is-active .pane-current .area').first();
+    const top = await area.evaluate((el) => el.getBoundingClientRect().top);
+    expect(top).toBeGreaterThan(0);
+    expect(top).toBeLessThan(800);
+
+    await page.keyboard.press('n');
+    expect(await page.locator('.shot.is-active .jump span').textContent()).toBe('Change 2 of 2');
+  });
+
+  it('rests the seam on the change and follows the pointer', async () => {
+    await open([shot('/checkout', 390)]);
+    await page.keyboard.press('2');
+    const seam = (): Promise<number> => page.locator('.shot.is-active .stage').evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--seam')));
+    expect(await seam()).toBeCloseTo(30, 1); // The change spans 10% to 50% of the width.
+
+    const frame = (await page.locator('.shot.is-active .pane-current .frame').boundingBox())!;
+    const y = 400;
+    await page.mouse.move(frame.x + frame.width * 0.5, y);
+    await page.mouse.down();
+    await page.mouse.move(frame.x + frame.width * 0.8, y);
+    await page.mouse.up();
+    expect(await seam()).toBeCloseTo(80, 0);
+    expect(Number(await page.locator('.shot.is-active .swipe-slider').inputValue())).toBeCloseTo(80, 0);
+  });
+
+  it('turns decisions into commands and remembers them after a reload', async () => {
+    await open([
+      shot('/checkout', 390),
+      shot('/checkout', 1280),
+      shot('/', 390),
+      newPage('/gift cards/$(touch owned)', 390),
+    ]);
+    // Keep one size of /checkout and call the other a bug: the whole route must not be accepted.
+    await page.keyboard.press('a');
+    expect(await active()).toBe('/checkout at 1280 px');
+    await page.keyboard.press('x');
+    await page.keyboard.press('a');
+    await page.keyboard.press('a');
+
+    expect(await page.locator('#next-steps h2').textContent()).toBe('That’s everything reviewed');
+    const [accept, oneByOne, push, bug] = await nextSteps();
+    // A crawled path can hold shell syntax. It has to arrive quoted.
+    expect(accept).toBe(`npx -p @frontguard/cli frontguard review --filter '/,/gift cards/$(touch owned)' --confirm-baselines`);
+    expect(oneByOne).toBe('npx -p @frontguard/cli frontguard review --confirm-baselines');
+    expect(push).toBe('git push origin frontguard-baselines');
+    expect(bug).toContain('- /checkout at 1280 px: button.pay (120×40 px at 30,1400); unnamed area (40×40 px at 10,100)');
+
+    await page.reload();
+    expect(await page.locator('#next-steps-link').textContent()).toBe('Next steps (4 of 4 reviewed)');
+    expect(await nextSteps()).toHaveLength(4);
+  });
+
+  it('offers an ignore rule for what changes on every run, but not for a new page', async () => {
+    await open([shot('/', 390), newPage('/new', 390)]);
+    await page.getByRole('button', { name: 'It changes every run' }).click();
+    expect(await active()).toBe('/new at 390 px');
+    expect(await page.locator('#dock-q').textContent()).toBe('Does this page look right?');
+    expect(await page.getByRole('button', { name: 'It changes every run' }).count()).toBe(0);
+
+    await page.locator('#next-steps-link').click();
+    expect((await nextSteps())[0]).toMatch(/ignore: \[\n {4}\{ selector: "button\.pay", since: '\d{4}-\d\d-\d\d' \},\n {2}\],/);
+    expect(await page.locator('#next-steps').textContent()).toContain('1 shot still to review');
+  });
+
+  it('asks nothing when nothing changed, and lists an error without a screenshot', async () => {
+    await open([passed('/'), passed('/about')]);
+    expect(await page.locator('.page.is-active h2').textContent()).toBe('There’s nothing to review');
+    expect(await page.locator('#dock').isVisible()).toBe(false);
+    await context.close();
+
+    await open([shot('/', 390), shot('/slow', 390, { status: 'error', diffPercentage: 0, error: 'timeout', baselineImage: undefined, currentImage: undefined, diffImage: undefined, clusters: undefined })]);
+    expect(await page.locator('#dock-pos').textContent()).toBe('1 of 1');
+    await page.keyboard.press('x');
+    expect(await page.locator('#next-steps').textContent()).toContain('1 shot could not be captured');
+  });
+
+  it('fits a phone, starts on the picture and keeps the list one tap away', async () => {
+    await open([shot('/checkout', 390, { aiError: 'No key' }), passed('/')], 390, 844);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    expect(await page.locator('.shot.is-active').getAttribute('data-view-mode')).toBe('swipe');
+    expect(await page.locator('.shot.is-active .stage').isVisible()).toBe(true);
+    await page.getByRole('button', { name: 'All shots' }).click();
+    expect(await page.getByText('Regressions (1)').isVisible()).toBe(true);
+  });
+});

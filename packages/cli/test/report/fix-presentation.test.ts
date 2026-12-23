@@ -123,7 +123,7 @@ describe('HTML reporter — fix presentation', () => {
   it('renders a fix panel with copy button and escaped patch', () => {
     const html = renderHTML(makeResult([regressionWithFix()]));
     expect(html).toContain('fix-panel');
-    expect(html).toContain('Suggested Fix');
+    expect(html).toContain('Suggested fix');
     expect(html).toContain('copy-fix-btn');
     expect(html).toContain('overflow: hidden');
   });
