@@ -381,6 +381,30 @@ describe("docs routes", () => {
     expect(snippets.length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Copy code snippet" })).toHaveLength(snippets.length);
   });
+
+  it("marks the section you are reading, also after a jump over several", async () => {
+    const { container } = await renderAt(`/docs/cli/commands`);
+    const headings = [...container.querySelectorAll<HTMLElement>("article h2")];
+    const marked = () => document.querySelector("#docs-toc [aria-current]")?.getAttribute("href") ?? null;
+    // jsdom has no layout, so say where each heading is: 1,000 px apart, the first one 500 px down.
+    let scrolled = 0;
+    headings.forEach((heading, index) => {
+      heading.getBoundingClientRect = () => ({ top: 500 + index * 1000 - scrolled }) as DOMRect;
+    });
+    const scrollTo = (top: number) => {
+      scrolled = top;
+      fireEvent.scroll(window);
+    };
+
+    scrollTo(0);
+    expect(marked()).toBeNull();
+    scrollTo(headings.length * 1000);
+    expect(marked()).toBe(`#${headings.at(-1)?.id}`);
+    scrollTo(1500);
+    expect(marked()).toBe(`#${headings[1].id}`);
+    scrollTo(0);
+    expect(marked()).toBeNull();
+  });
 });
 
 describe("docs clipboard feedback", () => {

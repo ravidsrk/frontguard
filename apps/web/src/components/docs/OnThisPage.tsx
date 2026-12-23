@@ -7,19 +7,16 @@ export function OnThisPage({ headings }: { headings: string[] }) {
   const [reading, setReading] = useState('')
 
   useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') return
     const targets = headings.flatMap((heading) => document.getElementById(slugifyHeading(heading)) ?? [])
-    // A heading counts as reached once it is in the top third. The observer reports each crossing.
-    const observer = new IntersectionObserver(
-      () => {
-        const line = window.innerHeight / 3
-        const reached = targets.filter((target) => target.getBoundingClientRect().top < line)
-        setReading(reached.at(-1)?.id ?? '')
-      },
-      { rootMargin: '0px 0px -67% 0px' },
-    )
-    for (const target of targets) observer.observe(target)
-    return () => observer.disconnect()
+    const update = () => {
+      // A heading counts as reached once it is in the top third.
+      const line = window.innerHeight / 3
+      const reached = targets.filter((target) => target.getBoundingClientRect().top < line)
+      setReading(reached.at(-1)?.id ?? '')
+    }
+    update()
+    window.addEventListener('scroll', update, { passive: true })
+    return () => window.removeEventListener('scroll', update)
   }, [headings])
 
   return (

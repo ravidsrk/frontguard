@@ -115,13 +115,19 @@ export function HowItWorks() {
               <>
                 <p>Same pages, new code.</p>
                 <Command>npx -p @frontguard/cli frontguard run</Command>
-                <p>Every page gets one of three marks at every width.</p>
+                <p>Every page gets a mark at every width.</p>
                 <ul className="fg-marks fg-plain-list">
                   <li>
                     <span className="t-green" aria-hidden="true">
                       ✓
                     </span>
                     It looks the way you approved it.
+                  </li>
+                  <li>
+                    <span className="t-yellow" aria-hidden="true">
+                      ⚠
+                    </span>
+                    It changed a little, within your limit. The run still passes.
                   </li>
                   <li>
                     <span className="t-red" aria-hidden="true">
