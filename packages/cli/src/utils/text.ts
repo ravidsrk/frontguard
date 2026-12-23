@@ -11,3 +11,6 @@ export function oneLineError(message: string): string {
   const waitingFor = log.split('\n')[0].replace(/^[-\s]+/, '').trim();
   return waitingFor ? `${error.replace(/\.$/, '')} (${waitingFor})` : error;
 }
+
+/** How to call this CLI. Works whether or not it is installed in the project. */
+export const CLI_COMMAND = 'npx -p @frontguard/cli frontguard';

@@ -119,6 +119,15 @@ export const logger = {
   },
 
   /**
+   * A line without an icon, shown whenever info lines are.
+   * Use for steps and commands, so that a copied line works in a shell.
+   */
+  plain(...args: unknown[]): void {
+    if (!shouldLog('info')) return;
+    console.error(`  ${formatMessage(args)}`);
+  },
+
+  /**
    * Blank line for visual separation in output.
    */
   newline(): void {

@@ -13,7 +13,7 @@ import ora, { type Ora } from 'ora';
 import type { DiffResult, Reporter, PipelineStage, RunResult } from '../core/types.js';
 import { setStageShown } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
-import { oneLineError } from '../utils/text.js';
+import { CLI_COMMAND, oneLineError } from '../utils/text.js';
 
 // Strip ANSI CSI/OSC/DCS/ESC sequences and C0/C1 control chars (preserving \n and \t).
 const TERMINAL_ESCAPE_RE =
@@ -38,9 +38,6 @@ const STAGE_LABELS: Record<PipelineStage, string> = {
   fix: 'Generating fixes',
   report: 'Reporting',
 };
-
-/** Works whether or not the CLI is installed in the project. */
-const CLI_COMMAND = 'npx -p @frontguard/cli frontguard';
 
 /** How many changed areas to name under one shot. The report lists all of them. */
 const MAX_AREAS = 3;

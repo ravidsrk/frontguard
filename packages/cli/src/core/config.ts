@@ -766,7 +766,7 @@ export function mergeConfigs(
 // ---------------------------------------------------------------------------
 
 /** Config file names to search for, in priority order. */
-const CONFIG_FILES = [
+export const CONFIG_FILES = [
   "frontguard.config.ts",
   "frontguard.config.js",
   "frontguard.config.mjs",

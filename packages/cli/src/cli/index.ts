@@ -697,7 +697,7 @@ export async function main(argv?: string[]): Promise<number> {
     .option('-u, --url <urls>', 'Comma-separated URLs to monitor (overrides config)')
     .option('-c, --config <path>', 'Config file path')
     .option('-t, --threshold <ratio>', 'Alert threshold ratio from 0 to 1 (default: 0.05)')
-    .option('--webhook <url>', 'Webhook URL for alerts (Slack, Discord, etc.)')
+    .option('--webhook <url>', 'Address that receives alerts as JSON. Slack needs an adapter')
     .option('--history-dir <dir>', 'Directory to store run history', '.frontguard/monitor-history')
     .option('--interval <minutes>', 'Run repeatedly every N minutes (daemon mode)')
     .option('--watch', 'Continuously poll (local dev). Use --interval to set the period (default 1m)')
