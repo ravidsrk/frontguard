@@ -201,9 +201,9 @@ const FILE_EDITS: Array<{ file: string; edits: RequiredEdit[] }> = [
     file: "packages/cli/README.md",
     edits: [
       {
-        find: /frontguard v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/g,
-        replace: `frontguard v${version}`,
-        label: "CLI-output example",
+        find: /This page describes version \d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/g,
+        replace: `This page describes version ${version}`,
+        label: "version the README describes",
         expected: 1,
       },
     ],
