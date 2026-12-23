@@ -27,7 +27,7 @@ export interface MonitorConfig {
   interval?: number;
   /** Alert channels. */
   alerts?: {
-    /** Webhook URL for alerts (Slack, Discord, etc.). */
+    /** Receives alerts as JSON. Slack needs an adapter. */
     webhook?: string;
     /** Email addresses. */
     email?: string[];

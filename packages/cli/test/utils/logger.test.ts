@@ -160,6 +160,21 @@ describe('message formatting', () => {
 // newline
 // ---------------------------------------------------------------------------
 
+describe('logger.plain', () => {
+  it('prints the text without an icon, and hides secrets', () => {
+    logger.plain('git push origin frontguard-baselines');
+    expect(stderrSpy).toHaveBeenCalledWith('  git push origin frontguard-baselines');
+    logger.plain('Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789');
+    expect(String(stderrSpy.mock.calls.at(-1)?.[0])).not.toContain('abcdefghijklmnopqrstuvwxyz0123456789');
+  });
+
+  it('is suppressed at warn level', () => {
+    setLogLevel('warn');
+    logger.plain('not shown');
+    expect(stderrSpy).not.toHaveBeenCalled();
+  });
+});
+
 describe('logger.newline', () => {
   it('outputs an empty line at info level', () => {
     setLogLevel('info');

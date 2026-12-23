@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A missing browser, or an app that is not running, stops `run` and `update-baselines` with one message and the command to run. It used to print the same browser error for every page and width. The suggested install command now fetches the browser version Frontguard uses; plain `npx playwright install` could fetch another. With `--output json`, such a run prints no report, as it already did when route discovery could not reach the app. Exit codes are unchanged.
 - Config mistakes print one line per setting, and fatal errors no longer come in a box.
 - `frontguard update-baselines` no longer shows overlapping progress lines and a warning about them.
-- `frontguard init` lists the steps to a first comparison in order, including installing the browser, and no longer asks for a commit first.
+- `frontguard init` lists the steps to a first comparison in order, including installing the browser, and no longer asks for a commit first. Each command is on a line of its own, so it can be copied, and `init` points to `init --ci` when the GitHub workflow is missing.
+- `frontguard init --ci` adds the workflow to a project that already has a config, and waits for the port that config uses. It used to stop at the config, so the only way to get the workflow later was to delete the config first. `init` also no longer writes a TypeScript config next to one in another format, where it would have replaced it.
 - `frontguard update-baselines` now writes the HTML report it points to, so new baselines can be checked before they are pushed.
 - Git's own `fatal:` and `Preparing worktree` messages no longer appear in normal output. A failing git command still reports its error.
 
