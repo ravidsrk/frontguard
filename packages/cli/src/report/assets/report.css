@@ -191,8 +191,9 @@ kbd { display: inline-block; min-width: 20px; padding: 0 5px; border: 1px solid 
 .dock-pos { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .cmd { display: flex; align-items: stretch; margin-top: 8px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 4px; }
-.cmd pre { flex: 1; min-width: 0; padding: 10px 12px; overflow: auto; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
-.cmd button { flex: none; align-self: flex-start; min-height: 40px; padding: 0 14px; border-left: 1px solid var(--line-strong); color: var(--amber-hi); font-weight: 600; font-size: 13px; }
+.cmd pre { flex: 1; min-width: 0; padding: 10px 12px; overflow: auto; border-right: 1px solid var(--line-strong); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmd pre span { display: inline-block; max-width: 100%; }
+.cmd button { flex: none; align-self: flex-start; min-height: 40px; padding: 0 14px; color: var(--amber-hi); font-weight: 600; font-size: 13px; }
 .cmd button:hover { background: var(--raised); }
 .cmd + p { margin-top: 18px; }
 
@@ -201,6 +202,8 @@ kbd { display: inline-block; min-width: 20px; padding: 0 5px; border: 1px solid 
 .page h2 { font-size: 24px; letter-spacing: -0.01em; }
 .page h3 { margin: 28px 0 6px; font-size: 16px; }
 .page p { max-width: 68ch; }
+.page p + p { margin-top: 10px; }
+.page p + .btn { margin-top: 18px; }
 .page h2 + p { margin-top: 8px; }
 .page ul { margin: 8px 0; }
 .page li { padding: 7px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

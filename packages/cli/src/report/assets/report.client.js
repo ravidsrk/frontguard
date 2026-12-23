@@ -22,6 +22,8 @@
         .filter((shot) => shot && NEEDS_DECISION.includes(shot.dataset.status) && $('.pane-current', shot));
   const calmMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const storeKey = `frontguard-review:${document.body.dataset.runId}`;
+  // Set when new baselines have to be made in CI. `fromCi` says that this report was made there too.
+  const { approveUrl, fromCi } = document.body.dataset;
 
   let decisions = {};
   // Two screenshots next to each other are too small to read on a phone.
@@ -198,7 +200,9 @@
     const button = el('button', { type: 'button', textContent: 'Copy' });
     button.setAttribute('aria-label', label);
     button.addEventListener('click', () => copy(text, button));
-    return el('div', { className: 'cmd' }, el('pre', { textContent: text }), button);
+    // Each word is a box of its own, so a line never breaks inside --confirm-baselines.
+    const words = text.split(/(\S+)/).map((part, i) => (i % 2 === 1 ? el('span', { textContent: part }) : part));
+    return el('div', { className: 'cmd' }, el('pre', {}, ...words), button);
   }
 
   function renderNextSteps() {
@@ -220,20 +224,35 @@
         ![...route].some((ch) => ch < ' ') &&
         queue.every((shot) => shot.dataset.route !== route || decisions[shot.id] === 'accept'));
       const partial = routes.filter((route) => !whole.includes(route));
+      // Saved on top of old baselines, the new ones could not be pushed. A local run has fetched them already.
+      const review = fromCi ? `git fetch origin\n${CLI} review --from frontguard-report` : `${CLI} review`;
       out.push(el('h3', { textContent: `Save ${accepted.length === 1 ? '1 shot' : `${accepted.length} shots`} as the new baseline` }));
-      if (whole.length > 0) {
-        out.push(
-          el('p', { textContent: 'Run this in your project. It uses the screenshots you just looked at, without taking new ones.' }),
-          commandBlock(`${CLI} review --filter ${shellQuote(whole.join(','))} --confirm-baselines`, 'Copy command that saves the kept shots'));
+      if (approveUrl) {
+        out.push(el('p', {},
+          fromCi
+            ? 'This report came from CI, so its baselines have to be made there too. '
+            : 'Your baselines were made on another system, so new ones have to come from there too. ',
+          el('a', { href: approveUrl, target: '_blank', rel: 'noopener', textContent: 'Here is how' }),
+          bugs.length > 0 ? '. Fix the bugs first, because it saves every page as it looks then.' : '.'));
       }
-      if (partial.length > 0) {
-        out.push(
-          el('p', { textContent: `You kept some sizes of ${partial.join(', ')} but not all of them. To pick one shot at a time, run:` }),
-          commandBlock(`${CLI} review --confirm-baselines`, 'Copy command that reviews one shot at a time'));
+      if (fromCi) {
+        out.push(el('p', { textContent: 'Does your computer have the same system and browser as CI? Then you can save only these shots. Unzip the report into frontguard-report in your project and run:' }));
+      } else if (!approveUrl && whole.length > 0) {
+        out.push(el('p', { textContent: 'Run this in your project. It uses the screenshots you just looked at, without taking new ones.' }));
       }
-      out.push(
-        el('p', { textContent: 'If this report came from CI, add --from and the folder you downloaded. Then share the new baselines:' }),
-        commandBlock('git push origin frontguard-baselines', 'Copy command that shares the baselines'));
+      if (fromCi || !approveUrl) {
+        if (whole.length > 0) {
+          out.push(commandBlock(`${review} --filter ${shellQuote(whole.join(','))} --confirm-baselines`, 'Copy command that saves the kept shots'));
+        }
+        if (partial.length > 0) {
+          out.push(
+            el('p', { textContent: `You kept some sizes of ${partial.join(', ')} but not all of them. To pick one shot at a time, run:` }),
+            commandBlock(`${review} --confirm-baselines`, 'Copy command that reviews one shot at a time'));
+        }
+        out.push(
+          el('p', { textContent: 'Then share the new baselines:' }),
+          commandBlock('git push origin frontguard-baselines', 'Copy command that shares the baselines'));
+      }
     }
 
     if (bugs.length > 0) {

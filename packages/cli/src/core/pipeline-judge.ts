@@ -16,7 +16,7 @@ import { judgeScreenshot } from '../diff/model-judge.js';
 import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
 import { fetchDesignReference } from '../plugins/figma.js';
 import { logger } from '../utils/logger.js';
-import { oneLineError, plural } from '../utils/text.js';
+import { plural } from '../utils/text.js';
 import {
   AI_BATCH_SIZE,
   captureSummary,
@@ -110,7 +110,7 @@ async function judgeCapturedPages(
     if (err instanceof SetupError) {
       rp.onStageComplete('render', 'Failed');
       if (!rp.needsResult) throw err;
-      logger.error(oneLineError(msg));
+      logger.error(msg.replace(/\n/g, '\n    '));
       shots = failedCaptures(routes, config, err);
     } else {
       logger.error(`Render stage failed: ${msg}`);

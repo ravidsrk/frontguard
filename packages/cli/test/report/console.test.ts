@@ -74,13 +74,17 @@ function collectOutput(spy: ReturnType<typeof vi.spyOn>): string {
 // Tests
 // ---------------------------------------------------------------------------
 
+const system = process.platform;
+
 describe('ConsoleReporter', () => {
   let logSpy: ReturnType<typeof vi.spyOn>;
   let errorSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    // The closing hint differs in CI, and these tests run there too.
+    // The closing hint differs in CI and on a Mac, and these tests run there too.
     vi.stubEnv('CI', '');
+    vi.stubEnv('GITHUB_ACTIONS', '');
+    Object.defineProperty(process, 'platform', { value: 'linux' });
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -89,6 +93,7 @@ describe('ConsoleReporter', () => {
     logSpy.mockRestore();
     errorSpy.mockRestore();
     vi.unstubAllEnvs();
+    Object.defineProperty(process, 'platform', { value: system });
   });
 
   // -----------------------------------------------------------------------
@@ -202,12 +207,46 @@ describe('ConsoleReporter', () => {
       '  If a change is right, save it as the baseline:',
       '    npx -p @frontguard/cli frontguard review --confirm-baselines',
     ]);
+  });
 
-    // A CI runner cannot save a baseline, so the hint is about the downloaded report.
-    logSpy.mockClear();
+  it('ends a failing run in CI with the page that says how to approve there', () => {
+    const lastLines = (): string[] => collectOutput(logSpy).trim().split('\n').slice(-3);
+    const regression = makeRunResult([makeDiff({ status: 'regression', diffPercentage: 40 })]);
     vi.stubEnv('CI', 'true');
     new ConsoleReporter().onComplete(regression);
-    expect(collectOutput(logSpy)).toContain('review --from <report folder> --confirm-baselines');
+    expect(lastLines()).toEqual([
+      '  Next: download the report to compare each one.',
+      '  If a change is right, here is how to save it as the baseline in CI:',
+      '    https://frontguard.dev/docs/ci-cd/index#approve-a-change',
+    ]);
+
+    vi.stubEnv('GITHUB_ACTIONS', 'true');
+    new ConsoleReporter().onComplete(regression);
+    expect(lastLines()[2]).toBe('    https://frontguard.dev/docs/guides/github-actions#approve-from-github');
+  });
+
+  it('does not suggest a command that this machine would refuse', () => {
+    const fingerprintCheck = { fields: ['os', 'browser.version'], lines: [], missing: false, strictFailure: false };
+    new ConsoleReporter().onComplete(makeRunResult([makeDiff({ status: 'regression', diffPercentage: 40 })], { fingerprintCheck }));
+    const output = collectOutput(logSpy);
+    expect(output).toContain('The baselines were made on another operating system. Text looks different there, so pages can fail without a real change.');
+    expect(output).toContain('Next: open the report');
+    expect(output).toContain('https://frontguard.dev/docs/ci-cd/index#approve-a-change');
+    expect(output).not.toContain('--confirm-baselines');
+  });
+
+  it('says how to share saved baselines, and on a Mac that CI may draw text differently', () => {
+    const saved = makeRunResult([makeDiff({ status: 'new' })], { baselineUpdate: true });
+    new ConsoleReporter().onComplete(saved);
+    expect(collectOutput(logSpy).trim().split('\n').at(-1)).toBe('    git push origin frontguard-baselines');
+
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    new ConsoleReporter().onComplete(saved);
+    expect(collectOutput(logSpy).trim().split('\n').slice(-3)).toEqual([
+      '    git push origin frontguard-baselines',
+      '  CI usually runs Linux, where text looks a little different. To make the baselines there instead:',
+      '    https://frontguard.dev/docs/ci-cd/index#approve-a-change',
+    ]);
   });
 
   it('suggests nothing when the run passes', () => {
@@ -226,6 +265,26 @@ describe('ConsoleReporter', () => {
     expect(output).toContain('ERRORS (1)');
     expect(output).toContain('/slow @ 1440px');
     expect(output).toContain('Timeout 30000ms exceeded');
+  });
+
+  it('gives one reason for every shot once, with its commands on lines of their own', () => {
+    const error = 'This repository has no baselines yet.\nMake them:\ngit push origin frontguard-baselines';
+    const down = [390, 1440].map((viewport) => makeDiff({ route: { path: '/slow' }, viewport, status: 'error', error }));
+    new ConsoleReporter().onComplete(makeRunResult(down));
+    expect(collectOutput(logSpy)).toContain([
+      '  ✘ ERRORS (2) — these shots could not be compared',
+      '',
+      '    This repository has no baselines yet.',
+      '    Make them:',
+      '    git push origin frontguard-baselines',
+      '',
+    ].join('\n'));
+    expect(collectOutput(logSpy)).not.toContain('/slow @');
+
+    // Another shot was compared, so it has to say which one was not.
+    logSpy.mockClear();
+    new ConsoleReporter().onComplete(makeRunResult([...down, makeDiff()]));
+    expect(collectOutput(logSpy)).toContain('/slow @ 390px');
   });
 
   // -----------------------------------------------------------------------

@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HTMLReporter } from '../../src/report/html.js';
-import { runReview, writeReviewManifest, type ReviewShot } from '../../src/cli/review-command.js';
+import { buildConfig } from '../../src/cli/index.js';
+import { reviewCli, runReview, writeReviewManifest, type ReviewShot } from '../../src/cli/review-command.js';
+import { DivergedBaselinesError } from '../../src/core/pipeline-errors.js';
 import type { FrontguardConfig, RendererFingerprint, RunResult } from '../../src/core/types.js';
 import { GitOrphanStorage } from '../../src/storage/git-orphan.js';
 
@@ -324,6 +326,80 @@ describe('frontguard review', () => {
     });
     expect(out.exitCode).toBe(0);
     expect(await stored('/pricing')).toEqual(png);
+  });
+
+  it('saves on top of the shared baselines in a clone that has none of its own', async () => {
+    const team = mkdtempSync(join(tmpdir(), 'fg-review-team-'));
+    const inside = (cwd: string, ...args: string[]): string =>
+      execFileSync('git', ['-c', 'user.name=Reviewer', '-c', 'user.email=review@example.com', ...args], { cwd, stdio: 'pipe', encoding: 'utf8' });
+    const review = (cwd: string, ask?: Parameters<typeof runReview>[0]['ask']) =>
+      runReview({ cwd, reportDir, all: !ask, confirmBaselines: true, config: baseConfig(reportDir), ask });
+    vi.stubEnv('GIT_AUTHOR_NAME', 'Reviewer');
+    vi.stubEnv('GIT_AUTHOR_EMAIL', 'review@example.com');
+    vi.stubEnv('GIT_COMMITTER_NAME', 'Reviewer');
+    vi.stubEnv('GIT_COMMITTER_EMAIL', 'review@example.com');
+    try {
+      const remote = join(team, 'origin.git');
+      const colleague = join(team, 'colleague');
+      inside(team, 'init', '--quiet', '--bare', remote);
+      git('remote', 'add', 'origin', remote);
+      writeManifest([shot('/a', place('a', pngBytes('a-1'))), shot('/b', place('b', pngBytes('b-1')))]);
+      expect((await review(repoDir)).written).toEqual(['/a', '/b']);
+      git('push', '--quiet', 'origin', 'HEAD', 'frontguard-baselines');
+      inside(team, 'clone', '--quiet', remote, colleague);
+
+      // A job that finds nothing to save still pushes afterwards, and that must not fail.
+      writeManifest([]);
+      expect((await review(colleague)).written).toEqual([]);
+      inside(colleague, 'push', '--quiet', 'origin', 'frontguard-baselines');
+
+      writeManifest([shot('/b', place('b', pngBytes('b-2')))]);
+      const out = await review(colleague);
+      expect(out.audits[0]).toContain(`old=${sha256(pngBytes('b-1'))}`);
+      inside(colleague, 'push', '--quiet', 'origin', 'frontguard-baselines');
+      expect(await stored('/a', colleague)).toEqual(pngBytes('a-1'));
+      expect(await stored('/b', colleague)).toEqual(pngBytes('b-2'));
+
+      // Now both have saved something. The other one hears about it before any question.
+      writeManifest([shot('/a', place('a', pngBytes('a-2')))]);
+      expect((await review(repoDir)).exitCode).toBe(0);
+      git('fetch', '--quiet', 'origin');
+      const ask = vi.fn();
+      await expect(review(repoDir, ask)).rejects.toThrow(DivergedBaselinesError);
+      expect(ask).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(team, { recursive: true, force: true });
+    }
+  });
+
+  it('saves a change within the limit on a monitored page only, where nothing else can', async () => {
+    writeManifest([
+      { ...shot('/checkout', place('run', pngBytes('run'))), status: 'changed', discoveredVia: 'config' },
+      { ...shot('https://example.com/', place('live', pngBytes('live'))), status: 'changed', discoveredVia: 'monitor' },
+    ]);
+    const out = await runReview({ cwd: repoDir, reportDir, all: true, confirmBaselines: true, config: baseConfig(reportDir) });
+    expect(out.written).toEqual(['https://example.com/']);
+  });
+
+  it('needs no config when there is a report, as after monitor', async () => {
+    const previous = process.cwd();
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.chdir(repoDir);
+    try {
+      await expect(reviewCli({ all: true, confirmBaselines: true }, buildConfig)).rejects.toThrow('No Frontguard config found');
+
+      const png = pngBytes('live');
+      mkdirSync(join(repoDir, 'frontguard-report', 'images'), { recursive: true });
+      writeFileSync(join(repoDir, 'frontguard-report', 'images', 'live.png'), png);
+      writeFileSync(join(repoDir, 'frontguard-report', 'review.json'), JSON.stringify({ shots: [shot('/live', 'images/live.png')] }));
+      expect(await reviewCli({ all: true, confirmBaselines: true }, buildConfig)).toBe(0);
+      expect(await stored('/live')).toEqual(png);
+      expect(stderr.mock.calls.flat().join('\n')).toContain('Accepted 1 shot. Share it with CI:\n    git push origin frontguard-baselines');
+    } finally {
+      process.chdir(previous);
+      stderr.mockRestore();
+    }
   });
 
   it('does not let a missing shot cancel an accepted one', async () => {

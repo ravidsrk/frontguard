@@ -188,6 +188,23 @@ function loadHistory(historyDir: string, url: string, count: number): HistoryEnt
   }).filter((e): e is HistoryEntry => e !== null);
 }
 
+/**
+ * `frontguard monitor` goes by its alert threshold alone. Gives every shot the
+ * status that follows from it, so that the report never calls a run failed
+ * that raised no alert.
+ */
+export function applyAlertThreshold(diffs: DiffResult[], threshold: number): void {
+  for (const diff of diffs) {
+    if (diff.status === 'new' || diff.status === 'error') continue;
+    if (compareDiffToThreshold(diff.diffPercentage, threshold) > 0) {
+      diff.status = 'regression';
+    } else if (diff.status === 'regression') {
+      diff.status = 'changed';
+      delete diff.windowMax;
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Plugin Factory
 // ---------------------------------------------------------------------------

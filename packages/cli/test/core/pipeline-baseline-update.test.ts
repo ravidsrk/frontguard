@@ -91,6 +91,14 @@ beforeEach(() => {
 });
 
 describe('updateBaselines', () => {
+  it('takes no screenshots when they could not be saved', async () => {
+    const reason = new Error('Your baselines have diverged');
+    mocks.init.mockRejectedValueOnce(reason);
+
+    await expect(updateBaselines(config(), reporter())).rejects.toBe(reason);
+    expect(mocks.renderPages).not.toHaveBeenCalled();
+  });
+
   it('fails without creating storage when rendering captures nothing', async () => {
     mocks.renderPages.mockResolvedValue([]);
     const output = reporter();
@@ -98,7 +106,7 @@ describe('updateBaselines', () => {
     await expect(updateBaselines(config(), output)).rejects.toThrow(
       'Cannot update baselines: no screenshots were captured',
     );
-    expect(mocks.init).not.toHaveBeenCalled();
+    expect(mocks.init).toHaveBeenCalledExactlyOnceWith({ create: false });
     expect(output.completed).not.toHaveBeenCalled();
   });
 

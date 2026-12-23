@@ -54,6 +54,8 @@ async function writeUpdatedBaselines(
     ai: 0,
     total: 0,
   };
+  const storage = new GitOrphanStorage(process.cwd(), { mode: 'update' });
+  await storage.init({ create: false });
   rp.onStageStart('discover', 'Determining routes to capture…');
 
   // Discover routes (shared logic with runPipeline)
@@ -155,7 +157,6 @@ async function writeUpdatedBaselines(
       const writeSpan = trace.start('frontguard.baseline_write');
       rp.onStageStart('compare', 'Writing baselines…');
       const writeStart = performance.now();
-      const storage = new GitOrphanStorage(process.cwd(), { mode: 'update' });
       await storage.init();
 
       let written = 0;

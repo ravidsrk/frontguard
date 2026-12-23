@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DivergedBaselinesError, MissingBaselinesError } from '../../src/core/pipeline-errors.js';
+import { logger } from '../../src/utils/logger.js';
 import {
   sanitizeRoutePath,
   GitOrphanStorage,
@@ -463,9 +465,7 @@ describe('GitOrphanStorage remote branch adoption', () => {
 
     git(sourceDir, 'push', '--quiet', 'origin', '--delete', 'frontguard-baselines');
 
-    await expect(comparison.init()).rejects.toThrow(
-      'Published baseline branch origin/frontguard-baselines does not exist',
-    );
+    await expect(comparison.init()).rejects.toThrow(MissingBaselinesError);
     await expect(comparison.readBaseline('/home', 1440, 'chromium')).rejects.toThrow(
       'not initialized',
     );
@@ -502,6 +502,24 @@ describe('GitOrphanStorage remote branch adoption', () => {
     expect(await offline.readBaseline('/home', 1440, 'chromium')).toEqual(expected);
   });
 
+  it('warns once when origin does not answer, although an update opens the storage twice', async () => {
+    const { remoteDir } = createRemoteFixture(Buffer.from('initial-png'));
+    const cloneDir = join(rootDir, 'offline-update-clone');
+    git(rootDir, 'clone', '--quiet', '--branch', 'main', remoteDir, cloneDir);
+    await new GitOrphanStorage(cloneDir, { mode: 'update' }).init();
+    git(cloneDir, 'remote', 'set-url', 'origin', join(rootDir, 'missing.git'));
+    vi.stubEnv('CI', '');
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    try {
+      const update = new GitOrphanStorage(cloneDir, { mode: 'update' });
+      await update.init({ create: false });
+      await update.init();
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Could not refresh origin/frontguard-baselines'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('fails closed when CI cannot refresh the remote baseline branch', async () => {
     const { remoteDir } = createRemoteFixture(Buffer.from('initial-png'));
     const cloneDir = join(rootDir, 'network-failure-clone');
@@ -515,9 +533,9 @@ describe('GitOrphanStorage remote branch adoption', () => {
     );
   });
 
-  it('rejects divergent local and remote baseline histories in CI', async () => {
-    const initial = Buffer.from('initial-png');
-    const { sourceDir, remoteDir } = createRemoteFixture(initial);
+  /** A clone and its remote both save a baseline that the other one misses. */
+  async function createDivergedClone(): Promise<string> {
+    const { sourceDir, remoteDir } = createRemoteFixture(Buffer.from('initial-png'));
     const cloneDir = join(rootDir, 'diverged-clone');
     git(rootDir, 'clone', '--quiet', '--branch', 'main', remoteDir, cloneDir);
 
@@ -532,11 +550,74 @@ describe('GitOrphanStorage remote branch adoption', () => {
     git(sourceDir, 'add', '-A');
     git(sourceDir, 'commit', '--quiet', '-m', 'remote baseline update');
     git(sourceDir, 'push', '--quiet', 'origin', 'frontguard-baselines');
+    return cloneDir;
+  }
+
+  it('rejects divergent local and remote baseline histories in CI', async () => {
+    const cloneDir = await createDivergedClone();
+    vi.stubEnv('CI', 'true');
+    await expect(new GitOrphanStorage(cloneDir).init()).rejects.toThrow(DivergedBaselinesError);
+  });
+
+  it('says how to join two histories, compares with the local one, and saves nothing that origin would refuse', async () => {
+    const cloneDir = await createDivergedClone();
+    vi.stubEnv('CI', '');
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    try {
+      const comparison = new GitOrphanStorage(cloneDir);
+      await comparison.init();
+      expect(await comparison.readBaseline('/home', 1440, 'chromium')).toEqual(Buffer.from('local-png'));
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('This run compares with yours.'));
+    } finally {
+      warn.mockRestore();
+    }
+
+    const update = new GitOrphanStorage(cloneDir, { mode: 'update' });
+    const refused = await update.init({ create: false }).catch((err: unknown) => err);
+    expect(refused).toBeInstanceOf(DivergedBaselinesError);
+
+    // The last line of the message is the command that solves it.
+    const [command, ...args] = (refused as Error).message.split('\n').at(-1)!.split(' ');
+    expect(command).toBe('git');
+    git(cloneDir, ...args);
+    await update.init();
+    expect(await update.readBaseline('/home', 1440, 'chromium')).toEqual(Buffer.from('remote-png'));
+  });
+
+  it('goes on from the last fetched baselines without the network, so origin accepts the push', async () => {
+    const { remoteDir } = createRemoteFixture(Buffer.from('published-png'));
+    const cloneDir = join(rootDir, 'colleague');
+    git(rootDir, 'clone', '--quiet', '--branch', 'main', remoteDir, cloneDir);
+    const url = git(cloneDir, 'remote', 'get-url', 'origin');
+    git(cloneDir, 'remote', 'set-url', 'origin', join(rootDir, 'unreachable.git'));
+
+    const reader = new GitOrphanStorage(cloneDir, { offline: true });
+    await reader.init();
+    expect(await reader.readBaseline('/home', 1440, 'chromium')).toEqual(Buffer.from('published-png'));
+
+    const writer = new GitOrphanStorage(cloneDir, { mode: 'update', offline: true });
+    await writer.init();
+    await writer.writeBaseline('/new', 1440, 'chromium', Buffer.from('new-png'));
+
+    git(cloneDir, 'remote', 'set-url', 'origin', url);
+    git(cloneDir, 'push', '--quiet', 'origin', 'frontguard-baselines');
+    const files = git(remoteDir, 'ls-tree', '-r', '--name-only', 'frontguard-baselines');
+    expect(files).toContain('baselines/home/1440/chromium.png');
+    expect(files).toContain('baselines/new/1440/chromium.png');
+  });
+
+  it('starts empty in CI only when the caller allows it, and never from a stale local branch', async () => {
+    const { sourceDir, remoteDir } = createRemoteFixture(Buffer.from('published-png'));
+    const cloneDir = join(rootDir, 'monitor-clone');
+    git(rootDir, 'clone', '--quiet', '--branch', 'main', remoteDir, cloneDir);
+    await new GitOrphanStorage(cloneDir, { mode: 'update' }).init();
+    git(sourceDir, 'push', '--quiet', 'origin', '--delete', 'frontguard-baselines');
     vi.stubEnv('CI', 'true');
 
-    await expect(new GitOrphanStorage(cloneDir).init()).rejects.toThrow(
-      'has diverged from origin/frontguard-baselines',
-    );
+    await expect(new GitOrphanStorage(cloneDir).init()).rejects.toThrow(MissingBaselinesError);
+    const monitor = new GitOrphanStorage(cloneDir, { mayBeEmpty: true });
+    await monitor.init();
+    expect(await monitor.readBaseline('/home', 1440, 'chromium')).toBeNull();
   });
 });
 
@@ -569,6 +650,12 @@ describe('GitOrphanStorage in a repository without commits', () => {
       createdBy: `frontguard@${version}`,
       routes: {},
     });
+  });
+
+  it('creates nothing when it only checks whether baselines can be saved', async () => {
+    await new GitOrphanStorage(repoDir, { mode: 'update' }).init({ create: false });
+    const branches = execFileSync('git', ['branch', '--list'], { cwd: repoDir, encoding: 'utf8' });
+    expect(branches).toBe('');
   });
 
   it('writes multiple baselines and manifest in a single commit via writeBaselines', async () => {

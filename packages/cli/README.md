@@ -64,6 +64,8 @@ CI compares with the branch you publish:
 git push origin frontguard-baselines
 ```
 
+On a Mac or Windows, [make the baselines in CI](https://frontguard.dev/docs/ci-cd/index#approve-a-change) instead. It usually runs Linux, where text looks a little different, so your own could fail there although nothing changed.
+
 `run` exits `0` when pages match, `1` on a regression or a new page without a baseline, and `2` on a tool error. `update-baselines` and `run --update-baselines` exit `2` and write nothing unless a person passes `--confirm-baselines`. Judge mode cannot supply that flag, and an agent setting `confirm_reviewed: true` on itself is not a human review.
 
 Once `@frontguard/cli` is a dependency of your project, your npm scripts can call `frontguard run` without the `npx -p @frontguard/cli` prefix.
@@ -125,7 +127,7 @@ A pixel counts as changed when its color moved by more than `0.1` on a scale whe
 | `frontguard doctor`                  | Diagnose environment readiness (Node, Playwright, browsers, config, git)                |
 | `frontguard guide [topic] [--json]`  | Print offline reference guides (`setup`, `diffing`, `mcp`, `playwright`, `ci`)          |
 | `frontguard update-baselines --confirm-baselines` | Accept current screenshots as new baselines. Refuses, exit 2, without the flag. |
-| `frontguard review --confirm-baselines` | Accept failing, new, and missing shots one at a time (`--from` imports a CI report) |
+| `frontguard review --confirm-baselines` | Accept failing, new, and missing shots one at a time (`--from` imports a CI report, on the same system and browser as CI) |
 | `frontguard prune-baselines`         | List baselines your config no longer uses; add `--apply` to remove them                 |
 | `frontguard ignores`                 | Audit configured ignore rules and flag stale entries past `--older-than <days>`          |
 | `frontguard monitor`                 | Monitor live production URLs for visual regressions                                     |

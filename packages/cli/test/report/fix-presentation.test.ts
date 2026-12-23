@@ -78,26 +78,24 @@ function makeResult(diffs: DiffResult[]): RunResult {
 }
 
 describe('GitHub PR reporter — fix presentation', () => {
-  it('renders the structured fix with patch in a diff code block', () => {
+  it('shows the patch as CSS to copy, and says that nobody tried it', () => {
     const comment = new GitHubPRReporter().generateComment(makeResult([regressionWithFix()]));
-    expect(comment).toContain('🔧 Suggested fix');
-    expect(comment).toContain('overflow-fix');
-    expect(comment).toContain('87% confidence');
-    expect(comment).toContain('```diff');
-    expect(comment).toContain('+ .card {');
-    expect(comment).toContain('Target: `.card`');
+    expect(comment).toContain('**Suggested fix** for `.card`, 87% sure. Not tested yet.');
+    expect(comment).toContain('> The card text overflowed its container on mobile.');
+    expect(comment).toContain(`\`\`\`css\n${fix.patch}\n\`\`\``);
   });
 
   it('marks verified fixes distinctly', () => {
     const diff = regressionWithFix({ fixVerification: { fixApplied: true, diffPercentage: 0.05, verified: true } });
     const comment = new GitHubPRReporter().generateComment(makeResult([diff]));
-    expect(comment).toContain('✅ **Verified**');
+    expect(comment).toContain('✓ Verified: with it, the page matches its baseline.');
+    expect(comment).not.toMatch(/not (?:tested|verified)/i);
   });
 
   it('marks unverified fixes distinctly', () => {
     const diff = regressionWithFix({ fixVerification: { fixApplied: true, diffPercentage: 5, verified: false } });
     const comment = new GitHubPRReporter().generateComment(makeResult([diff]));
-    expect(comment).toContain('⚠️ Unverified');
+    expect(comment).toContain('⚠ Not verified: the page still looks different with it.');
   });
 });
 

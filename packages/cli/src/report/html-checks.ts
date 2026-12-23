@@ -7,6 +7,7 @@
 
 import type { RunResult } from '../core/types.js';
 import { isHttpUrl } from '../discovery/story-url.js';
+import { formatDeltaPct, formatPerfValue } from '../utils/text.js';
 import { badge, escapeHtml, plural, statusIcon } from './html-util.js';
 
 export interface CheckPage {
@@ -108,19 +109,6 @@ function accessibility(result: RunResult): CheckPage | null {
     ))
     .join('\n');
   return page('a11y-section', 'Accessibility', total, '', body, `Accessibility: ${plural(total, 'violation')}`);
-}
-
-function formatPerfValue(value: number, unit: string): string {
-  if (unit === 'ms') return `${(value / 1000).toFixed(2)}s`;
-  if (unit === 'KB') return `${value.toFixed(0)}KB`;
-  if (unit === 'reqs') return `${Math.round(value)} reqs`;
-  if (unit === '') return value.toFixed(3);
-  return `${value}${unit}`;
-}
-
-function formatDeltaPct(frac: number): string {
-  const pct = Math.round(frac * 100);
-  return `${pct >= 0 ? '+' : ''}${pct}%`;
 }
 
 function performance(result: RunResult): CheckPage | null {

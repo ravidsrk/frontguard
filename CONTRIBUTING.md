@@ -146,8 +146,9 @@ publishes. Maintainers cutting a new version:
    notes that tell readers npm is behind go away. Then update the release date in
    `apps/web/src/routes/changelog/-releases.ts`, the note at the top of
    `apps/web/public/llms.txt` and `llms-full.txt`, and the status page
-   (`apps/web/src/routes/status.tsx`). The deploy workflow looks for two sentences
-   from the status page, so change them in
+   (`apps/web/src/routes/status.tsx`). Its link to the differences leads nowhere
+   then, and a test fails until you remove it. The deploy workflow looks for two
+   sentences from the status page, so change them in
    [`deploy-web.yml`](./.github/workflows/deploy-web.yml) and its test too.
    Leave `apps/web/public/images/docs/` in place: nothing here uses those
    pictures, but the npm pages of 0.2.2 and older load them from GitHub.

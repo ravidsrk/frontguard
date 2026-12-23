@@ -161,15 +161,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-      - run: git fetch origin frontguard-baselines:frontguard-baselines || true
+      - run: git fetch origin frontguard-baselines:frontguard-baselines
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx -p @frontguard/cli playwright install --with-deps chromium
       - run: npm run build
       - run: npm start & npx wait-on http://localhost:3000 --timeout 60000
       - run: npx -p @frontguard/cli frontguard run --url http://localhost:3000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontguard-report
+          path: .frontguard/results/ # the outputDir in your config
 ```
+
+`frontguard init --ci` writes a workflow like this one. For a comment on the pull request, give the job `pull-requests: write` and the run step `GITHUB_TOKEN`: https://frontguard.dev/docs/guides/github-actions#write-it-yourself
 
 The composite Action remains pre-release while external consumer smoke is
 pending.
@@ -178,20 +185,32 @@ pending.
 
 ```yaml
 visual:
-  image: mcr.microsoft.com/playwright:v1.65.0-jammy
+  image: node:22
   script:
-    - git fetch origin frontguard-baselines:frontguard-baselines || true
+    - git fetch origin frontguard-baselines:frontguard-baselines
     - npm ci
+    - npx -p @frontguard/cli playwright install --with-deps chromium
     - npm run build
-    - npm start &
+    - npm start & npx wait-on http://localhost:3000 --timeout 60000
     - npx -p @frontguard/cli frontguard run
   variables:
     FRONTGUARD_OPENAI_KEY: $OPENAI_KEY
   artifacts:
     when: always
     paths:
-      - .frontguard/results/
+      - .frontguard/results/ # the outputDir in your config
 ```
+
+### Approving a change in CI
+
+Baselines have to come from the system that later compares with them, because macOS, Windows and Linux draw text differently. A person looks at the report, then starts a separate job on the branch with the new look. An agent should not start it. The job runs the app and then:
+
+```bash
+npx -p @frontguard/cli frontguard update-baselines --confirm-baselines
+git push origin frontguard-baselines
+```
+
+A complete workflow: https://frontguard.dev/docs/guides/github-actions#approve-from-github
 
 ---
 

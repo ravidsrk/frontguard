@@ -169,7 +169,7 @@ describe('HTMLReporter', () => {
     [{ status: 'changed' as const, diffPercentage: 0.01 }, 'Nothing failed'],
     [{ status: 'regression' as const, diffPercentage: 40 }, '1 shot regressed'],
     [{ status: 'new' as const }, '1 new shot without a baseline'],
-    [{ status: 'error' as const, error: 'timeout' }, '1 could not be compared'],
+    [{ status: 'error' as const, error: 'timeout' }, '1 shot could not be compared'],
   ])('says the outcome in the heading and the tab title: %o', (diff, text) => {
     const html = new HTMLReporter().generateReport(makeRunResult([makeDiff(diff)]));
     expect(html).toContain(`<h1 class="verdict">${text}</h1>`);
@@ -227,11 +227,13 @@ describe('HTMLReporter', () => {
     expect(refused).toContain('<h1 class="verdict">Baselines were not saved</h1>');
     expect(refused).toContain('Pass --confirm-baselines.');
 
-    const moved = new HTMLReporter().generateReport(makeRunResult([makeDiff()], {
-      fingerprintCheck: { fields: ['os'], lines: ['os: baseline darwin, current linux'], missing: false, strictFailure: false },
+    const from = (fields: string[], lines: string[]): string => new HTMLReporter().generateReport(makeRunResult([makeDiff()], {
+      fingerprintCheck: { fields, lines, missing: false, strictFailure: false },
     }));
-    expect(moved).toContain('The baselines came from a different setup.');
+    const moved = from(['os'], ['os: baseline darwin, current linux']);
+    expect(moved).toContain('<strong>The baselines were made on another operating system.</strong> Text looks different there');
     expect(moved).toContain('os: baseline darwin, current linux');
+    expect(from(['deviceScaleFactor'], ['deviceScaleFactor: baseline 1, current 2'])).toContain('<strong>The baselines came from a different setup.</strong>');
   });
 
   it('is one file: styles and script are inline and nothing loads from the network', () => {

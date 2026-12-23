@@ -27,6 +27,7 @@ import {
   type PackageManager,
 } from '../templates/github-actions.js';
 import { getFrameworkInfo } from '../templates/index.js';
+import { APPROVE_ON_GITHUB, differsFromCi, MAKE_THEM_IN_CI } from '../utils/approve.js';
 import { logger } from '../utils/logger.js';
 import { CLI_COMMAND } from '../utils/text.js';
 
@@ -316,7 +317,13 @@ export function runInit(opts: InitOptions = {}): InitResult {
     writeFileSync(workflowPath, generateGitHubActionsWorkflow({ ...config, port }), 'utf-8');
     done(`Created ${workflowFile}`);
   };
-  const pushBaselines = 'git push origin frontguard-baselines';
+  const printPush = (purpose: string, commitCommand: string) => {
+    printCommands(`${purpose}, commit and push these files, then push your baselines`, [
+      commitCommand,
+      'git push origin frontguard-baselines',
+    ]);
+    if (differsFromCi()) printCommands(MAKE_THEM_IN_CI, [APPROVE_ON_GITHUB]);
+  };
   const addWorkflow = () =>
     printCommands('To check every pull request on GitHub, add the workflow', [`${CLI_COMMAND} init --ci`]);
 
@@ -350,10 +357,7 @@ export function runInit(opts: InitOptions = {}): InitResult {
     done(`Kept ${existingConfig} as it is`);
     // The config may not be committed yet. Adding a file that has not changed does nothing.
     const files = [existingConfig, '.gitignore', workflowFile].filter((name) => existsSync(join(cwd, name)));
-    printCommands('To turn it on, commit and push these files, then push your baselines', [
-      `git add ${files.join(' ')} && git commit -m "Check pull requests with Frontguard"`,
-      pushBaselines,
-    ]);
+    printPush('To turn it on', `git add ${files.join(' ')} && git commit -m "Check pull requests with Frontguard"`);
     logger.newline();
     return { ...stopped, exitCode: 0 };
   }
@@ -424,7 +428,6 @@ export function runInit(opts: InitOptions = {}): InitResult {
   if (opts.ci && existsSync(workflowPath)) {
     commitPaths.push(workflowFile);
   }
-  const commitCommand = `git add ${commitPaths.join(' ')} && git commit -m "Add Frontguard"`;
   const start: Array<[text: string, command?: string]> = useStorybook
     ? [[`Start your Storybook, for example with npm run storybook. It should answer at ${storybookUrl}`]]
     : [
@@ -447,10 +450,7 @@ export function runInit(opts: InitOptions = {}): InitResult {
     logger.newline();
     logger.plain('To give one story its own widths, limit or ignore rules, add `parameters.frontguard` to it.');
   }
-  printCommands('To compare in CI, commit and push these files, then push your baselines', [
-    commitCommand,
-    pushBaselines,
-  ]);
+  printPush('To compare in CI', `git add ${commitPaths.join(' ')} && git commit -m "Add Frontguard"`);
   if (!opts.ci) addWorkflow();
   logger.newline();
 

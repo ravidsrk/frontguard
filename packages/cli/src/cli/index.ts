@@ -34,15 +34,18 @@ import { comparisonExitCode, runExitCode } from './exit-code.js';
 import { baselineWriteBlockReason } from './baseline-confirm.js';
 import { loadReview } from './load-review.js';
 import { parseThresholdRatio } from './threshold.js';
-import { compareDiffToThreshold } from '../diff/threshold.js';
 import { sendTelemetry, isTelemetryEnabled, type TelemetryEvent } from '../utils/telemetry.js';
 import { ConsoleReporter } from '../report/console.js';
 import { HTMLReporter } from '../report/html.js';
 import { createReporter } from '../report/factory.js';
+import { sharedError, verdict } from '../report/verdict.js';
 import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
+import { approveInCiUrl, fromAnotherSystem, isCi } from '../utils/approve.js';
+import { CLI_COMMAND, plural } from '../utils/text.js';
 import { FixPatternDB } from '../storage/fix-patterns.js';
 import {
+  applyAlertThreshold,
   createMonitorPlugin,
   createPollingController,
   runPollingLoop,
@@ -84,12 +87,12 @@ export async function buildConfig(
       !opts.config &&
       err instanceof Error &&
       err.message.startsWith('No Frontguard config found.');
-    // A URL can replace an absent config, but must never mask a config that
-    // exists and failed to load or validate.
-    if (opts.url && noConfigFound) {
+    // A URL or a finished report can replace an absent config, but must never
+    // mask a config that exists and failed to load or validate.
+    if ((opts.url || opts.hasReport) && noConfigFound) {
       config = {
         version: 1,
-        baseUrl: opts.url as string,
+        baseUrl: (opts.url as string | undefined) ?? 'http://localhost:3000',
         viewports: [375, 768, 1440],
         browsers: ['chromium'],
         threshold: 0.1,
@@ -247,7 +250,7 @@ function formatFatalError(err: unknown): string {
   const lines = redact(error.message).split('\n');
   if (process.env.FRONTGUARD_DEBUG === '1' || process.env.DEBUG) {
     lines.push('', ...redact(error.stack ?? '(no stack)').split('\n'));
-  } else if (!(error instanceof SetupError)) {
+  } else if (!('isSetup' in error)) {
     lines.push('Set FRONTGUARD_DEBUG=1 for the full stack trace.');
   }
   return lines.join('\n    ');
@@ -453,16 +456,16 @@ export async function main(argv?: string[]): Promise<number> {
           summary.regressions,
           result.perfBudgetFailed === true,
         );
-        if (exitCode === 2) {
-          logger.error('Visual comparison could not complete');
-        } else if (summary.regressions > 0) {
-          if (summarise) logger.error(`${summary.regressions} regression(s) detected`);
-        } else if (summary.newPages > 0) {
+        if (result.fingerprintCheck?.strictFailure) {
+          logger.error(`${verdict(result)}. Your config has fingerprint: 'strict', so this run does not count.`);
+        } else if (exitCode === 2) {
+          const reason = summarise ? sharedError(result) : undefined;
+          logger.error(reason?.replace(/\n/g, '\n    ') ?? 'Visual comparison could not complete');
+        } else if (summary.regressions + summary.newPages > 0) {
           if (summarise) {
-            logger.error(
-              `${summary.newPages} new screenshot(s) require review; ` +
-                'accept them with `frontguard review --confirm-baselines`',
-            );
+            logger.error(`${verdict(result)}. Compare each one in the report.`);
+            const how = isCi() || fromAnotherSystem(result) ? approveInCiUrl(result) : `${CLI_COMMAND} review --confirm-baselines`;
+            logger.info(`If a change is right, save it as the baseline: ${how}`);
           }
         } else if (result.perfBudgetFailed) {
           logger.error('Performance budget(s) exceeded');
@@ -594,13 +597,13 @@ export async function main(argv?: string[]): Promise<number> {
 
   program
     .command('review')
-    .description('Accept shots one at a time')
-    .option('--from <dir>')
-    .option('--all')
-    .option('--filter <routes>')
-    .option('--confirm-baselines')
-    .option('--mode <mode>')
-    .option('-c, --config <path>')
+    .description('Save changes from the last report as the new baselines, one at a time')
+    .option('--confirm-baselines', 'Required. It says that a person looked at the screenshots')
+    .option('--filter <routes>', 'Save only these pages, comma separated, without asking')
+    .option('--all', 'Save everything in the report, without asking')
+    .option('--from <dir>', 'Use a report from CI. Works only with the same system and browser as CI')
+    .option('--mode <mode>', 'Run mode. judge cannot be combined with a baseline write.')
+    .option('-c, --config <path>', 'Config file path')
     .action(async (opts) => {
       try {
         const { reviewCli } = await loadReview();
@@ -751,26 +754,22 @@ export async function main(argv?: string[]): Promise<number> {
             alerts: opts.webhook ? { webhook: opts.webhook as string } : undefined,
             historyDir: opts.historyDir as string,
           });
-          config.plugins = [...(config.plugins ?? []), monitorPlugin];
+          config.threshold = alertThreshold;
+          config.plugins = [
+            ...(config.plugins ?? []),
+            monitorPlugin,
+            { name: 'alert-threshold', afterCompare: (diffs) => applyAlertThreshold(diffs, alertThreshold) },
+          ];
 
           // `review` reads the report, and is how a monitored page gets its first baseline.
           const rp = new HTMLReporter(new ConsoleReporter());
-          logger.info(`Monitoring ${monitorUrls.length} URL(s)…`);
-          const result = await runPipeline(config, rp);
-          const regressions = result.diffs.filter(
-            (diff) => compareDiffToThreshold(diff.diffPercentage, alertThreshold) > 0,
-          ).length;
-          const monitorExit = runExitCode(result.summary, result.fingerprintCheck, regressions);
+          logger.info(`Monitoring ${plural(monitorUrls.length, 'URL')}…`);
+          const { summary, fingerprintCheck } = await runPipeline(config, rp);
+          const monitorExit = runExitCode(summary, fingerprintCheck);
           if (monitorExit === 2) {
             logger.error('Monitoring comparison could not complete');
-          } else if (result.summary.newPages > 0) {
-            logger.error(
-              `${result.summary.newPages} new screenshot(s) require an accepted baseline`,
-            );
-          } else if (regressions > 0) {
-            logger.error(`${regressions} URL(s) exceeded the alert threshold`);
-          } else {
-            logger.info('All monitored URLs within threshold');
+          } else if (monitorExit === 0 && summary.warnings > 0) {
+            logger.info('No alert: every change is within the limit.');
           }
           return monitorExit;
         };

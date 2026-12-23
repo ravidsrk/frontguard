@@ -1,0 +1,64 @@
+/**
+ * The result of a run in a sentence or two. The report's headline and tab
+ * title and the pull request comment all use these, so they never disagree
+ * with each other or with the exit code.
+ *
+ * @module report/verdict
+ */
+
+import type { RunResult } from '../core/types.js';
+import { runExitCode } from '../cli/exit-code.js';
+import { errorText, plural } from '../utils/text.js';
+
+/** Judge mode compares nothing. A model gives its opinion instead. */
+export function isJudged(result: RunResult): boolean {
+  return result.diffs.length === 0 && (result.judgements?.length ?? 0) > 0;
+}
+
+/** True when the command ends with exit code 1 or 2, which makes a check in CI red. */
+export function runFailed(result: RunResult): boolean {
+  if (result.baselineUpdate) return false;
+  if (result.baselineRefusal) return true;
+  const { summary, fingerprintCheck, perfBudgetFailed } = result;
+  return runExitCode(summary, fingerprintCheck, summary.regressions, perfBudgetFailed === true) !== 0;
+}
+
+/** The result in a few words. */
+export function verdict(result: RunResult): string {
+  const { regressions, newPages, errors, warnings, total } = result.summary;
+  if (isJudged(result)) {
+    return errors > 0 ? `${plural(errors, 'shot')} could not be judged` : `${plural(result.judgements!.length, 'shot')} judged`;
+  }
+  if (total === 0) return 'Nothing was compared';
+  if (result.baselineRefusal) return 'Baselines were not saved';
+  if (result.baselineUpdate) return `${plural(newPages, 'baseline')} saved`;
+  if (result.fingerprintCheck?.strictFailure) return 'The baselines came from a different setup';
+
+  const parts: string[] = [];
+  const first = (): boolean => parts.length === 0;
+  if (regressions > 0) parts.push(`${plural(regressions, 'shot')} regressed`);
+  if (errors > 0) parts.push(`${first() ? plural(errors, 'shot') : errors} could not be compared`);
+  if (newPages > 0) parts.push(first() ? `${plural(newPages, 'new shot')} without a baseline` : `${newPages} ${newPages === 1 ? 'is' : 'are'} new`);
+  if (parts.length > 0) return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]!;
+
+  if (result.perfBudgetFailed) return 'A page is over its performance budget';
+  return warnings > 0 ? 'Nothing failed' : 'Everything matches';
+}
+
+/** What the verdict leaves out: how much matches. Empty when there is nothing to add. */
+export function verdictNote(result: RunResult): string {
+  if (isJudged(result)) return 'This is a model’s opinion. It does not fail the run.';
+  const { total, passed, warnings } = result.summary;
+  if (result.baselineUpdate || passed + warnings === 0) return '';
+  if (passed === 0) return `${plural(warnings, 'shot')} changed within the limit.`;
+  const matching = passed === total
+    ? total === 1 ? 'The only shot matches its baseline' : `All ${total} shots match their baselines`
+    : `${passed} of ${plural(total, 'shot')} ${passed === 1 ? 'matches its baseline' : 'match their baselines'}`;
+  return `${matching}${warnings > 0 ? `, ${warnings} changed within the limit` : ''}.`;
+}
+
+/** One reason for every shot, such as an app that does not answer. A list of shots would only repeat it. */
+export function sharedError(result: RunResult): string | undefined {
+  const reasons = new Set(result.diffs.map((d) => (d.status === 'error' ? errorText(d.error ?? '') : '')));
+  return reasons.size === 1 ? [...reasons][0] || undefined : undefined;
+}

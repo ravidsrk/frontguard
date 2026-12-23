@@ -54,7 +54,7 @@ function parseResult(run: CliRun): RunResult {
   }
 }
 
-function fixturePage(color: string, label: string): string {
+function fixturePage(color: string, label: string, badge = false): string {
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -66,7 +66,7 @@ function fixturePage(color: string, label: string): string {
       h1 { margin: 0; font-size: 48px; }
     </style>
   </head>
-  <body><main><h1>${label}</h1></main></body>
+  <body><main><h1>${label}</h1>${badge ? '<p style="width:60px;height:60px;background:#fff"></p>' : ''}</main></body>
 </html>`;
 }
 
@@ -75,13 +75,14 @@ describe('built CLI baseline lifecycle', () => {
   let serverUrl = '';
   let repoDir = '';
   let changed = false;
+  let badge = false;
 
   beforeAll(async () => {
     execFileSync('npm', ['run', 'build'], { cwd: cliDir, stdio: 'inherit' });
     server = createServer((_request, response) => {
       const html = changed
         ? fixturePage('#b42318', 'Changed page')
-        : fixturePage('#175cd3', 'Baseline page');
+        : fixturePage('#175cd3', 'Baseline page', badge);
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       response.end(html);
     });
@@ -92,6 +93,7 @@ describe('built CLI baseline lifecycle', () => {
 
   beforeEach(() => {
     changed = false;
+    badge = false;
     repoDir = mkdtempSync(join(tmpdir(), 'frontguard-lifecycle-e2e-'));
     writeFileSync(join(repoDir, 'README.md'), '# Frontguard lifecycle fixture\n');
     execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
@@ -109,6 +111,39 @@ describe('built CLI baseline lifecycle', () => {
     await new Promise<void>((resolveClose, reject) => {
       server.close((error) => (error ? reject(error) : resolveClose()));
     });
+  });
+
+  it('watches a live site, saves its look, and says the same as its exit code', async () => {
+    const check = (): Promise<CliRun> => runCli(['monitor', '--url', serverUrl, '--once'], repoDir);
+    const save = async (): Promise<void> => {
+      const saved = await runCli(['review', '--all', '--confirm-baselines'], repoDir);
+      expect(saved.exitCode, saved.stderr).toBe(0);
+      expect(saved.stderr).toContain('Accepted 3 shots.');
+    };
+
+    const first = await check();
+    expect(first.exitCode, first.stderr).toBe(1);
+    expect(first.stdout).toContain('NEW PAGES (3)');
+    await save();
+    const unchanged = await check();
+    expect(unchanged.exitCode, unchanged.stderr).toBe(0);
+    expect(unchanged.stdout).toContain('All pages match baselines');
+
+    // Packed into one spot, this would fail a normal run. Here only the alert threshold counts.
+    badge = true;
+    const small = await check();
+    expect(small.exitCode, small.stderr).toBe(0);
+    expect(small.stdout).toContain('(limit 5%)');
+    expect(small.stdout).toContain('3 warnings');
+    expect(small.stdout).not.toContain('REGRESSIONS');
+    expect(small.stderr).toContain('No alert: every change is within the limit.');
+    await save();
+    expect((await check()).stdout).toContain('All pages match baselines');
+
+    changed = true;
+    const big = await check();
+    expect(big.exitCode, big.stderr).toBe(1);
+    expect(big.stdout).toContain('REGRESSIONS (3)');
   });
 
   it('seeds, passes unchanged, and reports a changed page with image evidence', async () => {

@@ -36,6 +36,7 @@ import {
   createNewPageResult,
 } from '../diff/pixel.js';
 import { compareDiffToThreshold } from '../diff/threshold.js';
+import { isMonitoring } from '../utils/approve.js';
 import { analyzeWithAI } from '../diff/ai-vision.js';
 import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
 import { loadFixStage } from '../sandbox/load-fix-stage.js';
@@ -46,7 +47,7 @@ import {
   waitForUrl,
 } from '../utils/preview-url.js';
 import { logger } from '../utils/logger.js';
-import { oneLineError, plural } from '../utils/text.js';
+import { plural } from '../utils/text.js';
 import { PluginManager } from './plugins.js';
 import {
   AI_BATCH_SIZE,
@@ -225,11 +226,17 @@ async function runCapturedPipeline(
   let baselineManifest: BaselineManifest | null = null;
   let manifestReadable = false;
   let manifestReadAttempted = false;
+  let cannotCompare: SetupError | undefined;
   try {
-    cs = new GitOrphanStorage(process.cwd());
+    cs = new GitOrphanStorage(process.cwd(), { mayBeEmpty: isMonitoring(config) });
     await cs.init();
     comparisonStorageReady = true;
   } catch (err) {
+    // Nothing can be compared, so do not spend minutes on screenshots first.
+    if (err instanceof SetupError) {
+      if (!needsResult) throw err;
+      cannotCompare = err;
+    }
     const msg = err instanceof Error ? err.message : String(err);
     logger.debug(`Baseline storage unavailable before filtering: ${msg}`);
   }
@@ -268,7 +275,7 @@ async function runCapturedPipeline(
     rp.onStageComplete(
       'filter',
       fr.length === routes.length
-        ? `Checking every route: ${filterResult.reason}`
+        ? `Checking every route${filterResult.warned ? '' : `: ${filterResult.reason.replace(/; rendering all routes$/, '')}`}`
         : `Checking ${fr.length} of ${plural(routes.length, 'route')}: your changes do not affect the rest (--all-routes checks them too)`,
     );
   } catch (err) {
@@ -310,11 +317,12 @@ async function runCapturedPipeline(
   }
 
   const captureSpan = trace.start('frontguard.capture');
-  rp.onStageStart('render', `Capturing ${plural(totalCombinations, 'screenshot')}…`);
+  if (!cannotCompare) rp.onStageStart('render', `Capturing ${plural(totalCombinations, 'screenshot')}…`);
   logger.info(
     `Projected captures: ${totalCombinations} (${plural(fr.length, 'route')} × ${plural(config.viewports.length, 'viewport')}${globalModeCount > 1 ? ` × ${plural(globalModeCount, 'mode')}` : ''} × ${plural(config.browsers.length, 'browser')})`,
   );
   try {
+    if (cannotCompare) throw cannotCompare;
     const [captured, duration] = await timed(() => renderPages(fr, config, reportCaptures(rp)));
 
     shots = captured;
@@ -327,9 +335,8 @@ async function runCapturedPipeline(
     const msg = err instanceof Error ? err.message : String(err);
     captureSpan.end('error', { 'frontguard.shots': shots.length });
     if (err instanceof SetupError) {
-      rp.onStageComplete('render', 'Failed');
+      if (!cannotCompare) rp.onStageComplete('render', 'Failed');
       if (!needsResult) throw err;
-      logger.error(oneLineError(msg));
       shots = failedCaptures(fr, config, err);
     } else {
       logger.error(`Render stage failed: ${msg}`);
@@ -366,10 +373,10 @@ async function runCapturedPipeline(
   const compareSpan = trace.start('frontguard.compare');
   rp.onStageStart('compare', 'Comparing against baselines…');
   if (!cs) {
-    cs = new GitOrphanStorage(process.cwd());
+    cs = new GitOrphanStorage(process.cwd(), { mayBeEmpty: isMonitoring(config) });
   }
   const storage = cs;
-  if (!comparisonStorageReady) {
+  if (!comparisonStorageReady && !cannotCompare) {
     try {
       await storage.init();
       comparisonStorageReady = true;
@@ -538,7 +545,8 @@ async function runCapturedPipeline(
     });
 
     timing.compare = duration;
-    rp.onStageComplete('compare', `Compared ${plural(diffs.length, 'screenshot')} in ${seconds(duration)}`);
+    const compared = diffs.filter((diff) => diff.status !== 'error').length;
+    rp.onStageComplete('compare', compared > 0 ? `Compared ${plural(compared, 'screenshot')} in ${seconds(duration)}` : 'Failed: nothing to compare');
     compareSpan.end('ok', { 'frontguard.shots': diffs.length });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

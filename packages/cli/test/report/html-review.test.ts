@@ -4,7 +4,7 @@
  */
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { HTMLReporter } from '../../src/report/html.js';
 import type { DiffResult, FrontguardConfig, RunResult } from '../../src/core/types.js';
@@ -36,6 +36,8 @@ const newPage = (path: string, viewport: number): DiffResult =>
 const passed = (path: string): DiffResult =>
   shot(path, 390, { status: 'pass', diffPercentage: 0, baselineImage: undefined, currentImage: undefined, diffImage: undefined, clusters: undefined });
 
+const system = process.platform;
+
 describe('HTML report in a browser', () => {
   let browser: Browser;
   let context: BrowserContext;
@@ -47,7 +49,16 @@ describe('HTML report in a browser', () => {
     browser = await chromium.launch();
   }, 30_000);
 
+  beforeEach(() => {
+    // The next steps differ in CI and on a Mac, and these tests run there too.
+    vi.stubEnv('CI', '');
+    vi.stubEnv('GITHUB_ACTIONS', '');
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+  });
+
   afterEach(async () => {
+    vi.unstubAllEnvs();
+    Object.defineProperty(process, 'platform', { value: system });
     await context?.close();
     for (const cleanup of cleanups.splice(0)) cleanup();
     expect(errors.splice(0)).toEqual([]);
@@ -62,7 +73,7 @@ describe('HTML report in a browser', () => {
     cleanups.push(cleanup);
     const count = (status: string): number => diffs.filter((d) => d.status === status).length;
     const result = {
-      summary: { total: diffs.length, passed: count('pass'), regressions: count('regression'), warnings: 0, newPages: count('new'), errors: count('error') },
+      summary: { total: diffs.length, passed: count('pass'), regressions: count('regression'), warnings: count('changed'), newPages: count('new'), errors: count('error') },
       diffs,
       timing: { discovery: 1, render: 1, compare: 1, ai: 0, total: 3 },
       config: { baseUrl: 'http://localhost:3000', threshold: 0.01, outputDir: dir } as FrontguardConfig,
@@ -139,6 +150,34 @@ describe('HTML report in a browser', () => {
     expect(await nextSteps()).toHaveLength(4);
   });
 
+  it('sends a report from CI back there, with the commands for a machine like it', async () => {
+    vi.stubEnv('CI', 'true');
+    vi.stubEnv('GITHUB_ACTIONS', 'true');
+    await open([shot('/checkout', 390), shot('/about', 390)]);
+    await page.keyboard.press('a');
+    await page.keyboard.press('x');
+
+    const steps = page.locator('#next-steps-body');
+    expect(await steps.textContent()).toContain(
+      'This report came from CI, so its baselines have to be made there too. Here is how. Fix the bugs first, because it saves every page as it looks then.',
+    );
+    expect(await steps.getByRole('link', { name: 'Here is how' }).getAttribute('href')).toBe('https://frontguard.dev/docs/guides/github-actions#approve-from-github');
+    expect((await nextSteps()).slice(0, 2)).toEqual([
+      'git fetch origin\nnpx -p @frontguard/cli frontguard review --from frontguard-report --filter /checkout --confirm-baselines',
+      'git push origin frontguard-baselines',
+    ]);
+  });
+
+  it('gives no command that this machine would refuse', async () => {
+    const fingerprintCheck = { fields: ['os'], lines: ['os: baseline linux, current darwin'], missing: false, strictFailure: false };
+    await open([shot('/checkout', 390)], 1280, 800, { fingerprintCheck });
+    await page.keyboard.press('a');
+    const steps = page.locator('#next-steps-body');
+    expect(await steps.textContent()).toContain('Your baselines were made on another system, so new ones have to come from there too. Here is how.');
+    expect(await steps.getByRole('link', { name: 'Here is how' }).getAttribute('href')).toBe('https://frontguard.dev/docs/ci-cd/index#approve-a-change');
+    expect(await nextSteps()).toEqual([]);
+  });
+
   it('offers an ignore rule for what changes on every run, but not for a new page', async () => {
     await open([shot('/', 390), newPage('/new', 390)]);
     await page.getByRole('button', { name: 'It changes every run' }).click();
@@ -155,6 +194,12 @@ describe('HTML report in a browser', () => {
     await open([passed('/'), passed('/about')]);
     expect(await page.locator('.page.is-active h2').textContent()).toBe('There’s nothing to review');
     expect(await page.locator('#dock').isVisible()).toBe(false);
+    await context.close();
+
+    await open([shot('/', 390, { status: 'changed', diffPercentage: 2 }), passed('/about')]);
+    expect(await page.locator('.page.is-active p').textContent()).toBe('1 shot changed a little, within your limit. The run passes.');
+    await page.getByRole('link', { name: 'Look at the change' }).click();
+    expect(await active()).toBe('/ at 390 px');
     await context.close();
 
     await open([shot('/', 390), shot('/slow', 390, { status: 'error', diffPercentage: 0, error: 'timeout', baselineImage: undefined, currentImage: undefined, diffImage: undefined, clusters: undefined })]);

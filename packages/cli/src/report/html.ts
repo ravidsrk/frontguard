@@ -15,6 +15,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Reporter, PipelineStage, RunResult, DiffResult } from '../core/types.js';
 import { loadReview } from '../cli/load-review.js';
+import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, setupNote } from '../utils/approve.js';
 import { logger } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { renderChecks, type CheckPage } from './html-checks.js';
@@ -28,6 +29,7 @@ import {
   safeCssToken,
   statusIcon,
 } from './html-util.js';
+import { runFailed, verdict, verdictNote } from './verdict.js';
 
 // ---------------------------------------------------------------------------
 // HTML Reporter
@@ -79,6 +81,9 @@ export class HTMLReporter implements Reporter {
     // An error without a screenshot leaves nothing to accept, so it is listed but not asked about.
     const canReview = groups.some((group) => group.reviewable
       && group.routes.some((route) => route.shots.some((shot) => shot.diff.currentImage)));
+    // Elsewhere, `review` would save baselines that do not fit the others.
+    const approve = isCi() || fromAnotherSystem(result) ? approveInCiUrl(result) : undefined;
+    const address = result.config.baseUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -88,14 +93,14 @@ export class HTMLReporter implements Reporter {
 <title>${escapeHtml(verdict(result))} · Frontguard</title>
 <style>${readAsset('report.css')}</style>
 </head>
-<body data-run="${result.baselineUpdate ? 'update' : 'compare'}" data-run-id="${runId(result)}" data-base-url="${escapeHtml(result.config.baseUrl)}">
+<body data-run="${result.baselineUpdate ? 'update' : 'compare'}" data-run-id="${runId(result)}" data-base-url="${escapeHtml(result.config.baseUrl)}"${approve ? ` data-approve-url="${approve}"` : ''}${isCi() ? ' data-from-ci="true"' : ''}>
 ${renderNotices(result, this.errors)}
 <div class="layout">
   <nav class="rail" id="rail" aria-label="Report">
     <div class="rail-top">
       <p class="brand">${MARK_SVG} frontguard</p>
       <h1 class="verdict">${escapeHtml(verdict(result))}</h1>
-      <p class="verdict-note">${escapeHtml(verdictNote(result))}</p>
+      <p class="verdict-note">${escapeHtml([verdictNote(result), address].filter(Boolean).join(' '))}</p>
       <button type="button" class="btn rail-toggle js-only" data-action="rail" aria-expanded="false" aria-controls="rail">All shots</button>
     </div>
     ${shots.length > 8 ? `<div class="search js-only"><input type="search" id="route-search" placeholder="Find a page" aria-label="Search routes"></div>` : ''}
@@ -116,12 +121,14 @@ ${renderNotices(result, this.errors)}
           <dt><kbd>b</kbd>/<kbd>d</kbd></dt><dd>outlines, details</dd>
         </dl>
       </details>
-      <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>` : ''}
+      <p class="no-js">To keep a change, ${approve
+        ? `<a href="${approve}">save it as the baseline in CI</a>`
+        : 'run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>'}.</p>` : ''}
       ${renderTiming(result)}
     </div>
   </nav>
   <main class="main" id="main">
-    ${renderOpening(result, shots.length, canReview)}
+    ${canReview ? '' : renderOpening(result, ordered)}
     ${ordered.map((shot) => renderShot(shot, sizesOf(shots, shot.diff.route.path), result, resolveImage)).join('\n    ')}
     ${checks.map((check) => check.html).join('\n    ')}
     ${canReview ? `<section class="page js-only" id="next-steps" tabindex="-1"><h2>Next steps</h2><div id="next-steps-body"></div></section>` : ''}
@@ -250,44 +257,23 @@ function groupShots(shots: readonly Shot[], result: RunResult): Group[] {
 // Page parts
 // ---------------------------------------------------------------------------
 
-/** The result in a few words. Also the tab title. */
-function verdict(result: RunResult): string {
-  const { regressions, newPages, errors, warnings, total } = result.summary;
-  if (total === 0) {
-    const judged = result.judgements?.length ?? 0;
-    return judged > 0 ? `${plural(judged, 'page')} judged` : 'Nothing was compared';
-  }
-  if (result.baselineRefusal) return 'Baselines were not saved';
-  if (result.baselineUpdate) return `${plural(newPages, 'baseline')} saved`;
-  const parts: string[] = [];
-  if (regressions > 0) parts.push(`${plural(regressions, 'shot')} regressed`);
-  if (errors > 0) parts.push(`${errors} could not be compared`);
-  if (newPages > 0) parts.push(parts.length > 0 ? `${newPages} ${newPages === 1 ? 'is' : 'are'} new` : `${plural(newPages, 'new shot')} without a baseline`);
-  if (parts.length > 0) return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]!;
-  return warnings > 0 ? 'Nothing failed' : 'Everything matches';
-}
-
-function verdictNote(result: RunResult): string {
-  const { total, passed, warnings } = result.summary;
-  const from = result.config.baseUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
-  if (result.baselineUpdate || total === 0) return from;
-  const match = passed === total ? `All ${plural(total, 'shot')} match their baselines` : `${passed} of ${plural(total, 'shot')} ${passed === 1 ? 'matches its baseline' : 'match their baselines'}`;
-  return `${match}${warnings > 0 ? `, ${warnings} changed within the limit` : ''}. ${from}`;
-}
-
 /** What the report opens on when no shot needs a decision. */
-function renderOpening(result: RunResult, shots: number, canReview: boolean): string {
-  if (canReview || result.baselineUpdate || (result.judgements?.length ?? 0) > 0) return '';
+function renderOpening(result: RunResult, shots: readonly Shot[]): string {
+  if (result.baselineUpdate || (result.judgements?.length ?? 0) > 0) return '';
   const { summary } = result;
-  if (shots === 0) {
+  if (shots.length === 0) {
     return `<section class="page" id="summary"><h2>There was nothing to compare</h2>
       <p>Add routes to your config, or pass --routes, then run Frontguard again.</p></section>`;
   }
   if (summary.errors > 0 || result.baselineRefusal) return '';
+  // A budget or a strict setup check can fail a run in which every pixel matches.
+  const outcome = runFailed(result) ? `${verdict(result)}, so the run fails.` : 'The run passes.';
+  const changed = shots.find((shot) => shot.diff.status === 'changed');
   return `<section class="page" id="summary"><h2>There’s nothing to review</h2>
       <p>${summary.warnings > 0
-        ? `${plural(summary.warnings, 'shot')} changed a little, within your limit. The run passes.`
-        : `${plural(summary.passed, 'shot')} compared and no visible change. The run passes.`}</p></section>`;
+        ? `${plural(summary.warnings, 'shot')} changed a little, within your limit.`
+        : `${plural(summary.passed, 'shot')} compared and no visible change.`} ${outcome}</p>
+      ${changed ? `<a class="btn" href="#${changed.id}">Look at the change${summary.warnings === 1 ? '' : 's'}</a>` : ''}</section>`;
 }
 
 function renderGroup(group: Group, result: RunResult): string {
@@ -349,11 +335,15 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
   if (result.baselineRefusal) {
     notices.push(`<div class="notice notice-fail"><strong>Baselines were not saved.</strong> ${escapeHtml(result.baselineRefusal)}</div>`);
   } else if (result.baselineUpdate) {
-    notices.push('<div class="notice"><strong>These screenshots are now your baselines.</strong> They are committed on this machine only. To use them in CI, run <code>git push origin frontguard-baselines</code>.</div>');
+    const elsewhere = differsFromCi()
+      ? ` CI usually runs Linux, where text looks a little different. <a href="${approveInCiUrl(result)}">Here is how to make them there instead</a>.`
+      : '';
+    notices.push(`<div class="notice"><strong>These screenshots are now your baselines.</strong> They are committed on this machine only. To use them in CI, run <code>git push origin frontguard-baselines</code>.${elsewhere}</div>`);
   }
   const machine = result.fingerprintCheck?.lines ?? [];
   if (machine.length > 0) {
-    notices.push(`<details class="notice"><summary><strong>The baselines came from a different setup.</strong> Small differences may come from the browser or operating system, not your code.</summary><ul>${machine
+    const [what, effect] = setupNote(result) ?? ['The baselines came from a different setup.', 'Small differences can come from that, not from your code.'];
+    notices.push(`<details class="notice"><summary><strong>${what}</strong> ${effect}</summary><ul>${machine
       .map((line) => `<li><code>${escapeHtml(line)}</code></li>`)
       .join('')}</ul></details>`);
   }

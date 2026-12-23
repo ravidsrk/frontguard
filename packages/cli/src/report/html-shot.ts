@@ -16,6 +16,7 @@ import {
   safeCssToken,
   statusIcon,
 } from './html-util.js';
+import { errorText } from '../utils/text.js';
 
 /** Resolves an image buffer to a `src` value. `name` is a unique filename stem. */
 export type ImageResolver = (buf: Buffer | undefined, name: string) => string;
@@ -128,7 +129,7 @@ function renderFinding(diff: DiffResult, result: RunResult): string {
       if (result.baselineUpdate) return '<strong>Saved as the baseline.</strong> Later runs compare against this image.';
       return '<strong>There is no baseline for this page yet</strong>, so nothing was compared.';
     case 'error':
-      return `<strong>This shot could not be compared.</strong>${diff.error ? ` ${escapeHtml(diff.error)}` : ''}`;
+      return `<strong>This shot could not be compared.</strong>${diff.error ? ` ${escapeHtml(errorText(diff.error))}` : ''}`;
     case 'flaky':
       return `<strong>Repeated captures did not agree</strong>, so this shot is not a reliable signal. ${changed}.`;
     default:
