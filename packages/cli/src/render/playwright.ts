@@ -26,6 +26,7 @@ import { resolveRouteModes } from '../core/config.js';
 import {
   isDeadHostError,
   isMissingBrowserError,
+  isOutOfMemoryError,
   MissingBrowserError,
   UnreachableBaseUrlError,
 } from '../core/pipeline-errors.js';
@@ -321,9 +322,8 @@ export async function renderPages(
       if (isMissingBrowserError(err)) {
         missing.push(engine);
         logger.debug(message);
-      } else if (message.includes('137') || message.includes('OOM') || message.includes('out of memory')) {
-        // Exit code 137 is out-of-memory
-        logger.error(`Out-of-memory detected while launching ${engine}. Reduce config.workers or free system resources.`);
+      } else if (isOutOfMemoryError(err)) {
+        logger.error(`Not enough memory to start ${engine}. Lower \`workers\` in your config, or close other programs.`);
       } else {
         logger.error(`Failed to launch ${engine}: ${message}`);
       }
@@ -778,17 +778,12 @@ export async function executeTask(
       ...(blockUrls.length > 0 || blockedRequestsCount > 0 ? { blockedRequestsCount } : {}),
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-
-    // Detect OOM (exit code 137)
-    if (message.includes('137') || message.includes('OOM') || message.includes('out of memory')) {
-      throw new Error(
-        `Out-of-memory (OOM) while rendering ${task.route.path} @ ${task.viewport}px with ${task.browser}. ` +
-        `Try reducing config.workers, config.maxHeight, or closing other processes.`,
-      );
-    }
-
-    throw err;
+    if (!isOutOfMemoryError(err)) throw err;
+    throw new Error(
+      `The browser ran out of memory on ${task.route.path} @ ${task.viewport}px (${task.browser}). ` +
+        'Lower `workers` or `maxHeight` in your config, or close other programs.',
+      { cause: err },
+    );
   } finally {
     // Always close the context (and its page) to free resources
     try {

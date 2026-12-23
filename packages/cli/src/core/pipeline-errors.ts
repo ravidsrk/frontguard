@@ -40,6 +40,13 @@ export class MissingBrowserError extends SetupError {
   }
 }
 
+/** True when the system stopped a browser to free memory. That is exit code 137, but a port or a page can have a 137 too. */
+export function isOutOfMemoryError(err: unknown): boolean {
+  return /exit(?:ed with)?[ _]?(?:code|status)\W{0,3}137\b|\bOOM\b|out[ _]of[ _]memory/i.test(
+    err instanceof Error ? err.message : String(err),
+  );
+}
+
 /** True when Playwright could not start a browser because it was never downloaded. */
 export function isMissingBrowserError(err: unknown): boolean {
   return /Executable doesn't exist/i.test(err instanceof Error ? err.message : String(err));

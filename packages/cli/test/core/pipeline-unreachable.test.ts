@@ -17,7 +17,7 @@ import {
   UnreachableBaseUrlError,
   runPipeline,
 } from '../../src/core/pipeline.js';
-import { MissingBrowserError } from '../../src/core/pipeline-errors.js';
+import { isOutOfMemoryError, MissingBrowserError } from '../../src/core/pipeline-errors.js';
 import { renderPages } from '../../src/render/playwright.js';
 import { createReporter } from '../../src/report/factory.js';
 import { HTMLReporter } from '../../src/report/html.js';
@@ -62,6 +62,27 @@ describe('isUnreachableHostError', () => {
     expect(isUnreachableHostError('Timeout 30000ms exceeded')).toBe(false);
     expect(isUnreachableHostError('SyntaxError: invalid regex')).toBe(false);
     expect(isUnreachableHostError('')).toBe(false);
+  });
+});
+
+describe('isOutOfMemoryError', () => {
+  it.each([
+    'browserType.launch: Target closed\n[pid=4711] <process did exit: exitCode=137, signal=null>',
+    'The container exited with code 137',
+    'exit status 137',
+    'Killed by the OOM killer',
+    'page.goto: net::ERR_OUT_OF_MEMORY at http://localhost:3000/',
+  ])('matches %j', (message) => {
+    expect(isOutOfMemoryError(new Error(message))).toBe(true);
+  });
+
+  it.each([
+    'page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8137/',
+    'page.goto: Timeout 30000ms exceeded, navigating to http://localhost:3000/orders/1137',
+    'page.goto: net::ERR_CONNECTION_RESET at http://localhost:3000/ROOMS',
+    '[pid=137] <process did exit: exitCode=1, signal=null>',
+  ])('does not mistake %j for it', (message) => {
+    expect(isOutOfMemoryError(new Error(message))).toBe(false);
   });
 });
 
@@ -210,7 +231,8 @@ describe('renderPages: setup problems', () => {
 
   it('reports a monitored page that is down instead of stopping', async () => {
     vi.spyOn(logger, 'error').mockImplementation(() => {});
-    const url = `http://127.0.0.1:${await getClosedPort()}/`;
+    // 137 is also the exit code of a browser that ran out of memory.
+    const url = `http://127.0.0.1:${await getClosedPort()}/orders/137`;
     const [shot] = await renderPages(
       [{ path: url, discoveredVia: 'monitor' }],
       testConfig({ viewports: [375] }),
