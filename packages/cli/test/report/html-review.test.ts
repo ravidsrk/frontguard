@@ -57,7 +57,7 @@ describe('HTML report in a browser', () => {
     await browser?.close();
   });
 
-  async function open(diffs: DiffResult[], width = 1280, height = 800): Promise<void> {
+  async function open(diffs: DiffResult[], width = 1280, height = 800, extra: Partial<RunResult> = {}): Promise<void> {
     const { dir, cleanup } = createTempDir();
     cleanups.push(cleanup);
     const count = (status: string): number => diffs.filter((d) => d.status === status).length;
@@ -66,6 +66,7 @@ describe('HTML report in a browser', () => {
       diffs,
       timing: { discovery: 1, render: 1, compare: 1, ai: 0, total: 3 },
       config: { baseUrl: 'http://localhost:3000', threshold: 0.01, outputDir: dir } as FrontguardConfig,
+      ...extra,
     } as RunResult;
     await new HTMLReporter().writeReport(result, dir);
     context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
@@ -160,6 +161,25 @@ describe('HTML report in a browser', () => {
     expect(await page.locator('#dock-pos').textContent()).toBe('1 of 1');
     await page.keyboard.press('x');
     expect(await page.locator('#next-steps').textContent()).toContain('1 shot could not be captured');
+  });
+
+  it('finds a page by name, and lists everything again once the search is cleared', async () => {
+    const others = Array.from({ length: 8 }, (_, i) => passed(`/page-${i}`));
+    await open([shot('/checkout', 390), ...others], 1280, 800, {
+      thirdPartyScripts: [{ route: '/checkout', viewport: 390, added: ['cdn.example.com'], removed: [], current: ['cdn.example.com'] }],
+    });
+    const groups = (): Promise<string[]> => page.locator('.rail-list .group:visible > summary').allTextContents();
+    const everything = await groups();
+    expect(everything).toHaveLength(3);
+
+    await page.keyboard.press('/');
+    await page.keyboard.type('page-3');
+    expect(await page.locator('.rail-shots:visible').count()).toBe(1);
+    await page.locator('#route-search').fill('no such page');
+    expect(await page.locator('#empty-filter-state').isVisible()).toBe(true);
+
+    await page.locator('#route-search').fill('');
+    expect(await groups()).toEqual(everything);
   });
 
   it('fits a phone, starts on the picture and keeps the list one tap away', async () => {

@@ -313,7 +313,8 @@
         block.hidden = !match;
         if (match) inGroup += 1;
       });
-      group.hidden = inGroup === 0;
+      // Other checks have no pages to match, so only a search hides them.
+      group.hidden = query !== '' && inGroup === 0;
       if (query && inGroup > 0) group.open = true;
       visible += inGroup;
     });
