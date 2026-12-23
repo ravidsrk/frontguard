@@ -29,7 +29,7 @@ import {
   rendererBypassReason,
 } from './fingerprint.js';
 import { smartFilter } from '../graph/filter.js';
-import { renderPages } from '../render/playwright.js';
+import { failedCaptures, renderPages } from '../render/playwright.js';
 import { overflowReports } from '../render/horizontal-overflow.js';
 import {
   compareScreenshot,
@@ -46,7 +46,7 @@ import {
   waitForUrl,
 } from '../utils/preview-url.js';
 import { logger } from '../utils/logger.js';
-import { plural } from '../utils/text.js';
+import { oneLineError, plural } from '../utils/text.js';
 import { PluginManager } from './plugins.js';
 import {
   AI_BATCH_SIZE,
@@ -125,6 +125,10 @@ async function runCapturedPipeline(
     }
   }
 
+  // One message is enough for the person at the terminal. Scripts, pull request
+  // comments and alerts are made from the result, so they need one in any case.
+  const needsResult = rp.needsResult || pm.getPlugins().some((plugin) => plugin.afterRun);
+
   let tempDir: string | undefined;
   const diffs: DiffResult[] = [];
 
@@ -187,15 +191,14 @@ async function runCapturedPipeline(
         'discover',
         `Failed — ${config.baseUrl} is unreachable`,
       );
-      throw new UnreachableBaseUrlError(config.baseUrl, err);
-    }
-    if (err instanceof SetupError) {
+      if (!needsResult) throw new UnreachableBaseUrlError(config.baseUrl, err);
+    } else if (err instanceof SetupError) {
       rp.onStageComplete('discover', 'Failed');
-      throw err;
+      if (!needsResult) throw err;
+    } else {
+      logger.error(`Discovery failed: ${msg}`);
+      rp.onStageComplete('discover', `Failed — falling back to /`);
     }
-
-    logger.error(`Discovery failed: ${msg}`);
-    rp.onStageComplete('discover', `Failed — falling back to /`);
 
     // Absolute fallback: just test the root
     routes = [{ path: '/', label: 'Home', discoveredVia: 'config' }];
@@ -325,12 +328,15 @@ async function runCapturedPipeline(
     captureSpan.end('error', { 'frontguard.shots': shots.length });
     if (err instanceof SetupError) {
       rp.onStageComplete('render', 'Failed');
-      throw err;
-    }
-    logger.error(`Render stage failed: ${msg}`);
-    rp.onStageComplete('render', `Failed: ${msg}`);
-    if (err instanceof Error && err.name === 'CaptureEnvironmentMismatchError') {
-      throw err;
+      if (!needsResult) throw err;
+      logger.error(oneLineError(msg));
+      shots = failedCaptures(fr, config, err);
+    } else {
+      logger.error(`Render stage failed: ${msg}`);
+      rp.onStageComplete('render', `Failed: ${msg}`);
+      if (err instanceof Error && err.name === 'CaptureEnvironmentMismatchError') {
+        throw err;
+      }
     }
   }
 

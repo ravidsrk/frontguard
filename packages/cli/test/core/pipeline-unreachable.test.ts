@@ -8,7 +8,7 @@
  * routes listed in the config, discovery opens nothing, so the first captures
  * detect it.
  */
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
 import { chromium, firefox } from 'playwright';
@@ -19,6 +19,9 @@ import {
 } from '../../src/core/pipeline.js';
 import { MissingBrowserError } from '../../src/core/pipeline-errors.js';
 import { renderPages } from '../../src/render/playwright.js';
+import { createReporter } from '../../src/report/factory.js';
+import { HTMLReporter } from '../../src/report/html.js';
+import { GitOrphanStorage } from '../../src/storage/git-orphan.js';
 import { logger } from '../../src/utils/logger.js';
 import type { FrontguardConfig, Reporter, RunResult, PipelineStage } from '../../src/core/types.js';
 
@@ -224,5 +227,62 @@ describe('renderPages: setup problems', () => {
     const render = renderPages([{ path: '/' }], testConfig({ browsers: ['chromium', 'firefox'] }));
     await expect(render).rejects.toBeInstanceOf(MissingBrowserError);
     await expect(render).rejects.toThrow('npx -p @frontguard/cli playwright install chromium firefox');
+  });
+});
+
+describe('runPipeline: a run that cannot start, when someone waits for the result', () => {
+  beforeEach(() => {
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
+    vi.spyOn(GitOrphanStorage.prototype, 'init').mockResolvedValue(undefined);
+    vi.spyOn(GitOrphanStorage.prototype, 'readManifest').mockRejectedValue(new Error('no baselines'));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ['with routes from the config', { routes: ['/', '/pricing'] }, 2],
+    ['after a crawl', { discover: { startUrl: '/', maxDepth: 1 } }, 1],
+  ])('says on every page that nothing answers, %s', async (_name, overrides, pages) => {
+    const baseUrl = `http://127.0.0.1:${await getClosedPort()}`;
+    const reporter = { ...recordingReporter(), needsResult: true, onComplete: vi.fn() };
+
+    const result = await runPipeline(testConfig({ baseUrl, viewports: [375], ...overrides }), reporter);
+
+    expect(result.summary).toMatchObject({ total: pages, errors: pages });
+    for (const diff of result.diffs) expect(diff.error).toContain(`Nothing answers at ${baseUrl}`);
+    expect(reporter.onComplete).toHaveBeenCalledExactlyOnceWith(result);
+  }, 30_000);
+
+  it('hands a plugin that sends alerts a result when the browser is missing', async () => {
+    vi.spyOn(chromium, 'launch').mockRejectedValue(
+      new Error("browserType.launch: Executable doesn't exist at /cache/chrome"),
+    );
+    const afterRun = vi.fn();
+
+    await runPipeline(
+      testConfig({ routes: ['/'], viewports: [375], plugins: [{ name: 'alerts', afterRun }] }),
+      recordingReporter(),
+    );
+
+    const [result] = afterRun.mock.calls[0] as [RunResult];
+    expect(result.diffs).toHaveLength(1);
+    expect(result.diffs[0]).toMatchObject({
+      status: 'error',
+      error: expect.stringContaining('npx -p @frontguard/cli playwright install chromium'),
+    });
+  });
+
+  it('knows who waits: scripts and pull requests do, a person at the terminal does not', () => {
+    vi.stubEnv('GITHUB_ACTIONS', '');
+    expect(new HTMLReporter(createReporter('json')).needsResult).toBe(true);
+    expect(new HTMLReporter(createReporter('console')).needsResult).toBeFalsy();
+
+    vi.stubEnv('GITHUB_ACTIONS', 'true');
+    vi.stubEnv('GITHUB_TOKEN', 'token');
+    vi.stubEnv('GITHUB_REPOSITORY', 'acme/shop');
+    vi.stubEnv('GITHUB_REF', 'refs/pull/7/merge');
+    expect(new HTMLReporter(createReporter('console')).needsResult).toBe(true);
   });
 });

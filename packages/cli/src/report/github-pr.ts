@@ -103,6 +103,7 @@ function markdownCode(raw: string): string {
 // ---------------------------------------------------------------------------
 
 export class GitHubPRReporter implements Reporter {
+  readonly needsResult = true;
   private owner: string;
   private repo: string;
   private prNumber: number;

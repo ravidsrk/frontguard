@@ -391,17 +391,7 @@ export async function renderPages(
 
         logger.error(`${task.route.path} @ ${task.viewport}px in ${task.browser}: ${oneLineError(errMsg)}`);
 
-        results.push({
-          route: task.route,
-          viewport: task.viewport,
-          browser: task.browser,
-          ...(task.mode ? { mode: task.mode, modeConfig: task.modeConfig } : {}),
-          buffer: Buffer.alloc(0),
-          domSnapshot: '',
-          consoleErrors: [`Render error: ${errMsg}`],
-          timestamp: Date.now(),
-          duration: 0,
-        });
+        results.push(failedCapture(task, errMsg));
       }
     }
 
@@ -414,9 +404,33 @@ export async function renderPages(
   return results;
 }
 
+/** The result of a run in which no page could be captured, all for the same reason. */
+export function failedCaptures(
+  routes: Route[],
+  config: FrontguardConfig,
+  reason: Error,
+): ScreenshotResult[] {
+  return projectCaptureTasks(routes, config).map((task) => failedCapture(task, reason.message));
+}
+
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/** A capture without a picture. Later stages report the message. */
+function failedCapture(task: RenderTask, message: string): ScreenshotResult {
+  return {
+    route: task.route,
+    viewport: task.viewport,
+    browser: task.browser,
+    ...(task.mode ? { mode: task.mode, modeConfig: task.modeConfig } : {}),
+    buffer: Buffer.alloc(0),
+    domSnapshot: '',
+    consoleErrors: [`Render error: ${message}`],
+    timestamp: Date.now(),
+    duration: 0,
+  };
+}
 
 /**
  * Execute a single render task: open page, navigate, screenshot, close.

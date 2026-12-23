@@ -10,13 +10,13 @@ import type {
   JudgeResult,
 } from './types.js';
 import { withCliTrace, type CliTrace } from '../utils/otel.js';
-import { renderPages } from '../render/playwright.js';
+import { failedCaptures, renderPages } from '../render/playwright.js';
 import { overflowReports } from '../render/horizontal-overflow.js';
 import { judgeScreenshot } from '../diff/model-judge.js';
 import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
 import { fetchDesignReference } from '../plugins/figma.js';
 import { logger } from '../utils/logger.js';
-import { plural } from '../utils/text.js';
+import { oneLineError, plural } from '../utils/text.js';
 import {
   AI_BATCH_SIZE,
   captureSummary,
@@ -76,15 +76,15 @@ async function judgeCapturedPages(
         'discover',
         `Failed — ${config.baseUrl} is unreachable`,
       );
-      throw new UnreachableBaseUrlError(config.baseUrl, err);
-    }
-    if (err instanceof SetupError) {
+      if (!rp.needsResult) throw new UnreachableBaseUrlError(config.baseUrl, err);
+    } else if (err instanceof SetupError) {
       rp.onStageComplete('discover', 'Failed');
-      throw err;
+      if (!rp.needsResult) throw err;
+    } else {
+      logger.error(`Discovery failed: ${msg}`);
+      rp.onStageComplete('discover', 'Failed — falling back to /');
     }
-    logger.error(`Discovery failed: ${msg}`);
     routes = [{ path: '/', label: 'Home', discoveredVia: 'config' }];
-    rp.onStageComplete('discover', 'Failed — falling back to /');
   }
   if (routes.length === 0) {
     routes = [{ path: '/', label: 'Home', discoveredVia: 'config' }];
@@ -109,10 +109,13 @@ async function judgeCapturedPages(
     captureSpan.end('error', { 'frontguard.shots': shots.length });
     if (err instanceof SetupError) {
       rp.onStageComplete('render', 'Failed');
-      throw err;
+      if (!rp.needsResult) throw err;
+      logger.error(oneLineError(msg));
+      shots = failedCaptures(routes, config, err);
+    } else {
+      logger.error(`Render stage failed: ${msg}`);
+      rp.onStageComplete('render', `Failed: ${msg}`);
     }
-    logger.error(`Render stage failed: ${msg}`);
-    rp.onStageComplete('render', `Failed: ${msg}`);
   }
 
   if (shots.length === 0) {
