@@ -79,6 +79,8 @@ describe('ConsoleReporter', () => {
   let errorSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    // The closing hint differs in CI, and these tests run there too.
+    vi.stubEnv('CI', '');
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -86,6 +88,7 @@ describe('ConsoleReporter', () => {
   afterEach(() => {
     logSpy.mockRestore();
     errorSpy.mockRestore();
+    vi.unstubAllEnvs();
   });
 
   // -----------------------------------------------------------------------
@@ -148,8 +151,9 @@ describe('ConsoleReporter', () => {
 
     const output = collectOutput(logSpy);
     expect(output).not.toContain('All pages match baselines');
-    expect(output).toContain('were not accepted as baselines');
-    expect(output).toContain('frontguard update-baselines');
+    expect(output).toContain('NEW PAGES (1) — no baseline to compare with yet');
+    expect(output).toContain('/new @ 1440px');
+    expect(output).toContain('npx -p @frontguard/cli frontguard review --confirm-baselines');
   });
 
   it('reports explicit baseline updates as accepted and committed', () => {
@@ -165,7 +169,8 @@ describe('ConsoleReporter', () => {
     expect(output).toContain('BASELINES UPDATED');
     expect(output).toContain('accepted and committed locally');
     expect(output).toContain('git push origin frontguard-baselines');
-    expect(output).not.toContain('were not accepted as baselines');
+    expect(output).not.toContain('NEW PAGES');
+    expect(output).not.toContain('frontguard review');
   });
 
   it('reports a refused baseline write without calling it accepted', () => {
@@ -182,7 +187,55 @@ describe('ConsoleReporter', () => {
     expect(output).toContain('Baselines were not written.');
     expect(output).not.toContain('BASELINES UPDATED');
     expect(output).not.toContain('accepted and committed locally');
-    expect(output).not.toContain('frontguard update-baselines');
+    expect(output).not.toContain('Next:');
+  });
+
+  // -----------------------------------------------------------------------
+  // What to do next
+  // -----------------------------------------------------------------------
+
+  it('ends a failing run with the command that accepts a change', () => {
+    const regression = makeRunResult([makeDiff({ status: 'regression', diffPercentage: 40 })]);
+    new ConsoleReporter().onComplete(regression);
+    expect(collectOutput(logSpy).trim().split('\n').slice(-3)).toEqual([
+      '  Next: open the report to compare each one.',
+      '  If a change is right, save it as the baseline:',
+      '    npx -p @frontguard/cli frontguard review --confirm-baselines',
+    ]);
+
+    // A CI runner cannot save a baseline, so the hint is about the downloaded report.
+    logSpy.mockClear();
+    vi.stubEnv('CI', 'true');
+    new ConsoleReporter().onComplete(regression);
+    expect(collectOutput(logSpy)).toContain('review --from <report folder> --confirm-baselines');
+  });
+
+  it('suggests nothing when the run passes', () => {
+    new ConsoleReporter().onComplete(makeRunResult([
+      makeDiff({ status: 'pass' }),
+      makeDiff({ route: { path: '/minor' }, status: 'changed', diffPercentage: 0.02 }),
+    ]));
+    expect(collectOutput(logSpy)).not.toContain('Next:');
+  });
+
+  it('does not point at a report when the command wrote none', () => {
+    new ConsoleReporter({ report: false }).onComplete(
+      makeRunResult([makeDiff({ status: 'regression', diffPercentage: 40 })]),
+    );
+    const output = collectOutput(logSpy);
+    expect(output).not.toContain('report.html');
+    expect(output).not.toContain('open the report');
+    expect(output).toContain('npx -p @frontguard/cli frontguard run');
+  });
+
+  it('says why a shot could not be compared', () => {
+    new ConsoleReporter().onComplete(makeRunResult([
+      makeDiff({ route: { path: '/slow' }, status: 'error', error: 'Timeout 30000ms exceeded' }),
+    ]));
+    const output = collectOutput(logSpy);
+    expect(output).toContain('ERRORS (1)');
+    expect(output).toContain('/slow @ 1440px');
+    expect(output).toContain('Timeout 30000ms exceeded');
   });
 
   // -----------------------------------------------------------------------
@@ -393,6 +446,13 @@ describe('ConsoleReporter', () => {
     expect(rows.find((line) => line.includes('webkit'))).toContain('✘');
   });
 
+  it('leaves the browser column out when every shot used the same browser', () => {
+    new ConsoleReporter().onComplete(makeRunResult([makeDiff({ route: { path: '/' } })]));
+    const output = collectOutput(logSpy);
+    expect(output).not.toContain('Browser');
+    expect(output).not.toContain('chromium');
+  });
+
   it('renders judgements summary when result.judgements is non-empty and diffs is empty', () => {
     const reporter = new ConsoleReporter();
     const result = makeRunResult([], {
@@ -433,6 +493,27 @@ describe('ConsoleReporter', () => {
     expect(output).toContain('JUDGE VERDICTS');
     expect(output).toContain('/pricing');
     expect(output).toContain('CTA button overflows viewport');
+  });
+
+  it('names the changed element, and explains a failure under the limit', () => {
+    const area = (id: number, targetSelector?: string) => ({
+      id, bbox: { x: id, y: 2, width: 30, height: 40 }, rawDiffPixels: 900, area: 1200, density: 0.75,
+      centroid: { x: 16, y: 22 }, ...(targetSelector ? { targetSelector } : {}),
+    });
+    new ConsoleReporter().onComplete(makeRunResult([
+      makeDiff({
+        route: { path: '/checkout' },
+        status: 'regression',
+        diffPercentage: 0.31,
+        windowMax: 220,
+        clusters: [area(1, 'button.pay'), area(2), area(3), area(4), area(5)],
+      }),
+    ]));
+    const output = collectOutput(logSpy);
+    expect(output).toContain('0.31% of pixels changed (limit 10%)');
+    expect(output).toContain('Within the limit, but packed into one spot: 220 of 256 pixels in a 16×16 square (limit 64)');
+    expect(output).toContain('button.pay 30×40px at (1, 2)');
+    expect(output).toContain('and 2 more areas');
   });
 
   it('prints cluster metrics and unsettled frame warning for regressions and warnings', () => {
@@ -477,8 +558,9 @@ describe('ConsoleReporter', () => {
     reporter.onComplete(result);
 
     const output = collectOutput(logSpy);
-    expect(output).toContain('Diff: 4.50% pixels changed');
-    expect(output).toContain('Metrics: SSIM 91.2% · 1 cluster — largest (24, 48) 120×40px [Chroma SSIM 54.3%, CW-SSIM 72.1%]');
+    expect(output).toContain('4.50% of pixels changed (limit 10%)');
+    expect(output).toContain('120×40px at (24, 48)');
+    expect(output).toContain('Similarity: SSIM 91.2% · Chroma SSIM 54.3% · CW-SSIM 72.1%');
     expect(output).toContain('⚠ Unsettled frame: 2.15% motion variance after 4 attempts — primary motion at (100, 200) 300×80px');
   });
 });

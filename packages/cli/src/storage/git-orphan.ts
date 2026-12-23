@@ -189,6 +189,8 @@ export class GitOrphanStorage implements BaselineStorage {
       return execFileSync('git', args, {
         cwd,
         encoding: 'utf-8',
+        // Without this, git's stderr goes straight to the user's terminal. It is still in the thrown error.
+        stdio: ['pipe', 'pipe', 'pipe'],
         timeout: 30_000,
         maxBuffer: GIT_MAX_BUFFER,
       }).trim();
@@ -200,10 +202,12 @@ export class GitOrphanStorage implements BaselineStorage {
   /**
    * Executes a git command and returns the raw Buffer stdout.
    * Used for reading binary blobs (PNG files) from the tree.
+   * A missing blob is normal (a new page), so git's "fatal: path does not exist" must not be printed.
    */
   private gitBuffer(...args: string[]): Buffer {
     return execFileSync('git', args, {
       cwd: this.repoDir,
+      stdio: ['pipe', 'pipe', 'pipe'],
       timeout: 30_000,
       maxBuffer: GIT_MAX_BUFFER,
     });

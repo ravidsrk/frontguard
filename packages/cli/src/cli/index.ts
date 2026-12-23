@@ -404,7 +404,9 @@ export async function main(argv?: string[]): Promise<number> {
         if (opts.updateBaselines) {
           logger.info('Updating baselines…');
           await updateBaselines(config, new HTMLReporter(rp));
-          logger.info('✅ Baselines updated successfully');
+          if (opts.output === 'json') {
+            logger.info('Baselines saved. Share them with CI: git push origin frontguard-baselines');
+          }
           exitCode = 0;
           return;
         }
@@ -451,7 +453,7 @@ export async function main(argv?: string[]): Promise<number> {
           logger.info('─'.repeat(60));
           exitCode = comparisonExitCode(js);
           if (exitCode === 2) {
-            logger.error('❌ Design evaluation could not complete');
+            logger.error('Design evaluation could not complete');
           } else {
             logger.info('Model notes are advisory and do not change the exit code.');
           }
@@ -462,20 +464,21 @@ export async function main(argv?: string[]): Promise<number> {
         logger.info(`Running Frontguard against ${config.baseUrl}`);
         const result = await runPipeline(config, new HTMLReporter(rp));
 
-        // Print summary
         const { summary } = result;
-        logger.info('');
-        logger.info('─'.repeat(60));
-        logger.info(
-          `Results: ${summary.total} tested, ` +
-            `${summary.passed} passed, ` +
-            `${summary.regressions} regressions, ` +
-            `${summary.warnings} warnings, ` +
-            `${summary.newPages} new, ` +
-            `${summary.errors} errors`,
-        );
-        logger.info(`Timing: ${result.timing.total}ms total`);
-        logger.info('─'.repeat(60));
+        // The console reporter has already printed the results. With JSON on
+        // stdout, a person reading the log only has stderr, so say it there.
+        const summarise = opts.output === 'json';
+        if (summarise) {
+          logger.info(
+            `Results: ${summary.total} tested, ` +
+              `${summary.passed} passed, ` +
+              `${summary.regressions} regressions, ` +
+              `${summary.warnings} warnings, ` +
+              `${summary.newPages} new, ` +
+              `${summary.errors} errors in ${result.timing.total}ms`,
+          );
+          logger.info(`Report: ${config.outputDir}/report.html`);
+        }
 
         // Exit code
         exitCode = runExitCode(
@@ -485,18 +488,20 @@ export async function main(argv?: string[]): Promise<number> {
           result.perfBudgetFailed === true,
         );
         if (exitCode === 2) {
-          logger.error('❌ Visual comparison could not complete');
+          logger.error('Visual comparison could not complete');
         } else if (summary.regressions > 0) {
-          logger.error(`❌ ${summary.regressions} regression(s) detected`);
+          if (summarise) logger.error(`${summary.regressions} regression(s) detected`);
         } else if (summary.newPages > 0) {
-          logger.error(
-            `❌ ${summary.newPages} new screenshot(s) require review; ` +
-              'accept them with `frontguard update-baselines --confirm-baselines`',
-          );
+          if (summarise) {
+            logger.error(
+              `${summary.newPages} new screenshot(s) require review; ` +
+                'accept them with `frontguard review --confirm-baselines`',
+            );
+          }
         } else if (result.perfBudgetFailed) {
-          logger.error('❌ Performance budget(s) exceeded');
-        } else {
-          logger.info('✅ No regressions detected');
+          logger.error('Performance budget(s) exceeded');
+        } else if (summarise) {
+          logger.info('No regressions detected');
         }
 
         // Anonymous telemetry (opt-in).
@@ -608,11 +613,9 @@ export async function main(argv?: string[]): Promise<number> {
         }
 
         const config = await buildConfig(opts);
-        const rp = new ConsoleReporter();
-
         logger.info('Updating baselines…');
-        await updateBaselines(config, rp);
-        logger.info('✅ Baselines updated successfully');
+        // Write the report too, so there is a way to look at what was just accepted.
+        await updateBaselines(config, new HTMLReporter(new ConsoleReporter()));
         exitCode = 0;
       } catch (err) {
         logger.error(formatFatalError(err));
@@ -785,23 +788,23 @@ export async function main(argv?: string[]): Promise<number> {
           });
           config.plugins = [...(config.plugins ?? []), monitorPlugin];
 
-          const rp = new ConsoleReporter();
-          logger.info(`🔍 Monitoring ${monitorUrls.length} URL(s)…`);
+          const rp = new ConsoleReporter({ report: false });
+          logger.info(`Monitoring ${monitorUrls.length} URL(s)…`);
           const result = await runPipeline(config, rp);
           const regressions = result.diffs.filter(
             (diff) => compareDiffToThreshold(diff.diffPercentage, alertThreshold) > 0,
           ).length;
           const monitorExit = runExitCode(result.summary, result.fingerprintCheck, regressions);
           if (monitorExit === 2) {
-            logger.error('❌ Monitoring comparison could not complete');
+            logger.error('Monitoring comparison could not complete');
           } else if (result.summary.newPages > 0) {
             logger.error(
-              `❌ ${result.summary.newPages} new screenshot(s) require an accepted baseline`,
+              `${result.summary.newPages} new screenshot(s) require an accepted baseline`,
             );
           } else if (regressions > 0) {
-            logger.error(`⚠ ${regressions} URL(s) exceeded the alert threshold`);
+            logger.error(`${regressions} URL(s) exceeded the alert threshold`);
           } else {
-            logger.info('✅ All monitored URLs within threshold');
+            logger.info('All monitored URLs within threshold');
           }
           return monitorExit;
         };

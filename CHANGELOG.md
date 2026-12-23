@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The HTML report is now a review tool. It opens on the first shot that needs a decision, names the element that changed, and shows baseline and current side by side, as a draggable split, overlaid, or as a pixel diff. Mark each shot as right, a bug, or noise; the last page turns those choices into the exact `frontguard review` command. It works on a phone and by keyboard, and still shows every screenshot with JavaScript off. The report remains one self-contained HTML file.
+- `frontguard run` prints one summary instead of two. It says how far each regression is past its limit and which element changed, gives the reason a shot could not be compared, lists new pages by size, and ends with the command to run next. In CI that command uses `--from`. The JSON report and exit codes are unchanged.
+
+### Fixed
+
+- `frontguard update-baselines` now writes the HTML report it points to, so new baselines can be checked before they are pushed.
+- Git's own `fatal:` and `Preparing worktree` messages no longer appear in normal output. A failing git command still reports its error.
+
 ## [0.3.0] - 2026-12-19
 
 > Note: Tag `v0.2.3` created a GitHub Release without publishing to npm because npm authentication failed; `0.3.0` is the first npm release since `0.2.2` and supersedes `0.2.3`.
