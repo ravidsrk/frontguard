@@ -145,7 +145,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 5px; border: 1px solid 
 .shot[data-view-mode="swipe"] .pane-baseline .frame { clip-path: inset(0 calc(100% - var(--seam)) 0 0); }
 .shot[data-view-mode="swipe"] .pane-current .frame { cursor: ew-resize; touch-action: pan-y; user-select: none; }
 .shot[data-view-mode="swipe"] .seam { display: block; position: absolute; z-index: 3; top: 0; bottom: 0; left: var(--seam); width: 2px; margin-left: -1px; background: var(--amber); }
-.seam svg { position: sticky; top: 42vh; display: block; width: 30px; height: 35px; margin-left: -14px; }
+.seam svg { position: sticky; top: 22%; display: block; width: 30px; height: 35px; margin-left: -14px; }
 .shot[data-view-mode="onion"] .pane-current img { opacity: var(--mix); }
 .shot[data-view-mode="onion"] .pane-current .frame { background: none; }
 .shot[data-view-mode="swipe"] .pane-baseline .areas-layer, .shot[data-view-mode="onion"] .pane-baseline .areas-layer { display: none; }

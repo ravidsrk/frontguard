@@ -52,6 +52,12 @@ describe('sanitizeRoutePath', () => {
     expect(sanitizeRoutePath('///foo')).toBe('foo');
   });
 
+  it('strips trailing and repeated slashes', () => {
+    expect(sanitizeRoutePath('/about/')).toBe('about');
+    expect(sanitizeRoutePath('/docs//intro')).toBe('docs/intro');
+    expect(sanitizeRoutePath('https://example.com/')).toBe('https_/example_com');
+  });
+
   it('handles deeply nested paths', () => {
     expect(sanitizeRoutePath('/a/b/c/d/e')).toBe('a/b/c/d/e');
   });
@@ -184,6 +190,18 @@ describe('GitOrphanStorage maxBuffer (install-2)', () => {
     expect(read!.length).toBeGreaterThan(1024 * 1024);
     expect(read!.equals(big)).toBe(true);
   }, 30_000);
+
+  it.each(['/about/', '/docs//intro', 'https://example.com/pricing/'])(
+    'finds the baseline it saved for %s',
+    async (route) => {
+      const storage = new GitOrphanStorage(repoDir, { mode: 'update' });
+      await storage.init();
+      const shot = Buffer.from('approved');
+      await storage.writeBaseline(route, 390, 'chromium', shot);
+      expect(await storage.readBaseline(route, 390, 'chromium')).toEqual(shot);
+    },
+    30_000,
+  );
 
   it('creates the orphan branch without disturbing a dirty working tree', async () => {
     const uncommitted = join(repoDir, 'frontguard.config.ts');

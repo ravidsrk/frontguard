@@ -28,6 +28,7 @@ import {
 } from './resolver.js';
 import { pinnedDiffBase } from './diff-base.js';
 import { logger } from '../utils/logger.js';
+import { plural } from '../utils/text.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -136,7 +137,7 @@ export async function smartFilter(
   }
 
   if (cf.length === 0 && removedFiles.length === 0) {
-    return includeAll(routes, 'no changes detected');
+    return includeAll(routes, 'git shows no changes');
   }
 
   logger.debug(`Changed files (${cf.length}):`);
@@ -208,14 +209,14 @@ export async function smartFilter(
   // Determine reason
   let reason: string;
   if (affected.length === routes.length) {
-    reason = `all ${routes.length} routes affected by ${cf.length} changed file(s)`;
+    reason = `all ${routes.length} routes affected by ${plural(cf.length, 'changed file')}`;
   } else if (affected.length === 0) {
     // This shouldn't happen (routes with no mapping are always included),
     // but handle it gracefully — never miss a regression
     logger.warn('Smart filter produced 0 affected routes — falling back to all');
     return includeAll(routes, 'smart filter returned empty — rendering all as safety fallback');
   } else {
-    reason = `${affected.length}/${routes.length} routes affected by ${cf.length} changed file(s)`;
+    reason = `${affected.length}/${routes.length} routes affected by ${plural(cf.length, 'changed file')}`;
   }
 
   logger.info(`Dependency graph: ${reason}`);

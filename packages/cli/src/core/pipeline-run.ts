@@ -46,6 +46,7 @@ import {
   waitForUrl,
 } from '../utils/preview-url.js';
 import { logger } from '../utils/logger.js';
+import { plural } from '../utils/text.js';
 import { PluginManager } from './plugins.js';
 import {
   AI_BATCH_SIZE,
@@ -55,9 +56,13 @@ import {
   persistBufferToTemp,
   readTemp,
   processBatched,
+  captureSummary,
+  reportCaptures,
+  seconds,
   timed,
 } from './pipeline-batch.js';
 import {
+  SetupError,
   UnreachableBaseUrlError,
   isUnreachableHostError,
 } from './pipeline-errors.js';
@@ -170,7 +175,7 @@ async function runCapturedPipeline(
 
     routes = discovered;
     timing.discovery = duration;
-    rp.onStageComplete('discover', `Found ${routes.length} route(s)`);
+    rp.onStageComplete('discover', `Found ${plural(routes.length, 'route')}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
 
@@ -183,6 +188,10 @@ async function runCapturedPipeline(
         `Failed — ${config.baseUrl} is unreachable`,
       );
       throw new UnreachableBaseUrlError(config.baseUrl, err);
+    }
+    if (err instanceof SetupError) {
+      rp.onStageComplete('discover', 'Failed');
+      throw err;
     }
 
     logger.error(`Discovery failed: ${msg}`);
@@ -251,30 +260,19 @@ async function runCapturedPipeline(
     );
 
     fr = filterResult.filtered;
-    const skippedCount = filterResult.skipped.length;
-
-    if (skippedCount > 0) {
-      logger.info(
-        `Smart filter: ${filterResult.reason} (${filterDuration}ms)`,
-      );
-      logger.info(
-        `Skipped ${skippedCount} unaffected route(s): ${filterResult.skipped.map((r) => r.path).join(', ')}`,
-      );
-    } else {
-      logger.info(
-        `Smart filter: ${filterResult.reason} (${filterDuration}ms)`,
-      );
-    }
+    logger.info(`Smart filter: ${filterResult.reason} (${filterDuration}ms)`);
 
     rp.onStageComplete(
       'filter',
-      `${fr.length}/${routes.length} route(s) to render — ${filterResult.reason}`,
+      fr.length === routes.length
+        ? `Checking every route: ${filterResult.reason}`
+        : `Checking ${fr.length} of ${plural(routes.length, 'route')}: your changes do not affect the rest (--all-routes checks them too)`,
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     logger.warn(`Smart filter failed: ${msg} — rendering all ${routes.length} routes`);
     fr = routes;
-    rp.onStageComplete('filter', `${fr.length} route(s) to render (filter failed, rendering all)`);
+    rp.onStageComplete('filter', 'Checking every route: could not tell which ones changed');
   }
 
   const globalModeCount = config.modes ? Math.max(1, Object.keys(config.modes).length) : 1;
@@ -292,9 +290,6 @@ async function runCapturedPipeline(
               : globalModeCount;
     return sum + vpCount * modeCount * config.browsers.length;
   }, 0);
-  logger.info(
-    `Projected captures: ${totalCombinations} (${fr.length} route(s) × ${config.viewports.length} viewport(s)${globalModeCount > 1 ? ` × ${globalModeCount} mode(s)` : ''} × ${config.browsers.length} browser(s))`,
-  );
 
   // -----------------------------------------------------------------------
   // Stage 3: RENDER
@@ -312,35 +307,28 @@ async function runCapturedPipeline(
   }
 
   const captureSpan = trace.start('frontguard.capture');
-  rp.onStageStart('render', `Capturing ${totalCombinations} screenshot(s)…`);
+  rp.onStageStart('render', `Capturing ${plural(totalCombinations, 'screenshot')}…`);
+  logger.info(
+    `Projected captures: ${totalCombinations} (${plural(fr.length, 'route')} × ${plural(config.viewports.length, 'viewport')}${globalModeCount > 1 ? ` × ${plural(globalModeCount, 'mode')}` : ''} × ${plural(config.browsers.length, 'browser')})`,
+  );
   try {
-    const [captured, duration] = await timed(async () => {
-      const results = await renderPages(fr, config);
-
-      // Report progress per screenshot
-      results.forEach((shot, i) => {
-        rp.onStageProgress(
-          'render',
-          i + 1,
-          totalCombinations,
-          `${shot.route.path} @ ${shot.viewport}px [${shot.browser}]`,
-        );
-      });
-
-      return results;
-    });
+    const [captured, duration] = await timed(() => renderPages(fr, config, reportCaptures(rp)));
 
     shots = captured;
     timing.render = duration;
-    rp.onStageComplete('render', `Captured ${shots.length} screenshot(s) in ${duration}ms`);
+    rp.onStageComplete('render', captureSummary(shots, duration));
     captureSpan.end(shots.length === 0 ? 'error' : 'ok', {
       'frontguard.shots': shots.length,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    captureSpan.end('error', { 'frontguard.shots': shots.length });
+    if (err instanceof SetupError) {
+      rp.onStageComplete('render', 'Failed');
+      throw err;
+    }
     logger.error(`Render stage failed: ${msg}`);
     rp.onStageComplete('render', `Failed: ${msg}`);
-    captureSpan.end('error', { 'frontguard.shots': shots.length });
     if (err instanceof Error && err.name === 'CaptureEnvironmentMismatchError') {
       throw err;
     }
@@ -544,7 +532,7 @@ async function runCapturedPipeline(
     });
 
     timing.compare = duration;
-    rp.onStageComplete('compare', `Compared ${diffs.length} screenshot(s) in ${duration}ms`);
+    rp.onStageComplete('compare', `Compared ${plural(diffs.length, 'screenshot')} in ${seconds(duration)}`);
     compareSpan.end('ok', { 'frontguard.shots': diffs.length });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

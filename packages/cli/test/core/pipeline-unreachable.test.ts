@@ -1,18 +1,24 @@
 /**
- * Tests for the discovery-stage bail-out when the base URL is unreachable.
+ * Tests for the bail-out when the base URL is unreachable or a browser is missing.
  *
  * Regression: when discovery failed with ECONNREFUSED we previously fell back
  * to `/` and proceeded to render, producing one identical ECONNREFUSED per
  * viewport (`× viewports + 1`). Frontguard now detects connection failures at
- * discovery time and throws a single `UnreachableBaseUrlError` instead.
+ * discovery time and throws a single `UnreachableBaseUrlError` instead. With
+ * routes listed in the config, discovery opens nothing, so the first captures
+ * detect it.
  */
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { createServer } from 'node:net';
+import { chromium, firefox } from 'playwright';
 import {
   isUnreachableHostError,
   UnreachableBaseUrlError,
   runPipeline,
 } from '../../src/core/pipeline.js';
+import { MissingBrowserError } from '../../src/core/pipeline-errors.js';
+import { renderPages } from '../../src/render/playwright.js';
+import { logger } from '../../src/utils/logger.js';
 import type { FrontguardConfig, Reporter, RunResult, PipelineStage } from '../../src/core/types.js';
 
 // ---------------------------------------------------------------------------
@@ -118,26 +124,30 @@ function recordingReporter(): Reporter & { stages: Array<{ stage: PipelineStage;
   };
 }
 
+function testConfig(overrides: Partial<FrontguardConfig>): FrontguardConfig {
+  return {
+    version: 1,
+    baseUrl: 'http://127.0.0.1:1',
+    viewports: [375, 768, 1440],
+    browsers: ['chromium'],
+    threshold: 0.1,
+    ignore: [],
+    smartRender: false,
+    workers: 1,
+    pageTimeout: 5_000,
+    maxHeight: 1_000,
+    outputDir: './frontguard-report',
+    ...overrides,
+  };
+}
+
 describe('runPipeline: unreachable base URL', () => {
   it('throws UnreachableBaseUrlError without progressing to render', async () => {
     const port = await getClosedPort();
     const baseUrl = `http://127.0.0.1:${port}`;
 
-    const config: FrontguardConfig = {
-      version: 1,
-      baseUrl,
-      // Crawl from `/` to force a real network attempt during discovery.
-      discover: { startUrl: '/', maxDepth: 1 },
-      viewports: [375, 768, 1440],
-      browsers: ['chromium'],
-      threshold: 0.1,
-      ignore: [],
-      smartRender: false,
-      workers: 1,
-      pageTimeout: 5_000,
-      maxHeight: 1_000,
-      outputDir: './frontguard-report',
-    };
+    // Crawl from `/` to force a real network attempt during discovery.
+    const config = testConfig({ baseUrl, discover: { startUrl: '/', maxDepth: 1 } });
 
     const reporter = recordingReporter();
 
@@ -157,4 +167,40 @@ describe('runPipeline: unreachable base URL', () => {
     expect(discoverComplete).toBeDefined();
     expect(discoverComplete?.detail).toMatch(/unreachable/i);
   }, 30_000);
+});
+
+describe('renderPages: setup problems', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('stops with one error when nothing answers for the listed routes', async () => {
+    const baseUrl = `http://127.0.0.1:${await getClosedPort()}`;
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+    await expect(
+      runPipeline(testConfig({ baseUrl, routes: ['/', '/pricing'] }), recordingReporter()),
+    ).rejects.toMatchObject({ name: 'UnreachableBaseUrlError', baseUrl });
+    // The CLI prints the thrown error. Anything logged here would repeat it.
+    expect(error).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('reports a monitored page that is down instead of stopping', async () => {
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const url = `http://127.0.0.1:${await getClosedPort()}/`;
+    const [shot] = await renderPages(
+      [{ path: url, discoveredVia: 'monitor' }],
+      testConfig({ viewports: [375] }),
+    );
+    expect(shot.buffer).toHaveLength(0);
+    expect(shot.consoleErrors[0]).toContain('ERR_CONNECTION_REFUSED');
+  }, 30_000);
+
+  it('gives the install command when no browser is installed', async () => {
+    const notInstalled = new Error("browserType.launch: Executable doesn't exist at /cache/chrome");
+    vi.spyOn(chromium, 'launch').mockRejectedValue(notInstalled);
+    vi.spyOn(firefox, 'launch').mockRejectedValue(notInstalled);
+
+    const render = renderPages([{ path: '/' }], testConfig({ browsers: ['chromium', 'firefox'] }));
+    await expect(render).rejects.toBeInstanceOf(MissingBrowserError);
+    await expect(render).rejects.toThrow('npx -p @frontguard/cli playwright install chromium firefox');
+  });
 });

@@ -21,9 +21,10 @@ import { createNewPageResult } from '../diff/pixel.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import type { PendingTextSnapshot } from '../plugins/text-snapshot.js';
 import { logger } from '../utils/logger.js';
-import { timed } from './pipeline-batch.js';
+import { plural } from '../utils/text.js';
+import { captureSummary, reportCaptures, timed } from './pipeline-batch.js';
 import { discoverAllRoutes } from './pipeline-discover.js';
-import { UnreachableBaseUrlError, isUnreachableHostError } from './pipeline-errors.js';
+import { SetupError, UnreachableBaseUrlError, isUnreachableHostError } from './pipeline-errors.js';
 import { buildResult } from './pipeline-result.js';
 
 /**
@@ -53,25 +54,35 @@ async function writeUpdatedBaselines(
     ai: 0,
     total: 0,
   };
-  rp.onStageStart('init', 'Updating baselines…');
+  rp.onStageStart('discover', 'Determining routes to capture…');
 
   // Discover routes (shared logic with runPipeline)
   let routes: Route[];
   try {
     routes = await discoverAllRoutes(config);
+    rp.onStageComplete('discover', `Found ${plural(routes.length, 'route')}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    rp.onStageComplete('discover', 'Failed');
     if (isUnreachableHostError(msg)) {
       throw new UnreachableBaseUrlError(config.baseUrl, err);
     }
+    if (err instanceof SetupError) throw err;
+    logger.error(`Discovery failed: ${msg}`);
     routes = [{ path: '/', label: 'Home', discoveredVia: 'config' }];
   }
 
-  logger.info(`Rendering ${routes.length} route(s) for baseline update…`);
-  rp.onStageStart('render', `Capturing screenshots for ${routes.length} route(s)…`);
+  rp.onStageStart('render', `Capturing ${plural(routes.length, 'route')}…`);
+  logger.info(`Capturing ${plural(routes.length, 'route')} for new baselines…`);
 
   const captureSpan = trace.start('frontguard.capture');
-  const [shots, renderDuration] = await timed(() => renderPages(routes, config));
+  const [shots, renderDuration] = await timed(() =>
+    renderPages(routes, config, reportCaptures(rp)),
+  ).catch((err: unknown) => {
+    captureSpan.end('error', { 'frontguard.shots': 0 });
+    rp.onStageComplete('render', 'Failed');
+    throw err;
+  });
   timing.render = renderDuration;
   const captureFailed =
     shots.length === 0 ||
@@ -94,7 +105,7 @@ async function writeUpdatedBaselines(
       `Cannot update baselines: ${failureCount} capture${failureCount === 1 ? '' : 's'} failed`,
     );
   }
-  rp.onStageComplete('render', `Captured ${shots.length} screenshot(s)`);
+  rp.onStageComplete('render', captureSummary(shots, renderDuration));
 
   // The accessibility plugin's own cutoff is the block. Pixel status is not an input.
   let baselineBlock: string | undefined;
@@ -264,7 +275,7 @@ async function writeUpdatedBaselines(
       }
 
       writeSpan.end('ok', { 'frontguard.shots': written });
-      rp.onStageComplete('compare', `Wrote ${written} baseline(s)`);
+      rp.onStageComplete('compare', `Saved ${plural(written, 'baseline')}`);
     }
 
     timing.total = Math.round(performance.now() - totalStart);

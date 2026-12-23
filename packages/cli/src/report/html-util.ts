@@ -44,9 +44,7 @@ export function badge(level: string): string {
   return `<span class="badge badge-${safeCssToken(level) || 'info'}">${escapeHtml(level)}</span>`;
 }
 
-export function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
+export { plural } from '../utils/text.js';
 
 /** `diffPercentage` is on a 0–100 scale. A tiny non-zero change must not read as "0.00%". */
 export function formatPercent(value: number): string {

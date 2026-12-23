@@ -14,8 +14,9 @@
  */
 
 import { Command } from 'commander';
-import { configSchema, duplicateBaselineKeyMessage, loadConfig } from '../core/config.js';
+import { configError, configSchema, duplicateBaselineKeyMessage, loadConfig } from '../core/config.js';
 import { runPipeline, runJudgePipeline, updateBaselines } from '../core/pipeline.js';
+import { SetupError } from '../core/pipeline-errors.js';
 import {
   installPlugin,
   uninstallPlugin,
@@ -38,7 +39,7 @@ import { sendTelemetry, isTelemetryEnabled, type TelemetryEvent } from '../utils
 import { ConsoleReporter } from '../report/console.js';
 import { HTMLReporter } from '../report/html.js';
 import { createReporter } from '../report/factory.js';
-import { logger, setLogLevel } from '../utils/logger.js';
+import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { FixPatternDB } from '../storage/fix-patterns.js';
 import {
@@ -125,7 +126,7 @@ export async function buildConfig(
       .filter(Boolean);
     const parsedViewports = rawViewports.map((v: string) => (/^\d+$/.test(v) ? Number(v) : NaN));
     if (parsedViewports.length === 0 || parsedViewports.some((v: number) => !Number.isInteger(v) || v <= 0)) {
-      throw new Error(`Invalid --viewports value "${opts.viewports}": expected comma-separated positive integers`);
+      throw new SetupError(`Invalid --viewports value "${opts.viewports}": expected comma-separated positive integers`);
     }
     config.viewports = parsedViewports;
   }
@@ -158,7 +159,7 @@ export async function buildConfig(
 
   if (opts.fixSandbox !== undefined) {
     if (opts.fixSandbox !== 'local' && opts.fixSandbox !== 'daytona') {
-      throw new Error(`Invalid --fix-sandbox value "${String(opts.fixSandbox)}": expected "local" or "daytona"`);
+      throw new SetupError(`Invalid --fix-sandbox value "${String(opts.fixSandbox)}": expected "local" or "daytona"`);
     }
     config.fixSandbox = opts.fixSandbox;
   }
@@ -173,7 +174,7 @@ export async function buildConfig(
 
   if (opts.colorScheme !== undefined) {
     if (opts.colorScheme !== 'light' && opts.colorScheme !== 'dark') {
-      throw new Error(`Invalid --color-scheme value "${String(opts.colorScheme)}": expected "light" or "dark"`);
+      throw new SetupError(`Invalid --color-scheme value "${String(opts.colorScheme)}": expected "light" or "dark"`);
     }
     config.colorScheme = opts.colorScheme;
   }
@@ -218,26 +219,20 @@ export async function buildConfig(
 
   // Validate baseUrl is set
   if (!config.baseUrl) {
-    throw new Error(
-      'No base URL specified. Provide one via:\n' +
-        '  --url http://localhost:3000\n' +
-        '  or set baseUrl in your frontguard config file\n' +
-        '  Run `frontguard init` to create a config file.',
+    throw new SetupError(
+      'No base URL. Set baseUrl in your config, or pass it with --url http://localhost:3000',
     );
   }
 
   // Re-validate the merged config (catches invalid CLI overrides like --browsers, --url, --routes)
   const validated = configSchema.safeParse(config);
-  if (!validated.success) {
-    const details = validated.error.issues.map((i) => i.message).join('; ');
-    throw new Error(`Invalid Frontguard config: ${details}`);
-  }
+  if (!validated.success) throw configError(validated.error);
   config = validated.data as FrontguardConfig;
 
   // Schema validation ran on the file. Overrides can still collide.
   const collision = duplicateBaselineKeyMessage(config);
   if (collision) {
-    throw new Error(`Invalid Frontguard config: ${collision}`);
+    throw new SetupError(`Invalid Frontguard config: ${collision}`);
   }
 
   return config;
@@ -249,41 +244,13 @@ export async function buildConfig(
 
 function formatFatalError(err: unknown): string {
   const error = err instanceof Error ? err : new Error(String(err));
-  const safeMessage = redact(error.message);
-
-  const lines: string[] = [];
-  lines.push('');
-  lines.push('╔══════════════════════════════════════════════════════════╗');
-  lines.push('║                   FRONTGUARD ERROR                      ║');
-  lines.push('╚══════════════════════════════════════════════════════════╝');
-  lines.push('');
-  lines.push(`  ${safeMessage}`);
-
-  // Provide actionable hints for common errors
-  if (safeMessage.includes('ECONNREFUSED') || safeMessage.includes('Cannot reach')) {
-    lines.push('');
-    lines.push('  Hint: Is your dev server running?');
-    lines.push('  Try: npm run dev (in another terminal)');
-  } else if (safeMessage.includes('Config file not found') || safeMessage.includes('No base URL')) {
-    lines.push('');
-    lines.push('  Hint: Run `frontguard init` to create a config file,');
-    lines.push('  or pass --url to specify the base URL directly.');
-  } else if (safeMessage.includes('browserType.launch')) {
-    lines.push('');
-    lines.push('  Hint: Playwright browsers may not be installed.');
-    lines.push('  Try: npx playwright install');
-  }
-
-  lines.push('');
-
+  const lines = redact(error.message).split('\n');
   if (process.env.FRONTGUARD_DEBUG === '1' || process.env.DEBUG) {
-    lines.push('Stack trace:');
-    lines.push(redact(error.stack ?? '(no stack)'));
-  } else {
-    lines.push('  Set FRONTGUARD_DEBUG=1 for full stack trace.');
+    lines.push('', ...redact(error.stack ?? '(no stack)').split('\n'));
+  } else if (!(error instanceof SetupError)) {
+    lines.push('Set FRONTGUARD_DEBUG=1 for the full stack trace.');
   }
-
-  return lines.join('\n');
+  return lines.join('\n    ');
 }
 
 // ---------------------------------------------------------------------------
@@ -347,7 +314,7 @@ export async function main(argv?: string[]): Promise<number> {
     .option('-c, --config <path>', 'Config file path')
     .option('-o, --output <format>', 'Output format: console, json', 'console')
     .option('-t, --threshold <ratio>', 'Changed-pixel ratio from 0 to 1 (0.01 = 1%)')
-    .option('--verbose', 'Verbose output')
+    .option('--verbose', 'Also print what each stage is doing')
     .option('--debug', 'Debug output (includes Playwright traces)')
     .option('--update-baselines', 'Accept current screenshots as new baselines')
     .option('--all-routes', 'Render every discovered route. Skips smartFilter for this run and leaves animation freeze and font waiting on.')
@@ -390,7 +357,7 @@ export async function main(argv?: string[]): Promise<number> {
         if (opts.debug) {
           setLogLevel('debug');
         } else if (opts.verbose) {
-          setLogLevel('info');
+          setVerbose(true);
         }
 
         // Load and merge config
@@ -402,7 +369,6 @@ export async function main(argv?: string[]): Promise<number> {
 
         // Update baselines mode
         if (opts.updateBaselines) {
-          logger.info('Updating baselines…');
           await updateBaselines(config, new HTMLReporter(rp));
           if (opts.output === 'json') {
             logger.info('Baselines saved. Share them with CI: git push origin frontguard-baselines');
@@ -591,7 +557,7 @@ export async function main(argv?: string[]): Promise<number> {
     .option('--freeze-time [timestamp]', 'Freeze browser clock (Date/Date.now) to a fixed timestamp or ISO date')
     .option('--seed-random [seed]', 'Seed Math.random() with a deterministic PRNG (default seed: 42)')
     .option('--block-urls <patterns...>', 'Block noisy third-party URLs (glob or substring patterns)')
-    .option('--verbose', 'Verbose output')
+    .option('--verbose', 'Also print what each stage is doing')
     .option('--debug', 'Debug output')
     .action(async (opts) => {
       const writeBlock = baselineWriteBlockReason({
@@ -609,11 +575,10 @@ export async function main(argv?: string[]): Promise<number> {
         if (opts.debug) {
           setLogLevel('debug');
         } else if (opts.verbose) {
-          setLogLevel('info');
+          setVerbose(true);
         }
 
         const config = await buildConfig(opts);
-        logger.info('Updating baselines…');
         // Write the report too, so there is a way to look at what was just accepted.
         await updateBaselines(config, new HTMLReporter(new ConsoleReporter()));
         exitCode = 0;
@@ -739,12 +704,12 @@ export async function main(argv?: string[]): Promise<number> {
     .option('--history', 'Show recent stored monitoring history and exit (no checks run)')
     .option('--limit <n>', 'Number of history rows to show with --history', '20')
     .option('--once', 'Run a single check and exit (default)')
-    .option('--verbose', 'Verbose output')
+    .option('--verbose', 'Also print what each stage is doing')
     .option('--debug', 'Debug output')
     .action(async (opts) => {
       try {
         if (opts.debug) setLogLevel('debug');
-        else if (opts.verbose) setLogLevel('info');
+        else if (opts.verbose) setVerbose(true);
 
         let telemetryConfig: boolean | undefined;
 
@@ -788,7 +753,8 @@ export async function main(argv?: string[]): Promise<number> {
           });
           config.plugins = [...(config.plugins ?? []), monitorPlugin];
 
-          const rp = new ConsoleReporter({ report: false });
+          // `review` reads the report, and is how a monitored page gets its first baseline.
+          const rp = new HTMLReporter(new ConsoleReporter());
           logger.info(`Monitoring ${monitorUrls.length} URL(s)…`);
           const result = await runPipeline(config, rp);
           const regressions = result.diffs.filter(

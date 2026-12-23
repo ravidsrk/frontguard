@@ -11,7 +11,9 @@
 import chalk from 'chalk';
 import ora, { type Ora } from 'ora';
 import type { DiffResult, Reporter, PipelineStage, RunResult } from '../core/types.js';
+import { setStageShown } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
+import { oneLineError } from '../utils/text.js';
 
 // Strip ANSI CSI/OSC/DCS/ESC sequences and C0/C1 control chars (preserving \n and \t).
 const TERMINAL_ESCAPE_RE =
@@ -71,10 +73,10 @@ export class ConsoleReporter implements Reporter {
   private spinner: Ora | null = null;
   private currentStage: PipelineStage | null = null;
 
-  /** @param options.report - Set to false when the command writes no HTML report. */
-  constructor(private readonly options: { report?: boolean } = {}) {}
-
   onStageStart(stage: PipelineStage, detail?: string): void {
+    setStageShown(true);
+    // Two spinners at once overwrite each other's lines.
+    this.spinner?.stop();
     this.currentStage = stage;
     const label = STAGE_LABELS[stage] ?? stage;
     const text = detail ? `${label} ${chalk.dim(`— ${sanitizeConsoleText(detail)}`)}` : label;
@@ -98,14 +100,17 @@ export class ConsoleReporter implements Reporter {
   onStageComplete(stage: PipelineStage, detail?: string): void {
     if (this.spinner) {
       const label = STAGE_LABELS[stage] ?? stage;
-      const text = detail ? `${label} ${chalk.dim(`— ${sanitizeConsoleText(detail)}`)}` : label;
-      this.spinner.succeed(text);
+      const safeDetail = detail && sanitizeConsoleText(detail);
+      if (safeDetail?.startsWith('Failed')) this.spinner.fail(`${label} — ${safeDetail}`);
+      else this.spinner.succeed(safeDetail ?? label);
       this.spinner = null;
     }
     this.currentStage = null;
+    setStageShown(false);
   }
 
   onError(error: Error): void {
+    setStageShown(false);
     const safeMsg = sanitizeConsoleText(error.message);
     if (this.spinner) {
       this.spinner.fail(chalk.red(safeMsg));
@@ -116,6 +121,7 @@ export class ConsoleReporter implements Reporter {
   }
 
   onComplete(result: RunResult): void {
+    setStageShown(false);
     if (this.spinner) {
       this.spinner.stop();
       this.spinner = null;
@@ -470,7 +476,7 @@ export class ConsoleReporter implements Reporter {
     console.log('');
     for (const diff of errors) {
       console.log(chalk.red(`    ${sanitizeConsoleText(diff.route.path)} @ ${diff.viewport}px`));
-      console.log(`    ${sanitizeConsoleText(diff.error ?? 'No reason was recorded.')}`);
+      console.log(`    ${sanitizeConsoleText(oneLineError(diff.error ?? 'No reason was recorded.'))}`);
       console.log('');
     }
   }
@@ -594,9 +600,7 @@ export class ConsoleReporter implements Reporter {
 
     console.log(`  ${parts.join(chalk.dim(' · '))}`);
 
-    if (this.options.report !== false) {
-      console.log(`  Report: ${sanitizeConsoleText(`${config.outputDir}/report.html`)}`);
-    }
+    console.log(`  Report: ${sanitizeConsoleText(`${config.outputDir}/report.html`)}`);
 
     // Timing
     const totalSec = (timing.total / 1000).toFixed(1);
@@ -622,16 +626,11 @@ export class ConsoleReporter implements Reporter {
     }
     if (result.summary.regressions + result.summary.newPages === 0 || result.diffs.length === 0) return;
 
-    if (this.options.report === false) {
-      console.log('  Next: run the comparison to see what changed and accept it:');
-      console.log(`    ${chalk.cyan(`${CLI_COMMAND} run`)}`);
-    } else {
-      console.log('  Next: open the report to compare each one.');
-      const where = process.env.CI ? 'download the report and save it as the baseline' : 'save it as the baseline';
-      const from = process.env.CI ? '--from <report folder> ' : '';
-      console.log(`  If a change is right, ${where}:`);
-      console.log(`    ${chalk.cyan(`${CLI_COMMAND} review ${from}--confirm-baselines`)}`);
-    }
+    console.log('  Next: open the report to compare each one.');
+    const where = process.env.CI ? 'download the report and save it as the baseline' : 'save it as the baseline';
+    const from = process.env.CI ? '--from <report folder> ' : '';
+    console.log(`  If a change is right, ${where}:`);
+    console.log(`    ${chalk.cyan(`${CLI_COMMAND} review ${from}--confirm-baselines`)}`);
     console.log('');
   }
 }

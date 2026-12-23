@@ -34,6 +34,21 @@ export function getLogLevel(): LogLevel {
   return currentLevel;
 }
 
+/** `--verbose` keeps info lines between the live stages. */
+let verbose = false;
+export function setVerbose(on: boolean): void {
+  verbose = on;
+}
+
+/**
+ * The console reporter sets this while it shows a stage live. Info lines from
+ * that stage mostly repeat it, so they wait for `--verbose`.
+ */
+let stageShown = false;
+export function setStageShown(shown: boolean): void {
+  stageShown = shown;
+}
+
 /**
  * Checks if a given level would produce output at the current setting.
  */
@@ -78,6 +93,7 @@ export const logger = {
    */
   info(...args: unknown[]): void {
     if (!shouldLog('info')) return;
+    if (stageShown && !verbose && !shouldLog('debug')) return;
     const msg = formatMessage(args);
     console.error(chalk.blue(`  ℹ ${msg}`));
   },

@@ -1,24 +1,48 @@
-/** Base URL failures the CLI turns into one exit instead of one per viewport. */
+/** Problems that stop a run before any page is checked. */
 
-
+/** The setup is wrong or incomplete. The message says how to fix it, so no stack trace is needed. */
+export class SetupError extends Error {}
 
 /**
- * Thrown by the pipeline when the configured base URL cannot be reached
- * (ECONNREFUSED, getaddrinfo ENOTFOUND, etc.). The CLI catches this and
- * exits with a single actionable message instead of the
- * one-per-viewport stack of identical connection errors that the render
- * stage would otherwise produce.
+ * Thrown when nothing answers at the configured base URL (ECONNREFUSED,
+ * getaddrinfo ENOTFOUND, etc.), so the user gets one message instead of the
+ * same connection error for every page and viewport.
  */
-export class UnreachableBaseUrlError extends Error {
+export class UnreachableBaseUrlError extends SetupError {
   readonly baseUrl: string;
   constructor(baseUrl: string, cause?: unknown) {
-    super(`Base URL ${baseUrl} is unreachable. Start your dev server, or pass --url <reachable-url>.`);
+    super(
+      `Nothing answers at ${baseUrl}.\n` +
+        'Start your app in another terminal, or pass --url with an address that works.',
+      cause === undefined ? undefined : { cause },
+    );
     this.name = 'UnreachableBaseUrlError';
     this.baseUrl = baseUrl;
-    if (cause !== undefined) {
-      (this as Error & { cause?: unknown }).cause = cause;
-    }
   }
+}
+
+/**
+ * The command that installs browsers for this CLI. Plain `npx playwright` can
+ * run another Playwright version, whose browsers the CLI does not find.
+ */
+export function browserInstallCommand(browsers: readonly string[]): string {
+  return `npx -p @frontguard/cli playwright install ${browsers.join(' ')}`;
+}
+
+/** Thrown when the browsers this version of the CLI needs are not on the machine. */
+export class MissingBrowserError extends SetupError {
+  constructor(browsers: readonly string[], cause?: unknown) {
+    super(
+      `Frontguard needs its own copy of ${browsers.join(' and ')}. Install it with:\n${browserInstallCommand(browsers)}`,
+      { cause },
+    );
+    this.name = 'MissingBrowserError';
+  }
+}
+
+/** True when Playwright could not start a browser because it was never downloaded. */
+export function isMissingBrowserError(err: unknown): boolean {
+  return /Executable doesn't exist/i.test(err instanceof Error ? err.message : String(err));
 }
 
 /**

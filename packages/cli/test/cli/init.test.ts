@@ -70,6 +70,9 @@ describe('init .gitignore entries (install-2)', () => {
       const output = infoSpy.mock.calls.flat().join('\n');
       expect(output).toContain('frontguard update-baselines');
       expect(output).toContain('git push origin frontguard-baselines');
+      // Without the browser, the baseline command cannot work.
+      expect(output).toContain('npx -p @frontguard/cli playwright install chromium');
+      expect(output.indexOf('playwright install')).toBeLessThan(output.indexOf('update-baselines'));
       expect(output).toContain(
         'git add frontguard.config.json .gitignore && git commit -m "Add Frontguard"',
       );

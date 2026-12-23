@@ -218,16 +218,6 @@ describe('ConsoleReporter', () => {
     expect(collectOutput(logSpy)).not.toContain('Next:');
   });
 
-  it('does not point at a report when the command wrote none', () => {
-    new ConsoleReporter({ report: false }).onComplete(
-      makeRunResult([makeDiff({ status: 'regression', diffPercentage: 40 })]),
-    );
-    const output = collectOutput(logSpy);
-    expect(output).not.toContain('report.html');
-    expect(output).not.toContain('open the report');
-    expect(output).toContain('npx -p @frontguard/cli frontguard run');
-  });
-
   it('says why a shot could not be compared', () => {
     new ConsoleReporter().onComplete(makeRunResult([
       makeDiff({ route: { path: '/slow' }, status: 'error', error: 'Timeout 30000ms exceeded' }),
