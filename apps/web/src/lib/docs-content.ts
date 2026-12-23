@@ -218,7 +218,7 @@ $ npx -p @frontguard/cli frontguard update-baselines --confirm-baselines`,
     )}${code('Frontguard terminal', `$ npx -p @frontguard/cli frontguard run`)}${p(
       'Here is a real run from a small shop. Someone renamed one color, and the Pay button turned white on white:',
     )}${output('what it prints', terminalHtml(SAMPLE_RUN))}${p(
-      'The two marks to act on are ✘, a regression, and ★, a page with no baseline yet. Both make the run fail.',
+      'The two marks to act on are ✘, a regression, and ★, a page with no baseline yet. Both make the run fail. A page marked ⚠ changed less than your limit, and passes.',
     )}${h2('Look, then decide')}${p(
       `Open ${ic('frontguard-report/report.html')} in a browser. ${a('/sample-report/index.html', 'Try the report from the run above')} to see how it works. For each change you have three choices:`,
     )}${list([
@@ -404,6 +404,14 @@ $ npx -p @frontguard/cli playwright install chromium`,
           ic('--output json'),
           'The full result on standard output, for scripts and coding agents. The HTML report is still written.',
         ],
+      ],
+    )}${p('In the terminal, each page gets a mark at every width:')}${table(
+      ['Mark', 'What it means'],
+      [
+        ['✓', 'It looks the way you approved it.'],
+        ['⚠', 'It changed, but less than your limit. The run passes.'],
+        ['✘', 'It is a regression, or it could not be compared. The run fails.'],
+        ['★', 'It has no baseline yet. The run fails until you approve it.'],
       ],
     )}${p('The exit code tells your CI how it went:')}${exitCodes}${h2('Where baselines live')}${p(
       `Baselines are PNG files on a git branch of their own, ${ic('frontguard-baselines')}. It shares no history with your code, so your main branch stays free of pictures. A picture that did not change is stored once.`,
