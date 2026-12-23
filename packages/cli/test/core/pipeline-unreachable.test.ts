@@ -9,7 +9,8 @@
  * detect it.
  */
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { createServer } from 'node:net';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer, type AddressInfo } from 'node:net';
 import { chromium, firefox } from 'playwright';
 import {
   isUnreachableHostError,
@@ -181,6 +182,27 @@ describe('renderPages: setup problems', () => {
     ).rejects.toMatchObject({ name: 'UnreachableBaseUrlError', baseUrl });
     // The CLI prints the thrown error. Anything logged here would repeat it.
     expect(error).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('keeps going when the first page crashes its connection but the app is up', async () => {
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const app = createHttpServer((req, res) => {
+      if (req.url === '/broken') req.socket.resetAndDestroy();
+      else res.setHeader('content-type', 'text/html').end('<h1>Fine</h1>');
+    });
+    await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
+    try {
+      const baseUrl = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;
+      const [broken, fine] = await renderPages(
+        [{ path: '/broken' }, { path: '/' }],
+        testConfig({ baseUrl, viewports: [375] }),
+      );
+      expect(broken.consoleErrors[0]).toContain('ERR_CONNECTION_RESET');
+      expect(fine.buffer.length).toBeGreaterThan(0);
+    } finally {
+      app.closeAllConnections();
+      app.close();
+    }
   }, 30_000);
 
   it('reports a monitored page that is down instead of stopping', async () => {

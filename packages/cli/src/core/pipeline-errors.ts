@@ -65,3 +65,11 @@ export function isUnreachableHostError(message: string): boolean {
     /net::ERR_NAME_NOT_RESOLVED/i.test(message)
   );
 }
+
+/**
+ * True when no page on the host can load. A dropped connection does not prove
+ * that: one page that crashes its server can cause it while the others work.
+ */
+export function isDeadHostError(message: string): boolean {
+  return isUnreachableHostError(message) && !/CONN(ECTION_)?RESET/i.test(message);
+}

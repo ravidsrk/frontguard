@@ -24,8 +24,8 @@ import type {
 } from '../core/types.js';
 import { resolveRouteModes } from '../core/config.js';
 import {
+  isDeadHostError,
   isMissingBrowserError,
-  isUnreachableHostError,
   MissingBrowserError,
   UnreachableBaseUrlError,
 } from '../core/pipeline-errors.js';
@@ -366,7 +366,7 @@ export async function renderPages(
     const unreachable = batchResults.every(
       (outcome, j) =>
         outcome.status === 'rejected' &&
-        isUnreachableHostError(String(outcome.reason)) &&
+        isDeadHostError(String(outcome.reason)) &&
         batch[j].route.discoveredVia !== 'monitor',
     );
     if (i === 0 && unreachable) {
