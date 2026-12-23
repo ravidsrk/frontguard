@@ -66,6 +66,10 @@ const npmNote = (text: string) =>
       )
     : ''
 
+/** These pages describe a version that gets the baselines itself. The one on npm needs a step for it. */
+const npmFetch = (before: string) =>
+  NPM_IS_BEHIND ? `${before}git fetch origin frontguard-baselines:frontguard-baselines\n` : ''
+
 /** A file or commands. The docs page adds a copy button to the title bar. */
 const code = (title: string, body: string) =>
   `<figure class="fg-code"><figcaption class="fg-code-head"><span>${title}</span></figcaption><pre tabindex="0">${highlightCode(body)}</pre></figure>`
@@ -245,6 +249,8 @@ $ npx -p @frontguard/cli frontguard update-baselines --confirm-baselines`,
 $ git commit -m "Add Frontguard"
 $ git push
 $ git push origin frontguard-baselines`,
+    )}${p(
+      `On a Mac or Windows, leave out the last command and ${a('/docs/guides/github-actions#approve-from-github', 'make the baselines on GitHub')}. It runs on Linux, where text looks a little different, so your own could fail although nothing changed.`,
     )}${p(
       `From now on GitHub runs the same comparison on every pull request and keeps the report. ${a('/docs/guides/github-actions', 'More about GitHub Actions')}`,
     )}`,
@@ -755,7 +761,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         [
           'imageUpload',
           'off',
-          `Puts pictures in pull request comments. ${ic('provider')} is ${ic('r2')}, ${ic('s3')}, ${ic('github-artifacts')} or ${ic('local')}.`,
+          `Shows the pictures in the pull request comment, from a bucket on S3 or R2. ${a('/docs/guides/github-actions#pictures-in-the-comment', 'How to set it up')}`,
         ],
       ],
     )}${h3('Extras')}${reference(
@@ -1014,16 +1020,43 @@ test('checkout summary', async ({ page }) =&gt; {
       '<strong>An update that a person starts.</strong> It saves new baselines after someone has looked at the change.',
     ])}${p(
       `On GitHub, ${ic('frontguard init --ci')} writes the first one for you, and ${a('/docs/guides/github-actions', 'GitHub Actions')} has the second.`,
-    )}${h2('The check')}${p('Any other CI needs these steps. The first one gets your baselines:')}${code(
+    )}${h2('The check')}${p(
+      NPM_IS_BEHIND
+        ? 'Any other CI needs these steps. The first one gets your baselines:'
+        : 'Any other CI needs these steps:',
+    )}${code(
       'terminal',
-      `$ git fetch origin frontguard-baselines:frontguard-baselines
-$ npm ci
+      `${npmFetch('$ ')}$ npm ci
 $ npx -p @frontguard/cli playwright install --with-deps chromium
 $ npx -p @frontguard/cli frontguard run`,
     )}${p(
       `Before the last one, start your app in the background and wait until it answers. Or check a preview deployment with ${ic('--url')}.`,
     )}${p(
       `Keep the ${ic('frontguard-report')} folder as an artifact, also when the job fails. That is when you need it.`,
+    )}${h2('Approve a change')}${p(
+      `Look at the report of the failed check first. If the new look is right, save it as the baseline, on the system that runs the check. On GitHub there is ${a('/docs/guides/github-actions#approve-from-github', 'a workflow for it')}. In any other CI, make a job that a person starts. Let it start your app like the check does, then run:`,
+    )}${code(
+      'terminal',
+      `$ npx -p @frontguard/cli frontguard update-baselines --confirm-baselines
+$ git push origin frontguard-baselines`,
+    )}${
+      NPM_IS_BEHIND
+        ? note(
+            `npm still has ${PUBLISHED_VERSION}.`,
+            `With it, leave out ${ic('--confirm-baselines')}. It has no ${ic('review')} command.`,
+          )
+        : ''
+    }${p(
+      'The job has to be allowed to push, and to run on the branch whose look you want to keep. It saves every page. Run the check again afterwards.',
+    )}${p(
+      'Does your computer have the same system and browser as your CI? Then you can save single pages from the report you downloaded, without that job:',
+    )}${code(
+      'terminal',
+      `$ git fetch origin
+$ npx -p @frontguard/cli frontguard review --from frontguard-report --confirm-baselines
+$ git push origin frontguard-baselines`,
+    )}${p(
+      'On another system it stops and changes nothing. If the push is refused, somebody else has saved baselines in the meantime. Run the three lines again, and the second one says how to go on.',
     )}${h2('Exit codes')}${exitCodes}${h2('For scripts')}${p(
       `${ic('--output json')} prints the result to standard output and messages to standard error, so you can save it to a file. The exit code stays the same.`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard run --output json &gt; result.json`)}${p(
@@ -1031,7 +1064,7 @@ $ npx -p @frontguard/cli frontguard run`,
     )}${h2(
       'Laptop and CI differ',
     )}${p(
-      'macOS, Windows and Linux draw text a little differently. If your CI reports changes that nobody can see, your baselines were made on another system. Make them in CI instead, with the update job.',
+      `macOS, Windows and Linux draw text a little differently. If your CI reports changes that nobody can see, your baselines were made on another system. ${a('#approve-a-change', 'Make them in CI')} instead. A run on your own machine may then show those changes, so let CI decide.`,
     )}${p(
       `Frontguard warns you when the browser or system is not the one that made the baselines. With ${ic("fingerprint: 'strict'")} it stops with exit code 2.`,
     )}`,
@@ -1066,7 +1099,9 @@ $ npx -p @frontguard/cli frontguard run`,
       },
     ])}${p(
       `Your ${ic('package.json')} needs a ${ic('dev')} script, and there has to be exactly one lockfile, from npm, pnpm, Yarn or Bun. Commit the file it writes, and push your baselines before you open a pull request:`,
-    )}${code('terminal', `$ git push origin frontguard-baselines`)}${h2('Write it yourself')}${p(
+    )}${code('terminal', `$ git push origin frontguard-baselines`)}${p(
+      `Are you on a Mac or Windows? Text looks a little different there than on GitHub’s Linux machines, so ${a('#approve-from-github', 'make the baselines on GitHub')} instead.`,
+    )}${h2('Write it yourself')}${p(
       'If your app needs a build, or other services, start from this:',
     )}${code(
       '.github/workflows/frontguard.yml',
@@ -1085,8 +1120,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: git fetch origin frontguard-baselines:frontguard-baselines
-      - uses: actions/setup-node@v4
+${npmFetch('      # Gets your baselines. This fails until you have pushed some.\n      - run: ')}      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
@@ -1106,10 +1140,25 @@ jobs:
         with:
           name: frontguard-report
           path: frontguard-report/`,
+    )}${h2('Pictures in the comment')}${p(
+      'The comment says what changed and what to do. The pictures are in the report. If you have a bucket on Amazon S3 or Cloudflare R2, the comment can show them too:',
+    )}${code('terminal', `$ npm install --save-dev @frontguard/cli @aws-sdk/client-s3`)}${code(
+      'frontguard.config.ts',
+      `export default {
+  version: 1,
+  baseUrl: 'http://localhost:3000',
+  imageUpload: {
+    provider: 's3', // or 'r2' with its endpoint
+    bucket: 'my-screenshots',
+    publicUrlPrefix: 'https://screenshots.example.com',
+  },
+}`,
     )}${p(
-      `The comment is text. To show pictures in it, set up ${a('/docs/cli/configuration#all-settings', ic('imageUpload'))}.`,
+      `Give the Compare step the keys, as ${ic('FRONTGUARD_S3_ACCESS_KEY')} and ${ic('FRONTGUARD_S3_SECRET_KEY')}.`,
+    )}${p(
+      'Anyone can open these pictures, because GitHub loads them without signing in. Leave this off if your pages show anything private.',
     )}${h2('Approve from GitHub')}${p(
-      'Saving baselines belongs in a separate explicit workflow that a person starts. This one makes them on the same system that checks them:',
+      'Saving baselines belongs in a separate explicit workflow that a person starts. This one makes them on the same system that checks them. Add it to your default branch, because GitHub only offers to start workflows it finds there.',
     )}${
       NPM_IS_BEHIND
         ? note(
@@ -1130,7 +1179,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: git fetch origin frontguard-baselines:frontguard-baselines
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -1144,8 +1192,28 @@ jobs:
           npx wait-on http://localhost:3000 --timeout 60000
       - run: npx -p @frontguard/cli frontguard update-baselines --confirm-baselines
       - run: git push origin frontguard-baselines`,
+    )}${p('Use it once for your first baselines. After that, use it when a check fails and the new look is right:')}${steps([
+      {
+        title: 'Look at the report.',
+        body: `Download ${ic('frontguard-report')} from the failed run and open ${ic('report.html')}.`,
+      },
+      {
+        title: 'Save the new look.',
+        body: 'In the Actions tab, open “Update Frontguard baselines” and choose “Run workflow”. Pick the branch of the pull request.',
+      },
+      {
+        title: 'Run the check again.',
+        body: 'Open the failed run and choose “Re-run jobs”.',
+      },
+    ])}${p(
+      'It saves every page the way that branch shows it. All pull requests share these baselines, so do this shortly before you merge.',
+    )}${h2('Pull requests from forks')}${p(
+      'They are checked like any other, and the report is in the run. Only the comment is missing, because GitHub lets a run from a fork read, but not write.',
     )}${p(
-      'Look at the report of the pull request first. Then start this from the Actions tab and pick the branch whose look you want to keep.',
+      'When you save baselines, you cannot pick the branch of a fork. If the new look is right, merge the pull request, then run the workflow on your default branch. Is the check required? Then read the code, push their branch to your repository, and pick it there.',
+    )}${note(
+      `Do not use ${ic('pull_request_target')} to get the comment.`,
+      'With it, the code of a stranger could write to your repository.',
     )}${h2('Merge queue')}${p('Run the same job for both events. GitHub waits for a job with that name.')}${code(
       '.github/workflows/frontguard.yml',
       `on: [pull_request, merge_group]`,
@@ -1586,7 +1654,39 @@ export default {
       'terminal',
       `$ npx -p @frontguard/cli frontguard review --all --confirm-baselines
 $ git push origin frontguard-baselines`,
-    )}${p('Do the same after every release that is meant to change how the site looks.')}${h2('Run it on a schedule')}${p(
+    )}${p('Do the same after every release that is meant to change how the site looks.')}${h2('Save them on GitHub')}${p(
+      'Text looks a little different on a Mac, on Windows and on Linux. If the pictures come from another system than the check, it may alert you for nothing. So if GitHub runs your schedule, let GitHub take them too, with this workflow:',
+    )}${code(
+      '.github/workflows/save-live-site.yml',
+      `name: Save the look of the live site
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx -p @frontguard/cli playwright install --with-deps chromium
+      # Exit code 1 means that something is new or looks different. That is fine here.
+      - run: |
+          npx -p @frontguard/cli frontguard monitor --url https://example.com --once ||
+            [ $? -eq 1 ]
+      - run: npx -p @frontguard/cli frontguard review --all --confirm-baselines
+      - run: git push origin frontguard-baselines
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontguard-report
+          path: frontguard-report/`,
+    )}${p(
+      'Add it to your default branch and start it in the Actions tab, once now and again after every release that changes the look. Its report shows what it saved.',
+    )}${h2('Run it on a schedule')}${p(
       'This GitHub workflow checks every hour. The job fails when the site drifts, and GitHub notifies the person who set the schedule.',
     )}${code(
       '.github/workflows/monitor.yml',
@@ -1607,7 +1707,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: git fetch origin frontguard-baselines:frontguard-baselines
       - run: npx -p @frontguard/cli playwright install --with-deps chromium
       - run: npx -p @frontguard/cli frontguard monitor --url https://example.com --once
       - uses: actions/upload-artifact@v4
@@ -1619,7 +1718,11 @@ jobs:
       ['Option', 'Default', 'What it does'],
       [
         ['--url', 'baseUrl', 'The address to check. Separate several with commas.'],
-        ['--threshold', '0.05', 'How much may change before it alerts you. 0.05 is 5%.'],
+        [
+          '--threshold',
+          '0.05',
+          'How much of a page may change before it alerts you. 0.05 is 5%. A broken button is often less than that, so choose a lower number for a page that rarely changes.',
+        ],
         ['--once', 'on', 'Checks once and stops.'],
         ['--interval', 'off', 'Keeps running and checks again after this many minutes.'],
         [
@@ -2038,8 +2141,7 @@ FRONTGUARD_API_KEY=fg_live_your_token_here`,
       'Check a preview',
     )}${p('In your CI, after the preview is live, pass its address:')}${code(
       'terminal',
-      `$ git fetch origin frontguard-baselines:frontguard-baselines
-$ npx -p @frontguard/cli frontguard run --url "$DEPLOY_PRIME_URL"`,
+      `${npmFetch('$ ')}$ npx -p @frontguard/cli frontguard run --url "$DEPLOY_PRIME_URL"`,
     )}${p(
       `${ic('DEPLOY_PRIME_URL')} is what Netlify calls it in its own builds. In another CI, put the address there yourself.`,
     )}${h2('The plugin')}${p(
@@ -2110,8 +2212,7 @@ createServer(async (req, res) =&gt; {
       'Check a preview',
     )}${p('In your CI, after the preview is live, pass its address:')}${code(
       'terminal',
-      `$ git fetch origin frontguard-baselines:frontguard-baselines
-$ npx -p @frontguard/cli frontguard run --url https://my-app-git-my-branch.vercel.app`,
+      `${npmFetch('$ ')}$ npx -p @frontguard/cli frontguard run --url https://my-app-git-my-branch.vercel.app`,
     )}${h2('The integration')}${p(
       `It is pre-release and not a verified marketplace integration. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/vercel')}.`,
     )}`,

@@ -13,7 +13,9 @@ import ora, { type Ora } from 'ora';
 import type { DiffResult, Reporter, PipelineStage, RunResult } from '../core/types.js';
 import { setStageShown } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
-import { CLI_COMMAND, oneLineError } from '../utils/text.js';
+import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
+import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError } from '../utils/text.js';
+import { sharedError } from './verdict.js';
 
 // Strip ANSI CSI/OSC/DCS/ESC sequences and C0/C1 control chars (preserving \n and \t).
 const TERMINAL_ESCAPE_RE =
@@ -253,15 +255,15 @@ export class ConsoleReporter implements Reporter {
       console.log(chalk.yellow(`    ${sanitizeConsoleText(p.route)} @ ${p.viewport}px`));
       for (const v of p.violations) {
         console.log(
-          `      ${chalk.bold(sanitizeConsoleText(v.metric))}: ${formatPerf(v.actual, v.unit)} ` +
-            chalk.dim(`(budget ${formatPerf(v.budget, v.unit)})`),
+          `      ${chalk.bold(sanitizeConsoleText(v.metric))}: ${formatPerfValue(v.actual, v.unit)} ` +
+            chalk.dim(`(budget ${formatPerfValue(v.budget, v.unit)})`),
         );
       }
       for (const r of p.regressions ?? []) {
         console.log(
-          `      ${chalk.bold(sanitizeConsoleText(r.metric))}: ${formatPerf(r.current, r.unit)} ` +
+          `      ${chalk.bold(sanitizeConsoleText(r.metric))}: ${formatPerfValue(r.current, r.unit)} ` +
             chalk.red(`(↑ ${formatDeltaPct(r.deltaPct)} since last run`) +
-            chalk.dim(`, was ${formatPerf(r.previous, r.unit)})`),
+            chalk.dim(`, was ${formatPerfValue(r.previous, r.unit)})`),
         );
       }
       console.log('');
@@ -471,6 +473,12 @@ export class ConsoleReporter implements Reporter {
 
     console.log(chalk.red.bold(`  ✘ ERRORS (${errors.length}) — these shots could not be compared`));
     console.log('');
+    const shared = errors.length > 1 ? sharedError(result) : undefined;
+    if (shared) {
+      for (const line of shared.split('\n')) console.log(`    ${sanitizeConsoleText(line.trim())}`);
+      console.log('');
+      return;
+    }
     for (const diff of errors) {
       console.log(chalk.red(`    ${sanitizeConsoleText(diff.route.path)} @ ${diff.viewport}px`));
       console.log(`    ${sanitizeConsoleText(oneLineError(diff.error ?? 'No reason was recorded.'))}`);
@@ -618,16 +626,22 @@ export class ConsoleReporter implements Reporter {
     if (result.baselineUpdate) {
       console.log('  Next: open the report and check the screenshots, then share them with CI:');
       console.log(`    ${chalk.cyan('git push origin frontguard-baselines')}`);
+      if (differsFromCi()) {
+        console.log(`  ${MAKE_THEM_IN_CI}:`);
+        console.log(`    ${chalk.cyan(approveInCiUrl())}`);
+      }
       console.log('');
       return;
     }
     if (result.summary.regressions + result.summary.newPages === 0 || result.diffs.length === 0) return;
 
-    console.log('  Next: open the report to compare each one.');
-    const where = process.env.CI ? 'download the report and save it as the baseline' : 'save it as the baseline';
-    const from = process.env.CI ? '--from <report folder> ' : '';
-    console.log(`  If a change is right, ${where}:`);
-    console.log(`    ${chalk.cyan(`${CLI_COMMAND} review ${from}--confirm-baselines`)}`);
+    // This machine can only save a baseline that fits the others if it has the same system.
+    const inCi = isCi() || fromAnotherSystem(result);
+    const note = result.summary.regressions > 0 ? setupNote(result) : undefined;
+    if (note) console.log(`  ${note.join(' ')}\n`);
+    console.log(`  Next: ${isCi() ? 'download' : 'open'} the report to compare each one.`);
+    console.log(`  If a change is right, ${inCi ? 'here is how to save it as the baseline in CI' : 'save it as the baseline'}:`);
+    console.log(`    ${chalk.cyan(inCi ? approveInCiUrl(result) : `${CLI_COMMAND} review --confirm-baselines`)}`);
     console.log('');
   }
 }
@@ -648,19 +662,4 @@ function padCenter(str: string, width: number): string {
   const left = Math.floor(remaining / 2);
   const right = remaining - left;
   return ' '.repeat(left) + str + ' '.repeat(right);
-}
-
-/** Formats a perf metric value with its unit (ms → s, bytes already KB). */
-function formatPerf(value: number, unit: string): string {
-  if (unit === 'ms') return `${(value / 1000).toFixed(2)}s`;
-  if (unit === 'KB') return `${value.toFixed(0)}KB`;
-  if (unit === 'reqs') return `${Math.round(value)} reqs`;
-  if (unit === '') return value.toFixed(3);
-  return `${value}${unit}`;
-}
-
-/** Formats a relative delta fraction as a signed percentage (0.33 → "+33%"). */
-function formatDeltaPct(frac: number): string {
-  const pct = Math.round(frac * 100);
-  return `${pct >= 0 ? '+' : ''}${pct}%`;
 }

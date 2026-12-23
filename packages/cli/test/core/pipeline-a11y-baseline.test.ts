@@ -175,7 +175,7 @@ describe('updateBaselines accessibility block', () => {
       'Accessibility check failed: 1 violation(s) at or above the configured impact threshold. Baselines were not written.',
     );
 
-    expect(mocks.init).not.toHaveBeenCalled();
+    expect(mocks.init).toHaveBeenCalledExactlyOnceWith({ create: false });
     expect(mocks.writeBaseline).not.toHaveBeenCalled();
     expect(output.completed).toHaveBeenCalledOnce();
     const reported = output.completed.mock.calls[0][0] as RunResult;
@@ -259,7 +259,7 @@ describe('updateBaselines accessibility block', () => {
       'Accessibility check failed: 1 audit(s) did not complete. Baselines were not written.',
     );
 
-    expect(mocks.init).not.toHaveBeenCalled();
+    expect(mocks.init).toHaveBeenCalledExactlyOnceWith({ create: false });
     expect(mocks.writeBaseline).not.toHaveBeenCalled();
     const reported = output.completed.mock.calls[0][0] as RunResult;
     expect(reported.baselineUpdate).toBeUndefined();

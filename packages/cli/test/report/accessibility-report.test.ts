@@ -60,12 +60,10 @@ function makeResult(): RunResult {
 describe('Accessibility reporting', () => {
   it('GitHub PR comment includes an accessibility section', () => {
     const comment = new GitHubPRReporter().generateComment(makeResult());
-    expect(comment).toContain('All 1 pages match baselines');
-    expect(comment).toContain('♿ Accessibility');
-    expect(comment).not.toContain('## ❌ Regressions');
-    expect(comment).toContain('color-contrast');
-    expect(comment).toContain('serious');
-    expect(comment).toContain('https://example.com/cc');
+    // Violations are reported next to the pixel result and do not change it.
+    expect(comment).toContain('### ✅ Frontguard: everything matches');
+    expect(comment).toContain('<summary>Accessibility: 1 violation</summary>');
+    expect(comment).toContain('| [color-contrast](https://example.com/cc) | serious |');
   });
 
   it('JSON output includes accessibility array', () => {

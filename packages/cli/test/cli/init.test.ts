@@ -103,6 +103,23 @@ describe('init .gitignore entries (install-2)', () => {
     ]);
   });
 
+  it('says on a Mac that CI may draw text differently', () => {
+    const system = process.platform;
+    const hint = 'CI usually runs Linux, where text looks a little different.';
+    vi.stubEnv('CI', '');
+    try {
+      Object.defineProperty(process, 'platform', { value: 'linux' });
+      expect(initWithOutput({ cwd: mkdtempSync(join(dir, 'linux-')), yes: true }).output).not.toContain(hint);
+      Object.defineProperty(process, 'platform', { value: 'darwin' });
+      const { output } = initWithOutput({ cwd: mkdtempSync(join(dir, 'mac-')), yes: true });
+      expect(output).toContain(hint);
+      expect(output).toContain('https://frontguard.dev/docs/guides/github-actions#approve-from-github');
+    } finally {
+      Object.defineProperty(process, 'platform', { value: system });
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('storybook next-steps stage the generated config, not the whole tree', () => {
     const storybookDir = join(dir, '.storybook');
     mkdirSync(storybookDir, { recursive: true });

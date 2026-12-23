@@ -280,6 +280,29 @@ describe('CLI', () => {
     }
   }, 30_000);
 
+  it('gives a script the full result and the log one reason when CI has no baselines', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'frontguard-no-baselines-'));
+    const git = (...args: string[]): Buffer => execFileSync('git', args, { cwd: dir, stdio: 'pipe' });
+    try {
+      git('init', '--quiet');
+      git('init', '--quiet', '--bare', 'origin.git');
+      git('remote', 'add', 'origin', join(dir, 'origin.git'));
+      const { stdout, stderr, exitCode } = await runCliAsync(
+        ['run', '--url', 'http://127.0.0.1:1', '--routes', '/,/pricing', '--viewports', '375,1440', '--output', 'json'],
+        dir,
+        { ...process.env, CI: 'true', GITHUB_ACTIONS: '', FRONTGUARD_TELEMETRY: '0' },
+      );
+      expect(exitCode, stderr).toBe(2);
+      const reason = 'This repository has no baselines yet, so there is nothing to compare with.';
+      const { diffs } = JSON.parse(stdout) as { diffs: Array<{ status: string; error: string }> };
+      expect(diffs.map((diff) => [diff.status, diff.error.split('\n')[0]])).toEqual(Array(4).fill(['error', reason]));
+      expect(stderr.split(reason)).toHaveLength(2);
+      expect(stderr).toContain('\n    git push origin frontguard-baselines');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it('honors telemetry:false on monitor --history', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'frontguard-telemetry-monitor-'));
     const configPath = join(dir, 'frontguard.config.mjs');

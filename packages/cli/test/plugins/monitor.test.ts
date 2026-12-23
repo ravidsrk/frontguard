@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import {
+  applyAlertThreshold,
   createMonitorPlugin,
   urlToSlug,
   sendWebhookAlert,
@@ -212,6 +213,21 @@ describe('createMonitorPlugin', () => {
     const files = readdirSync(historyDir).filter((f) => f.endsWith('.json'));
     const entry = JSON.parse(readFileSync(join(historyDir, files[0]), 'utf-8'));
     expect(entry.status).toBe('pass');
+  });
+
+  it('gives each shot the status that its alert threshold means, whatever the rules of a normal run say', () => {
+    const diffs = [
+      makeDiff({ status: 'regression', diffPercentage: 3.8, windowMax: 256 }),
+      makeDiff({ status: 'changed', diffPercentage: 5 }),
+      makeDiff({ status: 'pass', diffPercentage: 6, ssimOverride: true }),
+      makeDiff({ status: 'pass', diffPercentage: 0 }),
+      makeDiff({ status: 'new', diffPercentage: 0 }),
+      makeDiff({ status: 'error', diffPercentage: 0, error: 'Nothing answers' }),
+    ];
+    applyAlertThreshold(diffs, 0.05);
+    expect(diffs.map((diff) => diff.status)).toEqual(['changed', 'changed', 'regression', 'pass', 'new', 'error']);
+    // The note about a small spot explains a failure, and this is none.
+    expect(diffs[0]).not.toHaveProperty('windowMax');
   });
 
   it('treats exact percentage equality as within threshold', () => {

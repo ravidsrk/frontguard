@@ -1,7 +1,13 @@
 /** Problems that stop a run before any page is checked. */
 
+import { approveInCiUrl } from '../utils/approve.js';
+import { CLI_COMMAND } from '../utils/text.js';
+
 /** The setup is wrong or incomplete. The message says how to fix it, so no stack trace is needed. */
-export class SetupError extends Error {}
+export class SetupError extends Error {
+  /** Lazily loaded commands bring their own copy of this class, where `instanceof` does not work. */
+  readonly isSetup = true;
+}
 
 /**
  * Thrown when nothing answers at the configured base URL (ECONNREFUSED,
@@ -37,6 +43,31 @@ export class MissingBrowserError extends SetupError {
       { cause },
     );
     this.name = 'MissingBrowserError';
+  }
+}
+
+/** Thrown in CI when nobody has pushed the branch with the baselines yet. */
+export class MissingBaselinesError extends SetupError {
+  constructor(branch: string) {
+    super(
+      'This repository has no baselines yet, so there is nothing to compare with.\n' +
+        `Make them in CI, so that they come from the system that checks them. Here is how: ${approveInCiUrl()}\n` +
+        'If your computer runs the same system, you can also save them there and push them:\n' +
+        `${CLI_COMMAND} update-baselines --confirm-baselines\ngit push origin ${branch}`,
+    );
+    this.name = 'MissingBaselinesError';
+  }
+}
+
+/** Baselines saved here and on origin since the last push. Origin would refuse any more from here. */
+export class DivergedBaselinesError extends SetupError {
+  constructor(branch: string) {
+    super(
+      `Your baselines have diverged from origin/${branch}: both sides have some that the other one misses.\n` +
+        'To go on from the ones on origin, run the line below. It drops the baselines you saved but did not push, so save those again afterwards:\n' +
+        `git branch -f ${branch} origin/${branch}`,
+    );
+    this.name = 'DivergedBaselinesError';
   }
 }
 

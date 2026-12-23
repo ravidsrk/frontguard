@@ -17,7 +17,7 @@ import {
   UnreachableBaseUrlError,
   runPipeline,
 } from '../../src/core/pipeline.js';
-import { isOutOfMemoryError, MissingBrowserError } from '../../src/core/pipeline-errors.js';
+import { isOutOfMemoryError, MissingBaselinesError, MissingBrowserError } from '../../src/core/pipeline-errors.js';
 import { renderPages } from '../../src/render/playwright.js';
 import { createReporter } from '../../src/report/factory.js';
 import { HTMLReporter } from '../../src/report/html.js';
@@ -200,6 +200,8 @@ describe('renderPages: setup problems', () => {
   it('stops with one error when nothing answers for the listed routes', async () => {
     const baseUrl = `http://127.0.0.1:${await getClosedPort()}`;
     const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    // The repository of this test has no baselines, and in CI that would stop the run first.
+    vi.spyOn(GitOrphanStorage.prototype, 'init').mockResolvedValue(undefined);
 
     await expect(
       runPipeline(testConfig({ baseUrl, routes: ['/', '/pricing'] }), recordingReporter()),
@@ -252,6 +254,21 @@ describe('renderPages: setup problems', () => {
   });
 });
 
+describe('runPipeline: no baselines in CI', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('stops with one error before it takes screenshots', async () => {
+    const missing = new MissingBaselinesError('frontguard-baselines');
+    vi.spyOn(GitOrphanStorage.prototype, 'init').mockRejectedValue(missing);
+    const launch = vi.spyOn(chromium, 'launch');
+    const reporter = recordingReporter();
+
+    await expect(runPipeline(testConfig({ routes: ['/', '/pricing'] }), reporter)).rejects.toBe(missing);
+    expect(launch).not.toHaveBeenCalled();
+    expect(reporter.stages.some(({ stage }) => stage === 'render')).toBe(false);
+  });
+});
+
 describe('runPipeline: a run that cannot start, when someone waits for the result', () => {
   beforeEach(() => {
     vi.spyOn(logger, 'error').mockImplementation(() => {});
@@ -294,6 +311,22 @@ describe('runPipeline: a run that cannot start, when someone waits for the resul
       status: 'error',
       error: expect.stringContaining('npx -p @frontguard/cli playwright install chromium'),
     });
+  });
+
+  it('gives missing baselines as the reason for every shot', async () => {
+    vi.spyOn(GitOrphanStorage.prototype, 'init').mockRejectedValue(new MissingBaselinesError('frontguard-baselines'));
+    const launch = vi.spyOn(chromium, 'launch');
+    const reporter = { ...recordingReporter(), needsResult: true, onComplete: vi.fn() };
+
+    const result = await runPipeline(testConfig({ routes: ['/', '/pricing'], viewports: [375, 1440] }), reporter);
+
+    expect(result.summary).toMatchObject({ total: 4, errors: 4 });
+    for (const diff of result.diffs) expect(diff.error).toContain('This repository has no baselines yet');
+    expect(reporter.onComplete).toHaveBeenCalledExactlyOnceWith(result);
+    // Screenshots would only take time, because there is nothing to compare them with.
+    expect(launch).not.toHaveBeenCalled();
+    expect(reporter.stages.some(({ stage }) => stage === 'render')).toBe(false);
+    expect(reporter.stages).toContainEqual({ stage: 'compare', phase: 'complete', detail: 'Failed: nothing to compare' });
   });
 
   it('knows who waits: scripts and pull requests do, a person at the terminal does not', () => {

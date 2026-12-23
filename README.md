@@ -67,6 +67,8 @@ CI compares with the branch you publish:
 git push origin frontguard-baselines
 ```
 
+On a Mac or Windows, [make the baselines in CI](https://frontguard.dev/docs/ci-cd/index#approve-a-change) instead. It usually runs Linux, where text looks a little different, so your own could fail there although nothing changed.
+
 `run` exits `0` when pages match, `1` on a regression or a new page without a baseline, and `2` on a tool error. `update-baselines` and `run --update-baselines` exit `2` and write nothing unless a person passes `--confirm-baselines`.
 
 ### 4. Look at what changed
@@ -335,7 +337,7 @@ Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, 
 | `frontguard doctor`                  | Diagnose environment readiness (Node, Playwright, browsers, config, git)                |
 | `frontguard guide [topic] [--json]`  | Print offline reference guides (`setup`, `diffing`, `mcp`, `playwright`, `ci`)          |
 | `frontguard update-baselines --confirm-baselines` | Accept current screenshots as new baselines. Exits 2 and writes nothing without the flag. |
-| `frontguard review --confirm-baselines` | Accept failing, new, and missing shots one at a time. `--from` copies a CI report byte for byte and exits 2 on a fingerprint mismatch. |
+| `frontguard review --confirm-baselines` | Accept failing, new, and missing shots one at a time. `--from` copies a CI report byte for byte and exits 2 when this machine has another system or browser than CI. |
 | `frontguard prune-baselines`         | List baselines your config no longer uses; add `--apply` to remove them                 |
 | `frontguard ignores`                 | Audit configured ignore rules and flag stale entries past `--older-than <days>`          |
 | `frontguard monitor`                 | Monitor live production URLs for visual regressions                                     |

@@ -391,7 +391,7 @@ export async function renderPages(
 
         logger.error(`${task.route.path} @ ${task.viewport}px in ${task.browser}: ${oneLineError(errMsg)}`);
 
-        results.push(failedCapture(task, errMsg));
+        results.push(failedCapture(task, `Render error: ${errMsg}`));
       }
     }
 
@@ -418,7 +418,7 @@ export function failedCaptures(
 // ---------------------------------------------------------------------------
 
 /** A capture without a picture. Later stages report the message. */
-function failedCapture(task: RenderTask, message: string): ScreenshotResult {
+function failedCapture(task: RenderTask, error: string): ScreenshotResult {
   return {
     route: task.route,
     viewport: task.viewport,
@@ -426,7 +426,7 @@ function failedCapture(task: RenderTask, message: string): ScreenshotResult {
     ...(task.mode ? { mode: task.mode, modeConfig: task.modeConfig } : {}),
     buffer: Buffer.alloc(0),
     domSnapshot: '',
-    consoleErrors: [`Render error: ${message}`],
+    consoleErrors: [error],
     timestamp: Date.now(),
     duration: 0,
   };

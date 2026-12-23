@@ -59,8 +59,7 @@ $ npx -p @frontguard/cli frontguard doctor`,
   pull_request:
     branches: [main]
 
-steps:
-  - run: git fetch origin frontguard-baselines:frontguard-baselines
+steps:${NPM_IS_BEHIND ? '\n  - run: git fetch origin frontguard-baselines:frontguard-baselines' : ''}
   - run: npm run dev &
   - run: npx -p @frontguard/cli frontguard run
   - uses: actions/upload-artifact@v4
