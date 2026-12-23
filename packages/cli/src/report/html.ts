@@ -38,6 +38,10 @@ export class HTMLReporter implements Reporter {
 
   constructor(private readonly delegate?: Reporter) {}
 
+  get needsResult(): boolean | undefined {
+    return this.delegate?.needsResult;
+  }
+
   onStageStart(stage: PipelineStage, detail?: string): void {
     this.delegate?.onStageStart(stage, detail);
   }

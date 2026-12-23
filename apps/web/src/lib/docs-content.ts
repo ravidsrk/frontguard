@@ -1026,7 +1026,9 @@ $ npx -p @frontguard/cli frontguard run`,
       `Keep the ${ic('frontguard-report')} folder as an artifact, also when the job fails. That is when you need it.`,
     )}${h2('Exit codes')}${exitCodes}${h2('For scripts')}${p(
       `${ic('--output json')} prints the result to standard output and messages to standard error, so you can save it to a file. The exit code stays the same.`,
-    )}${code('terminal', `$ npx -p @frontguard/cli frontguard run --output json &gt; result.json`)}${h2(
+    )}${code('terminal', `$ npx -p @frontguard/cli frontguard run --output json &gt; result.json`)}${p(
+      'If your app does not answer, the result lists every page as an error, with the reason. If your config has a mistake, there is only a message and exit code 2.',
+    )}${h2(
       'Laptop and CI differ',
     )}${p(
       'macOS, Windows and Linux draw text a little differently. If your CI reports changes that nobody can see, your baselines were made on another system. Make them in CI instead, with the update job.',
