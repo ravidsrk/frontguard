@@ -1,88 +1,84 @@
-/** Vendor columns, in matrix order (Frontguard is the highlighted column). */
-export const VENDORS = [
-  'Frontguard',
-  'Percy',
-  'Chromatic',
-  'BackstopJS',
-  'Lost Pixel',
-  'Argos',
-] as const
+/** The other tools as we found them on June 14, 2026. The sources are in docs/research.md. */
+export const CHECKED_ON = 'June 2026'
 
-export type MatrixCells = readonly [string, string, string, string, string, string]
+export const VENDORS = ['Frontguard', 'Percy', 'Chromatic', 'BackstopJS', 'Lost Pixel', 'Argos'] as const
 
 export interface MatrixRow {
   capability: string
-  cells: MatrixCells
-  emphasize?: boolean
+  /** One per vendor, in the order above. ✓ is yes, ◐ partly and ✕ no, and any words follow the mark. */
+  cells: readonly [string, string, string, string, string, string]
 }
 
-/** 15-row × 6-vendor matrix — exact floor from product-probe A10. */
-export const MATRIX: MatrixRow[] = [
-  { capability: 'Open source', emphasize: true, cells: ['✓ MIT', '✕', '◐', '✓', '◐', '✓ MIT'] },
-  { capability: 'CLI-first', cells: ['✓', '✕', '✕', '✓', '✓', '✓'] },
-  { capability: 'AI change classification', emphasize: true, cells: ['✓ optional', '◐', '✕', '✕', '✕', '✕'] },
-  { capability: 'AI fix verification', emphasize: true, cells: ['◐ experimental', '✕', '✕', '✕', '✕', '✕'] },
-  { capability: 'Multi-render consensus', cells: ['◐ configurable', '◐', '◐', '✕', '✕', '◐'] },
-  { capability: 'Cross-OS render normalisation', cells: ['◐ unvalidated', '✓', '✓', '✕', '✕', '✕'] },
-  { capability: 'Runs without a hosted service', cells: ['✓', '✕', '✕', '✓', '◐', '◐'] },
-  { capability: 'Storybook integration', cells: ['✓', '✓', '✓', '✕', '✓', '✓'] },
-  { capability: 'MCP server for in-IDE agents', cells: ['◐ pre-release', '✕', '◐', '✕', '✕', '✕'] },
-  { capability: 'PR comment with thumbnail triplet', cells: ['◐ source only', '✓', '✓', '✕', '◐', '✓'] },
-  { capability: 'Enterprise SSO/SAML', cells: ['✕', '✓', '✓', '✕', '✕', '✓'] },
-  { capability: 'Free tier', cells: ['Forever', '5k/mo', '5k/mo', 'Free', '✕', '5k/mo'] },
-  { capability: 'Hosted entry', cells: ['Waitlist', '$199/mo', '$179/mo', 'n/a', 'n/a', '$100/mo'] },
-  { capability: 'Snapshot overage', cells: ['n/a (CLI)', 'Quote', '$0.008', 'n/a', 'n/a', '$0.004'] },
-  { capability: 'Project status', cells: ['Active', 'Active', 'Active', 'Low activity', 'Sunset', 'Active'] },
+export const MATRIX_GROUPS: { name: string; rows: MatrixRow[] }[] = [
+  {
+    name: 'How it runs',
+    rows: [
+      { capability: 'Made for the command line', cells: ['✓', '✕', '✕', '✓', '✓', '✓'] },
+      { capability: 'Works without a hosted service', cells: ['✓', '✕', '✕', '✓', '◐', '◐'] },
+      { capability: 'Same pixels on every system', cells: ['◐ not tested yet', '✓', '✓', '✕', '✕', '✕'] },
+    ],
+  },
+  {
+    name: 'What it does',
+    rows: [
+      { capability: 'Checks Storybook', cells: ['✓', '✓', '✓', '✕', '✓', '✓'] },
+      { capability: 'Several pictures, to rule out flicker', cells: ['◐ off at first', '◐', '◐', '✕', '✕', '◐'] },
+      { capability: 'AI describes the change', cells: ['✓ optional', '◐', '✕', '✕', '✕', '✕'] },
+      { capability: 'AI suggests a fix and tries it', cells: ['◐ experimental', '✕', '✕', '✕', '✕', '✕'] },
+      { capability: 'MCP server for coding agents', cells: ['◐ pre-release', '✕', '◐', '✕', '✕', '✕'] },
+      { capability: 'Pictures in the pull request', cells: ['◐ not released', '✓', '✓', '✕', '◐', '✓'] },
+    ],
+  },
+  {
+    name: 'Price and terms',
+    rows: [
+      { capability: 'Open source', cells: ['✓ MIT', '✕', '◐', '✓', '◐', '✓ MIT'] },
+      { capability: 'Free screenshots', cells: ['No limit', '5,000/mo', '5,000/mo', 'No limit', '✕', '5,000/mo'] },
+      { capability: 'First paid plan', cells: ['Waitlist', '$199/mo', '$179/mo', 'None', 'None', '$100/mo'] },
+      { capability: 'Each extra screenshot', cells: ['Free', 'On request', '$0.008', 'Free', '—', '$0.004'] },
+      { capability: 'Single sign-on (SAML)', cells: ['✕', '✓', '✓', '✕', '✕', '✓'] },
+      { capability: 'Development', cells: ['Active', 'Active', 'Active', 'Low activity', 'Ended', 'Active'] },
+    ],
+  },
 ]
 
-export const ALTERNATIVES = [
-  { name: 'Percy', status: 'hosted review workflow', color: '#c8c0b6' },
-  { name: 'Chromatic', status: 'Storybook-centered', color: '#c8c0b6' },
-  { name: 'BackstopJS', status: 'low recent activity', color: '#e8862e' },
-  { name: 'Lost Pixel', status: 'sunset', color: '#e5484d' },
-] as const
+export const MATRIX = MATRIX_GROUPS.flatMap((group) => group.rows)
 
-export const VERSUS = [
+/** When to choose which. The same advice stands in the docs article each one links to. */
+export const TOOLS = [
   {
     name: 'Percy',
-    their:
-      'Polished hosted dashboard, broad framework SDKs, and mature review workflows backed by BrowserStack.',
-    ours:
-      'A local MIT-licensed CLI with git-native baselines and optional BYOK explanations. It does not offer Percy’s mature hosted review surface.',
-    cta: 'Read the comparison',
-    href: 'comparisons/frontguard-vs-percy',
+    about: 'A hosted review service by BrowserStack.',
+    chooseThem: 'You want many browsers without running them yourself, and a mature review tool for a larger team.',
+    chooseUs: 'Your pages must not leave your own machines, or you do not want to count screenshots.',
+    link: { label: 'Frontguard vs Percy', doc: 'comparisons/frontguard-vs-percy' },
   },
   {
     name: 'Chromatic',
-    their:
-      'Purpose-built for Storybook component testing, with TurboSnap and a tight Storybook publish flow.',
-    ours:
-      'Tests the real app at real URLs, not just isolated stories, and classifies regression vs. intentional so review queues stay short. Storybook capture is supported too.',
-    cta: 'Read the comparison',
-    href: 'comparisons/frontguard-vs-chromatic',
+    about: 'Hosted reviews, made around Storybook.',
+    chooseThem: 'Your design system lives in Storybook, and designers should comment on it in the browser.',
+    chooseUs: 'You mostly care about the pages of your app, or want to check your Storybook without uploading it.',
+    link: { label: 'Frontguard vs Chromatic', doc: 'comparisons/frontguard-vs-chromatic' },
+  },
+  {
+    name: 'Argos',
+    about: 'Open source, with a hosted review service.',
+    chooseThem: 'Your team wants to review and approve together, in a web app that somebody else runs.',
+    chooseUs: 'You want no account and no uploads, or a coding agent that reads the results on your machine.',
+    link: { label: 'Frontguard vs Argos', doc: 'comparisons/frontguard-vs-argos' },
   },
   {
     name: 'BackstopJS',
-    their: 'A free, self-hosted classic: simple, scriptable, no vendor at all.',
-    ours:
-      'Adds route discovery, configurable multi-render consensus, and optional AI analysis while retaining a local workflow.',
-    cta: 'Migration guide',
-    href: 'guides/migrate-from-backstopjs',
+    about: 'An open source classic, with little recent activity.',
+    chooseThem: 'You already have it running, and you like that it is simple and easy to script.',
+    chooseUs: 'You want pages found for you, the changed element named, and settings for pages that never hold still.',
+    link: { label: 'Move from BackstopJS', doc: 'guides/migrate-from-backstopjs' },
   },
   {
-    name: 'Lost Pixel / Argos',
-    their:
-      'Modern, developer-friendly OSS-leaning tools with good CI ergonomics and Playwright trace support.',
-    ours:
-      'A local CLI workflow with git-native baselines and optional model-assisted analysis; hosted Frontguard remains pre-release.',
-    cta: 'Read the comparison',
-    href: 'comparisons/frontguard-vs-argos',
+    name: 'Lost Pixel',
+    about: 'It ended in 2026, when its team joined Figma.',
+    chooseThem: 'Its code is still there to read and run, but nobody works on it any more.',
+    chooseUs: 'You need a replacement that checks both pages and a Storybook.',
+    link: { label: 'Move from Lost Pixel', doc: 'guides/migrate-from-lost-pixel' },
   },
-] as const
-
-export const MIGRATIONS = [
-  { name: 'BackstopJS', href: 'guides/migrate-from-backstopjs' },
-  { name: 'Lost Pixel', href: 'guides/migrate-from-lost-pixel' },
-  { name: 'Percy', href: 'comparisons/frontguard-vs-percy' },
-  { name: 'Chromatic', href: 'comparisons/frontguard-vs-chromatic' },
 ] as const

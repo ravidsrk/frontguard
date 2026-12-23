@@ -1,39 +1,30 @@
-import { useEffect, useRef, useState } from 'react'
-import { createFileRoute, Link, notFound, type NotFoundRouteProps } from '@tanstack/react-router'
+import { useState, type MouseEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { createFileRoute, Link, notFound, useRouter, type NotFoundRouteProps } from '@tanstack/react-router'
+import { CopyButton } from '../../components/CopyButton'
+import { OnThisPage } from '../../components/docs/OnThisPage'
+import { copyableCode } from '../../lib/code'
 import { articles, FIRST_DOC_SLUG, type Article } from '../../lib/docs-content'
 import { buildSeoHead, canonicalUrl } from '../../lib/seo'
 import {
   FRONTGUARD_ORGANIZATION_REF,
   FRONTGUARD_WEBSITE_REF,
   breadcrumbListJsonLd,
-  docsArticleDescription,
   jsonLdScript,
 } from '../../lib/schema-org'
-import { s } from '../../lib/style'
-import { copyText } from '../../lib/clipboard'
+import { REPO_URL } from '../../lib/site'
 
 const docArticlePath = (slug: string) => `/docs/${slug}`
-const docArticleTitle = (article: Article) => `${article.label} — Frontguard Docs`
-
-const QUICK_TRACKS: { label: string; slug: string }[] = [
-  { label: 'Quick Start', slug: 'quick-start' },
-  { label: 'CLI Commands', slug: 'cli/commands' },
-  { label: 'Configuration', slug: 'cli/configuration' },
-  { label: 'Playwright API', slug: 'playwright/api' },
-  { label: 'MCP Server', slug: 'integrations/mcp' },
-  { label: 'GitHub Actions', slug: 'guides/github-actions' },
-]
 
 function docArticleJsonLd(article: Article) {
-  const path = docArticlePath(article.id)
-  const canonical = canonicalUrl(path)
+  const canonical = canonicalUrl(docArticlePath(article.id))
   return {
     '@context': 'https://schema.org',
     '@type': 'TechArticle',
     '@id': `${canonical}#techarticle`,
     name: article.label,
     headline: article.label,
-    description: docsArticleDescription(article),
+    description: article.summary,
     articleSection: article.section,
     keywords: article.toc.join(', '),
     url: canonical,
@@ -73,8 +64,8 @@ export const Route = createFileRoute('/docs/$')({
       })
     }
     return buildSeoHead({
-      title: docArticleTitle(article),
-      description: docsArticleDescription(article),
+      title: `${article.label} — Frontguard Docs`,
+      description: article.summary,
       path: docArticlePath(article.id),
       ogType: 'article',
       scripts: [
@@ -87,206 +78,119 @@ export const Route = createFileRoute('/docs/$')({
   component: DocArticle,
 })
 
-const MONO = "'JetBrains Mono', monospace"
+/** Articles that share a word with an address that does not exist. */
+function similarArticles(slug: string): Article[] {
+  const words = slug.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length > 2)
+  return articles.filter(({ id, label }) => {
+    const name = `${id} ${label}`.toLowerCase()
+    return words.some((word) => name.includes(word))
+  })
+}
 
 function DocNotFound({ data }: NotFoundRouteProps) {
   const slug =
     typeof data === 'object' && data !== null && 'slug' in data && typeof data.slug === 'string'
       ? data.slug
       : ''
+  const similar = similarArticles(slug).slice(0, 5)
+
   return (
-    <div style={s('padding: 40px 0;')}>
-      <h1 style={s('font-size: 32px; font-weight: 700; color: #f5f1ea; margin: 0 0 12px;')}>Page not found</h1>
-      <p style={s('font-size: 15px; color: #c8c0b6; margin: 0 0 20px;')}>No docs article matches “{slug}”.</p>
-      <Link
-        to="/docs/$"
-        params={{ _splat: FIRST_DOC_SLUG }}
-        className="fg-btn-primary"
-        style={s(`display: inline-block; background: #e8862e; color: #0d0c0b; font-family: ${MONO}; font-weight: 700; font-size: 13px; padding: 12px 18px; text-decoration: none;`)}
-      >
-        ← Back to Getting Started
+    <main id="main-content" className="fg-doc">
+      <h1>Page not found</h1>
+      <p className="fg-lead">No docs article matches “{slug}”.</p>
+      {similar.length > 0 && (
+        <>
+          <h2>Did you mean one of these?</h2>
+          <ul>
+            {similar.map((article) => (
+              <li key={article.id}>
+                <Link to="/docs/$" params={{ _splat: article.id }}>
+                  {article.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <Link to="/docs/$" params={{ _splat: FIRST_DOC_SLUG }} className="fg-btn">
+        Go to the overview
       </Link>
-    </div>
+    </main>
   )
+}
+
+/** Links in the article's HTML are plain. This follows them without loading the page again. */
+function useArticleLinks() {
+  const router = useRouter()
+  return (event: MouseEvent) => {
+    const href = (event.target as Element).closest('a')?.getAttribute('href') ?? ''
+    const opensElsewhere = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+    if (opensElsewhere || !/^\/(docs|comparisons)\b/.test(href)) return
+    event.preventDefault()
+    void router.navigate({ href })
+  }
+}
+
+/** The text of an article as you see it, without the labels of its copy buttons. */
+function readArticle(article: HTMLElement | null): string {
+  if (!article) return ''
+  const buttons = article.querySelectorAll('button')
+  for (const button of buttons) button.hidden = true
+  const text = article.innerText ?? article.textContent
+  for (const button of buttons) button.hidden = false
+  return text
 }
 
 function DocArticle() {
   const { idx } = Route.useLoaderData()
-  const cur = articles[idx]
-  const prev = articles[idx - 1]
-  const next = articles[idx + 1]
-  const articleRef = useRef<HTMLDivElement>(null)
-  const [copiedSlug, setCopiedSlug] = useState<string | null>(null)
-  const [copyErrorSlug, setCopyErrorSlug] = useState<string | null>(null)
-  const pageCopyAttempt = useRef({ value: 0 })
-  const pageCopyTimer = useRef<number | undefined>(undefined)
-  const activeId = cur.id
-  const copiedPage = copiedSlug === activeId
-  const copyFailed = copyErrorSlug === activeId
-
-  useEffect(() => () => {
-    window.clearTimeout(pageCopyTimer.current)
-  }, [])
-
-  useEffect(() => {
-    const root = articleRef.current
-    if (!root || !activeId) return
-    const timers: number[] = []
-    const createdButtons: HTMLButtonElement[] = []
-    const pageAttempt = pageCopyAttempt.current
-    let disposed = false
-
-    const pres = root.querySelectorAll('pre')
-    pres.forEach((pre) => {
-      const header = pre.previousElementSibling as HTMLElement | null
-      const target = header ?? pre.parentElement
-      if (!target || target.querySelector('.fg-code-copy-btn')) return
-
-      if (header) {
-        header.style.display = 'flex'
-        header.style.alignItems = 'center'
-        header.style.justifyContent = 'space-between'
-        header.style.gap = '12px'
-      }
-
-      const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = 'fg-code-copy-btn fg-btn-ghost'
-      btn.setAttribute('aria-label', 'Copy code snippet')
-      btn.setAttribute('aria-live', 'polite')
-      btn.textContent = 'Copy'
-      btn.style.cssText =
-        "font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #c8c0b6; background: #1f1c19; border: 1px solid #322d28; padding: 4px 10px; cursor: pointer;"
-
-      let attempt = 0
-      let feedbackTimer: number | undefined
-      btn.addEventListener('click', async () => {
-        const request = ++attempt
-        window.clearTimeout(feedbackTimer)
-        btn.textContent = 'Copy'
-        const text = pre.textContent ?? ''
-        const copied = await copyText(text)
-        if (disposed || request !== attempt) return
-        btn.textContent = copied ? 'Copied ✓' : 'Copy failed'
-        feedbackTimer = window.setTimeout(() => {
-          btn.textContent = 'Copy'
-        }, 1800)
-        timers.push(feedbackTimer)
-      })
-
-      target.appendChild(btn)
-      createdButtons.push(btn)
-    })
-
-    return () => {
-      disposed = true
-      pageAttempt.value++
-      timers.forEach((t) => window.clearTimeout(t))
-      createdButtons.forEach((b) => b.remove())
-    }
-  }, [activeId])
-
-  const handleCopyArticle = async () => {
-    const request = ++pageCopyAttempt.current.value
-    const targetSlug = cur.id
-    window.clearTimeout(pageCopyTimer.current)
-    setCopiedSlug(null)
-    setCopyErrorSlug(null)
-    const text = articleRef.current?.innerText ?? articleRef.current?.textContent ?? ''
-    const copied = await copyText(text)
-    if (request !== pageCopyAttempt.current.value) return
-    if (!copied) {
-      setCopyErrorSlug(targetSlug)
-      return
-    }
-    setCopiedSlug(targetSlug)
-    pageCopyTimer.current = window.setTimeout(() => setCopiedSlug((prevSlug) => (prevSlug === targetSlug ? null : prevSlug)), 1800)
-  }
-
+  const article = articles[idx]
   return (
-    <>
-      <div
-        style={s(
-          'display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 16px; margin-bottom: 20px; border-bottom: 1px solid #211e1b;',
-        )}
-      >
-        <span
-          style={s(
-            `font-family: ${MONO}; font-size: 12px; color: #a89f94; letter-spacing: 0.06em; text-transform: uppercase; margin-right: 6px;`,
-          )}
-        >
-          JUMP TO:
-        </span>
-        {QUICK_TRACKS.map((track) => {
-          const isCurrent = cur.id === track.slug
-          return (
-            <Link
-              key={track.slug}
-              to="/docs/$"
-              params={{ _splat: track.slug }}
-              style={s(
-                `font-family: ${MONO}; font-size: 12px; padding: 4px 10px; border-radius: 4px; text-decoration: none; border: 1px solid ${isCurrent ? '#e8862e' : '#2a2622'}; background: ${isCurrent ? '#1a130b' : '#131210'}; color: ${isCurrent ? '#e8862e' : '#c8c0b6'};`,
-              )}
-            >
-              {track.label}
-            </Link>
-          )
-        })}
-      </div>
-
-      <div
-        style={s(
-          'display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px;',
-        )}
-      >
-        <div style={s(`font-family: ${MONO}; font-size: 12px; color: #a89f94;`)}>
-          <span style={s('color: #e8862e;')}>{cur.section}</span> / {cur.label}
-          <span style={s('color: #a89f94; margin-left: 10px;')}>
-            ({idx + 1} of {articles.length})
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={handleCopyArticle}
-          aria-label="Copy article content"
-          aria-live="polite"
-          style={s(
-            `font-family: ${MONO}; font-size: 12px; color: ${copiedPage ? '#4fb477' : '#c8c0b6'}; background: #141210; border: 1px solid ${copiedPage ? '#255c3b' : '#2a2622'}; border-radius: 4px; padding: 4px 10px; cursor: pointer;`,
-          )}
-        >
-          {copiedPage ? 'Copied page ✓' : copyFailed ? 'Copy failed — retry' : 'Copy article'}
-        </button>
-      </div>
-
-      <div ref={articleRef}>
-        <article key={cur.id} dangerouslySetInnerHTML={{ __html: cur.html }} />
-      </div>
-
-      <div className="fg-docs-pagination" style={s('display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding-top: 28px; margin-top: 32px; border-top: 1px solid #211e1b;')}>
-        {prev ? (
-          <Link to="/docs/$" params={{ _splat: prev.id }} className="fg-link" style={s('border: 1px solid #2a2622; border-radius: 6px; background: #121110; padding: 18px 20px; text-decoration: none;')}>
-            <div style={s(`font-family: ${MONO}; font-size: 12px; color: #a89f94; margin-bottom: 6px;`)}>← PREVIOUS</div>
-            <div className="fg-link-title" style={s('font-size: 15px; color: #d8d0c5;')}>{prev.label}</div>
-          </Link>
-        ) : (
-          <span style={s('border: 1px dashed #2a2622; border-radius: 6px; background: #100f0e; padding: 18px 20px;')}>
-            <div style={s(`font-family: ${MONO}; font-size: 12px; color: #a89f94; margin-bottom: 6px;`)}>← PREVIOUS</div>
-            <div style={s('font-size: 15px; color: #b8b0a6;')}>Overview</div>
-          </span>
-        )}
-        {next ? (
-          <Link to="/docs/$" params={{ _splat: next.id }} className="fg-link" style={s('border: 1px solid #2a2622; border-radius: 6px; background: #121110; padding: 18px 20px; text-decoration: none; text-align: right;')}>
-            <div style={s(`font-family: ${MONO}; font-size: 12px; color: #a89f94; margin-bottom: 6px;`)}>NEXT →</div>
-            <div className="fg-link-title" style={s('font-size: 15px; color: #d8d0c5;')}>{next.label}</div>
-          </Link>
-        ) : (
-          <span style={s('border: 1px dashed #2a2622; border-radius: 6px; background: #100f0e; padding: 18px 20px; text-align: right;')}>
-            <div style={s(`font-family: ${MONO}; font-size: 12px; color: #a89f94; margin-bottom: 6px;`)}>NEXT →</div>
-            <div style={s('font-size: 15px; color: #b8b0a6;')}>You&apos;re all caught up</div>
-          </span>
-        )}
-      </div>
-    </>
+    <ArticlePage key={article.id} article={article} previous={articles[idx - 1]} next={articles[idx + 1]} />
   )
 }
 
+function ArticlePage({ article, previous, next }: { article: Article; previous?: Article; next?: Article }) {
+  const [body, setBody] = useState<HTMLElement | null>(null)
+  const snippets = body ? [...body.querySelectorAll('.fg-code:not(.fg-term)')] : []
+  const followLink = useArticleLinks()
+
+  return (
+    <>
+      <main id="main-content" className="fg-doc">
+        <div className="fg-doc-top">
+          <span>{article.section}</span>
+          <CopyButton text={() => readArticle(body)} label="Copy article content">
+            Copy article
+          </CopyButton>
+        </div>
+        <article ref={setBody} onClick={followLink} dangerouslySetInnerHTML={{ __html: article.html }} />
+        {snippets.map((snippet, i) =>
+          createPortal(
+            <CopyButton
+              text={() => copyableCode(snippet.querySelector('pre')?.textContent ?? '')}
+              label="Copy code snippet"
+            />,
+            snippet.querySelector('.fg-code-head')!,
+            String(i),
+          ),
+        )}
+        <a className="fg-doc-edit" href={`${REPO_URL}/edit/main/apps/web/src/lib/docs-content.ts`}>
+          Edit this page on GitHub
+        </a>
+        <nav className="fg-doc-pager" aria-label="Previous and next article">
+          {previous && (
+            <Link to="/docs/$" params={{ _splat: previous.id }}>
+              <span>Previous</span> {previous.label}
+            </Link>
+          )}
+          {next && (
+            <Link to="/docs/$" params={{ _splat: next.id }} className="fg-doc-next">
+              <span>Next</span> {next.label}
+            </Link>
+          )}
+        </nav>
+      </main>
+      <OnThisPage headings={article.toc} />
+    </>
+  )
+}

@@ -7,29 +7,22 @@ import {
   DOC_SLUGS,
   FIRST_DOC_SLUG,
   navGroups,
+  plainText,
 } from "../lib/docs-content";
+import { searchDocs } from "../lib/docs-search";
+import { renderAt } from "./render-at";
 
 const EXPECTED_NAV_LABELS = [
-  "GETTING STARTED",
-  "REFERENCE",
-  "CI/CD",
-  "GUIDES — FEATURES",
-  "GUIDES — EXTENDING",
-  "GUIDES — MIGRATION",
-  "INTEGRATIONS",
-  "COMPARISONS",
-  "DEPLOYMENT & SANDBOXING",
-  "TRUST",
+  "Start here",
+  "Command line",
+  "Playwright",
+  "CI",
+  "Features",
+  "Plugins",
+  "Coming from another tool",
+  "Not ready yet",
+  "About",
 ];
-
-async function renderAt(path: string) {
-  const router = getRouter();
-  await act(async () => {
-    await router.navigate({ to: path as "/" });
-  });
-  const view = render(<RouterProvider router={router} />);
-  return { ...view, router };
-}
 
 async function renderArticle(slug: string) {
   const router = getRouter();
@@ -61,6 +54,9 @@ function article(id: string) {
   return value!;
 }
 
+/** What a reader sees. In the HTML, code has spans for its colors and to keep flags in one piece. */
+const textOf = (id: string) => plainText(article(id).html);
+
 describe("docs content store", () => {
   it("has all 37 articles with unique ids", () => {
     expect(articles).toHaveLength(37);
@@ -83,20 +79,9 @@ describe("docs content store", () => {
     }
   });
 
-  it("has no broken internal doc links", () => {
-    const slugs = new Set(DOC_SLUGS);
-    const linkRe = /href="(\/docs\/[^"#?]+)(?:#[^"]*)?"/g;
-    for (const value of articles) {
-      let match: RegExpExecArray | null;
-      while ((match = linkRe.exec(value.html)) !== null) {
-        expect(slugs.has(match[1].replace(/^\/docs\//, "")), match[1]).toBe(true);
-      }
-    }
-  });
-
   it("documents explicit CLI baseline acceptance", () => {
-    const quickStart = article("quick-start").html;
-    expect(quickStart).toContain("frontguard update-baselines");
+    const quickStart = textOf("quick-start");
+    expect(quickStart).toContain("frontguard update-baselines --confirm-baselines");
     expect(quickStart).toContain("git push origin frontguard-baselines");
     expect(quickStart).toContain("app terminal - leave running");
     expect(quickStart).toContain("generated config baseUrl");
@@ -105,15 +90,15 @@ describe("docs content store", () => {
       quickStart.indexOf("frontguard run"),
     );
 
-    const allHtml = articles.map((value) => value.html).join("\n");
-    expect(allHtml).not.toContain("saved automatically");
-    expect(allHtml).not.toMatch(/first run captures baselines/i);
-    expect(allHtml).not.toMatch(/baselines in one run/i);
-    expect(allHtml).not.toMatch(/frontguard baseline(?:\s|<)/);
+    const allText = articles.map((value) => plainText(value.html)).join("\n");
+    expect(allText).not.toContain("saved automatically");
+    expect(allText).not.toMatch(/first run captures baselines/i);
+    expect(allText).not.toMatch(/baselines in one run/i);
+    expect(allText).not.toMatch(/frontguard baseline\s/);
   });
 
   it("distinguishes Playwright-package baselines from the CLI contract", () => {
-    const playwright = article("playwright/index").html;
+    const playwright = textOf("playwright/index");
     expect(playwright).toContain("visualTest creates a missing baseline");
     expect(playwright).toContain("isNewBaseline: true");
     expect(playwright).toContain("FRONTGUARD_UPDATE=1");
@@ -121,7 +106,7 @@ describe("docs content store", () => {
   });
 
   it("documents threshold units and error-first exit codes", () => {
-    const commands = article("cli/commands").html;
+    const commands = textOf("cli/commands");
     expect(commands).toContain("Changed-pixel ratio (0-1; 0.01 = 1%)");
     expect(commands).toContain("0.05 = 5%");
     expect(commands).toContain("errors take precedence over regressions");
@@ -130,15 +115,15 @@ describe("docs content store", () => {
   });
 
   it("separates the generated workflow from the pre-release composite Action", () => {
-    const generated = article("guides/github-actions").html;
+    const generated = textOf("guides/github-actions");
     expect(generated).toContain("comparison-only");
     expect(generated).toContain("contents: read");
     expect(generated).toContain("separate explicit workflow");
     expect(generated).toContain("frontguard-baselines");
     expect(generated).toContain("fetch-depth: 1");
 
-    const action = article("ci-cd/github-actions").html;
-    expect(action).toContain("PRE-RELEASE ACTION");
+    const action = textOf("ci-cd/github-actions");
+    expect(action).toContain("Pre-release Action");
     expect(action).not.toContain("uses: ravidsrk/frontguard@v0");
     expect(action).toContain("external consumer smoke");
     expect(action).toContain("repo-root action.yml");
@@ -178,8 +163,8 @@ describe("docs content store", () => {
       "not a verified standalone CI gate",
     );
     expect(article("sandbox").html).toContain("not correctness guarantees");
-    const renderer = article("cross-os-rendering").html;
-    expect(renderer).toContain("NOT VALIDATED");
+    const renderer = textOf("cross-os-rendering");
+    expect(renderer).toContain("Not validated");
     expect(renderer).toContain("repository-source-only");
     expect(renderer).toContain("npm pack ./packages/cli");
     expect(renderer).toContain("frontguard-cli.tgz");
@@ -188,11 +173,19 @@ describe("docs content store", () => {
   });
 
   it("publishes only the measured validation result", () => {
-    const results = article("results").html;
-    expect(results).toContain("39 / 43");
-    expect(results).toContain("2 / 5");
-    expect(results).toContain("AI analysis: disabled");
-    expect(results).toContain("one macOS host");
+    const table = new DOMParser()
+      .parseFromString(article("results").html, "text/html")
+      .querySelector("table");
+    const rows = [...(table?.rows ?? [])].map((row) => [...row.cells].map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ["June 20, 2026", "Result"],
+      ["Apps that started", "2 / 5"],
+      ["Page rechecks that finished", "39 / 43"],
+      ["False alarms among those", "0"],
+      ["Machine", "one macOS host"],
+      ["AI review", "off"],
+      ["Version", "0.2.0"],
+    ]);
   });
 
   it("keeps unsupported launch claims out of all article bodies", () => {
@@ -205,12 +198,64 @@ describe("docs content store", () => {
   });
 });
 
+describe("docs search", () => {
+  it("puts an article with that name first", () => {
+    expect(searchDocs("quick start")[0].article.id).toBe("quick-start");
+    expect(searchDocs("SLACK")[0].article.id).toBe("integrations/slack");
+  });
+
+  it("names the sections that match, and those exist", () => {
+    const [hit] = searchDocs("merge queue");
+    expect(hit.article.id).toBe("guides/github-actions");
+    expect(hit.sections[0]).toMatchObject({ id: "merge-queue" });
+    for (const { article: found, sections } of searchDocs("baseline")) {
+      for (const { id } of sections) expect(found.html, found.id).toContain(`<h2 id="${id}">`);
+    }
+  });
+
+  it("wants every word, and finds nothing for words the docs do not use", () => {
+    for (const { article: found } of searchDocs("dark baseline")) {
+      expect(textOf(found.id).toLowerCase()).toMatch(/dark/);
+      expect(textOf(found.id).toLowerCase()).toMatch(/baseline/);
+    }
+    expect(searchDocs("baseline xylophone")).toEqual([]);
+    expect(searchDocs("   ")).toEqual([]);
+  });
+});
+
 describe("docs routes", () => {
-  it("uses a responsive navigation layout without a fake search control", async () => {
-    const { container } = await renderArticle(FIRST_DOC_SLUG);
-    expect(screen.queryByText("Search docs")).not.toBeInTheDocument();
-    expect(container.querySelector(".fg-docs-grid")).toBeInTheDocument();
-    expect(container.querySelector(".fg-docs-mobile-nav")).toBeInTheDocument();
+  it("searches as you type, and Enter opens the first result", async () => {
+    const { router } = await renderArticle(FIRST_DOC_SLUG);
+    const search = screen.getByRole("searchbox", { name: "Search the docs", hidden: true });
+
+    fireEvent.change(search, { target: { value: "xylophone" } });
+    expect(screen.getByRole("status", { hidden: true })).toHaveTextContent("Nothing found");
+
+    fireEvent.change(search, { target: { value: "accessibility" } });
+    expect(screen.getByRole("status", { hidden: true })).toHaveTextContent(
+      `${searchDocs("accessibility").length} articles`,
+    );
+    expect(screen.queryByRole("heading", { name: "Start here", hidden: true })).not.toBeInTheDocument();
+    await act(async () => { fireEvent.submit(search.closest("form")!); });
+    expect(router.state.location.pathname).toBe("/docs/guides/accessibility");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show all", hidden: true }));
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("heading", { name: "Start here", hidden: true })).toBeInTheDocument();
+  });
+
+  it("opens both lists from buttons on a screen without room for them", async () => {
+    await renderArticle(FIRST_DOC_SLUG);
+    for (const [button, title] of [["All 37 articles", "All articles"], ["On this page", "On this page"]]) {
+      const target = screen.getByRole("button", { name: button }).getAttribute("popovertarget");
+      const drawer = document.getElementById(target ?? "");
+      expect(drawer).toHaveAttribute("popover", "auto");
+      expect(drawer).toHaveAttribute("aria-label", title);
+      expect(within(drawer!).getByRole("button", { name: "Close", hidden: true })).toHaveAttribute(
+        "popovertarget",
+        target,
+      );
+    }
   });
 
   it("redirects /docs to the first article", async () => {
@@ -276,39 +321,49 @@ describe("docs routes", () => {
     await renderAt("/docs/this-slug-does-not-exist");
     expect(screen.getByRole("heading", { name: /page not found/i })).toBeInTheDocument();
     expect(screen.getByText(/no docs article matches/i)).toBeInTheDocument();
-    expect(screen.queryByText("ON THIS PAGE")).not.toBeInTheDocument();
+    expect(screen.queryByText("On this page")).not.toBeInTheDocument();
   });
 
-  it("disables prev at the first article and next at the last", async () => {
-    const first = articles[0];
-    const last = articles[articles.length - 1];
+  it("suggests articles when an address is nearly right", async () => {
+    await renderAt("/docs/migrate-from-backstop");
+    const main = within(screen.getByRole("main"));
+    expect(main.getByRole("heading", { name: "Did you mean one of these?" })).toBeInTheDocument();
+    expect(main.getByRole("link", { name: article("guides/migrate-from-backstopjs").label })).toHaveAttribute(
+      "href",
+      "/docs/guides/migrate-from-backstopjs",
+    );
+  });
 
-    const { container: firstView } = await renderAt(`/docs/${first.id}`);
-    expect(within(firstView).getByText("Overview")).toBeInTheDocument();
-    expect(within(firstView).getByText("NEXT →")).toBeInTheDocument();
-    expect(
-      within(firstView).getByText(articles[1].label, { selector: ".fg-link-title" }),
-    ).toBeInTheDocument();
+  it("goes back and forth in the order of the sidebar", async () => {
+    const pager = () =>
+      within(screen.getByRole("navigation", { name: "Previous and next article" }))
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]);
+    const previous = (index: number) => [`Previous ${articles[index].label}`, `/docs/${articles[index].id}`];
+    const next = (index: number) => [`Next ${articles[index].label}`, `/docs/${articles[index].id}`];
 
+    await renderAt(`/docs/${articles[0].id}`);
+    expect(pager()).toEqual([next(1)]);
     cleanup();
-    const { container: lastView } = await renderAt(`/docs/${last.id}`);
-    expect(within(lastView).getByText(/all caught up/i)).toBeInTheDocument();
-    expect(
-      within(lastView).getByText(articles[articles.length - 2].label, {
-        selector: ".fg-link-title",
-      }),
-    ).toBeInTheDocument();
+    await renderAt(`/docs/${articles[5].id}`);
+    expect(pager()).toEqual([previous(4), next(6)]);
+    cleanup();
+    await renderAt(`/docs/${articles[36].id}`);
+    expect(pager()).toEqual([previous(35)]);
   });
 
-  it("renders sidebar nav groups from the corrected structure", async () => {
+  it("lists every article in the sidebar, under its section, and marks the open one", async () => {
     await renderAt(`/docs/${FIRST_DOC_SLUG}`);
-    for (const label of ["GETTING STARTED", "REFERENCE", "CI/CD", "COMPARISONS", "TRUST"]) {
-      expect(screen.getByText(label)).toBeInTheDocument();
-    }
-    expect(screen.getByText("ON THIS PAGE")).toBeInTheDocument();
+    const sidebar = document.getElementById("docs-nav")!;
+    const sections = [...sidebar.querySelectorAll("section")].map((section) => ({
+      label: section.querySelector("h3")?.textContent,
+      ids: [...section.querySelectorAll("a")].map((link) => link.getAttribute("href")?.replace("/docs/", "")),
+    }));
+    expect(sections).toEqual(navGroups);
+    expect(sidebar.querySelector("[aria-current]")).toHaveAttribute("href", `/docs/${FIRST_DOC_SLUG}`);
   });
 
-  it("supports sidebar filtering, mobile 37-article picker, interactive TOC links, and code copy buttons", async () => {
+  it("has a skip link, links to its own headings, and a copy button for code", async () => {
     const { container } = await renderAt(`/docs/cli/commands`);
     expect(screen.getByRole("link", { name: "Skip to main content" })).toHaveAttribute(
       "href",
@@ -316,17 +371,15 @@ describe("docs routes", () => {
     );
     expect(container.querySelector("main#main-content")).toBeInTheDocument();
     expect(container.querySelector("footer.fg-footer")).toBeInTheDocument();
-    expect(screen.getByText(/All 37 articles/i)).toBeInTheDocument();
 
-    const tocLink = container.querySelector('a.fg-toc[href="#threshold-units"]');
-    expect(tocLink).toBeInTheDocument();
-    expect(container.querySelector("h2#threshold-units")).toBeInTheDocument();
+    const headings = [...container.querySelectorAll("article h2")].map((heading) => `#${heading.id}`);
+    const toc = [...document.querySelectorAll("#docs-toc a")].map((link) => link.getAttribute("href"));
+    expect(toc).toEqual(headings);
+    expect(toc).toContain("#threshold-units");
 
-    const copyBtns = screen.getAllByRole("button", { name: "Copy code snippet" });
-    expect(copyBtns.length).toBeGreaterThan(0);
-
-    const filterInput = screen.getByRole("searchbox", { name: "Filter articles" });
-    expect(filterInput).toHaveAttribute("placeholder", "Filter articles...");
+    const snippets = container.querySelectorAll("article .fg-code:not(.fg-term)");
+    expect(snippets.length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Copy code snippet" })).toHaveLength(snippets.length);
   });
 });
 

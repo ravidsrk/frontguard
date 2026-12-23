@@ -5,8 +5,9 @@
  *   node apps/web/scripts/check-doc-links.mjs
  *
  * Assertions:
- *   1. Every href="/docs/<slug>" and TanStack `_splat: '<slug>'` in apps/web/src
- *      resolves to a real article id in docs-content.ts.
+ *   1. Every "/docs/<slug>" address, TanStack `_splat: '<slug>'` and `doc: '<slug>'` in
+ *      apps/web/src resolves to a real article id in docs-content.ts. The anchors are
+ *      checked in src/test/docs.test.tsx, where the articles are rendered.
  *   2. Every https://frontguard.dev/docs/<slug> link in public/llms*.txt,
  *      public/agents.md, apps/demo/README.md, and skills/frontguard/** resolves
  *      to a real article id.
@@ -33,8 +34,8 @@ const DEAD_MARKETPLACE_URLS = [
   'frontguard/frontguard-action',
 ];
 const ID_RE = /(?:\{\s*id:\s*["']([^"']+)["']|makeArticle\(\s*["']([^"']+)["'])/g;
-const LINK_RE = /href="(\/docs\/[^"#?]+)"/g;
-const SPLAT_RE = /_splat\s*:\s*["']([^"']+)["']/g;
+const LINK_RE = /["'`]\/docs\/([a-z0-9][^"'`#?$]*)[^"'`]*["'`]/g;
+const SPLAT_RE = /\b(?:_splat|doc)\s*:\s*["']([^"']+)["']/g;
 const DOCS_URL_CALL_RE = /docsUrl\(\s*["']([^"']+)["']\s*\)/g;
 const EXTERNAL_DOC_URL_RE = /https:\/\/frontguard\.dev\/docs\/([a-z0-9/_-]+)/g;
 const TODO_MARKER_RE = /\bTODO:|fg-todo-note/;
@@ -132,14 +133,7 @@ if (slugs.size !== 37) {
   violations.push(`docs article inventory has ${slugs.size} entries; expected 37`);
 }
 
-while ((m = LINK_RE.exec(docsContent)) !== null) {
-  const href = m[1].replace(/^\/docs\//, '');
-  if (!slugs.has(href)) {
-    violations.push(`broken internal link → /docs/${href} (no article with id "${href}")`);
-  }
-}
-
-// Validate all _splat targets, /docs/ hrefs, docsUrl() calls, and TODO markers in rendered web source.
+// Validate all /docs/ addresses, _splat and doc targets, docsUrl() calls, and TODO markers in rendered web source.
 const webSrcFiles = walkFiles(
   join(WEB_ROOT, 'src'),
   (file) => /\.(tsx?|css)$/.test(file) && !file.includes('/src/test/') && !file.endsWith('routeTree.gen.ts'),
@@ -155,7 +149,7 @@ for (const file of webSrcFiles) {
     for (const match of line.matchAll(SPLAT_RE)) {
       const slug = match[1];
       if (!slugs.has(slug)) {
-        violations.push(`${loc}  broken _splat docs target → "${slug}" (no article with id "${slug}")`);
+        violations.push(`${loc}  broken docs target → "${slug}" (no article with id "${slug}")`);
       }
     }
     for (const match of line.matchAll(DOCS_URL_CALL_RE)) {
@@ -164,12 +158,10 @@ for (const file of webSrcFiles) {
         violations.push(`${loc}  broken docsUrl() target → "${slug}" (no article with id "${slug}")`);
       }
     }
-    if (file !== SCAN_TARGETS[0].path) {
-      for (const match of line.matchAll(LINK_RE)) {
-        const slug = match[1].replace(/^\/docs\//, '');
-        if (!slugs.has(slug)) {
-          violations.push(`${loc}  broken internal link → /docs/${slug} (no article with id "${slug}")`);
-        }
+    for (const match of line.matchAll(LINK_RE)) {
+      const slug = match[1];
+      if (!slugs.has(slug)) {
+        violations.push(`${loc}  broken internal link → /docs/${slug} (no article with id "${slug}")`);
       }
     }
     if (
@@ -206,19 +198,6 @@ for (const file of externalDocTargets) {
 
 for (const target of SCAN_TARGETS) {
   scanText(readFileSync(target.path, 'utf8'), target.label, target.lines);
-}
-
-const deployment = docsContent.match(
-  /label:\s*["']DEPLOYMENT & SANDBOXING["'][\s\S]*?ids:\s*\[([^\]]+)\]/,
-);
-if (deployment) {
-  for (const id of ['self-host', 'sandbox', 'cross-os-rendering', 'distribution']) {
-    if (!new RegExp(`["']${id}["']`).test(deployment[1])) {
-      violations.push(`DEPLOYMENT & SANDBOXING nav missing ${id}`);
-    }
-  }
-} else {
-  violations.push('DEPLOYMENT & SANDBOXING nav group not found');
 }
 
 if (violations.length > 0) {

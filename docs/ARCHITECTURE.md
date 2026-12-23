@@ -44,7 +44,7 @@ Outside the workspaces:
 | `validation/` | Harness that runs the CLI against real open-source frontends, plus recorded results. |
 | `skills/frontguard/` | Agent skill for Frontguard users, with task references. |
 | `docs/` | Maintained docs, listed in the [docs index](README.md). Dated history is in `docs/archive/`. |
-| `demo/`, `branding/` | Demo recording assets and logo files. |
+| `demo/`, `branding/` | Demo recording assets, and an older logo that nothing uses. The current logo is in `apps/web/public/logo/`. |
 
 ## How a run flows
 
@@ -173,7 +173,7 @@ compiled bin.
 
 | Directory | Layout |
 | --- | --- |
-| `apps/web` | `src/routes/` (file-based routes: home, docs, pricing, comparisons, changelog, brand, status, privacy, terms), `src/components/` and `src/components/home/`, `src/lib/docs-content.ts` (every `/docs` article, `Article`), `src/lib/seo.ts`, `src/lib/schema-org.ts`, `src/test/`, `public/` (`llms.txt`, `agents.md`, `openapi.json`, sitemap), `scripts/check-doc-links.mjs`, `scripts/generate-sitemap.mjs`. |
+| `apps/web` | `src/routes/` (file-based routes: home, docs, pricing, comparisons, changelog, brand, status, privacy, terms), `src/components/` with `home/` and `docs/`, `src/styles.css` (every style), `src/lib/docs-content.ts` (every `/docs` article, `Article`), `src/lib/release.ts` (this version and the one on npm), `src/lib/seo.ts`, `src/lib/schema-org.ts`, `src/test/`, `public/` (`llms.txt`, `agents.md`, `openapi.json`, sitemap), `scripts/check-doc-links.mjs`, `scripts/generate-sitemap.mjs`. `sample/build.mjs` runs the CLI on the shop in `sample/shop/` and writes the pictures, the terminal output, `public/sample-report/` and `public/og-image.png`. |
 | `apps/demo` | `app/` with `/`, `/pricing` and `/about`, plus `frontguard.config.ts`. |
 
 ## Design decisions

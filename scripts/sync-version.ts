@@ -143,12 +143,12 @@ const FILE_EDITS: Array<{ file: string; edits: RequiredEdit[] }> = [
     ],
   },
   {
-    file: "apps/web/src/components/Nav.tsx",
+    file: "apps/web/src/lib/release.ts",
     edits: [
       {
-        find: /\bv\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\b/g,
-        replace: `v${version}`,
-        label: "web nav version badge",
+        find: /SITE_VERSION: string = '[^']*'/g,
+        replace: `SITE_VERSION: string = '${version}'`,
+        label: "version the website describes",
         expected: 1,
       },
     ],

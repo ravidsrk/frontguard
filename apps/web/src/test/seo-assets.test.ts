@@ -117,9 +117,15 @@ function expectJsonLdTypes(head: RouteHead | undefined, types: readonly string[]
 }
 
 describe('public SEO assets', () => {
-  it('serves og-image.png and llms.txt', () => {
-    expect(fs.existsSync(path.join(PUBLIC, 'og-image.png'))).toBe(true)
-    expect(fs.statSync(path.join(PUBLIC, 'og-image.png')).size).toBeGreaterThan(10_000)
+  it('serves og-image.png in the size the pages say it has', () => {
+    const image = fs.readFileSync(path.join(PUBLIC, 'og-image.png'))
+    expect(image.length).toBeGreaterThan(10_000)
+    expect(image.length).toBeLessThan(300_000)
+    // A PNG starts with its width and height, in bytes 16 to 23.
+    expect([image.readUInt32BE(16), image.readUInt32BE(20)]).toEqual([1200, 630])
+  })
+
+  it('serves llms.txt', () => {
     const llms = readPublic('llms.txt')
     expect(llms).toContain('https://frontguard.dev/docs')
     expect(llms).not.toContain('uses: ravidsrk/frontguard@v0')
@@ -281,8 +287,9 @@ describe('route SEO head', () => {
     const techArticle = findJsonLdByType(articleJsonLd, 'TechArticle')
     expect(techArticle.headline).toBe(article?.label)
     expect(techArticle.name).toBe(article?.label)
-    expect(techArticle.description).toContain(article?.label)
-    expect(techArticle.description).toContain(article?.section)
+    expect(techArticle.description).toBe(article?.summary)
+    expect(article?.summary.length).toBeGreaterThan(50)
+    expect(techArticle.articleSection).toBe(article?.section)
     expect(techArticle.url).toBe(`${SITE}/docs/${article?.id}`)
   })
 })
