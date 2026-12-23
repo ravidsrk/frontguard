@@ -20,6 +20,7 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { detectFramework, generateDefaultConfig } from '../core/config.js';
+import { browserInstallCommand } from '../core/pipeline-errors.js';
 import {
   generateGitHubActionsWorkflow,
   type PackageManager,
@@ -318,9 +319,9 @@ export function runInit(opts: InitOptions = {}): InitResult {
     content = injectStorybookBlock(content, format, storybookUrl);
   }
   writeFileSync(filePath, content, 'utf-8');
-  logger.info(`✅ Created ${fileName}`);
+  logger.info(`Created ${fileName}`);
   if (useStorybook) {
-    logger.info(`✅ Storybook integration scaffolded (baseUrl → ${storybookUrl})`);
+    logger.info(`Set up for Storybook at ${storybookUrl}`);
   }
 
   // --- Optional CI workflow -------------------------------------------------
@@ -337,7 +338,7 @@ export function runInit(opts: InitOptions = {}): InitResult {
         port,
       });
       writeFileSync(workflowPath, workflow, 'utf-8');
-      logger.info('✅ Created .github/workflows/frontguard.yml');
+      logger.info('Created .github/workflows/frontguard.yml');
     }
   }
 
@@ -380,30 +381,33 @@ export function runInit(opts: InitOptions = {}): InitResult {
     commitPaths.push('.github/workflows/frontguard.yml');
   }
   const commitCommand = `git add ${commitPaths.join(' ')} && git commit -m "Add Frontguard"`;
+  const start = useStorybook
+    ? [`Start your Storybook, for example with npm run storybook. It should answer at ${storybookUrl}`]
+    : [
+        `Check baseUrl and routes in ${fileName}`,
+        'Start your app in another terminal, for example with npm run dev',
+      ];
+  const steps = [
+    ...start,
+    `Install the browser that takes the screenshots:\n${browserInstallCommand(['chromium'])}`,
+    'Save the first screenshots as your baselines:\nnpx -p @frontguard/cli frontguard update-baselines --confirm-baselines',
+    'Change something in your app, then compare:\nnpx -p @frontguard/cli frontguard run',
+  ];
   logger.info('');
   logger.info('Next steps:');
-  if (useStorybook) {
-    logger.info('  1. Commit generated files (clean working tree required to create the baseline branch):');
-    logger.info(`     ${commitCommand}`);
-    logger.info('  2. Start your Storybook (e.g. npm run storybook)');
-    logger.info(`     Frontguard expects it at ${storybookUrl}`);
-    logger.info('  3. Accept the initial state:');
-    logger.info('     npx -p @frontguard/cli frontguard update-baselines --confirm-baselines');
-    logger.info('  4. Run comparisons: npx -p @frontguard/cli frontguard run');
-    logger.info('  5. (Optional) Add `parameters.frontguard` to individual stories');
-    logger.info('     to set per-story viewports, threshold, or ignore rules.');
-  } else {
-    logger.info(`  1. Edit ${fileName} to set your baseUrl and routes`);
-    logger.info('  2. Commit generated files (clean working tree required to create the baseline branch):');
-    logger.info(`     ${commitCommand}`);
-    logger.info('  3. Start your dev server (e.g. npm run dev)');
-    logger.info('  4. Accept the initial state:');
-    logger.info('     npx -p @frontguard/cli frontguard update-baselines --confirm-baselines');
-    logger.info('  5. Run comparisons: npx -p @frontguard/cli frontguard run');
-  }
+  steps.forEach((step, i) => {
+    const [text, command] = step.split('\n');
+    logger.info(`  ${i + 1}. ${text}`);
+    if (command) logger.info(`     ${command}`);
+  });
   logger.info('');
-  logger.info('Baseline updates commit locally to the frontguard-baselines branch.');
-  logger.info('Before CI comparisons, push it: git push origin frontguard-baselines');
+  logger.info('To compare in CI, commit and push these files, then push your baselines:');
+  logger.info(`     ${commitCommand}`);
+  logger.info('     git push origin frontguard-baselines');
+  if (useStorybook) {
+    logger.info('');
+    logger.info('To give one story its own widths, limit or ignore rules, add `parameters.frontguard` to it.');
+  }
 
   return {
     exitCode: 0,

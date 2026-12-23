@@ -378,6 +378,7 @@
   });
 
   $$('.pane-current .frame').forEach((frame) => {
+    let drag = null;
     const follow = (event) => {
       const box = frame.getBoundingClientRect();
       setSeam(((event.clientX - box.left) / box.width) * 100);
@@ -386,10 +387,17 @@
       if (active.dataset.viewMode !== 'swipe' || event.button !== 0) return;
       event.preventDefault();
       frame.setPointerCapture(event.pointerId);
-      follow(event);
+      // A finger may be about to scroll the page, so touch waits for a sideways move.
+      drag = { x: event.clientX, y: event.clientY, started: event.pointerType === 'mouse' };
+      if (drag.started) follow(event);
     });
     frame.addEventListener('pointermove', (event) => {
-      if (frame.hasPointerCapture(event.pointerId)) follow(event);
+      if (!drag) return;
+      drag.started ||= Math.abs(event.clientX - drag.x) > Math.abs(event.clientY - drag.y);
+      if (drag.started) follow(event);
+    });
+    frame.addEventListener('lostpointercapture', () => {
+      drag = null;
     });
   });
 

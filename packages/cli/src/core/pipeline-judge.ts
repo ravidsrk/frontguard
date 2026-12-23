@@ -16,14 +16,18 @@ import { judgeScreenshot } from '../diff/model-judge.js';
 import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
 import { fetchDesignReference } from '../plugins/figma.js';
 import { logger } from '../utils/logger.js';
+import { plural } from '../utils/text.js';
 import {
   AI_BATCH_SIZE,
+  captureSummary,
   processBatched,
+  reportCaptures,
   timed,
 } from './pipeline-batch.js';
 import {
   UnreachableBaseUrlError,
   isUnreachableHostError,
+  SetupError,
 } from './pipeline-errors.js';
 import { discoverAllRoutes } from './pipeline-discover.js';
 import { buildJudgeResult } from './pipeline-result.js';
@@ -64,7 +68,7 @@ async function judgeCapturedPages(
     const [discovered, duration] = await timed(() => discoverAllRoutes(config));
     routes = discovered;
     timing.discovery = duration;
-    rp.onStageComplete('discover', `Found ${routes.length} route(s)`);
+    rp.onStageComplete('discover', `Found ${plural(routes.length, 'route')}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (isUnreachableHostError(msg)) {
@@ -73,6 +77,10 @@ async function judgeCapturedPages(
         `Failed — ${config.baseUrl} is unreachable`,
       );
       throw new UnreachableBaseUrlError(config.baseUrl, err);
+    }
+    if (err instanceof SetupError) {
+      rp.onStageComplete('discover', 'Failed');
+      throw err;
     }
     logger.error(`Discovery failed: ${msg}`);
     routes = [{ path: '/', label: 'Home', discoveredVia: 'config' }];
@@ -87,20 +95,24 @@ async function judgeCapturedPages(
   // Stage 2: RENDER --------------------------------------------------------
   let shots: ScreenshotResult[] = [];
   const captureSpan = trace.start('frontguard.capture');
-  rp.onStageStart('render', `Capturing ${totalCombinations} screenshot(s)…`);
+  rp.onStageStart('render', `Capturing ${plural(totalCombinations, 'screenshot')}…`);
   try {
-    const [captured, duration] = await timed(() => renderPages(routes, config));
+    const [captured, duration] = await timed(() => renderPages(routes, config, reportCaptures(rp)));
     shots = captured;
     timing.render = duration;
-    rp.onStageComplete('render', `Captured ${shots.length} screenshot(s) in ${duration}ms`);
+    rp.onStageComplete('render', captureSummary(shots, duration));
     captureSpan.end(shots.length === 0 ? 'error' : 'ok', {
       'frontguard.shots': shots.length,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    captureSpan.end('error', { 'frontguard.shots': shots.length });
+    if (err instanceof SetupError) {
+      rp.onStageComplete('render', 'Failed');
+      throw err;
+    }
     logger.error(`Render stage failed: ${msg}`);
     rp.onStageComplete('render', `Failed: ${msg}`);
-    captureSpan.end('error', { 'frontguard.shots': shots.length });
   }
 
   if (shots.length === 0) {
@@ -110,7 +122,7 @@ async function judgeCapturedPages(
   }
 
   // Stage 3: JUDGE ---------------------------------------------------------
-  rp.onStageStart('analyze', `Judging ${shots.length} screenshot(s) with ${config.ai.provider}/${config.ai.model}…`);
+  rp.onStageStart('analyze', `Judging ${plural(shots.length, 'screenshot')} with ${config.ai.provider}/${config.ai.model}…`);
   const judgements: JudgeResult[] = [];
   const judgeConfig = config.judge;
   const aiUsage = new AIUsageTracker(config.ai.maxCalls);

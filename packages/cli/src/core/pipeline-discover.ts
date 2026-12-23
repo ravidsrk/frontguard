@@ -15,6 +15,7 @@ import {
   warnIfCaptureRunnerChanged,
 } from '../discovery/capture-runner.js';
 import { logger } from '../utils/logger.js';
+import { plural } from '../utils/text.js';
 
 /**
  * Converts explicit route entries from config into Route objects.
@@ -76,7 +77,7 @@ export function resolveThreshold(route: Route, globalThreshold: number): number 
 export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route[]> {
   // 1. Explicit routes from config
   if (config.routes && config.routes.length > 0) {
-    logger.info(`Using ${config.routes.length} configured route(s)`);
+    logger.info(`Using ${plural(config.routes.length, 'configured route')}`);
     return toRouteObjects(config.routes);
   }
 

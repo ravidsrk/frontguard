@@ -105,9 +105,9 @@ describe('CLI', () => {
 
   it('monitor with an invalid URL fails gracefully (exit 2, no crash)', () => {
     const { exitCode, stdout, stderr } = runCli(['monitor', '--url', 'not-a-valid-url']);
-    // Bad input → graceful FRONTGUARD ERROR, exit 2 (not an unhandled crash).
+    // Bad input → a message about it, exit 2 (not an unhandled crash).
     expect(exitCode).toBe(2);
-    expect(stdout + stderr).toMatch(/FRONTGUARD ERROR|Invalid URL|base URL/i);
+    expect(stdout + stderr).toContain('baseUrl: expected a valid URL');
   });
 
   it('monitor --history prints history summary and exits 0 without running checks', () => {

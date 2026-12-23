@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { logger, setLogLevel, getLogLevel, type LogLevel } from '../../src/utils/logger.js';
+import {
+  logger,
+  setLogLevel,
+  getLogLevel,
+  setStageShown,
+  setVerbose,
+} from '../../src/utils/logger.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -14,6 +20,25 @@ beforeEach(() => {
 afterEach(() => {
   setLogLevel('info'); // reset to default
   stderrSpy.mockRestore();
+});
+
+describe('info lines while a stage is shown live', () => {
+  afterEach(() => {
+    setStageShown(false);
+    setVerbose(false);
+  });
+
+  it('waits for --verbose, but always prints warnings', () => {
+    setStageShown(true);
+    logger.info('Using 2 configured routes');
+    expect(stderrSpy).not.toHaveBeenCalled();
+    logger.warn('no baselines yet');
+    expect(stderrSpy).toHaveBeenCalledTimes(1);
+
+    setVerbose(true);
+    logger.info('Using 2 configured routes');
+    expect(stderrSpy).toHaveBeenCalledTimes(2);
+  });
 });
 
 // ---------------------------------------------------------------------------

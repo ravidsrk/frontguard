@@ -11,9 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The HTML report is now a review tool. It opens on the first shot that needs a decision, names the element that changed, and shows baseline and current side by side, as a draggable split, overlaid, or as a pixel diff. Mark each shot as right, a bug, or noise; the last page turns those choices into the exact `frontguard review` command. It works on a phone and by keyboard, and still shows every screenshot with JavaScript off. The report remains one self-contained HTML file.
 - `frontguard run` prints one summary instead of two. It says how far each regression is past its limit and which element changed, gives the reason a shot could not be compared, lists new pages by size, and ends with the command to run next. In CI that command uses `--from`. The JSON report and exit codes are unchanged.
+- Each stage takes one line in the terminal, and the progress bar moves as screenshots are taken. `--verbose` brings back the details behind each stage; it used to do nothing.
 
 ### Fixed
 
+- Routes that end in a slash (`/about/`) or contain a double slash find the baseline they saved. They used to be reported as new on every run, however often they were approved.
+- `frontguard monitor` writes the HTML report, so a monitored page can be looked at and approved with `frontguard review`. It had no way to get a first baseline, so it always failed.
+- A missing browser, or an app that is not running, stops `run` and `update-baselines` with one message and the command to run. It used to print the same browser error for every page and width. The suggested install command now fetches the browser version Frontguard uses; plain `npx playwright install` could fetch another. With `--output json`, such a run prints no report, as it already did when route discovery could not reach the app. Exit codes are unchanged.
+- Config mistakes print one line per setting, and fatal errors no longer come in a box.
+- `frontguard update-baselines` no longer shows overlapping progress lines and a warning about them.
+- `frontguard init` lists the steps to a first comparison in order, including installing the browser, and no longer asks for a commit first.
 - `frontguard update-baselines` now writes the HTML report it points to, so new baselines can be checked before they are pushed.
 - Git's own `fatal:` and `Preparing worktree` messages no longer appear in normal output. A failing git command still reports its error.
 

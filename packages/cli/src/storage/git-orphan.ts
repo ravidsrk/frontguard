@@ -78,18 +78,20 @@ export interface GitOrphanStorageOptions {
 /**
  * Converts a route path to a safe filesystem path for baseline storage.
  *
- * - Strips leading slashes and normalises path traversal attempts
+ * - Strips leading, trailing and repeated slashes, and path traversal attempts.
+ *   Git merges repeated slashes when it saves a path but not when it looks one
+ *   up, so a baseline saved under `about//390` would never be found again.
  * - Preserves directory structure for safe characters only
  * - Converts `/` root to `_root`
  *
  * @example
  * sanitizeRoutePath('/checkout/step-1') // => 'checkout/step-1'
+ * sanitizeRoutePath('/about/')          // => 'about'
  * sanitizeRoutePath('/')                // => '_root'
  * sanitizeRoutePath('../../etc/passwd') // => '____etc_passwd'
  */
 function sanitizeRoutePath(route: string): string {
-  // Strip leading slashes, collapse path traversal
-  let sanitized = route.replace(/^\/+/, '').replace(/\.\./g, '_');
+  let sanitized = route.split('/').filter(Boolean).join('/').replace(/\.\./g, '_');
   if (!sanitized || sanitized === '.') sanitized = '_root';
   // Allow only safe characters: alphanumeric, underscore, hyphen, forward slash
   return sanitized.replace(/[^a-zA-Z0-9_\-\/]/g, '_');
