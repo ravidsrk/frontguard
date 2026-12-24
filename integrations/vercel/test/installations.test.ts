@@ -32,15 +32,20 @@ afterEach(() => {
 
 function memoryKv(entries: Record<string, unknown> = {}): KVNamespace {
   const store = new Map(Object.entries(entries).map(([k, v]) => [k, JSON.stringify(v)]));
-  return { get: async (key) => store.get(key) ?? null, put: async (key, value) => void store.set(key, value) };
+  return {
+    get: async (key) => store.get(key) ?? null,
+    put: async (key, value) => void store.set(key, value),
+    delete: async (key) => void store.delete(key),
+  };
 }
 
 const pinned = { FRONTGUARD_API_KEY: 'fg_one', FRONTGUARD_SINGLE_TENANT_VERCEL_ID: 'team_a' };
 
-async function deployed(env: HandlerEnv, change: Record<string, unknown> = {}, createdAt = Date.now()) {
+async function deployed(env: HandlerEnv, change: Record<string, unknown> = {}, createdAt = Date.now(), event: Record<string, unknown> = {}) {
   const body = JSON.stringify({
     id: 'evt_1',
     type: 'deployment.succeeded',
+    ...event,
     createdAt,
     payload: { target: null, team: { id: 'team_a' }, user: { id: 'usr_1' }, deployment: { id: 'dpl_1', url: 'a.vercel.app' }, ...change },
   });
@@ -149,10 +154,61 @@ describe('installation', () => {
   });
 });
 
+describe('removing an installation', () => {
+  const custom = { deployment: { id: 'dpl_1', url: 'preview.acme.example' } };
+  const personal = { ...custom, team: null };
+  const accounts = [
+    { access_token: 't', installation_id: 'icfg_mine', user_id: 'usr_1' },
+    { access_token: 't', installation_id: 'icfg_team', user_id: 'usr_1', team_id: 'team_a' },
+  ];
+  async function setup(order = accounts) {
+    const KV = memoryKv();
+    const env = { FRONTGUARD_INSTALLATION_KEYS: JSON.stringify({ team_a: 'fg', usr_1: 'fg' }), KV, VERCEL_CLIENT_ID: 'id', VERCEL_INTEGRATION_SLUG: 'fg', VERCEL_REDIRECT_URI: 'https://x.example/api/install' };
+    const submit = globalThis.fetch;
+    for (const account of order) {
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
+        url.includes('api.vercel.com') ? Response.json(account) : submit(url, init));
+      const start = await worker.request('/api/install', {}, { VERCEL_CLIENT_SECRET: 's', ...env });
+      const state = new URL(start.headers.get('location')!).searchParams.get('state');
+      const cookie = start.headers.get('set-cookie')!.split(';')[0]!;
+      await worker.request(`/api/install?code=c&state=${state}`, { headers: { cookie } }, { VERCEL_CLIENT_SECRET: 's', ...env });
+    }
+    let events = 0;
+    const send = (type: string, change: Record<string, unknown>) => deployed(env, change, Date.now(), { id: `evt_${++events}`, type });
+    return {
+      tested: async (change: Record<string, unknown>) => (await send('deployment.succeeded', change)).body.triggered,
+      remove: (id: string, change: Record<string, unknown> = {}) => send('integration-configuration.removed', { configuration: { id }, ...change }),
+    };
+  }
+
+  it.each([['first', accounts], ['last', [...accounts].reverse()]])(
+    'of a team leaves the one its installer has for themselves, installed %s',
+    async (_when, order) => {
+      const { tested, remove } = await setup(order);
+      expect([await tested(custom), await tested(personal)]).toEqual([true, true]);
+      await remove('icfg_team');
+      expect([await tested(personal), await tested(custom)]).toEqual([true, false]);
+    },
+  );
+
+  it('of oneself leaves the one of the team', async () => {
+    const { tested, remove } = await setup();
+    await remove('icfg_mine', { team: null });
+    expect([await tested(personal), await tested(custom)]).toEqual([false, true]);
+  });
+
+  it('that was already replaced leaves the new one', async () => {
+    const { tested, remove } = await setup([{ ...accounts[1]!, installation_id: 'icfg_old' }, accounts[1]!]);
+    await remove('icfg_old');
+    expect(await tested(custom)).toBe(true);
+  });
+});
+
 it('is deployed as a Worker that serves the URLs of the manifest', () => {
   const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
   expect(existsSync(new URL('../vercel.json', import.meta.url))).toBe(false);
   for (const [, url] of read('manifest.yml').matchAll(/https:\/\/(\S+\/api\/\w+)/g)) {
-    expect(read('wrangler.toml')).toContain(`pattern = "${url}"`);
+    // A route matches a query only when it ends with a star, and Vercel returns with `?code=`.
+    expect(read('wrangler.toml')).toContain(`pattern = "${url}*"`);
   }
 });

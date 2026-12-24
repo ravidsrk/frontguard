@@ -55,6 +55,19 @@ async function deleteKvKey(kv: KVNamespace, key: string): Promise<void> {
   }
 }
 
+/** Deletes what is stored for a team or user, unless it belongs to another installation of theirs. */
+async function deleteOwnerRecord(kv: KVNamespace, key: string, removedId: string | undefined): Promise<void> {
+  const stored = await kv.get(key);
+  if (!stored) return;
+  let current: string | undefined;
+  try {
+    current = (JSON.parse(stored) as { configurationId?: string } | null)?.configurationId;
+  } catch {
+    /* A record that cannot be read is of no use. */
+  }
+  if (!current || !removedId || current === removedId) await deleteKvKey(kv, key);
+}
+
 /** TTL (seconds) for recorded webhook delivery ids used for idempotency. */
 const DELIVERY_ID_TTL_SECONDS = 60 * 60 * 48; // longer than WEBHOOK_RETRY_WINDOW_MS
 /** Short-lived cookie holding the OAuth `state` for CSRF protection. */
@@ -275,20 +288,11 @@ async function finishInstall(c: InstallContext, config: VercelOAuthConfig, code:
         installedAt,
       }),
     );
-    // Also key by Vercel teamId (or userId for personal accounts) so webhooks
-    // can resolve an installation in O(1).
-    if (integration.teamId) {
-      await c.env.KV.put(
-        `team:${integration.teamId}`,
-        JSON.stringify({ configurationId, installedAt }),
-      );
-    }
-    if (integration.userId) {
-      await c.env.KV.put(
-        `user:${integration.userId}`,
-        JSON.stringify({ configurationId, installedAt }),
-      );
-    }
+    // Also key by the Vercel team (or the user for a personal account) so webhooks
+    // can resolve an installation in O(1). The user of a team's installation may have
+    // one of their own, which this must not replace.
+    const owner = integration.teamId ? `team:${integration.teamId}` : integration.userId && `user:${integration.userId}`;
+    if (owner) await c.env.KV.put(owner, JSON.stringify({ configurationId, installedAt }));
   }
 
   let problem: string | null = null;
@@ -459,12 +463,8 @@ export function createVercelApp() {
           }
           await deleteKvKey(c.env.KV, `integration:${configId}`);
         }
-        if (teamId) {
-          await deleteKvKey(c.env.KV, `team:${teamId}`);
-        }
-        if (userId) {
-          await deleteKvKey(c.env.KV, `user:${userId}`);
-        }
+        if (teamId) await deleteOwnerRecord(c.env.KV, `team:${teamId}`, configId);
+        if (userId) await deleteOwnerRecord(c.env.KV, `user:${userId}`, configId);
         const projectIds = new Set<string>();
         if (payload.payload?.project?.id) projectIds.add(payload.payload.project.id);
         for (const p of payload.payload?.projects ?? []) {
@@ -501,7 +501,8 @@ export function createVercelApp() {
       const projectId = decision.projectId;
       const teamId = decision.teamId;
       const configurationId = decision.configurationId;
-      const userId = decision.userId;
+      // In a team, the user is only whoever deployed. Their own installation does not count.
+      const userId = teamId ? undefined : decision.userId;
       if (!authorizedProject && teamId) {
         const installed = await c.env.KV.get(`team:${teamId}`);
         if (installed) authorizedProject = true;

@@ -2,6 +2,8 @@
 #
 # The hostname and paths have to match the URLs in manifest.yml, which Vercel
 # has in its Integration Console. Replace them with your own when self-hosting.
+# Keep the star: without it a route does not match an address with a query, and
+# Vercel returns to /api/install with `?code=`.
 
 name = "frontguard-vercel-integration"
 main = "src/handler.ts"
@@ -9,11 +11,11 @@ compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 [[routes]]
-pattern = "frontguard.dev/api/install"
+pattern = "frontguard.dev/api/install*"
 zone_name = "frontguard.dev"
 
 [[routes]]
-pattern = "frontguard.dev/api/webhook"
+pattern = "frontguard.dev/api/webhook*"
 zone_name = "frontguard.dev"
 
 # Strongly recommended: installations, API keys, and which deliveries were
