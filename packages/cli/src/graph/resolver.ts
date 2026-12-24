@@ -9,7 +9,7 @@
  * @module graph/resolver
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve, relative, dirname, basename, extname, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { gitEnv } from '../utils/git.js';
@@ -19,8 +19,11 @@ import type { Route } from '../core/types.js';
 import {
   DEPENDENCY_GRAPH_FILE_CAP,
   DependencyGraph,
+  MARKDOWN_RE,
+  PREPROCESSED_STYLE_RE,
   unresolvedImports,
 } from './parser.js';
+import { sharedCodeReason } from './shared-files.js';
 import { pinnedDiffBase, pushedFromCommit } from './diff-base.js';
 import {
   FolderReader,
@@ -393,7 +396,7 @@ function untrackedMatters(relPath: string, top: string): boolean {
   }
   const extension = extname(relPath).toLowerCase();
   return SOURCE_EXTENSIONS.has(extension)
-    || UNTRACED_STYLE_EXTENSIONS.has(extension)
+    || PREPROCESSED_STYLE_RE.test(relPath)
     || isContentFile(join(top, relPath))
     || isPublicOrStaticAsset(relPath);
 }
@@ -415,11 +418,8 @@ const SOURCE_EXTENSIONS = new Set([
   '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro', '.css',
 ]);
 
-/** Style languages whose own imports the graph does not follow. */
-const UNTRACED_STYLE_EXTENSIONS = new Set(['.scss', '.sass', '.less', '.styl', '.pcss', '.postcss']);
-
 /** Text and data that a page can read while it is built or served, which no import shows. */
-const CONTENT_EXTENSIONS = new Set(['.md', '.mdx', '.markdown', '.json', '.json5', '.yml', '.yaml', '.toml', '.csv', '.html', '.graphql', '.gql']);
+const CONTENT_EXTENSIONS = new Set(['.md', '.mdx', '.markdown', '.mdoc', '.svx', '.json', '.json5', '.yml', '.yaml', '.toml', '.csv', '.html', '.graphql', '.gql']);
 
 /** Of those, the ones that are about the project and not in it: READMEs, notes for agents, tool settings. */
 const NOT_CONTENT =
@@ -456,6 +456,17 @@ function isPublicOrStaticAsset(relativePath: string): boolean {
     || /\/(?:public|static)\//.test(relativePath);
 }
 
+/** The first file of the graph that names the picture in text, such as `url(a.png)`, and not in an import. */
+function namesPicture(graph: Map<string, Set<string>>, picture: string): string | undefined {
+  const name = basename(picture);
+  const names = [name, encodeURI(name), encodeURIComponent(name)];
+  return [...graph.keys()].find((file) => {
+    if (graph.get(file)!.has(resolve(picture)) || !existsSync(file)) return false;
+    const text = readFileSync(file, 'utf-8');
+    return names.some((written) => text.includes(written));
+  });
+}
+
 function graphImports(graph: Map<string, Set<string>>, filePath: string): boolean {
   const abs = resolve(filePath);
   for (const deps of graph.values()) {
@@ -479,9 +490,10 @@ function graphImports(graph: Map<string, Set<string>>, filePath: string): boolea
  *   unchanged intermediate files recorded as graph keys. A bare name counts too when
  *   no package.json declares it: it can be an alias that only the bundler knows.
  * - A walk that hit the file cap is not a complete graph.
+ * - Code that a framework runs for every page, an endpoint and the build config reach
+ *   pages without an import, and so does what they import.
  * - A changed style or source file that the graph never met may be loaded in a way
- *   it cannot see: a Sass `@use`, a glob, a framework's automatic imports, a
- *   workspace package. The same goes for text and data, such as a blog post in
+ *   it cannot see: a glob, a framework's automatic imports, a workspace package. The same goes for text and data, such as a blog post in
  *   Markdown, that a page reads as a file.
  */
 export function incompleteAnalysisReason(input: {
@@ -508,7 +520,7 @@ export function incompleteAnalysisReason(input: {
     const extension = extname(file).toLowerCase();
     const publicAsset = isPublicOrStaticAsset(withoutWayUp(relative));
     const unimportedAsset = STATIC_ASSET_EXTENSIONS.has(extension)
-      && !graphImports(input.graph, file);
+      && (!graphImports(input.graph, file) || namesPicture(input.graph, file) !== undefined);
     if (publicAsset || unimportedAsset) {
       return `untraced static asset ${relative} — rendering all routes`;
     }
@@ -520,12 +532,17 @@ export function incompleteAnalysisReason(input: {
     for (const file of input.changedFiles) {
       const extension = extname(file).toLowerCase();
       const relative = toProjectRelative(file, input.projectDir);
-      if (!isContentFile(file) && !SOURCE_EXTENSIONS.has(extension) && !UNTRACED_STYLE_EXTENSIONS.has(extension)) continue;
+      if (!isContentFile(file) && !SOURCE_EXTENSIONS.has(extension) && !PREPROCESSED_STYLE_RE.test(file)) continue;
       if (known.has(resolve(file)) || NOT_PAGE_CODE.test(withoutWayUp(relative))) continue;
       if (isGlobalImpactFile(file, input.projectDir)) continue;
       return `no page is known to use ${relative}, which changed — rendering all routes`;
     }
   }
+
+  const shared = sharedCodeReason(input.changedFiles, input.entryFiles, input.projectDir, (file) =>
+    toProjectRelative(file, input.projectDir),
+  );
+  if (shared) return `${shared} — rendering all routes`;
 
   const sources = new Set<string>();
   for (const file of [
@@ -533,7 +550,7 @@ export function incompleteAnalysisReason(input: {
     ...input.changedFiles,
     ...input.graph.keys(),
   ]) {
-    if (!SOURCE_EXTENSIONS.has(extname(file).toLowerCase()) && !/\.mdx?$/i.test(file)) continue;
+    if (!SOURCE_EXTENSIONS.has(extname(file).toLowerCase()) && !MARKDOWN_RE.test(file) && !PREPROCESSED_STYLE_RE.test(file)) continue;
     if (!existsSync(file)) continue;
     sources.add(resolve(file));
   }
@@ -673,6 +690,13 @@ export function filterAffectedRoutes(
     allAffected.add(changedFile);
     const dependents = getTransitiveDependents(changedFile, reverseGraph);
     for (const dep of dependents) allAffected.add(dep);
+  }
+  // A file that reads others may read the changed one. A package of this repository may use it.
+  if (graph instanceof DependencyGraph && changedFiles.length > 0) {
+    const inPackages = (folders: string[]): boolean =>
+      changedFiles.some((file) => !file.startsWith(proj + sep) || folders.some((dir) => file.startsWith(dir + sep)));
+    const unsure = [...graph.readsFiles, ...[...graph.packages].filter(([, dirs]) => inPackages(dirs)).map(([file]) => file)];
+    for (const file of unsure) for (const dep of getTransitiveDependents(file, reverseGraph)) allAffected.add(dep);
   }
 
   // Determine which routes are affected

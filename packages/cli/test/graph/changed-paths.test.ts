@@ -1,6 +1,6 @@
 /** Real git repositories. A change that is left out here is a page that is not checked. */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -236,4 +236,193 @@ describe('text with the name of a project file', () => {
       expect(await checkedRoutes('/', '/about')).toEqual(['/about']);
     },
   );
+});
+
+/** Each case: a file that one page imports in plain sight, and that `/hidden` loads in a way that no import shows. */
+describe('a file that a page loads out of sight', () => {
+  const PACKAGE = '{"name":"web","dependencies":{"astro":"5","nuxt":"3","@acme/ui":"*","vite":"6"}}';
+  const SEEN = "import '../lib/used';\n";
+  const next = (hidden: Record<string, string>): Record<string, string> => ({
+    'app/seen/page.tsx': `import '../../lib/used';\n${page('seen')}`,
+    'app/hidden/page.tsx': page('hidden'),
+    'lib/used.ts': 'export const a = 1;\n',
+    ...hidden,
+  });
+  const astro = (hidden: Record<string, string>): Record<string, string> => ({
+    'src/pages/seen.astro': `---\n${SEEN}---\n`,
+    'src/pages/plain.astro': '<p>Plain</p>\n',
+    'src/lib/used.ts': 'export const a = 1;\n',
+    ...hidden,
+  });
+  const CONTENT = "---\nimport { getCollection } from 'astro:content';\n---\n";
+  const IN_POST = "import '../../lib/used';\n\n# Post\n";
+  const nuxt = (hidden: Record<string, string>): Record<string, string> => ({
+    'nuxt.config.ts': 'export default defineNuxtConfig({});\n',
+    'pages/seen.vue': "<script setup>import '../lib/used';</script>\n",
+    'pages/hidden.vue': '<template><TheCard /></template>\n',
+    'lib/used.ts': 'export const a = 1;\n',
+    ...hidden,
+  });
+  const svelte = (hidden: Record<string, string>): Record<string, string> => ({
+    'src/routes/seen/+page.svelte': "<script>import '$lib/used';</script>\n",
+    'src/routes/hidden/+page.svelte': '<p>Hidden</p>\n',
+    'src/lib/used.ts': 'export const a = 1;\n',
+    ...hidden,
+  });
+
+  const cases: Array<[string, Record<string, string>, string?]> = [
+    ['a post of an Astro collection', astro({ 'src/pages/hidden.astro': CONTENT, 'src/content/blog/a.mdx': IN_POST }), 'src/lib/used.ts'],
+    ['a post in a folder that content.config names', astro({
+      'src/pages/hidden.astro': CONTENT,
+      'src/content.config.ts': "import { glob } from 'astro/loaders';\nexport const blog = { loader: glob({ pattern: '**/*.mdx', base: './src/data/blog' }) };\n",
+      'src/data/blog/a.mdx': IN_POST,
+    }), 'src/lib/used.ts'],
+    ['a post in a folder that content.config works out', astro({
+      'src/pages/hidden.astro': CONTENT,
+      'src/content.config.ts': "import { glob } from 'astro/loaders';\nconst base = ['src', 'data'].join('/');\nexport const blog = { loader: glob({ pattern: '**/*.mdx', base }) };\n",
+      'src/data/a.mdx': "import '../lib/used';\n",
+    }), 'src/lib/used.ts'],
+    ['an Astro action', astro({
+      'src/pages/hidden.astro': "---\nimport { actions } from 'astro:actions';\n---\n",
+      'src/actions/index.ts': SEEN,
+    }), 'src/lib/used.ts'],
+    ['Astro middleware', astro({ 'src/pages/hidden.astro': '<p>Hidden</p>\n', 'src/middleware.ts': "import './lib/used';\n" }), 'src/lib/used.ts'],
+    ['an Astro script with src', astro({ 'src/pages/hidden.astro': '<script src="../lib/used.ts"></script>\n' }), 'src/lib/used.ts'],
+    ['an endpoint', astro({ 'src/pages/hidden.astro': "<script>fetch('/api/a.json')</script>\n", 'astro.config.mjs': '', 'src/pages/api/a.json.ts': "import '../../lib/used';\n" }), 'src/lib/used.ts'],
+    ['fs.readFileSync', next({ 'app/hidden/page.tsx': `import fs from 'node:fs';\nfs.readFileSync(process.cwd() + '/lib/used.ts');\n${page('hidden')}` })],
+    ['fs in a helper', next({
+      'app/hidden/page.tsx': `import '../../lib/read';\n${page('hidden')}`,
+      'lib/read.ts': "import { readFile } from 'fs/promises';\n",
+    })],
+    ['import.meta.glob', next({ 'app/hidden/page.tsx': "const all = import.meta.glob('../../lib/*.ts');\n" })],
+    ['require.context', next({ 'app/hidden/page.tsx': "const all = require.context('../../lib', true, /ts$/);\n" })],
+    ['next/dynamic', next({ 'app/hidden/page.tsx': "const A = dynamic(() => import('../../lib/used').then((m) => m.A), { ssr: false });\n" })],
+    ['a worker', next({ 'app/hidden/page.tsx': "new Worker(new URL('../../lib/used.ts', import.meta.url));\n" })],
+    ['a URL with a variable', next({ 'app/hidden/page.tsx': 'const url = new URL(`../../lib/${name}.ts`, import.meta.url);\n' })],
+    ['mdx-components', next({ 'app/hidden/page.mdx': '# Hidden\n', 'mdx-components.tsx': "import './lib/used';\n" })],
+    ['middleware', next({ 'src/middleware.ts': "import '../lib/used';\n" })],
+    ['the config of the bundler', next({ 'tailwind.config.ts': "import './lib/used';\n" })],
+    ['a path in the config of the bundler', next({ 'next.config.mjs': "export default withIntl('./lib/used.ts');\n" })],
+    ['a route handler', next({ 'app/api/a/route.ts': "import '../../../lib/used';\n" })],
+    ['files that a tool generated from others', next({
+      'app/hidden/page.tsx': "import { posts } from 'contentlayer/generated';\n",
+      'tsconfig.json': '{"compilerOptions":{"paths":{"contentlayer/generated":["./.contentlayer/generated"]}}}',
+      'package.json': '{"dependencies":{"contentlayer":"1"}}',
+    })],
+    ['an unknown virtual module', next({ 'app/hidden/page.tsx': "import x from 'virtual:x';\n" })],
+    ['an icon module', next({ 'app/hidden/page.tsx': "import x from '~icons/my/x';\n" })],
+    ['a stylesheet with a query', next({
+      'app/seen/page.tsx': "import '../../lib/used.css';\n",
+      'app/hidden/page.tsx': "import css from '../../lib/used.css?inline';\n",
+      'lib/used.css': 'a {}\n',
+    }), 'lib/used.css'],
+    ['a Sass partial that a partial uses', next({
+      'app/seen/page.tsx': "import '../../lib/used.scss';\n",
+      'app/hidden/page.tsx': "import './hidden.scss';\n",
+      'app/hidden/hidden.scss': "@use 'sass:math';\n@use './more' as *;\n",
+      'app/hidden/_more.scss': "@import '../../lib/other', '../../lib/used';\n",
+      'lib/_other.scss': '',
+      'lib/used.scss': 'a { b: c }\n',
+    }), 'lib/used.scss'],
+    ['url() in CSS', next({
+      'app/seen/page.tsx': "import a from '../../lib/my a.png';\n",
+      'app/hidden/page.tsx': "import './hidden.css';\n",
+      'app/hidden/hidden.css': 'a { background: url("../../lib/my a.png") }\n',
+      'lib/my a.png': 'png',
+    }), 'lib/my a.png'],
+    ['a picture in Markdown', next({
+      'app/seen/page.tsx': "import a from '../../lib/a.png';\n",
+      'app/hidden/page.mdx': '![A](../../lib/a.png)\n',
+      'lib/a.png': 'png',
+    }), 'lib/a.png'],
+    ['a component that Nuxt imports by itself', nuxt({ 'components/TheCard.vue': "<script setup>import '../lib/used';</script>\n" })],
+    ['such a component that a page also imports', nuxt({
+      'pages/seen.vue': "<script setup>import C from '../components/TheCard.vue';</script>\n",
+      'components/TheCard.vue': '<p>Card</p>\n',
+    }), 'components/TheCard.vue'],
+    ['a component in a folder that nuxt.config names', nuxt({ 'nuxt.config.ts': "export default defineNuxtConfig({ components: ['~/lib'] });\n" })],
+    ['a Nuxt plugin', nuxt({ 'plugins/a.ts': SEEN })],
+    ['a component that a Vite plugin imports by itself', next({ 'package.json': '{"devDependencies":{"unplugin-vue-components":"1"}}' })],
+    ['a SvelteKit layout on the server', svelte({ 'src/routes/+layout.server.ts': '', 'src/routes/hidden/+page.server.ts': "import '$lib/used';\n" }), 'src/lib/used.ts'],
+    ['SvelteKit hooks', svelte({ 'src/hooks.server.ts': "import './lib/used';\n" }), 'src/lib/used.ts'],
+    ['a SvelteKit endpoint', svelte({ 'src/routes/api/+server.ts': "import '$lib/used';\n" }), 'src/lib/used.ts'],
+    ['a Markdown page of SvelteKit', svelte({ 'src/routes/hidden/+page.md': "<script>\n  import '$lib/used';\n</script>\n# Hidden\n" }), 'src/lib/used.ts'],
+    ['a script of a Svelte component', svelte({ 'src/routes/hidden/+page.svelte': '<script src="../../lib/used.ts"></script>\n' }), 'src/lib/used.ts'],
+    ['a helper beside the pages that an endpoint uses', next({
+      'app/api/a/route.ts': "import '../../db';\n",
+      'app/db.ts': "import '../lib/used';\n",
+    })],
+    ['the shell around the pages of a Vite app', {
+      'src/pages/seen.tsx': SEEN,
+      'src/pages/hidden.tsx': page('hidden'),
+      'src/lib/used.ts': '',
+      'src/main.tsx': "import App from './App';\n",
+      'src/App.tsx': "import './lib/used';\nimport Hidden from './pages/hidden';\n",
+    }, 'src/lib/used.ts'],
+  ];
+
+  it.each(cases)('%s', async (_what, files, file = 'lib/used.ts') => {
+    rmSync(join(dir, 'app'), { recursive: true });
+    commit({ 'package.json': PACKAGE, ...files });
+    git('checkout', '--quiet', '-b', 'feature');
+    commit({ [file]: `${files[file]}\n/* new */\n` });
+    expect(await checkedRoutes('/seen', '/hidden')).toEqual(['/seen', '/hidden']);
+  });
+
+  it('a package of the same repository', async () => {
+    rmSync(join(dir, 'app'), { recursive: true });
+    commit(Object.fromEntries(Object.entries({
+      ...next({
+        'app/seen/page.tsx': "import '../../../../packages/tokens/a';\n",
+        'app/hidden/page.tsx': "import '@acme/ui';\n",
+        'package.json': PACKAGE,
+      }),
+      '../../packages/ui/index.ts': "import '@acme/tokens';\n",
+      '../../packages/tokens/a.ts': '',
+    }).map(([path, text]) => [join('apps/web', path), text])));
+    mkdirSync(join(dir, 'node_modules/@acme'), { recursive: true });
+    symlinkSync(join(dir, 'packages/ui'), join(dir, 'node_modules/@acme/ui'));
+    git('checkout', '--quiet', '-b', 'feature');
+    commit({ 'packages/tokens/a.ts': 'new' });
+    const top = dir;
+    dir = join(top, 'apps/web');
+    try {
+      expect(await checkedRoutes('/seen', '/hidden')).toEqual(['/seen', '/hidden']);
+    } finally {
+      dir = top;
+    }
+  });
+
+  it('leaves a page alone that only the shell of the app lists', async () => {
+    rmSync(join(dir, 'app'), { recursive: true });
+    commit({
+      'src/pages/seen.tsx': "import '../lib/used';\n",
+      'src/pages/hidden.tsx': page('hidden'),
+      'src/lib/used.ts': '',
+      'src/App.tsx': "import Seen from './pages/seen';\nimport Hidden from './pages/hidden';\n",
+    });
+    git('checkout', '--quiet', '-b', 'feature');
+    commit({ 'src/lib/used.ts': 'new' });
+    expect(await checkedRoutes('/seen', '/hidden')).toEqual(['/seen']);
+  });
+
+  it('does not make other pages part of a change', async () => {
+    rmSync(join(dir, 'app'), { recursive: true });
+    commit({
+      'package.json': PACKAGE,
+      ...astro({
+        'src/pages/hidden.astro': CONTENT,
+        'src/content/blog/a.mdx': IN_POST,
+        'src/middleware.ts': '',
+        'astro.config.mjs': '',
+      }),
+    });
+    git('checkout', '--quiet', '-b', 'feature');
+    commit({ 'src/lib/used.ts': 'new' });
+    expect(await checkedRoutes('/seen', '/hidden', '/plain')).toEqual(['/seen', '/hidden']);
+    commit({ 'src/lib/used.ts': 'export const a = 1;\n', 'src/pages/plain.astro': 'new' });
+    expect(await checkedRoutes('/seen', '/hidden', '/plain')).toEqual(['/plain']);
+    commit({ 'src/pages/plain.astro': '<p>Plain</p>\n', 'src/content/blog/a.mdx': '# New\n' });
+    expect(await checkedRoutes('/seen', '/hidden', '/plain')).toEqual(['/hidden']);
+  });
 });

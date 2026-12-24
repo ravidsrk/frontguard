@@ -8,7 +8,7 @@
  * @module graph/parser
  */
 
-import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, realpathSync, statSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { resolve, dirname, extname, isAbsolute, join } from 'node:path';
 
@@ -24,6 +24,13 @@ export const DEPENDENCY_GRAPH_FILE_CAP = 10_000;
 
 /** Extensions to try when resolving extensionless import specifiers. */
 const TRY_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.css', '.module.css', '.vue', '.svelte'];
+
+/** Style languages that are not plain CSS. */
+const STYLE_EXTENSIONS = ['.scss', '.sass', '.less', '.styl', '.pcss', '.postcss', '.css'];
+export const PREPROCESSED_STYLE_RE = /\.(?:s[ac]ss|less|styl|pcss|postcss)$/i;
+
+/** Pages in Markdown. `.svx` is what SvelteKit calls them. */
+export const MARKDOWN_RE = /\.(?:mdx?|markdown|mdoc|svx)$/i;
 
 /** Extensions to try for index-file resolution. */
 const INDEX_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx'];
@@ -43,27 +50,45 @@ const FROM_RE =
 /** `import 'x'`, for what the file does when it loads. */
 const SIDE_EFFECT_RE = /(?<![\w$.@])import\s*(['"])([^'"\n]+)\1/g;
 
-/** `import('x')` and `require('x')`, also with settings after the path. */
-const CALL_RE = /(?<![\w$.@])(?:import|require)\s*\(\s*(['"`])([^'"`$\n]+)\1\s*[,)]/g;
+/** `import('x')`, `require('x')` and `require.resolve('x')`, also with settings after the path. */
+const CALL_RE = /(?<![\w$.@])(?:import(?:\.meta\.resolve)?|require(?:\.resolve)?)\s*\(\s*(['"`])([^'"`$\n]+)\1\s*[,)]/g;
 
 /** The start of every such call, and of those that take a pattern: any of them can load any file. */
-const ANY_CALL_RE = /(?<![\w$.@])(?:import(?:\.meta\.glob\w*)?|require(?:\.context)?|Astro\.glob)\s*\(/g;
+const ANY_CALL_RE = /(?<![\w$.@])(?:import(?:\.meta\.(?:glob\w*|resolve|webpackContext))?|require(?:\.(?:context|resolve))?|Astro\.glob)\s*\(/g;
 
-/** `@import 'x.css'`, `@import url(x.css)`, and Tailwind's `@reference`, which reads a file the same way. */
-const CSS_IMPORT_RE = /@(?:import|reference)\s*(?:(?:url\(\s*)?(['"])([^'"\n]+)\1|url\(\s*([^\s'"()]+))/g;
+/** `new URL('./worker.ts', import.meta.url)`: a bundler packs that file too. */
+const URL_RE = /\bnew\s+URL\s*\(/g;
+const BESIDE_THIS_FILE_RE = /\s*,\s*import\.meta\.url\s*,?\s*\)$/;
+
+/** `@import 'x.css'`, `@import url(x.css)`, and what Tailwind reads the same way: `@reference`, `@plugin`, `@config`. */
+const CSS_IMPORT_RE = /@(?:import|reference|plugin|config)\s*(?:(?:url\(\s*)?(['"])([^'"\n]+)\1|url\(\s*([^\s'"()]+))/g;
 
 /** What CSS modules take from another file: `composes: a from 'x'` and `@value a from 'x'`. */
 const CSS_FROM_RE = /(?:\bcomposes\s*:|@value\b)[^'"`;{}]*?\bfrom\s*(['"])([^'"\n]+)\1/g;
 
-/** The script, template or style of a Vue component that has a file of its own. */
-const VUE_BLOCK_RE = /<(?:script|template|style)\b[^>]*?\ssrc\s*=\s*(['"])([^'"\n]+)\1/g;
+/** What Sass, Less and Stylus load: one name or more in quotes, or without them up to the end of the line. */
+const SASS_IMPORT_RE =
+  /@(?:use|forward|import|require|plugin)\s+((?:\([^)]*\)\s*)?(['"])[^'"\n]+\2(?:\s*,\s*(['"])[^'"\n]+\3)*|[^\s'"(;{}][^\n;{}]*)/g;
+const SASS_BLOCK_RE = /<style\b[^>]*\slang\s*=\s*['"]?(?:s[ac]ss|less|styl(?:us)?|postcss|pcss)\b[^>]*>([\s\S]*?)<\/style>/g;
+
+/** The script, template or style of a component that has a file of its own. */
+const BLOCK_SRC_RE = /<(?:script|template|style)\b[^>]*?\ssrc\s*=\s*(['"])([^'"\n]+)\1/g;
 
 /** The settings at the top of a Markdown page, and the layout they name: `layout: ../layouts/Post.astro`. */
-const FRONTMATTER_RE = /^---\r?\n[\s\S]*?\r?\n---/;
-const LAYOUT_RE = /^layout:\s*(['"]?)([^'"\s]*\/[^'"\s]*)\1\s*$/m;
+const FRONTMATTER_RE = /^(---|\+\+\+)\r?\n[\s\S]*?\r?\n\1/;
+const LAYOUT_RE = /^layout\s*[:=]\s*(['"]?)([^'"\s]*\/[^'"\s]*)\1\s*$/m;
 
 /** Code that a Markdown page shows. Its imports are not those of the page. */
 const CODE_BLOCK_RE = /^(\s*)(```+|~~~+)[\s\S]*?^\s*\2/gm;
+
+/** With one of these a file can read any other, and the path is only known when it runs. */
+const READS_FILES_RE =
+  /^(?:(?:node:)?(?:fs|fs\/promises|module|child_process|worker_threads)|fs-extra|graceful-fs|globby|fast-glob|glob|tinyglobby)$/;
+/** The same without an import, and a page that shows another one in a frame. */
+const READS_FILES_CODE_RE = /\b(?:Deno\.(?:read|open)|Bun\.(?:file|Glob))|<iframe\b[^>]*?\ssrc\s*=\s*\{?['"`]\/(?!\/)/;
+
+/** `.contentlayer/generated`: a tool made it from other files, which it does not name. */
+const GENERATED_RE = /[\\/]\.(?!\.?[\\/])[^\\/]+[\\/]/;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -202,7 +227,8 @@ function namesDeclaredIn(dir: string): ReadonlySet<string> {
 }
 
 /** Modules a framework or runtime provides itself. None of them is a file of the project. */
-const PROVIDED_MODULE = /^(?:(?:https?|data|node|bun|astro|cloudflare):|(?:server|client)-only$|\$(?:app|env|service-worker)\b)/;
+const PROVIDED_MODULE =
+  /^(?:(?:https?|data|node|bun|cloudflare):|astro:(?:assets|components|config|env|fonts|i18n|middleware|prefetch|schema|ssr-manifest|static|transitions|zod)\b|virtual:(?:pwa-|uno\b|windi)|(?:server|client)-only$|\$(?:app|env|service-worker)\b)/;
 
 /**
  * True when `specifier` is known to come from outside the project. Anything else can be
@@ -218,6 +244,18 @@ function isPackage(specifier: string, fromDir: string): boolean {
     if (declared.has(name) || declared.has(types) || existsSync(join(dir, 'node_modules', name))) return true;
   }
   return false;
+}
+
+/** The folder that holds the packages of this repository, when `specifier` is one of them. */
+function workspaceFolder(specifier: string, fromDir: string): string | undefined {
+  const name = specifier.split('/', specifier.startsWith('@') ? 2 : 1).join('/');
+  for (const dir of foldersUp(fromDir)) {
+    const installed = join(dir, 'node_modules', name);
+    if (!existsSync(installed)) continue;
+    const folder = realpathSync(installed);
+    return /[\\/]node_modules[\\/]/.test(folder) ? undefined : dirname(folder);
+  }
+  return undefined;
 }
 
 /** Safely check if a path is a directory. */
@@ -254,6 +292,17 @@ function resolveCandidateFile(target: string): string | null {
     }
   }
   return null;
+}
+
+/** True when an alias leads to files that a tool generated, also before it did. */
+function isGenerated(specifier: string, aliases: AliasConfig | null): boolean {
+  if (GENERATED_RE.test(`/${specifier}/`)) return true;
+  return !!aliases?.rules.some(
+    ({ prefix, exact, targets }) =>
+      prefix !== '' &&
+      (exact ? specifier === prefix : specifier.startsWith(prefix)) &&
+      targets.some((target) => GENERATED_RE.test(`/${target}/`)),
+  );
 }
 
 function resolveImportPath(
@@ -296,6 +345,11 @@ function resolveImportPath(
     return null;
   }
 
+  // For Vite, `/src/main.ts` starts at the project.
+  if (projectDir && specifier.startsWith('/')) {
+    const found = resolveCandidateFile(join(resolve(projectDir), specifier));
+    if (found) return found;
+  }
   if (/^[./]/.test(specifier)) return resolveCandidateFile(resolve(fromDir, specifier));
   return aliases?.baseUrl ? resolveCandidateFile(resolve(aliases.baseUrl, specifier)) : null;
 }
@@ -323,32 +377,64 @@ const allOf = (source: string, ...patterns: RegExp[]): string[] =>
   patterns.flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[2] ?? match[3]!));
 
 /** Paths that a file names, and calls whose path is only known when they run. */
-function readSpecifiers(source: string, filePath: string): { paths: string[]; calls: string[] } {
+function readSpecifiers(source: string, filePath: string): { paths: string[]; calls: string[]; styles: string[] } {
   const ext = extname(filePath).toLowerCase();
   const isCss = ext === '.css';
-  const isMarkdown = ext === '.md' || ext === '.mdx';
+  const isMarkdown = MARKDOWN_RE.test(ext);
   const layout = isMarkdown && LAYOUT_RE.exec(FRONTMATTER_RE.exec(source)?.[0] ?? '')?.[2];
-  if (ext === '.md') return { paths: layout ? [layout] : [], calls: [] };
   if (isMarkdown) source = source.replace(CODE_BLOCK_RE, '');
-  const code = withoutComments(source, isCss);
+  // In plain Markdown an import is text, except in a script, which SvelteKit runs.
+  if (ext !== '.mdx' && isMarkdown) source = (source.match(/<script\b[\s\S]*?<\/script>/g) ?? []).join('\n');
   if (isCss) {
-    const paths = allOf(code, CSS_IMPORT_RE, CSS_FROM_RE).filter((path) => !path.startsWith('//'));
-    return { paths, calls: [] };
+    const paths = allOf(withoutComments(source, true), CSS_IMPORT_RE, CSS_FROM_RE).filter((path) => !path.startsWith('//'));
+    return { paths, calls: [], styles: [] };
   }
+  if (PREPROCESSED_STYLE_RE.test(ext)) return { paths: [], calls: [], styles: sassImports(source) };
+  const code = withoutComments(source, false);
 
   // Text in JSX can look like the start of a comment or a string, and hide what follows. So
   // the source as it is counts too: one import too many is better than one that is missed.
   const paths = [source, code].flatMap((text) => allOf(text, FROM_RE, SIDE_EFFECT_RE, CALL_RE));
   if (layout) paths.push(layout);
-  if (ext === '.vue') paths.push(...allOf(source, VUE_BLOCK_RE));
-  // Styles of a component. A Sass file is never in the graph, so a change to it checks every page anyway.
+  let styles: string[] = [];
+  if (/^\.(?:vue|svelte|astro)$/.test(ext)) {
+    // A path from the top is a file in `public/`, unless the project has it.
+    paths.push(...allOf(source, BLOCK_SRC_RE).filter((path) => ext === '.vue' || /^\/?(?:\.|~|@|src\/)/.test(path)));
+    styles = [...source.matchAll(SASS_BLOCK_RE)].flatMap((match) => sassImports(match[1]!));
+  }
+  // Styles of a component.
   paths.push(...allOf(source, CSS_IMPORT_RE).filter((path) => path.endsWith('.css') && !path.startsWith('//')));
 
   const plain = new Set([...code.matchAll(CALL_RE)].map((match) => match.index));
   const calls = [...code.matchAll(ANY_CALL_RE)]
     .filter((match) => !plain.has(match.index))
     .map((match) => wholeCall(code, match.index, match.index + match[0].length));
-  return { paths, calls };
+  for (const match of code.matchAll(URL_RE)) {
+    const call = wholeCall(code, match.index, match.index + match[0].length);
+    if (BESIDE_THIS_FILE_RE.test(call)) calls.push(call.replace(BESIDE_THIS_FILE_RE, ')'));
+  }
+  return { paths, calls, styles };
+}
+
+/** Names of the stylesheets that a Sass, Less or Stylus file loads. */
+function sassImports(source: string): string[] {
+  return [...withoutComments(source, false).matchAll(SASS_IMPORT_RE)]
+    .flatMap(([, names, quoted]) => (quoted ? allOf(names!, /(['"])([^'"\n]+)\1/g) : [names!.trim()]))
+    .filter((name) => !/^(?:sass:|(?:https?:)?\/\/|url\()/.test(name));
+}
+
+/** The files that a name in a stylesheet can mean. Settings can add folders, so the usual ones count too. */
+function sassFiles(name: string, fromDir: string, projectDir?: string): string[] {
+  const path = name.replace(/^~(?=[^/])/, '');
+  const [, folder = '', last = ''] = /^(.*\/)?([^/]*)$/.exec(path) ?? [];
+  const files = ['', '_'].flatMap((start) => [
+    `${folder}${start}${last}`,
+    ...STYLE_EXTENSIONS.flatMap((ext) => [`${folder}${start}${last}${ext}`, `${path}/${start}index${ext}`]),
+  ]);
+  const top = projectDir ? resolve(projectDir) : fromDir;
+  return [fromDir, top, join(top, 'src'), join(top, 'styles'), join(top, 'src', 'styles')]
+    .flatMap((dir) => files.map((file) => resolve(dir, file)))
+    .filter((file) => existsSync(file) && !isDirectory(file));
 }
 
 /** The call that starts at `start`, up to the bracket that closes the one before `inside`. */
@@ -367,49 +453,125 @@ function wholeCall(code: string, start: number, inside: number): string {
  */
 function filesOfCall(call: string, fromDir: string): string[] {
   const [, folder, rest] =
-    /^(?:import|require)\s*\(\s*[`'"](\.{1,2}\/(?:[^`'"$]*\/)?)([\s\S]*)$/.exec(call) ?? [];
+    /^(?:import|require|new\s+URL)\s*\(\s*[`'"](\.{1,2}\/(?:[^`'"$]*\/)?)([\s\S]*)$/.exec(call) ?? [];
   if (!folder) return [];
   const suffix = /[}'"]([^}'"`$/]*)[`'"]\s*\)$/.exec(rest!)?.[1] ?? '';
+  return filesBelow(resolve(fromDir, folder)).filter((file) => file.endsWith(suffix));
+}
+
+/** Every file in `folder` and the folders in it. */
+export function filesBelow(folder: string): string[] {
   const files: string[] = [];
-  const open = [resolve(fromDir, folder)];
+  const open = [folder];
   while (open.length > 0 && files.length <= DEPENDENCY_GRAPH_FILE_CAP) {
     const dir = open.pop()!;
     if (!isDirectory(dir)) continue;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
       if (entry.isDirectory()) open.push(join(dir, entry.name));
-      else if (entry.name.endsWith(suffix)) files.push(join(dir, entry.name));
+      else files.push(join(dir, entry.name));
     }
   }
   return files;
 }
 
-/** Files that `filePath` imports, and the specifiers that led nowhere. */
-function readImports(filePath: string, projectDir?: string): { files: string[]; missing: string[] } {
+/**
+ * What an Astro page can show through `astro:content`: the collections, and what their posts import.
+ * Undefined when the config does not say where the posts are.
+ */
+function astroContent(projectDir: string): string[] | undefined {
+  const src = join(resolve(projectDir), 'src');
+  const configs = ['content.config', 'live.config', 'content/config']
+    .flatMap((name) => ['.ts', '.js', '.mjs', '.mts'].map((ext) => join(src, name + ext)))
+    .filter((file) => existsSync(file));
+  const files = [...configs];
+  const folders = [join(src, 'content')];
+  for (const config of configs) {
+    const code = withoutComments(readSource(config) ?? '', false);
+    const bases = code.match(/\bbase\s*:\s*['"]/g)?.length ?? 0;
+    if (bases < (code.match(/\bglob\s*\(/g)?.length ?? 0) || /\bbase\s*(?::\s*[^'"\s]|[,}])/.test(code)) {
+      return undefined;
+    }
+    for (const [, , path] of code.matchAll(/(['"])([^'"\n]+)\1/g)) {
+      const target = resolve(projectDir, path!);
+      if (isDirectory(target)) folders.push(target);
+      else if (existsSync(target)) files.push(target);
+    }
+  }
+  // Pictures stay out: a page can show one that no import names.
+  const posts = folders.flatMap(filesBelow).filter((file) => /\.(?:mdx?|markdown|mdoc|[jt]sx?|json|ya?ml|toml|csv)$/i.test(file));
+  return [...new Set([...files, ...posts])];
+}
+
+interface Imports {
+  files: string[];
+  /** Specifiers that led nowhere. */
+  missing: string[];
+  /** The file can load others that it does not name. */
+  readsFiles: boolean;
+  /** Folders with packages of this repository that the file uses. */
+  packages: string[];
+}
+
+function readImports(filePath: string, projectDir?: string): Imports {
   const files = new Set<string>();
   const missing = new Set<string>();
+  const packages = new Set<string>();
   const source = readSource(filePath);
+  let readsFiles = false;
   if (source !== null) {
     const fromDir = dirname(filePath);
     const aliases = loadAliasConfig(projectDir);
-    const { paths, calls } = readSpecifiers(source, filePath);
-    for (const specifier of paths) {
+    const { paths, calls, styles } = readSpecifiers(source, filePath);
+    readsFiles = /\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/i.test(filePath) && READS_FILES_CODE_RE.test(source);
+    const addPackage = (specifier: string): void => {
+      const folder = workspaceFolder(specifier, fromDir);
+      if (folder) packages.add(folder);
+    };
+    for (const written of paths) {
+      // `./icon.svg?react` is that file.
+      const specifier = written.replace(/(?<=.)\?.*$/, '');
+      if (projectDir && specifier === 'astro:content') {
+        const content = astroContent(projectDir);
+        for (const file of content ?? []) files.add(file);
+        readsFiles ||= !content;
+        continue;
+      }
       const found =
         resolveImportPath(specifier, fromDir, projectDir, aliases) ??
+        (projectDir && specifier === 'astro:actions'
+          ? resolveCandidateFile(join(resolve(projectDir), 'src', 'actions'))
+          : null) ??
         // In a stylesheet, `@import 'reset.css'` is the file beside it.
         ((specifier.endsWith('.css') || extname(filePath) === '.css') && !specifier.includes(':')
           ? resolveCandidateFile(resolve(fromDir, specifier))
           : null);
+      readsFiles ||= READS_FILES_RE.test(specifier) || isGenerated(specifier, aliases);
       if (found) files.add(found);
       else if (!isPackage(specifier, fromDir)) missing.add(specifier);
+      else addPackage(specifier);
+    }
+    for (const name of styles) {
+      const found = sassFiles(name, fromDir, projectDir);
+      const inAlias = found.length === 0 && resolveImportPath(name, fromDir, projectDir, aliases);
+      if (inAlias) found.push(inAlias);
+      for (const file of found) files.add(file);
+      if (found.length > 0) continue;
+      if (isPackage(name.replace(/^~(?=[^/])/, ''), fromDir)) addPackage(name.replace(/^~/, ''));
+      else missing.add(name);
     }
     for (const call of calls) {
-      const found = filesOfCall(call, fromDir);
+      const isUrl = call.startsWith('new');
+      const named = isUrl && /\(\s*(['"`])([^'"`$]+)\1\s*\)$/.exec(call)?.[2];
+      const one = named && resolveCandidateFile(resolve(fromDir, named));
+      const found = one ? [one] : filesOfCall(call, fromDir);
       for (const file of found) files.add(file);
-      if (found.length === 0) missing.add(call.length > 80 ? `${call.slice(0, 80)}…` : call);
+      if (found.length > 0) continue;
+      if (isUrl) readsFiles = true;
+      else missing.add(call.length > 80 ? `${call.slice(0, 80)}…` : call);
     }
   }
-  return { files: [...files], missing: [...missing] };
+  return { files: [...files], missing: [...missing], readsFiles, packages: [...packages] };
 }
 
 /**
@@ -427,14 +589,29 @@ export function unresolvedImports(filePath: string, projectDir?: string): string
   return readImports(filePath, projectDir).missing;
 }
 
-/** Forward import map plus a flag when the walk stopped at {@link DEPENDENCY_GRAPH_FILE_CAP}. */
-export class DependencyGraph extends Map<string, Set<string>> {
-  truncated = false;
+/** Files of the project that `filePath` names in a string, such as `css: ['~/main.css']` in a config. */
+export function namedFiles(filePath: string, projectDir: string): string[] {
+  const code = withoutComments(readSource(filePath) ?? '', false);
+  return [...code.matchAll(/(['"`])([^'"`\s${}*]+\.\w+)\1/g)]
+    .map(([, , path]) => resolveImportPath(path!, resolve(projectDir), projectDir) ?? resolveCandidateFile(resolve(projectDir, path!)))
+    .filter((file) => file !== null);
 }
 
+/** Forward import map, and what it cannot say: which files a page loads without naming them. */
+export class DependencyGraph extends Map<string, Set<string>> {
+  /** The walk stopped at {@link DEPENDENCY_GRAPH_FILE_CAP}. */
+  truncated = false;
+  /** Files that can load any other file. */
+  readonly readsFiles = new Set<string>();
+  /** Files that use packages of this repository, with the folders of those packages. */
+  readonly packages = new Map<string, string[]>();
+}
+
+/** @param isBorder - Files that are part of the graph but whose imports are not */
 export function buildDependencyGraph(
   entryFiles: string[],
   projectDir: string,
+  isBorder: (file: string) => boolean = () => false,
 ): DependencyGraph {
   const graph = new DependencyGraph();
   const visited = new Set<string>();
@@ -457,12 +634,14 @@ export function buildDependencyGraph(
     }
 
     const current = queue.shift()!;
-    const imports = parseImports(current, projectDir);
+    const { files: imports, readsFiles, packages } = readImports(current, projectDir);
     graph.set(current, new Set(imports));
+    if (readsFiles) graph.readsFiles.add(current);
+    if (packages.length > 0) graph.packages.set(current, packages);
 
     // Add unvisited imports to the queue
     for (const imp of imports) {
-      if (!visited.has(imp)) {
+      if (!visited.has(imp) && !isBorder(imp)) {
         visited.add(imp);
         queue.push(imp);
       }
