@@ -370,6 +370,27 @@ describe('createMonitorPlugin', () => {
     expect(summary.alerts[0].status).toBe('error');
   });
 
+  it('alerts for every page when the run captured nothing', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal('fetch', fetchMock);
+    const plugin = createMonitorPlugin({
+      urls: ['https://example.com', { path: 'https://example.com/pricing', threshold: 0.2 }],
+      alerts: { webhook: 'https://hooks.example.com/frontguard' },
+    });
+    const context = makeContext();
+    plugin.setup!(context);
+    // The alerts of an earlier check in the same process are not news.
+    plugin.afterCompare!([makeDiff({ diffPercentage: 90 })], context);
+    await plugin.afterRun!(makeRunResult([]), context);
+
+    const payload = JSON.parse(fetchMock.mock.calls[0][1].body as string) as AlertPayload;
+    expect(payload.alerts).toEqual([
+      { url: 'https://example.com', diffPercentage: 0, threshold: 0.05, status: 'error', error: 'No screenshot was captured' },
+      { url: 'https://example.com/pricing', diffPercentage: 0, threshold: 0.2, status: 'error', error: 'No screenshot was captured' },
+    ]);
+    expect(payload.summary).toEqual({ total: 2, passed: 0, alerted: 2 });
+  });
+
   it('afterRun saves run summary to historyDir', async () => {
     const historyDir = join(tempDir, 'history');
     const plugin = createMonitorPlugin({

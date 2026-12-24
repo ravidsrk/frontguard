@@ -4,11 +4,13 @@ import type { FrontguardPlugin } from '../../src/core/plugins.js';
 
 const mocks = vi.hoisted(() => ({
   renderPages: vi.fn(),
+  discoverRoutes: vi.fn(),
   waitForUrl: vi.fn(async () => true),
   writeBaselines: vi.fn(async () => undefined),
 }));
 
 vi.mock('../../src/render/playwright.js', () => ({ renderPages: mocks.renderPages, failedCaptures: vi.fn(() => []) }));
+vi.mock('../../src/discovery/crawler.js', () => ({ discoverRoutes: mocks.discoverRoutes }));
 vi.mock('../../src/storage/git-orphan.js', () => ({
   GitOrphanStorage: class {
     init = async (): Promise<void> => undefined;
@@ -132,4 +134,20 @@ it('a baseline update tells plugins about an error, and still fails with it', as
   mocks.renderPages.mockRejectedValue(new Error('browser crashed'));
   await expect(updateBaselines(config({ plugins: [{ name: 'custom', onError }] }), reporter())).rejects.toThrow('browser crashed');
   expect(onError).toHaveBeenCalledOnce();
+});
+
+it('tells plugins about a run that captured nothing', async () => {
+  mocks.renderPages.mockRejectedValue(new Error('browser crashed'));
+  const afterRun = vi.fn();
+  const result = await runPipeline(config({ plugins: [{ name: 'alerts', afterRun }] }), reporter());
+  expect(result.diffs).toEqual([]);
+  expect(afterRun).toHaveBeenCalledExactlyOnceWith(result, expect.anything());
+});
+
+it('a baseline update saves nothing when the pages cannot be found', async () => {
+  mocks.discoverRoutes.mockRejectedValue(new Error('Cannot reach base URL "http://localhost:3000/": Server returned 500.'));
+  const update = updateBaselines(config({ routes: undefined, discover: { startUrl: '/' } }), reporter());
+  await expect(update).rejects.toThrow('Cannot update baselines: the pages could not be found. Cannot reach base URL');
+  expect(mocks.renderPages).not.toHaveBeenCalled();
+  expect(mocks.writeBaselines).not.toHaveBeenCalled();
 });

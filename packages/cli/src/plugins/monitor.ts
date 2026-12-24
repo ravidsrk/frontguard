@@ -346,8 +346,22 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
 
     // ----- afterRun -----
     async afterRun(result: RunResult, ctx: PluginContext): Promise<void> {
-      const total = result.diffs.length;
+      if (result.diffs.length === 0) {
+        // The browser did not start, for example, so `afterCompare` was not called.
+        alerts.length = 0;
+        for (const entry of config.urls) {
+          alerts.push({
+            url: pathOf(entry),
+            diffPercentage: 0,
+            threshold: (typeof entry === 'string' ? undefined : entry.threshold) ?? threshold,
+            status: 'error',
+            error: 'No screenshot was captured',
+          });
+        }
+        ctx.metadata.set('monitor:alerts', [...alerts]);
+      }
       const alerted = alerts.length;
+      const total = result.diffs.length || alerted;
       const newPages = result.diffs.filter((diff) => diff.status === 'new').length;
       const passed = total - alerted - newPages;
       const counts = { total, passed, alerted, ...(newPages > 0 ? { newPages } : {}) };

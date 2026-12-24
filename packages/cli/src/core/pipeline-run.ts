@@ -302,6 +302,8 @@ async function runCapturedPipeline(
   if (shots.length === 0) {
     logger.error('No screenshots were captured — cannot proceed with comparison');
     const emptyResult = buildResult([], timing, totalStart, config);
+    // Nothing was checked: that is when an alert matters most.
+    await plugins.finish(emptyResult);
     await rp.onComplete(emptyResult);
     return emptyResult;
   }

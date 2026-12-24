@@ -97,8 +97,8 @@ async function captureAndSave(
       throw new UnreachableBaseUrlError(config.baseUrl, err);
     }
     if (err instanceof SetupError) throw err;
-    logger.error(`Discovery failed: ${msg}`);
-    routes = [{ path: '/', label: 'Home', discoveredVia: 'config' }];
+    // A run can still look at `/`. A save would turn what may be an error page into the baseline.
+    throw new Error(`Cannot update baselines: the pages could not be found. ${msg}`, { cause: err });
   }
 
   routes = await plugins.beforeRender(await plugins.afterDiscover(routes));
