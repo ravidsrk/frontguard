@@ -912,7 +912,11 @@ export interface PerfReport {
   route: string;
   /** Viewport width in px. */
   viewport: number;
-  /** Collected metrics for this route × viewport. */
+  /** Browser the metrics come from. */
+  browser?: BrowserEngine;
+  /** Named capture mode, when non-default. */
+  mode?: string;
+  /** Collected metrics for this screenshot. */
   metrics: {
     lcp?: number;
     cls?: number;

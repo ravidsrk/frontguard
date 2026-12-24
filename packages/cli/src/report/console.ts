@@ -15,6 +15,7 @@ import { setStageShown } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
 import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError } from '../utils/text.js';
+import { captureVariant } from './html-shot.js';
 import { sharedError } from './verdict.js';
 
 // Strip ANSI CSI/OSC/DCS/ESC sequences and C0/C1 control chars (preserving \n and \t).
@@ -24,6 +25,16 @@ const TERMINAL_ESCAPE_RE =
 /** Strips terminal escape sequences and redacts secrets from untrusted console strings. */
 export function sanitizeConsoleText(text: string): string {
   return redact(text).replace(TERMINAL_ESCAPE_RE, '');
+}
+
+/** `/home @ 1440px`, plus the browser, if the run used several, and the mode. */
+function shotLabel(
+  route: string,
+  shot: { viewport: number } & Parameters<typeof captureVariant>[0],
+  result: RunResult,
+): string {
+  const variant = captureVariant(shot, result).join(', ');
+  return sanitizeConsoleText(`${route} @ ${shot.viewport}px${variant ? ` (${variant})` : ''}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -252,7 +263,7 @@ export class ConsoleReporter implements Reporter {
     console.log(chalk.yellow.bold('  ⚠ PERFORMANCE'));
     console.log('');
     for (const p of perf) {
-      console.log(chalk.yellow(`    ${sanitizeConsoleText(p.route)} @ ${p.viewport}px`));
+      console.log(chalk.yellow(`    ${shotLabel(p.route, p, result)}`));
       for (const v of p.violations) {
         console.log(
           `      ${chalk.bold(sanitizeConsoleText(v.metric))}: ${formatPerfValue(v.actual, v.unit)} ` +
@@ -411,7 +422,7 @@ export class ConsoleReporter implements Reporter {
     console.log('');
 
     for (const diff of regressions) {
-      const label = `${sanitizeConsoleText(diff.route.path)} @ ${diff.viewport}px`;
+      const label = shotLabel(diff.route.path, diff, result);
       console.log(chalk.red(`    ${label}`));
       this.printChange(diff, result);
 
@@ -480,7 +491,7 @@ export class ConsoleReporter implements Reporter {
       return;
     }
     for (const diff of errors) {
-      console.log(chalk.red(`    ${sanitizeConsoleText(diff.route.path)} @ ${diff.viewport}px`));
+      console.log(chalk.red(`    ${shotLabel(diff.route.path, diff, result)}`));
       console.log(`    ${sanitizeConsoleText(oneLineError(diff.error ?? 'No reason was recorded.'))}`);
       console.log('');
     }
@@ -498,7 +509,7 @@ export class ConsoleReporter implements Reporter {
     console.log('');
 
     for (const diff of warnings) {
-      const label = `${sanitizeConsoleText(diff.route.path)} @ ${diff.viewport}px`;
+      const label = shotLabel(diff.route.path, diff, result);
       console.log(chalk.yellow(`    ${label}`));
       this.printChange(diff, result);
 

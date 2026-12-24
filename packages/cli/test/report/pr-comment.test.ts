@@ -284,6 +284,22 @@ describe('pictures and notes', () => {
     const fine = renderComment(run([failed('/home')], { perf: [{ route: '/home', viewport: 1440, metrics: { lcp: 1200 }, violations: [] }] }));
     expect(fine).not.toContain('Performance');
   });
+
+  it('gives each mode and browser its own numbers', () => {
+    const slow = (actual: number, whose: object): NonNullable<RunResult['perf']>[number] => ({
+      route: '/home', viewport: 1440, metrics: { lcp: actual }, violations: [{ metric: 'lcp', actual, budget: 2500, unit: 'ms' }], ...whose,
+    });
+    const comment = renderComment(run(
+      [failed('/home'), failed('/home', 5, { mode: 'dark' }), failed('/home', 5, { browser: 'webkit', mode: 'dark' })],
+      { perf: [slow(3000, { browser: 'chromium' }), slow(4000, { browser: 'chromium', mode: 'dark' }), slow(5000, { browser: 'webkit', mode: 'dark' })] },
+    ));
+    const shots = comment.split('<details').slice(1);
+    const about = (name: string): string => shots.find((s) => s.includes(`at 1440 px, ${name}:`)) ?? '';
+    expect(about('chromium')).toContain('lcp is 3.00s');
+    expect(about('chromium, dark')).toContain('lcp is 4.00s');
+    expect(about('webkit, dark')).toContain('lcp is 5.00s');
+    expect(comment).toContain('| `/home` | 1440 px, chromium, dark | lcp | 4.00s | budget 2.50s |');
+  });
 });
 
 describe('what to do', () => {
