@@ -12,7 +12,8 @@
  * Incomplete analysis (render every route, and say why):
  * - a deleted path, because its former dependents can no longer be walked
  * - a `public/` or `static/` file, or an image/font no import edge names
- * - a relative import in a changed file or route entry that did not resolve
+ * - an import in a file the walk opened that did not resolve, or that names a package
+ *   nobody declared (it can be an alias of the bundler)
  * - a dependency walk that hit its file cap
  * - a changed style or source file that no page is known to import
  * - no commit to compare with

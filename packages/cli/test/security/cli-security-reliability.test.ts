@@ -52,7 +52,7 @@ import {
 } from '../../src/plugins/perf-budgets.js';
 import { runExitCode } from '../../src/cli/exit-code.js';
 import { createMonitorPlugin, resolveMonitorUrls } from '../../src/plugins/monitor.js';
-import { parseImports, unresolvedRelativeImports, buildDependencyGraph } from '../../src/graph/parser.js';
+import { parseImports, unresolvedImports, buildDependencyGraph } from '../../src/graph/parser.js';
 import { incompleteAnalysisReason } from '../../src/graph/resolver.js';
 import { discoverRoutesFromFilesystem } from '../../src/discovery/filesystem.js';
 import { resolveStoryFrontguardParameters } from '../../src/discovery/storybook-parameters.js';
@@ -670,7 +670,7 @@ describe('#408: diff invariants, PNG bounds, perf budgets, smartFilter aliases/b
       expect(graph.get(pagePath)?.has(join(dir, 'src/components/index.ts'))).toBe(true);
       expect(graph.get(join(dir, 'src/components/index.ts'))?.has(join(dir, 'src/components/Button.tsx'))).toBe(true);
 
-      const missing = unresolvedRelativeImports(join(dir, 'src/broken.tsx'), dir);
+      const missing = unresolvedImports(join(dir, 'src/broken.tsx'), dir);
       expect(missing).toContain('@/does-not-exist');
       const reason = incompleteAnalysisReason({
         changedFiles: [join(dir, 'src/broken.tsx')],

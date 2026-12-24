@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { createTempDir, writeFiles } from '../fixtures/helpers.js';
-import { parseImports, buildDependencyGraph, unresolvedRelativeImports } from '../../src/graph/parser.js';
+import { parseImports, buildDependencyGraph, unresolvedImports } from '../../src/graph/parser.js';
 
 let cleanup: (() => void) | undefined;
 
@@ -77,10 +77,98 @@ describe('parseImports', () => {
     const tmp = createTempDir();
     cleanup = tmp.cleanup;
     writeFiles(tmp.dir, {
+      'package.json': '{ "dependencies": { "react": "19" } }',
       'index.ts': "import './missing';\nimport 'react';\n",
     });
-    expect(unresolvedRelativeImports(`${tmp.dir}/index.ts`)).toEqual(['./missing']);
-    expect(unresolvedRelativeImports('/nonexistent/file.ts')).toEqual([]);
+    expect(unresolvedImports(`${tmp.dir}/index.ts`)).toEqual(['./missing']);
+    expect(unresolvedImports('/nonexistent/file.ts')).toEqual([]);
+  });
+
+  it('reports a bare name that nobody declares, because it can be an alias of the bundler', () => {
+    const tmp = createTempDir();
+    cleanup = tmp.cleanup;
+    writeFiles(tmp.dir, {
+      'package.json': '{ "name": "@acme/shop", "dependencies": { "react": "19" } }',
+      'src/package.json': '{ "devDependencies": { "@scope/pkg": "1", "@types/estree": "1" } }',
+      'node_modules/hoisted/package.json': '{}',
+      'src/index.ts': [
+        "import 'react/jsx-runtime'; ",
+        "import '@scope/pkg/deep';",
+        "import type { Node } from 'estree';",
+        "import 'node:fs';",
+        "import 'path';",
+        "import 'hoisted';",
+        "import '@acme/shop/config';",
+        "import 'server-only';",
+        "import '@components/Btn';",
+        "import 'widgets/Card';",
+        "import '#internal';",
+      ].join('\n'),
+      'src/page.css': "@import 'reset.css';\n@import 'gone.css';\n@import url('https://fonts.example/a.css');\n",
+      'src/reset.css': '',
+    });
+    expect(unresolvedImports(`${tmp.dir}/src/index.ts`, tmp.dir)).toEqual([
+      '@components/Btn',
+      'widgets/Card',
+      '#internal',
+    ]);
+    expect(unresolvedImports(`${tmp.dir}/src/page.css`, tmp.dir)).toEqual(['gone.css']);
+    expect(parseImports(`${tmp.dir}/src/page.css`, tmp.dir)).toEqual([`${tmp.dir}/src/reset.css`]);
+  });
+
+  const aliasFiles = {
+    'package.json': '{}',
+    'src/page.ts': "import '@components/Btn';\n",
+    'src/components/Btn.ts': '',
+  };
+  it.each<[string, Record<string, string>]>([
+    ['a file it extends', {
+      'tsconfig.json': '{ "extends": "./config/base" }',
+      'config/base.json': '{ "compilerOptions": { "paths": { "@components/*": ["../src/components/*"] } } }',
+    }],
+    ['a list of files it extends, the last one first', {
+      'tsconfig.json': '{ "extends": ["./one.json", "./two.json", "./tsconfig.json"] }',
+      'one.json': '{ "compilerOptions": { "paths": { "@components/*": ["./nowhere/*"] } } }',
+      'two.json': '{ "compilerOptions": { "paths": { "@components/*": ["./src/components/*"] } } }',
+    }],
+    ['a package it extends, with its own baseUrl', {
+      'tsconfig.json': '{ "extends": "@acme/tsconfig/web.json", "compilerOptions": { "baseUrl": "./src" } }',
+      'node_modules/@acme/tsconfig/web.json': '{ "compilerOptions": { "paths": { "@components/*": ["./components/*"] } } }',
+    }],
+    ['a project it refers to, as in the Vite starter', {
+      'tsconfig.json': '{ "files": [], "references": [{ "path": "./tsconfig.node.json" }, { "path": "./tsconfig.app.json" }] }',
+      'tsconfig.node.json': '{}',
+      'tsconfig.app.json': '{ "compilerOptions": { "paths": { "@components/*": ["./src/components/*"] } } }',
+    }],
+    ['a file with globs and comments', {
+      'tsconfig.json': `{
+        // where "things" are
+        "compilerOptions": { "paths": { "@components/*": ["./src/components/*"], /* old */ } },
+        "include": ["**/*.ts", "src/**/*"],
+      }`,
+    }],
+  ])('follows path aliases from %s', (_where, files) => {
+    const tmp = createTempDir();
+    cleanup = tmp.cleanup;
+    writeFiles(tmp.dir, { ...aliasFiles, ...files });
+    expect(parseImports(`${tmp.dir}/src/page.ts`, tmp.dir)).toEqual([`${tmp.dir}/src/components/Btn.ts`]);
+    expect(unresolvedImports(`${tmp.dir}/src/page.ts`, tmp.dir)).toEqual([]);
+  });
+
+  it('finds files below baseUrl and in the SvelteKit lib folder', () => {
+    const tmp = createTempDir();
+    cleanup = tmp.cleanup;
+    writeFiles(tmp.dir, {
+      'tsconfig.json': '{ "compilerOptions": { "baseUrl": "src" } }',
+      'src/page.ts': "import 'components/Btn';\nimport '$lib/api';\nimport '$app/navigation';\n",
+      'src/components/Btn.ts': '',
+      'src/lib/api.ts': '',
+    });
+    expect(parseImports(`${tmp.dir}/src/page.ts`, tmp.dir)).toEqual([
+      `${tmp.dir}/src/components/Btn.ts`,
+      `${tmp.dir}/src/lib/api.ts`,
+    ]);
+    expect(unresolvedImports(`${tmp.dir}/src/page.ts`, tmp.dir)).toEqual([]);
   });
 
   it('resolves index files', () => {

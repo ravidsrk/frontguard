@@ -18,7 +18,7 @@ import type { Route } from '../core/types.js';
 import {
   DEPENDENCY_GRAPH_FILE_CAP,
   DependencyGraph,
-  unresolvedRelativeImports,
+  unresolvedImports,
 } from './parser.js';
 import { pinnedDiffBase, pushedFromCommit } from './diff-base.js';
 import {
@@ -448,9 +448,10 @@ function graphImports(graph: Map<string, Set<string>>, filePath: string): boolea
  * - A removed path has no reverse edges left to walk.
  * - A file under `public/` or `static/` can be referenced by URL (`src`, CSS `url()`)
  *   without an import edge. An image or font that no parsed import names is the same gap.
- * - A relative import that does not resolve, in any source file the walk already
- *   opened, means the graph dropped an edge. That includes route entries, changed
- *   files, and unchanged intermediate files recorded as graph keys.
+ * - An import that does not resolve, in any source file the walk already opened,
+ *   means the graph dropped an edge. That includes route entries, changed files, and
+ *   unchanged intermediate files recorded as graph keys. A bare name counts too when
+ *   no package.json declares it: it can be an alias that only the bundler knows.
  * - A walk that hit the file cap is not a complete graph.
  * - A changed style or source file that the graph never met may be loaded in a way
  *   it cannot see: a Sass `@use`, a glob, a framework's automatic imports, a
@@ -512,7 +513,7 @@ export function incompleteAnalysisReason(input: {
     sources.add(resolve(file));
   }
   for (const file of sources) {
-    const missing = unresolvedRelativeImports(file, input.projectDir);
+    const missing = unresolvedImports(file, input.projectDir);
     if (missing.length === 0) continue;
     return `unresolved import ${missing[0]} in ${toProjectRelative(file, input.projectDir)} — rendering all routes`;
   }
@@ -546,7 +547,7 @@ function isGlobalImpactFile(filePath: string, proj: string): string | null {
   if (
     fileBasename.startsWith('tailwind.config') ||
     fileBasename.startsWith('postcss.config') ||
-    fileBasename.match(/^[a-z]+\.config\.[a-z]+$/)
+    fileBasename.match(/^[a-z]+\.config\.[a-z]+$|^[jt]sconfig\..*json$/)
   ) {
     return fileBasename;
   }

@@ -135,6 +135,25 @@ describe('smartFilter public assets', () => {
     expect(result.reason).toContain('1/2');
   });
 
+  it.each([
+    ['an alias from a base tsconfig', { 'tsconfig.json': '{ "extends": "./base.json" }' }, /2\/2|all 2/],
+    ['an alias that only the bundler knows', {}, /unresolved import @components\/Btn/],
+  ])('checks a page that uses a changed component through %s', async (_how, files, reason) => {
+    const dir = initFixture({
+      'package.json': '{}',
+      'base.json': '{ "compilerOptions": { "paths": { "@components/*": ["./components/*"] } } }',
+      ...files,
+      'components/Btn.tsx': 'export const Btn = 1;\n',
+      'app/page.tsx': "import { Btn } from '../components/Btn';\nexport default Btn;\n",
+      'app/about/page.tsx': "import { Btn } from '@components/Btn';\nexport default Btn;\n",
+    });
+    const result = await filterAfter(dir, () => {
+      writeFileSync(join(dir, 'components/Btn.tsx'), 'export const Btn = 2;\n');
+    });
+    expect(result.reason).toMatch(reason);
+    expect(result.filtered.map((route) => route.path).sort()).toEqual(['/', '/about']);
+  });
+
   it('expands when a route entry has an unresolved relative import', async () => {
     const dir = initFixture({
       ...baseFiles,

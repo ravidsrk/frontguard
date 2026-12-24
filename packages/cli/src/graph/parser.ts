@@ -9,7 +9,8 @@
  */
 
 import { readFileSync, existsSync, statSync } from 'node:fs';
-import { resolve, dirname, extname, join } from 'node:path';
+import { isBuiltin } from 'node:module';
+import { resolve, dirname, extname, isAbsolute, join } from 'node:path';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -79,83 +80,152 @@ const CSS_IMPORT_RE = /@import\s+(?:url\s*\(\s*)?['"]([^'"]+)['"]\s*\)?/g;
 interface PathAliasRule {
   prefix: string;
   suffix: string;
+  /** No `*` in the pattern: it stands for one module, not for all that start with it. */
+  exact: boolean;
   targets: string[];
 }
 
 interface AliasConfig {
   baseDir: string;
+  /** Set when the config has a `baseUrl`: `components/Button` is then a file below it. */
+  baseUrl?: string;
   rules: PathAliasRule[];
 }
 
 const aliasCache = new Map<string, AliasConfig | null>();
 
-function stripJsonComments(raw: string): string {
-  return raw
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^:\\])\/\/[^\n]*/g, '$1')
-    .replace(/,\s*([}\]])/g, '$1');
+/** Leaves strings alone: `"@/*"` and `"**\/*.ts"` look like the start and end of a comment. */
+function parseJsonc(raw: string): unknown {
+  return JSON.parse(
+    raw
+      .replace(/^\uFEFF/, '')
+      .replace(/("(?:\\.|[^"\\])*")|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '$1')
+      .replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, '$1'),
+  );
+}
+
+/** `dir`, the folder above it, and so on up to the root. */
+function* foldersUp(dir: string): Generator<string> {
+  for (let current = dir; ; current = dirname(current)) {
+    yield current;
+    if (dirname(current) === current) return;
+  }
+}
+
+interface PathSettings {
+  baseUrl?: string;
+  paths?: Record<string, string[]>;
+  pathsDir?: string;
+}
+
+/** The file an `extends` or a reference points at: a path, or a file of an npm package. */
+function configFileFor(name: string, fromDir: string): string | undefined {
+  const starts = name.startsWith('.') || isAbsolute(name)
+    ? [resolve(fromDir, name)]
+    : [...foldersUp(fromDir)].map((dir) => join(dir, 'node_modules', name));
+  return starts
+    .flatMap((start) => [start, `${start}.json`, join(start, 'tsconfig.json')])
+    .find((file) => existsSync(file) && !isDirectory(file));
+}
+
+/** Reads `baseUrl` and `paths` the way TypeScript does: what a config sets wins over what it extends. */
+function readPathSettings(file: string, open: readonly string[] = []): PathSettings {
+  const settings: PathSettings = {};
+  if (open.includes(file)) return settings;
+  let parsed: {
+    extends?: string | string[];
+    references?: Array<{ path?: string }>;
+    compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]> };
+  };
+  try {
+    parsed = parseJsonc(readFileSync(file, 'utf-8')) as typeof parsed;
+  } catch {
+    return settings;
+  }
+  const dir = dirname(file);
+  const readOther = (name: unknown): PathSettings => {
+    const other = typeof name === 'string' ? configFileFor(name, dir) : undefined;
+    return other ? readPathSettings(other, [...open, file]) : {};
+  };
+  for (const name of [parsed.extends ?? []].flat()) Object.assign(settings, readOther(name));
+  const { baseUrl, paths } = parsed.compilerOptions ?? {};
+  if (typeof baseUrl === 'string') settings.baseUrl = resolve(dir, baseUrl);
+  if (paths && typeof paths === 'object') Object.assign(settings, { paths, pathsDir: dir });
+  // Vite's starter keeps the real settings in tsconfig.app.json, which this file only refers to.
+  for (const { path } of settings.paths ? [] : (parsed.references ?? [])) {
+    const other = readOther(path);
+    if (other.paths) return other;
+  }
+  return settings;
 }
 
 function loadAliasConfig(projectDir?: string): AliasConfig | null {
   if (!projectDir) return null;
   const root = resolve(projectDir);
-  if (aliasCache.has(root)) return aliasCache.get(root)!;
+  const cached = aliasCache.get(root);
+  if (cached !== undefined) return cached;
+  let config: AliasConfig | null = null;
   for (const file of ['tsconfig.json', 'jsconfig.json']) {
-    const full = join(root, file);
-    if (!existsSync(full)) continue;
-    try {
-      const parsed = JSON.parse(stripJsonComments(readFileSync(full, 'utf-8'))) as {
-        compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]> };
-      };
-      const co = parsed.compilerOptions;
-      if (!co?.paths || typeof co.paths !== 'object') continue;
-      const baseDir = co.baseUrl ? resolve(root, co.baseUrl) : root;
-      const rules: PathAliasRule[] = [];
-      for (const [pattern, targets] of Object.entries(co.paths)) {
-        if (!Array.isArray(targets)) continue;
-        const star = pattern.indexOf('*');
-        if (star === -1) {
-          rules.push({ prefix: pattern, suffix: '', targets });
-        } else {
-          rules.push({
-            prefix: pattern.slice(0, star),
-            suffix: pattern.slice(star + 1),
-            targets,
-          });
-        }
-      }
-      const cfg = { baseDir, rules };
-      aliasCache.set(root, cfg);
-      return cfg;
-    } catch {
-      // Ignore malformed tsconfig/jsconfig
+    const { baseUrl, paths, pathsDir } = readPathSettings(join(root, file));
+    if (!paths && !baseUrl) continue;
+    const rules: PathAliasRule[] = [];
+    for (const [pattern, targets] of Object.entries(paths ?? {})) {
+      if (!Array.isArray(targets)) continue;
+      const [prefix = '', ...suffix] = pattern.split('*');
+      rules.push({
+        prefix,
+        suffix: suffix.join('*'),
+        exact: suffix.length === 0,
+        targets: targets.map((target) => target.replace('${configDir}', root)),
+      });
     }
+    config = { baseDir: baseUrl ?? pathsDir ?? root, baseUrl, rules };
+    break;
   }
-  aliasCache.set(root, null);
-  return null;
+  aliasCache.set(root, config);
+  return config;
 }
 
-function matchesAliasRule(specifier: string, aliases: AliasConfig | null): boolean {
-  if (!aliases) return false;
-  return aliases.rules.some(
-    (r) =>
-      specifier.startsWith(r.prefix) &&
-      specifier.endsWith(r.suffix) &&
-      specifier.length >= r.prefix.length + r.suffix.length,
-  );
+const declaredCache = new Map<string, ReadonlySet<string>>();
+
+/** Names in the package.json of one folder: its own, and those of its dependencies. */
+function namesDeclaredIn(dir: string): ReadonlySet<string> {
+  let names = declaredCache.get(dir);
+  if (!names) {
+    let pkg: Record<string, unknown> = {};
+    try {
+      pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')) as typeof pkg;
+    } catch {
+      // No package.json here, or one that npm could not read either.
+    }
+    names = new Set([
+      String(pkg.name),
+      ...['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'].flatMap((key) =>
+        Object.keys(pkg[key] ?? {}),
+      ),
+    ]);
+    declaredCache.set(dir, names);
+  }
+  return names;
 }
 
-/** Returns true if a specifier points to node_modules (bare specifier). */
-function isBareSpecifier(specifier: string, aliases: AliasConfig | null = null): boolean {
-  if (
-    specifier.startsWith('.') ||
-    specifier.startsWith('/') ||
-    specifier.startsWith('~') ||
-    specifier.startsWith('@/')
-  ) {
-    return false;
+/** Modules a framework or runtime provides itself. None of them is a file of the project. */
+const PROVIDED_MODULE = /^(?:(?:https?|data|node|bun|astro|cloudflare):|(?:server|client)-only$|\$(?:app|env|service-worker)\b)/;
+
+/**
+ * True when `specifier` is known to come from outside the project. Anything else can be
+ * an alias that only the bundler knows, so it must not be dropped without a word.
+ */
+function isPackage(specifier: string, fromDir: string): boolean {
+  if (/^[./~#]|^@\//.test(specifier)) return false;
+  if (PROVIDED_MODULE.test(specifier) || isBuiltin(specifier)) return true;
+  const name = specifier.split('/', specifier.startsWith('@') ? 2 : 1).join('/');
+  const types = `@types/${name.replace(/^@/, '').replace('/', '__')}`;
+  for (const dir of foldersUp(fromDir)) {
+    const declared = namesDeclaredIn(dir);
+    if (declared.has(name) || declared.has(types) || existsSync(join(dir, 'node_modules', name))) return true;
   }
-  return !matchesAliasRule(specifier, aliases);
+  return false;
 }
 
 /** Safely check if a path is a directory. */
@@ -203,9 +273,11 @@ function resolveImportPath(
   if (aliases) {
     for (const r of aliases.rules) {
       if (
-        specifier.startsWith(r.prefix) &&
-        specifier.endsWith(r.suffix) &&
-        specifier.length >= r.prefix.length + r.suffix.length
+        r.exact
+          ? specifier === r.prefix
+          : specifier.startsWith(r.prefix) &&
+            specifier.endsWith(r.suffix) &&
+            specifier.length >= r.prefix.length + r.suffix.length
       ) {
         const wildcard = specifier.slice(r.prefix.length, specifier.length - r.suffix.length);
         for (const t of r.targets) {
@@ -215,6 +287,11 @@ function resolveImportPath(
         }
       }
     }
+  }
+
+  // SvelteKit's own alias.
+  if (projectDir && /^\$lib(?:\/|$)/.test(specifier)) {
+    return resolveCandidateFile(join(resolve(projectDir), 'src', specifier.slice(1)));
   }
 
   if (specifier.startsWith('@/') || specifier.startsWith('~/')) {
@@ -227,7 +304,8 @@ function resolveImportPath(
     return null;
   }
 
-  return resolveCandidateFile(resolve(fromDir, specifier));
+  if (/^[./]/.test(specifier)) return resolveCandidateFile(resolve(fromDir, specifier));
+  return aliases?.baseUrl ? resolveCandidateFile(resolve(aliases.baseUrl, specifier)) : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -282,40 +360,41 @@ function rawSpecifiersFromSource(source: string, filePath: string): string[] {
   return rawSpecifiers;
 }
 
+/** Files that `filePath` imports, and the specifiers that led nowhere. */
+function readImports(filePath: string, projectDir?: string): { files: string[]; missing: string[] } {
+  const files = new Set<string>();
+  const missing = new Set<string>();
+  const source = readSource(filePath);
+  if (source !== null) {
+    const fromDir = dirname(filePath);
+    const aliases = loadAliasConfig(projectDir);
+    for (const specifier of rawSpecifiersFromSource(source, filePath)) {
+      const found =
+        resolveImportPath(specifier, fromDir, projectDir, aliases) ??
+        // In a stylesheet, `@import 'reset.css'` is the file beside it.
+        (extname(filePath) === '.css' && !specifier.includes(':')
+          ? resolveCandidateFile(resolve(fromDir, specifier))
+          : null);
+      if (found) files.add(found);
+      else if (!isPackage(specifier, fromDir)) missing.add(specifier);
+    }
+  }
+  return { files: [...files], missing: [...missing] };
+}
+
 /**
  * Parses a source file and returns all resolved absolute import paths.
  */
 export function parseImports(filePath: string, projectDir?: string): string[] {
-  const source = readSource(filePath);
-  if (source === null) return [];
-
-  const fromDir = dirname(filePath);
-  const aliases = loadAliasConfig(projectDir);
-  const resolved: string[] = [];
-  for (const specifier of rawSpecifiersFromSource(source, filePath)) {
-    if (isBareSpecifier(specifier, aliases)) continue;
-    const absPath = resolveImportPath(specifier, fromDir, projectDir, aliases);
-    if (absPath) resolved.push(absPath);
-  }
-  return [...new Set(resolved)];
+  return readImports(filePath, projectDir).files;
 }
 
 /**
- * Relative, absolute, or aliased specifiers in `filePath` that did not resolve
- * to a file. Bare package specifiers are ignored.
+ * Specifiers in `filePath` that did not resolve to a file. That includes a bare name
+ * that no package.json declares: it can be an alias from the bundler's config.
  */
-export function unresolvedRelativeImports(filePath: string, projectDir?: string): string[] {
-  const source = readSource(filePath);
-  if (source === null) return [];
-
-  const fromDir = dirname(filePath);
-  const aliases = loadAliasConfig(projectDir);
-  const missing: string[] = [];
-  for (const specifier of rawSpecifiersFromSource(source, filePath)) {
-    if (isBareSpecifier(specifier, aliases)) continue;
-    if (!resolveImportPath(specifier, fromDir, projectDir, aliases)) missing.push(specifier);
-  }
-  return [...new Set(missing)];
+export function unresolvedImports(filePath: string, projectDir?: string): string[] {
+  return readImports(filePath, projectDir).missing;
 }
 
 /** Forward import map plus a flag when the walk stopped at {@link DEPENDENCY_GRAPH_FILE_CAP}. */
