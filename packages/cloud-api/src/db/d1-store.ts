@@ -147,6 +147,15 @@ function rowToRun(row: RunRow): Run {
 }
 
 /** D1-backed store. */
+/** Holds for a `team_members` row whose team keeps an owner without it. */
+const NOT_LAST_OWNER = `(role != 'owner' OR EXISTS (
+  SELECT 1 FROM team_members o
+  WHERE o.team_id = team_members.team_id AND o.role = 'owner' AND o.user_id != team_members.user_id))`;
+
+/** Orders roles like `roleAtLeast`. */
+const roleRank = (column: string): string =>
+  `CASE ${column} WHEN 'owner' THEN 3 WHEN 'admin' THEN 2 WHEN 'member' THEN 1 ELSE 0 END`;
+
 export class D1Store implements Store {
   constructor(private readonly db: D1Database) {}
 
@@ -1544,11 +1553,12 @@ export class D1Store implements Store {
       .all<Record<string, unknown>>();
     return results.map(memberFromRow);
   }
-  async updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<void> {
-    await this.db
-      .prepare(`UPDATE team_members SET role = ? WHERE team_id = ? AND user_id = ?`)
-      .bind(role, teamId, userId)
+  async updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<boolean> {
+    const res = await this.db
+      .prepare(`UPDATE team_members SET role = ? WHERE team_id = ? AND user_id = ? AND (? = 'owner' OR ${NOT_LAST_OWNER})`)
+      .bind(role, teamId, userId, role)
       .run();
+    return (res.meta?.changes ?? 0) > 0;
   }
   async setReviewer(teamId: string, userId: string, reviewer: boolean): Promise<void> {
     await this.db
@@ -1558,7 +1568,7 @@ export class D1Store implements Store {
   }
   async removeMember(teamId: string, userId: string): Promise<boolean> {
     const res = await this.db
-      .prepare(`DELETE FROM team_members WHERE team_id = ? AND user_id = ?`)
+      .prepare(`DELETE FROM team_members WHERE team_id = ? AND user_id = ? AND ${NOT_LAST_OWNER}`)
       .bind(teamId, userId)
       .run();
     return (res.meta?.changes ?? 0) > 0;
@@ -1608,18 +1618,42 @@ export class D1Store implements Store {
       .run();
     return (res.meta?.changes ?? 0) > 0;
   }
-  async acceptInvitation(token: string, at: string): Promise<TeamInvitation | null> {
+  async acceptInvitation(
+    token: string,
+    at: string,
+    join?: { userId: string; memberLimit: number | null },
+  ): Promise<TeamInvitation | null> {
     const inv = await this.getInvitationByToken(token);
     if (!inv || inv.acceptedAt) return null;
-    if (!inv.expiresAt || new Date(inv.expiresAt) <= new Date(at)) return null;
-    const res = await this.db
+    const open = `token = ? AND accepted_at IS NULL AND expires_at > ?`;
+    const accept = this.db
       .prepare(
-        `UPDATE team_invitations SET accepted_at = ? WHERE token = ? AND accepted_at IS NULL AND expires_at > ?`,
+        `UPDATE team_invitations SET accepted_at = ? WHERE ${open}
+           AND (? IS NULL OR EXISTS (
+             SELECT 1 FROM team_members m WHERE m.team_id = team_invitations.team_id AND m.user_id = ?))`,
       )
-      .bind(at, token, at)
-      .run();
-    if ((res.meta?.changes ?? 0) === 0) return null;
-    return { ...inv, acceptedAt: at };
+      .bind(at, token, at, join?.userId ?? null, join?.userId ?? null);
+    // A batch is one transaction, so the invitation cannot be lost without a membership.
+    const results = (await this.db.batch(
+      join
+        ? [
+            this.db
+              .prepare(
+                `INSERT INTO team_members (team_id, user_id, role, reviewer, created_at)
+                 SELECT i.team_id, ?, i.role, 0, ? FROM team_invitations i
+                 WHERE ${open}
+                   AND (? IS NULL
+                     OR (SELECT COUNT(*) FROM team_members m WHERE m.team_id = i.team_id) < ?
+                     OR EXISTS (SELECT 1 FROM team_members m WHERE m.team_id = i.team_id AND m.user_id = ?))
+                 ON CONFLICT(team_id, user_id) DO UPDATE SET role = excluded.role
+                   WHERE ${roleRank('excluded.role')} > ${roleRank('team_members.role')}`,
+              )
+              .bind(join.userId, at, token, at, join.memberLimit, join.memberLimit, join.userId),
+            accept,
+          ]
+        : [accept],
+    )) as Array<{ meta?: { changes?: number } }>;
+    return (results.at(-1)?.meta?.changes ?? 0) > 0 ? { ...inv, acceptedAt: at } : null;
   }
 
   async createProject(project: TeamProject): Promise<void> {
@@ -1736,13 +1770,19 @@ export class D1Store implements Store {
   }
 
   async getTeamUsage(teamId: string, month: string): Promise<TeamUsage> {
-    const members = await this.listMembers(teamId);
-    const perMember = await Promise.all(
-      members.map(async (m) => {
-        const u = await this.getUsage(m.userId, month);
-        return { userId: m.userId, runsCount: u.runsCount, screenshotsCount: u.screenshotsCount };
-      }),
-    );
+    const { results: members } = await this.db
+      .prepare(
+        `SELECT m.user_id, u.runs_count, u.screenshots_count FROM team_members m
+         LEFT JOIN usage u ON u.user_id = m.user_id AND u.month = ?
+         WHERE m.team_id = ?`,
+      )
+      .bind(month, teamId)
+      .all<Record<string, unknown>>();
+    const perMember = members.map((m) => ({
+      userId: String(m.user_id),
+      runsCount: Number(m.runs_count ?? 0),
+      screenshotsCount: Number(m.screenshots_count ?? 0),
+    }));
     const row = await this.db
       .prepare(`SELECT * FROM team_usage WHERE team_id = ? AND month = ?`)
       .bind(teamId, month)

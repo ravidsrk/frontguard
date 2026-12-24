@@ -3,7 +3,7 @@
  *
  * - `GET    /v1/keys`      → list the caller's keys (hashes masked).
  * - `POST   /v1/keys`      → mint a new key (plaintext returned once).
- * - `DELETE /v1/keys/:hash`→ revoke a key by its hash prefix.
+ * - `DELETE /v1/keys/:id`  → revoke a key by its listed id or whole hash.
  *
  * Mounted before the global `/v1/*` guard, so this router runs its own auth
  * (resolving the caller from their bearer key). In dev mode any token maps to a
@@ -13,6 +13,7 @@
  */
 
 import { Hono } from 'hono';
+import { z } from 'zod';
 import type { Bindings } from '../db/factory.js';
 import { getStore, isProduction } from '../db/factory.js';
 import type { Store } from '../db/store.js';
@@ -21,6 +22,21 @@ import { generateApiKey, hashKey, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 
 type Variables = { store: Store; userId: string };
+
+const createKeySchema = z.object({
+  name: z
+    .string()
+    .transform((name) => name.trim().slice(0, 100) || 'API key')
+    .default('API key'),
+});
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
 
 export const keyRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
@@ -82,8 +98,11 @@ keyRoutes.post('/', async (c) => {
   if (await store.accountWritesClosed(userId)) {
     return c.json({ error: 'Account erasure is in progress' }, 409);
   }
-  const body = (await c.req.json().catch(() => ({}))) as { name?: string };
-  const name = (body.name ?? 'API key').slice(0, 100);
+  // A body is optional, but one that is sent must make sense.
+  const raw = await c.req.text();
+  const parsed = createKeySchema.safeParse(raw.trim() ? parseJson(raw) : {});
+  if (!parsed.success) return c.json({ error: 'The body must be JSON, with an optional name as text' }, 400);
+  const { name } = parsed.data;
 
   const existingKeys = await store.listApiKeys(userId);
   if (existingKeys.length >= MAX_KEYS_PER_USER) {
@@ -113,13 +132,14 @@ keyRoutes.post('/', async (c) => {
   );
 });
 
-// DELETE /v1/keys/:id — revoke a key by its hash prefix.
+// DELETE /v1/keys/:id — revoke a key by the id from the list, or by its whole hash.
 keyRoutes.delete('/:id', async (c) => {
   const store = c.get('store');
-  const prefix = c.req.param('id');
+  const id = c.req.param('id');
   const keys = await store.listApiKeys(c.get('userId'));
-  const match = keys.find((k) => k.keyHash.startsWith(prefix));
-  if (!match) return c.json({ error: 'Key not found' }, 404);
+  // Anything shorter could match, and revoke, another key.
+  const [match, ...others] = keys.filter((k) => k.keyHash === id || k.keyHash.slice(0, 12) === id);
+  if (!match || others.length > 0) return c.json({ error: 'Key not found' }, 404);
   const deleted = await store.deleteApiKey(match.keyHash, c.get('userId'));
   return c.json({ deleted });
 });

@@ -19,6 +19,7 @@ import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import type { Monitor, MonitorRun, MonitorAlertState, MonitorStore } from './monitors.js';
 import { isMonitorDue } from './monitors.js';
+import { roleAtLeast } from './teams.js';
 import type {
   Team,
   TeamMember,
@@ -1289,16 +1290,27 @@ export class InMemoryStore implements Store {
   async listMembers(teamId: string): Promise<TeamMember[]> {
     return [...this.members.values()].filter((m) => m.teamId === teamId);
   }
-  async updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<void> {
+  private isLastOwner(member: TeamMember): boolean {
+    return (
+      member.role === 'owner' &&
+      ![...this.members.values()].some(
+        (m) => m.teamId === member.teamId && m.role === 'owner' && m.userId !== member.userId,
+      )
+    );
+  }
+  async updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<boolean> {
     const m = this.members.get(`${teamId}:${userId}`);
-    if (m) m.role = role;
+    if (!m || (role !== 'owner' && this.isLastOwner(m))) return false;
+    m.role = role;
+    return true;
   }
   async setReviewer(teamId: string, userId: string, reviewer: boolean): Promise<void> {
     const m = this.members.get(`${teamId}:${userId}`);
     if (m) m.reviewer = reviewer;
   }
   async removeMember(teamId: string, userId: string): Promise<boolean> {
-    return this.members.delete(`${teamId}:${userId}`);
+    const m = this.members.get(`${teamId}:${userId}`);
+    return !!m && !this.isLastOwner(m) && this.members.delete(`${teamId}:${userId}`);
   }
 
   async createInvitation(inv: TeamInvitation): Promise<void> {
@@ -1316,10 +1328,25 @@ export class InMemoryStore implements Store {
         Boolean(i.expiresAt && new Date(i.expiresAt).getTime() > now),
     );
   }
-  async acceptInvitation(token: string, at: string): Promise<TeamInvitation | null> {
+  async acceptInvitation(
+    token: string,
+    at: string,
+    join?: { userId: string; memberLimit: number | null },
+  ): Promise<TeamInvitation | null> {
     const inv = this.invitations.get(token);
     if (!inv || inv.acceptedAt) return null;
     if (!inv.expiresAt || new Date(inv.expiresAt) <= new Date(at)) return null;
+    if (join) {
+      const key = `${inv.teamId}:${join.userId}`;
+      const existing = this.members.get(key);
+      const count = [...this.members.values()].filter((m) => m.teamId === inv.teamId).length;
+      if (!existing && join.memberLimit !== null && count >= join.memberLimit) return null;
+      if (!existing) {
+        this.members.set(key, { teamId: inv.teamId, userId: join.userId, role: inv.role, createdAt: at });
+      } else if (!roleAtLeast(existing.role, inv.role)) {
+        existing.role = inv.role;
+      }
+    }
     inv.acceptedAt = at;
     return inv;
   }

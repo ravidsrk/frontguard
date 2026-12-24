@@ -25,6 +25,14 @@ export const MAX_ALERT_EMAILS = 10;
 /** Maximum size in bytes of a single dashboard run attachment (10 MB). */
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
+/**
+ * These lists are read whole, so they need an end. The numbers are far above normal
+ * use. Keys, team members and invitations are limited by their own rules.
+ */
+export const MAX_PROJECTS_PER_TEAM = 500;
+export const MAX_MONITORS_PER_USER = 500;
+export const MAX_MASKS_PER_USER = 500;
+
 /** Maximum attachments stored on a single run. */
 export const MAX_ATTACHMENTS_PER_RUN = 50;
 

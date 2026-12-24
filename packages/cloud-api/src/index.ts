@@ -922,6 +922,15 @@ app.get("/v1/usage", async (c) => {
 // ---------------------------------------------------------------------------
 // POST /v1/integrations/vercel/install — Register a Vercel integration install
 // ---------------------------------------------------------------------------
+const vercelInstallSchema = z.object({
+  configurationId: z.string().optional(),
+  vercelTeamId: z.string().nullish(),
+  vercelUserId: z.string().nullish(),
+  installationType: z.string().optional(),
+  teamId: z.string().optional(),
+  projectId: z.string().optional(),
+});
+
 app.post("/v1/integrations/vercel/install", async (c) => {
   const configuredSecret = c.env?.VERCEL_INTEGRATION_SECRET;
   if (configuredSecret) {
@@ -938,19 +947,11 @@ app.post("/v1/integrations/vercel/install", async (c) => {
 
   const store = c.get("store");
   const userId = c.get("userId");
-  let body: {
-    configurationId?: string;
-    vercelTeamId?: string | null;
-    vercelUserId?: string | null;
-    installationType?: string;
-    teamId?: string;
-    projectId?: string;
-  };
-  try {
-    body = (await c.req.json()) as typeof body;
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
+  const parsed = vercelInstallSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "Invalid JSON body" }, 400);
+  const body = parsed.data;
   if (!body.configurationId || !VERCEL_ID_RE.test(body.configurationId)) {
     return c.json({ error: "configurationId is required and must be valid" }, 400);
   }

@@ -34,6 +34,7 @@ import {
 import {
   MAX_ALERT_EMAILS,
   MAX_FAN_OUT,
+  MAX_MONITORS_PER_USER,
   MAX_ROUTES,
   MAX_VIEWPORTS,
   MIN_MONITOR_INTERVAL_MINUTES,
@@ -140,6 +141,9 @@ monitorRoutes.post("/", async (c) => {
     );
   }
   const existing = await store.listMonitors(userId);
+  if (existing.length >= MAX_MONITORS_PER_USER) {
+    return c.json({ error: `An account can have up to ${MAX_MONITORS_PER_USER} monitors` }, 409);
+  }
   const monitorLimit = checkLimit(plan, "monitors", existing.length, 1);
   if (!monitorLimit.allowed) {
     return c.json(
