@@ -344,12 +344,6 @@ export async function sendUsageWarningEmail(
     return { channel: 'email', ok: false, error: 'No recipients' };
   }
   const pct = Math.round((data.used / data.limit) * 100);
-  const rawPublic = env.PUBLIC_BASE_URL?.replace(/\/+$/, '');
-  const siteBase =
-    rawPublic && !/^https:\/\/api\.frontguard\.dev$/i.test(rawPublic)
-      ? rawPublic
-      : 'https://frontguard.dev';
-  const upgradeUrl = `${siteBase}/pricing`;
   const tone = data.tier === 95 ? 'critical' : 'warning';
   const subject = `[Frontguard] ${pct}% of monthly runs used on the ${data.plan} plan`;
   const html = `<h2>${pct}% of your monthly run quota is used</h2>
@@ -358,7 +352,7 @@ export async function sendUsageWarningEmail(
     ? 'You are about to hit your monthly limit. Additional runs will be rejected once you reach 100%.'
     : "You're approaching your monthly limit. Consider upgrading to avoid interruption."}
 </p>
-<p><a href="${escapeHtml(upgradeUrl)}">Upgrade your plan →</a></p>`;
+<p><a href="https://frontguard.dev/pricing">Upgrade your plan →</a></p>`;
   try {
     const res = await fetchImpl('https://api.resend.com/emails', {
       method: 'POST',

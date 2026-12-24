@@ -68,6 +68,20 @@ describe('evaluateSpendCap', () => {
     expect(sentCount).toBe(1);
   });
 
+  it('links to the plans on the website, which a self-hosted server does not have', async () => {
+    const store = new InMemoryStore();
+    await store.createUser({ id: 'u1', email: 'u@x.com', plan: 'free', createdAt: 'now' });
+    await store.incrementUsage('u1', month, 41, 0);
+    let html = '';
+    const mail = (async (_url: string, init: RequestInit) => {
+      html = (JSON.parse(String(init.body)) as { html: string }).html;
+      return new Response('{}');
+    }) as unknown as typeof fetch;
+    const env = { RESEND_API_KEY: 'k', PUBLIC_BASE_URL: 'https://fg.internal.example' };
+    await evaluateSpendCap(env, store, (await store.getUser('u1'))!, plan, month, new Date(), mail);
+    expect(html).toContain('href="https://frontguard.dev/pricing"');
+  });
+
   it('escalates 80 → 95 with a second email', async () => {
     const store = new InMemoryStore();
     await store.createUser({ id: 'u1', email: 'u@x.com', plan: 'free', createdAt: 'now' });
