@@ -12,7 +12,8 @@
  *   fails the run for a missing dependency.
  * - By default a11y violations are reported as warnings and do **not** fail the
  *   run. Set `failOnViolation: true` to make violations at or above `impact`
- *   fail the build. `update-baselines` uses that same throw and does not write.
+ *   fail the build: `afterRender` throws, the run goes on to the comparison and the
+ *   report, and then exits 2. `update-baselines` does not write.
  * - Results are stored on the plugin context metadata under
  *   {@link ACCESSIBILITY_RESULTS_KEY} so reporters can read them.
  *
@@ -152,6 +153,30 @@ export function countFailingViolations(
   return count;
 }
 
+/** Ends the audit when violations have to fail the run, and names the rules. */
+function throwOnViolations(results: AccessibilityResult[], config: AccessibilityConfig): void {
+  const failing = countFailingViolations(results, config);
+  if (failing === 0) return;
+  const min = config.impact ?? 'serious';
+  const rules = new Set(
+    results.flatMap((r) => r.violations.filter((v) => meetsImpactThreshold(v.impact, min)).map((v) => v.id)),
+  );
+  throw new Error(
+    `Accessibility check failed: ${failing} violation(s) at or above the configured impact threshold: ${[...rules].sort().join(', ')}.`,
+  );
+}
+
+/** The capture mode of a shot, or nothing for the normal one. */
+function modeOf(shot: ScreenshotResult): string | undefined {
+  const mode = (shot.mode ?? shot.route.mode)?.trim();
+  return mode && mode !== 'default' ? mode : undefined;
+}
+
+/** One page is audited once per size and mode. The browser makes no difference. */
+function auditKey(route: string, viewport: number, mode?: string): string {
+  return `${route}\0${viewport}\0${mode ?? ''}`;
+}
+
 /**
  * Dynamically loads `@axe-core/playwright`. Returns `null` if unavailable.
  */
@@ -286,17 +311,12 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
       if (ctx.metadata.get('accessibility:offline') === true) {
         const offlineRaw = ctx.metadata.get('accessibility:offline-results');
         const offline = Array.isArray(offlineRaw) ? (offlineRaw as AccessibilityResult[]) : [];
-        const wanted = new Set(shots.map((s) => `${s.route.path}:${s.viewport}`));
-        const matched = offline.filter((r) => wanted.has(`${r.route}:${r.viewport}`));
+        const wanted = new Set(shots.map((s) => auditKey(s.route.path, s.viewport, modeOf(s))));
+        const matched = offline.filter((r) => wanted.has(auditKey(r.route, r.viewport, r.mode)));
         collected = matched;
         ctx.metadata.set(ACCESSIBILITY_RESULTS_KEY, matched);
-        const failing = countFailingViolations(matched, config);
-        if (failing > 0) {
-          throw new Error(
-            `Accessibility check failed: ${failing} violation(s) at or above the configured impact threshold.`,
-          );
-        }
-        const covered = new Set(matched.map((r) => `${r.route}:${r.viewport}`));
+        throwOnViolations(matched, config);
+        const covered = new Set(matched.map((r) => auditKey(r.route, r.viewport, r.mode)));
         const missing = [...wanted].filter((k) => !covered.has(k));
         if (
           config.failOnViolation &&
@@ -336,8 +356,8 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
       const seen = new Set<string>();
       const auditFailures: NonNullable<RunResult['accessibilityIncomplete']> = [];
       for (const shot of shots) {
-        const modeName = shot.mode ?? shot.route.mode ?? '';
-        const key = modeName ? `${shot.route.path}:${shot.viewport}:${modeName}` : `${shot.route.path}:${shot.viewport}`;
+        const modeName = modeOf(shot);
+        const key = auditKey(shot.route.path, shot.viewport, modeName);
         if (seen.has(key)) continue;
         seen.add(key);
 
@@ -364,7 +384,10 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
               actions: shot.route.actions,
             },
           );
-          results.push(parseAxeResults(raw, shot.route.path, shot.viewport, config));
+          results.push({
+            ...parseAxeResults(raw, shot.route.path, shot.viewport, config),
+            ...(modeName ? { mode: modeName } : {}),
+          });
         } catch (err) {
           const error = err instanceof Error ? err.message : String(err);
           auditFailures.push({
@@ -398,12 +421,7 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
         logger.info(
           `♿ Accessibility: ${totalViolations} violation(s) across ${results.length} page(s)`,
         );
-        const failing = countFailingViolations(results, config);
-        if (failing > 0) {
-          throw new Error(
-            `Accessibility check failed: ${failing} violation(s) at or above the configured impact threshold.`,
-          );
-        }
+        throwOnViolations(results, config);
       } else if (auditFailures.length === 0) {
         logger.debug('Accessibility: no violations found');
       }

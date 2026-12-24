@@ -145,15 +145,10 @@ async function captureAndSave(
   rp.onStageComplete('render', captureSummary(captured, renderDuration));
 
   // The accessibility plugin's own cutoff is the block. Pixel status is not an input.
-  let baselineBlock: string | undefined;
-  let shots = captured;
-  try {
-    shots = await plugins.afterRender(captured);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    if (!message.startsWith('Accessibility check failed:')) throw err;
-    baselineBlock = `${message} Baselines were not written.`;
-  }
+  const shots = await plugins.afterRender(captured);
+  const baselineBlock = plugins.accessibilityFailure
+    ? `${plugins.accessibilityFailure} Baselines were not written.`
+    : undefined;
 
   if (!baselineBlock) {
     const pendingTextFiles =

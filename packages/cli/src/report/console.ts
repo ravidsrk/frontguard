@@ -227,6 +227,10 @@ export class ConsoleReporter implements Reporter {
 
   private printAccessibility(result: RunResult): void {
     const a11y = result.accessibility;
+    if (result.accessibilityFailure) {
+      console.log(chalk.red.bold(`  ✘ ${sanitizeConsoleText(result.accessibilityFailure)}`));
+      console.log('');
+    }
     if (!a11y || a11y.length === 0) return;
     const withViolations = a11y.filter((r) => r.violations.length > 0);
     if (withViolations.length === 0) {
@@ -238,7 +242,7 @@ export class ConsoleReporter implements Reporter {
     console.log(chalk.yellow.bold(`  ⚠ ACCESSIBILITY (${total} violation${total !== 1 ? 's' : ''})`));
     console.log('');
     for (const r of withViolations) {
-      console.log(chalk.yellow(`    ${sanitizeConsoleText(r.route)} @ ${r.viewport}px`));
+      console.log(chalk.yellow(`    ${sanitizeConsoleText(r.route)} @ ${r.viewport}px${r.mode ? ` (${sanitizeConsoleText(r.mode)})` : ''}`));
       for (const v of r.violations) {
         const impactColor =
           v.impact === 'critical' ? chalk.red :

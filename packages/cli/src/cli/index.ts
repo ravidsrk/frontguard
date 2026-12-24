@@ -30,7 +30,7 @@ import { collectAgedIgnores, formatAgedIgnores } from './aged-ignores.js';
 import { runInit } from './init.js';
 import { loadGuide } from './load-guide.js';
 import { maybeRunInDocker } from './run.js';
-import { comparisonExitCode, runExitCode } from './exit-code.js';
+import { comparisonExitCode } from './exit-code.js';
 import { baselineWriteBlockReason } from './baseline-confirm.js';
 import { loadReview } from './load-review.js';
 import { parseThresholdRatio } from './threshold.js';
@@ -38,7 +38,7 @@ import { sendTelemetry, isTelemetryEnabled, type TelemetryEvent } from '../utils
 import { ConsoleReporter } from '../report/console.js';
 import { HTMLReporter } from '../report/html.js';
 import { createReporter } from '../report/factory.js';
-import { sharedError, verdict } from '../report/verdict.js';
+import { resultExitCode, sharedError, verdict } from '../report/verdict.js';
 import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, fromAnotherSystem, isCi } from '../utils/approve.js';
@@ -486,14 +486,11 @@ export async function main(argv?: string[]): Promise<number> {
         }
 
         // Exit code
-        exitCode = runExitCode(
-          summary,
-          result.fingerprintCheck,
-          summary.regressions,
-          result.perfBudgetFailed === true,
-        );
+        exitCode = resultExitCode(result);
         if (result.fingerprintCheck?.strictFailure) {
           logger.error(`${verdict(result)}. Your config has fingerprint: 'strict', so this run does not count.`);
+        } else if (result.accessibilityFailure && summary.errors === 0) {
+          logger.error(result.accessibilityFailure);
         } else if (exitCode === 2) {
           const reason = summarise ? sharedError(result) : undefined;
           logger.error(reason?.replace(/\n/g, '\n    ') ?? 'Visual comparison could not complete');
@@ -811,10 +808,11 @@ export async function main(argv?: string[]): Promise<number> {
           // `review` reads the report, and is how a monitored page gets its first baseline.
           const rp = new HTMLReporter(new ConsoleReporter());
           logger.info(`Monitoring ${plural(monitorUrls.length, 'URL')}…`);
-          const { summary, fingerprintCheck, perfBudgetFailed } = await runPipeline(config, rp);
-          const monitorExit = runExitCode(summary, fingerprintCheck, summary.regressions, perfBudgetFailed === true);
+          const result = await runPipeline(config, rp);
+          const { summary } = result;
+          const monitorExit = resultExitCode(result);
           if (monitorExit === 2) {
-            logger.error('Monitoring comparison could not complete');
+            logger.error(result.accessibilityFailure ?? 'Monitoring comparison could not complete');
           } else if (monitorExit === 0 && summary.warnings > 0) {
             logger.info('No alert: every change is within the limit.');
           }

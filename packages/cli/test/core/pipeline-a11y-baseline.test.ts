@@ -89,6 +89,7 @@ vi.mock('playwright', () => ({
 import { logger } from '../../src/utils/logger.js';
 import { runPipeline, updateBaselines } from '../../src/core/pipeline.js';
 import { createAccessibilityPlugin } from '../../src/plugins/accessibility.js';
+import { resultExitCode, verdict } from '../../src/report/verdict.js';
 
 function screenshot(): ScreenshotResult {
   return {
@@ -173,7 +174,7 @@ describe('updateBaselines accessibility block', () => {
     await expect(
       updateBaselines(config({ impact: 'serious', failOnViolation: true }), output),
     ).rejects.toThrow(
-      'Accessibility check failed: 1 violation(s) at or above the configured impact threshold. Baselines were not written.',
+      'Accessibility check failed: 1 violation(s) at or above the configured impact threshold: color-contrast. Baselines were not written.',
     );
 
     expect(mocks.init).toHaveBeenCalledExactlyOnceWith({ create: false });
@@ -184,7 +185,7 @@ describe('updateBaselines accessibility block', () => {
     expect(reported.summary.regressions).toBe(0);
     expect(reported.baselineUpdate).toBeUndefined();
     expect(reported.baselineRefusal).toBe(
-      'Accessibility check failed: 1 violation(s) at or above the configured impact threshold. Baselines were not written.',
+      'Accessibility check failed: 1 violation(s) at or above the configured impact threshold: color-contrast. Baselines were not written.',
     );
     expect(reported.accessibility?.[0]?.violations[0]?.id).toBe('color-contrast');
   });
@@ -288,6 +289,48 @@ describe('updateBaselines accessibility block', () => {
 });
 
 describe('pixelmatch regression with an accessibility plugin', () => {
+  it('compares and reports first, then fails for the violations', async () => {
+    mocks.violations = [seriousViolation(), { ...seriousViolation(), id: 'image-alt' }, { ...seriousViolation(), id: 'region', impact: 'minor' }];
+    const output = reporter();
+    const afterRender = vi.fn();
+    const cfg = config({ impact: 'serious', failOnViolation: true });
+    cfg.plugins!.push({ name: 'later', afterRender });
+
+    const result = await runPipeline(cfg, output);
+
+    expect(output.completed).toHaveBeenCalledExactlyOnceWith(result);
+    expect(afterRender).toHaveBeenCalledOnce();
+    expect(result.diffs[0]?.status).toBe('regression');
+    expect(result.accessibility?.[0]?.violations).toHaveLength(2);
+    expect(result.accessibilityFailure).toBe(
+      'Accessibility check failed: 2 violation(s) at or above the configured impact threshold: color-contrast, image-alt.',
+    );
+    expect(resultExitCode(result)).toBe(2);
+    expect(verdict(result)).toBe('1 shot regressed and the accessibility check failed');
+  });
+
+  it('keeps the results of each capture mode apart', async () => {
+    const shot = (mode: string): ScreenshotResult => ({ ...screenshot(), mode });
+    mocks.renderPages.mockResolvedValue([shot('light'), shot('dark')]);
+    mocks.violations = [seriousViolation()];
+    const result = await runPipeline(config({}), reporter());
+    expect(result.accessibility?.map((audit) => audit.mode)).toEqual(['light', 'dark']);
+
+    // An audit of one mode says nothing about the other, also when `review --from` reads it back.
+    const review = async (accessibility: unknown): Promise<void> => {
+      const plugin = createAccessibilityPlugin({ failOnViolation: true });
+      const metadata = new Map<string, unknown>([
+        ['accessibility:require-complete', true],
+        ['accessibility:offline', true],
+        ['accessibility:offline-results', accessibility],
+      ]);
+      await plugin.afterRender!([shot('light'), shot('dark')], { config: config(), logger, metadata });
+    };
+    const clean = result.accessibility!.map((audit) => ({ ...audit, violations: [] }));
+    await expect(review(clean)).resolves.toBeUndefined();
+    await expect(review(clean.slice(0, 1))).rejects.toThrow('1 audit(s) missing');
+  });
+
   it('keeps a pixel regression when the audit is clean', async () => {
     const result = await runPipeline(config({ impact: 'serious', failOnViolation: true }), reporter());
 

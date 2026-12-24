@@ -15,12 +15,22 @@ export function isJudged(result: RunResult): boolean {
   return result.diffs.length === 0 && (result.judgements?.length ?? 0) > 0;
 }
 
+export function resultExitCode(result: RunResult): 0 | 1 | 2 {
+  const { summary, fingerprintCheck, perfBudgetFailed, accessibilityFailure } = result;
+  return runExitCode(
+    summary,
+    fingerprintCheck,
+    summary.regressions,
+    perfBudgetFailed === true,
+    accessibilityFailure !== undefined,
+  );
+}
+
 /** True when the command ends with exit code 1 or 2, which makes a check in CI red. */
 export function runFailed(result: RunResult): boolean {
   if (result.baselineUpdate) return false;
   if (result.baselineRefusal) return true;
-  const { summary, fingerprintCheck, perfBudgetFailed } = result;
-  return runExitCode(summary, fingerprintCheck, summary.regressions, perfBudgetFailed === true) !== 0;
+  return resultExitCode(result) !== 0;
 }
 
 /** The result in a few words. */
@@ -39,6 +49,7 @@ export function verdict(result: RunResult): string {
   if (regressions > 0) parts.push(`${plural(regressions, 'shot')} regressed`);
   if (errors > 0) parts.push(`${first() ? plural(errors, 'shot') : errors} could not be compared`);
   if (newPages > 0) parts.push(first() ? `${plural(newPages, 'new shot')} without a baseline` : `${newPages} ${newPages === 1 ? 'is' : 'are'} new`);
+  if (result.accessibilityFailure) parts.push(`${first() ? 'The' : 'the'} accessibility check failed`);
   if (parts.length > 0) return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]!;
 
   if (result.perfBudgetFailed) return 'A page is over its performance budget';

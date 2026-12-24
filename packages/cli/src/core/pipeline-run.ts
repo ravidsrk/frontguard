@@ -598,7 +598,7 @@ async function runCapturedPipeline(
       const a11yMeta = plugins.metadata.get('accessibility:results');
       if (Array.isArray(a11yMeta)) {
         for (const r of a11yMeta as AccessibilityResult[]) {
-          if (r?.violations?.length) a11yByKey.set(`${r.route}@${r.viewport}`, r.violations);
+          if (r?.violations?.length) a11yByKey.set(`${r.route}@${r.viewport}@${r.mode ?? ''}`, r.violations);
         }
       }
 
@@ -616,7 +616,7 @@ async function runCapturedPipeline(
                 rp.onStageProgress('analyze', completed, aiDiffs.length, `${diff.route.path} → skipped (ai.maxCalls)`);
                 return undefined;
               }
-              const accessibility = a11yByKey.get(`${diff.route.path}@${diff.viewport}`);
+              const accessibility = a11yByKey.get(`${diff.route.path}@${diff.viewport}@${diff.mode ?? ''}`);
               const analysis = await analyzeWithAI(
                 diff,
                 aiConfig,

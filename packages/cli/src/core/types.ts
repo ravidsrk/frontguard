@@ -716,6 +716,8 @@ export interface AccessibilityResult {
   route: string;
   /** Viewport width. */
   viewport: number;
+  /** Capture mode, when it is a named one. */
+  mode?: string;
   /** Violations found. */
   violations: AccessibilityViolation[];
   /** Number of passing checks. */
@@ -1061,6 +1063,11 @@ export interface RunResult {
    * or the exit code.
    */
   horizontalOverflow?: HorizontalOverflowReport[];
+  /**
+   * Why the accessibility plugin fails this run: `failOnViolation` is on, and a page has
+   * violations or could not be checked. The exit code is 2.
+   */
+  accessibilityFailure?: string;
   /** Performance budget results, if the perf-budgets plugin ran. */
   perf?: PerfReport[];
   /** True when perf-budgets violated a budget with `failOnBudgetExceeded: true`. */

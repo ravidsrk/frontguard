@@ -386,7 +386,7 @@ function accessibility(result: RunResult): string {
     names(elements),
     names(pages),
   ]);
-  return fold(`Accessibility: ${plural(count, 'violation')}`, table(['Rule', 'Impact', 'What to do', 'Elements', 'Pages'], rows));
+  return fold(`Accessibility: ${plural(count, 'violation')}`, table(['Rule', 'Impact', 'What to do', 'Elements', 'Pages'], rows), result.accessibilityFailure !== undefined);
 }
 
 function overflow(result: RunResult): string {
@@ -453,7 +453,8 @@ function introduction(result: RunResult, reason: string | undefined): string {
     return `Your config has \`fingerprint: 'strict'\`, so this run does not count. ${makeInCi}\n\n${lines.join('\n')}`;
   }
   const note = result.summary.regressions > 0 ? setupNote(result) : undefined;
-  return [verdictNote(result), note ? `${note.join(' ')} ${makeInCi}` : ''].filter(Boolean).join('\n\n');
+  const accessibilityNote = result.accessibilityFailure ? words(result.accessibilityFailure) : '';
+  return [verdictNote(result), accessibilityNote, note ? `${note.join(' ')} ${makeInCi}` : ''].filter(Boolean).join('\n\n');
 }
 
 function footer(result: RunResult, started: boolean, linked: boolean): string {

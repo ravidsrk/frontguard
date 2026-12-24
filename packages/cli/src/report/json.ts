@@ -107,6 +107,8 @@ interface SerializedRunResult {
   judgements?: RunResult['judgements'];
   accessibility?: RunResult['accessibility'];
   accessibilityIncomplete?: RunResult['accessibilityIncomplete'];
+  /** Why the accessibility plugin fails the run. Exit code 2. */
+  accessibilityFailure?: RunResult['accessibilityFailure'];
   textSnapshots?: RunResult['textSnapshots'];
   horizontalOverflow?: RunResult['horizontalOverflow'];
   perf?: RunResult['perf'];
@@ -142,6 +144,7 @@ function serializeRunResult(result: RunResult): SerializedRunResult {
     judgements: result.judgements,
     accessibility: result.accessibility,
     accessibilityIncomplete: result.accessibilityIncomplete,
+    accessibilityFailure: result.accessibilityFailure,
     textSnapshots: result.textSnapshots,
     ...(result.horizontalOverflow ? { horizontalOverflow: result.horizontalOverflow } : {}),
     perf: result.perf,

@@ -21,6 +21,8 @@ const DEFAULT_URL_PATTERNS = [
 export class PipelinePlugins {
   private readonly manager = new PluginManager();
   private readonly ctx: PluginContext;
+  /** Why the accessibility plugin fails the run, when it does. */
+  accessibilityFailure: string | undefined;
 
   constructor(config: FrontguardConfig, metadata: Record<string, unknown> = {}) {
     this.ctx = { config, logger, metadata: new Map(Object.entries(metadata)) };
@@ -57,8 +59,21 @@ export class PipelinePlugins {
     return input?.routes ?? routes;
   }
 
+  /**
+   * A page that fails the accessibility check still gets compared and reported, so
+   * that failure is kept in {@link accessibilityFailure}. Any other error ends the run.
+   */
   async afterRender(shots: ScreenshotResult[]): Promise<ScreenshotResult[]> {
-    return this.manager.runHook('afterRender', shots, this.ctx);
+    for (const plugin of this.manager.getPlugins()) {
+      try {
+        shots = (await plugin.afterRender?.(shots, this.ctx)) ?? shots;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (!message.startsWith('Accessibility check failed:')) throw err;
+        this.accessibilityFailure = message;
+      }
+    }
+    return shots;
   }
 
   async afterCompare(diffs: DiffResult[]): Promise<DiffResult[]> {
@@ -73,6 +88,9 @@ export class PipelinePlugins {
     };
     result.accessibility = list('accessibility:results') ?? result.accessibility;
     result.accessibilityIncomplete = list('accessibility:incomplete') ?? result.accessibilityIncomplete;
+    if (this.accessibilityFailure && !result.baselineRefusal) {
+      result.accessibilityFailure = this.accessibilityFailure;
+    }
     await this.manager.runHook('afterRun', result, this.ctx);
   }
 
