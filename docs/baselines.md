@@ -24,7 +24,7 @@ adds a commit and removes none, so nothing is lost. Only the last save of the sa
 - `--routes`, `--shard`, and `FRONTGUARD_SHARD` exit 2 and write nothing. A filtered or sharded run does not see every baseline, so absence is not deletion.
 - The command refuses when `frontguard-baselines` is checked out in any worktree, when that branch moved after the plan was read, and when the branch exists only as `origin/frontguard-baselines`. A missing branch is nothing to prune.
 - A stale route whose sanitized path is the same file as a route that stays is removed from the manifest only. The PNG stays.
-- Route discovery (`discover`, Storybook, Ladle, or Histoire) skips stale-shot removal. An empty route list, or a viewport list that cannot be resolved, does the same.
+- Stories (Storybook, Ladle, or Histoire) skip stale-shot removal. Listed `routes` together with `discover` or a plugin that adds pages, or a viewport list that cannot be resolved, does the same.
 - History commits whose `sourceCommitSha` is an ancestor of the merge base stay reachable. Unknown ancestry stays reachable, including a shallow clone that can see the source object but not the path to the merge base. The tip stays reachable. Other commits can become unreachable. The command does not run `git gc`.
 - `approvals.json` records, when present, are `{ baselineSha256, candidateSha256 }` objects. A rewrite that would make either hash unreachable fails the dry run and writes nothing. A commit that still holds those bytes is kept. One kept copy of a repeated approval record is enough.
 - Shots that remain on the tip keep their PNG bytes. The command does not change the pixelmatch gate.

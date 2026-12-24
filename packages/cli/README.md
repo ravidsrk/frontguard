@@ -41,7 +41,7 @@ npx -p @frontguard/cli frontguard doctor
 git add frontguard.config.ts .gitignore && git commit -m "Add Frontguard"
 ```
 
-Check the `routes` in `frontguard.config.ts` before you go on. Without a framework it knows, `init` writes only `/`, so add the pages that matter. A page that answers with an error is never saved as a baseline: `update-baselines` stops and names it.
+Check the `routes` in `frontguard.config.ts` before you go on. Without a framework it knows, `init` writes only `/`, so add the pages that matter. A page that answers with an error is never saved as a baseline. If you listed it, `update-baselines` stops and names it.
 
 `--ci` is optional. `frontguard init --ci` also writes a GitHub workflow that checks every pull request, now or later. It needs a `package.json` with a start script, and one lockfile. With more than one, set `packageManager` in `package.json`. For an app in a folder of the repository, run it in that folder. Each app gets a workflow of its own.
 
@@ -252,7 +252,7 @@ Story discovery is off unless you set it. Default route discovery stays the craw
 
 Storybook 7 is read from `/stories.json`. Storybook 8, 9, 10, and 11 serve the same `/index.json` entries index, so they share one parser. Point `storybook.url` at the running server. Each story is captured at `/iframe.html?id=<story>&viewMode=story`.
 
-Ladle is read from its own `meta.json`: a `stories` object keyed by story id, with `name`, `levels`, `locStart`, `locEnd`, `filePath`, and `meta`. Set `ladle.dir` to a local build (Ladle's default output folder is `build`) or `ladle.url` to a server such as `http://localhost:61000`. Each story opens at `/?story=<id>&mode=preview` and the capture waits for `[data-storyloaded]`. `meta.frontguard` is a Frontguard annotation inside Ladle's `meta` object and accepts the same overrides as Storybook `parameters.frontguard`.
+Ladle is read from its own `meta.json`: a `stories` object keyed by story id, with `name`, `levels`, `locStart`, `locEnd`, `filePath`, and `meta`. Set `ladle.dir` to a local build (Ladle's default output folder is `build`) or `ladle.url` to a server such as `http://localhost:61000`. With `ladle.dir`, serve that folder and set `baseUrl` to its address: only the list of stories is read from it. Each story opens at `/?story=<id>&mode=preview` and the capture waits for `[data-storyloaded]`. `meta.frontguard` is a Frontguard annotation inside Ladle's `meta` object and accepts the same overrides as Storybook `parameters.frontguard`.
 
 Histoire is read from `histoire.json` while its native visual testing is still unreleased. The file has a `stories` array. Each story has `id`, `title`, and `variants` of `{ id, title }`, plus optional `group` and `docsOnly`. Set `histoire.dir` to a local build (Histoire's default output folder is `.histoire/dist`) or `histoire.url` to that build. Each variant opens at `/__sandbox.html?storyId=<id>&variantId=<id>`. Docs-only stories are skipped.
 

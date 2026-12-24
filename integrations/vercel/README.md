@@ -77,8 +77,8 @@ Why we can accept arbitrary custom-domain preview URLs:
 - **Install record = consent.** A valid signature proves the event came from
   Vercel for an integration whose secret we hold. The install flow writes a KV
   record per `configurationId` (and per team id). When a webhook arrives, the
-  handler looks up `project:<id>` and falls back to `team:<id>` to confirm
-  consent.
+  handler looks up `team:<id>`, then `integration:<configurationId>`, then
+  `user:<id>` for a personal account, and last the record of the project.
 - **SSRF guard, always on.** Even with consent, the handler rejects any host
   in a private / loopback / link-local range (`127.0.0.0/8`, `169.254.0.0/16`
   including the cloud metadata IP `169.254.169.254`, `10.0.0.0/8`, `172.16/12`,
@@ -163,6 +163,7 @@ because it keeps installations, API keys and processed deliveries in Workers KV.
 wrangler kv namespace create frontguard-vercel   # then add the binding in wrangler.toml
 wrangler secret put VERCEL_CLIENT_ID
 wrangler secret put VERCEL_CLIENT_SECRET
+wrangler secret put VERCEL_INTEGRATION_SECRET # the same value as on the Cloud API
 wrangler secret put VERCEL_REDIRECT_URI          # https://<your-host>/api/install
 wrangler secret put VERCEL_INTEGRATION_SLUG      # the name of your integration on Vercel
 wrangler secret put FRONTGUARD_API_URL

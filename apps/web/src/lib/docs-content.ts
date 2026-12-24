@@ -627,7 +627,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
         [
           ic('frontguard prune-baselines'),
-          `Finds baselines your config no longer uses. It only prints a plan until you add ${ic('--apply')}. With page discovery, or a plugin that can add pages, it keeps every shot.`,
+          `Finds baselines your config no longer uses. It only prints a plan until you add ${ic('--apply')}. Without ${ic('routes')} in the config it asks your running app, and lists pages that answer 404 or 410. It removes nothing when the config compares stories, or lists ${ic('routes')} and uses ${ic('discover')} or a plugin that adds pages.`,
         ],
         [
           ic('frontguard plugin'),
@@ -863,7 +863,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
           `Finds pages by following links from ${ic('startUrl')}. ${ic('maxDepth')} is 3 and ${ic('maxRoutes')} is 50. ${ic('exclude')} takes patterns to leave out.`,
         ],
         ['storybook', 'off', `Checks your stories. ${a('/docs/integrations/storybook', 'Storybook')}`],
-        ['ladle, histoire', 'off', `The same for Ladle and Histoire, with ${ic('url')} or ${ic('dir')}.`],
+        ['ladle, histoire', 'off', `The same for Ladle and Histoire, with ${ic('url')} or ${ic('dir')}. A ${ic('dir')} has to be served at ${ic('baseUrl')}.`],
         ['auth', 'off', `${ic('storageState')} is the path of a saved session. A protected preview needs one with its bypass cookie, because only the page of the given address gets the query of that address.`],
       ],
     )}${h3('One page')}${p(
@@ -1074,7 +1074,7 @@ test('home', async ({ page }) =&gt; {
         [
           'Many pages at several widths',
           'The CLI',
-          'It finds the pages, checks four at a time and puts them all in one report.',
+          'It finds the pages, checks several at a time and puts them all in one report.',
         ],
         [
           'Something your tests already get to, such as step three of a checkout or a failed payment',
@@ -1126,7 +1126,12 @@ artifacts/visual/*.diff.png`,
     )}${code(
       '.github/workflows/visual-baselines.yml',
       `name: Visual baselines
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      prune:
+        description: Also remove the baselines of pages that are gone
+        type: boolean
 permissions:
   contents: write
 jobs:
@@ -1257,6 +1262,8 @@ $ git push origin frontguard-baselines`,
         : ''
     }${p(
       'The job has to be allowed to push, and to run on the branch whose look you want to keep. It saves every page. Run the check again afterwards.',
+    )}${p(
+      `Is a page gone on purpose? Its baseline stays until you remove it, and the check fails until then. Run ${ic('frontguard prune-baselines --apply')} before the push.`,
     )}${p(
       'Does your computer have the same system and browser as your CI? Then you can save single pages from the report you downloaded, without that job:',
     )}${code(
@@ -1410,6 +1417,8 @@ jobs:
           npm run start &amp;
           npx wait-on http://localhost:3000 --timeout 60000
       - run: npx -p @frontguard/cli frontguard update-baselines --confirm-baselines
+      - if: inputs.prune
+        run: npx -p @frontguard/cli frontguard prune-baselines --apply
       - run: git push origin frontguard-baselines`,
     )}${p('Use it once for your first baselines. After that, use it when a check fails and the new look is right:')}${steps([
       {
@@ -1418,7 +1427,7 @@ jobs:
       },
       {
         title: 'Save the new look.',
-        body: 'In the Actions tab, open “Update Frontguard baselines” and choose “Run workflow”. Pick the branch of the pull request.',
+        body: 'In the Actions tab, open “Update Frontguard baselines” and choose “Run workflow”. Pick the branch of the pull request. If you removed a page on purpose, tick the box too.',
       },
       {
         title: 'Run the check again.',
@@ -1485,7 +1494,7 @@ jobs:
   },
 }`,
     )}${p(`Set ${ic('skip: true')} there to leave a story out.`)}${h2('Ladle and Histoire')}${p(
-      `Use ${ic('ladle')} or ${ic('histoire')} instead of ${ic('storybook')}. They take the same filters, and either the ${ic('url')} of a running server or the ${ic('dir')} of a build.`,
+      `Use ${ic('ladle')} or ${ic('histoire')} instead of ${ic('storybook')}. They take the same filters, and either the ${ic('url')} of a running server or the ${ic('dir')} of a build. Frontguard only reads the list of stories from ${ic('dir')}. So serve that folder, and set ${ic('baseUrl')} to its address.`,
     )}`,
   ),
 
@@ -1652,7 +1661,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
         ['timeoutMs', 'set for you', 'How long to wait for an answer, up to 300000.'],
         ['allowFallback', 'false', 'Lets Anthropic answer with another model when the first one refuses.'],
       ],
-    )}${p('If the calls themselves fail, the run exits with 2, so that a wrong key does not go unnoticed.')}${h2(
+    )}${p('If the calls themselves fail, for example because of a wrong key, the run prints why. The result and the exit code stay those of the pixels.')}${h2(
       'How accurate is it?',
     )}${p(
       'We have not published an accuracy figure, because we have not measured one that would hold for your pages. In a checkout of our repository you can compare models on a set of made-up cases:',

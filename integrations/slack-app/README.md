@@ -61,6 +61,8 @@ Slack →  GET  /slack/oauth/callback
 | `FRONTGUARD_SINGLE_TENANT_SLACK_TEAM_ID` | `wrangler secret` | The Slack team id (`T…`) that may use `FRONTGUARD_API_KEY`. |
 | `FRONTGUARD_TEAM_ID` | `wrangler secret` | Optional. Frontguard team those runs are billed to. |
 | `FRONTGUARD_WORKSPACE_KEYS` | `wrangler secret` | Keys for several workspaces, as JSON. |
+| `SLACK_BOT_TOKEN` | `wrangler secret` | Optional. Bot token for a deployment that serves one workspace without the OAuth install. |
+| `FRONTGUARD_CALLBACK_SECRET` | `wrangler secret` | Optional. Bearer secret for `POST /slack/runs/:runId/complete`. Without it that route answers 500. |
 | `RUN_POLL_QUEUE` | `wrangler.toml` queue | Optional. Posts results whenever they are ready. |
 | `SLACK_TEAMS` | `wrangler.toml` `kv_namespaces` binding | KV namespace storing per-team installs. |
 

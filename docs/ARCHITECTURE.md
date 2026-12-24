@@ -76,7 +76,7 @@ Outside the workspaces:
    the `afterCompare` hook.
 6. **Analyze (optional).** With `ai` configured, `analyzeWithAI` (`diff/ai-vision.ts`) attaches
    an `aiAnalysis` classification to each changed diff. The classification never turns a failing
-   diff into a pass. A failed analysis call marks that diff as an error. Past `ai.maxCalls` a diff
+   diff into a pass. A failed analysis call is shown next to that diff and changes no result. Past `ai.maxCalls` a diff
    is marked `aiSkipped: 'budget'` instead and keeps its pixel status (`core/ai-usage.ts`).
 7. **Fix (optional).** With `ai` and `generateFixes`, `generateFix` (`diff/ai-fix.ts`) proposes a
    CSS patch for each diff the model classified as a regression. With `verifyFixes`, `verifyFix`

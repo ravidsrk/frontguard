@@ -599,3 +599,22 @@ Paths without a package are under packages/cli/src.
 | R-353 | cloud-api/daytona-runner.ts | When a baseline image cannot be read once, a broken page counts as new and passes, and a monitor keeps the broken picture | audit 10 ran it with the real CLI | high | Open |
 | R-354 | netlify/lib/core.js | Two Netlify sites of one repository overwrite each other's required commit status | audit 10 ran it | medium | Open |
 | R-355 | cloud-api/index.ts | `POST /v1/run` accepts a path too long to be compared | audit 10 ran it | low | Open |
+| R-356 | docs-content.ts, docs/baselines.md | The docs say `prune-baselines` keeps every shot with page discovery, but it asks the app and can remove them | audit 10 docs ran it | medium | Fixed |
+| R-357 | docs-content.ts, ARCHITECTURE.md | The docs say that a failed AI call fails the run, but it does not | audit 10 docs ran it | medium | Fixed |
+| R-358 | cli/render/playwright.ts | Chromium always runs without its sandbox, though the docs say it has one | audit 10 docs, launch line | medium | Open |
+| R-359 | docs-content.ts | The plugin page says that four pages are checked at a time | audit 10 docs | low | Fixed |
+| R-360 | docs-content.ts, README | A `dir` of Ladle or Histoire stories needs a server, and no doc says so | audit 10 docs ran it | low | Fixed |
+| R-361 | docs-content.ts | The guides to approve a change have no step for a page that was removed on purpose | audit 10 docs ran it | low | Fixed |
+| R-362 | llms-full.txt | The example commands fail on an app with a dark mode | audit 10 docs ran it | low | Fixed |
+| R-363 | skills/mcp.md, packages/mcp | `diffPercentage` is a percentage and `threshold` a ratio, and nothing says so | audit 10 docs | low | Open |
+| R-364 | cli/storage | Saving unchanged pictures adds a commit, so `--undo` may take back nothing | audit 10 docs, not run | low | Open |
+| R-365 | slack-app and vercel README | Settings are missing in the tables, and the order of looking up a consent is wrong | audit 10 docs | low | Fixed |
+| R-366 | cli/pipeline-run.ts | With `onlyChanged` a page with a baseline that answers 404 is skipped, and the run passes | audit 10 ran it | high | Open |
+| R-367 | cli/pipeline-pages.ts | When `baseUrl` redirects out of its folder, pages that vanish are not noticed, and the run passes | audit 10 ran it | high | Open |
+| R-368 | cli/pipeline-pages.ts | A page approved in one pull request makes every other branch fail, and the advice deletes its baseline | audit 10 ran it | high | Open |
+| R-369 | cli/crawler.ts, prune | A page that `discover.exclude` names is saved when a redirect leads to it, and then pruned again | audit 10 ran it | medium | Open |
+| R-370 | cli/prune-baselines.ts | `prune-baselines --apply` trusts any app that answers at the address, also that of another project | audit 10 ran it | medium | Open |
+| R-371 | cli/pipeline-run.ts | A secret in the address of a page that a plugin adds goes into git | audit 10 ran it | medium | Open |
+| R-372 | cli/prune-baselines.ts | `prune-baselines` prints the password of an address with login data, and says that nothing answers | audit 10 ran it | low | Open |
+| R-373 | cli/pipeline-pages.ts | A story with a baseline that is gone is not mentioned | audit 10 ran it | low | Open |
+| R-374 | cli/redact.ts, page-names.ts | Secrets inside another parameter, and a JWT under a neutral name, stay in the names of pages | audit 10 ran one, read the other | low | Open |
