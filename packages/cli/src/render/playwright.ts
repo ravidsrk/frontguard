@@ -324,8 +324,8 @@ const OBSERVE_WEB_VITALS = `{
  * Render screenshots for every route × viewport × browser combination.
  *
  * Browsers are launched once and shared across all tasks for the same engine.
- * Tasks are processed in batches of `config.workers` (default 4) using
- * `Promise.allSettled` so a single page failure never kills the run.
+ * `config.workers` tasks (default 4) run at a time, and a slow page holds up only its own
+ * worker. A single page failure never kills the run.
  *
  * @param routes  - Routes to capture
  * @param config  - Frontguard configuration
@@ -390,58 +390,70 @@ export async function renderPages(
     }
   };
 
-  // --- Process tasks in batches ------------------------------------------------
+  // --- Process the tasks: each worker takes the next one as soon as it is free ---
+  const outcomes: PromiseSettledResult<ScreenshotResult>[] = [];
   const results: ScreenshotResult[] = [];
+  let next = 0;
   let done = 0;
+  let stopped: Error | undefined;
 
-  for (let i = 0; i < tasks.length; i += workers) {
-    const batch = tasks.slice(i, i + workers);
-    const batchResults = await Promise.allSettled(
-      batch.map((task) =>
-        executeTaskWithRetry(task, config, browserMap).finally(() =>
-          onProgress?.(++done, tasks.length, task),
-        ),
-      ),
-    );
-
-    // Nothing answered, so every other page would fail the same way. Monitored
-    // pages can be on different hosts, and a dead one has to reach the alerts.
-    const unreachable = batchResults.every(
-      (outcome, j) =>
-        outcome.status === 'rejected' &&
-        isDeadHostError(String(outcome.reason)) &&
-        batch[j].route.discoveredVia !== 'monitor',
-    );
-    if (i === 0 && unreachable) {
-      await closeBrowsers();
-      throw new UnreachableBaseUrlError(config.baseUrl);
-    }
-
-    for (let j = 0; j < batchResults.length; j++) {
-      const outcome = batchResults[j];
+  // Results and errors come out in the order of the tasks, whichever page is ready first.
+  const report = (): void => {
+    for (let outcome = outcomes[results.length]; outcome; outcome = outcomes[results.length]) {
       if (outcome.status === 'fulfilled') {
         results.push(outcome.value);
-      } else {
-        if (outcome.reason instanceof CaptureEnvironmentMismatchError) {
-          await closeBrowsers();
-          throw outcome.reason;
-        }
-        // Produce an error-state ScreenshotResult so downstream stages can report it
-        const task = batch[j];
-        const errMsg = outcome.reason instanceof Error
-          ? outcome.reason.message
-          : String(outcome.reason);
-
-        logger.error(`${task.route.path} @ ${task.viewport}px in ${task.browser}: ${oneLineError(errMsg)}`);
-
-        results.push(failedCapture(task, `Render error: ${withoutColors(errMsg)}`));
+        continue;
       }
+      // Produce an error-state ScreenshotResult so downstream stages can report it
+      const task = tasks[results.length];
+      const errMsg = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
+      logger.error(`${task.route.path} @ ${task.viewport}px in ${task.browser}: ${oneLineError(errMsg)}`);
+      results.push(failedCapture(task, `Render error: ${withoutColors(errMsg)}`));
     }
+  };
 
-    logger.debug(`Batch complete: ${Math.min(i + workers, tasks.length)}/${tasks.length}`);
-  }
+  const capture = async (index: number): Promise<void> => {
+    const task = tasks[index];
+    const [outcome] = await Promise.allSettled([
+      executeTaskWithRetry(task, config, browserMap).finally(() => onProgress?.(++done, tasks.length, task)),
+    ]);
+    outcomes[index] = outcome;
+    if (outcome.status === 'rejected' && outcome.reason instanceof CaptureEnvironmentMismatchError) {
+      stopped ??= outcome.reason;
+    }
+  };
+
+  // Nothing answered, so every other page would fail the same way. Monitored
+  // pages can be on different hosts, and a dead one has to reach the alerts.
+  const isDead = (index: number): boolean => {
+    const outcome = outcomes[index];
+    return (
+      outcome?.status === 'rejected' &&
+      isDeadHostError(String(outcome.reason)) &&
+      tasks[index].route.discoveredVia !== 'monitor'
+    );
+  };
+
+  const first: Promise<void>[] = [];
+  const work = async (): Promise<void> => {
+    const index = next++;
+    first[index] = capture(index);
+    await first[index];
+    if (isDead(index)) {
+      await Promise.all(first);
+      if (first.every((_, i) => isDead(i))) stopped ??= new UnreachableBaseUrlError(config.baseUrl);
+    }
+    if (!stopped) report();
+    while (!stopped && next < tasks.length) {
+      await capture(next++);
+      if (!stopped) report();
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(workers, tasks.length) }, work));
 
   await closeBrowsers();
+  if (stopped) throw stopped;
 
   logger.info(`Rendering complete — ${results.filter((r) => r.buffer.length > 0).length}/${tasks.length} succeeded`);
   return results;
