@@ -47,6 +47,9 @@ const CAS_CHECK_CONCURRENCY = 20;
 /** Maximum size in bytes of a single CAS PNG blob (25 MB). */
 export const MAX_CAS_BLOB_BYTES = 25 * 1024 * 1024;
 
+/** Pauses between looks for an image that another upload stores at the same time. */
+const WAIT_FOR_SAME_IMAGE_MS = [0, 250, 750];
+
 /** Standard 8-byte PNG file signature (`\x89PNG\r\n\x1a\n`). */
 const PNG_MAGIC = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -293,14 +296,19 @@ casRoutes.put('/blobs/:sha256', async (c) => {
     return c.json({ error: 'Account erasure is in progress' }, 409);
   }
 
-  let alreadyExists = false;
-  if (bucket) {
-    const headObj =
-      typeof bucket.head === 'function' ? await bucket.head(key) : await bucket.get(key);
-    alreadyExists = headObj !== null && headObj !== undefined;
-  } else {
-    alreadyExists = casMemoryStore.has(key);
-  }
+  const isStored = async (): Promise<boolean> => {
+    if (!bucket) return casMemoryStore.has(key);
+    return Boolean(typeof bucket.head === 'function' ? await bucket.head(key) : await bucket.get(key));
+  };
+  /** The last screenshot of the month may have gone to another upload of this image, which is storing it right now. */
+  const isBeingStored = async (): Promise<boolean> => {
+    for (const pause of WAIT_FOR_SAME_IMAGE_MS) {
+      await new Promise((done) => setTimeout(done, pause));
+      if (await isStored()) return true;
+    }
+    return false;
+  };
+  let alreadyExists = await isStored();
 
   // Pre-check monthly screenshot quota BEFORE buffering up to 25 MB of upload body.
   const plan = getPlan(planId);
@@ -317,7 +325,8 @@ casRoutes.put('/blobs/:sha256', async (c) => {
       ? (await store.getTeamUsage(teamId!, month)).screenshotsCount
       : (await store.getUsage(userId, month)).screenshotsCount;
     if (currentCount >= screenshotLimit) {
-      return overLimit();
+      alreadyExists = await isBeingStored();
+      if (!alreadyExists) return overLimit();
     }
   }
 
@@ -339,6 +348,8 @@ casRoutes.put('/blobs/:sha256', async (c) => {
     return c.json({ error: 'SHA-256 digest mismatch' }, 400);
   }
 
+  const answer = { sha256, sizeBytes: buf.byteLength, key };
+
   /** Counts an upload, or with -1 gives it back. */
   const count = async (screenshots: 1 | -1) => {
     if (meterTeam) await store.incrementTeamUsage(teamId!, month, 0, screenshots);
@@ -359,7 +370,7 @@ casRoutes.put('/blobs/:sha256', async (c) => {
           ? await store.tryReserveTeamScreenshots(teamId!, month, screenshotLimit, 1)
           : await store.tryReserveScreenshots(userId, month, screenshotLimit, 1);
         if (!reserved) {
-          return overLimit();
+          return (await isBeingStored()) ? c.json(answer, 201) : overLimit();
         }
       } else {
         await count(1);
@@ -395,14 +406,7 @@ casRoutes.put('/blobs/:sha256', async (c) => {
   }
   if (!stored) await giveBack();
 
-  return c.json(
-    {
-      sha256,
-      sizeBytes: buf.byteLength,
-      key,
-    },
-    201,
-  );
+  return c.json(answer, 201);
 });
 
 // GET /v1/cas/blobs/:sha256 — fetch a CAS PNG blob.
