@@ -259,3 +259,28 @@ Paths without a package are under packages/cli/src.
 | R-13 | ISSUES.md, docs/README.md, CLI README | F-05 marked fixed; decision log and undo missing from two indexes | read | low | Fixed |
 | R-14 | templates/github-actions.ts:140 | A browser cache hit skips the system libraries of Firefox and WebKit | template | low | Fixed |
 | R-15 | templates, docs, skill, github-app | New workflows use actions/checkout@v4 beside v7 actions | grep | low | Fixed |
+| R-16 | dashboard/render.ts:583 | A first run cannot be accepted in the dashboard, only through the API | ran it | high | Open |
+| R-17 | integrations/slack-app/src/runs.ts | Slack checks never find a baseline, so they can never pass | two runs, first approved | high | Open |
+| R-18 | db/d1-store.ts:1721 | Approving a run drops the baselines of pages it has no image for | three runs | medium | Open |
+| R-19 | routes/dashboard.ts:188 | "Recent runs" leaves out runs of team projects | ran it | medium | Open |
+| R-20 | routes/dashboard.ts:866 | Rejecting a change does not undo an approved run | ran it | medium | Open |
+| R-21 | scheduler.ts resolveMonitorBaseline | A monitor's regression becomes its baseline at the next check | three checks | medium | Open |
+| R-22 | scheduler.ts resolveMonitorBaseline | A monitor whose pages are not in the project's baseline fails for ever | three checks | medium | Open |
+| R-23 | integrations/github-app/src/run.ts | One repository means one baseline, also for two apps | two runs | medium | Open |
+| R-24 | routes/teams.ts:411 | A member cannot leave a team | 403 | low | Open |
+| R-25 | integrations/netlify/lib/core.js | No way to name the team, and the API's reason is not shown | 400 | low | Open |
+| R-26 | routes/dashboard.ts:1168 | Attachments with non-Latin names cannot be downloaded | 500 | low | Open |
+| R-27 | docker-entrypoint.sh | Secrets are cut at # | ran wrangler | low | Open |
+| R-28 | run-pipeline.ts failStaleRuns | One stale run of a deleted team stops the clean-up | foreign key error | low | Open |
+| R-29 | db/d1-store.ts:1031 | A late subscription update is dropped after a failed payment | ran it | low | Open |
+| R-30 | db/d1-store.ts:1794 | Usage per team member is always 0 | ran it | low | Open |
+| R-31 | run-pipeline.ts masksForRun | Ignored regions apply by account and path, also to another site | ran it | low | Open |
+| R-32 | billing/spend-cap.ts | A usage warning goes out once per member | ran it | low | Open |
+| R-33 | routes/dashboard.ts:577 | Deleting a monitor keeps its runs and images, but says they are deleted | ran it | low | Open |
+| R-34 | approve-run.ts:69 | A run is marked approved before its images are promoted | code path | low | Open |
+| R-35 | scheduler.ts pruneForUser | Pruning deletes the approved run a monitor compares with | code path | low | Open |
+| R-36 | billing, invoice.payment_failed | A last failed payment forgets a subscription that may still exist | code path | low | Open |
+| R-37 | slack-app, vercel | A retry after a slow answer makes a second paid run | code path | low | Open |
+| R-38 | github-app/src/state.ts takePending | Two events at once can start two runs | code path | low | Open |
+| R-39 | netlify poll | Gives up after 120 s although a run may take longer | code path | low | Open |
+| R-40 | scripts/build-daytona-snapshot.ts | Comments and help describe the wrong image | read | low | Open |
