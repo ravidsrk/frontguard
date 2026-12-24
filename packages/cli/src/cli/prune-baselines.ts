@@ -5,6 +5,7 @@
  */
 
 import { loadConfig } from '../core/config.js';
+import type { FrontguardPlugin } from '../core/plugins.js';
 import type { FrontguardConfig } from '../core/types.js';
 import {
   applyBaselinePrune,
@@ -28,8 +29,16 @@ function discoveryIncomplete(config: FrontguardConfig): boolean {
       config.ladle?.url ||
       config.ladle?.dir ||
       config.histoire?.url ||
-      config.histoire?.dir,
+      config.histoire?.dir ||
+      config.plugins?.some(pluginCanAddPages),
   );
+}
+
+/** Only a run knows the pages of such a plugin, so its shots must not look forgotten. */
+export function pluginCanAddPages(plugin: FrontguardPlugin): boolean {
+  // Ours for performance budgets uses `beforeRender` to pass on a script, and leaves the pages alone.
+  if (plugin.name === 'frontguard-perf-budgets') return false;
+  return Boolean(plugin.beforeDiscover || plugin.afterDiscover || plugin.beforeRender);
 }
 
 export async function runPruneBaselines(options: {

@@ -377,7 +377,7 @@ export function planBaselinePrune(input: {
   let elsewhereShots: PruneShot[] = [];
   if (input.discoveryIncomplete) {
     staleSkippedReason =
-      'Stale-shot removal skipped: route discovery is configured, so this command cannot see every declared target.';
+      'Stale-shot removal skipped: route discovery or a plugin can add pages, so this command cannot see every declared target.';
   } else if (!input.declaredComplete) {
     staleSkippedReason =
       'Stale-shot removal skipped: the config has no complete route and viewport list, so missing entries are not treated as deleted.';

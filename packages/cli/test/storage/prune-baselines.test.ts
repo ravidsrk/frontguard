@@ -17,7 +17,7 @@ import {
   type BaselineHistoryCommit,
   type PruneShot,
 } from '../../src/storage/prune-baselines.js';
-import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
+import { pluginCanAddPages, runPruneBaselines } from '../../src/cli/prune-baselines.js';
 import type { BaselineManifest, BrowserEngine } from '../../src/core/types.js';
 
 function shot(route: string, viewport: number, sha256: string): PruneShot {
@@ -539,6 +539,39 @@ describe('prune-baselines git history', () => {
     expect(await read.readBaseline('/gone', 1440, 'chromium')).toBeNull();
     expect(await read.textFile('/keep', 1440, 'chromium', '.json')).toBe('  {"ok":true}');
     expect(await read.readBaseline('/keep', 1440, 'chromium')).toEqual(keepBytes);
+  });
+
+  it.each([
+    ['afterDiscover', false],
+    ['beforeDiscover', false],
+    ['beforeRender', false],
+    ['afterCompare', true],
+  ])('with a plugin that has %s, removes shots that the config does not list: %s', async (hook, removes) => {
+    writeFileSync(
+      join(repoDir, 'plugin.config.mjs'),
+      `export default { baseUrl: 'http://127.0.0.1:3000', routes: ['/keep'], viewports: [1440],
+        plugins: [{ name: 'custom', ${hook}: (value) => value }] };\n`,
+    );
+    await writeBaselines(git('rev-parse', 'HEAD'), [
+      { route: '/keep', buffer: keepBytes },
+      { route: '/gone', buffer: goneV1 },
+    ]);
+    const lines: string[] = [];
+    const code = await runPruneBaselines({
+      cwd: repoDir, apply: true, configPath: 'plugin.config.mjs', stdout: (text) => lines.push(text),
+    });
+    expect(code).toBe(0);
+    expect(lines.join('\n').includes('a plugin can add pages')).toBe(!removes);
+    const storage = new GitOrphanStorage(repoDir);
+    await storage.init();
+    expect(await storage.readBaseline('/gone', 1440, 'chromium')).toEqual(removes ? null : goneV1);
+  });
+
+  it('removes them with the performance budgets, which add no pages', async () => {
+    const { createPerfBudgetPlugin } = await import('../../src/plugins/perf-budgets.js');
+    const plugin = createPerfBudgetPlugin({ budgets: {} });
+    expect(pluginCanAddPages(plugin)).toBe(false);
+    expect(pluginCanAddPages({ ...plugin, name: 'custom' })).toBe(true);
   });
 
   it('treats a missing local branch as nothing to prune', async () => {
