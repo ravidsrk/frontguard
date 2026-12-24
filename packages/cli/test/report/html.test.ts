@@ -414,6 +414,14 @@ describe('HTMLReporter', () => {
     expect(html).toContain('Render');
   });
 
+  it('gives no verdict for a page that no model looked at', () => {
+    const html = new HTMLReporter().generateReport(makeRunResult([], {
+      judgements: [{ route: { path: '/late' }, viewport: 375, browser: 'chromium', pass: false, confidence: 0, issues: [], skipped: 'budget' }],
+    }));
+    expect(html).toContain('Not judged. The limit of model calls');
+    expect(html).not.toContain('% confident');
+  });
+
   it('report renders judgements section when judgements are present', () => {
     const reporter = new HTMLReporter();
     const result = makeRunResult([], {

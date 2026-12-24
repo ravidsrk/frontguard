@@ -62,7 +62,7 @@ inputs:
 
 outputs:
   result:
-    description: 'JSON result of the visual regression test run'
+    description: 'JSON result of the run. A very large one is cut to its summary (truncated: true), and report.json in the report has the rest.'
     value: ${{ steps.frontguard.outputs.result }}
   regressions:
     description: 'Number of regressions found'

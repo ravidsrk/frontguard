@@ -222,11 +222,14 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   its baseline". Limits were tried first: judging every spot instead of the average of the page still let 11 of 1350 changed
   digits pass, because a 6 that becomes an 8 in 13 px text is one pixel, the same as noise. So a page that is a little over
   the limit and looks the same is now listed as a small change. It does not fail, as before.
+- **Only the comparison decides whether a page fails.** It says so with `looksSame`. Code after it must not work that out again
+  from the percentage. The pipeline did, and that undid the rule above.
 - **Edits that pixelmatch takes for smoothed edges are listed too.** Of 900 one-character edits, 62 showed as 0% changed.
   Where the shape changed they count like any other pixel, and otherwise they are listed and never fail. The price is that
   text drawn a fraction of a pixel to the side is listed. It was before in 448 of 462 cases.
 - **`init --ci` writes one workflow per app at the top of the repository**, named after the folder of the app, because GitHub
   reads workflows only there.
+- **`--docker` mounts the whole repository**, because the baselines are in its `.git` folder.
 - **`project` is a setting, not a guess from the folder.** A guess would have moved everybody's baselines. Saving over another
   folder's baselines stops instead.
 - **A failed accessibility check finishes the run**, because one broken label should not hide every visual change.

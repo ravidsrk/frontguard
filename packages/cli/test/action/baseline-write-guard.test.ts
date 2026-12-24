@@ -21,6 +21,7 @@ interface RunResult {
   diffBase: string;
   summary: string;
   outputs: string;
+  fullResult: string;
 }
 
 function runAction(
@@ -104,8 +105,10 @@ exec "$REAL_GIT" "$@"
   const diffBase = exists(basePath) ? readFileSync(basePath, 'utf8').trim() : '';
   const summary = exists(summaryPath) ? readFileSync(summaryPath, 'utf8') : '';
   const outputs = exists(outputPath) ? readFileSync(outputPath, 'utf8') : '';
+  const fullPath = join(dir, 'custom-report/report.json');
+  const fullResult = exists(fullPath) ? readFileSync(fullPath, 'utf8') : '';
   rmSync(dir, { recursive: true, force: true });
-  return { outputs, status, stdout, stderr, args, pushed, diffBase, summary };
+  return { outputs, fullResult, status, stdout, stderr, args, pushed, diffBase, summary };
 }
 
 function exists(path: string): boolean {
@@ -116,6 +119,23 @@ function exists(path: string): boolean {
     return false;
   }
 }
+
+describe('result output of the Action', () => {
+  it('holds the whole result', () => {
+    const { outputs, fullResult } = runAction({}, { extra: '"diffs":["a"],' });
+    expect(outputs).toContain('"diffs":["a"]');
+    expect(fullResult).toBe('');
+  });
+
+  it('holds the summary when GitHub would not take the rest, which then goes into the report', () => {
+    const { status, outputs, fullResult } = runAction({}, { extra: `"diffs":["${'a'.repeat(450_000)}"],` });
+    expect(status).toBe(0);
+    expect(outputs.length).toBeLessThan(2000);
+    expect(outputs).toContain('"truncated": true');
+    expect(outputs).toContain('"regressions": 0');
+    expect((JSON.parse(fullResult) as { diffs: string[] }).diffs[0]).toHaveLength(450_000);
+  });
+});
 
 describe('threshold input of the Action', () => {
   it.each(['0', '0.05', '.05', '5', '5.'])('passes %s on, as the CLI does', (value) => {

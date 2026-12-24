@@ -1335,6 +1335,8 @@ ${npmFetch('      # Gets your baselines. This fails until you have pushed some.\
     )}${p(
       `Give the Compare step the keys, as ${ic('FRONTGUARD_S3_ACCESS_KEY')} and ${ic('FRONTGUARD_S3_SECRET_KEY')}.`,
     )}${p(
+      `Other storage that speaks the S3 protocol works too: set ${ic('endpoint')}, and ${ic('forcePathStyle: true')} if the server expects the bucket in the path, as many MinIO servers do.`,
+    )}${p(
       'Anyone can open these pictures, because GitHub loads them without signing in. Leave this off if your pages show anything private.',
     )}${h2('Approve from GitHub')}${p(
       'Saving baselines belongs in a separate explicit workflow that a person starts. This one makes them on the same system that checks them. Add it to your default branch, because GitHub only offers to start workflows it finds there.',

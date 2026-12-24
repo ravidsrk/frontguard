@@ -423,17 +423,17 @@ Paths without a package are under packages/cli/src.
 | R-177 | packages/mcp | `recent_runs` always says 0 routes for a local report | reviewer ran it | low | Fixed |
 | R-178 | packages/mcp/README.md | Names a file that Claude Code does not read | reviewer checked the docs of Claude Code | low | Fixed |
 | R-179 | web/routes/docs | Every page downloads the text of all docs articles | reviewer measured about 37 KB | low | Fixed |
-| R-180 | cli/core/pipeline-run.ts | The second look no longer keeps a page from failing (since 286f117) | reviewer ran it | high | Open |
-| R-181 | cli/discovery/story-url.ts | A Storybook under a path saves 404 pages as baselines, then always passes | reviewer ran it | high | Open |
-| R-182 | cli/render/playwright.ts | A mode with a common time zone, such as Asia/Kolkata, stops the run | reviewer ran it | medium | Open |
-| R-183 | cli/discovery/storybook-parameters.ts | Storybook with automatic titles is slow to discover (24 s for 40 stories) | reviewer measured it | medium | Open |
-| R-184 | cli/render/docker.ts | --docker sends the AI key and pictures to the vendor instead of the gateway you set | reviewer ran it with a stub | medium | Open |
-| R-185 | cli/render/docker.ts | --docker cannot work from an app folder inside a repository | reviewer ran it with a stub | medium | Open |
-| R-186 | cli/discovery/storybook-parameters.ts | Story settings that are partly computed are cut without a word | reviewer ran it | medium | Open |
-| R-187 | cli/storage/image-upload.ts | S3-compatible storage: broken pictures in the pull request | reviewer ran it | medium | Open |
-| R-188 | cli/discovery/storybook-parameters.ts | `skip: false` on a story does not undo the skip of its component | reviewer ran it | low | Open |
-| R-189 | packages/playwright | --repeat-each compares nothing after the first repeat | reviewer ran it | low | Open |
-| R-190 | cli/utils/redact.ts | Judge mode writes "route": "[Circular]" in the JSON | reviewer ran it | low | Open |
-| R-191 | cli/report/console.ts | Judge mode says FAIL for a page that no model looked at | reviewer ran it | low | Open |
-| R-192 | cli/core/pipeline-update.ts | The report after update-baselines does not name the capture mode | reviewer ran it | low | Open |
-| R-193 | cli/plugins/monitor.ts | Alerts hold terminal color codes | reviewer ran it | cosmetic | Open |
+| R-180 | cli/core/pipeline-run.ts | The second look no longer keeps a page from failing (since 286f117) | reviewer ran it | high | Fixed |
+| R-181 | cli/discovery/story-url.ts | A Storybook under a path saves 404 pages as baselines, then always passes | reviewer ran it | high | Fixed |
+| R-182 | cli/render/playwright.ts | A mode with a common time zone, such as Asia/Kolkata, stops the run | reviewer ran it | medium | Fixed |
+| R-183 | cli/discovery/storybook-parameters.ts | Storybook with automatic titles is slow to discover (24 s for 40 stories) | reviewer measured it | medium | Fixed |
+| R-184 | cli/render/docker.ts | --docker sends the AI key and pictures to the vendor instead of the gateway you set | reviewer ran it with a stub | medium | Fixed |
+| R-185 | cli/render/docker.ts | --docker cannot work from an app folder inside a repository | reviewer ran it with a stub | medium | Fixed |
+| R-186 | cli/discovery/storybook-parameters.ts | Story settings that are partly computed are cut without a word | reviewer ran it | medium | Fixed |
+| R-187 | cli/storage/image-upload.ts | S3-compatible storage: broken pictures in the pull request | reviewer ran it | medium | Fixed |
+| R-188 | cli/discovery/storybook-parameters.ts | `skip: false` on a story does not undo the skip of its component | reviewer ran it | low | Fixed |
+| R-189 | packages/playwright | --repeat-each compares nothing after the first repeat | reviewer ran it | low | Fixed |
+| R-190 | cli/utils/redact.ts | Judge mode writes "route": "[Circular]" in the JSON | reviewer ran it | low | Fixed |
+| R-191 | cli/report/console.ts | Judge mode says FAIL for a page that no model looked at | reviewer ran it | low | Fixed |
+| R-192 | cli/core/pipeline-update.ts | The report after update-baselines does not name the capture mode | reviewer ran it | low | Fixed |
+| R-193 | cli/plugins/monitor.ts | Alerts hold terminal color codes | reviewer ran it | cosmetic | Fixed |

@@ -166,8 +166,14 @@ function judgements(result: RunResult): CheckPage | null {
   if (rows.length === 0) return null;
   const body = rows
     .map((j) => {
-      const status = j.error ? 'error' : j.pass ? 'pass' : 'regression';
+      const status = j.skipped ? 'flaky' : j.error ? 'error' : j.pass ? 'pass' : 'regression';
+      const heading = `<h3>${statusIcon(status)} <code>${escapeHtml(j.route.path)}</code> at ${j.viewport} px, ${escapeHtml(j.browser)}${j.mode ? `, ${escapeHtml(j.mode)}` : ''}</h3>
+        `;
       const verdict = j.error ? 'Error' : j.pass ? 'Pass' : 'Fail';
+      // Nobody looked at this page, so there is no verdict and nothing to be confident about.
+      if (j.skipped) {
+        return `${heading}<p>Not judged. The limit of model calls (<code>ai.maxCalls</code>) was reached.</p>`;
+      }
       const issues = j.error
         ? `<p>${escapeHtml(j.error)}</p>`
         : j.issues.length === 0
@@ -175,8 +181,7 @@ function judgements(result: RunResult): CheckPage | null {
           : `<ul>${j.issues
               .map((i) => `<li>${badge(i.severity)} <strong>${escapeHtml(i.category)}</strong> ${escapeHtml(i.description)}${i.suggestion ? `<br>${escapeHtml(i.suggestion)}` : ''}</li>`)
               .join('')}</ul>`;
-      return `<h3>${statusIcon(status)} <code>${escapeHtml(j.route.path)}</code> at ${j.viewport} px, ${escapeHtml(j.browser)}${j.mode ? `, ${escapeHtml(j.mode)}` : ''}</h3>
-        <p>${verdict}, ${Math.round(j.confidence * 100)}% confident.${j.cropped ? ` The model saw the top ${j.cropped.shownHeight.toLocaleString('en-US')} px of ${j.cropped.pageHeight.toLocaleString('en-US')} px.` : ''}</p>${issues}`;
+      return `${heading}<p>${verdict}, ${Math.round(j.confidence * 100)}% confident.${j.cropped ? ` The model saw the top ${j.cropped.shownHeight.toLocaleString('en-US')} px of ${j.cropped.pageHeight.toLocaleString('en-US')} px.` : ''}</p>${issues}`;
     })
     .join('\n');
   return page('judgements-section', 'Judge verdicts', rows.length, 'A model’s opinion of each page. Read it as advice.', body);

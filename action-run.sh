@@ -131,7 +131,15 @@ else
   esac
 fi
 
-write_github_output result "$(cat "$RESULT_JSON")"
+# GitHub allows 1 MB of outputs per job, counted in UTF-16. A result close to that
+# is cut to its summary. The whole one goes into the report, which is uploaded.
+if [ "$RUN_FAILED" -eq 0 ] && [ "$(wc -m < "$RESULT_JSON")" -gt 400000 ]; then
+  if [ -d "$REPORT_PATH" ]; then cp "$RESULT_JSON" "$REPORT_PATH/report.json"; fi
+  write_github_output result "$(jq '{summary, config, truncated: true}' "$RESULT_JSON")"
+  echo "The JSON result is too large for a step output, so it holds only the summary. The whole result is report.json in the report." >&2
+else
+  write_github_output result "$(cat "$RESULT_JSON")"
+fi
 
 if [ "$RUN_FAILED" -eq 1 ]; then
   write_github_output status "error"

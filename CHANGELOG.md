@@ -44,7 +44,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Action accepts a threshold written as `.05`.
 - New plugins use Vitest 5 and install with npm 10.
 - The MCP tool `recent_runs` gives the number of pages and the duration of a local report.
-- `--routes` keeps the settings that your config has for the pages you pick. Before, it could compare or save them with other settings.
+- `--routes` keeps the settings that your config has for the pages you pick. Before, it could compare or save them with other settings. With the path of a story it opens the story. A misspelled setting of a page gives a warning.
+- A page that looks the same no longer fails a run, a monitor or the check of a fix, however strict the limit is. It is still listed.
+- A Storybook hosted under a path is opened at its real address. If its baselines were pictures of a 404 page, you will see changes once. Stories without a title are found quickly, `parameters.frontguard` is read completely, and `skip: false` on a story undoes `skip: true` on its component.
+- `--docker` works from a subfolder and a git worktree, and passes on addresses of your own models and all other settings.
+- Picture links work with S3-compatible storage. Set `imageUpload.forcePathStyle` if the server needs the bucket in the path.
+- `--repeat-each` in Playwright compares every run with the same baseline.
+- Capture modes accept every name of a time zone.
+- The Action gives a summary when the whole result is too large for GitHub.
 - `update-baselines` runs your plugins and uses the preview address, like `run`. `update-baselines --undo` takes back only the last save of the same project, and works after pruning. Saving and pruning work in a sparse checkout. `update-baselines` saves nothing when it cannot find your pages, and on macOS and Windows refuses two pages that differ only in upper and lower case.
 - A failed accessibility check still gives you the whole comparison and report, and names the rules. The exit code is still 2.
 - Two found pages that would share one baseline file stop the run with exit code 2.
