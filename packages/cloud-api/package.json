@@ -37,7 +37,7 @@
   },
   "dependencies": {
     "@daytona/sdk": "^0.242.0",
-    "hono": "^4.13.18",
+    "hono": "^5.0.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
