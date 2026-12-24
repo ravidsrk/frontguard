@@ -292,7 +292,7 @@ export function renderDashboard(
   const lead =
     monitors.length === 0
       ? `A monitor takes screenshots of a live site on a schedule and tells you when it looks different.${sessioned ? '' : ' Create one with <code>POST /v1/monitors</code>.'}`
-      : `${notes.length > 0 ? `${notes.join(', ')}. ` : ''}Each site is compared with the way it looked when you last accepted it.`;
+      : `${notes.length > 0 ? `${notes.join(', ')}. ` : ''}Each site is compared with what you last accepted, or else with the last check that passed.`;
 
   const hiddenCsrf = csrfInput(security?.csrfToken);
   const rows = monitors.map((m) => {

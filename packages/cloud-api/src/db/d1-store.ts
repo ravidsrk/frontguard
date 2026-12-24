@@ -1288,6 +1288,21 @@ export class D1Store implements Store {
     const res = await this.db.prepare(`DELETE FROM monitors WHERE id = ? AND user_id = ?`).bind(id, userId).run();
     return (res.meta?.changes ?? 0) > 0;
   }
+  async listLeftoverMonitorRuns(limit: number): Promise<StoredRun[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs
+         WHERE monitor_id IS NOT NULL AND status IN ('completed', 'failed')
+           AND NOT EXISTS (SELECT 1 FROM monitors m WHERE m.id = runs.monitor_id)
+         LIMIT ?`,
+      )
+      .bind(limit)
+      .all<RunRow>();
+    return results.map((row) => ({ run: rowToRun(row), userId: row.user_id }));
+  }
+  async detachRunFromMonitor(runId: string): Promise<void> {
+    await this.db.prepare(`UPDATE runs SET monitor_id = NULL WHERE id = ?`).bind(runId).run();
+  }
   async listDueMonitors(now: Date): Promise<Monitor[]> {
     // Fetch enabled monitors and filter in JS (interval comparison is awkward
     // in portable SQL). Monitor counts are small, so this is fine.
@@ -1365,9 +1380,9 @@ export class D1Store implements Store {
     }
     return byMonitor;
   }
-  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; latest: MonitorRun | null }> {
+  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; lastPassed: MonitorRun | null }> {
     const usable = `monitor_id = ? AND screenshots IS NOT NULL AND screenshots != '[]'`;
-    const [approved, latest] = await Promise.all([
+    const [approved, lastPassed] = await Promise.all([
       this.db
         .prepare(
           `SELECT * FROM monitor_runs WHERE ${usable}
@@ -1377,15 +1392,26 @@ export class D1Store implements Store {
         .bind(monitorId)
         .all<Record<string, unknown>>(),
       this.db
-        .prepare(`SELECT * FROM monitor_runs WHERE ${usable} AND status != 'error' ORDER BY created_at DESC LIMIT 1`)
+        .prepare(`SELECT * FROM monitor_runs WHERE ${usable} AND status = 'passed' ORDER BY created_at DESC LIMIT 1`)
         .bind(monitorId)
         .first<Record<string, unknown>>(),
     ]);
-    return { approved: approved.results.map(monitorRunFromRow), latest: latest ? monitorRunFromRow(latest) : null };
+    return { approved: approved.results.map(monitorRunFromRow), lastPassed: lastPassed ? monitorRunFromRow(lastPassed) : null };
   }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
     const res = await this.db
-      .prepare(`DELETE FROM monitor_runs WHERE user_id = ? AND created_at < ?`)
+      .prepare(
+        `DELETE FROM monitor_runs WHERE user_id = ?1 AND created_at < ?2
+           AND id NOT IN (
+             SELECT m.id FROM monitor_runs m JOIN runs r ON r.id = m.run_id
+             WHERE m.user_id = ?1 AND r.baselines_approved = 1)
+           AND id NOT IN (
+             SELECT id FROM (
+               SELECT id, ROW_NUMBER() OVER (PARTITION BY monitor_id ORDER BY created_at DESC) AS position
+               FROM monitor_runs
+               WHERE user_id = ?1 AND status = 'passed' AND screenshots IS NOT NULL AND screenshots != '[]')
+             WHERE position = 1)`,
+      )
       .bind(userId, cutoff)
       .run();
     return res.meta?.changes ?? 0;

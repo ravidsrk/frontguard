@@ -19,6 +19,7 @@ import type { Bindings } from "../db/factory.js";
 import type { Store } from "../db/store.js";
 import type { Monitor } from "../db/monitors.js";
 import { can } from "../db/teams.js";
+import { deleteMonitorAndRuns } from "../monitor-cleanup.js";
 import {
   dispatchAlerts,
   type AlertEnv,
@@ -249,9 +250,7 @@ monitorRoutes.patch("/:id", async (c) => {
 });
 
 monitorRoutes.delete("/:id", async (c) => {
-  const deleted = await c
-    .get("store")
-    .deleteMonitor(c.req.param("id"), c.get("userId"));
+  const deleted = await deleteMonitorAndRuns(c.env, c.get("store"), c.req.param("id"), c.get("userId"));
   return c.json({ deleted });
 });
 

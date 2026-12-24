@@ -49,6 +49,7 @@ import {
 import { consumeRunQueue } from "./queue.js";
 import { executeRun, failStaleRuns, refundRun } from "./run-pipeline.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
+import { deleteLeftoverMonitorRuns } from "./monitor-cleanup.js";
 import { runScheduledChecks } from "./scheduler.js";
 import type { AlertEnv } from "./alerts/index.js";
 import { PACKAGE_VERSION } from "./version.js";
@@ -1086,7 +1087,7 @@ export default {
   fetch: app.fetch,
   /** Consumer of the optional `RUN_QUEUE`. */
   queue: consumeRunQueue,
-  /** Cron trigger — fails stale runs and runs due monitors. */
+  /** Cron trigger — fails stale runs, runs due monitors and removes the runs of deleted ones. */
   async scheduled(
     event: ScheduledEvent,
     env: Bindings & AlertEnv,
@@ -1095,6 +1096,11 @@ export default {
     ctx.waitUntil(
       failStaleRuns(env).then((failed) => {
         if (failed > 0) console.error(`[scheduler] failed ${failed} run(s) that never finished`);
+      }),
+    );
+    ctx.waitUntil(
+      deleteLeftoverMonitorRuns(env, getStore(env)).catch((err: unknown) => {
+        console.error("[scheduler] runs of deleted monitors were not all removed", err);
       }),
     );
     // The planned time, because a tick that starts a moment early or late must not

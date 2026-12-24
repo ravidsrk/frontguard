@@ -1,4 +1,5 @@
 import type { MonitorScreenshotRef } from '../monitor-screenshots.js';
+import type { StoredRun } from '../types.js';
 
 /**
  * Monitor records and the monitor-store mixin (Task 6.1).
@@ -24,7 +25,7 @@ export interface MonitorAlerts {
 export interface Monitor {
   id: string;
   userId: string;
-  /** When set, approved project baselines take priority over last-run drift detection. */
+  /** When set, approved project baselines take priority over the monitor's own runs. */
   projectId?: string;
   name: string;
   url: string;
@@ -97,6 +98,10 @@ export interface MonitorStore {
   listMonitors(userId: string): Promise<Monitor[]>;
   updateMonitor(id: string, patch: Partial<Monitor>): Promise<void>;
   deleteMonitor(id: string, userId: string): Promise<boolean>;
+  /** Finished runs whose monitor was deleted. */
+  listLeftoverMonitorRuns(limit: number): Promise<StoredRun[]>;
+  /** Keeps a run although its monitor is gone. */
+  detachRunFromMonitor(runId: string): Promise<void>;
   /**
    * Returns enabled monitors that are due to run — i.e. `lastRunAt` is null or
    * older than `intervalMinutes` relative to `now`.
@@ -117,7 +122,8 @@ export interface MonitorStore {
   /**
    * Deletes monitor runs older than `cutoff` (ISO string), scoped to a single
    * user. Used to enforce per-plan history retention without touching other
-   * tenants' history. Returns the number of rows removed.
+   * tenants' history. What the next check is compared with stays: approved runs, and
+   * the last one of each monitor that passed. Returns the number of rows removed.
    */
   pruneMonitorRuns(userId: string, cutoff: string): Promise<number>;
 
@@ -128,10 +134,11 @@ export interface MonitorStore {
   ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>>;
   /**
    * The runs a new check can be compared with, newest first and with screenshots:
-   * those a reviewer approved, and the latest one that did not end in an error.
+   * those a reviewer approved, and the last one that passed. Never one that found a
+   * regression, or the broken page would be what the next check expects.
    * They are looked up on their own, because a long outage fills the history with errors.
    */
-  listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; latest: MonitorRun | null }>;
+  listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; lastPassed: MonitorRun | null }>;
 
   // Alert state (dedup + snooze, Task 6.2) ----------------------------------
   /** Returns the alert state for a monitor (or null if none recorded). */

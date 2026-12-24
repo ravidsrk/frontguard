@@ -74,6 +74,7 @@ import {
 } from '../limits.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 import { approveRun } from '../approve-run.js';
+import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
 import { REPORT_CSP } from '../report-html.js';
 import { acceptInvitation, findInvitation } from '../teams/accept-invitation.js';
 
@@ -574,7 +575,7 @@ sessionDashboardRoutes.get('/monitors/:id/delete', async (c) => {
     renderConfirmDelete(
       {
         title: `Delete ${m.name}?`,
-        consequence: `Checks of ${m.url} stop and their history is deleted. This cannot be undone.`,
+        consequence: `Checks of ${m.url} stop. Their history and screenshots are deleted${m.projectId ? ', except screenshots that are baselines of the project' : ''}. This cannot be undone.`,
         action: c.req.path,
         cancelHref: '/dashboard',
       },
@@ -589,7 +590,7 @@ sessionDashboardRoutes.post('/monitors/:id/delete', async (c) => {
   if (!session.ok) return session.rateLimited ?? c.redirect('/dashboard', 302);
   const csrfRejection = await verifyDashboardCsrf(c, session.sessionCookie);
   if (csrfRejection) return csrfRejection;
-  await session.store.deleteMonitor(c.req.param('id'), session.userId);
+  await deleteMonitorAndRuns(c.env, session.store, c.req.param('id'), session.userId);
   return c.redirect('/dashboard', 302);
 });
 

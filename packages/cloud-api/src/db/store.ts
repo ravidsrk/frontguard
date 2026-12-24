@@ -1133,6 +1133,20 @@ export class InMemoryStore implements Store {
     }
     return false;
   }
+  async listLeftoverMonitorRuns(limit: number): Promise<StoredRun[]> {
+    return [...this.runs.values()]
+      .filter(
+        ({ run, origin }) =>
+          origin?.monitorId &&
+          !this.monitors.has(origin.monitorId) &&
+          (run.status === 'completed' || run.status === 'failed'),
+      )
+      .slice(0, limit)
+      .map(({ run, userId }) => ({ run: { ...run }, userId }));
+  }
+  async detachRunFromMonitor(runId: string): Promise<void> {
+    delete this.runs.get(runId)?.origin?.monitorId;
+  }
   async listDueMonitors(now: Date): Promise<Monitor[]> {
     return [...this.monitors.values()].filter((m) => isMonitorDue(m, now));
   }
@@ -1168,21 +1182,27 @@ export class InMemoryStore implements Store {
     }
     return byMonitor;
   }
-  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; latest: MonitorRun | null }> {
+  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; lastPassed: MonitorRun | null }> {
     const usable = this.monitorRuns
       .filter((r) => r.monitorId === monitorId && r.screenshots?.length)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     const approvedRunIds = new Set(this.approvals.filter((a) => a.status === 'approved').map((a) => a.runId));
     return {
       approved: usable.filter((r) => r.runId && approvedRunIds.has(r.runId)).slice(0, 20),
-      latest: usable.find((r) => r.status !== 'error') ?? null,
+      lastPassed: usable.find((r) => r.status === 'passed') ?? null,
     };
   }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
     const cut = new Date(cutoff).getTime();
     const before = this.monitorRuns.length;
+    const keep = new Set<MonitorRun | null>();
+    for (const monitor of this.monitors.values()) keep.add((await this.listMonitorBaselines(monitor.id)).lastPassed);
     this.monitorRuns = this.monitorRuns.filter(
-      (r) => r.userId !== userId || new Date(r.createdAt).getTime() >= cut,
+      (r) =>
+        r.userId !== userId ||
+        new Date(r.createdAt).getTime() >= cut ||
+        keep.has(r) ||
+        (r.runId && this.runs.get(r.runId)?.run.baselinesApproved),
     );
     return before - this.monitorRuns.length;
   }

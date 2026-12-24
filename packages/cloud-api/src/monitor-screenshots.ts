@@ -99,13 +99,32 @@ export function parseMonitorScreenshots(
 const BASELINE_SOURCE_TYPES = new Set<MonitorScreenshotRef['type']>(['baseline', 'current']);
 
 /**
- * Promotes first-run `current` screenshots to `baseline` in monitor-run history
- * so the next tick's restore path accepts them without requiring approval.
+ * One image per page, viewport and browser: the one the run took, or else the baseline it
+ * was compared with. Runs stored before December 2026 call both `baseline`, so the
+ * object key decides.
+ */
+function imagePerPage(refs: MonitorScreenshotRef[]): MonitorScreenshotRef[] {
+  const taken = (ref: MonitorScreenshotRef) =>
+    ref.type === 'current' || parseScreenshotKey(ref.r2Key)?.type === 'current';
+  const pages = new Map<string, MonitorScreenshotRef>();
+  for (const ref of refs) {
+    if (!BASELINE_SOURCE_TYPES.has(ref.type)) continue;
+    const page = `${ref.route}\0${ref.viewport}\0${ref.browser}`;
+    const known = pages.get(page);
+    if (!known || (taken(ref) && !taken(known))) pages.set(page, ref);
+  }
+  return [...pages.values()];
+}
+
+/**
+ * What a monitor run keeps in its history: one image per page as `baseline`, so the next
+ * tick's restore path accepts first-run screenshots without approval, and the differences.
  */
 export function promoteRefsForBaselineStorage(refs: MonitorScreenshotRef[]): MonitorScreenshotRef[] {
-  return refs.map((r) =>
-    BASELINE_SOURCE_TYPES.has(r.type) ? { ...r, type: 'baseline' as const } : r,
-  );
+  return [
+    ...imagePerPage(refs).map((ref) => ({ ...ref, type: 'baseline' as const })),
+    ...refs.filter((ref) => !BASELINE_SOURCE_TYPES.has(ref.type)),
+  ];
 }
 
 /** Resolves a {@link BaselineRestore} from prior monitor-run screenshot refs. */
@@ -113,13 +132,6 @@ export function baselineRestoreFromRefs(
   refs: MonitorScreenshotRef[],
   bucket: R2Bucket,
 ): BaselineRestore | undefined {
-  const baselines = refs
-    .filter((r) => BASELINE_SOURCE_TYPES.has(r.type))
-    .map((r) => ({
-      route: r.route,
-      viewport: r.viewport,
-      browser: r.browser,
-      r2Key: r.r2Key,
-    }));
+  const baselines = imagePerPage(refs).map(({ route, viewport, browser, r2Key }) => ({ route, viewport, browser, r2Key }));
   return baselines.length > 0 ? { bucket, baselines } : undefined;
 }

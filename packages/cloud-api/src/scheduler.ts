@@ -36,11 +36,7 @@ import { plannedScreenshotCount } from './limits.js';
 import { isRegression, isResultError } from './outcome.js';
 import type { Run, RunResult } from './types.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
-import {
-  persistScreenshots,
-  selectApprovedBaselineScreenshots,
-  type PendingScreenshot,
-} from './storage/persist-screenshots.js';
+import { persistScreenshots, type PendingScreenshot } from './storage/persist-screenshots.js';
 import type { BaselineRestore } from './daytona-runner.js';
 import {
   baselineRestoreFromRefs,
@@ -72,6 +68,9 @@ export interface MonitorExecution {
   alerts: MonitorAlert[];
   run: MonitorRun;
 }
+
+/** Monitors check in one browser. */
+const MONITOR_BROWSER = 'chromium';
 
 /** Maximum attempts per monitor execution (1 initial + 1 retry). */
 const MAX_ATTEMPTS = 2;
@@ -191,11 +190,11 @@ function alertsFromResults(monitor: Monitor, results: RunResult[]): MonitorAlert
 }
 
 /**
- * Resolves baselines for the next monitor check (REL-2):
- *   1. Approved project baseline, when the monitor is project-scoped (and owner
- *      is still an active team member with `run_tests` permission).
- *   2. Approved baseline via `baseline_approvals` on a prior process run.
- *   3. Most recent successful run's persisted screenshots (last-run-as-baseline).
+ * What the next check is compared with (REL-2). For each page of the monitor, the first of:
+ *   1. The project's approved baseline, when the monitor belongs to a project and its
+ *      owner is still an active team member with `run_tests` permission.
+ *   2. The newest run of this monitor that a person approved.
+ *   3. The last run of this monitor that passed.
  */
 async function resolveMonitorBaseline(
   store: Store,
@@ -204,35 +203,41 @@ async function resolveMonitorBaseline(
 ): Promise<BaselineRestore | undefined> {
   if (!bucket) return undefined;
 
+  const found = new Map<string, BaselineRestore['baselines'][number]>();
+  const complete = () => found.size >= monitor.routes.length * monitor.viewports.length;
+  const add = (refs: MonitorScreenshotRef[]) => {
+    for (const baseline of baselineRestoreFromRefs(refs, bucket)?.baselines ?? []) {
+      const { route, viewport, browser } = baseline;
+      const checked = monitor.routes.includes(route) && monitor.viewports.includes(viewport) && browser === MONITOR_BROWSER;
+      const page = `${viewport} ${route}`;
+      if (checked && !found.has(page)) found.set(page, baseline);
+    }
+  };
+
   if (monitor.projectId) {
     const project = await store.getProjectById(monitor.projectId);
     if (!project) return undefined;
     const member = await store.getMember(project.teamId, monitor.userId);
     if (!member || !can(member.role, 'run_tests')) return undefined;
-
-    const baselineRun = await store.getProjectBaseline(monitor.projectId, monitor.userId);
-    if (baselineRun) {
-      const approvedRefs = buildMonitorScreenshotRefs(
+    add(
+      buildMonitorScreenshotRefs(
         monitor.routes,
-        selectApprovedBaselineScreenshots(await store.listScreenshots(baselineRun.id)),
-      );
-      const approved = baselineRestoreFromRefs(approvedRefs, bucket);
-      if (approved) return approved;
+        await store.listProjectBaselineScreenshots(monitor.projectId, monitor.userId),
+      ),
+    );
+  }
+
+  if (!complete()) {
+    const { approved, lastPassed } = await store.listMonitorBaselines(monitor.id);
+    for (const prior of approved) {
+      if (complete()) break;
+      const tally = evaluateMultiUserReviews(approvalsToReviewEvents(await store.listApprovals(prior.runId!)));
+      if (tally.approved) add(parseMonitorScreenshots(prior.screenshots, monitor.routes));
     }
+    if (lastPassed) add(parseMonitorScreenshots(lastPassed.screenshots, monitor.routes));
   }
 
-  const { approved, latest } = await store.listMonitorBaselines(monitor.id);
-
-  for (const prior of approved) {
-    const refs = parseMonitorScreenshots(prior.screenshots, monitor.routes);
-    const tally = evaluateMultiUserReviews(approvalsToReviewEvents(await store.listApprovals(prior.runId!)));
-    const restore = tally.approved ? baselineRestoreFromRefs(refs, bucket) : undefined;
-    if (restore) return restore;
-  }
-
-  return latest
-    ? baselineRestoreFromRefs(parseMonitorScreenshots(latest.screenshots, monitor.routes), bucket)
-    : undefined;
+  return found.size > 0 ? { bucket, baselines: [...found.values()] } : undefined;
 }
 
 /** Executes a single check attempt against a monitor's URL (REL-2 baseline wiring). */
@@ -251,7 +256,7 @@ async function attemptCheck(
     url: monitor.url,
     routes: monitor.routes.map((path) => ({ path })),
     viewports: monitor.viewports,
-    browsers: ['chromium'],
+    browsers: [MONITOR_BROWSER],
     threshold: monitor.alertThreshold,
     ai: null,
     createdAt: now.toISOString(),
@@ -260,7 +265,7 @@ async function attemptCheck(
     ...(monitor.projectId ? { projectId: monitor.projectId } : {}),
   };
 
-  await store.createRun(run, monitor.userId);
+  await store.createRun(run, monitor.userId, undefined, { monitorId: monitor.id });
   await store.startRun(run.id, new Date().toISOString());
 
   const blobs = getScreenshotStore(env.SCREENSHOTS as R2Bucket | undefined);
@@ -412,7 +417,7 @@ export async function runMonitor(
   // Meter runs, screenshots, and monotonic sandbox minutes against the owning pool
   // unless the user's account has been closed for erasure.
   if (attempts > 0 && !(await store.accountWritesClosed(monitor.userId))) {
-    const screenshotCount = plannedScreenshotCount(monitor.routes, monitor.viewports, ['chromium']);
+    const screenshotCount = plannedScreenshotCount(monitor.routes, monitor.viewports, [MONITOR_BROWSER]);
     const sandboxMinutes = Math.ceil(totalDurationMs / 60_000);
     if (meterTeamId) {
       await store.incrementTeamUsage(meterTeamId, month, 1, screenshotCount);
