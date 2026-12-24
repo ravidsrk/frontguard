@@ -278,16 +278,16 @@ export interface LeftCommit {
   reason: string;
 }
 
-/** Ends the check that waits for the preview of such a commit, unless another pull request has it too. */
+/** Ends the check that waits for the preview of such a commit, unless it still is the newest one of an open pull request. */
 export async function leaveCommit(env: GitHubAppEnv, left: LeftCommit): Promise<void> {
   try {
     const waiting = await listPending(env, left);
     const installationId = waiting[0]?.installationId;
     if (waiting.length === 0) return;
     const open = installationId ? await getOpenPullRequests(await installationToken(env, installationId), left.owner, left.repo, left.commitSha) : [];
-    const other = open.find((prNumber) => prNumber !== left.prNumber);
-    if (other === undefined) await endPending(env, waiting, left.reason);
-    else for (const pending of waiting) if (pending.prNumber === left.prNumber) await rememberPending(env, { ...pending, prNumber: other });
+    // It can also be the same one, opened again.
+    if (open.length === 0) await endPending(env, waiting, left.reason);
+    else for (const pending of waiting) if (!open.includes(pending.prNumber)) await rememberPending(env, { ...pending, prNumber: open[0]! });
   } catch (err) {
     console.error(`[github-app] The check of ${left.owner}/${left.repo}@${left.commitSha} is left for the schedule`, err);
   }

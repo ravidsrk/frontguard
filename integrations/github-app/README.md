@@ -23,7 +23,7 @@ A check never stays open without a run. When the preview is not reported within
 30 minutes, the cloud refuses the run, no API key is configured, or the
 configuration cannot be parsed, the check ends as `neutral` with the reason.
 A check that still waits also ends when the pull request is closed or gets a newer
-commit, unless another open pull request has the same commit.
+commit, unless an open pull request still has that commit.
 GitHub lets a required check pass when it is `neutral`.
 
 **Re-run** on the check, and **Re-run all checks**, test the same commit again.

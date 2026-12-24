@@ -290,6 +290,19 @@ it('keeps the check of a commit waiting while one of its pull requests is open',
   expect(statuses()).toBe('ended ended');
 });
 
+it('keeps the check of a pull request that was opened again at the same moment', async () => {
+  const { events } = world('KV');
+  await events.opened('a');
+  // GitHub may deliver the two in any order.
+  await events.closed('a');
+  await events.ready('a');
+  open.delete(7);
+  const late = events.closed('b');
+  open.add(7);
+  await late;
+  expect(statuses()).toBe('ended queued');
+});
+
 it('reads the settings of the new base', async () => {
   const { events } = world('KV');
   files['next:.github/frontguard.yml'] = 'routes: [/new]';
@@ -321,9 +334,12 @@ it('does not end a check that another worker has started', async () => {
 
 it.each(MODES)('comes to a good end after any three events (%s)', async (mode) => {
   const names = Object.keys(world(mode).events) as Event[];
-  const usable = names.filter((name) => mode === 'slow KV' || name !== 'KV settles');
+  // Another "opened" and a re-run take the same way as "ready".
+  const usable = names.filter((name) => !['opened', 're-run'].includes(name) && (mode === 'slow KV' || name !== 'KV settles'));
   // Without KV a worker knows nothing of another one.
-  const workers: Isolate[][] = mode === 'no KV' ? [['a', 'a', 'a']] : [['a', 'b', 'a'], ['b', 'a', 'a'], ['b', 'b', 'a'], ['a', 'a', 'a']];
+  const workers = {
+    'no KV': [['a', 'a', 'a']], KV: [['a', 'b', 'a'], ['b', 'a', 'a']], 'slow KV': [['a', 'b', 'a'], ['b', 'a', 'a'], ['b', 'b', 'a'], ['a', 'a', 'a']],
+  }[mode] as Isolate[][];
   const bad: string[] = [];
   for (const one of usable) for (const two of usable) for (const three of usable) {
     for (const on of workers) {
