@@ -197,6 +197,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TeamIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/LimitQuery"
           }
         ],
         "responses": {
@@ -325,6 +328,9 @@
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -734,6 +740,9 @@
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
           },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
@@ -803,6 +812,9 @@
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
@@ -880,6 +892,12 @@
           },
           "402": {
             "$ref": "#/components/responses/PaymentRequiredError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictError"
           },
           "413": {
             "description": "Blob payload exceeds maximum size of 25 MB.",
@@ -993,6 +1011,12 @@
           "402": {
             "$ref": "#/components/responses/PaymentRequiredError"
           },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
           "409": { "$ref": "#/components/responses/ConflictError" },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -1105,6 +1129,9 @@
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
@@ -1262,6 +1289,9 @@
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequiredError"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
@@ -1474,6 +1504,9 @@
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictError"
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -2324,6 +2357,12 @@
           },
           {
             "$ref": "#/components/parameters/ProjectIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/LimitQuery"
+          },
+          {
+            "$ref": "#/components/parameters/OffsetQuery"
           }
         ],
         "responses": {
@@ -2566,6 +2605,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/IdPath"
+          },
+          {
+            "$ref": "#/components/parameters/LimitQuery"
           }
         ],
         "responses": {
@@ -2809,11 +2851,22 @@
           "type": "string"
         }
       },
+      "OffsetQuery": {
+        "name": "offset",
+        "in": "query",
+        "required": false,
+        "description": "How many of the newest rows to skip.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        }
+      },
       "LimitQuery": {
         "name": "limit",
         "in": "query",
         "required": false,
-        "description": "Maximum history rows to return. The route caps this value at 200 and defaults to 50.",
+        "description": "How many of the newest rows to return. A larger number counts as 200.",
         "schema": {
           "type": "integer",
           "minimum": 1,
