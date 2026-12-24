@@ -174,4 +174,35 @@ describe('discoverRoutes', () => {
     expect(routes.map((route) => route.path)).toEqual(['/', '/docs/api/auth']);
     expect(warn).toHaveBeenCalledWith('Skipping /gone: it answered HTTP 404');
   }, 30_000);
+
+  describe('with a path in baseUrl', () => {
+    const crawl = async (base: string, startUrl = '/'): Promise<string[]> => {
+      const pages: Record<string, string> = {
+        '/': 'Another site <a href="/other">Other</a>',
+        '/other': 'Other',
+        '/shop/': '<a href="cart">Cart</a> <a href="/shop/about">About</a> <a href="/other">Other site</a> <a href="/shop/api/x">x</a>',
+        '/shop/cart': 'Cart',
+        '/shop/about': 'About',
+      };
+      server = createServer((req, res) => {
+        const body = pages[req.url!];
+        res.writeHead(body ? 200 : 404, { 'content-type': 'text/html' }).end(body);
+      });
+      await new Promise<void>((done) => server!.listen(0, '127.0.0.1', done));
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}${base}`;
+      return (await discoverRoutes({ baseUrl, discover: { startUrl } } as FrontguardConfig)).map((route) => route.path);
+    };
+
+    it('starts there, and stays there', async () => {
+      const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+      expect(await crawl('/shop/')).toEqual(['/shop/', '/shop/cart', '/shop/about']);
+      expect(info).toHaveBeenCalledWith('Left out 1 linked page outside /shop/, the path of baseUrl: /other');
+    }, 30_000);
+
+    it('takes a start page with the path or without it', async () => {
+      expect(await crawl('/shop/', '/cart')).toEqual(['/shop/cart']);
+      server!.close();
+      expect(await crawl('/shop/', '/shop/cart')).toEqual(['/shop/cart']);
+    }, 30_000);
+  });
 });

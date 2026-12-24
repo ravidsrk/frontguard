@@ -14,6 +14,7 @@ import { join, resolve, basename, extname, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { gitEnv } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
+import { baseFolder, isInFolder } from '../discovery/story-url.js';
 import type { Route } from '../core/types.js';
 import {
   DEPENDENCY_GRAPH_FILE_CAP,
@@ -213,12 +214,15 @@ function getRouteFiles(rpath: string, proj: string, reader: FolderReader): strin
  *
  * @param routes     - Routes to map
  * @param projectDir - Project root directory
+ * @param baseUrl    - Address of the app. Its path is often a setting and not a folder in the project
  * @returns Map from route path to array of existing entry file paths
  */
 export function mapRoutesToFiles(
   routes: Route[],
   proj: string,
+  baseUrl = 'http://localhost',
 ): Map<string, string[]> {
+  const folder = baseFolder(baseUrl);
   const routeFileMap = new Map<string, string[]>();
   const frameworks = detectFramework(proj);
 
@@ -226,7 +230,11 @@ export function mapRoutesToFiles(
   const reader = new FolderReader();
 
   for (const route of routes) {
-    const existing = getRouteFiles(route.path, proj, reader).filter((c) => existsSync(c));
+    // `/shop/cart` can be `app/cart`, with a base path in the settings, or `app/shop/cart`.
+    const within = isInFolder(route.path, folder) ? route.path.slice(folder.length) : route.path;
+    const existing = [...new Set([within, folder + within, route.path])]
+      .flatMap((path) => getRouteFiles(path, proj, reader))
+      .filter((c) => existsSync(c));
     const unique = [...new Set(existing)];
 
     routeFileMap.set(route.path, unique);

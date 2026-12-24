@@ -11,6 +11,7 @@ import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
 import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
 import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
+import { pageUrl } from '../discovery/story-url.js';
 import {
   selectedCaptureRunner,
   warnIfCaptureRunnerChanged,
@@ -143,7 +144,8 @@ export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route
 
   // 3. Crawl if discover options are set
   if (config.discover) {
-    logger.info(`Crawling from ${config.discover.startUrl ?? '/'}…`);
+    const start = config.discover.startUrl ?? '/';
+    logger.info(`Crawling from ${start.startsWith('/') ? pageUrl(config.baseUrl, start) : start}…`);
     return discoverRoutes(config);
   }
 
@@ -155,8 +157,8 @@ export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route
     return fsRoutes;
   }
 
-  // 5. Fall back: crawl from baseUrl root
-  logger.info('Filesystem discovery found nothing — crawling from /');
+  // 5. Fall back: crawl from baseUrl
+  logger.info(`Filesystem discovery found nothing — crawling from ${pageUrl(config.baseUrl, '/')}`);
   const crawlConfig: FrontguardConfig = {
     ...config,
     discover: {

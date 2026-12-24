@@ -12,7 +12,8 @@
 import type { FrontguardConfig, Route } from '../core/types.js';
 import { isMissingBrowserError, MissingBrowserError } from '../core/pipeline-errors.js';
 import { logger } from '../utils/logger.js';
-import { assertHttpUrl, isHttpUrl, isOriginBoundPath } from './story-url.js';
+import { assertHttpUrl, baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl } from './story-url.js';
+import { plural } from '../utils/text.js';
 import { chromiumLaunchArgs } from '../render/chromium-args.js';
 
 // Cached Playwright module to avoid repeated dynamic imports
@@ -83,8 +84,8 @@ export function canonicalize(url: string, keepHash = false): string {
 export function isApiRoute(url: string, baseUrl: URL): boolean {
   let { pathname } = new URL(url);
   // The app can live under a folder, as in `https://example.com/shop`.
-  const root = baseUrl.pathname.replace(/\/$/, '');
-  if (root && pathname.startsWith(`${root}/`)) pathname = pathname.slice(root.length);
+  const folder = baseFolder(baseUrl);
+  if (isInFolder(pathname, folder)) pathname = pathname.slice(folder.length);
   return API_PATTERNS.some((pattern) => pattern.test(pathname));
 }
 
@@ -193,11 +194,12 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
     );
   }
   const baseOrigin = baseUrlObj.origin;
+  const folder = baseFolder(baseUrlObj);
 
   // Resolve and validate startUrl: must use http(s) and stay on baseOrigin
   let resolvedStartUrl: string;
   if (isOriginBoundPath(startUrl, baseUrlObj.href)) {
-    resolvedStartUrl = new URL(startUrl, baseUrlObj).href;
+    resolvedStartUrl = pageUrl(config.baseUrl, startUrl);
   } else if (isHttpUrl(startUrl)) {
     const parsedStart = new URL(startUrl);
     if (parsedStart.origin !== baseOrigin) {
@@ -263,8 +265,15 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
 
   // BFS queue: [canonicalUrl, depth]
   const startCanonical = canonicalize(resolvedStartUrl);
-  const queue: Array<[string, number]> = [[startCanonical, 0]];
+  // An app under `/shop/` starts there. At `/shop`, its links such as `about` would lead out of it.
+  const queue: Array<[string, number]> = [
+    [new URL(resolvedStartUrl).pathname === `${folder}/` ? resolvedStartUrl : startCanonical, 0],
+  ];
   visited.add(startCanonical);
+  /** Pages on the same host, but not in the folder of `baseUrl`. They belong to something else. */
+  const outside = new Set<string>();
+
+  let startPath = new URL(resolvedStartUrl).pathname;
 
   // Discovery timeout per page (10s — faster than full render)
   const discoveryTimeout = 10_000;
@@ -287,6 +296,7 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
       if (!isHttpUrl(landedUrl) || new URL(landedUrl).origin !== baseOrigin) {
         throw new Error(`Start URL redirected off-origin to "${landedUrl}"`);
       }
+      startPath = new URL(landedUrl).pathname;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       await testPage.close();
@@ -404,6 +414,12 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
             continue;
           }
 
+          // A start page outside the folder was asked for by name. Then the whole host counts.
+          if (isInFolder(startPath, folder) && !isInFolder(new URL(canonical).pathname, folder)) {
+            outside.add(new URL(canonical).pathname);
+            continue;
+          }
+
           // Skip API / non-page routes
           if (isApiRoute(canonical, baseUrlObj)) {
             logger.debug(`Skipping API route: ${canonical}`);
@@ -435,6 +451,13 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
   } finally {
     await context.close();
     await browser.close();
+  }
+
+  if (outside.size > 0) {
+    logger.info(
+      `Left out ${plural(outside.size, 'linked page')} outside ${folder}/, the path of baseUrl: ` +
+        [...outside].slice(0, 3).join(', ') + (outside.size > 3 ? ', …' : ''),
+    );
   }
 
   // Validate results

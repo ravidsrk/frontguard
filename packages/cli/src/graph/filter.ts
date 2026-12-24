@@ -157,7 +157,7 @@ export async function smartFilter(
   // Step 2: Map routes to their source files
   let routeFileMap: Map<string, string[]>;
   try {
-    routeFileMap = mapRoutesToFiles(routes, process.cwd());
+    routeFileMap = mapRoutesToFiles(routes, process.cwd(), config.baseUrl);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return fallBack(routes, `route-to-file mapping failed: ${msg}`);

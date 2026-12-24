@@ -6,6 +6,7 @@
 
 import type { DiffResult, FrontguardConfig, Route, RunResult, ScreenshotResult } from './types.js';
 import { PluginManager, type FrontguardPlugin, type PluginContext } from './plugins.js';
+import { baseFolder } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
 import { detectPreviewUrl, waitForUrl } from '../utils/preview-url.js';
 import { logger } from '../utils/logger.js';
@@ -112,7 +113,11 @@ export async function withPreviewUrl(config: FrontguardConfig): Promise<Frontgua
       DEFAULT_URL_PATTERNS.some((pattern) => config.baseUrl.startsWith(reachableUrl(pattern))));
   if (!isDefaultUrl) return config;
 
-  const previewUrl = detectPreviewUrl();
+  const detected = detectPreviewUrl();
+  // An app under `/shop` is there in the preview too.
+  const folder = config.baseUrl ? baseFolder(config.baseUrl) : '';
+  const previewUrl =
+    detected && folder && !baseFolder(detected) ? new URL(new URL(config.baseUrl).pathname, detected).href : detected;
   if (!previewUrl) {
     logger.debug('No preview URL detected — using configured baseUrl');
     return config;

@@ -1,0 +1,27 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { withPreviewUrl } from '../../src/core/pipeline-plugins.js';
+import type { FrontguardConfig } from '../../src/core/types.js';
+
+let server: Server;
+let preview: string;
+beforeEach(async () => {
+  server = createServer((_req, res) => res.end('ok'));
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  preview = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterEach(() => {
+  server.close();
+  vi.unstubAllEnvs();
+});
+
+it.each([
+  ['http://localhost:3000', '', ''],
+  ['http://localhost:3000/shop/', '', '/shop/'],
+  ['http://localhost:3000/shop/', '/other', '/other'],
+])('opens the app of %s in the preview deployment "%s" at "%s"', async (baseUrl, previewPath, path) => {
+  vi.stubEnv('FRONTGUARD_URL', preview + previewPath);
+  const config = await withPreviewUrl({ baseUrl } as FrontguardConfig);
+  expect(config.baseUrl).toBe(preview + path);
+});

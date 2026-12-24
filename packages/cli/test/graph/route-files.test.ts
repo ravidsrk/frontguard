@@ -8,15 +8,26 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-function filesFor(route: string, files: string[]): string[] {
+function filesFor(route: string, files: string[], baseUrl?: string): string[] {
   const { dir, cleanup } = createTempDir();
   cleanups.push(cleanup);
   writeFiles(dir, Object.fromEntries(files.map((file) => [file, 'export default 1;\n'])));
-  return mapRoutesToFiles([{ path: route }], dir)
+  return mapRoutesToFiles([{ path: route }], dir, baseUrl)
     .get(route)!
     .map((file) => file.slice(dir.length + 1).replace(/\\/g, '/'))
     .sort();
 }
+
+describe('an app under a path, as with basePath in Next.js', () => {
+  const files = ['app/layout.tsx', 'app/cart/page.tsx', 'app/about/page.tsx'];
+  it.each(['/cart', '/shop/cart'])('finds the page of %s', (route) => {
+    expect(filesFor(route, files, 'http://localhost:3000/shop/')).toEqual(['app/cart/page.tsx', 'app/layout.tsx']);
+  });
+
+  it('finds a page in a folder with the name of the path', () => {
+    expect(filesFor('/cart', ['app/shop/cart/page.tsx'], 'http://localhost:3000/shop')).toEqual(['app/shop/cart/page.tsx']);
+  });
+});
 
 describe('Next.js App Router', () => {
   it('sees through route groups', () => {

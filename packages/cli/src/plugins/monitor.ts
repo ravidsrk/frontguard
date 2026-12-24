@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type { DiffResult, RunResult, FrontguardConfig, Route, RouteConfig, RouteEntry } from '../core/types.js';
 import { compareDiffToThreshold } from '../diff/threshold.js';
-import { assertHttpUrl, isHttpUrl } from '../discovery/story-url.js';
+import { assertHttpUrl, isHttpUrl, pageUrl } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
 import { redactDeep } from '../utils/redact.js';
 
@@ -113,7 +113,7 @@ export function resolveMonitorRoutes(
     }
     let resolved: URL;
     try {
-      resolved = new URL(raw, base);
+      resolved = /^[a-z][a-z\d+.-]*:/i.test(raw) ? new URL(raw) : new URL(pageUrl(base.href, raw.replace(/^\/?/, '/')));
     } catch {
       throw new Error(`[frontguard-monitor] Invalid route path: ${raw}`);
     }

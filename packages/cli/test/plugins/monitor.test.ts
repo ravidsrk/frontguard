@@ -425,7 +425,7 @@ describe('resolveMonitorUrls', () => {
         'https://example.com/app/',
       ),
     ).toEqual([
-      'https://example.com/pricing',
+      'https://example.com/app/pricing',
       'https://example.com/app/account',
       'https://example.com/app/settings',
     ]);

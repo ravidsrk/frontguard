@@ -90,11 +90,24 @@ export function joinStoryUrl(base: string, previewPath: string): string {
 }
 
 /**
- * Open the URL capture opens.
+ * The folder that an app lives under, without the last slash: `/shop` for
+ * `https://example.com/shop/`, and an empty string at the root of a host.
+ */
+export function baseFolder(base: string | URL): string {
+  return new URL(base).pathname.replace(/\/(?:[^/]*\.html?)?$/i, '');
+}
+
+/** True when `pathname` is `folder`, or is below it. */
+export function isInFolder(pathname: string, folder: string): boolean {
+  return pathname === folder || pathname.startsWith(`${folder}/`);
+}
+
+/**
+ * The address of a page: the one place that puts a route onto `baseUrl`.
  *
- * Story previews are root-shaped, so a hosted directory (a Storybook on GitHub
- * Pages is one) stays only when {@link joinStoryUrl} builds the URL. Every other route keeps
- * `new URL`, which replaces that directory, and enforces origin-bound paths.
+ * With `https://example.com/shop` as the base, `/cart` is `/shop/cart` and `/` is `/shop`. A route
+ * that already starts with `/shop` stays as it is, and so does one from the crawler, which
+ * read the whole path from the address. Story previews go through {@link joinStoryUrl}.
  */
 export function pageUrl(base: string, path: string, discoveredVia?: string): string {
   if (discoveredVia === 'monitor') {
@@ -109,5 +122,10 @@ export function pageUrl(base: string, path: string, discoveredVia?: string): str
       `Invalid route path "${path}": must be an origin-bound relative path starting with "/"`,
     );
   }
-  return new URL(path, baseObj).href;
+  const folder = baseFolder(baseObj);
+  const page = new URL(path, baseObj);
+  if (discoveredVia === 'crawl' || !folder || isInFolder(page.pathname, folder)) return page.href;
+  // The start page keeps the last slash, or the lack of one, of `baseUrl`.
+  page.pathname = page.pathname === '/' ? baseObj.pathname : folder + page.pathname;
+  return page.href;
 }
