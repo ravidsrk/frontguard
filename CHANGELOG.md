@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Performance budgets take the worst burst of layout shifts as `cls`, as the metric is defined, instead of the sum of all shifts. A page that moves a little now and then no longer goes over its budget.
 - Performance budgets keep the numbers of each mode and browser apart. They overwrote each other, so one could be judged, or compared with the last run, by the numbers of another. The reports name the mode and browser, and each `perf` entry in the JSON output has them.
 - In the terminal, the lists of changed pages say which mode a page was in, and which browser if there were several.
+- `frontguard monitor --help` and the docs say that a config passed with `--config` brings its own alert limit.
 
 ## [0.3.0] - 2026-12-19
 

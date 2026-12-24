@@ -144,6 +144,12 @@ describe('built CLI baseline lifecycle', () => {
     const big = await check();
     expect(big.exitCode, big.stderr).toBe(1);
     expect(big.stdout).toContain('REGRESSIONS (3)');
+
+    // A config that is passed by name brings its own limit.
+    writeFileSync(join(repoDir, 'live.config.mjs'), `export default { version: 1, baseUrl: '${serverUrl}', threshold: 1 };\n`);
+    const own = await runCli(['monitor', '--url', serverUrl, '--config', 'live.config.mjs', '--once'], repoDir);
+    expect(own.exitCode, own.stderr).toBe(0);
+    expect(own.stdout).toContain('(limit 100%)');
   });
 
   it('seeds, passes unchanged, and reports a changed page with image evidence', async () => {
