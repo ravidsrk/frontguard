@@ -37,6 +37,7 @@ import { getPlan, checkLimit } from "../billing/plans.js";
 import { syncUserPlanFromTeams } from "../billing/spend-cap.js";
 import type { AlertEnv } from "../alerts/index.js";
 import {
+  IMAGES_NOT_DELETED,
   purgeProjectRunBlobs,
   purgeTeamRunBlobs,
 } from "../storage/purge-team-blobs.js";
@@ -198,11 +199,12 @@ teamRoutes.delete("/:id", async (c) => {
   const blocked = team && (await endTeamSubscription(c.env, team));
   if (blocked) return c.json({ deleted: false, error: blocked }, 409);
   const owners = (await store.listMembers(id)).filter((m) => m.role === "owner");
-  await purgeTeamRunBlobs(
-    store,
-    id,
-    c.env?.SCREENSHOTS as R2Bucket | undefined,
-  );
+  try {
+    await purgeTeamRunBlobs(store, id, c.env?.SCREENSHOTS as R2Bucket | undefined);
+  } catch (err) {
+    console.error(`[teams] images of team ${id} were not deleted`, err);
+    return c.json({ deleted: false, error: IMAGES_NOT_DELETED }, 503);
+  }
   const deleted = await store.deleteTeam(id);
   if (deleted) {
     for (const owner of owners) {
@@ -512,11 +514,12 @@ teamRoutes.delete("/:id/projects/:projectId", async (c) => {
   if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
   const project = await store.getProjectById(projectId);
   if (project && project.teamId === id) {
-    await purgeProjectRunBlobs(
-      store,
-      projectId,
-      c.env?.SCREENSHOTS as R2Bucket | undefined,
-    );
+    try {
+      await purgeProjectRunBlobs(store, projectId, c.env?.SCREENSHOTS as R2Bucket | undefined);
+    } catch (err) {
+      console.error(`[teams] images of project ${projectId} were not deleted`, err);
+      return c.json({ deleted: false, error: IMAGES_NOT_DELETED }, 503);
+    }
   }
   const deleted = await store.deleteProject(projectId, id);
   return c.json({ deleted });

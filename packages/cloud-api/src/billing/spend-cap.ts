@@ -87,7 +87,9 @@ export async function evaluateSpendCap(
     const recipients = emails.length > 0 ? emails : user.email ? [user.email] : [];
     if (recipients.length === 0) return { reason: 'no-email', tier };
     if (!(await store.claimTeamUsageWarning(teamId, month, tier))) return { reason: 'unchanged', tier };
-    return { reason: 'sent', tier, delivery: await sendUsageWarningEmail(env, recipients, usage, fetchImpl) };
+    const delivery = await sendUsageWarningEmail(env, recipients, usage, fetchImpl);
+    if (!delivery.ok) await store.releaseTeamUsageWarning(teamId, month, tier);
+    return { reason: 'sent', tier, delivery };
   }
 
   const state = await store.getUsageAlertState(user.id, month);
@@ -108,6 +110,9 @@ export async function evaluateSpendCap(
     usage,
     fetchImpl,
   );
-  await store.setUsageAlertState({ userId: user.id, month, lastTier: tier, lastAlertAt: now.toISOString() });
+  // One that did not go out is tried again with the next run.
+  if (delivery.ok) {
+    await store.setUsageAlertState({ userId: user.id, month, lastTier: tier, lastAlertAt: now.toISOString() });
+  }
   return { reason: 'sent', tier, delivery };
 }

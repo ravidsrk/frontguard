@@ -37,6 +37,7 @@ import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
 import { endSubscriptionsBeforeErasure } from "./billing/cancel.js";
 import { refundRun } from "./billing/refund.js";
+import { IMAGES_NOT_DELETED } from "./storage/purge-team-blobs.js";
 import { billingRoutes } from "./routes/billing.js";
 import { checkLimit, getPlan } from "./billing/plans.js";
 import { teamsToName, teamThatPays, usageOfPlan } from "./billing/usage.js";
@@ -946,18 +947,17 @@ app.delete("/v1/runs/:id", async (c) => {
   const effectiveOwner = ownerId ?? userId;
   const blobs = getScreenshotStore(c.env?.SCREENSHOTS as R2Bucket | undefined);
   const attachments = await store.listAttachments(id);
-  const deleted = await store.deleteRun(id, effectiveOwner);
-  if (deleted) {
-    // Best-effort cleanup of R2 screenshot and attachment blobs for this run.
-    try {
-      await blobs.deleteRun(effectiveOwner, id);
-      for (const att of attachments) {
-        await blobs.delete(att.r2Key);
-      }
-    } catch {
-      /* non-fatal */
+  // The images first: once the run is gone, nobody knows which ones were its own.
+  try {
+    await blobs.deleteRun(effectiveOwner, id);
+    for (const att of attachments) {
+      await blobs.delete(att.r2Key);
     }
+  } catch (err) {
+    console.error(`[runs] images of run ${id} were not deleted`, err);
+    return c.json({ deleted: false, error: IMAGES_NOT_DELETED }, 503);
   }
+  const deleted = await store.deleteRun(id, effectiveOwner);
   return c.json({ deleted });
 });
 

@@ -428,17 +428,22 @@ export async function runMonitor(
 
   // Meter runs, screenshots, and monotonic sandbox minutes against the owning pool
   // unless the user's account has been closed for erasure.
-  if (attempts > 0 && !(await store.accountWritesClosed(monitor.userId))) {
-    const screenshotCount = plannedScreenshotCount(monitor.routes, monitor.viewports, [MONITOR_BROWSER]);
-    const sandboxMinutes = Math.ceil(totalDurationMs / 60_000);
-    if (meterTeamId) {
-      await store.incrementTeamUsage(meterTeamId, month, 1, screenshotCount);
-      await store.addTeamMemberUsage(meterTeamId, monitor.userId, month, 1, screenshotCount);
-      if (sandboxMinutes > 0) await store.addTeamSandboxMinutes(meterTeamId, month, sandboxMinutes);
-    } else {
-      await store.incrementUsage(monitor.userId, month, 1, screenshotCount);
-      if (sandboxMinutes > 0) await store.addSandboxMinutes(monitor.userId, month, sandboxMinutes);
+  // A failure here must not keep the alert from being sent.
+  try {
+    if (attempts > 0 && !(await store.accountWritesClosed(monitor.userId))) {
+      const screenshotCount = plannedScreenshotCount(monitor.routes, monitor.viewports, [MONITOR_BROWSER]);
+      const sandboxMinutes = Math.ceil(totalDurationMs / 60_000);
+      if (meterTeamId) {
+        await store.incrementTeamUsage(meterTeamId, month, 1, screenshotCount);
+        await store.addTeamMemberUsage(meterTeamId, monitor.userId, month, 1, screenshotCount);
+        if (sandboxMinutes > 0) await store.addTeamSandboxMinutes(meterTeamId, month, sandboxMinutes);
+      } else {
+        await store.incrementUsage(monitor.userId, month, 1, screenshotCount);
+        if (sandboxMinutes > 0) await store.addSandboxMinutes(monitor.userId, month, sandboxMinutes);
+      }
     }
+  } catch (err) {
+    console.error(`[scheduler] usage of monitor ${monitor.id} was not counted`, err);
   }
 
   if (alerts.length > 0) {

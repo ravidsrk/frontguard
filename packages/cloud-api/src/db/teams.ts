@@ -190,4 +190,6 @@ export interface TeamStore {
   addTeamMemberUsage(teamId: string, userId: string, month: string, runs: number, screenshots: number): Promise<void>;
   /** Marks a usage warning as sent. False when this one, or a higher one, already was this month. */
   claimTeamUsageWarning(teamId: string, month: string, tier: number): Promise<boolean>;
+  /** Undoes a claim whose email did not go out, so that the next run sends it. */
+  releaseTeamUsageWarning(teamId: string, month: string, tier: number): Promise<void>;
 }

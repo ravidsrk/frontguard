@@ -2037,6 +2037,13 @@ export class D1Store implements Store {
     return (result.meta?.changes ?? 0) > 0;
   }
 
+  async releaseTeamUsageWarning(teamId: string, month: string, tier: number): Promise<void> {
+    await this.db
+      .prepare(`UPDATE team_usage SET alert_tier = ?1 - 1 WHERE team_id = ?2 AND month = ?3 AND alert_tier = ?1`)
+      .bind(tier, teamId, month)
+      .run();
+  }
+
   async getTeamUsage(teamId: string, month: string): Promise<TeamUsage> {
     const { results: members } = await this.db
       .prepare(

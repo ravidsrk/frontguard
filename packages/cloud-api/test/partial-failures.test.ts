@@ -1,11 +1,18 @@
 /** What is left when the second of two steps fails: no quota is lost, and no run is forgotten. */
 import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 'vitest';
 import { hashKey } from '../src/auth/keys.js';
+import { createCsrfToken, createSessionCookie, CSRF_FIELD } from '../src/auth/session.js';
 import { D1Store } from '../src/db/d1-store.js';
 import { currentMonth } from '../src/db/store.js';
 import { app } from '../src/index.js';
-import { setupApp } from './helpers/d1-app.js';
+import { evaluateSpendCap } from '../src/billing/spend-cap.js';
+import { getPlan } from '../src/billing/plans.js';
+import { runMonitor } from '../src/scheduler.js';
+import { image, makeMonitor, makeRun, result, sandboxAnswer, SESSION_SECRET, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
+
+const executeInSandbox = vi.hoisted(() => vi.fn());
+vi.mock('../src/daytona-runner.js', async (original) => ({ ...(await original<object>()), executeInSandbox }));
 
 const describe = nodeSqliteAvailable ? describeBase : describeBase.skip;
 const month = currentMonth();
@@ -97,6 +104,73 @@ describe('an upload that could not be stored', () => {
     failOnce('addTeamMemberUsage');
     expect(await upload('ann')).toBe(500);
     expect(await used('ann')).toEqual([0, 0]);
+  });
+});
+
+describe('something whose images cannot be deleted', () => {
+  it.each([
+    ['run', '/v1/runs/r'],
+    ['project', '/v1/teams/t/projects/p'],
+    ['team', '/v1/teams/t'],
+  ])('stays as a %s that can be deleted again, instead of leaving images nobody knows of', async (_what, path) => {
+    await ctx.store.createRun(makeRun('r', { status: 'completed', projectId: 'p' }), 'ann');
+    await ctx.bucket.put('ann/r/x.png', new ArrayBuffer(1));
+    vi.spyOn(ctx.bucket, 'delete').mockRejectedValueOnce(new Error('R2 down'));
+    expect(await api('ann', path, {}, 'DELETE')).toMatchObject({ status: 503, body: { deleted: false, error: expect.stringContaining('try again') } });
+    expect(await ctx.store.getRun('r')).not.toBeNull();
+    expect(await api('ann', path, {}, 'DELETE')).toMatchObject({ status: 200, body: { deleted: true } });
+    expect([await ctx.store.getRun('r'), ctx.bucket.images.size]).toEqual([null, 0]);
+  });
+});
+
+it.runIf(nodeSqliteAvailable)('an attachment that could not be saved leaves no file behind', async () => {
+  await ctx.store.createRun(makeRun('r', { status: 'completed' }), 'ann');
+  vi.spyOn(D1Store.prototype, 'addAttachment').mockRejectedValueOnce(new Error('D1 down'));
+  const cookie = await createSessionCookie('ann', SESSION_SECRET);
+  const body = new FormData();
+  body.set('file', new File(['x'], 'trace.txt'));
+  body.set(CSRF_FIELD, await createCsrfToken(cookie, SESSION_SECRET));
+  const res = await app.request('/dashboard/runs/r/attachments', { method: 'POST', body, headers: { Cookie: `fg_session=${cookie}` } }, ctx.env);
+  expect(res.status).toBe(500);
+  expect(ctx.bucket.images.size).toBe(0);
+});
+
+describe('a message that could not be sent', () => {
+  it('warns the owners of a team about its usage with the next run', async () => {
+    await ctx.store.updateUserIdentity('ann', { email: 'ann@example.com' });
+    await ctx.store.incrementTeamUsage('t', month, 450, 0);
+    const answers = [500, 200, 200];
+    const mail = vi.fn(async () => new Response('{}', { status: answers.shift() }));
+    const warn = async () =>
+      evaluateSpendCap({ RESEND_API_KEY: 'k' }, ctx.store, (await ctx.store.getUser('ann'))!, getPlan('pro'), month, new Date(), mail as never, 't');
+    expect(await warn()).toMatchObject({ delivery: { ok: false } });
+    expect(await warn()).toMatchObject({ delivery: { ok: true } });
+    expect(await warn()).toMatchObject({ reason: 'unchanged' });
+  });
+
+  it('warns a person on the Free plan with the next run', async () => {
+    await ctx.store.updateUserIdentity('eve', { email: 'eve@example.com' });
+    await ctx.store.incrementUsage('eve', month, getPlan('free').limits.runsPerMonth! - 1, 0);
+    const answers = [500, 200];
+    const mail = vi.fn(async () => new Response('{}', { status: answers.shift() }));
+    const warn = async () =>
+      evaluateSpendCap({ RESEND_API_KEY: 'k' }, ctx.store, (await ctx.store.getUser('eve'))!, getPlan('free'), month, new Date(), mail as never);
+    expect(await warn()).toMatchObject({ delivery: { ok: false } });
+    expect(await warn()).toMatchObject({ delivery: { ok: true } });
+    expect(await warn()).toMatchObject({ reason: 'unchanged' });
+  });
+
+  it('does not depend on the usage of a check being counted', async () => {
+    const posted: string[] = [];
+    executeInSandbox.mockResolvedValue(sandboxAnswer([result('/', 'regression')], [image('/', 'current', 1)]));
+    await ctx.store.createMonitor(makeMonitor({ alerts: { slack: 'https://hooks.slack.com/services/T/B/x' } }));
+    vi.spyOn(ctx.store, 'incrementTeamUsage').mockRejectedValueOnce(new Error('D1 down'));
+    const { run } = await runMonitor(ctx.env, ctx.store, (await ctx.store.getMonitor('m'))!, new Date(), async (to) => {
+      posted.push(String(to));
+      return new Response('ok');
+    });
+    expect(run.status).toBe('regression');
+    expect(posted).toContain('https://hooks.slack.com/services/T/B/x');
   });
 });
 

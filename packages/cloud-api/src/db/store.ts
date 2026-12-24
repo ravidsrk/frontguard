@@ -1618,6 +1618,11 @@ export class InMemoryStore implements Store {
     return true;
   }
 
+  async releaseTeamUsageWarning(teamId: string, month: string, tier: number): Promise<void> {
+    const key = `${teamId}:${month}`;
+    if (this.teamWarnings.get(key) === tier) this.teamWarnings.set(key, tier - 1);
+  }
+
   async getTeamUsage(teamId: string, month: string): Promise<TeamUsage> {
     const members = await this.listMembers(teamId);
     const pool = (this.teams.get(teamId)?.plan ?? 'free') !== 'free';

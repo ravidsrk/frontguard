@@ -1254,7 +1254,12 @@ sessionDashboardRoutes.post('/runs/:runId/attachments', async (c) => {
     sizeBytes: bytes.byteLength,
     createdAt: new Date().toISOString(),
   };
-  await store.addAttachment(att);
+  try {
+    await store.addAttachment(att);
+  } catch (err) {
+    await blobs.delete(r2Key).catch(() => undefined);
+    throw err;
+  }
   return c.json({ ok: true, attachment: att });
 });
 

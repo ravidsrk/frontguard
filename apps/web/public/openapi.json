@@ -294,6 +294,7 @@
         "operationId": "deleteRun",
         "tags": ["Runs"],
         "summary": "Delete a run",
+        "description": "Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again.",
         "security": [
           {
             "bearerAuth": []
@@ -1706,6 +1707,7 @@
         "operationId": "deleteTeam",
         "tags": ["Teams"],
         "summary": "Delete a team",
+        "description": "Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again.",
         "security": [
           {
             "bearerAuth": []
@@ -2288,6 +2290,7 @@
         "operationId": "deleteTeamProject",
         "tags": ["Teams"],
         "summary": "Delete a team project",
+        "description": "Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again.",
         "security": [
           {
             "bearerAuth": []

@@ -16,9 +16,12 @@ import { getScreenshotStore, type R2Bucket } from './screenshots.js';
 /** Default page size when purging team/project run blobs in production. */
 export const DEFAULT_TEAM_RUN_PURGE_PAGE_SIZE = MAX_LIST_LIMIT;
 
+/** The answer when images could not be deleted. What they belong to stays, so that nothing is left behind unseen. */
+export const IMAGES_NOT_DELETED = 'Not all images could be deleted, so nothing else was. Please try again.';
+
 /**
- * Best-effort purge of R2 screenshot/attachment blobs for every run scoped to
- * one project. Must run before {@link Store.deleteProject} while run rows still
+ * Purges R2 screenshot/attachment blobs for every run scoped to
+ * one project, and throws when one cannot be deleted. Must run before {@link Store.deleteProject} while run rows still
  * exist so owners and attachment keys can be resolved.
  */
 export async function purgeProjectRunBlobs(
@@ -35,20 +38,12 @@ export async function purgeProjectRunBlobs(
     for (const run of runs) {
       const ownerId = await store.getRunOwner(run.id);
       if (ownerId) {
-        try {
-          await blobs.deleteRun(ownerId, run.id);
-        } catch {
-          /* non-fatal */
-        }
+        await blobs.deleteRun(ownerId, run.id);
       }
       // Also remove any attachments uploaded by another team member onto this run.
-      try {
-        const attachments = await store.listAttachments(run.id);
-        for (const att of attachments) {
-          await blobs.delete(att.r2Key);
-        }
-      } catch {
-        /* non-fatal */
+      const attachments = await store.listAttachments(run.id);
+      for (const att of attachments) {
+        await blobs.delete(att.r2Key);
       }
     }
     if (runs.length < effectivePageSize) break;
@@ -57,8 +52,8 @@ export async function purgeProjectRunBlobs(
 }
 
 /**
- * Best-effort purge of R2 screenshot/attachment/CAS blobs for every run scoped
- * to a team's projects. Must run before {@link Store.deleteTeam} while run rows
+ * Purges R2 screenshot/attachment/CAS blobs for every run scoped
+ * to a team's projects, and throws when one cannot be deleted. Must run before {@link Store.deleteTeam} while run rows
  * still exist so owners can be resolved.
  */
 export async function purgeTeamRunBlobs(
@@ -72,10 +67,6 @@ export async function purgeTeamRunBlobs(
   for (const project of projects) {
     await purgeProjectRunBlobs(store, project.id, bucket, pageSize);
   }
-  try {
-    await blobs.deletePrefix(`cas/${teamId}/`);
-  } catch {
-    /* non-fatal */
-  }
+  await blobs.deletePrefix(`cas/${teamId}/`);
   deleteCasMemoryPrefix(`cas/${teamId}/`);
 }
