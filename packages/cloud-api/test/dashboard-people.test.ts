@@ -341,7 +341,7 @@ describe('diff viewer', () => {
     v.document.querySelector<HTMLButtonElement>('#region-form [type=submit]')!.click();
     await vi.waitFor(() => expect(v.status()).toContain('Region saved'));
     expect(v.sent).toEqual([
-      ['/dashboard/masks', { route: '/', viewport: '1440', x: '100', y: String(y), width: String(width), height: String(height) }],
+      ['/dashboard/masks', { run: 'r1', route: '/', viewport: '1440', x: '100', y: String(y), width: String(width), height: String(height) }],
     ]);
     expect(v.document.activeElement).toBe(v.get('paint'));
     expect(v.document.querySelectorAll('.mask')).toHaveLength(1);

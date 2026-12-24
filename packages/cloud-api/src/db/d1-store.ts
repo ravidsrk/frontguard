@@ -561,6 +561,9 @@ export class D1Store implements Store {
         this.db.prepare(`DELETE FROM team_activity WHERE team_id = ?`).bind(soloTeamId),
         this.db.prepare(`DELETE FROM team_invitations WHERE team_id = ?`).bind(soloTeamId),
         this.db.prepare(`DELETE FROM team_usage WHERE team_id = ?`).bind(soloTeamId),
+        this.db
+          .prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE team_id = ?)`)
+          .bind(soloTeamId),
         this.db.prepare(`DELETE FROM team_projects WHERE team_id = ?`).bind(soloTeamId),
         this.db.prepare(`DELETE FROM teams WHERE id = ?`).bind(soloTeamId),
       );
@@ -1110,10 +1113,10 @@ export class D1Store implements Store {
   async createMask(m: IgnoreMask): Promise<void> {
     await this.db
       .prepare(
-        `INSERT INTO masks (id, user_id, route, viewport, x, y, width, height, label, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO masks (id, user_id, route, viewport, x, y, width, height, label, created_at, scope)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(m.id, m.userId, m.route, m.viewport, m.x, m.y, m.width, m.height, m.label ?? null, m.createdAt)
+      .bind(m.id, m.userId, m.route, m.viewport, m.x, m.y, m.width, m.height, m.label ?? null, m.createdAt, m.scope ?? null)
       .run();
   }
   async listMasks(userId: string): Promise<IgnoreMask[]> {
@@ -1123,12 +1126,28 @@ export class D1Store implements Store {
       .all<Record<string, unknown>>();
     return results.map(maskFromRow);
   }
-  async listMasksForTarget(userId: string, route: string, viewport: number): Promise<IgnoreMask[]> {
+  async listVisibleMasks(userId: string): Promise<IgnoreMask[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT * FROM masks WHERE user_id = ? AND route = ? AND viewport = ? ORDER BY created_at DESC`,
+        `SELECT * FROM masks
+         WHERE (user_id = ?1 AND (scope IS NULL OR scope NOT IN (SELECT id FROM team_projects)))
+            OR scope IN (
+              SELECT p.id FROM team_projects p JOIN team_members m ON m.team_id = p.team_id WHERE m.user_id = ?1)
+         ORDER BY created_at DESC`,
       )
-      .bind(userId, route, viewport)
+      .bind(userId)
+      .all<Record<string, unknown>>();
+    return results.map(maskFromRow);
+  }
+  async listMasksForTarget(userId: string, route: string, viewport: number, scope?: string): Promise<IgnoreMask[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT * FROM masks WHERE route = ?2 AND viewport = ?3
+           AND ((user_id = ?1 AND (scope IS NULL OR scope = ?4))
+             OR (scope = ?4 AND EXISTS (SELECT 1 FROM team_projects WHERE id = ?4)))
+         ORDER BY created_at DESC`,
+      )
+      .bind(userId, route, viewport, scope ?? null)
       .all<Record<string, unknown>>();
     return results.map(maskFromRow);
   }
@@ -1565,11 +1584,12 @@ export class D1Store implements Store {
       this.db.prepare(`DELETE FROM team_members WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM team_invitations WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM team_usage WHERE team_id = ?`).bind(id),
+      this.db.prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE team_id = ?)`).bind(id),
       // CASCADE (DM-2): deleting projects removes project-scoped runs and children.
       this.db.prepare(`DELETE FROM team_projects WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM teams WHERE id = ?`).bind(id),
     ]);
-    const deleteRes = results[5] as { meta?: { changes?: number } } | undefined;
+    const deleteRes = results.at(-1) as { meta?: { changes?: number } } | undefined;
     return (deleteRes?.meta?.changes ?? 0) > 0;
   }
   async listTeamsForUser(userId: string): Promise<Array<Team & { role: TeamRole }>> {
@@ -1730,11 +1750,13 @@ export class D1Store implements Store {
     return results.map(projectFromRow);
   }
   async deleteProject(id: string, teamId: string): Promise<boolean> {
-    const res = await this.db
-      .prepare(`DELETE FROM team_projects WHERE id = ? AND team_id = ?`)
-      .bind(id, teamId)
-      .run();
-    return (res.meta?.changes ?? 0) > 0;
+    const results = (await this.db.batch([
+      this.db
+        .prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE id = ? AND team_id = ?)`)
+        .bind(id, teamId),
+      this.db.prepare(`DELETE FROM team_projects WHERE id = ? AND team_id = ?`).bind(id, teamId),
+    ])) as Array<{ meta?: { changes?: number } }>;
+    return (results[1]?.meta?.changes ?? 0) > 0;
   }
 
   async listProjectRuns(projectId: string, limit = 50, offset = 0, userId?: string): Promise<Run[]> {
@@ -2022,6 +2044,7 @@ function maskFromRow(row: Record<string, unknown>): IgnoreMask {
     width: Number(row.width),
     height: Number(row.height),
     label: row.label != null ? String(row.label) : undefined,
+    ...(row.scope != null ? { scope: String(row.scope) } : {}),
     createdAt: String(row.created_at),
   };
 }

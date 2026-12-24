@@ -833,7 +833,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
   </div>
 
   <form id="region-form" class="sheet" hidden>
-    <p id="region-help">Draw a rectangle on the picture, or enter it here in pixels of the screenshot. Later comparisons of ${route} at ${viewport}px skip it.</p>
+    <p id="region-help">Draw a rectangle on the picture, or enter it here in pixels of the screenshot. Later comparisons of ${route} at ${viewport}px in this project or site skip it.</p>
     <div class="fields narrow section" style="margin-top:var(--s4)">
       <div><label for="region-x">Left</label><input id="region-x" name="x" type="number" min="0" step="1" required aria-describedby="region-help"/></div>
       <div><label for="region-y">Top</label><input id="region-y" name="y" type="number" min="0" step="1" required/></div>
@@ -1004,7 +1004,7 @@ ${scriptOpen(data.cspNonce)}
     e.preventDefault();
     var region = readRegion();
     if (!region) return;
-    var body = new URLSearchParams({ route: route, viewport: String(viewport) });
+    var body = new URLSearchParams({ run: runId, route: route, viewport: String(viewport) });
     for (var name in region) body.set(name, String(region[name]));
     send('/dashboard/masks', body).then(function(j){
       if (!j) return;
@@ -1100,7 +1100,12 @@ ${scriptOpen(data.cspNonce)}
 // ---------------------------------------------------------------------------
 
 /** The regions that comparisons skip. */
-export function renderMasksSettings(masks: IgnoreMask[], now = new Date(), security?: RenderSecurityOptions): string {
+export function renderMasksSettings(
+  masks: IgnoreMask[],
+  now = new Date(),
+  security?: RenderSecurityOptions,
+  projectNames: Record<string, string> = {},
+): string {
   const rows = masks.map((m) => {
     // Where the region is, on a page drawn as wide as the swatch.
     const pct = (n: number, of: number) => `${Math.min(100, (n / of) * 100).toFixed(1)}%`;
@@ -1108,7 +1113,7 @@ export function renderMasksSettings(masks: IgnoreMask[], now = new Date(), secur
     const where = `left:${pct(m.x, m.viewport)};top:${pct(m.y, height)};width:${pct(m.width, m.viewport)};height:${pct(m.height, height)};min-width:4px;min-height:4px`;
     return `<li>
         <span class="swatch" aria-hidden="true"><i style="${where}"></i></span>
-        <span class="what"><strong class="mono">${escapeHtml(m.route)}</strong>${m.label ? ` ${escapeHtml(m.label)}` : ''}<br/><span class="mute nums">${m.width}×${m.height}px, ${m.x} from the left and ${m.y} from the top, on ${m.viewport}px screens. Added ${relativeTime(m.createdAt, now)}.</span></span>
+        <span class="what"><strong class="mono">${escapeHtml(m.route)}</strong>${m.label ? ` ${escapeHtml(m.label)}` : ''}<br/><span class="mute nums">${m.width}×${m.height}px, ${m.x} from the left and ${m.y} from the top, on ${m.viewport}px screens. For ${m.scope ? escapeHtml(projectNames[m.scope] ?? m.scope) : 'all your sites'}. Added ${relativeTime(m.createdAt, now)}.</span></span>
         <a class="btn" href="/dashboard/settings/masks/${encodePathSegment(m.id)}/delete" aria-label="Delete the region on ${escapeHtml(m.route)} at ${m.x}, ${m.y}">Delete</a>
       </li>`;
   });

@@ -171,11 +171,12 @@ async function resolveBaselines(
   return baselines.length > 0 ? { bucket, baselines } : undefined;
 }
 
-/** The regions that the owner of a run or monitor chose to ignore on its pages. */
+/** The regions to ignore on the pages of a run or monitor check: those of its project or site. */
 export async function masksForRun(store: Store, run: Run, userId: string): Promise<MaskRegion[]> {
+  const scope = runIdentity(run);
   const perPage = await Promise.all(
     run.routes.flatMap((route) =>
-      run.viewports.map((viewport) => store.listMasksForTarget(userId, route.path, viewport)),
+      run.viewports.map((viewport) => store.listMasksForTarget(userId, route.path, viewport, scope)),
     ),
   );
   return perPage.flat().map(({ route, viewport, x, y, width, height }) => ({ route, viewport, x, y, width, height }));

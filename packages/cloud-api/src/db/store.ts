@@ -1057,9 +1057,21 @@ export class InMemoryStore implements Store {
       .filter((m) => m.userId === userId)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
-  async listMasksForTarget(userId: string, route: string, viewport: number): Promise<IgnoreMask[]> {
+  async listVisibleMasks(userId: string): Promise<IgnoreMask[]> {
+    return [...this.masks.values()]
+      .filter((m) => {
+        const project = m.scope ? this.projects.get(m.scope) : undefined;
+        return project ? this.members.has(`${project.teamId}:${userId}`) : m.userId === userId;
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+  async listMasksForTarget(userId: string, route: string, viewport: number, scope?: string): Promise<IgnoreMask[]> {
     return [...this.masks.values()].filter(
-      (m) => m.userId === userId && m.route === route && m.viewport === viewport,
+      (m) =>
+        m.route === route &&
+        m.viewport === viewport &&
+        ((m.userId === userId && (!m.scope || m.scope === scope)) ||
+          (scope !== undefined && m.scope === scope && this.projects.has(scope))),
     );
   }
   async deleteMask(id: string, userId: string): Promise<boolean> {
@@ -1284,6 +1296,7 @@ export class InMemoryStore implements Store {
       }
     }
     this.approvals = this.approvals.filter((a) => !a.projectId || !projectIds.has(a.projectId));
+    for (const [maskId, m] of this.masks) if (m.scope && projectIds.has(m.scope)) this.masks.delete(maskId);
     this.activity = this.activity.filter((a) => a.teamId !== id);
     for (const key of [...this.teamUsage.keys()]) {
       if (key.startsWith(`${id}:`)) this.teamUsage.delete(key);
@@ -1411,6 +1424,7 @@ export class InMemoryStore implements Store {
       }
     }
     this.approvals = this.approvals.filter((a) => a.projectId !== id);
+    for (const [maskId, m] of this.masks) if (m.scope === id) this.masks.delete(maskId);
     for (const monitor of this.monitors.values()) {
       if (monitor.projectId === id) {
         delete monitor.projectId;

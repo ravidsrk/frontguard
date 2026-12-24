@@ -21,6 +21,9 @@ import type { Bindings } from '../db/factory.js';
 import { getStore } from '../db/factory.js';
 import { currentMonth, type ScreenshotRecord, type Store } from '../db/store.js';
 import type { Monitor } from '../db/monitors.js';
+import type { IgnoreMask } from '../db/masks.js';
+import { can } from '../db/teams.js';
+import { runIdentity } from '../run-identity.js';
 import type { Run } from '../types.js';
 import {
   renderConfirmDelete,
@@ -802,7 +805,13 @@ sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
   const idx = diffs.findIndex((s) => s.id === diffId);
   const prev = idx > 0 ? diffs[idx - 1] : undefined;
   const next = idx >= 0 && idx < diffs.length - 1 ? diffs[idx + 1] : undefined;
-  const masks = await store.listMasksForTarget(userId, diff.route, diff.viewport);
+  const [run, ownerId] = await Promise.all([store.getRun(runId), store.getRunOwner(runId)]);
+  const masks = await store.listMasksForTarget(
+    ownerId ?? userId,
+    diff.route,
+    diff.viewport,
+    run ? runIdentity(run) : undefined,
+  );
   const cspNonce = generateCspNonce();
 
   return renderHtmlWithCsp(
@@ -1010,6 +1019,13 @@ sessionDashboardRoutes.post('/masks', async (c) => {
   if (!route || viewport <= 0 || ![viewport, x, y, width, height].every(Number.isFinite)) {
     return c.json({ error: 'Invalid mask: route, viewport, x, y, width and height must be given as numbers' }, 400);
   }
+  // The run it was drawn on says which project or site it is for.
+  const runId = form.run ? String(form.run) : undefined;
+  const run = runId && (await isRunAccessibleByUser(store, runId, userId)) ? await store.getRun(runId) : null;
+  if (runId && !run) return c.json({ error: 'Run not found' }, 404);
+  if (runId && !(await canUserMutateRun(store, runId, userId))) {
+    return c.json({ error: 'Your role in this team can only look' }, 403);
+  }
   if ((await store.listMasks(userId)).length >= MAX_MASKS_PER_USER) {
     return c.json({ error: `An account can have up to ${MAX_MASKS_PER_USER} ignored regions` }, 409);
   }
@@ -1024,6 +1040,7 @@ sessionDashboardRoutes.post('/masks', async (c) => {
     height,
     label,
     createdAt: new Date().toISOString(),
+    ...(run ? { scope: runIdentity(run) } : {}),
   };
   await store.createMask(mask);
   return c.json({ ok: true, mask });
@@ -1033,15 +1050,28 @@ sessionDashboardRoutes.post('/masks', async (c) => {
 sessionDashboardRoutes.get('/settings/masks', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? loginPage(c);
-  const masks = await session.store.listMasks(session.userId);
-  return renderHtmlWithCsp(c, renderMasksSettings(masks, new Date(), session));
+  const masks = await session.store.listVisibleMasks(session.userId);
+  const projects = await Promise.all(
+    [...new Set(masks.flatMap((m) => m.scope ?? []))].map((scope) => session.store.getProjectById(scope)),
+  );
+  const projectNames = Object.fromEntries(projects.flatMap((p) => (p ? [[p.id, p.name]] : [])));
+  return renderHtmlWithCsp(c, renderMasksSettings(masks, new Date(), session, projectNames));
 });
+
+/** A region of the user, or one in a project where they may run tests. */
+async function deletableMask(store: Store, userId: string, id: string): Promise<IgnoreMask | null> {
+  const mask = (await store.listVisibleMasks(userId)).find((m) => m.id === id);
+  const project = mask?.scope ? await store.getProjectById(mask.scope) : null;
+  if (!mask || !project) return mask ?? null;
+  const member = await store.getMember(project.teamId, userId);
+  return member && can(member.role, 'run_tests') ? mask : null;
+}
 
 // GET /dashboard/settings/masks/:id/delete — ask before deleting.
 sessionDashboardRoutes.get('/settings/masks/:id/delete', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? loginPage(c);
-  const mask = (await session.store.listMasks(session.userId)).find((m) => m.id === c.req.param('id'));
+  const mask = await deletableMask(session.store, session.userId, c.req.param('id'));
   if (!mask) return notFound(c, 'Region');
   return renderHtmlWithCsp(
     c,
@@ -1063,7 +1093,8 @@ sessionDashboardRoutes.post('/settings/masks/:id/delete', async (c) => {
   if (!session.ok) return session.rateLimited ?? c.redirect('/dashboard', 302);
   const csrfRejection = await verifyDashboardCsrf(c, session.sessionCookie);
   if (csrfRejection) return csrfRejection;
-  await session.store.deleteMask(c.req.param('id'), session.userId);
+  const mask = await deletableMask(session.store, session.userId, c.req.param('id'));
+  if (mask) await session.store.deleteMask(mask.id, mask.userId);
   return c.redirect('/dashboard/settings/masks', 302);
 });
 
