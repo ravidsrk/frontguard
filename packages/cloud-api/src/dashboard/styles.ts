@@ -321,6 +321,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .nav-arrows > * { flex: 1; justify-content: center; }
   #region-form, .viewer .shots { margin-inline: var(--s4); }
   .shots { gap: var(--s2); padding: var(--s2); }
+  .shots:not(:has(> :nth-child(2))) { grid-template-columns: minmax(0, 1fr); }
   .dock { margin-inline: calc(-1 * var(--s4)); padding: var(--s3) var(--s4); }
   .viewer .dock { margin-inline: 0; }
   .dock .actions { width: 100%; margin: 0; }

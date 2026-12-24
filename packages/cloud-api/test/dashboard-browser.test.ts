@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createSessionCookie, sessionSecret, SESSION_COOKIE } from '../src/auth/session.js';
 import { MAX_KEYS_PER_USER } from '../src/auth/keys.js';
 import { renderSpendChip } from '../src/dashboard/render.js';
+import { BASELINE_GONE } from '../src/expected-pages.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import type { Monitor, MonitorRun } from '../src/db/monitors.js';
 import type { ScreenshotRecord } from '../src/db/store.js';
@@ -99,6 +100,7 @@ beforeAll(async () => {
   await store.addMonitorRun({ id: 'n0', monitorId: 'refused', userId: 'ann', runId: 'new-again', status: 'error', regressionsCount: 0, attempts: 1,
     screenshots: ['/', '/pricing'].map((route) => ({ r2Key: `x${route}`, route, viewport: 1440, browser: 'chromium', type: 'baseline', answer: 'needed', rejected: true })), createdAt: ago(30) });
   await store.addMonitorRun({ id: 'n1', monitorId: 'refused', userId: 'ann', runId: 'same', status: 'passed', regressionsCount: 0, attempts: 1, createdAt: ago(90) });
+  await store.createRun(run('gone-baseline', { results: [result('/checkout', 'regression', 4.21), { ...result('/pricing', 'error', 0), error: BASELINE_GONE }, result('/', 'pass', 0)] }), 'ann');
   await store.createRun(run('failed', { status: 'failed', results: null, error: 'net::ERR_NAME_NOT_RESOLVED at https://shop.example/a-long-path-that-does-not-wrap-by-itself' }), 'ann', undefined, { monitorId: 'shop' });
   await store.createRun(run('accepted', { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)], baselinesApproved: true }), 'ann');
   await store.createRun(run('queued', { status: 'queued', results: null }), 'ann');
@@ -107,6 +109,8 @@ beforeAll(async () => {
   });
   for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot('r1', '/checkout', type));
   for (const route of ['/', '/pricing']) await store.addScreenshot(shot('new-again', route, 'current'));
+  for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot('gone-baseline', '/checkout', type));
+  await store.addScreenshot(shot('gone-baseline', '/pricing', 'current'));
   for (const id of ['first', 'accepted']) await store.addScreenshot(shot(id, '/', 'current'));
   const many = ['/', '/pricing', '/checkout', '/blog', '/about', '/contact'];
   await store.createRun(run('many', { results: many.map((route) => result(route, 'regression', 4.21)), createdAt: ago(9000), completedAt: ago(9000) }), 'ann');
@@ -166,6 +170,7 @@ const PAGES: [name: string, path: string, user?: string | null][] = [
   ['accepted-run', '/dashboard/runs/accepted'],
   ['failed-run', '/dashboard/runs/failed'],
   ['same-run', '/dashboard/runs/same'],
+  ['gone-baseline', '/dashboard/runs/gone-baseline'],
   ['refused-run', '/dashboard/runs/new-again'],
   ['refused-monitor', '/dashboard/monitors/refused'],
   ['queued-run', '/dashboard/runs/queued'],

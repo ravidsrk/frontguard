@@ -171,7 +171,7 @@ describe('results on the run page', () => {
     const html = await (await ctx.visit('ann', '/dashboard/runs/r1')).text();
     expect(html).toContain('tabindex="-1">1 not compared</h1>');
     expect(html).toContain('<span class="badge err">1 not compared</span>');
-    expect(html).toContain('<span class="mono">/broken</span> at 1440px (page.goto: &lt;Timeout&gt;).');
+    expect(html).toContain('<span class="mono">/broken</span> at 1440px. page.goto: &lt;Timeout&gt;.');
     expect(html).not.toContain('First run');
     expect(html).toContain('Save as baselines');
   });

@@ -646,7 +646,9 @@ export function renderScreenshotComparison(
     const viewer = sessioned && diffShot ? `/dashboard/runs/${ridPath}/diffs/${encodePathSegment(diffShot.id)}` : '';
     const name = `${escapeHtml(route)} @ ${viewport}px`;
 
-    const pictures = SHOT_TYPES.map(([type, label]) => {
+    // Without a difference there is one picture to show, not a comparison with gaps.
+    const types = diffShot ? SHOT_TYPES : SHOT_TYPES.filter(([type]) => shots.some((shot) => shot.type === type));
+    const pictures = types.map(([type, label]) => {
       const shot = shots.find((s) => s.type === type);
       if (!shot) return `<figure><figcaption>${label}</figcaption><div class="none">None</div></figure>`;
       const img = `<img alt="${label} of ${name}" loading="lazy" src="/dashboard/screenshots/${ridPath}/${encodePathSegment(shot.id)}/raw"/>`;
@@ -720,7 +722,7 @@ export function renderScreenshotComparison(
           : approved && screenshots.length > 0 && toSave.length === 0 && !diffShots.some((shot) => shot.leftOut)
             ? 'Accepted as the new baselines'
             : open > 0
-              ? `${count(open, 'change')} to look at`
+              ? `${count(open, 'change')} to look at${toSave.length > 0 && !approved ? `, ${toSave.length} not compared` : ''}`
               : diffShots.length && toSave.length === 0
                 ? 'Every change has an answer'
                 : approved && toSave.length > 0
@@ -761,7 +763,7 @@ export function renderScreenshotComparison(
       ? [`<p class="notice">${pagesNotCompared(opts.notCompared)}${firstRun ? '' : ` ${opts.toSave === runId ? 'Select the pictures below that look right and save them.' : howToSave(opts.toSave, !!opts.paused)}`}</p>`]
       : []),
     ...(errors.length
-      ? [`<p class="notice">Not compared: ${errors.map((r) => `<span class="mono">${escapeHtml(r.route)}</span> at ${r.viewport}px${errorReason(r) ? ` (${escapeHtml(errorReason(r))})` : ''}`).join(', ')}.</p>`]
+      ? [`<p class="notice">Not compared: ${errors.map((r) => `<span class="mono">${escapeHtml(r.route)}</span> at ${r.viewport}px${errorReason(r) ? `. ${escapeHtml(errorReason(r)).replace(/[.!?]?$/, '.')}` : '.'}`).join(' ')}</p>`]
       : []),
     ...pagesNotChecked(opts.run ?? {}).map((note) => `<p class="notice">${note}</p>`),
     ...(alike > 0 && !missing
