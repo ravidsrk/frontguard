@@ -52,6 +52,16 @@ describe('text snapshot diff', () => {
       );
       expect(same[0]?.status).toBe('match');
       expect(same[0]?.excerpt).toBeUndefined();
+
+      // Git on Windows can check the stored text out with CRLF.
+      storage.writeText('crlf', '.aria.txt', '- main:\r\n  - button "Pay"');
+      const crlf = recordTextSnapshots(
+        storage,
+        'crlf',
+        [{ kind: 'aria', ext: '.aria.txt', body: '- main:\n  - button "Pay"' }],
+        false,
+      );
+      expect(crlf[0]?.status).toBe('match');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

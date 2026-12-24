@@ -34,7 +34,8 @@ export function recordTextSnapshots(
     }
     const previous = storage.readText(key, item.ext);
     if (previous === null) return { kind: item.kind, status: 'new', path };
-    if (previous === body) return { kind: item.kind, status: 'match', path };
+    // A checkout on Windows can store the text with CRLF.
+    if (previous.replace(/\r\n/g, '\n') === body) return { kind: item.kind, status: 'match', path };
     return {
       kind: item.kind,
       status: 'mismatch',

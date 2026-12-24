@@ -14,11 +14,8 @@ import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type { BrowserEngine, ScreenshotResult, TextSnapshotReport } from '../core/types.js';
 import { pageUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
-import {
-  chromiumLaunchArgs,
-  matchesBlockedUrl,
-  resolveFreezeTimestamp,
-} from '../render/chromium-args.js';
+import { chromiumLaunchArgs, matchesBlockedUrl } from '../render/chromium-args.js';
+import { freezeTimeBeforeLoad, seedRandomBeforeLoad } from '../render/page-scripts.js';
 import {
   applySensitiveRedactionInPage,
   resolveRedactSelectors,
@@ -259,7 +256,8 @@ async function captureShot(
       });
     }
     const page = await context.newPage();
-    await freezeAndSeed(page, shot, ctx);
+    await freezeTimeBeforeLoad(page, shot.route.freezeTime ?? ctx.config.freezeTime);
+    await seedRandomBeforeLoad(page, shot.route.seedRandom ?? ctx.config.seedRandom);
     const url = pageUrl(ctx.config.baseUrl, shot.route.path, shot.route.discoveredVia);
     await page.goto(url, { waitUntil: 'networkidle', timeout: timeoutMs });
     if (shot.route.waitForSelector) {
@@ -281,22 +279,6 @@ async function captureShot(
     return out;
   } finally {
     await context.close();
-  }
-}
-
-async function freezeAndSeed(page: Page, shot: ScreenshotResult, ctx: PluginContext): Promise<void> {
-  const frozen = resolveFreezeTimestamp(shot.route.freezeTime ?? ctx.config.freezeTime);
-  if (frozen !== null) {
-    const clock = page as Page & { clock?: { setFixedTime?: (time: number) => Promise<void> } };
-    if (typeof clock.clock?.setFixedTime === 'function') await clock.clock.setFixedTime(frozen).catch(() => {});
-    if (typeof page.addInitScript === 'function') {
-      await page.addInitScript(`{const __fg_frozen=${frozen};const __fg_OrigDate=Date;Date=class extends __fg_OrigDate{constructor(...args){if(args.length===0)return new __fg_OrigDate(__fg_frozen);return new __fg_OrigDate(...args);}static now(){return __fg_frozen;}};Date.prototype=__fg_OrigDate.prototype;}`);
-    }
-  }
-  const seed = shot.route.seedRandom ?? ctx.config.seedRandom;
-  if (seed !== undefined && seed !== false && typeof page.addInitScript === 'function') {
-    const seedVal = seed === true ? 42 : seed;
-    await page.addInitScript(`{let __fg_seed=(${Number(seedVal)}>>>0)||42;Math.random=function(){let t=(__fg_seed+=0x6D2B79F5);t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};}`);
   }
 }
 

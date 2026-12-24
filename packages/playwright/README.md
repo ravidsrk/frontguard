@@ -123,12 +123,13 @@ test('checkout flow', async ({ page }) => {
 | `selector` | `string` | `undefined` | Optional CSS selector to capture a single element/component bounding box instead of the full page |
 | `fullPage` | `boolean` | `true` | Capture full page vs viewport only |
 | `mask` | `string[]` | `[]` | CSS selectors to hide before screenshot |
-| `maskRegions` | `Rect[]` | `[]` | Coordinate regions to mask with gray overlay |
+| `maskRegions` | `Rect[]` | `[]` | Regions to cover with gray. Coordinates count from the top left of the page, also when the test has scrolled. With `fullPage: false` they count from the top left of the visible part |
 | `redactSensitive` | `boolean \| string[]` | `false` | Automatically redact password, payment, and `[data-frontguard-redact]` inputs (plus optional custom selectors) before capture |
 | `waitForStable` | `boolean \| { maxAttempts?: number; intervalMs?: number }` | `false` | Wait for two consecutive animation frames to converge before capturing |
 | `freezeTime` | `boolean \| number \| string` | `false` | Freeze `Date.now()` / `new Date()` to a boolean default, epoch ms number, or ISO date string (e.g. `'2026-01-01T00:00:00Z'`) |
 | `seedRandom` | `boolean \| number` | `false` | Seed `Math.random()` with a deterministic PRNG (`true` uses default seed, or pass a numeric seed) |
-| `blockUrls` | `string[]` | `[]` | URL glob or substring patterns to abort before rendering (e.g. analytics, ads, live chat widgets) |
+| `restoreAfter` | `boolean` | `false` | Undo `freezeTime` and `seedRandom` after the capture, so the rest of the test runs at the real time. By default the page keeps the fixed clock and the seeded numbers until it is closed. Without Playwright's clock API (before 1.45) a reload freezes the page again |
+| `blockUrls` | `string[]` | `[]` | URL glob or substring patterns to abort before rendering (e.g. analytics, ads, live chat widgets). Your own `page.route` mocks still answer every other request |
 | `captureAriaSnapshot` | `boolean` | `false` | Store the ARIA tree beside the PNG and diff it as text. A mismatch does not change `passed`. axe-core remains the CLI accessibility plugin. |
 | `ai` | `boolean \| { provider: 'openai' \| 'anthropic' \| 'gemini'; model?: string; baseUrl?: string; maxOutputTokens?: number; timeoutMs?: number; allowFallback?: boolean }` | `false` | Enable optional advisory AI analysis of visual diffs (`openai`, `anthropic`, `gemini`, or custom OpenAI-compatible `baseUrl`). Default models: `gpt-6-luna`, `claude-sonnet-5-5`, `gemini-3.5-flash-lite` |
 | `textSnapshot` | `{ json?: string; markdown?: string }` | `undefined` | Selectors whose text is stored as `.json` or `.md` beside the PNG. A mismatch does not change `passed`. A selector failure during comparison is `status: "error"`. Update throws before the baseline write. |

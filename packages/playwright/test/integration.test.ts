@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium, type Browser } from '@playwright/test';
+import { PNG } from 'pngjs';
 import { visualTest } from '../src/visual-test.js';
 
 /**
@@ -127,6 +128,104 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
       // new Date() should also reflect the frozen time.
       const fromCtor = await page.evaluate(() => new Date().getTime());
       expect(fromCtor).toBe(fixed);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  it('keeps Date() and instanceof Date working while the clock is frozen', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(writeHtml('freeze-date.html', 'teal'));
+      await visualTest(page, 'integration-freeze-date', { baselineDir, freezeTime: true, update: true });
+      expect(await page.evaluate(() => [typeof Date(), new Date() instanceof Date, Date.now()])).toEqual([
+        'string',
+        true,
+        1704067200000,
+      ]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  it('gives the page its clock and random numbers back with restoreAfter', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(writeHtml('restore.html', 'purple'));
+      const random = await page.evaluateHandle(() => Math.random);
+      await visualTest(page, 'integration-restore', {
+        baselineDir,
+        freezeTime: true,
+        seedRandom: true,
+        restoreAfter: true,
+        update: true,
+      });
+      const before = await page.evaluate(() => Date.now());
+      await page.waitForTimeout(60);
+      const after = await page.evaluate(() => Date.now());
+      expect(Math.abs(Date.now() - after)).toBeLessThan(10_000);
+      expect(after).toBeGreaterThan(before);
+      expect(await random.evaluate((real) => real === Math.random)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  it('covers a masked region at page coordinates on a scrolled page', async () => {
+    const file = join(workDir, 'tall.html');
+    fs.writeFileSync(file, '<!doctype html><body style="margin:0;background:#fff"><div style="height:2000px"></div></body>');
+    const page = await browser.newPage({ viewport: { width: 300, height: 300 } });
+    try {
+      await page.goto(pathToFileURL(file).href);
+      await page.evaluate(() => window.scrollTo(0, 500));
+      const shot = async (name: string, options: object) => {
+        const { baselinePath } = await visualTest(page, name, {
+          baselineDir,
+          update: true,
+          maskRegions: [{ x: 10, y: 100, width: 400, height: 40 }],
+          ...options,
+        });
+        const png = PNG.sync.read(fs.readFileSync(baselinePath));
+        const rows = Array.from({ length: png.height }, (_, y) => y).filter(
+          (y) => png.data[(y * png.width + 20) * 4] === 128,
+        );
+        return { width: png.width, height: png.height, first: rows[0], last: rows.at(-1) };
+      };
+      expect(await shot('mask-page', {})).toEqual({ width: 300, height: 2000, first: 100, last: 139 });
+      // A shot of the visible part counts from its own top edge.
+      expect(await shot('mask-view', { fullPage: false })).toEqual({ width: 300, height: 300, first: 100, last: 139 });
+      expect(await page.locator('[data-frontguard-mask-region]').count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  it("leaves requests that are not blocked to the test's own mocks", async () => {
+    const page = await browser.newPage();
+    try {
+      await page.route('**/api', (route) =>
+        route.fulfill({ body: 'mocked', headers: { 'access-control-allow-origin': '*' } }),
+      );
+      await page.goto(writeHtml('mocks.html', 'navy'));
+      // The request has to happen while the capture has its route in place.
+      await page.evaluate(() => {
+        const get = () =>
+          void fetch('http://frontguard.invalid/api').then(
+            async (r) => ((window as { got?: string }).got = await r.text()),
+            () => ((window as { got?: string }).got = 'failed'),
+          );
+        new MutationObserver((_changes, observer) => {
+          observer.disconnect();
+          get();
+        }).observe(document.documentElement, { childList: true, subtree: true });
+      });
+      await visualTest(page, 'integration-mocks', {
+        baselineDir,
+        blockUrls: ['ads.example.com'],
+        maskRegions: [{ x: 0, y: 0, width: 5, height: 5 }],
+        update: true,
+      });
+      await expect.poll(() => page.evaluate(() => (window as { got?: string }).got)).toBe('mocked');
     } finally {
       await page.close();
     }

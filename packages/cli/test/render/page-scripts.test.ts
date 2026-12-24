@@ -1,0 +1,82 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { chromium, type Browser } from 'playwright';
+import { PNG } from 'pngjs';
+import { runInNewContext } from 'node:vm';
+import type { FrontguardConfig, Route } from '../../src/core/types.js';
+import { executeTask } from '../../src/render/playwright.js';
+import { freezeDateScript, freezeTimeBeforeLoad } from '../../src/render/page-scripts.js';
+
+const PAGE = `<!doctype html><body style="margin:0;background:#fff"><div style="height:2000px"></div><p id="out"></p>
+<script>document.getElementById('out').textContent = [Date().slice(0, 15), new Date() instanceof Date, Date.now()].join('|')</script></body>`;
+
+describe('scripts that run in the page', () => {
+  let browser: Browser;
+  let server: Server;
+  let baseUrl: string;
+
+  beforeAll(async () => {
+    browser = await chromium.launch();
+    server = createServer((_req, res) => res.setHeader('content-type', 'text/html').end(PAGE));
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  }, 60_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    server?.close();
+  });
+
+  const capture = (route: Partial<Route>, extra: Partial<FrontguardConfig>) =>
+    executeTask(
+      { route: { path: '/', discoveredVia: 'config', ...route }, viewport: 300, browser: 'chromium' },
+      {
+        version: 1, baseUrl, viewports: [300], browsers: ['chromium'], threshold: 0.1, ignore: [],
+        workers: 1, pageTimeout: 20_000, maxHeight: 0, outputDir: './report', ...extra,
+      },
+      new Map([['chromium', browser]]),
+    );
+
+  it('keeps Date() and instanceof Date working with freezeTime', async () => {
+    const shot = await capture({}, { freezeTime: '2026-01-15T12:00:00Z' });
+    expect(shot.domSnapshot).toContain(`Thu Jan 15 2026|true|${Date.parse('2026-01-15T12:00:00Z')}`);
+  }, 60_000);
+
+  it('covers an ignored rectangle at page coordinates after a scroll', async () => {
+    const shot = await capture(
+      // Hovering the text at the bottom scrolls the page.
+      { actions: [{ type: 'hover', selector: '#out' }] },
+      { ignore: [{ rect: { x: 10, y: 100, width: 900, height: 40 } }] },
+    );
+    const png = PNG.sync.read(shot.buffer);
+    const grey = Array.from({ length: png.height }, (_, y) => y).filter(
+      (y) => png.data[(y * png.width + 20) * 4] === 128,
+    );
+    expect([grey[0], grey.at(-1), grey.length]).toEqual([100, 139, 40]);
+    // The box is wider than the page and must not make the shot wider.
+    expect(png.width).toBe(300);
+  }, 60_000);
+
+  it('freezes Date without a Playwright clock', async () => {
+    const scripts: string[] = [];
+    await freezeTimeBeforeLoad({ addInitScript: async (s: string) => void scripts.push(s) }, 5000);
+    expect(scripts).toEqual([freezeDateScript(5000)]);
+    const result = runInNewContext(
+      `${scripts[0]};[Date.now(), new Date().getTime(), new Date(7).getTime(), typeof Date(), new Date() instanceof Date, new Date().constructor === Date, Date.UTC(1970, 0, 1)]`,
+    ) as unknown[];
+    expect([...result]).toEqual([5000, 5000, 7, 'string', true, true, 0]);
+  });
+
+  it('uses the script when the clock refuses', async () => {
+    const scripts: string[] = [];
+    await freezeTimeBeforeLoad(
+      {
+        clock: { setFixedTime: async () => Promise.reject(new Error('no')) },
+        addInitScript: async (s: string) => void scripts.push(s),
+      },
+      5000,
+    );
+    expect(scripts).toHaveLength(1);
+  });
+});
