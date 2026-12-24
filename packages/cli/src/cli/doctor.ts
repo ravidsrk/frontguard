@@ -22,6 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { loadConfig } from '../core/config.js';
 import { browserInstallCommand } from '../core/pipeline-errors.js';
+import { PROVIDER_ENV, type AIProviderName } from '../diff/ai-provider.js';
 import type { BrowserEngine, FrontguardConfig } from '../core/types.js';
 
 /** Status of a single diagnostic check. */
@@ -114,38 +115,36 @@ export async function checkBrowsersAvailable(
   isAvailable?: (browser: BrowserEngine) => boolean,
 ): Promise<CheckResult> {
   let browserAvailable = isAvailable;
+  /** Browser folders that are there, but belong to another version of Playwright. */
+  const outdated: string[] = [];
   if (!browserAvailable) {
-    const customBrowsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
-    if (customBrowsersPath && customBrowsersPath !== '0') {
-      if (!existsSync(customBrowsersPath)) {
-        browserAvailable = () => false;
-      } else {
-        try {
-          const entries = readdirSync(customBrowsersPath);
-          browserAvailable = (browser) =>
-            entries.some((entry) => entry.toLowerCase().startsWith(browser));
-        } catch {
-          browserAvailable = () => false;
-        }
-      }
-    } else {
-      let pw: typeof import('playwright');
-      try {
-        pw = await import('playwright');
-      } catch {
-        return {
-          name: 'Browser binaries',
-          status: 'fail',
-          message: 'cannot check browsers — Playwright is not installed',
-          fix: 'Install Playwright first: npm install playwright',
-          critical: true,
-        };
-      }
-      browserAvailable = (browser) => {
-        const execPath = pw[browser].executablePath();
-        return Boolean(execPath && existsSync(execPath));
+    let pw: typeof import('playwright');
+    try {
+      pw = await import('playwright');
+    } catch {
+      return {
+        name: 'Browser binaries',
+        status: 'fail',
+        message: 'cannot check browsers — Playwright is not installed',
+        fix: 'Install Playwright first: npm install playwright',
+        critical: true,
       };
     }
+    const customBrowsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
+    browserAvailable = (browser) => {
+      const execPath = pw[browser].executablePath();
+      if (!execPath) return false;
+      if (!customBrowsersPath || customBrowsersPath === '0') return existsSync(execPath);
+      // Playwright starts only the revision it was made for, such as `chromium-1254`.
+      const folder = new RegExp(`[\\\\/](${browser}[^\\\\/]*-\\d+)[\\\\/]`).exec(execPath)?.[1];
+      if (!folder || !existsSync(customBrowsersPath)) return false;
+      const entries = readdirSync(customBrowsersPath);
+      const shell = folder.replace(/^chromium-/, 'chromium_headless_shell-');
+      if (entries.includes(folder) || entries.includes(shell)) return true;
+      const others = entries.filter((entry) => entry.startsWith(`${browser}-`));
+      if (others.length > 0) outdated.push(`${others.join(', ')} is there, Playwright needs ${folder}`);
+      return false;
+    };
   }
 
   const required = [...new Set(requiredBrowsers)];
@@ -169,7 +168,9 @@ export async function checkBrowsersAvailable(
   return {
     name: 'Browser binaries',
     status: 'fail',
-    message: `missing required browser binaries: ${missing.join(', ')}`,
+    message:
+      `missing required browser binaries: ${missing.join(', ')}` +
+      (outdated.length > 0 ? ` (${outdated.join('; ')})` : ''),
     fix: `Install required browsers: ${browserInstallCommand(missing)}`,
     critical: true,
   };
@@ -244,15 +245,14 @@ export async function checkConfig(cwd: string = process.cwd()): Promise<CheckRes
  * Checks whether AI provider keys are present in the environment.
  * Advisory only — Frontguard runs pixel/SSIM diffing without AI.
  *
- * Reads the same `FRONTGUARD_OPENAI_KEY` / `FRONTGUARD_ANTHROPIC_KEY` env vars
- * the runtime consumes in `diff/ai-vision.ts`, so doctor and the run pipeline
- * never disagree about whether AI is configured.
+ * Reads the variables listed in `diff/ai-provider.ts`, which a run reads too,
+ * so doctor and a run never disagree about whether AI is configured.
  */
 export function checkAiKeys(env: NodeJS.ProcessEnv = process.env): CheckResult {
-  const present: string[] = [];
-  if (env.FRONTGUARD_OPENAI_KEY) present.push('OpenAI');
-  if (env.FRONTGUARD_ANTHROPIC_KEY) present.push('Anthropic');
-  if (env.FRONTGUARD_GEMINI_KEY || env.GEMINI_API_KEY) present.push('Gemini');
+  const names = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini' } as const;
+  const present = (Object.keys(names) as AIProviderName[])
+    .filter((id) => env[PROVIDER_ENV[id].key] || env[PROVIDER_ENV[id].fallbackKey])
+    .map((id) => names[id]);
 
   if (present.length > 0) {
     return {

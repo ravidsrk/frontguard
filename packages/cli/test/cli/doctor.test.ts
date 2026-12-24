@@ -11,7 +11,8 @@ import {
   runDoctor,
   type CheckResult,
 } from '../../src/cli/doctor.js';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { PROVIDER_ENV, resolveApiKey } from '../../src/diff/ai-provider.js';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -74,8 +75,8 @@ describe('doctor: checkBrowsersAvailable', () => {
   it('checks PLAYWRIGHT_BROWSERS_PATH first when set', async () => {
     const dir = makeTempDir();
     try {
-      const { mkdirSync } = await import('node:fs');
-      mkdirSync(join(dir, 'chromium-1140'));
+      const { chromium } = await import('playwright');
+      mkdirSync(join(dir, /chromium-\d+/.exec(chromium.executablePath())![0]));
       vi.stubEnv('PLAYWRIGHT_BROWSERS_PATH', dir);
 
       const passRes = await checkBrowsersAvailable(['chromium']);
@@ -84,6 +85,22 @@ describe('doctor: checkBrowsersAvailable', () => {
       const failRes = await checkBrowsersAvailable(['firefox']);
       expect(failRes.status).toBe('fail');
       expect(failRes.message).toContain('firefox');
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('doctor: browsers of another Playwright version', () => {
+  it('fails and names the revision that is there and the one that is needed', async () => {
+    const dir = makeTempDir();
+    try {
+      mkdirSync(join(dir, 'chromium-1'));
+      vi.stubEnv('PLAYWRIGHT_BROWSERS_PATH', dir);
+      const result = await checkBrowsersAvailable(['chromium']);
+      expect(result.status).toBe('fail');
+      expect(result.message).toMatch(/\(chromium-1 is there, Playwright needs chromium-\d{2,}\)/);
     } finally {
       vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });
@@ -148,15 +165,17 @@ describe('doctor: checkAiKeys', () => {
     expect(r.critical).toBe(false);
   });
 
-  it('does NOT detect the unscoped OPENAI_API_KEY / ANTHROPIC_API_KEY vars', () => {
-    // The runtime (diff/ai-vision.ts) reads only FRONTGUARD_*_KEY — doctor must
-    // agree, otherwise it would falsely report "AI configured" for a run that
-    // will then start without AI.
-    const r = checkAiKeys({
-      OPENAI_API_KEY: 'sk-test',
-      ANTHROPIC_API_KEY: 'sk-test',
-    } as NodeJS.ProcessEnv);
-    expect(r.status).toBe('warn');
+  it.each(['openai', 'anthropic', 'gemini'] as const)('agrees with a run about every %s variable', (provider) => {
+    // A run accepts the usual OPENAI_API_KEY and its like as well, so doctor must not call AI disabled.
+    for (const name of [PROVIDER_ENV[provider].key, PROVIDER_ENV[provider].fallbackKey]) {
+      const env = { [name]: 'test-key' } as NodeJS.ProcessEnv;
+      expect(resolveApiKey(provider, env), name).toBe('test-key');
+      expect(checkAiKeys(env), name).toMatchObject({ status: 'pass' });
+    }
+  });
+
+  it('names the variables to set when there is none', () => {
+    const r = checkAiKeys({} as NodeJS.ProcessEnv);
     expect(r.fix).toContain('FRONTGUARD_OPENAI_KEY');
     expect(r.fix).toContain('FRONTGUARD_ANTHROPIC_KEY');
   });
