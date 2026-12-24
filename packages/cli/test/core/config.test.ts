@@ -7,6 +7,7 @@ import {
   mergeConfigs,
 } from '../../src/core/config.js';
 import { baselineStoragePath } from '../../src/storage/git-orphan.js';
+import { defaultWorkers } from '../../src/core/default-workers.js';
 import { createTempDir, writeFiles } from '../fixtures/helpers.js';
 import { ZodError } from 'zod';
 
@@ -17,7 +18,7 @@ describe('configSchema', () => {
     expect(result.viewports).toEqual([375, 768, 1440]);
     expect(result.browsers).toEqual(['chromium']);
     expect(result.threshold).toBe(0.1);
-    expect(result.workers).toBe(4);
+    expect(result.workers).toBe(defaultWorkers());
     expect(result.smartRender).toBe(true);
     // Checking every page is what a visual test is for, so leaving some out is a choice.
     expect(result.onlyChanged).toBe(false);

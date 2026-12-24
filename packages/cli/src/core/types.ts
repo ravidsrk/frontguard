@@ -412,7 +412,7 @@ export interface FrontguardConfig {
    * same pages. Lowercase letters, digits, dots, dashes and underscores.
    */
   project?: string;
-  /** Number of parallel browser workers (default `4`). */
+  /** Pages open at the same time. The default follows the machine, from 4 to 8 (see `defaultWorkers`). */
   workers: number;
   /** Page navigation timeout in milliseconds (default `30 000`). */
   pageTimeout: number;

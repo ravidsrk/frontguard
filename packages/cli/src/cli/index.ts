@@ -16,6 +16,7 @@
 import { Command, CommanderError, Option } from 'commander';
 import { configError, configSchema, duplicateBaselineKeyMessage, loadConfig } from '../core/config.js';
 import { runPipeline, runJudgePipeline, updateBaselines } from '../core/pipeline.js';
+import { defaultWorkers } from '../core/default-workers.js';
 import { SetupError } from '../core/pipeline-errors.js';
 import {
   installPlugin,
@@ -115,7 +116,7 @@ export async function buildConfig(
         threshold: 0.1,
         ignore: [],
         smartRender: true,
-        workers: 4,
+        workers: defaultWorkers(),
         pageTimeout: 30_000,
         maxHeight: 5_000,
         outputDir: './frontguard-report',

@@ -23,6 +23,7 @@ import type {
   CaptureModeConfig,
 } from '../core/types.js';
 import { resolveRouteModes } from '../core/config.js';
+import { defaultWorkers } from '../core/default-workers.js';
 import {
   isDeadHostError,
   isMissingBrowserError,
@@ -324,7 +325,7 @@ const OBSERVE_WEB_VITALS = `{
  * Render screenshots for every route × viewport × browser combination.
  *
  * Browsers are launched once and shared across all tasks for the same engine.
- * `config.workers` tasks (default 4) run at a time, and a slow page holds up only its own
+ * `config.workers` tasks run at a time, and a slow page holds up only its own
  * worker. A single page failure never kills the run.
  *
  * @param routes  - Routes to capture
@@ -337,7 +338,7 @@ export async function renderPages(
   config: FrontguardConfig,
   onProgress?: CaptureProgress,
 ): Promise<ScreenshotResult[]> {
-  const workers = config.workers ?? 4;
+  const workers = config.workers ?? defaultWorkers();
 
   // --- Build the full task list ------------------------------------------------
   const tasks = projectCaptureTasks(routes, config);

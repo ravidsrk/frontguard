@@ -18,6 +18,7 @@ import {
   isSafeAiBaseUrl,
 } from "../discovery/story-url.js";
 import { reachableUrl } from "../utils/docker-host.js";
+import { defaultWorkers } from "./default-workers.js";
 import { closestName } from "../utils/text.js";
 import { logger } from "../utils/logger.js";
 import { containsSecret } from "../utils/redact.js";
@@ -612,7 +613,7 @@ export const configSchema = z.object({
     .int()
     .positive()
     .max(16)
-    .default(4),
+    .default(() => defaultWorkers()),
 
   pageTimeout: z
     .number({
@@ -1108,7 +1109,6 @@ export function generateDefaultConfig(
       threshold: 0.1,
       ignore: [],
       smartRender: true,
-      workers: 4,
       pageTimeout: 30000,
       maxHeight: 5000,
       outputDir: "./frontguard-report",
@@ -1129,7 +1129,6 @@ export function generateDefaultConfig(
   threshold: 0.1, // Changed-pixel ratio: 0.1 = 10%
   ignore: [],
   smartRender: true,
-  workers: 4,
   pageTimeout: 30000,
   maxHeight: 5000,
   outputDir: './frontguard-report',

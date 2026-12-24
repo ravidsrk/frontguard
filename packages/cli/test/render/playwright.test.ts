@@ -6,6 +6,7 @@
  * reconstructing the task-building logic from the source.
  */
 import { runInNewContext } from 'node:vm';
+import { defaultWorkers } from '../../src/core/default-workers.js';
 import { describe, it, expect, vi } from 'vitest';
 import type { Route, FrontguardConfig, BrowserEngine, ScreenshotResult } from '../../src/core/types.js';
 import { STORYBOOK_READY_SCRIPT } from '../../src/discovery/storybook.js';
@@ -201,9 +202,8 @@ describe('Renderer Error Results', () => {
 });
 
 describe('Renderer Configuration Defaults', () => {
-  it('default workers is 4', () => {
-    const config = { workers: undefined };
-    expect(config.workers ?? 4).toBe(4);
+  it('default workers is never less than 4', () => {
+    expect(defaultWorkers({ cores: 1, memory: 0 })).toBe(4);
   });
 
   it('default viewport height is 720', () => {
