@@ -9,6 +9,7 @@
  * - Buffer disposal
  */
 import { describe, it, expect, vi } from 'vitest';
+import { defaultWorkers } from '../../src/core/default-workers.js';
 import { PNG } from 'pngjs';
 import { compareScreenshot, createNewPageResult } from '../../src/diff/pixel.js';
 import { toRouteObjects, resolveThreshold } from '../../src/core/pipeline.js';
@@ -275,7 +276,7 @@ describe('Config defaults', () => {
     expect(result.threshold).toBe(0.1);
     expect(result.ignore).toEqual([]);
     expect(result.smartRender).toBe(true);
-    expect(result.workers).toBe(4);
+    expect(result.workers).toBe(defaultWorkers());
     expect(result.pageTimeout).toBe(30_000);
     expect(result.maxHeight).toBe(5_000);
     expect(result.outputDir).toBe('./frontguard-report');
