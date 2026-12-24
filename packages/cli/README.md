@@ -141,7 +141,7 @@ A pixel counts as changed when its color moved by more than `0.1` on a scale whe
 
 ### Key `frontguard run` Flags
 
-- `--url <url>` — Override `baseUrl` from `frontguard.config.ts`
+- `--url <url>` — Override `baseUrl` from `frontguard.config.ts`, or the address of your stories when the config compares those
 - `--threshold <ratio>` — Changed-pixel ratio threshold (`0–1` scale; `0.01` = 1%)
 - `--wait-for-stability` — Wait for consecutive animation frames to converge before capturing
 - `--redact-sensitive` — Redact password, payment, and `[data-frontguard-redact]` inputs and scrub DOM snapshots before capture
@@ -159,7 +159,7 @@ A value that a flag does not know, such as `--output xml`, exits `2`. A top-leve
 
 ### Which pages a run checks
 
-With `smartRender` on, a run checks the pages that your changes can reach: everything since the branch point with the pull request's target (or the default branch), and everything not committed yet. When a change cannot be traced to a page, such as one in a global stylesheet or `package.json`, it checks every page. Set `FRONTGUARD_DIFF_BASE` to compare with another branch, or pass `--all-routes`.
+With `smartRender` on, a run checks the pages that your changes can reach: everything since the branch point with the pull request's target (or the default branch), and everything not committed yet. A page is skipped only when Frontguard can prove that no change reaches it. That works for Next.js, Nuxt, SvelteKit, Astro, Remix and React Router with `flatRoutes()`. In other apps, with localized routes, or after a change to a global stylesheet, `package.json` or a file it does not know, it checks every page. Set `FRONTGUARD_DIFF_BASE` to compare with another branch, or pass `--all-routes`.
 
 ## Recipes
 

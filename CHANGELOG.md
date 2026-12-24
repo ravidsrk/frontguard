@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The smart filter skips a page only when it can prove that no change reaches it. Apps whose routes are written in code, frameworks it does not know and localized routes are always checked in full.
+- `--url` replaces the address of the Storybook, Ladle or Histoire when the config compares stories.
 - `DELETE /v1/account` answers 503 when images could not be deleted. Send the request again.
 - `POST /v1/run` answers 404 for a `projectId` that is neither a registered project nor the repository in `github`. A typo made every run a first run.
 - Deleting a run, project or team answers 503 and keeps the records when its images cannot be deleted. Send the request again.
@@ -41,6 +43,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Changes to `.env` files, patches, submodules, `.mts` and `.cts` files and the entry of an app no longer skip pages.
+- A Next.js project with both `app/` and `pages/` gets all its pages. Routes listed in `app/routes.ts` of React Router are found by a crawl, not made up from file names.
+- `init --ci` writes a workflow that starts the server your config compares, with its port and path.
+- Local https servers with a self-signed certificate work.
+- A page over the limit that passes says why, also in the terminal. Small text with a slightly different color is listed.
+- A lazy frame that keeps a request open holds up a shot for 3 seconds at most.
+- The Playwright plugin prints why a check failed, and says when only another operating system has a baseline.
 - "No, it's a bug" on a small change stops the monitor from comparing with that page. While the page still differs from the picture before it, later checks need your yes too. That ends when the page looks as before, or when you say yes.
 - Deleting a run, project, team or account while a run is in progress leaves no images behind.
 - A team's subscription is only cancelled once its images are deleted, and the messages say what is already gone.

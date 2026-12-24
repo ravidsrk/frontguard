@@ -351,7 +351,7 @@ Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, 
 
 ### Key `frontguard run` Flags
 
-- `--url <url>` — Override `baseUrl` from `frontguard.config.ts` (for preview or staging deployments)
+- `--url <url>` — Override `baseUrl` from `frontguard.config.ts` (for preview or staging deployments), or the address of your stories when the config compares those
 - `--threshold <ratio>` — Changed-pixel ratio threshold on a `0–1` scale (`0.01` = 1%)
 - `--wait-for-stability` — Wait for consecutive animation frames to converge before capturing
 - `--redact-sensitive` — Redact password, payment, and `[data-frontguard-redact]` inputs and scrub DOM snapshots before capture

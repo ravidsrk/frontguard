@@ -499,25 +499,30 @@ Paths without a package are under packages/cli/src.
 | R-253 | cloud-api/index.ts, storage/persist-screenshots.ts | Deleting a run in progress leaves its images in storage | reviewer ran it | low | Fixed |
 | R-254 | cloud-api/routes/teams.ts | A failed team deletion says nothing was deleted, but the subscription is already cancelled | reviewer ran it | low | Fixed |
 | R-255 | cloud-api/scheduler.ts | One brief database error after a check holds back its alert | reviewer ran it | low | Fixed |
-| R-256 | cli/init.ts | `init --ci` with a deployed Storybook address writes a workflow that never tests the pull request | reviewer ran it | high | Open |
-| R-257 | cli/init.ts | `init --ci` drops the port and path of a baseUrl with an environment variable or a constant | reviewer ran it | medium | Open |
-| R-258 | cli/init.ts | `init --ci` starts the wrong server for routes plus Storybook, and for Ladle and Histoire | reviewer ran it | medium | Open |
+| R-256 | cli/init.ts | `init --ci` with a deployed Storybook address writes a workflow that never tests the pull request | reviewer ran it | high | Fixed |
+| R-257 | cli/init.ts | `init --ci` drops the port and path of a baseUrl with an environment variable or a constant | reviewer ran it | medium | Fixed |
+| R-258 | cli/init.ts | `init --ci` starts the wrong server for routes plus Storybook, and for Ladle and Histoire | reviewer ran it | medium | Fixed |
 | R-259 | playwright README, docs-content.ts | The docs promise that committed plugin baselines work in CI, but a Mac or Windows baseline is never found on Linux | reviewer ran it | medium | Fixed |
 | R-260 | docs-content.ts, WhereItRuns.tsx | "next to your tests" is wrong for the plugin's baselines | reviewer ran it | low | Fixed |
-| R-261 | cli/report/console.ts, docs | A page far over the limit can pass, and the terminal and the docs do not say why | reviewer ran it | low | Open |
+| R-261 | cli/report/console.ts, docs | A page far over the limit can pass, and the terminal and the docs do not say why | reviewer ran it | low | Fixed |
 | R-262 | docs/retention.md, privacy.tsx | Says that a failed image deletion does not stop the deletion of records | read against code | low | Fixed |
 | R-263 | .env.example, integrations | FRONTGUARD_TEAM_ID is still called needed only with several paid teams | read | low | Fixed |
-| R-264 | cli/init.ts | `init --ci` with an https localhost address waits for http and never starts | reviewer ran it | low | Open |
-| R-265 | cli/graph/resolver.ts | The smart filter ignores a changed file of an unknown type (.env, submodule, patch), so a page that broke is skipped | reviewer ran it with the real CLI | high | Open |
-| R-266 | cli/graph/shared-files.ts | The smart filter finds the entry file by a list of names and never reads index.html, so pages are skipped | reviewer ran it with the real CLI | high | Open |
-| R-267 | cli/graph/route-files.ts | With localized addresses a route is tied to the wrong page file and skipped | reviewer ran it with real Next | medium | Open |
-| R-268 | cli/discovery/filesystem.ts | A Next project with both app/ and pages/ gets only the app/ pages, without a word | reviewer ran it | medium | Open |
-| R-269 | cli/discovery/filesystem.ts | React Router 7 gets routes from file names, not from app/routes.ts | reviewer ran it | low | Open |
-| R-270 | cli/render/page-scripts.ts | A lazy frame that keeps a request open makes each shot wait the full 10 s | reviewer measured it | low | Open |
-| R-271 | cli/graph | Imports with a dot in the name or TypeScript written as ./A.js do not resolve, so every page is always checked and the message blames something else | reviewer ran it | low | Open |
+| R-264 | cli/init.ts | `init --ci` with an https localhost address waits for http and never starts | reviewer ran it | low | Fixed |
+| R-265 | cli/graph/resolver.ts | The smart filter ignores a changed file of an unknown type (.env, submodule, patch), so a page that broke is skipped | reviewer ran it with the real CLI | high | Fixed |
+| R-266 | cli/graph/shared-files.ts | The smart filter finds the entry file by a list of names and never reads index.html, so pages are skipped | reviewer ran it with the real CLI | high | Fixed |
+| R-267 | cli/graph/route-files.ts | With localized addresses a route is tied to the wrong page file and skipped | reviewer ran it with real Next | medium | Fixed |
+| R-268 | cli/discovery/filesystem.ts | A Next project with both app/ and pages/ gets only the app/ pages, without a word | reviewer ran it | medium | Fixed |
+| R-269 | cli/discovery/filesystem.ts | React Router 7 gets routes from file names, not from app/routes.ts | reviewer ran it | low | Fixed |
+| R-270 | cli/render/page-scripts.ts | A lazy frame that keeps a request open makes each shot wait the full 10 s | reviewer measured it | low | Fixed |
+| R-271 | cli/graph | Imports with a dot in the name or TypeScript written as ./A.js do not resolve, so every page is always checked and the message blames something else | reviewer ran it | low | Fixed |
 | R-272 | report.css, apps/web/styles.css | On a touch screen wider than 900 px, targets are below 44 px (report, docs sidebar) | reviewer measured it | low | Fixed |
 | R-273 | cloud-api/dashboard | After a refused form the message can be below the edge of the window | reviewer measured it | low | Fixed |
 | R-274 | cloud-api/dashboard/render.ts | On a very small phone "Copied" appears below the window after copying a new key | reviewer measured it | low | Fixed |
 | R-275 | docs-content.ts | The Cloud API page describes the old way of deleting a run, and an example key of another form | reviewer read it | low | Fixed |
 | R-276 | cli/report | The header of an empty report on a phone collapsed to 28 px | reviewer measured it | cosmetic | Fixed |
 | R-277 | cli/report | A printed report still shows the Copy fix button | reviewer saw it | cosmetic | Fixed |
+| R-278 | cloud-api/dashboard/render.ts | The page of a run in which everything matches says that its screenshots are gone | reviewer ran it | medium | Open |
+| R-279 | integrations/github-app/handler.ts | With two projects in one repository the GitHub App tests whichever deploys first | reviewer ran it | medium | Open |
+| R-280 | cloud-api/routes/dashboard.ts | A yes counts for the monitor although another reviewer's no blocks it | reviewer ran it | low | Open |
+| R-281 | cloud-api/monitor-baselines.ts | After a no, a page without any baseline takes the refused picture again | reviewer ran it | low | Open |
+| R-282 | integrations/github-app/preview-url.ts | A preview address template gives no preview for long branch names, and the reason is wrong | reviewer ran it | low | Open |

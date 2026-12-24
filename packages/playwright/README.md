@@ -208,6 +208,7 @@ interface VisualTestResult {
   ssimOverride?: boolean;    // True when more pixels changed than `threshold` allows, but the shapes are the same and no color changed clearly
   isNewBaseline: boolean;    // True on first local run when baseline was created
   missingBaseline?: boolean; // True when CI failed closed because no baseline existed
+  message?: string;          // Why it did not pass
   settled?: boolean;         // True when waitForStable frame convergence succeeded
   blockedRequestsCount?: number; // Number of network requests aborted by blockUrls
   clusters?: Array<{         // Connected-component spatial diff clusters

@@ -259,7 +259,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   pixels in one color. Smaller steps and thin strokes are listed. Four Chromium builds drew the same page with identical
   bytes, and text moved by up to 0.3 px gave no recolored pixel. A corner radius that grows on a pale card is still not
   seen: a rule for it would also list harmless differences of rendering.
-- **When the import graph cannot see everything a page loads, that page is checked.** Code that runs for every page checks
-  all pages.
+- **A page is skipped only on proof.** Lists of risky files missed cases in several audits. Now only what is harmless in every
+  framework is listed, and everything else checks every page. The price is more full runs, above all for apps whose routes
+  are written in code (plain Vite, React Router, Vue) and for Nuxt.
 - **A path in `baseUrl` is where the app lives.** A route is joined to it, and one that already starts with it stays.
 - **Lazy images load through `loading="eager"`, not a scroll,** because a scroll starts things on the page.

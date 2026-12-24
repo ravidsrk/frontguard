@@ -516,7 +516,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       'the route files of your framework',
       'a crawl from your home page, up to 3 links deep and 50 pages',
     ])}${p(
-      `Then it skips pages that the files you changed cannot affect (${ic('smartRender')}, on by default). It looks at your commits since the target branch, and at changes you have not committed. A page is skipped only when Frontguard can see everything that it loads. One that reads files with ${ic('fs')} is always checked, and a change to middleware, an API endpoint or a build config checks every page. When it checks everything, it says why. ${ic('--all-routes')} checks everything for one run.`,
+      `Then it skips pages that the files you changed cannot affect (${ic('smartRender')}, on by default). It looks at your commits since the target branch, and at changes you have not committed. A page is skipped only when Frontguard can prove that nothing you changed reaches it. This works for Next.js, Nuxt, SvelteKit, Astro, Remix and React Router with ${ic('flatRoutes()')}. In other apps, with localized routes, or after a change to a file it does not know, it checks every page. When it checks everything, it says why. ${ic('--all-routes')} checks everything for one run.`,
     )}${h2('Take the pictures')}${p(
       `Four pages are open at a time by default (${ic('workers')}). Frontguard opens a page, waits until its requests are done and its fonts are loaded, and stops animations. Then it does your ${ic('actions')}, such as opening a menu, hides what you told it to ignore, and takes a screenshot of the whole page, up to 5,000 pixels tall.`,
     )}${p(
@@ -643,7 +643,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       ['Option', 'Value', 'What it does'],
       [
         ['--config', 'path', 'Uses this config file.'],
-        ['--url', 'URL', 'Checks this address instead of baseUrl, for example a preview deployment.'],
+        ['--url', 'URL', 'Checks this address instead of baseUrl, for example a preview deployment. When your config compares stories, it replaces the address of the Storybook, Ladle or Histoire.'],
         ['--routes', 'paths, comma separated', 'Checks only these pages, with the settings your config has for them.'],
         ['--viewports', 'widths, comma separated', 'Checks only these widths.'],
         ['--browsers', 'chromium, firefox, webkit', 'Browsers to use.'],
@@ -935,7 +935,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         [
           'smartRender',
           'true',
-          'Skips pages your changes cannot affect. Turning it off also stops Frontguard from freezing animations.',
+          'Skips pages your changes cannot affect, when that can be proven. Turning it off also stops Frontguard from freezing animations.',
         ],
         ['workers', '4', 'Pages open at the same time, up to 16.'],
         ['pageTimeout', '30000', 'How long a page may take to load, in milliseconds.'],
