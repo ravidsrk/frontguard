@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The report and the lists of the docs have targets of 44 px on every touch screen, also on a wide tablet.
+- The report no longer says that a change is within the limit when it is over it and passes for another reason.
 - The guide of the Playwright plugin says that each operating system has its own baselines, and how to make the ones for CI.
 - Pull requests in a repository that is itself a fork are tested.
 - GitHub checks no longer stay in progress after one failed request. The result is sent again for 24 hours.

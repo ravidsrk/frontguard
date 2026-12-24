@@ -126,6 +126,12 @@ const JOURNEYS = {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, value);
     }
   },
+  'the lists of the docs are large enough for a finger on a wide tablet': async (browser, base, faults) => {
+    const page = await open(browser, 'desktop', faults, { hasTouch: true, isMobile: true });
+    await page.goto(`${base}/docs/quick-start`);
+    const heights = await page.locator('.fg-drawer li a:visible').evaluateAll((links) => links.map((link) => link.getBoundingClientRect().height));
+    assert.ok(heights.length > 20 && Math.min(...heights) >= 44, `${heights.length} links, lowest ${Math.min(...heights)}`);
+  },
   'the terminal shows whole lines on the smallest phone': async (browser, base, faults) => {
     const page = await open(browser, 'narrow', faults);
     for (const path of ['/', '/docs/quick-start']) {

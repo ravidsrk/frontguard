@@ -270,7 +270,7 @@ function renderOpening(result: RunResult, shots: readonly Shot[]): string {
   const changed = shots.find((shot) => shot.diff.status === 'changed');
   return `<section class="page" id="summary"><h2>There’s nothing to review</h2>
       <p>${summary.warnings > 0
-        ? `${plural(summary.warnings, 'shot')} changed a little, within your limit.`
+        ? `${plural(summary.warnings, 'shot')} changed, but not enough to fail.`
         : `${plural(summary.passed, 'shot')} compared and no visible change.`} ${outcome}</p>
       ${changed ? `<a class="btn" href="#${changed.id}">Look at the change${summary.warnings === 1 ? '' : 's'}</a>` : ''}</section>`;
 }

@@ -2366,7 +2366,7 @@ $ docker image inspect frontguard/render:0.3.0`,
     )}${code(
       'terminal',
       `$ export FRONTGUARD_API_URL=https://your-frontguard-api.example.com
-$ export FRONTGUARD_API_KEY=fg_live_your_token_here`,
+$ export FRONTGUARD_API_KEY=fg_your_key_here`,
     )}${h2('Endpoints')}${p(
       `These are the main ones. ${ic('/health')} and ${ic('/openapi.json')} are open; the rest need the key as a bearer token. The full description is in ${a('/openapi.json', 'openapi.json')}.`,
     )}${reference(
@@ -2376,7 +2376,7 @@ $ export FRONTGUARD_API_KEY=fg_live_your_token_here`,
         ['POST /v1/run', `Submits a run. It is processed later. Send an ${ic('Idempotency-Key')} header, and a retry does not start a second one.`],
         ['GET /v1/runs', 'Lists your recent runs.'],
         ['GET /v1/runs/{id}', 'Returns one run with the result of each page.'],
-        ['DELETE /v1/runs/{id}', 'Deletes a run and tries to delete its screenshots.'],
+        ['DELETE /v1/runs/{id}', 'Deletes a run and its screenshots. If a screenshot cannot be deleted, the run stays and the answer is 503. Send it again.'],
         ['GET /v1/reports/{id}', 'Returns the HTML report of a finished run.'],
         [
           'POST /v1/baselines/{runId}/approve',

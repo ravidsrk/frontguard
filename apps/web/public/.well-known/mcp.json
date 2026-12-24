@@ -36,7 +36,7 @@
       "name": "FRONTGUARD_API_KEY",
       "required": false,
       "description": "Frontguard API key (required for Cloud API mode when FRONTGUARD_LOCAL_REPORT is unset).",
-      "example": "fg_live_xxx"
+      "example": "fg_your_key_here"
     },
     {
       "name": "FRONTGUARD_MCP_WRITES",

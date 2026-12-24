@@ -92,7 +92,7 @@ export function HowItWorks() {
                   <span className="t-yellow" aria-hidden="true">
                     ⚠
                   </span>
-                  It changed a little, within your limit. The run still passes.
+                  It changed, but not enough to fail the run.
                 </li>
                 <li>
                   <span className="t-red" aria-hidden="true">

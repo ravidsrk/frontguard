@@ -61,11 +61,11 @@ export function verdictNote(result: RunResult): string {
   if (isJudged(result)) return 'This is a model’s opinion. It does not fail the run.';
   const { total, passed, warnings } = result.summary;
   if (result.baselineUpdate || passed + warnings === 0) return '';
-  if (passed === 0) return `${plural(warnings, 'shot')} changed within the limit.`;
+  if (passed === 0) return `${plural(warnings, 'shot')} changed, but not enough to fail.`;
   const matching = passed === total
     ? total === 1 ? 'The only shot matches its baseline' : `All ${total} shots match their baselines`
     : `${passed} of ${plural(total, 'shot')} ${passed === 1 ? 'matches its baseline' : 'match their baselines'}`;
-  return `${matching}${warnings > 0 ? `, ${warnings} changed within the limit` : ''}.`;
+  return `${matching}${warnings > 0 ? `, ${warnings} changed, but not enough to fail` : ''}.`;
 }
 
 /** One reason for every shot, such as an app that does not answer. A list of shots would only repeat it. */

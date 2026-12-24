@@ -508,3 +508,16 @@ Paths without a package are under packages/cli/src.
 | R-262 | docs/retention.md, privacy.tsx | Says that a failed image deletion does not stop the deletion of records | read against code | low | Fixed |
 | R-263 | .env.example, integrations | FRONTGUARD_TEAM_ID is still called needed only with several paid teams | read | low | Fixed |
 | R-264 | cli/init.ts | `init --ci` with an https localhost address waits for http and never starts | reviewer ran it | low | Open |
+| R-265 | cli/graph/resolver.ts | The smart filter ignores a changed file of an unknown type (.env, submodule, patch), so a page that broke is skipped | reviewer ran it with the real CLI | high | Open |
+| R-266 | cli/graph/shared-files.ts | The smart filter finds the entry file by a list of names and never reads index.html, so pages are skipped | reviewer ran it with the real CLI | high | Open |
+| R-267 | cli/graph/route-files.ts | With localized addresses a route is tied to the wrong page file and skipped | reviewer ran it with real Next | medium | Open |
+| R-268 | cli/discovery/filesystem.ts | A Next project with both app/ and pages/ gets only the app/ pages, without a word | reviewer ran it | medium | Open |
+| R-269 | cli/discovery/filesystem.ts | React Router 7 gets routes from file names, not from app/routes.ts | reviewer ran it | low | Open |
+| R-270 | cli/render/page-scripts.ts | A lazy frame that keeps a request open makes each shot wait the full 10 s | reviewer measured it | low | Open |
+| R-271 | cli/graph | Imports with a dot in the name or TypeScript written as ./A.js do not resolve, so every page is always checked and the message blames something else | reviewer ran it | low | Open |
+| R-272 | report.css, apps/web/styles.css | On a touch screen wider than 900 px, targets are below 44 px (report, docs sidebar) | reviewer measured it | low | Fixed |
+| R-273 | cloud-api/dashboard | After a refused form the message can be below the edge of the window | reviewer measured it | low | Open |
+| R-274 | cloud-api/dashboard/render.ts | On a very small phone "Copied" appears below the window after copying a new key | reviewer measured it | low | Open |
+| R-275 | docs-content.ts | The Cloud API page describes the old way of deleting a run, and an example key of another form | reviewer read it | low | Fixed |
+| R-276 | cli/report | The header of an empty report on a phone collapsed to 28 px | reviewer measured it | cosmetic | Fixed |
+| R-277 | cli/report | A printed report still shows the Copy fix button | reviewer saw it | cosmetic | Fixed |

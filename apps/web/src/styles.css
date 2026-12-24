@@ -632,7 +632,6 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
 .fg-docs-results li li a { padding-left: var(--s5); color: var(--mute); }
 
 @media (min-width: 961px) {
-  .fg-drawer li a { min-height: 32px; }
   .fg-docs-nav { display: block; position: sticky; inset: var(--nav) auto auto; width: auto; height: auto; max-height: calc(100dvh - var(--nav)); margin-left: calc(-1 * var(--s2)); padding: var(--s6) var(--s2) var(--s7); background: none; scrollbar-width: thin; }
   .fg-docs-nav .fg-drawer-head { display: none; }
 }
@@ -640,8 +639,11 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
   .fg-docs-toc { display: block; position: sticky; inset: var(--nav) auto auto; width: auto; height: auto; max-height: calc(100dvh - var(--nav)); padding: var(--s7) 0; background: none; }
   .fg-docs-toc .fg-drawer-head { margin-bottom: var(--s2); }
   .fg-docs-toc button { display: none; }
-  .fg-docs-toc li a { min-height: 28px; font-size: var(--t-xs); }
+  .fg-docs-toc li a { font-size: var(--t-xs); }
 }
+/* A mouse can do with less than a finger. */
+@media (min-width: 961px) and (pointer: fine) { .fg-drawer li a { min-height: 32px; } }
+@media (min-width: 1200px) and (pointer: fine) { .fg-docs-toc li a { min-height: 28px; } }
 
 /* An article is one sheet of paper. */
 .fg-doc { min-width: 0; margin-block: var(--s6) var(--s8); padding: var(--s6) var(--s7) var(--s7); background: var(--sheet); }

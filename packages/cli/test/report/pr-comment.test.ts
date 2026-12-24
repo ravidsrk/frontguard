@@ -89,7 +89,7 @@ describe('the result', () => {
 
   it('does not count matches where there are none', () => {
     const slight = shot('/', { status: 'changed', diffPercentage: 0.5 });
-    expect(renderComment(run([slight, slight]))).toContain('\n\n2 shots changed within the limit.\n\n');
+    expect(renderComment(run([slight, slight]))).toContain('\n\n2 shots changed, but not enough to fail.\n\n');
   });
 
   it('says when a budget failed the run and shows which one', () => {
@@ -165,7 +165,7 @@ describe('what changed', () => {
       '| `/minor` | ⚠_0.50% |  |',
     ].map(nbsp));
     expect(comment).toContain('<summary>1 page matches</summary>\n\n`/ok`');
-    expect(comment).toContain('2 of 6 shots match their baselines, 1 changed within the limit.');
+    expect(comment).toContain('2 of 6 shots match their baselines, 1 changed, but not enough to fail.');
   });
 
   it('gives each browser and mode its own row, so none hides another', () => {

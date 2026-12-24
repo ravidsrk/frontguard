@@ -289,7 +289,7 @@ describe('HTML report in a browser', () => {
     await context.close();
 
     await open([shot('/', 390, { status: 'changed', diffPercentage: 2 }), passed('/about')]);
-    expect(await page.locator('.page.is-active p').textContent()).toBe('1 shot changed a little, within your limit. The run passes.');
+    expect(await page.locator('.page.is-active p').textContent()).toBe('1 shot changed, but not enough to fail. The run passes.');
     await page.getByRole('link', { name: 'Look at the change' }).click();
     expect(await active()).toBe('/ at 390 px');
     await context.close();
@@ -392,11 +392,26 @@ describe('HTML report in a browser', () => {
     expect(new Set(backgrounds).size).toBe(2);
   });
 
+  it('is large enough for a finger on a wide tablet', async () => {
+    await open([shot('/a', 390), shot('/b', 390), passed('/c')], 1180, 820, {}, { hasTouch: true, isMobile: true });
+    const small = await page.locator('button:visible, a:visible, input:visible:not([type="range"]), label:visible').evaluateAll((all) =>
+      all.filter((el) => el.closest('label') === null || el.tagName === 'LABEL')
+        .filter((el) => el.getBoundingClientRect().height < 44)
+        .map((el) => `${el.className} ${el.textContent!.trim().slice(0, 30)} ${el.getBoundingClientRect().height}`));
+    expect(small).toEqual([]);
+  });
+
+  it('keeps the height of the header on a phone when there is nothing to open in it', async () => {
+    await open([], 390, 844);
+    expect((await page.locator('.rail-top').boundingBox())!.height).toBeGreaterThanOrEqual(52);
+  });
+
   it('prints every shot that needs a look, without the controls', async () => {
-    await open([shot('/a', 390), shot('/b', 390), passed('/c')]);
+    const suggestedFix = { fixType: 'css', category: 'other', patch: '.a { color: red; }', confidence: 0.8, explanation: 'Put the color back.' } as DiffResult['suggestedFix'];
+    await open([shot('/a', 390, { suggestedFix }), shot('/b', 390), passed('/c')]);
     await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
     expect(await page.locator('.shot:visible').count()).toBe(2);
-    expect(await page.locator('.toolbar:visible, .dock:visible, .rail-list:visible').count()).toBe(0);
+    expect(await page.locator('.toolbar:visible, .dock:visible, .rail-list:visible, button:visible').count()).toBe(0);
   });
 
   it('prints the pictures of a shot with open details, and marks the change on every shot', async () => {
