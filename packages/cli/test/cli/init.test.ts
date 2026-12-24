@@ -63,6 +63,14 @@ describe('init .gitignore entries (install-2)', () => {
     expect(content).toContain('.env.*');
   });
 
+  it('leaves .env.example in git', () => {
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    for (const name of ['.env', '.env.local', '.env.example']) writeFileSync(join(dir, name), '');
+    runInit({ cwd: dir, format: 'json', yes: true });
+    const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: dir, encoding: 'utf8' });
+    expect(untracked.split('\n').filter((name) => name.startsWith('.env'))).toEqual(['.env.example']);
+  });
+
   it('preserves an existing .gitignore while adding node_modules/', () => {
     const gitignorePath = join(dir, '.gitignore');
     // Pre-existing content that already ignores dist/ but NOT node_modules.

@@ -428,6 +428,8 @@ export function runInit(opts: InitOptions = {}): InitResult {
   }
   const existingLines = new Set(gitignoreContent.split('\n').map((line) => line.trim()));
   const newEntries = entriesToAdd.filter((entry) => !existingLines.has(entry));
+  // The example holds no secrets and belongs in git.
+  if (newEntries.includes('.env.*')) newEntries.splice(newEntries.indexOf('.env.*') + 1, 0, '!.env.example');
   if (newEntries.length > 0) {
     const addition =
       (gitignoreContent.endsWith('\n') || gitignoreContent === '' ? '' : '\n') +
