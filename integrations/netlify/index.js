@@ -165,7 +165,7 @@ export const onSuccess = async ({ inputs = {}, utils, constants }) => {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     log(`Run error: ${message}`);
-    await conclude('error', `Frontguard run failed: ${message}`);
+    await conclude('error', `No visual check result. Fix this, then retry the deploy: ${message}`);
     return;
   }
 

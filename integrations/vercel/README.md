@@ -90,6 +90,9 @@ Why we can accept arbitrary custom-domain preview URLs:
 - **Fresh.** An event may be 24 hours old when KV is bound, so that deliveries Vercel
   repeats still count, and 5 minutes old without KV.
 
+This Worker sets no status on Vercel or GitHub, so a Cloud API that refuses a run or cannot be reached never
+looks like a check that passed. The reason is in the log, and Vercel repeats the event when that can help.
+
 Revoking an installation deletes the KV record, which immediately causes
 subsequent custom-domain webhooks to be rejected with HTTP 400.
 

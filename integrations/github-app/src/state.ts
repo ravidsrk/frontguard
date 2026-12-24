@@ -98,6 +98,9 @@ export interface PendingRun extends RunRequest {
 export interface EndingCheck extends RunRequest {
   checkRunId: number;
   reason: string;
+  /** `neutral` when it is missing. */
+  conclusion?: 'neutral' | 'action_required';
+  detailsUrl?: string;
   /** Milliseconds since the epoch. */
   since: number;
 }

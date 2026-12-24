@@ -2,16 +2,17 @@
  * From a pull request to a cloud run, and the Check Run that follows it.
  *
  * A Check Run is `queued` while the preview is not deployed, `in_progress`
- * while the cloud works, and always ends: without a run it is completed as
- * `neutral` with the reason, so that a required check cannot block a pull
- * request for ever. A completed check is never opened again, and only the
+ * while the cloud works, and always ends. Without a run it is completed with
+ * the reason: as `action_required`, which blocks a required check, when somebody
+ * has to do something first, and as `neutral` when no API key is set up yet or
+ * there is no preview to test. A completed check is never opened again, and only the
  * newest check of a commit waits: it replaces the ones before it.
  *
  * @module run
  */
 
 import { withoutSecretParams } from '@frontguard/cloud-api/redact';
-import { readRefusal, refusalForUsers, teamToSet } from '@frontguard/cloud-api/refusal';
+import { readRefusal, refusalForUsers, teamToSet, type Refusal } from '@frontguard/cloud-api/refusal';
 import { installationToken, resolveInstallationCredential, type Credential, type GitHubAppEnv } from './env.js';
 import { createCheckRun, getCheckRun, getOpenPullRequests, getRepoConfig, updateCheckRun, type RepoConfig } from './github-api.js';
 import {
@@ -37,6 +38,7 @@ import {
   rememberPending,
   rememberTested,
   takePending,
+  type EndingCheck,
   type PendingRun,
   type RunRequest,
 } from './state.js';
@@ -45,6 +47,9 @@ import { buildCheckRunPayload, type CheckRunInput } from './webhook.js';
 const CLOUD_API_TIMEOUT_MS = 15_000;
 const PREVIEW_WAIT_MINUTES = 30;
 const END_RETRY_HOURS = 24;
+/** A cloud that did not answer is asked again after these pauses, unless that took too long: GitHub and Cloudflare do not wait. */
+const CLOUD_RETRY_AFTER_MS = [500, 2_000];
+const CLOUD_RETRY_WITHIN_MS = 8_000;
 const NO_PREVIEW =
   'No preview URL available yet — waiting for a Vercel/Netlify/Cloudflare ' +
   'deployment_status or configure FRONTGUARD_PREVIEW_URL_TEMPLATE.';
@@ -64,6 +69,10 @@ interface TriggerCloudRunFailure {
   ok: false;
   status: 400 | 502;
   error: string;
+  /** The reason and what to do about it, for the check. */
+  advice: string;
+  /** The Cloud API answered, so its dashboard can be opened. */
+  answered?: boolean;
   /** Another worker has started a run for the same check, with another preview. */
   elsewhere?: boolean;
 }
@@ -93,6 +102,39 @@ export function otherPreviewsNote(tested: ObservedPreview, seen: ObservedPreview
   );
 }
 
+/** A reason as a sentence. */
+const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+/** What to do about an answer other than a run. */
+function adviceFor(status: number, refusal: Refusal): string {
+  const reason = sentence(refusalForUsers(refusal) || `The Frontguard Cloud API returned HTTP ${status}`);
+  if (refusal.teamIds.length > 0) return `${reason} Then re-run this check.`;
+  if (status === 401) return `${reason} The Frontguard Cloud API does not accept the API key of this installation. Ask whoever set up Frontguard here to replace it, then re-run this check.`;
+  if (status === 402) return `${reason} Ask whoever set up Frontguard here to raise the limit, or wait until it starts again, then re-run this check.`;
+  if (status === 429) return `${reason} Re-run this check in a few minutes.`;
+  return `${reason} Correct that in the Frontguard configuration of this repository, or ask whoever set up Frontguard here, then re-run this check.`;
+}
+
+const noAnswer = (why: string): string => `The Frontguard Cloud API did not answer (${why}). Re-run this check in a few minutes.`;
+
+/** Whether the same request can get another answer a moment later. */
+const isPassing = (status: number): boolean => status >= 500 || status === 408;
+
+/** Asks for a run, again when the cloud does not answer. Only with a key, so that there is one run. */
+async function sendRun(url: string, init: RequestInit & { headers: Record<string, string> }): Promise<Response> {
+  const since = Date.now();
+  const send = () => fetch(url, { ...init, signal: AbortSignal.timeout(CLOUD_API_TIMEOUT_MS) });
+  for (const pause of init.headers['Idempotency-Key'] ? CLOUD_RETRY_AFTER_MS : []) {
+    const res = await send().catch((err: unknown) => {
+      if (Date.now() - since > CLOUD_RETRY_WITHIN_MS) throw err;
+      return undefined;
+    });
+    if (res && (!isPassing(res.status) || Date.now() - since > CLOUD_RETRY_WITHIN_MS)) return res;
+    await new Promise((resolve) => setTimeout(resolve, pause));
+  }
+  return send();
+}
+
 async function triggerCloudRun(
   env: GitHubAppEnv,
   credential: Credential,
@@ -106,11 +148,8 @@ async function triggerCloudRun(
   try {
     await assertSafePreviewUrl(params.preview.url);
   } catch (err) {
-    return {
-      ok: false,
-      status: 400,
-      error: err instanceof Error ? err.message : 'Preview URL failed SSRF validation',
-    };
+    const error = err instanceof Error ? err.message : 'Preview URL failed SSRF validation';
+    return { ok: false, status: 400, error, advice: `The preview cannot be tested: ${sentence(error)} Correct its address, then re-run this check.` };
   }
 
   const baseUrl = env.FRONTGUARD_API_URL!.replace(/\/+$/, '');
@@ -151,7 +190,12 @@ async function triggerCloudRun(
   try {
     // Before the run exists: without this its result would be refused, and the check would never end.
     await bind();
-    const res = await fetch(`${baseUrl}/v1/run${team}`, {
+  } catch (err) {
+    return { ok: false, status: 502, error: errorText(err), advice: couldNotStart(err) };
+  }
+
+  try {
+    const res = await sendRun(`${baseUrl}/v1/run${team}`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -168,21 +212,23 @@ async function triggerCloudRun(
         installationId: params.installationId,
         checkRunId: params.checkRunId,
       }),
-      signal: AbortSignal.timeout(CLOUD_API_TIMEOUT_MS),
     });
 
     if (!res.ok) {
       const refusal = await readRefusal(res);
       if (res.status === 409 && refusal.reason.includes('Idempotency-Key')) {
-        return { ok: false, status: 502, error: 'Another preview of this commit is tested already', elsewhere: true };
+        return { ok: false, status: 502, error: 'Another preview of this commit is tested already', advice: '', elsewhere: true };
       }
       const todo = teamToSet(refusal);
       if (todo) console.error(`[github-app] The Cloud API refused a run: ${refusal.reason} ${todo}`);
-      return { ok: false, status: 502, error: refusalForUsers(refusal) || `Cloud API returned HTTP ${res.status}` };
+      const error = refusalForUsers(refusal) || `Cloud API returned HTTP ${res.status}`;
+      if (isPassing(res.status)) return { ok: false, status: 502, error, advice: noAnswer(`HTTP ${res.status}`) };
+      return { ok: false, status: 502, error, advice: adviceFor(res.status, refusal), answered: true };
     }
     const data = (await res.json().catch(() => ({}))) as { id?: string };
     if (typeof data.id !== 'string' || !data.id) {
-      return { ok: false, status: 502, error: `Cloud API returned HTTP ${res.status}` };
+      const error = `Cloud API returned HTTP ${res.status}`;
+      return { ok: false, status: 502, error, advice: noAnswer(`HTTP ${res.status} without a run`) };
     }
 
     await bind(data.id).catch((err: unknown) => {
@@ -195,6 +241,7 @@ async function triggerCloudRun(
       ok: false,
       status: 502,
       error: errorText(err),
+      advice: noAnswer(errorText(err)),
     };
   }
 }
@@ -204,6 +251,8 @@ const isUnnamed = (env: GitHubAppEnv, { preview, config }: { preview: InferredPr
   preview.source !== 'template' && !previewMatch(env, config);
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+const couldNotStart = (err: unknown): string => `Frontguard could not start the run (${errorText(err)}). Re-run this check to try again.`;
 
 type CheckTarget = RunRequest & { checkRunId?: number };
 
@@ -221,20 +270,27 @@ async function updateCheck(env: GitHubAppEnv, target: CheckTarget, input: Omit<C
   }
 }
 
-const tellNoRun = (env: GitHubAppEnv, target: CheckTarget, reason: string): Promise<boolean> =>
+/** How a check ends that gets no run. */
+type Ending = Pick<EndingCheck, 'reason' | 'conclusion' | 'detailsUrl'>;
+
+const tellNoRun = (env: GitHubAppEnv, target: CheckTarget, { reason, conclusion = 'neutral', detailsUrl }: Ending): Promise<boolean> =>
   updateCheck(env, target, {
     status: 'completed',
-    conclusion: 'neutral',
+    conclusion,
     title: 'Visual check did not run',
     summary: reason,
+    detailsUrl,
   });
 
+/** An ending that blocks a required check until somebody has done what the reason says. */
+const mustAct = (reason: string, detailsUrl?: string): Ending => ({ reason, conclusion: 'action_required', detailsUrl });
+
 /** Completes a check that gets no run. When GitHub does not take that, the schedule tries again. */
-async function endWithoutRun(env: GitHubAppEnv, target: CheckTarget, reason: string): Promise<void> {
-  if ((await tellNoRun(env, target, reason)) || target.checkRunId == null) return;
+async function endWithoutRun(env: GitHubAppEnv, target: CheckTarget, ending: Ending): Promise<void> {
+  if ((await tellNoRun(env, target, ending)) || target.checkRunId == null) return;
   const { owner, repo, prNumber, commitSha, branch, baseRef, installationId, checkRunId } = target;
   const request = { owner, repo, prNumber, commitSha, branch, baseRef, installationId };
-  await rememberEnding(env, { ...request, checkRunId, reason, since: Date.now() }).catch((err: unknown) => {
+  await rememberEnding(env, { ...request, ...ending, checkRunId, since: Date.now() }).catch((err: unknown) => {
     console.error(`[github-app] Check Run ${checkRunId} stays open: ${errorText(err)}`);
   });
 }
@@ -257,7 +313,7 @@ async function endPending(env: GitHubAppEnv, waiting: PendingRun[], reason: stri
     try {
       if (!(await takePending(env, pending))) continue;
       if (pending.checkRunId != null && (await recallCheckRunBinding(pending.checkRunId, env))?.runId) continue;
-      if ((await checkStatus(env, pending)) !== 'completed') await endWithoutRun(env, pending, reason);
+      if ((await checkStatus(env, pending)) !== 'completed') await endWithoutRun(env, pending, { reason });
     } catch (err) {
       console.error(`[github-app] Check Run ${pending.checkRunId} is left for the schedule`, err);
     }
@@ -313,15 +369,15 @@ async function launch(
     : null;
   if (!credential) {
     const reason = env.FRONTGUARD_API_URL
-      ? 'No tenant API credential configured for this GitHub App installation'
-      : 'Frontguard API not configured';
-    await endWithoutRun(env, target, reason);
+      ? 'Nothing was tested, because no Frontguard API key is set for this installation of the GitHub App. Add one as its README describes, then re-run this check.'
+      : 'Nothing was tested, because the GitHub App does not know its Cloud API. Set FRONTGUARD_API_URL, then re-run this check.';
+    await endWithoutRun(env, target, { reason });
     return { status: 200, body: { triggered: false, reason, checkRunId } };
   }
   const result = await triggerCloudRun(env, credential, { ...target, preview });
   if (!result.ok && result.elsewhere) return { status: 200, body: { triggered: false, reason: result.error, checkRunId } };
   if (!result.ok) {
-    await endWithoutRun(env, target, result.error);
+    await endWithoutRun(env, target, mustAct(result.advice, result.answered ? `${env.FRONTGUARD_API_URL!.replace(/\/+$/, '')}/dashboard` : undefined));
     return { status: result.status, body: { triggered: false, checkRunId, error: result.error } };
   }
   if (checkRunId != null && target.installationId != null && isUnnamed(env, { preview, config: target.config })) {
@@ -344,6 +400,7 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
   let config: CloudRunConfig = { settings: {} };
   let configPath: string | null = null;
   let problem: string | undefined;
+  let fix = 'Correct it, then re-run this check.';
   if (canCheck) {
     let file: RepoConfig | null = null;
     try {
@@ -359,6 +416,7 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
       config = file ? readRepoConfig(file) : config;
     } catch (err) {
       problem = errorText(err);
+      fix = 'Correct it on the base branch, then re-run this check.';
     }
   }
 
@@ -406,7 +464,7 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
   const replaceOlder = () => (canCheck && checkRunId == null ? undefined : endPending(env, older, REPLACED));
 
   if (problem) {
-    await endWithoutRun(env, { ...request, checkRunId }, problem);
+    await endWithoutRun(env, { ...request, checkRunId }, mustAct(`${sentence(problem)} ${fix}`));
     await replaceOlder();
     return { status: 200, body: { triggered: false, reason: problem, checkRunId, config: configPath } };
   }
@@ -427,8 +485,8 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
   } catch (err) {
     // Nothing remembers this pull request, and GitHub does not send the webhook again.
     console.error(`[github-app] ${owner}/${repo}@${commitSha} was not tested`, err);
-    const reason = `Frontguard could not start the run (${errorText(err)}). Re-run this check to try again.`;
-    await endWithoutRun(env, target, reason);
+    const reason = couldNotStart(err);
+    await endWithoutRun(env, target, mustAct(reason));
     return { status: 502, body: { triggered: false, checkRunId, error: reason } };
   }
 }
@@ -509,7 +567,7 @@ export async function sweepPending(env: GitHubAppEnv, now = Date.now()): Promise
   for (const ending of await listEndings(env)) {
     try {
       const tooLate = now - ending.since >= END_RETRY_HOURS * 60 * 60_000;
-      if (tooLate || (await checkStatus(env, ending)) === 'completed' || (await tellNoRun(env, ending, ending.reason))) await forgetEnding(env, ending.checkRunId);
+      if (tooLate || (await checkStatus(env, ending)) === 'completed' || (await tellNoRun(env, ending, ending))) await forgetEnding(env, ending.checkRunId);
     } catch (err) {
       console.error(`[github-app] Check Run ${ending.checkRunId} is left for the next time`, err);
     }

@@ -27,6 +27,7 @@ interface Check {
   status: string;
   conclusion?: string;
   output?: { title: string; summary: string };
+  details_url?: string;
 }
 let checks: Check[];
 let runs: Array<{ url: string; body: Record<string, unknown>; key: string | null }>;
@@ -140,8 +141,8 @@ function memoryKv(): KVNamespace {
 
 describe('a check always ends', () => {
   it.each([
-    ['no API key for the installation', { FRONTGUARD_INSTALLATION_KEYS: undefined }, /credential/],
-    ['no API configured', { FRONTGUARD_API_URL: undefined }, /not configured/],
+    ['no API key for the installation', { FRONTGUARD_INSTALLATION_KEYS: undefined }, /no Frontguard API key.*Add one.*re-run/s],
+    ['no API configured', { FRONTGUARD_API_URL: undefined }, /FRONTGUARD_API_URL.*re-run/s],
   ])('neutral with the reason: %s', async (_name, change, reason) => {
     const { body } = await send('pull_request', pullRequest, { ...withTemplate, ...change });
     expect(body.triggered).toBe(false);
@@ -149,18 +150,57 @@ describe('a check always ends', () => {
     expect(checks[0]!.output!.summary).toMatch(reason);
   });
 
-  it('neutral when the cloud refuses the run, or cannot be reached', async () => {
+  it('blocks and says what to do when the cloud refuses the run, or cannot be reached', async () => {
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((work: () => void) => queueMicrotask(work)) as never);
     answerRun = () => json({ error: 'Monthly run limit reached' }, 402);
     expect((await send('pull_request', pullRequest, withTemplate)).status).toBe(502);
-    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'neutral', output: { summary: 'Monthly run limit reached' } });
+    expect(checks[0]).toMatchObject({
+      status: 'completed', conclusion: 'action_required', details_url: 'https://api.frontguard.dev/dashboard',
+      output: { title: 'Visual check did not run', summary: 'Monthly run limit reached. Ask whoever set up Frontguard here to raise the limit, or wait until it starts again, then re-run this check.' },
+    });
+    expect(runs).toHaveLength(1); // the same answer would come again
     answerRun = () => json({ error: 'Limit reached. To use the Pro plan of Acme, add ?teamId=t1.', reason: 'Limit reached.', teams: [{ id: 't1', name: 'Acme', plan: 'pro' }] }, 402);
     await send('pull_request', pullRequest, withTemplate);
-    expect(checks[1]!.output!.summary).toBe('Limit reached. Ask whoever set up Frontguard here to set the Frontguard team that pays.');
-    answerRun = () => {
-      throw new Error('timed out');
-    };
-    await send('pull_request', pullRequest, withTemplate);
-    expect(checks[2]).toMatchObject({ status: 'completed', conclusion: 'neutral', output: { summary: 'timed out' } });
+    expect(checks[1]!.output!.summary).toBe('Limit reached. Ask whoever set up Frontguard here to set the Frontguard team that pays. Then re-run this check.');
+    const others: [() => Response, RegExp][] = [
+      [() => json({ error: 'Invalid API key' }, 401), /^Invalid API key\. .*API key of this installation.*re-run/],
+      [() => json({ error: 'routes: too many' }, 400), /^routes: too many\. Correct.*re-run/],
+      [() => json({}, 503), /did not answer.*503.*Re-run this check in a few minutes/],
+      [() => { throw new Error('connection refused'); }, /did not answer.*connection refused.*Re-run this check in a few minutes/],
+    ];
+    for (const [answer, text] of others) {
+      answerRun = answer;
+      await send('pull_request', pullRequest, withTemplate);
+      expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion: 'action_required' });
+      expect(checks.at(-1)!.output!.summary).toMatch(text);
+    }
+    vi.restoreAllMocks();
+  });
+
+  it('asks a cloud that did not answer again, with the same key, before it gives up', async () => {
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((work: () => void) => queueMicrotask(work)) as never);
+    answerRun = () => (runs.length < 3 ? json({}, 502) : json({ id: 'run_1' }, 202));
+    expect((await send('pull_request', pullRequest, withTemplate)).body.triggered).toBe(true);
+    expect(runs).toHaveLength(3);
+    expect(new Set(runs.map((run) => run.key)).size).toBe(1);
+    expect(checks).toMatchObject([{ status: 'in_progress' }]);
+    vi.restoreAllMocks();
+  });
+
+  it('tests again after such a check, and a result that comes late replaces it', async () => {
+    const bindings = { ...withTemplate, KV: memoryKv() };
+    answerRun = () => json({ error: 'Invalid API key' }, 401);
+    await send('pull_request', pullRequest, bindings);
+    answerRun = () => json({ id: 'run_2' }, 202);
+    const check_run = { head_sha: SHA, pull_requests: [{ number: 7, head: { ref: 'feature' }, base: { ref: 'main' } }] };
+    await send('check_run', { action: 'rerequested', check_run, repository, installation: { id: 123 } }, bindings);
+    expect(checks).toMatchObject([{ conclusion: 'action_required' }, { status: 'in_progress' }]);
+    const late = await createGitHubApp().request('/runs/1/complete', {
+      method: 'POST', headers: { authorization: 'Bearer cb' },
+      body: JSON.stringify({ owner: 'acme', repo: 'web', commitSha: SHA, installationId: 123, runId: 'run_1', conclusion: 'success' }),
+    }, bindings);
+    expect(late.status).toBe(200);
+    expect(checks[0]).toMatchObject({ conclusion: 'success' });
   });
 
   it('is queued while the preview is awaited, and in progress once the run starts', async () => {
@@ -300,7 +340,7 @@ describe('two projects that each deploy a preview of the commit', () => {
   it('ends the check when the setting is not text', async () => {
     files['.github/frontguard.yml'] = 'previewMatch: [web]';
     await send('pull_request', pullRequest);
-    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'neutral' });
+    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'action_required' });
     expect(summary()).toContain('`previewMatch`');
   });
 
@@ -348,7 +388,7 @@ describe('an address from the template', () => {
   ])('that is not valid ends the check at once: %s', async (template, ref, reason) => {
     const { body } = await send('pull_request', branch(ref), { ...env, FRONTGUARD_PREVIEW_URL_TEMPLATE: template });
     expect(body.triggered).toBe(false);
-    expect(checks).toMatchObject([{ status: 'completed', conclusion: 'neutral' }]);
+    expect(checks).toMatchObject([{ status: 'completed', conclusion: 'action_required' }]);
     expect(checks[0]!.output!.summary).toContain('FRONTGUARD_PREVIEW_URL_TEMPLATE');
     expect(checks[0]!.output!.summary).toMatch(reason);
   });
@@ -430,7 +470,7 @@ describe('when KV or GitHub fails for a moment', () => {
     [kv.method, kv.broken] = wait ? ['put', /^pending:/] : ['get', /^installation:/];
     const { status, body } = await send('pull_request', pullRequest, { ...(wait ? env : withTemplate), KV: kv.KV });
     expect([status, body.triggered]).toEqual([502, false]);
-    expect(checks).toMatchObject([{ status: 'completed', conclusion: 'neutral' }]);
+    expect(checks).toMatchObject([{ status: 'completed', conclusion: 'action_required' }]);
   });
 
   it('starts a run that waited even if its preview address cannot be kept', async () => {
@@ -455,7 +495,7 @@ describe('when KV or GitHub fails for a moment', () => {
     down = false;
     clearPreviewUrlCache();
     await sweepPending(bindings);
-    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'neutral', output: { summary: 'Monthly run limit reached' } });
+    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'action_required', output: { summary: expect.stringMatching(/^Monthly run limit reached\..*re-run/) } });
     checks[0]!.status = 'told once';
     await sweepPending(bindings);
     expect(checks[0]!.status).toBe('told once');
@@ -501,7 +541,7 @@ describe('when KV or GitHub fails for a moment', () => {
     [kv.method, kv.broken] = ['put', /^checkrun:/];
     expect((await send('pull_request', pullRequest, { ...withTemplate, KV: kv.KV })).status).toBe(502);
     expect(runs).toHaveLength(0);
-    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'neutral' });
+    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'action_required' });
   });
 
   it('takes a result that is sent twice, but not that of another run', async () => {
@@ -558,8 +598,8 @@ describe('repo configuration', () => {
       files['.github/frontguard.yml'] = text;
       const { body } = await send('pull_request', pullRequest, withTemplate);
       expect(body.triggered).toBe(false);
-      expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion: 'neutral' });
-      expect(checks.at(-1)!.output!.summary).toContain('.github/frontguard.yml');
+      expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion: 'action_required' });
+      expect(checks.at(-1)!.output!.summary).toMatch(/\.github\/frontguard\.yml.*base branch, then re-run this check\.$/s);
     }
     expect(runs).toHaveLength(0);
   });
@@ -604,6 +644,11 @@ it('never reports a run that compared nothing as clean', () => {
   for (const conclusion of ['neutral', 'failure'] as const) {
     expect(buildCheckRunPayload({ ...input, errors: 0, conclusion })).toMatchObject({ conclusion, output: { title: 'Nothing was compared, because the run failed' } });
   }
+});
+
+it('does not call a check clean that needs somebody to act', () => {
+  const payload = buildCheckRunPayload({ commitSha: SHA, status: 'completed', conclusion: 'action_required' });
+  expect(payload).toMatchObject({ conclusion: 'action_required', output: { title: 'Visual check did not run' } });
 });
 
 describe('re-running a check', () => {

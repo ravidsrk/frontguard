@@ -153,6 +153,7 @@ A run fails when **any** of the following holds:
 - a page has a regression (over the threshold)
 - a page could not be compared, for example because it did not load
 - the run itself failed or did not finish in time, so nothing was compared. Retry the deploy to run it again
+- the Cloud API cannot be reached, or refuses the run, for example because of its key or a used-up limit
 - it is a first run: nothing was compared until you save its screenshots as baselines
 
 A difference under the threshold does **not** fail the run, and neither does a new page beside

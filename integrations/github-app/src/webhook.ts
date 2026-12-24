@@ -289,7 +289,7 @@ export function buildCheckRunPayload(input: CheckRunInput): Record<string, unkno
       `- 🚫 Not compared: ${errors}\n` +
       `- ✅ Passed: ${Math.max(0, total - regressions - warnings - errors)}`;
     base.output = {
-      title: input.title ?? title,
+      title: input.title ?? (conclusion === 'action_required' ? 'Visual check did not run' : title),
       summary: [input.summary || summary, input.note].filter(Boolean).join('\n\n'),
     };
   } else {

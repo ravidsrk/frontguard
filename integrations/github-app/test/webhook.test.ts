@@ -285,7 +285,7 @@ describe('GitHub App handler', () => {
       });
       const json = await res.json();
       expect(json.triggered).toBe(false);
-      expect(json.reason).toMatch(/tenant API credential/i);
+      expect(json.reason).toMatch(/no Frontguard API key is set for this installation/);
       expect(runCalled).toBe(false);
     } finally {
       globalThis.fetch = orig;

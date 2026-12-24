@@ -166,6 +166,19 @@ describe('onSuccess — verdict', () => {
     expect((await deploy({ failBuild: true })).status?.body.state).toBe('error');
   });
 
+  it.each([
+    ['cannot be reached', () => Promise.reject(new Error('connect ECONNREFUSED')), 'connect ECONNREFUSED'],
+    ['refuses the key', async () => Response.json({ error: 'Invalid API key' }, { status: 401 }), 'Invalid API key'],
+    ['has no quota left', async () => Response.json({ error: 'Monthly run limit reached' }, { status: 402 }), 'Monthly run limit reached'],
+  ])('sets the status to error when the API %s', async (_what, answer, reason) => {
+    const answered = globalThis.fetch;
+    vi.stubGlobal('fetch', (/** @type {string} */ url, /** @type {any} */ init) => (url.includes('/v1/run') ? answer() : answered(url, init)));
+    const { failPlugin, status } = await deploy({ failBuild: true });
+    expect(github.filter((c) => c.url.includes('/statuses/')).map((c) => c.body.state)).toEqual(['error']);
+    expect(status?.body.description).toMatch(new RegExp(`^No visual check result\\. Fix this, then retry the deploy: .*${reason}`));
+    expect(failPlugin).toHaveBeenCalled();
+  });
+
   it('leads from a first run to its baselines, and says why another one failed', async () => {
     run = { id: 'run_1', status: 'failed', error: 'Run finished without a baseline comparison', results: [{ status: 'new' }] };
     const first = await deploy({ failBuild: true });
