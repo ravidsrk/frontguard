@@ -707,7 +707,7 @@ export class GitOrphanStorage implements BaselineStorage {
         join(tmpDir, 'manifest.json'),
         JSON.stringify(manifest, null, 2) + '\n',
       );
-      this.gitIn(tmpDir, 'add', 'manifest.json');
+      this.gitIn(tmpDir, 'add', '--force', 'manifest.json');
       this.gitIn(tmpDir, 'commit', '--quiet', '-m', 'Initialize frontguard baselines');
 
       this.git(
@@ -763,7 +763,7 @@ export class GitOrphanStorage implements BaselineStorage {
         JSON.stringify(manifest, null, 2) + '\n',
       );
 
-      this.gitIn(wt, 'add', 'manifest.json');
+      this.gitIn(wt, 'add', '--force', 'manifest.json');
       const tree = this.gitIn(wt, 'write-tree');
       const commit = this.gitIn(
         wt,
@@ -805,7 +805,7 @@ export class GitOrphanStorage implements BaselineStorage {
         JSON.stringify(manifest, null, 2) + '\n'
       );
 
-      this.git('add', 'manifest.json');
+      this.git('add', '--force', 'manifest.json');
       this.git(
         '-c',
         'user.name=Frontguard',
@@ -871,7 +871,8 @@ export class GitOrphanStorage implements BaselineStorage {
         writeFn(wt);
 
         // Stage and commit from the worktree. Callers decide when to push the branch.
-        this.gitIn(wt, 'add', '-A');
+        // An ignore file of the project or the person, such as `build/`, says nothing about baselines.
+        this.gitIn(wt, 'add', '-A', '--force');
 
         // Check if there are changes to commit
         if (this.gitCheckIn(wt, 'diff', '--cached', '--quiet')) {

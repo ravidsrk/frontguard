@@ -770,7 +770,7 @@ function removeStaleShots(
     }
     const next = manifestWithoutStaleShots(manifest, stale);
     writeFileSync(join(worktree, prefix, 'manifest.json'), `${JSON.stringify(next, null, 2)}\n`);
-    gitText(worktree, ['add', '-A']);
+    gitText(worktree, ['add', '-A', '--force']);
     let clean = true;
     try {
       gitText(worktree, ['diff', '--cached', '--quiet']);

@@ -206,6 +206,17 @@ describe('GitOrphanStorage maxBuffer (install-2)', () => {
     30_000,
   );
 
+  it('saves baselines whose names an ignore file of the project or the person covers', async () => {
+    const ignores = join(repoDir, 'my-ignores');
+    writeFileSync(ignores, 'build/\n*.png\nmanifest.json\n');
+    git('config', 'core.excludesFile', ignores);
+    const storage = new GitOrphanStorage(repoDir, { mode: 'update' });
+    await storage.init();
+    const shot = Buffer.from('approved');
+    await storage.writeBaseline('/build', 390, 'chromium', shot);
+    expect(await storage.readBaseline('/build', 390, 'chromium')).toEqual(shot);
+  }, 30_000);
+
   it('creates the orphan branch without disturbing a dirty working tree', async () => {
     const uncommitted = join(repoDir, 'frontguard.config.ts');
     writeFileSync(uncommitted, 'export default { baseUrl: "http://localhost:3000" };\n');
