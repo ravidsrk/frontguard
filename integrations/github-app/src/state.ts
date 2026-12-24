@@ -88,6 +88,8 @@ export interface RunRequest {
 export interface PendingRun extends RunRequest {
   checkRunId?: number;
   config: CloudRunConfig;
+  /** The settings that the pull request changes `config` to. They are only checked, never used. */
+  proposed?: CloudRunConfig['settings'];
   /** Milliseconds since the epoch. */
   since: number;
   /** Where KV has it, if it was read from there. */

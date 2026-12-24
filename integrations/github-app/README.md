@@ -22,8 +22,8 @@ When a PR opens or its head commit changes, the app:
 | --- | --- |
 | `success` | the pages were compared and none has a regression |
 | `failure` | a page has a regression or could not be compared, or the whole run failed (the sandbox did not start, the run was cut off) and there is a baseline for one of its pages |
-| `neutral` | nothing was compared and there is no baseline yet, such as on a first run. Also when no run was started, because no API key is set up or no preview was reported |
-| `action_required` | no run was started and somebody has to act: the limit of the plan is used up, the API key is refused or its stored entry is damaged, the configuration or the preview address is not valid, or the Cloud API did not answer three times |
+| `neutral` | nothing was compared and there is no baseline yet, such as on a first run. Also when no run was started, because no API key is set up, no preview was reported, or the pull request repairs the configuration |
+| `action_required` | no run was started and somebody has to act: the limit of the plan is used up, the API key is refused or its stored entry is damaged, the configuration or the preview address is not valid, the pull request would break the configuration, or the Cloud API did not answer three times |
 
 GitHub lets a required check pass when it is `success`, `skipped` or `neutral`, so `failure` and
 `action_required` block it. The text says what to do. When a whole run failed, the check says that nothing was compared and why. Choose **Re-run** to try again.
@@ -49,6 +49,11 @@ The app reads the first of these files from the base branch:
 and passes on `routes`, `viewports`, `browsers`, `threshold` and `projectId`. `previewMatch` stays
 with the app and [chooses the preview to test](#several-previews-of-one-commit). The check names
 other settings in the file, because cloud runs do not use them.
+
+A pull request is always tested with the settings of its base branch. When it changes the file, the app
+reads the new one too, but only to check it: the Cloud API says at `POST /v1/run/validate` whether it accepts the settings.
+A pull request that would break the file is blocked before the merge. One that repairs a broken file is not
+blocked by the broken one, is not tested, and counts after the merge.
 
 `frontguard.config.ts`, `.js` and `.mjs` are code. The app does not execute code
 from a repository, so the check then says that the file was not read and that the
@@ -137,7 +142,7 @@ Configured in [`manifest.yml`](./manifest.yml):
 | ---------------- | ------ | --------------------------------------------------------- |
 | `pull_requests`  | write  | Read PR metadata + post status; rare write on rebases.    |
 | `checks`         | write  | Create / update the visual-regression Check Run.          |
-| `contents`       | write  | Read `frontguard.config.*` (from `base.ref`); open the bootstrap PR. |
+| `contents`       | write  | Read the configuration (settings from `base.ref`, the file of the pull request only to check it); open the bootstrap PR. |
 | `workflows`      | write  | Plant `.github/workflows/frontguard.yml` in the bootstrap PR. |
 | `metadata`       | read   | Implicit on every GitHub App.                             |
 | `statuses`       | read   | Pick up Vercel preview URLs from `commit_status` events.  |

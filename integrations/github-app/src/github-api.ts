@@ -488,6 +488,31 @@ export async function getRepoConfig(
 }
 
 /**
+ * The configuration in a commit of a pull request, when the pull request changes it. Undefined when it does not:
+ * a branch can also have another file only because the base branch went on.
+ */
+export async function getChangedConfig(
+  token: string,
+  owner: string,
+  repo: string,
+  commits: { baseRef: string; head: string },
+  onBase: RepoConfig | null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ file: RepoConfig | null } | undefined> {
+  const isSame = (a: RepoConfig | null, b: RepoConfig | null) => a?.path === b?.path && a?.content === b?.content;
+  const file = await getRepoConfig(token, owner, repo, commits.head, fetchImpl);
+  if (isSame(file, onBase)) return undefined;
+  const range = `${encodeURIComponent(commits.baseRef)}...${encodeURIComponent(commits.head)}`;
+  const res = await fetchImpl(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/compare/${range}?per_page=1`,
+    { headers: ghHeaders(token), signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS) },
+  );
+  if (!res.ok) throw new Error(`Failed to compare ${owner}/${repo} ${commits.baseRef} with ${commits.head}: ${res.status}`);
+  const start = ((await res.json()) as { merge_base_commit?: { sha?: string } }).merge_base_commit?.sha;
+  return start && isSame(file, await getRepoConfig(token, owner, repo, start, fetchImpl)) ? undefined : { file };
+}
+
+/**
  * Default `frontguard.config.json` planted by the bootstrap PR. JSON, because
  * both the CLI and this app can read it.
  */

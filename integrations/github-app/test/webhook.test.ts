@@ -455,11 +455,12 @@ describe('GitHub App handler — per-repo config in run trigger', () => {
         test: (u) => u.includes('/contents/.github/frontguard.yml'),
         res: (u) => {
           contentUrls.push(u);
-          return new Response(JSON.stringify({ sha: 's', content: yml, encoding: 'base64' }), { status: 200 });
+          const content = u.endsWith('?ref=main') ? yml : Buffer.from('threshold: 0.9\n').toString('base64');
+          return new Response(JSON.stringify({ sha: 's', content, encoding: 'base64' }), { status: 200 });
         },
       },
       {
-        test: (u) => u.includes('/v1/run'),
+        test: (u) => u.endsWith('/v1/run'),
         res: (_u, i) => {
           runRequestBody = JSON.parse((i!.body as string) ?? '{}');
           runAuthHeader = (i!.headers as Record<string, string>)?.Authorization;
@@ -490,9 +491,8 @@ describe('GitHub App handler — per-repo config in run trigger', () => {
       expect(runRequestBody!.threshold).toBe(0.05);
       expect(runRequestBody).not.toHaveProperty('config');
       expect(runRequestBody!.checkRunId).toBe(777);
-      // Config MUST be read from base.ref (`main`), never head.ref (`feature`).
-      expect(contentUrls.length).toBe(1);
-      expect(contentUrls.every((u) => u.endsWith('?ref=main'))).toBe(true);
+      // Settings MUST come from base.ref (`main`). The file of the pull request is only checked.
+      expect(contentUrls.map((u) => u.split('?ref=')[1])).toEqual(['main', VALID_SHA]);
       // Preview URL was forwarded from the template, not the PR html_url.
       expect(runRequestBody!.url).toBe('https://pr-7.preview.example.com');
       // Server-side Check Run binding recorded in memory & KV.

@@ -34,7 +34,9 @@ let runs: Array<{ url: string; body: Record<string, unknown>; key: string | null
 let files: Record<string, string>;
 let repos: string[];
 let bootstrapped: string[];
-let answerRun: () => Response;
+let answerRun: (body: Record<string, unknown>) => Response;
+/** What the Cloud API says about settings that are only checked. */
+let answerValidate: (body: Record<string, unknown>) => Response;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -42,6 +44,7 @@ beforeEach(() => {
   clearPreviewUrlCache();
   [checks, runs, files, repos, bootstrapped] = [[], [], {}, [], []];
   answerRun = () => json({ id: `run_${runs.length}` }, 202);
+  answerValidate = () => json({ valid: true });
   vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = init?.method ?? 'GET';
@@ -51,8 +54,10 @@ beforeEach(() => {
     }
     if (url.pathname === '/v1/run') {
       runs.push({ url: String(input), body, key: new Headers(init?.headers).get('Idempotency-Key') });
-      return answerRun();
+      return answerRun(body);
     }
+    if (url.pathname === '/v1/run/validate') return answerValidate(body);
+    if (url.pathname.includes('/compare/')) return json({ merge_base_commit: { sha: 'start' } });
     if (url.pathname.endsWith('/access_tokens')) return json({ token: 't' }, 201);
     if (url.pathname.endsWith('/check-runs')) return json({ id: checks.push(body) }, 201);
     const check = /\/check-runs\/(\d+)$/.exec(url.pathname);
@@ -69,7 +74,9 @@ beforeEach(() => {
     }
     const contents = /\/contents\/(.+)$/.exec(url.pathname);
     if (contents && method === 'GET') {
-      const file = files[contents[1]!];
+      const at = (ref: string) => files[`${ref}:${contents[1]}`];
+      // Without a file of its own, a commit has that of the base branch, and `null` stands for no file.
+      const file = (at(url.searchParams.get('ref')!) ?? files[contents[1]!]) || undefined;
       return file === undefined ? json({}, 404) : json({ sha: 'x', encoding: 'base64', content: Buffer.from(file).toString('base64') });
     }
     if (url.pathname.endsWith('/pulls')) {
@@ -620,6 +627,87 @@ describe('repo configuration', () => {
       expect(checks.at(-1)!.output!.summary).toMatch(/\.github\/frontguard\.yml.*base branch, then re-run this check\.$/s);
     }
     expect(runs).toHaveLength(0);
+  });
+
+  describe('that a pull request changes', () => {
+    const FILE = '.github/frontguard.yml';
+    const both = { ...withTemplate, KV: undefined };
+    const base = (text: string) => void ([files[FILE], files[`start:${FILE}`]] = [text, text]);
+    const inPullRequest = (text: string) => void (files[`${SHA}:${FILE}`] = text);
+    /** Refuses a threshold over 1, and projects it does not know, as the Cloud API does. */
+    const strict = () => {
+      const why = ({ threshold, projectId }: Record<string, unknown>): [number, string] | undefined =>
+        Number(threshold) > 1 ? [400, 'Invalid request: threshold'] : projectId === 'gone' ? [404, 'There is no project with the id "gone"'] : undefined;
+      answerRun = (body) => (why(body) ? json({ error: why(body)![1] }, why(body)![0]) : json({ id: 'run_1' }, 202));
+      answerValidate = (body) => json(why(body) ? { valid: false, status: why(body)![0], error: why(body)![1] } : { valid: true });
+    };
+
+    it.each([
+      ['no YAML', 'routes: ['],
+      ['a threshold that the API refuses', 'threshold: 5'],
+      ['a project that does not exist', 'projectId: gone'],
+    ])('does not block the repair of %s, and blocks every other pull request', async (_what, broken) => {
+      strict();
+      base(broken);
+      await send('pull_request', pullRequest, both);
+      expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion: 'action_required' });
+      inPullRequest('threshold: 0.05');
+      await send('pull_request', pullRequest, both);
+      expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion: 'neutral' });
+      expect(checks.at(-1)!.output!.summary).toMatch(/^This pull request repairs .* counts after the merge\.$/s);
+      // Its own settings are never used.
+      expect(runs.map((run) => run.body.threshold)).not.toContain(0.05);
+      inPullRequest(`${broken}\n# still`);
+      await send('pull_request', pullRequest, both);
+      expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion: 'action_required' });
+    });
+
+    it.each([
+      ['no YAML', 'routes: [', 'could not be parsed'],
+      ['a threshold that the API refuses', 'threshold: 5', 'threshold'],
+      ['a project that does not exist', 'projectId: gone', '"gone"'],
+    ])('says before the merge that it breaks the file with %s', async (_what, broken, why) => {
+      strict();
+      for (const before of ['threshold: 0.05', '']) {
+        base(before);
+        inPullRequest(broken);
+        await send('pull_request', pullRequest, both);
+        expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion: 'action_required' });
+        expect(checks.at(-1)!.output!.summary).toMatch(/^This pull request changes .* Correct it in this pull request\.$/s);
+        expect(checks.at(-1)!.output!.summary).toContain(why);
+      }
+      expect(runs).toEqual([]);
+    });
+
+    it('checks it also when the preview comes later', async () => {
+      strict();
+      base('threshold: 0.05');
+      inPullRequest('threshold: 5');
+      const KV = memoryKv();
+      await send('pull_request', pullRequest, { ...env, KV });
+      expect(checks[0]!.status).toBe('queued');
+      await send('deployment_status', deployed, { ...env, KV });
+      expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'action_required' });
+    });
+
+    it('does not call a branch a repair that is only older than the broken file', async () => {
+      base('routes: [');
+      inPullRequest('threshold: 0.05');
+      files[`start:${FILE}`] = 'threshold: 0.05';
+      await send('pull_request', pullRequest, both);
+      expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'action_required' });
+      expect(checks[0]!.output!.summary).toContain('on the base branch');
+    });
+
+    it('tests with the settings of the base branch while both are valid, or when nobody can say', async () => {
+      base('threshold: 0.05');
+      inPullRequest('threshold: 0.9');
+      await send('pull_request', pullRequest, both);
+      // A Cloud API from before the question.
+      answerValidate = () => json({ error: 'Not found' }, 404);
+      await send('pull_request', pullRequest, both);
+      expect(runs.map((run) => run.body.threshold)).toEqual([0.05, 0.05]);
+    });
   });
 
   it('does not expand YAML aliases without a limit', () => {

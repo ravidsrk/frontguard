@@ -14,7 +14,7 @@
 import { withoutSecretParams } from '@frontguard/cloud-api/redact';
 import { readRefusal, refusalForUsers, teamToSet, type Refusal } from '@frontguard/cloud-api/refusal';
 import { installationToken, resolveInstallationCredential, UNREADABLE, type Credential, type GitHubAppEnv } from './env.js';
-import { createCheckRun, getCheckRun, getOpenPullRequests, getRepoConfig, updateCheckRun, type RepoConfig } from './github-api.js';
+import { createCheckRun, getCheckRun, getChangedConfig, getOpenPullRequests, getRepoConfig, updateCheckRun, type RepoConfig } from './github-api.js';
 import {
   assertSafePreviewUrl,
   inferPreviewUrl,
@@ -73,6 +73,8 @@ interface TriggerCloudRunFailure {
   advice: string;
   /** The Cloud API answered, so its dashboard can be opened. */
   answered?: boolean;
+  /** The Cloud API does not accept the request itself, for which the settings can be the reason. */
+  refused?: boolean;
   /** Another worker has started a run for the same check, with another preview. */
   elsewhere?: boolean;
 }
@@ -120,6 +122,9 @@ const noAnswer = (why: string): string => `The Frontguard Cloud API did not answ
 /** Whether the same request can get another answer a moment later. */
 const isPassing = (status: number): boolean => status >= 500 || status === 408;
 
+/** Whether an answer can be about the settings of a request, such as a threshold or the id of a project. */
+const isAboutRequest = (status: number): boolean => status === 400 || status === 403 || status === 404;
+
 /** Asks for a run, again when the cloud does not answer. Only with a key, so that there is one run. */
 async function sendRun(url: string, init: RequestInit & { headers: Record<string, string> }): Promise<Response> {
   const since = Date.now();
@@ -133,6 +138,52 @@ async function sendRun(url: string, init: RequestInit & { headers: Record<string
     await new Promise((resolve) => setTimeout(resolve, pause));
   }
   return send();
+}
+
+/** What the settings of a run have in common, whether it is started or only checked. */
+const runBody = (params: RunRequest, settings: CloudRunConfig['settings'], preview: InferredPreviewUrl) => ({
+  projectId: `${params.owner}/${params.repo}`,
+  ...settings,
+  url: preview.url,
+  previewSource: preview.source,
+  github: {
+    owner: params.owner,
+    repo: params.repo,
+    commitSha: params.commitSha,
+    prNumber: params.prNumber,
+  },
+});
+
+/** Where the Cloud API is asked, for the team that pays. */
+const cloudUrl = (env: GitHubAppEnv, credential: Credential, path: string): string =>
+  `${env.FRONTGUARD_API_URL!.replace(/\/+$/, '')}${path}${credential.teamId ? `?teamId=${encodeURIComponent(credential.teamId)}` : ''}`;
+
+/**
+ * Asks the Cloud API whether it accepts these settings, without a run. The answer is the reason why not, or
+ * null when it does. Undefined when it does not say, as an older one.
+ */
+async function whyRefused(
+  env: GitHubAppEnv,
+  credential: Credential,
+  target: RunRequest,
+  settings: CloudRunConfig['settings'],
+  preview: InferredPreviewUrl,
+): Promise<string | null | undefined> {
+  try {
+    const res = await fetch(cloudUrl(env, credential, '/v1/run/validate'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${credential.apiKey}` },
+      body: JSON.stringify(runBody(target, settings, preview)),
+      signal: AbortSignal.timeout(CLOUD_API_TIMEOUT_MS),
+    });
+    const answer = (res.ok ? await res.json() : {}) as { valid?: unknown; status?: unknown; error?: unknown };
+    if (answer.valid === true) return null;
+    if (answer.valid === false && isAboutRequest(Number(answer.status))) return String(answer.error);
+    if (!res.ok) console.warn(`[github-app] The Cloud API did not check the settings: HTTP ${res.status}`);
+  } catch (err) {
+    console.warn(`[github-app] The Cloud API did not check the settings: ${errorText(err)}`);
+  }
+  return undefined;
 }
 
 async function triggerCloudRun(
@@ -152,8 +203,6 @@ async function triggerCloudRun(
     return { ok: false, status: 400, error, advice: `The preview cannot be tested: ${sentence(error)} Correct its address, then re-run this check.` };
   }
 
-  const baseUrl = env.FRONTGUARD_API_URL!.replace(/\/+$/, '');
-  const team = credential.teamId ? `?teamId=${encodeURIComponent(credential.teamId)}` : '';
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${credential.apiKey}`,
@@ -195,20 +244,11 @@ async function triggerCloudRun(
   }
 
   try {
-    const res = await sendRun(`${baseUrl}/v1/run${team}`, {
+    const res = await sendRun(cloudUrl(env, credential, '/v1/run'), {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        projectId: `${params.owner}/${params.repo}`,
-        ...params.config.settings,
-        url: params.preview.url,
-        previewSource: params.preview.source,
-        github: {
-          owner: params.owner,
-          repo: params.repo,
-          commitSha: params.commitSha,
-          prNumber: params.prNumber,
-        },
+        ...runBody(params, params.config.settings, params.preview),
         installationId: params.installationId,
         checkRunId: params.checkRunId,
       }),
@@ -223,7 +263,7 @@ async function triggerCloudRun(
       if (todo) console.error(`[github-app] The Cloud API refused a run: ${refusal.reason} ${todo}`);
       const error = refusalForUsers(refusal) || `Cloud API returned HTTP ${res.status}`;
       if (isPassing(res.status)) return { ok: false, status: 502, error, advice: noAnswer(`HTTP ${res.status}`) };
-      return { ok: false, status: 502, error, advice: adviceFor(res.status, refusal), answered: true };
+      return { ok: false, status: 502, error, advice: adviceFor(res.status, refusal), answered: true, refused: isAboutRequest(res.status) };
     }
     const data = (await res.json().catch(() => ({}))) as { id?: string };
     if (typeof data.id !== 'string' || !data.id) {
@@ -284,6 +324,16 @@ const tellNoRun = (env: GitHubAppEnv, target: CheckTarget, { reason, conclusion 
 
 /** An ending that blocks a required check until somebody has done what the reason says. */
 const mustAct = (reason: string, detailsUrl?: string): Ending => ({ reason, conclusion: 'action_required', detailsUrl });
+
+/** The pull request itself makes the settings valid. It must not be blocked by what it repairs, and only the base branch counts. */
+const REPAIRS: Ending = {
+  reason:
+    'This pull request repairs the Frontguard configuration. Nothing was tested, because the configuration of the base branch counts and it is not valid. ' +
+    'The new one counts after the merge.',
+};
+
+const breaks = (why: string): Ending =>
+  mustAct(`This pull request changes the Frontguard configuration to one that is not valid: ${sentence(why)} After the merge it would stop every visual check. Correct it in this pull request.`);
 
 /** Completes a check that gets no run. When GitHub does not take that, the schedule tries again. */
 async function endWithoutRun(env: GitHubAppEnv, target: CheckTarget, ending: Ending): Promise<void> {
@@ -360,7 +410,7 @@ const testing = (preview: InferredPreviewUrl): Omit<CheckRunInput, 'commitSha'> 
 /** Asks the cloud for a run. Completes the check when there will not be one. */
 async function launch(
   env: GitHubAppEnv,
-  target: CheckTarget & { config: CloudRunConfig; since?: number },
+  target: CheckTarget & Pick<PendingRun, 'config' | 'proposed'> & { since?: number },
   preview: InferredPreviewUrl,
 ): Promise<RunAttempt> {
   const { checkRunId } = target;
@@ -380,8 +430,19 @@ async function launch(
     await endWithoutRun(env, target, mustAct(reason));
     return { status: 200, body: { triggered: false, reason, checkRunId } };
   }
-  const result = await triggerCloudRun(env, credential, { ...target, preview });
+  const { config, proposed, ...request } = target;
+  const why = proposed && (await whyRefused(env, credential, request, proposed, preview));
+  // When it refuses those of the base branch too, the run below says why.
+  if (why && (await whyRefused(env, credential, request, config.settings, preview)) === null) {
+    await endWithoutRun(env, target, breaks(why));
+    return { status: 200, body: { triggered: false, reason: why, checkRunId } };
+  }
+  const result = await triggerCloudRun(env, credential, { ...request, config, preview });
   if (!result.ok && result.elsewhere) return { status: 200, body: { triggered: false, reason: result.error, checkRunId } };
+  if (!result.ok && result.refused && why === null) {
+    await endWithoutRun(env, target, REPAIRS);
+    return { status: 200, body: { triggered: false, reason: result.error, checkRunId } };
+  }
   if (!result.ok) {
     await endWithoutRun(env, target, mustAct(result.advice, result.answered ? `${env.FRONTGUARD_API_URL!.replace(/\/+$/, '')}/dashboard` : undefined));
     return { status: result.status, body: { triggered: false, checkRunId, error: result.error } };
@@ -392,6 +453,17 @@ async function launch(
     });
   }
   return { status: 200, body: { triggered: true, runId: result.runId, checkRunId } };
+}
+
+/** The configuration that a pull request brings, if it changes the one of its base branch. */
+async function changedConfig(env: GitHubAppEnv, request: RunRequest, onBase: RepoConfig | null): Promise<{ file: RepoConfig | null } | undefined> {
+  const { owner, repo, baseRef, commitSha: head, installationId } = request;
+  try {
+    return await getChangedConfig(await installationToken(env, installationId!), owner, repo, { baseRef, head }, onBase);
+  } catch (err) {
+    console.warn(`[github-app] Whether ${owner}/${repo}@${head} changes the configuration is not known: ${errorText(err)}`);
+    return undefined;
+  }
 }
 
 /** Tests a pull request now, or as soon as its preview is deployed. */
@@ -405,10 +477,11 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
   const canCheck = Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY && installationId);
   let config: CloudRunConfig = { settings: {} };
   let configPath: string | null = null;
-  let problem: string | undefined;
-  let fix = 'Correct it, then re-run this check.';
+  /** Why there can be no run, whatever the preview is. */
+  let ending: Ending | undefined;
+  let proposed: CloudRunConfig['settings'] | undefined;
   if (canCheck) {
-    let file: RepoConfig | null = null;
+    let file: RepoConfig | null | undefined;
     try {
       // Strictly from the trusted base branch, never from the pull request.
       file = await getRepoConfig(await installationToken(env, installationId!), owner, repo, request.baseRef);
@@ -418,11 +491,19 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
       config.note = `The repository's Frontguard configuration could not be read, so the defaults were used (${errorText(err)}).`;
     }
     configPath = file?.path ?? null;
+    let problem: string | undefined;
     try {
       config = file ? readRepoConfig(file) : config;
     } catch (err) {
       problem = errorText(err);
-      fix = 'Correct it on the base branch, then re-run this check.';
+      ending = mustAct(`${sentence(problem)} Correct it on the base branch, then re-run this check.`);
+    }
+    const changed = file === undefined ? undefined : await changedConfig(env, request, file);
+    try {
+      proposed = changed && readRepoConfig(changed.file).settings;
+      if (problem && changed) ending = REPAIRS;
+    } catch (err) {
+      ending = breaks(errorText(err));
     }
   }
 
@@ -437,7 +518,8 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
     observed: previews.find((seen) => !match || matchesPreview(match, seen)),
   };
   const preview = inferPreviewUrl(source);
-  if (!preview) problem ??= templateProblem(source);
+  const unusable = preview ? undefined : templateProblem(source);
+  if (unusable) ending ??= mustAct(`${sentence(unusable)} Correct it, then re-run this check.`);
 
   let checkRunId: number | undefined;
   if (canCheck) {
@@ -469,13 +551,13 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
   // Without a check of its own, this request leaves it to the one that waits.
   const replaceOlder = () => (canCheck && checkRunId == null ? undefined : endPending(env, older, REPLACED));
 
-  if (problem) {
-    await endWithoutRun(env, { ...request, checkRunId }, mustAct(`${sentence(problem)} ${fix}`));
+  if (ending) {
+    await endWithoutRun(env, { ...request, checkRunId }, ending);
     await replaceOlder();
-    return { status: 200, body: { triggered: false, reason: problem, checkRunId, config: configPath } };
+    return { status: 200, body: { triggered: false, reason: ending.reason, checkRunId, config: configPath } };
   }
 
-  const target = { ...request, checkRunId, config };
+  const target = { ...request, checkRunId, config, ...(proposed ? { proposed } : {}) };
   try {
     if (!preview) {
       if (checkRunId != null || !canCheck || older.length === 0) await rememberPending(env, { ...target, since });
