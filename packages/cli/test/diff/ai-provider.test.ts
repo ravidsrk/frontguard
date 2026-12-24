@@ -11,7 +11,9 @@ import {
   buildRequest,
   callModel,
   clampConfidence,
-  downscaleForModel,
+  comparisonImages,
+  describeView,
+  effortFor,
   elideImages,
   httpError,
   parseModelJson,
@@ -23,14 +25,15 @@ import {
   resolveBaseUrl,
   summarizeErrorBody,
   supportsServerSideFallback,
-  toModelImage,
+  pageImages,
   validateBaseUrl,
   validateClassification,
+  withViewNote,
   type ModelRequest,
 } from '../../src/diff/ai-provider.js';
 import { createTestPng } from '../fixtures/helpers.js';
 
-const IMG = toModelImage(createTestPng(10, 10, 10, 20, 30), 'baseline');
+const IMG = pageImages(createTestPng(10, 10, 10, 20, 30), 'baseline').images[0];
 
 function req(overrides: Partial<ModelRequest> = {}): ModelRequest {
   return {
@@ -97,7 +100,7 @@ describe('buildRequest', () => {
     const sonnetDefault = buildRequest(req({ provider: 'anthropic', model: 'claude-sonnet-5-5' }), NO_ENV);
     expect(sonnetDefault.url).toBe('https://api.anthropic.com/v1/messages');
     expect(sonnetDefault.headers['x-api-key']).toBe('secret-key');
-    expect(sonnetDefault.headers['anthropic-version']).toBe('2023-06-01');
+    expect(sonnetDefault.headers['anthropic-version']).toBe('2026-10-21');
     expect(sonnetDefault.body).toHaveProperty('output_config.format.type', 'json_schema');
     expect(sonnetDefault.body.fallbacks).toBeUndefined();
     expect(sonnetDefault.headers['anthropic-beta']).toBeUndefined();
@@ -401,7 +404,7 @@ describe('callModel', () => {
     try {
       const big = new PNG({ width: 64, height: 48 });
       big.data.fill(90);
-      const image = toModelImage(PNG.sync.write(big), 'baseline');
+      const image = pageImages(PNG.sync.write(big), 'baseline').images[0];
       const secretKey = 'AIzaSyFakeSecretKeyValue1234567890';
       await callModel(
         req({
@@ -619,28 +622,71 @@ describe('validateClassification', () => {
 describe('images', () => {
   // Small images with small limits: same arithmetic as 1600×12000 → 800×2500
   // under the defaults, without encoding tens of megabytes in a unit test.
-  it('crops tall screenshots and downscales wide ones', () => {
-    const tall = new PNG({ width: 320, height: 2400 });
-    const out = downscaleForModel(PNG.sync.write(tall), { maxWidth: 160, maxHeight: 1000 });
-    expect(out).toMatchObject({ width: 160, height: 500, originalWidth: 320, originalHeight: 2400, cropped: true });
-    const decoded = PNG.sync.read(out.buffer);
-    expect([decoded.width, decoded.height]).toEqual([160, 500]);
+  const page = (width: number, height: number, bands: Array<[top: number, rows: number]> = []): Buffer => {
+    const png = new PNG({ width, height, fill: true });
+    png.data.fill(255);
+    for (const [top, rows] of bands) png.data.fill(0, top * width * 4, (top + rows) * width * 4);
+    for (let i = 3; i < png.data.length; i += 4) png.data[i] = 255;
+    return PNG.sync.write(png);
+  };
+  const hasBlack = (data: string): boolean => {
+    const png = PNG.sync.read(Buffer.from(data, 'base64'));
+    for (let i = 0; i < png.data.length; i += 4) if (png.data[i] === 0) return true;
+    return false;
+  };
+
+  it('sends a page that fits whole, scaled to the width limit', () => {
+    const set = comparisonImages(page(1600, 1200), page(1600, 1200, [[1100, 20]]));
+    expect(set.view).toBeUndefined();
+    expect(set.images.map((i) => [i.label, i.width, i.height])).toEqual([
+      ['baseline', 800, 600],
+      ['current', 800, 600],
+    ]);
   });
 
-  it('crops without scaling when only the height is over', () => {
-    const narrow = new PNG({ width: 80, height: 1800 });
-    expect(downscaleForModel(PNG.sync.write(narrow), { maxWidth: 160, maxHeight: 1000 })).toMatchObject({
-      width: 80,
-      height: 1000,
-      cropped: true,
-    });
+  it('crops a tall page around the change, wherever it is, at full detail', () => {
+    const before = page(375, 9000);
+    const after = page(375, 9000, [[7000, 40]]);
+    const { images, view } = comparisonImages(before, after, after);
+    expect(view).toEqual({ top: 5820, bottom: 8220, pageHeight: 9000 });
+    expect(images.map((i) => [i.width, i.height])).toEqual([
+      [375, 2400],
+      [375, 2400],
+      [375, 2400],
+    ]);
+    expect(images.map((i) => hasBlack(i.data))).toEqual([false, true, true]);
   });
 
-  it('returns small images untouched', () => {
-    const buffer = createTestPng(20, 10);
-    const out = downscaleForModel(buffer);
-    expect(out.buffer).toBe(buffer);
-    expect(toModelImage(buffer, 'x')).toMatchObject({ width: 20, height: 10, label: 'x' });
+  it('starts just above a change that is taller than one image', () => {
+    const { view } = comparisonImages(page(375, 9000), page(375, 9000, [[1000, 5000]]));
+    expect(view).toEqual({ top: 920, bottom: 3320, pageHeight: 9000 });
+  });
+
+  it('keeps part of the shorter page in view when the page grew', () => {
+    const { images, view } = comparisonImages(page(375, 3000), page(375, 5000));
+    expect(view).toEqual({ top: 2600, bottom: 5000, pageHeight: 5000 });
+    expect(images[0].height).toBe(400);
+  });
+
+  it('keeps hairlines when it scales down', () => {
+    const { images } = pageImages(page(1600, 100, [[50, 1]]), 'x');
+    const png = PNG.sync.read(Buffer.from(images[0].data, 'base64'));
+    expect(png.data[25 * 800 * 4]).toBeLessThan(140);
+  });
+
+  it('splits a tall page into parts and says when some of it is left out', () => {
+    const three = pageImages(page(375, 6000), 'screenshot');
+    expect(three.images.map((i) => [i.label, i.height])).toEqual([
+      ['screenshot part 1 of 3', 2400],
+      ['screenshot part 2 of 3', 2400],
+      ['screenshot part 3 of 3', 1200],
+    ]);
+    expect(three.view).toBeUndefined();
+    const huge = pageImages(page(375, 12_000), 'screenshot');
+    expect(huge.images).toHaveLength(4);
+    expect(describeView(huge.view!)).toBe('rows 0 to 9,600 of a page 12,000 px tall');
+    expect(withViewNote('Fine.', huge.view)).toBe('Fine. (The AI saw rows 0 to 9,600 of a page 12,000 px tall.)');
+    expect(withViewNote('Fine.', undefined)).toBe('Fine.');
   });
 
   it('elides inline images and redacts URL keys', () => {
@@ -661,5 +707,58 @@ describe('resolveApiKey', () => {
     expect(() => resolveApiKey('anthropic', NO_ENV)).toThrow(
       expect.objectContaining({ kind: 'config', message: expect.stringContaining('FRONTGUARD_ANTHROPIC_KEY') }),
     );
+  });
+});
+
+describe('settings stated on every first-party request', () => {
+  it.each([
+    ['openai', 'gpt-6-luna', 'medium'],
+    ['openai', 'gpt-4.1-mini', undefined],
+    ['anthropic', 'claude-sonnet-5-5', 'high'],
+    ['anthropic', 'claude-sonnet-5-6', 'medium'],
+    ['anthropic', 'claude-haiku-4-5', undefined],
+    ['gemini', 'gemini-3.5-flash-lite', 'minimal'],
+    ['gemini', 'gemini-3.5-pro', undefined],
+  ] as const)('%s %s uses effort %s', (provider, model, effort) => {
+    expect(effortFor(provider, model)).toBe(effort);
+  });
+
+  it('puts effort where each provider reads it, and sends none to custom endpoints', () => {
+    const body = (provider: ModelRequest['provider'], model: string, baseUrl?: string) =>
+      buildRequest(req({ provider, model, baseUrl }), {}).body as Record<string, any>;
+    expect(body('openai', 'gpt-6-luna').reasoning_effort).toBe('medium');
+    expect(body('anthropic', 'claude-sonnet-5-5').output_config).toMatchObject({ effort: 'high', format: { type: 'json_schema' } });
+    expect(body('gemini', 'gemini-3.5-flash-lite').generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'minimal' });
+    expect(body('openai', 'gpt-6-luna', 'https://proxy.example/v1')).not.toHaveProperty('reasoning_effort');
+    expect(body('anthropic', 'claude-sonnet-5-5', 'https://proxy.example/v1')).not.toHaveProperty('output_config');
+  });
+
+  it('tells Gemini not to store the screenshots', () => {
+    expect(buildRequest(req({ provider: 'gemini', model: 'gemini-3.5-flash-lite' }), {}).body.store).toBe(false);
+  });
+});
+
+describe('an Anthropic answer that fails its schema', () => {
+  const reply = (stop_reason: string, text: string) =>
+    new Response(JSON.stringify({ model: 'm', stop_reason, content: [{ type: 'text', text }], usage: {} }), { status: 200 });
+
+  it('is thrown away and asked for again', async () => {
+    const replies = [reply('schema_enforcement_failed', '{"classification":'), reply('end_turn', '{"ok":true}')];
+    const result = await callModel(req({ provider: 'anthropic', model: 'claude-sonnet-5-6' }), {
+      fetchImpl: (async () => replies.shift()!) as typeof fetch,
+      sleep: async () => {},
+      env: {},
+    });
+    expect(result).toMatchObject({ text: '{"ok":true}', attempts: 2 });
+  });
+
+  it('is reported when it keeps failing', async () => {
+    await expect(
+      callModel(req({ provider: 'anthropic', model: 'claude-sonnet-5-6' }), {
+        fetchImpl: (async () => reply('schema_enforcement_failed', '{}')) as typeof fetch,
+        sleep: async () => {},
+        env: {},
+      }),
+    ).rejects.toMatchObject({ kind: 'invalid_output' });
   });
 });

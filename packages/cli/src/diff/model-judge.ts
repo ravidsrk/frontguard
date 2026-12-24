@@ -37,9 +37,10 @@ import type {
 import {
   DEFAULT_AI_MODELS,
   callModel,
+  describeView,
+  pageImages,
   parseModelJson,
   resolveApiKey,
-  toModelImage,
   wrapUntrusted,
   type JsonSchemaSpec,
 } from './ai-provider.js';
@@ -163,6 +164,7 @@ export function buildJudgeContext(screenshot: ScreenshotResult): string {
       `${screenshot.route.path} (viewport: ${screenshot.viewport}px, browser: ${screenshot.browser})`,
     ),
   ];
+  if (screenshot.mode) lines.push(wrapUntrusted('Capture mode (untrusted)', screenshot.mode));
   if (screenshot.consoleErrors.length > 0) {
     lines.push(`Console errors during load: ${screenshot.consoleErrors.length}`);
   }
@@ -263,14 +265,20 @@ export async function judgeScreenshot(
     const apiKey = (apiKeyResolver ?? ((p: AIProvider) => resolveApiKey(p, transport.env)))(ai.provider);
     const model = ai.model ?? DEFAULT_AI_MODELS[ai.provider];
 
-    // Build images: [figma?, screenshot] for compliance, [screenshot] for heuristic.
-    const shot = toModelImage(screenshot.buffer, 'screenshot');
-    const images = withDesignReference ? [toModelImage(figmaReference as Buffer, 'figma'), shot] : [shot];
+    // Tall pages are sent as several parts, top to bottom: the design first, then the screenshot.
+    const maxTiles = withDesignReference ? 2 : undefined;
+    const design = figmaReference ? pageImages(figmaReference, 'figma', { maxTiles }).images : [];
+    const shot = pageImages(screenshot.buffer, 'screenshot', { maxTiles });
+    const images = [...design, ...shot.images];
 
+    const range = (from: number, count: number): string =>
+      count === 1 ? `Image ${from} is` : `Images ${from} to ${from + count - 1} are, top to bottom,`;
     const sp = withDesignReference ? FIGMA_PROMPT : HEURISTIC_PROMPT;
-    const cx = withDesignReference
-      ? `Image 1 is the Figma design, Image 2 is the rendered screenshot.\n\n${buildJudgeContext(screenshot)}`
-      : `Evaluate this rendered screenshot.\n\n${buildJudgeContext(screenshot)}`;
+    const intro = withDesignReference
+      ? `${range(1, design.length)} the Figma design. ${range(design.length + 1, shot.images.length)} the rendered screenshot.`
+      : `Evaluate this rendered screenshot.${shot.images.length > 1 ? ` ${range(1, shot.images.length)} parts of one page.` : ''}`;
+    const viewNote = shot.view ? ` You see ${describeView(shot.view)}.` : '';
+    const cx = `${intro}${viewNote}\n\n${buildJudgeContext(screenshot)}`;
 
     logger.debug(`Judging ${screenshot.route.path} @ ${screenshot.viewport}px (figma=${withDesignReference})`);
 
@@ -293,6 +301,13 @@ export async function judgeScreenshot(
     );
 
     const { pass, confidence, issues } = parseJudgeResponse(response.text, { structured: response.structured });
+    if (shot.view) {
+      issues.push({
+        category: 'other',
+        severity: 'info',
+        description: `The AI saw only ${describeView(shot.view)}. The rest was not reviewed.`,
+      });
+    }
     return { ...base, pass, confidence, issues, rawResponse: response.text };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

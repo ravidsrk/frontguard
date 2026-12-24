@@ -64,3 +64,45 @@ export function formatMetrics(m: EvalMetrics): string {
   }
   return lines.join('\n');
 }
+
+/** One model's score in a comparison. */
+export interface ModelScore {
+  model: string;
+  metrics: EvalMetrics;
+  totals: { calls: number; inputTokens: number; outputTokens: number; latencyMs: number };
+}
+
+/**
+ * Compares a candidate model with the current one. The candidate passes only when
+ * it is at least as accurate, misses no more regressions and fails no more often.
+ */
+export function compareModels(current: ModelScore, candidate: ModelScore): { passes: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  const recall = (s: ModelScore): number => s.metrics.perClass.regression.recall ?? 0;
+  const percent = (n: number): string => `${Math.round(n * 100)}%`;
+  const [a, b] = [current.metrics.accuracy ?? 0, candidate.metrics.accuracy ?? 0];
+  if (b < a) reasons.push(`accuracy fell from ${percent(a)} to ${percent(b)}`);
+  if (recall(candidate) < recall(current)) {
+    reasons.push(`regressions found fell from ${percent(recall(current))} to ${percent(recall(candidate))}`);
+  }
+  if (candidate.metrics.errors > current.metrics.errors) {
+    reasons.push(`failed calls rose from ${current.metrics.errors} to ${candidate.metrics.errors}`);
+  }
+  return { passes: reasons.length === 0, reasons };
+}
+
+/** Renders a comparison: quality, speed and tokens side by side. */
+export function formatComparison(scores: ModelScore[]): string {
+  const pct = (v: number | null): string => (v === null ? 'n/a' : `${Math.round(v * 100)}%`);
+  const rows = scores.map((s) => [
+    s.model,
+    pct(s.metrics.accuracy),
+    pct(s.metrics.perClass.regression.recall),
+    String(s.metrics.errors),
+    `${s.totals.calls === 0 ? 0 : Math.round(s.totals.latencyMs / s.totals.calls)}ms`,
+    `${s.totals.inputTokens}/${s.totals.outputTokens}`,
+  ]);
+  const table = [['model', 'accuracy', 'regressions found', 'errors', 'per call', 'tokens in/out'], ...rows];
+  const widths = table[0].map((_, i) => Math.max(...table.map((row) => row[i].length)));
+  return table.map((row) => row.map((cell, i) => cell.padEnd(widths[i])).join('  ').trimEnd()).join('\n');
+}
