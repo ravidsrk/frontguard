@@ -432,20 +432,9 @@ export async function runMonitor(
     await clearAlertsAfterRecovery(store, monitor, fetchImpl);
   }
 
-  if (status === 'error' && lastError) {
-    await recordDeadLetter(store, {
-      kind: 'monitor',
-      sourceId: monitor.id,
-      userId: monitor.userId,
-      error: lastError,
-      attempt: attempts,
-      context: { monitorRunId: monitorRun.id, runId: lastRunId },
-    });
-  }
-
   // Meter runs, screenshots, and monotonic sandbox minutes against the owning pool
   // unless the user's account has been closed for erasure.
-  // Last, because a failure here must not keep the alert from being sent.
+  // After the alerts, because a failure here must not keep the alert from being sent.
   if (attempts > 0 && !(await store.accountWritesClosed(monitor.userId))) {
     const screenshotCount = plannedScreenshotCount(monitor.routes, monitor.viewports, [MONITOR_BROWSER]);
     const sandboxMinutes = Math.ceil(totalDurationMs / 60_000);
@@ -457,6 +446,17 @@ export async function runMonitor(
       await store.incrementUsage(monitor.userId, month, 1, screenshotCount);
       if (sandboxMinutes > 0) await store.addSandboxMinutes(monitor.userId, month, sandboxMinutes);
     }
+  }
+
+  if (status === 'error' && lastError) {
+    await recordDeadLetter(store, {
+      kind: 'monitor',
+      sourceId: monitor.id,
+      userId: monitor.userId,
+      error: lastError,
+      attempt: attempts,
+      context: { monitorRunId: monitorRun.id, runId: lastRunId },
+    });
   }
 
   return { alerts, run: monitorRun };
