@@ -151,3 +151,22 @@ it('a baseline update saves nothing when the pages cannot be found', async () =>
   expect(mocks.renderPages).not.toHaveBeenCalled();
   expect(mocks.writeBaselines).not.toHaveBeenCalled();
 });
+
+it.each(['darwin', 'win32', 'linux'] as const)('saves /Shop beside /shop only where they are two files: %s', async (platform) => {
+  const actual = process.platform;
+  Object.defineProperty(process, 'platform', { value: platform });
+  try {
+    const both = config({ routes: ['/shop', '/Shop'] });
+    if (platform === 'linux') await expect(updateBaselines(both, reporter())).resolves.toBeDefined();
+    else {
+      await expect(updateBaselines(both, reporter())).rejects.toThrow(
+        '/shop and /Shop would share one baseline file (baselines/Shop/375/chromium.png)',
+      );
+      expect(mocks.writeBaselines).not.toHaveBeenCalled();
+    }
+    // Reading them takes no files: a run on a Mac can use what CI on Linux saved.
+    await expect(runPipeline(both, reporter())).resolves.toBeDefined();
+  } finally {
+    Object.defineProperty(process, 'platform', { value: actual });
+  }
+});

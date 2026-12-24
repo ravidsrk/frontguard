@@ -476,18 +476,21 @@ export function duplicateBaselineKeyMessage(config: {
 /**
  * Two routes of a run with different paths but one baseline file, such as `/v1.2` and `/v1_2`.
  * The config check above cannot see routes that a crawl, a framework or a plugin found.
+ * With `ignoreCase`, `/Shop` and `/shop` count as one file too.
  */
 export function sharedBaselineFile(
   routes: readonly BaselineKeyEntry[],
   config: Pick<FrontguardConfig, "viewports" | "browsers" | "modes">,
+  ignoreCase = false,
 ): { paths: [string, string]; file: string } | undefined {
   const seen = new Map<string, string>();
   for (const [index, route] of routes.entries()) {
     const path = typeof route === "string" ? route : route.path;
     for (const file of expandBaselineKeyFiles(index, route, config).files) {
-      const previous = seen.get(file);
+      const key = ignoreCase ? file.toLowerCase() : file;
+      const previous = seen.get(key);
       if (previous !== undefined && previous !== path) return { paths: [previous, path], file };
-      seen.set(file, path);
+      seen.set(key, path);
     }
   }
   return undefined;

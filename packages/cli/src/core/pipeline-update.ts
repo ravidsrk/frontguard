@@ -103,7 +103,7 @@ async function captureAndSave(
 
   routes = await plugins.beforeRender(await plugins.afterDiscover(routes));
   config = plugins.config;
-  const clash = baselineClash(routes, config);
+  const clash = baselineClash(routes, config, true);
   if (clash) throw clash;
   const folder = ProjectFolder.of(config);
   // Before the screenshots, so that nobody waits for a save that is refused.
