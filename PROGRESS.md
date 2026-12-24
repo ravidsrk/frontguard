@@ -8,7 +8,7 @@ Now: the last 3 findings in the command line are committed; I wait for the agent
 Next: run every check, then go on with the sixth audit: command line, design, docs, and the hosted service again.
 Issues: 435 fixed / 3 open / 3 blocked / 1 on the roadmap / 442 total
 Checks: hosted service and integrations tests pass (1,564); build, command line tests and website browser not rerun yet
-Commit: 1f518d7 Write up the cloud fixes of the sixth audit
+Commit: 665f06f Write up the cloud fixes of the sixth audit
 
 [14:11] Phase 7 of 7: Fix until done
 Done: the fifth audit is in: 23 findings (2 high, 6 medium, 15 low or cosmetic). 16 are fixed, in the report, init, late pictures and the docs.
@@ -17,7 +17,7 @@ Next: run every check, then a sixth audit.
 Issues: 425 fixed / 7 open / 3 blocked / 1 on the roadmap / 436 total
 Checks: types, lint, report tests (190) and plugin tests (78) pass; build, full tests and browser not rerun since these fixes
 Decisions or problems: a reviewer's test probably reached the real Daytona service, about 22 times with an invented key. All were refused.
-Commit: 181596a Fix sixteen findings of the fifth audit in the report, init, lazy pictures and docs
+Commit: c74fa36 Fix sixteen findings of the fifth audit in the report, init, lazy pictures and docs
 
 [13:54] Phase 7 of 7: Fix until done
 Done: all 28 findings of the fourth audit are fixed. Small color changes now count, late-loading pictures are captured, and an app under a path such as /shop works.
@@ -26,7 +26,7 @@ Next: fix what they find. I stop after two clean audits in a row.
 Issues: 409 fixed / 0 open / 3 blocked / 1 on the roadmap / 413 total
 Checks: build, types, lint, tests (3,904), command line e2e (7 pass, 2 need Docker), browser: pass. Lighthouse 97 to 100. No known vulnerabilities
 Decisions or problems: 2 mistakes of mine, both fixed: the docs named a way to scroll that does not exist, and the previous and next buttons still wrapped at 1280 px.
-Commit: fff3c9a Keep the bars of the report on tidy rows on a laptop, and break paths at a slash
+Commit: 64ac9e9 Keep the bars of the report on tidy rows on a laptop, and break paths at a slash
 
 [13:06] Phase 7 of 7: Fix until done
 Done: the fourth full audit is in, with 28 new findings: 2 high, 5 medium, 21 low or cosmetic. The 10 in the report, website and docs are fixed.
@@ -35,7 +35,7 @@ Next: check their work, run every check, then a fifth audit.
 Issues: 391 fixed / 18 open / 3 blocked / 1 on the roadmap / 413 total
 Checks: website and report tests pass (396), browser pass (144 page views, 11 journeys), lint pass; full suite not rerun since these fixes
 Decisions or problems: some pages will show differences once after the upgrade, because color changes in flat areas now count and late-loading pictures are captured. That is on purpose, and will be in the changelog.
-Commit: 0e3564d Keep the question on one row and the current shot in view, and never cut a name in two
+Commit: d712575 Keep the question on one row and the current shot in view, and never cut a name in two
 
 [12:46] Phase 7 of 7: Fix until done
 Done: all 50 findings of the third audit are fixed, plus the bugs found while fixing them. Our packages work in ordinary npm projects, and a page that looks the same no longer fails at a strict limit (checked with a real run).
