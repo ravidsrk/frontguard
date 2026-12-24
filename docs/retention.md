@@ -17,8 +17,8 @@ The CLI keeps these artifacts locally unless you separately send them elsewhere:
 
 AI analysis sends the configured inputs to OpenAI, Anthropic, Gemini, or a
 configured OpenAI-compatible `baseUrl` using your API key. Anonymous usage
-telemetry is disabled by default and is sent only after explicit opt-in; see
-[telemetry.md](./telemetry.md). The local CLI does not automatically upload
+telemetry is disabled by default. It is sent only after explicit opt-in, and only
+to a collector you name; see [telemetry.md](./telemetry.md). The local CLI does not automatically upload
 screenshots to Frontguard Cloud.
 
 ### Delete local data

@@ -258,15 +258,15 @@ See the [full CHANGELOG](https://github.com/ravidsrk/frontguard/blob/main/CHANGE
 
 ## Telemetry
 
-Anonymous usage telemetry is **off by default**. Nothing is sent unless you opt in with `FRONTGUARD_TELEMETRY=1` or `telemetry: true` in config.
+Anonymous usage telemetry is **off by default**. Nothing is sent unless you do two things: opt in with `FRONTGUARD_TELEMETRY=1` or `telemetry: true` in config, and set `FRONTGUARD_TELEMETRY_ENDPOINT` to a collector of your own. There is no default collector.
 
 Opt out with any of `--no-telemetry`, `FRONTGUARD_TELEMETRY=0`, `DO_NOT_TRACK=1`, or `telemetry: false`.
 
-When enabled, the CLI POSTs one JSON event to `https://telemetry.frontguard.dev/v1/events` (override with `FRONTGUARD_TELEMETRY_ENDPOINT`). Fields: `command`, `version`, `routes`, `regressions`, `aiProvider`, `antiFlake`, `ci`, `durationMs`, `errorType`, `ts`. No URLs, paths, screenshots, or keys. The HTTP peer can see the source IP. There is no published retention period for the default collector.
+With both, `run`, `init`, `doctor`, `monitor` and `plugin install` each POST one JSON event to your collector. Fields: `command`, `version`, `routes`, `regressions`, `aiProvider`, `antiFlake`, `ci`, `durationMs`, `errorType`, `ts`. No URLs, paths, screenshots, or keys. The collector can see the source IP.
 
 Full schema: [telemetry.md](https://github.com/ravidsrk/frontguard/blob/main/docs/telemetry.md).
 
-Capture and compare traces are separate from those events. They are sent only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, as OTLP/HTTP JSON to that collector. Each span records a screenshot count and no URL, path, or image.
+Capture and compare traces are separate from those events. They are sent only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, as OTLP/HTTP JSON to that collector. Spans record counts only — screenshots, and for model calls the number of calls, errors, skips and tokens — and no URL, path, prompt, or image.
 
 ## License
 

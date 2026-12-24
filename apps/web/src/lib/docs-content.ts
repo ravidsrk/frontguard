@@ -771,7 +771,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ['generateFixes', 'off', `Suggests a CSS fix for a regression. ${a('/docs/guides/ai-fixes', 'AI fixes')}`],
         ['verifyFixes', 'off', `Tries a suggested fix in a browser. ${a('/docs/sandbox', 'How fixes are checked')}`],
         ['plugins', 'none', `Extra checks and your own code. ${a('/docs/guides/custom-plugins', 'Writing a plugin')}`],
-        ['telemetry', 'false', 'Sends anonymous usage data. Off unless you turn it on.'],
+        ['telemetry', 'false', `Sends anonymous usage events to a collector of your own. It needs ${ic('FRONTGUARD_TELEMETRY_ENDPOINT')}, and we receive nothing.`],
         [
           'captureRunner',
           'off',

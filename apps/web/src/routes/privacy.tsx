@@ -35,9 +35,10 @@ function PrivacyPage() {
       </InfoSection>
       <InfoSection title="Telemetry">
         <p>
-          CLI usage telemetry is disabled by default (<code>telemetry: false</code>). If you explicitly opt in (via{' '}
-          <code>FRONTGUARD_TELEMETRY=1</code> or <code>telemetry: true</code> in <code>frontguard.config.ts</code>),
-          Frontguard sends at most one bounded, anonymous event per command containing only sanitized operational
+          CLI usage telemetry is disabled by default (<code>telemetry: false</code>). We run no collector and receive no
+          events. If you explicitly opt in (via <code>FRONTGUARD_TELEMETRY=1</code> or <code>telemetry: true</code> in{' '}
+          <code>frontguard.config.ts</code>) and name a collector of your own in{' '}
+          <code>FRONTGUARD_TELEMETRY_ENDPOINT</code>, Frontguard sends it at most one bounded, anonymous event per command containing only sanitized operational
           fields: <code>command</code>, <code>version</code>, <code>routes</code>, <code>regressions</code>,{' '}
           <code>aiProvider</code>, <code>antiFlake</code>, <code>ci</code>, <code>durationMs</code>,{' '}
           <code>errorType</code>, and <code>ts</code>. It never includes screenshots, source code, URLs, file paths,

@@ -408,11 +408,11 @@ apps/
 
 ## Telemetry
 
-Anonymous usage telemetry is **off by default**. Nothing is sent unless you opt in with `FRONTGUARD_TELEMETRY=1` or `telemetry: true` in config.
+Anonymous usage telemetry is **off by default**. Nothing is sent unless you do two things: opt in with `FRONTGUARD_TELEMETRY=1` or `telemetry: true` in config, and set `FRONTGUARD_TELEMETRY_ENDPOINT` to a collector of your own. There is no default collector.
 
 Opt out with any of `--no-telemetry`, `FRONTGUARD_TELEMETRY=0`, `DO_NOT_TRACK=1`, or `telemetry: false`.
 
-When enabled, the CLI POSTs one JSON event to `https://telemetry.frontguard.dev/v1/events` (override with `FRONTGUARD_TELEMETRY_ENDPOINT`). Fields: `command`, `version`, `routes`, `regressions`, `aiProvider`, `antiFlake`, `ci`, `durationMs`, `errorType`, `ts`. No URLs, paths, screenshots, or keys. The HTTP peer can see the source IP. There is no published retention period for the default collector.
+With both, `run`, `init`, `doctor`, `monitor` and `plugin install` each POST one JSON event to your collector. Fields: `command`, `version`, `routes`, `regressions`, `aiProvider`, `antiFlake`, `ci`, `durationMs`, `errorType`, `ts`. No URLs, paths, screenshots, or keys. The collector can see the source IP.
 
 Full schema: [docs/telemetry.md](./docs/telemetry.md).
 
@@ -431,9 +431,10 @@ FRONTGUARD_DEBUG_AI=1 # optional: dump each model request/response to .frontguar
 # Local Report Mode for @frontguard/mcp (explicit opt-in; required to read a local JSON report)
 FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json
 
-# Opt-in anonymous usage telemetry (off by default unless set)
+# Opt-in usage events, sent to a collector of your own (nothing is sent without both)
 FRONTGUARD_TELEMETRY=1
-FRONTGUARD_TELEMETRY_ENDPOINT=https://telemetry.frontguard.dev/v1/events
+FRONTGUARD_TELEMETRY_ENDPOINT=https://my-collector.example.com/events
+# Turns them off again, whatever else is set
 DO_NOT_TRACK=1
 
 # Optional OTLP traces (off unless set; counts only, no screenshots)
