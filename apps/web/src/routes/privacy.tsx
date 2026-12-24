@@ -6,7 +6,7 @@ export const Route = createFileRoute('/privacy')({
   head: () =>
     buildSeoHead({
       title: 'Privacy — Frontguard',
-      description: 'How the Frontguard CLI and website handle project data and optional telemetry.',
+      description: 'What the Frontguard CLI and this website do with your data: screenshots stay on your machine unless you add a model, and we receive no usage events.',
       path: '/privacy',
     }),
   component: PrivacyPage,

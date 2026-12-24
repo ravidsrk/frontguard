@@ -1,5 +1,8 @@
 export const SITE = 'https://frontguard.dev'
 export const OG_IMAGE = `${SITE}/og-image.png`
+/** Says what is on the picture that social sites show with a link. */
+export const OG_IMAGE_ALT =
+  'Catch the regression, not the noise. A checkout page split in two: the Pay button is blue on the approved side and white on white on the other.'
 export const TWITTER_SITE = '@ravidsrk'
 
 /** Marketing routes included in sitemap.xml (excluding per-slug docs). */
@@ -9,7 +12,9 @@ export const MARKETING_PATHS = [
   '/comparisons',
   '/changelog',
   '/brand',
-  '/docs',
+  '/privacy',
+  '/terms',
+  '/status',
 ] as const
 
 export type SeoHeadInput = {
@@ -52,12 +57,14 @@ export function buildSeoHead(input: SeoHeadInput) {
     { property: 'og:image', content: OG_IMAGE },
     { property: 'og:image:width', content: '1200' },
     { property: 'og:image:height', content: '630' },
+    { property: 'og:image:alt', content: OG_IMAGE_ALT },
     ...(description ? [{ property: 'og:description', content: description }] : []),
     { name: 'twitter:card', content: 'summary_large_image' },
     { name: 'twitter:site', content: TWITTER_SITE },
     { name: 'twitter:creator', content: TWITTER_SITE },
     { name: 'twitter:title', content: title },
     { name: 'twitter:image', content: OG_IMAGE },
+    { name: 'twitter:image:alt', content: OG_IMAGE_ALT },
     ...(description ? [{ name: 'twitter:description', content: description }] : []),
     ...extraMeta,
   ]

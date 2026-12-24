@@ -6,7 +6,7 @@ import { FRONTGUARD_ORGANIZATION, breadcrumbListJsonLd, jsonLdScript } from '../
 import { buildSeoHead } from '../lib/seo'
 
 const SEO_DESCRIPTION =
-  'The Frontguard logo to download, its colors and type, and how we write about it.'
+  'Download the Frontguard logo for light and dark backgrounds, and see its colors, its type and how we write about the project.'
 const BRAND_PATH = '/brand'
 
 const BRAND_ORGANIZATION_JSON_LD = {

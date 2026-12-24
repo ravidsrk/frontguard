@@ -15,7 +15,7 @@ import { WhereItRuns } from "../components/home/WhereItRuns";
 
 const SEO_TITLE = "Frontguard — Catch the regression, not the noise";
 const SEO_DESCRIPTION =
-  "Open-source visual regression testing with local pixel comparison and optional model-assisted analysis. MIT-licensed CLI.";
+  "Frontguard screenshots every page of your web app, compares it with the version you approved and fails the build when it changed. Free, MIT, for CI and tests.";
 
 const SOFTWARE_JSON_LD = {
   "@context": "https://schema.org",

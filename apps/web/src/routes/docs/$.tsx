@@ -89,7 +89,10 @@ export const Route = createFileRoute('/docs/$')({
       })
     }
     return buildSeoHead({
-      title: `${article.label} — Frontguard Docs`,
+      title:
+        article.id === FIRST_DOC_SLUG
+          ? 'Frontguard docs: visual regression testing'
+          : `${article.label} — Frontguard Docs`,
       description: article.summary,
       path: docArticlePath(article.id),
       ogType: 'article',

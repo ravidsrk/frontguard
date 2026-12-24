@@ -173,7 +173,9 @@ describe('public SEO assets', () => {
   it('sitemap.xml lists all marketing routes and doc slugs', () => {
     const sitemap = readPublic('sitemap.xml')
     const locCount = (sitemap.match(/<loc>/g) ?? []).length
-    expect(locCount).toBe(43)
+    expect(locCount).toBe(MARKETING_PATHS.length + DOC_SLUGS.length)
+    // It redirects to /docs/index.
+    expect(sitemap).not.toContain(`<loc>${SITE}/docs</loc>`)
     for (const route of MARKETING_PATHS) {
       const loc = route === '/' ? `${SITE}/` : `${SITE}${route}`
       expect(sitemap, `missing ${loc}`).toContain(`<loc>${loc}</loc>`)
@@ -285,6 +287,13 @@ describe('route SEO head', () => {
     }
   })
 
+  it('gives every article a description that fits a search result', () => {
+    for (const { id, summary } of articles) {
+      expect(summary.length, `${id}: ${summary}`).toBeGreaterThanOrEqual(80)
+      expect(summary.length, `${id}: ${summary}`).toBeLessThanOrEqual(160)
+    }
+  })
+
   it('docs overview and article routes expose required JSON-LD', async () => {
     const docsHead = await DocArticleRoute.options.head?.({ params: { _splat: 'index' } } as never)
     expectSeoHead(docsHead, '/docs/index')
@@ -305,7 +314,6 @@ describe('route SEO head', () => {
     expect(techArticle.headline).toBe(article?.label)
     expect(techArticle.name).toBe(article?.label)
     expect(techArticle.description).toBe(article?.summary)
-    expect(article?.summary.length).toBeGreaterThan(50)
     expect(techArticle.articleSection).toBe(article?.section)
     expect(techArticle.url).toBe(`${SITE}/docs/${article?.id}`)
   })

@@ -197,7 +197,7 @@ describe('home route — SEO head', () => {
         {
           name: 'description',
           content:
-            'Open-source visual regression testing with local pixel comparison and optional model-assisted analysis. MIT-licensed CLI.',
+            'Frontguard screenshots every page of your web app, compares it with the version you approved and fails the build when it changed. Free, MIT, for CI and tests.',
         },
         { property: 'og:url', content: 'https://frontguard.dev' },
         { name: 'twitter:card', content: 'summary_large_image' },
