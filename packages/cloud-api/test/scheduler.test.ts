@@ -156,6 +156,16 @@ describe('scheduler', () => {
     expect(history.every((r) => r.id !== 'old')).toBe(true);
   });
 
+  it('says so when the history could not be pruned', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store = getMemoryStore();
+    await store.createUser({ id: 'u1', plan: 'business', createdAt: '2026-01-01T00:00:00Z' });
+    await store.createMonitor(makeMonitor({ lastRunAt: '2026-01-01T10:00:00Z' }));
+    vi.spyOn(store, 'pruneMonitorRuns').mockRejectedValue(new Error('D1_ERROR: timed out'));
+    expect(await runScheduledChecks({}, new Date('2026-01-01T12:00:00Z'))).toMatchObject({ processed: 1, pruned: 0 });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('user u1'), expect.any(Error));
+  });
+
   it('skips monitors whose owner lacks production monitoring (downgraded plan)', async () => {
     const store = getMemoryStore();
     // Free-plan owner: monitoring is Business-only, so the due monitor is skipped.

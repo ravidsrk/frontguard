@@ -158,35 +158,43 @@ const NOT_LAST_OWNER = `(role != 'owner' OR EXISTS (
 /**
  * Ids of the runs in `passed` of {@link D1Store.listMonitorBaselines}: the best one for each
  * page. Runs from before pages were stored with their pictures count as one page.
- * The first condition is about baselines of the monitor itself that were rejected since, the
- * second about those of its project.
+ * `rejected` are the times in which a baseline of the monitor itself stood that was rejected
+ * since, `withdrawn` the same for those of its project. Each is worked out once for all runs:
+ * as conditions on every single run they took longer with the square of the history.
  */
-const passedBaselineIds = (scope: string): string => `
+const passedBaselineIds = (scope: 'monitor_id' | 'user_id'): string => `
+  WITH rejected AS MATERIALIZED (
+    SELECT base.monitor_id, base.created_at AS since, rejection.created_at AS until
+    FROM monitor_runs base CROSS JOIN baseline_approvals rejection ON rejection.run_id = base.run_id
+    WHERE base.${scope} = ?1 AND rejection.status = 'rejected'
+      AND (base.status != 'regression' OR EXISTS (
+        SELECT 1 FROM baseline_approvals a WHERE a.run_id = base.run_id AND a.status = 'approved'))
+      AND NOT EXISTS (
+        SELECT 1 FROM baseline_approvals later
+        WHERE later.run_id = base.run_id AND later.reviewer_user_id = rejection.reviewer_user_id
+          AND later.created_at > rejection.created_at)),
+  withdrawn AS MATERIALIZED (
+    SELECT DISTINCT base.project_id, old.route, old.viewport, approval.created_at AS since, rejection.created_at AS until
+    FROM runs base
+      CROSS JOIN baseline_approvals rejection ON rejection.run_id = base.id AND rejection.status = 'rejected'
+      CROSS JOIN baseline_approvals approval ON approval.run_id = base.id AND approval.status = 'approved'
+      CROSS JOIN screenshots old ON old.run_id = base.id
+    WHERE base.baselines_approved = 0
+      AND base.project_id IN (SELECT project_id FROM monitors WHERE ${scope === 'monitor_id' ? 'id' : scope} = ?1))
   SELECT id FROM (
     SELECT m.id, ROW_NUMBER() OVER (
       PARTITION BY m.monitor_id,
         CASE WHEN shot.type = 'object' THEN json_extract(shot.value, '$.viewport') || ' ' || json_extract(shot.value, '$.route') ELSE '' END
       ORDER BY m.status = 'passed' DESC, m.created_at DESC) AS position
     FROM monitor_runs m, json_each(m.screenshots) shot
-    WHERE ${scope} AND m.status IN ('passed', 'error')
+    WHERE m.${scope} = ?1 AND m.status IN ('passed', 'error')
       AND NOT EXISTS (
-        SELECT 1 FROM monitor_runs base JOIN baseline_approvals rejection ON rejection.run_id = base.run_id
-        WHERE base.monitor_id = m.monitor_id AND rejection.status = 'rejected'
-          AND m.created_at BETWEEN base.created_at AND rejection.created_at
-          AND (base.status != 'regression' OR EXISTS (
-            SELECT 1 FROM baseline_approvals a WHERE a.run_id = base.run_id AND a.status = 'approved'))
-          AND NOT EXISTS (
-            SELECT 1 FROM baseline_approvals later
-            WHERE later.run_id = base.run_id AND later.reviewer_user_id = rejection.reviewer_user_id
-              AND later.created_at > rejection.created_at))
+        SELECT 1 FROM rejected WHERE rejected.monitor_id = m.monitor_id AND m.created_at BETWEEN since AND until)
       AND NOT EXISTS (
-        SELECT 1 FROM monitors
-          JOIN runs base ON base.project_id = monitors.project_id AND base.baselines_approved = 0
-          JOIN baseline_approvals approval ON approval.run_id = base.id AND approval.status = 'approved'
-          JOIN baseline_approvals rejection ON rejection.run_id = base.id AND rejection.status = 'rejected'
-          JOIN screenshots old ON old.run_id = base.id
-          JOIN screenshots mine ON mine.run_id = m.run_id AND mine.route = old.route AND mine.viewport = old.viewport
-        WHERE monitors.id = m.monitor_id AND m.created_at BETWEEN approval.created_at AND rejection.created_at))
+        SELECT 1 FROM withdrawn
+          JOIN monitors ON monitors.id = m.monitor_id AND monitors.project_id = withdrawn.project_id
+          JOIN screenshots mine ON mine.run_id = m.run_id AND mine.route = withdrawn.route AND mine.viewport = withdrawn.viewport
+        WHERE m.created_at BETWEEN since AND until))
   WHERE position = 1`;
 
 /**
@@ -1477,7 +1485,7 @@ export class D1Store implements Store {
         .all<Record<string, unknown>>(),
       this.db
         .prepare(
-          `SELECT * FROM monitor_runs WHERE id IN (${passedBaselineIds('m.monitor_id = ?')})
+          `SELECT * FROM monitor_runs WHERE id IN (${passedBaselineIds('monitor_id')})
            ORDER BY status = 'passed' DESC, created_at DESC`,
         )
         .bind(monitorId)
@@ -1492,7 +1500,7 @@ export class D1Store implements Store {
            AND id NOT IN (
              SELECT m.id FROM monitor_runs m JOIN runs r ON r.id = m.run_id
              WHERE m.user_id = ?1 AND r.baselines_approved = 1)
-           AND id NOT IN (${passedBaselineIds('m.user_id = ?1')})`,
+           AND id NOT IN (${passedBaselineIds('user_id')})`,
       )
       .bind(userId, cutoff)
       .run();

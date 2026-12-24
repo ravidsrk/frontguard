@@ -453,10 +453,15 @@ export async function runMonitor(
  * Returns the number of rows removed.
  */
 async function pruneForUser(store: Store, userId: string, now: Date): Promise<number> {
-  const user = await store.getUser(userId);
-  const plan = getPlan(user?.plan);
-  const cutoff = new Date(now.getTime() - plan.limits.historyRetentionDays * 86_400_000).toISOString();
-  return store.pruneMonitorRuns(userId, cutoff);
+  try {
+    const user = await store.getUser(userId);
+    const plan = getPlan(user?.plan);
+    const cutoff = new Date(now.getTime() - plan.limits.historyRetentionDays * 86_400_000).toISOString();
+    return await store.pruneMonitorRuns(userId, cutoff);
+  } catch (err) {
+    console.error(`[scheduler] old checks of user ${userId} were not deleted and are tried again`, err);
+    return 0;
+  }
 }
 
 /** Runs a claimed monitor. What goes wrong is recorded, so other monitors are not affected. */
@@ -499,7 +504,7 @@ export async function runQueuedMonitor(
   if (new Date(message.leasedUntil).getTime() < Date.now()) return;
   const now = new Date(message.at);
   await checkMonitor(env, store, monitor, now, fetchImpl);
-  await pruneForUser(store, monitor.userId, now).catch(() => 0);
+  await pruneForUser(store, monitor.userId, now);
 }
 
 /** Runs `fn` over `items` with at most `concurrency` in flight. */
@@ -596,7 +601,7 @@ export async function runScheduledChecks(
       // Prune each owner's history at most once per tick.
       if (!prunedUsers.has(monitor.userId)) {
         prunedUsers.add(monitor.userId);
-        pruned += await pruneForUser(store, monitor.userId, now).catch(() => 0);
+        pruned += await pruneForUser(store, monitor.userId, now);
       }
     });
   }
