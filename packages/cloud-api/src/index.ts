@@ -65,9 +65,9 @@ import {
   assertSafeRoutePaths,
 } from "./security/render-target.js";
 import {
-  approvalsToReviewEvents,
   deriveRunPixelmatchStatus,
   evaluatePromotionGate,
+  reviewEventsForRun,
 } from "./review-policy.js";
 import { recordDeadLetter } from "./dead-letter.js";
 import { OPENAPI_SPEC } from "./openapi-spec.js";
@@ -896,14 +896,12 @@ app.post("/v1/baselines/:runId/approve", async (c) => {
   }
   const opts = parsedOpts.data;
 
-  const existingApprovals = await store.listApprovals(id);
-  const nowIso = new Date().toISOString();
-  const events = approvalsToReviewEvents([
-    { reviewerUserId: userId, status: "approved", createdAt: nowIso },
-    ...existingApprovals,
-  ]);
   const gate = evaluatePromotionGate({
-    reviews: events,
+    reviews: await reviewEventsForRun(store, id, {
+      reviewerUserId: userId,
+      status: "approved",
+      createdAt: new Date().toISOString(),
+    }),
     actorKind: opts?.actorKind ?? "human",
     confirmHumanReview: opts?.confirmHumanReview ?? true,
     judgeMode: opts?.judgeMode ?? false,
