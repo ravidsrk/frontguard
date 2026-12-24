@@ -11,6 +11,7 @@
  * @module db/store
  */
 
+import type { BillingEvent } from '../billing/stripe.js';
 import type { Run, RunResult } from '../types.js';
 import { erasureBlockedBySoleOwnership } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
@@ -238,10 +239,17 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   incrementAiCalls(userId: string, month: string, amount: number): Promise<void>;
   incrementTeamAiCalls(teamId: string, month: string, amount: number): Promise<void>;
   /**
-   * Records a Stripe webhook event id for idempotency. Returns true if the
-   * event was newly recorded, false if it was already processed.
+   * Saves a Stripe event, the entry it adds to the activity log and the plan it sets: all of it
+   * or nothing, so that Stripe's next try after a failure starts from the beginning.
+   *
+   * An event that was saved before changes nothing (`duplicate`). One that is older than the
+   * last one is saved with its entry, but leaves the plan alone (`stale`).
    */
-  recordStripeEvent(eventId: string, eventType: string, created: number, teamId?: string): Promise<boolean>;
+  applyStripeEvent(
+    teamId: string,
+    event: BillingEvent,
+    activity?: TeamActivity,
+  ): Promise<'applied' | 'duplicate' | 'stale'>;
   getUsage(userId: string, month: string): Promise<UsageRecord>;
   /** Returns the spend-cap warning tier already alerted for (user, month), or null. */
   getUsageAlertState(userId: string, month: string): Promise<UsageAlertState | null>;
@@ -251,7 +259,7 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   // Screenshot decisions (bulk approve/reject, Task 15.4) -------------------
   /** Records a per-screenshot accept/reject decision. */
   addScreenshotDecision(d: ScreenshotDecision): Promise<void>;
-  /** Lists decisions for a run, newest first. */
+  /** Lists decisions for a run, newest first, also within one millisecond. */
   listScreenshotDecisions(runId: string): Promise<ScreenshotDecision[]>;
 }
 
@@ -950,15 +958,31 @@ export class InMemoryStore implements Store {
     });
   }
 
-  async recordStripeEvent(eventId: string, eventType: string, created: number, teamId?: string): Promise<boolean> {
-    if (this.stripeEvents.has(eventId)) return false;
-    this.stripeEvents.set(eventId, {
-      eventType,
-      created,
-      teamId,
-      processedAt: new Date().toISOString(),
-    });
-    return true;
+  async applyStripeEvent(
+    teamId: string,
+    event: BillingEvent,
+    activity?: TeamActivity,
+  ): Promise<'applied' | 'duplicate' | 'stale'> {
+    if (event.eventId) {
+      if (this.stripeEvents.has(event.eventId)) return 'duplicate';
+      this.stripeEvents.set(event.eventId, {
+        eventType: event.type,
+        created: event.created ?? 0,
+        teamId,
+        processedAt: new Date().toISOString(),
+      });
+    }
+    if (activity) this.activity.push({ ...activity });
+    const team = this.teams.get(teamId);
+    if (!team || (event.created && event.created < (team.stripeLastEventCreated ?? 0))) return 'stale';
+    if (event.plan) {
+      team.plan = event.plan;
+      team.stripeCustomerId = event.customerId ?? team.stripeCustomerId;
+      team.stripeSubscriptionId = event.cancel ? undefined : (event.subscriptionId ?? team.stripeSubscriptionId);
+    }
+    team.stripeLastEventCreated = event.created ?? team.stripeLastEventCreated;
+    this.teamVersions.set(teamId, (this.teamVersions.get(teamId) ?? 0) + 1);
+    return 'applied';
   }
 
   async getUsage(userId: string, month: string): Promise<UsageRecord> {
@@ -1024,6 +1048,7 @@ export class InMemoryStore implements Store {
   async listScreenshotDecisions(runId: string): Promise<ScreenshotDecision[]> {
     return this.decisions
       .filter((d) => d.runId === runId)
+      .reverse()
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
@@ -1341,6 +1366,7 @@ export class InMemoryStore implements Store {
   async listApprovals(runId: string): Promise<BaselineApproval[]> {
     return this.approvals
       .filter((a) => a.runId === runId)
+      .reverse()
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
