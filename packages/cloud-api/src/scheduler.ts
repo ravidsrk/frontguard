@@ -194,7 +194,7 @@ function alertsFromResults(monitor: Monitor, results: RunResult[]): MonitorAlert
  *   1. The project's approved baseline, when the monitor belongs to a project and its
  *      owner is still an active team member with `run_tests` permission.
  *   2. The newest run of this monitor that a person approved.
- *   3. The last run of this monitor that passed.
+ *   3. The last run of this monitor that passed with a picture of the page.
  */
 async function resolveMonitorBaseline(
   store: Store,
@@ -228,13 +228,13 @@ async function resolveMonitorBaseline(
   }
 
   if (!complete()) {
-    const { approved, lastPassed } = await store.listMonitorBaselines(monitor.id);
+    const { approved, passed } = await store.listMonitorBaselines(monitor.id);
     for (const prior of approved) {
       if (complete()) break;
       const tally = evaluateMultiUserReviews(approvalsToReviewEvents(await store.listApprovals(prior.runId!)));
       if (tally.approved) add(parseMonitorScreenshots(prior.screenshots, monitor.routes));
     }
-    if (lastPassed) add(parseMonitorScreenshots(lastPassed.screenshots, monitor.routes));
+    for (const prior of passed) add(parseMonitorScreenshots(prior.screenshots, monitor.routes));
   }
 
   return found.size > 0 ? { bucket, baselines: [...found.values()] } : undefined;
@@ -353,24 +353,18 @@ export async function runMonitor(
         totalDurationMs += run.duration;
       }
 
-      // First capture for a monitor with no prior baseline: persist captured
+      // First capture for a monitor with no prior baseline: keep the captured
       // screenshots as the initial baseline so subsequent ticks can diff cleanly
-      // instead of deadlocking forever on NO_COMPARISON_ERROR.
-      if (
+      // instead of deadlocking forever on NO_COMPARISON_ERROR. A page that could not
+      // be captured is reported like in any other check.
+      const firstCapture =
         run.status === 'failed' &&
         !hasPriorBaseline &&
         run.error === NO_COMPARISON_ERROR &&
-        screenshotRefs.length > 0
-      ) {
-        status = 'passed';
-        alerts = [];
-        lastError = undefined;
-        succeeded = true;
-        break;
-      }
+        screenshotRefs.length > 0;
 
       // processRun marks failures on the run without throwing (REL-6).
-      if (run.status === 'failed') {
+      if (run.status === 'failed' && !firstCapture) {
         throw new Error(run.error ?? 'check failed');
       }
 

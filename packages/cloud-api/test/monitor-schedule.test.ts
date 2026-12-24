@@ -85,7 +85,7 @@ describe.each(stores)('%s store', (_kind, create) => {
     );
     await store.addApproval({ id: 'a1', runId: 'r-approved', reviewerUserId: 'u1', status: 'approved', createdAt: noon.toISOString() });
     const found = await store.listMonitorBaselines('m1');
-    expect(found.lastPassed?.id).toBe('good');
+    expect(found.passed.map((r) => r.id)).toEqual(['good']);
     expect(found.approved.map((r) => r.id)).toEqual(['approved']);
   });
 });

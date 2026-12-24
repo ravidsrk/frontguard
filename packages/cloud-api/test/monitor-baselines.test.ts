@@ -1,7 +1,8 @@
 /** What a monitor compares with, and what is left when it is deleted. */
 import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 'vitest';
-import { approveRun } from '../src/approve-run.js';
-import worker from '../src/index.js';
+import { approveRun, rejectRun } from '../src/approve-run.js';
+import { hashKey } from '../src/auth/keys.js';
+import worker, { app } from '../src/index.js';
 import { deleteLeftoverMonitorRuns } from '../src/monitor-cleanup.js';
 import { executeRun } from '../src/run-pipeline.js';
 import { runMonitor } from '../src/scheduler.js';
@@ -19,14 +20,18 @@ beforeEach(async () => {
   executeInSandbox.mockReset();
   ctx = await setupApp();
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 type Images = ReturnType<typeof image>[];
+const onDay = (day: number) => new Date(Date.UTC(2026, 4, day));
 /** Checks the monitor once a day, and says how it ended and which images it compared with. */
 async function check(day: number, results: RunResult[], images: Images) {
   executeInSandbox.mockResolvedValue(sandboxAnswer(results, images));
   const monitor = (await ctx.store.getMonitor('m'))!;
-  const at = new Date(Date.UTC(2026, 4, day));
+  const at = onDay(day);
   const { run, alerts } = await runMonitor(ctx.env, ctx.store, monitor, at, async () => new Response('ok'));
   const given: Array<{ route: string; r2Key: string }> = executeInSandbox.mock.lastCall![0].baselineRestore?.baselines ?? [];
   return {
@@ -88,6 +93,127 @@ describe('what a monitor compares with', () => {
   });
 });
 
+describe('a monitor keeps a baseline of every page', () => {
+  const two = { routes: ['/', '/x'] };
+
+  it('also of those that did not change in the last check that passed', async () => {
+    await ctx.store.createMonitor(makeMonitor(two));
+    await check(1, [result('/', 'new'), result('/x', 'new')], [image('/', 'current', 1), image('/x', 'current', 7)]);
+    // The CLI sends pictures only of pages that differ, here by less than the limit.
+    const small: [RunResult[], Images] = [
+      [result('/', 'changed'), result('/x', 'pass')],
+      [image('/', 'baseline', 1), image('/', 'current', 2), image('/', 'diff', 99)],
+    ];
+    await check(2, ...small);
+    expect((await check(3, ...small)).comparedWith).toEqual([['/', 2], ['/x', 7]]);
+    await ctx.store.pruneMonitorRuns('ann', '2026-12-01T00:00:00.000Z');
+    expect((await check(4, ...small)).comparedWith).toEqual([['/', 2], ['/x', 7]]);
+  });
+
+  it('and says so when a page is broken in the first check, without losing the others', async () => {
+    await ctx.store.createMonitor(makeMonitor(two));
+    const broken: [RunResult[], Images] = [[result('/', 'new'), result('/x', 'error')], [image('/', 'current', 1)]];
+    expect(await check(1, ...broken)).toMatchObject({ status: 'error', alerts: 1 });
+    const [{ error }] = await ctx.store.listMonitorRuns('m');
+    expect(error).toBe('1 of 2 snapshot(s) could not be compared: /x');
+    expect((await check(2, [result('/', 'pass'), result('/x', 'new')], [image('/x', 'current', 7)])).comparedWith).toEqual([['/', 1]]);
+    expect((await check(3, [result('/', 'pass'), result('/x', 'pass')], [])).comparedWith).toEqual([['/x', 7], ['/', 1]]);
+  });
+
+  it('starts again when the run with its baseline is deleted', async () => {
+    await ctx.store.createMonitor(makeMonitor());
+    const { runId } = await check(1, ...captured(1));
+    await ctx.store.createApiKey({ keyHash: await hashKey('fg_ann'), userId: 'ann', name: 'k', createdAt: '2026-01-01T00:00:00Z' });
+    const res = await app.request(
+      `/v1/runs/${runId}`,
+      { method: 'DELETE', headers: { Authorization: 'Bearer fg_ann' } },
+      { ...ctx.env, ENVIRONMENT: 'production' } as never,
+    );
+    expect(await res.json()).toEqual({ deleted: true });
+    expect(await check(2, ...captured(2))).toMatchObject({ status: 'passed', alerts: 0, comparedWith: [] });
+    expect(await check(3, [result('/', 'pass')], [])).toMatchObject({ comparedWith: [['/', 2]] });
+  });
+});
+
+describe('taking an approval back', () => {
+  /** The clock matters here: a check belongs to an approval while that one stands. */
+  const at = (day: number) => vi.useFakeTimers({ now: onDay(day), toFake: ['Date'] });
+  const reject = async (runId: string) => rejectRun(ctx.store, (await ctx.store.getRun(runId))!, 'ann');
+
+  it('also drops the checks that were compared with it', async () => {
+    await ctx.store.createMonitor(makeMonitor());
+    at(1);
+    await check(1, ...captured(1));
+    at(2);
+    const { runId } = await check(2, ...compared('regression', 1, 2));
+    at(3);
+    await approve(runId);
+    at(4);
+    await check(4, ...compared('changed', 2, 3));
+    at(5);
+    await reject(runId);
+    at(6);
+    expect((await check(6, ...compared('regression', 1, 3))).comparedWith).toEqual([['/', 1]]);
+    at(7);
+    await check(7, ...compared('changed', 1, 4));
+    expect((await check(8, ...compared('pass', 4, 4))).comparedWith).toEqual([['/', 4]]);
+  });
+
+  it('keeps the checks after a regression that was only rejected', async () => {
+    await ctx.store.createMonitor(makeMonitor());
+    at(1);
+    await check(1, ...captured(1));
+    at(2);
+    const { runId } = await check(2, ...compared('regression', 1, 2));
+    at(3);
+    await check(3, ...compared('changed', 1, 5));
+    at(4);
+    await reject(runId);
+    expect((await check(5, ...compared('pass', 5, 5))).comparedWith).toEqual([['/', 5]]);
+  });
+
+  it('takes new pictures when the very first ones were rejected', async () => {
+    await ctx.store.createMonitor(makeMonitor());
+    at(1);
+    const { runId } = await check(1, ...captured(1));
+    at(2);
+    await reject(runId);
+    at(3);
+    expect(await check(3, ...captured(2))).toMatchObject({ status: 'passed', comparedWith: [] });
+  });
+});
+
+describe('old checks', () => {
+  it('lose their runs and images too, except what is still compared with', async () => {
+    await ctx.store.createMonitor(makeMonitor());
+    const first = await check(1, ...captured(1));
+    await check(2, ...compared('regression', 1, 2));
+    await check(3, ...compared('regression', 1, 3));
+    await ctx.store.createRun(makeRun('mine', { status: 'completed', createdAt: onDay(1).toISOString() }), 'ann');
+    await ctx.store.pruneMonitorRuns('ann', onDay(3).toISOString());
+    expect(await deleteLeftoverMonitorRuns(ctx.env, ctx.store, onDay(5))).toBe(0); // still younger than every plan's history
+    expect(await deleteLeftoverMonitorRuns(ctx.env, ctx.store, onDay(20))).toBe(1);
+    const left = (await ctx.store.listRuns('ann')).map((r) => r.id);
+    expect(left).toHaveLength(3);
+    expect(left).toEqual(expect.arrayContaining([first.runId, 'mine']));
+    expect([...ctx.bucket.images.values()].map(([byte]) => byte).sort()).toEqual([1, 1, 3, 99]);
+  });
+
+  it('do not stop at one image that cannot be deleted', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const id of ['r1', 'r2', 'r3']) {
+      await ctx.store.createRun(makeRun(id, { status: 'completed' }), 'ann', undefined, { monitorId: 'gone' });
+    }
+    const list = ctx.bucket.list.bind(ctx.bucket);
+    vi.spyOn(ctx.bucket, 'list').mockImplementation(async (options) => {
+      if (options?.prefix?.includes('r1')) throw new Error('R2 down');
+      return list(options);
+    });
+    expect(await deleteLeftoverMonitorRuns(ctx.env, ctx.store)).toBe(2);
+    expect((await ctx.store.listLeftoverMonitorRuns(10, onDay(20).toISOString())).map(({ run }) => run.id)).toEqual(['r1']);
+  });
+});
+
 describe('deleting a monitor', () => {
   const deleteInBrowser = () => ctx.visit('ann', '/dashboard/monitors/m/delete', {});
   const count = () => Number((ctx.raw.prepare('SELECT COUNT(*) AS n FROM runs').get() as { n: number }).n);
@@ -113,7 +239,7 @@ describe('deleting a monitor', () => {
     await deleteInBrowser();
     expect(count()).toBe(1);
     expect((await ctx.store.listProjectBaselineScreenshots('p')).map((s) => s.runId)).toEqual([runId]);
-    expect(await ctx.store.listLeftoverMonitorRuns(10)).toEqual([]);
+    expect(await ctx.store.listLeftoverMonitorRuns(10, new Date().toISOString())).toEqual([]);
   });
 
   it('leaves what one request cannot delete to the cron trigger', async () => {

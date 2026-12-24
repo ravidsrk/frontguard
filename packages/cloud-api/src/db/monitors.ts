@@ -98,8 +98,12 @@ export interface MonitorStore {
   listMonitors(userId: string): Promise<Monitor[]>;
   updateMonitor(id: string, patch: Partial<Monitor>): Promise<void>;
   deleteMonitor(id: string, userId: string): Promise<boolean>;
-  /** Finished runs whose monitor was deleted. */
-  listLeftoverMonitorRuns(limit: number): Promise<StoredRun[]>;
+  /**
+   * Finished runs that nothing leads to any more: their monitor was deleted, or its history
+   * no longer has them and they are older than `before` (ISO string). A run that is still
+   * recorded a moment after it finished is younger than that.
+   */
+  listLeftoverMonitorRuns(limit: number, before: string): Promise<StoredRun[]>;
   /** Keeps a run although its monitor is gone. */
   detachRunFromMonitor(runId: string): Promise<void>;
   /**
@@ -123,7 +127,7 @@ export interface MonitorStore {
    * Deletes monitor runs older than `cutoff` (ISO string), scoped to a single
    * user. Used to enforce per-plan history retention without touching other
    * tenants' history. What the next check is compared with stays: approved runs, and
-   * the last one of each monitor that passed. Returns the number of rows removed.
+   * the `passed` ones of {@link listMonitorBaselines}. Returns the number of rows removed.
    */
   pruneMonitorRuns(userId: string, cutoff: string): Promise<number>;
 
@@ -133,12 +137,18 @@ export interface MonitorStore {
     perMonitor: number,
   ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>>;
   /**
-   * The runs a new check can be compared with, newest first and with screenshots:
-   * those a reviewer approved, and the last one that passed. Never one that found a
-   * regression, or the broken page would be what the next check expects.
+   * The runs a new check can be compared with, newest first and with screenshots.
+   *
+   * - `approved`: those a reviewer approved.
+   * - `passed`: for each page, the last run that passed with a picture of it. A run has
+   *   pictures only of pages that differ, so one run is not enough. A page without any uses
+   *   a run in which other pages could not be compared. Never one that found a regression,
+   *   or the broken page would be what the next check expects, and never one that was
+   *   compared with something a reviewer has rejected since.
+   *
    * They are looked up on their own, because a long outage fills the history with errors.
    */
-  listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; lastPassed: MonitorRun | null }>;
+  listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }>;
 
   // Alert state (dedup + snooze, Task 6.2) ----------------------------------
   /** Returns the alert state for a monitor (or null if none recorded). */

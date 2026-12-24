@@ -156,6 +156,30 @@ const NOT_LAST_OWNER = `(role != 'owner' OR EXISTS (
   SELECT 1 FROM team_members o
   WHERE o.team_id = team_members.team_id AND o.role = 'owner' AND o.user_id != team_members.user_id))`;
 
+/**
+ * Ids of the runs in `passed` of {@link D1Store.listMonitorBaselines}: the best one for each
+ * page. Runs from before pages were stored with their pictures count as one page.
+ */
+const passedBaselineIds = (scope: string): string => `
+  SELECT id FROM (
+    SELECT m.id, ROW_NUMBER() OVER (
+      PARTITION BY m.monitor_id,
+        CASE WHEN shot.type = 'object' THEN json_extract(shot.value, '$.viewport') || ' ' || json_extract(shot.value, '$.route') ELSE '' END
+      ORDER BY m.status = 'passed' DESC, m.created_at DESC) AS position
+    FROM monitor_runs m, json_each(m.screenshots) shot
+    WHERE ${scope} AND m.status IN ('passed', 'error')
+      AND NOT EXISTS (
+        SELECT 1 FROM monitor_runs base JOIN baseline_approvals rejection ON rejection.run_id = base.run_id
+        WHERE base.monitor_id = m.monitor_id AND rejection.status = 'rejected'
+          AND m.created_at BETWEEN base.created_at AND rejection.created_at
+          AND (base.status != 'regression' OR EXISTS (
+            SELECT 1 FROM baseline_approvals a WHERE a.run_id = base.run_id AND a.status = 'approved'))
+          AND NOT EXISTS (
+            SELECT 1 FROM baseline_approvals later
+            WHERE later.run_id = base.run_id AND later.reviewer_user_id = rejection.reviewer_user_id
+              AND later.created_at > rejection.created_at)))
+  WHERE position = 1`;
+
 /** Orders roles like `roleAtLeast`. */
 const roleRank = (column: string): string =>
   `CASE ${column} WHEN 'owner' THEN 3 WHEN 'admin' THEN 2 WHEN 'member' THEN 1 ELSE 0 END`;
@@ -789,8 +813,13 @@ export class D1Store implements Store {
     throw new OptimisticConflictError('run', id);
   }
   async deleteRun(id: string, userId: string): Promise<boolean> {
-    const res = await this.db.prepare(`DELETE FROM runs WHERE id = ? AND user_id = ?`).bind(id, userId).run();
-    return (res.meta?.changes ?? 0) > 0;
+    // Its images go too, so no check may be compared with them any more.
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE monitor_runs SET screenshots = NULL WHERE run_id = ? AND user_id = ?`).bind(id, userId),
+      this.db.prepare(`DELETE FROM runs WHERE id = ? AND user_id = ?`).bind(id, userId),
+    ]);
+    const deletion = results[1] as { meta?: { changes?: number } };
+    return (deletion.meta?.changes ?? 0) > 0;
   }
 
   async addScreenshot(rec: ScreenshotRecord): Promise<void> {
@@ -1323,15 +1352,17 @@ export class D1Store implements Store {
       .first<RunRow>();
     return row ? rowToRun(row) : null;
   }
-  async listLeftoverMonitorRuns(limit: number): Promise<StoredRun[]> {
+  async listLeftoverMonitorRuns(limit: number, before: string): Promise<StoredRun[]> {
     const { results } = await this.db
       .prepare(
         `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs
          WHERE monitor_id IS NOT NULL AND status IN ('completed', 'failed')
-           AND NOT EXISTS (SELECT 1 FROM monitors m WHERE m.id = runs.monitor_id)
+           AND (NOT EXISTS (SELECT 1 FROM monitors m WHERE m.id = runs.monitor_id)
+             OR (created_at < ? AND baselines_approved = 0
+               AND NOT EXISTS (SELECT 1 FROM monitor_runs h WHERE h.run_id = runs.id)))
          LIMIT ?`,
       )
-      .bind(limit)
+      .bind(before, limit)
       .all<RunRow>();
     return results.map((row) => ({ run: rowToRun(row), userId: row.user_id }));
   }
@@ -1415,23 +1446,25 @@ export class D1Store implements Store {
     }
     return byMonitor;
   }
-  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; lastPassed: MonitorRun | null }> {
-    const usable = `monitor_id = ? AND screenshots IS NOT NULL AND screenshots != '[]'`;
-    const [approved, lastPassed] = await Promise.all([
+  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }> {
+    const [approved, passed] = await Promise.all([
       this.db
         .prepare(
-          `SELECT * FROM monitor_runs WHERE ${usable}
+          `SELECT * FROM monitor_runs WHERE monitor_id = ? AND screenshots IS NOT NULL AND screenshots != '[]'
              AND EXISTS (SELECT 1 FROM baseline_approvals a WHERE a.run_id = monitor_runs.run_id AND a.status = 'approved')
            ORDER BY created_at DESC LIMIT 20`,
         )
         .bind(monitorId)
         .all<Record<string, unknown>>(),
       this.db
-        .prepare(`SELECT * FROM monitor_runs WHERE ${usable} AND status = 'passed' ORDER BY created_at DESC LIMIT 1`)
+        .prepare(
+          `SELECT * FROM monitor_runs WHERE id IN (${passedBaselineIds('m.monitor_id = ?')})
+           ORDER BY status = 'passed' DESC, created_at DESC`,
+        )
         .bind(monitorId)
-        .first<Record<string, unknown>>(),
+        .all<Record<string, unknown>>(),
     ]);
-    return { approved: approved.results.map(monitorRunFromRow), lastPassed: lastPassed ? monitorRunFromRow(lastPassed) : null };
+    return { approved: approved.results.map(monitorRunFromRow), passed: passed.results.map(monitorRunFromRow) };
   }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
     const res = await this.db
@@ -1440,12 +1473,7 @@ export class D1Store implements Store {
            AND id NOT IN (
              SELECT m.id FROM monitor_runs m JOIN runs r ON r.id = m.run_id
              WHERE m.user_id = ?1 AND r.baselines_approved = 1)
-           AND id NOT IN (
-             SELECT id FROM (
-               SELECT id, ROW_NUMBER() OVER (PARTITION BY monitor_id ORDER BY created_at DESC) AS position
-               FROM monitor_runs
-               WHERE user_id = ?1 AND status = 'passed' AND screenshots IS NOT NULL AND screenshots != '[]')
-             WHERE position = 1)`,
+           AND id NOT IN (${passedBaselineIds('m.user_id = ?1')})`,
       )
       .bind(userId, cutoff)
       .run();

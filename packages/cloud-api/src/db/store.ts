@@ -729,6 +729,7 @@ export class InMemoryStore implements Store {
     }
     this.decisions = this.decisions.filter((d) => d.runId !== id);
     this.approvals = this.approvals.filter((a) => a.runId !== id);
+    for (const r of this.monitorRuns) if (r.runId === id) delete r.screenshots;
     return true;
   }
 
@@ -1166,12 +1167,13 @@ export class InMemoryStore implements Store {
     const found = [...this.runs.values()].find((r) => r.userId === userId && r.origin?.idempotencyKey === key);
     return found ? { ...found.run } : null;
   }
-  async listLeftoverMonitorRuns(limit: number): Promise<StoredRun[]> {
+  async listLeftoverMonitorRuns(limit: number, before: string): Promise<StoredRun[]> {
     return [...this.runs.values()]
       .filter(
         ({ run, origin }) =>
           origin?.monitorId &&
-          !this.monitors.has(origin.monitorId) &&
+          (!this.monitors.has(origin.monitorId) ||
+            (run.createdAt < before && !run.baselinesApproved && !this.monitorRuns.some((r) => r.runId === run.id))) &&
           (run.status === 'completed' || run.status === 'failed'),
       )
       .slice(0, limit)
@@ -1215,21 +1217,44 @@ export class InMemoryStore implements Store {
     }
     return byMonitor;
   }
-  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; lastPassed: MonitorRun | null }> {
-    const usable = this.monitorRuns
-      .filter((r) => r.monitorId === monitorId && r.screenshots?.length)
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    const approvedRunIds = new Set(this.approvals.filter((a) => a.status === 'approved').map((a) => a.runId));
+  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }> {
+    const time = (r: { createdAt: string }) => new Date(r.createdAt).getTime();
+    const all = this.monitorRuns.filter((r) => r.monitorId === monitorId).sort((a, b) => time(b) - time(a));
+    const approvalsOf = (r: MonitorRun) => this.approvals.filter((a) => a.runId === r.runId);
+    const wasApproved = (r: MonitorRun) => approvalsOf(r).some((a) => a.status === 'approved');
+    const rejections = all
+      .filter((base) => base.status !== 'regression' || wasApproved(base))
+      .flatMap((base) =>
+        approvalsOf(base)
+          .filter(
+            (a, _i, reviews) =>
+              a.status === 'rejected' &&
+              !reviews.some((later) => later.reviewerUserId === a.reviewerUserId && time(later) > time(a)),
+          )
+          .map((a) => ({ from: time(base), to: time(a) })),
+      );
+    const usable = all
+      .filter((r) => r.status !== 'regression' && !rejections.some(({ from, to }) => time(r) >= from && time(r) <= to))
+      .sort((a, b) => Number(b.status === 'passed') - Number(a.status === 'passed'));
+    const best = new Map<string, MonitorRun>();
+    for (const r of usable) {
+      for (const shot of r.screenshots ?? []) {
+        const page = typeof shot === 'string' ? '' : `${shot.viewport} ${shot.route}`;
+        if (!best.has(page)) best.set(page, r);
+      }
+    }
     return {
-      approved: usable.filter((r) => r.runId && approvedRunIds.has(r.runId)).slice(0, 20),
-      lastPassed: usable.find((r) => r.status === 'passed') ?? null,
+      approved: all.filter((r) => r.screenshots?.length && wasApproved(r)).slice(0, 20),
+      passed: usable.filter((r) => [...best.values()].includes(r)),
     };
   }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
     const cut = new Date(cutoff).getTime();
     const before = this.monitorRuns.length;
-    const keep = new Set<MonitorRun | null>();
-    for (const monitor of this.monitors.values()) keep.add((await this.listMonitorBaselines(monitor.id)).lastPassed);
+    const keep = new Set<MonitorRun>();
+    for (const monitor of this.monitors.values()) {
+      for (const run of (await this.listMonitorBaselines(monitor.id)).passed) keep.add(run);
+    }
     this.monitorRuns = this.monitorRuns.filter(
       (r) =>
         r.userId !== userId ||
