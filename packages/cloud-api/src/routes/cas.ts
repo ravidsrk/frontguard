@@ -351,6 +351,7 @@ casRoutes.put('/blobs/:sha256', async (c) => {
     } else {
       await store.incrementUsage(userId, month, 0, 1);
     }
+    if (meterTeam) await store.addTeamMemberUsage(teamId!, userId, month, 0, 1);
   }
 
   if (bucket) {

@@ -177,6 +177,17 @@ describe.runIf(nodeSqliteAvailable)('a member of a paid team who has the Free pl
     expect((await api('/v1/run', run)).body).toMatchObject({ error: expect.stringMatching(/sandbox compute limit.*\?teamId=t/), teams });
   });
 
+  it('has what they upload counted in their share of the pool', async () => {
+    const { api, store } = await member();
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const hash = await crypto.subtle.digest('SHA-256', png);
+    const hex = [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    for (let i = 0; i < 2; i++) expect((await api(`/v1/cas/blobs/${hex}?teamId=t`, png, 'PUT')).status).toBe(201);
+    const { screenshotsCount, perMember } = await store.getTeamUsage('t', month);
+    expect(screenshotsCount).toBe(10);
+    expect(perMember.find((m) => m.userId === 'bob')).toMatchObject({ screenshotsCount: 1 });
+  });
+
   it('is not told about a team they may only look at, or a free one', async () => {
     const { api, store } = await member();
     await store.updateMemberRole('t', 'bob', 'viewer');
