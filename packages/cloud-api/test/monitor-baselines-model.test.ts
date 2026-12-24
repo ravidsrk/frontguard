@@ -255,7 +255,7 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
       const run = pick(model.runs.filter((r) => r.diffs.length > 0));
       if (run) await answerOne(run, pick(run.diffs)!, random() < 0.6 ? 'rejected' : 'accepted', reviewer);
     } else if (dice < 0.89 && any) {
-      for (const key of [...bucket.images.keys()]) if (key.includes(any.runId)) bucket.images.delete(key);
+      for (const key of [...bucket.images.keys()]) if (key.includes(`/${any.runId}/`)) bucket.images.delete(key);
       await store.deleteRun(any.runId, 'ann');
       log.push(`run ${nameOf(any)} is deleted`);
       model.forget([any]);
