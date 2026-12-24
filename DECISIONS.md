@@ -232,6 +232,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   Refunds are made by hand.
 - **A hash that starts with `#/` or `#!/` is part of the page.** Any other hash is a place in the page and is dropped.
   Older baselines stay with the page they show.
+- **`/` stands for the address that was given**, with its query and a page behind the hash. Other paths are used as they
+  are written. A path that is too long for the name of its baseline is refused, because it could never be compared.
 - **A run counts as started only when everything it needs has been read.** Before that a retry is safe. After it, the
   clean-up fails and refunds the run, because a second try would pay for the sandbox twice.
 - **A deletion goes: images, subscription, records.** If Stripe fails, the images are gone, the team stays, and the request

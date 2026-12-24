@@ -587,4 +587,5 @@ Paths without a package are under packages/cli/src.
 | R-341 | github-app/github-api.ts | The workflow of the setup pull request cannot comment where the token of GitHub is read-only | audit 9 read the file it makes | low | Fixed |
 | R-342 | cloud-api/queue | When the database fails right after a run starts, the retry does nothing and the run waits for the clean-up | audit 9 saw it | low | Fixed |
 | R-343 | cli/story-url.ts | `frontguard run --url https://a.com/#/x` tests the first page instead | found while fixing R-340 | medium | Open |
-| R-344 | cloud-api/monitors | A monitor of an address with a query, such as `/pricing?plan=pro`, tests the page without it | found while fixing R-340 | medium | Open |
+| R-344 | cloud-api/monitors | A monitor of an address with a query, such as `/pricing?plan=pro`, tests the page without it | found while fixing R-340 | medium | Fixed |
+| R-345 | cli/story-url.ts, cloud-api | An address of a file at the top of a site, such as `https://a.com/about.html`, tests `/`; and with a list of routes `/` drops the query of the address | found while fixing R-344 | medium | Open |

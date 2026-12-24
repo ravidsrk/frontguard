@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A monitor of an address with a query, such as `https://example.com/pricing?plan=pro`, checks that page. Before, it checked `/pricing`. It takes a new first picture at its next check.
 - An address such as `https://example.com/#/pricing` tests that page, in runs of the service, in Slack and in monitors. Before, the first page was tested. A monitor with such an address takes a new first picture at its next check.
 - The workflow that the GitHub App proposes can comment on pull requests, and stops an older run when a new commit arrives.
 - A run of the service goes on when the database could not be reached for a moment before the run started.
