@@ -7,6 +7,11 @@
  * compared with is rejected. An answer updates the pictures that depend on it, so nothing has
  * to be worked out from old reviews, which can be deleted with their run or their author.
  *
+ * After a no, the page awaits a yes: a later check in which it still differs, however little, is
+ * `needed` to be answered and is not used until then. That ends when a check finds no
+ * difference, or with a yes. The store keeps these pages, because a check without a difference
+ * leaves no picture, and history can be deleted.
+ *
  * @module monitor-baselines
  */
 
@@ -42,8 +47,14 @@ export async function recordAnswer(store: Store, run: Run, answer: 'yes' | 'no',
     const routes = (await store.getMonitor(monitorId))?.routes ?? [];
     const pages = new Set(buildMonitorScreenshotRefs(routes, shots).filter((ref) => ref.browser === MONITOR_BROWSER).map(pageOf));
     if (pages.size === 0) continue;
+    // Another run of the project says something about this monitor only as its baseline.
+    const [first] = await store.listPicturedChecks(monitorId, run.createdAt, undefined, 1);
+    const counts = first?.check.runId === run.id || (answer === 'yes' ? !only : run.baselinesApproved);
+    // Before the history, so that no check is taken meanwhile that would become the baseline.
+    if (counts && answer === 'no') await store.awaitYes(monitorId, [...pages], new Date().toISOString());
     let passes = 0;
     while (passes++ < MAX_PASSES && (await updateHistory(store, monitorId, routes, run, pages, answer, approvedAt)) > 0);
+    if (counts && answer === 'yes') await store.stopAwaitingYes(monitorId, [...pages]);
   }
 }
 
@@ -83,7 +94,7 @@ async function updateHistory(
         if (unknown && answer === 'no' && !said && !ref.rejected && pages.has(page)) comparedWith = run.id;
         const inherited = comparedWith ? rejected.get(`${comparedWith} ${page}`) : undefined;
         if (inherited === undefined) return ref;
-        const isRejected = said ? said === 'no' : inherited;
+        const isRejected = said ? said !== 'yes' : inherited;
         rejected.set(`${check.runId} ${page}`, isRejected);
         return isRejected === Boolean(ref.rejected) ? ref : marked({ ...ref, comparedWith }, isRejected);
       });
@@ -97,7 +108,11 @@ async function updateHistory(
   }
 }
 
-/** A check that was just stored loses the pictures whose baseline was rejected while it ran. */
+/** Marks the pictures that differ from their baseline although somebody said no to their page. */
+export const holdBack = (refs: MonitorScreenshotRef[], awaiting: Set<string>): MonitorScreenshotRef[] =>
+  refs.map((ref) => (ref.comparedWith && !ref.answer && awaiting.has(pageOf(ref)) ? marked(ref, true, 'needed') : ref));
+
+/** A check that was just stored loses the pictures that were rejected, by their page or their baseline, while it ran. */
 export async function dropRejectedMeanwhile(store: Store, check: MonitorRun): Promise<void> {
   const refs = (check.screenshots ?? []) as MonitorScreenshotRef[];
   const isRejected = new Map<string, (ref: MonitorScreenshotRef) => boolean>();
@@ -113,6 +128,7 @@ export async function dropRejectedMeanwhile(store: Store, check: MonitorRun): Pr
       isRejected.set(comparedWith, () => gone);
     }
   }
-  const next = refs.map((ref) => (ref.comparedWith && isRejected.get(ref.comparedWith)!(ref) ? marked(ref, true) : ref));
+  const held = holdBack(refs, await store.listPagesAwaitingYes(check.monitorId));
+  const next = held.map((ref) => (ref.comparedWith && isRejected.get(ref.comparedWith)!(ref) ? marked(ref, true) : ref));
   if (next.some((ref, i) => ref !== refs[i])) await store.setCheckScreenshots(new Map([[check.id, next]]));
 }

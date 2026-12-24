@@ -344,6 +344,8 @@ export class InMemoryStore implements Store {
   private monitors = new Map<string, Monitor>();
   private monitorRuns: MonitorRun[] = [];
   private alertState = new Map<string, MonitorAlertState>();
+  /** By monitor and page: the time of the last no. */
+  private awaitingYes = new Map<string, Map<string, string>>();
   private teams = new Map<string, Team>();
   private members = new Map<string, TeamMember>(); // key: `${teamId}:${userId}`
   private invitations = new Map<string, TeamInvitation>(); // key: token
@@ -599,6 +601,7 @@ export class InMemoryStore implements Store {
       this.monitors.delete(id);
       this.monitorVersions.delete(id);
       this.alertState.delete(id);
+      this.awaitingYes.delete(id);
     }
     const monitorIdSet = new Set(monitorIds);
     this.monitorRuns = this.monitorRuns.filter(
@@ -1211,6 +1214,7 @@ export class InMemoryStore implements Store {
       this.monitors.delete(id);
       this.monitorVersions.delete(id);
       this.alertState.delete(id);
+      this.awaitingYes.delete(id);
       this.monitorRuns = this.monitorRuns.filter((r) => r.monitorId !== id);
       return true;
     }
@@ -1331,6 +1335,19 @@ export class InMemoryStore implements Store {
   }
   async setCheckScreenshots(screenshots: Map<string, MonitorScreenshotRef[]>): Promise<void> {
     for (const r of this.monitorRuns) if (r.screenshots && screenshots.has(r.id)) r.screenshots = screenshots.get(r.id);
+  }
+  async awaitYes(monitorId: string, pages: string[], since: string): Promise<void> {
+    if (!this.monitors.has(monitorId)) return;
+    const waiting = this.awaitingYes.get(monitorId) ?? new Map<string, string>();
+    for (const page of pages) waiting.set(page, since);
+    this.awaitingYes.set(monitorId, waiting);
+  }
+  async stopAwaitingYes(monitorId: string, pages: string[], until?: string): Promise<void> {
+    const waiting = this.awaitingYes.get(monitorId);
+    for (const page of pages) if (until === undefined || (waiting?.get(page) ?? '') <= until) waiting?.delete(page);
+  }
+  async listPagesAwaitingYes(monitorId: string): Promise<Set<string>> {
+    return new Set(this.awaitingYes.get(monitorId)?.keys());
   }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
     const cut = new Date(cutoff).getTime();
@@ -1689,6 +1706,7 @@ export class InMemoryStore implements Store {
     this.monitors.clear();
     this.monitorRuns = [];
     this.alertState.clear();
+    this.awaitingYes.clear();
     this.teams.clear();
     this.members.clear();
     this.invitations.clear();

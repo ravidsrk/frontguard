@@ -47,7 +47,9 @@ and does not turn billing on.
   A `projectId` that is neither a registered project nor the repository in `github` is a 404.
 - **Monitors** compare with the newest check somebody accepted, else the newest one that passed,
   never with a regression. A page somebody answered “No, it's a bug” for is left out, with what was
-  compared with it, until the answer is yes. The cleanup keeps those checks. Deleting a monitor deletes its runs and
+  compared with it, until the answer is yes. After a no, or after an approval is taken back, a later
+  check in which the page still differs, however little, needs a yes too. That ends when a check finds
+  no difference, or with a yes. The cleanup keeps what is compared with. Deleting a monitor deletes its runs and
   images. Only runs whose images are baselines of a project stay.
 - **Ignored regions** apply to the project or site they were drawn on, and the whole team sees those
   of a project. Regions from before migration 011 apply to all sites of their owner.

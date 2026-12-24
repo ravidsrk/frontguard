@@ -25,9 +25,12 @@ export interface MonitorScreenshotRef {
    * checks from before December 2026.
    */
   comparedWith?: string | null;
-  /** The last answer of a reviewer about this picture. */
-  answer?: 'yes' | 'no';
-  /** The answer is no, or it is missing and the picture this one was compared with is rejected. No check may use it. */
+  /**
+   * The last answer of a reviewer about this picture. `needed` when there is none yet, but the
+   * page still differed after somebody had said no to it.
+   */
+  answer?: 'yes' | 'no' | 'needed';
+  /** The answer is not yes, or it is missing and the picture this one was compared with is rejected. No check may use it. */
   rejected?: boolean;
 }
 

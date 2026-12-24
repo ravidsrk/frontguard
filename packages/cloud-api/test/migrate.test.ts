@@ -30,6 +30,7 @@ const BASELINE_TABLES = [
   'monitors',
   'monitor_runs',
   'monitor_alert_state',
+  'monitor_pages_awaiting_yes',
   'masks',
   'screenshot_decisions',
   'run_attachments',
@@ -347,11 +348,12 @@ describe('migrate (DM-1)', () => {
     const upSchema = describeSchema(raw);
 
     expect(await rollbackLatest(db)).toBe('011');
-    const { runs, masks, team_usage, team_member_usage } = describeSchema(raw);
+    const { runs, masks, team_usage, team_member_usage, monitor_pages_awaiting_yes } = describeSchema(raw);
     expect(runs.columns).not.toContain('monitor_id');
     expect(masks.columns).not.toContain('scope');
     expect(team_usage.columns).not.toContain('alert_tier');
     expect(team_member_usage).toBeUndefined();
+    expect(monitor_pages_awaiting_yes).toBeUndefined();
     expect(raw.prepare('SELECT id, project_slug FROM runs WHERE project_slug IS NOT NULL').all()).toEqual([
       { id: 'ci', project_slug: 'acme/site' },
     ]);

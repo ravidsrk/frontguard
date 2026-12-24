@@ -47,7 +47,7 @@ import {
   promoteRefsForBaselineStorage,
   type MonitorScreenshotRef,
 } from './monitor-screenshots.js';
-import { dropRejectedMeanwhile } from './monitor-baselines.js';
+import { dropRejectedMeanwhile, holdBack } from './monitor-baselines.js';
 import { recordDeadLetter } from './dead-letter.js';
 import { masksForRun } from './run-pipeline.js';
 
@@ -261,6 +261,7 @@ async function attemptCheck(
   env: SchedulerEnv,
   store: Store,
 ): Promise<CheckAttempt> {
+  const startedAt = new Date().toISOString();
   const baseline = await resolveMonitorBaseline(store, monitor, env.SCREENSHOTS as R2Bucket | undefined);
   const hasPriorBaseline = baseline !== undefined;
 
@@ -293,10 +294,14 @@ async function attemptCheck(
   });
   await store.commitFinishedRun(monitor.userId, run);
 
-  const screenshotRefs = buildMonitorScreenshotRefs(
+  // The pages that look like their baseline again. A no that came meanwhile may be about that baseline.
+  const unchanged = (run.results ?? []).filter((r) => r.status === 'pass').map(pageOf).filter((page) => baseline?.runOf.has(page));
+  if (unchanged.length > 0) await store.stopAwaitingYes(monitor.id, unchanged, startedAt);
+  const refs = buildMonitorScreenshotRefs(
     monitor.routes,
     await store.listScreenshots(run.id),
   ).map((ref) => ({ ...ref, comparedWith: baseline?.runOf.get(pageOf(ref)) ?? null }));
+  const screenshotRefs = holdBack(refs, await store.listPagesAwaitingYes(monitor.id));
   return { run, screenshotRefs, hasPriorBaseline };
 }
 

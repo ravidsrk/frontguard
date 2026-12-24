@@ -14,6 +14,7 @@
  *   deleted, which until now left a monitor looking for them at every check, and dead links.
  * - `monitor_runs.screenshots`: pictures that were compared with one that was rejected since are
  *   marked `rejected`, which from now on happens when a reviewer rejects it.
+ * - `monitor_pages_awaiting_yes`: pages of a monitor that a reviewer said no to.
  *
  * @module db/migrations/011-run-identity-and-team-usage
  */
@@ -41,6 +42,12 @@ CREATE TABLE IF NOT EXISTS team_member_usage (
   runs_count INTEGER NOT NULL DEFAULT 0,
   screenshots_count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (team_id, user_id, month)
+);
+CREATE TABLE IF NOT EXISTS monitor_pages_awaiting_yes (
+  monitor_id TEXT NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+  page TEXT NOT NULL,
+  since TEXT NOT NULL,
+  PRIMARY KEY (monitor_id, page)
 );
 CREATE INDEX IF NOT EXISTS idx_team_member_usage_user ON team_member_usage(user_id);
 CREATE INDEX IF NOT EXISTS idx_monitor_runs_run ON monitor_runs(run_id);
@@ -79,6 +86,7 @@ DROP INDEX IF EXISTS idx_runs_check_due;
 DROP INDEX IF EXISTS idx_runs_idempotency;
 DROP INDEX IF EXISTS idx_runs_monitor;
 DROP INDEX IF EXISTS idx_monitor_runs_run;
+DROP TABLE IF EXISTS monitor_pages_awaiting_yes;
 DROP TABLE IF EXISTS team_member_usage;
 ALTER TABLE team_usage DROP COLUMN alert_tier;
 ALTER TABLE masks DROP COLUMN scope;

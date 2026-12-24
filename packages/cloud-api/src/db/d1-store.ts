@@ -1600,6 +1600,32 @@ export class D1Store implements Store {
     );
     if (parts.length > 0) await this.db.batch(parts.map((part) => update.bind(part)));
   }
+  async awaitYes(monitorId: string, pages: string[], since: string): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO monitor_pages_awaiting_yes (monitor_id, page, since)
+         SELECT m.id, page.value, ?3 FROM monitors m, json_each(?2) page WHERE m.id = ?1
+         ON CONFLICT(monitor_id, page) DO UPDATE SET since = excluded.since`,
+      )
+      .bind(monitorId, JSON.stringify(pages), since)
+      .run();
+  }
+  async stopAwaitingYes(monitorId: string, pages: string[], until?: string): Promise<void> {
+    await this.db
+      .prepare(
+        `DELETE FROM monitor_pages_awaiting_yes
+         WHERE monitor_id = ?1 AND page IN (SELECT value FROM json_each(?2)) AND (?3 IS NULL OR since <= ?3)`,
+      )
+      .bind(monitorId, JSON.stringify(pages), until ?? null)
+      .run();
+  }
+  async listPagesAwaitingYes(monitorId: string): Promise<Set<string>> {
+    const { results } = await this.db
+      .prepare(`SELECT page FROM monitor_pages_awaiting_yes WHERE monitor_id = ?`)
+      .bind(monitorId)
+      .all<{ page: string }>();
+    return new Set(results.map(({ page }) => page));
+  }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
     const res = await this.db
       .prepare(

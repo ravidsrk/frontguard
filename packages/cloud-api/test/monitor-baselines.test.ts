@@ -124,6 +124,89 @@ describe('an answer about one small change on the dashboard', () => {
     await say('accept');
     expect((await check(5, ...nothing)).comparedWith).toEqual([['/', 5], ['/x', 6]]);
   });
+
+  const same: [RunResult[], Images] = [[result('/', 'pass')], []];
+  /** Answers for the one difference of a check. */
+  async function say(answer: 'accept' | 'reject', runId: string) {
+    const diff = (await ctx.store.listScreenshots(runId)).find((s) => s.type === 'diff')!;
+    expect((await ctx.visit('ann', `/dashboard/runs/${runId}/diffs/${diff.id}/${answer}`, {})).status).toBe(302);
+  }
+  /** Day 2 shows a small bug, and somebody says so. */
+  async function smallBug(): Promise<string> {
+    await ctx.store.createMonitor(makeMonitor());
+    await check(1, ...captured(1));
+    const { runId } = await check(2, ...compared('changed', 1, 2));
+    await say('reject', runId);
+    return runId;
+  }
+
+  it('that is no holds until the bug is fixed, however small it is', async () => {
+    await smallBug();
+    for (const day of [3, 4]) {
+      const again = await check(day, ...compared('changed', 1, 2));
+      expect(again).toMatchObject({ status: 'passed', alerts: 0, comparedWith: [['/', 1]] });
+      // Still listed, and nobody has answered for it.
+      expect(await (await ctx.visit('ann', '/dashboard/monitors/m')).text()).toContain(again.runId);
+      const page = await (await ctx.visit('ann', `/dashboard/runs/${again.runId}`)).text();
+      expect(page).toContain('Meant to look like this?');
+      expect(page).toContain('class="diff-select"');
+      expect(page).not.toContain('class="group-decision');
+    }
+    expect((await check(5, ...same)).comparedWith).toEqual([['/', 1]]);
+    await check(6, ...compared('changed', 1, 3));
+    expect((await check(7, ...same)).comparedWith).toEqual([['/', 3]]);
+  });
+
+  it('that is no holds until somebody says yes to a later check', async () => {
+    await smallBug();
+    // With another change in the same check, the yes is for this page only, and the run is not approved.
+    await ctx.store.updateMonitor('m', { viewports: [1440, 375] });
+    await check(3, [result('/', 'pass', 375)], [image('/', 'current', 7, 375)]);
+    const { runId } = await check(4, [result('/', 'changed'), result('/', 'changed', 375)], [
+      ...compared('changed', 1, 2)[1],
+      image('/', 'baseline', 7, 375), image('/', 'current', 8, 375), image('/', 'diff', 99, 375),
+    ]);
+    await say('accept', runId);
+    const wide = async (day: number, now: number) =>
+      (await check(day, ...compared('changed', 2, now))).comparedWith.map(([, byte]) => byte);
+    expect(await wide(5, 3)).toContain(2);
+    expect(await wide(6, 4)).toContain(3);
+  });
+
+  it('that is no holds although old history and the run it was about are deleted', async () => {
+    const runId = await smallBug();
+    expect(await remove('ann', `/v1/runs/${runId}`)).toBe(200);
+    await ctx.store.pruneMonitorRuns('ann', '2026-12-01T00:00:00.000Z');
+    await check(3, ...compared('changed', 1, 2));
+    expect((await check(4, ...same)).comparedWith).toEqual([['/', 1]]);
+  });
+
+  it('that comes while a check is running counts for that check too', async () => {
+    await ctx.store.createMonitor(makeMonitor());
+    await check(1, ...captured(1));
+    const { runId } = await check(2, ...compared('regression', 1, 2));
+    const add = ctx.store.addMonitorRun.bind(ctx.store);
+    vi.spyOn(ctx.store, 'addMonitorRun').mockImplementationOnce(async (run) => {
+      await say('reject', runId);
+      await add(run);
+    });
+    await check(3, ...compared('changed', 1, 2));
+    expect((await check(4, ...same)).comparedWith).toEqual([['/', 1]]);
+  });
+
+  it('that is no is not ended by a check that was compared with the rejected picture', async () => {
+    await ctx.store.createMonitor(makeMonitor());
+    await check(1, ...captured(1));
+    const { runId } = await check(2, ...compared('changed', 1, 2));
+    executeInSandbox.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await say('reject', runId);
+      return sandboxAnswer(...same);
+    });
+    await runMonitor(ctx.env, ctx.store, (await ctx.store.getMonitor('m'))!, onDay(3), async () => new Response('ok'));
+    await check(4, ...compared('changed', 1, 2));
+    expect((await check(5, ...same)).comparedWith).toEqual([['/', 1]]);
+  });
 });
 
 describe('a monitor keeps a baseline of every page', () => {
@@ -209,9 +292,14 @@ describe('taking an approval back', () => {
     await reject(runId);
     at(6);
     expect((await check(6, ...compared('regression', 1, 3))).comparedWith).toEqual([['/', 1]]);
+    // Taking back is a no as well: a small change needs a yes until the page looks like its baseline again.
     at(7);
-    await check(7, ...compared('changed', 1, 4));
-    expect((await check(8, ...compared('pass', 4, 4))).comparedWith).toEqual([['/', 4]]);
+    await check(7, ...compared('changed', 1, 3));
+    at(8);
+    expect((await check(8, [result('/', 'pass')], [])).comparedWith).toEqual([['/', 1]]);
+    at(9);
+    await check(9, ...compared('changed', 1, 4));
+    expect((await check(10, ...compared('pass', 4, 4))).comparedWith).toEqual([['/', 4]]);
   });
 
   it('keeps the checks after a regression that was only rejected', async () => {
@@ -249,8 +337,12 @@ describe('taking an approval back', () => {
     at(6);
     const small = compared('changed', 1, 5);
     expect((await check(6, ...small)).comparedWith).toEqual(expect.arrayContaining([['/', 1], ['/x', 8]]));
+    at(7);
+    expect((await check(7, [result('/', 'pass')], [])).comparedWith).toEqual(expect.arrayContaining([['/', 1], ['/x', 8]]));
+    at(8);
+    await check(8, ...small);
     await ctx.store.pruneMonitorRuns('ann', '2026-12-01T00:00:00.000Z');
-    expect((await check(7, ...small)).comparedWith).toEqual(expect.arrayContaining([['/', 5], ['/x', 8]]));
+    expect((await check(9, ...small)).comparedWith).toEqual(expect.arrayContaining([['/', 5], ['/x', 8]]));
   });
 
   it('takes new pictures when the very first ones were rejected', async () => {

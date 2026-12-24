@@ -3,6 +3,8 @@
  * For each page, a check is compared with the newest picture of a run a reviewer accepted, or else
  * with the newest one of a check that passed, or else of one in which another page failed. A picture
  * is out while its last answer is no, or while it has no answer and the one it was compared with is out.
+ * After a no to a page, a picture that differs from what it was compared with is out until somebody says
+ * yes to it. That ends with a check in which the page did not differ, or with a yes to the page.
  */
 import { afterEach, describe as describeBase, expect, it, vi } from 'vitest';
 import { approveRun, rejectRun } from '../src/approve-run.js';
@@ -41,8 +43,8 @@ type Page = (typeof PAGES)[number];
 
 interface Picture {
   byte: number;
-  /** The last answer about this picture, by itself or with its whole run. */
-  answer?: 'yes' | 'no';
+  /** The last answer about this picture, by itself or with its whole run, or that it needs a yes. */
+  answer?: 'yes' | 'no' | 'needed';
   comparedWith?: Picture;
   /** Whether the picture it was compared with was out when that one was deleted. */
   inherited?: boolean;
@@ -62,10 +64,12 @@ interface Taken {
 }
 
 const isOut = (p: Picture): boolean =>
-  p.answer ? p.answer === 'no' : p.comparedWith ? isOut(p.comparedWith) : Boolean(p.inherited);
+  p.answer ? p.answer !== 'yes' : p.comparedWith ? isOut(p.comparedWith) : Boolean(p.inherited);
 
 class Model {
   runs: Taken[] = [];
+  /** Pages of the monitor that somebody said no to. */
+  waiting = new Set<Page>();
   private newest(which: (run: Taken) => boolean) {
     return this.runs.filter(which).sort((a, b) => b.at - a.at)[0];
   }
@@ -78,9 +82,17 @@ class Model {
   baseline(page: Page): Picture | undefined {
     return (this.newest((run) => run.accepted && run.pictures[page] !== undefined) ?? this.good(page))?.pictures[page];
   }
+  answer(run: Taken, pages: Page[], answer: 'yes' | 'no') {
+    for (const page of pages) {
+      run.pictures[page]!.answer = answer;
+      if (answer === 'yes') this.waiting.delete(page);
+      // A run of the project says nothing about the monitor unless it was its baseline.
+      else if (run.kind !== 'project' || run.accepted) this.waiting.add(page);
+    }
+  }
   answerAll(run: Taken, answer: 'yes' | 'no') {
+    this.answer(run, Object.keys(run.pictures) as Page[], answer);
     run.accepted = answer === 'yes';
-    for (const picture of Object.values(run.pictures)) picture.answer = answer;
   }
   allAccepted(run: Taken) {
     return run.diffs.length > 0 && run.diffs.every((page) => run.decisions.findLast((d) => d.page === page)?.decision === 'accepted');
@@ -139,19 +151,20 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
   const nameOf = (run: Taken) => `#${Object.values(run.pictures).map((p) => p.byte).join('+')}`;
 
   /** One check, and whether it was given the pictures the model expects. */
-  async function check(outcome: 'same' | 'passed' | 'error' | 'regression'): Promise<void> {
+  async function check(outcome: 'same' | 'down' | 'passed' | 'error' | 'regression'): Promise<void> {
     vi.setSystemTime(new Date(Date.UTC(2026, 4, 1, ++hour)));
     const before = Object.fromEntries(PAGES.map((page) => [page, model.baseline(page)])) as Record<Page, Picture | undefined>;
-    const changed: Page[] = outcome === 'same' ? [] : outcome !== 'error' && random() < 0.6 ? [...PAGES] : ['/'];
+    const changed: Page[] = outcome === 'same' || outcome === 'down' ? [] : outcome !== 'error' && random() < 0.6 ? [...PAGES] : ['/'];
     const results: RunResult[] = PAGES.map((page) => {
-      if (page === '/x' && outcome === 'error') return result(page, 'error');
+      if (outcome === 'down' || (page === '/x' && outcome === 'error')) return result(page, 'error');
       if (!changed.includes(page)) return result(page, 'pass');
       if (!before[page]) return result(page, 'new');
       return result(page, page === '/' && outcome === 'regression' ? 'regression' : 'changed');
     });
     const pictures: Taken['pictures'] = {};
     const images = changed.flatMap((page) => {
-      pictures[page] = { byte: ++byte, comparedWith: before[page] };
+      const held = before[page] && model.waiting.has(page);
+      pictures[page] = { byte: ++byte, comparedWith: before[page], ...(held ? { answer: 'needed' } : {}) };
       const old = before[page];
       return [...(old ? [image(page, 'baseline', old.byte), image(page, 'diff', 0)] : []), image(page, 'current', byte)];
     });
@@ -161,12 +174,13 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
     const taken: Taken = {
       runId: run.runId!, at: hour, kind: outcome as Taken['kind'], pictures, diffs: changed.filter((page) => before[page]), decisions: [], accepted: false,
     };
-    log.push(`${outcome}${outcome === 'same' ? '' : ` ${nameOf(taken)}`}`);
+    log.push(`${outcome}${changed.length ? ` ${nameOf(taken)}` : ''}`);
     const say = `${kind}, seed ${seed}: ${log.join(', ')}`;
     expect(Object.fromEntries(given.map((b) => [b.route, bucket.images.get(b.r2Key)![0]])), say).toEqual(
       Object.fromEntries(PAGES.flatMap((page) => (before[page] ? [[page, before[page].byte]] : []))),
     );
-    if (outcome === 'same') return;
+    for (const { route, status } of results) if (status === 'pass' && before[route as Page]) model.waiting.delete(route as Page);
+    if (changed.length === 0) return;
     expect(run.status, say).toBe(outcome);
     model.runs.push(taken);
   }
@@ -231,7 +245,7 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
     // Accepted with others in the list, nothing is saved when the run may not be approved.
     if (inList && res.status === 409) return;
     run.decisions.push({ page, decision, by });
-    run.pictures[page]!.answer = decision === 'accepted' ? 'yes' : 'no';
+    model.answer(run, [page], decision === 'accepted' ? 'yes' : 'no');
     if (decision === 'rejected') run.accepted = false;
     else if (model.allAccepted(run) && (await isApproved(run))) model.answerAll(run, 'yes');
     expect(await isApproved(run), log.join(', ')).toBe(run.accepted);
@@ -271,7 +285,8 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
       for (const run of model.runs) run.decisions = run.decisions.filter((d) => d.by !== 'bob');
       log.push('bob is erased');
     }
-    await check('same');
+    // Only the first of these ends the wait for a yes.
+    await check(random() < 0.2 ? 'same' : 'down');
   }
 }
 

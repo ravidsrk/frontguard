@@ -169,6 +169,12 @@ export interface MonitorStore {
   ): Promise<Array<{ check: MonitorRun; approved: boolean }>>;
   /** Replaces the screenshots of checks, by check id. A check that has lost them stays without. */
   setCheckScreenshots(screenshots: Map<string, MonitorScreenshotRef[]>): Promise<void>;
+  /** From `since` (ISO string) on, checks of these pages of a monitor need a yes. Nothing happens when the monitor is gone. */
+  awaitYes(monitorId: string, pages: string[], since: string): Promise<void>;
+  /** Ends that for these pages, or only where it began no later than `until`. */
+  stopAwaitingYes(monitorId: string, pages: string[], until?: string): Promise<void>;
+  /** The pages of a monitor whose checks need a yes. */
+  listPagesAwaitingYes(monitorId: string): Promise<Set<string>>;
 
   // Alert state (dedup + snooze, Task 6.2) ----------------------------------
   /** Returns the alert state for a monitor (or null if none recorded). */

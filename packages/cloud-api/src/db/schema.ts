@@ -232,6 +232,14 @@ CREATE TABLE IF NOT EXISTS monitor_alert_state (
   snoozed_until TEXT             -- ISO timestamp until which alerts are suppressed
 );
 
+-- Pages of a monitor that somebody said no to. A check in which they still differ needs a yes.
+CREATE TABLE IF NOT EXISTS monitor_pages_awaiting_yes (
+  monitor_id TEXT NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+  page TEXT NOT NULL,            -- viewport and route
+  since TEXT NOT NULL,           -- time of the last no
+  PRIMARY KEY (monitor_id, page)
+);
+
 -- Ignore-region masks (Task 15.5) ----------------------------------------
 -- A saved rectangle (in image coordinates relative to a route+viewport)
 -- that diff comparisons should ignore. Without a scope it applies to all sites of its owner.
