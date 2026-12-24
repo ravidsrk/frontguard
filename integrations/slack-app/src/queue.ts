@@ -37,24 +37,32 @@ export async function consumeRunPolls(
 ): Promise<void> {
   await Promise.all(
     batch.messages.map(async (message) => {
-      const { runId, url, responseUrl, channelId, teamId, since } = message.body;
-      const credential = await resolveCredential(env, teamId);
-      if (!credential || !env.FRONTGUARD_API_URL) {
-        console.error(`[slack-app] Run ${runId} has no API credentials any more`);
-        return message.ack();
+      try {
+        if (await answerPoll(message.body, env, now)) return message.ack();
+      } catch (err) {
+        console.error(`[slack-app] Run ${message.body.runId} could not be looked at`, err);
       }
-      const done = await deliverIfFinished({
-        apiBaseUrl: env.FRONTGUARD_API_URL,
-        apiKey: credential.apiKey,
-        runId,
-        url,
-        responseUrl,
-        channelId,
-        botToken: await resolveBotToken(env, teamId),
-        giveUp: now - since >= GIVE_UP_AFTER_MS,
-      });
-      if (done) message.ack();
-      else message.retry({ delaySeconds: POLL_DELAY_SECONDS });
+      message.retry({ delaySeconds: POLL_DELAY_SECONDS });
     }),
   );
+}
+
+/** Returns false when the run has to be asked again later. */
+async function answerPoll(poll: RunPollMessage, env: SlackAppEnv, now: number): Promise<boolean> {
+  const { runId, url, responseUrl, channelId, teamId, since } = poll;
+  const credential = await resolveCredential(env, teamId);
+  if (!credential || !env.FRONTGUARD_API_URL) {
+    console.error(`[slack-app] Run ${runId} has no API credentials any more`);
+    return true;
+  }
+  return deliverIfFinished({
+    apiBaseUrl: env.FRONTGUARD_API_URL,
+    apiKey: credential.apiKey,
+    runId,
+    url,
+    responseUrl,
+    channelId,
+    botToken: await resolveBotToken(env, teamId),
+    giveUp: now - since >= GIVE_UP_AFTER_MS,
+  });
 }

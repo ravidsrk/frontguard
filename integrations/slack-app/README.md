@@ -125,7 +125,8 @@ the key belongs to several paid teams.
 
 4. **Pick a host**. Either:
    - Use the default `*.workers.dev` subdomain (good for dev), or
-   - Configure a custom Workers route on `slack.frontguard.dev`.
+   - Configure a custom Workers route, `slack.frontguard.dev/*`. Without the star it
+     matches only the bare address.
 
    Whichever you pick, update the three URLs in `manifest.yml` to match —
    they must be identical to what Slack sees.

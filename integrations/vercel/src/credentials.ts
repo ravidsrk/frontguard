@@ -62,15 +62,17 @@ function toCredential(value: unknown): Credential | null {
 /**
  * Looks for the installation or its owner in KV (`credentials:<id>`), then in
  * `FRONTGUARD_INSTALLATION_KEYS`, then takes `FRONTGUARD_API_KEY` for the one
- * owner the deployment is pinned to. A record that cannot be read means no.
+ * owner the deployment is pinned to. A record that is not valid JSON means no.
+ * Throws when KV does not answer, so that Vercel sends the event again.
  */
 export async function resolveCredential(env: CredentialEnv, owner: VercelOwner): Promise<Credential | null> {
   // In a team, the user is only whoever deployed. Their own key is not the team's.
   const ids = [owner.configurationId, owner.teamId || owner.userId].filter((id): id is string => Boolean(id));
+  const records = await Promise.all(ids.map((id) => env.KV?.get(`credentials:${id}`)));
   try {
     const keys = JSON.parse(env.FRONTGUARD_INSTALLATION_KEYS || '{}') as Record<string, unknown>;
-    for (const id of ids) {
-      const stored = await env.KV?.get(`credentials:${id}`);
+    for (const [i, id] of ids.entries()) {
+      const stored = records[i];
       if (stored) return toCredential(JSON.parse(stored));
       if (Object.hasOwn(keys, id)) return toCredential(keys[id]);
     }

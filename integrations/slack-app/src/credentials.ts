@@ -32,12 +32,13 @@ function toCredential(value: unknown): Credential | null {
 /**
  * Looks in KV (`team:<Slack team>:credentials`), then in
  * `FRONTGUARD_WORKSPACE_KEYS`, then takes `FRONTGUARD_API_KEY` for the one
- * workspace the deployment is pinned to. A record that cannot be read means no.
+ * workspace the deployment is pinned to. A record that is not valid JSON means no.
+ * Throws when KV does not answer, so that a caller can try again.
  */
 export async function resolveCredential(env: CredentialEnv, slackTeamId: string): Promise<Credential | null> {
   if (!slackTeamId) return null;
+  const stored = await env.SLACK_TEAMS?.get(`team:${slackTeamId}:credentials`);
   try {
-    const stored = await env.SLACK_TEAMS?.get(`team:${slackTeamId}:credentials`);
     if (stored) return toCredential(JSON.parse(stored));
     const keys = JSON.parse(env.FRONTGUARD_WORKSPACE_KEYS || '{}') as Record<string, unknown>;
     if (Object.hasOwn(keys, slackTeamId)) return toCredential(keys[slackTeamId]);

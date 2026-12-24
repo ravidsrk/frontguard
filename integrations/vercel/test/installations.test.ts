@@ -82,6 +82,21 @@ describe('API key of an installation', () => {
   });
 });
 
+it('makes Vercel send the event again when KV does not answer', async () => {
+  const KV = { ...memoryKv(), get: async (key: string) => {
+    if (key.startsWith('credentials:')) throw new Error('KV down');
+    return null;
+  } };
+  const body = JSON.stringify({ id: 'evt_1', type: 'deployment.succeeded', createdAt: Date.now(), payload: { target: null, team: { id: 'team_a' }, deployment: { id: 'dpl_1', url: 'a.vercel.app' } } });
+  const res = await worker.request(
+    '/api/webhook',
+    { method: 'POST', body, headers: { 'x-vercel-signature': createHmac('sha1', 's').update(body).digest('hex') } },
+    { VERCEL_CLIENT_SECRET: 's', FRONTGUARD_API_URL: API, ...pinned, KV },
+  );
+  expect(res.status).toBe(500);
+  expect(runs).toEqual([]);
+});
+
 describe('the project a preview is compared with', () => {
   const project = (id: string) => ({ project: { id } });
   it('comes from the credential, for each Vercel project or for all', async () => {

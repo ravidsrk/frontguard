@@ -250,13 +250,9 @@ export async function submitCloudRun(
     signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_SUBMIT_TIMEOUT_MS),
   });
   if (!res.ok) {
-    let detail = '';
-    try {
-      detail = await res.text();
-    } catch {
-      /* ignore */
-    }
-    const message = `Cloud API run submission failed: HTTP ${res.status} ${detail}`;
+    const { error } = ((await res.json().catch(() => null)) ?? {}) as { error?: unknown };
+    const reason = typeof error === 'string' ? `: ${error.replace(/\s+/g, ' ').slice(0, 300)}` : '';
+    const message = `The Cloud API answered HTTP ${res.status}${reason}`;
     throw res.status >= 500 || res.status === 408 ? new Error(message) : new PermanentApiError(message);
   }
   const data = (await res.json()) as CloudRunResponse;

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index.js';
 import type { SlackAppEnv } from '../src/handler.js';
-import type { RunPollMessage } from '../src/queue.js';
+import { consumeRunPolls, type RunPollMessage } from '../src/queue.js';
 import { signSlack, stubPublicDnsFetch } from './helpers.js';
 
 const API = 'https://api.example.com';
@@ -144,6 +144,25 @@ describe('with a queue', () => {
   });
 });
 
+it('asks again in a while when the credentials cannot be read, without holding up other runs', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  run = () => Response.json({ id: 'run_1', status: 'completed', results: [] });
+  const get = async (key: string) => {
+    if (key.startsWith('team:T9')) throw new Error('KV down');
+    return null;
+  };
+  const poll = (teamId: string) => ({
+    body: { runId: 'run_1', url: 'https://example.com', responseUrl: HOOK, channelId: 'C1', teamId, since: Date.now() },
+    ack: vi.fn(),
+    retry: vi.fn(),
+  });
+  const [broken, good] = [poll('T9'), poll('T1')];
+  await consumeRunPolls({ messages: [broken, good] }, { ...pinned, FRONTGUARD_API_URL: API, SLACK_TEAMS: { get, put: async () => {} } });
+  expect(broken.retry).toHaveBeenCalledWith({ delaySeconds: 15 });
+  expect(good.ack).toHaveBeenCalledOnce();
+  vi.restoreAllMocks();
+});
+
 it('asks for the scope that the app_mention event needs, everywhere', async () => {
   const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
   expect(read('manifest.yml')).toMatch(/- app_mentions:read/);
@@ -183,6 +202,17 @@ describe('a Cloud API that does not answer in time', () => {
     expect(text).toContain('Monthly run limit reached');
     expect(background).toEqual([]);
     expect(submitted).toHaveLength(1);
+  });
+
+  it('is quoted with its reason only, on one line, never as raw JSON or HTML', async () => {
+    answer = () => Response.json({ error: 'Monthly run limit reached\n(50 on the Free plan).', limit: 50, upgradeUrl: 'https://x.example' }, { status: 402 });
+    expect((await command(queued)).text).toBe(
+      ':warning: Could not submit the run: The Cloud API answered HTTP 402: Monthly run limit reached (50 on the Free plan).',
+    );
+    for (const body of ['<html>nginx</html>', '{"error":{"code":1}}', 'null']) {
+      answer = () => new Response(body, { status: 403 });
+      expect((await command(queued)).text).toBe(':warning: Could not submit the run: The Cloud API answered HTTP 403');
+    }
   });
 
   it('uses another key for every command', async () => {
