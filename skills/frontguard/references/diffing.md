@@ -1,8 +1,8 @@
-# Perceptual Diffing, Frame Stability & Sensitive Redaction
+# How it compares, frame stability & redaction
 
-## 3-Layer Perceptual Diffing Engine
+## How it compares
 
-Frontguard combines three complementary diffing stages in `packages/cli/src/diff/`:
+A comparison has three steps, in `packages/cli/src/diff/`. The changed pixels decide the result; the other two say where a change is and what kind it is:
 
 1. **Pixelmatch YIQ Anti-Aliasing Filter (`pixel.ts`)**:
    - Compares baseline and current PNGs in NTSC YIQ color space (`threshold: 0.1`), filtering subpixel font hinting and anti-aliasing edges.
@@ -30,6 +30,7 @@ When `redactSensitive: true` (or `--redact-sensitive`) is enabled:
   - `input[autocomplete="current-password"]` and `input[autocomplete="new-password"]`
   - Credit card inputs (`input[autocomplete^="cc-"]`)
   - `input[autocomplete="one-time-code"]`
+  - `input[name*="card" i]`, `input[name*="cvv" i]` and `input[name*="cvc" i]`
   - Any element with `[data-frontguard-redact]` or `[data-sensitive]`
   - Any custom CSS selectors provided in `redactSensitive: ['...']`
 - **Layout-Preserving**: Applies `color: transparent !important; text-shadow: none !important; caret-color: transparent !important;` without altering `width`, `height`, `padding`, or `border`, preventing false layout shifts.

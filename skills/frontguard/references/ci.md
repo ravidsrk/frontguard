@@ -4,7 +4,7 @@
 
 Frontguard stores baseline PNGs and `manifest.json` (with SHA-256 content hashes) in a dedicated git orphan branch named `frontguard-baselines`.
 
-- **Important CI Requirement**: Explicitly fetch `origin/frontguard-baselines` (e.g. `git fetch origin frontguard-baselines:frontguard-baselines || true`), and use `fetch-depth: 0` when using `smartFilter` so `git diff <base>...HEAD` can resolve the base commit.
+- **Important CI Requirement**: Explicitly fetch `origin/frontguard-baselines` (e.g. `git fetch origin frontguard-baselines:frontguard-baselines || true`), and use `fetch-depth: 0` so that `smartRender` can skip pages a change cannot affect: `git diff <base>...HEAD` needs the base commit.
 
 ## GitHub Actions Workflow (`.github/workflows/frontguard.yml`)
 
@@ -29,7 +29,7 @@ jobs:
       - name: Fetch accepted baselines branch
         run: git fetch origin frontguard-baselines:frontguard-baselines || true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
