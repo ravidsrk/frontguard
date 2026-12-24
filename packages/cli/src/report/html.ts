@@ -364,6 +364,6 @@ function renderTiming(result: RunResult): string {
 function runId(result: RunResult): string {
   const facts = result.diffs.map((d) => [
     d.route.path, d.viewport, d.browser, d.mode, d.status, d.diffPercentage,
-    d.currentImage ? createHash('sha256').update(d.currentImage).digest('hex') : '']);
+    ...[d.baselineImage, d.currentImage].map((picture) => picture ? createHash('sha256').update(picture).digest('hex') : '')]);
   return createHash('sha256').update(JSON.stringify([result.config.baseUrl, facts])).digest('hex').slice(0, 12);
 }

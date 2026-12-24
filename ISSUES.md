@@ -351,31 +351,31 @@ Paths without a package are under packages/cli/src.
 | R-105 | create-frontguard-plugin/templates.ts | The README of a generated plugin names the wrong hooks | read the output | cosmetic | Fixed |
 | R-106 | docs-content.ts, cli/README.md | Two different ranges of Storybook versions | compared the texts | cosmetic | Fixed |
 | R-107 | diff/pixel.ts | A changed digit in small text, such as $46 to $48, still passes in 11 of 1350 cases | reviewer ran it | high | Fixed |
-| R-108 | cli/index.ts | --routes drops the settings of the route, such as ignore and waitForSelector | reviewer ran it | high | Open |
-| R-109 | cli/prune-baselines.ts | prune-baselines --apply deletes baselines of pages that a plugin adds | reviewer ran it | medium | Open |
-| R-110 | storage/project-folder.ts | The protection between two apps is off in a sparse checkout | reviewer ran it | medium | Open |
-| R-111 | graph/parser.ts | The smart filter misses commented and same-line imports, composes, bare @import and bun.lock | reviewer ran it | medium | Open |
-| R-112 | storage/project-folder.ts | An app that moves from the top folder to a subfolder can no longer save baselines | reviewer ran it | low | Open |
-| R-113 | mcp/list-regressions.ts | list_regressions gives a clean answer for empty, untrusted and cut runs | reviewer ran it | low | Open |
-| R-114 | packages/cli/test | No tests for --routes with settings, prune with plugins, sparse checkout with two apps | reviewer | low | Open |
-| R-115 | cloud-api/daytona-runner.ts | The first run always fails because the sandbox has no git repository | reviewer ran the real CLI | critical | Open |
-| R-116 | cloud-api/index.ts | A run with ai and no model always fails | reviewer ran it | high | Open |
-| R-117 | cloud-api/scheduler.ts | Deleting the baseline run of a monitor breaks the monitor | reviewer ran it | medium | Open |
-| R-118 | cloud-api/d1-store.ts | Taking back a monitor approval does nothing when a later check passed with a small difference | reviewer ran it | medium | Open |
-| R-119 | cloud-api/review-policy.ts | A rejection by someone who left the team blocks the run for good | reviewer ran it | medium | Open |
-| R-120 | cloud-api/dashboard | The alert form saves 0 for an empty limit, and refuses valid ones such as 0.005 | reviewer ran it | low | Open |
-| R-121 | cloud-api/index.ts | Duplicate or clashing routes get a 202 and fail later | reviewer ran it | low | Open |
-| R-122 | integrations/netlify, slack-app | A normal first run is reported as a failure without the next step | reviewer ran it | low | Open |
-| R-123 | cloud-api/dashboard | Saving a first run as baselines cannot be taken back in the dashboard | reviewer ran it | low | Open |
-| R-124 | cloud-api/scheduler.ts | Images of old monitor checks are kept for ever | code path | low | Open |
-| R-125 | cloud-api/migrations | Migration 011 keeps default ports, so old approvals of such addresses are not found | reviewer ran it | cosmetic | Open |
-| R-126 | cloud-api/dashboard | Screenshots count against the page limit, so a run with 34 changes shows broken images, then raw JSON | reviewer saw it | high | Open |
+| R-108 | cli/index.ts | --routes drops the settings of the route, such as ignore and waitForSelector | reviewer ran it | high | Fixed |
+| R-109 | cli/prune-baselines.ts | prune-baselines --apply deletes baselines of pages that a plugin adds | reviewer ran it | medium | Fixed |
+| R-110 | storage/project-folder.ts | The protection between two apps is off in a sparse checkout | reviewer ran it | medium | Fixed |
+| R-111 | graph/parser.ts | The smart filter misses commented and same-line imports, composes, bare @import and bun.lock | reviewer ran it | medium | Fixed |
+| R-112 | storage/project-folder.ts | An app that moves from the top folder to a subfolder can no longer save baselines | reviewer ran it | low | Fixed |
+| R-113 | mcp/list-regressions.ts | list_regressions gives a clean answer for empty, untrusted and cut runs | reviewer ran it | low | Fixed |
+| R-114 | packages/cli/test | No tests for --routes with settings, prune with plugins, sparse checkout with two apps | reviewer | low | Fixed |
+| R-115 | cloud-api/daytona-runner.ts | The first run always fails because the sandbox has no git repository | reviewer ran the real CLI | critical | Fixed |
+| R-116 | cloud-api/index.ts | A run with ai and no model always fails | reviewer ran it | high | Fixed |
+| R-117 | cloud-api/scheduler.ts | Deleting the baseline run of a monitor breaks the monitor | reviewer ran it | medium | Fixed |
+| R-118 | cloud-api/d1-store.ts | Taking back a monitor approval does nothing when a later check passed with a small difference | reviewer ran it | medium | Fixed |
+| R-119 | cloud-api/review-policy.ts | A rejection by someone who left the team blocks the run for good | reviewer ran it | medium | Fixed |
+| R-120 | cloud-api/dashboard | The alert form saves 0 for an empty limit, and refuses valid ones such as 0.005 | reviewer ran it | low | Fixed |
+| R-121 | cloud-api/index.ts | Duplicate or clashing routes get a 202 and fail later | reviewer ran it | low | Fixed |
+| R-122 | integrations/netlify, slack-app | A normal first run is reported as a failure without the next step | reviewer ran it | low | Fixed |
+| R-123 | cloud-api/dashboard | Saving a first run as baselines cannot be taken back in the dashboard | reviewer ran it | low | Fixed |
+| R-124 | cloud-api/scheduler.ts | Images of old monitor checks are kept for ever | code path | low | Fixed |
+| R-125 | cloud-api/migrations | Migration 011 keeps default ports, so old approvals of such addresses are not found | reviewer ran it | cosmetic | Fixed |
+| R-126 | cloud-api/dashboard | Screenshots count against the page limit, so a run with 34 changes shows broken images, then raw JSON | reviewer saw it | high | Fixed |
 | R-127 | report.css | A printed report has no pictures where details are open | reviewer measured it | medium | Fixed |
 | R-128 | report.css | A printed report rings the change only on the shot that was on screen | reviewer saw it | medium | Fixed |
 | R-129 | report.css | On a phone the reason a shot failed is cut off, with no way to read it | reviewer measured it | medium | Fixed |
-| R-130 | cloud-api/dashboard | The strip of a monitor hides the newest runs | reviewer measured it | medium | Open |
-| R-131 | cloud-api/dashboard | Saving alerts gives no sign that it worked | reviewer saw it | medium | Open |
-| R-132 | cloud-api/report-html.ts | On a phone the hosted report hides how much changed | reviewer measured it | medium | Open |
+| R-130 | cloud-api/dashboard | The strip of a monitor hides the newest runs | reviewer measured it | medium | Fixed |
+| R-131 | cloud-api/dashboard | Saving alerts gives no sign that it worked | reviewer saw it | medium | Fixed |
+| R-132 | cloud-api/report-html.ts | On a phone the hosted report hides how much changed | reviewer measured it | medium | Fixed |
 | R-133 | styles.css | On a phone the list of more features looks like headings, not links | reviewer measured it | medium | Fixed |
 | R-134 | docs-content.ts | The docs name review without the flag it needs | reviewer ran it | low | Fixed |
 | R-135 | styles.css | Docs scroll sideways with wider text spacing | reviewer measured it | low | Fixed |
@@ -384,6 +384,6 @@ Paths without a package are under packages/cli/src.
 | R-138 | report.css | The name label covers content next to the change | reviewer saw it | low | Fixed |
 | R-139 | html-checks.ts | Only the first failing element of an accessibility rule is listed, without saying so | reviewer saw it | low | Fixed |
 | R-140 | html-shot.ts | A failed AI call is shown as the analysis | reviewer saw it | low | Fixed |
-| R-141 | cloud-api/styles.ts | The hosted report uses a fallback font | reviewer saw it | low | Open |
-| R-142 | cloud-api/dashboard | Error messages use other names than the fields | reviewer read it | low | Open |
+| R-141 | cloud-api/styles.ts | The hosted report uses a fallback font | reviewer saw it | low | Fixed |
+| R-142 | cloud-api/dashboard | Error messages use other names than the fields | reviewer read it | low | Fixed |
 | R-143 | report.css | In contrast themes the shots that are not selected look marked | reviewer saw it | cosmetic | Fixed |

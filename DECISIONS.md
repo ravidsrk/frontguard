@@ -195,6 +195,12 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **Which run belongs to which baselines:** the named project, else the GitHub repository, else the address of the site.
   The last two never cross accounts. Previews that get a new address each time need a project id, and the READMEs say so.
 - **A monitor never compares with a regression.** It uses the last check a person accepted, else the last one that passed.
+- **A monitor's baseline is chosen per page:** approved first, then the newest check that passed with a picture of that page,
+  then a check in which only other pages could not be compared. Checks compared with something rejected later do not count.
+- **Only people who may review a run now can block it.** Someone who left the team could otherwise block it for good.
+- **Monitor runs are deleted after the shortest retention of any plan**, once the history no longer lists them.
+- **One test runs the real command line in an empty folder.** Every other test replaces the sandbox, and that hid that the
+  first run could not work at all.
 - **Ignored regions belong to a project or a site.** Old ones keep working on every site of their owner, so nobody loses one.
 - **A Netlify check that runs out of time stays pending**, with a link, instead of being an error. It waits 10 minutes, not 2.
 - **A last failed payment sets the plan to Free but keeps the subscription id**, because the subscription may still exist at

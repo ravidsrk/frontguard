@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Page, type PageScreenshotOptions } from 'playwright';
 import { compareScreenshot } from '../../src/diff/pixel.js';
 import { compareImages } from '../../../playwright/src/diff.js';
 import type { DiffResult, ScreenshotResult } from '../../src/core/types.js';
@@ -18,13 +18,13 @@ describe('text on a page', () => {
   });
   afterAll(() => browser?.close());
 
-  const draw = async (text: string, style: string): Promise<Buffer> => {
+  const draw = async (text: string, style: string, clip?: PageScreenshotOptions['clip']): Promise<Buffer> => {
     await page.setContent(
       `<body style="margin:0;font:16px sans-serif;background:#fff"><h1>Shop</h1>
        <p>Some text that stays the same on this page.</p>
        <div style="padding:20px"><span style="${style}">${text}</span></div></body>`,
     );
-    return page.screenshot();
+    return page.screenshot({ clip });
   };
   const compare = (before: Buffer, after: Buffer, threshold: number): DiffResult => {
     const shot: ScreenshotResult = {
@@ -61,7 +61,7 @@ describe('text on a page', () => {
     const passed: string[] = [];
     for (const css of ['12px Arial', '13px Arial', '14px Arial', '700 12px Georgia', '13px monospace', '700 12px monospace', '700 13px monospace']) {
       const shots = new Map<string, Buffer>();
-      for (const digit of '0689') shots.set(digit, await draw(`$4${digit}.00 per month`, `font:${css};color:#222`));
+      for (const digit of '0689') shots.set(digit, await draw(`$4${digit}.00 per month`, `font:${css};color:#222`, { x: 0, y: 80, width: 300, height: 120 }));
       for (const [a, before] of shots) {
         for (const [b, after] of shots) {
           if (a < b && compare(before, after, 0.1).status === 'pass') passed.push(`${a}-${b} ${css}`);

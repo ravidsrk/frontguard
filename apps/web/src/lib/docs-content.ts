@@ -634,7 +634,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
         [
           ic('frontguard prune-baselines'),
-          `Finds baselines your config no longer uses. It only prints a plan until you add ${ic('--apply')}.`,
+          `Finds baselines your config no longer uses. It only prints a plan until you add ${ic('--apply')}. With page discovery, or a plugin that can add pages, it keeps every shot.`,
           ic('frontguard prune-baselines'),
         ],
         [
@@ -655,7 +655,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       [
         ['--config', 'path', 'Uses this config file.'],
         ['--url', 'URL', 'Checks this address instead of baseUrl, for example a preview deployment.'],
-        ['--routes', 'paths, comma separated', 'Checks only these pages.'],
+        ['--routes', 'paths, comma separated', 'Checks only these pages, with the settings your config has for them.'],
         ['--viewports', 'widths, comma separated', 'Checks only these widths.'],
         ['--browsers', 'chromium, firefox, webkit', 'Browsers to use.'],
         ['--all-routes', '', 'Checks every page, also those your changes cannot affect.'],
@@ -2298,7 +2298,7 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
     )}${h2('Several jobs')}${p(
       `When more than one job checks a pull request, for example one per app, give each a ${ic('comment-key')}. It gets its own comment, and its report is called ${ic('frontguard-report-KEY')}. The jobs of a matrix are numbered for you.`,
     )}${p(
-      `Two apps in one repository also need baselines of their own. Set ${ic('project')} to a different name in each config, and save the baselines of each app again.`,
+      `Two apps in one repository also need baselines of their own. Set ${ic('project')} to a different name in each config, and save the baselines of each app again. If you moved an app and Frontguard still refuses to save, set it as well.`,
     )}${h2('How it behaves')}${p('The Action is the repo-root action.yml. It works like this:')}${list([
       `A normal checkout does not bring the baselines, so the Action fetches ${ic('frontguard-baselines')} itself.`,
       `New baselines require the workflow to push that branch, in a run you start for it.`,

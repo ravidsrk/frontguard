@@ -37,17 +37,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Saving baselines from a git hook no longer writes into the commit that is being made. It could remove your files from that commit.
 - A small text change, such as $46 to $48, no longer passes because the rest of the page looks the same or because it was taken for smoothed edges. A page that looks the same still does not fail when it is a little over the limit, but the difference is always listed (status `changed` in the JSON output, before it was `pass`).
 - The report prints the pictures of every shot, says why a shot failed in full on a phone, and lists up to 5 elements for each accessibility rule.
-- The smart filter follows `extends` in tsconfig, and checks every page when it cannot trace an import.
-- `update-baselines` runs your plugins and uses the preview address, like `run`. `update-baselines --undo` takes back only the last save of the same project, and works after pruning. Saving and pruning work in a sparse checkout.
+- The smart filter follows `extends` in tsconfig and finds more kinds of imports: a file imported only for its side effects, several on one line, CSS modules, comments for webpack, and paths with a variable. When a path can be any file, or `bun.lock` changed, it checks every page.
+- `--routes` keeps the settings that your config has for the pages you pick. Before, it could compare or save them with other settings.
+- `update-baselines` runs your plugins and uses the preview address, like `run`. `update-baselines --undo` takes back only the last save of the same project, and works after pruning. Saving and pruning work in a sparse checkout. `update-baselines` saves nothing when it cannot find your pages, and on macOS and Windows refuses two pages that differ only in upper and lower case.
 - A failed accessibility check still gives you the whole comparison and report, and names the rules. The exit code is still 2.
 - Two found pages that would share one baseline file stop the run with exit code 2.
 - An AI fix counts as verified only if a normal run would pass.
-- `monitor` keeps your route settings and lists a page without a baseline as new. `prune-baselines` keeps the baselines of monitors and of other folders. `review` asks only about pages that the last run checked.
+- `monitor` keeps your route settings and lists a page without a baseline as new. `prune-baselines` keeps the baselines of monitors, of other folders and of pages that a plugin adds. `review` asks only about pages that the last run checked.
 - `init --format js` writes a config that loads in ES module projects, and plugin commands support bun and workspaces. `run --docker` passes on the sign-ins for S3, Figma and Daytona, and the shard.
-- Addresses in AI notes and errors no longer become links in pull request comments. MCP `list_regressions` warns when new pages were not compared.
+- Addresses in AI notes and errors no longer become links in pull request comments. MCP `list_regressions` says why the list of a run that is not clean can be empty. Plugins and monitor alerts hear about a run that captured nothing.
 - A misspelled option or command exits with code 2, not 1, which means that something regressed. `init --format` refuses formats it does not know.
 - `--output json` prints only the JSON, also when a plugin prints something. New plugins from the scaffolder print to standard error and keep their npm scope.
 - The report can be used at 200% zoom and on a phone held sideways, keeps the keyboard focus, and does not apply an old answer to a new picture.
+- Cloud API: first runs work in the hosted runner, where every run without baselines failed. `ai.provider` works without `ai.model`.
+- Cloud API: monitors keep a baseline for every page, report a page that is broken in the first check, and start again when their baseline run is deleted. Taking an approval back also drops the checks that were compared with it. Old monitor screenshots are deleted once they leave the history.
+- Cloud API: paths that would share a baseline file are refused with 400, and repeated paths count once. A rejection by someone who may no longer review a run does not block it.
+- Dashboard: accepted first runs can be taken back, saved alerts are confirmed, the newest check comes first, and screenshots have a limit of their own. Too many requests give a readable page.
+- The Netlify plugin and the Slack app say what to do after a first run.
 - Cloud API: a first run can be accepted in the dashboard, runs of a team are listed, and rejecting a change takes its approval back.
 - Cloud API: baselines are found by project, repository or site, so Slack checks can pass. Pages that a later run left out keep theirs. Monitors never compare with a regression, and deleting one deletes its runs and pictures.
 - Cloud API: the hosted report no longer says "No visual changes" when there is a regression, an error or a new page.
