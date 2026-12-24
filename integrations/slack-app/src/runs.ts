@@ -44,6 +44,8 @@ export const DEFAULT_DNS_TIMEOUT_MS = 800;
 export const DEFAULT_POLL_MAX_WAIT_MS = 20_000;
 /** Hard ceiling for waitUntil polling inside a Worker isolate. */
 export const MAX_POLL_WAIT_MS = 25_000;
+/** How many pages that did not load a message names. */
+const MAX_NAMED_PAGES = 5;
 const POLL_REQUEST_TIMEOUT_MS = 5_000;
 const SLACK_RESPONSE_TIMEOUT_MS = 10_000;
 
@@ -206,6 +208,8 @@ export interface CloudRunResult {
   diffPercentage?: number;
   classification?: string;
   timestamp?: string;
+  /** Why the page was not captured or not compared. */
+  error?: string;
 }
 
 /** Shape of a completed run, polled via `GET /v1/runs/:id`. */
@@ -287,7 +291,7 @@ async function readRun(
 }
 
 /** The Cloud API ends a run without anything to compare with as failed. Its screenshots wait to be saved. */
-const isFirstRun = (run: CloudRunStatus) =>
+const comparedNothing = (run: CloudRunStatus) =>
   run.status === 'failed' && run.error === 'Run finished without a baseline comparison';
 
 const isTerminal = (run: CloudRunStatus) => run.status === 'completed' || run.status === 'failed';
@@ -348,6 +352,10 @@ export function summarizeRun(
   const count = (...names: string[]) => statuses.filter((s) => s && names.includes(s)).length;
   const errors = count('error', 'failed');
   const added = count('new', 'new_baseline');
+  const failed = (run.results ?? [])
+    .filter((r) => (r?.status === 'error' || r?.status === 'failed') && r.route && r.error)
+    .slice(0, MAX_NAMED_PAGES)
+    .map((r) => `${r.route}: ${r.error!.trim().split('\n')[0]!.slice(0, 200)}`);
   return {
     url: run.url ?? fallbackUrl,
     total: statuses.length,
@@ -355,7 +363,9 @@ export function summarizeRun(
     warnings: count('changed', 'warning'),
     ...(errors > 0 ? { errors } : {}),
     ...(added > 0 ? { added } : {}),
-    ...(isFirstRun(run) ? { firstRun: true } : {}),
+    ...(failed.length > 0 ? { failed } : {}),
+    // A page that did not load may have a baseline, so that comes first.
+    ...(comparedNothing(run) && errors === 0 ? { firstRun: true } : {}),
     reportUrl: apiBaseUrl ? runPageUrl(apiBaseUrl, run.id) : (run.reportUrl ?? undefined),
   };
 }
@@ -403,7 +413,7 @@ export function buildFollowUpResponse(
 } {
   const safeFallbackUrl = escapeSlackMrkdwn(fallbackUrl);
 
-  if (run.status === 'failed' && !isFirstRun(run)) {
+  if (run.status === 'failed' && !comparedNothing(run)) {
     const safeError = escapeSlackMrkdwn(run.error ?? 'unknown error');
     return {
       response_type: 'in_channel',

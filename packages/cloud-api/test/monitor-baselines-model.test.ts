@@ -5,6 +5,8 @@
  * is out while its last answer is no, or while it has no answer and the one it was compared with is out.
  * After a no to a page, a picture that differs from what it was compared with, or was compared with nothing,
  * is out until somebody says yes to it. That ends with a check in which the page did not differ, or with a yes to the page.
+ * An answer to a whole run is an answer to each of its differences. A yes counts unless a no of another reviewer stands,
+ * and the last open difference approves the run.
  */
 import { afterEach, describe as describeBase, expect, it, vi } from 'vitest';
 import { approveRun, rejectRun } from '../src/approve-run.js';
@@ -60,6 +62,8 @@ interface Taken {
   diffs: Page[];
   /** The answers given to single differences, oldest first. */
   decisions: Array<{ page: Page; decision: 'accepted' | 'rejected'; by: string }>;
+  /** The answers given to the whole run, oldest first. */
+  reviews: Array<{ decision: 'accepted' | 'rejected'; by: string }>;
   accepted: boolean;
 }
 
@@ -90,12 +94,23 @@ class Model {
       else if (run.kind !== 'project' || run.accepted) this.waiting.add(page);
     }
   }
-  answerAll(run: Taken, answer: 'yes' | 'no') {
+  answerAll(run: Taken, answer: 'yes' | 'no', by: string) {
+    const decision = answer === 'yes' ? 'accepted' : 'rejected';
     this.answer(run, Object.keys(run.pictures) as Page[], answer);
+    run.reviews.push({ decision, by });
+    for (const page of run.diffs) run.decisions.push({ page, decision, by });
     run.accepted = answer === 'yes';
   }
   allAccepted(run: Taken) {
     return run.diffs.length > 0 && run.diffs.every((page) => run.decisions.findLast((d) => d.page === page)?.decision === 'accepted');
+  }
+  /** Whether a no of somebody else stands. */
+  blocked(run: Taken, by: string) {
+    const others = new Set([...run.decisions, ...run.reviews].map((d) => d.by).filter((other) => other !== by));
+    return [...others].some((other) =>
+      run.diffs.length > 0
+        ? run.diffs.some((page) => run.decisions.findLast((d) => d.by === other && d.page === page)?.decision === 'rejected')
+        : run.reviews.findLast((d) => d.by === other)?.decision === 'rejected');
   }
   forget(gone: Taken[]) {
     const pictures = new Set(gone.flatMap((run) => Object.values(run.pictures)));
@@ -172,7 +187,7 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
     const { run } = await runMonitor(env, store, (await store.getMonitor('m'))!, now(), async () => new Response('ok'));
     const given: Array<{ route: string; r2Key: string }> = executeInSandbox.mock.lastCall![0].baselineRestore?.baselines ?? [];
     const taken: Taken = {
-      runId: run.runId!, at: hour, kind: outcome as Taken['kind'], pictures, diffs: changed.filter((page) => before[page]), decisions: [], accepted: false,
+      runId: run.runId!, at: hour, kind: outcome as Taken['kind'], pictures, diffs: changed.filter((page) => before[page]), decisions: [], reviews: [], accepted: false,
     };
     log.push(`${outcome}${changed.length ? ` ${nameOf(taken)}` : ''}`);
     const say = `${kind}, seed ${seed}: ${log.join(', ')}`;
@@ -190,7 +205,7 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
     executeInSandbox.mockResolvedValue(sandboxAnswer([result('/', 'new')], [image('/', 'current', byte)]));
     await store.createRun(makeRun(runId, { projectId: 'p', createdAt: now().toISOString() }), 'ann');
     await executeRun(env, runId, store);
-    model.runs.push({ runId, at: hour, kind: 'project', pictures: { '/': { byte } }, diffs: [], decisions: [], accepted: false });
+    model.runs.push({ runId, at: hour, kind: 'project', pictures: { '/': { byte } }, diffs: [], decisions: [], reviews: [], accepted: false });
     log.push(`project run #${byte}`);
   }
 
@@ -214,9 +229,9 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
       await visit(by, `/dashboard/runs/${run.runId}/approve`, form);
     }
     const approved = await isApproved(run);
-    if (approved) model.answerAll(run, 'yes');
-    if (approved && way === 'dashboard') for (const page of run.diffs) run.decisions.push({ page, decision: 'accepted', by });
     log.push(`${by} ${approved ? 'accepts' : 'may not accept'} ${nameOf(run)} (${way})`);
+    expect(approved, log.join(', ')).toBe(!model.blocked(run, by));
+    if (approved) model.answerAll(run, 'yes', by);
   }
 
   async function reject(run: Taken, by: string): Promise<void> {
@@ -228,7 +243,7 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
       const res = await visit(by, `/dashboard/runs/${run.runId}/take-back`, {});
       expect(res.status, await res.text()).toBe(302);
     }
-    model.answerAll(run, 'no');
+    model.answerAll(run, 'no', by);
     log.push(`${by} rejects ${nameOf(run)} (${way})`);
   }
 
@@ -240,13 +255,13 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
       ? visit(by, `${path}/approve`, { diff_ids: id })
       : visit(by, `${path}/diffs/${id}/${decision === 'accepted' ? 'accept' : 'reject'}`, {}));
     log.push(`${by} says ${decision} to ${page} of ${nameOf(run)}`);
-    expect([200, 302, 409], log.join(', ')).toContain(res.status);
-    // Somebody else's no stands, so nothing is saved.
-    if (res.status === 409) return;
+    const refused = decision === 'accepted' && model.blocked(run, by);
+    expect(refused ? [409] : [200, 302], log.join(', ')).toContain(res.status);
+    if (refused) return;
     run.decisions.push({ page, decision, by });
     model.answer(run, [page], decision === 'accepted' ? 'yes' : 'no');
     if (decision === 'rejected') run.accepted = false;
-    else if (model.allAccepted(run) && (await isApproved(run))) model.answerAll(run, 'yes');
+    else if (model.allAccepted(run)) model.answerAll(run, 'yes', by);
     expect(await isApproved(run), log.join(', ')).toBe(run.accepted);
   }
 
@@ -281,7 +296,10 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
     } else if (bobIsThere) {
       expect(await store.eraseAccount('bob')).toMatchObject({ erased: true });
       bobIsThere = false;
-      for (const run of model.runs) run.decisions = run.decisions.filter((d) => d.by !== 'bob');
+      for (const run of model.runs) {
+        run.decisions = run.decisions.filter((d) => d.by !== 'bob');
+        run.reviews = run.reviews.filter((d) => d.by !== 'bob');
+      }
       log.push('bob is erased');
     }
     // Only the first of these ends the wait for a yes.

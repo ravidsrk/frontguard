@@ -33,7 +33,7 @@ import {
 import { checkLimit, getPlan, hasFeature } from './billing/plans.js';
 import { ownPaidTeam, usageOfPlan } from './billing/usage.js';
 import { plannedScreenshotCount } from './limits.js';
-import { isRegression, isResultError } from './outcome.js';
+import { errorReason, isRegression, isResultError } from './outcome.js';
 import type { Run, RunResult } from './types.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
 import { persistScreenshots, type PendingScreenshot } from './storage/persist-screenshots.js';
@@ -185,8 +185,12 @@ function alertsFromResults(monitor: Monitor, results: RunResult[]): MonitorAlert
   if (failed.length > 0) {
     const routes = [...new Set(failed.map((r) => r.route))].sort();
     const named = routes.slice(0, 5).join(', ') + (routes.length > 5 ? ` and ${routes.length - 5} more` : '');
+    const reason = failed.map(errorReason).find(Boolean);
     alerts.push(
-      buildErrorAlert(monitor, `${failed.length} of ${results.length} snapshot(s) could not be compared: ${named}`),
+      buildErrorAlert(
+        monitor,
+        `${failed.length} of ${results.length} snapshot(s) could not be compared: ${named}${reason ? ` (${reason})` : ''}`,
+      ),
     );
   }
   return alerts;
@@ -420,7 +424,8 @@ export async function runMonitor(
 
       // processRun marks failures on the run without throwing (REL-6).
       if (run.status === 'failed' && !firstCapture) {
-        throw new Error(run.error ?? 'check failed');
+        const notCompared = alertsFromResults(monitor, run.results ?? []).find((a) => a.kind === 'error');
+        throw new Error(notCompared?.message ?? run.error ?? 'check failed');
       }
 
       alerts = alertsFromResults(monitor, run.results ?? []);

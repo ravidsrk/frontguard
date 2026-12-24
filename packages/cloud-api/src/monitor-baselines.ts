@@ -30,6 +30,16 @@ const MAX_PASSES = 5;
 const lastReviewRejects = (reviews: BaselineApproval[]): boolean =>
   [...reviews].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)?.status === 'rejected';
 
+/** The pages of a run, without its approval, that somebody said no to. */
+async function rejectedPages(store: Store, runId: string): Promise<Set<string> | 'all'> {
+  const [reviews, decisions, shots] = await Promise.all([
+    store.listApprovals(runId), store.listScreenshotDecisions(runId), store.listScreenshots(runId),
+  ]);
+  if (lastReviewRejects(reviews)) return 'all';
+  const isNo = (id: string) => decisions.find((d) => d.screenshotId === id)?.decision === 'rejected'; // newest first
+  return new Set(shots.filter((shot) => shot.type === 'diff' && isNo(shot.id)).map(pageOf));
+}
+
 /** Drops empty marks, so that a picture nobody rejected looks like one that was never asked about. */
 const marked = (ref: MonitorScreenshotRef, rejected: boolean, answer = ref.answer): MonitorScreenshotRef => {
   const { rejected: _rejected, answer: _answer, ...rest } = ref;
@@ -126,8 +136,8 @@ export async function dropRejectedMeanwhile(store: Store, check: MonitorRun): Pr
       const pages = new Set((first.check.screenshots as MonitorScreenshotRef[]).filter((ref) => ref.rejected).map(pageOf));
       isRejected.set(comparedWith, (ref) => pages.has(pageOf(ref)));
     } else {
-      const gone = !run || (!run.baselinesApproved && lastReviewRejects(await store.listApprovals(comparedWith)));
-      isRejected.set(comparedWith, () => gone);
+      const pages = run && !run.baselinesApproved ? await rejectedPages(store, comparedWith) : new Set<string>();
+      isRejected.set(comparedWith, (ref) => !run || pages === 'all' || pages.has(pageOf(ref)));
     }
   }
   const held = holdBack(refs, await store.listPagesAwaitingYes(check.monitorId));

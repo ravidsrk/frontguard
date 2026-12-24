@@ -255,6 +255,17 @@ describe('a monitor keeps a baseline of every page', () => {
     expect((await check(3, [result('/', 'pass'), result('/x', 'pass')], [])).comparedWith).toEqual([['/x', 7], ['/', 1]]);
   });
 
+  it('names the page and the reason when one with a baseline does not load and another is new', async () => {
+    await ctx.store.createMonitor(makeMonitor());
+    await check(1, ...captured(1));
+    await ctx.store.updateMonitor('m', { routes: ['/', '/x'] });
+    const down = { ...result('/', 'error'), error: 'page.goto: net::ERR_CONNECTION_REFUSED\nCall log: x' };
+    expect(await check(2, [down, result('/x', 'new')], [image('/x', 'current', 7)])).toMatchObject({ status: 'error', alerts: 1 });
+    expect((await ctx.store.listMonitorRuns('m'))[0]!.error).toBe(
+      '1 of 2 snapshot(s) could not be compared: / (page.goto: net::ERR_CONNECTION_REFUSED)',
+    );
+  });
+
   it('starts again when the run with its baseline is deleted', async () => {
     await ctx.store.createMonitor(makeMonitor());
     const { runId } = await check(1, ...captured(1));

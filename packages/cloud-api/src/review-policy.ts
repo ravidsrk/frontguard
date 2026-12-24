@@ -4,7 +4,7 @@
  * Rules:
  * - Only each reviewer's latest review counts.
  * - One active rejection from any reviewer blocks promotion. Rejecting a single screenshot
- *   counts too, unless the same reviewer accepted it later. A person who may no longer
+ *   counts too, also in an approved run, unless the same reviewer accepted it later. A person who may no longer
  *   review the run cannot take a rejection back, so theirs does not count.
  * - Promotion requires explicit human confirmation (`confirmHumanReview: true`, `actorKind: 'human'`).
  * - Judge mode (`judgeMode: true`) and model/agent verdicts cannot supply confirmation.

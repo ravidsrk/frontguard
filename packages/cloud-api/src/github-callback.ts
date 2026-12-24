@@ -11,7 +11,7 @@
  */
 
 import type { Bindings } from './db/factory.js';
-import { countResults, type ResultCounts } from './outcome.js';
+import { countResults, errorReason, isResultError, type ResultCounts } from './outcome.js';
 import { NO_COMPARISON_ERROR } from './processor.js';
 import type { Run } from './types.js';
 
@@ -22,27 +22,38 @@ export interface RunOutcome extends ResultCounts {
 
 /**
  * Derives a Check Run conclusion from a run's status and results.
- * - failed run -> neutral (the tool errored; not the user's fault)
  * - any regression, or any page that could not be compared -> failure
+ * - otherwise a failed run -> neutral (the tool errored, or there was nothing to compare with)
  * - otherwise -> success
  */
 export function deriveOutcome(run: Run): RunOutcome {
   const counts = countResults(run.results);
   let conclusion: RunOutcome['conclusion'];
-  if (run.status === 'failed') conclusion = 'neutral';
-  else if (counts.regressions > 0 || counts.errors > 0) conclusion = 'failure';
+  if (counts.regressions > 0 || counts.errors > 0) conclusion = 'failure';
+  else if (run.status === 'failed') conclusion = 'neutral';
   else conclusion = 'success';
   return { ...counts, conclusion };
 }
 
 /** The heading of a check that GitHub cannot name from the counts alone. The Slack app says the same. */
-function outcomeTitle(run: Run): string | undefined {
-  return run.error === NO_COMPARISON_ERROR ? 'First run, nothing to compare with yet' : undefined;
+function outcomeTitle(run: Run, { errors }: RunOutcome): string | undefined {
+  return run.error === NO_COMPARISON_ERROR && errors === 0 ? 'First run, nothing to compare with yet' : undefined;
 }
 
-/** One or two plain sentences for the check run. */
+/** How many pages the text of a check names. */
+const MAX_NAMED = 10;
+
+/** One line of Markdown for each page that gives a reason why it was not compared. */
+function failedPages(run: Run): string {
+  const failed = (run.results ?? []).filter((r) => isResultError(r) && errorReason(r));
+  const code = (text: string) => `\`${text.replaceAll('`', '')}\``;
+  const lines = failed.slice(0, MAX_NAMED).map((r) => `- ${code(r.route)} at ${r.viewport}px: ${code(errorReason(r))}`);
+  return [...lines, ...(failed.length > MAX_NAMED ? [`- and ${failed.length - MAX_NAMED} more`] : [])].join('\n');
+}
+
+/** A few plain sentences for the check run, and the pages that failed. */
 export function outcomeSummary(run: Run, outcome: RunOutcome): string {
-  if (run.error === NO_COMPARISON_ERROR) {
+  if (run.error === NO_COMPARISON_ERROR && outcome.errors === 0) {
     return 'Open the run and save the screenshots as baselines. Later runs are compared with them.';
   }
   if (outcome.conclusion === 'neutral') {
@@ -56,7 +67,11 @@ export function outcomeSummary(run: Run, outcome: RunOutcome): string {
         : `Frontguard found no visual regressions across ${outcome.total} snapshot(s).`;
   const notCompared =
     outcome.errors > 0 ? `${outcome.errors} of ${outcome.total} snapshot(s) could not be compared.` : '';
-  return [found, notCompared].filter(Boolean).join(' ');
+  const others =
+    run.error === NO_COMPARISON_ERROR && outcome.total > outcome.errors
+      ? 'The other screenshots are new. Open the run to save them as baselines.'
+      : '';
+  return [[found, notCompared].filter(Boolean).join(' '), failedPages(run), others].filter(Boolean).join('\n\n');
 }
 
 /**
@@ -90,7 +105,7 @@ export async function completeCheckRun(
       commitSha: run.github.commitSha,
       installationId: run.installationId,
       conclusion: outcome.conclusion,
-      title: outcomeTitle(run),
+      title: outcomeTitle(run, outcome),
       summary: outcomeSummary(run, outcome),
       regressions: outcome.regressions,
       warnings: outcome.warnings,

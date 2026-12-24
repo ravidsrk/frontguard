@@ -15,6 +15,8 @@ export interface RunSummary {
   warnings: number;
   /** Pages that could not be compared. */
   errors?: number;
+  /** The first of them, each with the reason. */
+  failed?: string[];
   /** Pages without a baseline. */
   added?: number;
   /** Nothing could be compared, because no baselines are saved yet. */
@@ -86,6 +88,9 @@ export function buildVisualResultBlocks(summary: RunSummary): unknown[] {
         ...(summary.errors ? [{ type: 'mrkdwn', text: `*Not compared:*\n${summary.errors}` }] : []),
       ],
     },
+    ...(summary.failed?.length
+      ? [{ type: 'section', text: { type: 'mrkdwn', text: summary.failed.map((line) => `• ${escapeSlackMrkdwn(line)}`).join('\n') } }]
+      : []),
     ...(summary.firstRun ? [{ type: 'section', text: { type: 'mrkdwn', text: FIRST_RUN_HELP } }] : []),
   ];
   if (isSafeButtonUrl(summary.reportUrl)) {

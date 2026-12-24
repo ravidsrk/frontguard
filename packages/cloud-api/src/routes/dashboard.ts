@@ -802,6 +802,7 @@ async function runPage(
     c,
     renderScreenshotComparison(runId, shots, {
       notCompared,
+      paused: monitor?.enabled === false,
       sessioned: true,
       decisions,
       attachments,

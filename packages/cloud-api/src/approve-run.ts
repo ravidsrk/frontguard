@@ -96,35 +96,36 @@ export async function approveRun(
     // The images first: if one cannot be saved, the run is not approved and can be tried again.
     await promoteRunCurrentScreenshotsToBaseline(store, run.id);
     await recordAnswer(store, run, 'yes');
+    await recordDecisions(store, run, await differencesOf(store, run), userId, 'accepted');
     await store.addApproval(approval);
     await store.updateRun(run.id, { baselinesApproved: true });
   }
   if (project) {
     const detail = reason === undefined ? { comment } : { reason, tally };
-    await recordReview(store, project, approval, reason === undefined ? 'baseline.approved' : 'baseline.approval_blocked', detail);
+    await recordActivity(store, project, approval, reason === undefined ? 'baseline.approved' : 'baseline.approval_blocked', detail);
   }
   return reason === undefined ? { approved: true, approval } : { approved: false, reason, tally };
 }
 
 /**
  * Rejects a run. When it was approved, its images are no longer baselines, so later runs and
- * the checks of its monitor are compared with what was approved before. With `only`, the monitor
- * keeps comparing with the pictures of the other pages.
+ * the checks of its monitor are compared with what was approved before. It is a no to each of its
+ * differences too.
  */
 export async function rejectRun(
   store: Store,
   run: Run,
   userId: string,
   comment?: string,
-  only?: ScreenshotRecord,
 ): Promise<BaselineApproval> {
   const project = run.projectId ? await store.getProjectById(run.projectId) : null;
   const approval = newReview(run, userId, 'rejected', project?.id, comment);
   await store.addApproval(approval);
   // Before the run loses its approval: if this fails, it can be rejected again.
-  await recordAnswer(store, run, 'no', only);
+  await recordAnswer(store, run, 'no');
+  await recordDecisions(store, run, await differencesOf(store, run), userId, 'rejected');
   if (run.baselinesApproved) await store.updateRun(run.id, { baselinesApproved: false });
-  if (project) await recordReview(store, project, approval, 'baseline.rejected', { comment });
+  if (project) await recordActivity(store, project, approval, 'baseline.rejected', { comment });
   return approval;
 }
 
@@ -142,7 +143,7 @@ export async function acceptDifferences(store: Store, run: Run, accepted: Screen
     if (!latest.has(screenshotId)) latest.set(screenshotId, decision); // newest first
   }
   for (const { id } of accepted) latest.set(id, 'accepted');
-  const diffs = (await store.listScreenshots(run.id)).filter((s) => s.type === 'diff');
+  const diffs = await differencesOf(store, run);
   const complete = diffs.length > 0 && diffs.every(({ id }) => latest.get(id) === 'accepted');
 
   if (complete) {
@@ -152,30 +153,43 @@ export async function acceptDifferences(store: Store, run: Run, accepted: Screen
     const { reason, tally } = await checkApproval(store, run, newReview(run, userId, 'approved'));
     if (reason !== undefined) return { accepted: false, reason, tally };
     for (const diff of accepted) await recordAnswer(store, run, 'yes', diff);
+    // Only now are they shown as answered: if something failed before, they can be answered again.
+    await recordDecisions(store, run, accepted, userId, 'accepted');
   }
-  // Only now are they shown as answered: if something failed before, they can be answered again.
-  for (const { id } of accepted) await recordDecision(store, run, id, userId, 'accepted');
   return { accepted: true, promoted: complete };
 }
 
 /**
  * Says no to one difference of a run. A small change needs no approval to become what a monitor
  * compares with, so "no" counts for it too. A run is approved as a whole or not at all, so "no"
- * takes its approval back. Returns whether it did.
+ * takes its approval back. That is a decision about this difference and no review of the run, so
+ * the same person's yes to it is enough to undo it. Returns whether the run was approved.
  */
 export async function rejectDifference(store: Store, run: Run, diff: ScreenshotRecord, userId: string): Promise<boolean> {
   const revoked = Boolean(run.baselinesApproved);
-  if (revoked) await rejectRun(store, run, userId, undefined, diff);
-  else await recordAnswer(store, run, 'no', diff);
-  await recordDecision(store, run, diff.id, userId, 'rejected');
-  return revoked;
+  // Before the run loses its approval: if one of these fails, it can be rejected again.
+  await recordAnswer(store, run, 'no', diff);
+  await recordDecisions(store, run, [diff], userId, 'rejected');
+  if (!revoked) return false;
+  await store.updateRun(run.id, { baselinesApproved: false });
+  const project = run.projectId ? await store.getProjectById(run.projectId) : null;
+  if (project) await recordActivity(store, project, newReview(run, userId, 'rejected'), 'baseline.rejected', { route: diff.route, viewport: diff.viewport });
+  return true;
 }
 
-const recordDecision = (store: Store, run: Run, screenshotId: string, userId: string, decision: 'accepted' | 'rejected') =>
-  store.addScreenshotDecision({ id: crypto.randomUUID(), screenshotId, runId: run.id, userId, decision, createdAt: new Date().toISOString() });
+const differencesOf = async (store: Store, run: Run): Promise<ScreenshotRecord[]> =>
+  (await store.listScreenshots(run.id)).filter((s) => s.type === 'diff');
 
-/** Adds a review to the team's activity. The review itself stands even if this fails. */
-async function recordReview(
+/** What a person said about each of these differences. The newest decision about one counts. */
+async function recordDecisions(store: Store, run: Run, diffs: ScreenshotRecord[], userId: string, decision: 'accepted' | 'rejected') {
+  const createdAt = new Date().toISOString();
+  await Promise.all(
+    diffs.map(({ id }) => store.addScreenshotDecision({ id: crypto.randomUUID(), screenshotId: id, runId: run.id, userId, decision, createdAt })),
+  );
+}
+
+/** Tells the team what was decided. The decision stands even if this fails. */
+async function recordActivity(
   store: Store,
   project: TeamProject,
   review: BaselineApproval,

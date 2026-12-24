@@ -365,6 +365,19 @@ describe('summarizeRun + buildFollowUpResponse', () => {
     expect(JSON.stringify(blocks)).toContain('save the screenshots as baselines');
   });
 
+  it('names a page that did not load, and why, instead of calling it a first run', () => {
+    const { text, blocks } = buildFollowUpResponse(
+      {
+        id: 'r1', status: 'failed', url: 'https://example.com', error: 'Run finished without a baseline comparison',
+        results: [{ route: '/', status: 'error', error: 'page.goto: <Timeout>\nCall log: x' }, { route: '/x', status: 'new' }],
+      },
+      'https://example.com', 'https://api.example.com',
+    );
+    expect(text).toContain('1 page(s) could not be compared');
+    expect(JSON.stringify(blocks)).toContain('• /: page.goto: &lt;Timeout&gt;"');
+    expect(JSON.stringify(blocks)).not.toContain('save the screenshots as baselines');
+  });
+
   it('builds a failure message for a failed run', () => {
     const body = buildFollowUpResponse(
       { id: 'r', status: 'failed', error: 'sandbox crashed' },

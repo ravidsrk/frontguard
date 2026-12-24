@@ -88,6 +88,23 @@ describe('completeCheckRun', () => {
     });
   });
 
+  it.each([
+    ['a new page', { route: '/pricing', viewport: 1440, status: 'new', diffPercentage: 0, timestamp: 'now' }, '1 of 2', 'The other screenshots are new.'],
+    ['nothing else', undefined, '1 of 1', ''],
+  ])('fails and names the page and the reason when a page did not load beside %s', async (_name, other, found, then) => {
+    const post = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'));
+    const broken = { route: '/', viewport: 1440, status: 'error', diffPercentage: 0, timestamp: 'now', error: 'page.goto: Timeout `30000ms` exceeded\nCall log: x' };
+    const error = other ? NO_COMPARISON_ERROR : broken.error;
+    await completeCheckRun(env, makeRun({ status: 'failed', error, results: [broken, ...(other ? [other] : [])] }), post as unknown as typeof fetch);
+    const { conclusion, title, summary } = JSON.parse(String(post.mock.lastCall![1].body));
+    expect([conclusion, title]).toEqual(['failure', undefined]);
+    expect(summary).toContain(`${found} snapshot(s) could not be compared.`);
+    expect(summary).toContain('- `/` at 1440px: `page.goto: Timeout 30000ms exceeded`');
+    expect(summary).not.toContain('Call log');
+    expect(summary).toContain(then);
+    expect(summary.includes('Open the run')).toBe(Boolean(other));
+  });
+
   it('posts to the completion endpoint with the bearer secret and outcome', async () => {
     let captured: { url: string; init: RequestInit } | null = null;
     const fakeFetch = (async (url: string, init: RequestInit) => {

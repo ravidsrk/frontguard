@@ -12,7 +12,7 @@ import type { RunAttachment } from '../db/attachments.js';
 import { attachmentLabel } from '../db/attachments.js';
 import { keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
-import { countResults, isResultError } from '../outcome.js';
+import { countResults, errorReason, isResultError } from '../outcome.js';
 import type { Run } from '../types.js';
 import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, table } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
@@ -394,9 +394,10 @@ export function renderLogin(next = '/dashboard'): string {
 
 /** Badge for a run: how it ended, or what a completed run found. */
 function runOutcomeBadge(run: Run): string {
-  if (run.error === NO_COMPARISON_ERROR) return '<span class="badge new">First run</span>';
-  if (run.status !== 'completed' || !run.results) return statusBadge(run.status);
   const { regressions, errors } = countResults(run.results);
+  const nothingCompared = run.error === NO_COMPARISON_ERROR;
+  if (nothingCompared && errors === 0) return '<span class="badge new">First run</span>';
+  if ((run.status !== 'completed' && !nothingCompared) || !run.results) return statusBadge(run.status);
   if (regressions > 0) return `<span class="badge err">${count(regressions, 'regression')}</span>`;
   if (errors > 0) return `<span class="badge err">${errors} not compared</span>`;
   return '<span class="badge ok">No regressions</span>';
@@ -541,6 +542,8 @@ export function renderScreenshotComparison(
     monitor?: Pick<Monitor, 'id' | 'name' | 'enabled'>;
     /** How many pages of that monitor wait until somebody saves a picture of them. */
     notCompared?: number;
+    /** Whether that monitor is paused. */
+    paused?: boolean;
   } = {},
 ): string {
   const rid = escapeHtml(runId);
@@ -653,12 +656,12 @@ export function renderScreenshotComparison(
               ? open > 0
                 ? `${count(open, 'change')} to look at`
                 : 'Every change has an answer'
-              : nothingCompared
-                ? 'Nothing to compare with yet'
-                : added > 0
-                  ? `${count(added, 'new page')} to look at`
-                  : errors.length > 0
-                    ? `${errors.length} not compared`
+              : errors.length > 0
+                ? `${errors.length} not compared`
+                : nothingCompared
+                  ? 'Nothing to compare with yet'
+                  : added > 0
+                    ? `${count(added, 'new page')} to look at`
                     : opts.run
                       ? 'Everything looks the same'
                       : count(groups.size, 'page');
@@ -677,9 +680,9 @@ export function renderScreenshotComparison(
         : missing
           ? ['<p>No screenshots of this run are stored. Start a new run to see the pages as they are now.</p>']
           : []),
-    ...(opts.notCompared ? [`<p class="notice">${pagesNotCompared(opts.notCompared)}${firstRun ? '' : ' The next check takes a new one.'}</p>`] : []),
+    ...(opts.notCompared ? [`<p class="notice">${pagesNotCompared(opts.notCompared)}${firstRun ? '' : opts.paused ? ' The monitor is paused, so resume it to take a new one.' : ' The next check takes a new one.'}</p>`] : []),
     ...(errors.length
-      ? [`<p class="notice">Not compared: ${errors.map((r) => `<span class="mono">${escapeHtml(r.route)}</span> at ${r.viewport}px`).join(', ')}.</p>`]
+      ? [`<p class="notice">Not compared: ${errors.map((r) => `<span class="mono">${escapeHtml(r.route)}</span> at ${r.viewport}px${errorReason(r) ? ` (${escapeHtml(errorReason(r))})` : ''}`).join(', ')}.</p>`]
       : []),
     ...(alike > 0 && !missing
       ? [`<p>${alike < results.length ? `${count(alike, 'page')} look${alike === 1 ? 's' : ''} the same. ` : ''}Pages without a difference keep no screenshots.</p>`]

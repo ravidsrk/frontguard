@@ -1,5 +1,6 @@
 /** What can be approved, how single accepts add up, and the trail an approval leaves (C-13, C-14, C-29). */
 import { beforeEach, describe, expect, it } from 'vitest';
+import { approveRun, rejectRun } from '../src/approve-run.js';
 import { allocateDemoUserId } from '../src/auth/demo-user.js';
 import { CSRF_HEADER, createCsrfToken, createSessionCookie, sessionSecret } from '../src/auth/session.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
@@ -39,9 +40,9 @@ async function addReviewer(store: SeededStore, who: { githubLogin?: string } = {
   await store.addMember({ teamId: 't1', userId: 'bob', role: 'member', reviewer: true, createdAt: at });
 }
 
-async function dashboard(path: string, body?: unknown) {
+async function dashboard(path: string, body?: unknown, by = user) {
   const secret = sessionSecret({});
-  const cookie = await createSessionCookie(user, secret);
+  const cookie = await createSessionCookie(by, secret);
   return app.request(`/dashboard/runs/r1${path}`, {
     method: 'POST',
     headers: {
@@ -135,6 +136,33 @@ describe('accepting differences one by one', () => {
     await addReviewer(store, { githubLogin: 'bobby' });
     await store.addApproval({ id: 'a0', runId: 'r1', reviewerUserId: 'bob', status: 'rejected', createdAt: at });
     expect(await (await approveAll()).json()).toMatchObject({ error: 'Promotion blocked by rejection from: bobby.', tally: { rejections: ['bob'] } });
+  });
+});
+
+describe('yes and no of two reviewers', () => {
+  const says = (by: string, route: string, decision: 'accept' | 'reject') => dashboard(`/diffs/${encodeURIComponent(`diff${route}`)}/${decision}`, {}, by);
+  const approved = async () => Boolean((await getMemoryStore().getRun('r1'))!.baselinesApproved);
+
+  it.each([
+    ['all at once', () => dashboard('/approve', { diff_ids: ['diff/', 'diff/about'] })],
+    ['by the API', async () => approveRun(getMemoryStore(), (await getMemoryStore().getRun('r1'))!, user)],
+  ])('takes a no to one page back with a yes to that page, in a run approved %s', async (_how, approve) => {
+    await addReviewer(await seed());
+    await approve();
+    expect(await (await says('bob', '/', 'reject')).json()).toMatchObject({ revoked: true });
+    expect(await approved()).toBe(false);
+    expect((await says(user, '/about', 'accept')).status).toBe(409);
+    expect(await (await says('bob', '/', 'accept')).json()).toMatchObject({ promoted: true });
+    expect(await approved()).toBe(true);
+  });
+
+  it('counts a no to the whole run as a no to each page', async () => {
+    const store = await seed();
+    await addReviewer(store);
+    await says(user, '/', 'accept');
+    await rejectRun(store, (await store.getRun('r1'))!, 'bob');
+    expect(await (await says('bob', '/about', 'accept')).json()).toMatchObject({ promoted: false });
+    expect(await (await says('bob', '/', 'accept')).json()).toMatchObject({ promoted: true });
   });
 });
 

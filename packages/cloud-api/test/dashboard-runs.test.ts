@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 'vitest';
 import { approveRun } from '../src/approve-run.js';
 import { executeRun } from '../src/run-pipeline.js';
+import { runMonitor } from '../src/scheduler.js';
 import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
@@ -66,7 +67,9 @@ describe('rejecting a change of a run that was accepted', () => {
     expect((await ctx.store.getRun('r1'))?.baselinesApproved).toBeFalsy();
 
     expect(await ctx.store.listProjectBaselineScreenshots('p')).toEqual([]);
-    expect((await ctx.store.listApprovals('r1'))[0]).toMatchObject({ status: 'rejected', reviewerUserId: 'ann' });
+    // The no is about this change, so there is no review of the whole run.
+    expect((await ctx.store.listApprovals('r1')).map((a) => a.status)).toEqual(['approved']);
+    expect((await ctx.store.listScreenshotDecisions('r1'))[0]).toMatchObject({ decision: 'rejected', userId: 'ann' });
     expect((await ctx.store.listActivity('t')).map((a) => a.action)).toContain('baseline.rejected');
     expect(await (await ctx.visit('ann', '/dashboard/runs/r1')).text()).not.toContain('Accepted as the new baselines');
 
@@ -128,4 +131,35 @@ describe('results on the run page', () => {
     expect(second).toContain('<span class="mono">/broken</span>');
     expect(second).not.toContain('Save as baselines');
   });
+
+  it('puts a page that did not load before new ones, with the reason, and still offers to save those', async () => {
+    const down = { ...result('/broken', 'error'), error: 'page.goto: <Timeout>\nCall log: x' };
+    executeInSandbox.mockResolvedValueOnce(sandboxAnswer([down, result('/', 'new')], [image('/', 'current', 1)]));
+    await ctx.store.createRun(makeRun('r1', { projectId: 'p' }), 'ann');
+    await executeRun(ctx.env, 'r1', ctx.store);
+    const html = await (await ctx.visit('ann', '/dashboard/runs/r1')).text();
+    expect(html).toContain('tabindex="-1">1 not compared</h1>');
+    expect(html).toContain('<span class="badge err">1 not compared</span>');
+    expect(html).toContain('<span class="mono">/broken</span> at 1440px (page.goto: &lt;Timeout&gt;).');
+    expect(html).not.toContain('First run');
+    expect(html).toContain('Save as baselines');
+  });
+});
+
+it.runIf(nodeSqliteAvailable)('does not promise a new picture while the monitor is paused, to anybody', async () => {
+  await ctx.store.createMonitor(makeMonitor({ projectId: 'p' }));
+  executeInSandbox.mockResolvedValue(sandboxAnswer([result('/', 'new')], [image('/', 'current', 1)]));
+  const { run } = await runMonitor(ctx.env, ctx.store, (await ctx.store.getMonitor('m'))!, new Date('2026-05-01'), async () => new Response('ok'));
+  const page = `/dashboard/runs/${run.runId}`;
+  await ctx.visit('ann', `${page}/approve`, { whole_run: '1' });
+  await ctx.visit('ann', `${page}/take-back`, {});
+  // Another run of the project shows the same line without the button.
+  await ctx.store.updateRun(run.runId!, { status: 'failed', error: 'stopped' });
+  expect(await (await ctx.visit('ann', page)).text()).toContain('The next check takes a new one.');
+  await ctx.store.updateMonitor('m', { enabled: false });
+  for (const user of ['ann', 'bob']) {
+    const html = await (await ctx.visit(user, page)).text();
+    expect(html, user).not.toContain('The next check takes a new one.');
+    expect(html, user).toContain('The monitor is paused, so resume it to take a new one.');
+  }
 });
