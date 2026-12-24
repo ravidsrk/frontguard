@@ -544,9 +544,8 @@ summary { cursor: pointer; }
 .fg-more { columns: 3; column-gap: var(--s7); margin-top: var(--s6); }
 .fg-more li { position: relative; padding-block: var(--s4) var(--s5); border-top: 1px solid var(--line-strong); break-inside: avoid; }
 .fg-more h3 { font-size: var(--t-lg); font-stretch: 100%; line-height: 1.3; }
-.fg-more a { text-decoration: none; }
 .fg-more a::after { content: ''; position: absolute; inset: 0; }
-.fg-more li:hover a { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.24em; }
+.fg-more li:hover a { text-decoration-thickness: 2px; }
 .fg-more p { margin-top: var(--s1); font-size: var(--t-sm); line-height: 1.5; }
 .fg-ai { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--s4) var(--s8); margin-top: var(--s6); padding: var(--s7); background: var(--sheet); }
 .fg-ai p + p { margin-top: var(--s4); }
@@ -634,7 +633,7 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
 
 @media (min-width: 961px) {
   .fg-drawer li a { min-height: 32px; }
-  .fg-docs-nav { display: block; position: sticky; inset: var(--nav) auto auto; width: auto; height: auto; max-height: calc(100dvh - var(--nav)); padding: var(--s6) 3px var(--s7) 0; background: none; scrollbar-width: thin; }
+  .fg-docs-nav { display: block; position: sticky; inset: var(--nav) auto auto; width: auto; height: auto; max-height: calc(100dvh - var(--nav)); margin-left: calc(-1 * var(--s2)); padding: var(--s6) var(--s2) var(--s7); background: none; scrollbar-width: thin; }
   .fg-docs-nav .fg-drawer-head { display: none; }
 }
 @media (min-width: 1200px) {
@@ -829,7 +828,7 @@ h1:focus { outline: none; }
   html:has(.fg-docs) { scroll-padding-top: 80px; }
   .fg-docs { display: block; }
   .fg-docs-bar { top: 0; margin-inline: calc(-1 * var(--gutter)); padding: var(--s2) var(--gutter); border-bottom: 1px solid var(--line); }
-  .fg-docs-bar button { flex: 1; background: var(--sheet); }
+  .fg-docs-bar button { flex: 1; min-width: 0; padding-inline: var(--s2); background: var(--sheet); white-space: normal; }
   .fg-docs-bar [popovertarget='docs-nav'] { display: inline-flex; }
   .fg-doc { margin: 0 calc(-1 * var(--gutter)); padding: var(--s5) var(--gutter) var(--s7); }
   .fg-site:has(.fg-docs) .fg-nav { position: relative; }
@@ -894,10 +893,7 @@ h1:focus { outline: none; }
 @media (max-width: 640px) {
   :root { --t-md: 1rem; --t-lg: 1.125rem; --t-xl: 1.5rem; --s9: 56px; }
 
-  /* The home page is a tour here: the list of features is only links. */
   .fg-report-shot img { height: 420px; object-fit: cover; object-position: top; }
-  .fg-more p { display: none; }
-  .fg-more li { display: flex; align-items: center; min-height: 48px; }
   .fg-actions .fg-btn { flex: 1; }
   .fg-compare[data-size='desktop'] .fg-split-seam > span { right: var(--s1); padding: 0 var(--s1); font-size: var(--t-xs); }
   .fg-compare[data-size='desktop'] .fg-split-seam > span + span { right: auto; left: var(--s1); }
@@ -944,7 +940,7 @@ h1:focus { outline: none; }
   .fg-tabs button { margin: 0; padding-inline: var(--s3); border-color: var(--line); text-align: left; }
   .fg-tabs button[aria-selected='true'] { border-color: var(--ink); background: var(--ink); color: var(--on-ink); box-shadow: none; }
   .fg-more { columns: 1; }
-  .fg-more li { padding-block: var(--s2); }
+  .fg-more li { padding-block: var(--s3); }
   .fg-tested dl > div { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
 
   .fg-footer-grid { grid-template-columns: 1fr 1fr; }

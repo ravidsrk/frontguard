@@ -86,9 +86,15 @@ export function compareImages(
     colorOptions,
   );
   let hiddenEdit = false;
+  /** Only smoothed edges differ, and the shapes look the same. Reported, but never a failure. */
+  let onlySmoothing = false;
   if (mismatchCount === 0) {
     mismatchCount = markHiddenEdits(baselinePng, currentPng, diff);
     hiddenEdit = mismatchCount > 0;
+    if (!hiddenEdit) {
+      mismatchCount = markHiddenEdits(baselinePng, currentPng, diff, false);
+      onlySmoothing = mismatchCount > 0;
+    }
   }
   const windowMax =
     mismatchCount === 0
@@ -100,7 +106,7 @@ export function compareImages(
 
   const diffPercentage = totalPixels > 0 ? mismatchCount / totalPixels : 0;
   const diffPct100 = diffPercentage * 100;
-  let passed = compareDiffToThreshold(diffPct100, threshold) <= 0 && windowMax <= 64;
+  let passed = onlySmoothing || (compareDiffToThreshold(diffPct100, threshold) <= 0 && windowMax <= 64);
 
   let diffBuffer: Buffer | null = null;
   let clusters: PlaywrightDiffCluster[] = [];

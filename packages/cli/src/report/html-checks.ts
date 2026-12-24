@@ -92,6 +92,12 @@ function horizontalOverflow(result: RunResult): CheckPage | null {
   );
 }
 
+/** The first few, and how many there are in all: a rule often fails in every row of a list. */
+function elements(targets: string[]): string {
+  const more = targets.length - 5;
+  return targets.slice(0, 5).map((target) => `<code>${escapeHtml(target)}</code>`).join('<br>') + (more > 0 ? `<br>and ${more} more` : '');
+}
+
 function accessibility(result: RunResult): CheckPage | null {
   const audits = (result.accessibility ?? []).filter((r) => r.violations.length > 0);
   if (audits.length === 0) return null;
@@ -105,7 +111,7 @@ function accessibility(result: RunResult): CheckPage | null {
           ? `<a href="${escapeHtml(v.helpUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(v.id)}</a>`
           : escapeHtml(v.id),
         escapeHtml(v.help),
-        `<code>${escapeHtml(v.nodes[0]?.target?.join(', ') ?? '')}</code>`,
+        elements(v.nodes.map((node) => node.target?.join(', ') ?? '')),
       ]),
     ))
     .join('\n');

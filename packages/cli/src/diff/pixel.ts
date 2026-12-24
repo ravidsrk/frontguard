@@ -140,6 +140,8 @@ export function compareScreenshot(
   let wmax = 0;
   /** An edit that pixelmatch did not count. It was judged already, so it gets no second look. */
   let hiddenEdit = false;
+  /** Only smoothed edges differ, and the shapes look the same. Worth a mention, never a failure. */
+  let onlySmoothing = false;
   try {
     numDiffPixels = pixelmatch(
       bp.data,
@@ -152,6 +154,10 @@ export function compareScreenshot(
     if (numDiffPixels === 0) {
       numDiffPixels = markHiddenEdits(bp, cp, diffPng);
       hiddenEdit = numDiffPixels > 0;
+      if (!hiddenEdit) {
+        numDiffPixels = markHiddenEdits(bp, cp, diffPng, false);
+        onlySmoothing = numDiffPixels > 0;
+      }
     }
     // windowSize replaces the return value with a window max, so the percentage
     // stays on numDiffPixels from the call above. 16 and 64 are the fixtures'
@@ -178,7 +184,7 @@ export function compareScreenshot(
   let status: DiffResult['status'];
   if (diffPercentage === 0) {
     status = 'pass';
-  } else if (wmax > 64 || compareDiffToThreshold(diffPercentage, threshold) > 0) {
+  } else if (!onlySmoothing && (wmax > 64 || compareDiffToThreshold(diffPercentage, threshold) > 0)) {
     status = 'regression';
   } else {
     status = 'changed';
@@ -242,8 +248,9 @@ export function compareScreenshot(
   }
 
   // --- Second look at small differences ---------------------------------------
-  // The page's average SSIM is nearly 1 for any small change, so it can only rule a
-  // rescue out. A price that changed must not pass: every changed spot has to look the same.
+  // It can keep a page from failing, but the difference is always listed: in small text a 6 that
+  // became an 8 is one pixel, and no measure tells that from noise every time. The page's average
+  // SSIM is nearly 1 for any small change, so every changed spot has to look the same as well.
   if (
     ssimEnabled &&
     diffPercentage > 0 &&
@@ -254,6 +261,7 @@ export function compareScreenshot(
     result.ssim = ssim;
 
     if (
+      status === 'regression' &&
       ssim > ssimThreshold &&
       wmax <= 64 &&
       !hiddenEdit &&
@@ -264,7 +272,7 @@ export function compareScreenshot(
         `SSIM override: ${current.route.path} @ ${current.viewport}px — ` +
           `pixel diff ${diffPercentage.toFixed(2)}% but SSIM ${ssim.toFixed(4)} and no visible change`,
       );
-      return { ...result, status: 'pass', ssimOverride: true };
+      return { ...result, status: 'changed', ssimOverride: true };
     }
   }
 

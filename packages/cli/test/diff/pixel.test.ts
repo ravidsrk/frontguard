@@ -391,7 +391,7 @@ describe('pixelmatch 8 color metric and window gate', () => {
     expect(result.status).not.toBe('regression');
   });
 
-  it('reports how often ssimOverride flips a non-zero pixel diff to pass', () => {
+  it('never lets the second look hide a difference, and gives none to what is under the limit', () => {
     const fullBase = fillPng(50, 50, 255, 0, 0);
     const fullCurrent = fillPng(50, 50, 0, 0, 255);
 
@@ -418,12 +418,11 @@ describe('pixelmatch 8 color metric and window gate', () => {
     const nonzero = rows.filter((row) => row.diffPercentage > 0);
     const flips = nonzero.filter((row) => row.ssimOverride === true);
 
-    // 1 of 4 non-zero diffs on this corpus. The flip is the existing SSIM rule
-    // (score above 0.98, under twice the config threshold, no severe cluster).
     expect(nonzero).toHaveLength(4);
-    expect(flips, `ssimOverride flipped ${flips.length} of ${nonzero.length}`).toHaveLength(1);
-    expect(rows[0].status).toBe('pass');
-    expect(rows[0].ssimOverride).toBe(true);
+    expect(flips).toHaveLength(0);
+    expect(rows[0].status).toBe('changed');
+    const overLimit = compareScreenshot(makeScreenshot(PNG.sync.write(mild)), PNG.sync.write(mildBase), 0.002);
+    expect(overLimit).toMatchObject({ status: 'changed', ssimOverride: true });
     expect(rows[1].status).toBe('changed');
     expect(rows[1].ssimOverride).toBeUndefined();
     expect(rows[2].status).toBe('regression');

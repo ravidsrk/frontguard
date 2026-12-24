@@ -175,6 +175,8 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .seg button:hover { background: var(--raised); color: var(--ink); }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
 .jump { display: inline-flex; align-items: center; gap: var(--s1); }
+/* In the toolbar, because on the picture a name covers what is next to the change. */
+.jump-name { overflow: hidden; max-width: 24ch; color: var(--body); text-overflow: ellipsis; white-space: nowrap; }
 .jump span { padding: 0 var(--s2); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
 .push { margin-left: auto; }
 .slider, .flip-btn { display: none; }
@@ -204,8 +206,10 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .shot[data-view-mode="swipe"] .pane-baseline { z-index: 1; pointer-events: none; }
 .shot[data-view-mode="swipe"] .pane-baseline .frame { clip-path: inset(0 calc(100% - var(--seam)) 0 0); }
 .shot[data-view-mode="swipe"] .pane-current .frame { cursor: ew-resize; touch-action: pan-y; user-select: none; }
-.shot[data-view-mode="swipe"] .seam { display: block; position: absolute; z-index: 3; top: 0; bottom: 0; left: var(--seam); width: 4px; margin-left: -2px; border-inline: 1px solid var(--film); background: var(--amber); }
-.seam svg { position: sticky; top: 22%; display: block; width: 44px; height: 48px; transform: translateX(-21px); padding: var(--s2); background: var(--film); }
+.shot[data-view-mode="swipe"] .seam { display: flex; align-items: flex-end; position: absolute; z-index: 3; top: 0; bottom: 0; left: var(--seam); width: 4px; margin-left: -2px; border-inline: 1px solid var(--film); background: var(--amber); }
+/* At the bottom, out of the way of the change. */
+.shot[data-view-mode="swipe"] .seam { display: flex; align-items: flex-end; }
+.seam svg { position: sticky; bottom: var(--s2); flex: none; width: 44px; height: 48px; transform: translateX(-21px); padding: var(--s2); background: var(--film); }
 .shot[data-view-mode="onion"] .pane-current img { opacity: var(--mix); }
 .shot[data-view-mode="onion"] .pane-current .frame { background: none; }
 .shot[data-view-mode="swipe"] .pane-baseline .areas-layer, .shot[data-view-mode="onion"] .pane-baseline .areas-layer { display: none; }
@@ -216,10 +220,6 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 /* The change you are on is ringed in grease pencil. The others have a thin outline. */
 .areas-layer { color-scheme: light; position: absolute; z-index: 2; inset: 0; overflow: clip; pointer-events: none; }
 .area { position: absolute; outline: 2px solid var(--pencil); outline-offset: 3px; }
-/* The text above the pictures already names a change that is alone on the page. */
-.area:not(.is-current) b, .area:only-of-type b { display: none; }
-.area b { position: absolute; left: 0; bottom: calc(100% + 16px); padding: 0 var(--s2); background: var(--pencil); color: var(--on-ink); font: 600 var(--t-xs)/22px var(--mono); white-space: nowrap; }
-.area.at-top b { bottom: auto; top: calc(100% + 16px); }
 .js .area.is-current { outline: 0; }
 .ring { position: absolute; inset: -12px -14px; width: calc(100% + 28px); height: calc(100% + 24px); overflow: visible; fill: none; stroke: var(--pencil); stroke-width: 4; stroke-linecap: round; }
 .ring path { vector-effect: non-scaling-stroke; }
@@ -358,7 +358,8 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .sizes { flex: none; flex-wrap: nowrap; max-width: 66%; overflow-x: auto; scrollbar-width: none; }
   .sizes a { flex: none; padding-inline: var(--s2); }
   .finding { margin-top: var(--s1); font-size: var(--t-xs); line-height: 1.4; }
-  .js .shot:not(.show-details) .finding { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  /* Cut only where the Details button shows the rest. */
+  .js .shot:not(.show-details):has([data-action="details"]) .finding { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .toolbar { flex-wrap: nowrap; gap: var(--s2); padding: var(--s2) 0; }
   .seg { flex: 1; }
   .seg button { flex: 1 1 auto; min-height: 42px; padding-inline: var(--s1); }
@@ -406,6 +407,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
 @media (forced-colors: active) {
   :is(.btn, .tool, .seg button)[aria-pressed="true"], :is(.shot-link, .sizes a)[aria-current="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   [aria-current="true"] :is(.num, .mark, .icon) { color: inherit; }
+  .shot-link:not([aria-current="true"]) { border-color: Canvas; }
   .btn-main { border-width: 3px; }
   .progress progress { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; }
   .progress ::-webkit-progress-bar { background: Canvas; }
@@ -424,6 +426,8 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .shot:not([data-status="pass"]) ~ .shot:not([data-status="pass"]) { break-before: page; }
   .js .page { display: block; }
   .js .shot .details { display: block; width: auto; border: 0; }
-  .js .shot .stage { overflow: visible; }
+  .js .shot .shot-body { display: block; }
+  .js .shot .stage { display: block; overflow: visible; }
+  .js .shot:not(.is-active) .area.is-current { outline: 2px solid var(--pencil); }
   .frame img { max-height: 200mm; width: auto; }
 }

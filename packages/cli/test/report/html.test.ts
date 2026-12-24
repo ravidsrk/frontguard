@@ -209,10 +209,10 @@ describe('HTMLReporter', () => {
         }],
       }),
     ]));
-    const areas = [...html.matchAll(/<div class="area is-current"[^>]*style="([^"]+)"><b>([^<]+)<\/b>/g)];
+    const areas = [...html.matchAll(/<div class="area is-current"[^>]*data-selector="([^"]*)"[^>]*style="([^"]+)"/g)];
     expect(areas).toHaveLength(3);
-    expect(areas[0]![1]).toBe('left:25.000%;top:40.000%;width:50.000%;height:20.000%');
-    expect(areas[0]![2]).toBe('button.pay[title=&quot;&lt;b&gt;&quot;]');
+    expect(areas[0]![2]).toBe('left:25.000%;top:40.000%;width:50.000%;height:20.000%');
+    expect(areas[0]![1]).toBe('button.pay[title=&quot;&lt;b&gt;&quot;]');
     expect(html).not.toMatch(/\.area \{[^}]*background/);
   });
 

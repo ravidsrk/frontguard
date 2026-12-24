@@ -398,4 +398,33 @@ describe('HTML report in a browser', () => {
     expect(await page.locator('.shot:visible').count()).toBe(2);
     expect(await page.locator('.toolbar:visible, .dock:visible, .rail-list:visible').count()).toBe(0);
   });
+
+  it('prints the pictures of a shot with open details, and marks the change on every shot', async () => {
+    const aiAnalysis = { classification: 'regression', severity: 'high', confidence: 0.9, explanation: 'Gone.' } as DiffResult['aiAnalysis'];
+    await open([shot('/a', 390, { aiAnalysis }), shot('/b', 390, { aiAnalysis })], 794, 1123);
+    await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
+    expect(await page.locator('.shot .stage:visible').count()).toBe(2);
+    const other = page.locator('.shot:not(.is-active) .pane-current .area.is-current');
+    expect(await other.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
+  });
+
+  it('shows the whole reason on a phone when there are no details to open', async () => {
+    await open([shot('/a', 390, { status: 'error', error: `net::ERR_CONNECTION_REFUSED at http://localhost:3000/${'long/'.repeat(30)}`, baselineImage: undefined, currentImage: undefined, diffImage: undefined, clusters: undefined })], 320, 568);
+    const finding = page.locator('.shot.is-active .finding');
+    expect(await page.locator('.shot.is-active [data-action="details"]').count()).toBe(0);
+    expect(await finding.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  });
+
+  it('names the change in the toolbar, and keeps the handle off it', async () => {
+    await open([shot('/a', 390)], 1280, 800);
+    expect(await page.locator('.shot.is-active .jump-name').textContent()).toBe('button.pay');
+    await page.keyboard.press('n');
+    expect(await page.locator('.shot.is-active .jump-name').textContent()).toBe('');
+    await page.keyboard.press('p');
+    await page.keyboard.press('2');
+    const box = async (selector: string): Promise<{ y: number; height: number }> =>
+      (await page.locator(`.shot.is-active .pane-current ${selector}`).boundingBox())!;
+    const [area, handle] = [await box('.area.is-current'), await box('.seam svg')];
+    expect(handle.y).toBeGreaterThan(area.y + area.height);
+  });
 });

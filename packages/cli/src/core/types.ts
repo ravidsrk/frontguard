@@ -770,7 +770,7 @@ export interface DiffResult {
   error?: string;
   /** SSIM score when SSIM fallback was computed (0–1). */
   ssim?: number;
-  /** Whether SSIM analysis overrode a pixel-diff failure to pass. */
+  /** The pixels are over the limit, but every changed spot looks the same, so the page does not fail. */
   ssimOverride?: boolean;
   /**
    * How the pixel engine compared images. Survives buffer disposal in the

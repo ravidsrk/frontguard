@@ -164,6 +164,8 @@
     areaIndex = (index + areas.length) % areas.length;
     const area = areas[areaIndex];
     if (counter) counter.textContent = `Change ${areaIndex + 1} of ${areas.length}`;
+    const name = $('.jump-name', active);
+    if (name) name.textContent = name.title = area.dataset.selector;
     if (active.dataset.viewMode === 'swipe') centerSeamOn(area);
     const stage = $('.stage', active);
     const box = area.getBoundingClientRect();

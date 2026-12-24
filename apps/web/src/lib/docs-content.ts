@@ -311,7 +311,7 @@ export const articles: Article[] = [
     ])}${p(`There is more detail in ${a('/docs/cli/index', 'How a run works')}.`)}${h2('Baselines')}${p(
       `A baseline is a screenshot you approved. Baselines live on a git branch called ${ic('frontguard-baselines')}, apart from your code.`,
     )}${p(
-      `A run only compares. It never changes a baseline, so a new page or a regression keeps failing until you approve it with ${ic('frontguard review')} or ${ic('frontguard update-baselines --confirm-baselines')}.`,
+      `A run only compares. It never changes a baseline, so a new page or a regression keeps failing until you approve it with ${ic('frontguard review --confirm-baselines')} or ${ic('frontguard update-baselines --confirm-baselines')}.`,
     )}${h2('Exit codes')}${exitCodes}`,
     'Frontguard docs',
   ),
@@ -405,7 +405,7 @@ $ git push origin frontguard-baselines`,
           ic('@frontguard/cli'),
           'Check whole pages or a Storybook, from your terminal or CI.',
           `On the ${ic('frontguard-baselines')} git branch`,
-          `${ic('frontguard review')} or ${ic('frontguard update-baselines')}`,
+          `${ic('frontguard review')} or ${ic('frontguard update-baselines')}, both with ${ic('--confirm-baselines')}`,
         ],
         [
           ic('@frontguard/playwright'),
@@ -527,11 +527,11 @@ $ npx -p @frontguard/cli playwright install chromium`,
       `more of the page changed than your ${ic('threshold')} allows, which is 10% unless you set it`,
       'in any 16×16 square, more than 64 of the 256 pixels changed',
     ])}${p(
-      'The second rule catches small things that matter, like a missing button. Smaller differences are listed as changed, and do not fail the run. Pixels that differ only in anti-aliasing do not count, unless the shape they belong to changed, like a 3 that became an 8.',
+      'The second rule catches small things that matter, like a missing button. Smaller differences are listed as changed, and do not fail the run. Pixels that differ only in anti-aliasing are listed, but never fail a page, unless the shape they belong to changed, like a 3 that became an 8.',
     )}${p(
       `Changed pixels that touch are grouped into areas, and each area is matched with the element under it. That is where names like ${ic('button.pay')} in the report come from.`,
     )}${p(
-      `A page that is a little over the limit gets a second look. If every changed spot still shows the same shapes and colors (${ic('ssimFallback')}), it passes. A changed word or number never does.`,
+      `A page that is a little over the limit gets a second look. If every changed spot still shows the same shapes and colors (${ic('ssimFallback')}), it does not fail the run. The change is still listed, because in small text a 6 that became an 8 is a single pixel.`,
     )}${h2('Explain, if you want')}${p(
       `With ${ic('ai')} in your config, a model from the provider you choose describes each regression. It never changes whether the run passes. ${a('/docs/guides/ai-analysis', 'How the AI review works')}`,
     )}${h2('Report')}${table(

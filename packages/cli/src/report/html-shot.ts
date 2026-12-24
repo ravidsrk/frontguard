@@ -133,6 +133,9 @@ function renderFinding(diff: DiffResult, result: RunResult): string {
       }`;
     }
     case 'changed':
+      if (diff.ssimOverride) {
+        return `${changed}${renderAreaNames(diff.clusters ?? [])}. That is over the ${limitText} limit, but every changed spot has the same shapes and colors, so it does not fail the run.`;
+      }
       return `${changed}${renderAreaNames(diff.clusters ?? [])}. That is within the ${limitText} limit, so it does not fail the run.`;
     case 'new':
       if (result.baselineUpdate) return '<strong>Saved as the baseline.</strong> Later runs compare against this image.';
@@ -142,9 +145,6 @@ function renderFinding(diff: DiffResult, result: RunResult): string {
     case 'flaky':
       return `<strong>Repeated captures did not agree</strong>, so this shot is not a reliable signal. ${changed}.`;
     default:
-      if (diff.ssimOverride) {
-        return `<strong>Looks the same as its baseline.</strong> A few pixels differ, but not in a way people can see: every changed spot has the same shapes and colors.`;
-      }
       return diff.comparisonMethod === 'byte-identical'
         ? '<strong>Identical to its baseline</strong>, byte for byte.'
         : '<strong>Matches its baseline.</strong>';
@@ -195,7 +195,7 @@ function renderToolbar(has: {
     ? `<div class="jump${has.areas > 1 ? '' : ' jump-one'} push" role="group" aria-label="Changes on this page">${
         has.areas > 1
           ? `<button type="button" class="tool" data-action="prev" aria-label="Previous change">‹</button>
-        <span>Change 1 of ${has.areas}</span>
+        <span>Change 1 of ${has.areas}</span><code class="jump-name"></code>
         <button type="button" class="tool" data-action="next" aria-label="Next change">›</button>`
           : '<button type="button" class="tool" data-action="next">Show change</button>'
       }</div>
@@ -235,8 +235,7 @@ function areaLayer(diff: DiffResult, buffer: Buffer | undefined, shift: Shift | 
   const pct = (value: number, of: number): string => `${((value / of) * 100).toFixed(3)}%`;
   const boxes = clusters.map((c, i) => {
     const { x, y, width, height } = c.bbox;
-    const text = c.targetSelector ?? `Change ${i + 1}`;
-    return `<div class="area${y < 24 ? ' at-top' : ''}${i === 0 ? ' is-current' : ''}" data-area="${c.id}" data-selector="${escapeHtml(c.targetSelector ?? '')}" data-size="${width}×${height}" data-at="${x},${y}" style="left:${pct(x, size.width)};top:${pct(y, size.height)};width:${pct(width, size.width)};height:${pct(height, size.height)}"><b>${escapeHtml(text)}</b></div>`;
+    return `<div class="area${i === 0 ? ' is-current' : ''}" data-area="${c.id}" data-selector="${escapeHtml(c.targetSelector ?? '')}" data-size="${width}×${height}" data-at="${x},${y}" style="left:${pct(x, size.width)};top:${pct(y, size.height)};width:${pct(width, size.width)};height:${pct(height, size.height)}"></div>`;
   });
   if (shift) {
     const room = Math.abs(shift.by);
@@ -274,7 +273,7 @@ function renderAnalysis(diff: DiffResult): string {
     </section>`;
   }
   if (diff.aiError) {
-    return `<section><h3>AI analysis</h3><p>${escapeHtml(diff.aiError)}</p></section>`;
+    return `<section><h3>The AI analysis did not run</h3><p>${escapeHtml(diff.aiError)}</p><p>The result above comes from pixels, so it still counts.</p></section>`;
   }
   return '';
 }

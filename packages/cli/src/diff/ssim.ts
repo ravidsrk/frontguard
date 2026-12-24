@@ -203,16 +203,18 @@ export function looksUnchanged(png1: PNG, png2: PNG, boxes: readonly BoundingBox
  * text. It draws those pixels yellow and does not count them. Where the shape around them
  * did change, this turns them red in `diff`, like any other difference.
  *
+ * With `judge` off, every one of them turns red.
+ *
  * @returns How many pixels it turned red.
  */
-export function markHiddenEdits(png1: PNG, png2: PNG, diff: PNG): number {
+export function markHiddenEdits(png1: PNG, png2: PNG, diff: PNG, judge = true): number {
   const { width, height, data } = diff;
   const judged = new Uint8Array(width * height);
   let marked = 0;
   for (let i = 0; i < judged.length; i++) {
     if (judged[i] || !isYellow(data, i)) continue;
     const box = { x: Math.max(0, (i % width) - TILE / 2), y: Math.floor(i / width), width: TILE, height: TILE };
-    const changed = !looksUnchanged(png1, png2, [box]);
+    const changed = !judge || !looksUnchanged(png1, png2, [box]);
     for (let y = box.y; y < Math.min(height, box.y + TILE); y++) {
       for (let at = y * width + box.x; at < Math.min(y * width + box.x + TILE, (y + 1) * width); at++) {
         judged[at] = 1;

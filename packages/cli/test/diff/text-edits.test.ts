@@ -57,6 +57,20 @@ describe('text on a page', () => {
     expect(compareImages(before, after, threshold).passed).toBe(false);
   });
 
+  it('lists every price in which a round digit became another round one', async () => {
+    const passed: string[] = [];
+    for (const css of ['12px Arial', '13px Arial', '14px Arial', '700 12px Georgia', '13px monospace', '700 12px monospace', '700 13px monospace']) {
+      const shots = new Map<string, Buffer>();
+      for (const digit of '0689') shots.set(digit, await draw(`$4${digit}.00 per month`, `font:${css};color:#222`));
+      for (const [a, before] of shots) {
+        for (const [b, after] of shots) {
+          if (a < b && compare(before, after, 0.1).status === 'pass') passed.push(`${a}-${b} ${css}`);
+        }
+      }
+    }
+    expect(passed).toEqual([]);
+  }, 30_000);
+
   // pixelmatch takes each of these for smoothed edges and reports no difference at all.
   it.each([['3', '8', 'monospace'], ['10.5', '10,5', 'sans-serif'], ['a.', 'a', 'sans-serif']])(
     'sees "%s" that became "%s" in 14 px %s',
@@ -86,7 +100,7 @@ describe('text on a page', () => {
     expect(result.status).toBe('changed');
   });
 
-  it('still passes text that moved by a fraction of a pixel, also just over the limit', async () => {
+  it('does not fail text that moved by a fraction of a pixel, also just over the limit', async () => {
     const [before, after] = [
       await draw('Hello world', 'font-size:16px'),
       await draw('Hello world', 'font-size:16px;position:relative;left:0.25px'),
@@ -94,7 +108,7 @@ describe('text on a page', () => {
     const within = compare(before, after, 0.1);
     expect(within.diffPercentage).toBeGreaterThan(0);
     const threshold = within.diffPercentage / 100 / 1.5;
-    expect(compare(before, after, threshold)).toMatchObject({ status: 'pass', ssimOverride: true });
+    expect(compare(before, after, threshold)).toMatchObject({ status: 'changed', ssimOverride: true });
     expect(compareImages(before, after, threshold)).toMatchObject({ passed: true, ssimOverride: true });
   });
 });

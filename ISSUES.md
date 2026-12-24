@@ -350,7 +350,7 @@ Paths without a package are under packages/cli/src.
 | R-104 | README.md, cli/README.md | Says a 404 page is saved without a warning, but there is one | ran it | cosmetic | Fixed |
 | R-105 | create-frontguard-plugin/templates.ts | The README of a generated plugin names the wrong hooks | read the output | cosmetic | Fixed |
 | R-106 | docs-content.ts, cli/README.md | Two different ranges of Storybook versions | compared the texts | cosmetic | Fixed |
-| R-107 | diff/pixel.ts | A changed digit in small text, such as $46 to $48, still passes in 11 of 1350 cases | reviewer ran it | high | Open |
+| R-107 | diff/pixel.ts | A changed digit in small text, such as $46 to $48, still passes in 11 of 1350 cases | reviewer ran it | high | Fixed |
 | R-108 | cli/index.ts | --routes drops the settings of the route, such as ignore and waitForSelector | reviewer ran it | high | Open |
 | R-109 | cli/prune-baselines.ts | prune-baselines --apply deletes baselines of pages that a plugin adds | reviewer ran it | medium | Open |
 | R-110 | storage/project-folder.ts | The protection between two apps is off in a sparse checkout | reviewer ran it | medium | Open |
@@ -370,20 +370,20 @@ Paths without a package are under packages/cli/src.
 | R-124 | cloud-api/scheduler.ts | Images of old monitor checks are kept for ever | code path | low | Open |
 | R-125 | cloud-api/migrations | Migration 011 keeps default ports, so old approvals of such addresses are not found | reviewer ran it | cosmetic | Open |
 | R-126 | cloud-api/dashboard | Screenshots count against the page limit, so a run with 34 changes shows broken images, then raw JSON | reviewer saw it | high | Open |
-| R-127 | report.css | A printed report has no pictures where details are open | reviewer measured it | medium | Open |
-| R-128 | report.css | A printed report rings the change only on the shot that was on screen | reviewer saw it | medium | Open |
-| R-129 | report.css | On a phone the reason a shot failed is cut off, with no way to read it | reviewer measured it | medium | Open |
+| R-127 | report.css | A printed report has no pictures where details are open | reviewer measured it | medium | Fixed |
+| R-128 | report.css | A printed report rings the change only on the shot that was on screen | reviewer saw it | medium | Fixed |
+| R-129 | report.css | On a phone the reason a shot failed is cut off, with no way to read it | reviewer measured it | medium | Fixed |
 | R-130 | cloud-api/dashboard | The strip of a monitor hides the newest runs | reviewer measured it | medium | Open |
 | R-131 | cloud-api/dashboard | Saving alerts gives no sign that it worked | reviewer saw it | medium | Open |
 | R-132 | cloud-api/report-html.ts | On a phone the hosted report hides how much changed | reviewer measured it | medium | Open |
-| R-133 | styles.css | On a phone the list of more features looks like headings, not links | reviewer measured it | medium | Open |
-| R-134 | docs-content.ts | The docs name review without the flag it needs | reviewer ran it | low | Open |
-| R-135 | styles.css | Docs scroll sideways with wider text spacing | reviewer measured it | low | Open |
-| R-136 | styles.css | The focus ring of the docs search is cut off | reviewer saw it | low | Open |
-| R-137 | report.css | At 320 px the swipe handle covers the change | reviewer measured it | low | Open |
-| R-138 | report.css | The name label covers content next to the change | reviewer saw it | low | Open |
-| R-139 | html-checks.ts | Only the first failing element of an accessibility rule is listed, without saying so | reviewer saw it | low | Open |
-| R-140 | html-shot.ts | A failed AI call is shown as the analysis | reviewer saw it | low | Open |
+| R-133 | styles.css | On a phone the list of more features looks like headings, not links | reviewer measured it | medium | Fixed |
+| R-134 | docs-content.ts | The docs name review without the flag it needs | reviewer ran it | low | Fixed |
+| R-135 | styles.css | Docs scroll sideways with wider text spacing | reviewer measured it | low | Fixed |
+| R-136 | styles.css | The focus ring of the docs search is cut off | reviewer saw it | low | Fixed |
+| R-137 | report.css | At 320 px the swipe handle covers the change | reviewer measured it | low | Fixed |
+| R-138 | report.css | The name label covers content next to the change | reviewer saw it | low | Fixed |
+| R-139 | html-checks.ts | Only the first failing element of an accessibility rule is listed, without saying so | reviewer saw it | low | Fixed |
+| R-140 | html-shot.ts | A failed AI call is shown as the analysis | reviewer saw it | low | Fixed |
 | R-141 | cloud-api/styles.ts | The hosted report uses a fallback font | reviewer saw it | low | Open |
 | R-142 | cloud-api/dashboard | Error messages use other names than the fields | reviewer read it | low | Open |
-| R-143 | report.css | In contrast themes the shots that are not selected look marked | reviewer saw it | cosmetic | Open |
+| R-143 | report.css | In contrast themes the shots that are not selected look marked | reviewer saw it | cosmetic | Fixed |

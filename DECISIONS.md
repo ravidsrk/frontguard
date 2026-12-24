@@ -211,11 +211,13 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 
 ### What it changed in the command line
 
-- **The second look judges every changed spot, not the average of the page.** The average is near 1 for any small edit, so a
-  changed price could pass. Now the worst 16x16 square decides, also for specks and for more than 8 spots.
-- **Edits that pixelmatch takes for smoothed edges are looked at again.** Measured on 900 one-character edits in 45 styles:
-  62 showed as 0% changed before, 16 do now. What is left is almost only a sans-serif `l` that became `I`, and a comma or
-  semicolon in 11 to 14 px, which differ by about one pixel. No new alarm on 462 shifted texts and shapes.
+- **The second look keeps a page from failing, but never hides the change.** It used to turn a small difference into "matches
+  its baseline". Limits were tried first: judging every spot instead of the average of the page still let 11 of 1350 changed
+  digits pass, because a 6 that becomes an 8 in 13 px text is one pixel, the same as noise. So a page that is a little over
+  the limit and looks the same is now listed as a small change. It does not fail, as before.
+- **Edits that pixelmatch takes for smoothed edges are listed too.** Of 900 one-character edits, 62 showed as 0% changed.
+  Where the shape changed they count like any other pixel, and otherwise they are listed and never fail. The price is that
+  text drawn a fraction of a pixel to the side is listed. It was before in 448 of 462 cases.
 - **`project` is a setting, not a guess from the folder.** A guess would have moved everybody's baselines. Saving over another
   folder's baselines stops instead.
 - **A failed accessibility check finishes the run**, because one broken label should not hide every visual change.

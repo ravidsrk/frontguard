@@ -35,7 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Saving baselines from a git hook no longer writes into the commit that is being made. It could remove your files from that commit.
-- A small text change, such as $19 to $79 or 3 to 8, no longer passes because the rest of the page looks the same or because it was taken for smoothed edges.
+- A small text change, such as $46 to $48, no longer passes because the rest of the page looks the same or because it was taken for smoothed edges. A page that looks the same still does not fail when it is a little over the limit, but the difference is always listed (status `changed` in the JSON output, before it was `pass`).
+- The report prints the pictures of every shot, says why a shot failed in full on a phone, and lists up to 5 elements for each accessibility rule.
 - The smart filter follows `extends` in tsconfig, and checks every page when it cannot trace an import.
 - `update-baselines` runs your plugins and uses the preview address, like `run`. `update-baselines --undo` takes back only the last save of the same project, and works after pruning. Saving and pruning work in a sparse checkout.
 - A failed accessibility check still gives you the whole comparison and report, and names the rules. The exit code is still 2.
