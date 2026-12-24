@@ -1,3 +1,4 @@
+import { readRefusal, teamToSet } from '@frontguard/cloud-api/refusal';
 import { isPrivateOrLoopbackHost } from '@frontguard/cloud-api/render-target';
 
 /**
@@ -341,8 +342,8 @@ export async function triggerRun(
     signal: AbortSignal.timeout(CLOUD_API_TIMEOUT_MS),
   });
   if (!res.ok) {
-    const { error } = (await res.json().catch(() => ({}))) as { error?: string };
-    const message = `Cloud API run request failed: ${res.status}${error ? ` ${error}` : ''}`;
+    const refusal = await readRefusal(res);
+    const message = ['Cloud API run request failed:', res.status, refusal.reason, teamToSet(refusal)].filter(Boolean).join(' ');
     const permanent = res.status < 500 && res.status !== 408 && res.status !== 429;
     throw permanent ? new RunRefusedError(message) : new Error(message);
   }

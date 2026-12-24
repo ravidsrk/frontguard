@@ -12,6 +12,7 @@
  * @module runs
  */
 
+import { readRefusal, refusalForUsers, teamToSet } from '@frontguard/cloud-api/refusal';
 import {
   isIpLiteral,
   isPrivateOrLoopbackHost,
@@ -250,9 +251,11 @@ export async function submitCloudRun(
     signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_SUBMIT_TIMEOUT_MS),
   });
   if (!res.ok) {
-    const { error } = ((await res.json().catch(() => null)) ?? {}) as { error?: unknown };
-    const reason = typeof error === 'string' ? `: ${error.replace(/\s+/g, ' ').slice(0, 300)}` : '';
-    const message = `The Cloud API answered HTTP ${res.status}${reason}`;
+    const refusal = await readRefusal(res);
+    const todo = teamToSet(refusal);
+    if (todo) console.error(`[slack-app] The Cloud API refused a run: ${refusal.reason} ${todo}`);
+    const reason = refusalForUsers(refusal);
+    const message = `The Cloud API answered HTTP ${res.status}${reason ? `: ${reason}` : ''}`;
     throw res.status >= 500 || res.status === 408 ? new Error(message) : new PermanentApiError(message);
   }
   const data = (await res.json()) as CloudRunResponse;

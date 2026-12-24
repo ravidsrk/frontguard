@@ -85,8 +85,8 @@ A command runs only when its workspace has an API key. The worker looks for it i
 2. `FRONTGUARD_WORKSPACE_KEYS`: `{"T0123": "fg_…", "T0456": {"apiKey": "fg_…", "teamId": "…"}}`
 3. `FRONTGUARD_API_KEY`, only for the workspace in `FRONTGUARD_SINGLE_TENANT_SLACK_TEAM_ID`
 
-`teamId` is the Frontguard team that is billed. It is needed only when the owner of
-the key belongs to several paid teams.
+`teamId` is the Frontguard team that is billed. It is needed when the owner of
+the key belongs to several paid teams, or uses the paid team of somebody else.
 
 ## Deploy (Cloudflare Workers)
 

@@ -124,8 +124,8 @@ team id (or the user id of a personal account), in:
 2. `FRONTGUARD_INSTALLATION_KEYS`: `{"team_a": "fg_…", "team_b": {"apiKey": "fg_…", "teamId": "…"}}`
 3. `FRONTGUARD_API_KEY`, only for the id in `FRONTGUARD_SINGLE_TENANT_VERCEL_ID`
 
-`teamId` is the Frontguard team that is billed. It is needed only when the owner of
-the key belongs to several paid teams.
+`teamId` is the Frontguard team that is billed. It is needed when the owner of
+the key belongs to several paid teams, or uses the paid team of somebody else.
 
 ### Baselines
 

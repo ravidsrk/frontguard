@@ -9,6 +9,7 @@
  * @module run
  */
 
+import { readRefusal, refusalForUsers, teamToSet } from '@frontguard/cloud-api/refusal';
 import { installationToken, resolveInstallationCredential, type Credential, type GitHubAppEnv } from './env.js';
 import { createCheckRun, getRepoConfig, updateCheckRun } from './github-api.js';
 import { assertSafePreviewUrl, inferPreviewUrl, type InferredPreviewUrl } from './preview-url.js';
@@ -104,13 +105,15 @@ async function triggerCloudRun(
       signal: AbortSignal.timeout(CLOUD_API_TIMEOUT_MS),
     });
 
-    const data = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
-    if (!res.ok || typeof data.id !== 'string' || !data.id) {
-      return {
-        ok: false,
-        status: 502,
-        error: data.error ?? `Cloud API returned HTTP ${res.status}`,
-      };
+    if (!res.ok) {
+      const refusal = await readRefusal(res);
+      const todo = teamToSet(refusal);
+      if (todo) console.error(`[github-app] The Cloud API refused a run: ${refusal.reason} ${todo}`);
+      return { ok: false, status: 502, error: refusalForUsers(refusal) || `Cloud API returned HTTP ${res.status}` };
+    }
+    const data = (await res.json().catch(() => ({}))) as { id?: string };
+    if (typeof data.id !== 'string' || !data.id) {
+      return { ok: false, status: 502, error: `Cloud API returned HTTP ${res.status}` };
     }
 
     if (

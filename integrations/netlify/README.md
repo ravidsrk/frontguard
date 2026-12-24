@@ -59,7 +59,7 @@ Then add it to `netlify.toml`:
 | `productionToo` | `false`                      | Also run on the `production` deploy context.                               |
 | `githubToken`   | —                            | Token for PR comments and the commit status. **Prefer the env var `GITHUB_TOKEN`.**          |
 | `projectId`     | —                            | Optional Frontguard project ID to scope baseline lookups and runs. **Prefer the env var `FRONTGUARD_PROJECT_ID`.** |
-| `teamId`        | —                            | Frontguard team the run is billed to. Needed only when the owner of the API key belongs to several paid teams. **Prefer the env var `FRONTGUARD_TEAM_ID`.** |
+| `teamId`        | —                            | Frontguard team the run is billed to. Needed when the owner of the API key belongs to several paid teams, or uses the paid team of somebody else. **Prefer the env var `FRONTGUARD_TEAM_ID`.** |
 | `waitMinutes`   | `10`                         | How long to wait for the result, up to 60. The env var `FRONTGUARD_WAIT_MINUTES` takes precedence. |
 
 ### Secrets (Netlify UI → Site settings → Environment variables)

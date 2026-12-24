@@ -22,6 +22,10 @@
       "types": "./src/security/render-target.ts",
       "import": "./src/security/render-target.ts"
     },
+    "./refusal": {
+      "types": "./src/refusal.ts",
+      "import": "./src/refusal.ts"
+    },
     "./message-page": {
       "types": "./src/message-page.ts",
       "import": "./src/message-page.ts"

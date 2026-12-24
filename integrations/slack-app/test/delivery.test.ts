@@ -215,6 +215,16 @@ describe('a Cloud API that does not answer in time', () => {
     }
   });
 
+  it('says whom to ask when no team pays, without the names of teams or the words of the API', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    answer = () => Response.json({ error: 'Limit reached. To use the Pro plan of Acme, add ?teamId=t1.', reason: 'Limit reached.', teams: [{ id: 't1', name: 'Acme', plan: 'pro' }] }, { status: 402 });
+    expect((await command(queued)).text).toBe(
+      ':warning: Could not submit the run: The Cloud API answered HTTP 402: Limit reached. Ask whoever set up Frontguard here to set the Frontguard team that pays.',
+    );
+    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/teamId.*t1/));
+    logged.mockRestore();
+  });
+
   it('uses another key for every command', async () => {
     await command(queued);
     await command(queued);

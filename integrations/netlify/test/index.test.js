@@ -200,6 +200,11 @@ describe('onSuccess — verdict', () => {
     await deploy({ teamId: 'team 1' });
     expect(urls).toEqual(['https://api.example.com/v1/run?teamId=team%201', 'https://api.example.com/v1/run?teamId=team_env']);
     expect(logged).toHaveBeenCalledWith('[frontguard] Run error: Frontguard run request failed: 400 Paid plan runs require a team scope');
+    vi.stubGlobal('fetch', async () => Response.json({ error: 'Limit reached. To use the Pro plan of Acme, add ?teamId=t1.', reason: 'Limit reached.', teams: [{ id: 't1', name: 'Acme', plan: 'pro' }] }, { status: 402 }));
+    await deploy();
+    expect(logged).toHaveBeenCalledWith(
+      '[frontguard] Run error: Frontguard run request failed: 402 Limit reached. Set FRONTGUARD_TEAM_ID to the Frontguard team that pays: t1.',
+    );
   });
 
   it('only comments without failBuild, with a link a person can open', async () => {

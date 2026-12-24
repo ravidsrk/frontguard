@@ -13,7 +13,7 @@
 - `teamId` or `FRONTGUARD_TEAM_ID` names the team that is billed, for owners of several paid teams.
 - A request that gets no answer no longer fails the check. The plugin asks again until its time is
   over, and sends the run a second time with the same `Idempotency-Key`, so it counts once.
-- The build log says why the Cloud API refused a run.
+- The build log says why the Cloud API refused a run, and when to set `FRONTGUARD_TEAM_ID`.
 - Links open the run in the dashboard. The report link of the API needs an API key.
 
 ## 0.3.0
