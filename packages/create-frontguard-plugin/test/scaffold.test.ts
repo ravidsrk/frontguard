@@ -68,6 +68,23 @@ describe('generateFiles', () => {
     expect(byPath['test/index.test.ts']).toContain('createSlackPlugin');
   });
 
+  it('the reporter template writes the numbers of a run where outputPath says', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-reporter-'));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      writeProject(dir, generateFiles(buildSpec('numbers', { template: 'reporter' })));
+      const { default: createPlugin } = await import(join(dir, 'src/index.ts'));
+      const result = { summary: { total: 3, regressions: 1 } };
+      await createPlugin().afterRun(result);
+      expect(existsSync(join(dir, 'numbers.json'))).toBe(false);
+      await createPlugin({ outputPath: join(dir, 'numbers.json') }).afterRun(result);
+      expect(JSON.parse(readFileSync(join(dir, 'numbers.json'), 'utf8'))).toEqual(result.summary);
+    } finally {
+      log.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('neutralizes JSDoc comment breakouts in description and digit-leading names', () => {
     const evil = generateFiles(
       buildSpec('123-check', { description: 'Safe */ console.log("pwn"); /*' }),
