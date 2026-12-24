@@ -633,6 +633,6 @@ Paths without a package are under packages/cli/src.
 | R-387 | github-app/run.ts | A broken config on the main branch blocks every pull request, also the one that repairs it | audit 11 cloud ran it | medium | Fixed |
 | R-388 | cloud-api/approve-run.ts | Accepting the change of one page also saves the picture of a page that was not compared | audit 11 cloud ran it | medium | Fixed |
 | R-389 | cloud-api/expected-pages.ts | A new page with a date in its address counts as renamed when the address of the site holds a secret | audit 11 cloud ran it | medium | Fixed |
-| R-390 | cloud-api/expected-pages.ts | A page with a JWT or `#token=` in its address can never pass | audit 11 cloud ran it | low | Open |
+| R-390 | cloud-api/expected-pages.ts | A page with a JWT or `#token=` in its address can never pass | audit 11 cloud ran it | low | Fixed |
 | R-391 | cloud-api/dashboard/render.ts | The page of a monitor does not say why a check failed | audit 11 cloud ran it | low | Fixed |
 | R-392 | cloud-api/dashboard | After an approval the dashboard does not say that the GitHub check has to be run again | audit 11 cloud, read | low | Fixed |

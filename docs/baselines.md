@@ -22,6 +22,7 @@ adds a commit and removes none, so nothing is lost. Only the last save of the sa
 - Stale shots are tip entries whose route, viewport, and browser are not in the configured routes, effective viewports, and browsers. Two entries for one path union their viewport widths. The command does not consult the git diff.
 - Without `routes` in the config the command asks your app, so start it first or pass `--url`. It removes only pages that answer 404 or 410, or that `discover.exclude` names. A page that fails to load keeps its baseline. When more than half of the pages (at least 3) are gone, or only `/` is left, `--apply` exits 2 and removes nothing until you add `--confirm-gone`.
 - Baselines saved on a branch that is not merged stay. If this clone cannot tell, they stay too, unless you add `--confirm-gone`.
+- A page with a secret in its address cannot be opened by its name, so its baseline stays unless you add `--confirm-gone`.
 - `--routes`, `--shard`, and `FRONTGUARD_SHARD` exit 2 and write nothing. A filtered or sharded run does not see every baseline, so absence is not deletion.
 - The command refuses when `frontguard-baselines` is checked out in any worktree, when that branch moved after the plan was read, and when the branch exists only as `origin/frontguard-baselines`. A missing branch is nothing to prune.
 - A stale route whose sanitized path is the same file as a route that stays is removed from the manifest only. The PNG stays.
