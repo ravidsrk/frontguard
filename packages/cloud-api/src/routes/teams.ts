@@ -32,16 +32,18 @@ import {
 import { sendInviteEmail } from "../teams/invite-email.js";
 import { INVITE_TTL_MS } from "../teams/invitation-match.js";
 import { acceptInvitation } from "../teams/accept-invitation.js";
-import { endTeamSubscription } from "../billing/cancel.js";
+import { cannotCancel, endTeamSubscription } from "../billing/cancel.js";
 import { getPlan, checkLimit } from "../billing/plans.js";
 import { syncUserPlanFromTeams } from "../billing/spend-cap.js";
 import type { AlertEnv } from "../alerts/index.js";
 import {
   IMAGES_NOT_DELETED,
+  purgeLateImages,
   purgeProjectRunBlobs,
   purgeTeamRunBlobs,
+  type RunImages,
 } from "../storage/purge-team-blobs.js";
-import type { R2Bucket } from "../storage/screenshots.js";
+import { getScreenshotStore, type R2Bucket } from "../storage/screenshots.js";
 import { approveRun, rejectRun } from "../approve-run.js";
 import { MAX_PROJECTS_PER_TEAM, clampLimit } from "../limits.js";
 
@@ -196,17 +198,23 @@ teamRoutes.delete("/:id", async (c) => {
   const guard = await requireCap(store, id, c.get("userId"), "manage_team");
   if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
   const team = await store.getTeam(id);
-  const blocked = team && (await endTeamSubscription(c.env, team));
-  if (blocked) return c.json({ deleted: false, error: blocked }, 409);
+  const problem = team && cannotCancel(c.env, team);
+  if (problem) return c.json({ deleted: false, error: problem }, 409);
   const owners = (await store.listMembers(id)).filter((m) => m.role === "owner");
+  const bucket = c.env?.SCREENSHOTS as R2Bucket | undefined;
+  let unfinished: RunImages[];
   try {
-    await purgeTeamRunBlobs(store, id, c.env?.SCREENSHOTS as R2Bucket | undefined);
+    unfinished = await purgeTeamRunBlobs(store, id, bucket);
   } catch (err) {
     console.error(`[teams] images of team ${id} were not deleted`, err);
     return c.json({ deleted: false, error: IMAGES_NOT_DELETED }, 503);
   }
+  // After the images, so that a team that stays because of them keeps what it pays for.
+  const blocked = team && (await endTeamSubscription(c.env, team));
+  if (blocked) return c.json({ deleted: false, error: blocked }, 409);
   const deleted = await store.deleteTeam(id);
   if (deleted) {
+    await purgeLateImages(getScreenshotStore(bucket), unfinished);
     for (const owner of owners) {
       await syncUserPlanFromTeams(store, owner.userId);
     }
@@ -513,15 +521,18 @@ teamRoutes.delete("/:id/projects/:projectId", async (c) => {
   const guard = await requireCap(store, id, c.get("userId"), "run_tests");
   if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
   const project = await store.getProjectById(projectId);
+  const bucket = c.env?.SCREENSHOTS as R2Bucket | undefined;
+  let unfinished: RunImages[] = [];
   if (project && project.teamId === id) {
     try {
-      await purgeProjectRunBlobs(store, projectId, c.env?.SCREENSHOTS as R2Bucket | undefined);
+      unfinished = await purgeProjectRunBlobs(store, projectId, bucket);
     } catch (err) {
       console.error(`[teams] images of project ${projectId} were not deleted`, err);
       return c.json({ deleted: false, error: IMAGES_NOT_DELETED }, 503);
     }
   }
   const deleted = await store.deleteProject(projectId, id);
+  await purgeLateImages(getScreenshotStore(bucket), unfinished);
   return c.json({ deleted });
 });
 

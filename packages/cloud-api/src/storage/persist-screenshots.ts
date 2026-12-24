@@ -236,6 +236,7 @@ async function persistScreenshotsUnlocked(
   const now = typeof nowOrRoutes === 'function' ? nowOrRoutes : () => new Date().toISOString();
   const routes = Array.isArray(nowOrRoutes) ? nowOrRoutes : knownRoutes;
   let persisted = 0;
+  const stored = new Set<string>();
   for (const shot of screenshots) {
     if (await screenshotWritesBlocked(store, userId)) break;
     const fromName = parseScreenshotName(shot.name, routes);
@@ -259,14 +260,22 @@ async function persistScreenshotsUnlocked(
         sizeBytes: shot.bytes.byteLength,
         createdAt: now(),
       };
-      await store.addScreenshot(record);
+      try {
+        await store.addScreenshot(record);
+      } catch (err) {
+        // The run may have been deleted meanwhile. Without a row nobody would find the image.
+        if (!stored.has(key)) await blobs.delete(key);
+        throw err;
+      }
+      stored.add(key);
       shot.id = record.id;
       persisted++;
       if (await screenshotWritesBlocked(store, userId)) {
         await blobs.delete(key);
       }
-    } catch {
+    } catch (err) {
       // Skip this screenshot; continue with the rest.
+      console.error(`[storage] image ${key} was not stored`, err);
     }
   }
   return persisted;

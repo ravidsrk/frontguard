@@ -7,6 +7,7 @@ import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import { migrate } from '../src/db/migrate.js';
 import { InMemoryStore, type Store } from '../src/db/store.js';
 import { app } from '../src/index.js';
+import { makeRun, MemoryBucket } from './helpers/d1-app.js';
 import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 const env = { STRIPE_SECRET_KEY: 'sk_test', STRIPE_WEBHOOK_SECRET: 'whsec', STRIPE_PRICE_PRO: 'price_pro' };
@@ -209,6 +210,32 @@ describe.each([
     expect((await remove()).status).toBe(200);
     expect(calls.map((c) => [c.init.method, c.url])).toEqual([['DELETE', 'https://api.stripe.com/v1/subscriptions/sub_1']]);
     expect(await store.getTeam('t1')).toBeNull();
+  });
+
+  it('keeps the subscription when the images cannot be deleted', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const calls = stripe();
+    const { store, owner } = await seedTeam(subscribed);
+    await store.createProject({ id: 'p1', teamId: 't1', name: 'shop', createdAt: at });
+    await store.createRun(makeRun('r', { projectId: 'p1' }), owner);
+    const bucket = new MemoryBucket();
+    await bucket.put(`${owner}/r/x.png`, new ArrayBuffer(1));
+    vi.spyOn(bucket, 'delete').mockRejectedValueOnce(new Error('R2 down'));
+    const res = await remove({ ...env, SCREENSHOTS: bucket });
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { error: string }).error).toContain('nothing else was');
+    expect(calls).toEqual([]);
+    expect(await store.getTeam('t1')).toMatchObject({ stripeSubscriptionId: 'sub_1' });
+    expect((await remove({ ...env, SCREENSHOTS: bucket })).status).toBe(200);
+    expect([calls.length, bucket.images.size, await store.getTeam('t1')]).toEqual([1, 0, null]);
+  });
+
+  it('says that the images are gone when Stripe fails after they were deleted', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    stripe(500);
+    await seedTeam(subscribed);
+    const { error } = (await (await remove()).json()) as { error: string };
+    expect(error).toMatch(/could not be cancelled.*Its screenshots are deleted already.*Try again/);
   });
 
   it('goes on when Stripe no longer has the subscription', async () => {

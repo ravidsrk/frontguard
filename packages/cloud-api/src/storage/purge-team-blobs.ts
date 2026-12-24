@@ -11,7 +11,7 @@
 import type { Store } from '../db/store.js';
 import { MAX_LIST_LIMIT } from '../limits.js';
 import { deleteCasMemoryPrefix } from './cas-memory.js';
-import { getScreenshotStore, type R2Bucket } from './screenshots.js';
+import { getScreenshotStore, type R2Bucket, type ScreenshotStore } from './screenshots.js';
 
 /** Default page size when purging team/project run blobs in production. */
 export const DEFAULT_TEAM_RUN_PURGE_PAGE_SIZE = MAX_LIST_LIMIT;
@@ -19,19 +19,35 @@ export const DEFAULT_TEAM_RUN_PURGE_PAGE_SIZE = MAX_LIST_LIMIT;
 /** The answer when images could not be deleted. What they belong to stays, so that nothing is left behind unseen. */
 export const IMAGES_NOT_DELETED = 'Not all images could be deleted, so nothing else was. Please try again.';
 
+/** Whose folder the images of a run are in. */
+export interface RunImages {
+  ownerId: string;
+  runId: string;
+}
+
+/** Deletes what a run stored between the deletion of its images and that of its row. From then on it stores nothing. */
+export async function purgeLateImages(blobs: Pick<ScreenshotStore, 'deleteRun'>, runs: readonly RunImages[]): Promise<void> {
+  for (const { ownerId, runId } of runs) {
+    await blobs.deleteRun(ownerId, runId).catch((err: unknown) => {
+      console.error(`[storage] images that run ${runId} stored during its deletion were not deleted`, err);
+    });
+  }
+}
+
 /**
  * Purges R2 screenshot/attachment blobs for every run scoped to
  * one project, and throws when one cannot be deleted. Must run before {@link Store.deleteProject} while run rows still
- * exist so owners and attachment keys can be resolved.
+ * exist so owners and attachment keys can be resolved. Returns the runs that have not finished, for {@link purgeLateImages}.
  */
 export async function purgeProjectRunBlobs(
   store: Store,
   projectId: string,
   bucket: R2Bucket | undefined,
   pageSize = DEFAULT_TEAM_RUN_PURGE_PAGE_SIZE,
-): Promise<void> {
+): Promise<RunImages[]> {
   const blobs = getScreenshotStore(bucket);
   const effectivePageSize = Math.max(1, Math.min(pageSize, MAX_LIST_LIMIT));
+  const unfinished: RunImages[] = [];
   let offset = 0;
   for (;;) {
     const runs = await store.listProjectRuns(projectId, effectivePageSize, offset);
@@ -39,6 +55,7 @@ export async function purgeProjectRunBlobs(
       const ownerId = await store.getRunOwner(run.id);
       if (ownerId) {
         await blobs.deleteRun(ownerId, run.id);
+        if (run.status === 'queued' || run.status === 'running') unfinished.push({ ownerId, runId: run.id });
       }
       // Also remove any attachments uploaded by another team member onto this run.
       const attachments = await store.listAttachments(run.id);
@@ -49,24 +66,27 @@ export async function purgeProjectRunBlobs(
     if (runs.length < effectivePageSize) break;
     offset += runs.length;
   }
+  return unfinished;
 }
 
 /**
  * Purges R2 screenshot/attachment/CAS blobs for every run scoped
  * to a team's projects, and throws when one cannot be deleted. Must run before {@link Store.deleteTeam} while run rows
- * still exist so owners can be resolved.
+ * still exist so owners can be resolved. Returns the runs that have not finished.
  */
 export async function purgeTeamRunBlobs(
   store: Store,
   teamId: string,
   bucket: R2Bucket | undefined,
   pageSize = DEFAULT_TEAM_RUN_PURGE_PAGE_SIZE,
-): Promise<void> {
+): Promise<RunImages[]> {
   const blobs = getScreenshotStore(bucket);
   const projects = await store.listProjects(teamId);
+  const unfinished: RunImages[] = [];
   for (const project of projects) {
-    await purgeProjectRunBlobs(store, project.id, bucket, pageSize);
+    unfinished.push(...(await purgeProjectRunBlobs(store, project.id, bucket, pageSize)));
   }
   await blobs.deletePrefix(`cas/${teamId}/`);
   deleteCasMemoryPrefix(`cas/${teamId}/`);
+  return unfinished;
 }

@@ -73,6 +73,13 @@ describe('the API keys page', () => {
     expect(await names()).toHaveLength(MAX_KEYS_PER_USER);
   });
 
+  it('creates no more than that from requests at the same time', async () => {
+    for (let i = 1; i < MAX_KEYS_PER_USER; i++) await addKey('ann', `k${i}`);
+    const answers = await Promise.all(['a', 'b', 'c'].map((name) => ctx.visit('ann', PATH, { name })));
+    expect(answers.map((res) => res.status).sort()).toEqual([200, 409, 409]);
+    expect(await names()).toHaveLength(MAX_KEYS_PER_USER);
+  });
+
   it('revokes a key after asking', async () => {
     const id = await addKey('ann', 'Leaked');
     await addKey('ann', 'Laptop');

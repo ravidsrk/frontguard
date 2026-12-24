@@ -35,9 +35,9 @@ import { REPORT_CSP } from "./report-html.js";
 import { hasValidSessionSecret } from "./auth/session.js";
 import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
-import { endSubscriptionsBeforeErasure } from "./billing/cancel.js";
+import { cannotCancel, endTeamSubscription, teamsErasedWith } from "./billing/cancel.js";
 import { refundRun } from "./billing/refund.js";
-import { IMAGES_NOT_DELETED } from "./storage/purge-team-blobs.js";
+import { IMAGES_NOT_DELETED, purgeLateImages } from "./storage/purge-team-blobs.js";
 import { billingRoutes } from "./routes/billing.js";
 import { checkLimit, getPlan } from "./billing/plans.js";
 import { teamsToName, teamThatPays, usageOfPlan } from "./billing/usage.js";
@@ -903,22 +903,19 @@ app.delete("/v1/account", async (c) => {
   const store = c.get("store");
   const userId = c.get("userId");
   const blobs = getScreenshotStore(c.env?.SCREENSHOTS as R2Bucket | undefined);
-  const blocked = await endSubscriptionsBeforeErasure(c.env, store, userId);
-  if (blocked) {
-    return c.json(
-      {
-        erased: false,
-        userId,
-        runs: 0,
-        baselines: 0,
-        reports: 0,
-        reason: "subscription-active",
-        error: blocked,
-      },
-      409,
-    );
-  }
-  const result = await store.eraseAccount(userId, blobs);
+  const teams = await teamsErasedWith(store, userId);
+  const kept = { erased: false, userId, runs: 0, baselines: 0, reports: 0 };
+  const problem = teams.map((team) => cannotCancel(c.env, team)).find(Boolean);
+  if (problem) return c.json({ ...kept, reason: "subscription-active", error: problem }, 409);
+  const result = await store.eraseAccount(userId, blobs, async () => {
+    for (const team of teams) {
+      const blocked = await endTeamSubscription(c.env, team, "account");
+      if (blocked) return blocked;
+    }
+    return undefined;
+  });
+  if (result.reason === "subscription-active") return c.json(result, 409);
+  if (result.reason === "blob-delete-failed") return c.json({ ...result, error: IMAGES_NOT_DELETED }, 503);
   return c.json(result);
 });
 
@@ -958,6 +955,7 @@ app.delete("/v1/runs/:id", async (c) => {
     return c.json({ deleted: false, error: IMAGES_NOT_DELETED }, 503);
   }
   const deleted = await store.deleteRun(id, effectiveOwner);
+  if (deleted) await purgeLateImages(blobs, [{ ownerId: effectiveOwner, runId: id }]);
   return c.json({ deleted });
 });
 

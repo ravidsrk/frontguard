@@ -1750,7 +1750,7 @@
             "$ref": "#/components/responses/NotFoundError"
           },
           "409": {
-            "description": "The team's paid subscription could not be cancelled, so the team was not deleted.",
+            "description": "The team's paid subscription could not be cancelled, so the team was not deleted. Its images are, unless `error` says that billing is not configured.",
             "headers": {
               "X-RateLimit-Limit": { "$ref": "#/components/headers/XRateLimitLimit" },
               "X-RateLimit-Remaining": { "$ref": "#/components/headers/XRateLimitRemaining" },
@@ -1761,7 +1761,7 @@
                 "schema": { "$ref": "#/components/schemas/ErrorResponse" },
                 "example": {
                   "deleted": false,
-                  "error": "The subscription of team \"Acme\" could not be cancelled, so nothing was deleted. Try again later."
+                  "error": "The subscription of team \"Acme\" could not be cancelled, so the team still exists. Its screenshots are deleted already. Try again later."
                 }
               }
             }
@@ -4683,7 +4683,7 @@
           "reports": { "type": "integer", "minimum": 0 },
           "reason": {
             "type": "string",
-            "description": "Why the account was not erased, for example sole-owner or subscription-active."
+            "description": "Why the account was not erased, for example sole-owner, subscription-active or blob-delete-failed."
           },
           "soleOwnerTeamIds": {
             "type": "array",

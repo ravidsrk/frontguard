@@ -43,10 +43,10 @@ export const keyId = (keyHash: string): string => keyHash.slice(0, 12);
 
 /** Saves a new key and returns it, the only time it can be read. Undefined when the user has as many as allowed. */
 export async function issueApiKey(store: Store, userId: string, name: string): Promise<{ id: string; apiKey: string } | undefined> {
-  if ((await store.listApiKeys(userId)).length >= MAX_KEYS_PER_USER) return undefined;
   const apiKey = generateApiKey();
   const keyHash = await hashKey(apiKey);
-  await store.createApiKey({ keyHash, userId, name, createdAt: new Date().toISOString() });
+  const key = { keyHash, userId, name, createdAt: new Date().toISOString() };
+  if (!(await store.createApiKey(key, MAX_KEYS_PER_USER))) return undefined;
   return { id: keyId(keyHash), apiKey };
 }
 

@@ -10,39 +10,39 @@ import type { Store } from '../db/store.js';
 import type { Team } from '../db/teams.js';
 import { cancelSubscription } from './stripe.js';
 
-/** Returns why the team must stay, or undefined when nothing is being charged any more. */
+type StripeEnv = { STRIPE_SECRET_KEY?: string } | undefined;
+
+/** Why the subscription of a team cannot be cancelled from here, which is known before anything is deleted. */
+export const cannotCancel = (env: StripeEnv, team: Team): string | undefined =>
+  team.stripeSubscriptionId && !env?.STRIPE_SECRET_KEY
+    ? `Team "${team.name}" has a paid subscription and billing is not configured here. Cancel it at Stripe first.`
+    : undefined;
+
+/**
+ * Cancels the subscription of a team whose images are deleted and whose rows are next. Returns why
+ * the `what` must stay, or undefined when nothing is being charged any more.
+ */
 export async function endTeamSubscription(
-  env: { STRIPE_SECRET_KEY?: string } | undefined,
+  env: StripeEnv,
   team: Team,
+  what: 'team' | 'account' = 'team',
   fetchImpl: typeof fetch = fetch,
 ): Promise<string | undefined> {
-  if (!team.stripeSubscriptionId) return undefined;
-  if (!env?.STRIPE_SECRET_KEY) {
-    return `Team "${team.name}" has a paid subscription and billing is not configured here. Cancel it at Stripe first.`;
-  }
+  const problem = cannotCancel(env, team);
+  if (problem || !team.stripeSubscriptionId) return problem;
   try {
-    await cancelSubscription(env.STRIPE_SECRET_KEY, team.stripeSubscriptionId, fetchImpl);
+    await cancelSubscription(env!.STRIPE_SECRET_KEY!, team.stripeSubscriptionId, fetchImpl);
     return undefined;
   } catch (err) {
     console.error(`[billing] subscription of team ${team.id} was not cancelled`, err);
-    return `The subscription of team "${team.name}" could not be cancelled, so nothing was deleted. Try again later.`;
+    return `The subscription of team "${team.name}" could not be cancelled, so the ${what} still exists. Its screenshots are deleted already. Try again later.`;
   }
 }
 
-/** The same for every team that erasing this account would delete. */
-export async function endSubscriptionsBeforeErasure(
-  env: { STRIPE_SECRET_KEY?: string } | undefined,
-  store: Store,
-  userId: string,
-): Promise<string | undefined> {
+/** The teams that erasing this account would delete. None when the erasure will be refused. */
+export async function teamsErasedWith(store: Store, userId: string): Promise<Team[]> {
   const teams = await store.listTeamsForUser(userId);
   const members = (await Promise.all(teams.map((team) => store.listMembers(team.id)))).flat();
-  // The erasure will be refused, so nothing may be cancelled for it.
-  if (erasureBlockedBySoleOwnership(userId, members)) return undefined;
-  for (const team of teams) {
-    if (members.some((m) => m.teamId === team.id && m.userId !== userId)) continue;
-    const blocked = await endTeamSubscription(env, team);
-    if (blocked) return blocked;
-  }
-  return undefined;
+  if (erasureBlockedBySoleOwnership(userId, members)) return [];
+  return teams.filter((team) => !members.some((m) => m.teamId === team.id && m.userId !== userId));
 }

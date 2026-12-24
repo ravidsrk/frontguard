@@ -113,8 +113,10 @@ export interface AccountErasureResult {
    * Why the account was left in place. Omitted when `erased` is true.
    * `sole-owner` means another member would be left with nobody who can grant owner.
    * `blob-delete-failed` means object bytes may still exist, so the rows were kept.
+   * `subscription-active` means a team of the account would go on being charged; `error` says which.
    */
-  reason?: 'sole-owner' | 'blob-delete-failed';
+  reason?: 'sole-owner' | 'blob-delete-failed' | 'subscription-active';
+  error?: string;
 }
 
 /** Options for {@link Store.listRuns}. */
@@ -159,8 +161,13 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
    * deletes rows. A blob-delete failure keeps the account so a later call can
    * retry. Refuses when the user is the only owner of a team that still has
    * another member. Does not touch accounts that do not match `userId`.
+   * `endSubscriptions` runs once the images are gone, and keeps the account when it returns why.
    */
-  eraseAccount(userId: string, blobs?: RunBlobDeleter): Promise<AccountErasureResult>;
+  eraseAccount(
+    userId: string,
+    blobs?: RunBlobDeleter,
+    endSubscriptions?: () => Promise<string | undefined>,
+  ): Promise<AccountErasureResult>;
   /** Stop new screenshot writes for this account until erasure finishes or reopens. */
   closeAccountWrites(userId: string): Promise<void>;
   /** Allow screenshot writes again after an erasure attempt that kept the account. */
@@ -182,7 +189,8 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   ): Promise<FinishedRunCommit>;
 
   // API keys
-  createApiKey(key: ApiKeyRecord): Promise<void>;
+  /** Saves a key. False, and nothing saved, when its user has `limit` keys already. */
+  createApiKey(key: ApiKeyRecord, limit?: number): Promise<boolean>;
   getApiKey(keyHash: string): Promise<ApiKeyRecord | null>;
   listApiKeys(userId: string): Promise<ApiKeyRecord[]>;
   deleteApiKey(keyHash: string, userId: string): Promise<boolean>;
@@ -369,8 +377,12 @@ export class InMemoryStore implements Store {
     if (patch.githubLogin !== undefined) u.githubLogin = patch.githubLogin;
   }
 
-  async eraseAccount(userId: string, blobs?: RunBlobDeleter): Promise<AccountErasureResult> {
-    return withUserMutation(userId, () => this.eraseAccountUnlocked(userId, blobs));
+  async eraseAccount(
+    userId: string,
+    blobs?: RunBlobDeleter,
+    endSubscriptions?: () => Promise<string | undefined>,
+  ): Promise<AccountErasureResult> {
+    return withUserMutation(userId, () => this.eraseAccountUnlocked(userId, blobs, endSubscriptions));
   }
 
   async closeAccountWrites(userId: string): Promise<void> {
@@ -444,7 +456,11 @@ export class InMemoryStore implements Store {
     }
   }
 
-  private async eraseAccountUnlocked(userId: string, blobs?: RunBlobDeleter): Promise<AccountErasureResult> {
+  private async eraseAccountUnlocked(
+    userId: string,
+    blobs?: RunBlobDeleter,
+    endSubscriptions?: () => Promise<string | undefined>,
+  ): Promise<AccountErasureResult> {
     const user = this.users.get(userId);
     if (!user) return { erased: false, userId, runs: 0, baselines: 0, reports: 0 };
 
@@ -543,6 +559,12 @@ export class InMemoryStore implements Store {
       return { erased: false, userId, runs: 0, baselines: 0, reports: 0, reason: 'sole-owner' };
     }
 
+    const stillCharged = await endSubscriptions?.();
+    if (stillCharged) {
+      await this.reopenAccountWrites(userId);
+      return { erased: false, userId, runs: 0, baselines: 0, reports: 0, reason: 'subscription-active', error: stillCharged };
+    }
+
     deleteCasMemoryPrefix(`cas/${userId}/`);
     for (const soloTeamId of soloTeamIds) {
       deleteCasMemoryPrefix(`cas/${soloTeamId}/`);
@@ -627,8 +649,10 @@ export class InMemoryStore implements Store {
     return { erased: true, userId, runs: ownedIds.length, baselines, reports };
   }
 
-  async createApiKey(key: ApiKeyRecord): Promise<void> {
+  async createApiKey(key: ApiKeyRecord, limit = Infinity): Promise<boolean> {
+    if ([...this.apiKeys.values()].filter((k) => k.userId === key.userId).length >= limit) return false;
     this.apiKeys.set(key.keyHash, { ...key });
+    return true;
   }
   async getApiKey(keyHash: string): Promise<ApiKeyRecord | null> {
     return this.apiKeys.get(keyHash) ?? null;

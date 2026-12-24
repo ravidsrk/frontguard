@@ -22,6 +22,7 @@ import type {
 } from './store.js';
 import { erasureBlockedBySoleOwnership } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
+import { purgeLateImages } from '../storage/purge-team-blobs.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import { countResults } from '../outcome.js';
@@ -235,10 +236,14 @@ export class D1Store implements Store {
     }
   }
 
-  async eraseAccount(userId: string, blobs?: RunBlobDeleter): Promise<AccountErasureResult> {
+  async eraseAccount(
+    userId: string,
+    blobs?: RunBlobDeleter,
+    endSubscriptions?: () => Promise<string | undefined>,
+  ): Promise<AccountErasureResult> {
     return withUserMutation(userId, async () => {
       try {
-        return await this.eraseAccountUnlocked(userId, blobs);
+        return await this.eraseAccountUnlocked(userId, blobs, endSubscriptions);
       } catch (err) {
         // The account is still there, so it must not stay closed for writing.
         if (await this.getUser(userId).catch(() => null)) {
@@ -365,7 +370,11 @@ export class D1Store implements Store {
     }
   }
 
-  private async eraseAccountUnlocked(userId: string, blobs?: RunBlobDeleter): Promise<AccountErasureResult> {
+  private async eraseAccountUnlocked(
+    userId: string,
+    blobs?: RunBlobDeleter,
+    endSubscriptions?: () => Promise<string | undefined>,
+  ): Promise<AccountErasureResult> {
     const user = await this.getUser(userId);
     if (!user) return { erased: false, userId, runs: 0, baselines: 0, reports: 0 };
 
@@ -471,6 +480,12 @@ export class D1Store implements Store {
           reason: 'blob-delete-failed',
         };
       }
+    }
+
+    const stillCharged = await endSubscriptions?.();
+    if (stillCharged) {
+      await this.reopenAccountWrites(userId);
+      return { erased: false, userId, runs: 0, baselines: 0, reports: 0, reason: 'subscription-active', error: stillCharged };
     }
 
     deleteCasMemoryPrefix(`cas/${userId}/`);
@@ -617,14 +632,19 @@ export class D1Store implements Store {
       throw err;
     }
 
+    if (blobs) await purgeLateImages(blobs, soloTeamExtraRuns.map((run) => ({ ownerId: run.user_id, runId: run.id })));
     return { erased: true, userId, runs: runIds.length, baselines, reports };
   }
 
-  async createApiKey(key: ApiKeyRecord): Promise<void> {
-    await this.db
-      .prepare(`INSERT INTO api_keys (key_hash, user_id, name, created_at, last_used_at) VALUES (?, ?, ?, ?, ?)`)
-      .bind(key.keyHash, key.userId, key.name, key.createdAt, key.lastUsedAt ?? null)
+  async createApiKey(key: ApiKeyRecord, limit?: number): Promise<boolean> {
+    const res = await this.db
+      .prepare(
+        `INSERT INTO api_keys (key_hash, user_id, name, created_at, last_used_at) SELECT ?1, ?2, ?3, ?4, ?5
+         WHERE ?6 IS NULL OR (SELECT COUNT(*) FROM api_keys WHERE user_id = ?2) < ?6`,
+      )
+      .bind(key.keyHash, key.userId, key.name, key.createdAt, key.lastUsedAt ?? null, limit ?? null)
       .run();
+    return (res.meta?.changes ?? 0) > 0;
   }
   async getApiKey(keyHash: string): Promise<ApiKeyRecord | null> {
     const row = await this.db
