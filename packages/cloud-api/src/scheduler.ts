@@ -300,6 +300,27 @@ async function attemptCheck(
   return { run, screenshotRefs, hasPriorBaseline };
 }
 
+/** Counts a check against the pool that pays for it, unless the user's account has been closed for erasure. */
+async function countCheck(
+  store: Store,
+  monitor: Monitor,
+  teamId: string | undefined,
+  month: string,
+  durationMs: number,
+): Promise<void> {
+  if (await store.accountWritesClosed(monitor.userId)) return;
+  const screenshotCount = plannedScreenshotCount(monitor.routes, monitor.viewports, [MONITOR_BROWSER]);
+  const sandboxMinutes = Math.ceil(durationMs / 60_000);
+  if (teamId) {
+    await store.incrementTeamUsage(teamId, month, 1, screenshotCount);
+    await store.addTeamMemberUsage(teamId, monitor.userId, month, 1, screenshotCount);
+    if (sandboxMinutes > 0) await store.addTeamSandboxMinutes(teamId, month, sandboxMinutes);
+  } else {
+    await store.incrementUsage(monitor.userId, month, 1, screenshotCount);
+    if (sandboxMinutes > 0) await store.addSandboxMinutes(monitor.userId, month, sandboxMinutes);
+  }
+}
+
 /**
  * Runs one monitor: executes a check (retrying once on failure), records a
  * history entry, meters usage, updates status, and fires alerts.
@@ -415,36 +436,22 @@ export async function runMonitor(
     completedAt: new Date().toISOString(),
   };
   await store.addMonitorRun(monitorRun);
-  await dropRejectedMeanwhile(store, monitorRun);
 
-  // Update the monitor's latest status and release the execution lease (CONC-3).
-  await store.updateMonitor(monitor.id, {
-    lastRunAt: now.toISOString(),
-    lastStatus: status,
-    leasedUntil: undefined,
-  });
-
-  if (alerts.length > 0) {
-    await dispatchAlertsWithState(env, store, monitor, alerts, now, fetchImpl);
-  } else {
-    await clearAlertsAfterRecovery(store, monitor, fetchImpl);
-  }
-
-  // Meter runs, screenshots, and monotonic sandbox minutes against the owning pool
-  // unless the user's account has been closed for erasure.
-  // After the alerts, because a failure here must not keep the alert from being sent.
-  if (attempts > 0 && !(await store.accountWritesClosed(monitor.userId))) {
-    const screenshotCount = plannedScreenshotCount(monitor.routes, monitor.viewports, [MONITOR_BROWSER]);
-    const sandboxMinutes = Math.ceil(totalDurationMs / 60_000);
-    if (meterTeamId) {
-      await store.incrementTeamUsage(meterTeamId, month, 1, screenshotCount);
-      await store.addTeamMemberUsage(meterTeamId, monitor.userId, month, 1, screenshotCount);
-      if (sandboxMinutes > 0) await store.addTeamSandboxMinutes(meterTeamId, month, sandboxMinutes);
-    } else {
-      await store.incrementUsage(monitor.userId, month, 1, screenshotCount);
-      if (sandboxMinutes > 0) await store.addSandboxMinutes(monitor.userId, month, sandboxMinutes);
-    }
-  }
+  // None of these may keep another from being done, above all not the alert. What failed is
+  // recorded by the caller.
+  const failures: unknown[] = [];
+  const attempt = (work: Promise<unknown>) => work.catch((err: unknown) => void failures.push(err));
+  await attempt(
+    alerts.length > 0
+      ? dispatchAlertsWithState(env, store, monitor, alerts, now, fetchImpl)
+      : clearAlertsAfterRecovery(store, monitor, fetchImpl),
+  );
+  // Releases the execution lease as well (CONC-3).
+  await attempt(store.updateMonitor(monitor.id, { lastRunAt: now.toISOString(), lastStatus: status, leasedUntil: undefined }));
+  await attempt(dropRejectedMeanwhile(store, monitorRun));
+  if (attempts > 0) await attempt(countCheck(store, monitor, meterTeamId, month, totalDurationMs));
+  for (const err of failures.slice(1)) console.error(`[scheduler] a check of monitor ${monitor.id} was not finished`, err);
+  if (failures.length > 0) throw failures[0];
 
   if (status === 'error' && lastError) {
     await recordDeadLetter(store, {

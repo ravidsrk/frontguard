@@ -160,6 +160,33 @@ describe('a message that could not be sent', () => {
     expect(await warn()).toMatchObject({ reason: 'unchanged' });
   });
 
+  it.each([
+    ['the look at its baseline', 'getRun'],
+    ['the state of the monitor', 'updateMonitor'],
+  ] as const)('does not depend on %s', async (_what, method) => {
+    await ctx.store.createMonitor(makeMonitor({ alerts: { slack: 'https://hooks.slack.com/services/T/B/x' } }));
+    const check = (answer: unknown, send: typeof fetch) => {
+      executeInSandbox.mockResolvedValue(answer);
+      return ctx.store.getMonitor('m').then((m) => runMonitor(ctx.env, ctx.store, m!, new Date(), send));
+    };
+    await check(sandboxAnswer([result('/', 'new')], [image('/', 'current', 1)]), async () => new Response('ok'));
+    const posted: string[] = [];
+    const real = ctx.store.addMonitorRun.bind(ctx.store);
+    vi.spyOn(ctx.store, 'addMonitorRun').mockImplementation(async (run) => {
+      await real(run);
+      vi.spyOn(ctx.store, method).mockRejectedValueOnce(new Error('D1 down'));
+    });
+    const second = check(
+      sandboxAnswer([result('/', 'regression')], [image('/', 'baseline', 1), image('/', 'current', 2), image('/', 'diff', 3)]),
+      async (to) => {
+        posted.push(String(to));
+        return new Response('ok');
+      },
+    );
+    await expect(second).rejects.toThrow('D1 down'); // so that it is recorded as failed background work
+    expect(posted).toEqual(['https://hooks.slack.com/services/T/B/x']);
+  });
+
   it('does not depend on the usage of a check being counted', async () => {
     const posted: string[] = [];
     executeInSandbox.mockResolvedValue(sandboxAnswer([result('/', 'regression')], [image('/', 'current', 1)]));
