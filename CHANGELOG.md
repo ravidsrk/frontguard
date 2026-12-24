@@ -50,7 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--output json` prints only the JSON, also when a plugin prints something. New plugins from the scaffolder print to standard error and keep their npm scope.
 - The report can be used at 200% zoom and on a phone held sideways, keeps the keyboard focus, and does not apply an old answer to a new picture.
 - Cloud API: first runs work in the hosted runner, where every run without baselines failed. `ai.provider` works without `ai.model`.
-- Cloud API: monitors keep a baseline for every page, report a page that is broken in the first check, and start again when their baseline run is deleted. Taking an approval back also drops the checks that were compared with it. Old monitor screenshots are deleted once they leave the history.
+- Cloud API: monitors keep a baseline for every page, report a page that is broken in the first check, and start again when their baseline run is deleted. Taking an approval back also drops the checks that were compared with it. So does rejecting a baseline of the monitor's project. Old monitor screenshots are deleted once they leave the history.
 - Cloud API: paths that would share a baseline file are refused with 400, and repeated paths count once. A rejection by someone who may no longer review a run does not block it.
 - Dashboard: accepted first runs can be taken back, saved alerts are confirmed, the newest check comes first, and screenshots have a limit of their own. Too many requests give a readable page.
 - The Netlify plugin and the Slack app say what to do after a first run.

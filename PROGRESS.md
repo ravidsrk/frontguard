@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[11:44] Phase 7 of 7: Fix until done
+Done: all 50 findings of the second audit are fixed, plus the extra bugs found while fixing them. A first run in the hosted service now works, with a permanent test that uses the real command line.
+Now: third full audit, with four new reviewers.
+Next: fix what they find and audit again, until two in a row find nothing new.
+Issues: 331 fixed / 0 open / 3 blocked / 1 on the roadmap / 335 total
+Checks: build pass, types pass, lint pass, tests pass (3,623; 2 Docker tests skipped), browser pass (144 page views, 8 journeys), Lighthouse 99 to 100
+Decisions or problems: nothing new is blocked. The three blocked items still need provider keys (A-07, A-08) and Docker (S-09).
+Commit: 73dd6d6 Write up the second audit and rebuild the sample report
+
 [11:21] Phase 7 of 7: Fix until done
 Done: second full audit: 50 new findings, 26 of them fixed. A price that goes from $46 to $48 can no longer pass unseen: "looks the same" now only keeps a page from failing, and the change is always listed. Printed reports show every picture again.
 Now: two agents fix the other command-line and cloud findings.

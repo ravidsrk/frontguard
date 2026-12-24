@@ -197,6 +197,7 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **A monitor never compares with a regression.** It uses the last check a person accepted, else the last one that passed.
 - **A monitor's baseline is chosen per page:** approved first, then the newest check that passed with a picture of that page,
   then a check in which only other pages could not be compared. Checks compared with something rejected later do not count.
+  This also goes for baselines of the monitor's project.
 - **Only people who may review a run now can block it.** Someone who left the team could otherwise block it for good.
 - **Monitor runs are deleted after the shortest retention of any plan**, once the history no longer lists them.
 - **One test runs the real command line in an empty folder.** Every other test replaces the sandbox, and that hid that the
