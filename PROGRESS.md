@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[23:16] Phase 7 of 7: Fix until done
+Done: three of the four reviewers of audit 12 are back with 23 findings, 4 of them serious. The 10 about docs are fixed.
+Now: 13 are being fixed: 7 in the hosted service, 6 in the command line. The design reviewer is still working.
+Next: the design findings, all checks again, then the next full audit.
+Issues: 590 fixed / 13 open / 3 blocked / 1 on the roadmap / 607 total
+Checks: build, types, lint, tests, browser: passed at 23:00; not run in full since the changes after that
+Decisions or problems: a deleted page could pass the check in four ordinary git situations; the password of an address with a login could reach the report and the baseline branch.
+Commit: db5e9a0 Show the address in the report without its login
+
 [23:03] Phase 7 of 7: Fix until done
 Done: every issue that the tenth and eleventh audit found. Rebuilt everything and ran all checks together: all pass.
 Now: a full audit with four fresh reviewers: hosted service, command line, docs, design.
