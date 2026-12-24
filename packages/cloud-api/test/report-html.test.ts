@@ -40,7 +40,7 @@ describe('generateReportHtml (SEC-7)', () => {
 
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
-    expect(html.match(/&lt;script&gt;alert\(1\)&lt;\/script&gt;/g)?.length).toBe(3);
+    expect(html.match(/&lt;script&gt;alert\(1\)&lt;\/script&gt;/g)?.length).toBe(2);
   });
 
   it('treats exact percentage equality as within threshold', () => {
@@ -56,7 +56,7 @@ describe('generateReportHtml (SEC-7)', () => {
       ], 0.29),
     );
 
-    expect(html).toContain('<td class="diff-pass">29.00%</td>');
-    expect(html).toContain('<div class="num diff-pass">0</div>');
+    expect(html).toContain('<span class="badge ok">29.00%</span>');
+    expect(html).toContain('No visual changes');
   });
 });

@@ -140,7 +140,7 @@ const runRequestSchema = z.object({
 /** Headers of a message page. The API's own policy would block its styles. */
 const MESSAGE_PAGE_HEADERS = {
   "Content-Security-Policy":
-    "default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'",
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self'; frame-ancestors 'none'",
 };
 
 const approveBaselineOptionsSchema = z

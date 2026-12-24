@@ -1,0 +1,194 @@
+// Every page of the dashboard in a real browser, in both themes, on a phone and on a desktop:
+// accessibility, errors in the console, sideways scrolling and the size of what can be tapped.
+// DASHBOARD_SHOTS=<folder> also saves a picture of each.
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { PNG } from 'pngjs';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createSessionCookie, sessionSecret, SESSION_COOKIE } from '../src/auth/session.js';
+import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
+import type { Monitor, MonitorRun } from '../src/db/monitors.js';
+import type { ScreenshotRecord } from '../src/db/store.js';
+import { app } from '../src/index.js';
+import { generateReportHtml } from '../src/report-html.js';
+import type { Run } from '../src/types.js';
+
+const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+const shots = process.env.DASHBOARD_SHOTS;
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const monitor = (id: string, name: string, over: Partial<Monitor> = {}): Monitor => ({
+  id, userId: 'ann', name, url: `https://${id}.example`, routes: ['/', '/pricing', '/checkout'], viewports: [1440],
+  intervalMinutes: 60, alertThreshold: 0.05, enabled: true, createdAt: ago(9000), lastRunAt: ago(30), ...over,
+});
+const run = (id: string, over: Partial<Run> = {}): Run => ({
+  id, status: 'completed', url: 'https://shop.example', routes: [{ path: '/checkout' }], viewports: [1440],
+  browsers: ['chromium'], threshold: 0.01, ai: null, createdAt: ago(30), completedAt: ago(28), results: [], reportUrl: null, ...over,
+});
+const result = (route: string, status: string, diffPercentage: number) =>
+  ({ route, viewport: 1440, status, diffPercentage, timestamp: ago(28) });
+
+/** A small drawing of a page: a bar, a picture, lines, and a button that moved in the second version. */
+function picture(kind: ScreenshotRecord['type']): Buffer {
+  const png = new PNG({ width: 720, height: 460 });
+  const fill = (x: number, y: number, w: number, h: number, [r, g, b]: number[]) => {
+    for (let row = y; row < y + h; row++)
+      for (let col = x; col < x + w; col++) png.data.set([r, g, b, 255], (row * 720 + col) * 4);
+  };
+  fill(0, 0, 720, 460, [255, 255, 255]);
+  const grey = kind === 'diff' ? 235 : 60;
+  fill(0, 0, 720, 44, [grey, grey, grey + 10]);
+  fill(40, 90, 300, 240, kind === 'diff' ? [240, 240, 240] : [120, 160, 150]);
+  for (const line of [0, 1, 2, 3]) fill(380, 100 + line * 30, 260 - line * 30, 12, [225, 225, 225]);
+  if (kind === 'diff') { fill(380, 250, 160, 44, [255, 60, 60]); fill(380, 290, 160, 44, [255, 60, 60]); }
+  else fill(380, kind === 'baseline' ? 250 : 290, 160, 44, [30, 90, 200]);
+  return PNG.sync.write(png);
+}
+
+/** Serves the app, with a drawing for every screenshot. */
+const server = createServer(async (request, response) => {
+  const image = /screenshots\/.*-(baseline|current|diff)\/raw$/.exec(request.url ?? '');
+  if (image) return response.setHeader('Content-Type', 'image/png').end(picture(image[1] as ScreenshotRecord['type']));
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  const answer = await app.request(origin + request.url, {
+    method: request.method,
+    headers: request.headers as Record<string, string>,
+    body: chunks.length ? Buffer.concat(chunks) : undefined,
+  });
+  response.writeHead(answer.status, Object.fromEntries(answer.headers));
+  response.end(Buffer.from(await answer.arrayBuffer()));
+});
+let origin = '';
+let browser: Browser;
+let cookie = '';
+
+beforeAll(async () => {
+  resetMemoryStore();
+  const store = getMemoryStore();
+  cookie = await createSessionCookie('ann', sessionSecret({}));
+  await store.createUser({ id: 'ann', plan: 'business', email: 'ann@example.com', githubLogin: 'ann', createdAt: ago(9000) });
+  await store.createUser({ id: 'new', plan: 'free', email: 'new@example.com', githubLogin: 'new', createdAt: ago(1) });
+  await store.createMonitor(monitor('shop', 'Shop', { lastStatus: 'regression' }));
+  await store.createMonitor(monitor('docs', 'Documentation', { lastStatus: 'passed', intervalMinutes: 1440 }));
+  await store.createMonitor(monitor('a-very-long-host-name-for-a-staging-server.internal-tools', 'A name that somebody wrote as a whole sentence', { enabled: false, lastRunAt: undefined }));
+  const results = ['passed', 'passed', 'error', 'passed', 'passed', 'passed', 'regression'] as const;
+  for (const [i, status] of results.entries()) {
+    const entry: MonitorRun = {
+      id: `mr${i}`, monitorId: 'shop', userId: 'ann', status, regressionsCount: status === 'regression' ? 1 : 0,
+      attempts: i === 3 ? 2 : 1, createdAt: ago((results.length - i) * 60), runId: status === 'regression' ? 'r1' : undefined,
+    };
+    await store.addMonitorRun(entry);
+  }
+  await store.addMonitorRun({ id: 'd0', monitorId: 'docs', userId: 'ann', status: 'passed', regressionsCount: 0, attempts: 1, createdAt: ago(30) });
+  await store.createRun(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/', 'pass', 0)], reportHtml: generateReportHtml(run('r1', { results: [result('/checkout', 'regression', 4.21)] })) }), 'ann');
+  await store.createRun(run('first', { results: [result('/', 'new', 0)] }), 'ann');
+  await store.createRun(run('failed', { status: 'failed', results: null }), 'ann');
+  const shot = (runId: string, route: string, type: ScreenshotRecord['type']): ScreenshotRecord => ({
+    id: `${runId}${route.replace('/', '-')}-${type}`, runId, route, viewport: 1440, browser: 'chromium', type, r2Key: type, createdAt: ago(28),
+  });
+  for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot('r1', '/checkout', type));
+  await store.addScreenshot(shot('first', '/', 'current'));
+  await store.createMask({ id: 'mask', userId: 'ann', route: '/checkout', viewport: 1440, x: 900, y: 40, width: 300, height: 120, label: 'live clock', createdAt: ago(600) });
+  await store.addAttachment({ id: 'trace', runId: 'r1', name: 'trace.zip', kind: 'trace', r2Key: 'x', sizeBytes: 204800, createdAt: ago(28) });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  origin = `http://localhost:${(server.address() as AddressInfo).port}`;
+  browser = await chromium.launch();
+});
+afterAll(async () => {
+  await browser?.close();
+  server.close();
+});
+
+async function open(path: string, options: { user?: string | null; width: number; scheme: 'light' | 'dark' }): Promise<{ page: Page; problems: string[] }> {
+  const context = await browser.newContext({
+    viewport: { width: options.width, height: options.width < 600 ? 844 : 900 },
+    colorScheme: options.scheme,
+    deviceScaleFactor: shots ? 2 : 1,
+  });
+  const page = await context.newPage();
+  const problems: string[] = [];
+  page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
+  page.on('pageerror', (error) => problems.push(error.message));
+  const session = options.user === null ? 'none' : options.user ? await createSessionCookie(options.user, sessionSecret({})) : cookie;
+  await context.addCookies([{ name: SESSION_COOKIE, value: session, url: origin }]);
+  await page.goto(origin + path);
+  return { page, problems };
+}
+
+const PAGES: [name: string, path: string, user?: string | null][] = [
+  ['sign-in', '/dashboard', null],
+  ['monitors', '/dashboard'],
+  ['no-monitors', '/dashboard', 'new'],
+  ['monitor', '/dashboard/monitors/shop'],
+  ['history', '/dashboard/monitors/shop/history?status=passed'],
+  ['delete', '/dashboard/monitors/shop/delete'],
+  ['run', '/dashboard/runs/r1'],
+  ['first-run', '/dashboard/runs/first'],
+  ['failed-run', '/dashboard/runs/failed'],
+  ['report', '/dashboard/runs/r1/report'],
+  ['change', '/dashboard/runs/r1/diffs/r1-checkout-diff'],
+  ['regions', '/dashboard/settings/masks'],
+  ['attachments', '/dashboard/runs/r1/attachments'],
+];
+
+vi.setConfig({ testTimeout: 20_000 });
+
+describe.each(PAGES)('%s', (name, path, user) => {
+  it.each([[390, 'light'], [390, 'dark'], [1280, 'light'], [1280, 'dark']] as const)('at %ipx, %s', async (width, scheme) => {
+    const { page, problems } = await open(path, { user, width, scheme });
+    try {
+      if (shots) await page.screenshot({ path: join(shots, `${name}-${width}-${scheme}.png`), fullPage: true });
+      const found = await page.evaluate(async (source) => {
+        new Function(source)();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { violations } = await (globalThis as any).axe.run();
+        const low = [...document.querySelectorAll('main :is(button, .btn, summary, input:not([type=checkbox], [type=radio])), header :is(a, button)')]
+          .filter((el) => { const box = el.getBoundingClientRect(); return box.height > 0 && box.height < 43.5; })
+          .map((el) => el.outerHTML.slice(0, 80));
+        return {
+          violations: violations.map((v: { id: string; nodes: { html: string }[] }) => `${v.id}: ${v.nodes[0].html.slice(0, 160)}`),
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          low,
+        };
+      }, axe).catch((error: Error) => { throw new Error(`${name}: ${error.message}`); });
+      expect(found).toEqual({ violations: [], sideways: 0, low: [] });
+      expect(problems).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  });
+});
+
+describe('a person with a browser', () => {
+  it('selects a change and accepts it', async () => {
+    const { page, problems } = await open('/dashboard/runs/r1', { width: 1280, scheme: 'light' });
+    await page.getByRole('button', { name: 'Accept selected' }).click();
+    expect(await page.locator('#bulk-count').textContent()).toBe('Select a change first');
+    await page.getByLabel('Select /checkout').check();
+    expect(await page.locator('#bulk-count').textContent()).toBe('1 selected');
+    expect(problems).toEqual([]);
+    await page.context().close();
+  });
+
+  it('compares by swiping', async () => {
+    const { page } = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width: 1280, scheme: 'dark' });
+    await page.getByText('Swipe').click();
+    expect(await page.locator('#swipe-base-img').isVisible()).toBe(true);
+    expect(await page.locator('#base-img').evaluate((el) => (el as HTMLElement).style.clipPath)).toBe('inset(0px 0px 0px 50%)');
+    await page.context().close();
+  });
+
+  it('saves the baselines of a first run', async () => {
+    const first = await open('/dashboard/runs/first', { width: 390, scheme: 'light' });
+    await first.page.getByRole('button', { name: 'Save as baselines' }).click();
+    await first.page.waitForLoadState();
+    expect(await first.page.locator('h1').textContent()).toBe('Accepted as the new baselines');
+    expect((await getMemoryStore().getRun('first'))?.baselinesApproved).toBe(true);
+    await first.page.context().close();
+  });
+});

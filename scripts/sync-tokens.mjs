@@ -7,7 +7,7 @@
  * The site, the HTML report and the cloud dashboard are served separately, so none of them can load
  * the file from the others.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,11 +15,16 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const START = '/* tokens: copied from branding/tokens.css by scripts/sync-tokens.mjs. Do not edit here. */';
 const END = '/* end of tokens */';
 
+/** The typeface, for the dashboard. A Worker has no files to serve, so it is part of the code. */
+const FONT = 'packages/cli/src/report/assets/archivo.woff2';
+const FONT_MODULE = 'packages/cloud-api/src/dashboard/font.ts';
+
 /** Stylesheets with a copy. A color belongs in tokens.css, not in the rest of these files. */
 export const TARGETS = [
   'apps/web/src/styles.css',
   'packages/cli/src/report/assets/report.css',
   'apps/web/public/404.html',
+  'packages/cloud-api/src/dashboard/styles.ts',
 ];
 
 const COLOR = /#[0-9a-f]{3,8}\b(?![^{}]*\{)|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\(/gi;
@@ -62,6 +67,17 @@ function main(check) {
     // Keep line numbers true to the file.
     const blank = next.slice(before.length, next.length - after.length).replace(/[^\n]/g, '');
     for (const stray of strays(before + blank + after)) problems.push(`${file}: use a token instead of ${stray}`);
+  }
+  const font = `/** ${FONT} in base64, written by scripts/sync-tokens.mjs. Do not edit. */
+export const ARCHIVO_WOFF2 =
+  '${readFileSync(join(root, FONT)).toString('base64')}';
+`;
+  if (!existsSync(join(root, FONT_MODULE)) || readFileSync(join(root, FONT_MODULE), 'utf8') !== font) {
+    if (check) problems.push(`${FONT_MODULE} is out of date. Run: npm run sync:tokens`);
+    else {
+      writeFileSync(join(root, FONT_MODULE), font);
+      console.log(`Updated ${FONT_MODULE}`);
+    }
   }
   if (problems.length > 0) {
     console.error(problems.join('\n'));

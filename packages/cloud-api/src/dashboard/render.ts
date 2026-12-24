@@ -1,9 +1,5 @@
 /**
- * Monitoring dashboard renderer (Task 6.3).
- *
- * Produces a self-contained dark-theme HTML page summarising a user's monitors:
- * status badges, last-run times, intervals, and recent run history. Pure
- * function (data → HTML string) so it's trivially testable.
+ * The pages of the dashboard at `/dashboard`: data in, HTML out.
  *
  * @module dashboard/render
  */
@@ -17,6 +13,7 @@ import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
 import { countResults, isRegression, isResultError } from '../outcome.js';
 import type { Run } from '../types.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
+import { DASHBOARD_STYLES } from './styles.js';
 
 /** Optional per-request security context for rendered dashboard HTML pages. */
 export interface RenderSecurityOptions {
@@ -58,15 +55,11 @@ export function renderMessage(
   message: string,
   back: { href: string; label: string } = { href: '/dashboard', label: 'Go to the dashboard' },
 ): string {
-  const inner = `<header><h1>🛡 Frontguard Monitoring</h1></header>
-<div class="wrap" id="main-content" role="main">
-  <div class="login">
-    <h2>${escapeHtml(title)}</h2>
-    <p>${escapeHtml(message)}</p>
-    <a class="btn primary" href="${escapeHtml(back.href)}">${escapeHtml(back.label)}</a>
-  </div>
-</div>`;
-  return page(`Frontguard — ${title}`, inner);
+  return page(title, `<main class="wrap ask" id="main-content">
+  <h1>${escapeHtml(title)}</h1>
+  <p>${escapeHtml(message)}</p>
+  <a class="btn primary" href="${escapeHtml(back.href)}">${escapeHtml(back.label)}</a>
+</main>`);
 }
 
 /** Asks before something is deleted for good. */
@@ -74,16 +67,14 @@ export function renderConfirmDelete(
   what: { title: string; consequence: string; action: string; cancelHref: string },
   security?: RenderSecurityOptions,
 ): string {
-  const inner = `<header><h1>🛡 Frontguard Monitoring</h1></header>
-<div class="wrap" id="main-content" role="main">
-  <div class="login">
-    <h2>${escapeHtml(what.title)}</h2>
-    <p>${escapeHtml(what.consequence)}</p>
-    <form class="inline" method="post" action="${escapeHtml(what.action)}">${csrfInput(security?.csrfToken)}<button type="submit" class="danger">Delete</button></form>
+  return page(what.title, `<main class="wrap ask" id="main-content">
+  <h1>${escapeHtml(what.title)}</h1>
+  <p>${escapeHtml(what.consequence)}</p>
+  <div class="actions">
+    <form class="inline" method="post" action="${escapeHtml(what.action)}">${csrfInput(security?.csrfToken)}<button type="submit" class="danger solid">Delete</button></form>
     <a class="btn" href="${escapeHtml(what.cancelHref)}">Cancel</a>
   </div>
-</div>`;
-  return page(`Frontguard — ${what.title}`, inner);
+</main>`);
 }
 
 /** Asks an invited person whether to join the team. */
@@ -91,16 +82,14 @@ export function renderInvitation(
   invite: { token: string; teamName: string; role: string },
   security?: RenderSecurityOptions,
 ): string {
-  const inner = `<header><h1>🛡 Frontguard Monitoring</h1></header>
-<div class="wrap" id="main-content" role="main">
-  <div class="login">
-    <h2>Join ${escapeHtml(invite.teamName)}?</h2>
-    <p>You have been invited as ${escapeHtml(invite.role)}.</p>
+  return page(`Join ${invite.teamName}`, `<main class="wrap ask" id="main-content">
+  <h1>Join ${escapeHtml(invite.teamName)}?</h1>
+  <p>You have been invited as ${escapeHtml(invite.role)}.</p>
+  <div class="actions">
     <form class="inline" method="post" action="/dashboard/invite/${encodePathSegment(invite.token)}">${csrfInput(security?.csrfToken)}<button type="submit" class="primary">Join the team</button></form>
     <a class="btn" href="/dashboard">Not now</a>
   </div>
-</div>`;
-  return page(`Frontguard — Join ${invite.teamName}`, inner);
+</main>`);
 }
 
 /** Spend-cap header data for the dashboard. */
@@ -111,6 +100,8 @@ export interface SpendCap {
   runsLimit: number | null;
   /** Plan display name (Free, Pro, Business). */
   planName: string;
+  /** Why no monitor can be added on this plan, if that is so. */
+  monitorsBlocked?: string;
 }
 
 export function escapeHtml(s: string): string {
@@ -147,190 +138,86 @@ function scriptOpen(cspNonce?: string): string {
 function encodePathSegment(segment: string): string {
   return escapeHtml(encodeURIComponent(segment));
 }
+const MARK =
+  '<svg width="18" height="21" viewBox="0 0 24 28" aria-hidden="true"><path fill="var(--amber)" d="M0 0h24v17.36L12 28 0 17.36z"/><path fill="var(--film)" d="M11.25 0h1.5v27.34L12 28l-.75-.66z"/></svg>';
 
-/** Shared warm industrial dark-theme stylesheet used across all dashboard pages. */
-const SHARED_STYLES = `
-  :root { --bg:#0d0c0b; --panel:#131210; --panel-raised:#1f1c19; --border:#2a2622; --text:#f5f1ea; --muted:#8c847a; --accent:#e8862e; --accent-hi:#f59b45; --green:#4fb477; --amber:#e8862e; --red:#e5484d; --mono:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
-  * { box-sizing: border-box; }
-  :focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
-  body { margin:0; font-family:'Space Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; background:var(--bg); color:var(--text); }
-  .skip-link { position:absolute; left:-9999px; top:8px; z-index:100; padding:8px 14px; background:var(--accent); color:#0d0c0b; font-weight:700; border-radius:6px; text-decoration:none; }
-  .skip-link:focus { left:16px; }
-  header { padding:20px 24px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:12px; background:var(--panel); }
-  header h1 { font-size:18px; margin:0; letter-spacing:-0.01em; }
-  header a { color:var(--accent); text-decoration:none; font-size:14px; margin-left:auto; }
-  .wrap { max-width:1040px; margin:0 auto; padding:24px; }
-  a { color:var(--accent); }
-  .stats { display:flex; gap:16px; margin-bottom:24px; flex-wrap:wrap; }
-  .stat { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px 20px; flex:1; min-width:120px; }
-  .stat .n { font-size:28px; font-weight:700; font-variant-numeric: tabular-nums; font-family:var(--mono); }
-  .stat .l { color:var(--muted); font-size:13px; }
-  table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); border-radius:8px; overflow:hidden; }
-  th,td { text-align:left; padding:12px 16px; border-bottom:1px solid var(--border); font-size:14px; vertical-align:top; font-variant-numeric: tabular-nums; }
-  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.04em; background:var(--panel-raised); }
-  tr:last-child td { border-bottom:none; }
-  .mname { font-weight:600; }
-  .murl { color:var(--muted); font-size:12px; font-family:var(--mono); }
-  .badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600; font-variant-numeric: tabular-nums; }
-  .badge.ok { background:rgba(79,180,119,.15); color:var(--green); }
-  .badge.err { background:rgba(229,72,77,.15); color:var(--red); }
-  .badge.warn { background:rgba(232,134,46,.15); color:var(--amber); }
-  .badge.idle { background:rgba(140,132,122,.15); color:var(--muted); }
-  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
-  .dot.on { background:var(--green); } .dot.off { background:var(--muted); }
-  h2 { font-size:15px; margin:32px 0 12px; letter-spacing:-0.01em; }
-  ul.activity { list-style:none; padding:0; margin:0; background:var(--panel); border:1px solid var(--border); border-radius:8px; }
-  ul.activity li { display:flex; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--border); font-size:14px; }
-  ul.activity li:last-child { border-bottom:none; }
-  .atime { color:var(--muted); font-size:12px; min-width:70px; font-family:var(--mono); font-variant-numeric: tabular-nums; }
-  .aurl { flex:1; font-family:var(--mono); font-size:13px; }
-  .empty { color:var(--muted); text-align:center; }
-  code { background:rgba(245,241,234,.08); padding:2px 6px; border-radius:4px; font-size:12px; font-family:var(--mono); }
-  form.inline { display:inline; margin:0; }
-  .form-error { padding:12px 16px; margin-bottom:20px; border:1px solid var(--red); border-radius:8px; }
-  .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:20px; margin-bottom:24px; }
-  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
-  input, textarea, select { width:100%; padding:8px 10px; background:var(--bg); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:14px; font-family:inherit; }
-  .grid2 { display:flex; gap:16px; flex-wrap:wrap; }
-  .grid2 > div { flex:1; min-width:180px; }
-  button, .btn { cursor:pointer; padding:6px 12px; border-radius:6px; border:1px solid var(--border); background:var(--panel-raised); color:var(--text); font-size:13px; font-weight:600; text-decoration:none; display:inline-block; }
-  button.primary, .btn.primary { background:var(--accent); color:#0d0c0b; border-color:var(--accent); margin-top:16px; }
-  button.primary:hover, .btn.primary:hover { background:var(--accent-hi); border-color:var(--accent-hi); }
-  button.danger { color:var(--red); border-color:rgba(229,72,77,.4); }
-  .actions { display:flex; gap:8px; flex-wrap:wrap; }
-  .shots { display:flex; gap:16px; flex-wrap:wrap; }
-  .shot { flex:1; min-width:200px; }
-  .shot img { width:100%; border:1px solid var(--border); border-radius:6px; background:#000; }
-  .shot .cap { color:var(--muted); font-size:12px; margin-bottom:6px; text-transform:uppercase; font-family:var(--mono); }
-  .group { margin-bottom:24px; }
-  .login { max-width:420px; margin:80px auto; text-align:center; }
-  .login .btn { margin-top:20px; font-size:15px; padding:10px 20px; }
-  .snooze-banner { display:flex; align-items:center; gap:8px; padding:10px 14px; margin-bottom:16px; background:rgba(232,134,46,.12); border:1px solid var(--amber); border-radius:8px; color:var(--amber); font-size:13px; font-weight:600; }
-  .run-summary { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:12px 16px; margin-bottom:16px; background:var(--panel); border:1px solid var(--border); border-radius:8px; font-size:13px; }
+/** What the bar on top shows to a person who is signed in. */
+interface Bar {
+  current?: 'monitors' | 'regions';
+  spend?: SpendCap;
+  csrfToken?: string;
+}
 
-  /* --- Flake badge (Task 15.2) ----------------------------------------- */
-  .flake { display:inline-flex; align-items:center; gap:6px; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:700; font-variant-numeric: tabular-nums; font-family:var(--mono); }
-  .flake-dot { width:6px; height:6px; border-radius:50%; }
-  .flake-green { background:rgba(79,180,119,.14); color:var(--green); }
-  .flake-green .flake-dot { background:var(--green); }
-  .flake-yellow { background:rgba(232,134,46,.16); color:var(--amber); }
-  .flake-yellow .flake-dot { background:var(--amber); }
-  .flake-red { background:rgba(229,72,77,.16); color:var(--red); }
-  .flake-red .flake-dot { background:var(--red); }
-
-  /* --- Spend-cap header bar (Task 15.7) -------------------------------- */
-  .spend { display:flex; align-items:center; gap:10px; padding:6px 12px; border:1px solid var(--border); border-radius:8px; font-size:12px; background:var(--panel-raised); }
-  .spend .label { color:var(--muted); }
-  .spend .bar { width:120px; height:6px; background:var(--bg); border-radius:3px; overflow:hidden; }
-  .spend .fill { height:100%; background:var(--green); transition:width .2s; }
-  .spend.warn .fill { background:var(--amber); }
-  .spend.crit .fill { background:var(--red); }
-  .spend.crit { border-color:rgba(229,72,77,.4); }
-  .spend strong { color:var(--text); font-weight:700; font-variant-numeric: tabular-nums; font-family:var(--mono); }
-
-  /* --- History page filters (Task 15.1) -------------------------------- */
-  .filters { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 20px; }
-  .filters .chip { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:14px; border:1px solid var(--border); background:var(--panel); color:var(--text); font-size:12px; text-decoration:none; }
-  .filters .chip.active { border-color:var(--accent); color:var(--accent); }
-  .filters select { width:auto; padding:4px 8px; font-size:12px; }
-  th a, th a:visited { color:var(--muted); text-decoration:none; }
-  th a.sorted { color:var(--accent); }
-
-  /* --- Diff viewer (Task 15.3) ----------------------------------------- */
-  .viewer-toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:16px; padding:10px 14px; background:var(--panel); border:1px solid var(--border); border-radius:8px; }
-  .viewer-toolbar .spacer { flex:1; }
-  .viewer-toolbar kbd { background:var(--panel-raised); border:1px solid var(--border); border-radius:4px; padding:1px 6px; font-size:11px; font-family:var(--mono); color:var(--muted); }
-  .viewer-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; margin-bottom:16px; }
-  .viewer-cell { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:12px; position:relative; }
-  .viewer-cell .cap { color:var(--muted); font-size:12px; text-transform:uppercase; margin-bottom:8px; letter-spacing:.04em; font-family:var(--mono); }
-  .viewer-cell img { width:100%; display:block; border-radius:4px; background:#000; }
-  .viewer-cell .ph { color:var(--muted); text-align:center; padding:40px 12px; border:1px dashed var(--border); border-radius:4px; }
-  .viewer-stage { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px; position:relative; min-height:400px; }
-  .viewer-stage .stage-inner { position:relative; display:inline-block; max-width:100%; }
-  .viewer-stage img { display:block; max-width:100%; }
-  .viewer-stage .layer { position:absolute; inset:0; pointer-events:none; }
-  .viewer-stage .layer.diff-overlay { mix-blend-mode:screen; opacity:.85; }
-  .viewer-stage .layer.heatmap { filter:hue-rotate(180deg) saturate(2.5) contrast(1.5); opacity:.85; }
-  .viewer-stage .mask { position:absolute; background:rgba(232,134,46,.18); border:2px dashed var(--accent); box-sizing:border-box; }
-  .viewer-stage.painting { cursor:crosshair; }
-  .viewer-stage.painting .layer { pointer-events:auto; touch-action:none; }
-  .nav-arrows { display:flex; gap:8px; align-items:center; }
-  .nav-arrows a, .nav-arrows .disabled { padding:4px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; color:var(--accent); text-decoration:none; }
-  .nav-arrows .disabled { color:var(--muted); opacity:.5; pointer-events:none; }
-
-  /* --- Bulk approve (Task 15.4) ---------------------------------------- */
-  .bulk-bar { position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:12px; padding:10px 14px; background:var(--panel); border:1px solid var(--border); border-radius:8px; margin-bottom:16px; }
-  .bulk-bar .count { font-weight:700; font-variant-numeric: tabular-nums; }
-  .bulk-bar .actions { margin-left:auto; }
-  .group .group-head { display:flex; align-items:center; gap:10px; margin:24px 0 8px; }
-  .group .group-head h2 { margin:0; }
-  .group .group-head input[type=checkbox] { width:16px; height:16px; accent-color:var(--accent); margin:0; }
-  .group .group-decision { font-size:12px; padding:2px 8px; border-radius:10px; }
-  .group .group-decision.accepted { background:rgba(79,180,119,.15); color:var(--green); }
-  .group .group-decision.rejected { background:rgba(229,72,77,.15); color:var(--red); }
-
-  /* --- Attachments + masks settings (Tasks 15.5/15.6) ----------------- */
-  ul.attachments { list-style:none; padding:0; margin:0; background:var(--panel); border:1px solid var(--border); border-radius:8px; }
-  ul.attachments li { display:flex; gap:12px; align-items:center; padding:10px 14px; border-bottom:1px solid var(--border); font-size:13px; }
-  ul.attachments li:last-child { border-bottom:none; }
-  ul.attachments .kind { color:var(--muted); min-width:90px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; font-family:var(--mono); }
-  ul.attachments .size { color:var(--muted); font-size:12px; margin-left:auto; font-family:var(--mono); font-variant-numeric: tabular-nums; }
-  .mask-thumb { display:flex; gap:12px; align-items:center; padding:10px 14px; border-bottom:1px solid var(--border); }
-  .mask-thumb .swatch { width:48px; height:32px; border:2px dashed var(--accent); background:rgba(232,134,46,.18); border-radius:4px; flex-shrink:0; }
-  .mask-thumb .meta { flex:1; font-size:13px; }
-  .mask-thumb .meta .where { color:var(--muted); font-size:12px; font-family:var(--mono); }
-
-  /* --- Responsive breakpoints ------------------------------------------ */
-  @media (max-width: 768px) {
-    header { flex-wrap:wrap; padding:16px; }
-    header a { margin-left:0; }
-    .wrap { padding:16px; }
-    table { display:block; overflow-x:auto; -webkit-overflow-scrolling:touch; }
-    .viewer-grid { grid-template-columns:1fr; }
-    .viewer-toolbar { gap:6px; padding:10px; }
-    .bulk-bar { flex-wrap:wrap; }
-  }
-  @media (max-width: 640px) {
-    .stats { flex-direction:column; }
-    .grid2 { flex-direction:column; }
-    .shots { flex-direction:column; }
-    ul.activity li { flex-wrap:wrap; }
-    .group .group-head { flex-wrap:wrap; }
-  }
-`;
-
-/** Renders the standard dark-theme document shell. */
-function page(title: string, bodyInner: string): string {
+/** The document around every page. Without `bar` there is only the logo on top. */
+function page(title: string, main: string, bar?: Bar): string {
+  const link = (id: Bar['current'], href: string, label: string) =>
+    `<a href="${href}"${bar?.current === id ? ' aria-current="page"' : ''}>${label}</a>`;
+  const signedIn = bar
+    ? `<nav aria-label="Dashboard">${link('monitors', '/dashboard', 'Monitors')}${link('regions', '/dashboard/settings/masks', 'Ignored regions')}</nav>
+  ${
+    bar.csrfToken
+      ? `<div class="bar-end">${renderSpendChip(bar.spend)}<form class="inline" method="post" action="/auth/logout">${csrfInput(bar.csrfToken)}<button type="submit">Sign out</button></form></div>`
+      : ''
+  }`
+    : '';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>${escapeHtml(title)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"/>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
-<style>${SHARED_STYLES}</style>
+<meta name="color-scheme" content="light dark"/>
+<title>${escapeHtml(title)} · Frontguard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-2 0 28 28'%3E%3Cpath fill='%23e8862e' d='M0 0h24v17.36L12 28 0 17.36z'/%3E%3C/svg%3E"/>
+<style>${DASHBOARD_STYLES}</style>
 </head>
 <body>
 <a class="skip-link" href="#main-content">Skip to main content</a>
-${bodyInner}
+<header class="bar"><a class="brand" href="/dashboard">${MARK}frontguard</a>${signedIn}</header>
+${main}
 </body>
 </html>`;
 }
 
-/** Maps a monitor's last status to a badge class + label. */
+/** "1 page", "3 pages". */
+const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** A cell knows its heading, which stands next to it on a phone. */
+const cell = (heading: string, html: string): string => `<td role="cell" data-label="${heading}">${html}</td>`;
+
+/** A table that a phone shows as rows. The roles keep it a table for screen readers there. */
+function table(headings: string[], rows: string[]): string {
+  const head = headings.map((heading) => `<th role="columnheader" scope="col">${heading}</th>`).join('');
+  return `<table role="table"><thead role="rowgroup"><tr role="row">${head}</tr></thead>
+<tbody role="rowgroup">${rows.join('\n')}</tbody></table>`;
+}
+
+const RESULTS: Record<string, [tone: 'ok' | 'err' | 'warn' | 'idle', label: string, sign: string]> = {
+  passed: ['ok', 'Passed', '✓'],
+  completed: ['ok', 'Completed', '✓'],
+  regression: ['err', 'Regression', '✕'],
+  failed: ['err', 'Failed', '✕'],
+  running: ['idle', 'Running', '·'],
+  queued: ['idle', 'Queued', '·'],
+  error: ['warn', 'Error', '!'],
+};
+
 function statusBadge(status?: string): string {
-  switch (status) {
-    case 'passed':
-      return '<span class="badge ok">✓ Passing</span>';
-    case 'regression':
-      return '<span class="badge err">✘ Regression</span>';
-    case 'error':
-      return '<span class="badge warn">⚠ Error</span>';
-    default:
-      return '<span class="badge idle">• Not yet run</span>';
-  }
+  const [tone, label] = status ? (RESULTS[status] ?? RESULTS.error) : (['idle', 'Not run yet'] as const);
+  return `<span class="badge ${tone}">${label}</span>`;
+}
+
+/** The last runs of a monitor, oldest first, each a link to its pictures. */
+function renderStrip(runs: MonitorRun[], now: Date): string {
+  if (runs.length === 0) return '';
+  const frames = runs
+    .slice()
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+    .map((r) => {
+      const [tone, label, sign] = RESULTS[r.status] ?? RESULTS.error;
+      const name = `${label}, ${relativeTime(r.createdAt, now)}`;
+      return `<li><a class="${tone}" href="/dashboard/runs/${encodePathSegment(r.runId ?? r.id)}" title="${name}" aria-label="${name}">${sign}</a></li>`;
+    });
+  return `<ol class="film strip" aria-label="Last runs, oldest first">${frames.join('')}</ol>`;
 }
 
 /** Human-friendly relative time (e.g. "5m ago"). */
@@ -346,25 +233,17 @@ export function relativeTime(iso: string | undefined, now = new Date()): string 
 }
 
 /**
- * Renders the spend-cap progress chip shown in the dashboard header (Task 15.7).
- * Returns an empty string when the plan is unlimited. Colour transitions:
- * green < 80%, yellow 80–94%, red ≥ 95%.
+ * How much of the plan is used this month. Empty without a plan. The bar turns amber at 80%
+ * and red at 95%, when the spend emails go out as well.
  */
 export function renderSpendChip(cap?: SpendCap): string {
-  if (!cap || cap.runsLimit == null) {
-    return cap?.planName
-      ? `<div class="spend"><span class="label">Plan:</span><strong>${escapeHtml(cap.planName)}</strong><span class="label">Unlimited</span></div>`
-      : '';
+  if (!cap) return '';
+  if (cap.runsLimit == null) {
+    return cap.planName ? `<p class="spend"><strong>${escapeHtml(cap.planName)}</strong> Unlimited runs</p>` : '';
   }
-  const ratio = cap.runsLimit > 0 ? Math.min(1, cap.runs / cap.runsLimit) : 0;
-  const pct = Math.round(ratio * 100);
-  const tier = pct >= 95 ? 'crit' : pct >= 80 ? 'warn' : '';
-  return `<div class="spend ${tier}" title="${cap.runs} of ${cap.runsLimit} runs used on the ${escapeHtml(cap.planName)} plan">
-    <span class="label">${escapeHtml(cap.planName)} usage</span>
-    <div class="bar"><div class="fill" style="width:${pct}%"></div></div>
-    <strong>${cap.runs}/${cap.runsLimit}</strong>
-    <span class="label">(${pct}%)</span>
-  </div>`;
+  const pct = cap.runsLimit > 0 ? Math.round(Math.min(1, cap.runs / cap.runsLimit) * 100) : 0;
+  const tier = pct >= 95 ? ' crit' : pct >= 80 ? ' warn' : '';
+  return `<p class="spend${tier}"><progress max="100" value="${pct}" aria-label="Runs used this month"></progress><span><strong>${cap.runs} of ${cap.runsLimit}</strong> runs, ${escapeHtml(cap.planName)}</span></p>`;
 }
 
 /**
@@ -390,160 +269,134 @@ export function renderDashboard(
   security?: RenderSecurityOptions,
   problem?: FormProblem,
 ): string {
-  const passing = monitors.filter((m) => m.lastStatus === 'passed').length;
   const failing = monitors.filter((m) => m.lastStatus === 'regression' || m.lastStatus === 'error').length;
-  const enabled = monitors.filter((m) => m.enabled).length;
+  const waiting = monitors.filter((m) => !m.lastStatus).length;
+  const paused = monitors.filter((m) => !m.enabled).length;
+  const sites = count(monitors.length, 'site');
+  const verdict =
+    monitors.length === 0
+      ? 'No monitors yet'
+      : failing > 0
+        ? `${failing} of ${sites} ${failing === 1 ? 'needs' : 'need'} a look`
+        : waiting === monitors.length
+          ? `${sites}, not checked yet`
+          : waiting > 0
+            ? 'No problems so far'
+            : monitors.length === 1
+              ? 'Your site looks right'
+              : `All ${sites} look right`;
+  const notes = [
+    ...(waiting > 0 && waiting < monitors.length ? [`${waiting} not checked yet`] : []),
+    ...(paused > 0 ? [`${paused} paused`] : []),
+  ];
+  const lead =
+    monitors.length === 0
+      ? `A monitor takes screenshots of a live site on a schedule and tells you when it looks different.${sessioned ? '' : ' Create one with <code>POST /v1/monitors</code>.'}`
+      : `${notes.length > 0 ? `${notes.join(', ')}. ` : ''}Each site is compared with the way it looked when you last accepted it.`;
 
-  const actionsCol = sessioned ? '<th>Actions</th>' : '';
-  const colspan = sessioned ? 8 : 7;
   const hiddenCsrf = csrfInput(security?.csrfToken);
-
-  const monitorRows = monitors.length
-    ? monitors
-        .map((m) => {
-          const mid = encodePathSegment(m.id);
-          const nameCell = sessioned
-            ? `<a href="/dashboard/monitors/${mid}" class="mname">${escapeHtml(m.name)}</a>`
-            : `<div class="mname">${escapeHtml(m.name)}</div>`;
-          const actions = sessioned
-            ? `<td><div class="actions">
-          <form class="inline" method="post" action="/dashboard/monitors/${mid}/toggle">${hiddenCsrf}<button type="submit">${m.enabled ? 'Disable' : 'Enable'}</button></form>
-          <a class="btn danger" href="/dashboard/monitors/${mid}/delete" aria-label="Delete ${escapeHtml(m.name)}">Delete</a>
+  const rows = monitors.map((m) => {
+    const mid = encodePathSegment(m.id);
+    const name = escapeHtml(m.name);
+    const actions = sessioned
+      ? `<td role="cell"><div class="actions">
+          <form class="inline" method="post" action="/dashboard/monitors/${mid}/toggle">${hiddenCsrf}<button type="submit" aria-label="${m.enabled ? 'Pause' : 'Resume'} ${name}">${m.enabled ? 'Pause' : 'Resume'}</button></form>
+          <a class="btn" href="/dashboard/monitors/${mid}/delete" aria-label="Delete ${name}">Delete</a>
         </div></td>`
-            : '';
-          const flake = renderFlakeBadge(flakeByMonitor[m.id] ?? 100);
-          return `<tr>
-        <td>
-          ${nameCell}
-          <div class="murl">${escapeHtml(m.url)}</div>
-        </td>
-        <td>${statusBadge(m.lastStatus)}</td>
-        <td>${flake}</td>
-        <td>${m.routes.length} route${m.routes.length !== 1 ? 's' : ''}</td>
-        <td>${m.intervalMinutes}m</td>
-        <td>${relativeTime(m.lastRunAt, now)}</td>
-        <td>${m.enabled ? '<span class="dot on"></span>On' : '<span class="dot off"></span>Off'}</td>
+      : '';
+    return `<tr role="row">
+        ${cell(
+          'Site',
+          `${sessioned ? `<a href="/dashboard/monitors/${mid}" class="mname">${name}</a>` : `<span class="mname">${name}</span>`}<br/><span class="mono mute">${escapeHtml(m.url)}</span>`,
+        )}
+        ${cell('Result', m.enabled ? statusBadge(m.lastStatus) : `${statusBadge(m.lastStatus)} <span class="mute">paused</span>`)}
+        ${cell('Stability', flakeByMonitor[m.id] === undefined ? '<span class="mute">Not known yet</span>' : renderFlakeBadge(flakeByMonitor[m.id]))}
+        ${cell('Checks', `${count(m.routes.length, 'page')}, every ${interval(m.intervalMinutes)}`)}
+        ${cell('Last run', relativeTime(m.lastRunAt, now))}
         ${actions}
       </tr>`;
-        })
-        .join('\n')
-    : `<tr><td colspan="${colspan}" class="empty">No monitors yet.${sessioned ? ' Create one below.' : ' Create one via <code>POST /v1/monitors</code>.'}</td></tr>`;
+  });
+  const list = rows.length
+    ? table(['Site', 'Result', 'Stability', 'Checks', 'Last run', ...(sessioned ? ['<span class="sr">Actions</span>'] : [])], rows)
+    : '';
 
-  const activity = recentRuns.length
-    ? recentRuns
-        .slice(0, 10)
-        .map((r) => {
-          const urlEl =
-            sessioned && r.id
-              ? `<a href="/dashboard/runs/${encodePathSegment(r.id)}" class="aurl">${escapeHtml(r.url)}</a>`
-              : `<span class="aurl">${escapeHtml(r.url)}</span>`;
-          return `<li>
-          <span class="atime">${relativeTime(r.completedAt ?? r.createdAt, now)}</span>
-          ${urlEl}
+  const activity = recentRuns.slice(0, 10).map((r) => {
+    const url = `<span class="mono">${escapeHtml(r.url)}</span>`;
+    return `<li>
+          <span class="when">${relativeTime(r.completedAt ?? r.createdAt, now)}</span>
+          <span class="what">${sessioned && r.id ? `<a href="/dashboard/runs/${encodePathSegment(r.id)}">${url}</a>` : url}</span>
           ${runOutcomeBadge(r)}
         </li>`;
-        })
-        .join('\n')
-    : '<li class="empty">No recent runs.</li>';
+  });
 
-  const createForm = sessioned ? renderCreateForm(security?.csrfToken, problem?.values) : '';
-  const spendChip = sessioned ? renderSpendChip(spend) : '';
-  const settingsLink = sessioned ? '<a href="/dashboard/settings/masks">Masks</a>' : '';
-  const logoutForm = sessioned
-    ? `<form class="inline" method="post" action="/auth/logout">${hiddenCsrf}<button type="submit">Sign out</button></form>`
-    : '';
-  const headerExtra = sessioned
-    ? `${spendChip}${settingsLink}${logoutForm}`
-    : '';
+  const add = !sessioned
+    ? ''
+    : spend?.monitorsBlocked
+      ? `<p class="notice">${escapeHtml(spend.monitorsBlocked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>`
+      : `<details class="add section"${monitors.length === 0 || problem ? ' open' : ''}><summary>Add a monitor</summary>${renderCreateForm(security?.csrfToken, problem?.values)}</details>`;
 
-  const inner = `<header><h1>🛡 Frontguard Monitoring</h1>${headerExtra}</header>
-<div class="wrap" id="main-content" role="main">
+  return page(
+    problemTitle(problem, 'Monitors'),
+    `<main class="wrap" id="main-content">
   ${renderProblem(problem)}
-  <div class="stats">
-    <div class="stat"><div class="n">${monitors.length}</div><div class="l">Monitors</div></div>
-    <div class="stat"><div class="n">${enabled}</div><div class="l">Enabled</div></div>
-    <div class="stat"><div class="n" style="color:var(--green)">${passing}</div><div class="l">Passing</div></div>
-    <div class="stat"><div class="n" style="color:var(--red)">${failing}</div><div class="l">Failing</div></div>
-  </div>
-
-  <table>
-    <thead><tr><th>Monitor</th><th>Status</th><th>Stability</th><th>Routes</th><th>Interval</th><th>Last run</th><th>State</th>${actionsCol}</tr></thead>
-    <tbody>${monitorRows}</tbody>
-  </table>
-${createForm}
-  <h2>Recent activity</h2>
-  <ul class="activity">${activity}</ul>
-</div>`;
-
-  return page(problemTitle(problem, 'Frontguard — Monitoring'), inner);
+  <div class="head"><div><h1>${verdict}</h1><p>${lead}</p></div></div>
+  ${list}
+  ${add}
+  <section class="section"><h2>Recent runs</h2>
+  ${activity.length ? `<ul class="lines">${activity.join('\n')}</ul>` : '<p class="empty">Nothing has run yet.</p>'}</section>
+</main>`,
+    sessioned ? { current: 'monitors', spend, csrfToken: security?.csrfToken } : undefined,
+  );
 }
 
-/** Renders the "create monitor" form (incl. alert channel fields). */
+/** "15 minutes", "hour", "2 days": what comes after "every". */
+export function interval(minutes: number): string {
+  for (const [size, unit] of [[1440, 'day'], [60, 'hour']] as const) {
+    if (minutes % size === 0) return minutes === size ? unit : `${minutes / size} ${unit}s`;
+  }
+  return `${minutes} minutes`;
+}
+
+/** Where alerts go, and how large a change has to be. Used by a new monitor and an existing one. */
+function alertFields(prefix: string, value: (name: string, initial?: string) => string): string {
+  return `<div><label for="${prefix}-threshold">Alert from</label><input id="${prefix}-threshold" name="alertThreshold" type="number" min="0" max="1" step="0.01" ${value('alertThreshold', '0.05')} aria-describedby="${prefix}-threshold-hint"/><p class="hint" id="${prefix}-threshold-hint">Share of the page that differs, from 0 to 1. 0.05 is 5%.</p></div>
+        <div><label for="${prefix}-email">Alert emails</label><input id="${prefix}-email" name="email" ${value('email')} placeholder="you@example.com, team@example.com" aria-describedby="${prefix}-email-hint"/><p class="hint" id="${prefix}-email-hint">Optional. Separate addresses with commas.</p></div>
+        <div><label for="${prefix}-slack">Slack webhook</label><input id="${prefix}-slack" name="slack" type="url" ${value('slack')} placeholder="https://hooks.slack.com/…" aria-describedby="${prefix}-slack-hint"/><p class="hint" id="${prefix}-slack-hint">Optional. Slack calls it an incoming webhook.</p></div>`;
+}
+
+/** The "add a monitor" form. */
 function renderCreateForm(csrfToken?: string, values: Record<string, string> = {}): string {
   const value = (name: string, initial = '') => `value="${escapeHtml(values[name] ?? initial)}"`;
   return `
-  <h2>Create monitor</h2>
-  <div class="card">
-    <form method="post" action="/dashboard/monitors">
+    <form class="sheet" method="post" action="/dashboard/monitors">
       ${csrfInput(csrfToken)}
-      <div class="grid2">
+      <div class="fields">
         <div><label for="create-name">Name</label><input id="create-name" name="name" required maxlength="100" ${value('name')} placeholder="Marketing site"/></div>
-        <div><label for="create-url">URL</label><input id="create-url" name="url" required type="url" ${value('url')} placeholder="https://example.com"/></div>
+        <div><label for="create-url">Address</label><input id="create-url" name="url" required type="url" ${value('url')} placeholder="https://example.com"/></div>
+        <div><label for="create-routes">Pages</label><input id="create-routes" name="routes" ${value('routes')} placeholder="/, /pricing, /blog" aria-describedby="create-routes-hint"/><p class="hint" id="create-routes-hint">Separate paths with commas. Leave it empty for the home page.</p></div>
+        <div><label for="create-interval">Minutes between checks</label><input id="create-interval" name="intervalMinutes" type="number" ${value('intervalMinutes', '60')} min="15" max="10080"/></div>
+        ${alertFields('create', value)}
       </div>
-      <div class="grid2">
-        <div><label for="create-routes">Routes (comma-separated)</label><input id="create-routes" name="routes" ${value('routes')} placeholder="/, /pricing, /blog"/></div>
-        <div><label for="create-interval">Interval (minutes)</label><input id="create-interval" name="intervalMinutes" type="number" ${value('intervalMinutes', '60')} min="15" max="10080"/></div>
-      </div>
-      <div class="grid2">
-        <div><label for="create-threshold">Alert threshold (0–1)</label><input id="create-threshold" name="alertThreshold" type="number" min="0" max="1" step="0.01" ${value('alertThreshold', '0.05')}/></div>
-        <div><label for="create-slack">Slack webhook URL</label><input id="create-slack" name="slack" type="url" ${value('slack')} placeholder="https://hooks.slack.com/…"/></div>
-      </div>
-      <label for="create-email">Alert emails (comma-separated)</label>
-      <input id="create-email" name="email" ${value('email')} placeholder="alerts@example.com, oncall@example.com"/>
-      <button type="submit" class="primary">Create monitor</button>
-    </form>
-  </div>`;
+      <div class="actions"><button type="submit" class="primary">Create monitor</button></div>
+    </form>`;
 }
 
 /** Renders the login page. Signing in leads to `next`, the page the person wanted. */
 export function renderLogin(next = '/dashboard'): string {
-  const inner = `<header><h1>🛡 Frontguard Monitoring</h1></header>
-<div class="wrap" id="main-content" role="main">
-  <div class="login">
-    <h2>Sign in to your dashboard</h2>
-    <p class="murl">Authenticate with GitHub to manage your monitors.</p>
-    <a class="btn primary" href="/auth/github?redirect=${escapeHtml(encodeURIComponent(next).replace(/%2F/g, '/'))}">Sign in with GitHub</a>
-  </div>
-</div>`;
-  return page('Frontguard — Sign in', inner);
+  return page('Sign in', `<main class="wrap ask" id="main-content">
+  <h1>See what changed on your live sites</h1>
+  <p>Sign in to look at your monitors and the runs of your team.</p>
+  <a class="btn primary" href="/auth/github?redirect=${escapeHtml(encodeURIComponent(next).replace(/%2F/g, '/'))}">Sign in with GitHub</a>
+</main>`);
 }
 
 /** Badge for a run: how it ended, or what a completed run found. */
 function runOutcomeBadge(run: Run): string {
-  if (run.status !== 'completed') return runStatusBadge(run.status);
+  if (run.status !== 'completed') return statusBadge(run.status);
   const { regressions, errors } = countResults(run.results);
-  if (regressions > 0) return `<span class="badge err">${regressions} regression(s)</span>`;
+  if (regressions > 0) return `<span class="badge err">${count(regressions, 'regression')}</span>`;
   if (errors > 0) return `<span class="badge err">${errors} not compared</span>`;
-  return '<span class="badge ok">clean</span>';
-}
-
-/** Maps a monitor-run status to a badge. */
-function runStatusBadge(status: string): string {
-  switch (status) {
-    case 'passed':
-      return '<span class="badge ok">✓ passed</span>';
-    case 'completed':
-      return '<span class="badge ok">✓ completed</span>';
-    case 'regression':
-      return '<span class="badge err">✘ regression</span>';
-    case 'failed':
-      return '<span class="badge err">✘ failed</span>';
-    case 'running':
-    case 'queued':
-      return `<span class="badge idle">• ${escapeHtml(status)}</span>`;
-    default:
-      return '<span class="badge warn">⚠ error</span>';
-  }
+  return '<span class="badge ok">No regressions</span>';
 }
 
 /**
@@ -566,80 +419,87 @@ export function renderMonitorDetail(
   const nowDate = typeof now === 'number' ? new Date(now) : now;
   const id = encodePathSegment(monitor.id);
   const typed = problem?.values ?? {};
-  const slack = escapeHtml(typed.slack ?? monitor.alerts?.slack ?? '');
-  const emails = escapeHtml(typed.email ?? (monitor.alerts?.email ?? []).join(', '));
-  const threshold = escapeHtml(typed.alertThreshold ?? String(monitor.alertThreshold));
-  const score = flakeScore(runs);
-  const badge = renderFlakeBadge(score);
+  const saved: Record<string, string> = {
+    slack: monitor.alerts?.slack ?? '',
+    email: (monitor.alerts?.email ?? []).join(', '),
+    alertThreshold: String(monitor.alertThreshold),
+  };
+  const value = (name: string) => `value="${escapeHtml(typed[name] ?? saved[name] ?? '')}"`;
   const hiddenCsrf = csrfInput(security?.csrfToken);
 
   const isSnoozed =
     alertState?.snoozedUntil && new Date(alertState.snoozedUntil).getTime() > nowDate.getTime();
   const snoozeBanner = isSnoozed
-    ? `<div class="snooze-banner">⏸ Alerts snoozed until ${escapeHtml(alertState!.snoozedUntil!)}</div>`
+    ? `<div class="notice snooze-banner">Alerts snoozed until <time datetime="${escapeHtml(alertState!.snoozedUntil!)}">${dateTime(alertState!.snoozedUntil!)}</time></div>`
     : '';
 
-  const timeline = runs.length
-    ? runs
-        .map((r) => {
-          const targetRunId = r.runId ?? r.id;
-          const runLink = targetRunId
-            ? `<a href="/dashboard/runs/${encodePathSegment(targetRunId)}">View screenshots</a>`
-            : '';
-          return `<tr>
-        <td>${relativeTime(r.createdAt, nowDate)}</td>
-        <td>${runStatusBadge(r.status)}</td>
-        <td>${r.regressionsCount}</td>
-        <td>${r.attempts}</td>
-        <td>${runLink}</td>
-      </tr>`;
-        })
-        .join('\n')
-    : '<tr><td colspan="5" class="empty">No runs recorded yet.</td></tr>';
+  const timeline = runs.map(
+    (r) => `<tr role="row">
+        ${cell('When', relativeTime(r.createdAt, nowDate))}
+        ${cell('Result', statusBadge(r.status))}
+        ${cell('Regressions', String(r.regressionsCount))}
+        ${cell('Attempts', String(r.attempts))}
+        <td role="cell"><a href="/dashboard/runs/${encodePathSegment(r.runId ?? r.id)}">View screenshots</a></td>
+      </tr>`,
+  );
 
-  const inner = `<header><h1>🛡 ${escapeHtml(monitor.name)}</h1><a href="/dashboard">← Dashboard</a></header>
-<div class="wrap" id="main-content" role="main">
+  return page(
+    problemTitle(problem, monitor.name),
+    `<main class="wrap" id="main-content">
+  <a class="back" href="/dashboard">All monitors</a>
   ${renderProblem(problem)}
   ${snoozeBanner}
-  <div class="card">
-    <div class="mname">${escapeHtml(monitor.name)}</div>
-    <div class="murl">${escapeHtml(monitor.url)}</div>
-    <p>${statusBadge(monitor.lastStatus)} · ${badge} · ${monitor.routes.length} route(s) · every ${monitor.intervalMinutes}m · ${monitor.enabled ? 'Enabled' : 'Disabled'}</p>
-    <p><a class="btn" href="/dashboard/monitors/${id}/history">View 30-run history →</a></p>
+  <div class="head">
+    <div><h1>${escapeHtml(monitor.name)}</h1><p><a class="mono" href="${escapeHtml(monitor.url)}" rel="noreferrer">${escapeHtml(monitor.url)}</a></p></div>
+    ${runs.length ? `<a class="btn primary" href="/dashboard/runs/${encodePathSegment(runs[0].runId ?? runs[0].id)}">See the latest run</a>` : ''}
   </div>
+  <dl class="facts">
+    <div><dt>Result</dt><dd>${statusBadge(monitor.lastStatus)}</dd></div>
+    <div><dt>Stability</dt><dd>${runs.length ? renderFlakeBadge(flakeScore(runs)) : 'No runs yet'}</dd></div>
+    <div><dt>Pages</dt><dd class="mono">${monitor.routes.map(escapeHtml).join(', ')}</dd></div>
+    <div><dt>Checks</dt><dd>${monitor.enabled ? `Every ${interval(monitor.intervalMinutes)}` : 'Paused'}</dd></div>
+  </dl>
+  ${renderStrip(runs, nowDate)}
 
-  <h2>Alert configuration</h2>
-  <div class="card">
-    <form method="post" action="/dashboard/monitors/${id}/alerts">
+  <section class="section"><h2>Run timeline</h2>
+  ${timeline.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], timeline) : '<p class="empty">Nothing has run yet. The first run starts within 15 minutes.</p>'}
+  <p><a class="back" style="margin-top:0" href="/dashboard/monitors/${id}/history">Filter the last 30 runs</a></p></section>
+
+  <section class="section"><h2>Alerts</h2>
+    <form class="sheet" method="post" action="/dashboard/monitors/${id}/alerts">
       ${hiddenCsrf}
-      <div class="grid2">
-        <div><label for="alert-threshold">Alert threshold (0–1)</label><input id="alert-threshold" name="alertThreshold" type="number" min="0" max="1" step="0.01" value="${threshold}"/></div>
-        <div><label for="alert-slack">Slack webhook URL</label><input id="alert-slack" name="slack" type="url" value="${slack}" placeholder="https://hooks.slack.com/…"/></div>
-      </div>
-      <label for="alert-email">Alert emails (comma-separated)</label>
-      <input id="alert-email" name="email" value="${emails}" placeholder="alerts@example.com"/>
-      <button type="submit" class="primary">Save alerts</button>
+      <div class="fields">${alertFields('alert', value)}</div>
+      <div class="actions"><button type="submit">Save alerts</button></div>
     </form>
-  </div>
+  </section>
 
-  <h2>Snooze alerts</h2>
-  <div class="card">
+  <section class="section"><h2>Quiet time</h2>
+    <p>No alerts for a while, for example during a release. The checks go on.</p>
     <form method="post" action="/dashboard/monitors/${id}/snooze" class="actions">
       ${hiddenCsrf}
-      <input id="snooze-hours" name="hours" type="number" value="${escapeHtml(typed.hours ?? '24')}" min="0" max="720" aria-label="Snooze hours" style="max-width:120px"/>
-      <button type="submit">Snooze (hours)</button>
+      <label for="snooze-hours">Hours</label>
+      <input id="snooze-hours" name="hours" type="number" value="${escapeHtml(typed.hours ?? '24')}" min="0" max="720" style="width:7rem" aria-describedby="snooze-hint"/>
+      <button type="submit">Snooze alerts</button>
+      <span class="hint" id="snooze-hint">0 turns alerts back on.</span>
     </form>
-    <p class="murl">Set 0 to clear an active snooze.</p>
-  </div>
-
-  <h2>Run timeline</h2>
-  <table>
-    <thead><tr><th>When</th><th>Status</th><th>Regressions</th><th>Attempts</th><th></th></tr></thead>
-    <tbody>${timeline}</tbody>
-  </table>
-</div>`;
-  return page(problemTitle(problem, `Frontguard — ${monitor.name}`), inner);
+  </section>
+</main>`,
+    { current: 'monitors', csrfToken: security?.csrfToken },
+  );
 }
+
+/** "2 Jan 2026, 00:00 UTC". */
+function dateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return escapeHtml(iso);
+  return `${date.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC`;
+}
+
+const SHOT_TYPES = [
+  ['baseline', 'Baseline'],
+  ['current', 'Current'],
+  ['diff', 'Difference'],
+] as const;
 
 /**
  * Renders the screenshot comparison page for a run. Groups screenshots by
@@ -688,96 +548,84 @@ export function renderScreenshotComparison(
     groups.set(key, list);
   }
 
-  const groupsHtml = groups.size
-    ? [...groups.values()]
-        .map((shots) => {
-          const diffShot = shots.find((s) => s.type === 'diff');
-          const anyShot = shots[0];
-          const route = anyShot.route;
-          const viewportNum = anyShot.viewport;
-          const browser = anyShot.browser;
-          const decision = diffShot ? decisionByShot.get(diffShot.id) : undefined;
-          const matchedResult =
-            opts.run?.results?.find(
-              (r) =>
-                r.route === route &&
-                r.viewport === viewportNum &&
-                (!r.browser || !browser || r.browser === browser),
-            ) ?? opts.run?.results?.find((r) => r.route === route && r.viewport === viewportNum);
+  const groupsHtml = [...groups.values()].map((shots) => {
+    const diffShot = shots.find((s) => s.type === 'diff');
+    const { route, viewport, browser } = shots[0];
+    const decision = diffShot ? decisionByShot.get(diffShot.id) : undefined;
+    const sameSize = opts.run?.results?.filter((r) => r.route === route && r.viewport === viewport) ?? [];
+    const result = sameSize.find((r) => !r.browser || !browser || r.browser === browser) ?? sameSize[0];
+    const viewer = sessioned && diffShot ? `/dashboard/runs/${ridPath}/diffs/${encodePathSegment(diffShot.id)}` : '';
+    const name = `${escapeHtml(route)} @ ${viewport}px`;
 
-          const cols = (['baseline', 'current', 'diff'] as const)
-            .map((type) => {
-              const shot = shots.find((s) => s.type === type);
-              if (!shot) return `<div class="shot"><div class="cap">${type}</div><div class="murl">— none —</div></div>`;
-              const sidPath = encodePathSegment(shot.id);
-              const img = `<img alt="${escapeHtml(type)}" src="/dashboard/screenshots/${ridPath}/${sidPath}/raw"/>`;
-              if (type === 'diff' && sessioned) {
-                return `<div class="shot"><div class="cap">${type}</div><a href="/dashboard/runs/${ridPath}/diffs/${sidPath}">${img}</a></div>`;
-              }
-              return `<div class="shot"><div class="cap">${type}</div>${img}</div>`;
-            })
-            .join('\n');
+    const pictures = SHOT_TYPES.map(([type, label]) => {
+      const shot = shots.find((s) => s.type === type);
+      if (!shot) return `<figure><figcaption>${label}</figcaption><div class="none">None</div></figure>`;
+      const img = `<img alt="${label} of ${name}" loading="lazy" src="/dashboard/screenshots/${ridPath}/${encodePathSegment(shot.id)}/raw"/>`;
+      return `<figure><figcaption>${label}</figcaption>${type === 'diff' && viewer ? `<a href="${viewer}">${img}</a>` : `<div class="pic">${img}</div>`}</figure>`;
+    });
 
-          const checkbox =
-            sessioned && diffShot
-              ? `<input type="checkbox" class="diff-select" name="diff_ids" value="${escapeHtml(diffShot.id)}" form="bulk-approve-form" aria-label="Select for bulk approve"/>`
-              : '';
-          const decisionLabel = decision
-            ? `<span class="group-decision ${escapeHtml(decision.decision)}">${escapeHtml(decision.decision)}</span>`
-            : '';
-          const resultMeta = matchedResult
-            ? `<span class="murl">${matchedResult.diffPercentage.toFixed(2)}%</span> <span class="badge ${isRegression(matchedResult) || isResultError(matchedResult) ? 'err' : 'ok'}">${escapeHtml(matchedResult.classification ?? matchedResult.status)}</span>`
-            : '';
-          const viewerLink =
-            sessioned && diffShot
-              ? `<a class="btn" href="/dashboard/runs/${ridPath}/diffs/${encodePathSegment(diffShot.id)}">Open diff viewer</a>`
-              : '';
-
-          return `<div class="group">
+    return `<section class="group">
         <div class="group-head">
-          ${checkbox}
-          <h2>${escapeHtml(route)} @ ${viewportNum}px${browser ? ' · ' + escapeHtml(browser) : ''}</h2>
-          ${resultMeta}
-          ${decisionLabel}
-          <span class="spacer" style="flex:1"></span>
-          ${viewerLink}
+          ${viewer ? `<label class="pick"><input type="checkbox" class="diff-select" name="diff_ids" value="${escapeHtml(diffShot!.id)}" form="bulk-approve-form" aria-label="Select ${name}"/></label>` : ''}
+          <h2>${name}</h2>
+          ${browser ? `<span class="mute">${escapeHtml(browser)}</span>` : ''}
+          ${result ? `<span class="badge ${isRegression(result) || isResultError(result) ? 'err' : 'ok'}">${escapeHtml(result.classification ?? result.status)}</span> <span class="nums">${result.diffPercentage.toFixed(2)}%</span>` : ''}
+          ${decision ? `<span class="group-decision ${escapeHtml(decision.decision)}">${escapeHtml(decision.decision)}</span>` : ''}
+          ${viewer ? `<a class="btn" href="${viewer}">Look closer</a>` : ''}
         </div>
-        <div class="shots">${cols}</div>
-      </div>`;
-        })
-        .join('\n')
-    : '<p class="empty">No screenshots captured for this run.</p>';
+        <div class="film shots">${pictures.join('')}</div>
+      </section>`;
+  });
 
   const diffShots = screenshots.filter((s) => s.type === 'diff');
-  const bulkBar =
-    sessioned && diffShots.length
-      ? `<form id="bulk-approve-form" class="bulk-bar" method="post" action="/dashboard/runs/${ridPath}/approve">
+  const open = diffShots.filter((s) => !decisionByShot.has(s.id)).length;
+  const approved = !!opts.run?.baselinesApproved;
+  const firstRun = screenshots.length > 0 && diffShots.length === 0 && !approved && opts.run?.status === 'completed';
+  const dock = !sessioned
+    ? ''
+    : diffShots.length
+      ? `<form id="bulk-approve-form" class="film dock" method="post" action="/dashboard/runs/${ridPath}/approve">
     ${csrfInput(opts.csrfToken)}
-    <span class="count" id="bulk-count">0 selected</span>
-    <span class="label">Select diffs above and click Accept to promote those baselines.</span>
+    <span class="dock-q">Meant to look like this?</span>
+    <span id="bulk-count" role="status">0 selected</span>
     <div class="actions">
-      <button type="button" id="select-all" class="btn">Select all</button>
-      <button type="submit" class="primary">Accept selected baselines</button>
+      <button type="button" id="select-all">Select all</button>
+      <button type="submit" class="primary">Accept selected</button>
     </div>
   </form>`
-      : '';
+      : firstRun
+        ? `<form class="film dock" method="post" action="/dashboard/runs/${ridPath}/approve">
+    ${csrfInput(opts.csrfToken)}<input type="hidden" name="whole_run" value="1"/>
+    <span class="dock-q">Does everything look right?</span>
+    <span>Later runs are compared with these screenshots.</span>
+    <div class="actions"><button type="submit" class="primary">Save as baselines</button></div>
+  </form>`
+        : '';
 
-  const attachmentsLink =
-    sessioned && opts.attachments?.length
-      ? `<p><a class="btn" href="/dashboard/runs/${ridPath}/attachments">View ${opts.attachments.length} attachment${opts.attachments.length === 1 ? '' : 's'} →</a></p>`
-      : '';
-
-  const reportLink =
-    sessioned && opts.run?.reportHtml
-      ? `<p><a class="btn" href="/dashboard/runs/${ridPath}/report">Open the full report →</a></p>`
-      : '';
-
-  const runSummary = opts.run
-    ? `<div class="run-summary">
-    <span><strong>Target:</strong> <code>${escapeHtml(opts.run.url)}</code></span>
-    ${runStatusBadge(opts.run.status)}
-    <span class="murl">Created ${escapeHtml(opts.run.createdAt)}</span>
-  </div>`
+  const verdict = !screenshots.length
+    ? 'No screenshots'
+    : approved
+      ? 'Accepted as the new baselines'
+      : diffShots.length
+        ? open > 0
+          ? `${count(open, 'change')} to look at`
+          : 'Every change has an answer'
+        : opts.run
+          ? 'Nothing to compare with yet'
+          : count(groups.size, 'page');
+  const links = [
+    ...(sessioned && opts.run?.reportHtml ? [`<a class="btn" href="/dashboard/runs/${ridPath}/report">Open the full report</a>`] : []),
+    ...(sessioned && opts.attachments?.length
+      ? [`<a class="btn" href="/dashboard/runs/${ridPath}/attachments">${count(opts.attachments.length, 'attachment')}</a>`]
+      : []),
+  ];
+  const facts = opts.run
+    ? `<dl class="facts">
+    <div><dt>Site</dt><dd class="mono">${escapeHtml(opts.run.url)}</dd></div>
+    <div><dt>Run</dt><dd>${statusBadge(opts.run.status)}</dd></div>
+    <div><dt>Started</dt><dd><time datetime="${escapeHtml(opts.run.createdAt)}">${dateTime(opts.run.createdAt)}</time></dd></div>
+    <div><dt>Name</dt><dd class="mono">${rid}</dd></div>
+  </dl>`
     : '';
 
   const bulkScript = sessioned
@@ -801,25 +649,27 @@ export function renderScreenshotComparison(
   var bulkForm = document.getElementById('bulk-approve-form');
   if (bulkForm) bulkForm.addEventListener('submit', function(e){
     var n = document.querySelectorAll('.diff-select:checked').length;
-    if (n === 0) { e.preventDefault(); alert('Select at least one diff to accept.'); return; }
-    if (!confirm('Accept ' + n + ' baseline' + (n === 1 ? '' : 's') + '?')) { e.preventDefault(); }
+    if (n > 0) return;
+    e.preventDefault();
+    document.getElementById('bulk-count').textContent = 'Select a change first';
   });
 })();
 </script>`
     : '';
 
-  const inner = `<header><h1>🛡 Screenshot comparison</h1><a href="/dashboard">← Dashboard</a></header>
-<div class="wrap" id="main-content" role="main">
+  return page(
+    problemTitle(opts.problem, 'Screenshots of a run'),
+    `<main class="wrap" id="main-content">
+  <a class="back" href="/dashboard">All monitors</a>
   ${renderProblem(opts.problem)}
-  <p class="murl">Run <code>${rid}</code></p>
-  ${runSummary}
-  ${reportLink}
-  ${attachmentsLink}
-  ${bulkBar}
-  ${groupsHtml}
+  <div class="head"><div><h1>${verdict}</h1></div>${links.length ? `<div class="actions" style="flex:none">${links.join('')}</div>` : ''}</div>
+  ${facts || `<p class="mute">Run <code>${rid}</code></p>`}
+  ${groupsHtml.length ? groupsHtml.join('\n') : '<p class="empty">No screenshots were taken in this run.</p>'}
+  ${dock}
   ${bulkScript}
-</div>`;
-  return page(problemTitle(opts.problem, 'Frontguard — Screenshots'), inner);
+</main>`,
+    sessioned ? { csrfToken: opts.csrfToken } : undefined,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -862,74 +712,48 @@ export function renderMonitorHistory(
     return sort === 'newest' ? -t : t;
   });
 
-  const score = flakeScore(runs);
-  const badge = renderFlakeBadge(score);
-
   function chipLink(group: 'status' | 'attempts', value: string, label: string): string {
     const active = (group === 'status' ? status : attempts) === value;
     const params = new URLSearchParams();
     params.set('status', group === 'status' ? value : status);
     params.set('attempts', group === 'attempts' ? value : attempts);
     params.set('sort', sort);
-    return `<a class="chip${active ? ' active' : ''}" href="?${params.toString()}">${escapeHtml(label)}</a>`;
+    return `<a${active ? ' aria-current="true"' : ''} href="?${escapeHtml(params.toString())}">${escapeHtml(label)}</a>`;
   }
-  function sortLink(value: 'newest' | 'oldest', label: string): string {
-    const params = new URLSearchParams();
-    params.set('status', status);
-    params.set('attempts', attempts);
-    params.set('sort', value);
-    const active = sort === value;
-    return `<a class="${active ? 'sorted' : ''}" href="?${params.toString()}">${escapeHtml(label)}</a>`;
-  }
+  const otherOrder = new URLSearchParams({ status, attempts, sort: sort === 'newest' ? 'oldest' : 'newest' });
 
-  const rowsHtml = filtered.length
-    ? filtered
-        .map((r) => {
-          const targetRunId = r.runId ?? r.id;
-          const link = `<a href="/dashboard/runs/${encodePathSegment(targetRunId)}">View →</a>`;
-          return `<tr>
-        <td>${relativeTime(r.createdAt, now)}</td>
-        <td>${runStatusBadge(r.status)}</td>
-        <td>${r.regressionsCount}</td>
-        <td>${r.attempts}${r.attempts > 1 ? ' <span class="badge warn" style="font-size:10px">retried</span>' : ''}</td>
-        <td>${link}</td>
-      </tr>`;
-        })
-        .join('\n')
-    : '<tr><td colspan="5" class="empty">No runs match the current filters.</td></tr>';
+  const rows = filtered.map(
+    (r) => `<tr role="row">
+        ${cell('When', relativeTime(r.createdAt, now))}
+        ${cell('Result', statusBadge(r.status))}
+        ${cell('Regressions', String(r.regressionsCount))}
+        ${cell('Attempts', `${r.attempts}${r.attempts > 1 ? ' <span class="mute">retried</span>' : ''}`)}
+        <td role="cell"><a href="/dashboard/runs/${encodePathSegment(r.runId ?? r.id)}">View screenshots</a></td>
+      </tr>`,
+  );
 
-  const inner = `<header><h1>🛡 ${escapeHtml(monitor.name)} — history</h1><a href="/dashboard/monitors/${id}">← Monitor</a></header>
-<div class="wrap" id="main-content" role="main">
-  <div class="card">
-    <div class="mname">${escapeHtml(monitor.name)}</div>
-    <div class="murl">${escapeHtml(monitor.url)}</div>
-    <p>Stability across last ${runs.length} run${runs.length === 1 ? '' : 's'}: ${badge}</p>
-  </div>
-
+  return page(
+    `${monitor.name} history`,
+    `<main class="wrap" id="main-content">
+  <a class="back" href="/dashboard/monitors/${id}">${escapeHtml(monitor.name)}</a>
+  <div class="head"><div><h1>Run history</h1><p>Stability across last ${count(runs.length, 'run')}: ${renderFlakeBadge(flakeScore(runs))}</p><p class="mute">It drops when a run fails, and a little when a page needed a second try.</p></div></div>
+  ${renderStrip(filtered, now)}
   <div class="filters">
-    <span class="label" style="color:var(--muted);align-self:center;margin-right:4px">Status:</span>
+    <div role="group" aria-label="Result"><span>Result</span>
     ${chipLink('status', 'all', 'All')}
     ${chipLink('status', 'passed', 'Passed')}
     ${chipLink('status', 'regression', 'Regression')}
-    ${chipLink('status', 'error', 'Error')}
-    <span class="label" style="color:var(--muted);align-self:center;margin:0 4px 0 12px">Attempts:</span>
+    ${chipLink('status', 'error', 'Error')}</div>
+    <div role="group" aria-label="Attempts"><span>Attempts</span>
     ${chipLink('attempts', 'all', 'All')}
     ${chipLink('attempts', 'first-try', 'First try')}
-    ${chipLink('attempts', 'retried', 'Retried')}
+    ${chipLink('attempts', 'retried', 'Retried')}</div>
+    <div><a href="?${escapeHtml(otherOrder.toString())}">Show ${sort === 'newest' ? 'oldest' : 'newest'} first</a></div>
   </div>
-
-  <table>
-    <thead><tr>
-      <th>${sortLink('newest', 'When ↓')} / ${sortLink('oldest', '↑')}</th>
-      <th>Status</th>
-      <th>Regressions</th>
-      <th>Attempts</th>
-      <th></th>
-    </tr></thead>
-    <tbody>${rowsHtml}</tbody>
-  </table>
-</div>`;
-  return page(`Frontguard — ${monitor.name} history`, inner);
+  ${rows.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], rows) : `<p class="empty">${runs.length ? 'No runs match these filters.' : 'Nothing has run yet.'}</p>`}
+</main>`,
+    { current: 'monitors' },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -977,44 +801,37 @@ export function renderDiffViewer(data: DiffViewerData): string {
   const diffUrl = `/dashboard/screenshots/${ridPath}/${didPath}/raw`;
 
   const prevLink = data.prev
-    ? `<a href="/dashboard/runs/${ridPath}/diffs/${encodePathSegment(data.prev.id)}" title="Previous (←)">← Prev</a>`
-    : '<span class="disabled" title="No previous diff">← Prev</span>';
+    ? `<a href="/dashboard/runs/${ridPath}/diffs/${encodePathSegment(data.prev.id)}" class="btn">Previous</a>`
+    : '<span class="disabled" title="No previous diff">Previous</span>';
   const nextLink = data.next
-    ? `<a href="/dashboard/runs/${ridPath}/diffs/${encodePathSegment(data.next.id)}" title="Next (→)">Next →</a>`
-    : '<span class="disabled" title="No next diff">Next →</span>';
+    ? `<a href="/dashboard/runs/${ridPath}/diffs/${encodePathSegment(data.next.id)}" class="btn">Next</a>`
+    : '<span class="disabled" title="No next diff">Next</span>';
 
   const masksJson = safeJsonForScript(
     data.masks.map((m) => ({ id: m.id, x: m.x, y: m.y, width: m.width, height: m.height, label: m.label ?? '' })),
   );
 
-  const inner = `<header><h1>🛡 Diff viewer</h1><a href="/dashboard/runs/${ridPath}">← Run</a></header>
-<div class="wrap" id="main-content" role="main">
-  <div class="viewer-toolbar">
-    <strong>${route}</strong>
-    <span class="murl">@ ${viewport}px · ${browser}</span>
-    <span class="spacer"></span>
-    <div class="nav-arrows">${prevLink}${nextLink}</div>
-    <span class="spacer" style="flex:0 0 16px"></span>
-    <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0">
-      <input type="radio" name="mode" value="overlay" checked style="width:auto;margin:0"/> Overlay
-    </label>
-    <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0">
-      <input type="radio" name="mode" value="heatmap" style="width:auto;margin:0"/> Heatmap
-    </label>
-    <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0">
-      <input type="radio" name="mode" value="swipe" style="width:auto;margin:0"/> Swipe
-    </label>
-    <input type="range" id="stage-slider" min="0" max="100" value="50" aria-label="Comparison slider" style="width:110px;accent-color:var(--accent)"/>
-    <span class="spacer" style="flex:0 0 16px"></span>
-    <button type="button" id="approve" title="Accept this baseline (A)">Accept <kbd>A</kbd></button>
-    <button type="button" id="reject" class="danger" title="Reject this diff (R)">Reject <kbd>R</kbd></button>
-    <button type="button" id="paint" title="Ignore a region (I)" aria-expanded="false" aria-controls="region-form">Ignore region <kbd>I</kbd></button>
+  const picture = (label: string, url: string) =>
+    `<figure><figcaption>${label}</figcaption>${url ? `<div class="pic"><img alt="${label}" src="${url}"/></div>` : '<div class="none">None</div>'}</figure>`;
+  const main = `<main class="wrap viewer" id="main-content">
+  <div class="viewer-head">
+    <a class="back" href="/dashboard/runs/${ridPath}">Back to the run</a>
+    <div class="viewer-title"><h1>${route}</h1><span class="mute">${viewport}px, ${browser}</span>
+    <nav class="nav-arrows" aria-label="Changes in this run">${prevLink}${nextLink}</nav></div>
   </div>
-  <p id="viewer-status" role="status"></p>
+  <div class="viewer-toolbar">
+    <fieldset class="seg" aria-label="How to compare">
+      <label><input type="radio" name="mode" value="overlay" checked/>Overlay</label>
+      <label><input type="radio" name="mode" value="heatmap"/>Heatmap</label>
+      ${data.baseline ? '<label><input type="radio" name="mode" value="swipe"/>Swipe</label>' : ''}
+    </fieldset>
+    <label class="slide"><span id="slider-name">Strength</span><input type="range" id="stage-slider" min="0" max="100" value="50"/></label>
+    <button type="button" id="paint" aria-expanded="false" aria-controls="region-form">Ignore a region <kbd>I</kbd></button>
+  </div>
 
-  <form id="region-form" class="card" hidden>
-    <p id="region-help">Draw a rectangle on the image below, or enter it here in pixels of the screenshot. Future comparisons of ${route} at ${viewport}px skip it.</p>
-    <div class="grid2">
+  <form id="region-form" class="sheet" hidden>
+    <p id="region-help">Draw a rectangle on the picture, or enter it here in pixels of the screenshot. Later comparisons of ${route} at ${viewport}px skip it.</p>
+    <div class="fields narrow section" style="margin-top:var(--s4)">
       <div><label for="region-x">Left</label><input id="region-x" name="x" type="number" min="0" step="1" required aria-describedby="region-help"/></div>
       <div><label for="region-y">Top</label><input id="region-y" name="y" type="number" min="0" step="1" required/></div>
       <div><label for="region-width">Width</label><input id="region-width" name="width" type="number" min="1" step="1" required/></div>
@@ -1026,34 +843,26 @@ export function renderDiffViewer(data: DiffViewerData): string {
     </div>
   </form>
 
-  <div class="viewer-grid">
-    <div class="viewer-cell">
-      <div class="cap">Baseline</div>
-      ${data.baseline ? `<img alt="baseline" src="${baselineUrl}"/>` : '<div class="ph">No baseline</div>'}
-    </div>
-    <div class="viewer-cell">
-      <div class="cap">Current</div>
-      ${data.current ? `<img alt="current" src="${currentUrl}"/>` : '<div class="ph">No current</div>'}
-    </div>
-    <div class="viewer-cell">
-      <div class="cap">Diff</div>
-      <img alt="diff" src="${diffUrl}"/>
-    </div>
-  </div>
-
   <div class="viewer-stage" id="stage">
     <div class="stage-inner" id="stage-inner">
-      ${data.baseline ? `<img id="swipe-base-img" class="layer" style="display:none" alt="baseline" src="${baselineUrl}"/>` : ''}
-      ${data.current ? `<img id="base-img" alt="current" src="${currentUrl}"/>` : `<img id="base-img" alt="diff" src="${diffUrl}"/>`}
-      <img id="diff-overlay" class="layer diff-overlay" alt="diff overlay" src="${diffUrl}"/>
-      <div id="mask-layer" class="layer" style="pointer-events:none"></div>
+      ${data.baseline ? `<img id="swipe-base-img" class="layer" hidden alt="Baseline" src="${baselineUrl}"/>` : ''}
+      ${data.current ? `<img id="base-img" alt="Current" src="${currentUrl}"/>` : `<img id="base-img" alt="Difference" src="${diffUrl}"/>`}
+      <img id="diff-overlay" class="layer diff-overlay" alt="" src="${diffUrl}"/>
+      <div id="mask-layer" class="layer"></div>
     </div>
   </div>
 
-  <p class="murl" style="margin-top:12px">
-    Shortcuts: <kbd>A</kbd> accept · <kbd>R</kbd> reject · <kbd>I</kbd> ignore a region · <kbd>←</kbd>/<kbd>→</kbd> prev/next.
-  </p>
-</div>
+  <div class="film shots">${picture('Baseline', baselineUrl)}${picture('Current', currentUrl)}${picture('Difference', diffUrl)}</div>
+
+  <div class="film dock">
+    <span class="dock-q">Meant to look like this?</span>
+    <span id="viewer-status" role="status"></span>
+    <div class="actions">
+      <button type="button" id="reject">No, it’s a bug <kbd>R</kbd></button>
+      <button type="button" id="approve" class="primary">Yes, accept it <kbd>A</kbd></button>
+    </div>
+  </div>
+</main>
 
 ${scriptOpen(data.cspNonce)}
 (function(){
@@ -1118,16 +927,17 @@ ${scriptOpen(data.cspNonce)}
   // Mode toggle: overlay vs heatmap vs swipe + slider control.
   function applyMode(){
     var val = slider ? Number(slider.value) : 50;
+    document.getElementById('slider-name').textContent = currentMode === 'swipe' ? 'Position' : 'Strength';
     if (!overlay) return;
     overlay.classList.remove('diff-overlay', 'heatmap');
     overlay.classList.add('layer');
     if (currentMode === 'swipe') {
       overlay.style.display = 'none';
-      if (swipeBase) swipeBase.style.display = 'block';
+      if (swipeBase) swipeBase.hidden = false;
       if (baseImg) baseImg.style.cssText = 'clip-path: inset(0 0 0 ' + val + '%)';
     } else {
       overlay.style.display = 'block';
-      if (swipeBase) swipeBase.style.display = 'none';
+      if (swipeBase) swipeBase.hidden = true;
       if (baseImg) baseImg.style.cssText = '';
       overlay.classList.add(currentMode === 'heatmap' ? 'heatmap' : 'diff-overlay');
       overlay.style.opacity = String(val / 100);
@@ -1273,72 +1083,51 @@ ${scriptOpen(data.cspNonce)}
     else if (e.key === 'Escape' && painting) setPaintMode(false);
   });
 
+  applyMode();
   syncSize();
   renderMasks();
 })();
 </script>`;
 
-  return page(`Frontguard — Diff ${data.diff.route} @ ${data.diff.viewport}`, inner);
+  return page(`${data.diff.route} at ${data.diff.viewport}px`, main, { csrfToken: data.csrfToken });
 }
 
 // ---------------------------------------------------------------------------
 // Masks settings page (Task 15.5)
 // ---------------------------------------------------------------------------
 
-/** Renders the saved-masks settings page. */
-export function renderMasksSettings(masks: IgnoreMask[], now = new Date()): string {
-  const rows = masks.length
-    ? masks
-        .map((m) => {
-          return `<div class="mask-thumb">
-        <div class="swatch" style="width:${Math.min(80, m.width / 6)}px;height:${Math.min(40, m.height / 6)}px"></div>
-        <div class="meta">
-          <div><strong>${m.width}×${m.height}px</strong> at (${m.x}, ${m.y})${m.label ? ' — ' + escapeHtml(m.label) : ''}</div>
-          <div class="where">${escapeHtml(m.route)} @ ${m.viewport}px · added ${relativeTime(m.createdAt, now)}</div>
-        </div>
-        <a class="btn danger" href="/dashboard/settings/masks/${encodePathSegment(m.id)}/delete" aria-label="Delete the region on ${escapeHtml(m.route)} at ${m.x}, ${m.y}">Delete</a>
-      </div>`;
-        })
-        .join('\n')
-    : '<p class="empty">No saved masks. Add one in the diff viewer with the “Ignore region” button.</p>';
-
-  const inner = `<header><h1>🛡 Ignore regions</h1><a href="/dashboard">← Dashboard</a></header>
-<div class="wrap" id="main-content" role="main">
-  <p class="murl">Masks tell visual diffs to skip a rectangle on a given route + viewport (e.g. live timestamps, ads). Added in the diff viewer.</p>
-  <div class="card" style="padding:0">
-    ${rows}
-  </div>
-</div>`;
-  return page('Frontguard — Masks', inner);
+/** The regions that comparisons skip. */
+export function renderMasksSettings(masks: IgnoreMask[], now = new Date(), security?: RenderSecurityOptions): string {
+  const rows = masks.map((m) => {
+    // Where the region is, on a page drawn as wide as the swatch.
+    const pct = (n: number, of: number) => `${Math.min(100, (n / of) * 100).toFixed(1)}%`;
+    const height = Math.max((m.viewport * 2) / 3, m.y + m.height);
+    const where = `left:${pct(m.x, m.viewport)};top:${pct(m.y, height)};width:${pct(m.width, m.viewport)};height:${pct(m.height, height)};min-width:4px;min-height:4px`;
+    return `<li>
+        <span class="swatch" aria-hidden="true"><i style="${where}"></i></span>
+        <span class="what"><strong class="mono">${escapeHtml(m.route)}</strong>${m.label ? ` ${escapeHtml(m.label)}` : ''}<br/><span class="mute nums">${m.width}×${m.height}px, ${m.x} from the left and ${m.y} from the top, on ${m.viewport}px screens. Added ${relativeTime(m.createdAt, now)}.</span></span>
+        <a class="btn" href="/dashboard/settings/masks/${encodePathSegment(m.id)}/delete" aria-label="Delete the region on ${escapeHtml(m.route)} at ${m.x}, ${m.y}">Delete</a>
+      </li>`;
+  });
+  return page('Ignored regions', `<main class="wrap" id="main-content">
+  <div class="head"><div><h1>Ignored regions</h1><p>Comparisons skip these parts of a page, such as a clock or an ad. To add one, open a change and choose “Ignore a region”.</p></div></div>
+  ${rows.length ? `<ul class="lines">${rows.join('\n')}</ul>` : '<p class="empty">No ignored regions yet.</p>'}
+</main>`, { current: 'regions', csrfToken: security?.csrfToken });
 }
 
-// ---------------------------------------------------------------------------
-// Attachments list page (Task 15.6)
-// ---------------------------------------------------------------------------
-
-/** Renders a downloadable list of run attachments. */
-export function renderRunAttachments(runId: string, attachments: RunAttachment[]): string {
-  const rid = escapeHtml(runId);
+/** The files that a run kept. */
+export function renderRunAttachments(runId: string, attachments: RunAttachment[], security?: RenderSecurityOptions): string {
   const ridPath = encodePathSegment(runId);
-  const items = attachments.length
-    ? attachments
-        .map((a) => {
-          const sz = a.sizeBytes ? formatBytes(a.sizeBytes) : '';
-          return `<li>
-        <span class="kind">${escapeHtml(attachmentLabel(a.kind))}</span>
-        <a href="/dashboard/runs/${ridPath}/attachments/${encodePathSegment(a.id)}/download">${escapeHtml(a.name)}</a>
-        <span class="size">${sz}</span>
-      </li>`;
-        })
-        .join('\n')
-    : '<li class="empty" style="justify-content:center">No attachments for this run.</li>';
-
-  const inner = `<header><h1>🛡 Attachments</h1><a href="/dashboard/runs/${ridPath}">← Run</a></header>
-<div class="wrap" id="main-content" role="main">
-  <p class="murl">Run <code>${rid}</code> · traces, DOM snapshots, console logs, and any other artifacts captured during the run.</p>
-  <ul class="attachments">${items}</ul>
-</div>`;
-  return page('Frontguard — Run attachments', inner);
+  const items = attachments.map(
+    (a) => `<li>
+        <span class="what"><a class="mono" href="/dashboard/runs/${ridPath}/attachments/${encodePathSegment(a.id)}/download">${escapeHtml(a.name)}</a><br/><span class="mute">${escapeHtml(attachmentLabel(a.kind))}${a.sizeBytes ? `, ${formatBytes(a.sizeBytes)}` : ''}</span></span>
+      </li>`,
+  );
+  return page('Attachments', `<main class="wrap" id="main-content">
+  <a class="back" href="/dashboard/runs/${ridPath}">Back to the run</a>
+  <div class="head"><div><h1>Attachments</h1><p>Traces, page snapshots and logs that were kept during run <code>${escapeHtml(runId)}</code>.</p></div></div>
+  ${items.length ? `<ul class="lines">${items.join('\n')}</ul>` : '<p class="empty">No attachments for this run.</p>'}
+</main>`, { csrfToken: security?.csrfToken });
 }
 
 /** Human-readable byte size. */

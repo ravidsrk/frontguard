@@ -119,8 +119,8 @@ describe('deleting', () => {
     expect(doc.querySelector('form[action$="/delete"]')).toBeNull();
     const path = doc.querySelector('a[href$="/delete"]')!.getAttribute('href')!;
     const question = await visit(path);
-    expect(question.doc.querySelector('h2')?.textContent).toBe('Delete Shop?');
-    expect(question.doc.querySelector('a[href="/dashboard"]')?.textContent).toBe('Cancel');
+    expect(question.doc.querySelector('h1')?.textContent).toBe('Delete Shop?');
+    expect(question.doc.querySelector('main a[href="/dashboard"]')?.textContent).toBe('Cancel');
     expect(await store.getMonitor('m1')).not.toBeNull();
     expect((await visit(question.doc.querySelector('form')!.getAttribute('action')!, {})).status).toBe(302);
     expect(await store.getMonitor('m1')).toBeNull();
@@ -130,9 +130,9 @@ describe('deleting', () => {
     const store = getMemoryStore();
     await store.createMask({ id: 'k1', userId: 'ann', route: '/', viewport: 1440, x: 1, y: 2, width: 30, height: 40, createdAt: at });
     const { doc } = await visit('/dashboard/settings/masks');
-    expect(doc.querySelector('form')).toBeNull();
+    expect(doc.querySelector('main form')).toBeNull();
     const question = await visit(doc.querySelector('a[href$="/delete"]')!.getAttribute('href')!);
-    expect(question.doc.querySelector('h2')?.textContent).toContain('Delete');
+    expect(question.doc.querySelector('h1')?.textContent).toContain('Delete');
     await visit(question.doc.querySelector('form')!.getAttribute('action')!, {});
     expect(await store.listMasks('ann')).toEqual([]);
   });
@@ -196,7 +196,7 @@ describe('invitations', () => {
     const store = await invite('ann@example.com');
     expect((await visit('/dashboard?invite=tok')).res.headers.get('location')).toBe('/dashboard/invite/tok');
     const { doc } = await visit('/dashboard/invite/tok');
-    expect(doc.querySelector('h2')?.textContent).toBe('Join Acme <b>?');
+    expect(doc.querySelector('h1')?.textContent).toBe('Join Acme <b>?');
     expect(await store.getMember('t', 'ann')).toBeNull();
     const joined = await visit(doc.querySelector('form')!.getAttribute('action')!, {});
     expect(joined.doc.body.textContent).toContain('You joined Acme');

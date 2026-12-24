@@ -183,8 +183,8 @@ describe('renderMonitorDetail snooze banner & landmarks', () => {
       monitorId: 'm1',
       snoozedUntil: '2026-01-02T00:00:00Z',
     });
-    expect(html).toContain('<div class="snooze-banner">⏸ Alerts snoozed until 2026-01-02T00:00:00Z</div>');
-    expect(html).toContain('aria-label="Snooze hours"');
+    expect(html).toContain('Alerts snoozed until <time datetime="2026-01-02T00:00:00Z">2 Jan 2026, 00:00 UTC</time>');
+    expect(html).toContain('<label for="snooze-hours">Hours</label>');
     expect(html).toContain('Skip to main content');
     expect(html).toContain('id="main-content"');
   });
@@ -194,14 +194,13 @@ describe('renderMonitorDetail snooze banner & landmarks', () => {
       monitorId: 'm1',
       snoozedUntil: '2026-01-01T10:00:00Z',
     });
-    expect(html).not.toContain('⏸ Alerts snoozed until');
+    expect(html).not.toContain('Alerts snoozed until');
   });
 
   it('links recent activity items to run comparison when sessioned', () => {
     const run = makeRun('run-abc');
     const html = renderDashboard([], [run], now, true);
     expect(html).toContain('/dashboard/runs/run-abc');
-    expect(html).toContain('--bg:#0d0c0b');
   });
 });
 
@@ -219,11 +218,11 @@ describe('renderScreenshotComparison sessioned', () => {
   it('renders bulk-select form + per-group checkboxes', () => {
     const html = renderScreenshotComparison('r1', shots, { sessioned: true });
     expect(html).toContain('id="bulk-approve-form"');
-    expect(html).toContain('Accept selected baselines');
+    expect(html).toContain('Accept selected');
     expect(html).toContain('name="diff_ids"');
     expect(html).toContain('value="d1"');
     expect(html).toContain('value="d2"');
-    expect(html).toContain('Open diff viewer');
+    expect(html).toContain('Look closer');
   });
 
   it('omits interactive controls when not sessioned', () => {
@@ -279,7 +278,7 @@ describe('renderScreenshotComparison sessioned', () => {
 // ---------------------------------------------------------------------------
 describe('renderMasksSettings', () => {
   it('shows empty state when no masks saved', () => {
-    expect(renderMasksSettings([])).toContain('No saved masks');
+    expect(renderMasksSettings([])).toContain('No ignored regions yet');
   });
   it('renders each mask with its rect + delete form', () => {
     const m: IgnoreMask = {
@@ -401,7 +400,7 @@ describe('GET /dashboard/runs/:runId/diffs/:diffId', () => {
     const res = await app.request('/dashboard/runs/r1/diffs/d1', { headers: await sessionHeader('u1') });
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain('Diff viewer');
+    expect(html).toContain('Meant to look like this?');
     expect(html).toContain('/dashboard/screenshots/r1/b1/raw');
     expect(html).toContain('/dashboard/screenshots/r1/c1/raw');
   });

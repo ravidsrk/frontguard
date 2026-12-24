@@ -45,6 +45,6 @@ describe('renderFlakeBadge', () => {
     expect(renderFlakeBadge(100)).toContain('100');
     expect(renderFlakeBadge(85)).toContain('flake-yellow');
     expect(renderFlakeBadge(50)).toContain('flake-red');
-    expect(renderFlakeBadge(50)).toContain('title="Stability score: 50/100"');
+    expect(renderFlakeBadge(50)).toContain('50 of 100');
   });
 });

@@ -23,13 +23,13 @@ Status is **Open**, **Fixed** or **Blocked** (with the step needed).
 | V-11 | report rail | Shortcuts hidden in a closed details in the footer; no `?` key, no undo, no count of decided shots | report.js | medium | Fixed |
 | V-12 | report .areas-layer b | Label contrast below 4.5:1 | axe on /sample-report | medium | Fixed |
 | V-13 | report .notice (sample banner) | Content outside a landmark | axe on /sample-report | low | Fixed |
-| V-14 | cloud-api/src/dashboard/render.ts | Shield emoji as logo, emoji and arrows as icons, inline styles, all-caps labels, different fonts from the site | dashboard source | medium | Open |
-| V-15 | cloud-api/src/report-html.ts | A third visual style: blue-black, uppercase labels, emoji | report-html source | medium | Open |
-| V-16 | cloud-api/src/dashboard/render.ts renderDiffViewer | Ignore regions can be painted only with a mouse: no touch, no keyboard | mousedown/mousemove handlers | medium | Open |
-| V-17 | cloud-api/src/dashboard/render.ts | Delete monitor and delete mask act at once, without a question | form posts to /delete | medium | Open |
-| V-18 | cloud-api/src/routes/dashboard.ts | Form errors are shown to people as raw JSON | c.json in form handlers | high | Open |
-| V-19 | cloud-api/src/dashboard/render.ts | The create form is offered on plans that cannot create monitors; sending it answers 402 JSON | plan gate in POST /monitors | medium | Open |
-| V-20 | web, report, dashboard | Tokens are copied by hand in three places and have drifted (muted text #a89f94, #8c847a) | three :root blocks | medium | Open |
+| V-14 | cloud-api/src/dashboard/render.ts | Shield emoji as logo, emoji and arrows as icons, inline styles, all-caps labels, different fonts from the site | dashboard source | medium | Fixed |
+| V-15 | cloud-api/src/report-html.ts | A third visual style: blue-black, uppercase labels, emoji | report-html source | medium | Fixed |
+| V-16 | cloud-api/src/dashboard/render.ts renderDiffViewer | Ignore regions can be painted only with a mouse: no touch, no keyboard | mousedown/mousemove handlers | medium | Fixed |
+| V-17 | cloud-api/src/dashboard/render.ts | Delete monitor and delete mask act at once, without a question | form posts to /delete | medium | Fixed |
+| V-18 | cloud-api/src/routes/dashboard.ts | Form errors are shown to people as raw JSON | c.json in form handlers | high | Fixed |
+| V-19 | cloud-api/src/dashboard/render.ts | The create form is offered on plans that cannot create monitors; sending it answers 402 JSON | plan gate in POST /monitors | medium | Fixed |
+| V-20 | web, report, dashboard | Tokens are copied by hand in three places and have drifted (muted text #a89f94, #8c847a) | three :root blocks | medium | Fixed |
 | V-21 | apps/demo | Fixture app has its own unrelated look; check it is readable and has no console errors | apps/demo | low | Open |
 | V-22 | apps/web/vite.config.ts | In a production build, dark sections on a light page had dark text: the build rewrote light-dark() | home page from the built site | high | Fixed |
 | V-23 | report | The layout jumped while the script loaded (layout shift 0.67), and the first glide began before the pictures were there | Lighthouse on the sample report | medium | Fixed |
@@ -92,60 +92,60 @@ Status is **Open**, **Fixed** or **Blocked** (with the step needed).
 
 | ID | Where | Problem | Evidence | Severity | Status |
 | --- | --- | --- | --- | --- | --- |
-| C-01 | cloud-api/src/index.ts:716 | Runs execute in waitUntil, which ends after 30 s; runs stay queued for good | Cloudflare docs | high | Open |
-| C-02 | alerts/index.ts:224 | Every Slack alert fails on Workers: redirect 'error' is not valid there | workerd test | high | Open |
-| C-03 | scheduler.ts, alerts/index.ts | Alert de-duplication is never reset, so a second outage is silent | test: 1, 0, 0 alerts | high | Open |
-| C-04 | github-callback.ts:30, scheduler.ts | Routes that errored count as success | test: 9 errors gives success | high | Open |
-| C-05 | vercel/src/webhook.ts | Production deployments are tested: reads the wrong field | test and Vercel docs | high | Open |
-| C-06 | integrations github, slack, vercel | Paid users cannot run: no team id is sent | test: 400 | high | Open |
-| C-07 | github-app/src/handler.ts | Check stays in progress for ever when no run starts | code path | high | Open |
-| C-08 | github-app, index.ts | Repository config is fetched, sent and dropped | test | high | Open |
-| C-09 | netlify/index.js:66 | failBuild in onSuccess cannot fail a build; README says it does | netlify/build source | high | Open |
-| C-10 | db/d1-store.ts applyStripeEvent, routes/billing.ts:190, routes/teams.ts:199 | Subscription identity ignored: wrong plan, double billing, charges after deletion | test | high | Open |
-| C-11 | db/d1-store.ts:1223 | Float error skips due monitors | test: 6666 of 10000 | medium | Open |
-| C-12 | scheduler.ts resolveMonitorBaseline | Baseline lost after 20 errors; a broken page becomes the baseline | test | medium | Open |
-| C-13 | review-policy.ts:248 | A run can be approved before it finishes | test: 200 | medium | Open |
-| C-14 | routes/dashboard.ts:636 | Accepting every diff one by one never promotes the baseline | code path | medium | Open |
-| C-15 | teams/invite-email.ts:27 | Emailed invites cannot be accepted from the link | code path | medium | Open |
-| C-16 | db/masks.ts | Ignore regions are stored and never applied | code path | medium | Open |
-| C-17 | slack-app/src/handler.ts | Runs over 20 s never get their result posted | code path | medium | Open |
-| C-18 | slack-app, vercel | All tenants spend the operator's API key | code path | medium | Open |
-| C-19 | slack-app/manifest.yml | Missing scope app_mentions:read | Slack docs | medium | Open |
-| C-20 | alerts/index.ts | PagerDuty and Slack size limits exceeded; errors titled as regressions; no resolve event | test: 1983 of 255 characters | medium | Open |
-| C-21 | storage/screenshots.ts:55 | /a-b and /a/b share a key and overwrite each other | test | medium | Open |
-| C-22 | github-callback.ts, report-html.ts | Report links need a bearer header; report pictures 404; Approve and Reject cannot run, and Reject only pretends | code path | medium | Open |
-| C-23 | routes/teams.ts | Plan of a new owner is not synced; an owner cannot be removed | test | medium | Open |
-| C-24 | index.ts /v1/reports/:id | A failed run answers 202 for ever | test | medium | Open |
-| C-25 | routes/keys, teams, vercel, billing | Malformed JSON gives a 500; no app.onError | test | medium | Open |
-| C-26 | docker-entrypoint.sh, db/migrate.ts | Upgrading a self-hosted image never migrates; monitors never run there | code path | medium | Open |
-| C-27 | daytona-runner.ts:7 | Installs a CLI version that is not on npm; install exit code ignored | npm view | medium | Open |
-| C-28 | processor.ts | Runs that time out are not metered | code path | medium | Open |
-| C-29 | index.ts approve, routes/dashboard.ts | Approvals outside the team route leave no audit trail | code path | medium | Open |
-| C-30 | dashboard/render.ts | Failed and queued runs shown as 'clean'; Failing ignores errors | test | medium | Open |
-| C-31 | vercel/vercel.json | Deployment config cannot serve the handler | file layout | medium | Open |
-| C-32 | slack-app/src/slack-api.ts | Escapes that Slack does not decode | Slack docs | low | Open |
-| C-33 | db/schema.sql | Indexes missing on 9 looked-up columns | EXPLAIN: SCAN | low | Open |
-| C-34 | db/d1-store.ts:1614 | Project baseline loads all runs without a limit | code path | low | Open |
-| C-35 | openapi.json | 7 routes are missing | route list | low | Open |
-| C-36 | routes/keys.ts | Any prefix of a key id revokes the first match | code path | low | Open |
-| C-37 | github-app, vercel | Failed callbacks are swallowed without a log | code path | low | Open |
-| C-38 | run request schema | ai.provider takes any string | schema | low | Open |
-| C-39 | index.ts | Quota is not given back when createRun throws | code path | low | Open |
-| C-40 | routes/teams.ts | Accepting an invite is not atomic and skips the member limit | code path | low | Open |
-| C-41 | scheduler.ts | Three monitors per tick for the whole platform; disabled monitors are not announced | code path | low | Open |
-| C-42 | stores | Unbounded lists and N+1 queries | code path | low | Open |
-| C-43 | github-app manifest | 'Re-run' on GitHub does nothing | handler | low | Open |
-| C-44 | github-app bootstrap | Scans every repository, first 100 only, inside the webhook request | code path | low | Open |
-| C-45 | github-app/src/handler.ts | 55 duplicated lines; two events can start two runs | source | low | Open |
-| C-46 | vercel/src/webhook.ts | Retries after 5 minutes are refused | source | low | Open |
-| C-47 | daytona-runner.ts | Browser may not match the CLI; firefox and webkit accepted but not installed | source | low | Open |
-| C-48 | daytona-runner.ts seedBaselineOrphanBranch | git add -A in the home folder, errors swallowed | source | low | Open |
-| C-49 | eraseAccount | A failed batch can leave the account locked | source | low | Open |
-| C-50 | billing/stripe.ts | No Stripe-Version, no Idempotency-Key on checkout | source | low | Open |
-| C-51 | cloud-api/{dashboard,pricing,cloud-landing} | 1851 lines of pages that nothing serves | 0 references | low | Open |
-| C-52 | routes/dashboard.ts, render.ts viewer | Missing run shows the login page; the viewer moves on even if accept or reject failed | source | medium | Open |
-| C-53 | scheduler, otel, github-callback | Regressions counted in three ways | source | low | Open |
-| C-54 | dashboard header | 'Account' only restarts the GitHub login | source | low | Open |
+| C-01 | cloud-api/src/index.ts:716 | Runs execute in waitUntil, which ends after 30 s; runs stay queued for good | Cloudflare docs | high | Fixed |
+| C-02 | alerts/index.ts:224 | Every Slack alert fails on Workers: redirect 'error' is not valid there | workerd test | high | Fixed |
+| C-03 | scheduler.ts, alerts/index.ts | Alert de-duplication is never reset, so a second outage is silent | test: 1, 0, 0 alerts | high | Fixed |
+| C-04 | github-callback.ts:30, scheduler.ts | Routes that errored count as success | test: 9 errors gives success | high | Fixed |
+| C-05 | vercel/src/webhook.ts | Production deployments are tested: reads the wrong field | test and Vercel docs | high | Fixed |
+| C-06 | integrations github, slack, vercel | Paid users cannot run: no team id is sent | test: 400 | high | Fixed |
+| C-07 | github-app/src/handler.ts | Check stays in progress for ever when no run starts | code path | high | Fixed |
+| C-08 | github-app, index.ts | Repository config is fetched, sent and dropped | test | high | Fixed |
+| C-09 | netlify/index.js:66 | failBuild in onSuccess cannot fail a build; README says it does | netlify/build source | high | Fixed |
+| C-10 | db/d1-store.ts applyStripeEvent, routes/billing.ts:190, routes/teams.ts:199 | Subscription identity ignored: wrong plan, double billing, charges after deletion | test | high | Fixed |
+| C-11 | db/d1-store.ts:1223 | Float error skips due monitors | test: 6666 of 10000 | medium | Fixed |
+| C-12 | scheduler.ts resolveMonitorBaseline | Baseline lost after 20 errors; a broken page becomes the baseline | test | medium | Fixed |
+| C-13 | review-policy.ts:248 | A run can be approved before it finishes | test: 200 | medium | Fixed |
+| C-14 | routes/dashboard.ts:636 | Accepting every diff one by one never promotes the baseline | code path | medium | Fixed |
+| C-15 | teams/invite-email.ts:27 | Emailed invites cannot be accepted from the link | code path | medium | Fixed |
+| C-16 | db/masks.ts | Ignore regions are stored and never applied | code path | medium | Fixed |
+| C-17 | slack-app/src/handler.ts | Runs over 20 s never get their result posted | code path | medium | Fixed |
+| C-18 | slack-app, vercel | All tenants spend the operator's API key | code path | medium | Fixed |
+| C-19 | slack-app/manifest.yml | Missing scope app_mentions:read | Slack docs | medium | Fixed |
+| C-20 | alerts/index.ts | PagerDuty and Slack size limits exceeded; errors titled as regressions; no resolve event | test: 1983 of 255 characters | medium | Fixed |
+| C-21 | storage/screenshots.ts:55 | /a-b and /a/b share a key and overwrite each other | test | medium | Fixed |
+| C-22 | github-callback.ts, report-html.ts | Report links need a bearer header; report pictures 404; Approve and Reject cannot run, and Reject only pretends | code path | medium | Fixed |
+| C-23 | routes/teams.ts | Plan of a new owner is not synced; an owner cannot be removed | test | medium | Fixed |
+| C-24 | index.ts /v1/reports/:id | A failed run answers 202 for ever | test | medium | Fixed |
+| C-25 | routes/keys, teams, vercel, billing | Malformed JSON gives a 500; no app.onError | test | medium | Fixed |
+| C-26 | docker-entrypoint.sh, db/migrate.ts | Upgrading a self-hosted image never migrates; monitors never run there | code path | medium | Fixed |
+| C-27 | daytona-runner.ts:7 | Installs a CLI version that is not on npm; install exit code ignored | npm view | medium | Fixed |
+| C-28 | processor.ts | Runs that time out are not metered | code path | medium | Fixed |
+| C-29 | index.ts approve, routes/dashboard.ts | Approvals outside the team route leave no audit trail | code path | medium | Fixed |
+| C-30 | dashboard/render.ts | Failed and queued runs shown as 'clean'; Failing ignores errors | test | medium | Fixed |
+| C-31 | vercel/vercel.json | Deployment config cannot serve the handler | file layout | medium | Fixed |
+| C-32 | slack-app/src/slack-api.ts | Escapes that Slack does not decode | Slack docs | low | Fixed |
+| C-33 | db/schema.sql | Indexes missing on 9 looked-up columns | EXPLAIN: SCAN | low | Fixed |
+| C-34 | db/d1-store.ts:1614 | Project baseline loads all runs without a limit | code path | low | Fixed |
+| C-35 | openapi.json | 7 routes are missing | route list | low | Fixed |
+| C-36 | routes/keys.ts | Any prefix of a key id revokes the first match | code path | low | Fixed |
+| C-37 | github-app, vercel | Failed callbacks are swallowed without a log | code path | low | Fixed |
+| C-38 | run request schema | ai.provider takes any string | schema | low | Fixed |
+| C-39 | index.ts | Quota is not given back when createRun throws | code path | low | Fixed |
+| C-40 | routes/teams.ts | Accepting an invite is not atomic and skips the member limit | code path | low | Fixed |
+| C-41 | scheduler.ts | Three monitors per tick for the whole platform; disabled monitors are not announced | code path | low | Fixed |
+| C-42 | stores | Unbounded lists and N+1 queries | code path | low | Fixed |
+| C-43 | github-app manifest | 'Re-run' on GitHub does nothing | handler | low | Fixed |
+| C-44 | github-app bootstrap | Scans every repository, first 100 only, inside the webhook request | code path | low | Fixed |
+| C-45 | github-app/src/handler.ts | 55 duplicated lines; two events can start two runs | source | low | Fixed |
+| C-46 | vercel/src/webhook.ts | Retries after 5 minutes are refused | source | low | Fixed |
+| C-47 | daytona-runner.ts | Browser may not match the CLI; firefox and webkit accepted but not installed | source | low | Fixed |
+| C-48 | daytona-runner.ts seedBaselineOrphanBranch | git add -A in the home folder, errors swallowed | source | low | Fixed |
+| C-49 | eraseAccount | A failed batch can leave the account locked | source | low | Fixed |
+| C-50 | billing/stripe.ts | No Stripe-Version, no Idempotency-Key on checkout | source | low | Fixed |
+| C-51 | cloud-api/{dashboard,pricing,cloud-landing} | 1851 lines of pages that nothing serves | 0 references | low | Fixed |
+| C-52 | routes/dashboard.ts, render.ts viewer | Missing run shows the login page; the viewer moves on even if accept or reject failed | source | medium | Fixed |
+| C-53 | scheduler, otel, github-callback | Regressions counted in three ways | source | low | Fixed |
+| C-54 | dashboard header | 'Account' only restarts the GitHub login | source | low | Fixed |
 
 ## AI and agents
 

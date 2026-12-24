@@ -64,9 +64,9 @@ describe('renderDashboard', () => {
       [],
       now,
     );
-    expect(html).toContain('Frontguard Monitoring');
+    expect(html).toContain('<title>Monitors · Frontguard</title>');
     expect(html).toContain('Home');
-    expect(html).toContain('✓ Passing');
+    expect(html).toContain('<span class="badge ok">Passed</span>');
     expect(html).toContain('30m ago');
   });
 
@@ -86,7 +86,7 @@ describe('renderDashboard', () => {
       reportUrl: null,
     };
     const html = renderDashboard([], [run], now);
-    expect(html).toContain('1 regression(s)');
+    expect(html).toContain('>1 regression<');
   });
 
   it('escapes HTML in monitor names', () => {
@@ -106,7 +106,7 @@ describe('GET /v1/dashboard route', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toContain('text/html');
     const html = await res.text();
-    expect(html).toContain('Frontguard Monitoring');
+    expect(html).toContain('<title>Monitors · Frontguard</title>');
   });
 
   it('requires auth', async () => {
@@ -138,7 +138,7 @@ describe('renderMonitorDetail', () => {
     ];
     const html = renderMonitorDetail(monitor, runs, now);
     expect(html).toContain('Run timeline');
-    expect(html).toContain('✘ regression');
+    expect(html).toContain('<span class="badge err">Regression</span>');
     expect(html).toContain('/dashboard/runs/run-a');
     // Alert config form pre-fills the slack webhook.
     expect(html).toContain('https://hooks.slack.com/x');
@@ -164,9 +164,9 @@ describe('renderScreenshotComparison', () => {
     expect(html).toContain('/dashboard/screenshots/r1/s1/raw');
     expect(html).toContain('/dashboard/screenshots/r1/s2/raw');
     expect(html).toContain('/dashboard/screenshots/r1/s3/raw');
-    expect(html).toContain('baseline');
-    expect(html).toContain('current');
-    expect(html).toContain('diff');
+    expect(html).toContain('Baseline');
+    expect(html).toContain('Current');
+    expect(html).toContain('Difference');
   });
 
   it('shows empty state with no screenshots', () => {
@@ -260,7 +260,7 @@ describe('dashboard monitor CRUD via forms', () => {
     expect(await getMemoryStore().listMonitors('bob')).toHaveLength(0);
   });
 
-  it('falls back to the default for an out-of-range alert threshold', async () => {
+  it('refuses an alert threshold out of range instead of saving another one', async () => {
     const res = await app.request('/dashboard/monitors', {
       method: 'POST',
       headers: {
@@ -270,8 +270,9 @@ describe('dashboard monitor CRUD via forms', () => {
       body: 'name=x&url=https://x.com&alertThreshold=2',
     });
 
-    expect(res.status).toBe(302);
-    expect((await getMemoryStore().listMonitors('bob'))[0].alertThreshold).toBe(0.05);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain('from 0 to 1');
+    expect(await getMemoryStore().listMonitors('bob')).toHaveLength(0);
   });
 
   it('toggles enabled state', async () => {
@@ -324,7 +325,7 @@ describe('per-monitor detail page', () => {
     const html = await res.text();
     expect(html).toContain('EveSite');
     expect(html).toContain('Run timeline');
-    expect(html).toContain('✓ passed');
+    expect(html).toContain('<span class="badge ok">Passed</span>');
   });
 
   it('rejects cross-user access with 404', async () => {
@@ -486,10 +487,10 @@ describe('recent activity', () => {
   const row = (status: string) => ({ route: '/', viewport: 1440, status, diffPercentage: 0, timestamp: 'now' });
 
   it('shows how a run ended, not "clean" for every run', () => {
-    expect(renderDashboard([], [run({ status: 'failed', results: null })])).not.toContain('clean');
-    expect(renderDashboard([], [run({ status: 'queued', results: null })])).not.toContain('clean');
-    expect(renderDashboard([], [run({ results: [row('regression')] })])).toContain('1 regression(s)');
+    expect(renderDashboard([], [run({ status: 'failed', results: null })])).not.toContain('No regressions');
+    expect(renderDashboard([], [run({ status: 'queued', results: null })])).not.toContain('No regressions');
+    expect(renderDashboard([], [run({ results: [row('regression')] })])).toContain('>1 regression<');
     expect(renderDashboard([], [run({ results: [row('error')] })])).toContain('1 not compared');
-    expect(renderDashboard([], [run({ results: [row('pass')] })])).toContain('clean');
+    expect(renderDashboard([], [run({ results: [row('pass')] })])).toContain('No regressions');
   });
 });

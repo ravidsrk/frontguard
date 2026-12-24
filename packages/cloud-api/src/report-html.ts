@@ -1,11 +1,12 @@
 import type { Run } from './types.js';
+import { REPORT_STYLES } from './dashboard/styles.js';
 import { PACKAGE_VERSION } from './version.js';
 import { compareDiffToThreshold } from './threshold.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 
 /** A report is a document: it runs no scripts, and shows images of this host only. */
 export const REPORT_CSP =
-  "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+  "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
 
 /** The CLI's report refers to files next to it. Points them at the stored screenshots. */
 export function linkReportImages(html: string, runId: string, screenshots: readonly PendingScreenshot[]): string {
@@ -21,183 +22,67 @@ export function linkReportImages(html: string, runId: string, screenshots: reado
   );
 }
 
+/** The report of a run whose CLI sent none: the numbers, without pictures. */
 export function generateReportHtml(run: Run): string {
-  const resultsRows = (run.results || [])
-    .map(
-      (r) => `
-      <tr>
-        <td>${escapeHtml(r.route)}</td>
+  const results = run.results ?? [];
+  const over = results.filter((r) => compareDiffToThreshold(r.diffPercentage, run.threshold) > 0).length;
+  const title =
+    run.status !== 'completed'
+      ? `This run is ${run.status}`
+      : over > 0
+        ? `${over} of ${results.length} screenshots changed`
+        : results.length > 0
+          ? 'No visual changes'
+          : 'No results yet';
+  const facts: [string, string][] = [
+    ['Site', run.url],
+    ['Started', run.createdAt],
+    ['Finished', run.completedAt ?? 'Not yet'],
+    ['Limit', `${(run.threshold * 100).toFixed(1)}%`],
+    ['Browsers', run.browsers.join(', ')],
+    ['Pages', String(run.routes.length)],
+    ['Widths', run.viewports.map((width) => `${width}px`).join(', ')],
+  ];
+  const rows = results.map((r) => {
+    const changed = compareDiffToThreshold(r.diffPercentage, run.threshold) > 0;
+    return `<tr>
+        <td class="mono">${escapeHtml(r.route)}</td>
         <td>${r.viewport}px</td>
-        <td class="${compareDiffToThreshold(r.diffPercentage, run.threshold) > 0 ? 'diff-fail' : 'diff-pass'}">${r.diffPercentage.toFixed(2)}%</td>
-        <td><span class="badge badge-${r.status === 'captured' ? 'ok' : 'warn'}">${escapeHtml(r.status)}</span></td>
-        <td>${escapeHtml(r.classification || '—')}</td>
-        <td>${escapeHtml(r.timestamp)}</td>
-      </tr>`
-    )
-    .join('\n');
-
-  const totalDiffs = (run.results || []).filter(
-    (r) => compareDiffToThreshold(r.diffPercentage, run.threshold) > 0
-  ).length;
+        <td><span class="badge ${changed ? 'err' : 'ok'}">${r.diffPercentage.toFixed(2)}%</span></td>
+        <td>${escapeHtml(r.status)}</td>
+        <td>${escapeHtml(r.classification ?? 'None')}</td>
+      </tr>`;
+  });
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Frontguard Report — ${escapeHtml(run.id.slice(0, 8))}</title>
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #0a0a0f;
-      color: #e0e0e8;
-      line-height: 1.6;
-      padding: 2rem;
-    }
-    .container { max-width: 960px; margin: 0 auto; }
-    h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: 0.25rem; color: #fff; }
-    .subtitle { color: #888; font-size: 0.875rem; margin-bottom: 2rem; }
-    .meta-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 1rem;
-      margin-bottom: 2rem;
-    }
-    .meta-card {
-      background: #14141f;
-      border: 1px solid #2a2a3a;
-      border-radius: 8px;
-      padding: 1rem;
-    }
-    .meta-card label { display: block; font-size: 0.75rem; color: #666; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.25rem; }
-    .meta-card .value { font-size: 1rem; color: #fff; word-break: break-all; }
-    .status-completed { color: #4ade80; }
-    .status-failed { color: #f87171; }
-    .status-running { color: #facc15; }
-    .status-queued { color: #60a5fa; }
-    .summary {
-      display: flex; gap: 1.5rem; margin-bottom: 2rem; flex-wrap: wrap;
-    }
-    .summary-item {
-      background: #14141f;
-      border: 1px solid #2a2a3a;
-      border-radius: 8px;
-      padding: 1rem 1.5rem;
-      text-align: center;
-    }
-    .summary-item .num { font-size: 2rem; font-weight: 700; color: #fff; }
-    .summary-item .label { font-size: 0.75rem; color: #888; text-transform: uppercase; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 2rem; }
-    th {
-      text-align: left;
-      padding: 0.75rem 1rem;
-      font-size: 0.75rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: #666;
-      border-bottom: 1px solid #2a2a3a;
-      background: #14141f;
-    }
-    td {
-      padding: 0.75rem 1rem;
-      border-bottom: 1px solid #1a1a2a;
-      font-size: 0.875rem;
-    }
-    tr:hover td { background: #14141f; }
-    .diff-pass { color: #4ade80; font-weight: 600; }
-    .diff-fail { color: #f87171; font-weight: 600; }
-    .badge {
-      display: inline-block;
-      padding: 0.2em 0.6em;
-      border-radius: 4px;
-      font-size: 0.75rem;
-      font-weight: 600;
-      text-transform: uppercase;
-    }
-    .badge-ok { background: #16a34a22; color: #4ade80; border: 1px solid #16a34a44; }
-    .badge-warn { background: #ca8a0422; color: #facc15; border: 1px solid #ca8a0444; }
-    .footer { color: #444; font-size: 0.75rem; text-align: center; margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #1a1a2a; }
-    @media (max-width: 640px) {
-      body { padding: 1rem; }
-      .meta-grid { grid-template-columns: 1fr; }
-      table { font-size: 0.75rem; }
-      th, td { padding: 0.5rem; }
-    }
+  <title>${escapeHtml(title)} · Frontguard</title>
+  <style>${REPORT_STYLES}
+.facts { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s5); margin: var(--s6) 0; overflow-wrap: anywhere; }
+.facts dt { color: var(--mute); }
+.facts dd { color: var(--ink); }
+.scroll { overflow-x: auto; }
+.scroll .mono { min-width: 9rem; }
+footer { margin-top: var(--s6); color: var(--mute); font-size: var(--t-xs); }
   </style>
 </head>
 <body>
-  <div class="container">
-    <h1>🛡️ Frontguard Visual Report</h1>
-    <p class="subtitle">Run <code>${escapeHtml(run.id)}</code></p>
-
-    <div class="meta-grid">
-      <div class="meta-card">
-        <label>Target URL</label>
-        <div class="value">${escapeHtml(run.url)}</div>
-      </div>
-      <div class="meta-card">
-        <label>Status</label>
-        <div class="value status-${escapeHtml(run.status)}">${escapeHtml(run.status.toUpperCase())}</div>
-      </div>
-      <div class="meta-card">
-        <label>Created</label>
-        <div class="value">${escapeHtml(run.createdAt)}</div>
-      </div>
-      <div class="meta-card">
-        <label>Completed</label>
-        <div class="value">${escapeHtml(run.completedAt || '—')}</div>
-      </div>
-      <div class="meta-card">
-        <label>Threshold</label>
-        <div class="value">${(run.threshold * 100).toFixed(1)}%</div>
-      </div>
-      <div class="meta-card">
-        <label>Browsers</label>
-        <div class="value">${escapeHtml(run.browsers.join(', '))}</div>
-      </div>
-    </div>
-
-    <div class="summary">
-      <div class="summary-item">
-        <div class="num">${(run.results || []).length}</div>
-        <div class="label">Screenshots</div>
-      </div>
-      <div class="summary-item">
-        <div class="num diff-${totalDiffs > 0 ? 'fail' : 'pass'}">${totalDiffs}</div>
-        <div class="label">Diffs Found</div>
-      </div>
-      <div class="summary-item">
-        <div class="num">${run.viewports.length}</div>
-        <div class="label">Viewports</div>
-      </div>
-      <div class="summary-item">
-        <div class="num">${run.routes.length}</div>
-        <div class="label">Routes</div>
-      </div>
-    </div>
-
-    <table>
-      <thead>
-        <tr>
-          <th>Route</th>
-          <th>Viewport</th>
-          <th>Diff %</th>
-          <th>Status</th>
-          <th>Classification</th>
-          <th>Timestamp</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${resultsRows || '<tr><td colspan="6" style="text-align:center;color:#666;">No results yet</td></tr>'}
-      </tbody>
-    </table>
-
-    <div class="footer">
-      Frontguard v${escapeHtml(PACKAGE_VERSION)} · Visual regression testing for the modern web
-    </div>
-  </div>
-
+  <main class="wrap">
+    <h1>${escapeHtml(title)}</h1>
+    <dl class="facts">${facts.map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl>
+    ${
+      rows.length
+        ? `<div class="scroll" tabindex="0" role="region" aria-label="Results"><table>
+      <thead><tr><th scope="col">Page</th><th scope="col">Width</th><th scope="col">Differs</th><th scope="col">Status</th><th scope="col">AI answer</th></tr></thead>
+      <tbody>${rows.join('\n')}</tbody>
+    </table></div>`
+        : ''
+    }
+    <footer>Run <code>${escapeHtml(run.id)}</code>, Frontguard ${escapeHtml(PACKAGE_VERSION)}</footer>
+  </main>
 </body>
 </html>`;
 }

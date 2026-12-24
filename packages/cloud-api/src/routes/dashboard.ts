@@ -54,6 +54,7 @@ import {
   isRunAccessibleByUser,
 } from '../auth/run-access.js';
 import { getScreenshotStore, type R2Bucket } from '../storage/screenshots.js';
+import { ARCHIVO_WOFF2 } from '../dashboard/font.js';
 import { checkLimit, getPlan, hasFeature, highestPlanId } from '../billing/plans.js';
 import {
   SafeRenderTargetError,
@@ -94,8 +95,8 @@ function buildDashboardCsp(cspNonce?: string): string {
   return [
     "default-src 'self'",
     `script-src ${scriptSrc}`,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com",
+    "style-src 'unsafe-inline'",
+    "font-src 'self'",
     "img-src 'self' data:",
     "connect-src 'self'",
     "frame-ancestors 'none'",
@@ -211,7 +212,25 @@ async function spendCapFor(store: Store, userId: string): Promise<SpendCap | und
     const teamUsage = await store.getTeamUsage(bestTeam.id, month);
     runsCount = Math.max(runsCount, teamUsage.runsCount);
   }
-  return { runs: runsCount, runsLimit: plan.limits.runsPerMonth, planName: plan.name };
+  const blocked = monitorGate(user?.plan, (await store.listMonitors(userId)).length);
+  return {
+    runs: runsCount,
+    runsLimit: plan.limits.runsPerMonth,
+    planName: plan.name,
+    ...(blocked ? { monitorsBlocked: blocked.error } : {}),
+  };
+}
+
+/** Why this plan does not allow another monitor, or null when it does. The same rules as POST /v1/monitors. */
+function monitorGate(planId: string | undefined, existing: number) {
+  const plan = getPlan(planId);
+  const upgradeUrl = 'https://frontguard.dev/pricing';
+  if (!hasFeature(plan, 'productionMonitoring')) {
+    return { error: `Production monitoring is not available on the ${plan.name} plan.`, upgradeUrl };
+  }
+  const { allowed, limit, current } = checkLimit(plan, 'monitors', existing, 1);
+  if (allowed) return null;
+  return { error: `Monitor limit reached (${limit} on the ${plan.name} plan).`, limit, current, upgradeUrl };
 }
 
 // ---------------------------------------------------------------------------
@@ -369,6 +388,13 @@ async function dashboardPage(
   );
 }
 
+// GET /dashboard/archivo.woff2 — the typeface of the pages. No session needed: the sign-in page uses it.
+sessionDashboardRoutes.get('/archivo.woff2', (c) => {
+  c.header('Content-Type', 'font/woff2');
+  c.header('Cache-Control', 'public, max-age=604800');
+  return c.body(Uint8Array.from(atob(ARCHIVO_WOFF2), (char) => char.charCodeAt(0)));
+});
+
 // GET /dashboard — login page or the interactive dashboard.
 sessionDashboardRoutes.get('/', async (c) => {
   // Invitations sent before they had a page of their own link here.
@@ -455,27 +481,12 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
     return sendBack(400, { error: 'Monitor name must be 100 characters or fewer' });
   }
 
-  // Enforce the same plan & quota gates as POST /v1/monitors.
   const user = await store.getUser(userId);
-  const plan = getPlan(user?.plan);
-  if (!hasFeature(plan, 'productionMonitoring')) {
-    return sendBack(402, {
-        error: `Production monitoring is not available on the ${plan.name} plan.`,
-        upgradeUrl: 'https://frontguard.dev/pricing',
-      });
-  }
   const existing = await store.listMonitors(userId);
+  const refused = monitorGate(user?.plan, existing.length);
+  if (refused) return sendBack(402, refused);
   if (existing.length >= MAX_MONITORS_PER_USER) {
     return sendBack(409, { error: `An account can have up to ${MAX_MONITORS_PER_USER} monitors` });
-  }
-  const monitorLimit = checkLimit(plan, 'monitors', existing.length, 1);
-  if (!monitorLimit.allowed) {
-    return sendBack(402, {
-        error: `Monitor limit reached (${monitorLimit.limit} on the ${plan.name} plan).`,
-        limit: monitorLimit.limit,
-        current: monitorLimit.current,
-        upgradeUrl: 'https://frontguard.dev/pricing',
-      });
   }
 
   const parsedRoutes = parseList(String(form.routes ?? ''));
@@ -509,11 +520,11 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
     return sendBack(400, { error: 'Invalid monitor URL' });
   }
 
-  const requestedThreshold = Number(form.alertThreshold ?? 0.05);
-  const alertThreshold =
-    Number.isFinite(requestedThreshold) && requestedThreshold >= 0 && requestedThreshold <= 1
-      ? requestedThreshold
-      : 0.05;
+  const typedThreshold = String(form.alertThreshold ?? '').trim();
+  const alertThreshold = typedThreshold === '' ? 0.05 : Number(typedThreshold);
+  if (!(alertThreshold >= 0 && alertThreshold <= 1)) {
+    return sendBack(400, { error: 'Alert threshold must be a number from 0 to 1' });
+  }
 
   const alerts =
     slack || email.length
@@ -887,6 +898,7 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   const runId = c.req.param('runId');
   const contentType = c.req.header('Content-Type') ?? '';
   let diffIds: string[] = [];
+  let wholeRun = false; // a first run has no differences to choose from
   let bodyCsrf: unknown;
   if (contentType.includes('application/json')) {
     const body = (await c.req.json().catch(() => ({}))) as {
@@ -900,6 +912,7 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   } else {
     const form = await c.req.parseBody({ all: true });
     bodyCsrf = Array.isArray(form[CSRF_FIELD]) ? form[CSRF_FIELD][0] : form[CSRF_FIELD];
+    wholeRun = form['whole_run'] === '1';
     const raw = form['diff_ids'] ?? form['diff_ids[]'];
     if (Array.isArray(raw)) diffIds = raw.map(String);
     else if (typeof raw === 'string') diffIds = [raw];
@@ -919,7 +932,7 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   // Deduplicate diff IDs so repeating one ID N times can never satisfy
   // `accepted.length === validDiffIds.size`.
   const uniqueDiffIds = [...new Set(diffIds)];
-  if (uniqueDiffIds.length === 0) {
+  if (uniqueDiffIds.length === 0 && !wholeRun) {
     if (contentType.includes('application/json')) return c.json({ error: 'No diff_ids supplied' }, 400);
     return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}`, 302);
   }
@@ -931,7 +944,8 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   // When this accepts the last open difference, the run is approved as a whole. If the
   // review rules do not allow that, nothing is saved.
   let promoted = false;
-  if (await acceptsEveryDiff(store, runId, shots, accepted)) {
+  const firstRun = wholeRun && shots.length > 0 && validDiffIds.size === 0;
+  if (firstRun || (await acceptsEveryDiff(store, runId, shots, accepted))) {
     const run = await store.getRun(runId);
     if (!run) return c.json({ error: 'Run not found' }, 404);
     const result = await approveRun(store, run, userId);
@@ -1009,7 +1023,7 @@ sessionDashboardRoutes.get('/settings/masks', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? loginPage(c);
   const masks = await session.store.listMasks(session.userId);
-  return renderHtmlWithCsp(c, renderMasksSettings(masks));
+  return renderHtmlWithCsp(c, renderMasksSettings(masks, new Date(), session));
 });
 
 // GET /dashboard/settings/masks/:id/delete — ask before deleting.
@@ -1052,7 +1066,7 @@ sessionDashboardRoutes.get('/runs/:runId/attachments', async (c) => {
     return notFound(c, 'Run');
   }
   const attachments = await store.listAttachments(runId);
-  return renderHtmlWithCsp(c, renderRunAttachments(runId, attachments));
+  return renderHtmlWithCsp(c, renderRunAttachments(runId, attachments, session));
 });
 
 // POST /dashboard/runs/:runId/attachments — upload an attachment (multipart).

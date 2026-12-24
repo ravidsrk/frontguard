@@ -181,3 +181,12 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **Tests that named old colours, fonts or wording were changed to the new ones.** None was removed or loosened.
 - **Unused logo files were deleted.** They are in git history.
 - **Competitor facts were checked again in December 2026** and corrected, with dates.
+
+### The cloud dashboard uses the same design, and answers differently in four places
+
+- **One look.** The dashboard and the hosted report take their colors from `branding/tokens.css` like the site and the CLI report. The font is served by the Worker itself, so no page asks Google for one.
+- **"Meant to look like this?"** The run page and the page of one change ask the same question as the CLI report, in the same place.
+- **No form that cannot work.** On a plan without monitoring, the "add a monitor" form is replaced by the reason and a link to the plans. It used to be shown and then refused.
+- **A wrong alert limit is refused.** It used to become 0.05 without a word. Saving something else than what a person typed is worse than an error.
+- **A first run can be accepted in the browser.** It has no differences to select, so the page offers to save the whole run. Before, only the API could.
+
