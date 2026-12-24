@@ -2,7 +2,7 @@
  * Built-in offline guide for developers and coding agents (`frontguard guide [topic]`).
  *
  * Exposes task-routed reference guides covering configuration, perceptual
- * diffing, MCP Visual Cortex tools, Playwright integration, and CI workflows
+ * diffing, MCP tools, Playwright integration, and CI workflows
  * without requiring network access.
  *
  * @module cli/guide
@@ -97,10 +97,10 @@ export default defineConfig({
   },
   {
     id: 'mcp',
-    title: 'MCP Visual Cortex for Coding Agents',
+    title: 'MCP Server for Coding Agents',
     summary:
       'Connect @frontguard/mcp to Claude Code, Cursor, Codex, or Antigravity and use the read tools to inspect, fix, and verify. Baseline writes stay with a human.',
-    content: `# MCP Visual Cortex (\`@frontguard/mcp\`)
+    content: `# MCP server (\`@frontguard/mcp\`)
 
 ## 1. Register the MCP Server
 Add \`@frontguard/mcp\` to \`.mcp.json\` or \`.cursor/mcp.json\`:
@@ -125,7 +125,7 @@ Generate \`./frontguard-report/report.json\` with \`npx -p @frontguard/cli front
 1. \`list_regressions\`: List regression rows for \`pr_id\`: a PR number, a run ID (a local report is \`run_local\` unless it sets an id), or \`"latest"\` for the newest run, which in local-report mode is the report's run. Rows come worst first, each with a \`diffId\` and a \`clusterCount\`. Optional \`repo\`, \`limit\` (default 25, max 200), and \`cursor\` (pass back \`nextCursor\` for the next page).
 2. \`inspect_diff_cluster_dom\`: Inspect spatial \`DiffCluster\` bounding boxes, recorded target CSS selectors, AI classification, explanation, and suggested fix for a \`diff_id\`; optional \`cluster_id\`.
 3. \`get_suggested_fix\`: Retrieve the stored candidate CSS/HTML patch and its confidence score for a \`diff_id\`. Fixes exist only when the run had an \`ai\` provider and \`generateFixes: true\`.
-4. \`verify_css_patch\`: Statically check a candidate patch (\`diff_id\`, \`target_selector\`, \`css_patch\`): balanced braces, selector alignment with the recorded target, and a deny list for layout-destroying rules like \`display: none !important\` or external \`@import\`. It renders nothing: \`staticCheck: "pass"\` comes with \`rendered: false\`.
+4. \`verify_css_patch\`: Statically check a candidate patch (\`diff_id\`, \`target_selector\`, \`css_patch\`): balanced braces, selector alignment with the recorded target, and a deny list for rules that load something (\`@import\`, \`url()\`, \`image-set()\`) or hide an element. It renders nothing: \`staticCheck: "pass"\` comes with \`rendered: false\`.
 5. \`recent_runs\`: List recent visual test runs and their regression counts; optional \`repo\`, \`branch\`, \`limit\`.
 6. \`list_horizontal_overflow\`: List visible unclipped boxes past the right edge, flagged rows only unless \`flagged_only\` is false, paged with \`limit\` and \`cursor\`. It does not change the pixel exit code.
 

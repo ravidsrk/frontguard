@@ -248,7 +248,7 @@ function registerExtendedTools(server: McpServer, writesEnabled: boolean): void 
       {
         ...destructiveAnnotations('Record run baseline promotion'),
         description:
-          'Record whole-run approval for an explicit `run_id` after `confirm_reviewed: true`, returning `screenshotsPromoted` from the Cloud API response. `routes` does not scope the approval: the call is refused unless every changed route in the run is included. Refused in local-report mode. A human updates git baseline files with `frontguard update-baselines --confirm-baselines`.',
+          'Record whole-run approval for an explicit `run_id` after `confirm_reviewed: true`, returning the count the Cloud API gives as `screenshotsPromoted`: the screenshots it marked as approved, not files it changed. `routes` does not scope the approval: the call is refused unless every changed route in the run is included. Refused in local-report mode. A human updates git baseline files with `frontguard update-baselines --confirm-baselines`.',
         inputSchema: promoteBaselineInputSchema,
         outputSchema: promoteBaselineOutputSchema,
       },
