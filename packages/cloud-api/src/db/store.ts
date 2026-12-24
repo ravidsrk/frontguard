@@ -83,6 +83,8 @@ export interface ScreenshotRecord {
   r2Key: string;
   sizeBytes?: number;
   createdAt: string;
+  /** The run is approved without this picture, so it is no baseline. */
+  leftOut?: boolean;
 }
 
 /** Monthly usage counters. */
@@ -226,6 +228,8 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   // Screenshots
   addScreenshot(rec: ScreenshotRecord): Promise<void>;
   listScreenshots(runId: string): Promise<ScreenshotRecord[]>;
+  /** Marks exactly these pictures of a run as left out of its approval. */
+  leaveOut(runId: string, ids: string[]): Promise<void>;
 
   // Usage
   incrementUsage(userId: string, month: string, runs: number, screenshots: number): Promise<void>;
@@ -797,6 +801,11 @@ export class InMemoryStore implements Store {
   async listScreenshots(runId: string): Promise<ScreenshotRecord[]> {
     return this.screenshots.get(runId) ?? [];
   }
+  async leaveOut(runId: string, ids: string[]): Promise<void> {
+    const shots = this.screenshots.get(runId) ?? [];
+    const next = shots.map(({ leftOut: _leftOut, ...shot }) => (ids.includes(shot.id) ? { ...shot, leftOut: true } : shot));
+    if (shots.length > 0) this.screenshots.set(runId, next);
+  }
 
   private async withUsageLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const prev = this.usageLocks.get(key) ?? Promise.resolve();
@@ -1310,7 +1319,7 @@ export class InMemoryStore implements Store {
       return checks.filter((r) => chosen.has(r));
     };
     return {
-      approved: best(all.filter((r) => this.isApproved(r)), () => true),
+      approved: best(all.filter((r) => this.isApproved(r)), (shot) => typeof shot === 'string' || !shot.leftOut),
       passed: best(
         all.filter((r) => r.status !== 'regression').sort((a, b) => Number(b.status === 'passed') - Number(a.status === 'passed')),
         (shot) => typeof shot === 'string' || !shot.rejected,
@@ -1609,7 +1618,7 @@ export class InMemoryStore implements Store {
     const newest = new Map<string, ScreenshotRecord>();
     for (const run of this.projectRuns(projectId, userId)) {
       if (!run.baselinesApproved) continue;
-      for (const shot of selectApprovedBaselineScreenshots(this.screenshots.get(run.id) ?? [])) {
+      for (const shot of selectApprovedBaselineScreenshots((this.screenshots.get(run.id) ?? []).filter((shot) => !shot.leftOut))) {
         // Runs from before `pagesOfRun` can have a folder in their url, and name the page inside it.
         const route = pagePath(run, shot.route);
         const page = `${route}\0${shot.viewport}\0${shot.browser}`;

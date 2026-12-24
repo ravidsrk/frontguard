@@ -40,7 +40,6 @@ import {
   renderMasksSettings,
   renderRunAttachments,
   relativeTime,
-  screenshotGroupKey,
   type FormProblem,
   type SpendCap,
   type HistoryFilters,
@@ -84,6 +83,7 @@ import {
 import { assertComparable, distinct } from '../page-selection.js';
 import { wantsHtml } from '../message-page.js';
 import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter } from '../rate-limit.js';
+import { picturesOfRun, screenshotGroupKey } from '../run-pictures.js';
 import { acceptDifferences, approveRun, rejectDifference, rejectRun } from '../approve-run.js';
 import type { PromotionGateResult } from '../review-policy.js';
 import { findRunToSave, listPagesNotCompared, whyNotChecked } from '../scheduler.js';
@@ -952,7 +952,8 @@ function notAccepted(
 }
 
 // POST /dashboard/runs/:runId/approve — bulk-accept N baselines (Task 15.4).
-// Accepts diff_ids[] either from urlencoded form (browser submit) or JSON.
+// Accepts diff_ids[] either from urlencoded form (browser submit) or JSON. save_ids[] are the pictures of
+// pages that had nothing to be compared with, which are saved only when they are named here.
 sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? c.redirect('/dashboard', 302);
@@ -963,24 +964,27 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   const runId = c.req.param('runId');
   const contentType = c.req.header('Content-Type') ?? '';
   let diffIds: string[] = [];
+  let saveIds: string[] = [];
   let wholeRun = false; // a first run has no differences to choose from
   let bodyCsrf: unknown;
   if (contentType.includes('application/json')) {
     const body = (await c.req.json().catch(() => ({}))) as {
       diff_ids?: unknown;
       diffIds?: unknown;
+      save_ids?: unknown;
       _csrf?: unknown;
     };
     bodyCsrf = body._csrf;
     const raw = body.diff_ids ?? body.diffIds;
     if (Array.isArray(raw)) diffIds = raw.map(String);
+    if (Array.isArray(body.save_ids)) saveIds = body.save_ids.map(String);
   } else {
     const form = await c.req.parseBody({ all: true });
     bodyCsrf = Array.isArray(form[CSRF_FIELD]) ? form[CSRF_FIELD][0] : form[CSRF_FIELD];
     wholeRun = form['whole_run'] === '1';
-    const raw = form['diff_ids'] ?? form['diff_ids[]'];
-    if (Array.isArray(raw)) diffIds = raw.map(String);
-    else if (typeof raw === 'string') diffIds = [raw];
+    const texts = (value: unknown) => [value ?? []].flat().map(String);
+    diffIds = texts(form['diff_ids'] ?? form['diff_ids[]']);
+    saveIds = texts(form['save_ids']);
   }
 
   const csrfRejection = await verifyDashboardCsrf(c, sessionCookie, bodyCsrf);
@@ -994,7 +998,7 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
     return refuse(c, 403, { error: 'Forbidden' }, () => runPage(c, session, runId, 403, problem));
   }
 
-  if (diffIds.length === 0 && !wholeRun) {
+  if (diffIds.length + saveIds.length === 0 && !wholeRun) {
     if (contentType.includes('application/json')) return c.json({ error: 'No diff_ids supplied' }, 400);
     const problem = { error: 'Select a change first.' };
     return refuse(c, 400, problem, () => runPage(c, session, runId, 400, problem));
@@ -1005,6 +1009,7 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   const accepted = diffs.filter((s) => diffIds.includes(s.id));
   const run = await store.getRun(runId);
   if (!run) return c.json({ error: 'Run not found' }, 404);
+  const alsoSave = picturesOfRun(run, shots).flatMap(({ toSave }) => (toSave && saveIds.includes(toSave.id) ? toSave : []));
 
   let promoted = false;
   if (wholeRun && shots.length > 0 && diffs.length === 0) {
@@ -1012,13 +1017,13 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
     if (!result.approved) return notAccepted(c, session, runId, result);
     promoted = true;
   } else {
-    const result = await acceptDifferences(store, run, accepted, userId);
+    const result = await acceptDifferences(store, run, accepted, userId, alsoSave);
     if (!result.accepted) return notAccepted(c, session, runId, result);
     promoted = result.promoted;
   }
 
   if (contentType.includes('application/json')) {
-    return c.json({ ok: true, accepted: accepted.length, ids: accepted.map((s) => s.id), promoted });
+    return c.json({ ok: true, accepted: accepted.length, ids: accepted.map((s) => s.id), saved: alsoSave.map((s) => s.id), promoted });
   }
   return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}?done=answered#title`, 302);
 });
@@ -1039,7 +1044,7 @@ sessionDashboardRoutes.post('/runs/:runId/take-back', async (c) => {
     return refuse(c, 403, { error: 'Forbidden' }, () => runPage(c, session, runId, 403, problem));
   }
   const run = await store.getRun(runId);
-  if (run?.baselinesApproved) await rejectRun(store, run, userId);
+  if (run?.baselinesApproved) await rejectRun(store, run, userId, { onlySaved: true });
   return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}?done=taken-back#title`, 302);
 });
 

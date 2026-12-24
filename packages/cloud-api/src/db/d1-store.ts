@@ -188,6 +188,8 @@ const passedChecks = (scope: 'monitor_id' | 'user_id'): string =>
 
 /** Holds for a check `m` whose run is approved now. */
 const APPROVED = `EXISTS (SELECT 1 FROM runs WHERE runs.id = m.run_id AND runs.baselines_approved = 1)`;
+/** Also holds only for the pictures `shot` that the approval did not leave out. */
+const APPROVED_PICTURE = `${APPROVED} AND (shot.type != 'object' OR json_extract(shot.value, '$.leftOut') IS NULL)`;
 
 /**
  * No check may be compared with images that are deleted, or link to their run. Goes before the deletion of the runs
@@ -926,6 +928,12 @@ export class D1Store implements Store {
       .all<Record<string, unknown>>();
     return results.map(screenshotFromRow);
   }
+  async leaveOut(runId: string, ids: string[]): Promise<void> {
+    await this.db
+      .prepare(`UPDATE screenshots SET left_out = id IN (SELECT value FROM json_each(?2)) WHERE run_id = ?1`)
+      .bind(runId, JSON.stringify(ids))
+      .run();
+  }
 
   async incrementUsage(userId: string, month: string, runs: number, screenshots: number): Promise<void> {
     await this.db
@@ -1552,7 +1560,7 @@ export class D1Store implements Store {
     const [approved, passed] = await Promise.all([
       this.db
         .prepare(
-          `SELECT * FROM monitor_runs WHERE id IN (${bestChecks('monitor_id', APPROVED, 'm.created_at DESC')})
+          `SELECT * FROM monitor_runs WHERE id IN (${bestChecks('monitor_id', APPROVED_PICTURE, 'm.created_at DESC')})
            ORDER BY created_at DESC`,
         )
         .bind(monitorId)
@@ -2030,7 +2038,7 @@ export class D1Store implements Store {
            ) AS position, r.created_at AS run_created_at, r.id AS from_run
            FROM (SELECT id, created_at, ${site ? "json_extract(config, '$.url')" : 'NULL'} AS url
                  FROM runs WHERE ${where} AND baselines_approved = 1) r
-           JOIN screenshots s ON s.run_id = r.id AND s.type IN ('current', 'baseline')
+           JOIN screenshots s ON s.run_id = r.id AND s.type IN ('current', 'baseline') AND s.left_out = 0
          ) WHERE position = 1 ORDER BY run_created_at DESC, from_run`,
       )
       .bind(...binds)
@@ -2372,5 +2380,6 @@ function screenshotFromRow(row: Record<string, unknown>): ScreenshotRecord {
     r2Key: String(row.r2_key),
     sizeBytes: row.size_bytes != null ? Number(row.size_bytes) : undefined,
     createdAt: String(row.created_at),
+    ...(row.left_out === 1 ? { leftOut: true } : {}),
   };
 }

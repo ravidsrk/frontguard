@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 
 import { approveRun } from '../src/approve-run.js';
 import { executeRun } from '../src/run-pipeline.js';
 import { runMonitor } from '../src/scheduler.js';
+import { hashKey } from '../src/auth/keys.js';
+import { app } from '../src/index.js';
 import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
+import { formsOf, press } from './helpers/forms.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 const executeInSandbox = vi.hoisted(() => vi.fn());
@@ -190,4 +193,106 @@ it.runIf(nodeSqliteAvailable)('does not promise a new picture while the monitor 
     expect(html, user).not.toContain('The next check takes a new picture.');
     expect(html, user).toContain('Resume the monitor to take a new picture.');
   }
+});
+
+it.runIf(nodeSqliteAvailable)('says after an approval that the check on GitHub has to run again, only where one failed', async () => {
+  const github = { owner: 'acme', repo: 'shop', prNumber: 7, commitSha: 'abc' };
+  const read = async (id: string) => (await ctx.visit('ann', `/dashboard/runs/${id}`)).text();
+  const link = '<a href="https://github.com/acme/shop/pull/7/checks" rel="noreferrer">Run the check again on GitHub</a>';
+  await finishedRun('r1', 'regression', pictures, { github });
+  await finishedRun('r2', 'regression');
+  expect(await read('r1')).not.toContain(link);
+  for (const id of ['r1', 'r2']) await press(ctx.visit, 'ann', `/dashboard/runs/${id}`, 'Accept selected');
+  expect(await read('r1')).toContain(link);
+  expect(await read('r2')).not.toContain('on GitHub');
+});
+
+it.runIf(nodeSqliteAvailable)('says on the page of a monitor why its last check failed', async () => {
+  await ctx.store.createMonitor(makeMonitor());
+  executeInSandbox.mockResolvedValue(sandboxAnswer([{ ...result('/', 'error'), error: 'HTTP 500 <b>' }], []));
+  const { run } = await runMonitor(ctx.env, ctx.store, (await ctx.store.getMonitor('m'))!, new Date('2026-05-01'), async () => new Response('ok'));
+  const html = await (await ctx.visit('ann', '/dashboard/monitors/m')).text();
+  expect(html).toContain('The last check failed. 1 of 1 screenshot could not be compared: / (HTTP 500 &lt;b&gt;)');
+  expect(html).toContain(`<a href="/dashboard/runs/${run.runId}">Look at that run</a>`);
+});
+
+describe('a page that was not compared, beside one that was', () => {
+  const routes = [{ path: '/' }, { path: '/cart' }];
+  const hours = { r1: 1, r2: 2, r3: 3 };
+  async function shopRun(id: keyof typeof hours, results: string[], images: Array<ReturnType<typeof image>>) {
+    executeInSandbox.mockResolvedValueOnce(sandboxAnswer([result('/', results[0]!), result('/cart', results[1]!)], images));
+    await ctx.store.createRun(makeRun(id, { projectId: 'p', routes, createdAt: `2026-05-01T0${hours[id]}:00:00Z` }), 'ann');
+    await executeRun(ctx.env, id, ctx.store);
+    return (await ctx.store.getRun(id))!;
+  }
+  /** The byte of each picture that the next run is compared with. */
+  const baselines = async () =>
+    Object.fromEntries((await ctx.store.listProjectBaselineScreenshots('p')).map((shot) => [shot.route, ctx.bucket.images.get(shot.r2Key)?.[0]]));
+  const change = [image('/', 'baseline', 1), image('/', 'current', 2), image('/', 'diff', 3)];
+  /** The baseline of the cart is gone, so its new picture was compared with nothing. The home page differs. */
+  async function lostCart() {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await shopRun('r1', ['new', 'new'], [image('/', 'current', 1), image('/cart', 'current', 1)]);
+    await approveRun(ctx.store, (await ctx.store.getRun('r1'))!, 'ann');
+    for (const key of ctx.bucket.images.keys()) if (key.includes('/cart-')) ctx.bucket.images.delete(key);
+    return shopRun('r2', ['regression', 'new'], [...change, image('/cart', 'current', 9)]);
+  }
+  const page = '/dashboard/runs/r2';
+  const read = async () => (await ctx.visit('ann', page)).text();
+
+  it('is not saved by accepting the difference of the other', async () => {
+    expect((await lostCart()).results![1]!.error).toContain('is gone from the image storage');
+    await press(ctx.visit, 'ann', page, 'Accept selected', (label) => label.startsWith('Select'));
+    expect(await baselines()).toEqual({ '/': 2, '/cart': undefined });
+    // It is still offered, and the page does not say that all is done.
+    const html = await read();
+    expect(html).toContain('1 page without a saved baseline');
+    expect(formsOf(html)[0]!.choices.map(({ label }) => label)).toContain('Save /cart @ 1440px as its baseline');
+    await press(ctx.visit, 'ann', page, 'Accept selected', (label) => label.startsWith('Save'));
+    expect(await baselines()).toEqual({ '/': 2, '/cart': 9 });
+    expect(await read()).toContain('Accepted as the new baselines');
+  });
+
+  it('is saved alone, and leaves the difference open', async () => {
+    await lostCart();
+    await press(ctx.visit, 'ann', page, 'Accept selected', (label) => label.startsWith('Save'));
+    expect(await baselines()).toEqual({ '/': 1, '/cart': 9 });
+    expect(await read()).toContain('1 change to look at');
+    // A no to the difference is not about the cart.
+    const [diff] = (await ctx.store.listScreenshots('r2')).filter((shot) => shot.type === 'diff');
+    await ctx.visit('ann', `${page}/diffs/${diff!.id}/reject`, {});
+    expect(await baselines()).toEqual({ '/': 1, '/cart': 9 });
+    await press(ctx.visit, 'ann', page, 'Take back', () => false);
+    expect(await baselines()).toEqual({ '/': 1, '/cart': undefined });
+  });
+
+  it('is saved with the difference when both are chosen', async () => {
+    await lostCart();
+    await press(ctx.visit, 'ann', page, 'Accept selected');
+    expect(await baselines()).toEqual({ '/': 2, '/cart': 9 });
+  });
+
+  it('is left out by an approval over the API, which says so, unless it is asked for', async () => {
+    await lostCart();
+    await ctx.store.createApiKey({ keyHash: await hashKey('fg_ann'), userId: 'ann', name: 'k', createdAt: '2026-01-01T00:00:00Z' });
+    const approve = async (body: unknown) => {
+      const headers = { Authorization: 'Bearer fg_ann', 'Content-Type': 'application/json' };
+      const res = await app.request('/v1/baselines/r2/approve', { method: 'POST', headers, body: JSON.stringify(body) }, { ...ctx.env, ENVIRONMENT: 'production' });
+      return res.json();
+    };
+    expect(await approve({})).toEqual({ approved: true, runId: 'r2', notSaved: [{ route: '/cart', viewport: 1440, browser: 'chromium' }] });
+    expect(await baselines()).toEqual({ '/': 2, '/cart': undefined });
+    expect(await approve({ saveNotCompared: true })).toEqual({ approved: true, runId: 'r2', notSaved: [] });
+    expect(await baselines()).toEqual({ '/': 2, '/cart': 9 });
+  });
+
+  it('is offered like that when it is new and only the last difference was accepted on its own page', async () => {
+    await shopRun('r1', ['new', 'error'], [image('/', 'current', 1)]);
+    await approveRun(ctx.store, (await ctx.store.getRun('r1'))!, 'ann');
+    await shopRun('r2', ['regression', 'new'], [...change, image('/cart', 'current', 9)]);
+    await ctx.visit('ann', `${page}/diffs/${await diffOf('r2')}/accept`, {});
+    expect(await baselines()).toEqual({ '/': 2 });
+    await press(ctx.visit, 'ann', page, 'Accept selected', (label) => label.startsWith('Save'));
+    expect(await baselines()).toEqual({ '/': 2, '/cart': 9 });
+  });
 });

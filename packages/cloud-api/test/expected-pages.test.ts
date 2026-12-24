@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 'vitest';
 import { approveRun } from '../src/approve-run.js';
 import { issueApiKey } from '../src/auth/keys.js';
-import { BASELINE_GONE, BASELINE_NOT_RESTORED, judgeResults } from '../src/expected-pages.js';
+import { BASELINE_GONE, BASELINE_NOT_RESTORED, judgeResults, renamedPages } from '../src/expected-pages.js';
 import { app } from '../src/index.js';
 import { runVerdict } from '../src/outcome.js';
 import { executeRun } from '../src/run-pipeline.js';
@@ -69,7 +69,8 @@ async function run(id: string, results: RunResult[], images: ReturnType<typeof i
   await executeRun(ctx.env, id, ctx.store);
   return (await ctx.store.getRun(id))!;
 }
-const approve = async (id: string) => expect(await approveRun(ctx.store, (await ctx.store.getRun(id))!, 'ann')).toMatchObject({ approved: true });
+/** Saves every picture of a run, also of pages that were not compared. */
+const approve = async (id: string) => expect(await approveRun(ctx.store, (await ctx.store.getRun(id))!, 'ann', { saveNotCompared: true })).toMatchObject({ approved: true });
 const bothNew = (): [RunResult[], ReturnType<typeof image>[]] => [[result('/', 'new'), result('/x', 'new')], [image('/', 'current', 1), image('/x', 'current', 1)]];
 
 describe('a run', () => {
@@ -140,6 +141,16 @@ describe('a run', () => {
     await approve('r2');
     const saved = await run('r3', ['/', ...now].map((route) => result(route, 'pass')), [], ['/', ...now], ['/', ...opened]);
     expect(runVerdict(saved).conclusion).toBe('success');
+  });
+
+  it('calls a page new that has no secret of its own, whatever the address of the site has', async () => {
+    const opens = (day: string) => ({ url: 'https://example.com/?_vercel_share=abcdefghij1234567890', paths: ['/', `/news-${day}`] });
+    const shots = (day: string) => ['/', `/news-${day}`].map((route) => ({ route, viewport: 1440, browser: 'chromium' }));
+    expect(renamedPages(shots('20261224'), opens('20261224'), new Set(), shots('20261217').slice(1))).toEqual([]);
+    // The one with a secret is still known by its own path.
+    const invite = shots('x').map((shot, i) => (i ? { ...shot, route: '/invite#4567cdef' } : shot));
+    const saved = [{ ...invite[1]!, route: '/invite#0123abcd' }];
+    expect(renamedPages(invite, { ...opens('x'), paths: ['/', '/invite?token=c'] }, new Set(), saved).map((page) => page.route)).toEqual(['/invite#4567cdef']);
   });
 
   it('calls a page new that only shares its path with one that has a baseline', async () => {

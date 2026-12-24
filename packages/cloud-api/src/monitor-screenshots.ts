@@ -33,6 +33,8 @@ export interface MonitorScreenshotRef {
   answer?: 'yes' | 'no' | 'needed';
   /** The answer is not yes, or it is missing and the picture this one was compared with is rejected. No check may use it. */
   rejected?: boolean;
+  /** The run is approved without this picture, so the approval does not make it a baseline. */
+  leftOut?: boolean;
 }
 
 /** What monitors take their pictures with. */

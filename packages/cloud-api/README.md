@@ -52,6 +52,11 @@ and does not turn billing on.
   no difference, or with a yes. Without any other picture of the page its checks fail with the reason, and
   alert once, until somebody saves one. The cleanup keeps what is compared with. Deleting a monitor deletes its runs and
   images. Only runs whose images are baselines of a project stay.
+- **What an approval saves.** Only the pictures it names. Accepting the differences of a run leaves out its other
+  pages. A page whose baseline is gone, renamed or rejected is an error until somebody selects its new picture on the
+  page of the run, alone or with the differences. `POST /v1/baselines/:runId/approve` approves the compared and new pages,
+  lists the others in `notSaved`, and saves those too with `"saveNotCompared": true`. An approval changes no check
+  that has ended: run it again on GitHub.
 - **Ignored regions** apply to the project or site they were drawn on, and the whole team sees those
   of a project. Regions from before migration 011 apply to all sites of their owner.
 - **API keys.** The first sign-in at `/auth/github` shows one. After that, `/dashboard/settings/keys` lists,

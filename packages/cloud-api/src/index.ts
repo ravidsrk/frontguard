@@ -24,6 +24,7 @@ import {
   isRunAccessibleByUser,
 } from "./auth/run-access.js";
 import { approveRun } from "./approve-run.js";
+import { pictureName } from "./run-pictures.js";
 import { authRoutes } from "./routes/auth.js";
 import { keyRoutes } from "./routes/keys.js";
 import { screenshotRoutes } from "./routes/screenshots.js";
@@ -158,6 +159,7 @@ const approveBaselineOptionsSchema = z
     judgeMode: z.boolean().optional(),
     axeBlocked: z.boolean().optional(),
     axeViolationSummary: z.string().max(500).optional(),
+    saveNotCompared: z.boolean().optional(),
   })
   .optional();
 
@@ -367,7 +369,24 @@ async function enqueueRun(env: Bindings, runId: string): Promise<boolean> {
 
 const MAX_IDEMPOTENCY_KEY = 200;
 
-app.post("/v1/run", async (c) => {
+app.post("/v1/run", (c) => submitRun(c));
+
+// ---------------------------------------------------------------------------
+// POST /v1/run/validate — Whether POST /v1/run would accept these settings. Starts nothing and costs nothing
+// ---------------------------------------------------------------------------
+app.post("/v1/run/validate", async (c) => {
+  const res = await submitRun(c, true);
+  if (res.ok) return c.json({ valid: true });
+  if (res.status >= 500) return res;
+  const { error } = (await res.json()) as { error: string };
+  return c.json({ valid: false, status: res.status, error });
+});
+
+/** Starts a run. With `onlyValidate` it stops before the limits of the plan, when nothing in the request itself is wrong. */
+async function submitRun(
+  c: Context<{ Bindings: Bindings; Variables: Variables }>,
+  onlyValidate = false,
+): Promise<Response> {
   const body = await c.req.json().catch(() => ({}));
 
   const parsed = runRequestSchema.safeParse(body);
@@ -441,7 +460,7 @@ app.post("/v1/run", async (c) => {
     );
   }
   const repeated = async (): Promise<Response | null> => {
-    if (!idempotencyKey) return null;
+    if (!idempotencyKey || onlyValidate) return null;
     const existing = await store.getRunByIdempotencyKey(userId, idempotencyKey);
     if (!existing) return null;
     const paths = (list: Run["routes"]) => JSON.stringify(list.map((route) => route.path));
@@ -529,6 +548,7 @@ app.post("/v1/run", async (c) => {
     const team = await store.getTeam(billingTeamId);
     if (team) planId = team.plan;
   }
+  if (onlyValidate) return c.json({ valid: true });
   const plan = getPlan(planId);
   /** Says which limit was reached, and which team could pay instead when none was named. */
   const overLimit = async (body: { error: string } & Record<string, unknown>) => {
@@ -778,7 +798,7 @@ app.post("/v1/run", async (c) => {
   }
 
   return c.json(runAccepted(runId), 202);
-});
+}
 
 const runAccepted = (id: string) => ({
   id,
@@ -904,7 +924,7 @@ app.post("/v1/baselines/:runId/approve", async (c) => {
       409,
     );
   }
-  return c.json({ approved: true, runId: id });
+  return c.json({ approved: true, runId: id, notSaved: result.leftOut.map(pictureName) });
 });
 
 // ---------------------------------------------------------------------------

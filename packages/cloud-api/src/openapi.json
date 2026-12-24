@@ -184,6 +184,55 @@
         }
       }
     },
+    "/v1/run/validate": {
+      "post": {
+        "operationId": "validateRun",
+        "tags": ["Runs"],
+        "summary": "Check settings without starting a run",
+        "description": "Says whether POST /v1/run would accept this request, except for the limits of the plan. Starts no run and counts nothing. The GitHub App uses it to check a changed configuration in a pull request.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TeamIdQuery"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the settings are valid, and why not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunValidationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimitError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/v1/runs": {
       "get": {
         "operationId": "listRuns",
@@ -441,7 +490,7 @@
         "operationId": "approveBaseline",
         "tags": ["Runs"],
         "summary": "Approve a run and make its screenshots the baselines",
-        "description": "Approves the whole run and makes its current screenshots the baselines of this API. There is no way to approve single pages. It never changes the frontguard-baselines git branch that the CLI compares with.",
+        "description": "Approves the whole run and makes its current screenshots the baselines of this API. There is no way to approve single pages. Pages that were not compared, because their saved baseline is gone, renamed or rejected, are left out and listed in notSaved, unless saveNotCompared is true. Look at them before you save them. It never changes the frontguard-baselines git branch that the CLI compares with.",
         "security": [
           {
             "bearerAuth": []
@@ -2903,6 +2952,11 @@
                   "error": "Invalid request: missing or invalid field(s): url",
                   "details": {
                     "url": ["url must be a valid URL"]
+                  },
+                  "saveNotCompared": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also saves the screenshots of pages that were not compared."
                   }
                 }
               },
@@ -3162,6 +3216,39 @@
           }
         },
         "additionalProperties": true
+      },
+      "RunValidationResponse": {
+        "type": "object",
+        "required": ["valid"],
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "integer",
+            "description": "The status that POST /v1/run would answer with."
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PictureName": {
+        "type": "object",
+        "required": ["route", "viewport", "browser"],
+        "properties": {
+          "route": {
+            "type": "string"
+          },
+          "viewport": {
+            "type": "integer"
+          },
+          "browser": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "RunRequest": {
         "type": "object",
@@ -3627,6 +3714,13 @@
           },
           "runId": {
             "type": "string"
+          },
+          "notSaved": {
+            "type": "array",
+            "description": "Screenshots of the run that are no baselines after this approval.",
+            "items": {
+              "$ref": "#/components/schemas/PictureName"
+            }
           }
         },
         "additionalProperties": false
@@ -4527,6 +4621,11 @@
           "axeViolationSummary": {
             "type": "string",
             "maxLength": 500
+          },
+          "saveNotCompared": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also saves the screenshots of pages that were not compared."
           }
         },
         "additionalProperties": false
@@ -4575,6 +4674,13 @@
           },
           "approval": {
             "$ref": "#/components/schemas/BaselineApproval"
+          },
+          "notSaved": {
+            "type": "array",
+            "description": "Screenshots of the run that are no baselines after this approval.",
+            "items": {
+              "$ref": "#/components/schemas/PictureName"
+            }
           }
         },
         "additionalProperties": false

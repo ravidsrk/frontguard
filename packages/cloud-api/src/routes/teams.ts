@@ -45,6 +45,7 @@ import {
 } from "../storage/purge-team-blobs.js";
 import { getScreenshotStore, type R2Bucket } from "../storage/screenshots.js";
 import { approveRun, rejectRun } from "../approve-run.js";
+import { pictureName } from "../run-pictures.js";
 import { MAX_PROJECTS_PER_TEAM, clampLimit } from "../limits.js";
 
 type Variables = { store: Store; userId: string };
@@ -124,6 +125,7 @@ const reviewSchema = z.object({
   judgeMode: z.boolean().optional(),
   axeBlocked: z.boolean().optional(),
   axeViolationSummary: z.string().max(500).optional(),
+  saveNotCompared: z.boolean().optional(),
 });
 const projectSchema = z.object({
   name: z.string().min(1).max(100),
@@ -623,10 +625,11 @@ teamRoutes.post(
           409,
         );
       }
-      return c.json({ reviewed: true, status, approval: result.approval }, 201);
+      const { approval, leftOut } = result;
+      return c.json({ reviewed: true, status, approval, notSaved: leftOut.map(pictureName) }, 201);
     }
 
-    const approval = await rejectRun(store, run, userId, options.comment);
+    const approval = await rejectRun(store, run, userId, options);
     return c.json({ reviewed: true, status, approval }, 201);
   },
 );

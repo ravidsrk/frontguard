@@ -8,6 +8,8 @@
  * Until then a check in which nothing else is wrong is an error, when there is no other picture of that page.
  * An answer to a whole run is an answer to each of its differences. A yes counts unless a no of another reviewer stands,
  * and the last open difference approves the run.
+ * A yes saves only what it names: one to the differences saves no page without a difference, and one to the whole run
+ * saves no page that was not compared unless that was asked for. The others stay as they were and can be saved later.
  */
 import { afterEach, describe as describeBase, expect, it, vi } from 'vitest';
 import { approveRun, rejectRun } from '../src/approve-run.js';
@@ -21,6 +23,7 @@ import { apiRateLimiter } from '../src/rate-limit.js';
 import { runMonitor } from '../src/scheduler.js';
 import type { RunResult } from '../src/types.js';
 import { browserFor, image, makeMonitor, makeRun, MemoryBucket, result, sandboxAnswer, SESSION_SECRET, setupApp } from './helpers/d1-app.js';
+import { press } from './helpers/forms.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 const executeInSandbox = vi.hoisted(() => vi.fn());
@@ -61,6 +64,10 @@ interface Taken {
   pictures: Partial<Record<Page, Picture>>;
   /** Pages with a difference to answer about. */
   diffs: Page[];
+  /** Pages that waited for a yes and had nothing to be compared with. */
+  notCompared: Page[];
+  /** The pages that the approval of the run made baselines. */
+  saved: Set<Page>;
   /** The answers given to single differences, oldest first. */
   decisions: Array<{ page: Page; decision: 'accepted' | 'rejected'; by: string }>;
   /** The answers given to the whole run, oldest first. */
@@ -68,6 +75,7 @@ interface Taken {
   accepted: boolean;
 }
 
+const pagesOf = (run: Taken) => Object.keys(run.pictures) as Page[];
 const isOut = (p: Picture): boolean =>
   p.answer ? p.answer !== 'yes' : p.comparedWith ? isOut(p.comparedWith) : Boolean(p.inherited);
 
@@ -85,21 +93,24 @@ class Model {
     return usable('passed') ?? usable('error');
   }
   baseline(page: Page): Picture | undefined {
-    return (this.newest((run) => run.accepted && run.pictures[page] !== undefined) ?? this.good(page))?.pictures[page];
+    return (this.newest((run) => run.saved.has(page)) ?? this.good(page))?.pictures[page];
   }
   answer(run: Taken, pages: Page[], answer: 'yes' | 'no') {
     for (const page of pages) {
       run.pictures[page]!.answer = answer;
       if (answer === 'yes') this.waiting.delete(page);
       // A run of the project says nothing about the monitor unless it was its baseline.
-      else if (run.kind !== 'project' || run.accepted) this.waiting.add(page);
+      else if (run.kind !== 'project' || run.saved.has(page)) this.waiting.add(page);
     }
   }
-  answerAll(run: Taken, answer: 'yes' | 'no', by: string) {
+  /** An answer to a run that is about these pages. */
+  answerAll(run: Taken, answer: 'yes' | 'no', by: string, pages = pagesOf(run)) {
     const decision = answer === 'yes' ? 'accepted' : 'rejected';
-    this.answer(run, Object.keys(run.pictures) as Page[], answer);
+    this.answer(run, pages, answer);
     run.reviews.push({ decision, by });
-    for (const page of run.diffs) run.decisions.push({ page, decision, by });
+    for (const page of run.diffs) if (pages.includes(page)) run.decisions.push({ page, decision, by });
+    if (answer === 'yes') for (const page of pages) run.saved.add(page);
+    else run.saved.clear();
     run.accepted = answer === 'yes';
   }
   allAccepted(run: Taken) {
@@ -191,7 +202,8 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
     const lost = PAGES.some((page) => model.waiting.has(page) && !before[page]);
     const ended = outcome === 'passed' && lost ? 'error' : outcome;
     const taken: Taken = {
-      runId: run.runId!, at: hour, kind: ended as Taken['kind'], pictures, diffs: changed.filter((page) => before[page]), decisions: [], reviews: [], accepted: false,
+      runId: run.runId!, at: hour, kind: ended as Taken['kind'], pictures, diffs: changed.filter((page) => before[page]),
+      notCompared: changed.filter((page) => !before[page] && model.waiting.has(page)), saved: new Set(), decisions: [], reviews: [], accepted: false,
     };
     log.push(`${outcome}${changed.length ? ` ${nameOf(taken)}` : ''}`);
     const say = `${kind}, seed ${seed}: ${log.join(', ')}`;
@@ -206,10 +218,12 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
 
   async function projectRun(): Promise<void> {
     const runId = `project-${++byte}`;
+    // The sandbox calls the page new although the project has a baseline, so nothing was compared.
+    const notCompared = model.runs.some((run) => run.saved.has('/')) ? (['/'] as const).slice() : [];
     executeInSandbox.mockResolvedValue(sandboxAnswer([result('/', 'new')], [image('/', 'current', byte)]));
     await store.createRun(makeRun(runId, { projectId: 'p', createdAt: now().toISOString() }), 'ann');
     await executeRun(env, runId, store);
-    model.runs.push({ runId, at: hour, kind: 'project', pictures: { '/': { byte } }, diffs: [], decisions: [], reviews: [], accepted: false });
+    model.runs.push({ runId, at: hour, kind: 'project', pictures: { '/': { byte } }, diffs: [], notCompared, saved: new Set(), decisions: [], reviews: [], accepted: false });
     log.push(`project run #${byte}`);
   }
 
@@ -219,23 +233,21 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
   /** What Slack, GitHub and the command line call. */
   const api = (by: string, path: string, body: unknown = {}) =>
     app.request(path, { method: 'POST', headers: { Authorization: `Bearer fg_${by}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, env);
-  const teamReview = (by: string, run: Taken, status: string) => api(by, `/v1/teams/t/projects/p/runs/${run.runId}/review`, { status });
+  const teamReview = (by: string, run: Taken, status: string, options = {}) => api(by, `/v1/teams/t/projects/p/runs/${run.runId}/review`, { status, ...options });
 
   async function accept(run: Taken, by: string): Promise<void> {
     const ways = ['store', 'dashboard', ...(kind === 'd1' ? ['api', ...(inProject ? ['team'] : [])] : [])] as const;
     const way = pick(ways)!;
-    if (way === 'store') await approveRun(store, (await store.getRun(run.runId))!, by);
-    else if (way === 'api') await api(by, `/v1/baselines/${run.runId}/approve`);
-    else if (way === 'team') await teamReview(by, run, 'approved');
-    else {
-      const ids = await Promise.all(run.diffs.map((page) => diffId(run, page)));
-      const form = new URLSearchParams(run.diffs.length ? ids.map((id) => ['diff_ids', id]) : [['whole_run', '1']]);
-      await visit(by, `/dashboard/runs/${run.runId}/approve`, form);
-    }
-    const approved = await isApproved(run);
-    log.push(`${by} ${approved ? 'accepts' : 'may not accept'} ${nameOf(run)} (${way})`);
-    expect(approved, log.join(', ')).toBe(!model.blocked(run, by));
-    if (approved) model.answerAll(run, 'yes', by);
+    const saveNotCompared = way === 'dashboard' || random() < 0.5;
+    const pages = pagesOf(run).filter((page) => saveNotCompared || !run.notCompared.includes(page));
+    if (way === 'store') await approveRun(store, (await store.getRun(run.runId))!, by, { saveNotCompared });
+    else if (way === 'api') await api(by, `/v1/baselines/${run.runId}/approve`, { saveNotCompared });
+    else if (way === 'team') await teamReview(by, run, 'approved', { saveNotCompared });
+    else await press(visit, by, `/dashboard/runs/${run.runId}`, run.diffs.length ? 'Accept selected' : 'Save as baselines');
+    const allowed = pages.length > 0 && !model.blocked(run, by);
+    log.push(`${by} ${allowed ? 'accepts' : 'may not accept'} ${pages.join('+')} of ${nameOf(run)} (${way})`);
+    expect(await isApproved(run), log.join(', ')).toBe(run.accepted || allowed);
+    if (allowed) model.answerAll(run, 'yes', by, pages);
   }
 
   async function reject(run: Taken, by: string): Promise<void> {
@@ -247,7 +259,7 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
       const res = await visit(by, `/dashboard/runs/${run.runId}/take-back`, {});
       expect(res.status, await res.text()).toBe(302);
     }
-    model.answerAll(run, 'no', by);
+    model.answerAll(run, 'no', by, way === 'dashboard' ? [...run.saved] : pagesOf(run));
     log.push(`${by} rejects ${nameOf(run)} (${way})`);
   }
 
@@ -264,8 +276,10 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
     if (refused) return;
     run.decisions.push({ page, decision, by });
     model.answer(run, [page], decision === 'accepted' ? 'yes' : 'no');
-    if (decision === 'rejected') run.accepted = false;
-    else if (model.allAccepted(run)) model.answerAll(run, 'yes', by);
+    if (decision === 'rejected' && run.saved.has(page)) {
+      run.accepted = false;
+      run.saved.clear();
+    } else if (decision === 'accepted' && model.allAccepted(run)) model.answerAll(run, 'yes', by, run.diffs);
     expect(await isApproved(run), log.join(', ')).toBe(run.accepted);
   }
 
@@ -278,7 +292,7 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
       await check(model.baseline('/') ? pick(['passed', 'passed', 'error', 'regression'] as const)! : pick(['passed', 'error'] as const)!);
     } else if (dice < 0.42 && inProject) {
       await projectRun();
-    } else if (dice < 0.53 && any && !any.accepted) {
+    } else if (dice < 0.53 && any && pagesOf(any).some((page) => !any.saved.has(page))) {
       await accept(any, reviewer);
     } else if (dice < 0.66) {
       const run = pick(model.runs.filter((r) => r.accepted)) ?? any;

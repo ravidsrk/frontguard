@@ -261,7 +261,9 @@ async function resolveMonitorBaseline(
 
   if (!complete()) {
     const { approved, passed } = await store.listMonitorBaselines(monitor.id);
-    for (const prior of approved) await add(prior.runId!, parseMonitorScreenshots(prior.screenshots, monitor.routes));
+    for (const prior of approved) {
+      await add(prior.runId!, parseMonitorScreenshots(prior.screenshots, monitor.routes).filter((ref) => !ref.leftOut));
+    }
     for (const prior of passed) {
       const good = parseMonitorScreenshots(prior.screenshots, monitor.routes).filter((ref) => !ref.rejected);
       await add(prior.runId!, good);

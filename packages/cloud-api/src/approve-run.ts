@@ -3,6 +3,9 @@
  * route and the dashboard all go through here, so they apply the same rules and
  * leave the same trail.
  *
+ * An approval saves the pictures it names and no others. A page that was not compared can be broken, so it is
+ * left out until somebody chooses its picture. A run is approved as soon as one of its pictures is saved.
+ *
  * @module approve-run
  */
 
@@ -18,17 +21,25 @@ import {
   type PromotionGateInput,
   type PromotionGateResult,
 } from './review-policy.js';
+import { picturesOfRun, type PagePictures } from './run-pictures.js';
 import { promoteRunCurrentScreenshotsToBaseline } from './storage/persist-screenshots.js';
 import type { Run } from './types.js';
 
 /** What the reviewer sent along. Everything but the comment defaults to a person's plain approval. */
 export type ApproveRunOptions = Partial<
   Pick<PromotionGateInput, 'actorKind' | 'confirmHumanReview' | 'judgeMode' | 'axeBlocked' | 'axeViolationSummary'>
-> & { comment?: string };
+> & {
+  comment?: string;
+  /** Saves the pictures of pages that were not compared as well. Their old baseline is gone, renamed or rejected. */
+  saveNotCompared?: boolean;
+};
 
 export type ApproveRunResult =
-  | { approved: true; approval: BaselineApproval }
+  | { approved: true; approval: BaselineApproval; leftOut: PagePictures[] }
   | { approved: false; reason: string; tally: PromotionGateResult['tally'] };
+
+const NOTHING_COMPARED =
+  'No page of this run was compared, so the approval would save nothing. Choose the screenshots to save on the page of the run in the dashboard, or send saveNotCompared.';
 
 /** Why a run has nothing to approve, whoever asks. */
 async function nothingToApprove(store: Store, run: Run): Promise<string | undefined> {
@@ -82,21 +93,35 @@ const newReview = (run: Run, userId: string, status: BaselineApproval['status'],
   createdAt: new Date().toISOString(),
 });
 
-export async function approveRun(
+/** Approves the run as a whole. The pages that were not compared are left out, unless the caller asks for them. */
+export async function approveRun(store: Store, run: Run, userId: string, options: ApproveRunOptions = {}): Promise<ApproveRunResult> {
+  const pages = picturesOfRun(run, await store.listScreenshots(run.id));
+  const chosen = pages.filter((page) => options.saveNotCompared || !page.notCompared);
+  return savePages(store, run, userId, pages, chosen, options);
+}
+
+/** Makes the pictures of the `chosen` pages of a run baselines, and leaves out the others that are none yet. */
+async function savePages(
   store: Store,
   run: Run,
   userId: string,
+  pages: PagePictures[],
+  chosen: PagePictures[],
   { comment, ...options }: ApproveRunOptions = {},
 ): Promise<ApproveRunResult> {
   const project = run.projectId ? await store.getProjectById(run.projectId) : null;
   const approval = newReview(run, userId, 'approved', project?.id, comment);
-  const { reason, tally } = await checkApproval(store, run, approval, options);
+  const checked = await checkApproval(store, run, approval, options);
+  const { tally } = checked;
+  const reason = checked.reason ?? (chosen.length === 0 && pages.length > 0 ? NOTHING_COMPARED : undefined);
+  const leftOut = pages.filter((page) => !chosen.includes(page) && !isSaved(run, page));
 
   if (reason === undefined) {
     // The images first: if one cannot be saved, the run is not approved and can be tried again.
+    await store.leaveOut(run.id, [...leftOut, ...pages.filter(hasNoPicture)].flatMap(({ shots }) => shots.map(({ id }) => id)));
     await promoteRunCurrentScreenshotsToBaseline(store, run.id);
-    await recordAnswer(store, run, 'yes');
-    await recordDecisions(store, run, await differencesOf(store, run), userId, 'accepted');
+    await recordAnswer(store, run, 'yes', chosen.flatMap(({ shots }) => shots), true);
+    await recordDecisions(store, run, chosen.flatMap(({ diff }) => diff ?? []), userId, 'accepted');
     await store.addApproval(approval);
     await store.updateRun(run.id, { baselinesApproved: true });
   }
@@ -104,26 +129,33 @@ export async function approveRun(
     const detail = reason === undefined ? { comment } : { reason, tally };
     await recordActivity(store, project, approval, reason === undefined ? 'baseline.approved' : 'baseline.approval_blocked', detail);
   }
-  return reason === undefined ? { approved: true, approval } : { approved: false, reason, tally };
+  return reason === undefined ? { approved: true, approval, leftOut } : { approved: false, reason, tally };
 }
+
+/** Whether the pictures of this page are baselines already. */
+const isSaved = (run: Run, { shots }: PagePictures): boolean => Boolean(run.baselinesApproved) && shots.some((shot) => !shot.leftOut);
+
+/** The run's own picture of a changed page was not stored. The one it was compared with must not count as new. */
+const hasNoPicture = ({ diff, shots }: PagePictures): boolean => diff !== undefined && !shots.some((shot) => shot.type === 'current');
 
 /**
  * Rejects a run. When it was approved, its images are no longer baselines, so later runs and
  * the checks of its monitor are compared with what was approved before. It is a no to each of its
- * differences too.
+ * differences too. With `onlySaved` it is about the pictures that are baselines now, and no others.
  */
 export async function rejectRun(
   store: Store,
   run: Run,
   userId: string,
-  comment?: string,
+  { comment, onlySaved = false }: { comment?: string; onlySaved?: boolean } = {},
 ): Promise<BaselineApproval> {
   const project = run.projectId ? await store.getProjectById(run.projectId) : null;
+  const shots = (await store.listScreenshots(run.id)).filter((shot) => !(onlySaved && shot.leftOut));
   const approval = newReview(run, userId, 'rejected', project?.id, comment);
   await store.addApproval(approval);
   // Before the run loses its approval: if this fails, it can be rejected again.
-  await recordAnswer(store, run, 'no');
-  await recordDecisions(store, run, await differencesOf(store, run), userId, 'rejected');
+  await recordAnswer(store, run, 'no', shots);
+  await recordDecisions(store, run, shots.filter((shot) => shot.type === 'diff'), userId, 'rejected');
   if (run.baselinesApproved) await store.updateRun(run.id, { baselinesApproved: false });
   if (project) await recordActivity(store, project, approval, 'baseline.rejected', { comment });
   return approval;
@@ -134,41 +166,54 @@ export type AcceptResult =
   | { accepted: false; reason: string; tally: PromotionGateResult['tally'] };
 
 /**
- * Says yes to differences of a run. With the last open one, the run is approved as a whole. When
- * it may not be approved, for example because another reviewer's no stands, nothing is saved.
+ * Says yes to differences of a run. With the last open one, all of them are saved. Pages without a difference,
+ * new ones and those that were not compared, are saved only when their picture is in `alsoSave`, whatever is said
+ * about the differences. When the run may not be approved, for example because another reviewer's no stands,
+ * nothing is saved.
  */
-export async function acceptDifferences(store: Store, run: Run, accepted: ScreenshotRecord[], userId: string): Promise<AcceptResult> {
+export async function acceptDifferences(
+  store: Store,
+  run: Run,
+  accepted: ScreenshotRecord[],
+  userId: string,
+  alsoSave: ScreenshotRecord[] = [],
+): Promise<AcceptResult> {
   const latest = new Map<string, string>();
   for (const { screenshotId, decision } of await store.listScreenshotDecisions(run.id)) {
     if (!latest.has(screenshotId)) latest.set(screenshotId, decision); // newest first
   }
   for (const { id } of accepted) latest.set(id, 'accepted');
-  const diffs = await differencesOf(store, run);
+  const pages = picturesOfRun(run, await store.listScreenshots(run.id));
+  const diffs = pages.flatMap(({ diff }) => diff ?? []);
   const complete = diffs.length > 0 && diffs.every(({ id }) => latest.get(id) === 'accepted');
+  const saved = new Set(alsoSave.map(({ id }) => id));
+  const chosen = pages.filter((page) => (page.diff ? complete : page.shots.some(({ id }) => saved.has(id))));
 
-  if (complete) {
-    const result = await approveRun(store, run, userId);
+  if (chosen.length > 0) {
+    const result = await savePages(store, run, userId, pages, chosen);
     if (!result.approved) return { accepted: false, reason: result.reason, tally: result.tally };
-  } else {
+  }
+  if (!complete && accepted.length > 0) {
     const { reason, tally } = await checkApproval(store, run, newReview(run, userId, 'approved'));
     if (reason !== undefined) return { accepted: false, reason, tally };
-    for (const diff of accepted) await recordAnswer(store, run, 'yes', diff);
+    await recordAnswer(store, run, 'yes', accepted);
     // Only now are they shown as answered: if something failed before, they can be answered again.
     await recordDecisions(store, run, accepted, userId, 'accepted');
   }
-  return { accepted: true, promoted: complete };
+  return { accepted: true, promoted: chosen.length > 0 };
 }
 
 /**
  * Says no to one difference of a run. A small change needs no approval to become what a monitor
  * compares with, so "no" counts for it too. A run is approved as a whole or not at all, so "no"
  * takes its approval back. That is a decision about this difference and no review of the run, so
- * the same person's yes to it is enough to undo it. Returns whether the run was approved.
+ * the same person's yes to it is enough to undo it. An approval that left this difference out stays.
+ * Returns whether the approval was taken back.
  */
 export async function rejectDifference(store: Store, run: Run, diff: ScreenshotRecord, userId: string): Promise<boolean> {
-  const revoked = Boolean(run.baselinesApproved);
+  const revoked = Boolean(run.baselinesApproved) && !diff.leftOut;
   // Before the run loses its approval: if one of these fails, it can be rejected again.
-  await recordAnswer(store, run, 'no', diff);
+  await recordAnswer(store, run, 'no', [diff]);
   await recordDecisions(store, run, [diff], userId, 'rejected');
   if (!revoked) return false;
   await store.updateRun(run.id, { baselinesApproved: false });
@@ -176,9 +221,6 @@ export async function rejectDifference(store: Store, run: Run, diff: ScreenshotR
   if (project) await recordActivity(store, project, newReview(run, userId, 'rejected'), 'baseline.rejected', { route: diff.route, viewport: diff.viewport });
   return true;
 }
-
-const differencesOf = async (store: Store, run: Run): Promise<ScreenshotRecord[]> =>
-  (await store.listScreenshots(run.id)).filter((s) => s.type === 'diff');
 
 /** What a person said about each of these differences. The newest decision about one counts. */
 async function recordDecisions(store: Store, run: Run, diffs: ScreenshotRecord[], userId: string, decision: 'accepted' | 'rejected') {

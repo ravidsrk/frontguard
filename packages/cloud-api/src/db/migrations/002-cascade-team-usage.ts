@@ -78,7 +78,7 @@ CREATE TABLE screenshots (
   size_bytes INTEGER,
   created_at TEXT NOT NULL
 );
-INSERT INTO screenshots SELECT * FROM _mig002_screenshots;
+INSERT INTO screenshots SELECT id, run_id, route, viewport, browser, type, r2_key, size_bytes, created_at FROM _mig002_screenshots;
 DROP TABLE _mig002_screenshots;
 CREATE INDEX IF NOT EXISTS idx_screenshots_run ON screenshots(run_id);
 

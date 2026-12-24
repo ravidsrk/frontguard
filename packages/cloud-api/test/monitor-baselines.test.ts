@@ -11,6 +11,7 @@ import { D1Store } from '../src/db/d1-store.js';
 import { InMemoryStore } from '../src/db/store.js';
 import type { RunResult } from '../src/types.js';
 import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
+import { press } from './helpers/forms.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 const executeInSandbox = vi.hoisted(() => vi.fn());
@@ -48,7 +49,7 @@ const captured = (byte: number, viewport?: number): [RunResult[], Images] =>
 const compared = (status: string, before: number, now: number): [RunResult[], Images] =>
   [[result('/', status)], [image('/', 'baseline', before), image('/', 'current', now), image('/', 'diff', 99)]];
 const approve = async (runId: string) =>
-  expect(await approveRun(ctx.store, (await ctx.store.getRun(runId))!, 'ann')).toMatchObject({ approved: true });
+  expect(await approveRun(ctx.store, (await ctx.store.getRun(runId))!, 'ann', { saveNotCompared: true })).toMatchObject({ approved: true });
 
 /** Deletes something with an API key of `user`. */
 async function remove(user: string, path: string): Promise<number> {
@@ -401,7 +402,7 @@ describe('taking an approval back', () => {
     const run = await textOf(`/dashboard/runs/${again.runId}`);
     expect(run).toContain(notice);
     expect(run).toContain('Save as baselines');
-    expect((await ctx.visit('ann', `/dashboard/runs/${again.runId}/approve`, { whole_run: '1' })).status).toBe(302);
+    expect((await press(ctx.visit, 'ann', `/dashboard/runs/${again.runId}`, 'Save as baselines')).status).toBe(302);
     expect(await textOf('/dashboard/monitors/m')).not.toContain('not compared until');
     expect(await check(5, ...compared('pass', 2, 2))).toMatchObject({ status: 'passed', alerts: 0, comparedWith: [['/', 2]] });
   });
@@ -425,7 +426,7 @@ describe('taking an approval back', () => {
     at(2);
     await reject(first.runId);
     at(3);
-    await approveRun(ctx.store, (await ctx.store.getRun((await check(3, [result('/', 'new'), result('/x', 'new')], [image('/x', 'current', 7)])).runId))!, 'ann');
+    await approveRun(ctx.store, (await ctx.store.getRun((await check(3, [result('/', 'new'), result('/x', 'new')], [image('/x', 'current', 7)])).runId))!, 'ann', { saveNotCompared: true });
     const reason = 'The look of this page was rejected, and there is no approved one to compare with. Save a picture in which it looks right.';
     for (const day of [4, 5, 6]) {
       at(day);

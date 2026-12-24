@@ -9,10 +9,10 @@ import {
   renderRunAttachments,
   renderScreenshotComparison,
   renderSpendChip,
-  screenshotGroupKey,
   formatBytes,
 } from '../src/dashboard/render.js';
 import { app } from '../src/index.js';
+import { screenshotGroupKey } from '../src/run-pictures.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import {
   resetMemoryScreenshotStore,

@@ -37,9 +37,9 @@ const SAVE_NEW = 'Save the new screenshot as its baseline.';
 export const BASELINE_GONE = `The saved baseline of this page is gone from the image storage. ${SAVE_NEW}`;
 export const BASELINE_REJECTED =
   'The look of this page was rejected, and there is no approved one to compare with. Save a picture in which it looks right.';
-export const BASELINE_NOT_RESTORED = 'The saved baseline of this page could not be read, so there was nothing to compare with';
+export const BASELINE_NOT_RESTORED = 'The saved baseline of this page could not be read. Run the check again first, and save the new screenshot only if that does not help';
 export const NO_IMAGE_STORAGE = 'The saved baseline of this page could not be read, because this server has no image storage (SCREENSHOTS)';
-const BASELINE_RENAMED = `Only a secret in its address tells this page from another one, so its name can change with that secret and with the list of pages. No baseline has its name now. ${SAVE_NEW}`;
+const BASELINE_RENAMED = `This page has another name now, because only a secret in its address tells it from another page. No baseline has its name now. ${SAVE_NEW}`;
 const NO_RESULT = 'The sandbox sent no result for this page';
 const NOT_STORED = 'The first screenshot of this page could not be stored, so there is nothing to save as its baseline';
 
@@ -54,15 +54,20 @@ const nameWithoutHash = (route: string): string | undefined => /^(.+)[#-][0-9a-f
 export function renamedPages(shots: readonly Shot[], opens: Opens | undefined, found: ReadonlySet<string>, saved: readonly Shot[]): MissingBaseline[] {
   if (!opens) return [];
   const asked = new Set(shots.map(shotKey));
-  const secretPaths = [opens.url, ...opens.paths].filter((path) => withoutSecretParams(path) !== path);
-  const secretNames = new Set(secretPaths.map(withoutSecretParams));
+  // The paths come in the order of the pages. `/` is the address itself. A secret elsewhere says nothing about a page.
+  const routes = [...new Set(shots.map((shot) => shot.route))];
+  const withSecret = new Set(
+    routes.filter((_, i) => {
+      const path = opens.paths[i] === '/' ? opens.url : (opens.paths[i] ?? '');
+      return withoutSecretParams(path) !== path;
+    }),
+  );
   const lost = new Set(
     saved.filter((shot) => !asked.has(shotKey(shot))).map((shot) => shotKey({ ...shot, route: nameWithoutHash(shot.route) ?? shot.route })),
   );
   return shots.flatMap((shot) => {
-    const plain = nameWithoutHash(shot.route);
-    const hasSecret = plain === undefined ? secretNames.has(shot.route) : secretPaths.length > 0;
-    const isRenamed = hasSecret && !found.has(shotKey(shot)) && lost.has(shotKey({ ...shot, route: plain ?? shot.route }));
+    const isMissing = withSecret.has(shot.route) && !found.has(shotKey(shot));
+    const isRenamed = isMissing && lost.has(shotKey({ ...shot, route: nameWithoutHash(shot.route) ?? shot.route }));
     return isRenamed ? [{ ...shot, reason: BASELINE_RENAMED }] : [];
   });
 }

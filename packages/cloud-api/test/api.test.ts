@@ -334,6 +334,22 @@ describe('POST /v1/run — Daytona binding routes to the real pipeline', () => {
   });
 });
 
+describe('POST /v1/run/validate', () => {
+  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer validate-caller' };
+  const validate = async (body: object) => {
+    const res = await request('/v1/run/validate', { method: 'POST', body: JSON.stringify({ url: 'https://example.com', ...body }), headers });
+    return [res.status, await res.json()];
+  };
+
+  it('says what POST /v1/run would say about the settings, and starts nothing', async () => {
+    expect(await validate({ threshold: 0.05 })).toEqual([200, { valid: true }]);
+    expect(await validate({ threshold: 5 })).toEqual([200, { valid: false, status: 400, error: 'Invalid request: missing or invalid field: threshold' }]);
+    expect(await validate({ projectId: 'gone' })).toEqual([200, { valid: false, status: 404, error: expect.stringContaining('"gone"') }]);
+    expect(await (await request('/v1/runs', { headers })).json()).toMatchObject({ runs: [] });
+    expect(await (await request('/v1/usage', { headers })).json()).toMatchObject({ runs: 0, screenshots: 0 });
+  });
+});
+
 // ---------------------------------------------------------------------------
 // POST /v1/baselines/:runId/approve — approve baselines
 // ---------------------------------------------------------------------------

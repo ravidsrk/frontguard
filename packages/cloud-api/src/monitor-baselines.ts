@@ -47,25 +47,28 @@ const marked = (ref: MonitorScreenshotRef, rejected: boolean, answer = ref.answe
 };
 
 /**
- * Keeps the answer of a reviewer about the pictures of `run`, or about one page of it, and updates
- * the pictures that were compared with them. Safe to repeat.
+ * Keeps the answer of a reviewer about the pages of `run` that these `shots` show, and updates the pictures
+ * that were compared with them. `saves` says that a yes makes them baselines. Safe to repeat.
  */
-export async function recordAnswer(store: Store, run: Run, answer: 'yes' | 'no', only?: ScreenshotRecord): Promise<void> {
-  const shots = only ? [only] : await store.listScreenshots(run.id);
+export async function recordAnswer(store: Store, run: Run, answer: 'yes' | 'no', shots: ScreenshotRecord[], saves = false): Promise<void> {
   const approvals = (await store.listApprovals(run.id)).filter((a) => a.status === 'approved').map((a) => a.createdAt).sort();
   const approvedAt = approvals[0] ?? (run.baselinesApproved ? run.createdAt : undefined);
   for (const monitorId of await store.listMonitorsOfRun(run.id)) {
     const routes = (await store.getMonitor(monitorId))?.routes ?? [];
-    const pages = new Set(buildMonitorScreenshotRefs(routes, shots).filter((ref) => ref.browser === MONITOR_BROWSER).map(pageOf));
+    const pagesIn = (some: ScreenshotRecord[]) =>
+      new Set(buildMonitorScreenshotRefs(routes, some).filter((ref) => ref.browser === MONITOR_BROWSER).map(pageOf));
+    const pages = pagesIn(shots);
     if (pages.size === 0) continue;
     // Another run of the project says something about this monitor only as its baseline.
     const [first] = await store.listPicturedChecks(monitorId, run.createdAt, undefined, 1);
-    const counts = first?.check.runId === run.id || (answer === 'yes' ? !only : run.baselinesApproved);
+    const isCheck = first?.check.runId === run.id;
+    const wasBaseline = pagesIn(run.baselinesApproved ? shots.filter((shot) => !shot.leftOut) : []);
+    const counts = [...(isCheck || (answer === 'yes' && saves) ? pages : answer === 'no' ? wasBaseline : [])];
     // Before the history, so that no check is taken meanwhile that would become the baseline.
-    if (counts && answer === 'no') await store.awaitYes(monitorId, [...pages], new Date().toISOString());
+    if (counts.length > 0 && answer === 'no') await store.awaitYes(monitorId, counts, new Date().toISOString());
     let passes = 0;
-    while (passes++ < MAX_PASSES && (await updateHistory(store, monitorId, routes, run, pages, answer, approvedAt)) > 0);
-    if (counts && answer === 'yes') await store.stopAwaitingYes(monitorId, [...pages]);
+    while (passes++ < MAX_PASSES && (await updateHistory(store, monitorId, routes, run, pages, answer, approvedAt, saves)) > 0);
+    if (counts.length > 0 && answer === 'yes') await store.stopAwaitingYes(monitorId, counts);
   }
 }
 
@@ -78,6 +81,7 @@ async function updateHistory(
   pages: Set<string>,
   answer: 'yes' | 'no',
   approvedAt: string | undefined,
+  saves: boolean,
 ): Promise<number> {
   /** Whether a picture is rejected, by run and page: those of the answer, and all that depend on them. */
   const rejected = new Map([...pages].map((page) => [`${run.id} ${page}`, answer === 'no']));
@@ -96,10 +100,13 @@ async function updateHistory(
       const next = refs.map((ref) => {
         const page = pageOf(ref);
         if (own) {
-          const same = ref.answer === answer && Boolean(ref.rejected) === (answer === 'no');
-          return same || !pages.has(page) ? ref : marked(ref, answer === 'no', answer);
+          if (!pages.has(page)) return saves && !run.baselinesApproved && !ref.leftOut ? { ...ref, leftOut: true } : ref;
+          const { leftOut, ...rest } = ref;
+          const isLeftOut = leftOut && !saves;
+          const same = ref.answer === answer && Boolean(ref.rejected) === (answer === 'no') && isLeftOut === leftOut;
+          return same ? ref : marked(isLeftOut ? ref : rest, answer === 'no', answer);
         }
-        const said = ref.answer ?? (approved ? 'yes' : undefined);
+        const said = ref.answer ?? (approved && !ref.leftOut ? 'yes' : undefined);
         let { comparedWith } = ref;
         const unknown = comparedWith === undefined && baselineSince !== undefined && check.createdAt >= baselineSince;
         if (unknown && answer === 'no' && !said && !ref.rejected && pages.has(page)) comparedWith = run.id;

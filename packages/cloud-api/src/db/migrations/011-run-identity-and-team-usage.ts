@@ -19,6 +19,7 @@
  *   query was left out. So monitors with a query forget their pictures of `/`, and the next check starts anew.
  *   A file or a page behind the hash has a name of its own, which has no pictures yet.
  * - `monitors.url`: loses a query of more than 250 characters, which was never opened and is too long to compare.
+ * - `screenshots.left_out`: a picture of an approved run that nobody chose, so it is no baseline.
  * - `installation`: a name for this database, which tells its Stripe subscriptions from those of another one.
  *
  * @module db/migrations/011-run-identity-and-team-usage
@@ -39,6 +40,7 @@ ALTER TABLE runs ADD COLUMN monitor_id TEXT;
 ALTER TABLE runs ADD COLUMN idempotency_key TEXT;
 ALTER TABLE runs ADD COLUMN check_due TEXT;
 ALTER TABLE masks ADD COLUMN scope TEXT;
+ALTER TABLE screenshots ADD COLUMN left_out INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE team_usage ADD COLUMN alert_tier INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS team_member_usage (
   team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
@@ -105,6 +107,7 @@ DROP TABLE IF EXISTS team_member_usage;
 DROP TABLE IF EXISTS installation;
 ALTER TABLE team_usage DROP COLUMN alert_tier;
 ALTER TABLE masks DROP COLUMN scope;
+ALTER TABLE screenshots DROP COLUMN left_out;
 ALTER TABLE runs DROP COLUMN check_due;
 ALTER TABLE runs DROP COLUMN idempotency_key;
 ALTER TABLE runs DROP COLUMN monitor_id;

@@ -1,0 +1,54 @@
+/**
+ * The pictures of a run by page, and which of them somebody can still save as a baseline. The dashboard
+ * offers exactly these, and an approval saves only what was chosen from them.
+ *
+ * @module run-pictures
+ */
+
+import type { ScreenshotRecord } from './db/store.js';
+import { isResultError, NO_COMPARISON_ERROR } from './outcome.js';
+import type { Run, RunResult } from './types.js';
+
+/** Tells one page at one size in one browser from another. */
+export const screenshotGroupKey = (s: Pick<ScreenshotRecord, 'route' | 'viewport' | 'browser'>): string =>
+  JSON.stringify([s.route, s.viewport, s.browser]);
+
+/** What a run has of one page at one size in one browser. */
+export interface PagePictures {
+  /** Never empty. */
+  shots: ScreenshotRecord[];
+  result?: RunResult;
+  /** The page differs from its baseline, so a person answers about the difference. */
+  diff?: ScreenshotRecord;
+  /** The page has a picture that nothing was compared with, because its baseline was not there. */
+  notCompared: boolean;
+  /** The picture that a yes would save now, when the page has no difference to answer about. */
+  toSave?: ScreenshotRecord;
+}
+
+/** Which page, size and browser it is, for an answer of the API. */
+export const pictureName = ({ shots: [shot] }: PagePictures): Pick<ScreenshotRecord, 'route' | 'viewport' | 'browser'> => ({
+  route: shot!.route, viewport: shot!.viewport, browser: shot!.browser,
+});
+
+/** The pages of a run that have a picture, in the order of the pictures. */
+export function picturesOfRun(run: Run | null | undefined, screenshots: readonly ScreenshotRecord[]): PagePictures[] {
+  const groups = new Map<string, ScreenshotRecord[]>();
+  for (const shot of screenshots) {
+    const key = screenshotGroupKey(shot);
+    groups.set(key, [...(groups.get(key) ?? []), shot]);
+  }
+  const isFinished = run?.status === 'completed' || (run?.status === 'failed' && run.error === NO_COMPARISON_ERROR);
+  return [...groups.values()].map((shots) => {
+    const { route, viewport, browser } = shots[0]!;
+    const sameSize = run?.results?.filter((r) => r.route === route && r.viewport === viewport) ?? [];
+    const result = sameSize.find((r) => !r.browser || !browser || r.browser === browser) ?? sameSize[0];
+    const diff = shots.find((s) => s.type === 'diff');
+    const notCompared = !diff && result !== undefined && isResultError(result);
+    // Only what the run took itself can stand for a page that was not compared.
+    const picture = shots.find((s) => s.type === 'current') ?? (notCompared ? undefined : shots.find((s) => s.type === 'baseline'));
+    const isSaved = run?.baselinesApproved && !picture?.leftOut;
+    const canSave = isFinished && !diff && !isSaved && result?.status !== 'pass';
+    return { shots, result, diff, notCompared, ...(canSave && picture ? { toSave: picture } : {}) };
+  });
+}
