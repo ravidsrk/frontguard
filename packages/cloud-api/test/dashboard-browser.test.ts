@@ -15,6 +15,7 @@ import type { Monitor, MonitorRun } from '../src/db/monitors.js';
 import type { ScreenshotRecord } from '../src/db/store.js';
 import { app } from '../src/index.js';
 import { NO_COMPARISON_ERROR } from '../src/processor.js';
+import { apiRateLimiter } from '../src/rate-limit.js';
 import { generateReportHtml } from '../src/report-html.js';
 import type { Run } from '../src/types.js';
 
@@ -96,6 +97,9 @@ beforeAll(async () => {
   });
   for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot('r1', '/checkout', type));
   for (const id of ['first', 'accepted']) await store.addScreenshot(shot(id, '/', 'current'));
+  const many = ['/', '/pricing', '/checkout', '/blog', '/about', '/contact'];
+  await store.createRun(run('many', { results: many.map((route) => result(route, 'regression', 4.21)), createdAt: ago(9000), completedAt: ago(9000) }), 'ann');
+  for (const route of many) for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot('many', route, type));
   await store.createMask({ id: 'mask', userId: 'ann', route: '/checkout', viewport: 1440, x: 900, y: 40, width: 300, height: 120, label: 'live clock', createdAt: ago(600) });
   await store.addAttachment({ id: 'trace', runId: 'r1', name: 'trace.zip', kind: 'trace', r2Key: 'x', sizeBytes: 204800, createdAt: ago(28) });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
@@ -108,6 +112,7 @@ afterAll(async () => {
 });
 
 async function open(path: string, options: { user?: string | null; width: number; height?: number; scheme: 'light' | 'dark'; forced?: boolean }): Promise<{ page: Page; problems: string[] }> {
+  apiRateLimiter.reset();
   const context = await browser.newContext({
     viewport: { width: options.width, height: options.height ?? (options.width < 600 ? 844 : 900) },
     forcedColors: options.forced ? 'active' : 'none',
@@ -196,6 +201,63 @@ describe('a person with a browser', () => {
     await page.locator('#base-img').scrollIntoViewIfNeeded();
     const dock = await page.locator('.dock').boundingBox();
     expect(dock!.height).toBeLessThan(400 / 5);
+    await page.context().close();
+  });
+
+  it.each([
+    ['run', 1280, 800], ['run', 390, 844], ['run', 320, 568], ['run', 640, 400], ['run', 800, 600],
+    ['change', 1280, 800], ['change', 390, 844], ['change', 320, 568], ['change', 640, 400], ['change', 800, 600],
+    ['many', 1280, 800], ['many', 390, 844], ['many', 320, 568], ['many', 640, 400], ['many', 800, 600],
+  ] as const)('sees what has the focus above the question: %s at %i by %ipx', async (name, width, height) => {
+    const path = { run: '/dashboard/runs/first', change: '/dashboard/runs/r1/diffs/r1-checkout-diff', many: '/dashboard/runs/many' }[name];
+    const { page } = await open(path, { width, height, scheme: 'light' });
+    // Pictures that load while the test moves on would move the page.
+    await page.evaluate(() => Promise.all([...document.images].map((img) => { img.loading = 'eager'; return img.decode().catch(() => {}); })));
+    const hidden: string[] = [];
+    let stops = 0;
+    for (const key of ['Tab', 'Shift+Tab']) {
+      for (let i = 0; i < 60; i++) {
+        await page.keyboard.press(key);
+        const stop = await page.evaluate(() => {
+          const el = document.activeElement;
+          const dock = document.querySelector('.dock')!;
+          if (!el || el === document.body) return 'end';
+          if (dock.contains(el)) return '';
+          const box = (el.closest('.pick, .seg label') ?? el).getBoundingClientRect();
+          const covered = box.bottom > dock.getBoundingClientRect().top + 0.5 && box.height < 200;
+          return covered || box.top >= innerHeight ? el.outerHTML.slice(0, 120) : '';
+        });
+        if (stop === 'end') break;
+        stops++;
+        if (stop) hidden.push(`${key}: ${stop}`);
+      }
+    }
+    expect(stops).toBeGreaterThan(5);
+    expect(hidden).toEqual([]);
+    await page.context().close();
+  });
+
+  it('lands on the field that was refused, on a phone too', async () => {
+    const { page } = await open('/dashboard', { width: 390, scheme: 'light' });
+    await page.getByText('Add a monitor').click();
+    await page.getByLabel('Name', { exact: true }).fill('Shop');
+    await page.getByLabel('Address').fill('http://shop.example');
+    await page.getByRole('button', { name: 'Create monitor' }).click();
+    const field = page.getByRole('textbox', { name: 'Address' });
+    await expect.poll(() => field.evaluate((el) => el === document.activeElement)).toBe(true);
+    const box = (await field.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    const message = page.getByText('The address has to start with https://');
+    const said = (await message.boundingBox())!;
+    expect(said.y + said.height).toBeLessThanOrEqual(844);
+    await page.context().close();
+  });
+
+  it('reads the address of a run in one piece on the narrowest phone', async () => {
+    const { page } = await open('/dashboard', { width: 320, height: 568, scheme: 'light' });
+    const lines = await page.locator('.lines .what .mono').evaluateAll((all) => all.map((el) => el.getClientRects().length));
+    expect(lines.length).toBeGreaterThan(0);
+    expect(Math.max(...lines)).toBe(1);
     await page.context().close();
   });
 

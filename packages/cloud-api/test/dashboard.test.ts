@@ -133,7 +133,7 @@ describe('renderMonitorDetail', () => {
     const runs: MonitorRun[] = [
       {
         id: 'run-a', monitorId: 'm1', userId: 'u1', status: 'regression',
-        regressionsCount: 2, attempts: 1, createdAt: '2026-01-01T11:00:00Z',
+        regressionsCount: 2, attempts: 1, createdAt: '2026-01-01T11:00:00Z', runId: 'run-a',
       },
     ];
     const html = renderMonitorDetail(monitor, runs, now);

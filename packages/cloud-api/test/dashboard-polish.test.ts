@@ -1,3 +1,4 @@
+import { JSDOM } from 'jsdom';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   renderDashboard,
@@ -66,9 +67,9 @@ function makeRunForUser(): Run {
 describe('renderMonitorHistory', () => {
   const m = makeMonitor();
   const runs: MonitorRun[] = [
-    { id: 'r1', monitorId: 'm1', userId: 'u1', status: 'passed',     regressionsCount: 0, attempts: 1, createdAt: '2026-01-03T10:00:00Z' },
-    { id: 'r2', monitorId: 'm1', userId: 'u1', status: 'regression', regressionsCount: 2, attempts: 1, createdAt: '2026-01-02T10:00:00Z' },
-    { id: 'r3', monitorId: 'm1', userId: 'u1', status: 'passed',     regressionsCount: 0, attempts: 2, createdAt: '2026-01-01T10:00:00Z' },
+    { id: 'r1', monitorId: 'm1', userId: 'u1', status: 'passed',     regressionsCount: 0, attempts: 1, createdAt: '2026-01-03T10:00:00Z', runId: 'r1' },
+    { id: 'r2', monitorId: 'm1', userId: 'u1', status: 'regression', regressionsCount: 2, attempts: 1, createdAt: '2026-01-02T10:00:00Z', runId: 'r2' },
+    { id: 'r3', monitorId: 'm1', userId: 'u1', status: 'passed',     regressionsCount: 0, attempts: 2, createdAt: '2026-01-01T10:00:00Z', runId: 'r3' },
   ];
 
   it('renders all rows by default + a stability score header', () => {
@@ -377,8 +378,8 @@ describe('GET /dashboard/monitors/:id/history', () => {
   it('applies status + sort query params', async () => {
     const store = getMemoryStore();
     await store.createMonitor(makeMonitor({ id: 'h3', userId: 'alice' }));
-    await store.addMonitorRun({ id: 'r1', monitorId: 'h3', userId: 'alice', status: 'passed',     regressionsCount: 0, attempts: 1, createdAt: '2026-01-02T10:00:00Z' });
-    await store.addMonitorRun({ id: 'r2', monitorId: 'h3', userId: 'alice', status: 'regression', regressionsCount: 1, attempts: 1, createdAt: '2026-01-01T10:00:00Z' });
+    await store.addMonitorRun({ id: 'r1', monitorId: 'h3', userId: 'alice', status: 'passed',     regressionsCount: 0, attempts: 1, createdAt: '2026-01-02T10:00:00Z', runId: 'r1' });
+    await store.addMonitorRun({ id: 'r2', monitorId: 'h3', userId: 'alice', status: 'regression', regressionsCount: 1, attempts: 1, createdAt: '2026-01-01T10:00:00Z', runId: 'r2' });
     const res = await app.request('/dashboard/monitors/h3/history?status=regression', { headers: await sessionHeader('alice') });
     const html = await res.text();
     expect(html).toContain('/dashboard/runs/r2');
@@ -622,5 +623,90 @@ describe('per-diff accept/reject decision routes', () => {
     expect(res.status).toBe(200);
     const decisions = await store.listScreenshotDecisions('r1');
     expect(decisions[0].decision).toBe('rejected');
+  });
+});
+
+describe('checks that never started', () => {
+  const REASON = "Not checked: the Free plan's 5 sandbox minutes for this month are used up.";
+  const runs: MonitorRun[] = [
+    { id: 'mr2', monitorId: 'm1', userId: 'u1', status: 'error', regressionsCount: 0, attempts: 0, error: REASON, createdAt: '2026-01-03T10:00:00Z' },
+    { id: 'mr1', monitorId: 'm1', userId: 'u1', status: 'passed', regressionsCount: 0, attempts: 1, runId: 'run1', createdAt: '2026-01-02T10:00:00Z' },
+  ];
+
+  it.each([
+    ['monitor page', (list: MonitorRun[]) => renderMonitorDetail(makeMonitor(), list)],
+    ['history', (list: MonitorRun[]) => renderMonitorHistory(makeMonitor(), list)],
+  ])('say why on the %s, and lead to no run', (_page, render) => {
+    const html = render(runs);
+    expect(html).toContain('Not checked: the Free plan&#39;s 5 sandbox minutes');
+    expect(html).not.toContain('/dashboard/runs/mr');
+    expect(html).toContain('/dashboard/runs/run1');
+  });
+
+  it('are skipped by "See the latest run"', () => {
+    expect(renderMonitorDetail(makeMonitor(), runs)).toMatch(/href="\/dashboard\/runs\/run1">See the latest run/);
+    expect(renderMonitorDetail(makeMonitor(), runs.slice(0, 1))).not.toContain('See the latest run');
+  });
+});
+
+describe('the result of a run', () => {
+  const finished = (results: Run['results']) =>
+    renderScreenshotComparison('r1', [], { sessioned: true, run: { ...makeRun('r1'), results } });
+  const result = (status: string) => ({ route: '/', viewport: 1440, status, diffPercentage: 4, timestamp: 'now' }) as never;
+
+  it('is what the run found, and not that it finished', () => {
+    expect(finished([result('regression')])).toContain('<dt>Run</dt><dd><span class="badge err">1 regression</span>');
+    expect(finished([result('pass')])).toContain('<dt>Run</dt><dd><span class="badge ok">No regressions</span>');
+  });
+
+  it('has no green sign when nothing is known about it', () => {
+    expect(finished(null)).toContain('<dt>Run</dt><dd><span class="badge idle">Completed</span>');
+  });
+});
+
+describe('a form that was refused', () => {
+  beforeEach(() => resetMemoryStore());
+
+  const FULL = { name: 'Shop', url: 'https://93.184.216.34', routes: '/', intervalMinutes: '60', alertThreshold: '0.05' };
+  const send = async (path: string, form: Record<string, string>) => {
+    const headers = await sessionHeader('u1');
+    if (!(await getMemoryStore().getMonitor('m1'))) await getMemoryStore().createMonitor(makeMonitor());
+    const res = await app.request(path, {
+      method: 'POST',
+      headers: { ...headers, Accept: 'text/html', 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(form).toString(),
+    });
+    expect(res.status).toBe(400);
+    return new JSDOM(await res.text()).window.document;
+  };
+
+  it.each([
+    ['/dashboard/monitors', { name: '' }, 'create-name', 'Enter a name'],
+    ['/dashboard/monitors', { name: 'x'.repeat(101) }, 'create-name', '100 characters'],
+    ['/dashboard/monitors', { url: '' }, 'create-url', 'Enter an address'],
+    ['/dashboard/monitors', { url: 'shop' }, 'create-url', 'Enter a full address, such as https://example.com'],
+    ['/dashboard/monitors', { url: 'http://shop.example' }, 'create-url', 'The address has to start with https://'],
+    ['/dashboard/monitors', { url: 'https://127.0.0.1' }, 'create-url', 'private network'],
+    ['/dashboard/monitors', { routes: 'pricing' }, 'create-routes', 'start with /'],
+    ['/dashboard/monitors', { routes: '/v1.2, /v1_2' }, 'create-routes', 'same baseline'],
+    ['/dashboard/monitors', { intervalMinutes: '3' }, 'create-interval', 'Minutes between checks'],
+    ['/dashboard/monitors', { alertThreshold: '2' }, 'create-threshold', 'Alert from'],
+    ['/dashboard/monitors', { email: 'nobody' }, 'create-email', 'nobody'],
+    ['/dashboard/monitors', { slack: 'https://example.com/x' }, 'create-slack', 'https://hooks.slack.com/'],
+    ['/dashboard/monitors/m1/alerts', { alertThreshold: '2' }, 'alert-threshold', 'Alert from'],
+    ['/dashboard/monitors/m1/alerts', { email: 'nobody' }, 'alert-email', 'nobody'],
+    ['/dashboard/monitors/m1/alerts', { slack: 'http://hooks.slack.com/x' }, 'alert-slack', 'https://hooks.slack.com/'],
+    ['/dashboard/monitors/m1/snooze', { hours: '999' }, 'snooze-hours', 'Hours'],
+  ])('%s with %o marks %s and says why in the words of the form', async (path, change, id, words) => {
+    const page = await send(path, { ...FULL, ...change });
+    const invalid = [...page.querySelectorAll('[aria-invalid=true]')];
+    expect(invalid.map((el) => el.id)).toEqual([id]);
+    const [field] = invalid;
+    expect(field.hasAttribute('autofocus')).toBe(true);
+    const described = (field.getAttribute('aria-describedby') ?? '').split(' ').map((ref) => page.getElementById(ref)?.textContent ?? `no #${ref}`);
+    expect(described.join(' ')).toContain(words);
+    expect(described.join(' ')).not.toMatch(/\burl\b|scheme|loopback|origin-bound|no #/);
+    expect(page.querySelectorAll('[autofocus]')).toHaveLength(1);
+    expect(page.title).toMatch(/^Error: /);
   });
 });

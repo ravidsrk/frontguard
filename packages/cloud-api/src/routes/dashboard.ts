@@ -64,8 +64,8 @@ import { usageOfPlan } from '../billing/usage.js';
 import {
   SafeRenderTargetError,
   assertSafeRenderTarget,
-  assertSafeRoutePaths,
   assertSafeSlackWebhookUrl,
+  isSafeRelativeRoutePath,
 } from '../security/render-target.js';
 import {
   MAX_ALERT_EMAILS,
@@ -376,6 +376,50 @@ function parseAlertThreshold(typed: unknown): number | null {
   return raw !== '' && share >= 0 && share <= 1 ? share : null;
 }
 
+/** What is wrong with a field, in the words of the form. */
+type FieldProblem = { field: string; error: string };
+
+/** Why a site cannot be checked. The API has its own words for this, which name the field `url`. */
+function addressProblem(err: unknown): string {
+  switch (err instanceof SafeRenderTargetError ? err.code : '') {
+    case 'invalid_url':
+      return 'Enter a full address, such as https://example.com.';
+    case 'scheme_not_allowed':
+      return 'The address has to start with https://';
+    case 'private_host':
+    case 'dns_private':
+      return 'This address leads to a private network. Monitors can only check public sites.';
+    case 'dns_resolution_failed':
+      return 'No site was found at this address. Check the spelling.';
+    default:
+      return 'This address could not be checked. Try again.';
+  }
+}
+
+/** The alert fields, which a new monitor and an existing one share. */
+async function readAlertFields(
+  form: Record<string, unknown>,
+): Promise<FieldProblem | { slack: string; email: string[]; alertThreshold: number }> {
+  const slack = String(form.slack ?? '').trim();
+  const email = parseList(String(form.email ?? ''));
+  const alertThreshold = parseAlertThreshold(form.alertThreshold);
+  if (alertThreshold === null) return { field: 'alertThreshold', error: ALERT_THRESHOLD_ERROR };
+  const emailError = validateAlertEmails(email);
+  if (emailError) return { field: 'email', error: emailError };
+  if (slack) {
+    try {
+      await assertSafeSlackWebhookUrl(slack);
+    } catch (err) {
+      const unknown = !(err instanceof SafeRenderTargetError) || err.code.startsWith('dns_');
+      const error = unknown
+        ? 'This webhook could not be checked. Try again.'
+        : 'The address of a Slack webhook starts with https://hooks.slack.com/';
+      return { field: 'slack', error };
+    }
+  }
+  return { slack, email, alertThreshold };
+}
+
 /** Validates an email list for dashboard monitor forms. */
 function validateAlertEmails(emails: string[]): string | null {
   if (emails.length > MAX_ALERT_EMAILS) {
@@ -478,10 +522,12 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
   const sendBack = (
     status: ContentfulStatusCode,
     body: { error: string; upgradeUrl?: string } & Record<string, unknown>,
+    field?: string,
   ) =>
     refuse(c, status, body, () =>
       dashboardPage(c, session, status, {
         error: body.error,
+        field,
         upgradeUrl: body.upgradeUrl,
         values: typedValues(form),
       }),
@@ -495,11 +541,11 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
   const url = String(form.url ?? '').trim();
   if (!name || !url) {
     return wantsHtml(c)
-      ? sendBack(400, { error: 'Enter a name and an address for the monitor.' })
+      ? sendBack(400, { error: name ? 'Enter an address.' : 'Enter a name.' }, name ? 'url' : 'name')
       : c.redirect('/dashboard', 302);
   }
   if (name.length > 100) {
-    return sendBack(400, { error: 'Name must be 100 characters or fewer' });
+    return sendBack(400, { error: 'Name must be 100 characters or fewer' }, 'name');
   }
 
   const user = await store.getUser(userId);
@@ -513,37 +559,34 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
   const parsedRoutes = distinct(parseList(String(form.routes ?? '')));
   const routes = parsedRoutes.length ? parsedRoutes : ['/'];
   if (routes.length > MAX_ROUTES || routes.length > MAX_FAN_OUT) {
-    return sendBack(400, { error: `Pages can have up to ${Math.min(MAX_ROUTES, MAX_FAN_OUT)} paths` });
+    return sendBack(400, { error: `Pages can have up to ${Math.min(MAX_ROUTES, MAX_FAN_OUT)} paths` }, 'routes');
   }
 
   const rawInterval = form.intervalMinutes !== undefined && String(form.intervalMinutes).trim() !== ''
     ? Number(form.intervalMinutes)
     : 60;
   if (!Number.isInteger(rawInterval) || rawInterval < MIN_MONITOR_INTERVAL_MINUTES || rawInterval > 10_080) {
-    return sendBack(400, { error: `Minutes between checks must be a whole number from ${MIN_MONITOR_INTERVAL_MINUTES} to 10080` });
+    return sendBack(400, { error: `Minutes between checks must be a whole number from ${MIN_MONITOR_INTERVAL_MINUTES} to 10080` }, 'intervalMinutes');
   }
-
-  const slack = String(form.slack ?? '').trim();
-  const email = parseList(String(form.email ?? ''));
-  const emailErr = validateAlertEmails(email);
-  if (emailErr) return sendBack(400, { error: emailErr });
 
   try {
     await assertSafeRenderTarget(url);
-    assertSafeRoutePaths(url, routes);
-    assertSeparateBaselines(routes);
-    if (slack) {
-      await assertSafeSlackWebhookUrl(slack);
-    }
   } catch (err) {
-    if (err instanceof SafeRenderTargetError) {
-      return sendBack(400, { error: err.message });
-    }
-    return sendBack(400, { error: 'This address could not be checked. Try again.' });
+    return sendBack(400, { error: addressProblem(err) }, 'url');
+  }
+  const notAPath = routes.find((path) => !isSafeRelativeRoutePath(path, url));
+  if (notAPath !== undefined) {
+    return sendBack(400, { error: `Each path has to start with /, such as /pricing. This one does not work: ${notAPath}` }, 'routes');
+  }
+  try {
+    assertSeparateBaselines(routes);
+  } catch (err) {
+    return sendBack(400, { error: (err as Error).message }, 'routes');
   }
 
-  const alertThreshold = parseAlertThreshold(form.alertThreshold ?? '0.05');
-  if (alertThreshold === null) return sendBack(400, { error: ALERT_THRESHOLD_ERROR });
+  const read = await readAlertFields({ alertThreshold: '0.05', ...form });
+  if ('error' in read) return sendBack(400, { error: read.error }, read.field);
+  const { slack, email, alertThreshold } = read;
 
   const alerts =
     slack || email.length
@@ -626,24 +669,12 @@ sessionDashboardRoutes.post('/monitors/:id/alerts', async (c) => {
   const id = c.req.param('id');
   const m = await store.getMonitor(id);
   if (m && m.userId === userId) {
-    const sendBack = (error: string) =>
-      refuse(c, 400, { error }, () => monitorPage(c, session, m, 400, { error, values: typedValues(form) }));
-    const slack = String(form.slack ?? '').trim();
-    const email = parseList(String(form.email ?? ''));
-    const emailErr = validateAlertEmails(email);
-    if (emailErr) return sendBack(emailErr);
-    if (slack) {
-      try {
-        await assertSafeSlackWebhookUrl(slack);
-      } catch (err) {
-        if (err instanceof SafeRenderTargetError) {
-          return sendBack(err.message);
-        }
-        return sendBack('Invalid Slack webhook URL');
-      }
+    const read = await readAlertFields(form);
+    if ('error' in read) {
+      const { field, error } = read;
+      return refuse(c, 400, { error }, () => monitorPage(c, session, m, 400, { error, field, values: typedValues(form) }));
     }
-    const alertThreshold = parseAlertThreshold(form.alertThreshold);
-    if (alertThreshold === null) return sendBack(ALERT_THRESHOLD_ERROR);
+    const { slack, email, alertThreshold } = read;
     const existingPagerDuty = m.alerts?.pagerduty;
     const alerts =
       slack || email.length || existingPagerDuty
@@ -675,7 +706,7 @@ sessionDashboardRoutes.post('/monitors/:id/snooze', async (c) => {
     const hours = Number(form.hours ?? 24);
     if (!Number.isFinite(hours) || hours < 0 || hours > 720) {
       const error = 'Hours must be between 0 and 720';
-      return refuse(c, 400, { error }, () => monitorPage(c, session, m, 400, { error, values: typedValues(form) }));
+      return refuse(c, 400, { error }, () => monitorPage(c, session, m, 400, { error, field: 'hours', values: typedValues(form) }));
     }
     const existing = await store.getAlertState(id);
     const snoozedUntil =

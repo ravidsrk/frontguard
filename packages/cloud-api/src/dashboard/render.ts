@@ -38,6 +38,8 @@ export function screenshotGroupKey(s: Pick<ScreenshotRecord, 'route' | 'viewport
 /** A form that was sent back: why, and what the person had typed. */
 export interface FormProblem {
   error: string;
+  /** Name of the field it is about. Without one the message stands on top of the page. */
+  field?: string;
   values?: Record<string, string>;
   /** Shown next to an error that another plan would solve. */
   upgradeUrl?: string;
@@ -45,9 +47,22 @@ export interface FormProblem {
 
 /** The message on top of a page whose form was not accepted. It takes the focus, so it is read out. */
 function renderProblem(problem: FormProblem | undefined): string {
-  if (!problem) return '';
+  if (!problem || problem.field) return '';
   const upgrade = problem.upgradeUrl ? ` <a href="${escapeHtml(problem.upgradeUrl)}">Compare plans</a>` : '';
   return `<div class="form-error" role="alert" tabindex="-1" autofocus>${escapeHtml(problem.error)}${upgrade}</div>`;
+}
+
+/**
+ * The attributes of a field and the hint and message below it. A refused field says why next to it and
+ * takes the focus, because the top of the page can be far from it.
+ */
+function described(problem: FormProblem | undefined, name: string, id: string, hint = ''): { attributes: string; notes: string } {
+  const wrong = problem?.field === name;
+  const ids = [...(wrong ? [`${id}-error`] : []), ...(hint ? [`${id}-hint`] : [])];
+  return {
+    attributes: `${ids.length ? ` aria-describedby="${ids.join(' ')}"` : ''}${wrong ? ' aria-invalid="true" autofocus' : ''}`,
+    notes: `${wrong ? `<p class="field-error" role="alert" id="${id}-error">${escapeHtml(problem.error)}</p>` : ''}${hint ? `<p class="hint" id="${id}-hint">${hint}</p>` : ''}`,
+  };
 }
 
 const problemTitle = (problem: FormProblem | undefined, title: string): string =>
@@ -153,7 +168,7 @@ function page(title: string, main: string, bar?: Bar): string {
 
 const RESULTS: Record<string, [tone: 'ok' | 'err' | 'idle', label: string, sign: string]> = {
   passed: ['ok', 'Passed', '✓'],
-  completed: ['ok', 'Completed', '✓'],
+  completed: ['idle', 'Completed', ''],
   regression: ['err', 'Regression', '✘'],
   failed: ['err', 'Failed', '✘'],
   running: ['idle', 'Running', ''],
@@ -166,7 +181,15 @@ function statusBadge(status?: string): string {
   return `<span class="badge ${tone}">${label}</span>`;
 }
 
-/** The last runs of a monitor, newest first, each a link to its pictures. */
+/** What is there to see of a check: its screenshots, or why it never started. */
+function checkCell(check: MonitorRun): string {
+  const content = check.runId
+    ? `<a href="/dashboard/runs/${encodePathSegment(check.runId)}">View screenshots</a>`
+    : `<span class="mute">${escapeHtml(check.error ?? 'No screenshots')}</span>`;
+  return `<td role="cell">${content}</td>`;
+}
+
+/** The last runs of a monitor, newest first, each a link to its pictures if it has any. */
 function renderStrip(runs: MonitorRun[], now: Date): string {
   if (runs.length === 0) return '';
   const frames = runs
@@ -175,7 +198,9 @@ function renderStrip(runs: MonitorRun[], now: Date): string {
     .map((r) => {
       const [tone, label, sign] = RESULTS[r.status] ?? RESULTS.error;
       const name = `${label}, ${relativeTime(r.createdAt, now)}`;
-      return `<li><a class="${tone}" href="/dashboard/runs/${encodePathSegment(r.runId ?? r.id)}" title="${name}" aria-label="${name}">${sign}</a></li>`;
+      return r.runId
+        ? `<li><a class="${tone}" href="/dashboard/runs/${encodePathSegment(r.runId)}" title="${name}" aria-label="${name}">${sign}</a></li>`
+        : `<li><span class="${tone}" role="img" title="${name}" aria-label="${name}">${sign}</span></li>`;
     });
   return `<ol class="film strip" aria-label="Last runs, newest first">${frames.join('')}</ol>`;
 }
@@ -293,7 +318,7 @@ export function renderDashboard(
     ? ''
     : spend?.monitorsBlocked
       ? `<p class="notice">${escapeHtml(spend.monitorsBlocked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>`
-      : `<details class="add section"${monitors.length === 0 || problem ? ' open' : ''}><summary>Add a monitor</summary>${renderCreateForm(security?.csrfToken, problem?.values)}</details>`;
+      : `<details class="add section"${monitors.length === 0 || problem ? ' open' : ''}><summary>Add a monitor</summary>${renderCreateForm(security?.csrfToken, problem)}</details>`;
 
   return page(
     problemTitle(problem, 'Monitors'),
@@ -317,25 +342,34 @@ export function interval(minutes: number): string {
   return `${minutes} minutes`;
 }
 
+type FieldValue = (name: string, initial?: string) => string;
+
 /** Where alerts go, and how large a change has to be. Used by a new monitor and an existing one. */
-function alertFields(prefix: string, value: (name: string, initial?: string) => string): string {
-  return `<div><label for="${prefix}-threshold">Alert from</label><input id="${prefix}-threshold" name="alertThreshold" type="number" min="0" max="1" step="any" required ${value('alertThreshold', '0.05')} aria-describedby="${prefix}-threshold-hint"/><p class="hint" id="${prefix}-threshold-hint">Share of the page that differs, from 0 to 1. 0.05 is 5%.</p></div>
-        <div><label for="${prefix}-email">Alert emails</label><input id="${prefix}-email" name="email" ${value('email')} placeholder="you@example.com, team@example.com" aria-describedby="${prefix}-email-hint"/><p class="hint" id="${prefix}-email-hint">Optional. Separate addresses with commas.</p></div>
-        <div><label for="${prefix}-slack">Slack webhook</label><input id="${prefix}-slack" name="slack" type="url" ${value('slack')} placeholder="https://hooks.slack.com/…" aria-describedby="${prefix}-slack-hint"/><p class="hint" id="${prefix}-slack-hint">Optional. Slack calls it an incoming webhook.</p></div>`;
+function alertFields(prefix: string, value: FieldValue, problem?: FormProblem): string {
+  const threshold = described(problem, 'alertThreshold', `${prefix}-threshold`, 'Share of the page that differs, from 0 to 1. 0.05 is 5%.');
+  const email = described(problem, 'email', `${prefix}-email`, 'Optional. Separate addresses with commas.');
+  const slack = described(problem, 'slack', `${prefix}-slack`, 'Optional. Slack calls it an incoming webhook.');
+  return `<div><label for="${prefix}-threshold">Alert from</label><input id="${prefix}-threshold" name="alertThreshold" type="number" min="0" max="1" step="any" required ${value('alertThreshold', '0.05')}${threshold.attributes}/>${threshold.notes}</div>
+        <div><label for="${prefix}-email">Alert emails</label><input id="${prefix}-email" name="email" ${value('email')} placeholder="you@example.com, team@example.com"${email.attributes}/>${email.notes}</div>
+        <div><label for="${prefix}-slack">Slack webhook</label><input id="${prefix}-slack" name="slack" type="url" ${value('slack')} placeholder="https://hooks.slack.com/…"${slack.attributes}/>${slack.notes}</div>`;
 }
 
 /** The "add a monitor" form. */
-function renderCreateForm(csrfToken?: string, values: Record<string, string> = {}): string {
-  const value = (name: string, initial = '') => `value="${escapeHtml(values[name] ?? initial)}"`;
+function renderCreateForm(csrfToken?: string, problem?: FormProblem): string {
+  const value: FieldValue = (name, initial = '') => `value="${escapeHtml(problem?.values?.[name] ?? initial)}"`;
+  const name = described(problem, 'name', 'create-name');
+  const url = described(problem, 'url', 'create-url');
+  const routes = described(problem, 'routes', 'create-routes', 'Separate paths with commas. Leave it empty for the home page.');
+  const minutes = described(problem, 'intervalMinutes', 'create-interval');
   return `
     <form class="sheet" method="post" action="/dashboard/monitors">
       ${csrfInput(csrfToken)}
       <div class="fields">
-        <div><label for="create-name">Name</label><input id="create-name" name="name" required maxlength="100" ${value('name')} placeholder="Marketing site"/></div>
-        <div><label for="create-url">Address</label><input id="create-url" name="url" required type="url" ${value('url')} placeholder="https://example.com"/></div>
-        <div><label for="create-routes">Pages</label><input id="create-routes" name="routes" ${value('routes')} placeholder="/, /pricing, /blog" aria-describedby="create-routes-hint"/><p class="hint" id="create-routes-hint">Separate paths with commas. Leave it empty for the home page.</p></div>
-        <div><label for="create-interval">Minutes between checks</label><input id="create-interval" name="intervalMinutes" type="number" ${value('intervalMinutes', '60')} min="15" max="10080"/></div>
-        ${alertFields('create', value)}
+        <div><label for="create-name">Name</label><input id="create-name" name="name" required maxlength="100" ${value('name')} placeholder="Marketing site"${name.attributes}/>${name.notes}</div>
+        <div><label for="create-url">Address</label><input id="create-url" name="url" required type="url" ${value('url')} placeholder="https://example.com"${url.attributes}/>${url.notes}</div>
+        <div><label for="create-routes">Pages</label><input id="create-routes" name="routes" ${value('routes')} placeholder="/, /pricing, /blog"${routes.attributes}/>${routes.notes}</div>
+        <div><label for="create-interval">Minutes between checks</label><input id="create-interval" name="intervalMinutes" type="number" ${value('intervalMinutes', '60')} min="15" max="10080"${minutes.attributes}/>${minutes.notes}</div>
+        ${alertFields('create', value, problem)}
       </div>
       <div class="actions"><button type="submit" class="primary">Create monitor</button></div>
     </form>`;
@@ -356,7 +390,7 @@ export function renderLogin(next = '/dashboard'): string {
 /** Badge for a run: how it ended, or what a completed run found. */
 function runOutcomeBadge(run: Run): string {
   if (run.error === NO_COMPARISON_ERROR) return '<span class="badge new">First run</span>';
-  if (run.status !== 'completed') return statusBadge(run.status);
+  if (run.status !== 'completed' || !run.results) return statusBadge(run.status);
   const { regressions, errors } = countResults(run.results);
   if (regressions > 0) return `<span class="badge err">${count(regressions, 'regression')}</span>`;
   if (errors > 0) return `<span class="badge err">${errors} not compared</span>`;
@@ -405,9 +439,12 @@ export function renderMonitorDetail(
         ${cell('Result', statusBadge(r.status))}
         ${cell('Regressions', String(r.regressionsCount))}
         ${cell('Attempts', String(r.attempts))}
-        <td role="cell"><a href="/dashboard/runs/${encodePathSegment(r.runId ?? r.id)}">View screenshots</a></td>
+        ${checkCell(r)}
       </tr>`,
   );
+
+  const hours = described(problem, 'hours', 'snooze-hours', '0 turns alerts back on.');
+  const latest = runs.find((r) => r.runId);
 
   return page(
     problemTitle(problem, monitor.name),
@@ -417,7 +454,7 @@ export function renderMonitorDetail(
   ${snoozeBanner}
   <div class="head">
     <div><h1>${escapeHtml(monitor.name)}</h1><p><a class="mono" href="${escapeHtml(monitor.url)}" rel="noreferrer">${escapeHtml(monitor.url)}</a></p></div>
-    ${runs.length ? `<a class="btn primary" href="/dashboard/runs/${encodePathSegment(runs[0].runId ?? runs[0].id)}">See the latest run</a>` : ''}
+    ${latest ? `<a class="btn primary" href="/dashboard/runs/${encodePathSegment(latest.runId!)}">See the latest run</a>` : ''}
   </div>
   <dl class="facts">
     <div><dt>Result</dt><dd>${statusBadge(monitor.lastStatus)}</dd></div>
@@ -434,7 +471,7 @@ export function renderMonitorDetail(
   <section class="section"><h2>Alerts</h2>
     <form class="sheet" method="post" action="/dashboard/monitors/${id}/alerts">
       ${hiddenCsrf}
-      <div class="fields">${alertFields('alert', value)}</div>
+      <div class="fields">${alertFields('alert', value, problem)}</div>
       <div class="actions"><button type="submit" id="save-alerts"${alertsSaved ? ' aria-describedby="alerts-saved"' : ''}>Save alerts</button>${alertsSaved ? '<span id="alerts-saved" class="badge ok" role="status">Saved</span>' : ''}</div>
     </form>
   </section>
@@ -444,9 +481,9 @@ export function renderMonitorDetail(
     <form method="post" action="/dashboard/monitors/${id}/snooze" class="actions">
       ${hiddenCsrf}
       <label for="snooze-hours">Hours</label>
-      <input id="snooze-hours" name="hours" type="number" value="${escapeHtml(typed.hours ?? '24')}" min="0" max="720" style="width:7rem" aria-describedby="snooze-hint"/>
+      <input id="snooze-hours" name="hours" type="number" value="${escapeHtml(typed.hours ?? '24')}" min="0" max="720" style="width:7rem"${hours.attributes}/>
       <button type="submit" id="snooze">Snooze alerts</button>
-      <span class="hint" id="snooze-hint">0 turns alerts back on.</span>
+      ${hours.notes}
     </form>
   </section>
 </main>`,
@@ -630,7 +667,7 @@ export function renderScreenshotComparison(
   const facts = opts.run
     ? `<dl class="facts">
     <div><dt>Site</dt><dd class="mono">${escapeHtml(opts.run.url)}</dd></div>
-    <div><dt>Run</dt><dd>${nothingCompared ? runOutcomeBadge(opts.run) : statusBadge(opts.run.status)}</dd></div>
+    <div><dt>Run</dt><dd>${runOutcomeBadge(opts.run)}</dd></div>
     <div><dt>Started</dt><dd><time datetime="${escapeHtml(opts.run.createdAt)}">${escapeHtml(dateTime(opts.run.createdAt))}</time></dd></div>
     <div><dt>Name</dt><dd class="mono">${rid}</dd></div>
   </dl>`
@@ -746,7 +783,7 @@ export function renderMonitorHistory(
         ${cell('Result', statusBadge(r.status))}
         ${cell('Regressions', String(r.regressionsCount))}
         ${cell('Attempts', `${r.attempts}${r.attempts > 1 ? ' <span class="mute">retried</span>' : ''}`)}
-        <td role="cell"><a href="/dashboard/runs/${encodePathSegment(r.runId ?? r.id)}">View screenshots</a></td>
+        ${checkCell(r)}
       </tr>`,
   );
 
@@ -1081,7 +1118,7 @@ ${scriptOpen(data.cspNonce)}
       .then(function(r){
         return r.json().catch(function(){ return {}; }).then(function(j){
           if (r.ok) { setBusy(false); setStatus(''); return j; }
-          throw new Error(j.error || 'HTTP ' + r.status);
+          throw new Error(r.status === 401 ? 'You are signed out. Sign in in another tab, then try again.' : j.error || 'HTTP ' + r.status);
         });
       })
       .catch(function(err){

@@ -176,6 +176,8 @@ form.inline { display: inline; }
 label { display: block; margin-bottom: var(--s1); color: var(--ink); font-weight: 550; }
 .hint { margin-top: var(--s1); color: var(--mute); font-size: var(--t-xs); }
 input:not([type=checkbox], [type=radio], [type=range]) { width: 100%; min-height: var(--target); padding: var(--s2) var(--s3); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--sheet); color: var(--ink); font: inherit; }
+.field-error { margin-top: var(--s1); color: var(--fail); font-weight: 550; }
+input[aria-invalid=true]:not([type=checkbox]) { border-color: var(--fail); box-shadow: inset 0 0 0 1px var(--fail); }
 input::placeholder { color: var(--mute); opacity: 1; }
 input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--ink); }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--s5); }
@@ -205,7 +207,7 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 
 /* The last runs as frames on a strip, newest first. */
 .strip { display: flex; gap: var(--s1); padding: var(--s4) var(--s3); overflow-x: auto; background: repeating-linear-gradient(90deg, var(--film-line) 0 6px, transparent 6px 14px) 4px 5px / 100% 5px no-repeat, repeating-linear-gradient(90deg, var(--film-line) 0 6px, transparent 6px 14px) 4px calc(100% - 5px) / 100% 5px no-repeat, var(--film); }
-.strip a { display: grid; place-items: center; width: var(--target); height: 56px; border: 1px solid var(--film-line); color: var(--mute); font-weight: 700; text-decoration: none; }
+.strip :is(a, span) { display: grid; place-items: center; width: var(--target); height: 56px; border: 1px solid var(--film-line); color: var(--mute); font-weight: 700; text-decoration: none; }
 .strip a:hover { border-color: var(--ink); }
 .strip .ok { color: var(--pass); }
 .strip .err { border-color: var(--pencil); color: var(--fail); }
@@ -233,6 +235,8 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 .shots .none { display: grid; place-items: center; min-height: 120px; border: 1px dashed var(--film-line); color: var(--mute); }
 
 /* ---- The one question a run asks, on film ------------------------------ */
+/* What gets the focus stops above the question, which covers the end of the page. */
+html:has(.dock) { scroll-padding-bottom: calc(var(--s9) + var(--s4)); }
 .dock { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); margin-top: var(--s5); padding: var(--s3) var(--s5); }
 .dock-q { color: var(--ink); font-size: var(--t-md); font-weight: 650; }
 .dock .actions { margin-left: auto; }
@@ -294,6 +298,11 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .dock .actions { width: 100%; margin: 0; }
   .dock .actions button { flex: 1; }
   kbd { display: none; }
+}
+/* The address of a run gets a line of its own, below when it was and what it found. */
+@media (max-width: 480px) {
+  .lines .when { flex: 1; }
+  .lines .when ~ .what { order: 1; flex: 1 0 100%; }
 }
 /* A laptop at 200% zoom: narrow like a phone, but low. The question takes one line, and so does a short bar. */
 @media (min-width: 560px) and (max-width: 760px) {
