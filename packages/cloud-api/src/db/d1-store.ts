@@ -928,6 +928,14 @@ export class D1Store implements Store {
       .run();
   }
 
+  async hasStripeEvent(eventId: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(`SELECT 1 FROM stripe_webhook_events WHERE event_id = ?`)
+      .bind(eventId)
+      .first();
+    return row !== null;
+  }
+
   async recordStripeEvent(eventId: string, eventType: string, created: number, teamId?: string): Promise<boolean> {
     const res = await this.db
       .prepare(
@@ -1621,7 +1629,8 @@ export class D1Store implements Store {
     await this.db
       .prepare(
         `INSERT INTO team_activity (id, team_id, user_id, action, target, metadata, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO NOTHING`,
       )
       .bind(
         activity.id,
