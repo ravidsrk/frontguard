@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[11:02] Phase 7 of 7: Fix until done
+Done: every finding of the first re-audit is fixed. My own check of the last fixes turned up two more ways a real text edit could pass unseen, for example a 3 that became an 8. Both are fixed: of 900 one-character edits, 62 were invisible before and 16 are now.
+Now: second full audit, with four new reviewers who did not see the earlier work.
+Next: fix what they find, then another audit. I stop after two in a row that find nothing new.
+Issues: 281 fixed / 0 open / 3 blocked / 1 on the roadmap / 285 total
+Checks: build pass, types pass, lint pass, tests pass (3,512; 2 Docker tests skipped, no Docker here), browser pass (144 page views, 8 journeys)
+Decisions or problems: the 16 that remain are almost all one pair of letters that look alike (l and I) and commas in very small text. The reason is in DECISIONS.md. Lighthouse is 97 to 100 on all key pages.
+Commit: 5f8dc83 See small text edits that were taken for smoothed edges, and document the audit fixes
+
 [10:20] Phase 7 of 7: Fix until done
 Done: first full re-audit, 90 findings in all. The 15 docs and tooling ones and 20 of the design ones are fixed: the report now works at 200% zoom, printed and in contrast themes, and the site fits 320 px screens.
 Now: two agents fix the command line (critical one first) and the cloud code.
