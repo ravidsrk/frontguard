@@ -507,19 +507,48 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
     expect(memDash.status).toBe(403);
   });
 
-  describe('approving every diff after another reviewer spoke', () => {
-    async function approveAsOwnerAfter(
+  describe.each([
+    [
+      'the dashboard',
+      async (token: string) =>
+        app.request('/dashboard/runs/run-proj-1/approve', {
+          method: 'POST',
+          headers: { ...(await sessionAuth(demoId(token))).headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ diff_ids: ['d1', 'd2'] }),
+        }),
+    ],
+    [
+      'POST /v1/baselines/:runId/approve',
+      async (token: string) =>
+        app.request('/v1/baselines/run-proj-1/approve', { method: 'POST', headers: auth(token) }),
+    ],
+    [
+      'the team review route',
+      async (token: string) =>
+        app.request('/v1/teams/t1/projects/p1/runs/run-proj-1/review', {
+          method: 'POST',
+          headers: auth(token),
+          body: JSON.stringify({ status: 'approved' }),
+        }),
+    ],
+  ])('approving a whole run through %s after a reviewer spoke', (_route, approve) => {
+    async function approveAfter(
       speak: (store: Awaited<ReturnType<typeof seedTeamProject>>['store'], reviewerId: string) => Promise<void>,
-    ): Promise<{ status: number; promoted: boolean }> {
-      const { store, ownerId, reviewerId } = await seedTeamProject();
+      token = 'owner',
+    ) {
+      const { store, reviewerId } = await seedTeamProject();
       await speak(store, reviewerId);
-      const res = await app.request('/dashboard/runs/run-proj-1/approve', {
-        method: 'POST',
-        headers: { ...(await sessionAuth(ownerId)).headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ diff_ids: ['d1', 'd2'] }),
-      });
-      return { status: res.status, promoted: Boolean((await store.getRun('run-proj-1'))?.baselinesApproved) };
+      const res = await approve(token);
+      const { error } = (await res.json()) as { error?: string };
+      const run = await store.getRun('run-proj-1');
+      return { ok: res.ok, status: res.status, error, promoted: Boolean(run?.baselinesApproved) };
     }
+    const allowed = { ok: true, promoted: true };
+    const blocked = {
+      status: 409,
+      error: `Promotion blocked by rejection from: ${demoId('reviewer')}.`,
+      promoted: false,
+    };
 
     const decision = (screenshotId: string, userId: string, said: 'accepted' | 'rejected', minute: number) => ({
       id: `${screenshotId}-${minute}`,
@@ -533,25 +562,32 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
     it.each([['a minute later', 2], ['in the same millisecond', 1]])(
       'works once they accept the diff they had rejected (%s)',
       async (_when, minute) => {
-        const result = await approveAsOwnerAfter(async (store, reviewerId) => {
+        const result = await approveAfter(async (store, reviewerId) => {
           await store.addScreenshotDecision(decision('d1', reviewerId, 'rejected', 1));
           await store.addScreenshotDecision(decision('d1', reviewerId, 'accepted', minute));
         });
-        expect(result).toEqual({ status: 200, promoted: true });
+        expect(result).toMatchObject(allowed);
       },
     );
 
+    it('works for the reviewer who had rejected a diff', async () => {
+      const result = await approveAfter(async (store, reviewerId) => {
+        await store.addScreenshotDecision(decision('d1', reviewerId, 'rejected', 1));
+      }, 'reviewer');
+      expect(result).toMatchObject(allowed);
+    });
+
     it('stays blocked while another diff of theirs is rejected', async () => {
-      const result = await approveAsOwnerAfter(async (store, reviewerId) => {
+      const result = await approveAfter(async (store, reviewerId) => {
         await store.addScreenshotDecision(decision('d1', reviewerId, 'rejected', 1));
         await store.addScreenshotDecision(decision('d2', reviewerId, 'rejected', 2));
         await store.addScreenshotDecision(decision('d1', reviewerId, 'accepted', 3));
       });
-      expect(result).toEqual({ status: 409, promoted: false });
+      expect(result).toMatchObject(blocked);
     });
 
     it('stays blocked when they reject a diff after approving the run', async () => {
-      const result = await approveAsOwnerAfter(async (store, reviewerId) => {
+      const result = await approveAfter(async (store, reviewerId) => {
         await store.addApproval({
           id: 'approved-first',
           runId: 'run-proj-1',
@@ -562,7 +598,7 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
         });
         await store.addScreenshotDecision(decision('d1', reviewerId, 'rejected', 2));
       });
-      expect(result).toEqual({ status: 409, promoted: false });
+      expect(result).toMatchObject(blocked);
     });
   });
 

@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An error is called "out of memory" only when the browser was stopped for it. Before, "137" anywhere in the message was enough, such as in port 8137 or `/orders/1137`.
 - `frontguard review --help` explains every option, and `frontguard monitor --help` no longer says that Slack takes the alerts as they are.
 - Cloud API: approving every change of a run goes by the newest decision of each reviewer. It ignored a rejection that came after an approval, and still counted one the reviewer had taken back. The run page shows the newest decision too, not the first.
+- Cloud API: a screenshot that another reviewer rejected in the dashboard also blocks approving the run through the API, which is what the MCP server uses. Only the dashboard looked at those rejections.
 - Cloud API: a failed payment that Stripe reports late is kept in the activity log. It used to be dropped. It still does not change the plan.
 - Cloud API: when a change that Stripe reports cannot be saved, the next try from Stripe finishes it. That try used to be taken for a duplicate, so a customer could pay for a plan and not get it.
 - Cloud API: when two Stripe events arrive at the same moment, the older one can no longer replace the plan from the newer one.

@@ -3,12 +3,15 @@
  *
  * Rules:
  * - Only each reviewer's latest review counts.
- * - One active rejection from any reviewer blocks promotion.
+ * - One active rejection from any reviewer blocks promotion. Rejecting a single screenshot
+ *   counts too, unless the same reviewer accepted it later.
  * - Promotion requires explicit human confirmation (`confirmHumanReview: true`, `actorKind: 'human'`).
  * - Judge mode (`judgeMode: true`) and model/agent verdicts cannot supply confirmation.
  * - `axe-core` blocking violations (`#288`) block promotion regardless of visual approvals.
  * - `pixelmatch` remains the sole pass/fail comparator; model text is marked advisory.
  */
+
+import type { Store } from './db/store.js';
 
 export type ReviewDecision = 'approve' | 'reject';
 export type ActorKind = 'human' | 'agent' | 'model';
@@ -17,6 +20,14 @@ export interface ShotReviewEvent {
   reviewerId: string;
   decision: ReviewDecision;
   timestampMs: number;
+  comment?: string;
+}
+
+/** A reviewer's decision about a run, as the store keeps it. */
+export interface ReviewRecord {
+  reviewerUserId: string;
+  status: 'approved' | 'rejected';
+  createdAt: string;
   comment?: string;
 }
 
@@ -168,19 +179,35 @@ export function evaluatePromotionGate(input: PromotionGateInput): PromotionGateR
 }
 
 /**
+ * Everything the reviewers have said about a run, for {@link evaluatePromotionGate}: the
+ * decision that is being made now, the earlier ones, and the screenshots they rejected.
+ */
+export async function reviewEventsForRun(
+  store: Pick<Store, 'listApprovals' | 'listScreenshotDecisions'>,
+  runId: string,
+  decision: ReviewRecord,
+): Promise<ShotReviewEvent[]> {
+  const [earlier, screenshotDecisions] = await Promise.all([
+    store.listApprovals(runId),
+    store.listScreenshotDecisions(runId),
+  ]);
+  return approvalsToReviewEvents([decision, ...earlier, ...standingRejections(screenshotDecisions)]);
+}
+
+/**
  * The rejections of single screenshots that still stand, as review records. A reviewer takes
  * one back by accepting the same screenshot later. Expects the store's order, newest first.
  */
-export function standingRejections(
+function standingRejections(
   decisions: ReadonlyArray<{
     userId: string;
     screenshotId: string;
     decision: 'accepted' | 'rejected';
     createdAt: string;
   }>,
-): Array<{ reviewerUserId: string; status: 'rejected'; createdAt: string }> {
+): ReviewRecord[] {
   const decided = new Set<string>();
-  const standing: Array<{ reviewerUserId: string; status: 'rejected'; createdAt: string }> = [];
+  const standing: ReviewRecord[] = [];
   for (const { userId, screenshotId, decision, createdAt } of decisions) {
     const key = `${userId}|${screenshotId}`;
     if (decided.has(key)) continue;
@@ -194,14 +221,7 @@ export function standingRejections(
  * Converts review records into chronological {@link ShotReviewEvent} entries for
  * {@link evaluatePromotionGate}. Takes one newest-first list, or several in a row.
  */
-export function approvalsToReviewEvents(
-  approvals: ReadonlyArray<{
-    reviewerUserId: string;
-    status: 'approved' | 'rejected';
-    createdAt: string;
-    comment?: string;
-  }>,
-): ShotReviewEvent[] {
+export function approvalsToReviewEvents(approvals: readonly ReviewRecord[]): ShotReviewEvent[] {
   // Store queries return newest-first; reverse so equal-millisecond timestamps
   // preserve chronological write order. The sort is stable, so it keeps that.
   const time = (a: { createdAt: string }): number => Date.parse(a.createdAt) || 0;
