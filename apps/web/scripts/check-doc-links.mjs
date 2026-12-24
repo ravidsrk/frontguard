@@ -129,9 +129,7 @@ while ((m = ID_RE.exec(docsContent)) !== null) {
   slugs.add(m[1] ?? m[2]);
 }
 
-if (slugs.size !== 37) {
-  violations.push(`docs article inventory has ${slugs.size} entries; expected 37`);
-}
+if (slugs.size === 0) violations.push('found no articles in docs-content.ts');
 
 // Validate all /docs/ addresses, _splat and doc targets, docsUrl() calls, and TODO markers in rendered web source.
 const webSrcFiles = walkFiles(

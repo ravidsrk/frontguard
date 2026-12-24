@@ -14,7 +14,7 @@ Frontguard is an open-source CLI with pre-release cloud components. The CLI is M
 - [Changelog](https://frontguard.dev/changelog) — Notable releases, newest first (Keep a Changelog)
 - [Brand](https://frontguard.dev/brand) — Logo files, colors, type, and how we write
 - [Docs](https://frontguard.dev/docs) — Install, CLI, configuration, AI analysis, CI/CD, self-hosting
-- [Docs articles](https://frontguard.dev/docs/index) — 37 guides at `/docs/<slug>` (install, CLI, CI/CD, self-host, comparisons)
+- [Docs articles](https://frontguard.dev/docs/index) — every article is listed under [Docs articles](#docs-articles) below
 - [GitHub](https://github.com/ravidsrk/frontguard) — Source code, issues, contributing
 - [npm: @frontguard/cli](https://www.npmjs.com/package/@frontguard/cli)
 - [npm: @frontguard/playwright](https://www.npmjs.com/package/@frontguard/playwright)
@@ -45,12 +45,82 @@ MIT
 
 ---
 
+## Docs articles
+
+### Start here
+
+- [Overview](https://frontguard.dev/docs/index): Set up Frontguard, approve your pages, and catch visual changes on your machine, in Playwright tests and in CI. Every command and setting, with examples.
+- [Quick start](https://frontguard.dev/docs/quick-start): You need a web app in a git repository and Node.js 22 or newer. You will use two terminals, one for your app and one for Frontguard.
+- [Installation](https://frontguard.dev/docs/installation): You can run the CLI with npx and install nothing. Add it to your project when you want everyone, and your CI, on the same version.
+
+### Command line
+
+- [How a run works](https://frontguard.dev/docs/cli/index): What frontguard run does: it finds your pages, takes a screenshot at every width, compares each with its baseline and writes a report.
+- [Commands](https://frontguard.dev/docs/cli/commands): There are three commands you will use every day: run, review and update-baselines. The rest is for setting up and tidying.
+- [Configuration](https://frontguard.dev/docs/cli/configuration): Everything lives in frontguard.config.ts at the root of your project. Only baseUrl is required, and frontguard init writes a first version for you.
+- [Environment variables](https://frontguard.dev/docs/cli/environment): The environment variables of Frontguard: keys for a model, the command line, the Playwright plugin, the MCP server and usage events.
+
+### Playwright
+
+- [Playwright plugin](https://frontguard.dev/docs/playwright/index): Already have Playwright tests? Add a line to one of them and it also compares the page with a picture you approved.
+- [Playwright setup](https://frontguard.dev/docs/playwright/setup): Install the Frontguard plugin for Playwright, compare one page in a test, and commit the picture it saves as the baseline.
+- [Playwright API](https://frontguard.dev/docs/playwright/api): All options and result fields of visualTest, the Frontguard plugin for Playwright, with their types and defaults.
+
+### CI
+
+- [Running in CI](https://frontguard.dev/docs/ci-cd/index): Frontguard runs in any CI that has Node.js 22. Start your app, run one command and keep the report.
+- [GitHub Actions](https://frontguard.dev/docs/guides/github-actions): frontguard init --ci writes a workflow that checks your pull requests. This is what it does, and how to approve changes from GitHub too.
+
+### Features
+
+- [Storybook](https://frontguard.dev/docs/integrations/storybook): Point Frontguard at your running Storybook and it checks every story, at every width, without a list to keep up to date. It works with Storybook 7 to 10.
+- [MCP server](https://frontguard.dev/docs/integrations/mcp): Connect Claude Code, Cursor or another coding agent to your last run. It can then see what regressed, which element it was and where on the page.
+- [AI review](https://frontguard.dev/docs/guides/ai-analysis): Let a model describe each regression in a sentence or two. It is off until you add your own key, and it never changes whether a run passes.
+- [AI fixes](https://frontguard.dev/docs/guides/ai-fixes): Frontguard can ask the model for a small CSS change that would undo a regression, and try it in a browser before it shows it to you. It never edits your files.
+- [How fixes are checked](https://frontguard.dev/docs/sandbox): With verifyFixes on, Frontguard tries a suggested CSS fix in a separate browser and compares the result with your baseline.
+- [Accessibility checks](https://frontguard.dev/docs/guides/accessibility): Run axe-core on the same pages, at the same widths, in the same run. You get missing labels, low contrast and wrong roles next to the visual changes.
+- [Performance budgets](https://frontguard.dev/docs/guides/performance-budgets): A plugin that reads how long a page took to load and how much it loaded, and tells you when a page goes over your limits.
+- [Third-party scripts](https://frontguard.dev/docs/guides/third-party-scripts): A plugin that lists the sites your pages load scripts from, and tells you what was added or removed since the last run.
+- [Figma and text checks](https://frontguard.dev/docs/guides/figma-and-text): Two plugins that come with the CLI: one compares pages with their Figma designs, the other notices when the text of a page changes.
+- [Monitoring a live site](https://frontguard.dev/docs/guides/production-monitoring): frontguard monitor opens a live address, compares it with a baseline and tells you when it drifts. Run it by hand, from cron or from CI.
+
+### Plugins
+
+- [Writing a plugin](https://frontguard.dev/docs/guides/custom-plugins): A plugin is an object with functions that Frontguard calls at fixed moments in a run, so you can change what it checks or use the result.
+- [Publishing a plugin](https://frontguard.dev/docs/guides/create-plugin): Start from a template, export a function that returns your plugin, and publish it on npm like any other package.
+
+### Coming from another tool
+
+- [From BackstopJS](https://frontguard.dev/docs/guides/migrate-from-backstopjs): You move your scenarios by hand. Most of them become a path in a list. Keep BackstopJS in your CI until you trust the new results.
+- [From Lost Pixel](https://frontguard.dev/docs/guides/migrate-from-lost-pixel): You move your page shots by hand, and point Frontguard at your Storybook. Keep both tools in your CI until you trust the new results.
+- [Frontguard vs Argos](https://frontguard.dev/docs/comparisons/frontguard-vs-argos): Both are open source. Argos is a review service your CI uploads screenshots to. Frontguard is a command that keeps everything in your repository.
+- [Frontguard vs Percy](https://frontguard.dev/docs/comparisons/frontguard-vs-percy): Percy draws your pages in its cloud and gives your team a place to approve them. Frontguard takes the screenshots on your own machine.
+- [Frontguard vs Chromatic](https://frontguard.dev/docs/comparisons/frontguard-vs-chromatic): Chromatic publishes your Storybook and lets your team review it online. Frontguard checks whole pages of your app, or your stories, from the command line.
+
+### Not ready yet
+
+- [Packaged GitHub Action](https://frontguard.dev/docs/ci-cd/github-actions): Our repository also has an Action that does the same as that workflow in a few lines. This page says what it will need, for people who want to look at it early.
+- [Cross-OS rendering](https://frontguard.dev/docs/cross-os-rendering): macOS and Linux draw text differently, so a baseline from your Mac may not match your CI. How a Linux container is meant to solve that.
+- [Cloud API](https://frontguard.dev/docs/guides/cloud-api): The repository has the source of an API that stores runs and screenshots. This page is for people who want to read it or try it out.
+- [Self-hosting](https://frontguard.dev/docs/self-host): You do not need a server for Frontguard. This page is about hosting the optional Cloud API, which is not a supported path yet.
+- [Netlify](https://frontguard.dev/docs/integrations/netlify): You can check a Netlify preview today, with the CLI and one option. The Netlify plugin is not ready.
+- [Slack](https://frontguard.dev/docs/integrations/slack): You can send alerts from frontguard monitor to Slack today, with a small script in between. The Slack app is not ready.
+- [Vercel](https://frontguard.dev/docs/integrations/vercel): You can check a Vercel preview today, with the CLI and one option. The Vercel integration is not ready.
+- [GitHub App](https://frontguard.dev/docs/integrations/github): The app is meant to check pull requests without a workflow file. It does not do that yet.
+
+### About
+
+- [Validation results](https://frontguard.dev/docs/results): We ran Frontguard on five open source apps to see whether it raises false alarms. This is what came out, and what it does not tell you.
+- [Where to find Frontguard](https://frontguard.dev/docs/distribution): Frontguard is on npm, and its source is on GitHub under the MIT license. It is not in any app store or marketplace yet.
+
+---
+
 ## Installation
 
 ### CLI
 
 ```bash
-npm install @frontguard/cli
+npm install -D @frontguard/cli
 npx -p @frontguard/cli frontguard init
 npx -p @frontguard/cli playwright install chromium
 ```
@@ -74,7 +144,7 @@ npx -p @frontguard/cli frontguard run --wait-for-stability --redact-sensitive --
 ### Playwright plugin
 
 ```bash
-npm install -D @frontguard/cli @frontguard/playwright
+npm install -D @playwright/test @frontguard/playwright
 ```
 
 ```ts
@@ -106,20 +176,46 @@ import { defineConfig } from '@frontguard/cli';
 export default defineConfig({
   baseUrl: 'http://localhost:3000',
   viewports: [375, 768, 1440],
-  browsers: ['chromium', 'firefox', 'webkit'],
+  browsers: ['chromium'], // install the others before you add them
   antiFlakeRenders: 3,
   ai: { provider: 'openai' }, // default model gpt-6-luna; set model to override
-  outputDir: '.frontguard/results',
 });
 ```
 
+The report goes to `./frontguard-report` unless `outputDir` names another folder.
+
+### Settings
+
+Only `baseUrl` is required. Details: https://frontguard.dev/docs/cli/configuration
+
+- Pages: `version` (always 1), `baseUrl`, `routes` (paths, or objects with `path`, `label`, `viewport`, `threshold`, `ignore`, `blockUrls`, `waitForSelector`, `actions`, `freezeTime`, `seedRandom`, `colorScheme`, `modes`), `discover`, `storybook`, `ladle`, `histoire`, `auth.storageState`
+- Screenshots: `viewports` (375, 768, 1440), `viewportHeight` (720), `maxHeight` (5000), `browsers` (chromium), `colorScheme`, `modes`, `redactSensitive`
+- Comparing: `threshold` (0.1, which is 10% of the pixels), `ssimFallback` (true), `ssimThreshold` (0.98), `ignore`, `fingerprint` (`warn` or `strict`)
+- Keeping pages still: `freezeTime`, `seedRandom`, `blockUrls`, `waitForStability`, `antiFlakeRenders`
+- Speed and output: `smartRender` (true: skips pages a change cannot affect), `workers` (4), `pageTimeout` (30000), `renderRetries` (0), `outputDir`, `imageUpload`
+- Extras: `ai`, `generateFixes`, `verifyFixes`, `fixSandbox`, `plugins`, `telemetry` (false), `captureRunner`, `judge`
+
+### Exit codes
+
+- `0`: every page matches its baseline, or changed less than the limit
+- `1`: something regressed, or a page has no baseline yet
+- `2`: the check could not run; read the message, fix that and run it again
+
 ### Environment variables
 
-- `FRONTGUARD_OPENAI_KEY` / `FRONTGUARD_ANTHROPIC_KEY` / `FRONTGUARD_GEMINI_KEY` — AI provider key (`FRONTGUARD_OPENAI_BASE_URL` for custom OpenAI-compatible endpoints). The Playwright plugin also accepts unprefixed `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` when present. `frontguard doctor` reads exactly the same names the runtime reads.
+Frontguard does not read `.env` files. Set these in the shell or in CI. All of them: https://frontguard.dev/docs/cli/environment
+
+- `FRONTGUARD_OPENAI_KEY` / `FRONTGUARD_ANTHROPIC_KEY` / `FRONTGUARD_GEMINI_KEY` — AI provider key (`FRONTGUARD_OPENAI_BASE_URL` for custom OpenAI-compatible endpoints). The usual names `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` work too. `frontguard doctor` reads exactly the same names the runtime reads.
 - `FRONTGUARD_DEBUG_AI=1` — write each model request (images replaced by size and hash) and raw response to `.frontguard-debug/ai/`.
 - `FRONTGUARD_LOCAL_REPORT` — explicit local JSON report path (for example `./frontguard-report/report.json`) to run `@frontguard/mcp` in local mode without Cloud API credentials.
 - `FRONTGUARD_MCP_WRITES=1` — opt-in flag to register the two MCP write tools (`promote_baseline`, `accept_baseline`); unset by default (read-only).
 - `FRONTGUARD_API_URL` / `FRONTGUARD_API_KEY` — a verified self-hosted or future hosted cloud endpoint.
+- `FRONTGUARD_UPDATE=1` — the Playwright plugin replaces the baselines of the tests you run.
+- `FRONTGUARD_AI_MAX_CALLS` — the most model calls the Playwright plugin makes in one test process (50).
+- `FRONTGUARD_DIFF_BASE` — the commit to compare your code with when Frontguard decides which pages a change can affect (`origin/main`).
+- `FIGMA_ACCESS_TOKEN` — needed to compare pages with Figma designs.
+- `FRONTGUARD_TELEMETRY=1` with `FRONTGUARD_TELEMETRY_ENDPOINT` — sends usage events to your own collector. Nothing is sent without both. `DO_NOT_TRACK=1` turns them off.
+- `OTEL_EXPORTER_OTLP_ENDPOINT` — sends timings of a run to your OpenTelemetry collector.
 
 ---
 
@@ -160,20 +256,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0 # Frontguard needs the history to see what changed
       - run: git fetch origin frontguard-baselines:frontguard-baselines
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm ci
       - run: npx -p @frontguard/cli playwright install --with-deps chromium
       - run: npm run build
       - run: npm start & npx wait-on http://localhost:3000 --timeout 60000
       - run: npx -p @frontguard/cli frontguard run --url http://localhost:3000
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: frontguard-report
-          path: .frontguard/results/ # the outputDir in your config
+          path: frontguard-report/
 ```
 
 `frontguard init --ci` writes a workflow like this one. For a comment on the pull request, give the job `pull-requests: write` and the run step `GITHUB_TOKEN`: https://frontguard.dev/docs/guides/github-actions#write-it-yourself
@@ -194,11 +290,11 @@ visual:
     - npm start & npx wait-on http://localhost:3000 --timeout 60000
     - npx -p @frontguard/cli frontguard run
   variables:
-    FRONTGUARD_OPENAI_KEY: $OPENAI_KEY
+    GIT_DEPTH: 0 # Frontguard needs the history to see what changed
   artifacts:
     when: always
     paths:
-      - .frontguard/results/ # the outputDir in your config
+      - frontguard-report/
 ```
 
 ### Approving a change in CI
@@ -216,7 +312,7 @@ A complete workflow: https://frontguard.dev/docs/guides/github-actions#approve-f
 
 ## MCP server
 
-`@frontguard/mcp` exposes six read tools to in-IDE agents (Claude Code, Cursor, Cline, Copilot) across local report mode (`FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json`, explicitly set) and a verified Cloud API deployment (`FRONTGUARD_API_URL` + `FRONTGUARD_API_KEY`). Two write tools are registered only with `FRONTGUARD_MCP_WRITES=1`, and agents should not call them. There is no live default hosted endpoint, and neither write tool promotes screenshots:
+`@frontguard/mcp` exposes six read tools to in-IDE agents (Claude Code, Cursor, Cline, Copilot) across local report mode (`FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json`, explicitly set) and a verified Cloud API deployment (`FRONTGUARD_API_URL` + `FRONTGUARD_API_KEY`). Two write tools are registered only with `FRONTGUARD_MCP_WRITES=1`, and agents should not call them. There is no live default hosted endpoint. A write tool approves the whole run in a Cloud API and makes its screenshots that API's baselines. It never changes the `frontguard-baselines` git branch:
 
 - `list_regressions(pr_id, repo?, limit?, cursor?)` — `pr_id` is a PR number, a run id, or `"latest"` (the newest run; in local report mode, the report's run). Rows come worst first, 25 per page by default (max 200), each with a `diffId` and `clusterCount`; pass `nextCursor` back as `cursor`
 - `inspect_diff_cluster_dom(diff_id, cluster_id?)` — cluster bounding boxes with recorded target selectors, classification, explanation, and suggested fix
@@ -224,8 +320,8 @@ A complete workflow: https://frontguard.dev/docs/guides/github-actions#approve-f
 - `verify_css_patch(diff_id, target_selector, css_patch)` — a static check of syntax, a deny list, and the recorded target selector; it renders nothing, so re-run `frontguard run` to confirm the pixels
 - `list_horizontal_overflow(run_id?, flagged_only?, limit?, cursor?)` — visible unclipped boxes past the right edge, flagged rows only by default; this does not change the pixel result
 - `recent_runs(repo?, branch?, limit?)`
-- `promote_baseline(run_id, routes?, confirm_reviewed: true)` — write tool: records whole-run cloud approval through the same endpoint as `accept_baseline` and promotes no screenshots; refused in local report mode
-- `accept_baseline(run_id, confirm_all_regressions_reviewed: true)` — write tool: run-scoped cloud approval metadata, not per-diff; refused in local report mode
+- `promote_baseline(run_id, routes?, confirm_reviewed: true)` — write tool: approves the whole run in a Cloud API and makes its screenshots that API's baselines; `routes` has to name every changed page; refused with a local report
+- `accept_baseline(run_id, confirm_all_regressions_reviewed: true)` — write tool: the same approval, without a list of pages; refused with a local report
 
 ```bash
 FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json npx -y @frontguard/mcp
@@ -257,7 +353,7 @@ The cloud source is MIT-licensed, but the Compose onboarding path is pre-release
 
 ### What env vars does Frontguard read?
 
-`FRONTGUARD_OPENAI_KEY` / `FRONTGUARD_ANTHROPIC_KEY` / `FRONTGUARD_GEMINI_KEY` (and `FRONTGUARD_OPENAI_BASE_URL`) for AI. `FRONTGUARD_LOCAL_REPORT` for local MCP mode. `FRONTGUARD_API_URL` / `FRONTGUARD_API_KEY` for the cloud.
+None are needed to compare pages. The ones for a model, the Playwright plugin, the MCP server, usage events and traces are listed under [Environment variables](#environment-variables).
 
 ### Does Frontguard work with Storybook?
 
@@ -280,8 +376,7 @@ Local CLI artifacts remain on your machine or Git baseline branch; AI inputs go 
 - Comparisons: https://frontguard.dev/comparisons
 - Changelog: https://frontguard.dev/changelog
 - Brand: https://frontguard.dev/brand
-- Docs (new-brand surface): https://frontguard.dev/docs
-- Docs articles: https://frontguard.dev/docs/index
+- Docs: https://frontguard.dev/docs/index
 - GitHub: https://github.com/ravidsrk/frontguard
 - npm: https://www.npmjs.com/package/@frontguard/cli
 - Author: Ravindra Kumar — https://github.com/ravidsrk · https://x.com/ravidsrk

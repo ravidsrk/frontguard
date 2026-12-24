@@ -13,7 +13,7 @@ Frontguard is an open-source CLI with pre-release cloud components. The CLI is M
 - [Comparisons](https://frontguard.dev/comparisons) — Capability-by-capability vs Percy, Chromatic, BackstopJS, Lost Pixel, Argos, with sources
 - [Changelog](https://frontguard.dev/changelog) — Notable releases, newest first (Keep a Changelog)
 - [Brand](https://frontguard.dev/brand) — Logo files, colors, type, and how we write
-- [Docs](https://frontguard.dev/docs) — Install, CLI, configuration, AI analysis, CI/CD, self-hosting (37 articles at `/docs/<slug>`)
+- [Docs](https://frontguard.dev/docs) — Install, CLI, configuration, AI analysis, CI/CD, self-hosting, one page per topic at `/docs/<slug>`
 - [GitHub](https://github.com/ravidsrk/frontguard) — Source code, issues, contributing
 - [npm: @frontguard/cli](https://www.npmjs.com/package/@frontguard/cli) — CLI package
 - [npm: @frontguard/playwright](https://www.npmjs.com/package/@frontguard/playwright) — Playwright plugin
@@ -37,7 +37,7 @@ Frontguard is an open-source CLI with pre-release cloud components. The CLI is M
 ## Install
 
 ```bash
-npm install @frontguard/cli
+npm install -D @frontguard/cli
 npx -p @frontguard/cli frontguard init
 npx -p @frontguard/cli playwright install chromium
 ```
@@ -60,9 +60,11 @@ npx -p @frontguard/cli frontguard run
 
 Playwright plugin:
 
+```bash
+npm install -D @playwright/test @frontguard/playwright
 ```
-npm install -D @frontguard/cli @frontguard/playwright
-```
+
+Exit codes of `frontguard run`: 0 is a match, 1 is a regression or a page without a baseline, 2 means the check could not run. Settings, options and environment variables: https://frontguard.dev/llms-full.txt
 
 GitHub Action: external consumer smoke is pending, so no public copy-ready
 Action workflow is published yet. Use the CLI flow above until the release
