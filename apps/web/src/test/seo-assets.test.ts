@@ -125,6 +125,13 @@ describe('public SEO assets', () => {
     expect([image.readUInt32BE(16), image.readUInt32BE(20)]).toEqual([1200, 630])
   })
 
+  it('describes each article in llms-full.txt the way the docs do', () => {
+    const llms = readPublic('llms-full.txt')
+    for (const { id, label, summary } of articles) {
+      expect(llms).toContain(`- [${label}](https://frontguard.dev/docs/${id}): ${summary}`)
+    }
+  })
+
   it('serves llms.txt', () => {
     const llms = readPublic('llms.txt')
     expect(llms).toContain('https://frontguard.dev/docs')

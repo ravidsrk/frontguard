@@ -210,7 +210,7 @@ export default {
 
 ### 2. Check accessibility, speed and third-party scripts
 
-Frontguard executes plugins across 9 ordered lifecycle hooks (`setup`, `beforeDiscover`, `afterDiscover`, `beforeRender`, `afterRender`, `afterCompare`, `afterRun`, `onError`, `teardown`):
+Frontguard executes plugins across 9 ordered lifecycle hooks (`setup`, `beforeDiscover`, `afterDiscover`, `beforeRender`, `afterRender`, `afterCompare`, `afterRun`, `onError`, `teardown`). A config that imports plugins needs the CLI in your project: `npm install -D @frontguard/cli`.
 
 ```typescript
 import {
@@ -249,7 +249,7 @@ Two apps in one repository also need baselines of their own: set `project: "shop
 
 Story discovery is off unless you set it. Default route discovery stays the crawler and the filesystem scan. Explicit `routes` still win. When a story runner is set, Frontguard uses one of them, in this order: Storybook, then Ladle, then Histoire. Discovered stories are ordinary routes on the same pixelmatch path. A 1px difference is not auto-approved.
 
-Storybook 7 is read from `/stories.json`. Storybook 8, 9, 10, and 11 alpha serve the same `/index.json` entries index, so they share one parser. Point `storybook.url` at the running server. Each story is captured at `/iframe.html?id=<story>&viewMode=story`.
+Storybook 7 is read from `/stories.json`. Storybook 8, 9, 10, and 11 serve the same `/index.json` entries index, so they share one parser. Point `storybook.url` at the running server. Each story is captured at `/iframe.html?id=<story>&viewMode=story`.
 
 Ladle is read from its own `meta.json`: a `stories` object keyed by story id, with `name`, `levels`, `locStart`, `locEnd`, `filePath`, and `meta`. Set `ladle.dir` to a local build (Ladle's default output folder is `build`) or `ladle.url` to a server such as `http://localhost:61000`. Each story opens at `/?story=<id>&mode=preview` and the capture waits for `[data-storyloaded]`. `meta.frontguard` is a Frontguard annotation inside Ladle's `meta` object and accepts the same overrides as Storybook `parameters.frontguard`.
 

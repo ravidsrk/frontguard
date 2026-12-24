@@ -448,7 +448,7 @@ export interface FrontguardConfig {
   judge?: JudgeConfig;
   /**
    * Storybook integration. When set, routes are enumerated from the running
-   * Storybook server's `/index.json` (Storybook 8, 9, 10, and 11 alpha share
+   * Storybook server's `/index.json` (Storybook 8, 9, 10, and 11 share
    * this entries index) or `/stories.json` (Storybook 7) and rendered via
    * `/iframe.html?id=<story_id>&viewMode=story`, with the renderer awaiting
    * each story's `play()` function before capture.

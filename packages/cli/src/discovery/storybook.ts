@@ -2,7 +2,7 @@
  * Route discovery via Storybook story indexes.
  *
  * Connects to a running Storybook instance (`/index.json` for Storybook 8, 9,
- * 10, and 11 alpha, which share that entries index, or `/stories.json` for
+ * 10, and 11, which share that entries index, or `/stories.json` for
  * 7.x), enumerates its stories, and produces one {@link Route}
  * per story. Each route targets the Storybook preview iframe so the renderer
  * can navigate directly to a single story without the surrounding manager UI.
@@ -48,7 +48,7 @@ export type { StoryFrontguardParameters };
 export interface StorybookConfig {
   /**
    * Base URL of the running Storybook server (e.g. `http://localhost:6006`).
-   * Frontguard will fetch `/index.json` (Storybook 8, 9, 10, and 11 alpha)
+   * Frontguard will fetch `/index.json` (Storybook 8, 9, 10, and 11)
    * or `/stories.json` (Storybook 7) from this origin to enumerate stories.
    */
   url: string;
@@ -81,7 +81,7 @@ export interface StorybookConfig {
 // Index Schemas (intentionally permissive — we only read a few fields)
 // ---------------------------------------------------------------------------
 
-/** Shape of a single story entry in `index.json` (Storybook 8 through 11 alpha). */
+/** Shape of a single story entry in `index.json` (Storybook 8 through 11). */
 interface RawStoryEntry {
   id: string;
   title?: string;
@@ -95,7 +95,7 @@ interface RawStoryEntry {
   };
 }
 
-/** `/index.json` payload. Storybook 8, 9, 10, and 11 alpha serve this entries index. */
+/** `/index.json` payload. Storybook 8, 9, 10, and 11 serve this entries index. */
 interface StorybookIndexV5 {
   v: number;
   entries: Record<string, RawStoryEntry>;
@@ -144,7 +144,7 @@ async function fetchJson(url: string, timeoutMs: number): Promise<unknown | null
 /**
  * Fetch the story index from a running Storybook.
  *
- * Tries `/index.json` first. Storybook 8, 9, 10, and 11 alpha serve the same
+ * Tries `/index.json` first. Storybook 8, 9, 10, and 11 serve the same
  * entries document, so they share this parser. The index does not name a
  * major version; `storybookMajor: 8` means that entries index. Falls back to
  * `/stories.json` (Storybook 7). Returns `null` if both endpoints fail.
@@ -158,7 +158,7 @@ export async function fetchStorybookIndex(
 ): Promise<{ entries: Record<string, RawStoryEntry>; storybookMajor: 7 | 8 } | null> {
   const base = normalizeBase(baseUrl);
 
-  // /index.json — Storybook 8, 9, 10, and 11 alpha (same entries shape)
+  // /index.json — Storybook 8, 9, 10, and 11 (same entries shape)
   const v5 = await fetchJson(`${base}/index.json`, timeoutMs);
   if (v5 && typeof v5 === 'object' && 'entries' in v5) {
     const parsed = v5 as StorybookIndexV5;
@@ -228,7 +228,7 @@ export interface StorybookDiscoveryResult {
   routes: Route[];
   /**
    * Index family. `8` is the `/index.json` entries index shared by Storybook
-   * 8, 9, 10, and 11 alpha. `7` is `/stories.json`. The file does not carry
+   * 8, 9, 10, and 11. `7` is `/stories.json`. The file does not carry
    * a major version, so this stays `7 | 8`.
    */
   storybookMajor: 7 | 8;
@@ -260,7 +260,7 @@ export async function discoverStorybookStories(
   if (!fetched) {
     logger.warn(
       `Could not fetch Storybook index at ${sbConfig.url}. ` +
-        'Is Storybook running? Frontguard tried /index.json (Storybook 8, 9, 10, and 11 alpha) and /stories.json (Storybook 7).',
+        'Is Storybook running? Frontguard tried /index.json (Storybook 8, 9, 10, and 11) and /stories.json (Storybook 7).',
     );
     return null;
   }

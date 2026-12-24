@@ -73,7 +73,7 @@ MIT
 
 ### Features
 
-- [Storybook](https://frontguard.dev/docs/integrations/storybook): Point Frontguard at your running Storybook and it checks every story, at every width, without a list to keep up to date. It works with Storybook 7 to 10.
+- [Storybook](https://frontguard.dev/docs/integrations/storybook): Point Frontguard at your running Storybook and it checks every story, at every width, without a list to keep up to date. Works with Storybook 7 to 11.
 - [MCP server](https://frontguard.dev/docs/integrations/mcp): Connect Claude Code, Cursor or another coding agent to your last run. It can then see what regressed, which element it was and where on the page.
 - [AI review](https://frontguard.dev/docs/guides/ai-analysis): Let a model describe each regression in a sentence or two. It is off until you add your own key, and it never changes whether a run passes.
 - [AI fixes](https://frontguard.dev/docs/guides/ai-fixes): Frontguard can ask the model for a small CSS change that would undo a regression, and try it in a browser before it shows it to you. It never edits your files.
@@ -106,7 +106,7 @@ MIT
 - [Netlify](https://frontguard.dev/docs/integrations/netlify): You can check a Netlify preview today, with the CLI and one option. The Netlify plugin is not ready.
 - [Slack](https://frontguard.dev/docs/integrations/slack): You can send alerts from frontguard monitor to Slack today, with a small script in between. The Slack app is not ready.
 - [Vercel](https://frontguard.dev/docs/integrations/vercel): You can check a Vercel preview today, with the CLI and one option. The Vercel integration is not ready.
-- [GitHub App](https://frontguard.dev/docs/integrations/github): The app is meant to check pull requests without a workflow file. It does not do that yet.
+- [GitHub App](https://frontguard.dev/docs/integrations/github): The app is meant to check the preview of a pull request without a workflow file. Nobody runs it yet.
 
 ### About
 

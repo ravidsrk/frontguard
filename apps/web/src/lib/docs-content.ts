@@ -1418,7 +1418,7 @@ jobs:
     'Storybook',
     'Features',
     `${lead(
-      'Point Frontguard at your running Storybook and it checks every story, at every width, without a list to keep up to date. Works with Storybook 7 to 11 alpha.',
+      'Point Frontguard at your running Storybook and it checks every story, at every width, without a list to keep up to date. Works with Storybook 7 to 11.',
     )}${h2('Set it up')}${p('Add the address of your Storybook. Start it before you run Frontguard.')}${code(
       'frontguard.config.ts',
       `export default {
