@@ -19,6 +19,10 @@ export interface GitHubActionsOptions {
   devCommand?: string;
   /** Existing package.json script that starts the dev server. */
   devScript?: string;
+  /** Script to run before that one, such as the one that builds the app or its stories. */
+  buildScript?: string;
+  /** Folder to serve instead of running a script, from the folder of the app. */
+  serveFolder?: string;
   /** Project package manager, detected from its lockfile. */
   packageManager?: PackageManager;
   /** Lockfile used to make installs and the browser cache deterministic. */
@@ -77,8 +81,13 @@ export function generateGitHubActionsWorkflow(options: GitHubActionsOptions = {}
   const address = options.address ?? `http://localhost:${port}`;
   // Nobody signs the certificate of a dev server.
   const wait = address.startsWith('https:') ? 'NODE_TLS_REJECT_UNAUTHORIZED=0 node --no-warnings' : 'node';
+  const { serveFolder, buildScript } = options;
+  // Every runner of GitHub has Python, so this adds no package that nobody here has checked.
   const devCommand =
-    options.devCommand ?? `${packageManager} run ${options.devScript ?? 'dev'}`;
+    options.devCommand ??
+    (serveFolder
+      ? `python3 -m http.server ${new URL(address).port} --directory '${serveFolder.replaceAll("'", `'\\''`)}'`
+      : `${packageManager} run ${options.devScript ?? 'dev'}`);
   const lockfile = options.lockfile ?? managerConfig.defaultLockfile;
   const folder = options.folder ?? '';
   const lockfileFolder = options.lockfileFolder ?? folder;
@@ -169,7 +178,10 @@ ${packageManagerSetup}
       - name: Install Playwright browsers
         run: npm exec --yes --package="@frontguard/cli@${CLI_VERSION}" -- playwright install --with-deps chromium firefox webkit
 
-      - name: Start dev server
+${buildScript ? `      - name: Build
+        run: ${packageManager} run ${buildScript}
+
+` : ''}      - name: ${serveFolder ? 'Serve the stories' : 'Start dev server'}
         run: |
           ${devCommand} &
           ${wait} -e "const u='${address}',e=Date.now()+60000;(async()=>{while(Date.now()<e){try{await fetch(u);process.exit(0)}catch{}await new Promise(r=>setTimeout(r,500))}console.error('Timed out waiting for '+u);process.exit(1)})()"

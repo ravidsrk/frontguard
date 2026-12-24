@@ -433,9 +433,36 @@ describe('init --ci in a project that is already set up', () => {
     expect(existsSync(workflow())).toBe(false);
   });
 
-  it('says that a folder of stories has to be there in CI too', async () => {
-    const { output } = await serverOf("export default { baseUrl: 'http://localhost:61000', ladle: { dir: 'build' } }", { ladle: 'ladle preview' });
-    expect(output).toContain('reads the stories of Ladle from build');
+  it.each([
+    ['ladle', { dev: 'vite', 'stories:build': 'ladle build' }, 'http://localhost:61000', undefined, 'stories:build'],
+    ['histoire', { 'story:dev': 'histoire dev', 'story:build': 'histoire build' }, 'http://localhost:6006', undefined, 'story:build'],
+    ['histoire', { 'story:build': 'histoire build' }, 'https://stories.example.com/lib', 'http://localhost:6006', 'story:build'],
+  ])('builds the stories of %s and serves their folder, when the config reads them from one', async (runner, scripts, baseUrl, url, build) => {
+    const found = await serverOf(`export default { baseUrl: '${baseUrl}', ${runner}: { dir: 'out/my stories' } }`, scripts);
+    expect(found).toMatchObject({ exitCode: 0, script: undefined, waits: url ?? baseUrl, url });
+    const text = readFileSync(workflow(), 'utf-8');
+    const { port } = new URL(url ?? baseUrl);
+    expect(text).toContain(`python3 -m http.server ${port} --directory 'out/my stories' &`);
+    const steps = (parse(text) as { jobs: { 'visual-regression': { steps: Array<{ name: string; run?: string }> } } }).jobs['visual-regression'].steps;
+    const names = steps.map(({ name }) => name);
+    expect(steps.find(({ name }) => name === 'Build')?.run).toBe(`npm run ${build}`);
+    expect(names.indexOf('Build')).toBe(names.indexOf('Serve the stories') - 1);
+    expect(names).not.toContain('Start dev server');
+  });
+
+  it('says what to add when nothing builds the folder of stories, unless git has it', async () => {
+    const config = "export default { baseUrl: 'http://localhost:61000', ladle: { dir: 'build' } }";
+    const { exitCode, output } = await serverOf(config, { ladle: 'ladle serve' });
+    expect(exitCode).toBe(1);
+    expect(output).toContain('the built stories of Ladle from build');
+    expect(output).toContain('"ladle:build": "ladle build"');
+
+    mkdirSync(join(dir, 'build'));
+    writeFileSync(join(dir, 'build/meta.json'), '{}');
+    execFileSync('git', ['init', '--quiet'], { cwd: dir });
+    execFileSync('git', ['add', 'build'], { cwd: dir });
+    expect((await serverOf(config)).exitCode).toBe(0);
+    expect(readFileSync(workflow(), 'utf-8')).not.toContain('- name: Build');
   });
 
   it('reads the text of a config that does not load, and says so', async () => {
@@ -443,7 +470,64 @@ describe('init --ci in a project that is already set up', () => {
       "/*\n  baseUrl: 'http://localhost:9999'\n*/\nimport x from 'not-installed';\nexport default { baseUrl: 'http://localhost:4321', x }",
     );
     expect(found).toMatchObject({ exitCode: 0, script: 'dev', waits: 'http://localhost:4321' });
-    expect(found.output).toMatch(/Could not load frontguard\.config\.mjs \(.*not-installed.*waits for http:\/\/localhost:4321/s);
+    expect(found.output).toMatch(/Could not load frontguard\.config\.mjs:.*not-installed.*waits for http:\/\/localhost:4321.*install your dependencies/s);
+  });
+
+  it('says what is wrong with a config that has a mistake, and not to install anything', async () => {
+    const { output } = await serverOf("export default { baseUrl: 'http://localhost:4321', viewports: 'wide', threshold: 7 }");
+    expect(output).toContain('viewports');
+    expect(output).toContain('threshold');
+    expect(output).toContain('correct the config');
+    expect(output).not.toContain('install your dependencies');
+  });
+
+  it.each([
+    ['vite', { dev: 'vite', build: 'vite build', preview: 'vite preview' }, 4173, 'preview', 'build'],
+    ['next', { dev: 'next dev', build: 'next build', start: 'next start -p 4100' }, 4100, 'start', 'build'],
+    ['next', { dev: 'next dev', test: 'next build && next start -p 4100' }, 4100, 'test', undefined],
+  ])('starts the script that uses the port of baseUrl (%s)', async (name, scripts, port, script, build) => {
+    const config = `export default { baseUrl: 'http://localhost:${port}' }`;
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts, devDependencies: { [name]: '1' } }));
+    const found = await serverOf(config);
+    expect(found).toMatchObject({ exitCode: 0, script, waits: `http://localhost:${port}`, url: undefined });
+    expect(/- name: Build\n\s+run: npm run (\S+)/.exec(readFileSync(workflow(), 'utf-8'))?.[1]).toBe(build);
+    expect(found.output).not.toContain('seems to answer');
+  });
+
+  it('warns when nothing uses the port of baseUrl', async () => {
+    const { output, script } = await serverOf("export default { baseUrl: 'http://localhost:8123' }", { dev: 'vite --port 5200' });
+    expect(script).toBe('dev');
+    expect(output).toMatch(/"dev" seems to answer on port 5200, but the config compares http:\/\/localhost:8123/);
+  });
+
+  it.each([
+    ['next', { dev: 'next dev -p 4000' }, {}, 4000],
+    ['next', { dev: 'next dev -p4000' }, {}, 4000],
+    ['next', { dev: 'cross-env PORT=4001 next dev' }, {}, 4001],
+    ['vite', { dev: 'vite --port 8080' }, {}, 8080],
+    ['vite', { dev: 'vite' }, { 'vite.config.ts': "export default {\n  // server: { port: 1 },\n  server: { proxy: { '/api': { target: 'x', port: 2 } }, port: 8081 },\n  preview: { port: 3 },\n};\n" }, 8081],
+    ['nuxt', { dev: 'nuxt dev' }, { 'nuxt.config.ts': 'export default defineNuxtConfig({ devServer: { port: 8082 } });\n' }, 8082],
+    ['next', { dev: 'next dev' }, {}, 3000],
+  ])('writes the port of the script into the config and the workflow (%s, %j)', async (name, scripts, files, port) => {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts, devDependencies: { [name]: '1' } }));
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+    const { exitCode, output } = await initWithOutput({ cwd: dir, ci: true });
+    expect(exitCode).toBe(0);
+    expect(readFileSync(join(dir, 'frontguard.config.ts'), 'utf-8')).toContain(`baseUrl: 'http://localhost:${port}'`);
+    expect(readFileSync(workflow(), 'utf-8')).toContain(`const u='http://localhost:${port}'`);
+    expect(output).toMatch(/If you change the address later, delete the workflow and run .* init --ci again\./);
+  });
+
+  it('does the same for Storybook, unless --storybook-url says otherwise', async () => {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { storybook: 'storybook dev -p 7007' } }));
+    await initWithOutput({ cwd: dir, ci: true, storybook: true });
+    expect(readFileSync(join(dir, 'frontguard.config.ts'), 'utf-8')).toContain("url: 'http://localhost:7007'");
+    expect(readFileSync(workflow(), 'utf-8')).toContain("const u='http://localhost:7007'");
+    rmSync(workflow());
+    rmSync(join(dir, 'frontguard.config.ts'));
+    await initWithOutput({ cwd: dir, ci: true, storybook: true, storybookUrl: 'http://localhost:7100' });
+    expect(readFileSync(join(dir, 'frontguard.config.ts'), 'utf-8')).toContain("url: 'http://localhost:7100'");
+    expect(readFileSync(workflow(), 'utf-8')).toContain("const u='http://localhost:7100'");
   });
 
   it('does not write a second config next to one in another format', async () => {

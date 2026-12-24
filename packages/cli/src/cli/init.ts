@@ -33,6 +33,7 @@ import {
 import { getFrameworkInfo } from '../templates/index.js';
 import { APPROVE_ON_GITHUB, differsFromCi, MAKE_THEM_IN_CI } from '../utils/approve.js';
 import { gitEnv } from '../utils/git.js';
+import { isLocalHost } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { CLI_COMMAND, errorText } from '../utils/text.js';
 
@@ -59,19 +60,27 @@ const PACKAGE_MANAGER_LOCKFILES: Record<PackageManager, readonly string[]> = {
 type Target = CaptureRunnerName | 'app';
 
 /** How each story runner is started, and where it answers when nothing says otherwise. */
-const STORY_SERVERS: Record<CaptureRunnerName, { label: string; scripts: string[]; command: RegExp; port: number; example: string }> = {
-  storybook: { label: 'Storybook', scripts: ['storybook'], command: /\bstorybook dev\b|\bstart-storybook\b/, port: 6006, example: 'storybook dev -p 6006' },
-  ladle: { label: 'Ladle', scripts: ['ladle'], command: /\bladle (?:serve|dev)\b/, port: 61000, example: 'ladle serve' },
-  histoire: { label: 'Histoire', scripts: ['histoire', 'story:dev'], command: /\bhistoire dev\b/, port: 6006, example: 'histoire dev' },
+const STORY_SERVERS: Record<
+  CaptureRunnerName,
+  { label: string; scripts: string[]; command: RegExp; build: RegExp; port: number; example: string }
+> = {
+  storybook: { label: 'Storybook', scripts: ['storybook'], command: /\bstorybook dev\b|\bstart-storybook\b/, build: /\bstorybook build\b|\bbuild-storybook\b/, port: 6006, example: 'storybook dev -p 6006' },
+  ladle: { label: 'Ladle', scripts: ['ladle'], command: /\bladle (?:serve|dev)\b/, build: /\bladle build\b/, port: 61000, example: 'ladle serve' },
+  histoire: { label: 'Histoire', scripts: ['histoire', 'story:dev'], command: /\bhistoire dev\b/, build: /\bhistoire build\b|\bstory build\b/, port: 6006, example: 'histoire dev' },
 };
 
 interface CiWorkflowConfig {
   packageManager: PackageManager;
   lockfile: string;
   lockfileFolder: string;
+  /** The script that starts what is compared. Empty when `serveFolder` is all there is to start. */
   devScript: string;
-  /** The port that the script itself names. */
+  /** The port on which that script answers, when the script or a config names it. */
   scriptPort?: number;
+  /** A script to run first: the one that builds the stories or the app. */
+  buildScript?: string;
+  /** Built stories that nothing serves yet. */
+  serveFolder?: string;
 }
 
 /** Where a project is in its repository. GitHub only reads workflows at the top. */
@@ -126,17 +135,24 @@ function packageManagerIn(dir: string): PackageManager | undefined {
   }
 }
 
-function resolveCiWorkflowConfig(
-  cwd: string,
-  place: Place,
-  framework: string | null,
-  target: Target,
-): CiWorkflowResolution {
+/** What a workflow has to run before the pages answer. */
+type Start = Pick<CiWorkflowConfig, 'devScript' | 'scriptPort' | 'buildScript' | 'serveFolder'>;
+
+/** Ports of commands that say none. Those of dev servers are in the templates of the frameworks. */
+const USUAL_PORTS: ReadonlyArray<[RegExp, number]> = [
+  [/\bvite preview\b/, 4173],
+  [/\bastro preview\b/, 4321],
+  [/\b(?:next start|nuxt preview|nuxi preview|remix-serve|react-router-serve|serve)\b/, 3000],
+  [/\bhttp-server\b/, 8080],
+];
+
+/** A server for what a build made. */
+const SERVES_BUILD = /\bpreview\b|\bnext start\b|\b(?:remix|react-router)-serve\b|(?:^|\s)(?:serve|http-server)\b/;
+
+function findStart(cwd: string, framework: string | null, { target, address, dir }: Compared): Start | { error: string } {
   const packagePath = join(cwd, 'package.json');
   if (!existsSync(packagePath)) {
-    return {
-      error: 'Cannot generate CI workflow: package.json was not found.',
-    };
+    return { error: 'Cannot generate CI workflow: package.json was not found.' };
   }
 
   let pkg: Record<string, unknown>;
@@ -145,37 +161,78 @@ function resolveCiWorkflowConfig(
     if (!isRecord(parsed)) throw new Error('package.json must contain an object');
     pkg = parsed;
   } catch {
-    return {
-      error: 'Cannot generate CI workflow: package.json is not valid JSON.',
-    };
+    return { error: 'Cannot generate CI workflow: package.json is not valid JSON.' };
   }
 
   const scripts = isRecord(pkg.scripts) ? pkg.scripts : {};
   const commandOf = (name: string): string => (typeof scripts[name] === 'string' ? scripts[name].trim() : '');
-  let devScript: string | undefined;
+  const wanted = localPort(address);
   if (target === 'app') {
     const expectedScripts = getFrameworkInfo(framework).ciScripts;
-    devScript = expectedScripts.find(commandOf);
-    if (!devScript) {
-      return {
-        error:
-          `Cannot generate CI workflow: package.json needs a non-empty ` +
-          `${formatScriptList(expectedScripts)} script to start ${framework ?? 'this project'}.`,
-      };
+    const devScript = expectedScripts.find(commandOf);
+    const devPort = devScript && (portOf(commandOf(devScript)) ?? (/\bnext\b/.test(commandOf(devScript)) ? undefined : portInConfig(cwd)));
+    // `vite preview` answers on a port of its own, and a config that names that port means the built app.
+    const other =
+      wanted !== undefined && wanted !== (devPort || getFrameworkInfo(framework).defaultPort)
+        ? Object.keys(scripts).find((name) => {
+            const command = commandOf(name);
+            return (portOf(command) ?? USUAL_PORTS.find(([server]) => server.test(command))?.[1]) === wanted;
+          })
+        : undefined;
+    if (other) {
+      const needsBuild = SERVES_BUILD.test(commandOf(other)) && !/\bbuild\b/.test(commandOf(other));
+      return { devScript: other, scriptPort: wanted, ...(needsBuild && commandOf('build') ? { buildScript: 'build' } : {}) };
     }
-  } else {
-    const { label, scripts: usual, command, example } = STORY_SERVERS[target];
-    devScript =
-      usual.find((name) => commandOf(name) && !/\bbuild\b/.test(commandOf(name))) ??
-      Object.keys(scripts).find((name) => command.test(commandOf(name)));
-    if (!devScript) {
-      return {
-        error:
-          `Cannot generate CI workflow: your config compares the stories of ${label}, and package.json has no script that starts it. ` +
-          `Add one, for example "${usual[0]}": "${example}".`,
-      };
-    }
+    if (devScript) return { devScript, ...(devPort ? { scriptPort: devPort } : {}) };
+    return {
+      error:
+        `Cannot generate CI workflow: package.json needs a non-empty ` +
+        `${formatScriptList(expectedScripts)} script to start ${framework ?? 'this project'}.`,
+    };
   }
+
+  const { label, scripts: usual, command, build, example } = STORY_SERVERS[target];
+  if (dir !== undefined) {
+    const buildScript = Object.keys(scripts).find((name) => build.test(commandOf(name)));
+    if (!buildScript && !isInGit(cwd, dir)) {
+      return {
+        error:
+          `Cannot generate CI workflow: your config reads the built stories of ${label} from ${dir}, and package.json has no script that builds them. ` +
+          `Add one, for example "${target}:build": "${target} build".`,
+      };
+    }
+    return { devScript: '', serveFolder: dir, ...(buildScript ? { buildScript } : {}) };
+  }
+  const devScript =
+    usual.find((name) => commandOf(name) && !/\bbuild\b/.test(commandOf(name))) ??
+    Object.keys(scripts).find((name) => command.test(commandOf(name)));
+  if (!devScript) {
+    return {
+      error:
+        `Cannot generate CI workflow: your config compares the stories of ${label}, and package.json has no script that starts it. ` +
+        `Add one, for example "${usual[0]}": "${example}".`,
+    };
+  }
+  return { devScript, scriptPort: portOf(commandOf(devScript)) };
+}
+
+/** True when git has files in `dir`, so a checkout brings them along. */
+function isInGit(cwd: string, dir: string): boolean {
+  try {
+    return execFileSync('git', ['ls-files', '--', dir], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: gitEnv() }) !== '';
+  } catch {
+    return false;
+  }
+}
+
+function resolveCiWorkflowConfig(
+  cwd: string,
+  place: Place,
+  framework: string | null,
+  compared: Compared,
+): CiWorkflowResolution {
+  const start = findStart(cwd, framework, compared);
+  if ('error' in start) return start;
 
   // In a workspace the lockfile is above the app.
   const detectedManagers = foldersUpToTop(place)
@@ -191,7 +248,7 @@ function resolveCiWorkflowConfig(
 
   if (detectedManagers.length === 0) {
     return {
-      devScript,
+      devScript: start.devScript,
       error:
         'Cannot generate CI workflow: no supported lockfile found ' +
         '(package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, or bun.lockb).',
@@ -214,14 +271,35 @@ function resolveCiWorkflowConfig(
     };
   }
 
-  return { config: { ...selected, devScript, scriptPort: portOf(commandOf(devScript)) } };
+  return { config: { ...selected, ...start } };
 }
 
 /** The port in a command such as `next dev -p 4000`. A command that starts several programs does not say whose port it is. */
 function portOf(command: string): number | undefined {
   if (/["'|]|\bconcurrently\b|\brun-p\b|(?<!&)&(?!&)/.test(command)) return undefined;
-  const port = /(?:^|\s)(?:-p|--port)[ =](\d+)\b/.exec(command) ?? /\bPORT=(\d+)\b/.exec(command);
+  const port = /(?:^|\s)(?:-p[ =]?|--port[ =])(\d+)\b/.exec(command) ?? /\bPORT=(\d+)\b/.exec(command);
   return port ? Number(port[1]) : undefined;
+}
+
+/** The port that a config sets for the dev server: `server: { port: 8080 }` of Vite and Astro, `devServer` of Nuxt. */
+function portInConfig(cwd: string): number | undefined {
+  for (const name of ['nuxt', 'astro', 'vite', 'svelte'].flatMap((tool) => ['ts', 'js', 'mjs', 'mts', 'cjs'].map((ext) => `${tool}.config.${ext}`))) {
+    const file = join(cwd, name);
+    if (!existsSync(file)) continue;
+    const code = readFileSync(file, 'utf-8').replace(/\/\*[\s\S]*?\*\/|(?<![:'"`])\/\/[^\n]*/g, '');
+    const start = (name.startsWith('nuxt') ? /\bdevServer\s*:\s*\{/ : /\bserver\s*:\s*\{/).exec(code);
+    if (!start) continue;
+    // Only what is directly in this block: a proxy in it can have a port too.
+    let own = '';
+    for (let at = start.index + start[0].length, depth = 1; depth > 0 && at < code.length; at++) {
+      if (code[at] === '{') depth++;
+      else if (code[at] === '}') depth--;
+      else if (depth === 1) own += code[at];
+    }
+    const port = /\bport\s*:\s*(\d+)\s*(?:,|$)/.exec(own.trim());
+    if (port) return Number(port[1]);
+  }
+  return undefined;
 }
 
 /** What Node looks at to read a `.js` file: `type` in the nearest package.json. */
@@ -244,6 +322,8 @@ interface Compared {
   target: Target;
   /** The address that a run would open. */
   address?: string;
+  /** The folder with the built stories, when the config names no server for them. */
+  dir?: string;
 }
 
 /** The settings of a machine that a config can need to load at all. */
@@ -267,27 +347,28 @@ async function asInCi<T>(load: () => Promise<T>): Promise<T> {
 }
 
 /** Reads the config the way `run` does. Its text has to do when it does not load, for example before an install. */
-async function readCompared(cwd: string, configFile: string): Promise<Compared & { problem?: string }> {
+async function readCompared(cwd: string, configFile: string): Promise<Compared & { problem?: string; needsInstall?: boolean }> {
   try {
     const config = await asInCi(() => loadConfigFrom(cwd));
     const target = comparedRunner(config) ?? 'app';
-    if (target !== 'app' && target !== 'storybook' && config[target]?.dir && !config[target].url) {
-      const { label } = STORY_SERVERS[target];
-      logger.warn(
-        `${configFile} reads the stories of ${label} from ${config[target].dir}. ` +
-          `Add a step to the workflow that builds that folder, or set ${target}.url instead.`,
-      );
-    }
-    return { target, address: comparedAddress(config) };
+    const stories = target === 'ladle' || target === 'histoire' ? config[target] : undefined;
+    return { target, address: comparedAddress(config), ...(stories?.dir && !stories.url ? { dir: stories.dir } : {}) };
   } catch (err) {
     const source = readFileSync(join(cwd, configFile), 'utf-8').replace(/^\s*(?:\/\/.*$|\/\*[\s\S]*?\*\/)/gm, '');
     const has = (key: string): boolean => new RegExp(`\\b${key}['"]?\\s*:`).test(source);
     const target = has('routes') ? 'app' : ((['storybook', 'ladle', 'histoire'] as const).find(has) ?? 'app');
-    const address =
-      target === 'app'
-        ? /\bbaseUrl['"]?\s*:\s*['"`](https?:\/\/[^'"`]+)/
-        : new RegExp(`\\b${target}['"]?\\s*:\\s*\\{[^}]*?\\burl['"]?\\s*:\\s*['"\`](https?:\\/\\/[^'"\`]+)`);
-    return { target, address: address.exec(source)?.[1], problem: errorText(err instanceof Error ? err.message : String(err)).split('\n')[0] };
+    const setting = (key: string, value: string): string | undefined =>
+      new RegExp(`\\b${target}['"]?\\s*:\\s*\\{[^}]*?\\b${key}['"]?\\s*:\\s*['"\`](${value}[^'"\`]+)`).exec(source)?.[1];
+    const stories = target === 'app' ? undefined : setting('url', 'https?:\\/\\/');
+    const dir = target === 'app' || stories ? undefined : setting('dir', '');
+    const baseUrl = /\bbaseUrl['"]?\s*:\s*['"`](https?:\/\/[^'"`]+)/.exec(source)?.[1];
+    return {
+      target,
+      address: stories ?? (target === 'app' || dir ? baseUrl : undefined),
+      ...(dir ? { dir } : {}),
+      problem: errorText(err instanceof Error ? err.message : String(err)).trim(),
+      needsInstall: /\bCannot find (?:module|package)\b|\bERR_MODULE_NOT_FOUND\b/.test(String(err)),
+    };
   }
 }
 
@@ -295,15 +376,25 @@ async function readCompared(cwd: string, configFile: string): Promise<Compared &
  * The server that a workflow has to wait for. `url` is what the run needs besides the config: nothing when the
  * config names a server on the runner itself, or else the same page on that server.
  */
-function serverFor({ target, address }: Compared, framework: string | null, scriptPort?: number): { address: string; url?: string } {
+function serverFor({ target, address, dir }: Compared, framework: string | null, scriptPort?: number): { address: string; url?: string } {
   const named = address && URL.canParse(address) ? new URL(address) : undefined;
-  const isLocal = named !== undefined && ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(named.hostname);
-  if (isLocal && named.port) return { address: `${named.protocol}//localhost:${named.port}` };
+  const isLocal = named !== undefined && isLocalHost(named.hostname);
+  // The server for a folder knows no https and no address in a folder.
+  const fits = dir === undefined || (named?.protocol === 'http:' && named.pathname === '/');
+  if (isLocal && named.port && fits) return { address: `${named.protocol}//localhost:${named.port}` };
   const port = scriptPort ?? (target === 'app' ? getFrameworkInfo(framework).defaultPort : STORY_SERVERS[target].port);
-  const server = `${isLocal ? named.protocol : 'http:'}//localhost:${port}`;
+  // `https://shop.localhost` goes through a proxy on this machine, which a job does not have.
+  const server = `${isLocal && fits && !named.hostname.endsWith('.localhost') ? named.protocol : 'http:'}//localhost:${port}`;
   // A published Storybook can be in a folder. The one that a script starts is not.
   const path = target === 'app' ? (named?.pathname.replace(/\/+$/, '') ?? '') : '';
   return { address: server, url: `${server}${/^[\w./~-]*$/.test(path) ? path : ''}` };
+}
+
+/** The port of an address on this machine. */
+function localPort(address: string | undefined): number | undefined {
+  if (!address || !URL.canParse(address)) return undefined;
+  const { hostname, port } = new URL(address);
+  return isLocalHost(hostname) && port ? Number(port) : undefined;
 }
 
 /**
@@ -438,7 +529,6 @@ function printCommands(purpose: string, commands: string[]): void {
 export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   const cwd = resolve(opts.cwd ?? process.cwd());
   const format: 'ts' | 'js' | 'json' = opts.format ?? 'ts';
-  const storybookUrl = opts.storybookUrl ?? DEFAULT_STORYBOOK_URL;
 
   // --- Detect framework + Storybook -----------------------------------------
   const framework = detectFramework(cwd);
@@ -448,7 +538,13 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   // opted out via `--no-storybook`.
   const useStorybook = !opts.noStorybook && (opts.storybook || storybookConfig !== null);
 
+  // A script that names a port answers there, so the config and the workflow have to say the same.
   const target: Target = useStorybook ? 'storybook' : 'app';
+  const begin = findStart(cwd, framework, { target });
+  const scriptPort = 'error' in begin ? undefined : begin.scriptPort;
+  const storybookUrl = opts.storybookUrl ?? (scriptPort && useStorybook ? `http://localhost:${scriptPort}` : DEFAULT_STORYBOOK_URL);
+  const appUrl = `http://localhost:${scriptPort ?? getFrameworkInfo(framework).defaultPort}`;
+  const planned: Compared = { target, address: useStorybook ? storybookUrl : appUrl };
 
   // --- Resolve target filename ---------------------------------------------
   const fileName =
@@ -464,6 +560,14 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   const workflowPath = join(cwd, workflowFile);
   const writeWorkflow = ({ scriptPort, ...config }: CiWorkflowConfig, compared: Compared) => {
     const server = serverFor(compared, framework, scriptPort);
+    const wanted = localPort(compared.address);
+    const usual = scriptPort ?? (compared.target !== 'app' ? STORY_SERVERS[compared.target].port : framework ? getFrameworkInfo(framework).defaultPort : undefined);
+    if (!config.serveFolder && wanted !== undefined && usual !== undefined && wanted !== usual) {
+      logger.warn(
+        `The script "${config.devScript}" seems to answer on port ${usual}, but the config compares ${compared.address}. ` +
+          'Make them the same, or the workflow waits for a server that does not come.',
+      );
+    }
     mkdirSync(dirname(workflowPath), { recursive: true });
     writeFileSync(workflowPath, generateGitHubActionsWorkflow({ ...config, folder: place.folder, ...server }), 'utf-8');
     done(`Created ${workflowFile}`);
@@ -497,17 +601,19 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     }
 
     // The project is set up already and only misses the workflow.
-    const { problem, ...compared } = await readCompared(cwd, existingConfig);
-    const resolution = resolveCiWorkflowConfig(cwd, place, framework, compared.target);
+    const { problem, needsInstall, ...compared } = await readCompared(cwd, existingConfig);
+    const resolution = resolveCiWorkflowConfig(cwd, place, framework, compared);
     if ('error' in resolution) {
       logger.error(resolution.error);
       return stopped;
     }
     const address = writeWorkflow(resolution.config, compared);
     if (problem) {
+      const { devScript, serveFolder } = resolution.config;
       logger.warn(
-        `Could not load ${existingConfig} (${problem}). The workflow runs "${resolution.config.devScript}" and waits for ${address}. ` +
-          'Check that this is right, or install your dependencies, delete the workflow and run this again.',
+        `Could not load ${existingConfig}:\n${problem}\n` +
+          `The workflow ${serveFolder ? `serves ${serveFolder}` : `runs "${devScript}"`} and waits for ${address}. Check that this is right, or ` +
+          `${needsInstall ? 'install your dependencies' : 'correct the config'}, delete the workflow and run this again.`,
       );
     }
     done(`Kept ${existingConfig} as it is`);
@@ -520,7 +626,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
 
   let ciWorkflowConfig: CiWorkflowConfig | null = null;
   if (opts.ci && !existsSync(workflowPath)) {
-    const resolution = resolveCiWorkflowConfig(cwd, place, framework, target);
+    const resolution = resolveCiWorkflowConfig(cwd, place, framework, planned);
     if ('error' in resolution) {
       logger.error(resolution.error);
       return { exitCode: 1, framework, storybookConfig, storybookScaffolded: false };
@@ -529,7 +635,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   }
 
   // --- Generate config ------------------------------------------------------
-  let content = generateDefaultConfig({ framework, format, esModule: isEsModuleProject(cwd) });
+  let content = generateDefaultConfig({ framework, format, baseUrl: appUrl, esModule: isEsModuleProject(cwd) });
   if (useStorybook) {
     content = injectStorybookBlock(content, format, storybookUrl);
   }
@@ -542,8 +648,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     if (existsSync(workflowPath)) {
       logger.warn(`${workflowFile} already exists, so it was left as it is.`);
     } else if (ciWorkflowConfig) {
-      const appUrl = `http://localhost:${getFrameworkInfo(framework).defaultPort}`;
-      writeWorkflow(ciWorkflowConfig, { target, address: useStorybook ? storybookUrl : appUrl });
+      writeWorkflow(ciWorkflowConfig, planned);
     }
   }
 
@@ -587,7 +692,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   if (opts.ci && existsSync(workflowPath)) {
     commitPaths.push(workflowFile);
   }
-  const found = resolveCiWorkflowConfig(cwd, place, framework, target);
+  const found = resolveCiWorkflowConfig(cwd, place, framework, planned);
   const script = 'config' in found ? found.config : found.devScript ? { packageManager: 'npm', devScript: found.devScript } : null;
   const startScript = script ? `: ${script.packageManager} run ${script.devScript}` : useStorybook ? ', for example with npm run storybook' : '';
   const start: Array<[text: string, command?: string]> = useStorybook
@@ -611,6 +716,10 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   if (useStorybook) {
     logger.newline();
     logger.plain('To give one story its own widths, limit or ignore rules, add `parameters.frontguard` to it.');
+  }
+  if (opts.ci && existsSync(workflowPath)) {
+    logger.newline();
+    logger.plain(`${workflowFile} waits for the same address as ${fileName}. If you change the address later, delete the workflow and run ${CLI_COMMAND} init --ci again.`);
   }
   printPush('To compare in CI', `git add ${commitPaths.join(' ')} && git commit -m "Add Frontguard"`);
   if (!opts.ci) addWorkflow();
