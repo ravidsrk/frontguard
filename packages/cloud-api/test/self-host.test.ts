@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseEnv } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCliD1 } from '../src/db/d1-cli.js';
 import { migrate, rollbackLatest } from '../src/db/migrate.js';
@@ -56,7 +57,7 @@ describe('migrate-cli', () => {
 
 describe('docker-entrypoint.sh', () => {
   /** Starts the container script with stand-ins for `node` and the server. */
-  function boot(migrationStatus = 0) {
+  function boot(migrationStatus = 0, extraEnv: Record<string, string> = {}) {
     const log = join(dir, 'log');
     writeFileSync(join(dir, 'node'), `#!/bin/sh\necho "$@" >> '${log}'\ncase "$1" in *migrate*) exit ${migrationStatus};; esac\n`);
     chmodSync(join(dir, 'node'), 0o755);
@@ -64,7 +65,7 @@ describe('docker-entrypoint.sh', () => {
       encoding: 'utf8',
       env: {
         PATH: `${dir}:${process.env.PATH}`, DATA_DIR: dir, DEV_VARS_FILE: join(dir, 'vars'),
-        DASHBOARD_SESSION_SECRET: 'x'.repeat(32), SCHEDULE_SECONDS: '1',
+        DASHBOARD_SESSION_SECRET: 'x'.repeat(32), SCHEDULE_SECONDS: '1', ...extraEnv,
       },
       timeout: 20_000,
       // The schedule loop ends with the container. Here it has to be stopped with its group.
@@ -86,6 +87,16 @@ describe('docker-entrypoint.sh', () => {
     expect(calls[0]).toBe(`dist/db/migrate-cli.js --local --persist-to ${dir}/wrangler`);
     expect(calls[1]).toBe('server');
     expect(calls.filter((c) => c.includes('/cdn-cgi/handler/scheduled')).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('passes values with special characters on unchanged, and refuses those it cannot', () => {
+    const values = { ALERT_FROM_EMAIL: 'Alerts #1 <a@b.example>', RESEND_API_KEY: 'a"b$HOME`c\\n ', OPENAI_API_KEY: '"quoted"' };
+    expect(boot(0, values).status).toBe(0);
+    expect(parseEnv(readFileSync(join(dir, 'vars'), 'utf8'))).toMatchObject(values);
+    for (const value of ["it's", 'ends with \\']) {
+      const { status } = boot(0, { RESEND_API_KEY: value });
+      expect(status, value).toBe(1);
+    }
   });
 
   it('does not start with a database that could not be updated', () => {

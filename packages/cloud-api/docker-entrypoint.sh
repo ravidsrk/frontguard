@@ -46,8 +46,13 @@ write_var() {
         echo "[frontguard-api] ERROR: environment variable $var_name contains a newline" >&2
         exit 1
         ;;
+      # Quotes keep "#" and spaces in the value, and cannot be escaped inside themselves.
+      *\'*|*\\)
+        echo "[frontguard-api] ERROR: environment variable $var_name contains a single quote or ends with a backslash, which .dev.vars cannot hold" >&2
+        exit 1
+        ;;
     esac
-    printf '%s=%s\n' "$var_name" "$var_val" >> "$DEV_VARS_FILE"
+    printf "%s='%s'\n" "$var_name" "$var_val" >> "$DEV_VARS_FILE"
   fi
 }
 
