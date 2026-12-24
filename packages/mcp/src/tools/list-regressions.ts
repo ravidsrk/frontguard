@@ -57,10 +57,19 @@ export type ListRegressionsInput = {
 export interface NotChecked {
   count: number;
   pages: string[];
+  /** Why, for each of these pages that `onlyChanged` did not leave out. */
+  reasons?: Record<string, string>;
 }
 
 /** The most names in {@link NotChecked}. */
 const MAX_NOT_CHECKED = 50;
+
+function notCheckedPages(notChecked: string[], why: Record<string, string> = {}): NotChecked {
+  const shown = notChecked.slice(0, MAX_NOT_CHECKED);
+  const name = (page: string): string => capSingleLine(page, MAX_ROUTE_LENGTH);
+  const reasons = shown.filter((page) => why[page]).map((page) => [name(page), capSingleLine(why[page]!, MAX_REASON_LENGTH)]);
+  return { count: notChecked.length, pages: shown.map(name), ...(reasons.length > 0 ? { reasons: Object.fromEntries(reasons) } : {}) };
+}
 
 /** One result to look at. Run-level fields live on {@link ListRegressionsResult}. */
 export interface RegressionRow {
@@ -94,7 +103,7 @@ export interface ListRegressionsResult {
   changedCount: number;
   /** Shots that could not be compared. These fail the run. */
   errorsCount: number;
-  /** Pages that the run left out, because `onlyChanged` is on. This list says nothing about them. */
+  /** Pages that the run left out. This list says nothing about them. */
   notChecked?: NotChecked;
   /** Rows in the whole run: regressions, errors and changes together. */
   total: number;
@@ -132,7 +141,7 @@ export const listRegressionsOutputSchema = z.object({
   regressionsCount: z.number().int().nonnegative(),
   changedCount: z.number().int().nonnegative(),
   errorsCount: z.number().int().nonnegative(),
-  notChecked: z.object({ count: z.number().int().positive(), pages: z.array(z.string()) }).optional(),
+  notChecked: z.object({ count: z.number().int().positive(), pages: z.array(z.string()), reasons: z.record(z.string(), z.string()).optional() }).optional(),
   total: z.number().int().nonnegative(),
   count: z.number().int().nonnegative(),
   nextCursor: z.string().nullable(),
@@ -215,11 +224,16 @@ function runWarning(run: CloudRun): string | undefined {
         'A change below that is not in this list.',
     );
   }
-  const left = run.notChecked?.length ?? 0;
-  if (left > 0) {
+  const left = new Map<string, number>();
+  for (const page of run.notChecked ?? []) {
+    const reason = run.notCheckedReasons?.[page] ?? '';
+    left.set(reason, (left.get(reason) ?? 0) + 1);
+  }
+  for (const [reason, count] of left) {
+    const why = reason ? capSingleLine(reason, MAX_REASON_LENGTH) : `"onlyChanged" is on and no change seemed to reach ${count === 1 ? 'it' : 'them'}`;
     notes.push(
-      `${left} ${left === 1 ? 'page was' : 'pages were'} not checked, because "onlyChanged" is on and no change seemed to reach ${left === 1 ? 'it' : 'them'}. ` +
-        'This list says nothing about them. "frontguard run --all-routes" checks every page.',
+      `${count} ${count === 1 ? 'page was' : 'pages were'} not checked, because ${why}. This list says nothing about them.` +
+        (reason ? '' : ' "frontguard run --all-routes" checks every page.'),
     );
   }
   if (run.setupMismatch) {
@@ -300,14 +314,7 @@ export async function listRegressions(
     status: run.status,
     ...(warning ? { warning } : {}),
     ...countGroups(run.results),
-    ...(run.notChecked?.length
-      ? {
-          notChecked: {
-            count: run.notChecked.length,
-            pages: run.notChecked.slice(0, MAX_NOT_CHECKED).map((page) => capSingleLine(page, MAX_ROUTE_LENGTH)),
-          },
-        }
-      : {}),
+    ...(run.notChecked?.length ? { notChecked: notCheckedPages(run.notChecked, run.notCheckedReasons) } : {}),
     total: page.total,
     count: page.count,
     nextCursor: page.nextCursor,

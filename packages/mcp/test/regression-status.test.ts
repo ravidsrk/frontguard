@@ -60,6 +60,14 @@ describe('what an agent reads about a run', () => {
 
     const all = await listRegressions(report({ diffs: [shot('/', 'pass')] }), { pr_id: 'latest' });
     expect(all.notChecked).toBeUndefined();
+
+    const notCheckedReasons = { '/gone': 'the app answered HTTP 404', '/old': 'the app answered HTTP 404' };
+    const gone = await listRegressions(report({ diffs: [shot('/', 'pass')], notChecked: ['/shop', '/gone', '/old'], notCheckedReasons }), { pr_id: 'latest' });
+    expect(gone.notChecked).toEqual({ count: 3, pages: ['/shop', '/gone', '/old'], reasons: notCheckedReasons });
+    expect(gone.warning).toContain('1 page was not checked, because "onlyChanged" is on');
+    expect(gone.warning).toContain('2 pages were not checked, because the app answered HTTP 404. This list says nothing about them.');
+    const onlyGone = await listRegressions(report({ diffs: [shot('/', 'pass')], notChecked: ['/gone'], notCheckedReasons }), { pr_id: 'latest' });
+    expect(onlyGone.warning).not.toMatch(/onlyChanged|--all-routes/);
     expect(all.warning).toBeUndefined();
   });
 });
