@@ -274,7 +274,7 @@ summary { cursor: pointer; }
 .fg-term { color-scheme: dark; border-color: var(--film); background: var(--film); }
 .fg-term .fg-code-head { border-color: var(--film-line); }
 .fg-term pre { color: var(--body); white-space: pre-wrap; overflow-wrap: break-word; }
-.fg-term-row { display: block; overflow: hidden; white-space: pre; }
+.fg-term-row { display: block; white-space: pre; }
 .fg-term-line { display: block; padding-left: var(--indent); text-indent: calc(-1 * var(--indent)); }
 .t-bold { color: var(--ink); font-weight: 600; }
 .t-dim { color: var(--mute); }
@@ -560,7 +560,7 @@ summary { cursor: pointer; }
 .fg-tested dl > div + div { margin-top: var(--s6); }
 .fg-tested dt { color: var(--ink); font-weight: 700; font-stretch: 75%; font-size: var(--t-3xl); line-height: 0.85; letter-spacing: -0.03em; white-space: nowrap; }
 .fg-tested details { margin-top: var(--s3); }
-.fg-tested summary { width: fit-content; color: var(--ink); font-weight: 550; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 0.24em; }
+.fg-tested summary { width: fit-content; min-height: var(--target); align-content: center; color: var(--ink); font-weight: 550; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 0.24em; }
 .fg-tested details li { font-size: var(--t-sm); }
 .fg-tested ul { margin-top: var(--s4); padding-left: var(--s5); }
 .fg-tested li + li { margin-top: var(--s3); }

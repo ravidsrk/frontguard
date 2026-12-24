@@ -370,7 +370,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js .rail.is-open { flex: 1; }
   .js .rail.is-open + .main { display: none; }
   .js .show-details .stage { display: none; }
-  .js .rail-top { min-height: calc(44px + var(--s2)); }
+  .js .rail-top { flex: none; min-height: calc(44px + var(--s2)); }
 }
 /* A finger needs 44 px on every screen, also on a wide tablet. */
 @media (max-width: 900px), (pointer: coarse) {
@@ -437,6 +437,8 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js .stage { flex: 1 1 100%; height: 88vh; }
   .js .details { flex: 1 1 100%; border-left: 0; }
   .js .rail { overflow: visible; }
+  /* Fixed to the bottom it would cover half of the list, and the entry that has the focus. */
+  .js .rail-foot { position: static; }
   .js .notice { max-height: none; }
 }
 

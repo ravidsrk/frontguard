@@ -467,6 +467,33 @@ describe('HTML report in a browser', () => {
     const [area, handle] = [await box('.area.is-current'), await box('.seam svg')];
     expect(handle.y).toBeGreaterThan(area.y + area.height);
   });
+  it('shows the verdict and the progress above an opened list on a phone', async () => {
+    await open(Array.from({ length: 20 }, (_, i) => shot(`/page-${i}`, 390)), 390, 844);
+    await page.locator('.rail-top button:visible').first().click();
+    const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+    const [progress, filter] = [await box('.rail-top .progress'), await box('.rail-filter')];
+    expect(progress.height).toBeGreaterThan(0);
+    expect(progress.y + progress.height).toBeLessThanOrEqual(filter.y);
+  });
+
+  it.each([[320, 256], [640, 400], [320, 568]])('never hides the focus behind the footer of the list at %i x %i', async (width, height) => {
+    await open(Array.from({ length: 20 }, (_, i) => shot(`/page-${i}`, 390)), width, height);
+    await page.locator('.rail-top button:visible').first().click();
+    const covered: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab');
+      const text = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement;
+        if (!el.closest('.rail-list')) return null;
+        const { left, top, width: w, height: h } = el.getBoundingClientRect();
+        const seen = [0.1, 0.5, 0.9].some((part) => el.contains(document.elementFromPoint(left + w / 2, top + h * part)));
+        return seen ? null : el.textContent;
+      });
+      if (text !== null) covered.push(text);
+    }
+    expect(covered).toEqual([]);
+  });
+
   it('keeps the list usable in a low window, and on the shot you are on', async () => {
     await open(Array.from({ length: 20 }, (_, i) => shot(`/page-${i}`, 390)), 1280, 560);
     expect(await page.locator('.verdict').boundingBox().then((box) => box!.y)).toBeGreaterThan(0);

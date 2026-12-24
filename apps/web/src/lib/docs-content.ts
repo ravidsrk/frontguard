@@ -42,6 +42,11 @@ const p = (text: string) => `<p>${text}</p>`
 const ic = (text: string) =>
   `<code>${text.replace(/[^\s<>]*-[^\s<>]*/g, '<span class="fg-nowrap">$&</span>')}</code>`
 
+/** Keeps what follows such a word next to it: a full stop must not stand alone at the start of a line. */
+const keepPunctuation = (html: string) =>
+  html.replace(/<span class="fg-nowrap">([^<]*)<\/span><\/code>([.,;:!?)]+)/g, '</code><span class="fg-nowrap"><code>$1</code>$2</span>')
+    .replaceAll('<code></code>', '')
+
 const a = (href: string, text: string) => `<a href="${href}">${text}</a>`
 
 const list = (items: string[]) => `<ul>${items.map((item) => `<li>${item}</li>`).join('')}</ul>`
@@ -133,7 +138,7 @@ const makeArticle = (id: string, label: string, section: string, body: string, t
   section,
   summary: DESCRIPTIONS[id] ?? plainText(body.match(/<p class="fg-lead">([\s\S]*?)<\/p>/)?.[1] ?? label),
   toc: [...body.matchAll(/<h2 [^>]*>([\s\S]*?)<\/h2>/g)].map((match) => plainText(match[1])),
-  html: `<h1>${title}</h1>${body}`,
+  html: keepPunctuation(`<h1>${title}</h1>${body}`),
 })
 
 const exitCodes = table(

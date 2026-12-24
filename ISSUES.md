@@ -659,3 +659,15 @@ Paths without a package are under packages/cli/src.
 | R-413 | cli/core/pipeline-run.ts | A page that a plugin adds is listed as not checked although it was | audit 12 CLI ran it | low | Open |
 | R-414 | cli/render/launch.ts | The fallback without the sandbox misses errors with another text | audit 12 CLI, simulated limits | low | Open |
 | R-415 | cli/discovery | `prune-baselines` prints "found 0 stories" for a healthy Storybook or Ladle | audit 12 docs and CLI | cosmetic | Open |
+| R-416 | report.css .rail-top | On a phone the opened list covers the header, the verdict and the progress | audit 12 design, S/list-full-390.png | medium | Fixed |
+| R-417 | report.css .rail-foot | In low windows the footer hides the keyboard focus and half the list | audit 12 design, S/foc-320x256.png | medium | Fixed |
+| R-418 | cloud-api/dashboard/render.ts | The heading of a run leaves out pages that were not compared | audit 12 design, S/e-mixed-1280.png | medium | Open |
+| R-419 | cloud-api/dashboard/render.ts | "Not compared" repeats the reason for every page in one endless paragraph | audit 12 design, S/e-down-390.png | medium | Open |
+| R-420 | cloud-api report and dashboard | "1 page not checked" stands for 21 pages | audit 12 design, S/y-run.png | low | Open |
+| R-421 | cloud-api/dashboard/render.ts | A green "No regressions" on a run whose pages were not compared | audit 12 design | low | Open |
+| R-422 | web/styles.css .fg-term-row | With larger text on a phone the results of the sample output are cut off | audit 12 design, S/term-24.png | low | Fixed |
+| R-423 | web/styles.css .fg-tested | "Why 3 did not start" is too low to tap | audit 12 design, S/summary.png | low | Fixed |
+| R-424 | cli/doctor.ts, guide.ts | `doctor` advises commands that need a global install | audit 12 design | low | Open |
+| R-425 | cloud-api/dashboard/styles.ts | With a long address the checkbox stands alone above the title | audit 12 design, S/y-longhead.png | cosmetic | Open |
+| R-426 | web/styles.css .fg-nowrap | A full stop alone at the start of a line after a command | audit 12 design, S/orphan.png | cosmetic | Fixed |
+| R-427 | cli/review | `review` answers a person with a sentence about agents and does not name the command to type | audit 12 design | low | Open |

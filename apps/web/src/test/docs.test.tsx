@@ -62,6 +62,13 @@ describe("docs content store", () => {
     expect(new Set(DOC_SLUGS).size).toBe(articles.length);
   });
 
+  it("keeps the full stop next to an option, also at the end of a line", () => {
+    for (const { slug, html } of Object.values(articles)) {
+      expect(html.match(/<\/span><\/code>[.,;:!?)]/), slug).toBeNull();
+      expect(html, slug).not.toContain("<code></code>");
+    }
+  });
+
   it("exposes nav groups matching the public docs tree", () => {
     const navIds = navGroups.flatMap((group) => group.ids);
     expect(navIds).toHaveLength(articles.length);

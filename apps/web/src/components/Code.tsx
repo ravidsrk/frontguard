@@ -66,7 +66,7 @@ export function Terminal({
         <span>{title}</span>
         <span>{note}</span>
       </figcaption>
-      <pre dangerouslySetInnerHTML={{ __html: terminalHtml(lines) }} />
+      <pre tabIndex={0} dangerouslySetInnerHTML={{ __html: terminalHtml(lines) }} />
     </figure>
   )
 }

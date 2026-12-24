@@ -129,6 +129,12 @@ const JOURNEYS = {
         assert.deepEqual(moved, [], `${path || '/'} at ${size}: printed over the word before`);
         const right = await page.getByRole('button', { name: 'Menu' }).evaluate((el) => el.getBoundingClientRect().right - innerWidth);
         assert.ok(right <= 0, `${path || '/'} at ${size}: Menu ends ${right} px outside`);
+        const lost = await page.evaluate(() => [...document.querySelectorAll('.fg-term pre')].filter((pre) => {
+          if (!pre.checkVisibility()) return false;
+          pre.scrollLeft = pre.scrollWidth;
+          return [...pre.querySelectorAll('.fg-term-row')].some((row) => row.lastElementChild?.getBoundingClientRect().right > pre.getBoundingClientRect().right + 1);
+        }).length);
+        assert.equal(lost, 0, `${path || '/'} at ${size}: the end of the output cannot be reached`);
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
         assert.ok(sideways <= 0, `${path || '/'} at ${size} scrolls ${sideways} px sideways`);
       }
