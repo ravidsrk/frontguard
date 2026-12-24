@@ -27,7 +27,7 @@ import {
 import { runDoctor } from './doctor.js';
 import { loadPruneBaselines } from './load-prune.js';
 import { collectAgedIgnores, formatAgedIgnores } from './aged-ignores.js';
-import { runInit } from './init.js';
+import { loadInit } from './load-init.js';
 import { loadGuide } from './load-guide.js';
 import { maybeRunInDocker } from './run.js';
 import { comparisonExitCode } from './exit-code.js';
@@ -560,6 +560,7 @@ export async function main(argv?: string[]): Promise<number> {
     .action(async (opts) => {
       try {
         oneOf('--format', opts.format, ['ts', 'js', 'json']);
+        const { runInit } = await loadInit();
         const result = runInit({
           cwd: process.cwd(),
           format: opts.format as 'ts' | 'js' | 'json',
