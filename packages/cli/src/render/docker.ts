@@ -59,6 +59,13 @@ export const FORWARDED_ENV_VARS: readonly string[] = [
   'OPENAI_API_KEY',
   'ANTHROPIC_API_KEY',
   'GEMINI_API_KEY',
+  // Sign-ins for image upload, design files and the remote check of a fix.
+  'FRONTGUARD_S3_ACCESS_KEY',
+  'FRONTGUARD_S3_SECRET_KEY',
+  'FIGMA_ACCESS_TOKEN',
+  'DAYTONA_API_KEY',
+  // Without it every shard checks all pages.
+  'FRONTGUARD_SHARD',
   'CI',
   // The address to test, when the host found it.
   'FRONTGUARD_URL',

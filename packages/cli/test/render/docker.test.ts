@@ -149,6 +149,11 @@ describe('buildDockerArgs', () => {
   });
 
   it('exposes a stable FORWARDED_ENV_VARS list including the major AI providers', () => {
+    expect(FORWARDED_ENV_VARS).toEqual(
+      expect.arrayContaining([
+        'FRONTGUARD_S3_ACCESS_KEY', 'FRONTGUARD_S3_SECRET_KEY', 'FIGMA_ACCESS_TOKEN', 'DAYTONA_API_KEY', 'FRONTGUARD_SHARD',
+      ]),
+    );
     expect(FORWARDED_ENV_VARS).toContain('FRONTGUARD_OPENAI_KEY');
     expect(FORWARDED_ENV_VARS).toContain('FRONTGUARD_ANTHROPIC_KEY');
     expect(FORWARDED_ENV_VARS).toContain('FRONTGUARD_GEMINI_KEY');
