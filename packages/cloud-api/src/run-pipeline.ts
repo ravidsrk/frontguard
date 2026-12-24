@@ -19,6 +19,7 @@ import { emitRunTelemetry, runMetricsFromRun, type OtelEnv } from './otel/index.
 import { processRun, type ProcessorEnv } from './processor.js';
 import { byteLength, MAX_VALUE_BYTES } from './limits.js';
 import { generateReportHtml, linkReportImages } from './report-html.js';
+import { redact } from './cli/utils/redact.js';
 import { pagePath, runIdentity } from './run-identity.js';
 import { persistScreenshots, type PendingScreenshot } from './storage/persist-screenshots.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
@@ -66,7 +67,7 @@ export async function executeRun(env: PipelineEnv, runId: string, store: Store =
         saved = shots;
       },
       baselines,
-      { allowAi: Boolean(run.ai) && job?.allowAi !== false, masks },
+      { allowAi: Boolean(run.ai) && job?.allowAi !== false, masks, opens: job?.opens },
     );
     if (run.reportHtml) run.reportHtml = linkReportImages(run.reportHtml, runId, saved);
     // As JSON, because that is how a run waits while its account is closed for erasure.
@@ -76,7 +77,7 @@ export async function executeRun(env: PipelineEnv, runId: string, store: Store =
     }
   } catch (err) {
     run.status = 'failed';
-    run.error = err instanceof Error ? err.message : String(err);
+    run.error = redact(err instanceof Error ? err.message : String(err));
   }
 
   if (job) await meterSandboxTime(store, userId, job, run.duration);

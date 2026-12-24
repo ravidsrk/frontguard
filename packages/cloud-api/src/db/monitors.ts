@@ -1,5 +1,5 @@
 import type { MonitorScreenshotRef } from '../monitor-screenshots.js';
-import type { StoredRun } from '../types.js';
+import type { Opens, StoredRun } from '../types.js';
 
 /**
  * Monitor records and the monitor-store mixin (Task 6.1).
@@ -21,7 +21,7 @@ export interface MonitorAlerts {
   pagerduty?: string;
 }
 
-/** A saved monitor. */
+/** A saved monitor. The store takes `url` and `routes` as they were typed, and gives them back without secrets. */
 export interface Monitor {
   id: string;
   userId: string;
@@ -30,6 +30,8 @@ export interface Monitor {
   name: string;
   url: string;
   routes: string[];
+  /** Set by the store when `url` or `routes` leave out a secret. */
+  opens?: Opens;
   viewports: number[];
   intervalMinutes: number;
   /** Changed-pixel ratio from 0 to 1 that triggers an alert. */

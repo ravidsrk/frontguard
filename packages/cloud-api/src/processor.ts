@@ -1,4 +1,5 @@
-import type { Run, RunResult } from './types.js';
+import { redact } from './cli/utils/redact.js';
+import type { Opens, Run, RunResult } from './types.js';
 import { generateReportHtml } from './report-html.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 import type { BaselineRestore, MaskRegion } from './daytona-runner.js';
@@ -61,6 +62,8 @@ export interface ProcessRunOptions {
   allowAi?: boolean;
   /** Regions the run's owner chose to ignore. */
   masks?: MaskRegion[];
+  /** The address and paths to open, when those of the run leave out a secret. */
+  opens?: Opens;
 }
 
 export async function processRun(
@@ -89,8 +92,8 @@ export async function processRun(
           ? (env.ANTHROPIC_API_KEY ?? env.FRONTGUARD_ANTHROPIC_KEY)
           : undefined;
       const sandboxResult = await executeInSandbox({
-        url: run.url,
-        routes: run.routes,
+        url: options?.opens?.url ?? run.url,
+        routes: options?.opens ? run.routes.map((route, i) => ({ ...route, opens: options.opens!.paths[i] })) : run.routes,
         viewports: run.viewports,
         browsers: run.browsers,
         threshold: run.threshold,
@@ -117,7 +120,7 @@ export async function processRun(
         diffPercentage: r.diffPercentage,
         classification: r.classification,
         timestamp: r.timestamp || new Date().toISOString(),
-        ...(r.error ? { error: r.error } : {}),
+        ...(r.error ? { error: redact(r.error) } : {}),
         // Carry the AI-generated fix through to D1 (results is a JSON blob) so
         // the MCP `get_suggested_fix` tool can return it instead of a canned
         // null (mcp-2).
@@ -179,7 +182,7 @@ export async function processRun(
     run.reportUrl = `/v1/reports/${run.id}`;
   } catch (err) {
     run.status = 'failed';
-    run.error = err instanceof Error ? err.message : String(err);
+    run.error = redact(err instanceof Error ? err.message : String(err));
     // The sandbox was used, so its time counts even though the run failed.
     if (err instanceof SandboxError) run.duration = err.durationMs;
   }

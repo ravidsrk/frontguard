@@ -38,7 +38,8 @@ function collectSources(dir: string): string[] {
   return out;
 }
 
-const SEMVER = /\bv?\d+\.\d+\.\d+\b/g;
+/** Not a part of an IP address such as `127.0.0.1`. */
+const SEMVER = /(?<!\d\.)\bv?\d+\.\d+\.\d+\b(?!\.\d)/g;
 
 function isCommentLine(line: string): boolean {
   const t = line.trim();

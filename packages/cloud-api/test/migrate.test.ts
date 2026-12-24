@@ -334,6 +334,10 @@ describe('migrate (DM-1)', () => {
         ('kept', 'm1', 'u1', 'monitored', 'passed', '["u1/monitored/a.png"]', '2026-01-02T00:00:00Z'),
         ('unlinked', 'm1', 'u1', NULL, 'passed', '["u1/x/a.png"]', '2026-01-02T00:00:00Z'),
         ('deleted', 'm1', 'u1', 'deleted-with-its-project', 'passed', '["u1/y/a.png"]', '2026-01-02T00:00:00Z');
+      INSERT INTO monitor_runs (id, monitor_id, user_id, run_id, status, screenshots, created_at) VALUES
+        ('q-keys', 'query', 'u1', NULL, 'passed', '["u1/x/root-1440-chromium-current.png"]', '2026-01-02T00:00:00Z'),
+        ('q-refs', 'query', 'u1', NULL, 'passed', '[{"route":"/"},{"route":"/g","rejected":true}]', '2026-01-02T00:00:00Z'),
+        ('q-no-query', 'm1', 'u1', NULL, 'passed', '[{"route":"/"}]', '2026-01-02T00:00:00Z');
     `);
     const rows = () => raw.prepare('SELECT id, project_slug, monitor_id FROM runs ORDER BY id').all();
     const expected = [
@@ -348,23 +352,26 @@ describe('migrate (DM-1)', () => {
       { id: 'secret2', project_slug: 'http://example.com:81', monitor_id: null },
       { id: 'secret3', project_slug: null, monitor_id: null },
     ];
-    // A monitor of an address with a query or a page behind a hash looked at the page without it until now.
-    const pages = () => raw.prepare('SELECT id, routes FROM monitors ORDER BY id').all();
-    const expectedPages = [
-      { id: 'hash', routes: '["/#/x","/b"]' }, { id: 'hash2', routes: '["/#!/x"]' }, { id: 'hash3', routes: '["/"]' },
-      { id: 'm1', routes: '["/"]' }, { id: 'place', routes: '["/"]' },
-      { id: 'query', routes: '["/?c=1&d=e%5Cf","/?c=1","/g"]' }, { id: 'query2', routes: '["/?c=1#/x?y=2"]' },
-      { id: 'query3', routes: '["/"]' }, { id: 'query4', routes: '["/"]' }, { id: 'query5', routes: '["/g"]' }, { id: 'query6', routes: '["/"]' },
+    // Until now a query was left out, so the pictures of `/` show another page.
+    const pages = () => raw.prepare('SELECT id, url, routes FROM monitors ORDER BY id').all();
+    const older = pages() as Array<{ id: string; url: string }>;
+    const expectedPages = older.map((m) => (m.id === 'query6' ? { ...m, url: 'https://a.com/' } : m));
+    const pictures = () => raw.prepare("SELECT id, screenshots FROM monitor_runs WHERE id LIKE 'q-%' ORDER BY id").all();
+    const kept = [
+      { id: 'q-keys', screenshots: null }, { id: 'q-no-query', screenshots: '[{"route":"/"}]' },
+      { id: 'q-refs', screenshots: '[{"route":"/g","rejected":true}]' },
     ];
     await migrate(db);
     expect(rows()).toEqual(expected);
     expect(pages()).toEqual(expectedPages);
+    expect(pictures()).toEqual(kept);
     // The images went with the run, so later checks must not look for them.
     expect(raw.prepare('SELECT id FROM monitor_runs WHERE screenshots IS NOT NULL ORDER BY id').all()).toEqual([
-      { id: 'kept' }, { id: 'unlinked' },
+      { id: 'kept' }, { id: 'q-no-query' }, { id: 'q-refs' }, { id: 'unlinked' },
     ]);
     expect(raw.prepare('SELECT id, run_id FROM monitor_runs ORDER BY id').all()).toEqual([
-      { id: 'deleted', run_id: null }, { id: 'kept', run_id: 'monitored' }, { id: 'mr1', run_id: 'monitored' }, { id: 'unlinked', run_id: null },
+      { id: 'deleted', run_id: null }, { id: 'kept', run_id: 'monitored' }, { id: 'mr1', run_id: 'monitored' },
+      { id: 'q-keys', run_id: null }, { id: 'q-no-query', run_id: null }, { id: 'q-refs', run_id: null }, { id: 'unlinked', run_id: null },
     ]);
     const upSchema = describeSchema(raw);
 

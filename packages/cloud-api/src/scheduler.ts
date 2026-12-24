@@ -321,6 +321,7 @@ async function attemptCheck(
 
   await processRun(run, env, onScreenshots, baseline?.restore, {
     allowAi: false,
+    opens: monitor.opens,
     masks: await masksForRun(store, run, monitor.userId),
   });
   await store.commitFinishedRun(monitor.userId, run);

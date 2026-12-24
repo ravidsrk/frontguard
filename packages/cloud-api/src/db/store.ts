@@ -18,7 +18,7 @@ import { erasureBlockedBySoleOwnership } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
-import { pagePath, runIdentity } from '../run-identity.js';
+import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
 import type { Monitor, MonitorRun, MonitorAlertState, MonitorScreenshotRef, MonitorStore, PictureChange } from './monitors.js';
 import { isMonitorDue } from './monitors.js';
@@ -1193,10 +1193,11 @@ export class InMemoryStore implements Store {
     this.monitorVersions.set(m.id, 0);
   }
   async getMonitor(id: string): Promise<Monitor | null> {
-    return this.monitors.get(id) ?? null;
+    const m = this.monitors.get(id);
+    return m ? namedMonitor(m) : null;
   }
   async listMonitors(userId: string): Promise<Monitor[]> {
-    return [...this.monitors.values()].filter((m) => m.userId === userId);
+    return [...this.monitors.values()].filter((m) => m.userId === userId).map(namedMonitor);
   }
   async updateMonitor(id: string, patch: Partial<Monitor>): Promise<void> {
     const maxRetries = 5;
@@ -1246,7 +1247,7 @@ export class InMemoryStore implements Store {
     delete this.runs.get(runId)?.origin?.monitorId;
   }
   async listDueMonitors(now: Date): Promise<Monitor[]> {
-    return [...this.monitors.values()].filter((m) => isMonitorDue(m, now));
+    return [...this.monitors.values()].filter((m) => isMonitorDue(m, now)).map(namedMonitor);
   }
   async tryClaimDueMonitor(id: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
     return this.withMonitorClaimLock(id, async () => {
@@ -1257,7 +1258,7 @@ export class InMemoryStore implements Store {
       m.leasedUntil = leasedUntil;
       const version = this.monitorVersions.get(id) ?? 0;
       this.monitorVersions.set(id, version + 1);
-      return { ...m };
+      return namedMonitor(m);
     });
   }
   async startQueuedMonitor(id: string, lease: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
@@ -1266,7 +1267,7 @@ export class InMemoryStore implements Store {
       if (!m?.enabled || m.leasedUntil !== lease || lease < now.toISOString()) return null;
       m.leasedUntil = new Date(now.getTime() + leaseTtlMs).toISOString();
       this.monitorVersions.set(id, (this.monitorVersions.get(id) ?? 0) + 1);
-      return { ...m };
+      return namedMonitor(m);
     });
   }
   async addMonitorRun(run: MonitorRun): Promise<void> {

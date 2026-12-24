@@ -9,6 +9,7 @@
  * @module monitor-screenshots
  */
 
+import { withoutSecretParams } from './cli/utils/redact.js';
 import type { ScreenshotRecord } from './db/store.js';
 import type { BaselineRestore } from './daytona-runner.js';
 import { parseScreenshotKey, routeToSlug, routeSlug, type R2Bucket } from './storage/screenshots.js';
@@ -112,7 +113,8 @@ export function parseMonitorScreenshots(
       })
       .filter((r): r is MonitorScreenshotRef => r != null);
   }
-  return raw as MonitorScreenshotRef[];
+  // Older checks have the secrets of an address in the names of its pages.
+  return (raw as MonitorScreenshotRef[]).map((ref) => ({ ...ref, route: withoutSecretParams(ref.route) }));
 }
 
 /** Screenshot types that may seed the sandbox baseline on the next tick. */

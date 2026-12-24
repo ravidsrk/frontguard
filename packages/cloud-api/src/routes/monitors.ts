@@ -43,7 +43,7 @@ import {
   clampLimit,
 } from "../limits.js";
 import { assertComparable, distinct } from "../page-selection.js";
-import { pagesOfMonitor } from "../run-identity.js";
+import { listPages, namePages } from "../run-identity.js";
 import { enforceRateLimit, testAlertRateLimiter } from "../rate-limit.js";
 
 type Variables = { store: Store; userId: string };
@@ -85,11 +85,18 @@ const createSchema = z.object({
   enabled: baseShape.enabled.default(true),
 });
 
+/** A monitor for an answer, without the secrets in its address. */
+const shown = (monitor: Monitor | null): Omit<Monitor, "opens"> | null => {
+  if (!monitor) return null;
+  const { opens: _opens, ...rest } = monitor;
+  return rest;
+};
+
 const updateSchema = z.object(baseShape).partial();
 
 monitorRoutes.get("/", async (c) => {
   const monitors = await c.get("store").listMonitors(c.get("userId"));
-  return c.json({ monitors, total: monitors.length });
+  return c.json({ monitors: monitors.map(shown), total: monitors.length });
 });
 
 monitorRoutes.post("/", async (c) => {
@@ -103,7 +110,7 @@ monitorRoutes.post("/", async (c) => {
       400,
     );
   }
-  const d = { ...parsed.data, routes: pagesOfMonitor(parsed.data.url, parsed.data.routes) };
+  const d = { ...parsed.data, routes: listPages(parsed.data.url, parsed.data.routes) };
   if (d.routes.length * d.viewports.length > MAX_FAN_OUT) {
     return c.json(
       {
@@ -115,7 +122,7 @@ monitorRoutes.post("/", async (c) => {
   try {
     await assertSafeRenderTarget(d.url);
     assertSafeRoutePaths(d.url, d.routes);
-    assertComparable(d.routes);
+    assertComparable(namePages(d.url, d.routes).routes);
     if (d.alerts?.slack) {
       await assertSafeSlackWebhookUrl(d.alerts.slack);
     }
@@ -186,14 +193,14 @@ monitorRoutes.post("/", async (c) => {
     createdAt: new Date().toISOString(),
   };
   await store.createMonitor(monitor);
-  return c.json(monitor, 201);
+  return c.json(shown(await store.getMonitor(monitor.id)), 201);
 });
 
 monitorRoutes.get("/:id", async (c) => {
   const m = await c.get("store").getMonitor(c.req.param("id"));
   if (!m || m.userId !== c.get("userId"))
     return c.json({ error: "Monitor not found" }, 404);
-  return c.json(m);
+  return c.json(shown(m));
 });
 
 monitorRoutes.patch("/:id", async (c) => {
@@ -214,8 +221,9 @@ monitorRoutes.patch("/:id", async (c) => {
       400,
     );
   }
-  const nextUrl = parsed.data.url ?? m.url;
-  const nextRoutes = pagesOfMonitor(nextUrl, parsed.data.routes ?? m.routes, parsed.data.routes ? nextUrl : m.url);
+  // `/` stays `/`, so it is the page of the new address.
+  const nextUrl = parsed.data.url ?? m.opens?.url ?? m.url;
+  const nextRoutes = listPages(nextUrl, parsed.data.routes ?? m.opens?.paths ?? listPages(m.url, m.routes));
   const nextViewports = parsed.data.viewports ?? m.viewports;
   if (nextRoutes.length * nextViewports.length > MAX_FAN_OUT) {
     return c.json(
@@ -239,7 +247,7 @@ monitorRoutes.patch("/:id", async (c) => {
     }
     if (parsed.data.url || parsed.data.routes) {
       assertSafeRoutePaths(nextUrl, nextRoutes);
-      assertComparable(nextRoutes);
+      assertComparable(namePages(nextUrl, nextRoutes).routes);
     }
     if (parsed.data.alerts?.slack) {
       await assertSafeSlackWebhookUrl(parsed.data.alerts.slack);
@@ -252,7 +260,7 @@ monitorRoutes.patch("/:id", async (c) => {
   }
   const pages = parsed.data.url || parsed.data.routes ? { routes: nextRoutes } : {};
   await store.updateMonitor(id, { ...parsed.data, ...pages });
-  return c.json(await store.getMonitor(id));
+  return c.json(shown(await store.getMonitor(id)));
 });
 
 monitorRoutes.delete("/:id", async (c) => {

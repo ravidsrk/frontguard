@@ -22,6 +22,10 @@
       "types": "./src/security/render-target.ts",
       "import": "./src/security/render-target.ts"
     },
+    "./redact": {
+      "types": "./src/cli/utils/redact.ts",
+      "import": "./src/cli/utils/redact.ts"
+    },
     "./outcome": {
       "types": "./src/outcome.ts",
       "import": "./src/outcome.ts"

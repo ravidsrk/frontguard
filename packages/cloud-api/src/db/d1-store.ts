@@ -26,7 +26,8 @@ import { purgeLateImages } from '../storage/purge-team-blobs.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { byteLength, clampLimit, MAX_VALUE_BYTES } from '../limits.js';
 import { countResults } from '../outcome.js';
-import { pagePath, runIdentity } from '../run-identity.js';
+import { withoutSecretParams } from '../cli/utils/redact.js';
+import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState, PictureChange } from './monitors.js';
 import { isMonitorDue, MONITOR_DUE_TOLERANCE_MS } from './monitors.js';
 import type {
@@ -42,7 +43,7 @@ import type {
 import type { IgnoreMask } from './masks.js';
 import type { RunAttachment, AttachmentKind } from './attachments.js';
 import type { BillingEvent } from '../billing/stripe.js';
-import type { Run, RunJob, RunOrigin, StoredRun } from '../types.js';
+import type { Run, RunJob, RunOrigin, RunResult, StoredRun } from '../types.js';
 import type {
   BackgroundFailure,
   ListBackgroundFailuresOptions,
@@ -129,11 +130,13 @@ function projectSlug(run: Run, isRegisteredProject: boolean, monitorId?: string 
 /** Reconstructs a Run from a D1 row. */
 function rowToRun(row: RunRow): Run {
   const cfg = JSON.parse(row.config) as Partial<Run>;
+  // Older runs were stored with the secrets in their address.
+  const named = <T extends { path: string }>(route: T): T => (typeof route.path === 'string' ? { ...route, path: withoutSecretParams(route.path) } : route);
   return {
     id: row.id,
     status: row.status as Run['status'],
-    url: cfg.url ?? '',
-    routes: cfg.routes ?? [{ path: '/' }],
+    url: withoutSecretParams(cfg.url ?? ''),
+    routes: (cfg.routes ?? [{ path: '/' }]).map(named),
     viewports: cfg.viewports ?? [1440],
     browsers: cfg.browsers ?? ['chromium'],
     threshold: cfg.threshold ?? 0.01,
@@ -141,7 +144,9 @@ function rowToRun(row: RunRow): Run {
     createdAt: row.created_at,
     completedAt: row.completed_at ?? undefined,
     duration: typeof cfg.duration === 'number' && Number.isFinite(cfg.duration) ? cfg.duration : undefined,
-    results: row.results ? (JSON.parse(row.results) as Run['results']) : null,
+    results: row.results
+      ? (JSON.parse(row.results) as RunResult[] | null)?.map((r) => ({ ...r, route: withoutSecretParams(r.route) })) ?? null
+      : null,
     reportUrl: cfg.reportUrl ?? null,
     reportHtml: row.report_html ?? undefined,
     baselinesApproved: row.baselines_approved === 1,
@@ -1378,7 +1383,7 @@ export class D1Store implements Store {
         .first<Record<string, unknown>>();
       if (!row) return;
       const version = Number(row.version ?? 0);
-      const current = monitorFromRow(row);
+      const current = storedMonitor(row);
       const m = { ...current, ...patch };
       const touchLease = 'leasedUntil' in patch;
       const leasedUntil = touchLease ? (patch.leasedUntil ?? null) : null;
@@ -2238,7 +2243,10 @@ function projectFromRow(row: Record<string, unknown>): TeamProject {
   };
 }
 
-function monitorFromRow(row: Record<string, unknown>): Monitor {
+const monitorFromRow = (row: Record<string, unknown>): Monitor => namedMonitor(storedMonitor(row));
+
+/** As it was typed, so with the secrets in its address. */
+function storedMonitor(row: Record<string, unknown>): Monitor {
   return {
     id: String(row.id),
     userId: String(row.user_id),
@@ -2352,7 +2360,7 @@ function screenshotFromRow(row: Record<string, unknown>): ScreenshotRecord {
   return {
     id: String(row.id),
     runId: String(row.run_id),
-    route: String(row.route),
+    route: withoutSecretParams(String(row.route)),
     viewport: Number(row.viewport),
     browser: String(row.browser),
     type: String(row.type) as ScreenshotRecord['type'],

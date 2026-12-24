@@ -3,7 +3,7 @@ import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { count } from "./count.js";
-import type { Run, RunJob } from "./types.js";
+import type { Opens, Run, RunJob } from "./types.js";
 import {
   getStore,
   isProduction,
@@ -408,13 +408,14 @@ app.post("/v1/run", async (c) => {
   const asked = { url: data.url, projectId: data.projectId, github: data.github };
   let url: string;
   let routes: Run["routes"];
+  let opens: Opens | undefined;
   const viewports = data.viewports ?? [1440];
   const browsers = data.browsers ?? ["chromium"];
 
   try {
     await assertSafeRenderTarget(data.url);
     assertSafeRoutePaths(data.url, data.routes ?? []);
-    ({ url, routes } = pagesOfRun(asked, data.routes));
+    ({ url, routes, opens } = pagesOfRun(asked, data.routes));
     assertSafeRoutePaths(url, routes);
     assertSeparateBaselines(routes.map((route) => route.path));
   } catch (err) {
@@ -444,7 +445,8 @@ app.post("/v1/run", async (c) => {
     const existing = await store.getRunByIdempotencyKey(userId, idempotencyKey);
     if (!existing) return null;
     const paths = (list: Run["routes"]) => JSON.stringify(list.map((route) => route.path));
-    return existing.url === url && paths(existing.routes) === paths(routes)
+    const before = (await store.getStoredRun(existing.id))?.job?.opens;
+    return existing.url === url && paths(existing.routes) === paths(routes) && JSON.stringify(before) === JSON.stringify(opens)
       ? c.json(runAccepted(existing.id), 202)
       : c.json({ error: "This Idempotency-Key was used for another url or other routes" }, 409);
   };
@@ -573,6 +575,7 @@ app.post("/v1/run", async (c) => {
     screenshots: 0,
     aiCalls: 0,
     allowAi: aiCallsLimit !== 0,
+    opens,
     checkRunId: data.checkRunId,
     installationId: data.installationId,
   };

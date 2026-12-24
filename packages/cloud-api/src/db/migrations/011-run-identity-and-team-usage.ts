@@ -15,11 +15,10 @@
  * - `monitor_runs.screenshots`: pictures that were compared with one that was rejected since are
  *   marked `rejected`, which from now on happens when a reviewer rejects it.
  * - `monitor_pages_awaiting_yes`: pages of a monitor that a reviewer said no to.
- * - `monitors.routes`: with an address such as `https://example.com/#/pricing`, `/` becomes the page `/#/pricing`,
- *   and with `https://example.com/pricing?plan=pro` it becomes `/?plan=pro`. One of more than 255 characters stays `/`,
- *   because it could not be compared.
- *   Until now the monitor looked at the page without them instead. Those pictures show another page, so the next check starts anew.
- *   It stays like this after a rollback, because the older code opens such a path as well.
+ * - `monitor_runs.screenshots`: `/` is now exactly the address of the monitor, with its query, and until now the
+ *   query was left out. So monitors with a query forget their pictures of `/`, and the next check starts anew.
+ *   A file or a page behind the hash has a name of its own, which has no pictures yet.
+ * - `monitors.url`: loses a query of more than 250 characters, which was never opened and is too long to compare.
  * - `installation`: a name for this database, which tells its Stripe subscriptions from those of another one.
  *
  * @module db/migrations/011-run-identity-and-team-usage
@@ -65,18 +64,11 @@ CREATE INDEX IF NOT EXISTS idx_runs_monitor ON runs(monitor_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_idempotency ON runs(user_id, idempotency_key);
 CREATE INDEX IF NOT EXISTS idx_runs_check_due ON runs(check_due) WHERE check_due IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_masks_scope ON masks(scope, route, viewport);
-UPDATE monitors SET routes = (
-    SELECT json_group_array(DISTINCT CASE route.value WHEN '/' THEN page.path ELSE route.value END)
-    FROM json_each(monitors.routes) route)
-  FROM (
-    SELECT id, replace('/' ||
-      CASE WHEN address LIKE '%?_%' THEN substr(address, instr(address, '?')) ELSE '' END ||
-      CASE WHEN hash GLOB '[#]/?*' OR hash GLOB '[#]!/?*' THEN hash ELSE '' END, '\\', '%5C') AS path
-    FROM (
-      SELECT id, substr(url, 1, instr(url || '#', '#') - 1) AS address, substr(url, instr(url || '#', '#')) AS hash
-      FROM monitors)
-  ) page
-  WHERE page.id = monitors.id AND page.path <> '/' AND length(page.path) <= 255;
+UPDATE monitor_runs SET screenshots = CASE json_type(screenshots, '$[0]') WHEN 'object' THEN (
+    SELECT json_group_array(json(shot.value)) FROM json_each(monitor_runs.screenshots) shot
+    WHERE json_extract(shot.value, '$.route') <> '/') END
+  WHERE screenshots IS NOT NULL AND monitor_id IN (SELECT id FROM monitors WHERE url LIKE '%?_%');
+UPDATE monitors SET url = substr(url, 1, instr(url, '?') - 1) WHERE length(url) - instr(url, '?') > 250 AND instr(url, '?') > 0;
 UPDATE runs SET monitor_id = (SELECT monitor_id FROM monitor_runs WHERE run_id = runs.id LIMIT 1)
   WHERE monitor_id IS NULL AND id IN (SELECT run_id FROM monitor_runs WHERE run_id IS NOT NULL);
 UPDATE monitor_runs SET screenshots = NULL, run_id = NULL

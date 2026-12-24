@@ -29,6 +29,13 @@ export interface Run {
   installationId?: number;
 }
 
+/** An address and its pages with the secrets that their names leave out, such as `?token=`. Never show or log it. */
+export interface Opens {
+  url: string;
+  /** One for each route, in the same order. */
+  paths: string[];
+}
+
 /**
  * What a run reserved and who waits for it. Stored with the run so that another
  * Worker invocation can do the work or refund it. Never returned by the API.
@@ -41,6 +48,7 @@ export interface RunJob {
   screenshots: number;
   aiCalls: number;
   allowAi: boolean;
+  opens?: Opens;
   checkRunId?: number;
   installationId?: number;
 }

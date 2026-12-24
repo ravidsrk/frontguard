@@ -4,7 +4,6 @@ import { pageUrl } from '../../cli/src/discovery/story-url.js';
 import { issueApiKey } from '../src/auth/keys.js';
 import { InMemoryStore, type Store } from '../src/db/store.js';
 import { app } from '../src/index.js';
-import { pagePath } from '../src/run-identity.js';
 import { executeRun, masksForRun } from '../src/run-pipeline.js';
 import { runScheduledChecks } from '../src/scheduler.js';
 import { image, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
@@ -43,8 +42,8 @@ async function compared(body: object) {
   await executeRun(ctx.env, id, ctx.store);
   const { url, routes, baselineRestore } = executeInSandbox.mock.lastCall![0];
   const baselines: Array<{ route: string; r2Key: string }> = baselineRestore?.baselines ?? [];
-  return routes.map(({ path }: { path: string }) => [
-    pageUrl(url, path).slice(site.length),
+  return routes.map(({ path, opens = path }: { path: string; opens?: string }) => [
+    pageUrl(url, opens).slice(site.length).replace(/[?&]token=x/, ''),
     baselines.find((b) => b.route === path)?.r2Key.replace('picture of ', '') ?? 'first run',
   ]);
 }
@@ -77,6 +76,11 @@ describe('what a run photographs and compares with', () => {
     ['API: a route with a hash', { url: site, ...routes('/#/pricing') }, [['/#/pricing', 'hash-pricing']]],
     ['Vercel: a page behind a hash', { url: `${site}/#/pricing`, github }, [['/#/pricing', 'repo-hash']]],
     ['GitHub: a page behind a hash, with routes', { url: `${site}/#/pricing`, github, ...routes('/', '/cart') }, [['/#/pricing', 'repo-hash'], ['/cart', 'repo-cart']]],
+    ['Slack: a file at the top, with a token', { url: `${site}/about.html?plan=pro&token=x` }, [['/about.html?plan=pro', 'first run']]],
+    ['Slack: a page with a token', { url: `${site}/pricing?token=x` }, [['/pricing', 'pricing']]],
+    ['API: / is the address, with its query', { url: `${site}/pricing?plan=pro`, ...routes('/', '/pricing') }, [['/pricing?plan=pro', 'first run'], ['/pricing', 'pricing']]],
+    ['API: / is the address, with its file', { url: `${site}/about.html`, ...routes('/', '/pricing') }, [['/about.html', 'first run'], ['/pricing', 'pricing']]],
+    ['a project: / is the address, with its query', { url: `${site}/?plan=pro`, projectId: 'p', ...routes('/') }, [['/?plan=pro', 'first run']]],
     ['API: routes', { url: site, ...routes('/', '/pricing') }, [['/', 'home'], ['/pricing', 'pricing']]],
     ['API: routes in a folder', { url: `${site}/shop`, ...routes('/', '/cart') }, [['/shop', 'first run'], ['/shop/cart', 'shop-cart']]],
     ['API: a route that names the folder too', { url: `${site}/shop/`, ...routes('/shop/cart', '/cart') }, [['/shop/cart', 'shop-cart']]],
@@ -116,7 +120,7 @@ describe('the pages of a monitor', () => {
     ['a query and a place in the page', { url: `${site}/pricing/?plan=pro#top` }, ['/?plan=pro'], ['/pricing/?plan=pro']],
     ['a query and a page behind a hash', { url: `${site}/app?plan=pro#/pricing` }, ['/?plan=pro#/pricing'], ['/app?plan=pro#/pricing']],
     ['a query and routes', { url: `${site}/shop?plan=pro`, routes: ['/', '/cart', '/cart?a=1', '/?plan=pro'] }, ['/?plan=pro', '/cart', '/cart?a=1'], ['/shop?plan=pro', '/shop/cart', '/shop/cart?a=1']],
-    ['an empty query', { url: `${site}/pricing?` }, ['/'], ['/pricing']],
+    ['an empty query', { url: `${site}/pricing?` }, ['/'], ['/pricing?']],
     ['a query with a backslash', { url: `${site}/?dir=a\\b` }, ['/?dir=a%5Cb']],
   ])('by the API, with %s', async (_what, body, expected, opens?: string[]) => {
     const { status, monitor } = await call('POST', '', { name: 'Shop', ...body });
@@ -124,7 +128,7 @@ describe('the pages of a monitor', () => {
     expect(monitor.routes).toEqual(expected);
     await runScheduledChecks(ctx.env);
     const { url, routes } = executeInSandbox.mock.lastCall![0];
-    const opened = routes.map(({ path }: { path: string }) => new URL(pageUrl(url, path)));
+    const opened = routes.map(({ path, opens = path }: { path: string; opens?: string }) => new URL(pageUrl(url, opens)));
     expect(opened.map((page: URL) => page.hash)).toEqual(expected.map((path) => (path.includes('#') ? '#/pricing' : '')));
     if (opens) expect(opened.map((page: URL) => page.href.slice(site.length))).toEqual(opens);
   });
@@ -172,8 +176,6 @@ describe('the pages of a monitor', () => {
     expect(await change({ url: site })).toEqual(['/', '/about']);
     expect(await change({ url: hash, routes: ['/'] })).toEqual(['/#/pricing']);
     expect(await change({ url: `${site}/shop?q=é#/x` })).toEqual(['/?q=%C3%A9#/x']);
-    // The migration keeps an address as it was typed.
-    ctx.raw.prepare('UPDATE monitors SET routes = ?').run('["/?q=é#/x"]');
     expect(await change({ url: `${site}/pricing?plan=pro` })).toEqual(['/?plan=pro']);
     expect(await change({ url: `${site}/pricing` })).toEqual(['/']);
   });
@@ -189,14 +191,6 @@ describe('baselines from before pages were named by their whole path', () => {
     const found = await store.listProjectBaselineScreenshots(site, 'ann');
     expect(found.map((shot) => [shot.route, shot.id]).sort()).toEqual([['/', 'home'], ['/pricing', 'old-pricing']]);
   });
-});
-
-it('names a page by the path that the CLI opens', () => {
-  for (const url of ['', '/', '/shop', '/shop/', '/a/b.html', '/index.html', '/shop?x=1']) {
-    for (const route of ['/', '/cart', '/shop', '/shop/cart?a=1', '/shopping', '/cart#top']) {
-      expect(site + pagePath({ url: site + url }, route)).toBe(pageUrl(site + url, route));
-    }
-  }
 });
 
 describe('an ignored region', () => {

@@ -42,7 +42,8 @@ export interface BaselineRestore {
 
 export interface RunRequest {
   url: string;
-  routes: Array<{ path: string }>;
+  /** `path` is the name of the page. `opens` is what the CLI is given, which can have a secret in it. */
+  routes: Array<{ path: string; opens?: string }>;
   viewports: number[];
   browsers: string[];
   /** Maximum changed-pixel ratio from 0 to 1. */
@@ -258,7 +259,7 @@ export function parseSandboxCliOutput(text: string): RunResult['results'] {
 export async function executeInSandbox(request: RunRequest): Promise<RunResult> {
   // Defense-in-depth: guarantee every route path is origin-bound relative to request.url
   // before spinning up or configuring a sandbox.
-  assertSafeRoutePaths(request.url, request.routes);
+  assertSafeRoutePaths(request.url, request.routes.map(({ path, opens = path }) => opens));
 
   // The SDK falls back to a DAYTONA_API_KEY shell variable on Node, but
   // Workers has no Node env — the caller must pass the key from the
@@ -505,8 +506,9 @@ const maskRect = ({ x, y, width, height }: MaskRegion) => ({ x, y, width, height
 export function routesWithMasks(
   request: Pick<RunRequest, 'routes' | 'viewports' | 'masks'>,
 ): Array<Record<string, unknown>> {
-  return request.routes.flatMap<Record<string, unknown>>((route) => {
-    const masks = request.masks?.filter((m) => m.route === route.path) ?? [];
+  return request.routes.flatMap<Record<string, unknown>>(({ opens, ...named }) => {
+    const masks = request.masks?.filter((m) => m.route === named.path) ?? [];
+    const route = { ...named, path: opens ?? named.path };
     if (!masks.some((m) => request.viewports.includes(m.viewport))) return [{ ...route }];
     return request.viewports.map((viewport) => {
       const ignore = masks.filter((m) => m.viewport === viewport).map((m) => ({ rect: maskRect(m) }));

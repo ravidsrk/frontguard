@@ -3170,12 +3170,12 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "Target URL to render. The service also applies server-side render-target safety checks. Without `routes`, `https://example.com/pricing?plan=pro` tests the page `/pricing?plan=pro`, or, with `projectId` or `github`, the start page of the folder `/pricing`. An address with a page behind its hash, `https://example.com/#/pricing` or `#!/pricing`, tests that page. Other hashes, such as `#plans`, are left out."
+            "description": "Target URL to render. The service also applies server-side render-target safety checks. The page of this address is tested exactly as given, with its file name, its query and a page behind its hash, such as `#/pricing` or `#!/pricing`. Other hashes, such as `#plans`, are left out. Parameters that carry a secret, such as `token`, are opened, and left out of every answer."
           },
           "routes": {
             "type": "array",
             "maxItems": 50,
-            "description": "The pages to test. Without it, that is the page of `url`. `/` is the address itself, with a page behind its hash. In a folder, such as `https://example.com/shop`, `/cart` is the page `/shop/cart`. Without `projectId` or `github` the run then keeps the origin as its `url` and the whole paths as its `routes`, so that the pages of a site have separate baselines. A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400.",
+            "description": "The pages to test. Without it, that is the page of `url`. `/` is the address itself, and is named after its file, query and hash page, such as `/?plan=pro`. In a folder, such as `https://example.com/shop`, `/cart` is the page `/shop/cart`. Without `projectId` or `github` the run then keeps the origin as its `url` and the whole paths as its `routes`, so that the pages of a site have separate baselines. A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400.",
             "items": {
               "$ref": "#/components/schemas/RunRouteRequest"
             }
@@ -3878,7 +3878,7 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "The site. The route `/` is the page of this address, with its query and a page behind its hash: it is saved as `/?plan=pro` for `https://example.com/pricing?plan=pro`, and as `/#/pricing` for `https://example.com/#/pricing`. Other hashes are left out. A query can have up to 255 characters."
+            "description": "The site. The route `/` is exactly this address, and is named after its file, its query and a page behind its hash: `/about.html`, `/?plan=pro` or `/#/pricing`. Other hashes are left out. Parameters that carry a secret, such as `token`, are opened, and left out of every answer and alert. A query can have up to 255 characters without them."
           },
           "projectId": {
             "type": "string",
@@ -3938,7 +3938,7 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "The site. When it changes, a route that was the page of the old one becomes the page of the new address."
+            "description": "The site. When it changes, the route of the old address becomes the page of the new one. Answers leave out secrets such as `token`, so send them again with a new address."
           },
           "projectId": {
             "type": "string",
