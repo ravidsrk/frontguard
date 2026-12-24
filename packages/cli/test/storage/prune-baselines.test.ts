@@ -17,6 +17,7 @@ import {
   type BaselineHistoryCommit,
   type PruneShot,
 } from '../../src/storage/prune-baselines.js';
+import { warnAboutLogins } from '../../src/core/pipeline-pages.js';
 import { pluginCanAddPages, runPruneBaselines } from '../../src/cli/prune-baselines.js';
 import type { BaselineManifest, BrowserEngine } from '../../src/core/types.js';
 
@@ -404,6 +405,21 @@ describe('prune-baselines git history', () => {
       unreachableImageHashes: [],
       unreachableApprovalHashes: [],
     });
+    expect(readBaselineCommits(repoDir)[0]!.shots.map((shot) => shot.route)).toEqual(['/keep']);
+  });
+
+  it('removes a monitored page whose name has a login, and a run says why it is new', async () => {
+    const old = 'https://me:pa55@example.com/keep';
+    await writeBaselines(git('rev-parse', 'HEAD'), [{ route: '/keep', buffer: keepBytes }, { route: old, buffer: goneV2 }]);
+    const printed = vi.spyOn(console, 'error').mockImplementation(() => {});
+    warnAboutLogins({ routes: { [old]: {} } } as unknown as BaselineManifest);
+    expect(printed.mock.calls.join('\n')).toMatch(/https:\/\/\[REDACTED\]@example\.com\/keep.*prune-baselines --apply.*change the password/s);
+    warnAboutLogins({ routes: { '/keep': {}, 'https://example.com/@me': {} } } as unknown as BaselineManifest);
+    expect(printed).toHaveBeenCalledTimes(1);
+    printed.mockRestore();
+    const lines: string[] = [];
+    expect(await runPruneBaselines({ cwd: repoDir, apply: true, configPath: 'frontguard.config.json', stdout: (text) => lines.push(text) })).toBe(0);
+    expect(lines.join('\n')).not.toContain('pa55');
     expect(readBaselineCommits(repoDir)[0]!.shots.map((shot) => shot.route)).toEqual(['/keep']);
   });
 
