@@ -76,6 +76,7 @@ import {
   MAX_ROUTES,
   MIN_MONITOR_INTERVAL_MINUTES,
 } from '../limits.js';
+import { assertSeparateBaselines, distinct } from '../page-selection.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 import { approveRun, rejectRun } from '../approve-run.js';
 import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
@@ -509,7 +510,7 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
     return sendBack(409, { error: `An account can have up to ${MAX_MONITORS_PER_USER} monitors` });
   }
 
-  const parsedRoutes = parseList(String(form.routes ?? ''));
+  const parsedRoutes = distinct(parseList(String(form.routes ?? '')));
   const routes = parsedRoutes.length ? parsedRoutes : ['/'];
   if (routes.length > MAX_ROUTES || routes.length > MAX_FAN_OUT) {
     return sendBack(400, { error: `Monitor routes exceed maximum of ${MAX_ROUTES}` });
@@ -530,6 +531,7 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
   try {
     await assertSafeRenderTarget(url);
     assertSafeRoutePaths(url, routes);
+    assertSeparateBaselines(routes);
     if (slack) {
       await assertSafeSlackWebhookUrl(slack);
     }

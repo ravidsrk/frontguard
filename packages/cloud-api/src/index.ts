@@ -48,6 +48,7 @@ import {
 } from "./limits.js";
 import { consumeRunQueue } from "./queue.js";
 import { executeRun, failStaleRuns, refundRun } from "./run-pipeline.js";
+import { assertSeparateBaselines, distinct } from "./page-selection.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { deleteLeftoverMonitorRuns } from "./monitor-cleanup.js";
 import { runScheduledChecks } from "./scheduler.js";
@@ -100,16 +101,21 @@ const runRequestSchema = z.object({
     )
     .min(1)
     .max(MAX_ROUTES)
+    .transform((routes) =>
+      routes.filter(({ path }, i) => routes.findIndex((route) => route.path === path) === i),
+    )
     .optional(),
   viewports: z
     .array(z.number().int().min(320).max(3840))
     .min(1)
     .max(MAX_VIEWPORTS)
+    .transform(distinct)
     .optional(),
   browsers: z
     .array(z.enum(["chromium", "firefox", "webkit"]))
     .min(1)
     .max(MAX_BROWSERS)
+    .transform(distinct)
     .optional(),
   threshold: z.number().min(0).max(1).optional(),
   ai: z
@@ -119,7 +125,7 @@ const runRequestSchema = z.object({
         .string()
         .transform((name) => name.toLowerCase())
         .pipe(z.enum(["openai", "anthropic"])),
-      model: z.string().optional(),
+      model: z.string().trim().min(1).optional(),
     })
     .nullable()
     .optional(),
@@ -409,6 +415,7 @@ app.post("/v1/run", async (c) => {
   try {
     await assertSafeRenderTarget(data.url);
     assertSafeRoutePaths(data.url, routes);
+    assertSeparateBaselines(routes.map((route) => route.path));
   } catch (err) {
     if (err instanceof SafeRenderTargetError) {
       return c.json({ error: err.message }, 400);
@@ -696,9 +703,7 @@ app.post("/v1/run", async (c) => {
     viewports,
     browsers,
     threshold: data.threshold ?? 0.01,
-    ai: data.ai
-      ? { provider: data.ai.provider, model: data.ai.model ?? "" }
-      : null,
+    ai: data.ai ?? null,
     createdAt: new Date().toISOString(),
     results: null,
     reportUrl: null,

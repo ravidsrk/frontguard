@@ -113,13 +113,13 @@ export function parseScreenshotKey(key: string): ParsedScreenshotKey | null {
 /**
  * Converts a route path to the safe filesystem segment the CLI uses for
  * baseline storage. Mirrors `sanitizeRoutePath` in the CLI's git-orphan
- * storage (`packages/cli/src/storage/git-orphan.ts`) so a baseline restored
+ * storage (`packages/cli/src/storage/baseline-path.ts`) so a baseline restored
  * into the sandbox lands at exactly the path the reporter reads back.
  *
- * `/` → `_root`; path traversal is collapsed; only `[A-Za-z0-9_-/]` survive.
+ * `/` → `_root`; repeated and trailing slashes go; path traversal is collapsed; only `[A-Za-z0-9_-/]` survive.
  */
 export function sanitizeRoutePath(route: string): string {
-  let sanitized = route.replace(/^\/+/, '').replace(/\.\./g, '_');
+  let sanitized = route.split('/').filter(Boolean).join('/').replace(/\.\./g, '_');
   if (!sanitized || sanitized === '.') sanitized = '_root';
   return sanitized.replace(/[^a-zA-Z0-9_\-/]/g, '_');
 }

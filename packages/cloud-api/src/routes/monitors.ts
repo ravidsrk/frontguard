@@ -41,6 +41,7 @@ import {
   MIN_MONITOR_INTERVAL_MINUTES,
   clampLimit,
 } from "../limits.js";
+import { assertSeparateBaselines, distinct } from "../page-selection.js";
 import { enforceRateLimit, testAlertRateLimiter } from "../rate-limit.js";
 
 type Variables = { store: Store; userId: string };
@@ -59,8 +60,8 @@ const baseShape = {
   name: z.string().min(1).max(100),
   url: z.url(),
   projectId: z.string().min(1).optional(),
-  routes: z.array(z.string().min(1)).min(1).max(MAX_ROUTES),
-  viewports: z.array(z.number().int().min(320).max(3840)).min(1).max(MAX_VIEWPORTS),
+  routes: z.array(z.string().min(1)).min(1).max(MAX_ROUTES).transform(distinct),
+  viewports: z.array(z.number().int().min(320).max(3840)).min(1).max(MAX_VIEWPORTS).transform(distinct),
   intervalMinutes: z.number().int().min(MIN_MONITOR_INTERVAL_MINUTES).max(10_080),
   alertThreshold: z.number().min(0).max(1),
   alerts: z
@@ -112,6 +113,7 @@ monitorRoutes.post("/", async (c) => {
   try {
     await assertSafeRenderTarget(d.url);
     assertSafeRoutePaths(d.url, d.routes);
+    assertSeparateBaselines(d.routes);
     if (d.alerts?.slack) {
       await assertSafeSlackWebhookUrl(d.alerts.slack);
     }
@@ -235,6 +237,7 @@ monitorRoutes.patch("/:id", async (c) => {
     }
     if (parsed.data.url || parsed.data.routes) {
       assertSafeRoutePaths(nextUrl, nextRoutes);
+      assertSeparateBaselines(nextRoutes);
     }
     if (parsed.data.alerts?.slack) {
       await assertSafeSlackWebhookUrl(parsed.data.alerts.slack);

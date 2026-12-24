@@ -7,7 +7,8 @@ export interface Run {
   browsers: string[];
   /** Maximum changed-pixel ratio from 0 to 1. */
   threshold: number;
-  ai: { provider: string; model: string } | null;
+  /** Without a `model`, the CLI uses its default for the provider. */
+  ai: { provider: string; model?: string } | null;
   createdAt: string;
   completedAt?: string;
   duration?: number;
