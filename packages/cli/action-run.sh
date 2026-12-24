@@ -169,6 +169,12 @@ if [ "$REGRESSIONS" -gt 0 ] || { [ "$IN_UPDATE_BASELINES" != "true" ] && [ "$NEW
   exit 1
 fi
 
+if [ "$RUN_EXIT" -eq 1 ] && [ "$(jq -r '.perfBudgetFailed // false' "$RESULT_JSON")" = "true" ]; then
+  write_github_output status "fail"
+  echo "A page is over its performance budget" >&2
+  exit 1
+fi
+
 if [ "$RUN_EXIT" -ne 0 ]; then
   write_github_output status "error"
   echo "Frontguard exited unexpectedly with code $RUN_EXIT" >&2

@@ -1030,6 +1030,11 @@ export interface RunResult {
   /** Accessibility audit results (Task 5.1), if the a11y plugin ran. */
   accessibility?: AccessibilityResult[];
   /**
+   * Pages whose accessibility audit did not finish. Nothing is known about their
+   * violations. This does not change the exit code of a comparison.
+   */
+  accessibilityIncomplete?: { route: string; viewport: number; mode?: string; error: string }[];
+  /**
    * Optional ARIA, JSON, or Markdown snapshots beside the PNG.
    * A mismatch is reported here and does not change pixel status or exit code.
    * axe-core remains the accessibility plugin.

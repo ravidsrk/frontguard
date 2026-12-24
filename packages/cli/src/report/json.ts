@@ -106,9 +106,14 @@ interface SerializedRunResult {
   diffs: SerializedDiff[];
   judgements?: RunResult['judgements'];
   accessibility?: RunResult['accessibility'];
+  accessibilityIncomplete?: RunResult['accessibilityIncomplete'];
   textSnapshots?: RunResult['textSnapshots'];
   horizontalOverflow?: RunResult['horizontalOverflow'];
   perf?: RunResult['perf'];
+  /** True when a page is over a budget and the plugin was told to fail the run for it. Exit code 1. */
+  perfBudgetFailed?: RunResult['perfBudgetFailed'];
+  /** How this setup differs from the one that made the baselines. `strictFailure` means exit code 2. */
+  fingerprintCheck?: RunResult['fingerprintCheck'];
   thirdPartyScripts?: RunResult['thirdPartyScripts'];
   /** Model-call accounting: one record per call, totals, and budget skips. */
   aiUsage?: RunResult['aiUsage'];
@@ -130,14 +135,17 @@ function serializeRunResult(result: RunResult): SerializedRunResult {
   return {
     baselineUpdate: result.baselineUpdate,
     baselineRefusal: result.baselineRefusal,
-    summary: result.baselineUpdate ? result.summary : result.summary,
+    summary: result.summary,
     timing: result.timing,
     diffs: result.diffs.map(serializeDiff),
     judgements: result.judgements,
     accessibility: result.accessibility,
+    accessibilityIncomplete: result.accessibilityIncomplete,
     textSnapshots: result.textSnapshots,
     ...(result.horizontalOverflow ? { horizontalOverflow: result.horizontalOverflow } : {}),
     perf: result.perf,
+    perfBudgetFailed: result.perfBudgetFailed,
+    fingerprintCheck: result.fingerprintCheck,
     thirdPartyScripts: result.thirdPartyScripts,
     ...(result.aiUsage ? { aiUsage: result.aiUsage } : {}),
     config: {
