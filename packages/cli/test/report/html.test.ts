@@ -65,6 +65,12 @@ function makeRunResult(diffs: DiffResult[], overrides?: Partial<RunResult>): Run
 // ---------------------------------------------------------------------------
 
 describe('HTMLReporter', () => {
+  it('names the address without its login', () => {
+    const html = new HTMLReporter().generateReport(makeRunResult([makeDiff()], { config: makeConfig({ baseUrl: 'http://me:p%40w%3A1@localhost:5402' }) }));
+    expect(html).toMatch(/class="verdict-note">[^<]* localhost:5402</);
+    expect(html).not.toContain('p%40w');
+  });
+
   it('generateReport produces valid HTML structure', () => {
     const reporter = new HTMLReporter();
     const result = makeRunResult([makeDiff()]);

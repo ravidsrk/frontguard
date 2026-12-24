@@ -653,3 +653,9 @@ Paths without a package are under packages/cli/src.
 | R-407 | cloud-api/migrations/011 | Rolling the migration back turns pictures that nobody chose into baselines | audit 12 cloud ran it | low | Open |
 | R-408 | cloud-api/scheduler.ts | Saving on the run of a first attempt that failed does nothing | audit 12 cloud ran it | low | Open |
 | R-409 | github-app/run.ts | A pull request "repairs" the config although the API refuses its settings | audit 12 cloud ran it | low | Open |
+| R-410 | cli/storage/saved-from.ts | A page that is gone passes, because its baseline seems to be from a branch that is not merged (untracked file, squash merge, baselines saved later on main) | audit 12 CLI ran four cases | high | Open |
+| R-411 | cli/report, monitor, review | The password of an address with a login is in the report, and after `monitor` and `review` in the baseline branch | audit 12 CLI ran it | high | Open |
+| R-412 | cli/utils/local-https.ts | `prune-baselines` says that nothing answers when a password has a bare `%` | audit 12 CLI ran it | medium | Open |
+| R-413 | cli/core/pipeline-run.ts | A page that a plugin adds is listed as not checked although it was | audit 12 CLI ran it | low | Open |
+| R-414 | cli/render/launch.ts | The fallback without the sandbox misses errors with another text | audit 12 CLI, simulated limits | low | Open |
+| R-415 | cli/discovery | `prune-baselines` prints "found 0 stories" for a healthy Storybook or Ladle | audit 12 docs and CLI | cosmetic | Open |

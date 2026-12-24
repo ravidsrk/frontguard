@@ -85,7 +85,8 @@ export class HTMLReporter implements Reporter {
       && group.routes.some((route) => route.shots.some((shot) => shot.diff.currentImage)));
     // Elsewhere, `review` would save baselines that do not fit the others.
     const approve = isCi() || fromAnotherSystem(result) ? approveInCiUrl(result) : undefined;
-    const address = result.config.baseUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
+    // Without a login, because the address is cut and nothing would recognise the password in it.
+    const address = result.config.baseUrl.replace(/^https?:\/\/(?:[^/?#]*@)?/, '').replace(/\/$/, '');
 
     return `<!DOCTYPE html>
 <html lang="en">
