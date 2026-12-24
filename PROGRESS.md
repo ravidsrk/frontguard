@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[13:06] Phase 7 of 7: Fix until done
+Done: the fourth full audit is in, with 28 new findings: 2 high, 6 medium, 20 low or cosmetic. The 10 in the report, website and docs are fixed.
+Now: two agents fix the other 18, in the command line and the hosted service.
+Next: check their work, run every check, then a fifth audit.
+Issues: 391 fixed / 18 open / 3 blocked / 1 on the roadmap / 413 total
+Checks: website and report tests pass (396), browser pass (144 page views, 11 journeys), lint pass; full suite not rerun since these fixes
+Decisions or problems: some pages will show differences once after the upgrade, because color changes in flat areas now count and late-loading pictures are captured. That is on purpose, and will be in the changelog.
+Commit: 0e3564d Keep the question on one row and the current shot in view, and never cut a name in two
+
 [12:46] Phase 7 of 7: Fix until done
 Done: all 50 findings of the third audit are fixed, plus the bugs found while fixing them. Our packages work in ordinary npm projects, and a page that looks the same no longer fails at a strict limit (checked with a real run).
 Now: fourth full audit, with four new reviewers.
