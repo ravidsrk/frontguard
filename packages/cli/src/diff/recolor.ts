@@ -145,6 +145,8 @@ export function markUnsureRecolored(png1: Picture, png2: Picture, diff: Picture)
 /** For {@link markThinRecolored}: how far the color has to move, and in how many pixels that touch. */
 const MIN_THIN_STEP = 16;
 const MIN_THIN_AREA = 12;
+/** How far apart the letters of a word can be, in pixels. */
+const WORD_GAP = 4;
 /** How far a pixel may be from the color that the same shape has in the new color. */
 const SHAPE_TOLERANCE = 10;
 
@@ -164,35 +166,44 @@ export function markThinRecolored(png1: Picture, png2: Picture, diff: Picture): 
     if (distance(a, at, b, at) >= MIN_THIN_STEP && !isRed(data, at)) moved[i] = 1;
   }
 
+  // Letters are apart, and too few pixels of one move that far. A word has enough of them.
   let marked = 0;
-  for (let start = 0; start < moved.length; start++) {
-    if (moved[start] !== 1) continue;
-    moved[start] = 2;
-    const group = [start];
-    /** Pixels around the group that kept their color, by color. */
-    const around = new Map<number, { at: number; count: number }>();
-    for (let next = 0; next < group.length; next++) {
-      const i = group[next]!;
-      const x = i % width;
-      for (let to = i - width - 1, n = 0; n < 9; n++, to = i - width - 1 + (n % 3) + Math.floor(n / 3) * width) {
-        const toX = x - 1 + (n % 3);
-        if (toX < 0 || toX >= width || to < 0 || to >= moved.length || moved[to] === 2) continue;
-        if (moved[to] === 1) {
-          moved[to] = 2;
-          group.push(to);
-        } else if (isSameInBoth(a, b, to)) {
-          const color = (a[to * 4]! << 16) | (a[to * 4 + 1]! << 8) | a[to * 4 + 2]!;
-          const seen = around.get(color);
-          if (seen) seen.count++;
-          else around.set(color, { at: to * 4, count: 1 });
+  for (const reach of [1, WORD_GAP]) {
+    const seen = new Uint8Array(moved.length);
+    for (let start = 0; start < moved.length; start++) {
+      if (!moved[start] || seen[start]) continue;
+      seen[start] = 1;
+      const group = [start];
+      /** Pixels around the group that kept their color, by color. */
+      const around = new Map<number, { at: number; count: number }>();
+      for (let next = 0; next < group.length; next++) {
+        const i = group[next]!;
+        const x = i % width;
+        for (let dy = -reach; dy <= reach; dy++) {
+          for (let dx = -reach; dx <= reach; dx++) {
+            const to = i + dy * width + dx;
+            if (x + dx < 0 || x + dx >= width || to < 0 || to >= moved.length || seen[to]) continue;
+            if (moved[to]) {
+              seen[to] = 1;
+              group.push(to);
+            } else if (isSameInBoth(a, b, to)) {
+              const color = (a[to * 4]! << 16) | (a[to * 4 + 1]! << 8) | a[to * 4 + 2]!;
+              const found = around.get(color);
+              if (found) found.count++;
+              else around.set(color, { at: to * 4, count: 1 });
+            }
+          }
         }
       }
+      if (group.length < MIN_THIN_AREA || around.size === 0) continue;
+      const background = [...around.values()].reduce((most, one) => (one.count > most.count ? one : most)).at;
+      if (!isSameShape(a, b, group, background)) continue;
+      for (const i of group) {
+        moved[i] = 0;
+        data.set([255, 0, 0, 255], i * 4);
+      }
+      marked += group.length;
     }
-    if (group.length < MIN_THIN_AREA || around.size === 0) continue;
-    const background = [...around.values()].reduce((most, one) => (one.count > most.count ? one : most)).at;
-    if (!isSameShape(a, b, group, background)) continue;
-    for (const i of group) data.set([255, 0, 0, 255], i * 4);
-    marked += group.length;
   }
   return marked;
 }

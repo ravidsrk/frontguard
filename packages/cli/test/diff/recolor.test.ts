@@ -131,6 +131,7 @@ describe('a page drawn by a browser', () => {
     ['red', '#dc2626', '#e11d48'],
     ['amber', '#f59e0b', '#eab308'],
     ['gray', '#374151', '#52525b'],
+    ['darker blue', '#2563eb', '#1d4ed8'],
   ];
   const thin: [string, (color: string) => string][] = [
     ['icon', (color) => icon(color)],
@@ -138,6 +139,7 @@ describe('a page drawn by a browser', () => {
     ['dot', (color) => `<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${color}"></span> Online`],
     ['outline button', (color) => `<button style="border:1px solid ${color};border-radius:6px;background:#fff;width:70px;height:32px">Save</button>`],
     ['link', (color) => `<a style="color:${color}">Forgot your password?</a>`],
+    ['small link', (color) => `<a style="color:${color};font-size:12px">Terms of service</a>`],
   ];
   it.each(thin.flatMap(([name, draws]) => colors.map(([color, before, after]) => [name, color, draws(before), draws(after)])))(
     'lists a new color and never fails it: %s, %s',
