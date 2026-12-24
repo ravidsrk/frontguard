@@ -75,9 +75,9 @@ export interface ListRegressionsResult {
   prNumber?: number;
   repo?: string;
   commitSha?: string;
-  /** `completed` is the only status in which `total: 0` means nothing changed. */
+  /** Only `completed` without a `warning` and with `total: 0` means that nothing changed. */
   status?: CloudRun['status'];
-  /** Set when the run did not finish, or when it finished with an error. */
+  /** Why this list does not show everything: the run did not finish, or it failed for another reason. */
   warning?: string;
   /** Regression rows in the whole run. */
   total: number;
@@ -172,7 +172,7 @@ function notFoundReason(
   return `No Frontguard run found for ${query}. The CI integration may not have completed yet.`;
 }
 
-/** An empty list from a run that never finished is not a clean result, so say so. */
+/** An empty list is only a clean result when the run finished and nothing else failed it. */
 function runWarning(run: CloudRun): string | undefined {
   if (run.status === 'queued' || run.status === 'running') {
     return `This run is ${run.status}. Its results are not complete, so an empty list does not mean the pages are unchanged. Call again when the status is "completed".`;
@@ -181,7 +181,16 @@ function runWarning(run: CloudRun): string | undefined {
     const reason = run.error ? ` Reason: ${capSingleLine(run.error, MAX_REASON_LENGTH)}` : '';
     return `This run failed. An empty list does not mean the pages are unchanged.${reason}`;
   }
-  return undefined;
+  const notes: string[] = [];
+  const added = run.baselineUpdate ? 0 : (run.results ?? []).filter((r) => r.status === 'new').length;
+  if (added > 0) {
+    notes.push(
+      `${added} new ${added === 1 ? 'shot has' : 'shots have'} no baseline, so nothing was compared for ${added === 1 ? 'it' : 'them'}. ` +
+        'The run fails until a person saves a baseline. This list does not include new shots.',
+    );
+  }
+  if (run.accessibilityFailure) notes.push(capSingleLine(run.accessibilityFailure, MAX_REASON_LENGTH));
+  return notes.length > 0 ? notes.join(' ') : undefined;
 }
 
 export async function listRegressions(

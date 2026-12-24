@@ -45,6 +45,25 @@ describe('list_regressions on a run that did not finish', () => {
     expect(result.warning).toContain('Reason: Preview never answered');
   });
 
+  it('says that pages without a baseline were not compared', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'frontguard-mcp-new-'));
+    try {
+      const file = join(dir, 'report.json');
+      const diffs = ['/', '/about'].map((route) => ({ route, viewport: 375, browser: 'chromium', status: 'new', diffPercentage: 0 }));
+      const list = async (report: object) => {
+        writeFileSync(file, JSON.stringify({ diffs, ...report }));
+        return listRegressions(createLocalReportClient(file), { pr_id: 'latest' });
+      };
+      expect(await list({})).toMatchObject({ status: 'completed', total: 0, warning: expect.stringMatching(/^2 new shots have no baseline/) });
+      expect((await list({ baselineUpdate: true })).warning).toBeUndefined();
+      expect((await list({ diffs: [], accessibilityFailure: 'Accessibility check failed: 1 violation(s)' })).warning).toBe(
+        'Accessibility check failed: 1 violation(s)',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('adds no warning to a completed run', async () => {
     const result = await listRegressions(clientWith({ results: [] }), { pr_id: 'latest' });
     expect(result.status).toBe('completed');

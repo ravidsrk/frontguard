@@ -85,6 +85,10 @@ export interface CloudRun {
   baselinesApproved?: boolean;
   /** Present on CLI JSON reports. Does not change pixel status. */
   horizontalOverflow?: CloudHorizontalOverflow[];
+  /** Only in a local report: why the accessibility check fails the run. */
+  accessibilityFailure?: string;
+  /** Only in a local report: this run saved baselines, so its `new` results have one now. */
+  baselineUpdate?: boolean;
   projectId?: string;
   error?: string;
   github?: {
@@ -763,6 +767,8 @@ export function loadLocalReportAsRun(
       : {}),
     ...(isPlainRecord(obj.github) ? { github: obj.github as CloudRun['github'] } : {}),
     ...(horizontalOverflow ? { horizontalOverflow } : {}),
+    ...(typeof obj.accessibilityFailure === 'string' ? { accessibilityFailure: obj.accessibilityFailure } : {}),
+    ...(obj.baselineUpdate === true ? { baselineUpdate: true } : {}),
   };
 }
 
