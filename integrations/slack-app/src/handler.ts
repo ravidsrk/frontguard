@@ -17,7 +17,8 @@
  * @module handler
  */
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { verifySlackSignature, timingSafeEqual } from './verify.js';
 import {
@@ -57,6 +58,7 @@ import {
 } from './slack-api.js';
 import { resolveCredential } from './credentials.js';
 import { SafeRenderTargetError } from '@frontguard/cloud-api/render-target';
+import { actionLink, noticePage, wantsHtml } from '@frontguard/cloud-api/message-page';
 
 export type { KVNamespace } from './storage.js';
 
@@ -242,6 +244,19 @@ async function verified(
     secret,
   );
 }
+
+const OAUTH_PATH = '/slack/oauth/callback';
+const RETRY = actionLink(OAUTH_PATH, 'Add to Slack');
+
+/** The end of an install: a page for a person, JSON for everything else. */
+const answerInstall = (
+  c: Context,
+  status: ContentfulStatusCode,
+  body: Record<string, unknown>,
+  title: string,
+  message: string,
+  action?: string,
+): Response => (wantsHtml(c) ? noticePage(c, { title, message, action }, status) : c.json(body, status));
 
 export function createSlackApp() {
   const app = new Hono<{ Bindings: SlackAppEnv }>();
@@ -484,10 +499,16 @@ export function createSlackApp() {
   });
 
   // ----- OAuth install --------------------------------------------------------
-  app.get('/slack/oauth/callback', async (c) => {
+  app.get(OAUTH_PATH, async (c) => {
     const env = c.env ?? {};
     if (!env.SLACK_CLIENT_ID || !env.SLACK_CLIENT_SECRET || !env.SLACK_REDIRECT_URI) {
-      return c.json({ error: 'OAuth not configured' }, 500);
+      return answerInstall(
+        c,
+        500,
+        { error: 'OAuth not configured' },
+        'Slack is not set up here',
+        'Whoever runs this server has to set SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and SLACK_REDIRECT_URI.',
+      );
     }
 
     // Handle Slack OAuth error callbacks (e.g. `?error=access_denied`) cleanly
@@ -495,12 +516,13 @@ export function createSlackApp() {
     const oauthError = c.req.query('error');
     if (oauthError) {
       deleteCookie(c, STATE_COOKIE, { path: '/' });
-      return c.json(
-        {
-          ok: false,
-          error: `Slack OAuth authorization cancelled or failed: ${oauthError}`,
-        },
+      return answerInstall(
+        c,
         400,
+        { ok: false, error: `Slack OAuth authorization cancelled or failed: ${oauthError}` },
+        'Frontguard was not added to Slack',
+        oauthError === 'access_denied' ? 'The installation was cancelled in Slack.' : `Slack answered: ${oauthError}.`,
+        RETRY,
       );
     }
 
@@ -531,7 +553,14 @@ export function createSlackApp() {
     const expectedState = getCookie(c, STATE_COOKIE);
     deleteCookie(c, STATE_COOKIE, { path: '/' });
     if (!expectedState || !returnedState || !timingSafeEqual(returnedState, expectedState)) {
-      return c.json({ error: 'Invalid OAuth state' }, 403);
+      return answerInstall(
+        c,
+        403,
+        { error: 'Invalid OAuth state' },
+        'Frontguard was not added to Slack',
+        'The installation took too long or was started in another browser. Please try again.',
+        RETRY,
+      );
     }
 
     try {
@@ -550,14 +579,25 @@ export function createSlackApp() {
         });
       }
 
-      return c.json({
-        ok: true,
-        team: install.teamId,
-        teamName: install.teamName,
-        persisted: Boolean(env.SLACK_TEAMS && install.teamId),
-      });
+      const persisted = Boolean(env.SLACK_TEAMS && install.teamId);
+      return answerInstall(
+        c,
+        200,
+        { ok: true, team: install.teamId, teamName: install.teamName, persisted },
+        `Frontguard is in ${install.teamName || 'your workspace'}`,
+        persisted
+          ? 'Go back to Slack and type /frontguard help to see what it can do.'
+          : 'The installation was not saved, because this server has no KV namespace SLACK_TEAMS. Tell whoever runs it.',
+      );
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'OAuth exchange failed' }, 400);
+      return answerInstall(
+        c,
+        400,
+        { error: err instanceof Error ? err.message : 'OAuth exchange failed' },
+        'Frontguard was not added to Slack',
+        'Slack did not confirm the installation. Please try again.',
+        RETRY,
+      );
     }
   });
 

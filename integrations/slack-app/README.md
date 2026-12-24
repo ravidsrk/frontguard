@@ -158,9 +158,10 @@ the key belongs to several paid teams.
 5. On the **Event Subscriptions** page, confirm:
    - Request URL is `https://<your-host>/slack/events`.
    - Slack should auto-verify via the `url_verification` challenge.
-6. Click **Install to Workspace** and approve. Slack redirects to
-   `<your-host>/slack/oauth/callback?code=…`; the worker exchanges the code,
-   persists the install to KV, and returns `{ ok: true, team: "T…" }`.
+6. Open `https://<your-host>/slack/oauth/callback` in a browser and approve. Slack returns to
+   the same address with a code; the worker exchanges it, stores the install in KV, and says
+   that Frontguard is in your workspace. An install that starts at another address, such as Slack's
+   shareable URL, has no `state` cookie. The worker refuses it and offers an "Add to Slack" button.
 
 ## Submit to the Slack App Directory
 
@@ -213,7 +214,7 @@ wrangler.toml   — Cloudflare Workers deploy config.
   re-encoded by a proxy. Verify with `wrangler tail`.
 - **OAuth not configured (500)** — `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`,
   or `SLACK_REDIRECT_URI` is missing or empty.
-- **`persisted: false` in OAuth response** — `SLACK_TEAMS` KV binding is not
+- **"The installation was not saved" after installing (`persisted: false` in the JSON answer)** — `SLACK_TEAMS` KV binding is not
   set in `wrangler.toml`, so the install was not durably stored. Add the
   binding and re-deploy.
 - **Slash command returns "Slack app is missing …"** — finish setup by adding the

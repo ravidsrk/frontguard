@@ -268,6 +268,42 @@ describe('/slack/oauth/callback — install persistence', () => {
     expect((await res.json()).error).toMatch(/Invalid OAuth state/);
   });
 
+  it('shows a person in a browser a page and not JSON, whatever happened', async () => {
+    const browser = { Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' };
+    const page = async (query: string, env: Record<string, unknown>, status: number, cookie = '') => {
+      const res = await app.request(`/slack/oauth/callback${query}`, { headers: { ...browser, Cookie: cookie } }, env);
+      expect(res.status).toBe(status);
+      expect(res.headers.get('content-type')).toContain('text/html');
+      return res.text();
+    };
+    const retry = 'href="/slack/oauth/callback"';
+
+    expect(await page('', {}, 500)).toContain('SLACK_CLIENT_ID');
+    const cancelled = await page('?error=access_denied', envWith({}), 400);
+    expect(cancelled).toContain('cancelled');
+    expect(cancelled).toContain(retry);
+    expect(await page('?code=a&state=old', envWith({}), 403)).toContain(retry);
+
+    const orig = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () => Response.json({ ok: false, error: 'invalid_code' })) as typeof fetch;
+      let started = await startSlackOAuth();
+      expect(await page(`?code=a&state=${started.state}`, envWith({}), 400, started.cookie)).toContain(retry);
+
+      globalThis.fetch = (async () =>
+        Response.json({ ok: true, access_token: 'xoxb-secret', team: { id: 'T1', name: 'Acme <Co>' } })) as typeof fetch;
+      started = await startSlackOAuth();
+      const done = await page(`?code=a&state=${started.state}`, envWith({ SLACK_TEAMS: memoryKV() }), 200, started.cookie);
+      expect(done).toContain('Frontguard is in Acme &lt;Co&gt;');
+      expect(done).not.toContain('xoxb-secret');
+      started = await startSlackOAuth();
+      const lost = await page(`?code=a&state=${started.state}`, envWith({}), 200, started.cookie);
+      expect(lost).toContain('SLACK_TEAMS');
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+
   it('persists the install to KV keyed by team id', async () => {
     const kv = memoryKV();
     const orig = globalThis.fetch;
