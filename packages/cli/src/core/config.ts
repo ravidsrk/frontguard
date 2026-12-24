@@ -1024,11 +1024,14 @@ export async function loadConfigFrom(cwd: string): Promise<FrontguardConfig> {
   }
 }
 
+/** Settings that the GitHub App reads from the same file. */
+const APP_SETTINGS = ["projectId", "previewMatch"];
+
 /** A misspelled setting has no effect, so say that it is there. */
 function warnAboutUnknownKeys(raw: unknown, known = Object.keys(configSchema.shape), of = ""): void {
   for (const key of Object.keys(raw as object)) {
     // `$schema` helps an editor. Names with an underscore are private notes.
-    if (known.includes(key) || /^[$_]/.test(key)) continue;
+    if (known.includes(key) || APP_SETTINGS.includes(key) || /^[$_]/.test(key)) continue;
     const meant = closestName(key, known);
     logger.warn(`Unknown setting "${key}"${of} in the Frontguard config is ignored.${meant ? ` Did you mean "${meant}"?` : ""}`);
   }

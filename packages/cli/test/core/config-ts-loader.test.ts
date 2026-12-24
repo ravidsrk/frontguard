@@ -70,6 +70,8 @@ describe('loadConfig: what the config says', () => {
     await load({
       $schema: './schema.json',
       baseUrl: 'http://localhost:3000',
+      projectId: 'acme/web',
+      previewMatch: '*web*',
       threshold: 0.1,
       treshold: 0.2,
       smartRendr: false,

@@ -377,9 +377,13 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js .rail.is-open { flex: 1; }
   .js .rail.is-open + .main { display: none; }
   .js .show-details .stage { display: none; }
-  .tool, .sizes a, .seg button, .shot-link, .is-compact .shot-link, .text-btn { min-height: 44px; }
+  .js .rail-top { min-height: calc(44px + var(--s2)); }
+}
+/* A finger needs 44 px on every screen, also on a wide tablet. */
+@media (max-width: 900px), (pointer: coarse) {
+  .btn, .tool, .sizes a, .seg button, .shot-link, .is-compact .shot-link, .text-btn, .dock-same, .rail-filter input { min-height: 44px; }
   .tool { min-width: 44px; }
-  .btn { min-height: 44px; }
+  .dock-actions { gap: var(--s2); }
 }
 @media (max-width: 1007px) { .wide-only { display: none; } }
 @media (min-width: 901px) { .rail-toggle { display: none; } }
@@ -455,7 +459,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   :root { color-scheme: light; }
   .js, .js body, .js .shot.is-active, .js .page.is-active { height: auto; overflow: visible; }
   .js body, .js .layout, .js .main { display: block; }
-  .rail-list, .rail-filter, .rail-foot, .progress, .toolbar, .js .dock.is-open, .undo, .rail-toggle { display: none; }
+  .rail-list, .rail-filter, .rail-foot, .progress, .toolbar, .copy-fix-btn, .js .dock.is-open, .undo, .rail-toggle { display: none; }
   .rail { border: 0; }
   .js .shot:not([data-status="pass"]) { display: block; }
   .shift, .shift b { print-color-adjust: exact; }
@@ -522,7 +526,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 3.8s. Discovery 0.0s, Render 2.6s, Compare 1.0s.</p>
+      <p class="timing">Completed in 3.5s. Discovery 0.0s, Render 2.5s, Compare 0.9s.</p>
     </div>
   </nav>
   <main class="main" id="main">
