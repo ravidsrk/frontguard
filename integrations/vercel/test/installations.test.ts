@@ -127,7 +127,7 @@ describe('deliveries that Vercel repeats', () => {
 
 describe('installation', () => {
   async function install(env: HandlerEnv) {
-    const oauth = { VERCEL_CLIENT_ID: 'id', VERCEL_CLIENT_SECRET: 's', VERCEL_REDIRECT_URI: 'https://x.example/api/install', FRONTGUARD_API_URL: API, ...env };
+    const oauth = { VERCEL_CLIENT_ID: 'id', VERCEL_CLIENT_SECRET: 's', VERCEL_INTEGRATION_SLUG: 'fg', VERCEL_REDIRECT_URI: 'https://x.example/api/install', FRONTGUARD_API_URL: API, ...env };
     const start = await worker.request('/api/install', {}, oauth);
     const state = new URL(start.headers.get('location')!).searchParams.get('state');
     const cookie = start.headers.get('set-cookie')!.split(';')[0]!;

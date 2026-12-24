@@ -15,7 +15,7 @@ This README is the contributor / deployer reference.
 ```
 src/
   handler.ts   Hono app: /api/install, /api/webhook, /health
-  install.ts   OAuth flow (authorize URL, token exchange, callback validation)
+  install.ts   OAuth flow (install URL, token exchange, where to go next)
   webhook.ts   HMAC verify, decision logic, SSRF guard, cloud-api fetch
   credentials.ts  which Frontguard API key an installation uses
 test/
@@ -30,26 +30,36 @@ wrangler.toml   Cloudflare Worker deployment config
 | Method | Path           | Purpose                                                |
 | ------ | -------------- | ------------------------------------------------------ |
 | `GET`  | `/health`      | Liveness probe — returns `{status: "ok"}`              |
-| `GET`  | `/api/install` | Vercel OAuth install (no `code`) + callback (`?code=`) |
+| `GET`  | `/api/install` | Starts an install (no `code`), and takes over when Vercel returns (`?code=`) |
+| `POST` | `/api/install` | Finishes an install that a person confirmed |
 | `POST` | `/api/webhook` | Vercel deployment events (HMAC-signed)                 |
 
 ## Install / OAuth flow
 
-`GET /api/install` is dual-mode:
+An install starts in one of two places
+([Vercel's description](https://vercel.com/docs/integrations/create-integration/submit-integration)):
 
-1. **No `code` param** → sets an `HttpOnly; Secure; SameSite=Lax` CSRF `state`
-   cookie and 302s to Vercel's authorize URL
-   (`https://vercel.com/integrations/oauth/authorize?client_id=…&redirect_uri=…&state=…`).
-2. **`?code=…&state=…&next=…`** → verifies the CSRF `state` cookie in constant
-   time, exchanges the code for an access token at
-   `POST https://api.vercel.com/v2/oauth/access_token`, derives
-   `configurationId` strictly from Vercel's token response (`installation_id`),
-   persists the resulting integration record in KV, optionally hits
-   `${FRONTGUARD_API_URL}/v1/integrations/vercel/install` to record the installation
-   in Frontguard (a refusal is logged, and returned as `warning`), then 302s to a validated `next` URL.
-3. **`?error=…`** → clears the state cookie and returns HTTP 400 cleanly.
+- **Here.** `GET /api/install` without a `code` sets an `HttpOnly; Secure; SameSite=Lax` cookie with
+  a random `state` and leads to `https://vercel.com/integrations/<VERCEL_INTEGRATION_SLUG>/new?state=…`.
+  Vercel returns with `?code=…&state=…&next=…`, and the `state` has to match the cookie.
+- **On Vercel**, from the marketplace or a deploy button. Vercel then returns without a `state`, so
+  nothing shows that this person started the install, and not somebody who sent them a link. The
+  Worker asks "Connect Vercel to Frontguard?", and `POST /api/install` goes on when the token in the
+  form matches the one in a cookie.
 
-The token is **never** logged or returned in the response body. The `next` URL
+After that, both do the same:
+
+1. Exchange the code at `POST https://api.vercel.com/v2/oauth/access_token`.
+2. Store the installation in KV under the ids in Vercel's answer. `configurationId` and `teamId` in
+   the address are ignored, because anybody can change them.
+3. Tell the Cloud API (`${FRONTGUARD_API_URL}/v1/integrations/vercel/install`), if that is set. A
+   refusal is logged, and shown when there is no `next`.
+4. Lead to `next`, or say that Frontguard is connected.
+
+With `?error=…` nothing is exchanged and the answer is 400. Browsers get a page for every answer, other
+clients get JSON.
+
+The access token is never logged, stored or returned. The `next` URL
 is validated by `safeNextRedirect` — control characters, backslashes, and
 protocol-relative URLs are rejected, and only same-origin relative paths and
 allowlisted `vercel.com` / `*.vercel.com` `https:` hosts pass; everything else
@@ -89,6 +99,7 @@ subsequent custom-domain webhooks to be rejected with HTTP 400.
 | `VERCEL_CLIENT_ID`      | install flow      | Vercel OAuth client id                                            |
 | `VERCEL_CLIENT_SECRET`  | always            | OAuth token exchange + webhook signature verification             |
 | `VERCEL_REDIRECT_URI`   | install flow (required) | Public `https:` URL of `/api/install` (required; never derived from request Host) |
+| `VERCEL_INTEGRATION_SLUG` | installs that start here | Name of your integration in its Vercel address, `vercel.com/integrations/<name>` |
 | `FRONTGUARD_API_URL`    | running tests     | Base URL of the Frontguard Cloud API                              |
 | `FRONTGUARD_API_KEY`    | one owner         | API key of a deployment that serves one Vercel team or user       |
 | `FRONTGUARD_SINGLE_TENANT_VERCEL_ID` | one owner | The Vercel team, user or configuration id that may use that key |
@@ -152,6 +163,7 @@ wrangler kv namespace create frontguard-vercel   # then add the binding in wrang
 wrangler secret put VERCEL_CLIENT_ID
 wrangler secret put VERCEL_CLIENT_SECRET
 wrangler secret put VERCEL_REDIRECT_URI          # https://<your-host>/api/install
+wrangler secret put VERCEL_INTEGRATION_SLUG      # the name of your integration on Vercel
 wrangler secret put FRONTGUARD_API_URL
 wrangler secret put FRONTGUARD_API_KEY
 wrangler secret put FRONTGUARD_SINGLE_TENANT_VERCEL_ID
@@ -173,5 +185,5 @@ the system over HTTP only:
 - The Cloud API for install registration (`POST /v1/integrations/vercel/install`,
   best-effort — install still completes if the Cloud API is unreachable)
 
-It only imports the pure SSRF helper from `@frontguard/cloud-api/render-target`,
-never runtime code from `apps/web/` or other sibling workspaces.
+It only imports the pure SSRF helper from `@frontguard/cloud-api/render-target` and the page
+for people from `@frontguard/cloud-api/message-page`, never runtime code from `apps/web/` or other sibling workspaces.

@@ -9,7 +9,7 @@
 # treat this as documentation + a paste-ready source for the console UI.
 
 name: Frontguard
-slug: frontguard
+slug: frontguard # the same as VERCEL_INTEGRATION_SLUG in the Worker
 tagline: AI-powered visual regression testing for every preview deployment.
 description: |
   Frontguard runs visual regression checks against every Vercel preview

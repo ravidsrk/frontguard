@@ -7,8 +7,8 @@
  * integration exchanges the `code` for an access token via Vercel's token
  * endpoint, then sends the user on to the `next` URL to finish setup.
  *
- * This module contains the pure, testable core: building the authorize URL,
- * exchanging the code for a token, and parsing/validating the callback params.
+ * This module contains the pure, testable core: building the install URL,
+ * exchanging the code for a token, and checking where to go next.
  * The HTTP shell lives in `handler.ts`.
  *
  * Secrets (`VERCEL_CLIENT_SECRET`, access tokens) are never logged.
@@ -24,18 +24,7 @@ export interface VercelOAuthConfig {
   redirectUri: string;
 }
 
-/** The query params Vercel sends to the integration's redirect URL. */
-export interface VercelInstallCallback {
-  code: string;
-  /** Identifies this specific integration configuration. */
-  configurationId?: string;
-  /** Present when installed on a team. */
-  teamId?: string;
-  /** Where to send the user after setup completes. */
-  next?: string;
-}
-
-/** The integration configuration we persist after a successful install. */
+/** What Vercel answers to the exchange of a code. */
 export interface VercelIntegrationConfig {
   accessToken: string;
   /** "user" or "team". */
@@ -57,34 +46,11 @@ interface VercelTokenResponse {
 }
 
 /**
- * Builds Vercel's OAuth authorize URL to redirect the user to.
- *
- * Used when the integration is opened without a `code` (e.g. a "Connect" button
- * on the marketing site) — kicks off the install flow.
+ * Where an install starts that does not begin on Vercel. Vercel returns to the redirect URL of the
+ * integration with this `state`. https://vercel.com/docs/integrations/create-integration/submit-integration
  */
-export function buildAuthorizeUrl(config: VercelOAuthConfig, state?: string): string {
-  const params = new URLSearchParams({
-    client_id: config.clientId,
-    redirect_uri: config.redirectUri,
-  });
-  if (state) params.set('state', state);
-  return `https://vercel.com/integrations/oauth/authorize?${params.toString()}`;
-}
-
-/**
- * Parses and validates the Vercel install callback query params.
- *
- * @throws if the required `code` param is missing.
- */
-export function parseInstallCallback(query: Record<string, string | undefined>): VercelInstallCallback {
-  const code = query.code;
-  if (!code) throw new Error('Missing OAuth code in install callback');
-  return {
-    code,
-    configurationId: query.configurationId,
-    teamId: query.teamId,
-    next: query.next,
-  };
+export function buildInstallUrl(slug: string, state: string): string {
+  return `https://vercel.com/integrations/${encodeURIComponent(slug)}/new?${new URLSearchParams({ state })}`;
 }
 
 const OAUTH_TIMEOUT_MS = 15_000;

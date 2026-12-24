@@ -21,6 +21,10 @@
     "./render-target": {
       "types": "./src/security/render-target.ts",
       "import": "./src/security/render-target.ts"
+    },
+    "./message-page": {
+      "types": "./src/message-page.ts",
+      "import": "./src/message-page.ts"
     }
   },
   "scripts": {

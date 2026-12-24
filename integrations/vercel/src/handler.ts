@@ -3,7 +3,8 @@
  *
  * A small Hono app exposing:
  * - `POST /api/webhook`  — receives Vercel deployment events.
- * - `GET  /api/install`  — Vercel OAuth install + callback handler.
+ * - `GET  /api/install`  — starts an install, and is where Vercel returns to.
+ * - `POST /api/install`  — finishes an install that somebody confirmed.
  * - `GET  /health`       — health check.
  *
  * Deployed as a Cloudflare Worker, see wrangler.toml.
@@ -11,7 +12,9 @@
  * @module handler
  */
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { bodyLimit } from 'hono/body-limit';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import {
   verifyVercelSignature,
@@ -27,11 +30,12 @@ import {
 } from './webhook.js';
 import { frontguardProject, resolveCredential, type Credential } from './credentials.js';
 import {
-  buildAuthorizeUrl,
+  buildInstallUrl,
   exchangeCodeForToken,
-  parseInstallCallback,
   safeNextRedirect,
+  type VercelOAuthConfig,
 } from './install.js';
+import { escapeHtml, noticePage, wantsHtml, type Notice } from '@frontguard/cloud-api/message-page';
 
 /**
  * Minimal KV namespace binding (Workers KV / compatible). Declared locally so
@@ -55,7 +59,12 @@ async function deleteKvKey(kv: KVNamespace, key: string): Promise<void> {
 const DELIVERY_ID_TTL_SECONDS = 60 * 60 * 48; // longer than WEBHOOK_RETRY_WINDOW_MS
 /** Short-lived cookie holding the OAuth `state` for CSRF protection. */
 const STATE_COOKIE = 'fg_vercel_oauth_state';
+/** Holds the token of the confirmation form. The prefix keeps other subdomains from setting it. */
+const CONFIRM_COOKIE = '__Host-fg_vercel_install';
+const COOKIE = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: 600 } as const;
+const INSTALL_PATH = '/api/install';
 const MAX_WEBHOOK_BODY_BYTES = 1_048_576; // 1 MiB
+const MAX_INSTALL_FORM_BYTES = 16 * 1024;
 const INSTALL_CALLBACK_TIMEOUT_MS = 15_000;
 
 /** Key used in KV to mark a Vercel project as authorized for custom-domain previews. */
@@ -70,6 +79,8 @@ export interface HandlerEnv {
   VERCEL_CLIENT_ID?: string;
   /** Public HTTPS URL Vercel redirects back to (the /api/install endpoint). Required for OAuth. */
   VERCEL_REDIRECT_URI?: string;
+  /** Name of the integration in its Vercel address. Needed only to start an install from here. */
+  VERCEL_INTEGRATION_SLUG?: string;
   /** Frontguard Cloud API base URL. */
   FRONTGUARD_API_URL?: string;
   /** API key of a deployment for one owner, `FRONTGUARD_SINGLE_TENANT_VERCEL_ID`. */
@@ -184,156 +195,198 @@ async function registerInstallation(
   }
 }
 
-export function createVercelApp() {
-  const app = new Hono<{ Bindings: HandlerEnv }>();
+type InstallContext = Context<{ Bindings: HandlerEnv }>;
 
-  app.get('/health', (c) => c.json({ status: 'ok', integration: 'vercel' }));
+const RETRY = 'Go back to Vercel and add the integration again.';
 
-  // GET /api/install — Vercel integration install / OAuth callback.
-  //
-  // Three modes:
-  // 1. With `error` → user denied or Vercel returned an OAuth error; stop cleanly.
-  // 2. No `code`    → set CSRF state cookie and redirect to Vercel's authorize URL.
-  // 3. With `code`  → validate CSRF state cookie, exchange the code for an access
-  //    token, derive `configurationId` strictly from Vercel's token response,
-  //    persist to KV, and redirect to a validated `next` URL.
-  app.get('/api/install', async (c) => {
-    const clientId = c.env?.VERCEL_CLIENT_ID;
-    const clientSecret = c.env?.VERCEL_CLIENT_SECRET;
-    const redirectUri = c.env?.VERCEL_REDIRECT_URI;
+/** Answers a person with a page, and everything else with JSON. */
+function answer(c: InstallContext, status: ContentfulStatusCode, body: Record<string, unknown>, notice: Notice): Response {
+  return wantsHtml(c) ? noticePage(c, notice, status) : c.json(body, status);
+}
 
-    if (!clientId || !clientSecret || !isValidHttpsUri(redirectUri)) {
-      return c.json(
-        {
-          error:
-            'Vercel OAuth not configured (VERCEL_CLIENT_ID / VERCEL_CLIENT_SECRET / https VERCEL_REDIRECT_URI)',
-        },
-        500,
-      );
-    }
+/** The settings of the OAuth flow, or the answer that they are missing. */
+function oauthConfig(c: InstallContext): VercelOAuthConfig | Response {
+  const { VERCEL_CLIENT_ID: clientId, VERCEL_CLIENT_SECRET: clientSecret, VERCEL_REDIRECT_URI: redirectUri } = c.env ?? {};
+  if (clientId && clientSecret && isValidHttpsUri(redirectUri)) return { clientId, clientSecret, redirectUri };
+  return notConfigured(c, 'VERCEL_CLIENT_ID / VERCEL_CLIENT_SECRET / https VERCEL_REDIRECT_URI');
+}
 
-    const oauthError = c.req.query('error');
-    if (oauthError) {
-      deleteCookie(c, STATE_COOKIE, { path: '/' });
-      return c.json(
-        {
-          installed: false,
-          error: `Vercel OAuth authorization error: ${oauthError}`,
-        },
-        400,
-      );
-    }
+const notConfigured = (c: InstallContext, settings: string): Response =>
+  answer(
+    c,
+    500,
+    { error: `Vercel OAuth not configured (${settings})` },
+    { title: 'Vercel is not set up here', message: `Whoever runs this server has to set ${settings}.` },
+  );
 
-    const config = { clientId, clientSecret, redirectUri };
-    const code = c.req.query('code');
+const refused = (c: InstallContext): Response =>
+  answer(
+    c,
+    403,
+    { error: 'Invalid OAuth state' },
+    { title: 'This link is no longer valid', message: `Start again. ${RETRY}` },
+  );
 
-    // No code → start the OAuth flow with a random CSRF state cookie.
-    if (!code) {
-      const state = crypto.randomUUID();
-      setCookie(c, STATE_COOKIE, state, {
-        httpOnly: true,
-        secure: true,
-        sameSite: 'Lax',
-        path: '/',
-        maxAge: 600,
-      });
-      return c.redirect(buildAuthorizeUrl(config, state));
-    }
+/**
+ * Asks whether to finish an install. Installs from the marketplace and the deploy button bring no
+ * `state`, so nothing else shows that this person started one, and not somebody who sent them a link.
+ */
+function confirmPage(c: InstallContext, code: string, next: string): Response {
+  const token = crypto.randomUUID();
+  setCookie(c, CONFIRM_COOKIE, token, COOKIE);
+  const field = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}"/>`;
+  return noticePage(c, {
+    title: 'Connect Vercel to Frontguard?',
+    message: 'Go on only if you just added Frontguard in Vercel. Otherwise close this page, and nothing is connected.',
+    action: `<form method="post" action="${INSTALL_PATH}">${field('token', token)}${field('code', code)}${field('next', next)}<button class="btn primary" type="submit">Connect Vercel</button></form>`,
+    // A browser applies this to the redirect after the form too.
+    formAction: "'self' https://vercel.com https://*.vercel.com",
+  });
+}
 
-    // CSRF validation: state query param must match the HttpOnly cookie.
-    const returnedState = c.req.query('state');
-    const expectedState = getCookie(c, STATE_COOKIE);
-    deleteCookie(c, STATE_COOKIE, { path: '/' });
-    if (!expectedState || !returnedState || !timingSafeEqual(returnedState, expectedState)) {
-      return c.json({ error: 'Invalid OAuth state' }, 403);
-    }
+/** Exchanges the code, stores the installation under the ids Vercel answers with, and goes on to `next`. */
+async function finishInstall(c: InstallContext, config: VercelOAuthConfig, code: string, next?: string): Promise<Response> {
+  let integration;
+  try {
+    integration = await exchangeCodeForToken(config, code);
+  } catch (err) {
+    // Never log/return the secret or raw token — only the failure reason.
+    return answer(
+      c,
+      502,
+      { error: err instanceof Error ? err.message : 'Token exchange failed' },
+      { title: 'Vercel is not connected', message: `Vercel did not confirm the installation. ${RETRY}` },
+    );
+  }
 
-    // Callback → parse query params (ignoring untrusted configurationId/teamId).
-    let callback;
-    try {
-      callback = parseInstallCallback({
-        code,
-        next: c.req.query('next'),
-      });
-    } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
-    }
+  // Derive configurationId strictly from Vercel's token exchange response
+  // (`installation_id`), NEVER from the untrusted query string.
+  const configurationId = integration.installationId;
 
-    let integration;
-    try {
-      integration = await exchangeCodeForToken(config, callback.code);
-    } catch (err) {
-      // Never log/return the secret or raw token — only the failure reason.
-      return c.json({ error: err instanceof Error ? err.message : 'Token exchange failed' }, 502);
-    }
-
-    // Derive configurationId strictly from Vercel's token exchange response
-    // (`installation_id`), NEVER from the untrusted query string.
-    const configurationId = integration.installationId;
-    integration.configurationId = configurationId;
-
-    // Persist the integration (access token, configurationId, team/user) to
-    // durable storage keyed by the authoritative configurationId.
-    const installedAt = new Date().toISOString();
-    if (c.env?.KV && configurationId) {
-      await c.env.KV.put(
-        `integration:${configurationId}`,
-        JSON.stringify({
-          accessToken: integration.accessToken,
-          teamId: integration.teamId,
-          userId: integration.userId,
-          configurationId,
-          installedAt,
-        }),
-      );
-      // Also key by Vercel teamId (or userId for personal accounts) so webhooks
-      // can resolve an installation in O(1).
-      if (integration.teamId) {
-        await c.env.KV.put(
-          `team:${integration.teamId}`,
-          JSON.stringify({ configurationId, installedAt }),
-        );
-      }
-      if (integration.userId) {
-        await c.env.KV.put(
-          `user:${integration.userId}`,
-          JSON.stringify({ configurationId, installedAt }),
-        );
-      }
-    }
-
-    let problem: string | null = null;
-    const credential = await resolveCredential(c.env, {
-      configurationId,
-      teamId: integration.teamId,
-      userId: integration.userId,
-    });
-    if (!credential) {
-      problem = 'No Frontguard API key is configured for this installation yet, so its previews are not tested.';
-    } else if (c.env.FRONTGUARD_API_URL) {
-      const error = await registerInstallation(c.env, credential, {
+  // The access token is not kept: nothing uses it after this.
+  const installedAt = new Date().toISOString();
+  if (c.env?.KV && configurationId) {
+    await c.env.KV.put(
+      `integration:${configurationId}`,
+      JSON.stringify({
+        teamId: integration.teamId,
+        userId: integration.userId,
         configurationId,
-        vercelTeamId: integration.teamId,
-        vercelUserId: integration.userId,
-        installationType: integration.installationType,
-      });
-      if (error) problem = `The Frontguard Cloud API did not register the installation: ${error}`;
+        installedAt,
+      }),
+    );
+    // Also key by Vercel teamId (or userId for personal accounts) so webhooks
+    // can resolve an installation in O(1).
+    if (integration.teamId) {
+      await c.env.KV.put(
+        `team:${integration.teamId}`,
+        JSON.stringify({ configurationId, installedAt }),
+      );
     }
-    if (problem) console.error(`[vercel] Installation ${configurationId}: ${problem}`);
-
-    // If Vercel provided a `next` URL, complete the install by redirecting —
-    // but only to a validated, same-origin/allowlisted target (no open redirect).
-    if (callback.next) {
-      return c.redirect(safeNextRedirect(callback.next));
+    if (integration.userId) {
+      await c.env.KV.put(
+        `user:${integration.userId}`,
+        JSON.stringify({ configurationId, installedAt }),
+      );
     }
+  }
 
-    return c.json({
+  let problem: string | null = null;
+  const credential = await resolveCredential(c.env, {
+    configurationId,
+    teamId: integration.teamId,
+    userId: integration.userId,
+  });
+  if (!credential) {
+    problem = 'No Frontguard API key is configured for this installation yet, so its previews are not tested.';
+  } else if (c.env.FRONTGUARD_API_URL) {
+    const error = await registerInstallation(c.env, credential, {
+      configurationId,
+      vercelTeamId: integration.teamId,
+      vercelUserId: integration.userId,
+      installationType: integration.installationType,
+    });
+    if (error) problem = `The Frontguard Cloud API did not register the installation: ${error}`;
+  }
+  if (problem) console.error(`[vercel] Installation ${configurationId}: ${problem}`);
+
+  // If Vercel provided a `next` URL, complete the install by redirecting —
+  // but only to a validated, same-origin/allowlisted target (no open redirect).
+  if (next) {
+    return c.redirect(safeNextRedirect(next));
+  }
+
+  return answer(
+    c,
+    200,
+    {
       installed: true,
       installationType: integration.installationType,
       configurationId,
       message: 'Frontguard for Vercel installed.',
       ...(problem ? { warning: problem } : {}),
-    });
+    },
+    {
+      title: 'Frontguard is connected to Vercel',
+      message: problem ?? 'Your next preview deployments are tested. You can close this page.',
+    },
+  );
+}
+
+export function createVercelApp() {
+  const app = new Hono<{ Bindings: HandlerEnv }>();
+
+  app.get('/health', (c) => c.json({ status: 'ok', integration: 'vercel' }));
+
+  // GET /api/install — starts an install, or takes over when Vercel returns with a `code`.
+  app.get(INSTALL_PATH, async (c) => {
+    const config = oauthConfig(c);
+    if (config instanceof Response) return config;
+
+    const oauthError = c.req.query('error');
+    if (oauthError) {
+      deleteCookie(c, STATE_COOKIE, { path: '/' });
+      return answer(
+        c,
+        400,
+        { installed: false, error: `Vercel OAuth authorization error: ${oauthError}` },
+        {
+          title: 'Vercel is not connected',
+          message: `${oauthError === 'access_denied' ? 'The installation was cancelled.' : `Vercel answered: ${oauthError}.`} ${RETRY}`,
+        },
+      );
+    }
+
+    const code = c.req.query('code');
+    if (!code) {
+      const slug = c.env.VERCEL_INTEGRATION_SLUG;
+      if (!slug) return notConfigured(c, 'VERCEL_INTEGRATION_SLUG');
+      const state = crypto.randomUUID();
+      setCookie(c, STATE_COOKIE, state, COOKIE);
+      return c.redirect(buildInstallUrl(slug, state));
+    }
+
+    const next = c.req.query('next');
+    const returnedState = c.req.query('state');
+    if (!returnedState && wantsHtml(c)) return confirmPage(c, code, next ?? '');
+
+    const expectedState = getCookie(c, STATE_COOKIE);
+    deleteCookie(c, STATE_COOKIE, { path: '/' });
+    if (!expectedState || !returnedState || !timingSafeEqual(returnedState, expectedState)) return refused(c);
+    return finishInstall(c, config, code, next);
+  });
+
+  // POST /api/install — the form of the confirmation page.
+  app.post(INSTALL_PATH, bodyLimit({ maxSize: MAX_INSTALL_FORM_BYTES }), async (c) => {
+    const config = oauthConfig(c);
+    if (config instanceof Response) return config;
+    const { token, code, next } = await c.req.parseBody();
+    const expected = getCookie(c, CONFIRM_COOKIE);
+    if (!expected || typeof token !== 'string' || !timingSafeEqual(token, expected) || typeof code !== 'string' || !code) {
+      return refused(c);
+    }
+    deleteCookie(c, CONFIRM_COOKIE, { path: '/', secure: true });
+    return finishInstall(c, config, code, typeof next === 'string' ? next : undefined);
   });
 
   app.post('/api/webhook', async (c) => {

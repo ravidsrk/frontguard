@@ -15,7 +15,7 @@ import { countResults, isResultError } from '../outcome.js';
 import type { Run } from '../types.js';
 import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, table } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
-import { DASHBOARD_STYLES } from './styles.js';
+import { actionLink, renderDocument, renderNotice } from './page.js';
 
 export { escapeHtml };
 
@@ -59,11 +59,7 @@ export function renderMessage(
   message: string,
   back: { href: string; label: string } = { href: '/dashboard', label: 'Go to the dashboard' },
 ): string {
-  return page(title, `<main class="wrap ask" id="main-content">
-  <h1>${escapeHtml(title)}</h1>
-  <p>${escapeHtml(message)}</p>
-  <a class="btn primary" href="${escapeHtml(back.href)}">${escapeHtml(back.label)}</a>
-</main>`);
+  return renderNotice(title, message, actionLink(back.href, back.label), '/dashboard');
 }
 
 /** Asks before something is deleted for good. */
@@ -133,9 +129,6 @@ function scriptOpen(cspNonce?: string): string {
 function encodePathSegment(segment: string): string {
   return escapeHtml(encodeURIComponent(segment));
 }
-const MARK =
-  '<svg width="18" height="21" viewBox="0 0 24 28" aria-hidden="true"><path fill="var(--amber)" d="M0 0h24v17.36L12 28 0 17.36z"/><path fill="var(--film)" d="M11.25 0h1.5v27.34L12 28l-.75-.66z"/></svg>';
-
 /** What the bar on top shows to a person who is signed in. */
 interface Bar {
   current?: 'monitors' | 'regions';
@@ -155,22 +148,7 @@ function page(title: string, main: string, bar?: Bar): string {
       : ''
   }`
     : '';
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
-<meta name="color-scheme" content="light dark"/>
-<title>${escapeHtml(title)} · Frontguard</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-2 0 28 28'%3E%3Cpath fill='%23e8862e' d='M0 0h24v17.36L12 28 0 17.36z'/%3E%3C/svg%3E"/>
-<style>${DASHBOARD_STYLES}</style>
-</head>
-<body>
-<a class="skip-link" href="#main-content">Skip to main content</a>
-<header class="bar"><a class="brand" href="/dashboard">${MARK}frontguard</a>${signedIn}</header>
-${main}
-</body>
-</html>`;
+  return renderDocument(title, main, { home: '/dashboard', bar: signedIn });
 }
 
 const RESULTS: Record<string, [tone: 'ok' | 'err' | 'idle', label: string, sign: string]> = {
