@@ -2,6 +2,7 @@ import type { Run, RunResult } from './types.js';
 import { generateReportHtml } from './report-html.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 import type { BaselineRestore, MaskRegion } from './daytona-runner.js';
+import { isResultError } from './outcome.js';
 import { SandboxError } from './sandbox-error.js';
 
 /**
@@ -138,7 +139,9 @@ export async function processRun(
       if (!sandboxResult.results.some((r) => isBaselineComparison(r))) {
         await persistCapturedScreenshots();
         run.status = 'failed';
-        run.error = NO_COMPARISON_ERROR;
+        // Without a single picture it is no first run either, so say what went wrong.
+        const { results } = sandboxResult;
+        run.error = (results.length > 0 && results.every(isResultError) && results.find((r) => r.error)?.error) || NO_COMPARISON_ERROR;
         return;
       }
 

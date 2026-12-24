@@ -96,6 +96,8 @@ export interface RunResult {
     timestamp: string;
     /** Set when the CLI diffed this route against a baseline image. */
     comparisonMethod?: 'byte-identical' | 'pixelmatch';
+    /** Why the page was not captured or not compared. */
+    error?: string;
     /** AI-generated fix emitted by the CLI report, when present. */
     suggestedFix?: SuggestedFix;
   }>;
@@ -215,6 +217,7 @@ function resultFromRecord(row: Record<string, unknown>): RunResult['results'][nu
         : {}),
     timestamp: typeof row.timestamp === 'string' ? row.timestamp : new Date().toISOString(),
     ...(comparisonMethod ? { comparisonMethod } : {}),
+    ...(typeof row.error === 'string' ? { error: row.error } : {}),
     ...(suggestedFix ? { suggestedFix } : {}),
   };
 }
@@ -345,6 +348,7 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
     // Put prior baselines where the CLI reads them (cloud-1). An image that cannot
     // be fetched is skipped and its page reported as new. A failing command stops
     // the run: without baselines it would only look as if there were none.
+    await initRepository(sandbox, homeDir);
     const restored = await restoreBaselines(sandbox, request.baselineRestore, homeDir);
     if (restored > 0) {
       await maskBaselines(sandbox, request, homeDir);
@@ -464,28 +468,28 @@ export async function restoreBaselines(
   return count;
 }
 
-/**
- * Commit the staged `baselines/` tree into the `frontguard-baselines` orphan
- * branch the CLI reads from. Runs in {@link workDir}; identity is set inline so
- * a fresh sandbox with no git config can still commit.
- */
+/** Runs git in {@link workDir}. Identity is set inline, so a sandbox with no git config can still commit. */
+const git = (sandbox: BaselineExecSandbox, workDir: string, args: string) =>
+  runStep(
+    sandbox,
+    'Preparing the baselines',
+    `git -c user.email=ci@frontguard.local -c user.name="Frontguard CI" ${args}`,
+    workDir,
+    60,
+  );
+
+/** The CLI keeps baselines in git and stops outside a repository, also on a first run without any. */
+const initRepository = (sandbox: BaselineExecSandbox, workDir: string) => git(sandbox, workDir, 'init -q');
+
+/** Commit the staged `baselines/` tree into the `frontguard-baselines` orphan branch the CLI reads from. */
 async function seedBaselineOrphanBranch(
   sandbox: BaselineExecSandbox,
   workDir: string,
 ): Promise<void> {
-  const git = (args: string) =>
-    runStep(
-      sandbox,
-      'Preparing the baselines',
-      `git -c user.email=ci@frontguard.local -c user.name="Frontguard CI" ${args}`,
-      workDir,
-      60,
-    );
-  await git('init -q');
-  await git('checkout -q --orphan frontguard-baselines');
+  await git(sandbox, workDir, 'checkout -q --orphan frontguard-baselines');
   // Only the images: the home directory also holds caches and credentials files.
-  await git('add baselines');
-  await git('commit -q -m "Restore baselines"');
+  await git(sandbox, workDir, 'add baselines');
+  await git(sandbox, workDir, 'commit -q -m "Restore baselines"');
 }
 
 // ---------------------------------------------------------------------------

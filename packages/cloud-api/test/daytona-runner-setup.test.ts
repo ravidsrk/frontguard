@@ -106,6 +106,15 @@ describe('sandbox setup', () => {
     expect(adds).toEqual([expect.stringMatching(/ add baselines$/)]);
   });
 
+  it('makes the home folder a git repository, also when there is no baseline yet', async () => {
+    await executeInSandbox(request);
+    const commands = h.commands.map((c) => c.command);
+    const init = commands.findIndex((c) => / init -q$/.test(c));
+    expect(init).toBeGreaterThanOrEqual(0);
+    expect(init).toBeLessThan(commands.findIndex((c) => c.startsWith('frontguard run')));
+    expect(commands.some((c) => c.includes('--orphan'))).toBe(false);
+  });
+
   it('reports a CLI that exits without results', async () => {
     h.exec = (command) =>
       command.startsWith('frontguard run') ? { exitCode: 2, result: 'Invalid config' } : { exitCode: 0, result: '' };
@@ -132,7 +141,7 @@ describe('sandbox setup', () => {
     await executeInSandbox(request);
     expect(h.created[0]).toMatchObject({ snapshot: FRONTGUARD_SNAPSHOT });
     expect(FRONTGUARD_SNAPSHOT).toContain(FRONTGUARD_CLI_VERSION.replaceAll('.', '-'));
-    expect(h.commands.map((c) => c.command)).toEqual([expect.stringMatching(/^frontguard run/)]);
+    expect(h.commands.map((c) => c.command)).toEqual([expect.stringMatching(/^git .*init -q$/), expect.stringMatching(/^frontguard run/)]);
   });
 
   it('counts the sandbox time of a run that failed', async () => {
