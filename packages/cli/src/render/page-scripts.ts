@@ -114,6 +114,9 @@ const LAZY_TIMEOUT_MS = 10_000;
  */
 const QUIET_MS = { none: 0, pictures: 100, frames: 500 };
 
+/** The longest wait for that. A chat or a ticker keeps a request open, or keeps asking, for as long as the page is open. */
+const QUIET_TIMEOUT_MS = 3_000;
+
 /** Where {@link loadLazyInPage} keeps what it waits for. */
 const LAZY_PENDING = 'frontguard.lazy';
 
@@ -153,7 +156,8 @@ export async function loadLazyPictures(
     if (loaded !== 'late') {
       const quiet = QUIET_MS[loaded] ?? 0;
       lastChange = Date.now();
-      while (Date.now() < end && (open.size > 0 || Date.now() - lastChange < quiet) && quiet > 0) {
+      const quietEnd = Math.min(end, lastChange + QUIET_TIMEOUT_MS);
+      while (Date.now() < quietEnd && (open.size > 0 || Date.now() - lastChange < quiet) && quiet > 0) {
         await new Promise((done) => setTimeout(done, 20));
       }
       return 0;

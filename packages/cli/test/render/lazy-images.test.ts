@@ -152,6 +152,24 @@ describe('lazy pictures', () => {
     await tab.close();
   }, 60_000);
 
+  it('do not wait long for a frame that keeps a request open or keeps asking', async () => {
+    answer = (path, res) =>
+      path === '/open' ? void res.write('x')
+        : path === '/ask' ? void res.end('{}')
+        : void res.setHeader('content-type', 'text/html').end(
+            path === '/chat' ? `<script>fetch('/open')</script>` : `<script>setInterval(() => fetch('/ask'), 100)</script>`,
+          );
+    for (const src of ['/chat', '/ticker']) {
+      page = at(5000, `<iframe loading="lazy" src="${src}"></iframe>`);
+      const tab = await browser.newPage();
+      await tab.goto(baseUrl);
+      const start = Date.now();
+      expect(await loadLazyPictures(tab)).toBe(0);
+      expect(Date.now() - start, src).toBeLessThan(4500);
+      await tab.close();
+    }
+  }, 60_000);
+
   it('do not make a page without any wait', async () => {
     page = '<img src="/a.svg"><script>setInterval(() => fetch("/poll"), 20)</script>';
     answer = slowSvg;
