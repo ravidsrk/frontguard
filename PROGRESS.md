@@ -3,7 +3,7 @@
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
 [13:06] Phase 7 of 7: Fix until done
-Done: the fourth full audit is in, with 28 new findings: 2 high, 6 medium, 20 low or cosmetic. The 10 in the report, website and docs are fixed.
+Done: the fourth full audit is in, with 28 new findings: 2 high, 5 medium, 21 low or cosmetic. The 10 in the report, website and docs are fixed.
 Now: two agents fix the other 18, in the command line and the hosted service.
 Next: check their work, run every check, then a fifth audit.
 Issues: 391 fixed / 18 open / 3 blocked / 1 on the roadmap / 413 total
