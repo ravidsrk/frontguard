@@ -5,5 +5,8 @@
 # Vendored design skill (about 20 MB, includes a prebuilt binary).
 /.agent/
 
+# The sample report on the website: a generated page with a bundled script.
+/apps/web/public/sample-report/
+
 # Dated plans, progress logs, audits and research. History only.
 /docs/archive/

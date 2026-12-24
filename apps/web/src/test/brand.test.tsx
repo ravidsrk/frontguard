@@ -1,76 +1,56 @@
-import { act, render, screen } from '@testing-library/react'
-import { RouterProvider } from '@tanstack/react-router'
-import { getRouter } from '../router'
+import fs from 'node:fs'
+import path from 'node:path'
+import { act, fireEvent, screen, within } from '@testing-library/react'
+import siteCss from '../styles.css?raw'
+import { renderAt } from './render-at'
 
-const NEUTRALS = [
-  { name: 'canvas', hex: '#0d0c0b' },
-  { name: 'panel', hex: '#131210' },
-  { name: 'raised', hex: '#1f1c19' },
-  { name: 'border', hex: '#322d28' },
-  { name: 'ink-mid', hex: '#b8b0a6' },
-  { name: 'ink-hi', hex: '#f5f1ea' },
-]
-
-async function renderBrand() {
-  const router = getRouter()
-  await act(async () => {
-    await router.navigate({ to: '/brand' })
-  })
-  return render(<RouterProvider router={router} />)
-}
+const PUBLIC = path.resolve(process.cwd(), 'public')
 
 describe('/brand', () => {
-  it('renders the page title and five numbered sections', async () => {
-    await renderBrand()
-    expect(
-      // jsdom 29 renders <br> as display:inline, so the accessible name has no
-      // space at the line break; tolerate the missing whitespace.
-      screen.getByRole('heading', { level: 1, name: /the frontguard\s*brand system/i }),
-    ).toBeInTheDocument()
-    for (const label of [
-      '01 / THE MARK',
-      '02 / COLOR',
-      '03 / TYPOGRAPHY',
-      '04 / VOICE',
-      '05 / MESSAGING',
-    ]) {
-      expect(screen.getByRole('heading', { level: 2, name: label })).toBeInTheDocument()
+  it('offers the logo as files that exist', async () => {
+    await renderAt('/brand')
+    const downloads = screen
+      .getAllByRole('link')
+      .filter((link) => link.hasAttribute('download'))
+      .map((link) => link.getAttribute('href')!)
+    expect(downloads).toEqual([
+      '/logo/frontguard-logo.svg',
+      '/logo/frontguard-logo-dark.svg',
+      '/logo/frontguard-mark.svg',
+      '/logo/frontguard-mark-dark.svg',
+      '/logo.png',
+    ])
+    for (const file of downloads) {
+      expect(fs.existsSync(path.join(PUBLIC, file)), file).toBe(true)
+    }
+    for (const logo of screen.getAllByRole('img')) {
+      expect(downloads).toContain(logo.getAttribute('src'))
     }
   })
 
-  it('renders six neutral swatches with exact hex tokens', async () => {
-    await renderBrand()
-    const swatches = screen.getAllByTestId('neutral-swatch')
-    expect(swatches).toHaveLength(6)
-    for (const token of NEUTRALS) {
-      expect(screen.getByText(token.hex)).toBeInTheDocument()
-      expect(screen.getByText(token.name)).toBeInTheDocument()
+  it('names the colors the site really uses, and copies them', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    try {
+      await renderAt('/brand')
+      const colors = screen.getAllByRole('button', { name: /^Copy #/ })
+      expect(colors).toHaveLength(10)
+      const tokens = siteCss.match(/:root \{[^}]*\}/)?.[0]
+      for (const color of colors) expect(tokens).toContain(`: ${color.textContent};`)
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy #e8862e' }))
+      })
+      expect(writeText).toHaveBeenCalledWith('#e8862e')
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
     }
   })
 
-  it('renders amber accent and four status swatches', async () => {
-    await renderBrand()
-    const amber = screen.getByTestId('amber-swatch')
-    expect(amber).toHaveTextContent('Frontguard Amber')
-    expect(amber).toHaveTextContent('#E8862E')
-    expect(amber).toHaveTextContent('oklch(0.72 0.18 50)')
-
-    const statuses = screen.getAllByTestId('status-swatch')
-    expect(statuses).toHaveLength(4)
-    for (const hex of ['#4fb477', '#e8862e', '#e5484d', '#5b8def']) {
-      expect(screen.getByText(hex)).toBeInTheDocument()
-    }
-  })
-
-  it('renders the type scale and primary tagline', async () => {
-    await renderBrand()
-    const scale = screen.getByTestId('type-scale')
-    expect(scale).toHaveTextContent('DISPLAY / 52')
-    expect(scale).toHaveTextContent('HEADING / 38')
-    expect(scale).toHaveTextContent('BODY / 16')
-    expect(scale).toHaveTextContent('MONO / 13')
-    expect(screen.getByText('Catch the regression, not the noise.')).toBeInTheDocument()
-    expect(screen.getByText('SAY')).toBeInTheDocument()
-    expect(screen.getByText("DON'T")).toBeInTheDocument()
+  it('shows both typefaces with real text', async () => {
+    await renderAt('/brand')
+    const type = within(screen.getByRole('heading', { level: 2, name: 'Type' }).closest('section')!)
+    expect(type.getByText('Catch the regression, not the noise.')).toBeInTheDocument()
+    expect(type.getByRole('link', { name: 'IBM Plex Sans' })).toBeInTheDocument()
+    expect(type.getByRole('link', { name: 'JetBrains Mono' })).toBeInTheDocument()
   })
 })

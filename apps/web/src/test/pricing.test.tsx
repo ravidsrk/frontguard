@@ -1,118 +1,67 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { RouterProvider } from '@tanstack/react-router'
-import { afterEach, vi } from 'vitest'
-import { getRouter } from '../router'
+import { screen, within } from '@testing-library/react'
+import { Route } from '../routes/pricing'
+import { renderAt } from './render-at'
 
-function setClipboard(value: unknown) {
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value })
-}
-
-async function renderPricing() {
-  const router = getRouter()
-  await act(async () => {
-    await router.navigate({ to: '/pricing' })
-  })
-  return render(<RouterProvider router={router} />)
+function planned(heading: string) {
+  return within(screen.getByRole('heading', { level: 3, name: heading }).parentElement!)
 }
 
 describe('/pricing', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-    setClipboard(undefined)
-  })
-
-  it('renders the free CLI and clearly pre-release hosted tiers', async () => {
-    await renderPricing()
-    const prices = screen.getAllByTestId('tier-price').map((el) => el.textContent)
-    expect(prices).toEqual(['$0', 'Waitlist', 'Design partner'])
-  })
-
-  it('renders floor-correct CTAs with external-link hygiene', async () => {
-    await renderPricing()
-
-    const install = screen.getByRole('link', { name: /npm install @frontguard\/cli/i })
-    expect(install).toHaveAttribute('href', '/#install')
-    expect(install).not.toHaveAttribute('target')
-
-    const waitlist = screen.getByRole('link', { name: /join the waitlist/i })
-    expect(waitlist).toHaveAttribute(
-      'href',
-      'mailto:hello@frontguard.dev?subject=Pro%20waitlist',
-    )
-    expect(waitlist).toHaveAttribute('target', '_blank')
-    expect(waitlist).toHaveAttribute('rel', 'noopener noreferrer')
-
-    const contact = screen.getByRole('link', { name: /contact us/i })
-    expect(contact).toHaveAttribute(
-      'href',
-      'mailto:hello@frontguard.dev?subject=Enterprise%20Frontguard',
-    )
-    expect(contact).toHaveAttribute('target', '_blank')
-  })
-
-  it('flags the hosted tier as pre-release', async () => {
-    await renderPricing()
-    expect(screen.getByText(/^pre-release$/i)).toBeInTheDocument()
+  it('has one price, for what you can use today', async () => {
+    await renderAt('/pricing')
+    expect(screen.getByRole('heading', { level: 1, name: 'Frontguard is free.' })).toBeInTheDocument()
+    expect(screen.getByRole('main').textContent?.match(/\$\d+(\.\d+)?/g)).toEqual(['$0'])
     expect(screen.queryByText(/most popular/i)).not.toBeInTheDocument()
   })
 
-  it('renders all eight FAQ questions as native details accordions', async () => {
-    await renderPricing()
-    const questions = [
-      'How do I install Frontguard?',
-      'How does Frontguard handle cross-OS rendering differences?',
-      'Can I self-host the cloud?',
-      'What environment variables does Frontguard read?',
-      'OpenAI or Anthropic — which should I use?',
-      'Does Frontguard work with Storybook?',
-      'Is there an MCP server for in-IDE agents?',
-      "What's the data retention policy for screenshots?",
-    ]
-    for (const q of questions) {
-      expect(screen.getByText(q)).toBeInTheDocument()
+  it('starts with the quick start and a report, not with a form', async () => {
+    await renderAt('/pricing')
+    const main = within(screen.getByRole('main'))
+    expect(main.getByRole('link', { name: 'Get started' })).toHaveAttribute('href', '/docs/quick-start')
+    expect(main.getByRole('link', { name: 'See a real report' })).toHaveAttribute(
+      'href',
+      '/sample-report/index.html',
+    )
+  })
+
+  it('says that the hosted plans are not for sale, and how to hear about them', async () => {
+    await renderAt('/pricing')
+    expect(screen.getByText(/You cannot buy either one yet/)).toBeInTheDocument()
+    expect(planned('Hosted version').getByRole('link', { name: 'Join the waitlist' })).toHaveAttribute(
+      'href',
+      'mailto:hello@frontguard.dev?subject=Pro%20waitlist',
+    )
+    expect(planned('For larger teams').getByRole('link', { name: 'Talk to us' })).toHaveAttribute(
+      'href',
+      'mailto:hello@frontguard.dev?subject=Enterprise%20Frontguard',
+    )
+  })
+
+  it('compares today with the hosted version in nine rows', async () => {
+    await renderAt('/pricing')
+    const table = screen.getByRole('table')
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Today, free',
+      'Hosted, planned',
+    ])
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(9)
+    expect(within(table).getByRole('row', { name: /^Watching a live site/ })).toHaveTextContent(
+      'On a schedule you set upOn a schedule we run',
+    )
+  })
+
+  it('answers the same eight questions on the page and for search engines', async () => {
+    const { container } = await renderAt('/pricing')
+    const asked = [...container.querySelectorAll('.fg-questions dt')].map((term) => term.textContent)
+    expect(asked).toHaveLength(8)
+
+    const head = await Route.options.head?.({} as never)
+    const faq = JSON.parse(String(head?.scripts?.[0]?.children)) as {
+      mainEntity: { name: string; acceptedAnswer: { text: string } }[]
     }
-    expect(document.querySelectorAll('details')).toHaveLength(8)
-  })
-
-  it('renders nine compare-plans matrix rows with production monitoring floor values', async () => {
-    await renderPricing()
-    const matrix = screen.getByTestId('compare-matrix')
-    expect(within(matrix).getAllByTestId('matrix-row')).toHaveLength(9)
-    expect(within(matrix).getByText('Production monitoring scheduler')).toBeInTheDocument()
-    const row = within(matrix).getByText('Production monitoring scheduler').closest('[data-testid="matrix-row"]')
-    expect(row?.textContent).toContain('CLI')
-    expect(row?.textContent).toContain('—')
-    expect(row?.textContent).toContain('Planned')
-  })
-
-  it('copies the install command from the CTA band', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    setClipboard({ writeText })
-
-    await renderPricing()
-    fireEvent.click(
-      screen.getByRole('button', { name: /copy command: npm install @frontguard\/cli/i }),
-    )
-
-    expect(await screen.findByText('copied ✓')).toBeInTheDocument()
-    expect(writeText).toHaveBeenCalledWith('npm install @frontguard/cli')
-  })
-
-  it('reports clipboard failure on the CTA band without false success', async () => {
-    setClipboard({ writeText: vi.fn().mockRejectedValue(new Error('denied')) })
-
-    await renderPricing()
-    fireEvent.click(
-      screen.getByRole('button', { name: /copy command: npm install @frontguard\/cli/i }),
-    )
-
-    expect(await screen.findByText('copy failed')).toBeInTheDocument()
-  })
-
-  it('includes --confirm-baselines in the install FAQ answer', async () => {
-    await renderPricing()
-    expect(
-      screen.getByText(/frontguard update-baselines --confirm-baselines/),
-    ).toBeInTheDocument()
+    expect(faq.mainEntity.map((question) => question.name)).toEqual(asked)
+    for (const { acceptedAnswer } of faq.mainEntity) {
+      expect(container.textContent).toContain(acceptedAnswer.text)
+    }
   })
 })

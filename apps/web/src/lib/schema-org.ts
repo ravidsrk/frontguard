@@ -1,6 +1,5 @@
 import { canonicalUrl, SITE } from './seo'
 import { REPO_URL } from './site'
-import type { Article } from './docs-content'
 
 export const SCHEMA_CONTEXT = 'https://schema.org'
 export const ORGANIZATION_ID = `${SITE}/#organization`
@@ -63,8 +62,4 @@ export function breadcrumbListJsonLd(items: Array<{ name: string; path: string }
       item: canonicalUrl(item.path),
     })),
   }
-}
-
-export function docsArticleDescription(article: Pick<Article, 'label' | 'section'>): string {
-  return `Frontguard documentation: ${article.label}. ${article.section} guide for visual regression testing.`
 }

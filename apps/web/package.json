@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check:doc-links": "node scripts/check-doc-links.mjs",
-    "generate:sitemap": "node scripts/generate-sitemap.mjs"
+    "generate:sitemap": "node scripts/generate-sitemap.mjs",
+    "build:sample": "node sample/build.mjs"
   },
   "dependencies": {
     "@tanstack/react-router": "^1.170.46",

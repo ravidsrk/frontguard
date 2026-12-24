@@ -19,13 +19,17 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { detectFramework, generateDefaultConfig } from '../core/config.js';
+import chalk from 'chalk';
+import { CONFIG_FILES, detectFramework, generateDefaultConfig } from '../core/config.js';
+import { browserInstallCommand } from '../core/pipeline-errors.js';
 import {
   generateGitHubActionsWorkflow,
   type PackageManager,
 } from '../templates/github-actions.js';
 import { getFrameworkInfo } from '../templates/index.js';
+import { APPROVE_ON_GITHUB, differsFromCi, MAKE_THEM_IN_CI } from '../utils/approve.js';
 import { logger } from '../utils/logger.js';
+import { CLI_COMMAND } from '../utils/text.js';
 
 /** Storybook config filenames init looks for, in order. */
 const STORYBOOK_CONFIG_FILES = [
@@ -147,6 +151,15 @@ function resolveCiWorkflowConfig(
   return { config: { ...selected, devScript } };
 }
 
+/** Port of the server that a workflow has to wait for, if the config names it in plain text. */
+function portInConfig(source: string, useStorybook: boolean): number | undefined {
+  const address = useStorybook
+    ? /\bstorybook['"]?\s*:\s*\{[^}]*?\burl['"]?\s*:\s*['"`]https?:\/\/[^'"`/:]+:(\d+)/
+    : /\bbaseUrl['"]?\s*:\s*['"`]https?:\/\/[^'"`/:]+:(\d+)/;
+  const port = address.exec(source)?.[1];
+  return port ? Number(port) : undefined;
+}
+
 /**
  * Detects whether the directory `cwd` looks like a Storybook project.
  *
@@ -252,6 +265,18 @@ export interface InitResult {
   storybookScaffolded: boolean;
 }
 
+/** Says what this command did. */
+function done(text: string): void {
+  logger.plain(`${chalk.green('✓')} ${text}`);
+}
+
+/** Prints commands to run, under a line that says what they are for. */
+function printCommands(purpose: string, commands: string[]): void {
+  logger.newline();
+  logger.plain(chalk.bold(purpose));
+  for (const command of commands) logger.plain(`  ${chalk.cyan(command)}`);
+}
+
 /**
  * Run the init flow. Pure I/O — does not exit the process; callers translate
  * the returned `exitCode` into `process.exitCode`.
@@ -261,7 +286,7 @@ export interface InitResult {
  *   2. Detect Storybook (`.storybook/main.*`).
  *   3. Generate the base config and, when Storybook is present (or `--storybook`
  *      is passed), splice in a `storybook:` block + flip `baseUrl` to the SB URL.
- *   4. Optionally write a GitHub Actions workflow.
+ *   4. Optionally write a GitHub Actions workflow, also when there is a config already.
  *   5. Append Frontguard entries to `.gitignore` if not already there.
  */
 export function runInit(opts: InitOptions = {}): InitResult {
@@ -270,22 +295,12 @@ export function runInit(opts: InitOptions = {}): InitResult {
   const storybookUrl = opts.storybookUrl ?? DEFAULT_STORYBOOK_URL;
 
   // --- Detect framework + Storybook -----------------------------------------
-  logger.info('Detecting framework…');
   const framework = detectFramework(cwd);
-  if (framework) logger.info(`Detected: ${framework}`);
-  else logger.info('No specific framework detected — using defaults');
-
   const storybookConfig = detectStorybook(cwd);
   // Storybook scaffolding fires when EITHER `.storybook/main.*` exists OR
   // the user explicitly opts in via `--storybook`, and isn't explicitly
   // opted out via `--no-storybook`.
   const useStorybook = !opts.noStorybook && (opts.storybook || storybookConfig !== null);
-
-  if (storybookConfig) {
-    logger.info(`Detected Storybook config: ${storybookConfig}`);
-  } else if (opts.storybook) {
-    logger.info('Storybook scaffolding forced via --storybook');
-  }
 
   // --- Resolve target filename ---------------------------------------------
   const fileName =
@@ -294,14 +309,59 @@ export function runInit(opts: InitOptions = {}): InitResult {
     : 'frontguard.config.ts';
   const filePath = join(cwd, fileName);
 
-  if (existsSync(filePath)) {
-    logger.warn(`Config file already exists: ${fileName}`);
-    logger.info('Delete it first if you want to regenerate.');
-    return { exitCode: 1, framework, storybookConfig, storybookScaffolded: false };
+  const workflowDir = join(cwd, '.github', 'workflows');
+  const workflowFile = '.github/workflows/frontguard.yml';
+  const workflowPath = join(workflowDir, 'frontguard.yml');
+  const writeWorkflow = (config: CiWorkflowConfig, port: number) => {
+    mkdirSync(workflowDir, { recursive: true });
+    writeFileSync(workflowPath, generateGitHubActionsWorkflow({ ...config, port }), 'utf-8');
+    done(`Created ${workflowFile}`);
+  };
+  const printPush = (purpose: string, commitCommand: string) => {
+    printCommands(`${purpose}, commit and push these files, then push your baselines`, [
+      commitCommand,
+      'git push origin frontguard-baselines',
+    ]);
+    if (differsFromCi()) printCommands(MAKE_THEM_IN_CI, [APPROVE_ON_GITHUB]);
+  };
+  const addWorkflow = () =>
+    printCommands('To check every pull request on GitHub, add the workflow', [`${CLI_COMMAND} init --ci`]);
+
+  const existingConfig = CONFIG_FILES.find((name) => existsSync(join(cwd, name)));
+  if (existingConfig) {
+    const stopped = { exitCode: 1, framework, storybookConfig, storybookScaffolded: false };
+    if (!opts.ci) {
+      logger.warn(`${existingConfig} already exists, so nothing was written. Delete it first to start over.`);
+      if (!existsSync(workflowPath)) addWorkflow();
+      logger.newline();
+      return stopped;
+    }
+    if (existsSync(workflowPath)) {
+      logger.warn(
+        `${existingConfig} and ${workflowFile} already exist, so nothing was written. ` +
+          'Delete the one you want to write again.',
+      );
+      return stopped;
+    }
+
+    // The project is set up already and only misses the workflow.
+    const source = readFileSync(join(cwd, existingConfig), 'utf-8').replace(/^\s*\/\/.*$/gm, '');
+    const comparesStorybook = /\bstorybook['"]?\s*:/.test(source);
+    const resolution = resolveCiWorkflowConfig(cwd, framework, comparesStorybook);
+    if ('error' in resolution) {
+      logger.error(resolution.error);
+      return stopped;
+    }
+    const defaultPort = comparesStorybook ? 6006 : getFrameworkInfo(framework).defaultPort;
+    writeWorkflow(resolution.config, portInConfig(source, comparesStorybook) ?? defaultPort);
+    done(`Kept ${existingConfig} as it is`);
+    // The config may not be committed yet. Adding a file that has not changed does nothing.
+    const files = [existingConfig, '.gitignore', workflowFile].filter((name) => existsSync(join(cwd, name)));
+    printPush('To turn it on', `git add ${files.join(' ')} && git commit -m "Check pull requests with Frontguard"`);
+    logger.newline();
+    return { ...stopped, exitCode: 0 };
   }
 
-  const workflowDir = join(cwd, '.github', 'workflows');
-  const workflowPath = join(workflowDir, 'frontguard.yml');
   let ciWorkflowConfig: CiWorkflowConfig | null = null;
   if (opts.ci && !existsSync(workflowPath)) {
     const resolution = resolveCiWorkflowConfig(cwd, framework, useStorybook);
@@ -318,26 +378,15 @@ export function runInit(opts: InitOptions = {}): InitResult {
     content = injectStorybookBlock(content, format, storybookUrl);
   }
   writeFileSync(filePath, content, 'utf-8');
-  logger.info(`✅ Created ${fileName}`);
-  if (useStorybook) {
-    logger.info(`✅ Storybook integration scaffolded (baseUrl → ${storybookUrl})`);
-  }
+  const madeFor = useStorybook ? `your Storybook at ${storybookUrl}` : framework;
+  done(`Created ${fileName}${madeFor ? ` for ${madeFor}` : ''}`);
 
   // --- Optional CI workflow -------------------------------------------------
   if (opts.ci) {
     if (existsSync(workflowPath)) {
-      logger.warn('.github/workflows/frontguard.yml already exists — skipping');
+      logger.warn(`${workflowFile} already exists, so it was left as it is.`);
     } else if (ciWorkflowConfig) {
-      mkdirSync(workflowDir, { recursive: true });
-      const port = useStorybook ? 6006 : getFrameworkInfo(framework).defaultPort;
-      const workflow = generateGitHubActionsWorkflow({
-        devScript: ciWorkflowConfig.devScript,
-        packageManager: ciWorkflowConfig.packageManager,
-        lockfile: ciWorkflowConfig.lockfile,
-        port,
-      });
-      writeFileSync(workflowPath, workflow, 'utf-8');
-      logger.info('✅ Created .github/workflows/frontguard.yml');
+      writeWorkflow(ciWorkflowConfig, useStorybook ? 6006 : getFrameworkInfo(framework).defaultPort);
     }
   }
 
@@ -371,39 +420,39 @@ export function runInit(opts: InitOptions = {}): InitResult {
       newEntries.join('\n') +
       '\n';
     appendFileSync(gitignorePath, addition, 'utf-8');
-    logger.info(`Updated .gitignore with: ${newEntries.join(', ')}`);
+    done(`Added to .gitignore: ${newEntries.join(', ')}`);
   }
 
   // --- Next steps -----------------------------------------------------------
   const commitPaths = [fileName, '.gitignore'];
   if (opts.ci && existsSync(workflowPath)) {
-    commitPaths.push('.github/workflows/frontguard.yml');
+    commitPaths.push(workflowFile);
   }
-  const commitCommand = `git add ${commitPaths.join(' ')} && git commit -m "Add Frontguard"`;
-  logger.info('');
-  logger.info('Next steps:');
+  const start: Array<[text: string, command?: string]> = useStorybook
+    ? [[`Start your Storybook, for example with npm run storybook. It should answer at ${storybookUrl}`]]
+    : [
+        [`Check baseUrl and routes in ${fileName}`],
+        ['Start your app in another terminal, for example with npm run dev'],
+      ];
+  const steps: typeof start = [
+    ...start,
+    ['Install the browser that takes the screenshots', browserInstallCommand(['chromium'])],
+    ['Save the first screenshots as your baselines', `${CLI_COMMAND} update-baselines --confirm-baselines`],
+    ['Change something in your app, then compare', `${CLI_COMMAND} run`],
+  ];
+  logger.newline();
+  logger.plain(chalk.bold('Next steps'));
+  steps.forEach(([text, command], i) => {
+    logger.plain(`  ${i + 1}. ${text}`);
+    if (command) logger.plain(`     ${chalk.cyan(command)}`);
+  });
   if (useStorybook) {
-    logger.info('  1. Commit generated files (clean working tree required to create the baseline branch):');
-    logger.info(`     ${commitCommand}`);
-    logger.info('  2. Start your Storybook (e.g. npm run storybook)');
-    logger.info(`     Frontguard expects it at ${storybookUrl}`);
-    logger.info('  3. Accept the initial state:');
-    logger.info('     npx -p @frontguard/cli frontguard update-baselines --confirm-baselines');
-    logger.info('  4. Run comparisons: npx -p @frontguard/cli frontguard run');
-    logger.info('  5. (Optional) Add `parameters.frontguard` to individual stories');
-    logger.info('     to set per-story viewports, threshold, or ignore rules.');
-  } else {
-    logger.info(`  1. Edit ${fileName} to set your baseUrl and routes`);
-    logger.info('  2. Commit generated files (clean working tree required to create the baseline branch):');
-    logger.info(`     ${commitCommand}`);
-    logger.info('  3. Start your dev server (e.g. npm run dev)');
-    logger.info('  4. Accept the initial state:');
-    logger.info('     npx -p @frontguard/cli frontguard update-baselines --confirm-baselines');
-    logger.info('  5. Run comparisons: npx -p @frontguard/cli frontguard run');
+    logger.newline();
+    logger.plain('To give one story its own widths, limit or ignore rules, add `parameters.frontguard` to it.');
   }
-  logger.info('');
-  logger.info('Baseline updates commit locally to the frontguard-baselines branch.');
-  logger.info('Before CI comparisons, push it: git push origin frontguard-baselines');
+  printPush('To compare in CI', `git add ${commitPaths.join(' ')} && git commit -m "Add Frontguard"`);
+  if (!opts.ci) addWorkflow();
+  logger.newline();
 
   return {
     exitCode: 0,

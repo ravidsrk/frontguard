@@ -75,7 +75,7 @@ describe('HTMLReporter', () => {
     expect(html).toContain('<!DOCTYPE html>');
     expect(html).toContain('<head>');
     expect(html).toContain('</head>');
-    expect(html).toContain('<body>');
+    expect(html).toContain('<body data-run="compare"');
     expect(html).toContain('</body>');
   });
 
@@ -129,7 +129,7 @@ describe('HTMLReporter', () => {
     expect(html).toContain('error-banner');
     expect(html).toContain('Network timeout');
     expect(html).toContain('DNS resolution failed');
-    expect(html).toContain('Pipeline Error');
+    expect(html).toContain('2 pipeline errors');
   });
 
   it('no error banner when no errors occurred', () => {
@@ -137,21 +137,111 @@ describe('HTMLReporter', () => {
     const result = makeRunResult([makeDiff()]);
     const html = reporter.generateReport(result);
 
-    // The CSS class definitions exist in styles, but the actual banner div should not render
-    expect(html).not.toContain('<div class="error-banner">');
-    expect(html).not.toContain('Pipeline Error');
+    expect(html).not.toContain('error-banner');
+    expect(html).not.toContain('pipeline error');
   });
 
-  it('report includes filter buttons with ARIA labels', () => {
+  it('lists shots as links, grouped by status with the most urgent group first', () => {
     const reporter = new HTMLReporter();
-    const result = makeRunResult([makeDiff()]);
-    const html = reporter.generateReport(result);
+    const html = reporter.generateReport(makeRunResult([
+      makeDiff({ route: { path: '/ok' } }),
+      makeDiff({ route: { path: '/new' }, status: 'new' }),
+      makeDiff({ route: { path: '/broken' }, status: 'regression', diffPercentage: 40, viewport: 1280 }),
+      makeDiff({ route: { path: '/broken' }, status: 'regression', diffPercentage: 30, viewport: 390 }),
+    ]));
 
-    expect(html).toContain('aria-label="Filter routes by status"');
-    expect(html).toContain('aria-label="Show all routes"');
-    expect(html).toContain('aria-label="Show regressions only"');
-    expect(html).toContain('role="listbox"');
-    expect(html).toContain('aria-label="Route list"');
+    const titles = [...html.matchAll(/<summary><span class="icon[^>]*>.<\/span> ([^<]+)<\/summary>/g)].map((m) => m[1]);
+    expect(titles).toEqual(['Regressions (2)', 'New pages (1)', 'Passed (1)']);
+
+    // Real links, so the list works from the keyboard and without the script. Narrow sizes come first.
+    const links = [...html.matchAll(/<a class="shot-link" href="#([^"]+)"/g)].map((m) => m[1]!);
+    expect(links).toEqual([
+      '2_broken_390_chromium_1',
+      '2_broken_1280_chromium_0',
+      '1_new_1440_chromium_0',
+      '0_ok_1440_chromium_0',
+    ]);
+    for (const id of links) expect(html).toContain(`<article class="shot" id="${id}"`);
+  });
+
+  it.each([
+    [{ status: 'pass' as const }, 'Everything matches'],
+    [{ status: 'changed' as const, diffPercentage: 0.01 }, 'Nothing failed'],
+    [{ status: 'regression' as const, diffPercentage: 40 }, '1 shot regressed'],
+    [{ status: 'new' as const }, '1 new shot without a baseline'],
+    [{ status: 'error' as const, error: 'timeout' }, '1 shot could not be compared'],
+  ])('says the outcome in the heading and the tab title: %o', (diff, text) => {
+    const html = new HTMLReporter().generateReport(makeRunResult([makeDiff(diff)]));
+    expect(html).toContain(`<h1 class="verdict">${text}</h1>`);
+    expect(html).toContain(`<title>${text} · Frontguard</title>`);
+  });
+
+  it('explains why a shot failed, including one under the limit', () => {
+    const finding = (diff: Partial<DiffResult>): string => {
+      const html = new HTMLReporter().generateReport(makeRunResult([makeDiff({ status: 'regression', ...diff })]));
+      return html.match(/<p class="finding">([\s\S]*?)<\/p>/)![1]!.replace(/<[^>]+>/g, '');
+    };
+    const cluster = {
+      id: 1, bbox: { x: 4, y: 4, width: 8, height: 8 }, rawDiffPixels: 64, area: 64, density: 1,
+      centroid: { x: 8, y: 8 }, targetSelector: 'button.pay',
+    };
+    expect(finding({ diffPercentage: 12, clusters: [cluster] }))
+      .toContain('12.00% of pixels changed, in 1 area: button.pay. The limit is 10%.');
+    expect(finding({ diffPercentage: 0.3, windowMax: 220 }))
+      .toContain('That is within the 10% limit, but it is packed into one spot, so it counts.');
+    expect(finding({ diffPercentage: 0.7, route: { path: '/home', threshold: 0.005 } }))
+      .toContain('The limit is 0.5%.');
+    expect(finding({ diffPercentage: 0.004, windowMax: 70 })).toContain('less than 0.01% of pixels changed');
+  });
+
+  it('marks each changed area on every screenshot, named and without tinting it', () => {
+    const png = createTestPng(200, 100, 255, 255, 255);
+    const html = new HTMLReporter().generateReport(makeRunResult([
+      makeDiff({
+        status: 'regression',
+        diffPercentage: 12,
+        baselineImage: png,
+        currentImage: png,
+        diffImage: png,
+        clusters: [{
+          id: 1, bbox: { x: 50, y: 40, width: 100, height: 20 }, rawDiffPixels: 2000, area: 2000,
+          density: 1, centroid: { x: 100, y: 50 }, targetSelector: 'button.pay[title="<b>"]',
+        }],
+      }),
+    ]));
+    const areas = [...html.matchAll(/<div class="area is-current"[^>]*style="([^"]+)"><b>([^<]+)<\/b>/g)];
+    expect(areas).toHaveLength(3);
+    expect(areas[0]![1]).toBe('left:25.000%;top:40.000%;width:50.000%;height:20.000%');
+    expect(areas[0]![2]).toBe('button.pay[title=&quot;&lt;b&gt;&quot;]');
+    expect(html).not.toMatch(/\.area \{[^}]*background/);
+  });
+
+  it('says when baselines were saved, refused, or came from another setup', () => {
+    const shot = makeDiff({ status: 'new', currentImage: createTestPng(4, 4) });
+    const saved = new HTMLReporter().generateReport(makeRunResult([shot], { baselineUpdate: true }));
+    expect(saved).toContain('1 baseline saved');
+    expect(saved).toContain('git push origin frontguard-baselines');
+    expect(saved).toContain('<body data-run="update"');
+
+    const refused = new HTMLReporter().generateReport(makeRunResult([shot], { baselineRefusal: 'Pass --confirm-baselines.' }));
+    expect(refused).toContain('<h1 class="verdict">Baselines were not saved</h1>');
+    expect(refused).toContain('Pass --confirm-baselines.');
+
+    const from = (fields: string[], lines: string[]): string => new HTMLReporter().generateReport(makeRunResult([makeDiff()], {
+      fingerprintCheck: { fields, lines, missing: false, strictFailure: false },
+    }));
+    const moved = from(['os'], ['os: baseline darwin, current linux']);
+    expect(moved).toContain('<strong>The baselines were made on another operating system.</strong> Text looks different there');
+    expect(moved).toContain('os: baseline darwin, current linux');
+    expect(from(['deviceScaleFactor'], ['deviceScaleFactor: baseline 1, current 2'])).toContain('<strong>The baselines came from a different setup.</strong>');
+  });
+
+  it('is one file: styles and script are inline and nothing loads from the network', () => {
+    const html = new HTMLReporter().generateReport(makeRunResult([makeDiff()]));
+    expect(html).toMatch(/<style>[\s\S]*--amber: #e8862e/);
+    expect(html).toMatch(/<script>[\s\S]*frontguard-review:/);
+    expect(html).not.toMatch(/<(?:script|img|link|iframe)[^>]+(?:src|href)="(?:https?:)?\/\//);
+    expect(html).not.toMatch(/@import|url\(/);
   });
 
   it('report includes empty filter state element', () => {
@@ -274,7 +364,8 @@ describe('HTMLReporter', () => {
     ]);
     const html = reporter.generateReport(result);
 
-    expect(html).toContain('AI Analysis');
+    expect(html).toContain('AI analysis');
+    expect(html).toContain('This is advice. Pixels decide the result.');
     expect(html).toContain('Button color changed from blue to red');
     expect(html).toContain('Revert CSS change in button.css');
     expect(html).toContain('95%');
@@ -326,21 +417,25 @@ describe('HTMLReporter', () => {
     const html = reporter.generateReport(result);
 
     expect(html).toContain('id="judgements-section"');
-    expect(html).toContain('Judge Verdicts');
+    expect(html).toContain('Judge verdicts');
     expect(html).toContain('/pricing');
     expect(html).toContain('Card overflows horizontally');
   });
 
-  it('renders route search input and keyboard shortcut hints in sidebar', () => {
-    const reporter = new HTMLReporter();
-    const result = makeRunResult([makeDiff({ route: { path: '/checkout' } })]);
-    const html = reporter.generateReport(result);
+  it('adds search once the list is long, and shortcuts once there is something to review', () => {
+    const passing = (count: number) => Array.from({ length: count }, (_, i) => makeDiff({ route: { path: `/page-${i}` } }));
+    const short = new HTMLReporter().generateReport(makeRunResult(passing(8)));
+    expect(short).not.toContain('id="route-search"');
+    expect(short).not.toContain('<kbd>');
 
-    expect(html).toContain('id="route-search"');
-    expect(html).toContain('aria-label="Search routes"');
-    expect(html).toContain('data-route="/checkout"');
-    expect(html).toContain('sidebar-shortcuts');
-    expect(html).toContain('<kbd>j</kbd>/<kbd>k</kbd>');
+    const long = new HTMLReporter().generateReport(makeRunResult([
+      ...passing(8),
+      makeDiff({ route: { path: '/checkout' }, status: 'regression', diffPercentage: 40, currentImage: createTestPng(4, 4) }),
+    ]));
+    expect(long).toContain('id="route-search"');
+    expect(long).toContain('aria-label="Search routes"');
+    expect(long).toContain('data-route="/checkout"');
+    expect(long).toContain('<kbd>j</kbd>/<kbd>k</kbd>');
   });
 
   it('renders 4-mode interactive comparison switcher with swipe and onion sliders when baseline and current images exist', () => {
@@ -409,9 +504,9 @@ describe('HTMLReporter', () => {
     ]);
     const html = reporter.generateReport(result);
 
-    expect(html).toContain('1 cluster');
-    expect(html).toContain('SSIM 94.2%');
-    expect(html).toContain('🔒 2 redacted');
+    expect(html).toContain('1 changed area');
+    expect(html).toContain('<dt>Whole page SSIM</dt><dd>94.2%</dd>');
+    expect(html).toContain('<dt>Hidden inputs</dt><dd>2 redacted</dd>');
     expect(html).toContain('stability-banner');
     expect(html).toContain('1.45% unstable pixels');
     expect(html).toContain('(10, 20, 120×48)');
@@ -420,8 +515,9 @@ describe('HTMLReporter', () => {
     expect(html).toContain('CW-SSIM');
     expect(html).toContain('61.2%');
     expect(html).toContain('78.4%');
-    expect(html).toContain('(40, 80) 64×32px');
+    expect(html).toContain('<dt>Position</dt><dd>40, 80</dd>');
+    expect(html).toContain('<dt>Size</dt><dd>64×32 px</dd>');
     expect(html).toContain('toggle-bboxes-btn');
-    expect(html).toContain('data-clusters=');
+    expect(html).toContain('data-area="1"');
   });
 });

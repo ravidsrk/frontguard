@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { logger, setLogLevel, getLogLevel, type LogLevel } from '../../src/utils/logger.js';
+import {
+  logger,
+  setLogLevel,
+  getLogLevel,
+  setStageShown,
+  setVerbose,
+} from '../../src/utils/logger.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -14,6 +20,25 @@ beforeEach(() => {
 afterEach(() => {
   setLogLevel('info'); // reset to default
   stderrSpy.mockRestore();
+});
+
+describe('info lines while a stage is shown live', () => {
+  afterEach(() => {
+    setStageShown(false);
+    setVerbose(false);
+  });
+
+  it('waits for --verbose, but always prints warnings', () => {
+    setStageShown(true);
+    logger.info('Using 2 configured routes');
+    expect(stderrSpy).not.toHaveBeenCalled();
+    logger.warn('no baselines yet');
+    expect(stderrSpy).toHaveBeenCalledTimes(1);
+
+    setVerbose(true);
+    logger.info('Using 2 configured routes');
+    expect(stderrSpy).toHaveBeenCalledTimes(2);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -134,6 +159,21 @@ describe('message formatting', () => {
 // ---------------------------------------------------------------------------
 // newline
 // ---------------------------------------------------------------------------
+
+describe('logger.plain', () => {
+  it('prints the text without an icon, and hides secrets', () => {
+    logger.plain('git push origin frontguard-baselines');
+    expect(stderrSpy).toHaveBeenCalledWith('  git push origin frontguard-baselines');
+    logger.plain('Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789');
+    expect(String(stderrSpy.mock.calls.at(-1)?.[0])).not.toContain('abcdefghijklmnopqrstuvwxyz0123456789');
+  });
+
+  it('is suppressed at warn level', () => {
+    setLogLevel('warn');
+    logger.plain('not shown');
+    expect(stderrSpy).not.toHaveBeenCalled();
+  });
+});
 
 describe('logger.newline', () => {
   it('outputs an empty line at info level', () => {

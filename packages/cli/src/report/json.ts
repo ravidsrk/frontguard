@@ -17,6 +17,8 @@ import { redactDeep } from '../utils/redact.js';
 // ---------------------------------------------------------------------------
 
 export class JSONReporter implements Reporter {
+  readonly needsResult = true;
+
   /** Silently track stages — no console output during pipeline */
   onStageStart(_stage: PipelineStage, _detail?: string): void {
     // No-op: JSON reporter is silent during execution

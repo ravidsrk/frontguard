@@ -40,9 +40,13 @@ import type {
 import { hasPngMagicBytes } from '../diff/png-safe.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { parseSnapshotKey } from '../storage/prune-baselines.js';
+import { approveInCiUrl } from '../utils/approve.js';
 import { logger } from '../utils/logger.js';
 
 const REVIEWABLE = new Set<string>(['regression', 'new', 'error', 'missing']);
+/** `update-baselines` saves changes within the limit too, but it cannot save a monitored page. */
+const isReviewable = (shot: ReviewShot): boolean =>
+  REVIEWABLE.has(shot.status) || (shot.status === 'changed' && shot.discoveredVia === 'monitor');
 const BROWSERS = new Set<string>(['chromium', 'firefox', 'webkit']);
 const SAFE_MODE_RE = /^[a-zA-Z0-9_-]+$/;
 
@@ -106,6 +110,10 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
     };
   }
 
+  // A fresh clone has no baselines branch yet. Get it from origin's, so that the
+  // push after this command works even when there was nothing to save.
+  const storage = new GitOrphanStorage(request.cwd, { mode: 'update', offline: true });
+  await storage.init({ create: false });
   const reader = new GitOrphanStorage(request.cwd, { mode: 'compare', offline: true });
   await reader.init();
   const existing = (await reader.readManifest()) ?? emptyBaselineManifest();
@@ -138,7 +146,6 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
     if (mismatch) return { exitCode: 2, message: mismatch, audits: [], written: [] };
   }
 
-  const storage = new GitOrphanStorage(request.cwd, { mode: 'update', offline: true });
   await storage.init();
   const stamped = stampBaselineManifest(
     existing,
@@ -221,11 +228,13 @@ function prepareWrites(
   return { ready };
 }
 
+/** A baseline has to come from the setup that later runs compare with it. */
 function fingerprintRefusal(rows: readonly Prepared[]): string | null {
+  const next = `Nothing was written. Here is how to save it as the baseline in CI: ${approveInCiUrl()}`;
   for (const row of rows) {
     const recorded = row.shot.fingerprint;
     if (!recorded) {
-      return `Renderer fingerprint is missing for ${label(row.shot)}. Nothing was written.`;
+      return `The report does not say which setup made ${label(row.shot)}, so it cannot become a baseline here.\n    ${next}`;
     }
     const modeArg = isNamedMode(row.shot.mode)
       ? {
@@ -244,7 +253,7 @@ function fingerprintRefusal(rows: readonly Prepared[]): string | null {
     const diffs = fingerprintDiffs(recorded, current);
     if (diffs.length > 0) {
       const fields = diffs.map((diff) => diff.field).join(', ');
-      return `Renderer fingerprint differs for ${label(row.shot)} (${fields}). Nothing was written.`;
+      return `${label(row.shot)} was made with another setup (different ${fields}), so it cannot become a baseline here.\n    ${next}`;
     }
   }
   return null;
@@ -382,7 +391,7 @@ function reviewableShots(
 ): ReviewShot[] {
   const keyOf = (s: Pick<ReviewShot, 'route' | 'viewport' | 'browser' | 'mode'>): string =>
     `${s.route}\0${s.viewport}\0${isNamedMode(s.mode) ? s.mode.trim() : ''}\0${s.browser}`;
-  const listed = shots.filter((shot) => REVIEWABLE.has(shot.status));
+  const listed = shots.filter(isReviewable);
   const seen = new Set(shots.map(keyOf));
   const missing: ReviewShot[] = [];
   for (const [route, entry] of Object.entries(manifest.routes ?? {})) {
@@ -549,8 +558,10 @@ export async function reviewCli(
     logger.error(blocked);
     return 2;
   }
-  const config = await load(opts);
   const fromDir = typeof opts.from === 'string' ? opts.from : undefined;
+  // `monitor` works without a config, so its report has to be enough here too.
+  const hasReport = existsSync(join(fromDir ?? 'frontguard-report', 'review.json'));
+  const config = await load({ ...opts, hasReport });
   const out = await runReview({
     cwd: process.cwd(),
     reportDir: fromDir ?? config.outputDir,
@@ -561,9 +572,11 @@ export async function reviewCli(
     judgeMode,
     config,
   });
-  if (out.message) {
-    if (out.exitCode === 0) logger.info(out.message);
-    else logger.error(out.message);
+  if (out.exitCode !== 0) logger.error(out.message);
+  else if (out.written.length === 0) logger.info(out.message);
+  else {
+    const them = out.written.length === 1 ? 'it' : 'them';
+    logger.info(`${out.message} Share ${them} with CI:\n    git push origin frontguard-baselines`);
   }
   return out.exitCode;
 }

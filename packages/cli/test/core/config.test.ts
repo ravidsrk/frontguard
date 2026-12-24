@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { configSchema, detectSecrets, detectFramework, mergeConfigs } from '../../src/core/config.js';
+import {
+  configError,
+  configSchema,
+  detectSecrets,
+  detectFramework,
+  mergeConfigs,
+} from '../../src/core/config.js';
 import { baselineStoragePath } from '../../src/storage/git-orphan.js';
 import { createTempDir, writeFiles } from '../fixtures/helpers.js';
 import { ZodError } from 'zod';
@@ -399,4 +405,13 @@ describe('baseline keys', () => {
   });
 });
 
-
+describe('configError', () => {
+  it('gives one line per setting, without repeating its name', () => {
+    const { error } = configSchema.safeParse({ baseUrl: 'localhost:3000', viewports: [] });
+    expect(configError(error!).message).toBe(
+      'Invalid Frontguard config:\n' +
+        '  baseUrl: only http:// and https:// URLs are allowed\n' +
+        '  viewports: must contain at least one viewport',
+    );
+  });
+});

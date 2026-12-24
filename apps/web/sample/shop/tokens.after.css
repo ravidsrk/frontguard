@@ -1,0 +1,9 @@
+/* --brand is now --primary. shop.css still asks for --brand, so the Pay button lost its colour. */
+:root {
+  --primary: #1f43e0;
+  --ink: #12211f;
+  --muted: #56706c;
+  --page: #e4ecee;
+  --card: #ffffff;
+  --line: #d3dee0;
+}

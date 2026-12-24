@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 import { baselineStoragePath } from "../storage/git-orphan.js";
+import { SetupError } from "./pipeline-errors.js";
 import { DEFAULT_AI_MODELS } from "../diff/ai-provider.js";
 import {
   isHttpUrl,
@@ -765,7 +766,7 @@ export function mergeConfigs(
 // ---------------------------------------------------------------------------
 
 /** Config file names to search for, in priority order. */
-const CONFIG_FILES = [
+export const CONFIG_FILES = [
   "frontguard.config.ts",
   "frontguard.config.js",
   "frontguard.config.mjs",
@@ -869,6 +870,18 @@ async function loadFromPackageJson(dir: string): Promise<unknown | null> {
   }
 }
 
+/** One line per setting, with the first thing wrong with it. */
+export function configError(error: z.ZodError): SetupError {
+  const problems = new Map<string, string>();
+  for (const { path, message } of error.issues) {
+    const setting = path.length > 0 ? path.join(".") : "(root)";
+    // Schema messages name the setting too, for people who call the schema themselves.
+    if (!problems.has(setting)) problems.set(setting, message.replace(/^Config error at `[^`]+`: /, ""));
+  }
+  const lines = [...problems].map(([setting, message]) => `  ${setting}: ${message}`);
+  return new SetupError(`Invalid Frontguard config:\n${lines.join("\n")}`);
+}
+
 // ---------------------------------------------------------------------------
 // loadConfig
 // ---------------------------------------------------------------------------
@@ -898,7 +911,7 @@ export async function loadConfig(
   if (configPath) {
     const fullPath = resolve(cwd, configPath);
     if (!existsSync(fullPath)) {
-      throw new Error(`Config file not found: ${configPath}`);
+      throw new SetupError(`Config file not found: ${configPath}`);
     }
 
     if (fullPath.endsWith(".json")) {
@@ -932,9 +945,8 @@ export async function loadConfig(
 
   // 4. No config found ------------------------------------------------
   if (rawConfig === null) {
-    throw new Error(
-      "No Frontguard config found. Run `frontguard init` to create one, " +
-        "or create frontguard.config.ts in your project root.",
+    throw new SetupError(
+      "No Frontguard config found. Create one with:\nnpx -p @frontguard/cli frontguard init",
     );
   }
 
@@ -944,15 +956,7 @@ export async function loadConfig(
   // Validate with Zod
   const result = configSchema.safeParse(rawConfig);
 
-  if (!result.success) {
-    const issues = result.error.issues
-      .map((issue) => {
-        const path = issue.path.length > 0 ? issue.path.join(".") : "(root)";
-        return `  Config error at \`${path}\`: ${issue.message}`;
-      })
-      .join("\n");
-    throw new Error(`Invalid Frontguard config:\n${issues}`);
-  }
+  if (!result.success) throw configError(result.error);
 
   return result.data as FrontguardConfig;
 }

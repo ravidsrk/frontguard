@@ -25,6 +25,9 @@ const CLAIM_SURFACES = [
   ...walkFiles(path.join(WEB_SRC, 'components/home')),
   path.join(WEB_SRC, 'routes/pricing.tsx'),
   path.join(WEB_SRC, 'routes/comparisons.tsx'),
+  path.join(WEB_SRC, 'routes/comparisons/-data.ts'),
+  path.join(WEB_SRC, 'routes/changelog/-releases.ts'),
+  path.join(WEB_SRC, 'routes/status.tsx'),
   path.join(WEB_SRC, 'lib/docs-content.ts'),
   LLMS_FULL,
   path.join(WEB_PUBLIC, 'llms.txt'),
@@ -89,9 +92,9 @@ describe('C14 marketing claims — cross-surface Chromatic pricing (claim-9)', (
   it('keeps Chromatic Starter at $179/mo across README, matrix, and llms-full.txt', () => {
     const readme = readUtf8(README)
     const llms = readUtf8(LLMS_FULL)
-    const hostedEntry = MATRIX.find((row) => row.capability === 'Hosted entry')
-    expect(hostedEntry?.cells[2]).toBe('$179/mo')
-    expect(hostedEntry?.cells[0]).toBe('Waitlist')
+    const firstPaidPlan = MATRIX.find((row) => row.capability === 'First paid plan')
+    expect(firstPaidPlan?.cells[2]).toBe('$179/mo')
+    expect(firstPaidPlan?.cells[0]).toBe('Waitlist')
     expect(readme).toContain('| Hosted entry | Waitlist | $199/mo | $179/mo |')
     expect(llms).toContain('Starter $179/mo')
     expect(llms).not.toMatch(/Frontguard[^\n]*\$29|Pro \$29\/mo/i)

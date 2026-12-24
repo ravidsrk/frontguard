@@ -21,6 +21,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { loadConfig } from '../core/config.js';
+import { browserInstallCommand } from '../core/pipeline-errors.js';
 import type { BrowserEngine, FrontguardConfig } from '../core/types.js';
 
 /** Status of a single diagnostic check. */
@@ -169,7 +170,7 @@ export async function checkBrowsersAvailable(
     name: 'Browser binaries',
     status: 'fail',
     message: `missing required browser binaries: ${missing.join(', ')}`,
-    fix: `Install required browsers: npx playwright install ${missing.join(' ')}`,
+    fix: `Install required browsers: ${browserInstallCommand(missing)}`,
     critical: true,
   };
 }

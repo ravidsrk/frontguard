@@ -4,13 +4,15 @@
 
 Frontguard is an open-source CLI with pre-release cloud components. The CLI is MIT-licensed and free forever. There is no generally available hosted cloud endpoint today.
 
+> **On npm today: 0.2.2.** The docs describe 0.3.0, which is not published yet. With 0.2.2 a few commands work differently and small changes can pass with a warning: https://frontguard.dev/docs/installation#if-you-use-the-npm-version
+
 ## Key Pages
 
-- [Home](https://frontguard.dev/) — Product overview, install paths, comparison vs Percy / Chromatic / Argos
+- [Home](https://frontguard.dev/) — One real run from start to finish: setup, baselines, a failed check, the report
 - [Pricing](https://frontguard.dev/pricing) — Free CLI ($0, MIT); hosted and team plans are pre-release design-partner concepts
 - [Comparisons](https://frontguard.dev/comparisons) — Capability-by-capability vs Percy, Chromatic, BackstopJS, Lost Pixel, Argos, with sources
 - [Changelog](https://frontguard.dev/changelog) — Notable releases, newest first (Keep a Changelog)
-- [Brand](https://frontguard.dev/brand) — The amber shield mark, lockups, color tokens, typography, voice
+- [Brand](https://frontguard.dev/brand) — Logo files, colors, type, and how we write
 - [Docs](https://frontguard.dev/docs) — Install, CLI, configuration, AI analysis, CI/CD, self-hosting (37 articles at `/docs/<slug>`)
 - [GitHub](https://github.com/ravidsrk/frontguard) — Source code, issues, contributing
 - [npm: @frontguard/cli](https://www.npmjs.com/package/@frontguard/cli) — CLI package
@@ -37,6 +39,7 @@ Frontguard is an open-source CLI with pre-release cloud components. The CLI is M
 ```bash
 npm install @frontguard/cli
 npx -p @frontguard/cli frontguard init
+npx -p @frontguard/cli playwright install chromium
 ```
 
 App terminal (leave running; use your project's command, such as the example below, and wait for the generated `baseUrl`):

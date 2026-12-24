@@ -105,9 +105,9 @@ describe('CLI', () => {
 
   it('monitor with an invalid URL fails gracefully (exit 2, no crash)', () => {
     const { exitCode, stdout, stderr } = runCli(['monitor', '--url', 'not-a-valid-url']);
-    // Bad input → graceful FRONTGUARD ERROR, exit 2 (not an unhandled crash).
+    // Bad input → a message about it, exit 2 (not an unhandled crash).
     expect(exitCode).toBe(2);
-    expect(stdout + stderr).toMatch(/FRONTGUARD ERROR|Invalid URL|base URL/i);
+    expect(stdout + stderr).toContain('baseUrl: expected a valid URL');
   });
 
   it('monitor --history prints history summary and exits 0 without running checks', () => {
@@ -276,6 +276,29 @@ describe('CLI', () => {
       expect(requests).toHaveLength(0);
     } finally {
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('gives a script the full result and the log one reason when CI has no baselines', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'frontguard-no-baselines-'));
+    const git = (...args: string[]): Buffer => execFileSync('git', args, { cwd: dir, stdio: 'pipe' });
+    try {
+      git('init', '--quiet');
+      git('init', '--quiet', '--bare', 'origin.git');
+      git('remote', 'add', 'origin', join(dir, 'origin.git'));
+      const { stdout, stderr, exitCode } = await runCliAsync(
+        ['run', '--url', 'http://127.0.0.1:1', '--routes', '/,/pricing', '--viewports', '375,1440', '--output', 'json'],
+        dir,
+        { ...process.env, CI: 'true', GITHUB_ACTIONS: '', FRONTGUARD_TELEMETRY: '0' },
+      );
+      expect(exitCode, stderr).toBe(2);
+      const reason = 'This repository has no baselines yet, so there is nothing to compare with.';
+      const { diffs } = JSON.parse(stdout) as { diffs: Array<{ status: string; error: string }> };
+      expect(diffs.map((diff) => [diff.status, diff.error.split('\n')[0]])).toEqual(Array(4).fill(['error', reason]));
+      expect(stderr.split(reason)).toHaveLength(2);
+      expect(stderr).toContain('\n    git push origin frontguard-baselines');
+    } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);

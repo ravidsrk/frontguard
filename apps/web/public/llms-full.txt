@@ -4,14 +4,16 @@
 
 Frontguard is an open-source CLI with pre-release cloud components. The CLI is MIT-licensed and free forever. Hosted plans are not generally available and have no published purchase price.
 
+> **On npm today: 0.2.2.** The docs describe 0.3.0, which is not published yet. With 0.2.2 a few commands work differently and small changes can pass with a warning: https://frontguard.dev/docs/installation#if-you-use-the-npm-version
+
 ## Key Pages
 
-- [Home](https://frontguard.dev) — Product overview, install paths, comparison vs Percy / Chromatic / Argos
+- [Home](https://frontguard.dev) — One real run from start to finish: setup, baselines, a failed check, the report
 - [Pricing](https://frontguard.dev/pricing) — Free CLI ($0, MIT); hosted and team plans are pre-release design-partner concepts
 - [Comparisons](https://frontguard.dev/comparisons) — Capability-by-capability vs Percy, Chromatic, BackstopJS, Lost Pixel, Argos, with sources
 - [Changelog](https://frontguard.dev/changelog) — Notable releases, newest first (Keep a Changelog)
-- [Brand](https://frontguard.dev/brand) — The amber shield mark, lockups, color tokens, typography, voice
-- [Docs](https://frontguard.dev/docs) — New-brand docs surface: install, CLI, configuration, AI analysis, CI/CD, self-hosting
+- [Brand](https://frontguard.dev/brand) — Logo files, colors, type, and how we write
+- [Docs](https://frontguard.dev/docs) — Install, CLI, configuration, AI analysis, CI/CD, self-hosting
 - [Docs articles](https://frontguard.dev/docs/index) — 37 guides at `/docs/<slug>` (install, CLI, CI/CD, self-host, comparisons)
 - [GitHub](https://github.com/ravidsrk/frontguard) — Source code, issues, contributing
 - [npm: @frontguard/cli](https://www.npmjs.com/package/@frontguard/cli)
@@ -50,6 +52,7 @@ MIT
 ```bash
 npm install @frontguard/cli
 npx -p @frontguard/cli frontguard init
+npx -p @frontguard/cli playwright install chromium
 ```
 
 App terminal (leave running; use your project's command, such as the example below, and wait for the generated `baseUrl`):
@@ -158,15 +161,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-      - run: git fetch origin frontguard-baselines:frontguard-baselines || true
+      - run: git fetch origin frontguard-baselines:frontguard-baselines
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx -p @frontguard/cli playwright install --with-deps chromium
       - run: npm run build
       - run: npm start & npx wait-on http://localhost:3000 --timeout 60000
       - run: npx -p @frontguard/cli frontguard run --url http://localhost:3000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontguard-report
+          path: .frontguard/results/ # the outputDir in your config
 ```
+
+`frontguard init --ci` writes a workflow like this one. For a comment on the pull request, give the job `pull-requests: write` and the run step `GITHUB_TOKEN`: https://frontguard.dev/docs/guides/github-actions#write-it-yourself
 
 The composite Action remains pre-release while external consumer smoke is
 pending.
@@ -175,20 +185,32 @@ pending.
 
 ```yaml
 visual:
-  image: mcr.microsoft.com/playwright:v1.65.0-jammy
+  image: node:22
   script:
-    - git fetch origin frontguard-baselines:frontguard-baselines || true
+    - git fetch origin frontguard-baselines:frontguard-baselines
     - npm ci
+    - npx -p @frontguard/cli playwright install --with-deps chromium
     - npm run build
-    - npm start &
+    - npm start & npx wait-on http://localhost:3000 --timeout 60000
     - npx -p @frontguard/cli frontguard run
   variables:
     FRONTGUARD_OPENAI_KEY: $OPENAI_KEY
   artifacts:
     when: always
     paths:
-      - .frontguard/results/
+      - .frontguard/results/ # the outputDir in your config
 ```
+
+### Approving a change in CI
+
+Baselines have to come from the system that later compares with them, because macOS, Windows and Linux draw text differently. A person looks at the report, then starts a separate job on the branch with the new look. An agent should not start it. The job runs the app and then:
+
+```bash
+npx -p @frontguard/cli frontguard update-baselines --confirm-baselines
+git push origin frontguard-baselines
+```
+
+A complete workflow: https://frontguard.dev/docs/guides/github-actions#approve-from-github
 
 ---
 

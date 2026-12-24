@@ -1,87 +1,122 @@
-# 🛡️ @frontguard/cli
+# @frontguard/cli
+
+<a href="https://frontguard.dev"><img src="https://raw.githubusercontent.com/ravidsrk/frontguard/main/apps/web/public/og-image.png" alt="Catch the regression, not the noise. A checkout page split down the middle: the Pay button is blue in the approved half and white on white in the half that changed." width="840"></a>
+
+Frontguard takes screenshots of your app and compares them with the ones you approved. When a page looks different, the check fails and a report shows you what changed. It runs on your machine and in CI, without an account.
+
+[Website](https://frontguard.dev) · [Docs](https://frontguard.dev/docs) · [Quick start](https://frontguard.dev/docs/quick-start) · [Try a sample report](https://frontguard.dev/sample-report/index.html)
 
 [![CI](https://github.com/ravidsrk/frontguard/actions/workflows/ci.yml/badge.svg)](https://github.com/ravidsrk/frontguard/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@frontguard/cli)](https://www.npmjs.com/package/@frontguard/cli)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-**Local visual regression testing with reviewed git baselines, inspectable reports, and optional model-assisted analysis.**
-
-Frontguard runs without a hosted account and keeps the deterministic comparison path in your repository and CI environment.
-
-> **multi-browser** · **optional AI analysis** · **local-first** · **MIT**
->
-> _Numbers are derived from source by [`scripts/stats.ts`](https://github.com/ravidsrk/frontguard/blob/main/scripts/stats.ts); see [`scripts/stats.json`](https://github.com/ravidsrk/frontguard/blob/main/scripts/stats.json) for the canonical snapshot._
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/ravidsrk/frontguard/main/apps/web/public/images/docs/pipeline-architecture.jpg" alt="Frontguard 5-Stage Visual Regression Pipeline" width="840"/>
-</p>
-
 ## Install
 
-The npm package is **`@frontguard/cli`**; the command it installs is **`frontguard`**.
+The npm package is **`@frontguard/cli`**; the command it installs is **`frontguard`**. This page describes version 0.3.0, and the [changelog](https://github.com/ravidsrk/frontguard/blob/main/CHANGELOG.md) says what is new.
 
 ```bash
 npm install -D @frontguard/cli
 ```
 
-Or run it without installing — note `npx` needs the package name (`-p @frontguard/cli`) because the bin (`frontguard`) differs from the package:
+Or run it without installing. `npx` needs the package name (`-p @frontguard/cli`), because the command has another name:
 
 ```bash
 npx -p @frontguard/cli frontguard run --url http://localhost:3000
 ```
 
-## Quick Start (Two-Terminal Workflow)
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/ravidsrk/frontguard/main/apps/web/public/images/docs/quick-start-terminal-loop.jpg" alt="Quick Start Two-Terminal Workflow and Explicit Baseline Gate" width="840"/>
-</p>
+## Quick Start
 
 **Prerequisites:** Node.js 22+, a git repository, and an `origin` remote if CI should compare against published baselines.
 
 ```bash
-# One-time per machine: install the Chromium build that matches this package.
-# GitHub-hosted runner images update browsers on their own, and that drift
-# flaked screenshot tests (https://x.com/karlhorky/status/2082458846031696091).
-# --with-deps installs Linux system packages; on macOS the dependency
-# warning is safe to ignore.
+# Once per machine: the Chromium build that this package needs.
+# --with-deps adds Linux system packages. On macOS, ignore its warning.
 npx -p @frontguard/cli playwright install --with-deps chromium
 
-# Generate frontguard.config.ts (--yes skips prompts).
-# Add --ci only if this repo already has package.json, a start script,
-# and a supported lockfile (set package.json "packageManager" if more than
-# one lockfile exists) — otherwise `init --ci` writes nothing.
+# Write frontguard.config.ts, then check that everything is in place.
 npx -p @frontguard/cli frontguard init --yes
 npx -p @frontguard/cli frontguard doctor
 
-# Commit only the files init wrote. The published CLI needs a clean tree
-# to create the baseline branch.
+# Commit what init wrote.
 git add frontguard.config.ts .gitignore && git commit -m "Add Frontguard"
 ```
 
-Check the `routes` in `frontguard.config.ts` before capturing: for non-framework apps `init` guesses (`/`, `/about`, `/contact`), and a route that does not exist baselines its 404 page without warning.
+Check the `routes` in `frontguard.config.ts` before you go on. Without a framework it knows, `init` guesses `/`, `/about` and `/contact`, and a route that does not exist saves its 404 page as the baseline without a warning.
 
-**App terminal (leave this running):** start your app and wait until the `baseUrl` in `frontguard.config.ts` responds. A static folder works too (`npx serve`):
+`--ci` is optional. `frontguard init --ci` also writes a GitHub workflow that checks every pull request, now or later. It needs a `package.json` with a start script, and one lockfile. With more than one, set `packageManager` in `package.json`.
+
+Start your app and leave it running until the `baseUrl` in `frontguard.config.ts` responds. A static folder works too (`npx serve`):
 
 ```bash
 npm run dev
 ```
 
-**Frontguard terminal:** review the running app in your browser, capture baselines with `update-baselines`, then compare with `run`. Local comparison needs no `origin` remote:
+In a second terminal, look over the running app in your browser and save its screenshots with `update-baselines`. Then change something and compare with `run`. On your machine this needs no `origin` remote:
 
 ```bash
 npx -p @frontguard/cli frontguard update-baselines --confirm-baselines
 npx -p @frontguard/cli frontguard run
 ```
 
-Only CI comparisons need the published orphan branch:
+CI compares with the branch you publish:
 
 ```bash
 git push origin frontguard-baselines
 ```
 
-Once `@frontguard/cli` is installed as a dependency, the `frontguard` bin is on your `PATH` and you can drop the `npx -p @frontguard/cli` prefix (e.g. `frontguard run`). `run` exits `0` when pages match, `1` on a regression or unaccepted new page, and `2` on a tool error. `update-baselines` and `run --update-baselines` exit `2` and write nothing without `--confirm-baselines`. Judge mode cannot supply that flag, and an advisory caption cannot set it. An agent setting `confirm_reviewed: true` on itself is not a human review. MCP promotion is refused in local-report mode; this CLI command is the local write. Cloud `approveRun` is not a production path. The default `threshold` is `0.1`, which means 10% of pixels. The pixelmatch color distance on the comparison is a separate `0.1` on a 0–1 scale where 1 is black versus white. Playwright's per-pixel default is `0.2`. A compact text or icon edit fails when any 16×16 window contains more than 64 differing pixels. Scattered speckle under that count stays inside the default gate.
+On a Mac or Windows, [make the baselines in CI](https://frontguard.dev/docs/ci-cd/index#approve-a-change) instead. It usually runs Linux, where text looks a little different, so your own could fail there although nothing changed.
 
----
+`run` exits `0` when pages match, `1` on a regression or a new page without a baseline, and `2` on a tool error. `update-baselines` and `run --update-baselines` exit `2` and write nothing unless a person passes `--confirm-baselines`. Judge mode cannot supply that flag, and an agent setting `confirm_reviewed: true` on itself is not a human review.
+
+Once `@frontguard/cli` is a dependency of your project, your npm scripts can call `frontguard run` without the `npx -p @frontguard/cli` prefix.
+
+## What a failing run looks like
+
+This is a real run on a small sample shop, where a CSS change made the Pay button white on white:
+
+```text
+  Route                          390px    1280px
+  ────────────────────────────────────────────────
+  /                                ✓        ✓
+  /checkout                        ✘        ✘
+  /delivery                        ✓        ✓
+  /gift-cards                      ★        ★
+
+  ✘ REGRESSIONS (2)
+
+    /checkout @ 390px
+    3.86% of pixels changed (limit 10%)
+    Within the limit, but packed into one spot: 256 of 256 pixels in a 16×16 square (limit 64)
+    button.pay 314×55px at (38, 851)
+    Similarity: SSIM 96.8% · Chroma SSIM 3.0% · CW-SSIM 0.0%
+
+    /checkout @ 1280px
+    1.51% of pixels changed (limit 10%)
+    Within the limit, but packed into one spot: 256 of 256 pixels in a 16×16 square (limit 64)
+    button.pay 316×56px at (804, 399)
+    Similarity: SSIM 98.8% · Chroma SSIM 3.0% · CW-SSIM 0.0%
+
+  ★ NEW PAGES (2) — no baseline to compare with yet
+
+    /gift-cards @ 390px, 1280px
+
+  2 regressions · 4 passed · 2 new
+  Report: ./frontguard-report/report.html
+
+  Next: open the report to compare each one.
+  If a change is right, save it as the baseline:
+    npx -p @frontguard/cli frontguard review --confirm-baselines
+```
+
+The report opens on the first change, with the approved screenshot and the new one next to each other. Say whether each change is right, and it gives you the command to run.
+
+<a href="https://frontguard.dev/sample-report/index.html"><img src="https://raw.githubusercontent.com/ravidsrk/frontguard/main/apps/web/src/assets/sample/report.webp" alt="The report for that run. It shows the checkout page before and after, with a red outline around the Pay button, and asks: Did you mean to change this?" width="840"></a>
+
+## What counts as a change
+
+A screenshot fails when more than 10% of its pixels changed (`threshold: 0.1`), for the whole app or with a limit of its own per page. It also fails when a smaller change is packed into one spot, like a button that lost its color: more than 64 of the 256 pixels in any 16×16 square. Scattered speckle below that passes.
+
+A pixel counts as changed when its color moved by more than `0.1` on a scale where 1 is black against white. Playwright's own default is `0.2`.
 
 ## Commands Reference
 
@@ -92,8 +127,8 @@ Once `@frontguard/cli` is installed as a dependency, the `frontguard` bin is on 
 | `frontguard doctor`                  | Diagnose environment readiness (Node, Playwright, browsers, config, git)                |
 | `frontguard guide [topic] [--json]`  | Print offline reference guides (`setup`, `diffing`, `mcp`, `playwright`, `ci`)          |
 | `frontguard update-baselines --confirm-baselines` | Accept current screenshots as new baselines. Refuses, exit 2, without the flag. |
-| `frontguard review --confirm-baselines` | Accept failing, new, and missing shots one at a time (`--from` imports a CI report) |
-| `frontguard prune-baselines`         | Remove orphaned baselines on `frontguard-baselines` (`--dry-run` supported)             |
+| `frontguard review --confirm-baselines` | Accept failing, new, and missing shots one at a time (`--from` imports a CI report, on the same system and browser as CI) |
+| `frontguard prune-baselines`         | List baselines your config no longer uses; add `--apply` to remove them                 |
 | `frontguard ignores`                 | Audit configured ignore rules and flag stale entries past `--older-than <days>`          |
 | `frontguard monitor`                 | Monitor live production URLs for visual regressions                                     |
 | `frontguard accept-fix <id>`         | Mark a suggested fix as accepted (improves future suggestions)                          |
@@ -118,15 +153,9 @@ Once `@frontguard/cli` is installed as a dependency, the `frontguard` bin is on 
 - `--update-baselines` — Accept current screenshots as new baselines. Requires `--confirm-baselines`.
 - `--confirm-baselines` — Human confirmation for a baseline write. `--mode judge` and an advisory caption cannot set it.
 
----
+## Recipes
 
-## Practical Configuration Recipes
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/ravidsrk/frontguard/main/apps/web/public/images/docs/anti-flake-hermetic-render.jpg" alt="Deterministic Rendering and Anti-Flake Engine" width="840"/>
-</p>
-
-### 1. Deterministic Rendering & Per-Route Actions (`frontguard.config.ts`)
+### 1. Stop flaky screenshots, and click before one is taken
 
 ```typescript
 // frontguard.config.ts
@@ -171,7 +200,7 @@ export default {
 
 `frontguard ignores --older-than <days>` lists rules whose `since` date is strictly older than that, and the shots they cover. The list follows one vendor account, not a consensus. The command does not remove a rule. A model, a prompt, or a flake heuristic does not either. Add `since` as `YYYY-MM-DD` for a rule to be counted. Shot coverage comes from configured `routes` only. When `routes` is omitted, the command says coverage is unavailable and does not discover Storybook, crawl, or filesystem routes.
 
-### 2. Built-in Plugins (WCAG Accessibility, Performance Budgets & Script Drift)
+### 2. Check accessibility, speed and third-party scripts
 
 Frontguard executes plugins across 9 ordered lifecycle hooks (`setup`, `beforeDiscover`, `afterDiscover`, `beforeRender`, `afterRender`, `afterCompare`, `afterRun`, `onError`, `teardown`):
 
@@ -200,8 +229,6 @@ Optional text snapshots use `createTextSnapshotPlugin({ aria: true, json: "#payl
 
 The capture page also records horizontal overflow: `scrollWidth` against `innerWidth`, and visible elements whose border box passes the right edge with no clipping ancestor. Clipped and transparent overflow is not flagged. The HTML report, JSON output, and MCP `list_horizontal_overflow` show the finding. It does not change the exit code. Precision for the fixture set is in `validation/results-overflow.md`.
 
----
-
 ## Story discovery
 
 Story discovery is off unless you set it. Default route discovery stays the crawler and the filesystem scan. Explicit `routes` still win. When a story runner is set, Frontguard uses one of them, in this order: Storybook, then Ladle, then Histoire. Discovered stories are ordinary routes on the same pixelmatch path. A 1px difference is not auto-approved.
@@ -213,38 +240,6 @@ Ladle is read from its own `meta.json`: a `stories` object keyed by story id, wi
 Histoire is read from `histoire.json` while its native visual testing is still unreleased. The file has a `stories` array. Each story has `id`, `title`, and `variants` of `{ id, title }`, plus optional `group` and `docsOnly`. Set `histoire.dir` to a local build (Histoire's default output folder is `.histoire/dist`) or `histoire.url` to that build. Each variant opens at `/__sandbox.html?storyId=<id>&variantId=<id>`. Docs-only stories are skipped.
 
 `FRONTGUARD_CAPTURE_RUNNER` or config `captureRunner` records which runner produced the baselines. If that name differs from the runner selected above, Frontguard logs that baselines from the previous runner are not comparable. An Argos maintainer reported that a Storybook runner switch made 16 of 22 shots 1px wider or taller (https://x.com/gregberge_/status/2110303101538451874). That figure is a vendor measurement, not a Frontguard statistic. Pixelmatch stays the pass/fail gate. Which runner wrote each baseline file is tracked separately.
-
----
-
-## Sample CLI Output
-
-This block is sample output, not a measured run. `smartFilter` falls back to rendering all routes when it cannot prove a smaller set.
-
-```
- frontguard v0.3.0
-
- 🔍 Discovering routes... found 47 routes
- 📊 12/47 routes affected by changed files
- 🖥  Rendering 12 routes × 3 viewports
-
- ───────────────────────────────────────────
-  RESULTS                        12 routes
- ───────────────────────────────────────────
-  ✓ /                375  768  1440   PASS
-  ✓ /pricing         375  768  1440   PASS
-  ⚠ /checkout        375  768  1440   WARNING
-  ✘ /dashboard       375  768  1440   REGRESSION
-  ★ /settings        375  768  1440   NEW
- ───────────────────────────────────────────
-
-  ✘ /dashboard @ 375px
-    AI: "At 375px, the current screenshot shows the sidebar overlapping
-         the main content; the baseline keeps both regions separate."
-    Guidance: Review responsive stacking for this viewport.
-    Severity: 🔴 Critical (confidence: 94%)
-
-  1 regression · 1 warning · 9 passed · 1 new
-```
 
 ## Current CLI Scope
 

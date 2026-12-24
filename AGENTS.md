@@ -57,5 +57,5 @@ typecheck 18 s, lint 6 s, tests 67 s.
 
 ## Search
 
-The root `.ignore` file hides `.agent/`, `docs/archive/` and old validation outputs from ripgrep
-and fd. Pass `--no-ignore` to search them.
+The root `.ignore` file hides `.agent/`, `docs/archive/`, the website's generated sample report and
+old validation outputs from ripgrep and fd. Pass `--no-ignore` to search them.

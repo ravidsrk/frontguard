@@ -240,7 +240,7 @@ describe('fingerprint comparison', () => {
     const warning = formatFingerprintWarning(
       fingerprintDiffs(baseline, current).map((diff) => `${diff.field}: baseline vs current`),
     );
-    expect(warning).toContain('not a pixel failure');
+    expect(warning).toContain('came from a different setup');
     expect(warning).toContain('browser.version');
     expect(warning).toContain('pixelmatch.version');
 
@@ -472,19 +472,24 @@ describe('pipeline fingerprint policy', () => {
       diffPercentage: 4,
     }));
 
-    const result = await runPipeline(makeConfig({ fingerprint: 'strict' }), reporter());
+    const rp = reporter();
+    const result = await runPipeline(makeConfig({ fingerprint: 'strict' }), rp);
     const rendered = pipelineMocks.renderPages.mock.calls[0]?.[0] as Route[];
 
     expect(rendered.map((route) => route.path)).toEqual(['/', '/about']);
+    // Why every route ran, on the line that says so.
+    expect(rp.onStageComplete).toHaveBeenCalledWith(
+      'filter',
+      expect.stringMatching(/^Checking every route: the baselines came from a different setup \(browser\.version "0\.0\.0-baseline" → .+\)$/),
+    );
     const warnings = warnText().join('\n');
-    expect(warnings).toContain('rendering all routes');
     expect(warnings).toContain('browser.version');
     expect(warnings).toContain('0.0.0-baseline');
     expect(warnings).toContain(current.browser.version);
     expect(warnings).toContain('pixelmatch.version');
     expect(warnings).toContain('7.0.0-baseline');
     expect(warnings).toContain(current.pixelmatch.version);
-    expect(warnings).toContain('not a pixel failure');
+    expect(warnings).toContain('came from a different setup');
     expect(result.fingerprintCheck?.fields).toEqual(
       expect.arrayContaining(['browser.version', 'pixelmatch.version']),
     );
@@ -503,7 +508,7 @@ describe('pipeline fingerprint policy', () => {
     const rendered = pipelineMocks.renderPages.mock.calls[0]?.[0] as Route[];
 
     expect(rendered.map((route) => route.path)).toEqual(['/about']);
-    expect(warnText().join('\n')).not.toContain('renderer fingerprint');
+    expect(warnText().join('\n')).not.toContain('different setup');
   });
 
   it('warns once for a schema 1 baseline and does not fail strict mode or bypass filtering', async () => {
@@ -532,7 +537,7 @@ describe('pipeline fingerprint policy', () => {
     const scopedRoutes = pipelineMocks.renderPages.mock.calls[0]?.[0] as Route[];
     expect(scopedRoutes.map((route) => route.path)).toEqual(['/about']);
     expect(scoped.fingerprintCheck?.strictFailure).toBe(false);
-    expect(warnText().join('\n')).not.toContain('renderer fingerprint');
+    expect(warnText().join('\n')).not.toContain('different setup');
 
     vi.clearAllMocks();
     pipelineMocks.init.mockResolvedValue(undefined);
@@ -552,8 +557,8 @@ describe('pipeline fingerprint policy', () => {
     await runPipeline(makeConfig({ smartRender: false }), reporter());
     const info = vi.mocked(logger.info).mock.calls.map((call) => String(call[0])).join('\n');
     expect(info).toContain('disabled');
-    expect(info).not.toContain('renderer fingerprint');
-    expect(warnText().join('\n')).not.toContain('renderer fingerprint');
+    expect(info).not.toContain('different setup');
+    expect(warnText().join('\n')).not.toContain('different setup');
   });
 
   function withColorScheme(scheme: 'light' | 'dark' | undefined): BaselineManifest {

@@ -1,8 +1,8 @@
 /** Shared batching and temp-image helpers for the pipeline stages. */
 
-import type {
-  DiffResult,
-} from './types.js';
+import type { DiffResult, Reporter, ScreenshotResult } from './types.js';
+import type { CaptureProgress } from '../render/playwright.js';
+import { plural } from '../utils/text.js';
 import {
   writeFileSync,
   readFileSync,
@@ -17,6 +17,25 @@ export const COMPARE_BATCH_SIZE = 5;
 
 /** Number of screenshots to render in each memory-management chunk. */
 export const RENDER_CHUNK_SIZE = 10;
+
+/** Shows each capture on the reporter's progress line. */
+export function reportCaptures(rp: Reporter): CaptureProgress {
+  return (done, total, task) =>
+    rp.onStageProgress('render', done, total, `${task.route.path} @ ${task.viewport}px`);
+}
+
+/** Failed captures are results too, but they have no image. */
+export function captureSummary(shots: ScreenshotResult[], durationMs: number): string {
+  const captured = shots.filter((shot) => shot.buffer.length > 0).length;
+  const time = `in ${seconds(durationMs)}`;
+  if (captured === shots.length) return `Captured ${plural(captured, 'screenshot')} ${time}`;
+  return `Failed to capture ${shots.length - captured} of ${plural(shots.length, 'screenshot')} ${time}`;
+}
+
+/** `seconds(1239)` is "1.2s". */
+export function seconds(durationMs: number): string {
+  return `${(durationMs / 1000).toFixed(1)}s`;
+}
 
 /**
  * Dispose large image buffers on a DiffResult that is not flagged as changed.
