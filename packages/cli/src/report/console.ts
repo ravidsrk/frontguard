@@ -189,6 +189,11 @@ export class ConsoleReporter implements Reporter {
     console.log(chalk.bold('  JUDGE VERDICTS'));
     console.log('');
     for (const j of judgements) {
+      const shot = `${chalk.bold(sanitizeConsoleText(j.route.path))} @ ${j.viewport}px [${sanitizeConsoleText(j.browser)}${j.mode ? ` ${sanitizeConsoleText(j.mode)}` : ''}]`;
+      if (j.skipped) {
+        console.log(`    ${chalk.yellow('- SKIPPED')}  ${shot}  ${chalk.dim('(ai.maxCalls reached)')}`);
+        continue;
+      }
       const statusLabel = j.error
         ? chalk.red('✘ ERROR')
         : j.pass
@@ -196,7 +201,7 @@ export class ConsoleReporter implements Reporter {
           : chalk.red('✘ FAIL');
       const score = `${Math.round(j.confidence * 100)}%`;
       console.log(
-        `    ${statusLabel}  ${chalk.bold(sanitizeConsoleText(j.route.path))} @ ${j.viewport}px [${sanitizeConsoleText(j.browser)}${j.mode ? ` ${sanitizeConsoleText(j.mode)}` : ''}]  ${chalk.dim(`(confidence: ${score})`)}`,
+        `    ${statusLabel}  ${shot}  ${chalk.dim(`(confidence: ${score})`)}`,
       );
       if (j.cropped) {
         console.log(chalk.dim(`      Saw only the top ${j.cropped.shownHeight}px of ${j.cropped.pageHeight}px`));

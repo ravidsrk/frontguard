@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { redact, containsSecret } from '../../src/utils/redact.js';
+import { redact, redactDeep, containsSecret } from '../../src/utils/redact.js';
 
 describe('redact', () => {
   it('redacts OpenAI API keys', () => {
@@ -102,5 +102,15 @@ describe('containsSecret', () => {
   it('returns false for empty/non-string input', () => {
     expect(containsSecret('')).toBe(false);
     expect(containsSecret(null as unknown as string)).toBe(false);
+  });
+});
+
+describe('redactDeep', () => {
+  it('keeps a value that appears twice, and stops at one that contains itself', () => {
+    const route = { path: '/', key: 'sk-proj-Ab12Cd34Ef56Gh78Ij90Kl12Mn34' };
+    const loop: Record<string, unknown> = { route };
+    loop.self = loop;
+    const clean = { path: '/', key: '[REDACTED]' };
+    expect(redactDeep([route, route, loop])).toEqual([clean, clean, { route: clean, self: '[Circular]' }]);
   });
 });

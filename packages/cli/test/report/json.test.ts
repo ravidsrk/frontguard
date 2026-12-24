@@ -319,6 +319,16 @@ describe('JSONReporter', () => {
     expect(() => reporter.onStageComplete('compare', 'test')).not.toThrow();
   });
 
+  it('names the page in each judgement, also when several are about the same page', () => {
+    const route = { path: '/shop' };
+    const judgement = { route, browser: 'chromium' as const, pass: true, confidence: 1, issues: [], withDesignReference: false };
+    const result = makeRunResult([], { judgements: [{ ...judgement, viewport: 375 }, { ...judgement, viewport: 1280 }] });
+    const lines: string[] = [];
+    new JSONReporter((text) => lines.push(text)).onComplete(result);
+    const { judgements } = JSON.parse(lines.join('')) as { judgements: unknown[] };
+    expect(judgements).toMatchObject([{ route, viewport: 375 }, { route, viewport: 1280 }]);
+  });
+
   it('includes judgements in JSON output when present', () => {
     const reporter = new JSONReporter();
     const result = makeRunResult([], {

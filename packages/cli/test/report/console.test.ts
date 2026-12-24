@@ -520,6 +520,20 @@ describe('ConsoleReporter', () => {
     expect(output).not.toContain('chromium');
   });
 
+  it('does not give a verdict on a page that no model looked at', () => {
+    const reporter = new ConsoleReporter();
+    reporter.onComplete(makeRunResult([], {
+      judgements: [{
+        route: { path: '/tall' }, viewport: 375, browser: 'chromium', pass: false, confidence: 0,
+        issues: [], withDesignReference: false, skipped: 'budget',
+      }],
+    }));
+    const line = collectOutput(logSpy).split('\n').find((text) => text.includes('/tall'));
+    expect(line).toContain('SKIPPED');
+    expect(line).toContain('ai.maxCalls');
+    expect(line).not.toMatch(/FAIL|confidence/);
+  });
+
   it('renders judgements summary when result.judgements is non-empty and diffs is empty', () => {
     const reporter = new ConsoleReporter();
     const result = makeRunResult([], {

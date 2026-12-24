@@ -96,12 +96,10 @@ export function redactDeep<T>(value: T, seen = new WeakSet<object>()): T {
   if (!value || typeof value !== 'object') return value;
   if (seen.has(value as object)) return '[Circular]' as unknown as T;
   seen.add(value as object);
-  if (Array.isArray(value)) {
-    return value.map((item) => redactDeep(item, seen)) as unknown as T;
-  }
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    out[k] = redactDeep(v, seen);
-  }
-  return out as T;
+  const clean = Array.isArray(value)
+    ? value.map((item) => redactDeep(item, seen))
+    : Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactDeep(v, seen)]));
+  // Only what is around a value can be circular. The next one may use the same object.
+  seen.delete(value as object);
+  return clean as T;
 }
