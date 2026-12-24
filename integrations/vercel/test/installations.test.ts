@@ -139,9 +139,13 @@ describe('deliveries that Vercel repeats', () => {
   it('asks for a repeat only when it can help', async () => {
     answer = () => Response.json({ error: 'Monthly run limit reached' }, { status: 402 });
     expect(await deployed(pinned)).toMatchObject({ status: 200, body: { triggered: false, error: expect.stringContaining('402 Monthly run limit') } });
+    answer = () => Response.json({ error: 'Limit reached. To use the Pro plan of Acme, add ?teamId=t1.', reason: 'Limit reached.', teams: [{ id: 't1', name: 'Acme', plan: 'pro' }] }, { status: 402 });
+    expect((await deployed(pinned)).body.error).toBe(
+      'Cloud API run request failed: 402 Limit reached. Set teamId next to the API key of this installation to the Frontguard team that pays: t1.',
+    );
     answer = () => new Response('', { status: 503 });
     expect((await deployed(pinned)).status).toBe(502);
-    expect(logged).toHaveBeenCalledTimes(2);
+    expect(logged).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -217,6 +221,26 @@ describe('removing an installation', () => {
     await remove('icfg_old');
     expect(await tested(custom)).toBe(true);
   });
+});
+
+it('finishes a removal that KV interrupted when Vercel sends it again', async () => {
+  const store: Record<string, string> = { 'integration:icfg_1': '{"teamId":"team_a"}', 'team:team_a': '{"configurationId":"icfg_1"}' };
+  let down = true;
+  const KV = {
+    get: async (key: string) => store[key] ?? null,
+    put: async (key: string, value: string) => void (store[key] = value),
+    delete: async (key: string) => {
+      if (down && key.startsWith('team:')) throw new Error('KV down');
+      delete store[key];
+    },
+  };
+  const removed = { id: 'evt_9', type: 'integration-configuration.removed' };
+  const event = { configuration: { id: 'icfg_1' }, team: undefined };
+  // The answer is a plain 500.
+  await expect(deployed({ KV }, event, Date.now(), removed)).rejects.toThrow(/Internal S/);
+  down = false;
+  expect((await deployed({ KV }, event, Date.now(), removed)).status).toBe(200);
+  expect(Object.keys(store)).toEqual(['delivery:evt_9']);
 });
 
 it('is deployed as a Worker that serves the URLs of the manifest', () => {

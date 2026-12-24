@@ -300,10 +300,13 @@ export function createSlackApp() {
         if (await isDuplicateEvent(env, decision.eventId)) {
           return c.json({ ok: true, deduplicated: true });
         }
-        await markEventProcessed(env, decision.eventId);
       } else if (isRetry) {
         return c.json({ ok: true, deduplicated: true });
       }
+      // Only once nothing can fail any more: otherwise Slack's retry would be taken for a duplicate.
+      const processed = async () => {
+        if (decision.eventId) await markEventProcessed(env, decision.eventId);
+      };
 
       // Clean up stored workspace credentials on uninstall / token revocation.
       if (
@@ -313,6 +316,7 @@ export function createSlackApp() {
         if (env.SLACK_TEAMS && decision.teamId) {
           await deleteTeamInstall(env.SLACK_TEAMS, decision.teamId);
         }
+        await processed();
         return c.json({ ok: true, revoked: true });
       }
 
@@ -321,6 +325,7 @@ export function createSlackApp() {
       }
 
       const botToken = await resolveBotToken(env, decision.teamId);
+      await processed();
       if (botToken && decision.channel && decision.eventType === 'app_mention') {
         let ctx: ExecutionContextLike | undefined;
         try {

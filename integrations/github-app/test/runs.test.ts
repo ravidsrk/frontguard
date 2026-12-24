@@ -153,11 +153,14 @@ describe('a check always ends', () => {
     answerRun = () => json({ error: 'Monthly run limit reached' }, 402);
     expect((await send('pull_request', pullRequest, withTemplate)).status).toBe(502);
     expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'neutral', output: { summary: 'Monthly run limit reached' } });
+    answerRun = () => json({ error: 'Limit reached. To use the Pro plan of Acme, add ?teamId=t1.', reason: 'Limit reached.', teams: [{ id: 't1', name: 'Acme', plan: 'pro' }] }, 402);
+    await send('pull_request', pullRequest, withTemplate);
+    expect(checks[1]!.output!.summary).toBe('Limit reached. Ask whoever set up Frontguard here to set the Frontguard team that pays.');
     answerRun = () => {
       throw new Error('timed out');
     };
     await send('pull_request', pullRequest, withTemplate);
-    expect(checks[1]).toMatchObject({ status: 'completed', conclusion: 'neutral', output: { summary: 'timed out' } });
+    expect(checks[2]).toMatchObject({ status: 'completed', conclusion: 'neutral', output: { summary: 'timed out' } });
   });
 
   it('is queued while the preview is awaited, and in progress once the run starts', async () => {
@@ -180,6 +183,22 @@ describe('a check always ends', () => {
     // It is over: a late deployment is kept for a re-run, and starts nothing by itself.
     await send('deployment_status', deployed, bindings);
     expect(runs).toHaveLength(0);
+  });
+
+  it.each(['get', 'delete'] as const)('starts later when KV failed on %s as the preview came', async (method) => {
+    const kv = memoryKv();
+    const bindings = { ...env, KV: { ...kv } };
+    await send('pull_request', pullRequest, bindings);
+    clearPreviewUrlCache();
+    bindings.KV[method] = async (key: string) => {
+      if (key.startsWith('pending:')) throw new Error('KV down');
+      return kv[method]!(key) as never;
+    };
+    expect((await send('deployment_status', deployed, bindings).catch(() => ({ status: 500 }))).status).toBe(500);
+    expect(runs).toHaveLength(0);
+    bindings.KV[method] = kv[method] as never;
+    await sweepPending(bindings, Date.now() + 60_000);
+    expect(runs).toHaveLength(1);
   });
 
   it('the schedule starts a run whose two webhooks missed each other', async () => {

@@ -474,7 +474,6 @@ export function createVercelApp() {
               /* ignore */
             }
           }
-          await deleteKvKey(c.env.KV, `integration:${configId}`);
         }
         if (teamId) await deleteOwnerRecord(c.env.KV, `team:${teamId}`, configId);
         if (userId) await deleteOwnerRecord(c.env.KV, `user:${userId}`, configId);
@@ -489,6 +488,8 @@ export function createVercelApp() {
         for (const pid of projectIds) {
           if (pid) await deleteKvKey(c.env.KV, projectAuthorizationKey(pid));
         }
+        // Last, because it says whose records these are, should Vercel have to send the event again.
+        if (configId) await deleteKvKey(c.env.KV, `integration:${configId}`);
         if (deliveryId) {
           await c.env.KV.put(`delivery:${deliveryId}`, '1', {
             expirationTtl: DELIVERY_ID_TTL_SECONDS,

@@ -547,6 +547,51 @@ describe('/slack/oauth/callback — install persistence', () => {
     }
   });
 
+  it.each(['delete', 'get', 'put'] as const)('takes an event again when KV failed on %s', async (method) => {
+    const kv = memoryKV();
+    await kv.put('team:T1', JSON.stringify({ teamId: 'T1', accessToken: 'xoxb', installedAt: '2026-06-15T00:00:00.000Z' }));
+    const works = kv[method];
+    kv[method] = async () => { throw new Error('KV down'); };
+    const body = JSON.stringify({ type: 'event_callback', event_id: `Ev_${method}`, team_id: 'T1', event: { type: 'app_uninstalled' } });
+    const send = async (headers = {}) => {
+      const ts = String(Math.floor(Date.now() / 1000));
+      return app.request(
+        '/slack/events',
+        { method: 'POST', headers: { ...signedHeaders(body, ts, await signSlack(body, ts, SECRET)), ...headers }, body },
+        { SLACK_SIGNING_SECRET: SECRET, SLACK_TEAMS: kv },
+      );
+    };
+    expect((await send()).status).toBe(500);
+    kv[method] = works as never;
+    expect((await send({ 'x-slack-retry-num': '1' })).status).toBe(200);
+    expect(kv.store.has('team:T1')).toBe(false);
+  });
+
+  it('answers a mention again when KV failed before it was answered', async () => {
+    const kv = memoryKV();
+    await kv.put('team:T1', JSON.stringify({ teamId: 'T1', accessToken: 'xoxb', installedAt: '2026-06-15T00:00:00.000Z' }));
+    const get = kv.get;
+    const posted: string[] = [];
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => (posted.push(url), Response.json({ ok: true }))) as typeof fetch;
+    try {
+      const body = JSON.stringify({ type: 'event_callback', event_id: 'Ev_mention', team_id: 'T1', event: { type: 'app_mention', channel: 'C1', text: 'hi' } });
+      const send = async () => {
+        const ts = String(Math.floor(Date.now() / 1000));
+        const headers = signedHeaders(body, ts, await signSlack(body, ts, SECRET));
+        return app.request('/slack/events', { method: 'POST', headers, body }, { SLACK_SIGNING_SECRET: SECRET, SLACK_TEAMS: kv });
+      };
+      kv.get = async (key) => { if (key.startsWith('team:')) throw new Error('KV down'); return get(key); };
+      expect((await send()).status).toBe(500);
+      kv.get = get;
+      await send();
+      await send();
+      expect(posted).toHaveLength(1);
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+
   it('rejects slash commands from uninstalled teams when SLACK_TEAMS KV is bound', async () => {
     const kv = memoryKV();
     const body = new URLSearchParams({

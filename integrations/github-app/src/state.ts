@@ -171,12 +171,18 @@ export async function takePending(
   if (takenCache.get(key)) return null;
   takenCache.set(key, true);
   let pending = pendingCache.get(key);
-  pendingCache.delete(key);
-  if (env.KV) {
-    const kvKey = kvPendingKey(owner, repo, sha);
-    pending ??= parseJson<PendingRun>(await env.KV.get(kvKey));
-    if (pending) await deleteKvKey(env.KV, kvKey);
+  try {
+    if (env.KV) {
+      const kvKey = kvPendingKey(owner, repo, sha);
+      pending ??= parseJson<PendingRun>(await env.KV.get(kvKey));
+      if (pending) await deleteKvKey(env.KV, kvKey);
+    }
+  } catch (err) {
+    // Nobody has it yet, so the next webhook or the schedule may take it.
+    takenCache.delete(key);
+    throw err;
   }
+  pendingCache.delete(key);
   if (!pending) takenCache.delete(key);
   return pending;
 }
