@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[15:16] Phase 7 of 7: Fix until done
+Done: every finding so far is fixed. The smart filter checks a page when it cannot see everything the page loads. New limit, now in the docs: frames from another website are blank below the first screen.
+Now: the sixth audit, with four new reviewers.
+Next: fix what they find. I stop after two clean audits in a row.
+Issues: 439 fixed / 0 open / 3 blocked / 1 on the roadmap / 443 total
+Checks: build, types, lint, tests (4,104), command line e2e (7 pass, 2 need Docker), browser: pass. Lighthouse 97 to 100. No known vulnerabilities
+Decisions or problems: two commits had a wrong author address. I rewrote 47 commits that were never pushed, with the same content. Hashes of these commits in earlier messages no longer match.
+Commit: bdd4b01 Point the progress log at the corrected commits
+
 [14:52] Phase 7 of 7: Fix until done
 Done: all fixes for the hosted service from the fifth and sixth audit. New: a page to list, create and revoke API keys. Which picture a monitor compares with is now recorded, and checked with random histories.
 Now: the last 3 findings in the command line are committed; I wait for the agent's report.
