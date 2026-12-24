@@ -8,6 +8,13 @@ This store is not:
 - `imageUpload` thumbnails attached to a pull-request comment.
 - Cloud monitor-run pruning (`pruneForUser` / `pruneMonitorRuns`), which deletes monitor-run rows for an account. That store is not this branch.
 
+## Take back the last save
+
+`frontguard update-baselines --undo --confirm-baselines` puts the baselines back to how they were before the last save. It
+adds a commit and removes none, so nothing is lost. Run it again to go one save further back.
+
+## Prune
+
 `frontguard prune-baselines` prints a plan and writes nothing unless `--apply` is passed.
 
 - Stale shots are tip entries whose route, viewport, and browser are not in the configured routes, effective viewports, and browsers. Two entries for one path union their viewport widths. The command does not consult the git diff.
@@ -18,5 +25,3 @@ This store is not:
 - History commits whose `sourceCommitSha` is an ancestor of the merge base stay reachable. Unknown ancestry stays reachable, including a shallow clone that can see the source object but not the path to the merge base. The tip stays reachable. Other commits can become unreachable. The command does not run `git gc`.
 - `approvals.json` records, when present, are `{ baselineSha256, candidateSha256 }` objects. A rewrite that would make either hash unreachable fails the dry run and writes nothing. A commit that still holds those bytes is kept. One kept copy of a repeated approval record is enough.
 - Shots that remain on the tip keep their PNG bytes. The command does not change the pixelmatch gate.
-
-A search of X from 2025-01-01 through 2026-10-21 for baseline-branch PNG growth and Git LFS returned no posts. The command exists because this orphan branch has no retention cap, not because of a practitioner thread about binary bloat.

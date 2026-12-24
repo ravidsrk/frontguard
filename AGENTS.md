@@ -39,6 +39,13 @@ typecheck 18 s, lint 6 s, tests 67 s.
 - [DECISIONS.md](DECISIONS.md) and [docs/decisions/](docs/decisions/): decision logs and design records.
 - [docs/README.md](docs/README.md): index of every maintained doc.
 
+## MCP servers
+
+`.mcp.json` offers two, with pinned versions. Your client asks before it starts them.
+
+- `playwright`: a real browser, to look at the website, the report or the dashboard.
+- `frontguard`: our own server, reading `frontguard-report/report.json`. Run `npm run build` first.
+
 ## Synced files
 
 - `VERSION` is the release version. After changing it, run `npm run sync-version`.

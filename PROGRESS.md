@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[09:59] Phase 6 of 7: Redesign
+Done: cloud code merged (57 fixes); cloud dashboard, hosted report and demo app redesigned; undo for baselines; a short new roadmap; docs updated.
+Now: full gate on the merged branch.
+Next: fresh reviewers audit everything (phase 7), until two audits in a row find nothing.
+Issues: 189 fixed / 0 open / 3 blocked / 192 total
+Checks: build pass, types pass, lint pass, tests rerunning after the last commit, browser pass (dashboard 52 page views; site last run before this)
+Decisions or problems: approvals per pull request (F-05) moved to the roadmap, not built: a partial version would pick wrong baselines.
+Commit: 6d9f306 Write a short roadmap and bring the docs up to date with the code
+
 ## 2026-12-24 09:38
 
 Phase 6 of 7: Redesign

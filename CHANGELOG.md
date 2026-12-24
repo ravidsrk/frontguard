@@ -20,8 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Cloud API: a redesigned dashboard with light and dark themes that works on a phone, asks before it deletes, and can approve a first run as a whole. The hosted report looks like it. Runs go through a queue when one is bound.
+- `.mcp.json` for contributors: a real browser and Frontguard's own MCP server, with pinned versions.
 - `frontguard update-baselines --undo --confirm-baselines` takes back the last save of baselines. It adds a commit, so nothing is lost and a normal push is enough. Run it again to go one save further back.
 - In the GitHub Action, the jobs of a matrix get their number as `comment-key` when you set none, so each has its own comment and report. They used to fail on the name of the artifact.
+
+- The demo app is a small invented bike shop instead of a template.
 
 ### Fixed
 

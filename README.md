@@ -337,6 +337,7 @@ Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, 
 | `frontguard doctor`                  | Diagnose environment readiness (Node, Playwright, browsers, config, git)                |
 | `frontguard guide [topic] [--json]`  | Print offline reference guides (`setup`, `diffing`, `mcp`, `playwright`, `ci`)          |
 | `frontguard update-baselines --confirm-baselines` | Accept current screenshots as new baselines. Exits 2 and writes nothing without the flag. |
+| `frontguard update-baselines --undo --confirm-baselines` | Take back the last save. It adds a commit; run it again to go one save further back. |
 | `frontguard review --confirm-baselines` | Accept failing, new, and missing shots one at a time. `--from` copies a CI report byte for byte and exits 2 when this machine has another system or browser than CI. |
 | `frontguard prune-baselines`         | List baselines your config no longer uses; add `--apply` to remove them                 |
 | `frontguard ignores`                 | Audit configured ignore rules and flag stale entries past `--older-than <days>`          |

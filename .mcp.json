@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@0.0.88", "--headless", "--isolated"]
+    },
+    "frontguard": {
+      "command": "node",
+      "args": ["packages/mcp/dist/index.js"],
+      "env": { "FRONTGUARD_LOCAL_REPORT": "frontguard-report/report.json" }
+    }
+  }
+}
