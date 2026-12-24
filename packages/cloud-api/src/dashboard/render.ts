@@ -6,10 +6,11 @@
 
 import { NO_COMPARISON_ERROR } from '../processor.js';
 import type { Monitor, MonitorRun, MonitorAlertState } from '../db/monitors.js';
-import type { ScreenshotRecord, ScreenshotDecision } from '../db/store.js';
+import type { ApiKeyRecord, ScreenshotRecord, ScreenshotDecision } from '../db/store.js';
 import type { IgnoreMask } from '../db/masks.js';
 import type { RunAttachment } from '../db/attachments.js';
 import { attachmentLabel } from '../db/attachments.js';
+import { keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
 import { countResults, isResultError } from '../outcome.js';
 import type { Run } from '../types.js';
@@ -79,14 +80,14 @@ export function renderMessage(
 
 /** Asks before something is deleted for good. */
 export function renderConfirmDelete(
-  what: { title: string; consequence: string; action: string; cancelHref: string },
+  what: { title: string; consequence: string; action: string; cancelHref: string; button?: string },
   security?: RenderSecurityOptions,
 ): string {
   return page(what.title, `<main class="wrap ask" id="main-content">
   <h1>${escapeHtml(what.title)}</h1>
   <p>${escapeHtml(what.consequence)}</p>
   <div class="actions">
-    <form class="inline" method="post" action="${escapeHtml(what.action)}">${csrfInput(security?.csrfToken)}<button type="submit" class="danger solid">Delete</button></form>
+    <form class="inline" method="post" action="${escapeHtml(what.action)}">${csrfInput(security?.csrfToken)}<button type="submit" class="danger solid">${what.button ?? 'Delete'}</button></form>
     <a class="btn" href="${escapeHtml(what.cancelHref)}">Cancel</a>
   </div>
 </main>`);
@@ -146,7 +147,7 @@ function encodePathSegment(segment: string): string {
 }
 /** What the bar on top shows to a person who is signed in. */
 interface Bar {
-  current?: 'monitors' | 'regions';
+  current?: 'monitors' | 'regions' | 'keys';
   spend?: SpendCap;
   csrfToken?: string;
 }
@@ -156,7 +157,7 @@ function page(title: string, main: string, bar?: Bar): string {
   const link = (id: Bar['current'], href: string, label: string) =>
     `<a href="${href}"${bar?.current === id ? ' aria-current="page"' : ''}>${label}</a>`;
   const signedIn = bar
-    ? `<nav aria-label="Dashboard">${link('monitors', '/dashboard', 'Monitors')}${link('regions', '/dashboard/settings/masks', 'Ignored regions')}</nav>
+    ? `<nav aria-label="Dashboard">${link('monitors', '/dashboard', 'Monitors')}${link('regions', '/dashboard/settings/masks', 'Ignored regions')}${link('keys', '/dashboard/settings/keys', 'API keys')}</nav>
   ${
     bar.csrfToken
       ? `<div class="bar-end">${renderSpendChip(bar.spend)}<form class="inline" method="post" action="/auth/logout">${csrfInput(bar.csrfToken)}<button type="submit">Sign out</button></form></div>`
@@ -1215,6 +1216,66 @@ export function renderMasksSettings(
   <div class="head"><div><h1 id="title" tabindex="-1">Ignored regions</h1><p>Comparisons skip these parts of a page, such as a clock or an ad. To add one, open a change and choose “Ignore a region”.</p></div></div>
   ${rows.length ? `<ul class="lines">${rows.join('\n')}</ul>` : '<p class="empty">No ignored regions yet.</p>'}
 </main>`, { current: 'regions', csrfToken: security?.csrfToken });
+}
+
+/**
+ * The API keys of a person. `created` is a key that was made just now, and the only time it can be read.
+ */
+export function renderApiKeys(
+  keys: ApiKeyRecord[],
+  now = new Date(),
+  security?: RenderSecurityOptions,
+  { created, problem }: { created?: { name: string; apiKey: string }; problem?: FormProblem } = {},
+): string {
+  const rows = keys.map((k) => {
+    const used = k.lastUsedAt ? `last used ${relativeTime(k.lastUsedAt, now)}` : 'never used';
+    const made = relativeTime(k.createdAt, now);
+    return `<li>
+        <span class="what"><strong>${escapeHtml(k.name)}</strong><br/><span class="mute nums">Created ${made}, ${used}</span></span>
+        <a class="btn" href="/dashboard/settings/keys/${keyId(k.keyHash)}/delete" aria-label="Revoke ${escapeHtml(k.name)}, created ${made}">Revoke</a>
+      </li>`;
+  });
+  const list = rows.length ? `<ul class="lines">${rows.join('\n')}</ul>` : '<p class="empty">You have no API keys.</p>';
+  const name = described(problem, 'name', 'key-name', 'Say where you use it, so that you know later which one to revoke.');
+  const add =
+    keys.length >= MAX_KEYS_PER_USER
+      ? `<p class="notice section">You have ${keys.length} keys, which is as many as an account can have. Revoke one to create another.</p>`
+      : `<details class="add section"${keys.length === 0 || problem ? ' open' : ''}><summary>Create a key</summary>
+    <form class="sheet" method="post" action="/dashboard/settings/keys">
+      ${csrfInput(security?.csrfToken)}
+      <div class="fields"><div><label for="key-name">Name</label><input id="key-name" name="name" required maxlength="100" autocomplete="off" value="${escapeHtml(problem?.values?.name ?? '')}" placeholder="CI"${name.attributes}/>${name.notes}</div></div>
+      <div class="actions"><button type="submit" class="primary">Create key</button></div>
+    </form></details>`;
+  const fresh = created
+    ? `<section class="sheet new-key" aria-labelledby="new-key-title">
+    <h2 id="new-key-title" tabindex="-1" autofocus>Copy your new key now</h2>
+    <p>This is the key for ${escapeHtml(created.name)}. It is not shown again, so keep it like a password.</p>
+    <p><code id="new-key">${escapeHtml(created.apiKey)}</code></p>
+    <div class="actions"><button type="button" class="primary" id="copy-key">Copy</button><a class="btn" href="/dashboard/settings/keys">I have saved it</a><span id="copy-status" role="status"></span></div>
+  </section>
+  ${scriptOpen(security?.cspNonce)}
+  // Loading this page again must not send the form again, which would create another key.
+  history.replaceState(null, '', location.pathname);
+  document.getElementById('copy-key').addEventListener('click', async function () {
+    var key = document.getElementById('new-key');
+    var status = document.getElementById('copy-status');
+    try {
+      await navigator.clipboard.writeText(key.textContent);
+      status.textContent = 'Copied';
+    } catch (err) {
+      getSelection().selectAllChildren(key);
+      status.textContent = 'Your browser did not allow it. The key is selected, so copy it yourself.';
+    }
+  });
+  </script>`
+    : '';
+  return page(problemTitle(problem, 'API keys'), `<main class="wrap" id="main-content">
+  ${renderProblem(problem)}
+  <div class="head"><div><h1 id="title" tabindex="-1">API keys</h1><p>The command line, CI and the apps for GitHub, Slack, Vercel and Netlify use a key to act for you. If a key may have leaked, revoke it.</p></div></div>
+  ${fresh}
+  ${list}
+  ${created ? '' : add}
+</main>`, { current: 'keys', csrfToken: security?.csrfToken });
 }
 
 /** The files that a run kept. */

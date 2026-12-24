@@ -10,6 +10,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { PNG } from 'pngjs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createSessionCookie, sessionSecret, SESSION_COOKIE } from '../src/auth/session.js';
+import { MAX_KEYS_PER_USER } from '../src/auth/keys.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import type { Monitor, MonitorRun } from '../src/db/monitors.js';
 import type { ScreenshotRecord } from '../src/db/store.js';
@@ -101,6 +102,14 @@ beforeAll(async () => {
   const many = ['/', '/pricing', '/checkout', '/blog', '/about', '/contact'];
   await store.createRun(run('many', { results: many.map((route) => result(route, 'regression', 4.21)), createdAt: ago(9000), completedAt: ago(9000) }), 'ann');
   for (const route of many) for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot('many', route, type));
+  await store.createUser({ id: 'full', plan: 'free', githubLogin: 'full', createdAt: ago(9000) });
+  for (const [userId, keys] of [['ann', 3], ['full', MAX_KEYS_PER_USER]] as const) {
+    for (let i = 0; i < keys; i++) {
+      const name = ['CI', 'Default (created via GitHub login)', 'a-name-somebody-wrote-without-any-space-to-break-the-line-at-on-a-phone'][i] ?? `Key ${i + 1}`;
+      const keyHash = `${i}`.repeat(12) + userId;
+      await store.createApiKey({ keyHash, userId, name, createdAt: ago(9000 - i), lastUsedAt: i % 2 ? undefined : ago(5 + i) });
+    }
+  }
   await store.createMask({ id: 'mask', userId: 'ann', route: '/checkout', viewport: 1440, x: 900, y: 40, width: 300, height: 120, label: 'live clock', createdAt: ago(600) });
   await store.addAttachment({ id: 'trace', runId: 'r1', name: 'trace.zip', kind: 'trace', r2Key: 'x', sizeBytes: 204800, createdAt: ago(28) });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
@@ -149,6 +158,10 @@ const PAGES: [name: string, path: string, user?: string | null][] = [
   ['change', '/dashboard/runs/r1/diffs/r1-checkout-diff'],
   ['regions', '/dashboard/settings/masks'],
   ['attachments', '/dashboard/runs/r1/attachments'],
+  ['no-keys', '/dashboard/settings/keys', 'new'],
+  ['keys', '/dashboard/settings/keys'],
+  ['all-keys', '/dashboard/settings/keys', 'full'],
+  ['revoke-key', '/dashboard/settings/keys/000000000000/delete'],
 ];
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -177,6 +190,48 @@ describe.each(PAGES)('%s', (name, path, user) => {
     } finally {
       await page.context().close();
     }
+  });
+});
+
+describe.each([['with', true], ['without', false]] as const)('a person %s scripts', (_how, script) => {
+  it.each([[320, 'light'], [1920, 'dark']] as const)('creates an API key, keeps it and revokes it at %ipx, %s', async (width, scheme) => {
+    const user = `keys-${script}-${width}`;
+    await getMemoryStore().createUser({ id: user, plan: 'free', createdAt: ago(1) });
+    const { page, problems } = await open('/dashboard/settings/keys', { user, width, scheme, script });
+    await page.getByLabel('Name').fill('CI');
+    await page.getByRole('button', { name: 'Create key' }).click();
+    const key = await page.locator('#new-key').textContent();
+    expect(key).toMatch(/^fg_[0-9a-f]{48}$/);
+    if (shots) await page.screenshot({ path: join(shots, `new-key-${width}-${scheme}-${script}.png`), fullPage: true });
+    const copy = page.getByRole('button', { name: 'Copy' });
+    expect(await copy.isVisible()).toBe(script);
+    if (script) {
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe('new-key-title');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      const { violations } = await page.evaluate(async (source) => {
+        new Function(source)();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return (globalThis as any).axe.run();
+      }, axe).catch((error: Error) => { throw error; });
+      expect(violations).toEqual([]);
+      await copy.click();
+      await expect.poll(() => page.locator('#copy-status').textContent()).toMatch(/Copied|copy it yourself/);
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await copy.click();
+      await expect.poll(() => page.locator('#copy-status').textContent()).toBe('Copied');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(key);
+      await page.reload();
+      expect(await page.locator('#new-key').count()).toBe(0);
+      expect(await getMemoryStore().listApiKeys(user)).toHaveLength(1);
+    } else {
+      await page.getByRole('link', { name: 'I have saved it' }).click();
+    }
+    await page.getByRole('link', { name: 'Revoke CI' }).click();
+    await page.getByRole('button', { name: 'Revoke' }).click();
+    await page.getByText('You have no API keys').waitFor();
+    expect(await getMemoryStore().listApiKeys(user)).toEqual([]);
+    expect(problems).toEqual([]);
+    await page.context().close();
   });
 });
 

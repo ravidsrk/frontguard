@@ -8,6 +8,8 @@
  * @module auth/keys
  */
 
+import type { Store } from '../db/store.js';
+
 /** Prefix for all Frontguard API keys. */
 export const KEY_PREFIX = 'fg_';
 
@@ -34,6 +36,18 @@ export async function hashKey(key: string): Promise<string> {
   const data = new TextEncoder().encode(key);
   const digest = await crypto.subtle.digest('SHA-256', data);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** How a key is named in a list and in the address that revokes it. */
+export const keyId = (keyHash: string): string => keyHash.slice(0, 12);
+
+/** Saves a new key and returns it, the only time it can be read. Undefined when the user has as many as allowed. */
+export async function issueApiKey(store: Store, userId: string, name: string): Promise<{ id: string; apiKey: string } | undefined> {
+  if ((await store.listApiKeys(userId)).length >= MAX_KEYS_PER_USER) return undefined;
+  const apiKey = generateApiKey();
+  const keyHash = await hashKey(apiKey);
+  await store.createApiKey({ keyHash, userId, name, createdAt: new Date().toISOString() });
+  return { id: keyId(keyHash), apiKey };
 }
 
 /** Returns true if a string looks like a Frontguard API key. */

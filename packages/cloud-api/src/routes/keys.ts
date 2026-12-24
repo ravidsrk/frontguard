@@ -18,7 +18,7 @@ import type { Bindings } from '../db/factory.js';
 import { getStore, isProduction } from '../db/factory.js';
 import type { Store } from '../db/store.js';
 import { allocateDemoUserId } from '../auth/demo-user.js';
-import { generateApiKey, hashKey, MAX_KEYS_PER_USER } from '../auth/keys.js';
+import { hashKey, issueApiKey, keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 
 type Variables = { store: Store; userId: string };
@@ -82,7 +82,7 @@ keyRoutes.get('/', async (c) => {
   const keys = await store.listApiKeys(c.get('userId'));
   return c.json({
     keys: keys.map((k) => ({
-      id: k.keyHash.slice(0, 12),
+      id: keyId(k.keyHash),
       name: k.name,
       createdAt: k.createdAt,
       lastUsedAt: k.lastUsedAt ?? null,
@@ -104,28 +104,19 @@ keyRoutes.post('/', async (c) => {
   if (!parsed.success) return c.json({ error: 'The body must be JSON, with an optional name as text' }, 400);
   const { name } = parsed.data;
 
-  const existingKeys = await store.listApiKeys(userId);
-  if (existingKeys.length >= MAX_KEYS_PER_USER) {
+  const issued = await issueApiKey(store, userId, name);
+  if (!issued) {
     return c.json(
       { error: 'API key limit reached', limit: MAX_KEYS_PER_USER },
       429,
     );
   }
 
-  const apiKey = generateApiKey();
-  const keyHash = await hashKey(apiKey);
-  await store.createApiKey({
-    keyHash,
-    userId: c.get('userId'),
-    name,
-    createdAt: new Date().toISOString(),
-  });
-
   return c.json(
     {
-      id: keyHash.slice(0, 12),
+      id: issued.id,
       name,
-      apiKey,
+      apiKey: issued.apiKey,
       note: 'Store this key securely — it will not be shown again.',
     },
     201,
@@ -138,7 +129,7 @@ keyRoutes.delete('/:id', async (c) => {
   const id = c.req.param('id');
   const keys = await store.listApiKeys(c.get('userId'));
   // Anything shorter could match, and revoke, another key.
-  const [match, ...others] = keys.filter((k) => k.keyHash === id || k.keyHash.slice(0, 12) === id);
+  const [match, ...others] = keys.filter((k) => k.keyHash === id || keyId(k.keyHash) === id);
   if (!match || others.length > 0) return c.json({ error: 'Key not found' }, 404);
   const deleted = await store.deleteApiKey(match.keyHash, c.get('userId'));
   return c.json({ deleted });

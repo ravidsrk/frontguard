@@ -23,7 +23,7 @@ import {
   fetchGitHubUser,
   type GitHubOAuthConfig,
 } from '../auth/github.js';
-import { generateApiKey, hashKey } from '../auth/keys.js';
+import { issueApiKey } from '../auth/keys.js';
 import {
   createSessionCookie,
   CSRF_FIELD,
@@ -34,7 +34,7 @@ import {
   verifyCsrfToken,
   verifySessionCookie,
 } from '../auth/session.js';
-import { escapeHtml, messagePage, noticePage, wantsHtml } from '../message-page.js';
+import { actionLink, escapeHtml, messagePage, noticePage, wantsHtml } from '../message-page.js';
 import { signInHref } from '../dashboard/render.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 
@@ -206,16 +206,9 @@ authRoutes.get('/github/callback', async (c) => {
   // JSON/CLI bootstrap: mint at most one default key per user. Dashboard
   // sessions rely on the HMAC cookie — no throwaway keys on browser login.
   const existingKeys = await store.listApiKeys(user.id);
-  let apiKey: string | undefined;
-  if (existingKeys.length === 0) {
-    apiKey = generateApiKey();
-    await store.createApiKey({
-      keyHash: await hashKey(apiKey),
-      userId: user.id,
-      name: 'Default (created via GitHub login)',
-      createdAt: new Date().toISOString(),
-    });
-  }
+  const issued =
+    existingKeys.length === 0 ? await issueApiKey(store, user.id, 'Default (created via GitHub login)') : undefined;
+  const apiKey = issued?.apiKey;
 
   if (wantsHtml(c)) return keyPage(c, ghUser.login, apiKey);
   return c.json({
@@ -226,7 +219,7 @@ authRoutes.get('/github/callback', async (c) => {
           note: 'Store this key securely — it will not be shown again.',
         }
       : {
-          note: 'You already have an API key. Use your existing key or create one via POST /v1/keys.',
+          note: 'You already have an API key. Use your existing key, or manage your keys at /dashboard/settings/keys or with /v1/keys.',
         }),
     mode: isProduction(c.env) ? 'production' : 'dev',
   });
@@ -238,8 +231,10 @@ const keyPage = (c: Context, login: string, apiKey?: string): Response =>
     title: apiKey ? 'Your API key' : 'You already have an API key',
     message: apiKey
       ? `You are ${login} on GitHub. Copy this key now, it is not shown again.`
-      : `You are ${login} on GitHub. Use the key you have, or create another one with it: POST /v1/keys.`,
-    action: apiKey ? `<p><code>${escapeHtml(apiKey)}</code></p>` : '',
+      : `You are ${login} on GitHub. If you lost it, create another one in the dashboard.`,
+    action: apiKey
+      ? `<p><code>${escapeHtml(apiKey)}</code></p>`
+      : actionLink(signInHref('/dashboard/settings/keys'), 'Manage your API keys'),
     home: '/dashboard',
   });
 

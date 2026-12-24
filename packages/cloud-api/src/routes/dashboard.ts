@@ -26,6 +26,7 @@ import { can } from '../db/teams.js';
 import { runIdentity } from '../run-identity.js';
 import type { Run } from '../types.js';
 import {
+  renderApiKeys,
   renderConfirmDelete,
   renderDashboard,
   renderInvitation,
@@ -37,6 +38,7 @@ import {
   renderDiffViewer,
   renderMasksSettings,
   renderRunAttachments,
+  relativeTime,
   screenshotGroupKey,
   type FormProblem,
   type SpendCap,
@@ -52,6 +54,7 @@ import {
   verifyCsrfToken,
   verifySessionCookie,
 } from '../auth/session.js';
+import { issueApiKey, keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import {
   canUserApproveRun,
   canUserMutateRun,
@@ -1160,6 +1163,81 @@ sessionDashboardRoutes.post('/settings/masks/:id/delete', async (c) => {
   const mask = await deletableMask(session.store, session.userId, c.req.param('id'));
   if (mask) await session.store.deleteMask(mask.id, mask.userId);
   return c.redirect('/dashboard/settings/masks#title', 302);
+});
+
+/** The API keys page, with the key that was just created or what was wrong with the form. */
+async function keysPage(
+  c: Context<{ Bindings: Bindings }>,
+  { userId, store, csrfToken }: SignedIn,
+  status: ContentfulStatusCode = 200,
+  about: { created?: { name: string; apiKey: string }; problem?: FormProblem } = {},
+): Promise<Response> {
+  const cspNonce = about.created && generateCspNonce();
+  if (about.created) c.header('Cache-Control', 'no-store');
+  const html = renderApiKeys(await store.listApiKeys(userId), new Date(), { csrfToken, cspNonce }, about);
+  return renderHtmlWithCsp(c, html, status, cspNonce);
+}
+
+// GET /dashboard/settings/keys — list the API keys.
+sessionDashboardRoutes.get('/settings/keys', async (c) => {
+  const session = await resolveDashboardSession(c);
+  if (!session.ok) return session.rateLimited ?? loginPage(c);
+  return keysPage(c, session);
+});
+
+// POST /dashboard/settings/keys — create one and show it, this once.
+sessionDashboardRoutes.post('/settings/keys', async (c) => {
+  const session = await resolveDashboardSession(c);
+  if (!session.ok) return session.rateLimited ?? c.redirect(c.req.path, 302);
+  const form = await c.req.parseBody();
+  const csrfRejection = await verifyDashboardCsrf(c, session.sessionCookie, form[CSRF_FIELD]);
+  if (csrfRejection) return csrfRejection;
+  const sendBack = (status: ContentfulStatusCode, error: string, field?: string) =>
+    refuse(c, status, { error }, () => keysPage(c, session, status, { problem: { error, field, values: typedValues(form) } }));
+
+  const { userId, store } = session;
+  if (await store.accountWritesClosed(userId)) return sendBack(409, 'Account erasure is in progress');
+  const name = String(form.name ?? '').trim();
+  if (!name) return sendBack(400, 'Enter a name.', 'name');
+  if (name.length > 100) return sendBack(400, 'Name must be 100 characters or fewer', 'name');
+  const issued = await issueApiKey(store, userId, name);
+  if (!issued) return sendBack(409, `No key was created, because an account can have up to ${MAX_KEYS_PER_USER}.`);
+  return keysPage(c, session, 200, { created: { name, apiKey: issued.apiKey } });
+});
+
+const ownKey = async ({ store, userId }: SignedIn, id: string) =>
+  (await store.listApiKeys(userId)).find((key) => keyId(key.keyHash) === id);
+
+// GET /dashboard/settings/keys/:id/delete — ask before revoking.
+sessionDashboardRoutes.get('/settings/keys/:id/delete', async (c) => {
+  const session = await resolveDashboardSession(c);
+  if (!session.ok) return session.rateLimited ?? loginPage(c);
+  const key = await ownKey(session, c.req.param('id'));
+  if (!key) return notFound(c, 'API key');
+  return renderHtmlWithCsp(
+    c,
+    renderConfirmDelete(
+      {
+        title: `Revoke ${key.name}?`,
+        consequence: `Everything that uses this key stops working at once. It was ${key.lastUsedAt ? `last used ${relativeTime(key.lastUsedAt)}` : 'never used'}. This cannot be undone.`,
+        action: c.req.path,
+        cancelHref: '/dashboard/settings/keys',
+        button: 'Revoke',
+      },
+      session,
+    ),
+  );
+});
+
+// POST /dashboard/settings/keys/:id/delete — revoke a key.
+sessionDashboardRoutes.post('/settings/keys/:id/delete', async (c) => {
+  const session = await resolveDashboardSession(c);
+  if (!session.ok) return session.rateLimited ?? c.redirect('/dashboard', 302);
+  const csrfRejection = await verifyDashboardCsrf(c, session.sessionCookie);
+  if (csrfRejection) return csrfRejection;
+  const key = await ownKey(session, c.req.param('id'));
+  if (key) await session.store.deleteApiKey(key.keyHash, session.userId);
+  return c.redirect('/dashboard/settings/keys#title', 302);
 });
 
 // GET /dashboard/runs/:runId/attachments — attachments index (Task 15.6).

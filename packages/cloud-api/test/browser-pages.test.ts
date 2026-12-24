@@ -80,6 +80,7 @@ describe('signing in with GitHub', () => {
     const second = await start();
     const again = await pageOf(await get(`/auth/github/callback?code=y&state=${second.state}`, OAUTH, second.cookie), 200);
     expect(again).toContain('You already have an API key');
+    expect(again).toContain('href="/auth/github?redirect=/dashboard/settings/keys"');
     expect(again).not.toMatch(/fg_[\w-]{20}/);
   });
 

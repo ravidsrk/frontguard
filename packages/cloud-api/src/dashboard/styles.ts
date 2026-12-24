@@ -213,6 +213,13 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 .swatch { position: relative; flex: none; width: 72px; height: 48px; border: 1px solid var(--line-strong); background: var(--sheet); }
 .swatch i { position: absolute; border: 1px dashed var(--ink); background: repeating-linear-gradient(135deg, transparent 0 3px, var(--line-strong) 3px 4px); }
 
+/* A key that can be read this once. One click or tap selects all of it. */
+.new-key { margin-bottom: var(--s6); }
+.new-key h2:focus { outline: none; }
+.new-key p { margin-top: var(--s2); }
+.new-key code { display: block; margin-top: var(--s4); padding: var(--s3) var(--s4); background: var(--raised); color: var(--ink); font-size: var(--t-sm); user-select: all; }
+.new-key .actions { margin-top: var(--s4); }
+
 /* The last runs as frames on a strip, newest first. */
 .strip { display: flex; gap: var(--s1); padding: var(--s4) var(--s3); overflow-x: auto; background: repeating-linear-gradient(90deg, var(--film-line) 0 6px, transparent 6px 14px) 4px 5px / 100% 5px no-repeat, repeating-linear-gradient(90deg, var(--film-line) 0 6px, transparent 6px 14px) 4px calc(100% - 5px) / 100% 5px no-repeat, var(--film); }
 .strip :is(a, span) { display: grid; place-items: center; width: var(--target); height: 56px; border: 1px solid var(--film-line); color: var(--mute); font-weight: 700; text-decoration: none; }
@@ -291,7 +298,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .bar { padding-top: var(--s2); }
   .bar-end { display: contents; }
   .bar-end form { order: 1; margin-left: auto; }
-  .bar nav { order: 2; }
+  .bar nav { order: 2; gap: var(--s4); }
   .spend { order: 3; margin-left: auto; }
   .spend progress { display: none; }
   .head > .btn, .head > form, .head > form button { width: 100%; }
@@ -317,7 +324,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 }
 /* These only work with the scripts of the page. */
 @media (scripting: none) {
-  .viewer-toolbar, #select-all, #bulk-count, kbd { display: none; }
+  .viewer-toolbar, #select-all, #bulk-count, #copy-key, kbd { display: none; }
   .viewer-head { padding-bottom: var(--s4); }
 }
 /* A laptop at 200% zoom: narrow like a phone, but low. The question takes one line, and so does a short bar. */
