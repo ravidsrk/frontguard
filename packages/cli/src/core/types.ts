@@ -1188,6 +1188,8 @@ export interface BaselineSnapshot {
   updatedAt: string;
   /** Where the page had its first baseline of this size. Saving it again does not change it. Absent in old manifests. */
   savedFrom?: SavedFrom;
+  /** The address of the page has a secret that its name leaves out. Another page can have the same name later. */
+  hasSecret?: true;
   fingerprint?: RendererFingerprint;
   /**
    * Color scheme this snapshot was captured with.

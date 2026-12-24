@@ -85,22 +85,36 @@ export function isLeftOutByConfig(page: string, config: Pick<FrontguardConfig, '
   return isExcluded(pageUrl(config.baseUrl, page, 'crawl'), config.discover?.exclude ?? []);
 }
 
+/** Whether the address of the page that a name had when its baseline was saved held a secret. */
+const hadSecret = (page: string, manifest: BaselineManifest): boolean =>
+  Object.values(manifest.routes[page]?.snapshots ?? {}).some(({ hasSecret }) => hasSecret);
+
 /**
- * The pages of `routes` with a secret in their address that have no baseline, while the same page has one under a name
- * that no page has now. Their secret was replaced, or they got or lost their hash, because
- * that depends on the other pages (see `nameRoutes`). They are not new.
+ * The pages of `routes` whose baseline has another name now, or whose name has the baseline of another page.
+ * That happens to pages that only a secret tells apart: their secret was replaced, or they got or lost
+ * their hash, because that depends on the other pages (see `nameRoutes`). They are not new.
  */
 export function renamedPages(routes: readonly Route[], manifest: BaselineManifest | null): Set<string> {
-  const secret = routes.filter(({ address }) => address !== undefined);
-  if (secret.length === 0) return new Set();
+  if (!manifest?.routes) return new Set();
   const names = new Set(routes.map(({ path }) => path));
-  const unused = new Set(Object.keys(manifest?.routes ?? {}).filter((page) => !names.has(page)).map(nameWithoutHash));
-  return new Set(secret.map(({ path }) => path).filter((path) => !manifest?.routes?.[path] && unused.has(nameWithoutHash(path))));
+  /** The names of pages, without a hash, that have a baseline which no page of this run can be sure to own. */
+  const loose = new Set(Object.keys(manifest.routes).filter((page) => !names.has(page)).map(nameWithoutHash));
+  const renamed = new Set<string>();
+  for (const { path, address, discoveredVia } of routes) {
+    // A crawl checks each path once, with whatever secret its first link has.
+    if (discoveredVia !== 'config' || !manifest.routes[path] || hadSecret(path, manifest) === (address !== undefined)) continue;
+    renamed.add(path);
+    loose.add(nameWithoutHash(path));
+  }
+  for (const { path, address } of routes) {
+    if (address !== undefined && !manifest.routes[path] && loose.has(nameWithoutHash(path))) renamed.add(path);
+  }
+  return renamed;
 }
 
 export const RENAMED =
   'Only a secret in its address tells this page from another one, so its name can change with that secret and with the list of pages. ' +
-  `No baseline has its name now. If it looks right, run \`${CLI_COMMAND} update-baselines\`.`;
+  `This run has no baseline that is surely of this page. If it looks right, run \`${CLI_COMMAND} update-baselines\`.`;
 
 /**
  * The pages with a baseline for the sizes, browsers and modes of this run that the search did not find.

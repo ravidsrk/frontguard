@@ -1,6 +1,9 @@
 /** No page with a baseline is left out of a run in silence, whatever the crawl, the config or a plugin do. */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
+import { runReview, writeReviewManifest } from '../../src/cli/review-command.js';
 import { runPipeline, updateBaselines } from '../../src/core/pipeline.js';
 import type { FrontguardPlugin, RunResult } from '../../src/core/types.js';
 import { app, errorOf, git, load, quiet, run, save, setUp, start, statusOf } from '../fixtures/page-app.js';
@@ -153,6 +156,22 @@ describe('a page that only a secret tells from another one', () => {
     expect(result.diffs.filter(({ error }) => error?.startsWith('Only a secret in its address'))).toHaveLength(renamed);
     expect(result.diffs.some(({ status }) => status === 'new')).toBe(false);
     await save('routes');
+    expect((await run('routes')).exit).toBe(0);
+  });
+
+  it('has the baseline that a person accepted from a report', async () => {
+    setUp('routes', { routes: ['/'], outputDir: 'report' });
+    await save('routes');
+    settings({ discover: undefined, routes: invite('one'), outputDir: 'report' });
+    mkdirSync('report/images', { recursive: true });
+    const report = (result: RunResult): void => {
+      writeReviewManifest(result, 'report');
+      const { shots } = JSON.parse(readFileSync('report/review.json', 'utf8')) as { shots: { route: string; current: string }[] };
+      writeFileSync(join('report', shots.find(({ route }) => route === '/invite')!.current), result.diffs.find(({ route }) => route.path === '/invite')!.currentImage!);
+    };
+    await runPipeline(await load('routes'), { ...quiet, onComplete: report });
+    const out = await runReview({ cwd: app.dir, reportDir: 'report', confirmBaselines: true, all: true, config: await load('routes') });
+    expect(out.written).toEqual(['/invite']);
     expect((await run('routes')).exit).toBe(0);
   });
 

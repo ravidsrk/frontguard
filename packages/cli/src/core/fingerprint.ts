@@ -296,11 +296,13 @@ export function stampBaselineManifest(
       captureRunnerForWrite(shot.route, previous?.fingerprint?.captureRunner),
       hasNamedMode ? { name: trimmedMode, settings: modeSettings } : undefined,
     );
+    const { hasSecret: _old, ...kept } = previous ?? {};
     const snapshot: BaselineSnapshot = {
-      ...previous,
+      ...kept,
       ...(!previous && savedFrom ? { savedFrom } : {}),
       sha256,
       updatedAt: now,
+      ...(shot.route.address === undefined ? {} : { hasSecret: true }),
       fingerprint,
       colorScheme:
         modeSettings.colorScheme ?? shot.route.colorScheme ?? globalColorScheme ?? 'light',

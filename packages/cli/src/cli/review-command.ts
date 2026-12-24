@@ -73,6 +73,8 @@ export interface ReviewShot {
   baseline?: string;
   diff?: string;
   fingerprint?: RendererFingerprint;
+  /** The address of the page has a secret that its name leaves out. */
+  hasSecret?: true;
   discoveredVia?: Route['discoveredVia'];
   /** Effective scheme at capture. Stamped onto the baseline when present. */
   colorScheme?: ColorScheme;
@@ -234,6 +236,8 @@ function prepareWrites(
         route: {
           path: shot.route,
           discoveredVia: shot.discoveredVia,
+          // The report does not have the secret, only that there is one.
+          ...(shot.hasSecret ? { address: shot.route } : {}),
           ...(shot.colorScheme ? { colorScheme: shot.colorScheme } : {}),
           ...(mode ? { mode } : {}),
           ...(shot.modeConfig ? { modeConfig: shot.modeConfig } : {}),
@@ -510,6 +514,7 @@ function parseShot(item: unknown): ReviewShot | null {
       row.fingerprint && typeof row.fingerprint === 'object'
         ? (row.fingerprint as RendererFingerprint)
         : undefined,
+    ...(row.hasSecret === true ? { hasSecret: true } : {}),
     discoveredVia:
       typeof row.discoveredVia === 'string' ? (row.discoveredVia as Route['discoveredVia']) : undefined,
     colorScheme: row.colorScheme === 'light' || row.colorScheme === 'dark' ? row.colorScheme : undefined,
@@ -645,6 +650,7 @@ export function writeReviewManifest(result: RunResult, outputDir: string): void 
         ...(modeConfig ? { modeConfig } : {}),
         status: diff.status,
         ...(diff.status === 'error' && diff.error ? { error: redact(diff.error) } : {}),
+        ...(diff.route.address === undefined ? {} : { hasSecret: true }),
         discoveredVia: diff.route.discoveredVia,
         colorScheme: diff.route.colorScheme ?? result.config.colorScheme ?? 'light',
         current: file(diff.currentImage, 'current'),

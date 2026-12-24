@@ -116,7 +116,8 @@ export class Origins {
   /** True when HEAD has the changes of a branch, but as other commits: after a rebase, or a squash into one. */
   private wasMerged(tip: string): boolean {
     const base = this.git('merge-base', 'HEAD', tip);
-    if (!base) return false;
+    // A branch without a change, such as one with an empty commit, leaves no trace that tells.
+    if (!base || this.git('diff', '--quiet', base, tip) !== undefined) return false;
     const isHere = (commit: string): boolean => {
       const lines = (this.git('cherry', 'HEAD', commit) ?? '').split('\n').filter(Boolean);
       return lines.length > 0 && lines.every((line) => line.startsWith('- '));

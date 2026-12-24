@@ -462,7 +462,7 @@ async function runCapturedPipeline(
               found.leftOut.set(shot.route.path, gone.leftOut);
               return { index: i };
             }
-            if (problem && (!baseline || !mayPassWithStatus(shot.route))) {
+            if (problem && (!baseline || isRenamed || !mayPassWithStatus(shot.route))) {
               diff = isBroken;
             } else if (!baseline) {
               // No baseline exists — this is a new page

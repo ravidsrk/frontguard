@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
 import { updateBaselines } from '../../src/core/pipeline.js';
 import { isExcluded } from '../../src/discovery/crawler.js';
-import { nameWithoutHash, routeNames } from '../../src/discovery/page-names.js';
+import { routeNames } from '../../src/discovery/page-names.js';
 import { pageUrl } from '../../src/discovery/story-url.js';
 import { app, git, load, quiet, run, save, start, type SitePage } from '../fixtures/page-app.js';
 import { writeFiles } from '../fixtures/helpers.js';
@@ -73,7 +73,7 @@ describe('random lists of pages with secrets', () => {
     start();
     const before = list();
     await save('routes');
-    const names = manifestPages();
+    const namesBefore = routeNames(before, app.baseUrl);
     const after = list();
     const changed = one(all);
     app.site[changed] = { text: `CHANGED ${changed} CHANGED` };
@@ -82,10 +82,12 @@ describe('random lists of pages with secrets', () => {
     const namesNow = routeNames(after, app.baseUrl);
     for (const [i, page] of after.entries()) {
       const { status, error } = result.diffs.find(({ route }) => route.path === namesNow[i])!;
-      const isOrphaned = names.some((name) => nameWithoutHash(name) === nameWithoutHash(namesNow[i]!) && !namesNow.includes(name));
-      if (before.includes(page) && (page === changed || !names.includes(namesNow[i]!))) expect(status, `${page} ${context}`).toMatch(/regression|changed|error/);
-      if (page.includes('?') && isOrphaned) expect(status, `${page} ${context}`).not.toBe('new');
-      if (before.includes(page) && page !== changed && names.includes(namesNow[i]!)) expect(status, `${page} ${error} ${context}`).toBe('pass');
+      const why = `${page} ${error} ${context}`;
+      const nameBefore = namesBefore[before.indexOf(page)];
+      if (nameBefore === undefined) expect(status, why).not.toBe('pass');
+      else if (nameBefore !== namesNow[i]) expect(status, why).toBe('error');
+      else if (page === changed) expect(status, why).toMatch(/regression|changed/);
+      else expect(status, why).toBe('pass');
     }
     await save('routes');
     expect((await run('routes')).exit, context).toBe(0);

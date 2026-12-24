@@ -66,6 +66,15 @@ describe('a baseline that was saved on branch feat', () => {
     expect(originOf(onFeat)).toBe('here');
   });
 
+  it('is of a branch that has no change in its files', () => {
+    git(repo, 'switch', '-qc', 'empty');
+    git(repo, 'commit', '-qm', 'nothing', '--allow-empty');
+    const saved = currentSource(repo);
+    git(repo, 'switch', '-q', 'main');
+    git(repo, 'commit', '-qm', 'nothing either', '--allow-empty');
+    expect(originOf(saved)).toBe('empty');
+  });
+
   it('is ours after a rebase', () => {
     git(repo, 'switch', '-q', 'feat');
     git(repo, 'switch', '-qc', 'rebased');
