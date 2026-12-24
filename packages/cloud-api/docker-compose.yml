@@ -54,8 +54,9 @@ services:
 
       # ----------------------------------------------------------------
       # Browser execution — Daytona sandboxes are how the cloud version
-      # spins up isolated browsers. Self-host can leave this blank and
-      # rely on the CLI running locally instead.
+      # spins up isolated browsers. Without a key no screenshots are taken
+      # here: every run and every monitor check fails and says so. The
+      # dashboard, teams and API keys still work.
       # ----------------------------------------------------------------
       DAYTONA_API_KEY: ${DAYTONA_API_KEY:-}
 
