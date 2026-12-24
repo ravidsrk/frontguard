@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[11:21] Phase 7 of 7: Fix until done
+Done: second full audit: 50 new findings, 26 of them fixed. A price that goes from $46 to $48 can no longer pass unseen: "looks the same" now only keeps a page from failing, and the change is always listed. Printed reports show every picture again.
+Now: two agents fix the other command-line and cloud findings.
+Next: check their work, rebuild the sample report, full gate, third audit with new reviewers.
+Issues: 307 fixed / 24 open / 3 blocked / 1 on the roadmap / 335 total
+Checks: build pass (website), types and lint not rerun as a whole, tests: website 209 and report and comparison pass, full suite not rerun since the last fixes, browser: website pass (144 page views, 8 journeys)
+Decisions or problems: the audit found one critical bug in the hosted service, which is not deployed: its first run could never work, because the test setup replaced the part that was broken. A test with the real command line is being added.
+Commit: 286f117 List every difference that looks the same, and fix the report and website findings of the second audit
+
 [11:02] Phase 7 of 7: Fix until done
 Done: every finding of the first re-audit is fixed. My own check of the last fixes turned up two more ways a real text edit could pass unseen, for example a 3 that became an 8. Both are fixed: of 900 one-character edits, 62 were invisible before and 16 are now.
 Now: second full audit, with four new reviewers who did not see the earlier work.
