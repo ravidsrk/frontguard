@@ -19,7 +19,7 @@ import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import { runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
-import type { Monitor, MonitorRun, MonitorAlertState, MonitorStore } from './monitors.js';
+import type { Monitor, MonitorRun, MonitorAlertState, MonitorScreenshotRef, MonitorStore } from './monitors.js';
 import { isMonitorDue } from './monitors.js';
 import { roleAtLeast } from './teams.js';
 import type {
@@ -549,7 +549,6 @@ export class InMemoryStore implements Store {
       if (att.r2Key.startsWith(`${userId}/`)) this.attachments.delete(attId);
     }
 
-    this.forgetRejected((base) => this.approvals.some((a) => a.runId === base.runId && a.reviewerUserId === userId));
     this.approvals = this.approvals.filter((approval) => approval.reviewerUserId !== userId);
     this.decisions = this.decisions.filter((decision) => decision.userId !== userId);
     for (const [hash, key] of this.apiKeys) {
@@ -723,7 +722,6 @@ export class InMemoryStore implements Store {
   async deleteRun(id: string, userId: string): Promise<boolean> {
     const entry = this.runs.get(id);
     if (!entry || entry.userId !== userId) return false;
-    this.forgetRejected((base) => base.runId === id);
     this.runs.delete(id);
     this.screenshots.delete(id);
     for (const [attId, att] of this.attachments) {
@@ -1236,76 +1234,63 @@ export class InMemoryStore implements Store {
     }
     return byMonitor;
   }
-  /**
-   * Whether a check used a baseline that was rejected since, of the monitor itself or of its project.
-   * `by` leaves only the rejected runs that it holds for.
-   */
-  private usedRejected(monitorId: string, by: (base: { runId?: string; createdAt: string }) => boolean = () => true) {
-    const time = (r: { createdAt: string }) => new Date(r.createdAt).getTime();
-    const approvalsOf = (runId?: string) => this.approvals.filter((a) => a.runId === runId);
-    const rejections = this.monitorRuns
-      .filter((base) => base.monitorId === monitorId && by(base))
-      .filter((base) => base.status !== 'regression' || approvalsOf(base.runId).some((a) => a.status === 'approved'))
-      .flatMap((base) =>
-        approvalsOf(base.runId)
-          .filter(
-            (a, _i, reviews) =>
-              a.status === 'rejected' &&
-              !reviews.some((later) => later.reviewerUserId === a.reviewerUserId && time(later) > time(a)),
-          )
-          .map((a) => ({ from: time(base), to: time(a) })),
-      );
-    // The same for baselines of its project, when they have a page in common.
-    const projectId = this.monitors.get(monitorId)?.projectId;
-    const pagesOf = (runId = '') => (this.screenshots.get(runId) ?? []).map((s) => `${s.viewport} ${s.route}`);
-    const withdrawn = (projectId ? this.projectRuns(projectId) : [])
-      .filter((base) => !base.baselinesApproved && by({ runId: base.id, createdAt: base.createdAt }))
-      .map((base) => ({ pages: pagesOf(base.id), reviews: approvalsOf(base.id) }));
-    return (r: MonitorRun) =>
-      rejections.some(({ from, to }) => time(r) >= from && time(r) <= to) ||
-      withdrawn.some(
-        ({ pages, reviews }) =>
-          reviews.some((a) => a.status === 'approved' && time(a) <= time(r)) &&
-          reviews.some((a) => a.status === 'rejected' && time(a) >= time(r)) &&
-          pagesOf(r.runId).some((page) => pages.includes(page)),
-      );
-  }
-  /** Before something goes that says a baseline was rejected: the checks that used it lose their images. */
-  private forgetRejected(by: (base: { runId?: string; createdAt: string }) => boolean): void {
-    for (const monitorId of new Set(this.monitorRuns.map((r) => r.monitorId))) {
-      const used = this.usedRejected(monitorId, by);
-      const lost = this.monitorRuns.filter(
-        (r) => r.monitorId === monitorId && !this.runs.get(r.runId ?? '')?.run.baselinesApproved && used(r),
-      );
-      for (const r of lost) delete r.screenshots;
-    }
+  private isApproved(r: MonitorRun): boolean {
+    return Boolean(this.runs.get(r.runId ?? '')?.run.baselinesApproved);
   }
   async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }> {
     const time = (r: { createdAt: string }) => new Date(r.createdAt).getTime();
     const all = this.monitorRuns.filter((r) => r.monitorId === monitorId).sort((a, b) => time(b) - time(a));
-    const wasApproved = (r: MonitorRun) => this.approvals.some((a) => a.runId === r.runId && a.status === 'approved');
-    const usedRejected = this.usedRejected(monitorId);
-    const usable = all
-      .filter((r) => r.status !== 'regression' && !usedRejected(r))
-      .sort((a, b) => Number(b.status === 'passed') - Number(a.status === 'passed'));
-    const best = new Map<string, MonitorRun>();
-    for (const r of usable) {
-      for (const shot of r.screenshots ?? []) {
-        const page = typeof shot === 'string' ? '' : `${shot.viewport} ${shot.route}`;
-        if (!best.has(page)) best.set(page, r);
+    /** The first of `checks` for each page. */
+    const best = (checks: MonitorRun[], usable: (shot: MonitorScreenshotRef | string) => boolean) => {
+      const found = new Map<string, MonitorRun>();
+      for (const r of checks) {
+        for (const shot of (r.screenshots ?? []).filter(usable)) {
+          const page = typeof shot === 'string' ? '' : `${shot.viewport} ${shot.route}`;
+          if (!found.has(page)) found.set(page, r);
+        }
       }
-    }
-    return {
-      approved: all.filter((r) => r.screenshots?.length && wasApproved(r)).slice(0, 20),
-      passed: usable.filter((r) => [...best.values()].includes(r)),
+      const chosen = new Set(found.values());
+      return checks.filter((r) => chosen.has(r));
     };
+    return {
+      approved: best(all.filter((r) => this.isApproved(r)), () => true),
+      passed: best(
+        all.filter((r) => r.status !== 'regression').sort((a, b) => Number(b.status === 'passed') - Number(a.status === 'passed')),
+        (shot) => typeof shot === 'string' || !shot.rejected,
+      ),
+    };
+  }
+  async listMonitorsOfRun(runId: string): Promise<string[]> {
+    const projectId = this.runs.get(runId)?.run.projectId;
+    const ids = this.monitorRuns.filter((r) => r.runId === runId).map((r) => r.monitorId);
+    if (projectId) {
+      for (const m of this.monitors.values()) if (m.projectId === projectId) ids.push(m.id);
+      for (const { run, origin } of this.runs.values()) if (run.projectId === projectId && origin?.monitorId) ids.push(origin.monitorId);
+    }
+    return [...new Set(ids)];
+  }
+  async listGoodChecks(
+    monitorId: string,
+    since: string,
+    after: { createdAt: string; id: string } | undefined,
+    limit: number,
+  ): Promise<Array<{ check: MonitorRun; approved: boolean }>> {
+    const order = (a: { createdAt: string; id: string }, b: { createdAt: string; id: string }) =>
+      a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+    return this.monitorRuns
+      .filter((r) => r.monitorId === monitorId && r.createdAt >= since && r.status !== 'regression' && r.screenshots)
+      .filter((r) => !after || order(r, after) > 0)
+      .sort(order)
+      .slice(0, limit)
+      .map((r) => ({ check: { ...r }, approved: this.isApproved(r) }));
+  }
+  async setCheckScreenshots(screenshots: Map<string, MonitorScreenshotRef[]>): Promise<void> {
+    for (const r of this.monitorRuns) if (r.screenshots && screenshots.has(r.id)) r.screenshots = screenshots.get(r.id);
   }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
     const cut = new Date(cutoff).getTime();
     const before = this.monitorRuns.length;
     const keep = new Set<MonitorRun>();
-    const owned = new Set(this.monitorRuns.filter((r) => r.userId === userId).map((r) => r.runId));
-    this.forgetRejected((base) => owned.has(base.runId) && new Date(base.createdAt).getTime() < cut);
     for (const monitor of this.monitors.values()) {
       for (const run of (await this.listMonitorBaselines(monitor.id)).passed) keep.add(run);
     }
@@ -1314,7 +1299,7 @@ export class InMemoryStore implements Store {
         r.userId !== userId ||
         new Date(r.createdAt).getTime() >= cut ||
         keep.has(r) ||
-        (r.runId && this.runs.get(r.runId)?.run.baselinesApproved),
+        this.isApproved(r),
     );
     return before - this.monitorRuns.length;
   }

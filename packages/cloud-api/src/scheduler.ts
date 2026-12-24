@@ -41,10 +41,12 @@ import type { BaselineRestore } from './daytona-runner.js';
 import {
   baselineRestoreFromRefs,
   buildMonitorScreenshotRefs,
+  pageOf,
   parseMonitorScreenshots,
   promoteRefsForBaselineStorage,
   type MonitorScreenshotRef,
 } from './monitor-screenshots.js';
+import { dropRejectedMeanwhile } from './monitor-baselines.js';
 import { recordDeadLetter } from './dead-letter.js';
 import { masksForRun } from './run-pipeline.js';
 
@@ -192,6 +194,12 @@ function alertsFromResults(monitor: Monitor, results: RunResult[]): MonitorAlert
   return alerts;
 }
 
+/** What a check is compared with. `runOf` says for each page which run took the picture. */
+interface MonitorBaseline {
+  restore: BaselineRestore;
+  runOf: Map<string, string>;
+}
+
 /**
  * What the next check is compared with (REL-2). For each page of the monitor, the first of:
  *   1. The project's approved baseline, when the monitor belongs to a project and its
@@ -205,22 +213,24 @@ async function resolveMonitorBaseline(
   store: Store,
   monitor: Monitor,
   bucket: R2Bucket | undefined,
-): Promise<BaselineRestore | undefined> {
+): Promise<MonitorBaseline | undefined> {
   if (!bucket) return undefined;
 
   const found = new Map<string, BaselineRestore['baselines'][number]>();
+  const runOf = new Map<string, string>();
   const complete = () => found.size >= monitor.routes.length * monitor.viewports.length;
-  const add = async (refs: MonitorScreenshotRef[]): Promise<void> => {
+  const add = async (runId: string, refs: MonitorScreenshotRef[]): Promise<void> => {
     for (const baseline of baselineRestoreFromRefs(refs, bucket)?.baselines ?? []) {
       const { route, viewport, browser } = baseline;
       const checked = monitor.routes.includes(route) && monitor.viewports.includes(viewport) && browser === MONITOR_BROWSER;
-      const page = `${viewport} ${route}`;
+      const page = pageOf(baseline);
       if (!checked || found.has(page)) continue;
       if (bucket.head && !(await bucket.head(baseline.r2Key))) {
         console.warn(`[scheduler] monitor ${monitor.id}: baseline ${baseline.r2Key} is gone from the bucket`);
         continue;
       }
       found.set(page, baseline);
+      runOf.set(page, runId);
     }
   };
 
@@ -229,24 +239,21 @@ async function resolveMonitorBaseline(
     if (!project) return undefined;
     const member = await store.getMember(project.teamId, monitor.userId);
     if (!member || !can(member.role, 'run_tests')) return undefined;
-    await add(
-      buildMonitorScreenshotRefs(
-        monitor.routes,
-        await store.listProjectBaselineScreenshots(monitor.projectId, monitor.userId),
-      ),
-    );
+    for (const shot of await store.listProjectBaselineScreenshots(monitor.projectId, monitor.userId)) {
+      await add(shot.runId, buildMonitorScreenshotRefs(monitor.routes, [shot]));
+    }
   }
 
   if (!complete()) {
     const { approved, passed } = await store.listMonitorBaselines(monitor.id);
-    for (const prior of approved) {
-      if (complete()) break;
-      if ((await store.getRun(prior.runId!))?.baselinesApproved) await add(parseMonitorScreenshots(prior.screenshots, monitor.routes));
+    for (const prior of approved) await add(prior.runId!, parseMonitorScreenshots(prior.screenshots, monitor.routes));
+    for (const prior of passed) {
+      const good = parseMonitorScreenshots(prior.screenshots, monitor.routes).filter((ref) => !ref.rejected);
+      await add(prior.runId!, good);
     }
-    for (const prior of passed) await add(parseMonitorScreenshots(prior.screenshots, monitor.routes));
   }
 
-  return found.size > 0 ? { bucket, baselines: [...found.values()] } : undefined;
+  return found.size > 0 ? { restore: { bucket, baselines: [...found.values()] }, runOf } : undefined;
 }
 
 /** Executes a single check attempt against a monitor's URL (REL-2 baseline wiring). */
@@ -256,8 +263,8 @@ async function attemptCheck(
   env: SchedulerEnv,
   store: Store,
 ): Promise<CheckAttempt> {
-  const baselineRestore = await resolveMonitorBaseline(store, monitor, env.SCREENSHOTS as R2Bucket | undefined);
-  const hasPriorBaseline = baselineRestore !== undefined;
+  const baseline = await resolveMonitorBaseline(store, monitor, env.SCREENSHOTS as R2Bucket | undefined);
+  const hasPriorBaseline = baseline !== undefined;
 
   const run: Run = {
     id: crypto.randomUUID(),
@@ -282,7 +289,7 @@ async function attemptCheck(
     await persistScreenshots(store, blobs, monitor.userId, run.id, shots, monitor.routes);
   };
 
-  await processRun(run, env, onScreenshots, baselineRestore, {
+  await processRun(run, env, onScreenshots, baseline?.restore, {
     allowAi: false,
     masks: await masksForRun(store, run, monitor.userId),
   });
@@ -291,7 +298,7 @@ async function attemptCheck(
   const screenshotRefs = buildMonitorScreenshotRefs(
     monitor.routes,
     await store.listScreenshots(run.id),
-  );
+  ).map((ref) => ({ ...ref, comparedWith: baseline?.runOf.get(pageOf(ref)) ?? null }));
   return { run, screenshotRefs, hasPriorBaseline };
 }
 
@@ -410,6 +417,7 @@ export async function runMonitor(
     completedAt: new Date().toISOString(),
   };
   await store.addMonitorRun(monitorRun);
+  await dropRejectedMeanwhile(store, monitorRun);
 
   // Update the monitor's latest status and release the execution lease (CONC-3).
   await store.updateMonitor(monitor.id, {

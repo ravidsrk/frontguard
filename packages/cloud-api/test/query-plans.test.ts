@@ -27,15 +27,19 @@ async function plansOf(use: (store: D1Store) => Promise<unknown>): Promise<strin
 describe('the baselines of a monitor', () => {
   it.each([
     ['looked up', (store: D1Store) => store.listMonitorBaselines('m')],
-    ['forgotten with a run that was rejected', (store: D1Store) => store.deleteRun('r', 'u')],
     ['kept when old checks go', (store: D1Store) => store.pruneMonitorRuns('u', '2026-01-01T00:00:00Z')],
   ])('are %s without going through its history again for each check', async (_what, use) => {
     const plans = await plansOf(use);
-    // `base` are the older checks and runs, of which there are as many as the history is long.
-    const history = plans.filter((path) => /^(SEARCH|SCAN) base\b/.test(path.at(-1)!));
+    // `m` are its checks, of which there are as many as the history is long.
+    const history = plans.filter((path) => /^(SEARCH|SCAN) m\b/.test(path.at(-1)!));
     expect(history).not.toEqual([]);
     // What a correlated part materializes is worked out once and kept.
     const perCheck = history.filter((path) => path.findLast((step) => /^(CORRELATED|MATERIALIZE)/.test(step))?.startsWith('CORRELATED'));
     expect(perCheck).toEqual([]);
+  });
+
+  it('are marked by reading its checks from the index, one part after another', async () => {
+    const [path] = await plansOf((store) => store.listGoodChecks('m', '2026-01-01', undefined, 100));
+    expect(path!.at(-1)).toMatch(/^SEARCH m USING INDEX idx_monitor_runs_monitor/);
   });
 });

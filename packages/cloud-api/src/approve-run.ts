@@ -9,6 +9,7 @@
 import { canUserApproveRun } from './auth/run-access.js';
 import type { Store } from './db/store.js';
 import type { BaselineApproval, TeamProject } from './db/teams.js';
+import { dropBaseline } from './monitor-baselines.js';
 import { NO_COMPARISON_ERROR } from './processor.js';
 import {
   deriveRunPixelmatchStatus,
@@ -113,6 +114,8 @@ export async function rejectRun(
     createdAt: new Date().toISOString(),
   };
   await store.addApproval(approval);
+  // Before the run loses its approval: if this fails, it can be rejected again.
+  await dropBaseline(store, run);
   if (run.baselinesApproved) await store.updateRun(run.id, { baselinesApproved: false });
   if (project) await recordReview(store, project, approval, 'baseline.rejected', { comment });
   return approval;

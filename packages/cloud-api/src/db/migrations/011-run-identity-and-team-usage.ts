@@ -11,6 +11,8 @@
  *   what each member used of the team's pool.
  * - `monitor_runs.screenshots` and `run_id`: emptied where the run and so its images were
  *   deleted, which until now left a monitor looking for them at every check, and dead links.
+ * - `monitor_runs.screenshots`: pictures that were compared with one that was rejected since are
+ *   marked `rejected`, which from now on happens when a reviewer rejects it.
  *
  * @module db/migrations/011-run-identity-and-team-usage
  */
@@ -47,6 +49,18 @@ UPDATE runs SET monitor_id = (SELECT monitor_id FROM monitor_runs WHERE run_id =
   WHERE monitor_id IS NULL AND id IN (SELECT run_id FROM monitor_runs WHERE run_id IS NOT NULL);
 UPDATE monitor_runs SET screenshots = NULL, run_id = NULL
   WHERE run_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.id = monitor_runs.run_id);
+UPDATE monitor_runs SET screenshots = (
+    SELECT json_group_array(json_set(shot.value, '$.rejected', json('true'))) FROM json_each(monitor_runs.screenshots) shot)
+  WHERE json_type(screenshots, '$[0]') = 'object' AND id IN (
+    WITH rejected AS MATERIALIZED (
+      SELECT base.monitor_id, base.created_at AS since, rejection.created_at AS until
+      FROM baseline_approvals rejection
+        JOIN runs ON runs.id = rejection.run_id AND runs.baselines_approved = 0
+        JOIN monitor_runs base ON base.run_id = rejection.run_id
+      WHERE rejection.status = 'rejected' AND (base.status != 'regression' OR EXISTS (
+        SELECT 1 FROM baseline_approvals a WHERE a.run_id = base.run_id AND a.status = 'approved')))
+    SELECT m.id FROM rejected JOIN monitor_runs m ON m.monitor_id = rejected.monitor_id AND m.created_at BETWEEN since AND until
+    WHERE m.status != 'regression' AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.id = m.run_id AND runs.baselines_approved = 1));
 UPDATE runs SET project_slug = lower(
     substr(json_extract(config, '$.url'), 1, instr(json_extract(config, '$.url'), '://') + 2)
     || ${HOST})

@@ -1,5 +1,6 @@
 /** When monitors run, what they compare with and what their owner hears (C-11, C-12, C-28, C-41). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rejectRun } from '../src/approve-run.js';
 import * as alerts from '../src/alerts/index.js';
 import { D1Store } from '../src/db/d1-store.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
@@ -93,7 +94,7 @@ describe.each(stores)('%s store', (_kind, create) => {
     await run('good', minutes(0), { runId: 'r-good', screenshots });
     for (let i = 1; i <= 30; i++) await run(`e${i}`, minutes(i), { status: 'error', screenshots: i % 2 ? undefined : [] });
     await store.createRun(
-      { id: 'r-approved', url: 'https://example.com', routes: ['/'], viewports: [1440], browsers: ['chromium'], status: 'completed', createdAt: noon.toISOString() },
+      { id: 'r-approved', url: 'https://example.com', routes: ['/'], viewports: [1440], browsers: ['chromium'], status: 'completed', baselinesApproved: true, createdAt: noon.toISOString() },
       'u1',
     );
     await store.addApproval({ id: 'a1', runId: 'r-approved', reviewerUserId: 'u1', status: 'approved', createdAt: noon.toISOString() });
@@ -123,18 +124,17 @@ describe.each(stores)('%s store', (_kind, create) => {
         screenshots: [{ route, r2Key: id, viewport: 1440, browser: 'chromium', type: 'current' }],
       });
     };
-    const review = (status: 'approved' | 'rejected', minute: number) =>
-      store.addApproval({ id: `${status}${minute}`, runId: 'base', reviewerUserId: 'u1', status, createdAt: minutes(minute).toISOString() });
     const ids = async () => (await store.listMonitorBaselines('m1')).passed.map((r) => r.id).sort();
     await shoot('base', '/');
     await passed('before', '/', 0);
-    await review('approved', 10);
+    await store.addApproval({ id: 'a', runId: 'base', reviewerUserId: 'u1', status: 'approved', createdAt: minutes(10).toISOString() });
     await store.updateRun('base', { baselinesApproved: true });
     await passed('during', '/', 20);
     await passed('other-page', '/x', 20);
     expect(await ids()).toEqual(['during', 'other-page']);
-    await review('rejected', 30);
-    await store.updateRun('base', { baselinesApproved: false });
+    vi.useFakeTimers({ now: minutes(30), toFake: ['Date'] });
+    await rejectRun(store, (await store.getRun('base'))!, 'u1');
+    vi.useRealTimers();
     expect(await ids()).toEqual(['before', 'other-page']);
     await passed('after', '/', 40);
     expect(await ids()).toEqual(['after', 'other-page']);

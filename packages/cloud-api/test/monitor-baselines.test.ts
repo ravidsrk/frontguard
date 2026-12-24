@@ -368,29 +368,61 @@ describe('a rejected state stays rejected', () => {
     expect(await next()).toEqual([['/', 2]]);
   });
 
-  it('in the store in memory too', async () => {
-    for (const forget of [
-      (store: InMemoryStore) => store.deleteRun('bad', 'ann'),
-      (store: InMemoryStore) => store.pruneMonitorRuns('ann', onDay(3).toISOString()),
-      (store: InMemoryStore) => store.eraseAccount('bob'),
-    ]) {
-      const store = new InMemoryStore();
-      for (const id of ['ann', 'bob']) await store.createUser({ id, plan: 'business', createdAt: onDay(1).toISOString() });
-      await store.createMonitor(makeMonitor());
-      const run = async (day: number, id: string, status: 'passed' | 'regression') => {
-        const createdAt = onDay(day).toISOString();
-        await store.createRun(makeRun(id, { status: 'completed', createdAt }), 'ann', undefined, { monitorId: 'm' });
-        await store.addMonitorRun({ id, monitorId: 'm', userId: 'ann', runId: id, status, regressionsCount: 0, attempts: 1, screenshots: [id], createdAt });
-      };
-      await run(1, 'good', 'passed');
-      await run(2, 'bad', 'regression');
-      await run(4, 'same', 'passed');
-      for (const [day, status] of [[3, 'approved'], [6, 'rejected']] as const) {
-        await store.addApproval({ id: status, runId: 'bad', reviewerUserId: 'bob', status, createdAt: onDay(day).toISOString() });
-      }
-      await forget(store);
-      expect((await store.listMonitorBaselines('m')).passed.map((r) => r.id)).toEqual(['good']);
-    }
+  it('also when it is rejected while a check that uses it is running', async () => {
+    await ctx.store.createMonitor(makeMonitor());
+    at(1);
+    await check(1, ...captured(1));
+    at(2);
+    const { runId } = await check(2, ...compared('regression', 1, 2));
+    at(3);
+    await approve(runId);
+    at(4);
+    executeInSandbox.mockImplementationOnce(async () => {
+      await reject(runId);
+      return sandboxAnswer(...compared('changed', 2, 3));
+    });
+    await runMonitor(ctx.env, ctx.store, (await ctx.store.getMonitor('m'))!, onDay(4), async () => new Response('ok'));
+    expect(await next(5)).toEqual([['/', 1]]);
+  });
+
+  it('can be rejected again when the first try failed half way', async () => {
+    await ctx.store.createMonitor(makeMonitor());
+    at(1);
+    await check(1, ...captured(1));
+    at(2);
+    const { runId } = await check(2, ...compared('regression', 1, 2));
+    await approve(runId);
+    at(3);
+    await check(3, ...compared('changed', 2, 3));
+    vi.spyOn(ctx.store, 'setCheckScreenshots').mockRejectedValueOnce(new Error('D1 down'));
+    await expect(reject(runId)).rejects.toThrow('D1 down');
+    expect((await ctx.store.getRun(runId))!.baselinesApproved).toBe(true);
+    await reject(runId);
+    expect(await next(4)).toEqual([['/', 1]]);
+  });
+});
+
+describe('a regression found while a rejected baseline was in use', () => {
+  it.each([
+    ['its run is deleted', (runId: string) => remove('ann', `/v1/runs/${runId}`)],
+    ['old checks are removed', () => ctx.store.pruneMonitorRuns('ann', new Date(onDay(2).getTime() + 1).toISOString())],
+  ])('can still be accepted after %s', async (_when, forget) => {
+    const at = (day: number) => vi.useFakeTimers({ now: onDay(day), toFake: ['Date'] });
+    await ctx.store.createMonitor(makeMonitor());
+    at(1);
+    await check(1, ...captured(1));
+    at(2);
+    const bad = await check(2, ...compared('regression', 1, 2));
+    at(3);
+    await approve(bad.runId);
+    at(4);
+    const redesign = await check(4, ...compared('regression', 2, 5));
+    at(5);
+    await rejectRun(ctx.store, (await ctx.store.getRun(bad.runId))!, 'ann');
+    await forget(bad.runId);
+    at(6);
+    await approve(redesign.runId);
+    expect((await check(6, ...compared('pass', 5, 5))).comparedWith).toEqual([['/', 5]]);
   });
 });
 

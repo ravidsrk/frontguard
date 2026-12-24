@@ -267,6 +267,35 @@ describe('migrate (DM-1)', () => {
     expect(describeSchema(raw)).toEqual(upSchema);
   });
 
+  it('011 marks the pictures that were compared with a rejected one', async () => {
+    const { db, raw } = createNodeSqliteD1();
+    await migrate(db, { migrations: MIGRATIONS.filter((m) => m.version < '011') });
+    const picture = `'[{"r2Key":"k","route":"/","viewport":1440,"browser":"chromium","type":"baseline"}]'`;
+    raw.exec(`
+      INSERT INTO users (id, plan, created_at) VALUES ('u1', 'pro', '2026-01-01');
+      INSERT INTO monitors (id, user_id, name, url, routes, viewports, interval_minutes, created_at)
+        VALUES ('m1', 'u1', 'M', 'https://example.com', '["/"]', '[1440]', 60, '2026-01-01');
+      INSERT INTO runs (id, user_id, status, config, baselines_approved, created_at) VALUES
+        ('bad', 'u1', 'completed', '{}', 0, '2026-01-02'), ('unseen', 'u1', 'completed', '{}', 0, '2026-01-04'),
+        ('fine', 'u1', 'completed', '{}', 1, '2026-01-04');
+      INSERT INTO monitor_runs (id, monitor_id, user_id, run_id, status, screenshots, created_at) VALUES
+        ('before', 'm1', 'u1', NULL, 'passed', ${picture}, '2026-01-01'),
+        ('bad', 'm1', 'u1', 'bad', 'regression', ${picture}, '2026-01-02'),
+        ('used', 'm1', 'u1', NULL, 'passed', ${picture}, '2026-01-04'),
+        ('approved', 'm1', 'u1', 'fine', 'passed', ${picture}, '2026-01-04'),
+        ('unseen', 'm1', 'u1', 'unseen', 'regression', ${picture}, '2026-01-04'),
+        ('after', 'm1', 'u1', NULL, 'passed', ${picture}, '2026-01-06');
+      INSERT INTO baseline_approvals (id, run_id, reviewer_user_id, status, created_at) VALUES
+        ('a', 'bad', 'u1', 'approved', '2026-01-03'), ('b', 'bad', 'u1', 'rejected', '2026-01-05');
+    `);
+    await migrate(db);
+    const rows = raw.prepare('SELECT id, screenshots FROM monitor_runs').all() as Array<{ id: string; screenshots: string }>;
+    const [{ rejected, ...rest }] = JSON.parse(rows.find((r) => r.id === 'used')!.screenshots);
+    expect(rejected).toBe(true);
+    expect([rest]).toEqual(JSON.parse(picture.slice(1, -1)));
+    expect(rows.filter((r) => r.screenshots.includes('rejected')).map((r) => r.id)).toEqual(['used']);
+  });
+
   it('applies 011 to older rows, undoes it and applies it again', async () => {
     const { db, raw } = createNodeSqliteD1();
     await runMigrations(db, { migrations: MIGRATIONS.slice(0, 10) });

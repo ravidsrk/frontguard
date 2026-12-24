@@ -20,7 +20,17 @@ export interface MonitorScreenshotRef {
   viewport: number;
   browser: string;
   type: 'baseline' | 'current' | 'diff';
+  /**
+   * The run whose picture this one was compared with, null when there was none. Missing in
+   * checks from before December 2026.
+   */
+  comparedWith?: string | null;
+  /** A reviewer rejected this picture or one that it was compared with, so no check may use it. */
+  rejected?: boolean;
 }
+
+/** Names a page of a monitor, which always uses the same browser. */
+export const pageOf = ({ route, viewport }: Pick<MonitorScreenshotRef, 'route' | 'viewport'>): string => `${viewport} ${route}`;
 
 /** Extracts the route slug embedded in an R2 object key filename. */
 export function slugFromR2Key(key: string): string | null {

@@ -26,7 +26,7 @@ import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import { countResults } from '../outcome.js';
 import { runIdentity } from '../run-identity.js';
-import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState } from './monitors.js';
+import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorScreenshotRef } from './monitors.js';
 import { isMonitorDue, MONITOR_DUE_TOLERANCE_MS } from './monitors.js';
 import type {
   Team,
@@ -156,81 +156,35 @@ const NOT_LAST_OWNER = `(role != 'owner' OR EXISTS (
   WHERE o.team_id = team_members.team_id AND o.role = 'owner' AND o.user_id != team_members.user_id))`;
 
 /**
- * `rejected` are the times in which a baseline of the monitor itself stood that was rejected
- * since, `withdrawn` the same for those of its project. `checks` and `runs` are conditions on `base`,
- * the check or run that was rejected. Each is worked out once for all checks: as conditions on
- * every single one they took longer with the square of the history.
+ * Ids of the checks that a new one can be compared with: the best one for each page that `which` holds for.
+ * Checks from before pages were stored with their pictures count as one page.
  */
-const rejectedTimes = (checks: string, runs: string): string => `
-  rejected AS MATERIALIZED (
-    SELECT base.monitor_id, base.created_at AS since, rejection.created_at AS until
-    FROM monitor_runs base CROSS JOIN baseline_approvals rejection ON rejection.run_id = base.run_id
-    WHERE ${checks} AND rejection.status = 'rejected'
-      AND (base.status != 'regression' OR EXISTS (
-        SELECT 1 FROM baseline_approvals a WHERE a.run_id = base.run_id AND a.status = 'approved'))
-      AND NOT EXISTS (
-        SELECT 1 FROM baseline_approvals later
-        WHERE later.run_id = base.run_id AND later.reviewer_user_id = rejection.reviewer_user_id
-          AND later.created_at > rejection.created_at)),
-  withdrawn AS MATERIALIZED (
-    SELECT DISTINCT base.project_id, old.route, old.viewport, approval.created_at AS since, rejection.created_at AS until
-    FROM runs base
-      CROSS JOIN baseline_approvals rejection ON rejection.run_id = base.id AND rejection.status = 'rejected'
-      CROSS JOIN baseline_approvals approval ON approval.run_id = base.id AND approval.status = 'approved'
-      CROSS JOIN screenshots old ON old.run_id = base.id
-    WHERE base.baselines_approved = 0 AND base.project_id IS NOT NULL AND ${runs})`;
-
-/** Holds for a check `m` that used one of {@link rejectedTimes}. */
-const USED_REJECTED = `(
-  EXISTS (
-    SELECT 1 FROM rejected WHERE rejected.monitor_id = m.monitor_id AND m.created_at BETWEEN since AND until)
-  OR EXISTS (
-    SELECT 1 FROM withdrawn
-      JOIN monitors ON monitors.id = m.monitor_id AND monitors.project_id = withdrawn.project_id
-      JOIN screenshots mine ON mine.run_id = m.run_id AND mine.route = withdrawn.route AND mine.viewport = withdrawn.viewport
-    WHERE m.created_at BETWEEN since AND until))`;
-
-/**
- * Ids of the runs in `passed` of {@link D1Store.listMonitorBaselines}: the best one for each
- * page. Runs from before pages were stored with their pictures count as one page.
- */
-const passedBaselineIds = (scope: 'monitor_id' | 'user_id'): string => `
-  WITH ${rejectedTimes(
-    `base.${scope} = ?1`,
-    `base.project_id IN (SELECT project_id FROM monitors WHERE ${scope === 'monitor_id' ? 'id' : scope} = ?1)`,
-  )}
+const bestChecks = (scope: 'monitor_id' | 'user_id', which: string, order: string): string => `
   SELECT id FROM (
     SELECT m.id, ROW_NUMBER() OVER (
       PARTITION BY m.monitor_id,
         CASE WHEN shot.type = 'object' THEN json_extract(shot.value, '$.viewport') || ' ' || json_extract(shot.value, '$.route') ELSE '' END
-      ORDER BY m.status = 'passed' DESC, m.created_at DESC) AS position
+      ORDER BY ${order}) AS position
     FROM monitor_runs m, json_each(m.screenshots) shot
-    WHERE m.${scope} = ?1 AND m.status IN ('passed', 'error') AND NOT ${USED_REJECTED})
+    WHERE m.${scope} = ?1 AND ${which})
   WHERE position = 1`;
 
-/**
- * Checks that used a rejected baseline must not become one. Goes before the deletion of what says that it was
- * rejected: the checks and runs that the conditions on `base` select, or their reviews.
- */
-const forgetRejected = (checks: string, runs: string): string => `
-  UPDATE monitor_runs SET screenshots = NULL WHERE id IN (
-    WITH ${rejectedTimes(checks, runs)}
-    SELECT m.id FROM monitor_runs m
-    WHERE m.screenshots IS NOT NULL
-      AND m.monitor_id IN (
-        SELECT monitor_id FROM rejected
-        UNION SELECT monitors.id FROM monitors JOIN withdrawn ON withdrawn.project_id = monitors.project_id)
-      AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.id = m.run_id AND runs.baselines_approved = 1)
-      AND ${USED_REJECTED})`;
+const passedChecks = (scope: 'monitor_id' | 'user_id'): string =>
+  bestChecks(
+    scope,
+    `m.status IN ('passed', 'error') AND (shot.type != 'object' OR json_extract(shot.value, '$.rejected') IS NULL)`,
+    `m.status = 'passed' DESC, m.created_at DESC`,
+  );
+
+/** Holds for a check `m` whose run is approved now. */
+const APPROVED = `EXISTS (SELECT 1 FROM runs WHERE runs.id = m.run_id AND runs.baselines_approved = 1)`;
 
 /**
  * No check may be compared with images that are deleted, or link to their run. Goes before the deletion of the runs
  * that the condition `runs` selects.
  */
-const forgetRuns = (runs: string): string[] => [
-  forgetRejected(`base.run_id IN (SELECT id FROM runs WHERE ${runs})`, `base.id IN (SELECT id FROM runs WHERE ${runs})`),
-  `UPDATE monitor_runs SET screenshots = NULL, run_id = NULL WHERE run_id IN (SELECT id FROM runs WHERE ${runs})`,
-];
+const forgetRuns = (runs: string): string =>
+  `UPDATE monitor_runs SET screenshots = NULL, run_id = NULL WHERE run_id IN (SELECT id FROM runs WHERE ${runs})`;
 
 /** Orders roles like `roleAtLeast`. */
 const roleRank = (column: string): string =>
@@ -564,15 +518,7 @@ export class D1Store implements Store {
            WHERE user_id = ? OR run_id IN (SELECT id FROM runs WHERE user_id = ?)`,
         )
         .bind(userId, userId),
-      ...forgetRuns('user_id = ?1').map((sql) => this.db.prepare(sql).bind(userId)),
-      this.db
-        .prepare(
-          forgetRejected(
-            'base.run_id IN (SELECT run_id FROM baseline_approvals WHERE reviewer_user_id = ?1)',
-            'base.id IN (SELECT run_id FROM baseline_approvals WHERE reviewer_user_id = ?1)',
-          ),
-        )
-        .bind(userId),
+      this.db.prepare(forgetRuns('user_id = ?1')).bind(userId),
       this.db
         .prepare(
           `DELETE FROM baseline_approvals
@@ -652,9 +598,7 @@ export class D1Store implements Store {
         this.db
           .prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE team_id = ?)`)
           .bind(soloTeamId),
-        ...forgetRuns('project_id IN (SELECT id FROM team_projects WHERE team_id = ?1)').map((sql) =>
-          this.db.prepare(sql).bind(soloTeamId),
-        ),
+        this.db.prepare(forgetRuns('project_id IN (SELECT id FROM team_projects WHERE team_id = ?1)')).bind(soloTeamId),
         this.db.prepare(`DELETE FROM team_projects WHERE team_id = ?`).bind(soloTeamId),
         this.db.prepare(`DELETE FROM teams WHERE id = ?`).bind(soloTeamId),
       );
@@ -879,7 +823,7 @@ export class D1Store implements Store {
   }
   async deleteRun(id: string, userId: string): Promise<boolean> {
     const results = await this.db.batch([
-      ...forgetRuns('id = ?1 AND user_id = ?2').map((sql) => this.db.prepare(sql).bind(id, userId)),
+      this.db.prepare(forgetRuns('id = ?1 AND user_id = ?2')).bind(id, userId),
       this.db.prepare(`DELETE FROM runs WHERE id = ? AND user_id = ?`).bind(id, userId),
     ]);
     const deletion = results.at(-1) as { meta?: { changes?: number } };
@@ -1530,15 +1474,14 @@ export class D1Store implements Store {
     const [approved, passed] = await Promise.all([
       this.db
         .prepare(
-          `SELECT * FROM monitor_runs WHERE monitor_id = ? AND screenshots IS NOT NULL AND screenshots != '[]'
-             AND EXISTS (SELECT 1 FROM baseline_approvals a WHERE a.run_id = monitor_runs.run_id AND a.status = 'approved')
-           ORDER BY created_at DESC LIMIT 20`,
+          `SELECT * FROM monitor_runs WHERE id IN (${bestChecks('monitor_id', APPROVED, 'm.created_at DESC')})
+           ORDER BY created_at DESC`,
         )
         .bind(monitorId)
         .all<Record<string, unknown>>(),
       this.db
         .prepare(
-          `SELECT * FROM monitor_runs WHERE id IN (${passedBaselineIds('monitor_id')})
+          `SELECT * FROM monitor_runs WHERE id IN (${passedChecks('monitor_id')})
            ORDER BY status = 'passed' DESC, created_at DESC`,
         )
         .bind(monitorId)
@@ -1546,16 +1489,51 @@ export class D1Store implements Store {
     ]);
     return { approved: approved.results.map(monitorRunFromRow), passed: passed.results.map(monitorRunFromRow) };
   }
+  async listMonitorsOfRun(runId: string): Promise<string[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT monitor_id AS id FROM monitor_runs WHERE run_id = ?1
+         UNION SELECT id FROM monitors WHERE project_id = (SELECT project_id FROM runs WHERE id = ?1)
+         UNION SELECT monitor_id FROM runs WHERE monitor_id IS NOT NULL AND project_id = (SELECT project_id FROM runs WHERE id = ?1)`,
+      )
+      .bind(runId)
+      .all<{ id: string }>();
+    return results.map(({ id }) => id);
+  }
+  async listGoodChecks(
+    monitorId: string,
+    since: string,
+    after: { createdAt: string; id: string } | undefined,
+    limit: number,
+  ): Promise<Array<{ check: MonitorRun; approved: boolean }>> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT m.*, ${APPROVED} AS approved FROM monitor_runs m
+         WHERE m.monitor_id = ? AND m.created_at >= ? AND (m.created_at, m.id) > (?, ?)
+           AND m.status != 'regression' AND m.screenshots IS NOT NULL
+         ORDER BY m.created_at, m.id LIMIT ?`,
+      )
+      .bind(monitorId, since, after?.createdAt ?? '', after?.id ?? '', limit)
+      .all<Record<string, unknown>>();
+    return results.map((row) => ({ check: monitorRunFromRow(row), approved: row.approved === 1 }));
+  }
+  async setCheckScreenshots(screenshots: Map<string, MonitorScreenshotRef[]>): Promise<void> {
+    await this.db
+      .prepare(
+        `UPDATE monitor_runs SET screenshots = changed.value
+         FROM json_each(?) changed WHERE monitor_runs.id = changed.key AND monitor_runs.screenshots IS NOT NULL`,
+      )
+      .bind(JSON.stringify(Object.fromEntries(screenshots)))
+      .run();
+  }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
-    // The run of a project outlives its check here, and is looked after when it is deleted.
-    await this.db.prepare(forgetRejected('base.user_id = ?1 AND base.created_at < ?2', '0')).bind(userId, cutoff).run();
     const res = await this.db
       .prepare(
         `DELETE FROM monitor_runs WHERE user_id = ?1 AND created_at < ?2
            AND id NOT IN (
              SELECT m.id FROM monitor_runs m JOIN runs r ON r.id = m.run_id
              WHERE m.user_id = ?1 AND r.baselines_approved = 1)
-           AND id NOT IN (${passedBaselineIds('user_id')})`,
+           AND id NOT IN (${passedChecks('user_id')})`,
       )
       .bind(userId, cutoff)
       .run();
@@ -1712,7 +1690,7 @@ export class D1Store implements Store {
       this.db.prepare(`DELETE FROM team_usage WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM team_member_usage WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE team_id = ?)`).bind(id),
-      ...forgetRuns('project_id IN (SELECT id FROM team_projects WHERE team_id = ?1)').map((sql) => this.db.prepare(sql).bind(id)),
+      this.db.prepare(forgetRuns('project_id IN (SELECT id FROM team_projects WHERE team_id = ?1)')).bind(id),
       // CASCADE (DM-2): deleting projects removes project-scoped runs and children.
       this.db.prepare(`DELETE FROM team_projects WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM teams WHERE id = ?`).bind(id),
@@ -1882,9 +1860,9 @@ export class D1Store implements Store {
       this.db
         .prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE id = ? AND team_id = ?)`)
         .bind(id, teamId),
-      ...forgetRuns('project_id IN (SELECT id FROM team_projects WHERE id = ?1 AND team_id = ?2)').map((sql) =>
-        this.db.prepare(sql).bind(id, teamId),
-      ),
+      this.db
+        .prepare(forgetRuns('project_id IN (SELECT id FROM team_projects WHERE id = ?1 AND team_id = ?2)'))
+        .bind(id, teamId),
       this.db.prepare(`DELETE FROM team_projects WHERE id = ? AND team_id = ?`).bind(id, teamId),
     ])) as Array<{ meta?: { changes?: number } }>;
     return (results.at(-1)?.meta?.changes ?? 0) > 0;

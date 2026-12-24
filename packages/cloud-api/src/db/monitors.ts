@@ -149,12 +149,26 @@ export interface MonitorStore {
    * - `passed`: for each page, the last run that passed with a picture of it. A run has
    *   pictures only of pages that differ, so one run is not enough. A page without any uses
    *   a run in which other pages could not be compared. Never one that found a regression,
-   *   or the broken page would be what the next check expects, and never one that was
-   *   compared with something a reviewer has rejected since.
+   *   or the broken page would be what the next check expects, and never one with a
+   *   `rejected` picture of the page.
    *
    * They are looked up on their own, because a long outage fills the history with errors.
    */
   listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }>;
+  /** Monitors with checks that can have been compared with a run: its own and those of its project. */
+  listMonitorsOfRun(runId: string): Promise<string[]>;
+  /**
+   * The checks of a monitor since `since` (ISO string) that have screenshots and found no regression,
+   * oldest first and after `after`, and whether their run is approved.
+   */
+  listGoodChecks(
+    monitorId: string,
+    since: string,
+    after: { createdAt: string; id: string } | undefined,
+    limit: number,
+  ): Promise<Array<{ check: MonitorRun; approved: boolean }>>;
+  /** Replaces the screenshots of checks, by check id. A check that has lost them stays without. */
+  setCheckScreenshots(screenshots: Map<string, MonitorScreenshotRef[]>): Promise<void>;
 
   // Alert state (dedup + snooze, Task 6.2) ----------------------------------
   /** Returns the alert state for a monitor (or null if none recorded). */
