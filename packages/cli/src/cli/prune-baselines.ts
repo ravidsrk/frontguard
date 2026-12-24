@@ -17,7 +17,8 @@ import { routeNames } from '../discovery/page-names.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
 import { assertHttpUrl, baseFolder, isInFolder, isOriginBoundPath, pageUrl } from '../discovery/story-url.js';
 import { certificateOptions, fetchFrom, signedIn } from '../utils/local-https.js';
-import { redact } from '../utils/redact.js';
+import { getLogLevel, setLogLevel } from '../utils/logger.js';
+import { decoded, redact } from '../utils/redact.js';
 import { plural } from '../utils/text.js';
 import {
   applyBaselinePrune,
@@ -64,7 +65,7 @@ async function openAsker(config: FrontguardConfig): Promise<Asker> {
   const { username, password } = new URL(config.baseUrl);
   const context = await request.newContext({
     storageState: config.auth.storageState,
-    ...(username ? { httpCredentials: { username: decodeURIComponent(username), password: decodeURIComponent(password) } } : {}),
+    ...(username ? { httpCredentials: { username: decoded(username), password: decoded(password) } } : {}),
     ...certificateOptions(config.baseUrl),
   });
   return {
@@ -178,7 +179,10 @@ async function stillStories(
   const runner = selectedCaptureRunner(config)!;
   // The index is enough. Leaving all stories out keeps their settings from being read in a browser.
   const only = { ...config, [runner]: { ...config[runner], stories: undefined, exclude: ['**'] } };
-  const found = await { storybook: discoverStorybookRoutesForConfig, ladle: discoverLadleRoutesForConfig, histoire: discoverHistoireRoutesForConfig }[runner](only);
+  // They would say that they found no story.
+  const level = getLogLevel();
+  if (level === 'info') setLogLevel('warn');
+  const found = await { storybook: discoverStorybookRoutesForConfig, ladle: discoverLadleRoutesForConfig, histoire: discoverHistoireRoutesForConfig }[runner](only).finally(() => setLogLevel(level));
   const name = RUNNER_NAMES[runner];
   if (!found?.known.length) {
     return { keys: new Set(), complete: false, reason: `The index of ${name} could not be read or has no stories, so this command cannot tell which stories are gone.` };
@@ -269,8 +273,11 @@ export async function runPruneBaselines(options: {
     const why = declared.kept?.get(shot.route);
     if (why) return why;
     const origin = origins.of(shot.savedFrom);
-    if (origin.at === 'elsewhere') return elsewhereReason(origin.branch);
+    if (origin.at === 'elsewhere' || (origin.at === 'unknown' && origin.branch && origins.addedPage(shot.savedFrom!.commit, shot.route))) {
+      return elsewhereReason(origin.branch!);
+    }
     if (origin.at === 'here' || !origin.from || options.confirmGone) return undefined;
+    if (origin.branch) return `they were saved on branch ${origin.branch}, and it is not known whether all of it was merged. Add --confirm-gone when it was`;
     const { branch, commit } = origin.from;
     return `it is not known whether the branch they were saved on${branch ? `, ${branch},` : ''} was merged: this clone does not have commit ${commit.slice(0, 7)}, or not all of its history. Run git fetch first, or add --confirm-gone`;
   };

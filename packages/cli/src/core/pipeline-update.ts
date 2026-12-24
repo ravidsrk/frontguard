@@ -214,7 +214,7 @@ async function captureAndSave(
         const paths = shots.map((shot) => shot.route.path);
         // Again, because another app can have saved since.
         folder?.assertMine(current, paths);
-        const next = stampBaselineManifest(current, shots, config.colorScheme, source);
+        const next = stampBaselineManifest(current, shots, config.colorScheme, source, folder?.path);
         return folder?.stamp(next, paths) ?? next;
       };
       const entries = shots.map((shot) => {
@@ -292,7 +292,7 @@ async function captureAndSave(
       }
 
       const existing = (await storage.readManifest()) ?? emptyBaselineManifest();
-      const manifest = stampBaselineManifest(existing, writtenScreenshots, config.colorScheme, source);
+      const manifest = stampBaselineManifest(existing, writtenScreenshots, config.colorScheme, source, folder?.path);
       await storage.writeManifest(manifest);
 
       if (writeFailures === 0) {

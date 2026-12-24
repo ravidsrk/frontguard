@@ -1,10 +1,10 @@
 /** Whether a page that is gone here is a page of another branch. Every case is a real repository. */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SavedFrom } from '../../src/core/types.js';
+import type { BaselineManifest, SavedFrom } from '../../src/core/types.js';
 import { currentSource, Origins } from '../../src/storage/saved-from.js';
 
 let top: string;
@@ -155,5 +155,146 @@ describe('a pull request in GitHub Actions', () => {
     const onMain = currentSource(repo)!;
     git(repo, 'switch', '-q', 'behind');
     expect(originOf(onMain)).toBe('main');
+  });
+});
+
+/** A page is only excused with proof. Without it, a page that was lost here would pass. */
+describe('a page that is gone', () => {
+  const write = (files: Record<string, string>): void => {
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, name)), { recursive: true });
+      writeFileSync(join(repo, name), text);
+    }
+  };
+  const save = (files: Record<string, string>, message = 'work'): string => {
+    write(files);
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-qm', message, '--allow-empty');
+    return git(repo, 'rev-parse', 'HEAD');
+  };
+  const gone = (from: SavedFrom | undefined, page = '/about'): string => {
+    const manifest = { routes: { [page]: { snapshots: { '400/chromium': { savedFrom: from } } } } } as unknown as BaselineManifest;
+    const result = new Origins(repo).gone(manifest, page);
+    return 'leftOut' in result ? 'excused' : result.note;
+  };
+  const later = (): SavedFrom => ({ ...currentSource(repo)!, addedLater: true });
+  const PAGE = { 'app/about/page.tsx': 'about' };
+  let saved: SavedFrom;
+
+  beforeEach(() => {
+    rmSync(repo, { recursive: true });
+    execFileSync('git', ['init', '-q', '-b', 'main', repo]);
+    save({ 'package.json': '{"dependencies":{"next":"15"}}', 'app/page.tsx': 'home', 'nav.txt': '1\n2\n3\n4\n5\n' });
+    git(repo, 'switch', '-qc', 'feat');
+    save({ ...PAGE, 'nav.txt': '1\n2\nabout\n4\n5\n' });
+    saved = later();
+    git(repo, 'switch', '-q', 'main');
+  });
+
+  it('is excused when a branch that is not merged added its file, also when that branch goes on', () => {
+    expect(gone(saved)).toBe('excused');
+    git(repo, 'switch', '-q', 'feat');
+    save({ 'more.txt': 'x' });
+    git(repo, 'switch', '-q', 'main');
+    save({ 'other.txt': 'x' });
+    expect(gone(saved)).toBe('excused');
+  });
+
+  it('is not excused when it is in the first set of baselines', () => {
+    const { addedLater: _, ...first } = saved;
+    expect(gone(first)).toContain('nothing proves that the page is new there');
+  });
+
+  it('is not excused when files were not committed at the save', () => {
+    git(repo, 'switch', '-q', 'feat');
+    write({ 'notes.txt': 'x' });
+    const dirty = later();
+    expect(dirty.uncommitted).toBe(true);
+    git(repo, 'switch', '-q', 'main');
+    expect(gone(dirty)).toContain('nothing proves');
+  });
+
+  it('is not excused when its baseline was saved on main with an untracked file', () => {
+    git(repo, 'switch', '-qc', 'work');
+    git(repo, 'switch', '-q', 'main');
+    write({ 'notes.txt': 'x' });
+    const dirty = later();
+    save({}, 'unrelated');
+    git(repo, 'switch', '-q', 'work');
+    expect(gone(dirty)).not.toBe('excused');
+  });
+
+  it('is to be merged when its baseline was saved on main after this branch began', () => {
+    git(repo, 'switch', '-qc', 'work');
+    git(repo, 'switch', '-q', 'main');
+    save(PAGE);
+    const onMain = later();
+    git(repo, 'switch', '-q', 'work');
+    expect(gone(onMain)).toContain('merge main into this branch');
+  });
+
+  it('is not excused after a squash next to lines that main changed', () => {
+    save({ 'nav.txt': '1\nmain\n3\n4\n5\n' });
+    save({ ...PAGE, 'nav.txt': '1\nmain\nabout\n4\n5\n' }, 'feat (#1)');
+    git(repo, 'rm', '-qr', 'app/about');
+    git(repo, 'commit', '-qm', 'lost');
+    expect(gone(saved)).toContain('can be merged in part');
+  });
+
+  it('is not excused after a squash of a branch that went on', () => {
+    git(repo, 'merge', '-q', '--squash', 'feat');
+    git(repo, 'commit', '-qm', 'release');
+    git(repo, 'switch', '-q', 'feat');
+    save({ 'next.txt': 'x' });
+    git(repo, 'switch', '-q', 'main');
+    expect(gone(saved)).toContain('can be merged in part');
+  });
+
+  it('is not excused when the merge of its branch was taken back', () => {
+    git(repo, 'merge', '-q', '--no-ff', '--no-edit', 'feat');
+    git(repo, 'revert', '-m', '1', '--no-edit', 'HEAD');
+    expect(gone(saved)).not.toBe('excused');
+    git(repo, 'reset', '-q', '--hard', 'HEAD~2');
+    git(repo, 'merge', '-q', '--squash', 'feat');
+    git(repo, 'commit', '-qm', 'feat (#1)');
+    git(repo, 'revert', '--no-edit', 'HEAD');
+    expect(gone(saved)).not.toBe('excused');
+  });
+
+  it('is not excused after a rebase, or once its branch is deleted', () => {
+    git(repo, 'switch', '-qc', 'rebased', 'feat');
+    git(repo, 'commit', '-q', '--amend', '-m', 'other text');
+    git(repo, 'switch', '-q', 'main');
+    git(repo, 'merge', '-q', '--ff-only', 'rebased');
+    expect(gone(saved)).not.toBe('excused');
+    git(repo, 'reset', '-q', '--hard', 'HEAD~1');
+    git(repo, 'branch', '-qD', 'feat', 'rebased');
+    expect(gone(saved)).not.toBe('excused');
+  });
+
+  it.each([
+    ['no file of the branch is the page', {}, { 'src/about.tsx': 'x' }],
+    ['a page with a dynamic name could have shown it', { 'app/[slug]/page.tsx': 'x' }, PAGE],
+    ['it had a file in another place', { 'content/about.md': 'x' }, PAGE],
+    ['a link on main leads to it', { 'app/page.tsx': '<a href="/about">' }, PAGE],
+    ['the config of the app can move pages', { 'next.config.js': 'module.exports = { rewrites: () => [] }' }, PAGE],
+    ['the app has no known rules for pages', { 'package.json': '{"dependencies":{"express":"4"}}' }, PAGE],
+  ])('is not excused when %s', (_, before, work) => {
+    save(before, 'before');
+    git(repo, 'switch', '-qc', 'later');
+    save(work);
+    const from = later();
+    git(repo, 'switch', '-q', 'main');
+    expect(gone(from)).toContain('nothing proves');
+  });
+
+  it('is excused in a folder of HTML files too', () => {
+    git(repo, 'rm', '-q', 'package.json');
+    git(repo, 'commit', '-qm', 'plain');
+    git(repo, 'switch', '-qc', 'later');
+    save({ 'about.html': 'x' });
+    const from = later();
+    git(repo, 'switch', '-q', 'main');
+    expect(gone(from)).toBe('excused');
   });
 });

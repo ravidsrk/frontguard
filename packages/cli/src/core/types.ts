@@ -1178,8 +1178,10 @@ export interface RendererFingerprint {
 export interface SavedFrom {
   commit: string;
   branch?: string;
-  /** Set when that work was not committed yet, and `commit` is the one before it. */
+  /** Set when some files were not committed yet, so `commit` does not have all of that work. */
   uncommitted?: true;
+  /** Set when the app had baselines of other pages already. The pages of a first set are often much older than it. */
+  addedLater?: true;
 }
 
 /** One viewport × browser baseline inside a route entry. */

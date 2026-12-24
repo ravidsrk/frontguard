@@ -394,13 +394,13 @@ export function planBaselinePrune(input: {
   } else {
     const undeclared = tip.shots.filter((shot) => !input.declared.has(targetKey(shot)));
     elsewhereShots = undeclared.filter((shot) => input.isElsewhere?.(shot) === true);
-    staleShots = undeclared.filter((shot) => !isHttpUrl(shot.route) && !elsewhereShots.includes(shot));
+    staleShots = undeclared.filter((shot) => (!isHttpUrl(shot.route) || hasLogin(shot.route)) && !elsewhereShots.includes(shot));
     keptShots = staleShots.flatMap((shot) => {
-      const why = input.keepReason?.(shot);
+      const why = hasLogin(shot.route) ? undefined : input.keepReason?.(shot);
       return why ? [{ shot, why }] : [];
     });
     staleShots = staleShots.filter((shot) => !keptShots.some((kept) => kept.shot === shot));
-    monitoredShots = undeclared.filter((shot) => isHttpUrl(shot.route));
+    monitoredShots = undeclared.filter((shot) => isHttpUrl(shot.route) && !hasLogin(shot.route));
   }
 
   const keepCommitIdsOldestFirst = [...input.commitsNewestFirst]
@@ -427,6 +427,9 @@ export function planBaselinePrune(input: {
     unreachableApprovalHashes,
   };
 }
+
+/** Whether the name of a page is an address with a login. No page is called that any more. */
+export const hasLogin = (page: string): boolean => /^https?:\/\/[^/?#]*@/i.test(page);
 
 export function formatPrunePlan(plan: PrunePlan, apply: boolean): string {
   const lines: string[] = [];

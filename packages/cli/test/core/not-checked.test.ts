@@ -1,13 +1,16 @@
 /** No page with a baseline is left out of a run in silence, whatever the crawl, the config or a plugin do. */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
 import { runReview, writeReviewManifest } from '../../src/cli/review-command.js';
 import { runPipeline, updateBaselines } from '../../src/core/pipeline.js';
 import type { FrontguardPlugin, RunResult } from '../../src/core/types.js';
+import { createMonitorPlugin } from '../../src/plugins/monitor.js';
+import { createTextSnapshotPlugin } from '../../src/plugins/text-snapshot.js';
 import { app, errorOf, git, load, quiet, run, save, setUp, start, statusOf } from '../fixtures/page-app.js';
 import { writeFiles } from '../fixtures/helpers.js';
+import { setLogLevel } from '../../src/utils/logger.js';
 
 const pages = (): string[] => Object.keys((JSON.parse(git('show', 'frontguard-baselines:manifest.json')) as { routes: object }).routes).sort();
 const commits = (): number => Number(git('rev-list', '--count', 'frontguard-baselines'));
@@ -78,11 +81,12 @@ describe('a page of a branch that is not merged', () => {
   beforeEach(async () => {
     app.site = { '/': {}, '/a': {} };
     git('checkout', '-qb', 'main');
+    writeFiles(app.dir, { 'package.json': '{"dependencies":{"next":"15","react":"19"}}', 'app/page.tsx': '1' });
     setUp('crawl');
     app.site['/'] = { links: ['/a'] };
     await save('crawl');
     git('checkout', '-qb', 'feat');
-    commit({ 'new.txt': 'the page' });
+    commit({ 'app/new/page.tsx': 'the page' });
     app.site['/'] = { links: ['/a', '/new'] };
     app.site['/new'] = {};
     await save('crawl');
@@ -267,6 +271,28 @@ describe('a plugin', () => {
     expect(statusOf(await runPipeline(config, quiet), '/invite')).toBe('pass');
   });
 
+  it('saves the text of a page without the tokens in its links', async () => {
+    app.site!['/'] = { links: ['/b', '/invite?token=s3cretvalue123'] };
+    const config = await withPlugin(createTextSnapshotPlugin({ aria: true }));
+    await updateBaselines(config, quiet);
+    const text = git('ls-tree', '-r', '--name-only', 'frontguard-baselines').split('\n').filter((name) => name.endsWith('.aria.txt')).map((name) => git('show', `frontguard-baselines:${name}`)).join('\n');
+    expect(text).toContain('/invite?token=[REDACTED]');
+    app.site!['/'] = { links: ['/b', '/invite?token=another456'] };
+    const { textSnapshots } = await runPipeline(config, quiet);
+    expect(textSnapshots?.map(({ status }) => status)).toEqual(['match', 'match', 'match']);
+  });
+
+  it.each(['afterDiscover', 'beforeRender'] as const)('is not said to leave out a page that it adds in %s', async (hook) => {
+    const add = { path: '/invite?token=s3cretvalue123' };
+    const plugin: Partial<FrontguardPlugin> =
+      hook === 'afterDiscover' ? { afterDiscover: (routes) => [...routes, add] } : { beforeRender: (input) => ({ ...input, routes: [...input.routes, add] }) };
+    const config = await withPlugin(plugin);
+    await updateBaselines(config, quiet);
+    const result = await runPipeline(config, quiet);
+    expect(statusOf(result, '/invite')).toBe('pass');
+    expect(result.notChecked).toBeUndefined();
+  });
+
   it('does not take a page with a baseline out in silence', async () => {
     await save('crawl');
     const result = await runPipeline(await withPlugin({ afterDiscover: (routes) => routes.filter(({ path }) => path === '/') }), quiet);
@@ -288,12 +314,29 @@ describe('a story with a baseline', () => {
     expect(pages()).toContain(path('button--three'));
     index('button--one', 'button--two');
     expect(reasons(await run('routes'))).toEqual({ [path('button--three')]: 'it is not in the Storybook any more' });
+    const log = vi.spyOn(console, 'log').mockImplementation((...args) => void app.printed.push(args.join(' ')));
+    setLogLevel('info');
     expect((await prune()).exit).toBe(0);
+    log.mockRestore();
+    expect(app.printed.join('\n')).not.toContain('found 0 stories');
     expect(pages()).toEqual([path('button--one'), path('button--two')].sort());
     index('other--one');
     expect((await prune()).exit).toBe(2);
     expect(pages()).toHaveLength(2);
   });
+});
+
+it('does not trip over the baseline of a page that `monitor` watches', async () => {
+  app.site = { '/': {} };
+  setUp('crawl');
+  const config = await load('crawl');
+  config.plugins = [createMonitorPlugin({ urls: [`${app.baseUrl}/`] })];
+  await updateBaselines(config, quiet);
+  expect(pages()).toEqual([`${app.baseUrl}/`]);
+  await save('crawl');
+  const result = await run('crawl');
+  expect(result.exit).toBe(0);
+  expect(result.notChecked).toBeUndefined();
 });
 
 it('makes no commit when a save changes nothing', async () => {

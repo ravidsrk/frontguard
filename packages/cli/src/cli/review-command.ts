@@ -186,6 +186,7 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
         request.config.colorScheme,
         // The report can come from CI, or from a branch that was left since.
         manifest.source ?? currentSource(request.cwd),
+        folder?.path,
       );
       return folder?.stamp(next, paths) ?? next;
     },
@@ -194,7 +195,7 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
   const user = gitUser(request.cwd);
   const time = new Date().toISOString();
   const audits = prepared.ready.map((row) => auditLine(row, user, time));
-  for (const line of audits) console.log(line);
+  for (const line of audits) console.log(redact(line));
   return {
     exitCode: 0,
     message: `Accepted ${audits.length} shot${audits.length === 1 ? '' : 's'}.`,

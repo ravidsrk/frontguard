@@ -11,9 +11,9 @@ import { STORY_PATH_RE, selectedCaptureRunner } from '../discovery/capture-runne
 import { isExcluded } from '../discovery/crawler.js';
 import { nameWithoutHash } from '../discovery/page-names.js';
 import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl, startPage } from '../discovery/story-url.js';
-import { shotsFromManifest } from '../storage/prune-baselines.js';
+import { hasLogin, shotsFromManifest } from '../storage/prune-baselines.js';
 import type { ProjectFolder } from '../storage/project-folder.js';
-import { elsewhereReason, unknownOriginNote, type Origins } from '../storage/saved-from.js';
+import type { Origins } from '../storage/saved-from.js';
 import { CLI_COMMAND, plural } from '../utils/text.js';
 import { logger } from '../utils/logger.js';
 
@@ -115,6 +115,16 @@ export function renamedPages(routes: readonly Route[], manifest: BaselineManifes
   return renamed;
 }
 
+/** Older versions saved a monitored page under its whole address, with the login in it. */
+export function warnAboutLogins(manifest: BaselineManifest | null): void {
+  const old = Object.keys(manifest?.routes ?? {}).filter(hasLogin);
+  if (old.length === 0) return;
+  logger.warn(
+    `${plural(old.length, 'page')} in the baselines ${old.length === 1 ? 'has' : 'have'} a name and password in the address: ${old.join(', ')}. ` +
+    `They are not used any more, so the same pages are new now. Save them again, run \`${CLI_COMMAND} prune-baselines --apply\`, and change the password: it is in the git history.`,
+  );
+}
+
 export const RENAMED =
   'Only a secret in its address tells this page from another one, so its name can change with that secret and with the list of pages. ' +
   `This run has no baseline that is surely of this page. If it looks right, run \`${CLI_COMMAND} update-baselines\`.`;
@@ -161,14 +171,15 @@ function findLost(
   const renamed = new Set([...renamedPages(routes, manifest)].map(nameWithoutHash));
   const withSecret = new Set(routes.filter(({ address }) => address !== undefined).map(({ path }) => nameWithoutHash(path)));
   for (const page of saved) {
-    if (isLeftOutByConfig(page, config)) continue;
     const owner = ownerOf(page, manifest, config, found, mine);
+    // Only the address of a page of this host can be compared with the patterns.
+    if (owner === 'other' || (isOriginBoundPath(page, config.baseUrl) && isLeftOutByConfig(page, config))) continue;
     const plain = nameWithoutHash(page);
     // Its address had a secret that is not known any more, so nothing can open it.
     if (owner === 'app' && (hadSecret(page, manifest) || renamed.has(plain) || (plain !== page && withSecret.has(plain)))) {
       found.leftOut.set(page, NOT_FOUND_WITH_SECRET);
     } else if (owner === 'app') lost.push(page);
-    else if (owner !== 'other') found.leftOut.set(page, owner.why);
+    else found.leftOut.set(page, owner.why);
   }
   for (const page of lost) found.leftOut.delete(page);
   if (lost.length > 0) logger.info(`Also checking ${plural(lost.length, 'page')} that ${lost.length === 1 ? 'has a baseline but was' : 'have a baseline but were'} not found: ${lost.join(', ')}`);
@@ -182,9 +193,10 @@ export function withoutDoubles(routes: Route[], lost: readonly Route[]): Route[]
   return routes.filter((route) => !lost.includes(route) || !own.has(route.path));
 }
 
-/** Names the pages with a baseline that a plugin took out of the run. */
+/** Names the pages with a baseline that a plugin took out of the run, and no page that it put in. */
 export function noteTakenOut(before: readonly Route[], after: readonly Route[], manifest: BaselineManifest | null, found: Discovery): void {
   const kept = new Set(after.map(({ path }) => path));
+  for (const path of kept) found.leftOut.delete(path);
   for (const { path } of before) {
     if (!kept.has(path) && manifest?.routes?.[path]) found.leftOut.set(path, 'a plugin took it out');
   }
@@ -206,8 +218,7 @@ export function goneProblem(
   origins: Origins,
 ): { leftOut?: string; note?: string } {
   if (httpStatus === undefined || !isGone(httpStatus) || !wasFound(route) || found.withFile.has(route.path)) return {};
-  const origin = origins.ofPage(manifest, route.path);
-  return origin.at === 'elsewhere' ? { leftOut: elsewhereReason(origin.branch) } : { note: unknownOriginNote(origin) };
+  return origins.gone(manifest, route.path);
 }
 
 /** What is wrong with a page that answered, but not with the status that it should have. */

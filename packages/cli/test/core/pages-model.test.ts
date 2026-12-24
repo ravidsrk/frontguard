@@ -1,7 +1,8 @@
 /**
- * Random apps, changes, settings and branches against two rules:
+ * Random apps, changes, settings and branches against these rules:
  * - A page with a baseline that is not as it was never goes unsaid.
  * - A page that only a secret tells from others is never taken for a new one when its name changes.
+ * - A page that was here is never taken for one of a branch that is not merged.
  * - `prune-baselines` never removes the baseline of a page that still answers, or of another branch.
  *
  * A failure names its seed. `FRONTGUARD_MODEL_SEEDS=1-200` runs others.
@@ -14,26 +15,13 @@ import { updateBaselines } from '../../src/core/pipeline.js';
 import { isExcluded } from '../../src/discovery/crawler.js';
 import { routeNames } from '../../src/discovery/page-names.js';
 import { pageUrl } from '../../src/discovery/story-url.js';
+import { chance } from '../fixtures/chance.js';
 import { app, git, load, quiet, run, save, start, type SitePage } from '../fixtures/page-app.js';
 import { writeFiles } from '../fixtures/helpers.js';
 
 const [first = 1, last = 3] = (process.env.FRONTGUARD_MODEL_SEEDS ?? '').split('-').filter(Boolean).map(Number);
 const seeds = Array.from({ length: last - first + 1 }, (_, i) => first + i);
 const PATHS = ['/a', '/b', '/docs', '/docs/x', '/docs/y', '/admin/z', '/shop', '/shop/one'];
-
-/** Mulberry32. */
-function chance(seed: number) {
-  const next = (): number => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const is = (share: number): boolean => next() < share;
-  const some = <T>(all: readonly T[], share: number): T[] => all.filter(() => is(share));
-  const one = <T>(all: readonly T[]): T => all[Math.floor(next() * all.length)]!;
-  return { is, some, one };
-}
 
 const site = (): Record<string, SitePage> => app.site!;
 const manifestPages = (): string[] => {
@@ -148,6 +136,8 @@ describe('random apps', () => {
     commit('main');
     await saveAll();
 
+    // A file that nobody committed says that a baseline may be of other work.
+    if (is(0.2)) writeFiles(app.dir, { 'notes.txt': 'x' });
     let onFeat: string[] = [];
     if (is(0.4)) {
       const main = structuredClone(site());
@@ -187,6 +177,7 @@ describe('random apps', () => {
       for (const [page, before] of saved) {
         if (answer(page, settings.baseUrl) === before || excluded(page)) continue;
         expect([...said], `${page} is not as it was. ${context()}`).toContain(page);
+        if (!onFeat.includes(page)) expect(result.notCheckedReasons?.[page] ?? '', `${page} was here. ${context()}`).not.toContain('not merged');
       }
     }
 

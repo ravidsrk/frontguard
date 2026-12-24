@@ -276,8 +276,14 @@ export function stampBaselineManifest(
   shots: readonly ScreenshotResult[],
   globalColorScheme?: ColorScheme,
   savedFrom?: SavedFrom,
+  /** The folder of the app. Other apps can have baselines in the same set. */
+  folder?: string,
 ): BaselineManifest {
   const routes: BaselineManifest['routes'] = { ...(manifest.routes ?? {}) };
+  const isLaterSet = Object.entries(routes).some(
+    ([page, entry]) => page.startsWith('/') && (entry.folder === undefined || folder === undefined || entry.folder === folder),
+  );
+  const source = savedFrom && { ...savedFrom, ...(isLaterSet ? { addedLater: true as const } : {}) };
   let isChanged = false;
   for (const shot of shots) {
     const existing = routes[shot.route.path];
@@ -299,7 +305,7 @@ export function stampBaselineManifest(
     const { hasSecret: _old, ...kept } = previous ?? {};
     const snapshot: BaselineSnapshot = {
       ...kept,
-      ...(!previous && savedFrom ? { savedFrom } : {}),
+      ...(!previous && source ? { savedFrom: source } : {}),
       sha256,
       updatedAt: now,
       ...(shot.route.address === undefined ? {} : { hasSecret: true }),

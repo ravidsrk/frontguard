@@ -71,6 +71,7 @@ import {
   mayPassWithStatus,
   noteNotChecked,
   noteTakenOut,
+  warnAboutLogins,
   RENAMED,
   renamedPages,
   statusProblem,
@@ -215,6 +216,8 @@ async function runCapturedPipeline(
       );
     }
   }
+
+  warnAboutLogins(baselineManifest);
 
   // Plugin hook: afterDiscover — can add, remove, or modify routes
   const lost = lostPages(routes, baselineManifest, config, found, () => ProjectFolder.of(config));
