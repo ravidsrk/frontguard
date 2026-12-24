@@ -1,7 +1,7 @@
 import type { Run } from './types.js';
 import { REPORT_STYLES } from './dashboard/styles.js';
 import { PACKAGE_VERSION } from './version.js';
-import { cell, dateTime, describeResult, escapeHtml, isNewPage, table } from './dashboard/format.js';
+import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, table } from './dashboard/format.js';
 import { countResults, errorReason, isResultError } from './outcome.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 
@@ -29,7 +29,7 @@ export function generateReportHtml(run: Run): string {
   const { regressions, warnings, errors } = countResults(results);
   const added = results.filter(isNewPage).length;
   const found = [
-    ...(regressions ? [`${regressions} of ${results.length} screenshots changed`] : []),
+    ...(regressions ? [`${regressions} of ${count(results.length, 'screenshot')} changed`] : []),
     ...(errors ? [`${errors} not compared`] : []),
     ...(added ? [`${added} new`] : []),
     ...(warnings && !regressions ? [`${warnings} changed, but not enough to fail`] : []),
