@@ -13,6 +13,7 @@ import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
 import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
 import { pageUrl } from '../discovery/story-url.js';
 import {
+  comparedRunner,
   selectedCaptureRunner,
   warnIfCaptureRunnerChanged,
 } from '../discovery/capture-runner.js';
@@ -104,9 +105,6 @@ async function discoverStories(runner: CaptureRunnerName, config: FrontguardConf
 
 const RUNNER_NAMES: Record<CaptureRunnerName, string> = { storybook: 'Storybook', ladle: 'Ladle', histoire: 'Histoire' };
 
-/** A path that a story runner makes: `/iframe.html?id=`, `/?story=` or `/__sandbox.html?storyId=`. */
-const STORY_PATH_RE = /^\/(?:iframe\.html\?id|\?story|__sandbox\.html\?storyId)=/;
-
 /**
  * Discovers routes using the shared strategy:
  *   1. Explicit routes from config
@@ -123,7 +121,7 @@ export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route
   if (config.routes && config.routes.length > 0) {
     const picked = config.routes;
     // Stories picked with --routes keep the server and the settings that they have in a full run.
-    if (runner && picked.every((path) => typeof path === 'string' && STORY_PATH_RE.test(path))) {
+    if (runner && comparedRunner(config)) {
       const appUrl = config.baseUrl;
       const stories = await discoverStories(runner, config);
       // `/?story=` can also be a page of the app. A path of Storybook cannot.
@@ -148,6 +146,13 @@ export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route
   if (runner) {
     const stories = await discoverStories(runner, config);
     if (stories.length > 0) return stories;
+    // Whatever else answers there is not what the config asks for, and comparing it would hide that.
+    if (config.explicitBaseUrl && config[runner]?.url) {
+      throw new SetupError(
+        `Found no ${RUNNER_NAMES[runner]} stories at ${config[runner].url}.\n` +
+          `Your config compares stories, so --url has to be the address of ${RUNNER_NAMES[runner]}, not of the app.`,
+      );
+    }
     logger.warn(`${RUNNER_NAMES[runner]} configured but no stories were discovered — falling through to other strategies`);
   }
 

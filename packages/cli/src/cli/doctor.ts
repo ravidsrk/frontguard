@@ -20,11 +20,12 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
-import { loadConfig } from '../core/config.js';
+import { loadConfigFrom } from '../core/config.js';
 import { browserInstallCommand } from '../core/pipeline-errors.js';
+import { comparedAddress } from '../discovery/capture-runner.js';
 import { gitEnv } from '../utils/git.js';
 import { PROVIDER_ENV, type AIProviderName } from '../diff/ai-provider.js';
-import type { BrowserEngine, FrontguardConfig } from '../core/types.js';
+import type { BrowserEngine } from '../core/types.js';
 
 /** Status of a single diagnostic check. */
 export type CheckStatus = 'pass' | 'fail' | 'warn';
@@ -179,18 +180,6 @@ export async function checkBrowsersAvailable(
 
 export { checkBrowsersAvailable as checkPlaywrightBrowsers };
 
-/** Load config from a specific directory without leaving process.cwd changed. */
-async function loadConfigFrom(cwd: string): Promise<FrontguardConfig> {
-  const originalCwd = process.cwd();
-  const needsChdir = cwd !== originalCwd;
-  if (needsChdir) process.chdir(cwd);
-  try {
-    return await loadConfig();
-  } finally {
-    if (needsChdir) process.chdir(originalCwd);
-  }
-}
-
 /** Return configured browsers, or schema defaults when no valid config loads. */
 export async function getRequiredBrowsers(cwd: string = process.cwd()): Promise<BrowserEngine[]> {
   try {
@@ -208,10 +197,11 @@ export async function getRequiredBrowsers(cwd: string = process.cwd()): Promise<
 export async function checkConfig(cwd: string = process.cwd()): Promise<CheckResult> {
   try {
     const config = await loadConfigFrom(cwd);
+    const address = comparedAddress(config);
     return {
       name: 'Configuration',
       status: 'pass',
-      message: `loaded config (baseUrl: ${config.baseUrl})`,
+      message: `loaded config (${address === config.baseUrl ? 'baseUrl' : 'stories'}: ${address})`,
       critical: false,
     };
   } catch (err) {

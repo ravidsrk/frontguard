@@ -274,6 +274,20 @@ describe('doctor: checkConfig', () => {
     }
   });
 
+  it('names the address that a run opens, which is not baseUrl when it compares stories', async () => {
+    const dir = makeTempDir();
+    const messageFor = async (settings: object) => {
+      writeFileSync(join(dir, 'frontguard.config.json'), JSON.stringify({ baseUrl: 'http://localhost:3000', ...settings }));
+      return (await checkConfig(dir)).message;
+    };
+    try {
+      expect(await messageFor({})).toBe('loaded config (baseUrl: http://localhost:3000)');
+      expect(await messageFor({ ladle: { url: 'http://localhost:61000' } })).toBe('loaded config (stories: http://localhost:61000)');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('fails critically when a config file exists but cannot be loaded', async () => {
     const dir = makeTempDir();
     try {

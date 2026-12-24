@@ -37,6 +37,7 @@ import { parseThresholdRatio } from './threshold.js';
 import { sendTelemetry, isTelemetryEnabled, type TelemetryEvent } from '../utils/telemetry.js';
 import { ConsoleReporter } from '../report/console.js';
 import { HTMLReporter } from '../report/html.js';
+import { comparedAddress, comparedRunner } from '../discovery/capture-runner.js';
 import { createReporter } from '../report/factory.js';
 import { cutPagesNote, resultExitCode, sharedError, verdict } from '../report/verdict.js';
 import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
@@ -143,6 +144,10 @@ export async function buildConfig(
         return entries.length > 0 ? entries : [path];
       });
   }
+
+  // Stories have an address of their own, which wins over baseUrl.
+  const runner = config.explicitBaseUrl ? comparedRunner(config) : null;
+  if (runner && config[runner]?.url) config[runner].url = config.baseUrl;
 
   if (opts.viewports && typeof opts.viewports === 'string') {
     const rawViewports = opts.viewports
@@ -475,7 +480,7 @@ export async function main(argv?: string[]): Promise<number> {
         }
 
         // Run the pipeline
-        logger.info(`Running Frontguard against ${(config.storybook ?? config.ladle ?? config.histoire)?.url ?? config.baseUrl}`);
+        logger.info(`Running Frontguard against ${comparedAddress(config)}`);
         const result = await runPipeline(config, new HTMLReporter(rp));
 
         const { summary } = result;
@@ -561,7 +566,7 @@ export async function main(argv?: string[]): Promise<number> {
       try {
         oneOf('--format', opts.format, ['ts', 'js', 'json']);
         const { runInit } = await loadInit();
-        const result = runInit({
+        const result = await runInit({
           cwd: process.cwd(),
           format: opts.format as 'ts' | 'js' | 'json',
           yes: opts.yes as boolean | undefined,

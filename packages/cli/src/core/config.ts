@@ -1012,6 +1012,18 @@ export async function loadConfig(
   return config;
 }
 
+/** Loads the config of a project in another folder. */
+export async function loadConfigFrom(cwd: string): Promise<FrontguardConfig> {
+  const originalCwd = process.cwd();
+  const needsChdir = cwd !== originalCwd;
+  if (needsChdir) process.chdir(cwd);
+  try {
+    return await loadConfig();
+  } finally {
+    if (needsChdir) process.chdir(originalCwd);
+  }
+}
+
 /** A misspelled setting has no effect, so say that it is there. */
 function warnAboutUnknownKeys(raw: unknown, known = Object.keys(configSchema.shape), of = ""): void {
   for (const key of Object.keys(raw as object)) {
