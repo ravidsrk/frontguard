@@ -188,7 +188,9 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   touchApiKey(keyHash: string, at: string): Promise<void>;
 
   // Runs
+  /** Rejects when the user already has a run with the idempotency key of `origin`. */
   createRun(run: Run, userId: string, job?: RunJob, origin?: RunOrigin): Promise<void>;
+  getRunByIdempotencyKey(userId: string, key: string): Promise<Run | null>;
   /** A run together with its owner and job, for background work. */
   getStoredRun(id: string): Promise<StoredRun | null>;
   /** Moves a queued run to `running`. False when it was already started, so work is done once. */
@@ -635,6 +637,9 @@ export class InMemoryStore implements Store {
   }
 
   async createRun(run: Run, userId: string, job?: RunJob, origin?: RunOrigin): Promise<void> {
+    if (origin?.idempotencyKey && (await this.getRunByIdempotencyKey(userId, origin.idempotencyKey))) {
+      throw new Error('This idempotency key is already used');
+    }
     this.runs.set(run.id, { run: { ...run }, userId, job, origin });
     this.runVersions.set(run.id, 0);
   }
@@ -1151,6 +1156,10 @@ export class InMemoryStore implements Store {
       return true;
     }
     return false;
+  }
+  async getRunByIdempotencyKey(userId: string, key: string): Promise<Run | null> {
+    const found = [...this.runs.values()].find((r) => r.userId === userId && r.origin?.idempotencyKey === key);
+    return found ? { ...found.run } : null;
   }
   async listLeftoverMonitorRuns(limit: number): Promise<StoredRun[]> {
     return [...this.runs.values()]

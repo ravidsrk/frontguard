@@ -31,12 +31,16 @@ const storedRun = (patch: Partial<Run> = {}): Run => ({
 });
 const callbackEnv = { GITHUB_APP_URL: 'https://app.test', FRONTGUARD_CALLBACK_SECRET: 'cb' };
 
-function submit(env: Bindings, waitUntil: (p: Promise<unknown>) => void = () => {}) {
+function submit(
+  env: Bindings,
+  waitUntil: (p: Promise<unknown>) => void = () => {},
+  { url = 'https://example.com', ...headers }: Record<string, string> = {},
+) {
   return app.fetch(
     new Request('http://localhost/v1/run', {
       method: 'POST',
-      headers: { Authorization: 'Bearer test-api-key', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://example.com' }),
+      headers: { Authorization: 'Bearer test-api-key', 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ url }),
     }),
     env,
     { waitUntil, passThroughOnException() {} } as never,
@@ -64,6 +68,27 @@ describe('submitting a run', () => {
     await worker.queue({ messages: [message] }, {});
     expect(message.ack).toHaveBeenCalledOnce();
     expect((await getMemoryStore().getRun(id))?.status).toBe('failed');
+  });
+
+  it.each(nodeSqliteAvailable ? ['memory', 'D1'] : ['memory'])('makes one run of a request that is sent again (%s store)', async (backend) => {
+    const env: Bindings = { RUN_QUEUE: { send: vi.fn(async () => {}) } };
+    if (backend === 'D1') await migrate((env.DB = createNodeSqliteD1().db));
+    const store = backend === 'D1' ? new D1Store(env.DB!) : getMemoryStore();
+    const send = async (key: string, url?: string) => {
+      const res = await submit(env, undefined, { 'Idempotency-Key': key, ...(url ? { url } : {}) });
+      return { status: res.status, id: ((await res.json()) as { id?: string }).id };
+    };
+    const answers = await Promise.all([send('a'), send('a'), send('a')]);
+    answers.push(await send('a'));
+    expect(answers.map((a) => a.status)).toEqual([202, 202, 202, 202]);
+    expect(new Set(answers.map((a) => a.id)).size).toBe(1);
+    expect(env.RUN_QUEUE!.send).toHaveBeenCalledTimes(1);
+    const owner = (await store.getRunOwner(answers[0]!.id!))!;
+    expect(await store.getUsage(owner, month)).toMatchObject({ runsCount: 1, screenshotsCount: 1 });
+
+    expect((await send('b')).id).not.toBe(answers[0]!.id);
+    expect((await send('a', 'https://example.org')).status).toBe(409);
+    expect((await send('x'.repeat(201))).status).toBe(400);
   });
 
   it('does the work itself when the queue does not accept the run', async () => {

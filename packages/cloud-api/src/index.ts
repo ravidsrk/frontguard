@@ -362,6 +362,8 @@ async function enqueueRun(env: Bindings, runId: string): Promise<boolean> {
   }
 }
 
+const MAX_IDEMPOTENCY_KEY = 200;
+
 app.post("/v1/run", async (c) => {
   const body = await c.req.json().catch(() => ({}));
 
@@ -420,6 +422,25 @@ app.post("/v1/run", async (c) => {
   if (await store.accountWritesClosed(userId)) {
     return c.json({ error: "Account erasure is in progress" }, 409);
   }
+
+  // A client that got no answer sends the request again, and must not pay for two runs.
+  const idempotencyKey = c.req.header("Idempotency-Key")?.trim() || undefined;
+  if (idempotencyKey && idempotencyKey.length > MAX_IDEMPOTENCY_KEY) {
+    return c.json(
+      { error: `Idempotency-Key is longer than ${MAX_IDEMPOTENCY_KEY} characters` },
+      400,
+    );
+  }
+  const repeated = async (): Promise<Response | null> => {
+    if (!idempotencyKey) return null;
+    const existing = await store.getRunByIdempotencyKey(userId, idempotencyKey);
+    if (!existing) return null;
+    return existing.url === data.url
+      ? c.json(runAccepted(existing.id), 202)
+      : c.json({ error: "This Idempotency-Key was used for another url" }, 409);
+  };
+  const answer = await repeated();
+  if (answer) return answer;
 
   const plannedScreenshots = plannedScreenshotCount(
     routes,
@@ -689,9 +710,12 @@ app.post("/v1/run", async (c) => {
 
   try {
     if (job.teamId) await store.addTeamMemberUsage(job.teamId, userId, month, 1, plannedScreenshots);
-    await store.createRun(run, userId, job);
+    await store.createRun(run, userId, job, { idempotencyKey });
   } catch (err) {
     await refundRun(store, userId, job);
+    // The same request may have arrived twice at the same moment.
+    const first = await repeated();
+    if (first) return first;
     throw err;
   }
 
@@ -741,15 +765,14 @@ app.post("/v1/run", async (c) => {
     }
   }
 
-  return c.json(
-    {
-      id: runId,
-      status: "queued",
-      reportUrl: `/v1/reports/${runId}`,
-      statusUrl: `/v1/runs/${runId}`,
-    },
-    202,
-  );
+  return c.json(runAccepted(runId), 202);
+});
+
+const runAccepted = (id: string) => ({
+  id,
+  status: "queued" as const,
+  reportUrl: `/v1/reports/${id}`,
+  statusUrl: `/v1/runs/${id}`,
 });
 
 // ---------------------------------------------------------------------------

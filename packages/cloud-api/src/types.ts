@@ -48,6 +48,8 @@ export interface RunJob {
 export interface RunOrigin {
   /** The monitor that made it. Such runs are deleted with their monitor. */
   monitorId?: string;
+  /** Chosen by the client. Its user has at most one run with it. */
+  idempotencyKey?: string;
 }
 
 /** A stored run with its owner and job. */

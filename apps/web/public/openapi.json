@@ -83,6 +83,16 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TeamIdQuery"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Makes it safe to send a request again. The same key returns the run it first created, without counting another one. With another url it answers 409.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
           }
         ],
         "requestBody": {
@@ -161,6 +171,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictError"
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -3119,7 +3132,8 @@
             ]
           },
           "projectId": {
-            "type": "string"
+            "type": "string",
+            "description": "Whose approved baselines the run is compared with. Without it, that is the repository in `github`, or else the origin of `url`, within your account."
           },
           "github": {
             "$ref": "#/components/schemas/GitHubLinkage"

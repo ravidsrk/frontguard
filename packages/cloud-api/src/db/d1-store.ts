@@ -622,8 +622,8 @@ export class D1Store implements Store {
     const storedProject = run.projectId ? await this.getProjectById(run.projectId) : null;
     await this.db
       .prepare(
-        `INSERT INTO runs (id, user_id, project_id, status, config, results, report_html, routes_count, regressions_count, baselines_approved, error, created_at, completed_at, project_slug, job, monitor_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO runs (id, user_id, project_id, status, config, results, report_html, routes_count, regressions_count, baselines_approved, error, created_at, completed_at, project_slug, job, monitor_id, idempotency_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         run.id,
@@ -642,6 +642,7 @@ export class D1Store implements Store {
         projectSlug(run, storedProject !== null, origin.monitorId),
         job ? JSON.stringify(job) : null,
         origin.monitorId ?? null,
+        origin.idempotencyKey ?? null,
       )
       .run();
   }
@@ -1310,6 +1311,13 @@ export class D1Store implements Store {
   async deleteMonitor(id: string, userId: string): Promise<boolean> {
     const res = await this.db.prepare(`DELETE FROM monitors WHERE id = ? AND user_id = ?`).bind(id, userId).run();
     return (res.meta?.changes ?? 0) > 0;
+  }
+  async getRunByIdempotencyKey(userId: string, key: string): Promise<Run | null> {
+    const row = await this.db
+      .prepare(`SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE user_id = ? AND idempotency_key = ?`)
+      .bind(userId, key)
+      .first<RunRow>();
+    return row ? rowToRun(row) : null;
   }
   async listLeftoverMonitorRuns(limit: number): Promise<StoredRun[]> {
     const { results } = await this.db
