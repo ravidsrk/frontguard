@@ -1,11 +1,12 @@
 /**
- * Loads `prune-baselines` from a sibling file so it stays out of the published
- * bin (`dist/cli/index.js`) unless the subcommand is invoked.
+ * Loads `prune-baselines` and `update-baselines --undo` from a sibling file so it stays out of the published
+ * bin (`dist/cli/index.js`) unless one of them is used.
  */
-import type { runPruneBaselines } from './prune-baselines.js';
+import type { runPruneBaselines, undoLastBaselines } from './prune-baselines.js';
 
 export async function loadPruneBaselines(): Promise<{
   runPruneBaselines: typeof runPruneBaselines;
+  undoLastBaselines: typeof undoLastBaselines;
 }> {
   let dir = import.meta.url;
   for (let n = 0; n < 4; n++) {

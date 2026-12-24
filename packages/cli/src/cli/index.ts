@@ -43,7 +43,6 @@ import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, fromAnotherSystem, isCi } from '../utils/approve.js';
 import { CLI_COMMAND, plural } from '../utils/text.js';
-import { undoLastBaselines } from '../storage/undo-baselines.js';
 import { FixPatternDB } from '../storage/fix-patterns.js';
 import {
   applyAlertThreshold,
@@ -269,6 +268,7 @@ async function undoBaselines(configPath?: string): Promise<void> {
     if (!configPath && err instanceof Error && err.message.startsWith('No Frontguard config found.')) return undefined;
     throw err;
   });
+  const { undoLastBaselines } = await loadPruneBaselines();
   const undone = await undoLastBaselines(process.cwd(), undefined, config?.project);
   if (!undone) {
     logger.info('There is no saved baseline to take back.');

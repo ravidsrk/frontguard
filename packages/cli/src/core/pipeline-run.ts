@@ -42,7 +42,6 @@ import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
 import { loadFixStage } from '../sandbox/load-fix-stage.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { ProjectFolder } from '../storage/project-folder.js';
-import { uploadImages } from '../storage/upload-stage.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
 import { PipelinePlugins } from './pipeline-plugins.js';
@@ -850,6 +849,7 @@ async function runCapturedPipeline(
   if (config.imageUpload) {
     try {
       const runId = process.env.GITHUB_RUN_ID ?? `local-${Date.now()}`;
+      const { uploadImages } = await loadFixStage();
       const count = await uploadImages(diffs, config, runId);
       if (count > 0) {
         logger.info(`Uploaded ${count} screenshot image(s) via ${config.imageUpload.provider}`);

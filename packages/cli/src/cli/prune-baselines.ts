@@ -18,6 +18,9 @@ import {
 } from '../storage/prune-baselines.js';
 import { ProjectFolder } from '../storage/project-folder.js';
 
+// `update-baselines --undo` is as rare, so it shares this file outside of the bin.
+export { undoLastBaselines } from '../storage/undo-baselines.js';
+
 function discoveryIncomplete(config: FrontguardConfig): boolean {
   return Boolean(
     config.discover ||
