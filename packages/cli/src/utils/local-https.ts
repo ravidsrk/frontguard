@@ -9,6 +9,7 @@ import { lookup } from 'node:dns';
 import { get as getHttp, type IncomingMessage } from 'node:http';
 import { get, type RequestOptions } from 'node:https';
 import { reachableUrl } from './docker-host.js';
+import { decoded } from './redact.js';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
 
@@ -57,7 +58,7 @@ export function signedIn(address: string): { url: string; headers: Record<string
   const { username, password } = url;
   const headers: Record<string, string> = { accept: '*/*' };
   if (!username && !password) return { url: address, headers };
-  const login = [username, password].map((part) => decodeURIComponent(part)).join(':');
+  const login = [username, password].map(decoded).join(':');
   headers.authorization = `Basic ${Buffer.from(login).toString('base64')}`;
   url.username = '';
   url.password = '';

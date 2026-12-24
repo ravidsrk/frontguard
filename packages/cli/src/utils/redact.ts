@@ -62,7 +62,8 @@ const RANDOM_VALUE = /^(?=.*\d)(?=.*[a-z])[\w%.~+/=-]{16,}$/i;
 
 const PARAM_RE = /([?&#]|&amp;)([\w.%-]{1,64})=((?!\[REDACTED)[^\s&#"'<>)\]\\]+)/g;
 
-function decoded(text: string): string {
+/** `text` with its `%` codes read, or as it is when they are none. */
+export function decoded(text: string): string {
   try {
     return decodeURIComponent(text);
   } catch {
@@ -118,12 +119,12 @@ function cleanPath(path: string): string {
 }
 
 /**
- * An address or path as a name that people may see: without its secret parameters, also those after a `#`, and with
+ * An address or path as a name that people may see: without a login, without its secret parameters, also those after a `#`, and with
  * `:secret` in place of a secret in the path. The rest stays as it is. Doing it twice changes nothing.
  */
 export function withoutSecretParams(address: string): string {
   const [, origin = '', rest = ''] = /^([a-z][a-z0-9+.-]*:\/\/[^/?#]*)?([\s\S]*)$/i.exec(address)!;
-  return origin + rest.replace(/([?#]?)([^?#]*)/g, (all, mark: string, text: string) => {
+  return origin.replace(/\/\/[^]*@/, '//') + rest.replace(/([?#]?)([^?#]*)/g, (all, mark: string, text: string) => {
     if (!text) return all;
     const isPath = mark === '' || (mark === '#' && /^!?\//.test(text));
     const clean = isPath ? cleanPath(text) : cleanParams(text, mark === '#');
@@ -131,8 +132,8 @@ export function withoutSecretParams(address: string): string {
   });
 }
 
-/** Matches URLs carrying inline userinfo credentials (e.g. `https://user:pass@host`). */
-const URL_USERINFO_RE = /\b([a-z][a-z0-9+.-]*:\/\/)([^/\s@]+)@/gi;
+/** Matches URLs carrying inline userinfo credentials (e.g. `https://user:pass@host`). A password can have an `@` too. */
+const URL_USERINFO_RE = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^/\s?#"'<>,]+|[^/\s@]+)@/gi;
 
 /**
  * Redacts potential secrets and inline URL credentials from a string.

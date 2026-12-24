@@ -166,3 +166,20 @@ describe('redactDeep', () => {
     expect(redactDeep([route, route, loop])).toEqual([clean, clean, { route: clean, self: '[Circular]' }]);
   });
 });
+
+describe('a login in an address', () => {
+  it.each([
+    ['https://me:pw@host.dev/a?b=1', 'https://host.dev/a?b=1'],
+    ['https://me:p@w@host.dev', 'https://host.dev'],
+    ['https://token@host.dev/#/a', 'https://host.dev/#/a'],
+    ['/go?to=https%3A%2F%2Fme%3Apw%40host.dev%2Fa', '/go?to=https%3A%2F%2Fhost.dev%2Fa'],
+    ['https://host.dev/@me/x@y', 'https://host.dev/@me/x@y'],
+  ])('is not in the name of %s', (address, name) => {
+    expect(withoutSecretParams(address)).toBe(name);
+    expect(withoutSecretParams(name)).toBe(name);
+  });
+
+  it('is redacted whole when the password has an @', () => {
+    expect(redact('at https://me:p@w@host.dev/a of me@b.dev')).toBe('at https://[REDACTED]@host.dev/a of me@b.dev');
+  });
+});

@@ -13,6 +13,7 @@
 
 import { readdirSync } from 'node:fs';
 import { join, parse as parsePath } from 'node:path';
+import { decoded } from '../utils/redact.js';
 
 const PAGE_EXTENSIONS = new Set(['.tsx', '.jsx', '.ts', '.js', '.vue', '.svelte', '.astro', '.mdx', '.md', '.markdown', '.mdoc']);
 
@@ -56,13 +57,7 @@ export class FolderReader {
 
 /** `/blog/hello/?page=2` → `['blog', 'hello']` */
 export function routeSegments(route: string): string[] {
-  return route.replace(/[?#].*$/, '').split('/').filter(Boolean).map((part) => {
-    try {
-      return decodeURIComponent(part);
-    } catch {
-      return part;
-    }
-  });
+  return route.replace(/[?#].*$/, '').split('/').filter(Boolean).map(decoded);
 }
 
 /**

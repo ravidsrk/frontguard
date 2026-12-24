@@ -2,7 +2,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { fetchFrom } from '../../src/utils/local-https.js';
+import { fetchFrom, signedIn } from '../../src/utils/local-https.js';
 import { waitForUrl } from '../../src/utils/preview-url.js';
 
 const login = `Basic ${Buffer.from('me:p@ss').toString('base64')}`;
@@ -35,4 +35,10 @@ it('signs in, also after a redirect, but never at another host', async () => {
   expect(seen).toEqual([{ host: 'first', path: '/away', login }, { host: 'second', path: '/page', login: undefined }]);
   expect(await waitForUrl(`${address}/page`, { maxAttempts: 1 })).toBe(true);
   await expect(fetchFrom(`${address}/loop`)).rejects.toThrow('redirects too many times');
+});
+
+it('takes a login with a bare % as it is', () => {
+  const { url, headers } = signedIn('http://me:50%off@localhost/x');
+  expect(url).toBe('http://localhost/x');
+  expect(Buffer.from(headers.authorization!.slice(6), 'base64').toString()).toBe('me:50%off');
 });

@@ -46,10 +46,21 @@ describe('the sandbox of Chromium', () => {
     expect(sandboxOffReason()).toBe('this system does not allow it');
   });
 
-  it('is not given up for another error', async () => {
-    const chromium = launcher('Executable does not exist');
-    await expect(launchBrowser(chromium, 'chromium')).rejects.toThrow('Executable does not exist');
-    expect(chromium.asked).toEqual([true]);
+  it('is tried without after any other failure, which can be how this system refuses it', async () => {
+    const chromium = launcher('browserType.launch: Target page, context or browser has been closed');
+    await launchBrowser(chromium, 'chromium');
+    expect(chromium.asked).toEqual([true, undefined]);
+    expect(sandboxOffReason()).toBe('this system does not allow it');
+  });
+
+  it('is not given up when Chromium does not start without it either, and the first error counts', async () => {
+    const asked: (boolean | undefined)[] = [];
+    const launch = async ({ chromiumSandbox }: LaunchOptions = {}): Promise<Browser> => {
+      asked.push(chromiumSandbox);
+      throw new Error(chromiumSandbox ? 'Executable does not exist' : 'another');
+    };
+    await expect(launchBrowser({ launch }, 'chromium')).rejects.toThrow('Executable does not exist');
+    expect(asked).toEqual([true, undefined]);
     expect(sandboxOffReason()).toBeUndefined();
   });
 

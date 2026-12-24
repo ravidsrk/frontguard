@@ -12,9 +12,6 @@ import type { Browser, BrowserType, LaunchOptions } from 'playwright';
 import { logger } from '../utils/logger.js';
 import { chromiumLaunchArgs } from './chromium-args.js';
 
-/** What Playwright and Chromium say when the sandbox cannot be set up. */
-const NO_SANDBOX_ERROR = /sandboxing failed|no usable sandbox|SUID sandbox|without --no-sandbox/i;
-
 /** Parts of the CLI load from bundles of their own, and all of them share what the first launch found out. */
 const SHARED = Symbol.for('frontguard.chromium-sandbox');
 const known = globalThis as { [SHARED]?: false };
@@ -36,10 +33,12 @@ export async function launchBrowser(launcher: Launcher, name: string, options: L
   try {
     return await launcher.launch({ ...options, args, chromiumSandbox: true });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    if (!NO_SANDBOX_ERROR.test(message)) throw err;
+    // Chromium has many ways to say that it cannot use its sandbox, or just ends. Starting without it tells.
+    const browser = await launcher.launch({ ...options, args }).catch(() => {
+      throw err;
+    });
     known[SHARED] = false;
     logger.debug('Chromium cannot use its sandbox on this system, so it starts without it');
-    return launcher.launch({ ...options, args });
+    return browser;
   }
 }
