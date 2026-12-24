@@ -42,6 +42,7 @@ import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
 import { loadFixStage } from '../sandbox/load-fix-stage.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { uploadImages } from '../storage/upload-stage.js';
+import { reachableUrl } from '../utils/docker-host.js';
 import {
   detectPreviewUrl,
   waitForUrl,
@@ -147,7 +148,7 @@ async function runCapturedPipeline(
   const isDefaultUrl =
     !config.explicitBaseUrl &&
     (!config.baseUrl ||
-      DEFAULT_URL_PATTERNS.some((pattern) => config.baseUrl.startsWith(pattern)));
+      DEFAULT_URL_PATTERNS.some((pattern) => config.baseUrl.startsWith(reachableUrl(pattern))));
 
   if (isDefaultUrl) {
     const previewUrl = detectPreviewUrl();

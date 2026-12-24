@@ -36,3 +36,22 @@ export function formatDeltaPct(change: number): string {
 
 /** How to call this CLI. Works whether or not it is installed in the project. */
 export const CLI_COMMAND = 'npx -p @frontguard/cli frontguard';
+
+/** The name that differs from `word` in at most two letters, if there is one. */
+export function closestName(word: string, names: readonly string[]): string | undefined {
+  const distance = (a: string, b: string): number => {
+    let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j++) {
+        next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      row = next;
+    }
+    return row[b.length]!;
+  };
+  const scored = names
+    .map((name) => ({ name, score: distance(word.toLowerCase(), name.toLowerCase()) }))
+    .sort((a, b) => a.score - b.score);
+  return scored[0] && scored[0].score <= 2 ? scored[0].name : undefined;
+}

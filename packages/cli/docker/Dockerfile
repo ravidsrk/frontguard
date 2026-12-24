@@ -74,6 +74,7 @@ RUN apt-get update \
       fonts-noto-cjk \
       fonts-noto-color-emoji \
       fontconfig \
+      git \
  && fc-cache -f \
  && rm -rf /var/lib/apt/lists/*
 
@@ -97,6 +98,9 @@ RUN npm install -g --omit=optional /opt/frontguard/frontguard-cli.tgz \
 # Workspace: the user mounts their repo at /workspace and the renderer reads
 # their frontguard.config.{ts,js,json} from CWD.
 # -----------------------------------------------------------------------------
+# The project belongs to a user of the host. Without this, git refuses to read it.
+RUN git config --system --add safe.directory /workspace
+
 RUN mkdir -p /workspace && chown pwuser:pwuser /workspace
 WORKDIR /workspace
 

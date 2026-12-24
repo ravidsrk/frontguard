@@ -127,6 +127,15 @@ describe('waitForUrl', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it.each([404, 405, 501])('asks again with GET when HEAD answers %i', async (status) => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) =>
+      new Response(init.method === 'GET' ? 'page' : null, { status: init.method === 'GET' ? 200 : status }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    expect(await waitForUrl('https://x.test', { maxAttempts: 1, intervalMs: 0 })).toBe(true);
+    expect(fetchMock.mock.calls.map(([, init]) => init.method)).toEqual(['HEAD', 'GET']);
+  });
+
   it('retries on fetch rejection (network error)', async () => {
     const fetchMock = vi
       .fn()

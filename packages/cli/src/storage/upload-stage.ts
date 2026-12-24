@@ -9,6 +9,7 @@
  * @module storage/upload-stage
  */
 
+import { createHash } from 'node:crypto';
 import type { FrontguardConfig, DiffResult } from '../core/types.js';
 import { createUploader, buildImageKey } from './image-upload.js';
 import { logger } from '../utils/logger.js';
@@ -44,6 +45,8 @@ export async function uploadImages(
   const uploader = createUploader(config.imageUpload, config.outputDir);
 
   let uploaded = 0;
+  // Two pages can have the same name in a key: `/a/b` and `/a_b`, or `/日本` and `/中国`.
+  const pageOfKey = new Map<string, string>();
 
   for (const diff of diffs) {
     if (!UPLOAD_STATUSES.has(diff.status)) continue;
@@ -70,7 +73,12 @@ export async function uploadImages(
     for (const job of jobs) {
       if (!job.buffer) continue;
       try {
-        const key = buildImageKey({ ...base, type: job.type });
+        let key = buildImageKey({ ...base, type: job.type });
+        if ((pageOfKey.get(key) ?? base.route) !== base.route) {
+          const mark = createHash('sha256').update(base.route).digest('hex').slice(0, 8);
+          key = buildImageKey({ ...base, route: `${base.route}-${mark}`, type: job.type });
+        }
+        pageOfKey.set(key, base.route);
         const url = await uploader.upload(key, job.buffer, 'image/png');
         job.set(url);
         uploaded++;

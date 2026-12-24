@@ -18,7 +18,7 @@
  *    Node stack trace) so users discover the dependency immediately.
  * 2. Build the argv for `docker run`:
  *    - bind-mount the user's project cwd at `/workspace`
- *    - forward the AI/telemetry env vars
+ *    - forward the env vars the CLI reads (model keys, preview URL, pull request)
  *    - pass through every original CLI argv except `--docker` itself
  * 3. Spawn docker with inherited stdio so the renderer's output streams
  *    straight to the user's terminal; return the docker exit code.
@@ -32,7 +32,10 @@
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { IN_DOCKER_ENV, rewriteDockerHostUrl } from '../utils/docker-host.js';
 import { CLI_VERSION } from '../version.js';
+
+export { rewriteDockerHostUrl };
 
 /**
  * Default tag for the rendering image. Overridable via the
@@ -57,6 +60,29 @@ export const FORWARDED_ENV_VARS: readonly string[] = [
   'ANTHROPIC_API_KEY',
   'GEMINI_API_KEY',
   'CI',
+  // The address to test, when the host found it.
+  'FRONTGUARD_URL',
+  'VERCEL_URL',
+  'VERCEL_PREVIEW_URL',
+  'DEPLOY_PRIME_URL',
+  'DEPLOY_URL',
+  'CF_PAGES_URL',
+  'RAILWAY_STATIC_URL',
+  'RENDER_EXTERNAL_URL',
+  'AMPLIFY_URL',
+  'SURGE_URL',
+  // The pull request: its comment, and the branch it is compared with.
+  'GITHUB_ACTIONS',
+  'GITHUB_API_URL',
+  'GITHUB_BASE_REF',
+  'GITHUB_EVENT_NAME',
+  'GITHUB_REF',
+  'GITHUB_REPOSITORY',
+  'GITHUB_RUN_ID',
+  'GITHUB_SERVER_URL',
+  'GITHUB_TOKEN',
+  'FRONTGUARD_COMMENT_KEY',
+  'FRONTGUARD_DIFF_BASE',
 ] as const;
 
 /**
@@ -162,27 +188,6 @@ export function stripDockerFlag(argv: readonly string[]): string[] {
   return argv.filter((arg) => !DOCKER_FLAGS.has(arg));
 }
 
-/**
- * Rewrites `localhost` or `127.0.0.1` URLs to `host.docker.internal` so the
- * container can reach a dev server running on the host machine.
- */
-export function rewriteDockerHostUrl(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
-      parsed.hostname = 'host.docker.internal';
-      const suffix = rawUrl.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/?#]+/, '');
-      if (parsed.pathname === '/' && !suffix.startsWith('/')) {
-        return parsed.href.replace(/\/$/, '');
-      }
-      return parsed.href;
-    }
-    return rawUrl;
-  } catch {
-    return rawUrl;
-  }
-}
-
 function rewriteUrlFlagsInArgv(argv: readonly string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -251,6 +256,10 @@ export function buildDockerArgs(opts: {
   // server on the host. Docker Desktop on macOS/Windows already provides
   // host.docker.internal natively; the extra alias is harmless there.
   args.push('--add-host', 'host.docker.internal:host-gateway');
+
+  // The config file is read inside the container. This tells the CLI there
+  // that `localhost` in it means the host.
+  args.push('-e', `${IN_DOCKER_ENV}=1`);
 
   // Forward allow-listed env vars. We pass `-e KEY` (without `=value`),
   // which tells docker to read the value from the current environment at

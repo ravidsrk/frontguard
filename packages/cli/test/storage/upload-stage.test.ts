@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { uploadImages } from '../../src/storage/upload-stage.js';
 import type { DiffResult, FrontguardConfig } from '../../src/core/types.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -39,6 +39,20 @@ describe('uploadImages', () => {
   let dir: string;
   afterEach(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('gives pages whose names look alike in a key their own images', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'fg-upload-'));
+    const config = baseConfig({ outputDir: dir, imageUpload: { provider: 'local' } });
+    const diffs = ['/a/b', '/a_b', '/日本', '/中国'].map((path) => ({
+      ...diff('regression'),
+      route: { path },
+      currentImage: Buffer.from(path),
+    }));
+    expect(await uploadImages(diffs, config, 'run1')).toBe(12);
+    expect(diffs.map((d) => readFileSync(new URL(d.currentImageUrl!), 'utf8'))).toEqual(['/a/b', '/a_b', '/日本', '/中国']);
+    // The first of them keeps its short name.
+    expect(diffs[0]!.currentImageUrl).toMatch(/\/a_b-1440-chromium-current\.png$/);
   });
 
   it('returns 0 when no imageUpload config', async () => {

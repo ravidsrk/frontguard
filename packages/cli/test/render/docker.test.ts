@@ -94,6 +94,24 @@ describe('buildDockerArgs', () => {
     expect(args).not.toContain('UNRELATED_VAR');
   });
 
+  it('tells the CLI where it runs, and passes the preview URL and the pull request on', () => {
+    const env = {
+      FRONTGUARD_URL: 'http://localhost:3000',
+      GITHUB_ACTIONS: 'true',
+      GITHUB_REF: 'refs/pull/7/merge',
+      GITHUB_REPOSITORY: 'acme/shop',
+      GITHUB_TOKEN: 'token-value',
+      GITHUB_OUTPUT: '/home/runner/output',
+    };
+    const args = buildDockerArgs({ ...baseOpts, env });
+    expect(args).toContain('FRONTGUARD_IN_DOCKER=1');
+    for (const name of Object.keys(env)) {
+      // Files of the host do not exist in the container.
+      expect(args.includes(name), name).toBe(name !== 'GITHUB_OUTPUT');
+    }
+    expect(args.join(' ')).not.toContain('token-value');
+  });
+
   it('passes -e KEY without the value, so secrets never enter argv', () => {
     const args = buildDockerArgs({
       ...baseOpts,

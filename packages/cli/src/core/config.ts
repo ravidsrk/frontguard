@@ -17,6 +17,9 @@ import {
   isOriginBoundPath,
   isSafeAiBaseUrl,
 } from "../discovery/story-url.js";
+import { reachableUrl } from "../utils/docker-host.js";
+import { closestName } from "../utils/text.js";
+import { logger } from "../utils/logger.js";
 import { containsSecret } from "../utils/redact.js";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -957,8 +960,25 @@ export async function loadConfig(
   const result = configSchema.safeParse(rawConfig);
 
   if (!result.success) throw configError(result.error);
+  warnAboutUnknownKeys(rawConfig);
 
-  return result.data as FrontguardConfig;
+  const config = result.data as FrontguardConfig;
+  config.baseUrl = reachableUrl(config.baseUrl);
+  for (const runner of [config.storybook, config.ladle, config.histoire]) {
+    if (runner?.url) runner.url = reachableUrl(runner.url);
+  }
+  return config;
+}
+
+/** A misspelled setting has no effect, so say that it is there. */
+function warnAboutUnknownKeys(rawConfig: unknown): void {
+  const known = Object.keys(configSchema.shape);
+  for (const key of Object.keys(rawConfig as object)) {
+    // `$schema` helps an editor. Names with an underscore are private notes.
+    if (known.includes(key) || /^[$_]/.test(key)) continue;
+    const meant = closestName(key, known);
+    logger.warn(`Unknown setting "${key}" in the Frontguard config is ignored.${meant ? ` Did you mean "${meant}"?` : ""}`);
+  }
 }
 
 // ---------------------------------------------------------------------------
