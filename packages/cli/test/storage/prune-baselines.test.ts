@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -381,6 +381,30 @@ describe('prune-baselines git history', () => {
   afterEach(() => {
     rmSync(repoDir, { recursive: true, force: true });
     vi.unstubAllEnvs();
+  });
+
+  it("removes stale shots although the person's commit hooks refuse everything", async () => {
+    const mainSha = git('rev-parse', 'HEAD');
+    await writeBaselines(mainSha, [
+      { route: '/keep', buffer: keepBytes },
+      { route: '/gone', buffer: goneV1 },
+    ]);
+    const hooks = join(repoDir, '.git', 'hooks');
+    mkdirSync(hooks, { recursive: true });
+    for (const hook of ['pre-commit', 'commit-msg']) {
+      writeFileSync(join(hooks, hook), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    }
+    const commits = readBaselineCommits(repoDir);
+    applyBaselinePrune(repoDir, {
+      tipId: commits[0]!.id,
+      staleShots: commits[0]!.shots.filter((shot) => shot.route === '/gone'),
+      dropCommitIds: [],
+      keepCommitIdsOldestFirst: commits.map((commit) => commit.id).reverse(),
+      keptForApproval: [],
+      unreachableImageHashes: [],
+      unreachableApprovalHashes: [],
+    });
+    expect(readBaselineCommits(repoDir)[0]!.shots.map((shot) => shot.route)).toEqual(['/keep']);
   });
 
   it('leaves the branch untouched on a dry run, then keeps the accepted bytes after apply', async () => {

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DivergedBaselinesError, MissingBaselinesError } from '../../src/core/pipeline-errors.js';
+import type { BaselineManifest } from '../../src/core/types.js';
 import { logger } from '../../src/utils/logger.js';
 import {
   sanitizeRoutePath,
@@ -697,6 +698,89 @@ describe('GitOrphanStorage in a repository without commits', () => {
     expect(await storage.readBaseline('/about', 375, 'chromium')).toEqual(buf2);
     const manifest = await storage.readManifest();
     expect(Object.keys(manifest?.routes ?? {})).toEqual(['/', '/about']);
+  });
+
+  it("does not run the person's git hooks on baseline commits", async () => {
+    const hooks = join(repoDir, '.git', 'hooks');
+    mkdirSync(hooks, { recursive: true });
+    for (const hook of ['pre-commit', 'commit-msg', 'post-checkout', 'reference-transaction']) {
+      writeFileSync(join(hooks, hook), '#!/bin/sh\necho "refused by a hook" >&2\nexit 1\n', { mode: 0o755 });
+    }
+
+    const storage = new GitOrphanStorage(repoDir, { mode: 'update' });
+    await storage.init();
+    await storage.writeBaseline('/', 1440, 'chromium', Buffer.from('png'));
+
+    expect(await storage.readBaseline('/', 1440, 'chromium')).toEqual(Buffer.from('png'));
+  });
+
+  it('knows a missing baseline when git speaks another language', async () => {
+    const writer = new GitOrphanStorage(repoDir, { mode: 'update' });
+    await writer.init();
+    await writer.writeBaseline('/', 1440, 'chromium', Buffer.from('png'));
+
+    // Stands in for a git with a German locale: it translates unless told LC_ALL=C.
+    const bin = mkdtempSync(join(tmpdir(), 'fg-german-git-'));
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    writeFileSync(
+      join(bin, 'git'),
+      `#!/bin/sh
+[ "$LC_ALL" = C ] && exec "${realGit}" "$@"
+"${realGit}" "$@" 2>"${bin}/stderr"; code=$?
+sed -e 's/does not exist in/existiert nicht in/' -e 's/exists on disk, but not in/existiert auf der Festplatte, aber nicht in/' "${bin}/stderr" >&2
+exit $code
+`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    vi.stubEnv('LC_ALL', 'de_DE.UTF-8');
+    try {
+      const reader = new GitOrphanStorage(repoDir);
+      await reader.init();
+      expect(await reader.readBaseline('/new-page', 1440, 'chromium')).toBeNull();
+      expect(await reader.textFile('/new-page', 1440, 'chromium', '.aria.txt')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the manifest entries that another update saved in the meantime', async () => {
+    const routes = ['/a', '/b', '/c'];
+    const add = (route: string) => (current: BaselineManifest): BaselineManifest => ({
+      ...current,
+      routes: {
+        ...current.routes,
+        [route]: { viewports: [1440], browsers: ['chromium'], lastUpdated: '2026-01-01T00:00:00.000Z' },
+      },
+    });
+    const storages = routes.map(() => new GitOrphanStorage(repoDir, { mode: 'update' }));
+    for (const storage of storages) await storage.init();
+
+    // The other two save their page after the first one has read the branch, and before it writes.
+    const [first, ...others] = storages;
+    let interrupted = false;
+    const saveOthers = async (): Promise<void> => {
+      for (const [i, storage] of others.entries()) {
+        await storage!.writeBaselines(
+          [{ route: routes[i + 1]!, viewport: 1440, buffer: Buffer.from(routes[i + 1]!) }],
+          add(routes[i + 1]!),
+        );
+      }
+    };
+    const pending: Promise<void>[] = [];
+    await first!.writeBaselines([{ route: '/a', viewport: 1440, buffer: Buffer.from('/a') }], (current) => {
+      if (!interrupted) {
+        interrupted = true;
+        pending.push(saveOthers());
+      }
+      return add('/a')(current);
+    });
+    await Promise.all(pending);
+
+    const reader = new GitOrphanStorage(repoDir);
+    await reader.init();
+    expect(Object.keys((await reader.readManifest())?.routes ?? {}).sort()).toEqual(routes);
   });
 });
 

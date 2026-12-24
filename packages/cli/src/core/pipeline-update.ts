@@ -1,6 +1,7 @@
 /** Baseline writes. Pixelmatch stays the pass/fail signal on a normal run. */
 
 import type {
+  BaselineManifest,
   FrontguardConfig,
   Route,
   ScreenshotResult,
@@ -170,8 +171,8 @@ async function writeUpdatedBaselines(
         (isMockFn(storage.writeBaselines) || !isMockFn(storage.writeBaseline));
 
       if (useBatchWrite) {
-        const existing = (await storage.readManifest()) ?? emptyBaselineManifest();
-        const manifest = stampBaselineManifest(existing, shots, config.colorScheme);
+        const manifest = (current: BaselineManifest): BaselineManifest =>
+          stampBaselineManifest(current, shots, config.colorScheme);
         const entries = shots.map((shot) => {
           const rawShotMode = shot.mode ?? shot.route.mode;
           const shotMode = typeof rawShotMode === 'string' ? rawShotMode.trim() : '';

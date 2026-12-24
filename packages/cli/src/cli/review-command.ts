@@ -147,11 +147,6 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
   }
 
   await storage.init();
-  const stamped = stampBaselineManifest(
-    existing,
-    prepared.ready.map((row) => row.screenshot),
-    request.config.colorScheme,
-  );
   await storage.writeBaselines(
     prepared.ready.map((row) => ({
       route: row.shot.route,
@@ -160,7 +155,12 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
       ...(isNamedMode(row.shot.mode) ? { mode: row.shot.mode } : {}),
       buffer: row.bytes,
     })),
-    stamped,
+    (current) =>
+      stampBaselineManifest(
+        current,
+        prepared.ready.map((row) => row.screenshot),
+        request.config.colorScheme,
+      ),
   );
 
   const user = gitUser(request.cwd);

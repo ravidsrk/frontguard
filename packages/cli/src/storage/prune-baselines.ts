@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { resolveRouteModes } from '../core/config.js';
 import { isNamedMode, parseBaselineManifest } from '../core/fingerprint.js';
 import type { BaselineManifest, CaptureModeConfig, RouteEntry } from '../core/types.js';
+import { NO_HOOKS, gitEnv } from '../utils/git.js';
 import { baselineStoragePath } from './git-orphan.js';
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
@@ -444,10 +445,11 @@ export function formatPrunePlan(plan: PrunePlan, apply: boolean): string {
 }
 
 function gitText(repoDir: string, args: readonly string[]): string {
-  return execFileSync('git', args, {
+  return execFileSync('git', [...NO_HOOKS, ...args], {
     cwd: repoDir,
     encoding: 'utf8',
     maxBuffer: GIT_MAX_BUFFER,
+    env: gitEnv(),
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
 }
@@ -456,6 +458,7 @@ function gitBuffer(repoDir: string, args: readonly string[]): Buffer {
   return execFileSync('git', args, {
     cwd: repoDir,
     maxBuffer: GIT_MAX_BUFFER,
+    env: gitEnv(),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 }
@@ -514,6 +517,7 @@ function showOptional(repoDir: string, spec: string): string | null {
       cwd: repoDir,
       encoding: 'utf8',
       maxBuffer: GIT_MAX_BUFFER,
+      env: gitEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   } catch (err) {
@@ -656,6 +660,7 @@ function commitTree(repoDir: string, tree: string, parent: string | undefined, m
     encoding: 'utf8',
     input: message.endsWith('\n') ? message : `${message}\n`,
     maxBuffer: GIT_MAX_BUFFER,
+    env: gitEnv(),
     stdio: ['pipe', 'pipe', 'pipe'],
   }).trim();
 }
@@ -682,6 +687,7 @@ function rewriteKeptCommits(
       cwd: repoDir,
       encoding: 'utf8',
       maxBuffer: GIT_MAX_BUFFER,
+      env: gitEnv(),
     });
     parent = commitTree(repoDir, tree, parent, message);
   }
