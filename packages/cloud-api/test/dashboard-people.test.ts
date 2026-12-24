@@ -157,8 +157,9 @@ describe('many requests at once', () => {
   });
 
   it('are refused with a page that says how to go on', async () => {
-    let answer = await visit('/dashboard');
-    for (let i = 0; i < 100; i++) answer = await visit('/dashboard');
+    const headers = { Accept: 'text/html', Cookie: `${SESSION_COOKIE}=${cookie}` };
+    for (let i = 0; i < 100; i++) await app.request('/dashboard', { headers });
+    const answer = await visit('/dashboard');
     expect(answer.status).toBe(429);
     expect(answer.doc.querySelector('h1')?.textContent).toBe('Too many requests');
     expect(answer.res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
