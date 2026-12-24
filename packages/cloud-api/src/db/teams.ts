@@ -139,14 +139,24 @@ export interface TeamStore {
   addMember(member: TeamMember): Promise<void>;
   getMember(teamId: string, userId: string): Promise<TeamMember | null>;
   listMembers(teamId: string): Promise<TeamMember[]>;
-  updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<void>;
+  /** False when this would leave the team without an owner, or there is no such member. */
+  updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<boolean>;
   setReviewer(teamId: string, userId: string, reviewer: boolean): Promise<void>;
+  /** False when this would leave the team without an owner, or there is no such member. */
   removeMember(teamId: string, userId: string): Promise<boolean>;
 
   createInvitation(inv: TeamInvitation): Promise<void>;
   getInvitationByToken(token: string): Promise<TeamInvitation | null>;
   listInvitations(teamId: string): Promise<TeamInvitation[]>;
-  acceptInvitation(token: string, at: string): Promise<TeamInvitation | null>;
+  /**
+   * Uses up an open invitation. With `join`, the user also becomes a member (keeping a
+   * higher role they have), and nothing changes when the team is full.
+   */
+  acceptInvitation(
+    token: string,
+    at: string,
+    join?: { userId: string; memberLimit: number | null },
+  ): Promise<TeamInvitation | null>;
   revokeInvitation(id: string, teamId: string): Promise<boolean>;
 
   createProject(project: TeamProject): Promise<void>;

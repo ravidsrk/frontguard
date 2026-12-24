@@ -1,7 +1,12 @@
 import { Daytona } from '@daytona/sdk';
 import type { SuggestedFix } from './types.js';
 import { orphanBaselinePath } from './storage/screenshots.js';
+import { SandboxError } from './sandbox-error.js';
+import { MASK_SCRIPT } from './mask-script.js';
 import { assertSafeRoutePaths } from './security/render-target.js';
+
+/** Image for a sandbox without the snapshot, and base of the snapshot itself. */
+export const SANDBOX_IMAGE = 'node:26-bookworm';
 
 /** Pinned CLI release — constant so Workers/Docker bundles do not depend on relative fs reads. */
 export const FRONTGUARD_CLI_VERSION = '0.3.0'; // allow-version-drift
@@ -54,6 +59,18 @@ export interface RunRequest {
    * behaviour.
    */
   baselineRestore?: BaselineRestore;
+  /** Saved regions to leave out of the comparison. */
+  masks?: MaskRegion[];
+}
+
+/** A rectangle of one page at one width, in image pixels. */
+export interface MaskRegion {
+  route: string;
+  viewport: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 /** A screenshot PNG downloaded from the sandbox, awaiting persistence. */
@@ -62,6 +79,8 @@ export interface SandboxScreenshot {
   name: string;
   type: 'baseline' | 'current' | 'diff';
   bytes: Uint8Array;
+  /** The page it shows, when the name could be matched to a result. */
+  route?: string;
 }
 
 export interface RunResult {
@@ -81,15 +100,26 @@ export interface RunResult {
     suggestedFix?: SuggestedFix;
   }>;
   reportHtml: string;
+  /** Milliseconds from the sandbox's start to its last use, installation included. */
   duration: number;
   /** Screenshot PNGs downloaded from `{outputDir}/images/` (may be empty). */
   screenshots: SandboxScreenshot[];
 }
 
 // ---------------------------------------------------------------------------
-// Snapshot name — pre-baked sandbox with Playwright + Frontguard installed
+// Snapshot: a sandbox image with the CLI and its browsers already installed
 // ---------------------------------------------------------------------------
-const FRONTGUARD_SNAPSHOT = 'frontguard-playwright-v1';
+
+/** The CLI version is part of the name, so a new version never uses old browsers. */
+export const FRONTGUARD_SNAPSHOT = `frontguard-cli-${FRONTGUARD_CLI_VERSION.replaceAll('.', '-')}`;
+
+/** Command that installs the CLI. */
+export const INSTALL_CLI_COMMAND = `npm install -g @frontguard/cli@${FRONTGUARD_CLI_VERSION}`;
+
+/** Installs browsers with the CLI's own Playwright, because each release needs its own builds. */
+export function installBrowsersCommand(browsers: readonly string[]): string {
+  return `npm exec --yes --package=@frontguard/cli@${FRONTGUARD_CLI_VERSION} -- playwright install --with-deps ${browsers.join(' ')}`;
+}
 
 /**
  * CLI invocation for a sandbox run.
@@ -110,6 +140,30 @@ function commandOutput(execResult: unknown): string {
     return typeof result === 'string' ? result : '';
   }
   return '';
+}
+
+/** Runs a setup command and fails with its output when it does not succeed. */
+async function runStep(
+  sandbox: BaselineExecSandbox,
+  what: string,
+  command: string,
+  cwd: string | undefined,
+  timeoutSeconds: number,
+): Promise<void> {
+  const result = await sandbox.process.executeCommand(command, cwd, undefined, timeoutSeconds);
+  const exitCode = commandExitCode(result);
+  if (exitCode !== 0) throw new Error(`${what} failed (exit code ${exitCode})${outputTail(result)}`);
+}
+
+function commandExitCode(execResult: unknown): number {
+  const code = (execResult as { exitCode?: unknown } | null)?.exitCode;
+  return typeof code === 'number' ? code : 0;
+}
+
+/** The end of a command's output, where the reason for a failure is. */
+function outputTail(execResult: unknown): string {
+  const output = commandOutput(execResult).trim();
+  return output ? `: ${output.slice(-500)}` : '';
 }
 
 function comparisonMethodOf(value: unknown): 'byte-identical' | 'pixelmatch' | undefined {
@@ -240,7 +294,7 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
     // Snapshot doesn't exist yet — create from base image
     sandbox = await daytona.create(
       {
-        image: 'node:22-bookworm',
+        image: SANDBOX_IMAGE,
         resources: {
           cpu: 2,
           memory: 4, // 4 GiB for Chromium
@@ -258,22 +312,18 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
     needsInstall = true;
   }
 
+  const startTime = Date.now();
   try {
     const homeDir = (await sandbox.getUserHomeDir()) ?? '/home/daytona';
 
-    // If no snapshot, install Playwright + Frontguard from scratch
     if (needsInstall) {
-      await sandbox.process.executeCommand(
-        'npx playwright install --with-deps chromium',
+      await runStep(sandbox, 'Installing the Frontguard CLI', INSTALL_CLI_COMMAND, undefined, 120);
+      await runStep(
+        sandbox,
+        'Installing the browsers',
+        installBrowsersCommand(request.browsers),
         undefined,
-        undefined,
-        120,
-      );
-      await sandbox.process.executeCommand(
-        `npm install -g @frontguard/cli@${FRONTGUARD_CLI_VERSION}`,
-        undefined,
-        undefined,
-        60,
+        300,
       );
     }
 
@@ -284,7 +334,7 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
     // report.html and images. `--output` on the CLI is the stdout format.
     const config = {
       baseUrl: request.url,
-      routes: request.routes,
+      routes: routesWithMasks(request),
       viewports: request.viewports,
       browsers: request.browsers || ['chromium'],
       threshold: request.threshold ?? 0.01,
@@ -292,18 +342,13 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
       ...(request.ai ? { ai: request.ai } : {}),
     };
 
-    // Restore prior baselines from R2 into the sandbox and seed them into the
-    // CLI's git orphan branch BEFORE the run, so regressions can be detected
-    // instead of every screenshot being a new baseline (cloud-1). Best-effort:
-    // any failure degrades to the prior new-baseline behaviour, never breaks
-    // the run.
-    try {
-      const restored = await restoreBaselines(sandbox, request.baselineRestore, homeDir);
-      if (restored > 0) {
-        await seedBaselineOrphanBranch(sandbox, homeDir);
-      }
-    } catch {
-      // Restore is advisory; proceed without baselines.
+    // Put prior baselines where the CLI reads them (cloud-1). An image that cannot
+    // be fetched is skipped and its page reported as new. A failing command stops
+    // the run: without baselines it would only look as if there were none.
+    const restored = await restoreBaselines(sandbox, request.baselineRestore, homeDir);
+    if (restored > 0) {
+      await maskBaselines(sandbox, request, homeDir);
+      await seedBaselineOrphanBranch(sandbox, homeDir);
     }
 
     // Write config to sandbox filesystem
@@ -314,14 +359,12 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
 
     // Run frontguard inside the sandbox. cwd is pinned to homeDir so the CLI's
     // GitOrphanStorage(process.cwd()) resolves the repo we seeded above.
-    const startTime = Date.now();
     const execResult = await sandbox.process.executeCommand(
       sandboxRunCommand(configPath),
       homeDir,
       undefined,
       300, // 5 min max
     );
-    const duration = Date.now() - startTime;
 
     // Prefer a results file when one exists. The current CLI writes the run
     // document to stdout (`--output json`) and does not create results.json;
@@ -337,6 +380,11 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
       const fromStdout = parseSandboxCliOutput(commandOutput(execResult));
       if (fromStdout.length > 0) results = fromStdout;
     }
+    // Exit code 1 with results only means that something changed.
+    const exitCode = commandExitCode(execResult);
+    if (results.length === 0 && exitCode !== 0) {
+      throw new Error(`frontguard run failed (exit code ${exitCode})${outputTail(execResult)}`);
+    }
 
     // Read HTML report from sandbox
     let reportHtml = '<p>No report generated</p>';
@@ -349,9 +397,14 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
 
     // Download screenshot PNGs written by the reporter under output/images/.
     // Best-effort: a missing images dir simply yields no screenshots.
-    const screenshots = await downloadScreenshots(sandbox, `${outputDir}/images`);
+    const screenshots = (await downloadScreenshots(sandbox, `${outputDir}/images`)).map((shot) => ({
+      ...shot,
+      route: routeOfImage(shot.name, results),
+    }));
 
-    return { results, reportHtml, duration, screenshots };
+    return { results, reportHtml, duration: Date.now() - startTime, screenshots };
+  } catch (err) {
+    throw new SandboxError(err instanceof Error ? err.message : String(err), Date.now() - startTime);
   } finally {
     // Always destroy the sandbox — best-effort cleanup
     try {
@@ -421,16 +474,64 @@ async function seedBaselineOrphanBranch(
   workDir: string,
 ): Promise<void> {
   const git = (args: string) =>
-    sandbox.process.executeCommand(
+    runStep(
+      sandbox,
+      'Preparing the baselines',
       `git -c user.email=ci@frontguard.local -c user.name="Frontguard CI" ${args}`,
       workDir,
-      undefined,
       60,
     );
   await git('init -q');
   await git('checkout -q --orphan frontguard-baselines');
-  await git('add -A');
+  // Only the images: the home directory also holds caches and credentials files.
+  await git('add baselines');
   await git('commit -q -m "Restore baselines"');
+}
+
+// ---------------------------------------------------------------------------
+// Ignored regions
+// ---------------------------------------------------------------------------
+
+const maskRect = ({ x, y, width, height }: MaskRegion) => ({ x, y, width, height });
+
+/**
+ * The CLI ignores regions per route, not per width, so a route with a region at
+ * one width is listed once per width.
+ */
+export function routesWithMasks(
+  request: Pick<RunRequest, 'routes' | 'viewports' | 'masks'>,
+): Array<Record<string, unknown>> {
+  return request.routes.flatMap<Record<string, unknown>>((route) => {
+    const masks = request.masks?.filter((m) => m.route === route.path) ?? [];
+    if (!masks.some((m) => request.viewports.includes(m.viewport))) return [{ ...route }];
+    return request.viewports.map((viewport) => {
+      const ignore = masks.filter((m) => m.viewport === viewport).map((m) => ({ rect: maskRect(m) }));
+      return { ...route, viewport: [viewport], ...(ignore.length > 0 ? { ignore } : {}) };
+    });
+  });
+}
+
+async function maskBaselines(
+  sandbox: BaselineUploadSandbox & BaselineExecSandbox,
+  request: RunRequest,
+  workDir: string,
+): Promise<void> {
+  const masked = (request.baselineRestore?.baselines ?? [])
+    .map((b) => ({
+      file: orphanBaselinePath(b.route, b.viewport, b.browser),
+      rects: (request.masks ?? []).filter((m) => m.route === b.route && m.viewport === b.viewport).map(maskRect),
+    }))
+    .filter((entry) => entry.rects.length > 0);
+  if (masked.length === 0) return;
+  await sandbox.fs.uploadFile(Buffer.from(JSON.stringify(masked)), `${workDir}/masks.json`);
+  await sandbox.fs.uploadFile(Buffer.from(MASK_SCRIPT), `${workDir}/mask-baselines.cjs`);
+  await runStep(
+    sandbox,
+    'Masking the ignored regions',
+    'node mask-baselines.cjs "$(npm root -g)"',
+    workDir,
+    60,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -451,6 +552,19 @@ function screenshotTypeFromName(name: string): SandboxScreenshot['type'] | null 
   if (name.endsWith('_current')) return 'current';
   if (name.endsWith('_diff')) return 'diff';
   return null;
+}
+
+/** Filename-safe form of a route in the HTML report's image names. */
+function routeFragment(route: string): string {
+  return route.replace(/[^a-zA-Z0-9]/g, '_').replace(/^_+/, '').slice(0, 60) || '_root';
+}
+
+/** Image names start with the position of the route among the results, `2_about_1440_chromium_0_diff`. */
+function routeOfImage(name: string, results: RunResult['results']): string | undefined {
+  const index = /^\d+(?=_)/.exec(name)?.[0];
+  if (!index) return undefined;
+  const route = [...new Set(results.map((r) => r.route))][Number(index)];
+  return route && name.startsWith(`${index}_${routeFragment(route)}_`) ? route : undefined;
 }
 
 /**

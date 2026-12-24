@@ -1,5 +1,5 @@
 import { canonicalizeRunUrl } from './runs.js';
-import { escapeSlackMrkdwn } from './slack-api.js';
+import { escapeSlackCodeSpan } from './slack-api.js';
 
 /**
  * Pure decisioning for Slack Events API envelopes and slash commands.
@@ -163,7 +163,7 @@ export function buildCommandResponse(cmd: SlackCommand): unknown {
   if (decision.kind === 'status') {
     return {
       response_type: 'ephemeral',
-      text: `🔍 Queued a visual check for \`${escapeSlackMrkdwn(decision.url)}\`. I'll post the result here when it's done.`,
+      text: `🔍 Queued a visual check for \`${escapeSlackCodeSpan(decision.url)}\`.`,
     };
   }
   if (decision.kind === 'status_invalid') {

@@ -40,6 +40,8 @@ oauth_config:
     - https://slack.frontguard.dev/slack/oauth/callback
   scopes:
     bot:
+      # Needed for the app_mention event below.
+      - app_mentions:read
       - chat:write
       - commands
 

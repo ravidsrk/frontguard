@@ -21,6 +21,8 @@ import {
 } from '@frontguard/cloud-api/render-target';
 import {
   buildVisualResultBlocks,
+  describeResult,
+  escapeSlackCodeSpan,
   escapeSlackMrkdwn,
   postSlackMessage,
   type RunSummary,
@@ -214,6 +216,8 @@ export interface SubmitRunOptions {
   apiBaseUrl: string;
   apiKey: string;
   url: string;
+  /** Frontguard team the run is billed to. Needed only with several paid teams. */
+  frontguardTeamId?: string;
   /** Request timeout in ms. Default 1500ms to stay well inside Slack's 3s ack deadline. */
   timeoutMs?: number;
 }
@@ -226,7 +230,8 @@ export async function submitCloudRun(
   opts: SubmitRunOptions,
   fetchImpl: typeof fetch = fetch,
 ): Promise<CloudRunResponse> {
-  const res = await fetchImpl(`${opts.apiBaseUrl.replace(/\/+$/, '')}/v1/run`, {
+  const team = opts.frontguardTeamId ? `?teamId=${encodeURIComponent(opts.frontguardTeamId)}` : '';
+  const res = await fetchImpl(`${opts.apiBaseUrl.replace(/\/+$/, '')}/v1/run${team}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -248,6 +253,30 @@ export async function submitCloudRun(
   if (!data.id) throw new Error('Cloud API run submission returned no run id');
   return data;
 }
+
+/** A 4xx answer: asking again would not help. */
+export class PermanentApiError extends Error {}
+
+/** Reads a run once. `null` when the API is briefly not available. */
+async function readRun(
+  opts: { apiBaseUrl: string; apiKey: string; runId: string },
+  fetchImpl: typeof fetch,
+): Promise<CloudRunStatus | null> {
+  const res = await fetchImpl(
+    `${opts.apiBaseUrl.replace(/\/+$/, '')}/v1/runs/${encodeURIComponent(opts.runId)}`,
+    {
+      headers: { Authorization: `Bearer ${opts.apiKey}` },
+      signal: AbortSignal.timeout(POLL_REQUEST_TIMEOUT_MS),
+    },
+  );
+  if (res.ok) return (await res.json()) as CloudRunStatus;
+  if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+    throw new PermanentApiError(`Cloud API poll failed: HTTP ${res.status}`);
+  }
+  return null;
+}
+
+const isTerminal = (run: CloudRunStatus) => run.status === 'completed' || run.status === 'failed';
 
 /**
  * Polls `GET /v1/runs/:id` for a Workers-safe bounded window (default 20s,
@@ -278,19 +307,8 @@ export async function pollRunUntilTerminal(opts: {
   const deadline = now() + maxWaitMs;
   let last: CloudRunStatus = { id: opts.runId, status: 'queued' };
   while (now() < deadline) {
-    const res = await fetchImpl(
-      `${opts.apiBaseUrl.replace(/\/+$/, '')}/v1/runs/${encodeURIComponent(opts.runId)}`,
-      {
-        headers: { Authorization: `Bearer ${opts.apiKey}` },
-        signal: AbortSignal.timeout(POLL_REQUEST_TIMEOUT_MS),
-      },
-    );
-    if (res.ok) {
-      last = (await res.json()) as CloudRunStatus;
-      if (last.status === 'completed' || last.status === 'failed') return last;
-    } else if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
-      throw new Error(`Cloud API poll failed: HTTP ${res.status}`);
-    }
+    last = (await readRun(opts, fetchImpl)) ?? last;
+    if (isTerminal(last)) return last;
     const remaining = deadline - now();
     if (remaining <= 0) break;
     await sleep(Math.min(interval, remaining));
@@ -298,36 +316,30 @@ export async function pollRunUntilTerminal(opts: {
   return last;
 }
 
+/** The page where a person can see a run. The API's own report link needs an API key. */
+export function runPageUrl(apiBaseUrl: string, runId: string): string {
+  return `${apiBaseUrl.replace(/\/+$/, '')}/dashboard/runs/${encodeURIComponent(runId)}`;
+}
+
 /**
- * Counts regressions and warnings in a polled run.
+ * Counts a polled run in the words of the Cloud API: `changed` is a difference
+ * under the threshold, and `error` / `failed` pages were not compared at all.
  */
 export function summarizeRun(
   run: CloudRunStatus,
   fallbackUrl: string,
   apiBaseUrl?: string,
 ): RunSummary {
-  const results = run.results ?? [];
-  let regressions = 0;
-  let warnings = 0;
-  for (const r of results) {
-    const status = r && typeof r === 'object' ? r.status : undefined;
-    if (status === 'regression' || status === 'changed' || status === 'failed' || status === 'error') regressions++;
-    else if (status === 'warning') warnings++;
-  }
-  let reportUrl = run.reportUrl ?? undefined;
-  if (reportUrl && reportUrl.startsWith('/') && apiBaseUrl) {
-    try {
-      reportUrl = new URL(reportUrl, apiBaseUrl).href;
-    } catch {
-      /* keep raw reportUrl */
-    }
-  }
+  const statuses = (run.results ?? []).map((r) => r?.status);
+  const count = (...names: string[]) => statuses.filter((s) => s && names.includes(s)).length;
+  const errors = count('error', 'failed');
   return {
     url: run.url ?? fallbackUrl,
-    total: results.length,
-    regressions,
-    warnings,
-    reportUrl,
+    total: statuses.length,
+    regressions: count('regression'),
+    warnings: count('changed', 'warning'),
+    ...(errors > 0 ? { errors } : {}),
+    reportUrl: apiBaseUrl ? runPageUrl(apiBaseUrl, run.id) : (run.reportUrl ?? undefined),
   };
 }
 
@@ -384,7 +396,7 @@ export function buildFollowUpResponse(
           type: 'section',
           text: {
             type: 'mrkdwn',
-            text: `:warning: Frontguard check *failed* for \`${safeFallbackUrl}\`\n${safeError}`,
+            text: `:warning: Frontguard check *failed* for \`${escapeSlackCodeSpan(fallbackUrl)}\`\n${safeError}`,
           },
         },
       ],
@@ -395,15 +407,18 @@ export function buildFollowUpResponse(
   if (run.status !== 'completed') {
     const safeStatus = escapeSlackMrkdwn(run.status || 'running');
     const safeRunId = escapeSlackMrkdwn(run.id);
+    const where = apiBaseUrl
+      ? `See the result at ${escapeSlackMrkdwn(runPageUrl(apiBaseUrl, run.id))}`
+      : 'See your Frontguard dashboard for the result.';
     return {
       response_type: 'ephemeral',
-      text: `Frontguard check ${safeRunId} for ${safeFallbackUrl} is still ${safeStatus}. Check your Frontguard dashboard for final results.`,
+      text: `Frontguard check ${safeRunId} for ${safeFallbackUrl} is still ${safeStatus}. ${where}`,
       blocks: [
         {
           type: 'section',
           text: {
             type: 'mrkdwn',
-            text: `:hourglass_flowing_sand: Frontguard check *${safeRunId}* for \`${safeFallbackUrl}\` is still *${safeStatus}*. Check your Frontguard dashboard once it finishes.`,
+            text: `:hourglass_flowing_sand: Frontguard check *${safeRunId}* for \`${escapeSlackCodeSpan(fallbackUrl)}\` is still *${safeStatus}*. ${where}`,
           },
         },
       ],
@@ -413,81 +428,81 @@ export function buildFollowUpResponse(
 
   const summary = summarizeRun(run, fallbackUrl, apiBaseUrl);
   const safeUrl = escapeSlackMrkdwn(summary.url);
-  const headline =
-    summary.regressions > 0
-      ? `${summary.regressions} visual regression(s) on ${safeUrl}`
-      : summary.warnings > 0
-        ? `${summary.warnings} visual change(s) on ${safeUrl}`
-        : `No visual regressions on ${safeUrl}`;
+  const { headline } = describeResult(summary);
 
   return {
     response_type: 'in_channel',
-    text: `Frontguard — ${headline}`,
+    text: `Frontguard — ${headline} on ${safeUrl}`,
     blocks: buildVisualResultBlocks(summary),
     replace_original: false,
   };
 }
 
-/**
- * End-to-end: runs a bounded Workers-safe status check and delivers the
- * follow-up message to Slack's `response_url`. Errors are caught and reported
- * back cleanly with escaped `mrkdwn`.
- */
-export async function deliverRunResult(opts: {
-  apiBaseUrl: string;
-  apiKey: string;
-  runId: string;
-  url: string;
-  responseUrl: string;
+type FollowUp = Parameters<typeof postSlackResponse>[1];
+
+/** Where the answer to a slash command goes. */
+export interface ReplyTarget {
+  responseUrl?: string;
   botToken?: string;
   channelId?: string;
   fetchImpl?: typeof fetch;
-  sleep?: (ms: number) => Promise<void>;
-  now?: () => number;
-  maxWaitMs?: number;
-  intervalMs?: number;
-}): Promise<void> {
+}
+
+/** Answers through the `response_url`, or as the bot when that is not possible. */
+export async function reply(target: ReplyTarget, message: FollowUp): Promise<void> {
+  const { responseUrl, botToken, channelId, fetchImpl } = target;
+  let result = responseUrl
+    ? await postSlackResponse(responseUrl, message, fetchImpl)
+    : { ok: false, error: 'no response_url' };
+  if (!result.ok && botToken && channelId) {
+    result = await postSlackMessage(botToken, channelId, message.blocks ?? [], message.text, fetchImpl);
+  }
+  if (!result.ok) console.error(`[slack-app] A run's result was not delivered: ${result.error}`);
+}
+
+function buildErrorResponse(url: string, err: unknown): FollowUp {
+  const message = escapeSlackMrkdwn(err instanceof Error ? err.message : String(err));
+  return {
+    response_type: 'ephemeral',
+    text: `Frontguard check errored for ${escapeSlackMrkdwn(url)}: ${message}`,
+    replace_original: false,
+  };
+}
+
+/**
+ * Without a queue: waits for the run as long as a Worker may, and answers with
+ * its result, or with a link when it takes longer.
+ */
+export async function deliverRunResult(
+  opts: Parameters<typeof pollRunUntilTerminal>[0] & ReplyTarget & { url: string },
+): Promise<void> {
+  let message: FollowUp;
   try {
-    const final = await pollRunUntilTerminal({
-      apiBaseUrl: opts.apiBaseUrl,
-      apiKey: opts.apiKey,
-      runId: opts.runId,
-      fetchImpl: opts.fetchImpl,
-      sleep: opts.sleep,
-      now: opts.now,
-      maxWaitMs: opts.maxWaitMs,
-      intervalMs: opts.intervalMs,
-    });
-    const followUp = buildFollowUpResponse(final, opts.url, opts.apiBaseUrl);
-    const posted = opts.responseUrl
-      ? await postSlackResponse(opts.responseUrl, followUp, opts.fetchImpl)
-      : { ok: false };
-    if (!posted.ok && opts.botToken && opts.channelId) {
-      await postSlackMessage(
-        opts.botToken,
-        opts.channelId,
-        followUp.blocks,
-        followUp.text,
-        opts.fetchImpl,
-      );
-    }
+    message = buildFollowUpResponse(await pollRunUntilTerminal(opts), opts.url, opts.apiBaseUrl);
   } catch (err) {
-    const safeUrl = escapeSlackMrkdwn(opts.url);
-    const safeErr = escapeSlackMrkdwn(err instanceof Error ? err.message : String(err));
-    const errorText = `Frontguard check errored for ${safeUrl}: ${safeErr}`;
-    const posted = opts.responseUrl
-      ? await postSlackResponse(
-          opts.responseUrl,
-          {
-            response_type: 'ephemeral',
-            text: errorText,
-            replace_original: false,
-          },
-          opts.fetchImpl,
-        )
-      : { ok: false };
-    if (!posted.ok && opts.botToken && opts.channelId) {
-      await postSlackMessage(opts.botToken, opts.channelId, [], errorText, opts.fetchImpl);
+    message = buildErrorResponse(opts.url, err);
+  }
+  await reply(opts, message);
+}
+
+/**
+ * With a queue: looks at the run once. Returns false when it has to be asked
+ * again later. `giveUp` answers with a link instead.
+ */
+export async function deliverIfFinished(
+  opts: { apiBaseUrl: string; apiKey: string; runId: string; url: string; giveUp: boolean } & ReplyTarget,
+): Promise<boolean> {
+  let run: CloudRunStatus | null = null;
+  try {
+    run = await readRun(opts, opts.fetchImpl ?? fetch);
+  } catch (err) {
+    if (err instanceof PermanentApiError) {
+      await reply(opts, buildErrorResponse(opts.url, err));
+      return true;
     }
   }
+  if (!opts.giveUp && !(run && isTerminal(run))) return false;
+  const known = run ?? { id: opts.runId, status: 'running' };
+  await reply(opts, buildFollowUpResponse(known, opts.url, opts.apiBaseUrl));
+  return true;
 }

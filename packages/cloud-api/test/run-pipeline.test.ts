@@ -1,0 +1,220 @@
+/** Background runs: queue, stale runs, refunds, metering and reporting (C-01, C-16, C-28, C-37, C-39). */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import worker, { app } from '../src/index.js';
+import { D1Store } from '../src/db/d1-store.js';
+import { getMemoryStore, resetMemoryStore, type Bindings } from '../src/db/factory.js';
+import { migrate } from '../src/db/migrate.js';
+import { currentMonth } from '../src/db/store.js';
+import * as processor from '../src/processor.js';
+import { consumeRunQueue } from '../src/queue.js';
+import { executeRun, failStaleRuns, STALE_RUN_ERROR } from '../src/run-pipeline.js';
+import type { Run, RunJob } from '../src/types.js';
+import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
+
+const month = currentMonth();
+const job: RunJob = { month, screenshots: 2, aiCalls: 2, allowAi: true, checkRunId: 77, installationId: 5 };
+const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+const storedRun = (patch: Partial<Run> = {}): Run => ({
+  id: 'run-1',
+  status: 'queued',
+  url: 'https://example.com',
+  routes: [{ path: '/' }],
+  viewports: [1440],
+  browsers: ['chromium'],
+  threshold: 0.01,
+  ai: null,
+  createdAt: new Date().toISOString(),
+  results: null,
+  reportUrl: null,
+  github: { owner: 'acme', repo: 'site', commitSha: 'abc' },
+  ...patch,
+});
+const callbackEnv = { GITHUB_APP_URL: 'https://app.test', FRONTGUARD_CALLBACK_SECRET: 'cb' };
+
+function submit(env: Bindings, waitUntil: (p: Promise<unknown>) => void = () => {}) {
+  return app.fetch(
+    new Request('http://localhost/v1/run', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-api-key', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com' }),
+    }),
+    env,
+    { waitUntil, passThroughOnException() {} } as never,
+  );
+}
+
+beforeEach(() => resetMemoryStore());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('submitting a run', () => {
+  it('queues the run when a queue is bound, and leaves the work to the consumer', async () => {
+    const send = vi.fn(async (_message: { runId: string }) => {});
+    const waitUntil = vi.fn();
+    const res = await submit({ RUN_QUEUE: { send } }, waitUntil);
+    const { id } = (await res.json()) as { id: string };
+    expect(res.status).toBe(202);
+    expect(send).toHaveBeenCalledWith({ runId: id });
+    expect(waitUntil).not.toHaveBeenCalled();
+    expect((await getMemoryStore().getRun(id))?.status).toBe('queued');
+
+    const message = { body: { runId: id }, ack: vi.fn(), retry: vi.fn() };
+    await worker.queue({ messages: [message] }, {});
+    expect(message.ack).toHaveBeenCalledOnce();
+    expect((await getMemoryStore().getRun(id))?.status).toBe('failed');
+  });
+
+  it('does the work itself when the queue does not accept the run', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const pending: Promise<unknown>[] = [];
+    const send = async () => Promise.reject(new Error('queue down'));
+    const res = await submit({ RUN_QUEUE: { send } }, (p) => pending.push(p));
+    const { id } = (await res.json()) as { id: string };
+    await Promise.all(pending);
+    expect((await getMemoryStore().getRun(id))?.status).toBe('failed');
+  });
+
+  it('gives the quota back when the run cannot be saved', async () => {
+    const store = getMemoryStore();
+    vi.spyOn(store, 'createRun').mockRejectedValue(new Error('D1 down'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const adjusted = vi.spyOn(store, 'incrementUsage');
+    expect((await submit({})).status).toBe(500);
+    expect(adjusted).toHaveBeenLastCalledWith(expect.any(String), month, -1, -1);
+  });
+});
+
+describe.each([
+  ['memory', true],
+  ['D1', nodeSqliteAvailable],
+])('background work on %s', (kind, available) => {
+  if (!available) return it.skip('needs node:sqlite', () => {});
+
+  async function setup() {
+    const env: Bindings & Record<string, unknown> = { ...callbackEnv };
+    if (kind === 'D1') {
+      const { db } = createNodeSqliteD1();
+      await migrate(db);
+      env.DB = db;
+    }
+    const store = env.DB ? new D1Store(env.DB) : getMemoryStore();
+    await store.createUser({ id: 'u1', plan: 'free', createdAt: '2026-01-01T00:00:00Z' });
+    await store.incrementUsage('u1', month, 1, 2);
+    await store.incrementAiCalls('u1', month, 2);
+    return { env, store };
+  }
+  const callbacks = () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        bodies.push({ url, ...(JSON.parse(String(init.body)) as object) });
+        return new Response('{}');
+      }),
+    );
+    return bodies;
+  };
+
+  it('saves that a run is running, does it once, and completes its check run', async () => {
+    const { env, store } = await setup();
+    const bodies = callbacks();
+    await store.createRun(storedRun(), 'u1', job);
+    const process = vi.spyOn(processor, 'processRun').mockImplementation(async (run) => {
+      expect((await store.getRun('run-1'))?.status).toBe('running');
+      run.status = 'completed';
+      run.results = [];
+      run.duration = 90_000;
+    });
+
+    await executeRun(env, 'run-1');
+    await executeRun(env, 'run-1'); // the queue delivers at least once
+    expect(process).toHaveBeenCalledOnce();
+    expect((await store.getRun('run-1'))?.status).toBe('completed');
+    expect((await store.getUsage('u1', month)).sandboxMinutesUsed).toBe(2);
+    expect(bodies).toEqual([
+      expect.objectContaining({ url: 'https://app.test/runs/77/complete', installationId: 5, conclusion: 'success' }),
+    ]);
+  });
+
+  it('fails and refunds runs that never finished, once, and tells the check run', async () => {
+    const { env, store } = await setup();
+    const bodies = callbacks();
+    await store.createRun(storedRun(), 'u1', job);
+    await store.startRun('run-1', minutesAgo(21));
+    await store.createRun(storedRun({ id: 'fresh' }), 'u1', job);
+    await store.startRun('fresh', minutesAgo(10));
+    await store.createRun(storedRun({ id: 'old-queued', createdAt: minutesAgo(61), github: undefined }), 'u1');
+
+    expect(await failStaleRuns(env)).toBe(2);
+    expect(await failStaleRuns(env)).toBe(0);
+    expect(await store.getRun('run-1')).toMatchObject({ status: 'failed', error: STALE_RUN_ERROR });
+    expect((await store.getRun('old-queued'))?.status).toBe('failed');
+    expect((await store.getRun('fresh'))?.status).toBe('running');
+    expect(await store.getUsage('u1', month)).toMatchObject({ runsCount: 0, screenshotsCount: 0, aiCallsUsed: 0 });
+    expect(bodies).toEqual([expect.objectContaining({ runId: 'run-1', conclusion: 'neutral' })]);
+    expect(await store.listBackgroundFailures()).toHaveLength(2);
+  });
+
+  it('does not let a run that was given up overwrite its status', async () => {
+    const { env, store } = await setup();
+    callbacks();
+    await store.createRun(storedRun(), 'u1', job);
+    vi.spyOn(processor, 'processRun').mockImplementation(async (run) => {
+      await store.failUnfinishedRun('run-1', STALE_RUN_ERROR);
+      run.status = 'completed';
+    });
+    await executeRun(env, 'run-1');
+    expect(await store.getRun('run-1')).toMatchObject({ status: 'failed', error: STALE_RUN_ERROR });
+  });
+
+  it('refunds the pool of a paid team', async () => {
+    const { env, store } = await setup();
+    callbacks();
+    await store.createTeam({ id: 't1', name: 'Acme', plan: 'pro', createdAt: '2026-01-01T00:00:00Z' }, 'u1');
+    await store.incrementTeamUsage('t1', month, 1, 2);
+    await store.createRun(storedRun(), 'u1', { ...job, teamId: 't1', aiCalls: 0 });
+    await store.startRun('run-1', minutesAgo(30));
+    await failStaleRuns(env);
+    expect(await store.getTeamUsage('t1', month)).toMatchObject({ runsCount: 0, screenshotsCount: 0 });
+    expect((await store.getUsage('u1', month)).runsCount).toBe(1);
+  });
+
+  it("passes the owner's ignored regions for the pages of the run", async () => {
+    const { env, store } = await setup();
+    callbacks();
+    const mask = { userId: 'u1', x: 1, y: 2, width: 3, height: 4, createdAt: '2026-01-01T00:00:00Z' };
+    await store.createMask({ ...mask, id: 'm1', route: '/', viewport: 1440 });
+    await store.createMask({ ...mask, id: 'm2', route: '/', viewport: 375 });
+    await store.createRun(storedRun(), 'u1', job);
+    const process = vi.spyOn(processor, 'processRun').mockResolvedValue();
+    await executeRun(env, 'run-1');
+    expect(process.mock.calls[0]![4]).toMatchObject({
+      masks: [{ route: '/', viewport: 1440, x: 1, y: 2, width: 3, height: 4 }],
+    });
+  });
+});
+
+describe('failures around a run', () => {
+  it('asks the queue to try again only when the database cannot be reached', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(getMemoryStore(), 'startRun').mockRejectedValueOnce(new Error('D1 down'));
+    const message = { body: { runId: 'x' }, ack: vi.fn(), retry: vi.fn() };
+    await consumeRunQueue({ messages: [message] }, {});
+    expect(message.retry).toHaveBeenCalledOnce();
+    expect(message.ack).not.toHaveBeenCalled();
+  });
+
+  it('logs a check run and telemetry that were not accepted', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('fetch', async () => new Response('nope', { status: 502 }));
+    const store = getMemoryStore();
+    await store.createUser({ id: 'u1', plan: 'free', createdAt: '2026-01-01T00:00:00Z' });
+    await store.createRun(storedRun(), 'u1', job);
+    await executeRun({ ...callbackEnv, OTEL_EXPORTER_OTLP_ENDPOINT: 'https://otel.test' } as Bindings, 'run-1');
+    const lines = log.mock.calls.map((call) => String(call[0]));
+    expect(lines).toContainEqual(expect.stringContaining('check run 77 was not completed'));
+    expect(lines).toContainEqual(expect.stringContaining('telemetry for run run-1 was not sent'));
+  });
+});

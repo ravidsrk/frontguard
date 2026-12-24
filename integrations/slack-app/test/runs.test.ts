@@ -270,8 +270,8 @@ describe('summarizeRun + buildFollowUpResponse', () => {
     expect(summarizeRun(completed, 'https://fallback')).toEqual({
       url: 'https://example.com',
       total: 4,
-      regressions: 2, // regression + changed
-      warnings: 1,
+      regressions: 1,
+      warnings: 2, // changed (under the threshold) + warning
       reportUrl: 'https://frontguard.dev/r/r',
     });
   });
@@ -279,7 +279,7 @@ describe('summarizeRun + buildFollowUpResponse', () => {
   it('builds an in-channel response for a completed run', () => {
     const body = buildFollowUpResponse(completed, 'https://fallback');
     expect(body.response_type).toBe('in_channel');
-    expect(body.text).toContain('2 visual regression');
+    expect(body.text).toContain('1 visual regression');
     expect(body.replace_original).toBe(false);
     expect(Array.isArray(body.blocks)).toBe(true);
   });
@@ -290,7 +290,7 @@ describe('summarizeRun + buildFollowUpResponse', () => {
   // `status` strings, so every completed run reported "No visual regressions"
   // regardless of outcome. This fixture mirrors the dossier's Evidence repro:
   // a run with `status: 'regression'`/`'changed'` alongside `'passed'`.
-  it('[int-1] reports a regression when results carry status regression/changed', () => {
+  it('[int-1] reports a regression when results carry status regression', () => {
     const run: CloudRunStatus = {
       id: 'r',
       status: 'completed',
@@ -302,21 +302,24 @@ describe('summarizeRun + buildFollowUpResponse', () => {
       ],
     };
     const summary = summarizeRun(run, 'https://fallback');
-    expect(summary.regressions).toBeGreaterThanOrEqual(1);
-    expect(summary.regressions).toBe(2); // regression + changed
+    expect(summary.regressions).toBe(1);
+    expect(summary.warnings).toBe(1); // changed: a diff under the threshold
     const body = buildFollowUpResponse(run, 'https://fallback');
     expect(body.text).toContain('visual regression');
     expect(body.text).not.toContain('No visual regressions');
   });
 
-  it('[int-1] folds a per-result failed status into regressions', () => {
+  it.each(['failed', 'error'])('never calls a run clean when a page has status %s', (status) => {
     const run: CloudRunStatus = {
       id: 'r',
       status: 'completed',
       url: 'https://example.com',
-      results: [{ route: '/', viewport: 1440, status: 'failed', diffPercentage: 0, timestamp: 't' }],
+      results: [{ route: '/', viewport: 1440, status, diffPercentage: 0, timestamp: 't' }],
     };
-    expect(summarizeRun(run, 'https://fallback').regressions).toBe(1);
+    expect(summarizeRun(run, 'https://fallback')).toMatchObject({ regressions: 0, errors: 1 });
+    const { text, blocks } = buildFollowUpResponse(run, 'https://fallback');
+    expect(text).toContain('1 page(s) could not be compared');
+    expect(JSON.stringify(blocks)).toContain('Not compared');
   });
 
   it('[int-1] reports a clean run only for passed/new_baseline statuses', () => {

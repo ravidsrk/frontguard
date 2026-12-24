@@ -24,8 +24,9 @@ import { erasureBlockedBySoleOwnership } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
+import { countResults } from '../outcome.js';
 import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState } from './monitors.js';
-import { isMonitorDue } from './monitors.js';
+import { isMonitorDue, MONITOR_DUE_TOLERANCE_MS } from './monitors.js';
 import type {
   Team,
   TeamMember,
@@ -39,7 +40,7 @@ import type {
 import type { IgnoreMask } from './masks.js';
 import type { RunAttachment, AttachmentKind } from './attachments.js';
 import type { BillingEvent } from '../billing/stripe.js';
-import type { Run } from '../types.js';
+import type { Run, RunJob, StoredRun } from '../types.js';
 import type {
   BackgroundFailure,
   ListBackgroundFailuresOptions,
@@ -114,6 +115,12 @@ function runConfig(run: Run): string {
   });
 }
 
+/** The indexed name that finds the runs of a repository or another unregistered project. */
+function projectSlug(run: Run, isRegisteredProject: boolean): string | null {
+  if (run.projectId && !isRegisteredProject) return run.projectId;
+  return run.github?.owner && run.github.repo ? `${run.github.owner}/${run.github.repo}` : null;
+}
+
 /** Reconstructs a Run from a D1 row. */
 function rowToRun(row: RunRow): Run {
   const cfg = JSON.parse(row.config) as Partial<Run>;
@@ -140,6 +147,15 @@ function rowToRun(row: RunRow): Run {
 }
 
 /** D1-backed store. */
+/** Holds for a `team_members` row whose team keeps an owner without it. */
+const NOT_LAST_OWNER = `(role != 'owner' OR EXISTS (
+  SELECT 1 FROM team_members o
+  WHERE o.team_id = team_members.team_id AND o.role = 'owner' AND o.user_id != team_members.user_id))`;
+
+/** Orders roles like `roleAtLeast`. */
+const roleRank = (column: string): string =>
+  `CASE ${column} WHEN 'owner' THEN 3 WHEN 'admin' THEN 2 WHEN 'member' THEN 1 ELSE 0 END`;
+
 export class D1Store implements Store {
   constructor(private readonly db: D1Database) {}
 
@@ -185,7 +201,19 @@ export class D1Store implements Store {
   }
 
   async eraseAccount(userId: string, blobs?: RunBlobDeleter): Promise<AccountErasureResult> {
-    return withUserMutation(userId, () => this.eraseAccountUnlocked(userId, blobs));
+    return withUserMutation(userId, async () => {
+      try {
+        return await this.eraseAccountUnlocked(userId, blobs);
+      } catch (err) {
+        // The account is still there, so it must not stay closed for writing.
+        if (await this.getUser(userId).catch(() => null)) {
+          await this.reopenAccountWrites(userId).catch((reopenErr: unknown) =>
+            console.error(`[erasure] writes of ${userId} stayed closed`, reopenErr),
+          );
+        }
+        throw err;
+      }
+    });
   }
 
   async closeAccountWrites(userId: string): Promise<void> {
@@ -581,12 +609,12 @@ export class D1Store implements Store {
     await this.db.prepare(`UPDATE api_keys SET last_used_at = ? WHERE key_hash = ?`).bind(at, keyHash).run();
   }
 
-  async createRun(run: Run, userId: string): Promise<void> {
+  async createRun(run: Run, userId: string, job?: RunJob): Promise<void> {
     const storedProject = run.projectId ? await this.getProjectById(run.projectId) : null;
     await this.db
       .prepare(
-        `INSERT INTO runs (id, user_id, project_id, status, config, results, report_html, routes_count, regressions_count, baselines_approved, error, created_at, completed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO runs (id, user_id, project_id, status, config, results, report_html, routes_count, regressions_count, baselines_approved, error, created_at, completed_at, project_slug, job)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         run.id,
@@ -597,13 +625,54 @@ export class D1Store implements Store {
         run.results ? JSON.stringify(run.results) : null,
         run.reportHtml ?? null,
         run.routes.length,
-        run.results?.filter((r) => r.classification === 'regression').length ?? 0,
+        countResults(run.results).regressions,
         run.baselinesApproved ? 1 : 0,
         run.error ?? null,
         run.createdAt,
         run.completedAt ?? null,
+        projectSlug(run, storedProject !== null),
+        job ? JSON.stringify(job) : null,
       )
       .run();
+  }
+  async getStoredRun(id: string): Promise<StoredRun | null> {
+    const row = await this.db
+      .prepare(`SELECT * FROM runs WHERE id = ?`)
+      .bind(id)
+      .first<RunRow & { job: string | null }>();
+    if (!row) return null;
+    return { run: rowToRun(row), userId: row.user_id, job: row.job ? (JSON.parse(row.job) as RunJob) : undefined };
+  }
+  async startRun(id: string, at: string): Promise<boolean> {
+    const res = await this.db
+      .prepare(
+        `UPDATE runs SET status = 'running', started_at = ?, version = version + 1 WHERE id = ? AND status = 'queued'`,
+      )
+      .bind(at, id)
+      .run();
+    return (res.meta?.changes ?? 0) > 0;
+  }
+  async listStaleRuns(queuedBefore: string, startedBefore: string, limit: number): Promise<string[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT id FROM runs WHERE status = 'queued' AND created_at < ?
+         UNION ALL
+         SELECT id FROM runs WHERE status = 'running' AND COALESCE(started_at, created_at) < ?
+         LIMIT ?`,
+      )
+      .bind(queuedBefore, startedBefore, limit)
+      .all<{ id: string }>();
+    return results.map((row) => row.id);
+  }
+  async failUnfinishedRun(id: string, error: string): Promise<boolean> {
+    const res = await this.db
+      .prepare(
+        `UPDATE runs SET status = 'failed', error = ?, version = version + 1
+         WHERE id = ? AND status IN ('queued', 'running')`,
+      )
+      .bind(error, id)
+      .run();
+    return (res.meta?.changes ?? 0) > 0;
   }
   async getRun(id: string): Promise<Run | null> {
     const row = await this.db.prepare(`SELECT * FROM runs WHERE id = ?`).bind(id).first<RunRow>();
@@ -682,7 +751,7 @@ export class D1Store implements Store {
       const storedProject = merged.projectId ? await this.getProjectById(merged.projectId) : null;
       const res = await this.db
         .prepare(
-          `UPDATE runs SET project_id = ?, status = ?, config = ?, results = ?, report_html = ?, routes_count = ?, regressions_count = ?, baselines_approved = ?, error = ?, completed_at = ?, version = version + 1 WHERE id = ? AND version = ?`,
+          `UPDATE runs SET project_id = ?, status = ?, config = ?, results = ?, report_html = ?, routes_count = ?, regressions_count = ?, baselines_approved = ?, error = ?, completed_at = ?, project_slug = ?, version = version + 1 WHERE id = ? AND version = ?`,
         )
         .bind(
           storedProject ? merged.projectId! : null,
@@ -691,10 +760,11 @@ export class D1Store implements Store {
           merged.results ? JSON.stringify(merged.results) : null,
           merged.reportHtml ?? null,
           merged.routes.length,
-          merged.results?.filter((r) => r.classification === 'regression').length ?? 0,
+          countResults(merged.results).regressions,
           merged.baselinesApproved ? 1 : 0,
           merged.error ?? null,
           merged.completedAt ?? null,
+          projectSlug(merged, storedProject !== null),
           id,
           version,
         )
@@ -943,15 +1013,26 @@ export class D1Store implements Store {
               `UPDATE teams SET plan = ?, stripe_customer_id = COALESCE(?, stripe_customer_id),
                  stripe_subscription_id = CASE WHEN ? THEN NULL ELSE COALESCE(?, stripe_subscription_id) END,
                  stripe_last_event_created = COALESCE(?, stripe_last_event_created), version = version + 1
-               WHERE id = ? AND stripe_last_event_created <= COALESCE(?, stripe_last_event_created)`,
+               WHERE id = ? AND stripe_last_event_created <= COALESCE(?, stripe_last_event_created)
+                 AND COALESCE(stripe_subscription_id = ?, 1)`,
             )
-            .bind(plan, event.customerId ?? null, event.cancel ? 1 : 0, event.subscriptionId ?? null, created, teamId, created)
+            .bind(
+              plan,
+              event.customerId ?? null,
+              event.cancel ? 1 : 0,
+              event.subscriptionId ?? null,
+              created,
+              teamId,
+              created,
+              event.subscriptionId ?? null,
+            )
         : this.db
             .prepare(
               `UPDATE teams SET stripe_last_event_created = COALESCE(?, stripe_last_event_created), version = version + 1
-               WHERE id = ? AND stripe_last_event_created <= COALESCE(?, stripe_last_event_created)`,
+               WHERE id = ? AND stripe_last_event_created <= COALESCE(?, stripe_last_event_created)
+                 AND COALESCE(stripe_subscription_id = ?, 1)`,
             )
-            .bind(created, teamId, created),
+            .bind(created, teamId, created, event.subscriptionId ?? null),
     ];
     if (activity) statements.push(this.insertActivity(activity));
     if (eventId) {
@@ -1220,10 +1301,10 @@ export class D1Store implements Store {
            AND (leased_until IS NULL OR leased_until < ?)
            AND (
              last_run_at IS NULL
-             OR (julianday(?) - julianday(last_run_at)) * 1440 >= interval_minutes
+             OR unixepoch(?) - unixepoch(last_run_at) >= interval_minutes * 60 - ?
            )`,
       )
-      .bind(leasedUntil, id, nowIso, nowIso)
+      .bind(leasedUntil, id, nowIso, nowIso, MONITOR_DUE_TOLERANCE_MS / 1000)
       .run();
     if ((result.meta?.changes ?? 0) === 0) return null;
     return this.getMonitor(id);
@@ -1256,6 +1337,46 @@ export class D1Store implements Store {
       .bind(monitorId, safeLimit)
       .all<Record<string, unknown>>();
     return results.map(monitorRunFromRow);
+  }
+  async listRecentOutcomes(
+    userId: string,
+    perMonitor: number,
+  ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT monitor_id, status, attempts FROM (
+           SELECT monitor_id, status, attempts,
+             ROW_NUMBER() OVER (PARTITION BY monitor_id ORDER BY created_at DESC) AS position
+           FROM monitor_runs WHERE monitor_id IN (SELECT id FROM monitors WHERE user_id = ?)
+         ) WHERE position <= ?`,
+      )
+      .bind(userId, perMonitor)
+      .all<Record<string, unknown>>();
+    const byMonitor = new Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>();
+    for (const row of results) {
+      const id = String(row.monitor_id);
+      const outcome = { status: String(row.status) as MonitorRun['status'], attempts: Number(row.attempts) };
+      byMonitor.set(id, [...(byMonitor.get(id) ?? []), outcome]);
+    }
+    return byMonitor;
+  }
+  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; latest: MonitorRun | null }> {
+    const usable = `monitor_id = ? AND screenshots IS NOT NULL AND screenshots != '[]'`;
+    const [approved, latest] = await Promise.all([
+      this.db
+        .prepare(
+          `SELECT * FROM monitor_runs WHERE ${usable}
+             AND EXISTS (SELECT 1 FROM baseline_approvals a WHERE a.run_id = monitor_runs.run_id AND a.status = 'approved')
+           ORDER BY created_at DESC LIMIT 20`,
+        )
+        .bind(monitorId)
+        .all<Record<string, unknown>>(),
+      this.db
+        .prepare(`SELECT * FROM monitor_runs WHERE ${usable} AND status != 'error' ORDER BY created_at DESC LIMIT 1`)
+        .bind(monitorId)
+        .first<Record<string, unknown>>(),
+    ]);
+    return { approved: approved.results.map(monitorRunFromRow), latest: latest ? monitorRunFromRow(latest) : null };
   }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
     const res = await this.db
@@ -1454,11 +1575,12 @@ export class D1Store implements Store {
       .all<Record<string, unknown>>();
     return results.map(memberFromRow);
   }
-  async updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<void> {
-    await this.db
-      .prepare(`UPDATE team_members SET role = ? WHERE team_id = ? AND user_id = ?`)
-      .bind(role, teamId, userId)
+  async updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<boolean> {
+    const res = await this.db
+      .prepare(`UPDATE team_members SET role = ? WHERE team_id = ? AND user_id = ? AND (? = 'owner' OR ${NOT_LAST_OWNER})`)
+      .bind(role, teamId, userId, role)
       .run();
+    return (res.meta?.changes ?? 0) > 0;
   }
   async setReviewer(teamId: string, userId: string, reviewer: boolean): Promise<void> {
     await this.db
@@ -1468,7 +1590,7 @@ export class D1Store implements Store {
   }
   async removeMember(teamId: string, userId: string): Promise<boolean> {
     const res = await this.db
-      .prepare(`DELETE FROM team_members WHERE team_id = ? AND user_id = ?`)
+      .prepare(`DELETE FROM team_members WHERE team_id = ? AND user_id = ? AND ${NOT_LAST_OWNER}`)
       .bind(teamId, userId)
       .run();
     return (res.meta?.changes ?? 0) > 0;
@@ -1518,18 +1640,42 @@ export class D1Store implements Store {
       .run();
     return (res.meta?.changes ?? 0) > 0;
   }
-  async acceptInvitation(token: string, at: string): Promise<TeamInvitation | null> {
+  async acceptInvitation(
+    token: string,
+    at: string,
+    join?: { userId: string; memberLimit: number | null },
+  ): Promise<TeamInvitation | null> {
     const inv = await this.getInvitationByToken(token);
     if (!inv || inv.acceptedAt) return null;
-    if (!inv.expiresAt || new Date(inv.expiresAt) <= new Date(at)) return null;
-    const res = await this.db
+    const open = `token = ? AND accepted_at IS NULL AND expires_at > ?`;
+    const accept = this.db
       .prepare(
-        `UPDATE team_invitations SET accepted_at = ? WHERE token = ? AND accepted_at IS NULL AND expires_at > ?`,
+        `UPDATE team_invitations SET accepted_at = ? WHERE ${open}
+           AND (? IS NULL OR EXISTS (
+             SELECT 1 FROM team_members m WHERE m.team_id = team_invitations.team_id AND m.user_id = ?))`,
       )
-      .bind(at, token, at)
-      .run();
-    if ((res.meta?.changes ?? 0) === 0) return null;
-    return { ...inv, acceptedAt: at };
+      .bind(at, token, at, join?.userId ?? null, join?.userId ?? null);
+    // A batch is one transaction, so the invitation cannot be lost without a membership.
+    const results = (await this.db.batch(
+      join
+        ? [
+            this.db
+              .prepare(
+                `INSERT INTO team_members (team_id, user_id, role, reviewer, created_at)
+                 SELECT i.team_id, ?, i.role, 0, ? FROM team_invitations i
+                 WHERE ${open}
+                   AND (? IS NULL
+                     OR (SELECT COUNT(*) FROM team_members m WHERE m.team_id = i.team_id) < ?
+                     OR EXISTS (SELECT 1 FROM team_members m WHERE m.team_id = i.team_id AND m.user_id = ?))
+                 ON CONFLICT(team_id, user_id) DO UPDATE SET role = excluded.role
+                   WHERE ${roleRank('excluded.role')} > ${roleRank('team_members.role')}`,
+              )
+              .bind(join.userId, at, token, at, join.memberLimit, join.memberLimit, join.userId),
+            accept,
+          ]
+        : [accept],
+    )) as Array<{ meta?: { changes?: number } }>;
+    return (results.at(-1)?.meta?.changes ?? 0) > 0 ? { ...inv, acceptedAt: at } : null;
   }
 
   async createProject(project: TeamProject): Promise<void> {
@@ -1563,70 +1709,32 @@ export class D1Store implements Store {
   async listProjectRuns(projectId: string, limit = 50, offset = 0, userId?: string): Promise<Run[]> {
     const safeLimit = clampLimit(limit, 50, 200);
     const safeOffset = Math.max(0, Math.floor(Number.isFinite(offset) ? offset : 0));
-    const isRegisteredProject = (await this.getProjectById(projectId)) !== null;
-    const { results } =
-      isRegisteredProject || !userId
-        ? await this.db
-            .prepare(
-              `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE project_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-            )
-            .bind(projectId, safeLimit, safeOffset)
-            .all<RunRow>()
-        : await this.db
-            .prepare(
-              `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE project_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-            )
-            .bind(projectId, userId, safeLimit, safeOffset)
-            .all<RunRow>();
-    if (results.length > 0) return results.map(rowToRun);
-    if (!userId || isRegisteredProject) return [];
-    const { results: userRows } = await this.db
-      .prepare(`SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE user_id = ? ORDER BY created_at DESC`)
-      .bind(userId)
-      .all<RunRow>();
-    return userRows
-      .map(rowToRun)
-      .filter(
-        (r) =>
-          r.projectId === projectId ||
-          Boolean(r.github?.owner && r.github?.repo && `${r.github.owner}/${r.github.repo}` === projectId),
+    const { where, binds } = await this.projectRunsFilter(projectId, userId);
+    const { results } = await this.db
+      .prepare(
+        `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
       )
-      .slice(safeOffset, safeOffset + safeLimit);
+      .bind(...binds, safeLimit, safeOffset)
+      .all<RunRow>();
+    return results.map(rowToRun);
   }
   async getProjectBaseline(projectId: string, userId?: string): Promise<Run | null> {
-    const isRegisteredProject = (await this.getProjectById(projectId)) !== null;
-    const row =
-      isRegisteredProject || !userId
-        ? await this.db
-            .prepare(
-              `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE project_id = ? AND baselines_approved = 1 ORDER BY created_at DESC LIMIT 1`,
-            )
-            .bind(projectId)
-            .first<RunRow>()
-        : await this.db
-            .prepare(
-              `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE project_id = ? AND user_id = ? AND baselines_approved = 1 ORDER BY created_at DESC LIMIT 1`,
-            )
-            .bind(projectId, userId)
-            .first<RunRow>();
-    if (row) return rowToRun(row);
-    if (!userId || isRegisteredProject) return null;
-    const { results: approvedRows } = await this.db
+    const { where, binds } = await this.projectRunsFilter(projectId, userId);
+    const row = await this.db
       .prepare(
-        `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE user_id = ? AND baselines_approved = 1 ORDER BY created_at DESC`,
+        `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE ${where} AND baselines_approved = 1 ORDER BY created_at DESC LIMIT 1`,
       )
-      .bind(userId)
-      .all<RunRow>();
-    for (const candidate of approvedRows) {
-      const r = rowToRun(candidate);
-      if (
-        r.projectId === projectId ||
-        (r.github?.owner && r.github?.repo && `${r.github.owner}/${r.github.repo}` === projectId)
-      ) {
-        return r;
-      }
-    }
-    return null;
+      .bind(...binds)
+      .first<RunRow>();
+    return row ? rowToRun(row) : null;
+  }
+  /** A registered project's runs belong to its team. Any other id is a name private to one user. */
+  private async projectRunsFilter(
+    projectId: string,
+    userId: string | undefined,
+  ): Promise<{ where: string; binds: string[] }> {
+    if (!userId || (await this.getProjectById(projectId))) return { where: 'project_id = ?', binds: [projectId] };
+    return { where: 'user_id = ? AND project_slug = ?', binds: [userId, projectId] };
   }
 
   async addApproval(approval: BaselineApproval): Promise<void> {
@@ -1684,13 +1792,19 @@ export class D1Store implements Store {
   }
 
   async getTeamUsage(teamId: string, month: string): Promise<TeamUsage> {
-    const members = await this.listMembers(teamId);
-    const perMember = await Promise.all(
-      members.map(async (m) => {
-        const u = await this.getUsage(m.userId, month);
-        return { userId: m.userId, runsCount: u.runsCount, screenshotsCount: u.screenshotsCount };
-      }),
-    );
+    const { results: members } = await this.db
+      .prepare(
+        `SELECT m.user_id, u.runs_count, u.screenshots_count FROM team_members m
+         LEFT JOIN usage u ON u.user_id = m.user_id AND u.month = ?
+         WHERE m.team_id = ?`,
+      )
+      .bind(month, teamId)
+      .all<Record<string, unknown>>();
+    const perMember = members.map((m) => ({
+      userId: String(m.user_id),
+      runsCount: Number(m.runs_count ?? 0),
+      screenshotsCount: Number(m.screenshots_count ?? 0),
+    }));
     const row = await this.db
       .prepare(`SELECT * FROM team_usage WHERE team_id = ? AND month = ?`)
       .bind(teamId, month)

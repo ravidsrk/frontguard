@@ -268,8 +268,8 @@ describe('summarizeResults', () => {
       { status: 'new_baseline' },
     ]);
     expect(s.total).toBe(6);
-    expect(s.regressions).toBe(2); // regression + changed
-    expect(s.warnings).toBe(1);
+    expect(s.regressions).toBe(1);
+    expect(s.warnings).toBe(2); // changed (under the threshold) + warning
     expect(s.failed).toBe(1);
     expect(s.passed).toBe(2); // passed + new_baseline
   });
@@ -346,7 +346,7 @@ describe('isFailingRun', () => {
     expect(isFailingRun({ status: 'error', results: null })).toBe(true);
   });
 
-  // FIX N1: a timed-out run must fail the build.
+  // FIX N1: a timed-out run must not count as a pass.
   it('is true for a timeout status', () => {
     expect(isFailingRun({ status: 'timeout', results: null })).toBe(true);
   });
@@ -355,11 +355,11 @@ describe('isFailingRun', () => {
     expect(isFailingRun(FIXTURE_FAILING)).toBe(true);
   });
 
-  it('is true when any per-result status is changed', () => {
+  it('is false for a change under the threshold', () => {
     expect(isFailingRun({
       status: 'completed',
       results: [{ route: '/', viewport: 1440, status: 'changed', diffPercentage: 1, timestamp: 't' }],
-    })).toBe(true);
+    })).toBe(false);
   });
 
   it('is true when any per-result status is failed (defensive — widened type)', () => {

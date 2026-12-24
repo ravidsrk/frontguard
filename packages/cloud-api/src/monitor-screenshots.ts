@@ -11,7 +11,7 @@
 
 import type { ScreenshotRecord } from './db/store.js';
 import type { BaselineRestore } from './daytona-runner.js';
-import { parseScreenshotKey, type R2Bucket } from './storage/screenshots.js';
+import { parseScreenshotKey, routeToSlug, routeSlug, type R2Bucket } from './storage/screenshots.js';
 
 /** A screenshot captured during a monitor run, with lossless route metadata. */
 export interface MonitorScreenshotRef {
@@ -20,11 +20,6 @@ export interface MonitorScreenshotRef {
   viewport: number;
   browser: string;
   type: 'baseline' | 'current' | 'diff';
-}
-
-/** Slug used in R2 keys — mirrors {@link screenshotKey}. */
-export function routeToSlug(route: string): string {
-  return route.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'root';
 }
 
 /** Extracts the route slug embedded in an R2 object key filename. */
@@ -42,9 +37,11 @@ export function slugFromR2Key(key: string): string | null {
  */
 export function matchRouteFromSlug(slug: string, routes: string[]): string | undefined {
   for (const route of routes) {
-    if (routeToSlug(route) === slug) return route;
+    if (routeSlug(route) === slug) return route;
   }
-  return undefined;
+  // Keys from before the hash: only usable when a single route fits.
+  const similar = routes.filter((route) => routeToSlug(route) === slug);
+  return similar.length === 1 ? similar[0] : undefined;
 }
 
 /** Builds lossless refs from persisted screenshot metadata + monitor routes. */
@@ -55,7 +52,8 @@ export function buildMonitorScreenshotRefs(
   const refs: MonitorScreenshotRef[] = [];
   for (const shot of shots) {
     const slug = slugFromR2Key(shot.r2Key);
-    const route = slug != null ? matchRouteFromSlug(slug, routes) : undefined;
+    const route =
+      slug != null && !routes.includes(shot.route) ? matchRouteFromSlug(slug, routes) : undefined;
     refs.push({
       r2Key: shot.r2Key,
       route: route ?? shot.route,
@@ -99,12 +97,6 @@ export function parseMonitorScreenshots(
 
 /** Screenshot types that may seed the sandbox baseline on the next tick. */
 const BASELINE_SOURCE_TYPES = new Set<MonitorScreenshotRef['type']>(['baseline', 'current']);
-
-/** Extracts the ephemeral process-run id embedded in an R2 object key. */
-export function runIdFromR2Key(key: string): string | null {
-  const parts = key.split('/');
-  return parts.length >= 3 ? parts[1]! : null;
-}
 
 /**
  * Promotes first-run `current` screenshots to `baseline` in monitor-run history

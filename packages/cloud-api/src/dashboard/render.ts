@@ -14,6 +14,7 @@ import type { IgnoreMask } from '../db/masks.js';
 import type { RunAttachment } from '../db/attachments.js';
 import { attachmentLabel } from '../db/attachments.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
+import { countResults, isRegression, isResultError } from '../outcome.js';
 import type { Run } from '../types.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
 
@@ -25,17 +26,81 @@ export interface RenderSecurityOptions {
   cspNonce?: string;
 }
 
-/** Slugifies a route path the same way screenshotKey() does. */
-function routeSlug(route: string): string {
-  return route.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'root';
-}
-
 /**
  * Stable group key for a screenshot's (route, viewport, browser) triple.
  * The diff viewer uses this to pair a diff with its baseline/current siblings.
  */
 export function screenshotGroupKey(s: Pick<ScreenshotRecord, 'route' | 'viewport' | 'browser'>): string {
-  return `${routeSlug(s.route)}|${s.viewport}|${s.browser}`;
+  return JSON.stringify([s.route, s.viewport, s.browser]);
+}
+
+/** A form that was sent back: why, and what the person had typed. */
+export interface FormProblem {
+  error: string;
+  values?: Record<string, string>;
+  /** Shown next to an error that another plan would solve. */
+  upgradeUrl?: string;
+}
+
+/** The message on top of a page whose form was not accepted. It takes the focus, so it is read out. */
+function renderProblem(problem: FormProblem | undefined): string {
+  if (!problem) return '';
+  const upgrade = problem.upgradeUrl ? ` <a href="${escapeHtml(problem.upgradeUrl)}">Compare plans</a>` : '';
+  return `<div class="form-error" role="alert" tabindex="-1" autofocus>${escapeHtml(problem.error)}${upgrade}</div>`;
+}
+
+const problemTitle = (problem: FormProblem | undefined, title: string): string =>
+  problem ? `Error: ${title}` : title;
+
+/** A page with one message, such as "not found", and a way back. */
+export function renderMessage(
+  title: string,
+  message: string,
+  back: { href: string; label: string } = { href: '/dashboard', label: 'Go to the dashboard' },
+): string {
+  const inner = `<header><h1>🛡 Frontguard Monitoring</h1></header>
+<div class="wrap" id="main-content" role="main">
+  <div class="login">
+    <h2>${escapeHtml(title)}</h2>
+    <p>${escapeHtml(message)}</p>
+    <a class="btn primary" href="${escapeHtml(back.href)}">${escapeHtml(back.label)}</a>
+  </div>
+</div>`;
+  return page(`Frontguard — ${title}`, inner);
+}
+
+/** Asks before something is deleted for good. */
+export function renderConfirmDelete(
+  what: { title: string; consequence: string; action: string; cancelHref: string },
+  security?: RenderSecurityOptions,
+): string {
+  const inner = `<header><h1>🛡 Frontguard Monitoring</h1></header>
+<div class="wrap" id="main-content" role="main">
+  <div class="login">
+    <h2>${escapeHtml(what.title)}</h2>
+    <p>${escapeHtml(what.consequence)}</p>
+    <form class="inline" method="post" action="${escapeHtml(what.action)}">${csrfInput(security?.csrfToken)}<button type="submit" class="danger">Delete</button></form>
+    <a class="btn" href="${escapeHtml(what.cancelHref)}">Cancel</a>
+  </div>
+</div>`;
+  return page(`Frontguard — ${what.title}`, inner);
+}
+
+/** Asks an invited person whether to join the team. */
+export function renderInvitation(
+  invite: { token: string; teamName: string; role: string },
+  security?: RenderSecurityOptions,
+): string {
+  const inner = `<header><h1>🛡 Frontguard Monitoring</h1></header>
+<div class="wrap" id="main-content" role="main">
+  <div class="login">
+    <h2>Join ${escapeHtml(invite.teamName)}?</h2>
+    <p>You have been invited as ${escapeHtml(invite.role)}.</p>
+    <form class="inline" method="post" action="/dashboard/invite/${encodePathSegment(invite.token)}">${csrfInput(security?.csrfToken)}<button type="submit" class="primary">Join the team</button></form>
+    <a class="btn" href="/dashboard">Not now</a>
+  </div>
+</div>`;
+  return page(`Frontguard — Join ${invite.teamName}`, inner);
 }
 
 /** Spend-cap header data for the dashboard. */
@@ -122,6 +187,7 @@ const SHARED_STYLES = `
   .empty { color:var(--muted); text-align:center; }
   code { background:rgba(245,241,234,.08); padding:2px 6px; border-radius:4px; font-size:12px; font-family:var(--mono); }
   form.inline { display:inline; margin:0; }
+  .form-error { padding:12px 16px; margin-bottom:20px; border:1px solid var(--red); border-radius:8px; }
   .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:20px; margin-bottom:24px; }
   label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
   input, textarea, select { width:100%; padding:8px 10px; background:var(--bg); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:14px; font-family:inherit; }
@@ -187,7 +253,7 @@ const SHARED_STYLES = `
   .viewer-stage .layer.heatmap { filter:hue-rotate(180deg) saturate(2.5) contrast(1.5); opacity:.85; }
   .viewer-stage .mask { position:absolute; background:rgba(232,134,46,.18); border:2px dashed var(--accent); box-sizing:border-box; }
   .viewer-stage.painting { cursor:crosshair; }
-  .viewer-stage.painting .layer { pointer-events:auto; }
+  .viewer-stage.painting .layer { pointer-events:auto; touch-action:none; }
   .nav-arrows { display:flex; gap:8px; align-items:center; }
   .nav-arrows a, .nav-arrows .disabled { padding:4px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; color:var(--accent); text-decoration:none; }
   .nav-arrows .disabled { color:var(--muted); opacity:.5; pointer-events:none; }
@@ -312,6 +378,7 @@ export function renderSpendChip(cap?: SpendCap): string {
  * @param sessioned   - Whether to render interactive CRUD controls.
  * @param flakeByMonitor - Optional per-monitor stability score (0–100).
  * @param spend       - Optional spend-cap info for the header bar.
+ * @param problem     - Why the "create monitor" form was not accepted.
  */
 export function renderDashboard(
   monitors: Monitor[],
@@ -321,9 +388,10 @@ export function renderDashboard(
   flakeByMonitor: Record<string, number> = {},
   spend?: SpendCap,
   security?: RenderSecurityOptions,
+  problem?: FormProblem,
 ): string {
   const passing = monitors.filter((m) => m.lastStatus === 'passed').length;
-  const failing = monitors.filter((m) => m.lastStatus === 'regression').length;
+  const failing = monitors.filter((m) => m.lastStatus === 'regression' || m.lastStatus === 'error').length;
   const enabled = monitors.filter((m) => m.enabled).length;
 
   const actionsCol = sessioned ? '<th>Actions</th>' : '';
@@ -340,7 +408,7 @@ export function renderDashboard(
           const actions = sessioned
             ? `<td><div class="actions">
           <form class="inline" method="post" action="/dashboard/monitors/${mid}/toggle">${hiddenCsrf}<button type="submit">${m.enabled ? 'Disable' : 'Enable'}</button></form>
-          <form class="inline" method="post" action="/dashboard/monitors/${mid}/delete">${hiddenCsrf}<button type="submit" class="danger">Delete</button></form>
+          <a class="btn danger" href="/dashboard/monitors/${mid}/delete" aria-label="Delete ${escapeHtml(m.name)}">Delete</a>
         </div></td>`
             : '';
           const flake = renderFlakeBadge(flakeByMonitor[m.id] ?? 100);
@@ -365,7 +433,6 @@ export function renderDashboard(
     ? recentRuns
         .slice(0, 10)
         .map((r) => {
-          const regr = r.results?.filter((x) => x.classification === 'regression').length ?? 0;
           const urlEl =
             sessioned && r.id
               ? `<a href="/dashboard/runs/${encodePathSegment(r.id)}" class="aurl">${escapeHtml(r.url)}</a>`
@@ -373,24 +440,25 @@ export function renderDashboard(
           return `<li>
           <span class="atime">${relativeTime(r.completedAt ?? r.createdAt, now)}</span>
           ${urlEl}
-          <span class="badge ${regr > 0 ? 'err' : 'ok'}">${regr > 0 ? `${regr} regression(s)` : 'clean'}</span>
+          ${runOutcomeBadge(r)}
         </li>`;
         })
         .join('\n')
     : '<li class="empty">No recent runs.</li>';
 
-  const createForm = sessioned ? renderCreateForm(security?.csrfToken) : '';
+  const createForm = sessioned ? renderCreateForm(security?.csrfToken, problem?.values) : '';
   const spendChip = sessioned ? renderSpendChip(spend) : '';
   const settingsLink = sessioned ? '<a href="/dashboard/settings/masks">Masks</a>' : '';
   const logoutForm = sessioned
     ? `<form class="inline" method="post" action="/auth/logout">${hiddenCsrf}<button type="submit">Sign out</button></form>`
     : '';
   const headerExtra = sessioned
-    ? `${spendChip}${settingsLink}<a href="/auth/github?redirect=/dashboard">Account</a>${logoutForm}`
+    ? `${spendChip}${settingsLink}${logoutForm}`
     : '';
 
   const inner = `<header><h1>🛡 Frontguard Monitoring</h1>${headerExtra}</header>
 <div class="wrap" id="main-content" role="main">
+  ${renderProblem(problem)}
   <div class="stats">
     <div class="stat"><div class="n">${monitors.length}</div><div class="l">Monitors</div></div>
     <div class="stat"><div class="n">${enabled}</div><div class="l">Enabled</div></div>
@@ -407,46 +475,56 @@ ${createForm}
   <ul class="activity">${activity}</ul>
 </div>`;
 
-  return page('Frontguard — Monitoring', inner);
+  return page(problemTitle(problem, 'Frontguard — Monitoring'), inner);
 }
 
 /** Renders the "create monitor" form (incl. alert channel fields). */
-function renderCreateForm(csrfToken?: string): string {
+function renderCreateForm(csrfToken?: string, values: Record<string, string> = {}): string {
+  const value = (name: string, initial = '') => `value="${escapeHtml(values[name] ?? initial)}"`;
   return `
   <h2>Create monitor</h2>
   <div class="card">
     <form method="post" action="/dashboard/monitors">
       ${csrfInput(csrfToken)}
       <div class="grid2">
-        <div><label for="create-name">Name</label><input id="create-name" name="name" required placeholder="Marketing site"/></div>
-        <div><label for="create-url">URL</label><input id="create-url" name="url" required type="url" placeholder="https://example.com"/></div>
+        <div><label for="create-name">Name</label><input id="create-name" name="name" required maxlength="100" ${value('name')} placeholder="Marketing site"/></div>
+        <div><label for="create-url">URL</label><input id="create-url" name="url" required type="url" ${value('url')} placeholder="https://example.com"/></div>
       </div>
       <div class="grid2">
-        <div><label for="create-routes">Routes (comma-separated)</label><input id="create-routes" name="routes" placeholder="/, /pricing, /blog"/></div>
-        <div><label for="create-interval">Interval (minutes)</label><input id="create-interval" name="intervalMinutes" type="number" value="60" min="5"/></div>
+        <div><label for="create-routes">Routes (comma-separated)</label><input id="create-routes" name="routes" ${value('routes')} placeholder="/, /pricing, /blog"/></div>
+        <div><label for="create-interval">Interval (minutes)</label><input id="create-interval" name="intervalMinutes" type="number" ${value('intervalMinutes', '60')} min="15" max="10080"/></div>
       </div>
       <div class="grid2">
-        <div><label for="create-threshold">Alert threshold (0–1)</label><input id="create-threshold" name="alertThreshold" type="number" min="0" max="1" step="0.01" value="0.05"/></div>
-        <div><label for="create-slack">Slack webhook URL</label><input id="create-slack" name="slack" type="url" placeholder="https://hooks.slack.com/…"/></div>
+        <div><label for="create-threshold">Alert threshold (0–1)</label><input id="create-threshold" name="alertThreshold" type="number" min="0" max="1" step="0.01" ${value('alertThreshold', '0.05')}/></div>
+        <div><label for="create-slack">Slack webhook URL</label><input id="create-slack" name="slack" type="url" ${value('slack')} placeholder="https://hooks.slack.com/…"/></div>
       </div>
       <label for="create-email">Alert emails (comma-separated)</label>
-      <input id="create-email" name="email" placeholder="alerts@example.com, oncall@example.com"/>
+      <input id="create-email" name="email" ${value('email')} placeholder="alerts@example.com, oncall@example.com"/>
       <button type="submit" class="primary">Create monitor</button>
     </form>
   </div>`;
 }
 
-/** Renders the login page with a "Sign in with GitHub" button. */
-export function renderLogin(): string {
+/** Renders the login page. Signing in leads to `next`, the page the person wanted. */
+export function renderLogin(next = '/dashboard'): string {
   const inner = `<header><h1>🛡 Frontguard Monitoring</h1></header>
 <div class="wrap" id="main-content" role="main">
   <div class="login">
     <h2>Sign in to your dashboard</h2>
     <p class="murl">Authenticate with GitHub to manage your monitors.</p>
-    <a class="btn primary" href="/auth/github?redirect=/dashboard">Sign in with GitHub</a>
+    <a class="btn primary" href="/auth/github?redirect=${escapeHtml(encodeURIComponent(next).replace(/%2F/g, '/'))}">Sign in with GitHub</a>
   </div>
 </div>`;
   return page('Frontguard — Sign in', inner);
+}
+
+/** Badge for a run: how it ended, or what a completed run found. */
+function runOutcomeBadge(run: Run): string {
+  if (run.status !== 'completed') return runStatusBadge(run.status);
+  const { regressions, errors } = countResults(run.results);
+  if (regressions > 0) return `<span class="badge err">${regressions} regression(s)</span>`;
+  if (errors > 0) return `<span class="badge err">${errors} not compared</span>`;
+  return '<span class="badge ok">clean</span>';
 }
 
 /** Maps a monitor-run status to a badge. */
@@ -483,11 +561,14 @@ export function renderMonitorDetail(
   now: Date | number = new Date(),
   alertState?: MonitorAlertState | null,
   security?: RenderSecurityOptions,
+  problem?: FormProblem,
 ): string {
   const nowDate = typeof now === 'number' ? new Date(now) : now;
   const id = encodePathSegment(monitor.id);
-  const slack = escapeHtml(monitor.alerts?.slack ?? '');
-  const emails = escapeHtml((monitor.alerts?.email ?? []).join(', '));
+  const typed = problem?.values ?? {};
+  const slack = escapeHtml(typed.slack ?? monitor.alerts?.slack ?? '');
+  const emails = escapeHtml(typed.email ?? (monitor.alerts?.email ?? []).join(', '));
+  const threshold = escapeHtml(typed.alertThreshold ?? String(monitor.alertThreshold));
   const score = flakeScore(runs);
   const badge = renderFlakeBadge(score);
   const hiddenCsrf = csrfInput(security?.csrfToken);
@@ -518,6 +599,7 @@ export function renderMonitorDetail(
 
   const inner = `<header><h1>🛡 ${escapeHtml(monitor.name)}</h1><a href="/dashboard">← Dashboard</a></header>
 <div class="wrap" id="main-content" role="main">
+  ${renderProblem(problem)}
   ${snoozeBanner}
   <div class="card">
     <div class="mname">${escapeHtml(monitor.name)}</div>
@@ -531,7 +613,7 @@ export function renderMonitorDetail(
     <form method="post" action="/dashboard/monitors/${id}/alerts">
       ${hiddenCsrf}
       <div class="grid2">
-        <div><label for="alert-threshold">Alert threshold (0–1)</label><input id="alert-threshold" name="alertThreshold" type="number" min="0" max="1" step="0.01" value="${monitor.alertThreshold}"/></div>
+        <div><label for="alert-threshold">Alert threshold (0–1)</label><input id="alert-threshold" name="alertThreshold" type="number" min="0" max="1" step="0.01" value="${threshold}"/></div>
         <div><label for="alert-slack">Slack webhook URL</label><input id="alert-slack" name="slack" type="url" value="${slack}" placeholder="https://hooks.slack.com/…"/></div>
       </div>
       <label for="alert-email">Alert emails (comma-separated)</label>
@@ -544,7 +626,7 @@ export function renderMonitorDetail(
   <div class="card">
     <form method="post" action="/dashboard/monitors/${id}/snooze" class="actions">
       ${hiddenCsrf}
-      <input id="snooze-hours" name="hours" type="number" value="24" min="0" max="720" aria-label="Snooze hours" style="max-width:120px"/>
+      <input id="snooze-hours" name="hours" type="number" value="${escapeHtml(typed.hours ?? '24')}" min="0" max="720" aria-label="Snooze hours" style="max-width:120px"/>
       <button type="submit">Snooze (hours)</button>
     </form>
     <p class="murl">Set 0 to clear an active snooze.</p>
@@ -556,7 +638,7 @@ export function renderMonitorDetail(
     <tbody>${timeline}</tbody>
   </table>
 </div>`;
-  return page(`Frontguard — ${monitor.name}`, inner);
+  return page(problemTitle(problem, `Frontguard — ${monitor.name}`), inner);
 }
 
 /**
@@ -583,6 +665,7 @@ export function renderScreenshotComparison(
     run?: Run | null;
     csrfToken?: string;
     cspNonce?: string;
+    problem?: FormProblem;
   } = {},
 ): string {
   const rid = escapeHtml(runId);
@@ -606,13 +689,13 @@ export function renderScreenshotComparison(
   }
 
   const groupsHtml = groups.size
-    ? [...groups.entries()]
-        .map(([key, shots]) => {
-          const [routeSlugged, viewportStr, browser] = key.split('|');
+    ? [...groups.values()]
+        .map((shots) => {
           const diffShot = shots.find((s) => s.type === 'diff');
           const anyShot = shots[0];
           const route = anyShot.route;
           const viewportNum = anyShot.viewport;
+          const browser = anyShot.browser;
           const decision = diffShot ? decisionByShot.get(diffShot.id) : undefined;
           const matchedResult =
             opts.run?.results?.find(
@@ -643,17 +726,17 @@ export function renderScreenshotComparison(
             ? `<span class="group-decision ${escapeHtml(decision.decision)}">${escapeHtml(decision.decision)}</span>`
             : '';
           const resultMeta = matchedResult
-            ? `<span class="murl">${matchedResult.diffPercentage.toFixed(2)}%</span> <span class="badge ${(matchedResult.classification ?? matchedResult.status) === 'regression' ? 'err' : 'ok'}">${escapeHtml(matchedResult.classification ?? matchedResult.status)}</span>`
+            ? `<span class="murl">${matchedResult.diffPercentage.toFixed(2)}%</span> <span class="badge ${isRegression(matchedResult) || isResultError(matchedResult) ? 'err' : 'ok'}">${escapeHtml(matchedResult.classification ?? matchedResult.status)}</span>`
             : '';
           const viewerLink =
             sessioned && diffShot
               ? `<a class="btn" href="/dashboard/runs/${ridPath}/diffs/${encodePathSegment(diffShot.id)}">Open diff viewer</a>`
               : '';
 
-          return `<div class="group" data-key="${escapeHtml(routeSlugged)}-${escapeHtml(viewportStr)}">
+          return `<div class="group">
         <div class="group-head">
           ${checkbox}
-          <h2>${escapeHtml(route)} @ ${escapeHtml(viewportStr)}px${browser ? ' · ' + escapeHtml(browser) : ''}</h2>
+          <h2>${escapeHtml(route)} @ ${viewportNum}px${browser ? ' · ' + escapeHtml(browser) : ''}</h2>
           ${resultMeta}
           ${decisionLabel}
           <span class="spacer" style="flex:1"></span>
@@ -682,6 +765,11 @@ export function renderScreenshotComparison(
   const attachmentsLink =
     sessioned && opts.attachments?.length
       ? `<p><a class="btn" href="/dashboard/runs/${ridPath}/attachments">View ${opts.attachments.length} attachment${opts.attachments.length === 1 ? '' : 's'} →</a></p>`
+      : '';
+
+  const reportLink =
+    sessioned && opts.run?.reportHtml
+      ? `<p><a class="btn" href="/dashboard/runs/${ridPath}/report">Open the full report →</a></p>`
       : '';
 
   const runSummary = opts.run
@@ -722,14 +810,16 @@ export function renderScreenshotComparison(
 
   const inner = `<header><h1>🛡 Screenshot comparison</h1><a href="/dashboard">← Dashboard</a></header>
 <div class="wrap" id="main-content" role="main">
+  ${renderProblem(opts.problem)}
   <p class="murl">Run <code>${rid}</code></p>
   ${runSummary}
+  ${reportLink}
   ${attachmentsLink}
   ${bulkBar}
   ${groupsHtml}
   ${bulkScript}
 </div>`;
-  return page('Frontguard — Screenshots', inner);
+  return page(problemTitle(opts.problem, 'Frontguard — Screenshots'), inner);
 }
 
 // ---------------------------------------------------------------------------
@@ -868,8 +958,8 @@ export interface DiffViewerData {
 
 /**
  * Renders the full-screen diff viewer with overlay/heatmap/swipe toggle,
- * opacity/swipe slider, drag-paint mask creation, and keyboard shortcuts
- * (A/R/I/←/→). All routes are POSTed by the inline script using fetch so
+ * opacity/swipe slider, ignore regions (drawn with mouse, pen or finger, or typed
+ * as numbers), and keyboard shortcuts (A/R/I/←/→). All routes are POSTed by the inline script using fetch so
  * the page doesn't full-reload between actions.
  */
 export function renderDiffViewer(data: DiffViewerData): string {
@@ -918,8 +1008,23 @@ export function renderDiffViewer(data: DiffViewerData): string {
     <span class="spacer" style="flex:0 0 16px"></span>
     <button type="button" id="approve" title="Accept this baseline (A)">Accept <kbd>A</kbd></button>
     <button type="button" id="reject" class="danger" title="Reject this diff (R)">Reject <kbd>R</kbd></button>
-    <button type="button" id="paint" title="Paint ignore region (I)">Ignore region <kbd>I</kbd></button>
+    <button type="button" id="paint" title="Ignore a region (I)" aria-expanded="false" aria-controls="region-form">Ignore region <kbd>I</kbd></button>
   </div>
+  <p id="viewer-status" role="status"></p>
+
+  <form id="region-form" class="card" hidden>
+    <p id="region-help">Draw a rectangle on the image below, or enter it here in pixels of the screenshot. Future comparisons of ${route} at ${viewport}px skip it.</p>
+    <div class="grid2">
+      <div><label for="region-x">Left</label><input id="region-x" name="x" type="number" min="0" step="1" required aria-describedby="region-help"/></div>
+      <div><label for="region-y">Top</label><input id="region-y" name="y" type="number" min="0" step="1" required/></div>
+      <div><label for="region-width">Width</label><input id="region-width" name="width" type="number" min="1" step="1" required/></div>
+      <div><label for="region-height">Height</label><input id="region-height" name="height" type="number" min="1" step="1" required/></div>
+    </div>
+    <div class="actions">
+      <button type="submit" class="primary">Save region</button>
+      <button type="button" id="region-cancel">Cancel</button>
+    </div>
+  </form>
 
   <div class="viewer-grid">
     <div class="viewer-cell">
@@ -946,7 +1051,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
   </div>
 
   <p class="murl" style="margin-top:12px">
-    Shortcuts: <kbd>A</kbd> accept · <kbd>R</kbd> reject · <kbd>I</kbd> paint mask · <kbd>←</kbd>/<kbd>→</kbd> prev/next.
+    Shortcuts: <kbd>A</kbd> accept · <kbd>R</kbd> reject · <kbd>I</kbd> ignore a region · <kbd>←</kbd>/<kbd>→</kbd> prev/next.
   </p>
 </div>
 
@@ -990,20 +1095,24 @@ ${scriptOpen(data.cspNonce)}
     return baseImg.naturalWidth ? baseImg.clientWidth / baseImg.naturalWidth : 1;
   }
 
+  function addBox(m, className){
+    var scale = imgScale();
+    var d = document.createElement('div');
+    d.className = className;
+    d.style.left = (m.x * scale) + 'px';
+    d.style.top = (m.y * scale) + 'px';
+    d.style.width = (m.width * scale) + 'px';
+    d.style.height = (m.height * scale) + 'px';
+    if (m.label) d.title = m.label;
+    maskLayer.appendChild(d);
+  }
+
   function renderMasks(){
     if (!maskLayer) return;
-    var scale = imgScale();
     while (maskLayer.firstChild) maskLayer.removeChild(maskLayer.firstChild);
-    existingMasks.forEach(function(m){
-      var d = document.createElement('div');
-      d.className = 'mask';
-      d.style.left = (m.x * scale) + 'px';
-      d.style.top = (m.y * scale) + 'px';
-      d.style.width = (m.width * scale) + 'px';
-      d.style.height = (m.height * scale) + 'px';
-      if (m.label) d.title = m.label;
-      maskLayer.appendChild(d);
-    });
+    existingMasks.forEach(function(m){ addBox(m, 'mask'); });
+    var draft = painting && readRegion();
+    if (draft) addBox(draft, 'mask draft');
   }
 
   // Mode toggle: overlay vs heatmap vs swipe + slider control.
@@ -1035,90 +1144,121 @@ ${scriptOpen(data.cspNonce)}
     slider.addEventListener('input', applyMode);
   }
 
-  // Painting state.
-  var painting = false, startX = 0, startY = 0, dragRect = null;
-  function enterPaintMode(){
-    painting = true;
-    stage.classList.add('painting');
-    maskLayer.style.pointerEvents = 'auto';
+  // Ignore regions. The number fields hold the region; drawing on the image fills them in.
+  var painting = false, dragStart = null;
+  var paintButton = document.getElementById('paint');
+  var regionForm = document.getElementById('region-form');
+  var fields = {};
+  ['x', 'y', 'width', 'height'].forEach(function(name){ fields[name] = document.getElementById('region-' + name); });
+
+  function readRegion(){
+    var region = {};
+    for (var name in fields) {
+      if (fields[name].value === '') return null;
+      region[name] = Number(fields[name].value);
+    }
+    return region.width > 0 && region.height > 0 ? region : null;
   }
-  function exitPaintMode(){
-    painting = false;
-    stage.classList.remove('painting');
-    maskLayer.style.pointerEvents = 'none';
-    if (dragRect && dragRect.parentNode) dragRect.parentNode.removeChild(dragRect);
-    dragRect = null;
+  function setPaintMode(on){
+    painting = on;
+    dragStart = null;
+    regionForm.hidden = !on;
+    paintButton.setAttribute('aria-expanded', String(on));
+    stage.classList.toggle('painting', on);
+    maskLayer.style.pointerEvents = on ? 'auto' : 'none';
+    if (on) {
+      setStatus('');
+      if (!readRegion()) {
+        // Start in the middle, so the region can be adjusted with the keyboard alone.
+        var w = baseImg.naturalWidth || viewport, h = baseImg.naturalHeight || 600;
+        fields.width.value = String(Math.round(w / 4));
+        fields.height.value = String(Math.round(Math.min(h, 800) / 4));
+        fields.x.value = String(Math.round(w * 3 / 8));
+        fields.y.value = String(Math.round(Math.min(h, 800) * 3 / 8));
+      }
+      fields.x.focus();
+    } else {
+      paintButton.focus();
+    }
+    renderMasks();
   }
 
-  document.getElementById('paint').addEventListener('click', function(){
-    if (painting) exitPaintMode(); else enterPaintMode();
+  paintButton.addEventListener('click', function(){ setPaintMode(!painting); });
+  document.getElementById('region-cancel').addEventListener('click', function(){ setPaintMode(false); });
+  regionForm.addEventListener('input', renderMasks);
+  regionForm.addEventListener('keydown', function(e){ if (e.key === 'Escape') setPaintMode(false); });
+  regionForm.addEventListener('submit', function(e){
+    e.preventDefault();
+    var region = readRegion();
+    if (!region) return;
+    var body = new URLSearchParams({ route: route, viewport: String(viewport) });
+    for (var name in region) body.set(name, String(region[name]));
+    send('/dashboard/masks', body).then(function(j){
+      if (!j) return;
+      existingMasks.push(j.mask);
+      for (var field in fields) fields[field].value = '';
+      setPaintMode(false);
+      setStatus('Region saved. The next run skips it.');
+    });
   });
 
-  if (maskLayer) {
-    maskLayer.addEventListener('mousedown', function(e){
-      if (!painting) return;
-      var rect = maskLayer.getBoundingClientRect();
-      startX = e.clientX - rect.left;
-      startY = e.clientY - rect.top;
-      dragRect = document.createElement('div');
-      dragRect.className = 'mask';
-      dragRect.style.left = startX + 'px';
-      dragRect.style.top = startY + 'px';
-      dragRect.style.width = '0px';
-      dragRect.style.height = '0px';
-      maskLayer.appendChild(dragRect);
-      e.preventDefault();
-    });
-    maskLayer.addEventListener('mousemove', function(e){
-      if (!painting || !dragRect) return;
-      var rect = maskLayer.getBoundingClientRect();
-      var x = e.clientX - rect.left, y = e.clientY - rect.top;
-      var l = Math.min(startX, x), t = Math.min(startY, y);
-      var w = Math.abs(x - startX), h = Math.abs(y - startY);
-      dragRect.style.left = l + 'px';
-      dragRect.style.top = t + 'px';
-      dragRect.style.width = w + 'px';
-      dragRect.style.height = h + 'px';
-    });
-    maskLayer.addEventListener('mouseup', function(e){
-      if (!painting || !dragRect) return;
-      var w = parseInt(dragRect.style.width, 10) || 0;
-      var h = parseInt(dragRect.style.height, 10) || 0;
-      if (w < 6 || h < 6) { exitPaintMode(); return; }
-      var scale = imgScale() || 1;
-      var l = parseInt(dragRect.style.left, 10) || 0;
-      var t = parseInt(dragRect.style.top, 10) || 0;
-      var body = new URLSearchParams({
-        route: route,
-        viewport: String(viewport),
-        x: String(Math.round(l / scale)),
-        y: String(Math.round(t / scale)),
-        width: String(Math.round(w / scale)),
-        height: String(Math.round(h / scale)),
-      });
-      fetch('/dashboard/masks', { method: 'POST', body: body, headers: csrfHeaders(), credentials: 'same-origin' })
-        .then(function(r){ return r.ok ? r.json() : null; })
-        .then(function(j){
-          if (j && j.mask) {
-            existingMasks.push(j.mask);
-            renderMasks();
-          }
-        })
-        .finally(function(){ exitPaintMode(); });
-    });
+  // Pointer events cover mouse, pen and touch.
+  function pointAt(e){
+    var rect = maskLayer.getBoundingClientRect();
+    var scale = imgScale() || 1;
+    return {
+      x: Math.max(0, Math.min(e.clientX - rect.left, rect.width || Infinity)) / scale,
+      y: Math.max(0, Math.min(e.clientY - rect.top, rect.height || Infinity)) / scale,
+    };
   }
+  maskLayer.addEventListener('pointerdown', function(e){
+    if (!painting || e.button > 0) return;
+    dragStart = pointAt(e);
+    if (maskLayer.setPointerCapture && e.pointerId !== undefined) maskLayer.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  maskLayer.addEventListener('pointermove', function(e){
+    if (!painting || !dragStart) return;
+    var p = pointAt(e);
+    var w = Math.round(Math.abs(p.x - dragStart.x)), h = Math.round(Math.abs(p.y - dragStart.y));
+    if (w < 4 || h < 4) return; // a tap, not a rectangle
+    fields.x.value = String(Math.round(Math.min(p.x, dragStart.x)));
+    fields.y.value = String(Math.round(Math.min(p.y, dragStart.y)));
+    fields.width.value = String(w);
+    fields.height.value = String(h);
+    renderMasks();
+  });
+  ['pointerup', 'pointercancel'].forEach(function(type){
+    maskLayer.addEventListener(type, function(){ dragStart = null; });
+  });
 
-  function post(path){
-    return fetch(path, { method: 'POST', headers: csrfHeaders(), credentials: 'same-origin' });
+  function setStatus(text){ document.getElementById('viewer-status').textContent = text; }
+
+  // Answers with the JSON of a successful request. Says what went wrong otherwise.
+  function send(path, body){
+    setStatus('');
+    return fetch(path, { method: 'POST', headers: csrfHeaders(), credentials: 'same-origin', body: body })
+      .then(function(r){
+        return r.json().catch(function(){ return {}; }).then(function(j){
+          if (r.ok) return j;
+          throw new Error(j.error || 'HTTP ' + r.status);
+        });
+      })
+      .catch(function(err){
+        setStatus('Not saved: ' + err.message);
+        return null;
+      });
   }
-  function approve(){
-    post('/dashboard/runs/' + encodeURIComponent(runId) + '/diffs/' + encodeURIComponent(diffId) + '/accept')
-      .then(function(){ if (nextHref) location.href = nextHref; else location.href = '/dashboard/runs/' + encodeURIComponent(runId); });
+  function decide(decision){
+    send('/dashboard/runs/' + encodeURIComponent(runId) + '/diffs/' + encodeURIComponent(diffId) + '/' + decision)
+      .then(function(j){
+        if (!j) return;
+        if (j.reason) setStatus('Accepted, but the run is not approved yet: ' + j.reason);
+        else location.href = nextHref || '/dashboard/runs/' + encodeURIComponent(runId);
+      });
   }
-  function reject(){
-    post('/dashboard/runs/' + encodeURIComponent(runId) + '/diffs/' + encodeURIComponent(diffId) + '/reject')
-      .then(function(){ if (nextHref) location.href = nextHref; else location.href = '/dashboard/runs/' + encodeURIComponent(runId); });
-  }
+  function approve(){ decide('accept'); }
+  function reject(){ decide('reject'); }
   document.getElementById('approve').addEventListener('click', approve);
   document.getElementById('reject').addEventListener('click', reject);
 
@@ -1127,10 +1267,10 @@ ${scriptOpen(data.cspNonce)}
     if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
     if (e.key === 'a' || e.key === 'A') approve();
     else if (e.key === 'r' || e.key === 'R') reject();
-    else if (e.key === 'i' || e.key === 'I') { e.preventDefault(); if (painting) exitPaintMode(); else enterPaintMode(); }
+    else if (e.key === 'i' || e.key === 'I') { e.preventDefault(); setPaintMode(!painting); }
     else if (e.key === 'ArrowLeft' && prevHref) location.href = prevHref;
     else if (e.key === 'ArrowRight' && nextHref) location.href = nextHref;
-    else if (e.key === 'Escape' && painting) exitPaintMode();
+    else if (e.key === 'Escape' && painting) setPaintMode(false);
   });
 
   syncSize();
@@ -1146,12 +1286,7 @@ ${scriptOpen(data.cspNonce)}
 // ---------------------------------------------------------------------------
 
 /** Renders the saved-masks settings page. */
-export function renderMasksSettings(
-  masks: IgnoreMask[],
-  now = new Date(),
-  security?: RenderSecurityOptions,
-): string {
-  const hiddenCsrf = csrfInput(security?.csrfToken);
+export function renderMasksSettings(masks: IgnoreMask[], now = new Date()): string {
   const rows = masks.length
     ? masks
         .map((m) => {
@@ -1161,18 +1296,15 @@ export function renderMasksSettings(
           <div><strong>${m.width}×${m.height}px</strong> at (${m.x}, ${m.y})${m.label ? ' — ' + escapeHtml(m.label) : ''}</div>
           <div class="where">${escapeHtml(m.route)} @ ${m.viewport}px · added ${relativeTime(m.createdAt, now)}</div>
         </div>
-        <form class="inline" method="post" action="/dashboard/settings/masks/${encodePathSegment(m.id)}/delete">
-          ${hiddenCsrf}
-          <button type="submit" class="danger">Delete</button>
-        </form>
+        <a class="btn danger" href="/dashboard/settings/masks/${encodePathSegment(m.id)}/delete" aria-label="Delete the region on ${escapeHtml(m.route)} at ${m.x}, ${m.y}">Delete</a>
       </div>`;
         })
         .join('\n')
-    : '<p class="empty">No saved masks. Paint one from the diff viewer (press <kbd>I</kbd>).</p>';
+    : '<p class="empty">No saved masks. Add one in the diff viewer with the “Ignore region” button.</p>';
 
   const inner = `<header><h1>🛡 Ignore regions</h1><a href="/dashboard">← Dashboard</a></header>
 <div class="wrap" id="main-content" role="main">
-  <p class="murl">Masks tell visual diffs to skip a rectangle on a given route + viewport (e.g. live timestamps, ads). Painted in the diff viewer.</p>
+  <p class="murl">Masks tell visual diffs to skip a rectangle on a given route + viewport (e.g. live timestamps, ads). Added in the diff viewer.</p>
   <div class="card" style="padding:0">
     ${rows}
   </div>

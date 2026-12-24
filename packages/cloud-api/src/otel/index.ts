@@ -14,6 +14,7 @@
  * @module otel
  */
 
+import { countResults } from '../outcome.js';
 import type { Run } from '../types.js';
 import { PACKAGE_VERSION } from '../version.js';
 
@@ -52,9 +53,7 @@ export interface OtelExportResult {
 
 /** Derives {@link RunMetrics} from a completed {@link Run}. */
 export function runMetricsFromRun(run: Run): RunMetrics {
-  const results = run.results ?? [];
-  const regressions = results.filter((r) => r.status === 'regression').length;
-  const warnings = results.filter((r) => r.status === 'changed' || r.status === 'warning').length;
+  const { total, regressions, warnings } = countResults(run.results);
   let durationMs = run.duration ?? 0;
   if (!durationMs && run.completedAt) {
     durationMs = Math.max(0, new Date(run.completedAt).getTime() - new Date(run.createdAt).getTime());
@@ -65,7 +64,7 @@ export function runMetricsFromRun(run: Run): RunMetrics {
     runId: run.id,
     status: run.status,
     durationMs,
-    total: results.length,
+    total,
     regressions,
     warnings,
     attributes,

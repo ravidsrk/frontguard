@@ -13,25 +13,22 @@ export interface RunSummary {
   total: number;
   regressions: number;
   warnings: number;
+  /** Pages that could not be compared. */
+  errors?: number;
   reportUrl?: string;
 }
 
 /**
- * Escapes all Slack `mrkdwn` special characters (`&`, `<`, `>`, `*`, `_`, `~`,
- * `` ` ``) and strips control characters so untrusted URLs or error strings
- * cannot inject formatting, links, or `<!channel>`/`<!here>`/`<!everyone>`
- * mentions into public Slack messages.
+ * Escapes text for Slack `mrkdwn` and strips control characters, so that URLs
+ * and error strings cannot contain links or `<!channel>` mentions. Slack decodes
+ * only these three entities: any other one would be shown as it is written.
  */
 export function escapeSlackMrkdwn(input: string): string {
   return input
     .replace(CONTROL_CHARS_RE, ' ')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\*/g, '&#42;')
-    .replace(/_/g, '&#95;')
-    .replace(/~/g, '&#126;')
-    .replace(/`/g, '&#96;');
+    .replace(/>/g, '&gt;');
 }
 
 /**
@@ -40,12 +37,16 @@ export function escapeSlackMrkdwn(input: string): string {
  * control chars while preserving harmless identifier underscores (e.g. `run_1`).
  */
 export function escapeSlackCodeSpan(input: string): string {
-  return input
-    .replace(CONTROL_CHARS_RE, ' ')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/`/g, '\'');
+  return escapeSlackMrkdwn(input).replace(/`/g, "'");
+}
+
+/** The result in a few words, and how it looks. */
+export function describeResult(summary: RunSummary): { badge: string; headline: string } {
+  const { regressions, warnings, errors = 0 } = summary;
+  if (regressions > 0) return { badge: '🔴', headline: `${regressions} visual regression(s)` };
+  if (errors > 0) return { badge: '🔴', headline: `${errors} page(s) could not be compared` };
+  if (warnings > 0) return { badge: '🟡', headline: `${warnings} visual change(s) to review` };
+  return { badge: '🟢', headline: 'No visual regressions' };
 }
 
 function isSafeHttpsButtonUrl(raw: string | undefined): raw is string {
@@ -60,14 +61,7 @@ function isSafeHttpsButtonUrl(raw: string | undefined): raw is string {
 
 /** Builds a Block Kit message for a run result. Exposed for testing. */
 export function buildVisualResultBlocks(summary: RunSummary): unknown[] {
-  const badge = summary.regressions > 0 ? '🔴' : summary.warnings > 0 ? '🟡' : '🟢';
-  const headline =
-    summary.regressions > 0
-      ? `${summary.regressions} visual regression(s)`
-      : summary.warnings > 0
-        ? `${summary.warnings} visual change(s) to review`
-        : 'No visual regressions';
-
+  const { badge, headline } = describeResult(summary);
   const safeUrl = escapeSlackMrkdwn(summary.url);
 
   const blocks: unknown[] = [
@@ -79,6 +73,7 @@ export function buildVisualResultBlocks(summary: RunSummary): unknown[] {
         { type: 'mrkdwn', text: `*Tested:*\n${summary.total} page(s)` },
         { type: 'mrkdwn', text: `*Regressions:*\n${summary.regressions}` },
         { type: 'mrkdwn', text: `*Warnings:*\n${summary.warnings}` },
+        ...(summary.errors ? [{ type: 'mrkdwn', text: `*Not compared:*\n${summary.errors}` }] : []),
       ],
     },
   ];

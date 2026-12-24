@@ -111,38 +111,67 @@ export interface AlertEnv {
   PUBLIC_BASE_URL?: string;
 }
 
+/** Rows listed in one message. Slack and PagerDuty reject payloads that are too long. */
+const MAX_ALERT_LINES = 20;
+/** Longest error text shown per row. */
+const MAX_MESSAGE_LENGTH = 300;
+/** Longest route shown per row. */
+const MAX_ROUTE_LENGTH = 80;
+
+/** The first {@link MAX_ALERT_LINES} alerts, and how many were left out. */
+function capAlerts(alerts: MonitorAlert[]): { shown: MonitorAlert[]; more: number } {
+  const shown = alerts.slice(0, MAX_ALERT_LINES);
+  return { shown, more: alerts.length - shown.length };
+}
+
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/** What happened, in words: "2 visual regression(s)", "monitor check failed", or both. */
+export function describeAlerts(alerts: MonitorAlert[]): string {
+  const failed = alerts.filter((a) => a.kind === 'error').length;
+  const regressions = alerts.length - failed;
+  if (failed === 0) return `${regressions} visual regression(s)`;
+  if (regressions === 0) return 'monitor check failed';
+  return `${regressions} visual regression(s), ${failed} failed check(s)`;
+}
+
+/** Slack reads only `&`, `<` and `>` as markup that text must escape. */
+function escapeSlack(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 /**
  * Builds a Slack message payload (Block Kit) for a set of alerts.
  * Exposed for testing.
  */
 export function buildSlackPayload(monitor: Monitor, alerts: MonitorAlert[]): unknown {
-  const isError = alerts.some((a) => a.kind === 'error');
-  const lines = alerts
-    .map((a) => {
-      if (a.kind === 'error') {
-        return `• Check failed — ${a.message ?? 'target unreachable or sandbox error'}`;
-      }
-      return `• \`${a.route}\` @ ${a.viewport}px — *${a.diffPercentage.toFixed(2)}%* changed (threshold ${(a.threshold * 100).toFixed(1)}%)`;
-    })
-    .join('\n');
-  const headline = isError
-    ? `🚨 Frontguard: monitor check failed on ${monitor.name}`
-    : `🚨 Frontguard: ${alerts.length} visual regression(s) on ${monitor.name}`;
+  const { shown, more } = capAlerts(alerts);
+  const lines = shown.map((a) => {
+    if (a.kind === 'error') {
+      const message = a.message ?? 'target unreachable or sandbox error';
+      return `• Check failed — ${escapeSlack(truncate(message, MAX_MESSAGE_LENGTH))}`;
+    }
+    const route = escapeSlack(truncate(a.route, MAX_ROUTE_LENGTH));
+    return `• \`${route}\` @ ${a.viewport}px — *${a.diffPercentage.toFixed(2)}%* changed (threshold ${(a.threshold * 100).toFixed(1)}%)`;
+  });
+  if (more > 0) lines.push(`…and ${more} more`);
+  const what = describeAlerts(alerts);
+  const name = escapeSlack(truncate(monitor.name, 200));
   return {
-    text: headline,
+    text: `🚨 Frontguard: ${what} on ${name}`,
     blocks: [
       {
         type: 'header',
-        text: {
-          type: 'plain_text',
-          text: isError ? '🚨 Monitor check failed' : `🚨 ${alerts.length} visual regression(s)`,
-        },
+        text: { type: 'plain_text', text: `🚨 ${what.charAt(0).toUpperCase()}${what.slice(1)}` },
       },
       {
         type: 'section',
-        text: { type: 'mrkdwn', text: `*Monitor:* ${monitor.name}\n*URL:* ${monitor.url}` },
+        text: { type: 'mrkdwn', text: `*Monitor:* ${name}\n*URL:* ${escapeSlack(monitor.url)}` },
       },
-      { type: 'section', text: { type: 'mrkdwn', text: lines } },
+      // 20 escaped rows can still pass Slack's 3000-character limit for one section.
+      { type: 'section', text: { type: 'mrkdwn', text: truncate(lines.join('\n'), 3000) } },
     ],
   };
 }
@@ -151,7 +180,6 @@ export function buildSlackPayload(monitor: Monitor, alerts: MonitorAlert[]): unk
  * Builds an HTML email body for a set of alerts. Exposed for testing.
  */
 export function buildEmailHtml(monitor: Monitor, alerts: MonitorAlert[]): string {
-  const isError = alerts.some((a) => a.kind === 'error');
   const rows = alerts
     .map((a) => {
       if (a.kind === 'error') {
@@ -160,7 +188,7 @@ export function buildEmailHtml(monitor: Monitor, alerts: MonitorAlert[]): string
       return `<tr><td>${escapeHtml(a.route)}</td><td>${a.viewport}px</td><td>${a.diffPercentage.toFixed(2)}%</td></tr>`;
     })
     .join('');
-  return `<h2>🚨 Frontguard — ${isError ? 'monitor check failed' : `${alerts.length} visual regression(s)`}</h2>
+  return `<h2>🚨 Frontguard — ${describeAlerts(alerts)}</h2>
 <p><strong>Monitor:</strong> ${escapeHtml(monitor.name)}<br/>
 <strong>URL:</strong> ${escapeHtml(monitor.url)}</p>
 <table border="1" cellpadding="6" cellspacing="0">
@@ -173,35 +201,54 @@ function escapeHtml(s: string): string {
 }
 
 /**
- * Builds a PagerDuty Events API v2 payload for a set of alerts. Exposed for
- * testing.
- *
- * The `dedup_key` reuses {@link alertFingerprint} so PagerDuty groups identical
- * regression sets into a single incident (matching our own alert dedup), while
- * a *different* regression set opens a distinct incident.
+ * PagerDuty incident key for one alert set on one monitor. Hashed because
+ * PagerDuty allows 255 characters and a fingerprint grows with every route.
+ */
+export async function pagerDutyDedupKey(monitorId: string, fingerprint: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(`${monitorId}\n${fingerprint}`),
+  );
+  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  return `frontguard-${hex}`;
+}
+
+/**
+ * Builds a PagerDuty Events API v2 trigger for a set of alerts. Exposed for
+ * testing. Identical alert sets share a `dedup_key`, so PagerDuty groups them
+ * into one incident; a different set opens another.
  */
 export function buildPagerDutyPayload(
   routingKey: string,
   monitor: Monitor,
   alerts: MonitorAlert[],
+  dedupKey: string,
 ): unknown {
+  const { shown, more } = capAlerts(alerts);
+  const errors = shown.filter((a) => a.kind === 'error');
   return {
     routing_key: routingKey,
     event_action: 'trigger',
-    dedup_key: `frontguard-${monitor.id}-${alertFingerprint(alerts)}`,
+    dedup_key: dedupKey,
     payload: {
-      summary: `Frontguard: ${alerts.length} visual regression(s) on ${monitor.name}`,
+      summary: truncate(`Frontguard: ${describeAlerts(alerts)} on ${monitor.name}`, 1024),
       source: monitor.url,
       severity: 'warning',
       custom_details: {
         monitor: monitor.name,
         url: monitor.url,
-        regressions: alerts.map((a) => ({
-          route: a.route,
-          viewport: a.viewport,
-          diff_percentage: Number(a.diffPercentage.toFixed(2)),
-          threshold: a.threshold,
-        })),
+        regressions: shown
+          .filter((a) => a.kind !== 'error')
+          .map((a) => ({
+            route: a.route,
+            viewport: a.viewport,
+            diff_percentage: Number(a.diffPercentage.toFixed(2)),
+            threshold: a.threshold,
+          })),
+        ...(errors.length > 0
+          ? { errors: errors.map((a) => truncate(a.message ?? 'check failed', 500)) }
+          : {}),
+        ...(more > 0 ? { not_shown: more } : {}),
       },
     },
   };
@@ -221,7 +268,8 @@ export async function sendSlackAlert(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(buildSlackPayload(monitor, alerts)),
-      redirect: 'error',
+      // Workers accept only "follow" and "manual". A redirect is not a delivery.
+      redirect: 'manual',
       signal: AbortSignal.timeout(ALERT_FETCH_TIMEOUT_MS),
     });
     return { channel: 'slack', ok: res.ok, error: res.ok ? undefined : `HTTP ${res.status}` };
@@ -230,24 +278,49 @@ export async function sendSlackAlert(
   }
 }
 
-/** Triggers a PagerDuty incident via the Events API v2. Never throws. */
-export async function sendPagerDutyAlert(
-  routingKey: string,
-  monitor: Monitor,
-  alerts: MonitorAlert[],
-  fetchImpl: typeof fetch = fetch,
-): Promise<AlertDeliveryResult> {
+/** POSTs one event to the PagerDuty Events API v2. Never throws. */
+async function sendPagerDutyEvent(event: unknown, fetchImpl: typeof fetch): Promise<AlertDeliveryResult> {
   try {
     const res = await fetchImpl('https://events.pagerduty.com/v2/enqueue', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildPagerDutyPayload(routingKey, monitor, alerts)),
+      body: JSON.stringify(event),
       signal: AbortSignal.timeout(ALERT_FETCH_TIMEOUT_MS),
     });
     return { channel: 'pagerduty', ok: res.ok, error: res.ok ? undefined : `HTTP ${res.status}` };
   } catch (err) {
     return { channel: 'pagerduty', ok: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+/** Triggers a PagerDuty incident. Never throws. */
+export async function sendPagerDutyAlert(
+  routingKey: string,
+  monitor: Monitor,
+  alerts: MonitorAlert[],
+  fetchImpl: typeof fetch = fetch,
+): Promise<AlertDeliveryResult> {
+  const dedupKey = await pagerDutyDedupKey(monitor.id, alertFingerprint(alerts));
+  return sendPagerDutyEvent(buildPagerDutyPayload(routingKey, monitor, alerts, dedupKey), fetchImpl);
+}
+
+/** Closes the PagerDuty incident opened for `fingerprint`, when the monitor pages at all. */
+async function resolvePagerDutyIncident(
+  monitor: Monitor,
+  fingerprint: string,
+  fetchImpl: typeof fetch,
+): Promise<void> {
+  const routingKey = monitor.alerts?.pagerduty;
+  if (!routingKey) return;
+  const res = await sendPagerDutyEvent(
+    {
+      routing_key: routingKey,
+      event_action: 'resolve',
+      dedup_key: await pagerDutyDedupKey(monitor.id, fingerprint),
+    },
+    fetchImpl,
+  );
+  if (!res.ok) console.warn(`[alerts] PagerDuty resolve failed for monitor ${monitor.id}: ${res.error}`);
 }
 
 /**
@@ -329,7 +402,7 @@ export async function sendEmailAlert(
       body: JSON.stringify({
         from: env.ALERT_FROM_EMAIL ?? 'alerts@frontguard.dev',
         to: recipients,
-        subject: `🚨 Frontguard: ${alerts.length} regression(s) on ${monitor.name}`,
+        subject: `🚨 Frontguard: ${describeAlerts(alerts)} on ${monitor.name}`,
         html: buildEmailHtml(monitor, alerts),
       }),
       signal: AbortSignal.timeout(ALERT_FETCH_TIMEOUT_MS),
@@ -404,6 +477,8 @@ export async function dispatchAlertsWithState(
   // Only record the fingerprint when at least one channel succeeded (or no
   // channel was configured) so transient delivery outages can retry on the next tick.
   if (deliveries.length === 0 || deliveries.some((d) => d.ok)) {
+    // The new incident replaces the one for the previous alert set.
+    if (state?.lastFingerprint) await resolvePagerDutyIncident(monitor, state.lastFingerprint, fetchImpl);
     await store.setAlertState({
       monitorId: monitor.id,
       lastFingerprint: fingerprint,
@@ -413,4 +488,20 @@ export async function dispatchAlertsWithState(
   }
 
   return { reason: 'sent', deliveries };
+}
+
+
+/**
+ * Forgets the last alert once a check passes, so the same problem alerts again
+ * when it comes back, and closes its PagerDuty incident. A snooze is kept.
+ */
+export async function clearAlertsAfterRecovery(
+  store: Store,
+  monitor: Monitor,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const state = await store.getAlertState(monitor.id);
+  if (!state?.lastFingerprint) return;
+  await resolvePagerDutyIncident(monitor, state.lastFingerprint, fetchImpl);
+  await store.setAlertState({ ...state, lastFingerprint: undefined });
 }

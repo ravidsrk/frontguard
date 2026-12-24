@@ -1,14 +1,8 @@
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import type { Run } from "./types.js";
-import { NO_COMPARISON_ERROR, processRun, type ProcessorEnv } from "./processor.js";
-import type { BaselineRestore, BaselineBucket } from "./daytona-runner.js";
-import {
-  emitRunTelemetry,
-  runMetricsFromRun,
-  type OtelEnv,
-} from "./otel/index.js";
+import type { Run, RunJob } from "./types.js";
 import {
   getStore,
   isProduction,
@@ -28,23 +22,20 @@ import {
   canUserDeleteRun,
   isRunAccessibleByUser,
 } from "./auth/run-access.js";
+import { approveRun } from "./approve-run.js";
 import { authRoutes } from "./routes/auth.js";
 import { keyRoutes } from "./routes/keys.js";
 import { screenshotRoutes } from "./routes/screenshots.js";
 import { casRoutes } from "./routes/cas.js";
 import { getScreenshotStore, type R2Bucket } from "./storage/screenshots.js";
-import {
-  persistScreenshots,
-  promoteRunCurrentScreenshotsToBaseline,
-  selectApprovedBaselineScreenshots,
-  type PendingScreenshot,
-} from "./storage/persist-screenshots.js";
-import { completeCheckRun } from "./github-callback.js";
 import { monitorRoutes } from "./routes/monitors.js";
 import { dashboardRoutes, sessionDashboardRoutes } from "./routes/dashboard.js";
+import { renderMessage } from "./dashboard/render.js";
+import { REPORT_CSP } from "./report-html.js";
 import { hasValidSessionSecret } from "./auth/session.js";
 import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
+import { endSubscriptionsBeforeErasure } from "./billing/cancel.js";
 import { billingRoutes } from "./routes/billing.js";
 import { checkLimit, getPlan } from "./billing/plans.js";
 import {
@@ -55,6 +46,8 @@ import {
   clampLimit,
   plannedScreenshotCount,
 } from "./limits.js";
+import { consumeRunQueue } from "./queue.js";
+import { executeRun, failStaleRuns, refundRun } from "./run-pipeline.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { runScheduledChecks } from "./scheduler.js";
 import type { AlertEnv } from "./alerts/index.js";
@@ -64,12 +57,6 @@ import {
   assertSafeRenderTarget,
   assertSafeRoutePaths,
 } from "./security/render-target.js";
-import {
-  deriveRunPixelmatchStatus,
-  evaluatePromotionGate,
-  reviewEventsForRun,
-} from "./review-policy.js";
-import { recordDeadLetter } from "./dead-letter.js";
 import { OPENAPI_SPEC } from "./openapi-spec.js";
 
 // ---------------------------------------------------------------------------
@@ -126,7 +113,11 @@ const runRequestSchema = z.object({
   threshold: z.number().min(0).max(1).optional(),
   ai: z
     .object({
-      provider: z.string().min(1),
+      // Another name would use up AI quota without a key to call it with.
+      provider: z
+        .string()
+        .transform((name) => name.toLowerCase())
+        .pipe(z.enum(["openai", "anthropic"])),
       model: z.string().optional(),
     })
     .nullable()
@@ -145,6 +136,12 @@ const runRequestSchema = z.object({
   checkRunId: z.number().int().optional(),
   installationId: z.number().int().optional(),
 });
+
+/** Headers of a message page. The API's own policy would block its styles. */
+const MESSAGE_PAGE_HEADERS = {
+  "Content-Security-Policy":
+    "default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'",
+};
 
 const approveBaselineOptionsSchema = z
   .object({
@@ -216,6 +213,31 @@ app.use("*", async (c, next) => {
   c.set("store", getStore(c.env));
   await next();
 });
+
+// ---------------------------------------------------------------------------
+// Errors nobody handled: JSON for API clients, a page for people
+// ---------------------------------------------------------------------------
+const isDashboardPage = (c: Context) =>
+  c.req.path.startsWith("/dashboard") &&
+  (c.req.header("accept") ?? "").includes("text/html");
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) return err.getResponse();
+  console.error(`[http] ${c.req.method} ${c.req.path} failed`, err);
+  return isDashboardPage(c)
+    ? c.html(
+        renderMessage("Something went wrong", "Please try again. If it keeps happening, contact whoever runs this service."),
+        500,
+        MESSAGE_PAGE_HEADERS,
+      )
+    : c.json({ error: "Internal server error" }, 500);
+});
+
+app.notFound((c) =>
+  isDashboardPage(c)
+    ? c.html(renderMessage("Page not found", "The address may be wrong or out of date."), 404, MESSAGE_PAGE_HEADERS)
+    : c.json({ error: "Not found" }, 404),
+);
 
 // ---------------------------------------------------------------------------
 // Health check (outside /v1/* — no auth required)
@@ -327,6 +349,18 @@ app.route("/v1/cas", casRoutes);
 // ---------------------------------------------------------------------------
 // POST /v1/run — Submit a visual regression run
 // ---------------------------------------------------------------------------
+/** Hands a run to the queue. False without a queue, or when it does not accept the message. */
+async function enqueueRun(env: Bindings, runId: string): Promise<boolean> {
+  if (!env.RUN_QUEUE) return false;
+  try {
+    await env.RUN_QUEUE.send({ runId });
+    return true;
+  } catch (err) {
+    console.error(`[runs] run ${runId} was not queued, processing it in the request`, err);
+    return false;
+  }
+}
+
 app.post("/v1/run", async (c) => {
   const body = await c.req.json().catch(() => ({}));
 
@@ -430,8 +464,16 @@ app.post("/v1/run", async (c) => {
       400,
     );
   }
-  const billingTeamId = queryTeamId ?? projectTeamId;
-  let planId = "free";
+  let billingTeamId = queryTeamId ?? projectTeamId;
+  const user = billingTeamId ? null : await store.getUser(userId);
+  if (user && getPlan(user.plan).id !== "free") {
+    // Integrations often do not know the team. With one paid team there is no doubt.
+    const paidTeams = (await store.listTeamsForUser(userId)).filter(
+      (team) => getPlan(team.plan).id !== "free" && can(team.role, "run_tests"),
+    );
+    if (paidTeams.length === 1) billingTeamId = paidTeams[0]!.id;
+  }
+  let planId = user?.plan ?? "free";
   if (billingTeamId) {
     const member = await store.getMember(billingTeamId, userId);
     if (!member)
@@ -444,9 +486,6 @@ app.post("/v1/run", async (c) => {
     }
     const team = await store.getTeam(billingTeamId);
     if (team) planId = team.plan;
-  } else {
-    const user = await store.getUser(userId);
-    if (user) planId = user.plan;
   }
   const plan = getPlan(planId);
   if (plan.id !== "free" && !billingTeamId) {
@@ -618,6 +657,16 @@ app.post("/v1/run", async (c) => {
     }
   }
 
+  const job: RunJob = {
+    ...(meterTeam ? { teamId: billingTeamId } : {}),
+    month,
+    screenshots: plannedScreenshots,
+    aiCalls: data.ai ? plannedScreenshots : 0,
+    allowAi: aiCallsLimit !== 0,
+    checkRunId: data.checkRunId,
+    installationId: data.installationId,
+  };
+
   const runId = crypto.randomUUID();
   const run: Run = {
     id: runId,
@@ -639,7 +688,12 @@ app.post("/v1/run", async (c) => {
     installationId: data.installationId,
   };
 
-  await store.createRun(run, userId);
+  try {
+    await store.createRun(run, userId, job);
+  } catch (err) {
+    await refundRun(store, userId, job);
+    throw err;
+  }
 
   // Spend-cap check (Task 15.7): fire an 80%/95% warning email once per tier.
   // Best-effort — failures must never block the run submission.
@@ -674,110 +728,17 @@ app.post("/v1/run", async (c) => {
     });
   }
 
-  // Persist screenshots produced by the sandbox to R2 + metadata store.
-  const blobs = getScreenshotStore(c.env?.SCREENSHOTS as R2Bucket | undefined);
-  const routePaths = routes.map((r) => (typeof r === "string" ? r : r.path));
-  const onScreenshots = async (shots: PendingScreenshot[]): Promise<void> => {
-    await persistScreenshots(store, blobs, userId, runId, shots, routePaths);
-  };
-
-  // Resolve the project's prior approved baselines so the sandbox can detect
-  // regressions instead of always emitting new_baseline (cloud-1). The route
-  // metadata lives in D1 (the R2 key slug is lossy), so we read it from the
-  // baseline run's screenshot records. Only when a project scope and an R2
-  // binding both exist; otherwise the run proceeds baseline-free.
-  let baselineRestore: BaselineRestore | undefined;
-  const screenshotsBucket = c.env?.SCREENSHOTS as BaselineBucket | undefined;
-  const effectiveProjectId =
-    run.projectId ??
-    (run.github?.owner && run.github?.repo
-      ? `${run.github.owner}/${run.github.repo}`
-      : undefined);
-  if (effectiveProjectId && screenshotsBucket) {
-    const baselineRun = await store.getProjectBaseline(effectiveProjectId, userId);
-    if (baselineRun) {
-      const baselineShots = selectApprovedBaselineScreenshots(
-        await store.listScreenshots(baselineRun.id),
-      );
-      if (baselineShots.length > 0) {
-        baselineRestore = {
-          bucket: screenshotsBucket,
-          baselines: baselineShots.map((s) => ({
-            route: s.route,
-            viewport: s.viewport,
-            browser: s.browser,
-            r2Key: s.r2Key,
-          })),
-        };
-      }
-    }
-  }
-
-  // Process async — mutates `run`, then persists the final state. The env
-  // binding carries DAYTONA_API_KEY (Workers has no Node env). Keep the
-  // promise alive past the 202 response via waitUntil (REL-1).
-  const allowAi = Boolean(run.ai) && plan.limits.aiCallsPerMonth !== 0;
-  const processing = processRun(
-    run,
-    (c.env ?? {}) as ProcessorEnv,
-    onScreenshots,
-    baselineRestore,
-    { allowAi },
-  )
-    .catch((err: Error) => {
-      run.status = "failed";
-      run.error = err.message;
-    })
-    .finally(async () => {
-      // Screenshots were reserved at submit time (COST-1).
-      // A closed erasure lock parks the finished run and applies it if writes
-      // reopen. A finished erasure skips the write so this cannot recreate rows.
-      await store.commitFinishedRun(userId, run, async () => {
-        if (run.status !== "failed") return;
-        await recordDeadLetter(store, {
-          kind: "run",
-          sourceId: runId,
-          userId,
-          error: run.error ?? "background run failed",
-          attempt: 1,
-        });
-      });
-
-      // Record monotonic sandbox minutes so deleting runs cannot bypass caps.
-      if (
-        typeof run.duration === "number" &&
-        Number.isFinite(run.duration) &&
-        run.duration > 0 &&
-        !(await store.accountWritesClosed(userId))
-      ) {
-        const minutes = Math.max(1, Math.ceil(run.duration / 60_000));
-        try {
-          if (meterTeam) {
-            await store.addTeamSandboxMinutes(billingTeamId!, month, minutes);
-          } else {
-            await store.addSandboxMinutes(userId, month, minutes);
-          }
-        } catch {
-          /* non-fatal */
-        }
-      }
-
-      // Await GitHub Check Run callback & OTLP export inside waitUntil so
-      // Cloudflare Workers does not terminate the isolate mid-flight.
-      const sideEffects: Promise<unknown>[] = [
-        emitRunTelemetry((c.env ?? {}) as OtelEnv, runMetricsFromRun(run)),
-      ];
-      if (run.github) {
-        sideEffects.push(completeCheckRun(c.env ?? {}, run));
-      }
-      await Promise.allSettled(sideEffects);
+  const env = c.env ?? {};
+  if (!(await enqueueRun(env, runId))) {
+    const processing = executeRun(env, runId, store).catch((err: unknown) => {
+      console.error(`[runs] run ${runId} could not be processed`, err);
     });
-  try {
-    c.executionCtx.waitUntil(processing);
-  } catch {
-    // Dev/tests without a Workers ExecutionContext (app.request) — unchanged
-    // fire-and-forget path. Production fetch always supplies executionCtx.
-    void processing;
+    try {
+      c.executionCtx.waitUntil(processing);
+    } catch {
+      // Dev and tests without a Workers ExecutionContext.
+      void processing;
+    }
   }
 
   return c.json(
@@ -854,14 +815,15 @@ app.get("/v1/reports/:id", async (c) => {
   const run = await store.getRun(id);
   if (!run) return c.json({ error: "Run not found" }, 404);
 
+  // 202 means "ask again". A failed run never gets a report.
+  if (run.status === "failed") {
+    return c.json({ error: run.error ?? "The run failed", status: run.status }, 410);
+  }
   if (run.status !== "completed") {
     return c.json({ error: "Run not yet completed", status: run.status }, 202);
   }
   if (run.reportHtml) {
-    c.header(
-      "Content-Security-Policy",
-      "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
-    );
+    c.header("Content-Security-Policy", REPORT_CSP);
     return c.html(run.reportHtml);
   }
   return c.json({ error: "No report available" }, 404);
@@ -894,35 +856,18 @@ app.post("/v1/baselines/:runId/approve", async (c) => {
   if (!parsedOpts.success) {
     return c.json({ error: "Invalid approval options" }, 400);
   }
-  const opts = parsedOpts.data;
-
-  const gate = evaluatePromotionGate({
-    reviews: await reviewEventsForRun(store, id, {
-      reviewerUserId: userId,
-      status: "approved",
-      createdAt: new Date().toISOString(),
-    }),
-    actorKind: opts?.actorKind ?? "human",
-    confirmHumanReview: opts?.confirmHumanReview ?? true,
-    judgeMode: opts?.judgeMode ?? false,
-    axeBlocked: opts?.axeBlocked ?? false,
-    axeViolationSummary: opts?.axeViolationSummary,
-    pixelmatchStatus: deriveRunPixelmatchStatus(run, NO_COMPARISON_ERROR),
-  });
-  if (!gate.allowed) {
+  const result = await approveRun(store, run, userId, parsedOpts.data);
+  if (!result.approved) {
     return c.json(
       {
         approved: false,
         runId: id,
-        error: gate.reason,
-        tally: gate.tally,
+        error: result.reason,
+        tally: result.tally,
       },
       409,
     );
   }
-
-  await store.updateRun(id, { baselinesApproved: true });
-  await promoteRunCurrentScreenshotsToBaseline(store, id);
   return c.json({ approved: true, runId: id });
 });
 
@@ -936,6 +881,21 @@ app.delete("/v1/account", async (c) => {
   const store = c.get("store");
   const userId = c.get("userId");
   const blobs = getScreenshotStore(c.env?.SCREENSHOTS as R2Bucket | undefined);
+  const blocked = await endSubscriptionsBeforeErasure(c.env, store, userId);
+  if (blocked) {
+    return c.json(
+      {
+        erased: false,
+        userId,
+        runs: 0,
+        baselines: 0,
+        reports: 0,
+        reason: "subscription-active",
+        error: blocked,
+      },
+      409,
+    );
+  }
   const result = await store.eraseAccount(userId, blobs);
   return c.json(result);
 });
@@ -1006,6 +966,15 @@ app.get("/v1/usage", async (c) => {
 // ---------------------------------------------------------------------------
 // POST /v1/integrations/vercel/install — Register a Vercel integration install
 // ---------------------------------------------------------------------------
+const vercelInstallSchema = z.object({
+  configurationId: z.string().optional(),
+  vercelTeamId: z.string().nullish(),
+  vercelUserId: z.string().nullish(),
+  installationType: z.string().optional(),
+  teamId: z.string().optional(),
+  projectId: z.string().optional(),
+});
+
 app.post("/v1/integrations/vercel/install", async (c) => {
   const configuredSecret = c.env?.VERCEL_INTEGRATION_SECRET;
   if (configuredSecret) {
@@ -1022,19 +991,11 @@ app.post("/v1/integrations/vercel/install", async (c) => {
 
   const store = c.get("store");
   const userId = c.get("userId");
-  let body: {
-    configurationId?: string;
-    vercelTeamId?: string | null;
-    vercelUserId?: string | null;
-    installationType?: string;
-    teamId?: string;
-    projectId?: string;
-  };
-  try {
-    body = (await c.req.json()) as typeof body;
-  } catch {
-    return c.json({ error: "Invalid JSON body" }, 400);
-  }
+  const parsed = vercelInstallSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) return c.json({ error: "Invalid JSON body" }, 400);
+  const body = parsed.data;
   if (!body.configurationId || !VERCEL_ID_RE.test(body.configurationId)) {
     return c.json({ error: "configurationId is required and must be valid" }, 400);
   }
@@ -1123,14 +1084,23 @@ interface ExecutionContext {
 
 export default {
   fetch: app.fetch,
-  /** Cron trigger — runs due monitors. */
+  /** Consumer of the optional `RUN_QUEUE`. */
+  queue: consumeRunQueue,
+  /** Cron trigger — fails stale runs and runs due monitors. */
   async scheduled(
-    _event: ScheduledEvent,
+    event: ScheduledEvent,
     env: Bindings & AlertEnv,
     ctx: ExecutionContext,
   ): Promise<void> {
     ctx.waitUntil(
-      runScheduledChecks(env).then((res) => {
+      failStaleRuns(env).then((failed) => {
+        if (failed > 0) console.error(`[scheduler] failed ${failed} run(s) that never finished`);
+      }),
+    );
+    // The planned time, because a tick that starts a moment early or late must not
+    // make a monitor miss its turn.
+    ctx.waitUntil(
+      runScheduledChecks(env, new Date(event.scheduledTime)).then((res) => {
         console.log(
           `[scheduler] checked=${res.checked} processed=${res.processed} deferred=${res.deferred} alerted=${res.alerted} errors=${res.errors}`,
         );

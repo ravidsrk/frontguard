@@ -11,6 +11,8 @@
  * @module webhook
  */
 
+import type { RunRequest } from './state.js';
+
 /** Subset of a GitHub `pull_request` webhook payload we consume. */
 export interface PullRequestEvent {
   action: string;
@@ -36,19 +38,28 @@ export interface InstallationEvent {
   action: string;
   installation: { id: number; account: { login: string } };
   repositories?: Array<{ name: string; full_name: string }>;
+  /** Sent instead by `installation_repositories`. */
+  repositories_added?: Array<{ name: string; full_name: string }>;
 }
 
-/** A decision about a pull_request event. */
-export interface PrDecision {
-  trigger: boolean;
-  reason: string;
-  commitSha?: string;
-  prNumber?: number;
-  owner?: string;
-  repo?: string;
-  baseRef?: string;
-  installationId?: number;
+/** What a `check_run` or `check_suite` webhook says about a commit. */
+interface CheckedCommit {
+  head_sha: string;
+  /** Empty for pull requests from forks. */
+  pull_requests?: Array<{ number: number; head: { ref: string }; base: { ref: string } }>;
 }
+
+/** Subset of a `check_run` or `check_suite` webhook payload. */
+export interface RerunEvent {
+  action: string;
+  check_run?: CheckedCommit;
+  check_suite?: CheckedCommit;
+  repository: { name: string; owner: { login: string } };
+  installation?: { id: number };
+}
+
+/** A decision about an event that may start a run. */
+export type PrDecision = { trigger: false; reason: string } | { trigger: true; reason: string; request: RunRequest };
 
 /**
  * Verifies a GitHub webhook signature (`x-hub-signature-256: sha256=<hmac>`).
@@ -134,12 +145,40 @@ export function decidePullRequest(
   return {
     trigger: true,
     reason: `PR #${event.number} ${event.action}`,
-    commitSha: pr.head.sha,
-    prNumber: event.number,
-    owner: event.repository.owner.login,
-    repo: event.repository.name,
-    baseRef: pr.base.ref,
-    installationId: event.installation?.id,
+    request: {
+      commitSha: pr.head.sha,
+      branch: pr.head.ref,
+      prNumber: event.number,
+      owner: event.repository.owner.login,
+      repo: event.repository.name,
+      baseRef: pr.base.ref,
+      installationId: event.installation?.id,
+    },
+  };
+}
+
+/** Decides whether somebody pressed "Re-run" on a check of a pull request. */
+export function decideRerun(event: RerunEvent): PrDecision {
+  if (event.action !== 'rerequested') {
+    return { trigger: false, reason: `Ignored check action: ${event.action}` };
+  }
+  const commit = event.check_run ?? event.check_suite;
+  const pr = commit?.pull_requests?.[0];
+  if (!commit?.head_sha || !pr) {
+    return { trigger: false, reason: 'No pull request of this repository belongs to the check' };
+  }
+  return {
+    trigger: true,
+    reason: `PR #${pr.number} re-run`,
+    request: {
+      commitSha: commit.head_sha,
+      branch: pr.head.ref,
+      prNumber: pr.number,
+      owner: event.repository.owner.login,
+      repo: event.repository.name,
+      baseRef: pr.base.ref,
+      installationId: event.installation?.id,
+    },
   };
 }
 
@@ -149,7 +188,7 @@ export interface InstallationDecision {
   reason: string;
   installationId?: number;
   account?: string;
-  /** Repos explicitly listed in the payload (may be empty → list via API). */
+  /** Repos listed in the payload. Without them the API is asked. */
   repositories?: Array<{ name: string; full_name: string }>;
 }
 
@@ -175,7 +214,7 @@ export function decideInstallation(event: InstallationEvent): InstallationDecisi
     reason: `Installation ${event.action}`,
     installationId: event.installation.id,
     account: event.installation.account?.login,
-    repositories: event.repositories,
+    repositories: event.repositories_added ?? event.repositories,
   };
 }
 
@@ -189,8 +228,15 @@ export interface CheckRunInput {
   conclusion?: CheckConclusion;
   regressions?: number;
   warnings?: number;
+  /** Snapshots that could not be compared. */
+  errors?: number;
   total?: number;
   detailsUrl?: string;
+  /** Replace the generated texts. */
+  title?: string;
+  summary?: string;
+  /** Added below the summary. */
+  note?: string;
 }
 
 /**
@@ -206,27 +252,34 @@ export function buildCheckRunPayload(input: CheckRunInput): Record<string, unkno
   if (input.detailsUrl) base.details_url = input.detailsUrl;
 
   if (input.status === 'completed') {
-    const regressions = input.regressions ?? 0;
-    const warnings = input.warnings ?? 0;
+    const { regressions = 0, warnings = 0, errors = 0, total = 0 } = input;
     const conclusion: CheckConclusion =
-      input.conclusion ?? (regressions > 0 ? 'failure' : warnings > 0 ? 'neutral' : 'success');
+      input.conclusion ?? (regressions + errors > 0 ? 'failure' : warnings > 0 ? 'neutral' : 'success');
     base.conclusion = conclusion;
     base.completed_at = new Date().toISOString();
-    base.output = {
-      title:
-        regressions > 0
-          ? `${regressions} visual regression(s) detected`
+    const title =
+      regressions > 0
+        ? `${regressions} visual regression(s) detected`
+        : errors > 0
+          ? `${errors} snapshot(s) could not be compared`
           : warnings > 0
             ? `${warnings} visual change(s) to review`
-            : 'No visual regressions',
-      summary:
-        `Frontguard tested ${input.total ?? 0} page(s).\n\n` +
-        `- ❌ Regressions: ${regressions}\n` +
-        `- ⚠️ Warnings: ${warnings}\n` +
-        `- ✅ Passed: ${Math.max(0, (input.total ?? 0) - regressions - warnings)}`,
+            : conclusion === 'success'
+              ? 'No visual regressions'
+              : 'Visual check did not complete';
+    const summary =
+      `Frontguard tested ${total} snapshot(s).\n\n` +
+      `- ❌ Regressions: ${regressions}\n` +
+      `- ⚠️ Warnings: ${warnings}\n` +
+      `- 🚫 Not compared: ${errors}\n` +
+      `- ✅ Passed: ${Math.max(0, total - regressions - warnings - errors)}`;
+    base.output = {
+      title: input.title ?? title,
+      summary: [input.summary || summary, input.note].filter(Boolean).join('\n\n'),
     };
   } else {
-    base.started_at = new Date().toISOString();
+    if (input.status === 'in_progress') base.started_at = new Date().toISOString();
+    if (input.title) base.output = { title: input.title, summary: input.summary ?? '' };
   }
   return base;
 }

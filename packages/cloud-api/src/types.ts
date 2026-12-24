@@ -29,6 +29,30 @@ export interface Run {
 }
 
 /**
+ * What a run reserved and who waits for it. Stored with the run so that another
+ * Worker invocation can do the work or refund it. Never returned by the API.
+ */
+export interface RunJob {
+  /** Set when the run counts against a paid team's pool instead of the user's quota. */
+  teamId?: string;
+  /** Month (`YYYY-MM`) the quota was taken from. */
+  month: string;
+  screenshots: number;
+  aiCalls: number;
+  allowAi: boolean;
+  checkRunId?: number;
+  installationId?: number;
+}
+
+/** A stored run with its owner and job. */
+export interface StoredRun {
+  run: Run;
+  userId: string;
+  /** Missing on runs created before jobs were stored. */
+  job?: RunJob;
+}
+
+/**
  * An AI-generated fix for a single visual regression.
  *
  * Mirrors the shape the CLI's JSON reporter emits

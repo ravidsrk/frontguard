@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deriveOutcome, completeCheckRun } from '../src/github-callback.js';
+import { deriveOutcome, completeCheckRun, outcomeSummary } from '../src/github-callback.js';
 import type { Run } from '../src/types.js';
 
 function makeRun(over: Partial<Run> = {}): Run {
@@ -45,6 +45,23 @@ describe('deriveOutcome', () => {
   });
 });
 
+describe('results that were not compared', () => {
+  const pass = { route: '/', viewport: 1440, status: 'pass', diffPercentage: 0, timestamp: 'now' };
+  const broken = { route: '/x', viewport: 1440, status: 'error', diffPercentage: 0, timestamp: 'now' };
+
+  it('fails the check and says so instead of "no visual regressions"', () => {
+    const run = makeRun({ results: [pass, ...Array.from({ length: 9 }, () => broken)] });
+    const out = deriveOutcome(run);
+    expect(out).toMatchObject({ conclusion: 'failure', regressions: 0, errors: 9, total: 10 });
+    expect(outcomeSummary(run, out)).toBe('9 of 10 snapshot(s) could not be compared.');
+  });
+
+  it('treats a change under the threshold as a warning, like the CLI', () => {
+    const out = deriveOutcome(makeRun({ results: [pass, { ...pass, status: 'changed', diffPercentage: 0.2 }] }));
+    expect(out).toMatchObject({ conclusion: 'success', regressions: 0, warnings: 1 });
+  });
+});
+
 describe('completeCheckRun', () => {
   const env = {
     GITHUB_APP_URL: 'https://gh-app.example.com',
@@ -68,7 +85,7 @@ describe('completeCheckRun', () => {
     expect(body.owner).toBe('acme');
     expect(body.commitSha).toBe('abc123');
     expect(body.installationId).toBe(99);
-    expect(body.detailsUrl).toContain('/v1/reports/run-1');
+    expect(body.detailsUrl).toMatch(/\/dashboard\/runs\/run-1$/);
   });
 
   it('no-ops when linkage is incomplete', async () => {

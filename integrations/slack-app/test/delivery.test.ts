@@ -1,0 +1,150 @@
+/** Whose key a command uses, and how its result comes back (C-06, C-17, C-18, C-19, C-22). */
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import worker from '../src/index.js';
+import type { SlackAppEnv } from '../src/handler.js';
+import type { RunPollMessage } from '../src/queue.js';
+import { signSlack, stubPublicDnsFetch } from './helpers.js';
+
+const API = 'https://api.example.com';
+const HOOK = 'https://hooks.slack.com/r/X';
+let submitted: Array<{ url: string; auth: string }>;
+let replies: Array<{ text: string; blocks?: unknown[] }>;
+let run: () => Response;
+
+beforeEach(() => {
+  submitted = [];
+  replies = [];
+  run = () => Response.json({ id: 'run_1', status: 'running' });
+  vi.stubGlobal('fetch', stubPublicDnsFetch(async (input, init) => {
+    const url = String(input);
+    if (url === HOOK) {
+      replies.push(JSON.parse(String(init!.body)));
+      return new Response('ok');
+    }
+    if (url.includes('/v1/runs/')) return run();
+    submitted.push({ url, auth: (init!.headers as Record<string, string>).Authorization! });
+    return Response.json({ id: 'run_1', status: 'queued' }, { status: 202 });
+  }));
+});
+afterEach(() => vi.unstubAllGlobals());
+
+async function command(env: SlackAppEnv, team = 'T1'): Promise<{ text: string; background: Promise<unknown>[] }> {
+  const body = new URLSearchParams({
+    command: '/frontguard', text: 'status https://example.com', team_id: team, channel_id: 'C1', response_url: HOOK,
+  }).toString();
+  const ts = String(Math.floor(Date.now() / 1000));
+  const background: Promise<unknown>[] = [];
+  const res = await worker.fetch(
+    new Request('https://slack.example.com/slack/commands', {
+      method: 'POST',
+      headers: { 'x-slack-request-timestamp': ts, 'x-slack-signature': await signSlack(body, ts, 's') },
+      body,
+    }),
+    { SLACK_SIGNING_SECRET: 's', FRONTGUARD_API_URL: API, ...env },
+    { waitUntil: (work: Promise<unknown>) => background.push(work), passThroughOnException() {} } as never,
+  );
+  return { text: ((await res.json()) as { text: string }).text, background };
+}
+
+const pinned = { FRONTGUARD_API_KEY: 'fg_one', FRONTGUARD_SINGLE_TENANT_SLACK_TEAM_ID: 'T1' };
+const queued = { ...pinned, RUN_POLL_QUEUE: { send: async () => {} } };
+
+describe('API key of a workspace', () => {
+  it('never shares one key between workspaces', async () => {
+    for (const [env, team] of [[{ FRONTGUARD_API_KEY: 'fg_one' }, 'T1'], [pinned, 'T2'], [pinned, '']] as const) {
+      expect((await command(env, team)).text).toMatch(/missing a Frontguard API key/);
+    }
+    expect(submitted).toEqual([]);
+  });
+
+  it('takes it from the pin, the map or KV, with an optional team', async () => {
+    const SLACK_TEAMS = {
+      get: async (key: string) =>
+        ({
+          'team:T3': JSON.stringify({ teamId: 'T3', accessToken: 'xoxb' }),
+          'team:T3:credentials': JSON.stringify({ apiKey: 'fg_three', teamId: 'team_3' }),
+        })[key] ?? null,
+      put: async () => {},
+    };
+    const FRONTGUARD_WORKSPACE_KEYS = JSON.stringify({ T1: 'fg_map', T2: { apiKey: 'fg_two', teamId: 'team 2' } });
+    await command({ ...queued, FRONTGUARD_TEAM_ID: 'team_1' });
+    await command({ ...queued, FRONTGUARD_WORKSPACE_KEYS });
+    await command({ ...queued, FRONTGUARD_WORKSPACE_KEYS }, 'T2');
+    await command({ ...queued, SLACK_TEAMS }, 'T3');
+    expect(submitted).toEqual([
+      { url: `${API}/v1/run?teamId=team_1`, auth: 'Bearer fg_one' },
+      { url: `${API}/v1/run`, auth: 'Bearer fg_map' },
+      { url: `${API}/v1/run?teamId=team%202`, auth: 'Bearer fg_two' },
+      { url: `${API}/v1/run?teamId=team_3`, auth: 'Bearer fg_three' },
+    ]);
+  });
+
+  it('does not run with a broken record', async () => {
+    const { text } = await command({ ...queued, FRONTGUARD_WORKSPACE_KEYS: '{oops' });
+    expect(text).toMatch(/missing a Frontguard API key/);
+  });
+});
+
+describe('without a queue', () => {
+  it('promises only what a Worker can do, and names the page of the run', async () => {
+    run = () => Response.json({ id: 'run_1', status: 'completed', results: [], reportUrl: '/v1/reports/run_1' });
+    const { text, background } = await command(pinned);
+    expect(text).toMatch(/within 20 seconds.*Otherwise see https:\/\/api\.example\.com\/dashboard\/runs\/run_1$/);
+    await Promise.all(background);
+    // The API's report link needs an API key. A person gets the dashboard.
+    expect(JSON.stringify(replies[0])).toContain(`"url":"${API}/dashboard/runs/run_1"`);
+  });
+});
+
+describe('with a queue', () => {
+  async function consume(message: Partial<RunPollMessage> = {}) {
+    const calls: string[] = [];
+    const body: RunPollMessage = {
+      runId: 'run_1', url: 'https://example.com', responseUrl: HOOK, channelId: 'C1', teamId: 'T1', since: Date.now(), ...message,
+    };
+    await worker.queue(
+      { messages: [{ body, ack: () => calls.push('ack'), retry: (o) => calls.push(`retry ${o?.delaySeconds}`) }] },
+      { FRONTGUARD_API_URL: API, ...pinned },
+    );
+    return calls;
+  }
+
+  it('sends the run to the consumer of this Worker, which answers when it is finished', async () => {
+    const sent: unknown[] = [];
+    const { text, background } = await command({ ...pinned, RUN_POLL_QUEUE: { send: async (m) => void sent.push(m) } });
+    await Promise.all(background);
+    expect(text).toContain("I'll post the result here when it's done");
+    const message = sent[0] as RunPollMessage;
+
+    expect(await consume(message)).toEqual(['retry 15']);
+    run = () => new Response('busy', { status: 503 });
+    expect(await consume(message)).toEqual(['retry 15']);
+    expect(replies).toEqual([]);
+
+    run = () => Response.json({ id: 'run_1', status: 'completed', results: [{ status: 'regression' }] });
+    expect(await consume(message)).toEqual(['ack']);
+    expect(replies.map((r) => r.text)).toEqual(['Frontguard — 1 visual regression(s) on https://example.com']);
+  });
+
+  it('answers with a link while Slack still accepts an answer', async () => {
+    expect(await consume({ since: Date.now() - 25 * 60_000 })).toEqual(['ack']);
+    expect(replies[0]!.text).toMatch(/still running.*\/dashboard\/runs\/run_1/);
+  });
+
+  it('reports a run it may not read, once', async () => {
+    run = () => new Response('no', { status: 404 });
+    expect(await consume()).toEqual(['ack']);
+    expect(replies[0]!.text).toContain('HTTP 404');
+  });
+});
+
+it('asks for the scope that the app_mention event needs, everywhere', async () => {
+  const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  expect(read('manifest.yml')).toMatch(/- app_mentions:read/);
+  expect(read('wrangler.toml')).toMatch(/^SLACK_SCOPES = ".*app_mentions:read/m);
+  const res = await worker.fetch(new Request('https://slack.example.com/slack/oauth/callback'), {
+    SLACK_CLIENT_ID: 'id', SLACK_CLIENT_SECRET: 'x', SLACK_REDIRECT_URI: 'https://slack.example.com/slack/oauth/callback',
+  });
+  expect(new URL(res.headers.get('location')!).searchParams.get('scope')).toContain('app_mentions:read');
+});

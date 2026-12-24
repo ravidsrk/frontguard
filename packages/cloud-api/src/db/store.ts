@@ -12,13 +12,14 @@
  */
 
 import type { BillingEvent } from '../billing/stripe.js';
-import type { Run, RunResult } from '../types.js';
+import type { Run, RunJob, RunResult, StoredRun } from '../types.js';
 import { erasureBlockedBySoleOwnership } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import type { Monitor, MonitorRun, MonitorAlertState, MonitorStore } from './monitors.js';
 import { isMonitorDue } from './monitors.js';
+import { roleAtLeast } from './teams.js';
 import type {
   Team,
   TeamMember,
@@ -185,7 +186,15 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   touchApiKey(keyHash: string, at: string): Promise<void>;
 
   // Runs
-  createRun(run: Run, userId: string): Promise<void>;
+  createRun(run: Run, userId: string, job?: RunJob): Promise<void>;
+  /** A run together with its owner and job, for background work. */
+  getStoredRun(id: string): Promise<StoredRun | null>;
+  /** Moves a queued run to `running`. False when it was already started, so work is done once. */
+  startRun(id: string, at: string): Promise<boolean>;
+  /** Ids of runs still queued since before `queuedBefore` or running since before `startedBefore`. */
+  listStaleRuns(queuedBefore: string, startedBefore: string, limit: number): Promise<string[]>;
+  /** Fails a run that is still queued or running. False when it finished meanwhile. */
+  failUnfinishedRun(id: string, error: string): Promise<boolean>;
   getRun(id: string): Promise<Run | null>;
   getRunOwner(id: string): Promise<string | null>;
   listRuns(userId: string, opts?: ListRunsOptions): Promise<Run[]>;
@@ -243,7 +252,8 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
    * or nothing, so that Stripe's next try after a failure starts from the beginning.
    *
    * An event that was saved before changes nothing (`duplicate`). One that is older than the
-   * last one is saved with its entry, but leaves the plan alone (`stale`).
+   * last one, or about another subscription than the team's, is saved with its entry, but
+   * leaves the plan alone (`stale`).
    */
   applyStripeEvent(
     teamId: string,
@@ -287,7 +297,7 @@ export class InMemoryStore implements Store {
   /** Finished runs waiting for an erasure lock to reopen. */
   private pendingRunUpdates = new Map<string, { userId: string; run: Run }>();
   private apiKeys = new Map<string, ApiKeyRecord>();
-  private runs = new Map<string, { run: Run; userId: string }>();
+  private runs = new Map<string, StoredRun & { startedAt?: string }>();
   private runVersions = new Map<string, number>();
   private monitorVersions = new Map<string, number>();
   private teamVersions = new Map<string, number>();
@@ -618,9 +628,37 @@ export class InMemoryStore implements Store {
     if (k) k.lastUsedAt = at;
   }
 
-  async createRun(run: Run, userId: string): Promise<void> {
-    this.runs.set(run.id, { run: { ...run }, userId });
+  async createRun(run: Run, userId: string, job?: RunJob): Promise<void> {
+    this.runs.set(run.id, { run: { ...run }, userId, job });
     this.runVersions.set(run.id, 0);
+  }
+  async getStoredRun(id: string): Promise<StoredRun | null> {
+    const entry = this.runs.get(id);
+    return entry ? { run: { ...entry.run }, userId: entry.userId, job: entry.job } : null;
+  }
+  async startRun(id: string, at: string): Promise<boolean> {
+    const entry = this.runs.get(id);
+    if (entry?.run.status !== 'queued') return false;
+    entry.run.status = 'running';
+    entry.startedAt = at;
+    return true;
+  }
+  async listStaleRuns(queuedBefore: string, startedBefore: string, limit: number): Promise<string[]> {
+    return [...this.runs.values()]
+      .filter(({ run, startedAt }) =>
+        run.status === 'queued'
+          ? run.createdAt < queuedBefore
+          : run.status === 'running' && (startedAt ?? run.createdAt) < startedBefore,
+      )
+      .slice(0, limit)
+      .map(({ run }) => run.id);
+  }
+  async failUnfinishedRun(id: string, error: string): Promise<boolean> {
+    const run = this.runs.get(id)?.run;
+    if (run?.status !== 'queued' && run?.status !== 'running') return false;
+    run.status = 'failed';
+    run.error = error;
+    return true;
   }
   async getRun(id: string): Promise<Run | null> {
     return this.runs.get(id)?.run ?? null;
@@ -975,6 +1013,9 @@ export class InMemoryStore implements Store {
     if (activity) this.activity.push({ ...activity });
     const team = this.teams.get(teamId);
     if (!team || (event.created && event.created < (team.stripeLastEventCreated ?? 0))) return 'stale';
+    if (team.stripeSubscriptionId && event.subscriptionId && event.subscriptionId !== team.stripeSubscriptionId) {
+      return 'stale';
+    }
     if (event.plan) {
       team.plan = event.plan;
       team.stripeCustomerId = event.customerId ?? team.stripeCustomerId;
@@ -1115,6 +1156,26 @@ export class InMemoryStore implements Store {
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, safeLimit);
   }
+  async listRecentOutcomes(
+    userId: string,
+    perMonitor: number,
+  ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>> {
+    const byMonitor = new Map<string, MonitorRun[]>();
+    for (const run of this.monitorRuns) {
+      if (run.userId === userId) byMonitor.set(run.monitorId, await this.listMonitorRuns(run.monitorId, perMonitor));
+    }
+    return byMonitor;
+  }
+  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; latest: MonitorRun | null }> {
+    const usable = this.monitorRuns
+      .filter((r) => r.monitorId === monitorId && r.screenshots?.length)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const approvedRunIds = new Set(this.approvals.filter((a) => a.status === 'approved').map((a) => a.runId));
+    return {
+      approved: usable.filter((r) => r.runId && approvedRunIds.has(r.runId)).slice(0, 20),
+      latest: usable.find((r) => r.status !== 'error') ?? null,
+    };
+  }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
     const cut = new Date(cutoff).getTime();
     const before = this.monitorRuns.length;
@@ -1239,16 +1300,27 @@ export class InMemoryStore implements Store {
   async listMembers(teamId: string): Promise<TeamMember[]> {
     return [...this.members.values()].filter((m) => m.teamId === teamId);
   }
-  async updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<void> {
+  private isLastOwner(member: TeamMember): boolean {
+    return (
+      member.role === 'owner' &&
+      ![...this.members.values()].some(
+        (m) => m.teamId === member.teamId && m.role === 'owner' && m.userId !== member.userId,
+      )
+    );
+  }
+  async updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<boolean> {
     const m = this.members.get(`${teamId}:${userId}`);
-    if (m) m.role = role;
+    if (!m || (role !== 'owner' && this.isLastOwner(m))) return false;
+    m.role = role;
+    return true;
   }
   async setReviewer(teamId: string, userId: string, reviewer: boolean): Promise<void> {
     const m = this.members.get(`${teamId}:${userId}`);
     if (m) m.reviewer = reviewer;
   }
   async removeMember(teamId: string, userId: string): Promise<boolean> {
-    return this.members.delete(`${teamId}:${userId}`);
+    const m = this.members.get(`${teamId}:${userId}`);
+    return !!m && !this.isLastOwner(m) && this.members.delete(`${teamId}:${userId}`);
   }
 
   async createInvitation(inv: TeamInvitation): Promise<void> {
@@ -1266,10 +1338,25 @@ export class InMemoryStore implements Store {
         Boolean(i.expiresAt && new Date(i.expiresAt).getTime() > now),
     );
   }
-  async acceptInvitation(token: string, at: string): Promise<TeamInvitation | null> {
+  async acceptInvitation(
+    token: string,
+    at: string,
+    join?: { userId: string; memberLimit: number | null },
+  ): Promise<TeamInvitation | null> {
     const inv = this.invitations.get(token);
     if (!inv || inv.acceptedAt) return null;
     if (!inv.expiresAt || new Date(inv.expiresAt) <= new Date(at)) return null;
+    if (join) {
+      const key = `${inv.teamId}:${join.userId}`;
+      const existing = this.members.get(key);
+      const count = [...this.members.values()].filter((m) => m.teamId === inv.teamId).length;
+      if (!existing && join.memberLimit !== null && count >= join.memberLimit) return null;
+      if (!existing) {
+        this.members.set(key, { teamId: inv.teamId, userId: join.userId, role: inv.role, createdAt: at });
+      } else if (!roleAtLeast(existing.role, inv.role)) {
+        existing.role = inv.role;
+      }
+    }
     inv.acceptedAt = at;
     return inv;
   }

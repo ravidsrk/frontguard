@@ -1,26 +1,44 @@
 name = "frontguard-slack-app"
 main = "src/index.ts"
-compatibility_date = "2024-11-01"
+compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 # Public host (set in the Cloudflare dashboard under Workers → Triggers, or
 # use the default `*.workers.dev` subdomain). The Slack app manifest URLs
 # must exactly match this host.
 [vars]
-SLACK_SCOPES = "chat:write,commands"
+SLACK_SCOPES = "app_mentions:read,chat:write,commands"
 # FRONTGUARD_API_URL — set via `wrangler secret put FRONTGUARD_API_URL` or
 # uncomment and point at your self-hosted cloud-api (no hosted default).
 
 # KV — per-team Slack installs (bot token, scope, install timestamp).
-# Create with: `wrangler kv:namespace create SLACK_TEAMS`
+# Create with: `wrangler kv namespace create SLACK_TEAMS`
 # then paste the returned `id` here.
 [[kv_namespaces]]
 binding = "SLACK_TEAMS"
 id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# Optional queue. With it, the result of a run is posted whenever it is ready.
+# Without it, a Worker can only wait 20 seconds, and the app answers with a link.
+# Create it with `wrangler queues create frontguard-slack-runs`.
+# [[queues.producers]]
+# binding = "RUN_POLL_QUEUE"
+# queue = "frontguard-slack-runs"
+#
+# [[queues.consumers]]
+# queue = "frontguard-slack-runs"
+# # The app asks every 15 seconds for 24 minutes.
+# max_retries = 100
+# max_batch_timeout = 1
 
 # Secrets (set via `wrangler secret put <NAME>`):
 #   SLACK_SIGNING_SECRET     — verifies request signatures.
 #   SLACK_CLIENT_ID          — OAuth v2 client id.
 #   SLACK_CLIENT_SECRET      — OAuth v2 client secret.
 #   SLACK_REDIRECT_URI       — must match the manifest's redirect URL.
-#   FRONTGUARD_API_KEY       — server-side key the worker uses to submit runs.
+#
+# Which Frontguard API key a workspace uses. Without one, its commands do not run:
+#   KV record `team:<Slack team id>:credentials` = {"apiKey":"…","teamId":"…"}
+#   FRONTGUARD_WORKSPACE_KEYS — or the same as one JSON object by Slack team id.
+#   FRONTGUARD_API_KEY and FRONTGUARD_SINGLE_TENANT_SLACK_TEAM_ID — or one key for
+#                              one workspace. FRONTGUARD_TEAM_ID is optional.

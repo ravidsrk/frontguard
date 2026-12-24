@@ -30,11 +30,9 @@ import {
   type TeamRole,
 } from "../db/teams.js";
 import { sendInviteEmail } from "../teams/invite-email.js";
-import {
-  INVITE_TTL_MS,
-  invitationIsExpired,
-  userMatchesInvitation,
-} from "../teams/invitation-match.js";
+import { INVITE_TTL_MS } from "../teams/invitation-match.js";
+import { acceptInvitation } from "../teams/accept-invitation.js";
+import { endTeamSubscription } from "../billing/cancel.js";
 import { getPlan, checkLimit } from "../billing/plans.js";
 import { syncUserPlanFromTeams } from "../billing/spend-cap.js";
 import type { AlertEnv } from "../alerts/index.js";
@@ -42,15 +40,9 @@ import {
   purgeProjectRunBlobs,
   purgeTeamRunBlobs,
 } from "../storage/purge-team-blobs.js";
-import { promoteRunCurrentScreenshotsToBaseline } from "../storage/persist-screenshots.js";
 import type { R2Bucket } from "../storage/screenshots.js";
-import {
-  deriveRunPixelmatchStatus,
-  evaluatePromotionGate,
-  reviewEventsForRun,
-} from "../review-policy.js";
-import { NO_COMPARISON_ERROR } from "../processor.js";
-import { clampLimit } from "../limits.js";
+import { approveRun } from "../approve-run.js";
+import { MAX_PROJECTS_PER_TEAM, clampLimit } from "../limits.js";
 
 type Variables = { store: Store; userId: string };
 
@@ -116,6 +108,7 @@ const inviteSchema = z
   .refine((d) => !!d.email || !!d.githubLogin, {
     message: "Either email or githubLogin is required",
   });
+const acceptSchema = z.object({ token: z.string().min(1) });
 const roleSchema = z.object({
   role: z.enum(["owner", "admin", "member", "viewer"]),
 });
@@ -201,6 +194,9 @@ teamRoutes.delete("/:id", async (c) => {
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_team");
   if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  const team = await store.getTeam(id);
+  const blocked = team && (await endTeamSubscription(c.env, team));
+  if (blocked) return c.json({ deleted: false, error: blocked }, 409);
   const owners = (await store.listMembers(id)).filter((m) => m.role === "owner");
   await purgeTeamRunBlobs(
     store,
@@ -334,51 +330,11 @@ teamRoutes.post("/:id/invitations", async (c) => {
 teamRoutes.post("/invitations/accept", async (c) => {
   const store = c.get("store");
   const userId = c.get("userId");
-  if (await store.accountWritesClosed(userId)) {
-    return c.json({ error: "Account erasure in progress" }, 409);
-  }
-  const body = (await c.req.json().catch(() => ({}))) as { token?: string };
-  if (!body.token) return c.json({ error: "Missing token" }, 400);
-
-  const pending = await store.getInvitationByToken(body.token);
-  if (!pending || pending.acceptedAt) {
-    return c.json({ error: "Invalid or already-accepted invitation" }, 404);
-  }
-  if (invitationIsExpired(pending)) {
-    return c.json({ error: "Invitation expired" }, 404);
-  }
-  const user = await store.getUser(userId);
-  if (!userMatchesInvitation(user, pending)) {
-    return c.json({ error: "Invitation is not for this user" }, 403);
-  }
-
-  const inv = await store.acceptInvitation(
-    body.token,
-    new Date().toISOString(),
-  );
-  if (!inv)
-    return c.json({ error: "Invalid or already-accepted invitation" }, 404);
-
-  // Never downgrade an existing higher-ranked membership via a forwarded invite.
-  const existing = await store.getMember(inv.teamId, userId);
-  if (existing && roleAtLeast(existing.role, inv.role)) {
-    await logActivity(store, inv.teamId, userId, "member.joined", userId, {
-      role: existing.role,
-      note: "kept existing higher role",
-    });
-    return c.json({ joined: true, teamId: inv.teamId, role: existing.role });
-  }
-
-  await store.addMember({
-    teamId: inv.teamId,
-    userId,
-    role: inv.role,
-    createdAt: existing?.createdAt ?? new Date().toISOString(),
-  });
-  await logActivity(store, inv.teamId, userId, "member.joined", userId, {
-    role: inv.role,
-  });
-  return c.json({ joined: true, teamId: inv.teamId, role: inv.role });
+  const parsed = acceptSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Missing token" }, 400);
+  const result = await acceptInvitation(store, userId, parsed.data.token);
+  if (!result.ok) return c.json({ error: result.error }, result.status);
+  return c.json({ joined: true, teamId: result.team.id, role: result.role });
 });
 
 teamRoutes.patch("/:id/members/:userId", async (c) => {
@@ -399,35 +355,29 @@ teamRoutes.patch("/:id/members/:userId", async (c) => {
   const target = await store.getMember(id, targetUserId);
   if (!target) return c.json({ error: "Member not found" }, 404);
 
-  // The actor must strictly outrank both the target's current role and the
-  // new role they want to assign. Equal-rank actors (e.g. admin->admin) and
-  // any attempt to grant/modify an owner are rejected unless the actor is owner.
-  if (!roleAtLeast(guard.role, target.role) || guard.role === target.role) {
+  // Owners manage everyone, other owners included. Others must outrank the target,
+  // and nobody can assign a role above their own.
+  if (guard.role !== "owner" && roleAtLeast(target.role, guard.role)) {
     return c.json(
       { error: "You cannot modify a member of equal or higher rank" },
       403,
     );
   }
-  if (
-    !roleAtLeast(guard.role, newRole) ||
-    (newRole === "owner" && guard.role !== "owner")
-  ) {
+  if (!roleAtLeast(guard.role, newRole)) {
     return c.json(
       { error: "You cannot assign a role higher than your own" },
       403,
     );
   }
 
-  // Never demote the last remaining owner.
-  if (target.role === "owner" && newRole !== "owner") {
-    const owners = (await store.listMembers(id)).filter(
-      (m) => m.role === "owner",
-    );
-    if (owners.length <= 1)
-      return c.json({ error: "A team must have at least one owner" }, 409);
+  const wasOwner = target.role === "owner";
+  if (!(await store.updateMemberRole(id, targetUserId, newRole))) {
+    return c.json({ error: "A team must have at least one owner" }, 409);
   }
-
-  await store.updateMemberRole(id, targetUserId, newRole);
+  // A user has the plan of the teams they own.
+  if (wasOwner || newRole === "owner") {
+    await syncUserPlanFromTeams(store, targetUserId);
+  }
   await logActivity(store, id, actorId, "member.role_changed", targetUserId, {
     role: newRole,
   });
@@ -468,27 +418,21 @@ teamRoutes.delete("/:id/members/:userId", async (c) => {
   const target = await store.getMember(id, targetUserId);
   if (!target) return c.json({ removed: false });
 
-  // Cannot remove a member of equal or higher rank (self-removal of a
-  // non-owner is allowed since you never outrank-or-equal... so guard self too).
+  // Members may leave. Owners remove anyone, others only members they outrank.
   if (
     targetUserId !== actorId &&
-    (!roleAtLeast(guard.role, target.role) || guard.role === target.role)
+    guard.role !== "owner" &&
+    roleAtLeast(target.role, guard.role)
   ) {
     return c.json(
       { error: "You cannot remove a member of equal or higher rank" },
       403,
     );
   }
-  // Never remove the last remaining owner.
-  if (target.role === "owner") {
-    const owners = (await store.listMembers(id)).filter(
-      (m) => m.role === "owner",
-    );
-    if (owners.length <= 1)
-      return c.json({ error: "A team must have at least one owner" }, 409);
-  }
-
   const removed = await store.removeMember(id, targetUserId);
+  if (!removed && target.role === "owner") {
+    return c.json({ error: "A team must have at least one owner" }, 409);
+  }
   if (removed) {
     // Pause and unlink any monitors owned by the removed member targeting this
     // team's projects so cron ticks cannot continue reading team baselines.
@@ -537,6 +481,9 @@ teamRoutes.post("/:id/projects", async (c) => {
       },
       400,
     );
+  if ((await store.listProjects(id)).length >= MAX_PROJECTS_PER_TEAM) {
+    return c.json({ error: `A team can have up to ${MAX_PROJECTS_PER_TEAM} projects` }, 409);
+  }
   const project = {
     id: crypto.randomUUID(),
     teamId: id,
@@ -642,73 +589,42 @@ teamRoutes.post(
         400,
       );
 
+    const { status, ...options } = parsed.data;
+    if (status === "approved") {
+      const result = await approveRun(store, run, userId, options);
+      if (!result.approved) {
+        return c.json(
+          {
+            reviewed: false,
+            status,
+            promoted: false,
+            error: result.reason,
+            tally: result.tally,
+          },
+          409,
+        );
+      }
+      return c.json({ reviewed: true, status, approval: result.approval }, 201);
+    }
+
     const approval = {
       id: crypto.randomUUID(),
       runId,
       projectId,
       reviewerUserId: userId,
-      status: parsed.data.status,
-      comment: parsed.data.comment,
+      status,
+      comment: options.comment,
       createdAt: new Date().toISOString(),
     };
-
-    if (parsed.data.status === "approved") {
-      const gate = evaluatePromotionGate({
-        reviews: await reviewEventsForRun(store, runId, approval),
-        actorKind: parsed.data.actorKind ?? "human",
-        confirmHumanReview: parsed.data.confirmHumanReview ?? true,
-        judgeMode: parsed.data.judgeMode ?? false,
-        axeBlocked: parsed.data.axeBlocked ?? false,
-        axeViolationSummary: parsed.data.axeViolationSummary,
-        pixelmatchStatus: deriveRunPixelmatchStatus(run, NO_COMPARISON_ERROR),
-      });
-
-      if (!gate.allowed) {
-        await logActivity(
-          store,
-          teamId,
-          userId,
-          "baseline.approval_blocked",
-          runId,
-          { projectId, reason: gate.reason, tally: gate.tally },
-        );
-        return c.json(
-          {
-            reviewed: false,
-            status: parsed.data.status,
-            promoted: false,
-            error: gate.reason,
-            tally: gate.tally,
-          },
-          409,
-        );
-      }
-
-      await store.addApproval(approval);
-      await store.updateRun(runId, { baselinesApproved: true });
-      await promoteRunCurrentScreenshotsToBaseline(store, runId);
-    } else {
-      await store.addApproval(approval);
-      if (run.baselinesApproved) {
-        await store.updateRun(runId, { baselinesApproved: false });
-      }
+    await store.addApproval(approval);
+    if (run.baselinesApproved) {
+      await store.updateRun(runId, { baselinesApproved: false });
     }
-
-    await logActivity(
-      store,
-      teamId,
-      userId,
-      parsed.data.status === "approved"
-        ? "baseline.approved"
-        : "baseline.rejected",
-      runId,
-      { projectId, comment: parsed.data.comment },
-    );
-
-    return c.json(
-      { reviewed: true, status: parsed.data.status, approval },
-      201,
-    );
+    await logActivity(store, teamId, userId, "baseline.rejected", runId, {
+      projectId,
+      comment: options.comment,
+    });
+    return c.json({ reviewed: true, status, approval }, 201);
   },
 );
 

@@ -14,9 +14,15 @@ import {
 
 describe('screenshotKey', () => {
   it('builds a sanitised, user-namespaced, deterministic key', () => {
-    expect(screenshotKey('user1', 'run1', 'baseline', '/products/shoes', 1440, 'chromium')).toBe(
-      'user1/run1/products_shoes-1440-chromium-baseline.png',
-    );
+    const key = () => screenshotKey('user1', 'run1', 'baseline', '/products/shoes', 1440, 'chromium');
+    expect(key()).toMatch(/^user1\/run1\/products_shoes_[0-9a-f]{8}-1440-chromium-baseline\.png$/);
+    expect(key()).toBe(key());
+    expect(screenshotKey('u', 'r', 'current', '/pricing', 375, 'webkit')).toBe('u/r/pricing-375-webkit-current.png');
+  });
+  it('gives pages with the same slug different keys (C-21)', () => {
+    const routes = ['/a/b', '/a-b', '/a_b', '/a?b', '/', '/root'];
+    const keys = routes.map((route) => screenshotKey('u', 'r', 'current', route, 1440, 'chromium'));
+    expect(new Set(keys).size).toBe(routes.length);
   });
   it('maps the root path to "root"', () => {
     expect(screenshotKey('u', 'r', 'diff', '/', 375, 'webkit')).toBe('u/r/root-375-webkit-diff.png');

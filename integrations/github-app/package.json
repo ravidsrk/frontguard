@@ -2,7 +2,7 @@
   "name": "@frontguard/github-app",
   "version": "0.1.0",
   "private": true,
-  "description": "Frontguard GitHub App — one-click visual regression checks on every PR",
+  "description": "Frontguard GitHub App \u2014 one-click visual regression checks on every PR",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@frontguard/cloud-api": "*",
-    "hono": "^5.0.5"
+    "hono": "^5.0.5",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -1,6 +1,7 @@
 import { describe as describeBase, it, expect } from 'vitest';
-import { migrate, runMigrations, splitStatements, type Migration } from '../src/db/migrate.js';
+import { migrate, rollbackLatest, runMigrations, splitStatements, type Migration } from '../src/db/migrate.js';
 import { MIGRATIONS } from '../src/db/migrations/index.js';
+import { readFileSync } from 'node:fs';
 import { SCHEMA_SQL } from '../src/db/schema.js';
 import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 // node:sqlite is absent on Node 20 (CI matrix); skip this shim-backed suite there.
@@ -39,7 +40,7 @@ const BASELINE_TABLES = [
   'stripe_webhook_events',
 ] as const;
 
-const ALL_VERSIONS = ['001', '002', '003', '004', '005', '006', '007', '008', '009'] as const;
+const ALL_VERSIONS = ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010'] as const;
 
 function listTables(raw: ReturnType<typeof createNodeSqliteD1>['raw']): Set<string> {
   const rows = raw
@@ -152,7 +153,7 @@ describe('migrate (DM-1)', () => {
   });
 
   it('exposes a production registry with baseline and DM-2/DM-3 migration', () => {
-    expect(MIGRATIONS).toHaveLength(9);
+    expect(MIGRATIONS).toHaveLength(10);
     expect(MIGRATIONS[0]?.version).toBe('001');
     expect(MIGRATIONS[0]?.name).toBe('baseline');
     expect(MIGRATIONS[0]?.sql).toContain('CREATE TABLE IF NOT EXISTS users');
@@ -226,4 +227,90 @@ describe('migrate (DM-1)', () => {
     expect(shots).toEqual([{ id: 's1' }]);
     expect(approvals).toEqual([{ id: 'a1' }]);
   });
+
+  it('undoes 010 and applies it again, keeping the runs', async () => {
+    const { db, raw } = createNodeSqliteD1();
+    await runMigrations(db, { migrations: MIGRATIONS.slice(0, 9) });
+    raw.exec(`
+      INSERT INTO users (id, plan, created_at) VALUES ('u1', 'free', '2026-01-01T00:00:00Z');
+      INSERT INTO teams (id, name, plan, created_at) VALUES ('t1', 'Acme', 'free', '2026-01-01T00:00:00Z');
+      INSERT INTO team_projects (id, team_id, name, created_at) VALUES ('p1', 't1', 'Web', '2026-01-01T00:00:00Z');
+      INSERT INTO runs (id, user_id, project_id, status, config, created_at) VALUES
+        ('plain', 'u1', NULL, 'completed', '{"url":"https://example.com"}', '2026-01-01T00:00:00Z'),
+        ('ci', 'u1', NULL, 'completed', '{"projectId":"acme/site","github":{"owner":"acme","repo":"site"}}', '2026-01-01T00:00:00Z'),
+        ('linked', 'u1', NULL, 'completed', '{"github":{"owner":"acme","repo":"app"}}', '2026-01-01T00:00:00Z'),
+        ('registered', 'u1', 'p1', 'completed', '{"projectId":"p1"}', '2026-01-01T00:00:00Z');
+    `);
+    const slugs = () =>
+      Object.fromEntries(
+        (raw.prepare('SELECT id, project_slug FROM runs').all() as Array<{ id: string; project_slug: string | null }>).map(
+          (row) => [row.id, row.project_slug],
+        ),
+      );
+    const expected = { plain: null, ci: 'acme/site', linked: 'acme/app', registered: null };
+
+    await migrate(db);
+    expect(slugs()).toEqual(expected);
+    const upSchema = describeSchema(raw);
+
+    expect(await rollbackLatest(db)).toBe('010');
+    assertLedger(raw, ALL_VERSIONS.slice(0, 9));
+    const columns = raw.prepare('PRAGMA table_info(runs)').all() as Array<{ name: string }>;
+    expect(columns.map((c) => c.name)).not.toEqual(expect.arrayContaining(['job']));
+    expect(raw.prepare('SELECT COUNT(*) AS n FROM runs').get()).toEqual({ n: 4 });
+
+    await migrate(db);
+    assertLedger(raw, ALL_VERSIONS);
+    expect(slugs()).toEqual(expected);
+    expect(describeSchema(raw)).toEqual(upSchema);
+  });
+
+  it('refuses to undo a migration that has no rollback', async () => {
+    const { db } = createNodeSqliteD1();
+    await runMigrations(db, { migrations: MIGRATIONS.slice(0, 9) });
+    await expect(rollbackLatest(db)).rejects.toThrow('009');
+  });
+
+  it('gives a migrated database the same columns and indexes as schema.sql', async () => {
+    const file = readFileSync(new URL('../src/db/schema.sql', import.meta.url), 'utf8');
+    expect(SCHEMA_SQL.trim()).toBe(file.trim());
+
+    const migrated = createNodeSqliteD1();
+    await migrate(migrated.db);
+    const direct = createNodeSqliteD1();
+    applySqlDirect(direct.raw, SCHEMA_SQL);
+    const { schema_migrations: _ledger, ...tables } = describeSchema(migrated.raw);
+    expect(tables).toEqual(describeSchema(direct.raw));
+  });
+
+  it('migrates a database without a ledger whose tables predate later columns', async () => {
+    const { db, raw } = createNodeSqliteD1();
+    raw.exec(`
+      CREATE TABLE monitors (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL,
+        routes TEXT NOT NULL, viewports TEXT NOT NULL, interval_minutes INTEGER NOT NULL DEFAULT 60,
+        alert_threshold REAL NOT NULL DEFAULT 0.05, alerts TEXT, enabled INTEGER NOT NULL DEFAULT 1,
+        last_run_at TEXT, last_status TEXT, created_at TEXT NOT NULL);
+      CREATE TABLE runs (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, project_id TEXT, status TEXT NOT NULL,
+        config TEXT NOT NULL, results TEXT, report_html TEXT, routes_count INTEGER, regressions_count INTEGER,
+        baselines_approved INTEGER, error TEXT, created_at TEXT NOT NULL, completed_at TEXT);
+    `);
+    await migrate(db);
+    assertLedger(raw, ALL_VERSIONS);
+    const { monitors, runs } = describeSchema(raw);
+    expect(monitors.indexes).toEqual(expect.arrayContaining(['idx_monitors_lease', 'idx_monitors_project']));
+    expect(runs.indexes).toEqual(expect.arrayContaining(['idx_runs_project_slug', 'idx_runs_status']));
+  });
 });
+
+/** Column and index names per table, in a stable order. */
+function describeSchema(
+  raw: ReturnType<typeof createNodeSqliteD1>['raw'],
+): Record<string, { columns: string[]; indexes: string[] }> {
+  return Object.fromEntries(
+    [...listTables(raw)].sort().map((table) => {
+      const columns = raw.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      const indexes = raw.prepare(`PRAGMA index_list(${table})`).all() as Array<{ name: string }>;
+      return [table, { columns: columns.map((c) => c.name).sort(), indexes: indexes.map((i) => i.name).sort() }];
+    }),
+  );
+}

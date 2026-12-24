@@ -1,0 +1,309 @@
+/**
+ * What the worker remembers between webhooks: observed preview URLs, pull
+ * requests that wait for one, and which run completes which Check Run. Kept in
+ * KV when it is bound, with the isolate's memory in front.
+ *
+ * @module state
+ */
+
+import type { GitHubAppEnv, KVNamespace } from './env.js';
+import type { InferredPreviewUrl } from './preview-url.js';
+import type { CloudRunConfig } from './repo-config.js';
+
+/** Long, so that a check can be re-run days later. A deployed preview does not change. */
+const PREVIEW_TTL_SEC = 7 * 24 * 60 * 60;
+const PREVIEW_TTL_MS = PREVIEW_TTL_SEC * 1000;
+/** Much longer than the wait itself, so that the schedule sees an entry before it is gone. */
+const PENDING_TTL_SEC = 24 * 60 * 60;
+const BINDING_TTL_SEC = 24 * 60 * 60;
+const BINDING_TTL_MS = BINDING_TTL_SEC * 1000;
+const MAX_PREVIEW_CACHE_ENTRIES = 500;
+const MAX_BINDING_CACHE_ENTRIES = 1_000;
+
+interface CacheEntry<V> {
+  value: V;
+  expiresAt: number;
+}
+
+/** Bounded in-memory Map with TTL expiration and oldest-first eviction. */
+class BoundedTtlMap<V> {
+  private readonly store = new Map<string, CacheEntry<V>>();
+
+  constructor(
+    private readonly maxEntries: number,
+    private readonly ttlMs: number,
+  ) {}
+
+  get(key: string): V | null {
+    const entry = this.store.get(key);
+    if (!entry) return null;
+    if (Date.now() >= entry.expiresAt) {
+      this.store.delete(key);
+      return null;
+    }
+    return entry.value;
+  }
+
+  set(key: string, value: V): void {
+    const now = Date.now();
+    this.store.delete(key);
+    if (this.store.size >= this.maxEntries) {
+      for (const [k, v] of this.store) {
+        if (now >= v.expiresAt) this.store.delete(k);
+      }
+    }
+    while (this.store.size >= this.maxEntries) {
+      const oldest = this.store.keys().next().value;
+      if (oldest === undefined) break;
+      this.store.delete(oldest);
+    }
+    this.store.set(key, { value, expiresAt: now + this.ttlMs });
+  }
+
+  delete(key: string): void {
+    this.store.delete(key);
+  }
+
+  values(): V[] {
+    return [...this.store.keys()].flatMap((key) => this.get(key) ?? []);
+  }
+
+  clear(): void {
+    this.store.clear();
+  }
+}
+
+/** A pull request to test. */
+export interface RunRequest {
+  owner: string;
+  repo: string;
+  prNumber: number;
+  commitSha: string;
+  branch: string;
+  baseRef: string;
+  installationId?: number;
+}
+
+/** A pull request whose preview is not deployed yet. */
+export interface PendingRun extends RunRequest {
+  checkRunId?: number;
+  config: CloudRunConfig;
+  /** Milliseconds since the epoch. */
+  since: number;
+}
+
+/** Server-side binding created when `github-app` registers a run for a Check Run. */
+export interface CheckRunBinding {
+  runId: string;
+  owner: string;
+  repo: string;
+  commitSha: string;
+  installationId: number;
+  createdAt: string;
+  /** Something the check has to say about the repo's configuration. */
+  note?: string;
+}
+
+const previewUrlCache = new BoundedTtlMap<InferredPreviewUrl>(
+  MAX_PREVIEW_CACHE_ENTRIES,
+  PREVIEW_TTL_MS,
+);
+const pendingCache = new BoundedTtlMap<PendingRun>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
+/** Pending runs this isolate has taken, so that two events at once start one run. */
+const takenCache = new BoundedTtlMap<true>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
+const checkRunBindingCache = new BoundedTtlMap<CheckRunBinding>(
+  MAX_BINDING_CACHE_ENTRIES,
+  BINDING_TTL_MS,
+);
+
+function previewCacheKey(owner: string, repo: string, sha: string): string {
+  return `${owner}/${repo}@${sha}`;
+}
+
+function kvPreviewKey(owner: string, repo: string, sha: string): string {
+  return `preview:${previewCacheKey(owner, repo, sha)}`;
+}
+
+function kvPendingKey(owner: string, repo: string, sha: string): string {
+  return `pending:${previewCacheKey(owner, repo, sha)}`;
+}
+
+function kvCheckRunKey(checkRunId: number): string {
+  return `checkrun:${checkRunId}`;
+}
+
+function parseJson<T>(raw: string | null): T | null {
+  try {
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function deleteKvKey(kv: KVNamespace, key: string): Promise<void> {
+  if (typeof kv.delete === 'function') {
+    await kv.delete(key);
+  } else {
+    await kv.put(key, '', { expirationTtl: 60 });
+  }
+}
+
+export async function rememberPending(env: GitHubAppEnv, pending: PendingRun): Promise<void> {
+  const key = previewCacheKey(pending.owner, pending.repo, pending.commitSha);
+  takenCache.delete(key);
+  pendingCache.set(key, pending);
+  await env.KV?.put(kvPendingKey(pending.owner, pending.repo, pending.commitSha), JSON.stringify(pending), {
+    expirationTtl: PENDING_TTL_SEC,
+  });
+}
+
+/** Removes and returns the pending run of a commit. Only one caller gets it. */
+export async function takePending(
+  env: GitHubAppEnv,
+  owner: string,
+  repo: string,
+  sha: string,
+): Promise<PendingRun | null> {
+  const key = previewCacheKey(owner, repo, sha);
+  if (takenCache.get(key)) return null;
+  takenCache.set(key, true);
+  let pending = pendingCache.get(key);
+  pendingCache.delete(key);
+  if (env.KV) {
+    const kvKey = kvPendingKey(owner, repo, sha);
+    pending ??= parseJson<PendingRun>(await env.KV.get(kvKey));
+    if (pending) await deleteKvKey(env.KV, kvKey);
+  }
+  if (!pending) takenCache.delete(key);
+  return pending;
+}
+
+/** Every pending run this worker knows of. */
+export async function listPending(env: GitHubAppEnv): Promise<PendingRun[]> {
+  if (!env.KV?.list) return pendingCache.values();
+  const found: PendingRun[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await env.KV.list({ prefix: 'pending:', cursor });
+    for (const { name } of page.keys) {
+      const pending = parseJson<PendingRun>(await env.KV.get(name));
+      if (pending) found.push(pending);
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  return found;
+}
+
+/**
+ * Records a provider-observed preview URL for later lookup by the PR handler.
+ * Exported for tests.
+ */
+export function rememberPreviewUrl(
+  owner: string,
+  repo: string,
+  sha: string,
+  preview: InferredPreviewUrl,
+): void {
+  previewUrlCache.set(previewCacheKey(owner, repo, sha), preview);
+}
+
+export async function rememberPreviewUrlDurable(
+  env: GitHubAppEnv,
+  owner: string,
+  repo: string,
+  sha: string,
+  preview: InferredPreviewUrl,
+): Promise<void> {
+  rememberPreviewUrl(owner, repo, sha, preview);
+  if (env.KV) {
+    await env.KV.put(kvPreviewKey(owner, repo, sha), JSON.stringify(preview), {
+      expirationTtl: PREVIEW_TTL_SEC,
+    });
+  }
+}
+
+/** Look up a previously-observed preview URL from the isolate cache. */
+export function recallPreviewUrl(
+  owner: string,
+  repo: string,
+  sha: string,
+): InferredPreviewUrl | null {
+  return previewUrlCache.get(previewCacheKey(owner, repo, sha));
+}
+
+export async function recallPreviewUrlDurable(
+  env: GitHubAppEnv,
+  owner: string,
+  repo: string,
+  sha: string,
+): Promise<InferredPreviewUrl | null> {
+  const cached = recallPreviewUrl(owner, repo, sha);
+  if (cached) return cached;
+  if (env.KV) {
+    const raw = await env.KV.get(kvPreviewKey(owner, repo, sha));
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as InferredPreviewUrl;
+        if (parsed && typeof parsed.url === 'string' && typeof parsed.source === 'string') {
+          rememberPreviewUrl(owner, repo, sha, parsed);
+          return parsed;
+        }
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+export async function rememberCheckRunBinding(
+  env: GitHubAppEnv,
+  checkRunId: number,
+  binding: CheckRunBinding,
+): Promise<void> {
+  checkRunBindingCache.set(String(checkRunId), binding);
+  if (env.KV) {
+    await env.KV.put(kvCheckRunKey(checkRunId), JSON.stringify(binding), {
+      expirationTtl: BINDING_TTL_SEC,
+    });
+  }
+}
+
+/** Look up a server-side Check Run binding (exported for tests). */
+export async function recallCheckRunBinding(
+  checkRunId: number,
+  env?: GitHubAppEnv,
+): Promise<CheckRunBinding | null> {
+  const cached = checkRunBindingCache.get(String(checkRunId));
+  if (cached) return cached;
+  if (env?.KV) {
+    const raw = await env.KV.get(kvCheckRunKey(checkRunId));
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as CheckRunBinding;
+        if (parsed && parsed.runId && parsed.owner && parsed.repo && parsed.commitSha) {
+          checkRunBindingCache.set(String(checkRunId), parsed);
+          return parsed;
+        }
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+export async function deleteCheckRunBinding(env: GitHubAppEnv, checkRunId: number): Promise<void> {
+  checkRunBindingCache.delete(String(checkRunId));
+  if (env.KV) {
+    await deleteKvKey(env.KV, kvCheckRunKey(checkRunId));
+  }
+}
+
+/** Test-only: wipes the in-memory caches between runs. */
+export function clearPreviewUrlCache(): void {
+  previewUrlCache.clear();
+  pendingCache.clear();
+  takenCache.clear();
+  checkRunBindingCache.clear();
+}

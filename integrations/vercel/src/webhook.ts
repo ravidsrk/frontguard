@@ -32,8 +32,11 @@ export interface VercelWebhookPayload {
       url: string; // host without protocol, e.g. "my-app-abc123.vercel.app"
       name?: string;
       meta?: Record<string, string | undefined>;
-      target?: string | null; // "production" | "staging" | null (preview)
+      /** Older payloads. Vercel documents `payload.target`. */
+      target?: string | null;
     };
+    /** "production", "staging", or null for a preview. */
+    target?: string | null;
     project?: { id: string; name?: string };
     projects?: Array<{ id: string } | string>;
     /** Integration configuration (present on personal & team installs and removal events). */
@@ -102,8 +105,13 @@ export async function verifyVercelSignature(
   return timingSafeEqual(expected, signature);
 }
 
-/** Default webhook timestamp replay tolerance (5 minutes). */
+/** Replay tolerance when nothing remembers which deliveries were processed. */
 export const WEBHOOK_TIMESTAMP_TOLERANCE_MS = 5 * 60_000;
+/**
+ * Tolerance with a delivery ledger, which stops replays by itself. `createdAt`
+ * is the time of the event, so a delivery Vercel retries later looks old.
+ */
+export const WEBHOOK_RETRY_WINDOW_MS = 24 * 60 * 60_000;
 
 /**
  * Checks whether a webhook timestamp (`payload.createdAt` or header value) is
@@ -121,6 +129,7 @@ export function isFreshWebhookTimestamp(
   const tsMs = num < 1e12 ? num * 1000 : num;
   return Math.abs(nowMs - tsMs) <= toleranceMs;
 }
+
 /** Constant-time string comparison to avoid timing attacks. */
 export function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -193,7 +202,7 @@ export function isAllowedPreviewUrl(
  *
  * Rules:
  * - Only `deployment.succeeded` (or `deployment.ready`) events trigger.
- * - Only *preview* deployments (target is null/undefined) — never production.
+ * - Only *preview* deployments (target is null/undefined) — never production or staging.
  * - The deployment must expose a URL.
  */
 export function decideFromWebhook(payload: VercelWebhookPayload): WebhookDecision {
@@ -205,8 +214,9 @@ export function decideFromWebhook(payload: VercelWebhookPayload): WebhookDecisio
   if (!dep) {
     return { trigger: false, reason: 'No deployment in payload' };
   }
-  if (dep.target === 'production') {
-    return { trigger: false, reason: 'Skipping production deployment' };
+  const target = payload.payload.target ?? dep.target;
+  if (target != null) {
+    return { trigger: false, reason: `Skipping ${target} deployment` };
   }
   if (!dep.url) {
     return { trigger: false, reason: 'Deployment has no URL' };
@@ -258,6 +268,8 @@ export interface GitHubRunLinkage {
 export interface TriggerRunOptions {
   apiBaseUrl: string;
   apiKey: string;
+  /** Frontguard team the run is billed to. Needed only with several paid teams. */
+  frontguardTeamId?: string;
   previewUrl: string;
   /** Optional routes; defaults to ['/'] on the API side. */
   routes?: string[];
@@ -291,6 +303,9 @@ export function buildGitHubLinkage(git?: WebhookDecision['git']): GitHubRunLinka
   };
 }
 
+/** The Cloud API refused the run, and would refuse it again. */
+export class RunRefusedError extends Error {}
+
 /**
  * Triggers a Frontguard run via the Cloud API. Returns the created run id.
  *
@@ -302,7 +317,8 @@ export async function triggerRun(
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ id: string; statusUrl: string }> {
   const github = buildGitHubLinkage(opts.git);
-  const res = await fetchImpl(`${opts.apiBaseUrl.replace(/\/+$/, '')}/v1/run`, {
+  const team = opts.frontguardTeamId ? `?teamId=${encodeURIComponent(opts.frontguardTeamId)}` : '';
+  const res = await fetchImpl(`${opts.apiBaseUrl.replace(/\/+$/, '')}/v1/run${team}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -316,7 +332,10 @@ export async function triggerRun(
     signal: AbortSignal.timeout(CLOUD_API_TIMEOUT_MS),
   });
   if (!res.ok) {
-    throw new Error(`Cloud API run request failed: ${res.status}`);
+    const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+    const message = `Cloud API run request failed: ${res.status}${error ? ` ${error}` : ''}`;
+    const permanent = res.status < 500 && res.status !== 408 && res.status !== 429;
+    throw permanent ? new RunRefusedError(message) : new Error(message);
   }
   const data = (await res.json()) as { id: string; statusUrl: string };
   return { id: data.id, statusUrl: data.statusUrl };

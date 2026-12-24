@@ -39,8 +39,10 @@ import {
   deliverRunResult,
   assertSafeRunUrl,
   buildFollowUpResponse,
-  postSlackResponse,
+  reply,
+  runPageUrl,
   DEFAULT_DNS_TIMEOUT_MS,
+  DEFAULT_POLL_MAX_WAIT_MS,
   DEFAULT_SUBMIT_TIMEOUT_MS,
   type CloudRunStatus,
 } from './runs.js';
@@ -49,6 +51,7 @@ import {
   escapeSlackMrkdwn,
   escapeSlackCodeSpan,
 } from './slack-api.js';
+import { resolveCredential } from './credentials.js';
 import { SafeRenderTargetError } from '@frontguard/cloud-api/render-target';
 
 export type { KVNamespace } from './storage.js';
@@ -75,14 +78,19 @@ export interface SlackAppEnv {
   SLACK_CLIENT_SECRET?: string;
   /** Public OAuth redirect URL — must exactly match the manifest. */
   SLACK_REDIRECT_URI?: string;
-  /** Bot scopes (comma-separated). Defaults to `chat:write,commands`. */
+  /** Bot scopes (comma-separated). Defaults to {@link DEFAULT_SCOPES}. */
   SLACK_SCOPES?: string;
   /** Optional static bot token fallback for single-workspace deployments. */
   SLACK_BOT_TOKEN?: string;
   /** Frontguard Cloud API base URL (your self-hosted deployment). */
   FRONTGUARD_API_URL?: string;
-  /** Frontguard API key used to submit runs on behalf of the workspace. */
+  /** API key of a deployment for one workspace, `FRONTGUARD_SINGLE_TENANT_SLACK_TEAM_ID`. */
   FRONTGUARD_API_KEY?: string;
+  FRONTGUARD_SINGLE_TENANT_SLACK_TEAM_ID?: string;
+  /** Optional Frontguard team that runs with `FRONTGUARD_API_KEY` are billed to. */
+  FRONTGUARD_TEAM_ID?: string;
+  /** JSON: `{ "<Slack team id>": "<apiKey>" }` or `{ "...": { "apiKey": "...", "teamId": "..." } }`. */
+  FRONTGUARD_WORKSPACE_KEYS?: string;
   /** Optional shared bearer secret for event-driven `/slack/runs/:runId/complete` callbacks. */
   FRONTGUARD_CALLBACK_SECRET?: string;
   /** KV namespace holding one record per installed Slack team. */
@@ -90,6 +98,9 @@ export interface SlackAppEnv {
   /** Optional Cloudflare Queue binding for asynchronous run follow-up. */
   RUN_POLL_QUEUE?: QueueLike;
 }
+
+/** The same scopes as in manifest.yml. Slack sends `app_mention` only with `app_mentions:read`. */
+const DEFAULT_SCOPES = 'app_mentions:read,chat:write,commands';
 
 const TS_HEADER = 'x-slack-request-timestamp';
 const SIG_HEADER = 'x-slack-signature';
@@ -331,11 +342,12 @@ export function createSlackApp() {
 
     if (decision.kind === 'status') {
       const apiUrl = env.FRONTGUARD_API_URL;
-      const apiKey = env.FRONTGUARD_API_KEY;
-      if (!apiUrl || !apiKey) {
+      const credential = await resolveCredential(env, cmd.teamId);
+      if (!apiUrl || !credential) {
+        const missing = apiUrl ? 'a Frontguard API key for this workspace' : 'FRONTGUARD_API_URL';
         return c.json({
           response_type: 'ephemeral',
-          text: ':warning: Slack app is missing FRONTGUARD_API_URL / FRONTGUARD_API_KEY — ask an admin to finish setup.',
+          text: `:warning: Slack app is missing ${missing} — ask an admin to finish setup.`,
         });
       }
 
@@ -348,7 +360,8 @@ export function createSlackApp() {
         const submitBudget = Math.max(300, Math.min(DEFAULT_SUBMIT_TIMEOUT_MS, 1_800 - elapsed));
         const run = await submitCloudRun({
           apiBaseUrl: apiUrl,
-          apiKey,
+          apiKey: credential.apiKey,
+          frontguardTeamId: credential.teamId,
           url: decision.url,
           timeoutMs: submitBudget,
         });
@@ -382,13 +395,14 @@ export function createSlackApp() {
             responseUrl: cmd.responseUrl,
             channelId: cmd.channelId,
             teamId: cmd.teamId,
+            since: Date.now(),
           });
           if (ctx?.waitUntil) ctx.waitUntil(enqueue);
           else void enqueue.catch(() => undefined);
         } else {
           const work = deliverRunResult({
             apiBaseUrl: apiUrl,
-            apiKey,
+            apiKey: credential.apiKey,
             runId: run.id,
             url: decision.url,
             responseUrl: cmd.responseUrl,
@@ -399,9 +413,13 @@ export function createSlackApp() {
           else void work.catch(() => undefined);
         }
 
+        const page = escapeSlackMrkdwn(runPageUrl(apiUrl, run.id));
+        const promise = env.RUN_POLL_QUEUE
+          ? `I'll post the result here when it's done. You can also follow it at ${page}`
+          : `If it finishes within ${DEFAULT_POLL_MAX_WAIT_MS / 1000} seconds, I'll post the result here. Otherwise see ${page}`;
         return c.json({
           response_type: 'ephemeral',
-          text: `🔍 Queued visual check \`${escapeSlackCodeSpan(run.id)}\` for \`${escapeSlackMrkdwn(decision.url)}\`. I'll post the result here when it's done.`,
+          text: `🔍 Queued visual check \`${escapeSlackCodeSpan(run.id)}\` for \`${escapeSlackCodeSpan(decision.url)}\`. ${promise}`,
         });
       } catch (err) {
         const message =
@@ -452,16 +470,8 @@ export function createSlackApp() {
       return c.json({ error: 'Invalid JSON' }, 400);
     }
 
-    const followUp = buildFollowUpResponse({ ...runBody, id: runId }, stored.url);
-    const posted = stored.responseUrl
-      ? await postSlackResponse(stored.responseUrl, followUp)
-      : { ok: false };
-    if (!posted.ok && stored.channelId) {
-      const botToken = await resolveBotToken(env, stored.teamId);
-      if (botToken) {
-        await postSlackMessage(botToken, stored.channelId, followUp.blocks, followUp.text);
-      }
-    }
+    const followUp = buildFollowUpResponse({ ...runBody, id: runId }, stored.url, env.FRONTGUARD_API_URL);
+    await reply({ ...stored, botToken: await resolveBotToken(env, stored.teamId) }, followUp);
     if (typeof env.SLACK_TEAMS.delete === 'function') {
       await env.SLACK_TEAMS.delete(`run:${runId}`);
     }
@@ -493,7 +503,7 @@ export function createSlackApp() {
       clientId: env.SLACK_CLIENT_ID,
       clientSecret: env.SLACK_CLIENT_SECRET,
       redirectUri: env.SLACK_REDIRECT_URI,
-      scopes: (env.SLACK_SCOPES ?? 'chat:write,commands').split(','),
+      scopes: (env.SLACK_SCOPES ?? DEFAULT_SCOPES).split(','),
     };
 
     const code = c.req.query('code');

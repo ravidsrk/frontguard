@@ -4,26 +4,48 @@ The Frontguard GitHub App is a pre-release worker intended to turn pull
 requests into visual-regression Check Runs. It is not currently an end-to-end
 alternative to the CLI or composite Action.
 
-> **Current limitation:** a pull request received before its deployment URL
-> remains pending; later deployment events are cached but do not resume that
-> Check Run. Repository config and project baseline scope are not forwarded to
-> Cloud runs, and the bootstrap workflow does not start the target application.
+> **Current limitation:** cloud runs do not use project baselines of the
+> repository, and the bootstrap workflow does not start the target application.
 
-When a PR opens or its head commit changes the app:
+When a PR opens or its head commit changes, the app:
 
-1. Creates an **in-progress** Check Run on the commit.
-2. Reads the repo's optional `frontguard.config.ts` / `.github/frontguard.yml`.
-3. Resolves the **preview URL** the PR deployed to (Vercel, Netlify or
+1. Resolves the **preview URL** the PR deployed to (Vercel, Netlify or
    Cloudflare Pages — or a configurable template).
+2. Creates a Check Run on the commit: **in progress** when the preview is known,
+   otherwise **queued** until a deployment event reports one.
+3. Reads the repo's configuration from the base branch (see below).
 4. Calls the Frontguard Cloud API to run visual-regression checks against
    that URL.
-5. Updates the Check Run when the run finishes — `success`, `failure`, or
-   `neutral` with a summary of pages tested, regressions, and warnings.
+5. Completes the Check Run when the run finishes — `success`, `failure`, or
+   `neutral` with a summary of pages tested, regressions, warnings and pages
+   that could not be compared.
 
-On install the app can open a **bootstrap PR** in a repo that has no config. Its
-generated workflow is pinned to `ravidsrk/frontguard@v0`, but it is only a
-scaffold: it must be adapted to start the app or provide a reachable preview URL
-before Frontguard can capture screenshots.
+A check never stays open without a run. When the preview is not reported within
+30 minutes, the cloud refuses the run, no API key is configured, or the
+configuration cannot be parsed, the check ends as `neutral` with the reason.
+GitHub lets a required check pass when it is `neutral`.
+
+**Re-run** on the check, and **Re-run all checks**, test the same commit again.
+GitHub does not name the pull request for checks on forks, so those are ignored.
+
+### Configuration
+
+The app reads the first of these files from the base branch:
+
+1. `.github/frontguard.yml` or `.github/frontguard.yaml`
+2. `frontguard.config.json`
+
+and passes on `routes`, `viewports`, `browsers` and `threshold`. The check names
+other settings in the file, because cloud runs do not use them.
+
+`frontguard.config.ts`, `.js` and `.mjs` are code. The app does not execute code
+from a repository, so the check then says that the file was not read and that the
+defaults were used. Add one of the files above to change the settings of cloud runs.
+
+On install the app can open a **bootstrap PR** with a `frontguard.config.json` in a
+repo that has no config. Its generated workflow is pinned to `ravidsrk/frontguard@v0`,
+but it is only a scaffold: it must be adapted to start the app or provide a reachable
+preview URL before Frontguard can capture screenshots.
 
 ## Install
 
@@ -71,11 +93,15 @@ you pick must match the webhook URL configured on the GitHub App.
 | `FRONTGUARD_API_URL`           | yes      | Base URL of the Cloud API the app forwards runs to.                       |
 | `FRONTGUARD_API_KEY`           | single-tenant | Bearer token used only when `FRONTGUARD_SINGLE_TENANT_INSTALLATION_ID` matches the installation. |
 | `FRONTGUARD_SINGLE_TENANT_INSTALLATION_ID` | single-tenant | Explicit GitHub installation ID bound to `FRONTGUARD_API_KEY`. |
-| `FRONTGUARD_INSTALLATION_KEYS` | multi-tenant | Optional JSON map `{ "<installationId>": "<apiKey>" }` (or store `installation:<id>:credentials` in KV). |
+| `FRONTGUARD_TEAM_ID`           | no       | Team that runs with `FRONTGUARD_API_KEY` are billed to. Needed only when the key's owner belongs to several paid teams. |
+| `FRONTGUARD_INSTALLATION_KEYS` | multi-tenant | JSON map `{ "<installationId>": "<apiKey>" }`, or `{ "<installationId>": { "apiKey": "…", "teamId": "…" } }`. In KV, store `{ "apiKey": "…", "teamId": "…" }` under `installation:<id>:credentials`. |
 | `FRONTGUARD_CALLBACK_SECRET`   | yes      | Shared secret sent on `POST /v1/run` (`X-Frontguard-Callback-Secret`) and required on `/runs/:id/complete` callbacks. Fail-closed. |
 | `FRONTGUARD_PREVIEW_URL_TEMPLATE` | no    | Fallback `https:` URL template (e.g. `https://pr-{prNumber}.preview.example.com`) used when no Vercel/Netlify/Cloudflare deployment event has been observed for the PR's head commit. `{branch}` is slugified to a safe DNS label. |
 | `FRONTGUARD_ALLOW_FORK_PRS`    | no       | Set to `"true"` to opt in to running checks on fork PRs (disabled by default). |
-| `KV`                           | recommended | Cloudflare Workers KV namespace for durable preview caches, pending PRs, Check Run bindings, and per-installation credentials. |
+| `KV`                           | recommended | Cloudflare Workers KV namespace for durable preview caches, pending PRs, Check Run bindings, and per-installation credentials. Without it a pull request that waits for its preview is only known to one isolate, and its check can stay queued. |
+
+The cron trigger in `wrangler.toml` ends the checks of pull requests whose preview
+never came.
 
 Set secrets with `wrangler secret put <NAME>`. Non-secret vars (the template)
 can live in `[vars]` in `wrangler.toml`.
@@ -99,6 +125,7 @@ Configured in [`manifest.yml`](./manifest.yml):
 The app subscribes to:
 
 - `pull_request` (opened / synchronize / reopened / ready_for_review) — main trigger.
+- `check_run`, `check_suite` (rerequested) — test the commit again.
 - `installation`, `installation_repositories` — for the bootstrap PR flow.
 - `status` — Vercel posts a `success` commit status with `context: "Vercel"` and the preview URL in `target_url`.
 - `deployment_status` — Netlify and Cloudflare Pages publish here; we cache the URL keyed by head commit SHA.
@@ -108,14 +135,13 @@ The app subscribes to:
 The app looks for the address of the preview deployment in this order:
 
 1. **Provider-observed URL** — a `commit_status` (Vercel) or `deployment_status`
-   (Netlify / Cloudflare Pages) seen earlier on the same commit SHA. Cached
-   in-memory per worker instance.
+   (Netlify / Cloudflare Pages) seen earlier on the same commit SHA. Kept
+   for seven days in KV, or in the memory of the worker instance without KV.
 2. **`FRONTGUARD_PREVIEW_URL_TEMPLATE`** — rendered with the PR's
    `{owner}`, `{repo}`, `{prNumber}`, `{commitSha}`, `{commitShortSha}`, and
    `{branch}`.
-3. **Nothing** — the run is skipped with a `triggered: false` response and
-   a `"waiting for a deployment_status…"` reason. We deliberately never fall
-   back to the github.com URL.
+3. **Nothing** — the check stays queued until a deployment event arrives, for at
+   most 30 minutes. We deliberately never fall back to the github.com URL.
 
 ## Development
 

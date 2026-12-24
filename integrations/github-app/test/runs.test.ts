@@ -1,0 +1,340 @@
+/**
+ * What happens to a Check Run in every case, with GitHub and the Cloud API
+ * replaced by a small fake (C-04, C-06, C-07, C-08, C-43, C-44, C-45).
+ */
+import { createHmac, generateKeyPairSync } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import worker, { clearPreviewUrlCache, createGitHubApp, type KVNamespace } from '../src/handler.js';
+import { readRepoConfig } from '../src/repo-config.js';
+import { sweepPending } from '../src/run.js';
+import { buildCheckRunPayload } from '../src/webhook.js';
+
+const SHA = 'deadbeef0123456789abcdef0123456789abcdef';
+const PREVIEW = 'https://deploy-preview-7--app.netlify.app';
+const PEM = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+
+const env = {
+  GITHUB_WEBHOOK_SECRET: 's',
+  GITHUB_APP_ID: '1',
+  GITHUB_APP_PRIVATE_KEY: PEM,
+  FRONTGUARD_API_URL: 'https://api.frontguard.dev',
+  FRONTGUARD_CALLBACK_SECRET: 'cb',
+  FRONTGUARD_INSTALLATION_KEYS: JSON.stringify({ 123: 'fg_key' }),
+};
+const withTemplate = { ...env, FRONTGUARD_PREVIEW_URL_TEMPLATE: 'https://pr-{prNumber}.preview.example.com' };
+
+interface Check {
+  status: string;
+  conclusion?: string;
+  output?: { title: string; summary: string };
+}
+let checks: Check[];
+let runs: Array<{ url: string; body: Record<string, unknown> }>;
+let files: Record<string, string>;
+let repos: string[];
+let bootstrapped: string[];
+let answerRun: () => Response;
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+beforeEach(() => {
+  clearPreviewUrlCache();
+  [checks, runs, files, repos, bootstrapped] = [[], [], {}, [], []];
+  answerRun = () => json({ id: `run_${runs.length}` }, 202);
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? 'GET';
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    if (url.hostname === 'cloudflare-dns.com') {
+      return json(url.searchParams.get('type') === 'AAAA' ? { Answer: [] } : { Answer: [{ type: 1, data: '93.184.216.34' }] });
+    }
+    if (url.pathname === '/v1/run') {
+      runs.push({ url: String(input), body });
+      return answerRun();
+    }
+    if (url.pathname.endsWith('/access_tokens')) return json({ token: 't' }, 201);
+    if (url.pathname.endsWith('/check-runs')) return json({ id: checks.push(body) }, 201);
+    const check = /\/check-runs\/(\d+)$/.exec(url.pathname);
+    if (check) {
+      Object.assign(checks[Number(check[1]) - 1]!, body);
+      return json({ id: Number(check[1]) });
+    }
+    if (url.pathname === '/installation/repositories') {
+      const page = Number(url.searchParams.get('page') ?? 1);
+      return json({
+        repositories: repos.slice((page - 1) * 100, page * 100).map((name) => ({
+          name, owner: { login: 'acme' }, full_name: `acme/${name}`, default_branch: 'main',
+        })),
+      });
+    }
+    const contents = /\/contents\/(.+)$/.exec(url.pathname);
+    if (contents && method === 'GET') {
+      const file = files[contents[1]!];
+      return file === undefined ? json({}, 404) : json({ sha: 'x', encoding: 'base64', content: Buffer.from(file).toString('base64') });
+    }
+    if (url.pathname.endsWith('/pulls')) {
+      bootstrapped.push(url.pathname.split('/')[3]!);
+      return json({ number: 1, html_url: 'x' }, 201);
+    }
+    if (url.pathname.includes('/git/ref/')) return json({ object: { sha: 'base' } });
+    if (method === 'PUT' || url.pathname.endsWith('/git/refs')) return json({}, 201);
+    const name = url.pathname.split('/')[3]!;
+    return json({ name, owner: { login: 'acme' }, full_name: `acme/${name}`, default_branch: 'main' });
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const repository = { name: 'web', owner: { login: 'acme' }, full_name: 'acme/web' };
+const pullRequest = {
+  action: 'opened',
+  number: 7,
+  pull_request: {
+    head: { sha: SHA, ref: 'feature', repo: { full_name: 'acme/web', fork: false } },
+    base: { ref: 'main', repo: { full_name: 'acme/web' } },
+    html_url: 'https://github.com/acme/web/pull/7',
+  },
+  repository,
+  installation: { id: 123 },
+};
+const deployed = {
+  deployment: { sha: SHA, environment: 'Deploy Preview' },
+  deployment_status: { state: 'success', environment_url: PREVIEW },
+  repository,
+};
+const vercelStatus = {
+  context: 'Vercel', state: 'success', target_url: 'https://app-1.vercel.app', sha: SHA, repository,
+};
+
+async function send(event: string, payload: unknown, bindings: object = env, ctx?: object) {
+  const body = JSON.stringify(payload);
+  const res = await createGitHubApp().request(
+    '/webhook',
+    {
+      method: 'POST',
+      body,
+      headers: {
+        'x-github-event': event,
+        'x-hub-signature-256': 'sha256=' + createHmac('sha256', 's').update(body).digest('hex'),
+      },
+    },
+    bindings,
+    ctx as never,
+  );
+  return { status: res.status, body: await res.json() };
+}
+
+function memoryKv(): KVNamespace {
+  const store = new Map<string, string>();
+  return {
+    get: async (key) => store.get(key) ?? null,
+    put: async (key, value) => void store.set(key, value),
+    delete: async (key) => void store.delete(key),
+    list: async ({ prefix, cursor }) => {
+      // One key per page, to exercise the paging.
+      const keys = [...store.keys()].filter((key) => key.startsWith(prefix));
+      const at = Number(cursor ?? 0);
+      return { keys: keys.slice(at, at + 1).map((name) => ({ name })), list_complete: at + 1 >= keys.length, cursor: String(at + 1) };
+    },
+  };
+}
+
+describe('a check always ends', () => {
+  it.each([
+    ['no API key for the installation', { FRONTGUARD_INSTALLATION_KEYS: undefined }, /credential/],
+    ['no API configured', { FRONTGUARD_API_URL: undefined }, /not configured/],
+  ])('neutral with the reason: %s', async (_name, change, reason) => {
+    const { body } = await send('pull_request', pullRequest, { ...withTemplate, ...change });
+    expect(body.triggered).toBe(false);
+    expect(checks).toMatchObject([{ status: 'completed', conclusion: 'neutral', output: { title: 'Visual check did not run' } }]);
+    expect(checks[0]!.output!.summary).toMatch(reason);
+  });
+
+  it('neutral when the cloud refuses the run, or cannot be reached', async () => {
+    answerRun = () => json({ error: 'Monthly run limit reached' }, 402);
+    expect((await send('pull_request', pullRequest, withTemplate)).status).toBe(502);
+    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'neutral', output: { summary: 'Monthly run limit reached' } });
+    answerRun = () => {
+      throw new Error('timed out');
+    };
+    await send('pull_request', pullRequest, withTemplate);
+    expect(checks[1]).toMatchObject({ status: 'completed', conclusion: 'neutral', output: { summary: 'timed out' } });
+  });
+
+  it('is queued while the preview is awaited, and in progress once the run starts', async () => {
+    await send('pull_request', pullRequest);
+    expect(checks).toMatchObject([{ status: 'queued', output: { title: 'Waiting for the preview deployment' } }]);
+    await send('deployment_status', deployed);
+    expect(checks).toMatchObject([{ status: 'in_progress' }]);
+    expect(runs).toHaveLength(1);
+  });
+
+  it.each([['KV', memoryKv()], ['memory', undefined]])('ends after 30 minutes without a preview (%s)', async (_name, KV) => {
+    const bindings = { ...env, KV };
+    await send('pull_request', pullRequest, bindings);
+    await sweepPending(bindings, Date.now() + 29 * 60_000);
+    expect(checks[0]!.status).toBe('queued');
+    if (KV) clearPreviewUrlCache(); // the schedule runs in another isolate
+    await sweepPending(bindings, Date.now() + 31 * 60_000);
+    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'neutral' });
+    expect(checks[0]!.output!.summary).toMatch(/30 minutes.*Re-run/s);
+    // It is over: a late deployment is kept for a re-run, and starts nothing by itself.
+    await send('deployment_status', deployed, bindings);
+    expect(runs).toHaveLength(0);
+  });
+
+  it('the schedule starts a run whose two webhooks missed each other', async () => {
+    const bindings = { ...env, KV: memoryKv() };
+    await send('pull_request', pullRequest, bindings);
+    await bindings.KV.put(`preview:acme/web@${SHA}`, JSON.stringify({ url: PREVIEW, source: 'netlify-deployment' }));
+    await worker.scheduled(undefined, bindings);
+    expect(runs).toHaveLength(1);
+  });
+});
+
+it('starts one run when status and deployment_status arrive together', async () => {
+  for (const KV of [undefined, memoryKv()]) {
+    clearPreviewUrlCache();
+    runs = [];
+    const bindings = { ...env, KV };
+    await send('pull_request', pullRequest, bindings);
+    await Promise.all([send('status', vercelStatus, bindings), send('deployment_status', deployed, bindings)]);
+    expect(runs).toHaveLength(1);
+  }
+});
+
+describe('repo configuration', () => {
+  it('sends the settings of a YAML file to the cloud', async () => {
+    files['.github/frontguard.yml'] = [
+      'baseUrl: http://localhost:3000',
+      'routes: # all of them',
+      '  - /',
+      '  - { path: /pricing, label: Pricing }',
+      'viewports: [375]',
+      'browsers: [chromium, webkit]',
+      'threshold: 0.05',
+      'ignore: [{ selector: .ad }]',
+    ].join('\n');
+    await send('pull_request', pullRequest, withTemplate);
+    expect(runs[0]!.body).toMatchObject({
+      url: 'https://pr-7.preview.example.com',
+      routes: [{ path: '/' }, { path: '/pricing', name: 'Pricing' }],
+      viewports: [375],
+      browsers: ['chromium', 'webkit'],
+      threshold: 0.05,
+    });
+    expect(await complete()).toContain('do not use these settings from `.github/frontguard.yml`: `ignore`');
+  });
+
+  it('says in the check that a TypeScript file was not read', async () => {
+    files['frontguard.config.ts'] = "export default { routes: ['/pricing'] }";
+    const { body } = await send('pull_request', pullRequest, withTemplate);
+    expect(body.triggered).toBe(true);
+    expect(runs[0]!.body).not.toHaveProperty('routes');
+    expect(await complete()).toMatch(/^All good\n\n`frontguard.config.ts` was not read/);
+  });
+
+  it('does not run with the wrong settings when the file is broken', async () => {
+    for (const text of ['routes: [', '- /']) {
+      files['.github/frontguard.yml'] = text;
+      const { body } = await send('pull_request', pullRequest, withTemplate);
+      expect(body.triggered).toBe(false);
+      expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion: 'neutral' });
+      expect(checks.at(-1)!.output!.summary).toContain('.github/frontguard.yml');
+    }
+    expect(runs).toHaveLength(0);
+  });
+
+  it('does not expand YAML aliases without a limit', () => {
+    const lines = ['a0: &a0 [x, x, x, x, x, x, x, x, x, x]'];
+    for (let i = 1; i < 10; i++) lines.push(`a${i}: &a${i} [${Array(10).fill(`*a${i - 1}`).join(', ')}]`);
+    expect(() => readRepoConfig({ path: 'f.yml', format: 'data', content: lines.join('\n') })).toThrow(/alias/i);
+  });
+
+  /** The cloud reports the first run as finished. Returns the text of the check. */
+  async function complete(): Promise<string> {
+    const res = await createGitHubApp().request(
+      '/runs/1/complete',
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer cb' },
+        body: JSON.stringify({ owner: 'acme', repo: 'web', commitSha: SHA, installationId: 123, conclusion: 'success', summary: 'All good' }),
+      },
+      env,
+    );
+    expect(res.status).toBe(200);
+    return checks[0]!.output!.summary;
+  }
+});
+
+it('bills the team that belongs to the credential', async () => {
+  await send('pull_request', pullRequest, withTemplate);
+  expect(runs[0]!.url).toBe('https://api.frontguard.dev/v1/run');
+  const team = { ...withTemplate, FRONTGUARD_INSTALLATION_KEYS: JSON.stringify({ 123: { apiKey: 'fg_key', teamId: 'team 1' } }) };
+  await send('pull_request', pullRequest, team);
+  expect(runs[1]!.url).toBe('https://api.frontguard.dev/v1/run?teamId=team%201');
+  const KV = memoryKv();
+  await KV.put('installation:123:credentials', JSON.stringify({ apiKey: 'fg_kv', teamId: 'team_kv' }));
+  await send('pull_request', pullRequest, { ...withTemplate, KV });
+  expect(runs[2]!.url).toMatch(/\?teamId=team_kv$/);
+});
+
+it('never reports a run that compared nothing as clean', () => {
+  const input = { commitSha: SHA, status: 'completed' as const, total: 10, errors: 9 };
+  expect(buildCheckRunPayload(input)).toMatchObject({ conclusion: 'failure', output: { title: '9 snapshot(s) could not be compared' } });
+  expect(buildCheckRunPayload({ ...input, errors: 0, conclusion: 'neutral' })).toMatchObject({ output: { title: 'Visual check did not complete' } });
+});
+
+describe('re-running a check', () => {
+  const check = { head_sha: SHA, pull_requests: [{ number: 7, head: { ref: 'feature' }, base: { ref: 'main' } }] };
+  const rerun = { action: 'rerequested', check_run: check, repository, installation: { id: 123 } };
+
+  it('tests the same commit again, also from "Re-run all checks"', async () => {
+    await send('deployment_status', deployed);
+    await send('check_run', rerun);
+    const { check_run, ...rest } = rerun;
+    await send('check_suite', { ...rest, check_suite: check_run });
+    expect(runs.map((run) => run.body)).toMatchObject([
+      { url: PREVIEW, checkRunId: 1, github: { commitSha: SHA, prNumber: 7 } },
+      { url: PREVIEW, checkRunId: 2, github: { commitSha: SHA, prNumber: 7 } },
+    ]);
+  });
+
+  it('ignores other actions, and commits without a pull request here (forks)', async () => {
+    await send('check_run', { ...rerun, action: 'completed' }, withTemplate);
+    await send('check_run', { ...rerun, check_run: { ...check, pull_requests: [] } }, withTemplate);
+    expect(checks).toHaveLength(0);
+    expect(runs).toHaveLength(0);
+  });
+});
+
+describe('bootstrap', () => {
+  const account = { id: 123, account: { login: 'acme' } };
+
+  it('looks only at the added repositories', async () => {
+    repos = ['old', 'new'];
+    await send('installation_repositories', {
+      action: 'added', installation: account, repositories_added: [{ name: 'new', full_name: 'acme/new' }],
+    });
+    expect(bootstrapped).toEqual(['new']);
+  });
+
+  it('reads every page of a large installation, and answers GitHub before the work is done', async () => {
+    repos = Array.from({ length: 130 }, (_, i) => `r${i}`);
+    const work: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => work.push(p), passThroughOnException() {} };
+    const { body } = await send('installation', { action: 'created', installation: account }, env, ctx);
+    expect(body).toMatchObject({ bootstrapped: true, background: true });
+    await Promise.all(work);
+    expect(bootstrapped).toHaveLength(130);
+  });
+
+  it.each(['.github/frontguard.yaml', 'frontguard.config.json', 'frontguard.config.js', 'frontguard.config.mjs'])(
+    'leaves a repository with %s alone',
+    async (path) => {
+      files[path] = '{}';
+      repos = ['web'];
+      const { body } = await send('installation', { action: 'created', installation: account });
+      expect(body).toMatchObject({ opened: [], skipped: ['acme/web'] });
+    },
+  );
+});

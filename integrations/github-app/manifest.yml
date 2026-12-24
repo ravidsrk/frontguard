@@ -18,7 +18,9 @@ redirect_url: https://frontguard.dev/github/setup
 public: false
 default_events:
   - pull_request
+  # "Re-run" on a check, and "Re-run all checks".
   - check_run
+  - check_suite
   - installation
   - installation_repositories
   # Vercel posts a commit_status to GitHub when a preview deployment finishes;

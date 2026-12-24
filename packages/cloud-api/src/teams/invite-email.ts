@@ -24,7 +24,7 @@ function escapeHtml(s: string): string {
 /** Builds the dashboard accept link for an invitation token. */
 export function buildAcceptUrl(env: AlertEnv, token: string): string {
   const base = (env.PUBLIC_BASE_URL ?? 'https://frontguard.dev').replace(/\/$/, '');
-  return `${base}/dashboard?invite=${encodeURIComponent(token)}`;
+  return `${base}/dashboard/invite/${encodeURIComponent(token)}`;
 }
 
 /** Builds the HTML body for an invitation email. Exposed for testing. */

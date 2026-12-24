@@ -19,7 +19,7 @@ import {
   SafeRenderTargetError,
 } from '../src/security/render-target.js';
 import { completeCheckRun } from '../src/github-callback.js';
-import { FRONTGUARD_CLI_VERSION } from '../src/daytona-runner.js';
+import { FRONTGUARD_CLI_VERSION, INSTALL_CLI_COMMAND, SANDBOX_IMAGE } from '../src/daytona-runner.js';
 import type { Run } from '../src/types.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -303,11 +303,14 @@ describe('#401 — checkRunId / installationId service-to-service authorization 
 });
 
 describe('#406 / #413 — self-host Dockerfile, docker-compose, entrypoint, and snapshot pinning', () => {
-  it('uses Node 22 and non-root USER node in packages/cloud-api/Dockerfile', () => {
+  it('uses Node 26 and non-root USER node in packages/cloud-api/Dockerfile', () => {
     const dockerfile = readFileSync(join(pkgRoot, 'Dockerfile'), 'utf-8');
-    expect(dockerfile).toContain('FROM node:22-bookworm-slim');
-    expect(dockerfile).not.toContain('FROM node:20');
+    expect(dockerfile).toContain('FROM node:26-bookworm-slim');
+    expect(dockerfile).not.toMatch(/FROM node:(?!26)/);
     expect(dockerfile).toContain('USER node');
+    // Without this, `wrangler dev` serves the whole database to whoever sends `Host: localhost`.
+    expect(dockerfile).toContain('X_LOCAL_EXPLORER=false');
+    expect(dockerfile).toMatch(/wrangler@\d+\.\d+\.\d+/);
     expect(dockerfile).not.toContain('--var');
   });
 
@@ -328,8 +331,9 @@ describe('#406 / #413 — self-host Dockerfile, docker-compose, entrypoint, and 
   it('pins @frontguard/cli version in snapshot.ts instead of @latest', () => {
     const snapshotSrc = readFileSync(join(pkgRoot, 'src/snapshot.ts'), 'utf-8');
     expect(snapshotSrc).not.toContain('@frontguard/cli@latest');
-    expect(snapshotSrc).toContain('FRONTGUARD_CLI_VERSION');
-    expect(snapshotSrc).toContain('node:22-bookworm');
+    expect(snapshotSrc).toContain('INSTALL_CLI_COMMAND');
+    expect(INSTALL_CLI_COMMAND).toContain(`@frontguard/cli@${FRONTGUARD_CLI_VERSION}`);
+    expect(SANDBOX_IMAGE).toBe('node:26-bookworm');
     expect(FRONTGUARD_CLI_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
   });
 });

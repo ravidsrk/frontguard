@@ -7,8 +7,12 @@ asked.
 ## What it does
 
 - `/frontguard status <url>` — submits a visual-regression run to the Frontguard
-  Cloud API against `<url>`, acks immediately, and posts the result back to the
-  same channel via the slash command's `response_url`.
+  Cloud API against `<url>` and acks immediately with a link to the run. With the
+  optional `RUN_POLL_QUEUE` queue the result is posted back to the same channel via
+  the slash command's `response_url`, for up to 24 minutes. Without the queue the
+  worker can only wait 20 seconds, which most runs exceed, so the reply is a link.
+- One Frontguard API key per workspace. The app never lends one workspace's key to
+  another, see [API keys](#api-keys).
 - **SSRF guard (defense-in-depth).** Before any Cloud API call, the worker
   validates `<url>` with the shared `@frontguard/cloud-api/render-target`
   helpers: private / loopback / link-local host literals (including cloud
@@ -34,7 +38,7 @@ Slack →  GET  /slack/oauth/callback
         Cloudflare Worker (this package)
                   ↓ submits run
         Frontguard Cloud API (your FRONTGUARD_API_URL)
-                  ↓ poll until terminal
+                  ↓ ask every 15 s (queue), or for 20 s (no queue)
         Slack response_url (delayed in-channel reply)
 ```
 
@@ -46,9 +50,13 @@ Slack →  GET  /slack/oauth/callback
 | `SLACK_CLIENT_ID` | `wrangler secret` | OAuth v2 client id. |
 | `SLACK_CLIENT_SECRET` | `wrangler secret` | OAuth v2 client secret. |
 | `SLACK_REDIRECT_URI` | `wrangler secret` | Exact OAuth redirect URL — must match the manifest. |
-| `SLACK_SCOPES` | `wrangler.toml` `vars` | Bot scopes (default `chat:write,commands`). |
+| `SLACK_SCOPES` | `wrangler.toml` `vars` | Bot scopes (default `app_mentions:read,chat:write,commands`). |
 | `FRONTGUARD_API_URL` | `wrangler secret` | **Required.** Cloud API base URL for your self-hosted deployment. |
-| `FRONTGUARD_API_KEY` | `wrangler secret` | Server-side API key the worker uses to submit runs on behalf of each Slack workspace. |
+| `FRONTGUARD_API_KEY` | `wrangler secret` | API key for a deployment that serves one workspace. |
+| `FRONTGUARD_SINGLE_TENANT_SLACK_TEAM_ID` | `wrangler secret` | The Slack team id (`T…`) that may use `FRONTGUARD_API_KEY`. |
+| `FRONTGUARD_TEAM_ID` | `wrangler secret` | Optional. Frontguard team those runs are billed to. |
+| `FRONTGUARD_WORKSPACE_KEYS` | `wrangler secret` | Keys for several workspaces, as JSON. |
+| `RUN_POLL_QUEUE` | `wrangler.toml` queue | Optional. Posts results whenever they are ready. |
 | `SLACK_TEAMS` | `wrangler.toml` `kv_namespaces` binding | KV namespace storing per-team installs. |
 
 `SLACK_TEAMS` keys are `team:<team_id>`; values are JSON of the form:
@@ -59,10 +67,21 @@ Slack →  GET  /slack/oauth/callback
   "teamName": "Acme Corp",
   "accessToken": "xoxb-…",
   "botUserId": "U09876543",
-  "scope": "chat:write,commands",
+  "scope": "app_mentions:read,chat:write,commands",
   "installedAt": "2026-06-15T12:00:00.000Z"
 }
 ```
+
+### API keys
+
+A command runs only when its workspace has an API key. The worker looks for it in:
+
+1. KV: `team:<Slack team id>:credentials` with `{"apiKey": "…", "teamId": "…"}`
+2. `FRONTGUARD_WORKSPACE_KEYS`: `{"T0123": "fg_…", "T0456": {"apiKey": "fg_…", "teamId": "…"}}`
+3. `FRONTGUARD_API_KEY`, only for the workspace in `FRONTGUARD_SINGLE_TENANT_SLACK_TEAM_ID`
+
+`teamId` is the Frontguard team that is billed. It is needed only when the owner of
+the key belongs to several paid teams.
 
 ## Deploy (Cloudflare Workers)
 
@@ -77,7 +96,7 @@ Slack →  GET  /slack/oauth/callback
 2. **Create the KV namespace** that holds per-team installs:
 
    ```bash
-   wrangler kv:namespace create SLACK_TEAMS
+   wrangler kv namespace create SLACK_TEAMS
    ```
 
    Paste the returned `id` into `wrangler.toml` (replace
@@ -92,7 +111,12 @@ Slack →  GET  /slack/oauth/callback
    wrangler secret put SLACK_REDIRECT_URI
    wrangler secret put FRONTGUARD_API_URL
    wrangler secret put FRONTGUARD_API_KEY
+   wrangler secret put FRONTGUARD_SINGLE_TENANT_SLACK_TEAM_ID
    ```
+
+   For results that take longer than 20 seconds, also create the queue
+   (`wrangler queues create frontguard-slack-runs`) and uncomment its blocks in
+   `wrangler.toml`.
 
 4. **Pick a host**. Either:
    - Use the default `*.workers.dev` subdomain (good for dev), or
@@ -124,7 +148,8 @@ Slack →  GET  /slack/oauth/callback
    - **Client Secret** → `wrangler secret put SLACK_CLIENT_SECRET`
 4. On the **OAuth & Permissions** page, confirm:
    - Redirect URL matches `SLACK_REDIRECT_URI` exactly.
-   - Bot scopes include `chat:write` and `commands`.
+   - Bot scopes include `app_mentions:read`, `chat:write` and `commands`.
+     Workspaces that installed the app before a scope was added have to reinstall it.
 5. On the **Event Subscriptions** page, confirm:
    - Request URL is `https://<your-host>/slack/events`.
    - Slack should auto-verify via the `url_verification` challenge.
@@ -167,8 +192,10 @@ src/
   oauth.ts      — `oauth.v2.access` exchange.
   storage.ts    — KV-backed `team_id → install` store.
   runs.ts       — Cloud-API run submission + delayed `response_url` delivery.
+  queue.ts      — Queue consumer that waits for runs.
+  credentials.ts — Which API key a workspace uses.
   slack-api.ts  — `chat.postMessage` + Block Kit result blocks.
-  index.ts      — Default export of the Hono app for `wrangler deploy`.
+  index.ts      — Worker entry point (`fetch` and `queue`).
 test/           — vitest unit tests for every module.
 manifest.yml    — Slack app manifest (paste into api.slack.com).
 wrangler.toml   — Cloudflare Workers deploy config.
@@ -184,10 +211,10 @@ wrangler.toml   — Cloudflare Workers deploy config.
 - **`persisted: false` in OAuth response** — `SLACK_TEAMS` KV binding is not
   set in `wrangler.toml`, so the install was not durably stored. Add the
   binding and re-deploy.
-- **Slash command returns "Slack app is missing FRONTGUARD\_API\_URL"** —
-  finish setup by adding the cloud-api URL + key (`wrangler secret put`).
-- **No follow-up message after a few minutes** — check the worker logs
-  (`wrangler tail`) for `Cloud API run submission failed` or
-  `pollRunUntilTerminal` errors. The `response_url` is valid for ~30
-  minutes after the slash command fires; a delivery older than that will
-  drop silently on Slack's side.
+- **Slash command returns "Slack app is missing …"** — finish setup by adding the
+  cloud API URL, or an API key for this workspace.
+- **Only a link instead of a result** — bind `RUN_POLL_QUEUE`. Without the queue the
+  worker stops waiting after 20 seconds.
+- **No follow-up message at all** — check the worker logs (`wrangler tail`) for
+  `result was not delivered`. The `response_url` is valid for ~30 minutes after the
+  slash command fires.

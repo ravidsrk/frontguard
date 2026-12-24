@@ -221,29 +221,45 @@ export interface InstallationRepo {
   default_branch: string;
 }
 
-/**
- * Lists the repositories accessible to the current installation token.
- * Follows GitHub's `GET /installation/repositories` (paginated; first page only
- * by default which is fine for the bootstrap flow on fresh installs).
- */
+type RepoPayload = { name: string; owner: { login: string }; full_name: string; default_branch: string };
+
+const toRepo = (r: RepoPayload): InstallationRepo => ({
+  name: r.name,
+  owner: r.owner.login,
+  full_name: r.full_name,
+  default_branch: r.default_branch,
+});
+
+/** Lists all repositories accessible to the current installation token. */
 export async function getInstallationRepos(
   token: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<InstallationRepo[]> {
-  const res = await fetchImpl('https://api.github.com/installation/repositories?per_page=100', {
+  const repos: InstallationRepo[] = [];
+  for (let page = 1; ; page++) {
+    const res = await fetchImpl(`https://api.github.com/installation/repositories?per_page=100&page=${page}`, {
+      headers: ghHeaders(token),
+      signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`Failed to list installation repos: ${res.status}`);
+    const { repositories } = (await res.json()) as { repositories: RepoPayload[] };
+    repos.push(...repositories.map(toRepo));
+    if (repositories.length < 100) return repos;
+  }
+}
+
+/** Looks one repository up by its `owner/name`. */
+export async function getRepo(
+  token: string,
+  fullName: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<InstallationRepo> {
+  const res = await fetchImpl(`https://api.github.com/repos/${encodeContentsPath(fullName)}`, {
     headers: ghHeaders(token),
     signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
   });
-  if (!res.ok) throw new Error(`Failed to list installation repos: ${res.status}`);
-  const data = (await res.json()) as {
-    repositories: Array<{ name: string; owner: { login: string }; full_name: string; default_branch: string }>;
-  };
-  return data.repositories.map((r) => ({
-    name: r.name,
-    owner: r.owner.login,
-    full_name: r.full_name,
-    default_branch: r.default_branch,
-  }));
+  if (!res.ok) throw new Error(`Failed to read repository ${fullName}: ${res.status}`);
+  return toRepo((await res.json()) as RepoPayload);
 }
 
 /** Contents of a file in a repo (decoded). */
@@ -395,22 +411,22 @@ export async function createPullRequest(
 /** A frontguard config discovered in a repo. */
 export interface RepoConfig {
   path: string;
-  format: 'ts' | 'yml';
+  /** `code` cannot be read without running it. */
+  format: 'data' | 'code';
   content: string;
 }
 
-/** Candidate config locations, in priority order. */
-export const CONFIG_PATHS: ReadonlyArray<{ path: string; format: 'ts' | 'yml' }> = [
-  { path: 'frontguard.config.ts', format: 'ts' },
-  { path: '.github/frontguard.yml', format: 'yml' },
+/** Candidate config locations, in priority order: first the ones the app can read. */
+export const CONFIG_PATHS: ReadonlyArray<Pick<RepoConfig, 'path' | 'format'>> = [
+  { path: '.github/frontguard.yml', format: 'data' },
+  { path: '.github/frontguard.yaml', format: 'data' },
+  { path: 'frontguard.config.json', format: 'data' },
+  { path: 'frontguard.config.ts', format: 'code' },
+  { path: 'frontguard.config.js', format: 'code' },
+  { path: 'frontguard.config.mjs', format: 'code' },
 ];
 
-/**
- * Reads a repo's Frontguard configuration (per-repo overrides).
- *
- * Looks for `frontguard.config.ts` then `.github/frontguard.yml`. Returns the
- * first one found, or `null` when none exist.
- */
+/** Reads a repo's Frontguard configuration: the first one found, or `null`. */
 export async function getRepoConfig(
   token: string,
   owner: string,
@@ -425,25 +441,21 @@ export async function getRepoConfig(
   return null;
 }
 
-/** Default `frontguard.config.ts` planted by the bootstrap PR. */
-export const DEFAULT_CONFIG_TS = `import { defineConfig } from '@frontguard/cli';
-
 /**
- * Frontguard configuration.
- * Docs: https://frontguard.dev/docs/config
+ * Default `frontguard.config.json` planted by the bootstrap PR. JSON, because
+ * both the CLI and this app can read it.
  */
-export default defineConfig({
-  // Base URL of the deployed preview that Frontguard will visit.
-  // The GitHub App rewrites this at run time using the PR's preview deployment
-  // (Vercel, Netlify, Cloudflare Pages …); keep it as a sensible local default.
-  baseUrl: 'http://localhost:3000',
-  // Routes / paths to capture for visual regression.
-  routes: ['/'],
-  // Viewport widths (px) to capture at. Height is determined by page content.
-  viewports: [375, 768, 1440],
-  // Fail the check when the pixel-diff fraction exceeds this value (0-1).
-  threshold: 0.01,
-});
+export const DEFAULT_CONFIG_JSON = `${JSON.stringify(
+  {
+    // Replaced at run time by the preview deployment.
+    baseUrl: 'http://localhost:3000',
+    routes: ['/'],
+    viewports: [375, 768, 1440],
+    threshold: 0.01,
+  },
+  null,
+  2,
+)}
 `;
 
 /**
@@ -499,11 +511,11 @@ jobs:
         with:
           # The action auto-detects Vercel and Netlify preview URLs;
           # set \`url\` explicitly if your platform isn't auto-detected.
-          config: ./frontguard.config.ts
+          config: ./frontguard.config.json
 `;
 
 /**
- * Bootstraps a default `frontguard.config.ts` (and matching workflow) via a
+ * Bootstraps a default `frontguard.config.json` (and matching workflow) via a
  * pull request when the repo has no Frontguard config yet.
  *
  * Returns the opened PR, or `null` when a config already exists (skipped).
@@ -524,8 +536,8 @@ export async function bootstrapConfigPr(
     token,
     repo.owner,
     repo.name,
-    'frontguard.config.ts',
-    DEFAULT_CONFIG_TS,
+    'frontguard.config.json',
+    DEFAULT_CONFIG_JSON,
     'chore: add Frontguard config',
     branch,
     undefined,
@@ -561,10 +573,11 @@ export async function bootstrapConfigPr(
       head: branch,
       base: repo.default_branch,
       body:
-        'This PR adds a default `frontguard.config.ts` and a matching workflow so ' +
+        'This PR adds a default `frontguard.config.json` and a matching workflow so ' +
         'Frontguard can run visual regression checks on your pull requests.\n\n' +
         'The workflow pins to a tagged release of the action ' +
         `(\`${ACTION_REF}\`) so it stays stable as the action evolves.\n\n` +
+        '`baseUrl` is replaced by the preview deployment of each pull request. ' +
         'Tweak the `routes`, `viewports`, and `threshold` to fit your app, then merge. ✅',
     },
     fetchImpl,

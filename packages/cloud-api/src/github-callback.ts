@@ -11,32 +11,43 @@
  */
 
 import type { Bindings } from './db/factory.js';
+import { countResults, type ResultCounts } from './outcome.js';
 import type { Run } from './types.js';
 
-/** Summarised regression counts derived from a run's results. */
-export interface RunOutcome {
-  regressions: number;
-  warnings: number;
-  total: number;
+/** Counts and check conclusion derived from a run's results. */
+export interface RunOutcome extends ResultCounts {
   conclusion: 'success' | 'failure' | 'neutral';
 }
 
 /**
  * Derives a Check Run conclusion from a run's status and results.
  * - failed run -> neutral (the tool errored; not the user's fault)
- * - any regression -> failure
+ * - any regression, or any page that could not be compared -> failure
  * - otherwise -> success
  */
 export function deriveOutcome(run: Run): RunOutcome {
-  const results = run.results ?? [];
-  const total = results.length;
-  const regressions = results.filter((r) => r.status === 'regression' || r.status === 'changed').length;
-  const warnings = results.filter((r) => r.status === 'warning').length;
+  const counts = countResults(run.results);
   let conclusion: RunOutcome['conclusion'];
   if (run.status === 'failed') conclusion = 'neutral';
-  else if (regressions > 0) conclusion = 'failure';
+  else if (counts.regressions > 0 || counts.errors > 0) conclusion = 'failure';
   else conclusion = 'success';
-  return { regressions, warnings, total, conclusion };
+  return { ...counts, conclusion };
+}
+
+/** One or two plain sentences for the check run. */
+export function outcomeSummary(run: Run, outcome: RunOutcome): string {
+  if (outcome.conclusion === 'neutral') {
+    return `Frontguard run did not complete: ${run.error ?? 'unknown error'}.`;
+  }
+  const found =
+    outcome.regressions > 0
+      ? `Frontguard found ${outcome.regressions} visual regression(s) across ${outcome.total} snapshot(s).`
+      : outcome.errors > 0
+        ? ''
+        : `Frontguard found no visual regressions across ${outcome.total} snapshot(s).`;
+  const notCompared =
+    outcome.errors > 0 ? `${outcome.errors} of ${outcome.total} snapshot(s) could not be compared.` : '';
+  return [found, notCompared].filter(Boolean).join(' ');
 }
 
 /**
@@ -52,13 +63,7 @@ export async function completeCheckRun(
   if (!env.GITHUB_APP_URL || !env.FRONTGUARD_CALLBACK_SECRET || !run.github.commitSha) return false;
 
   const outcome = deriveOutcome(run);
-  const detailsUrl = env.PUBLIC_BASE_URL ? `${env.PUBLIC_BASE_URL}/v1/reports/${run.id}` : undefined;
-  const summary =
-    outcome.conclusion === 'failure'
-      ? `Frontguard found ${outcome.regressions} visual regression(s) across ${outcome.total} snapshot(s).`
-      : outcome.conclusion === 'neutral'
-        ? `Frontguard run did not complete: ${run.error ?? 'unknown error'}.`
-        : `Frontguard found no visual regressions across ${outcome.total} snapshot(s).`;
+  const detailsUrl = env.PUBLIC_BASE_URL ? `${env.PUBLIC_BASE_URL.replace(/\/$/, '')}/dashboard/runs/${run.id}` : undefined;
 
   const res = await fetchImpl(
     `${env.GITHUB_APP_URL.replace(/\/$/, '')}/runs/${run.checkRunId}/complete`,
@@ -75,14 +80,18 @@ export async function completeCheckRun(
         commitSha: run.github.commitSha,
         installationId: run.installationId,
         conclusion: outcome.conclusion,
-        summary,
+        summary: outcomeSummary(run, outcome),
         regressions: outcome.regressions,
         warnings: outcome.warnings,
+        errors: outcome.errors,
         total: outcome.total,
         detailsUrl,
       }),
       signal: AbortSignal.timeout(15_000),
     },
   );
+  if (!res.ok) {
+    console.error(`[github] check run ${run.checkRunId} was not completed for run ${run.id}: HTTP ${res.status}`);
+  }
   return res.ok;
 }

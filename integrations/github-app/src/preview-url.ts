@@ -30,7 +30,6 @@ import {
   assertSafeRenderTarget,
   type HostResolver,
 } from '@frontguard/cloud-api/render-target';
-import type { PullRequestEvent } from './webhook.js';
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
@@ -320,8 +319,12 @@ export function isValidRenderedTemplateUrl(template: string, rendered: string): 
 
 /** Inputs for inferring a preview URL at PR time. */
 export interface InferPreviewUrlOptions {
-  /** The PR event we received. */
-  event: PullRequestEvent;
+  /** The pull request. A PR webhook payload has this shape. */
+  event: {
+    number: number;
+    pull_request: { head: { sha: string; ref: string } };
+    repository: { name: string; owner: { login: string } };
+  };
   /**
    * Optional user-supplied URL template. Wins over `pull_request.html_url`
    * but loses to a provider event observed earlier on the same commit.

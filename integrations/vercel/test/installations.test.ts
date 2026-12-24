@@ -1,0 +1,131 @@
+/** Which installation pays, late retries, and failures that must be seen (C-05, C-06, C-18, C-31, C-37, C-46). */
+import { createHmac } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import worker, { type HandlerEnv, type KVNamespace } from '../src/handler.js';
+
+const API = 'https://api.example.com';
+let runs: Array<{ url: string; auth: string }>;
+let answer: () => Response;
+let logged: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  runs = [];
+  answer = () => Response.json({ id: 'run_1' }, { status: 202 });
+  logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.includes('api.vercel.com')) {
+      return Response.json({ access_token: 'tok', installation_id: 'icfg_1', team_id: 'team_a', user_id: 'usr_1' });
+    }
+    runs.push({ url, auth: (init.headers as Record<string, string>).Authorization! });
+    return answer();
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function memoryKv(entries: Record<string, unknown> = {}): KVNamespace {
+  const store = new Map(Object.entries(entries).map(([k, v]) => [k, JSON.stringify(v)]));
+  return { get: async (key) => store.get(key) ?? null, put: async (key, value) => void store.set(key, value) };
+}
+
+const pinned = { FRONTGUARD_API_KEY: 'fg_one', FRONTGUARD_SINGLE_TENANT_VERCEL_ID: 'team_a' };
+
+async function deployed(env: HandlerEnv, change: Record<string, unknown> = {}, createdAt = Date.now()) {
+  const body = JSON.stringify({
+    id: 'evt_1',
+    type: 'deployment.succeeded',
+    createdAt,
+    payload: { target: null, team: { id: 'team_a' }, user: { id: 'usr_1' }, deployment: { id: 'dpl_1', url: 'a.vercel.app' }, ...change },
+  });
+  const res = await worker.request(
+    '/api/webhook',
+    { method: 'POST', body, headers: { 'x-vercel-signature': createHmac('sha1', 's').update(body).digest('hex') } },
+    { VERCEL_CLIENT_SECRET: 's', FRONTGUARD_API_URL: API, ...env },
+  );
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+describe('API key of an installation', () => {
+  it('never shares one key between installations', async () => {
+    for (const env of [{ FRONTGUARD_API_KEY: 'fg_one' }, { ...pinned, FRONTGUARD_SINGLE_TENANT_VERCEL_ID: 'team_b' }]) {
+      expect((await deployed(env)).body).toMatchObject({ triggered: false, reason: expect.stringContaining('No Frontguard API key') });
+    }
+    // The key of the person who deployed is not the key of the team.
+    await deployed({ ...pinned, FRONTGUARD_SINGLE_TENANT_VERCEL_ID: 'usr_1' });
+    expect(runs).toEqual([]);
+  });
+
+  it('takes it from the pin, the map or KV, with an optional team', async () => {
+    const personal = { team: null };
+    await deployed({ ...pinned, FRONTGUARD_TEAM_ID: 'fg team' });
+    await deployed({ FRONTGUARD_INSTALLATION_KEYS: JSON.stringify({ team_a: 'fg_map' }) });
+    await deployed({ FRONTGUARD_INSTALLATION_KEYS: JSON.stringify({ usr_1: { apiKey: 'fg_user', teamId: 't2' } }) }, personal);
+    await deployed({ KV: memoryKv({ 'credentials:team_a': { apiKey: 'fg_kv', teamId: 't3' } }) });
+    expect(runs).toEqual([
+      { url: `${API}/v1/run?teamId=fg%20team`, auth: 'Bearer fg_one' },
+      { url: `${API}/v1/run`, auth: 'Bearer fg_map' },
+      { url: `${API}/v1/run?teamId=t2`, auth: 'Bearer fg_user' },
+      { url: `${API}/v1/run?teamId=t3`, auth: 'Bearer fg_kv' },
+    ]);
+  });
+});
+
+it('does not test production, where Vercel really puts the target', async () => {
+  expect((await deployed(pinned, { target: 'production' })).body).toMatchObject({ triggered: false, reason: 'Skipping production deployment' });
+  expect(runs).toEqual([]);
+});
+
+describe('deliveries that Vercel repeats', () => {
+  it('accepts one that is hours old, once', async () => {
+    const env = { ...pinned, KV: memoryKv() };
+    const hoursAgo = (hours: number) => Date.now() - hours * 3_600_000;
+    expect((await deployed(env, {}, hoursAgo(23))).body.triggered).toBe(true);
+    expect((await deployed(env, {}, hoursAgo(23))).body.reason).toMatch(/Duplicate/);
+    expect((await deployed(env, {}, hoursAgo(25))).status).toBe(401);
+    // Nothing remembers deliveries without KV.
+    expect((await deployed(pinned, {}, hoursAgo(1))).status).toBe(401);
+  });
+
+  it('asks for a repeat only when it can help', async () => {
+    answer = () => Response.json({ error: 'Monthly run limit reached' }, { status: 402 });
+    expect(await deployed(pinned)).toMatchObject({ status: 200, body: { triggered: false, error: expect.stringContaining('402 Monthly run limit') } });
+    answer = () => new Response('', { status: 503 });
+    expect((await deployed(pinned)).status).toBe(502);
+    expect(logged).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('installation', () => {
+  async function install(env: HandlerEnv) {
+    const oauth = { VERCEL_CLIENT_ID: 'id', VERCEL_CLIENT_SECRET: 's', VERCEL_REDIRECT_URI: 'https://x.example/api/install', FRONTGUARD_API_URL: API, ...env };
+    const start = await worker.request('/api/install', {}, oauth);
+    const state = new URL(start.headers.get('location')!).searchParams.get('state');
+    const cookie = start.headers.get('set-cookie')!.split(';')[0]!;
+    const res = await worker.request(`/api/install?code=c&state=${state}`, { headers: { cookie } }, oauth);
+    return (await res.json()) as Record<string, unknown>;
+  }
+
+  it('says when the Cloud API refused to register it', async () => {
+    answer = () => Response.json({ error: 'Vercel integration is not configured' }, { status: 503 });
+    expect(await install(pinned)).toMatchObject({ installed: true, warning: expect.stringContaining('HTTP 503 Vercel integration is not configured') });
+    expect(logged).toHaveBeenCalledOnce();
+    answer = () => Response.json({ installed: true }, { status: 201 });
+    expect(await install(pinned)).not.toHaveProperty('warning');
+  });
+
+  it('says when it has no API key, without using the key of another owner', async () => {
+    expect(await install({ FRONTGUARD_API_KEY: 'fg_one' })).toMatchObject({ installed: true, warning: expect.stringContaining('No Frontguard API key') });
+    expect(runs).toEqual([]);
+  });
+});
+
+it('is deployed as a Worker that serves the URLs of the manifest', () => {
+  const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  expect(existsSync(new URL('../vercel.json', import.meta.url))).toBe(false);
+  for (const [, url] of read('manifest.yml').matchAll(/https:\/\/(\S+\/api\/\w+)/g)) {
+    expect(read('wrangler.toml')).toContain(`pattern = "${url}"`);
+  }
+});

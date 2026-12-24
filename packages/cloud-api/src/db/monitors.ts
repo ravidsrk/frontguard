@@ -121,6 +121,18 @@ export interface MonitorStore {
    */
   pruneMonitorRuns(userId: string, cutoff: string): Promise<number>;
 
+  /** Status and attempts of the last `perMonitor` runs of each of the user's monitors, by monitor id. */
+  listRecentOutcomes(
+    userId: string,
+    perMonitor: number,
+  ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>>;
+  /**
+   * The runs a new check can be compared with, newest first and with screenshots:
+   * those a reviewer approved, and the latest one that did not end in an error.
+   * They are looked up on their own, because a long outage fills the history with errors.
+   */
+  listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; latest: MonitorRun | null }>;
+
   // Alert state (dedup + snooze, Task 6.2) ----------------------------------
   /** Returns the alert state for a monitor (or null if none recorded). */
   getAlertState(monitorId: string): Promise<MonitorAlertState | null>;
@@ -128,10 +140,13 @@ export interface MonitorStore {
   setAlertState(state: MonitorAlertState): Promise<void>;
 }
 
+/** Cron ticks do not start to the second, so a check may come this much early. */
+export const MONITOR_DUE_TOLERANCE_MS = 60_000;
+
 /** Returns true if a monitor is due to run at `now`. */
 export function isMonitorDue(monitor: Monitor, now: Date): boolean {
   if (!monitor.enabled) return false;
   if (!monitor.lastRunAt) return true;
   const last = new Date(monitor.lastRunAt).getTime();
-  return now.getTime() - last >= monitor.intervalMinutes * 60_000;
+  return now.getTime() - last >= monitor.intervalMinutes * 60_000 - MONITOR_DUE_TOLERANCE_MS;
 }
