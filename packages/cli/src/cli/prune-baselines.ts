@@ -6,7 +6,7 @@
  */
 
 import { loadConfig } from '../core/config.js';
-import { RUNNER_NAMES, isLeftOutByConfig, lostStories, ownerOf } from '../core/pipeline-pages.js';
+import { RUNNER_NAMES, hadSecret, isLeftOutByConfig, lostStories, ownerOf } from '../core/pipeline-pages.js';
 import type { FrontguardPlugin } from '../core/plugins.js';
 import type { BaselineManifest, FrontguardConfig } from '../core/types.js';
 import { comparedRunner, selectedCaptureRunner } from '../discovery/capture-runner.js';
@@ -133,6 +133,7 @@ async function stillThere(
       const owner = ownerOf(page, manifest, config, { via, scope }, folder);
       if (owner === 'other') continue;
       if (isOriginBoundPath(page, config.baseUrl) && isLeftOutByConfig(page, config)) gone.add(page);
+      else if (owner === 'app' && !isConfirmed && hadSecret(page, manifest)) kept.set(page, 'their address has a secret that is not saved, so this command cannot open them. If they are gone, add --confirm-gone');
       else if (owner === 'app' || (isConfirmed && isOriginBoundPath(page, config.baseUrl))) asked.push(page);
       else kept.set(page, owner.why);
     }

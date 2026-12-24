@@ -28,5 +28,11 @@
   {"address": "https://example.com/?key=name&code=404", "route": "/", "opens": "https://example.com/?key=name&code=404", "name": "/?key=name&code=404"},
   {"address": "https://example.com/?token=abc123#/pricing?plan=pro&sig=xyz", "route": "/", "opens": "https://example.com/?token=abc123#/pricing?plan=pro&sig=xyz", "name": "/#/pricing?plan=pro"},
   {"address": "https://example.com/?token=abc123", "route": "/cart", "opens": "https://example.com/cart", "name": "/cart"},
-  {"address": "https://example.com/shop/", "route": "/invite?token=abc123&lang=en", "opens": "https://example.com/shop/invite?token=abc123&lang=en", "name": "/invite?lang=en"}
+  {"address": "https://example.com/shop/", "route": "/invite?token=abc123&lang=en", "opens": "https://example.com/shop/invite?token=abc123&lang=en", "name": "/invite?lang=en"},
+  {"address": "https://example.com", "route": "/reset/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhYmMxMjMifQ.c2lnabc123", "opens": "https://example.com/reset/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhYmMxMjMifQ.c2lnabc123", "name": "/reset/:secret"},
+  {"address": "https://example.com/shop/", "route": "/invite/ghp_abc123abc123abc123abc123abc123abc123/accept?lang=en", "opens": "https://example.com/shop/invite/ghp_abc123abc123abc123abc123abc123abc123/accept?lang=en", "name": "/invite/:secret/accept?lang=en"},
+  {"address": "https://example.com", "route": "/cb#token=abc123", "opens": "https://example.com/cb#token=abc123", "name": "/cb"},
+  {"address": "https://example.com", "route": "/cb#access_token=abc123&x=1", "opens": "https://example.com/cb#access_token=abc123&x=1", "name": "/cb#x=1"},
+  {"address": "https://example.com", "route": "/docs#token", "opens": "https://example.com/docs#token", "name": "/docs#token"},
+  {"address": "https://example.com/#/reset/ghp_abc123abc123abc123abc123abc123abc123", "route": "/", "opens": "https://example.com/#/reset/ghp_abc123abc123abc123abc123abc123abc123", "name": "/#/reset/:secret"}
 ]

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe as describeBase, expect, it, vi } from 'vitest';
+import { namePages } from '../src/run-identity.js';
 import { executeRun } from '../src/run-pipeline.js';
 import { makeRun, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
@@ -94,19 +95,22 @@ describe(`a run with the real CLI${missing && ` (skipped: ${missing})`}`, () => 
     expect(await run('changed')).toEqual({ results: ['regression'], images: ['baseline', 'current', 'diff'] });
   }, 90_000);
 
-  it('compares pages whose address the CLI prints without its secret', async () => {
+  it('compares pages with a secret in the path or after the #, and names them without it', async () => {
     const { store, env, visit } = await setupApp();
     const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
     const token = (end: string) => `eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkw${end}.dozjgNryP4J3jVmNHl0w5N`;
     const routes = ['/', `/reset/${token('a')}`, `/reset/${token('b')}`, '/cb#token=abcdef1234'].map((path) => ({ path }));
+    const named = namePages(url, routes.map(({ path }) => path));
+    const names = named.routes;
+    expect(names).toEqual(['/', ...Array(2).fill(expect.stringMatching(/^\/reset\/:secret#[0-9a-f]{8}$/)), '/cb']);
     const run = async (id: string) => {
-      await store.createRun(makeRun(id, { url, routes, viewports: [800], createdAt: new Date().toISOString() }), 'ann');
+      await store.createRun(makeRun(id, { ...named, routes: names.map((path) => ({ path })), viewports: [800], createdAt: new Date().toISOString() }), 'ann');
       await executeRun(env, id, store);
       const results = (await store.getRun(id))!.results!;
-      expect(results.map((r) => r.route)).toEqual(routes.map(({ path }) => path));
+      expect(results.map((r) => r.route)).toEqual(names);
       return { results: results.map((r) => r.status), images: (await store.listScreenshots(id)).map((s) => `${s.type} ${s.route}`).sort() };
     };
-    const images = (type: string) => routes.map(({ path }) => `${type} ${path}`);
+    const images = (type: string) => names.map((path) => `${type} ${path}`);
 
     html = '<body style="background:#fff"><h1>Shop</h1></body>';
     expect(await run('jwt-first')).toEqual({ results: Array(4).fill('new'), images: images('current').sort() });

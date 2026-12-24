@@ -86,8 +86,11 @@ export function isLeftOutByConfig(page: string, config: Pick<FrontguardConfig, '
 }
 
 /** Whether the address of the page that a name had when its baseline was saved held a secret. */
-const hadSecret = (page: string, manifest: BaselineManifest): boolean =>
+export const hadSecret = (page: string, manifest: BaselineManifest): boolean =>
   Object.values(manifest.routes[page]?.snapshots ?? {}).some(({ hasSecret }) => hasSecret);
+
+/** Why a page with a secret in its address is not checked when no link leads to it. */
+export const NOT_FOUND_WITH_SECRET = 'its address has a secret that is not saved, and no page of this run has its name';
 
 /**
  * The pages of `routes` whose baseline has another name now, or whose name has the baseline of another page.
@@ -162,8 +165,8 @@ function findLost(
     const owner = ownerOf(page, manifest, config, found, mine);
     const plain = nameWithoutHash(page);
     // Its address had a secret that is not known any more, so nothing can open it.
-    if (owner === 'app' && (renamed.has(plain) || (plain !== page && withSecret.has(plain)))) {
-      found.leftOut.set(page, 'no page of this run has its name, which depends on a secret in the address');
+    if (owner === 'app' && (hadSecret(page, manifest) || renamed.has(plain) || (plain !== page && withSecret.has(plain)))) {
+      found.leftOut.set(page, NOT_FOUND_WITH_SECRET);
     } else if (owner === 'app') lost.push(page);
     else if (owner !== 'other') found.leftOut.set(page, owner.why);
   }

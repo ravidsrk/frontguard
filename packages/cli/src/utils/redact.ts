@@ -75,7 +75,7 @@ function decoded(text: string): string {
 function changedInside(value: string, change: (address: string) => string): string | undefined {
   if (!/%/.test(value) && !/[?&#]/.test(value)) return undefined;
   const address = decoded(value);
-  if (address === value && !/[?#]/.test(value)) return undefined;
+  if (address === value ? !/[?#]/.test(value) : !/[/?&#]/.test(address)) return undefined;
   const next = change(address);
   return next === address ? undefined : address === value ? next : encodeURIComponent(next);
 }
@@ -85,20 +85,49 @@ function isSecretParam(name: string, value: string): boolean {
   return SECRET_PARAM.test(name) || (MAYBE_SECRET_PARAM.test(name) && RANDOM_VALUE.test(value)) || containsSecret(value) || containsSecret(decoded(value));
 }
 
-/** An address or path without its secret parameters, also the ones behind a `#/`. The others stay as they are. */
+/** What a name has in place of a secret in its path. It is no secret itself, and no page is called this. */
+const IN_PATH = ':secret';
+
+/** `a=1&token=abc` without the secret ones. */
+function cleanParams(text: string, isPlace = false): string {
+  const kept = text.split('&').flatMap((param) => {
+    const [name = '', ...rest] = param.split('=');
+    const value = rest.join('=');
+    if (rest.length === 0 && (containsSecret(name) || containsSecret(decoded(name)))) return [];
+    // `#token` is a place in a page.
+    if (rest.length === 0 && isPlace) return [param];
+    const inside = changedInside(value, withoutSecretParams);
+    // An address in the value can hold a secret of its own, as in `?next=%2Finvite%3Ftoken%3D…`.
+    const clean = inside === undefined ? param : `${name}=${inside}`;
+    return isSecretParam(name, inside ?? value) ? [] : [clean];
+  });
+  return kept.join('&');
+}
+
+/** `/reset/<token>/done` as `/reset/:secret/done`. */
+function cleanPath(path: string): string {
+  const parts = path.split('/').map((part) => {
+    const [head = '', ...params] = part.split('&');
+    const text = changedInside(head, withoutSecretParams) ?? head;
+    const name = containsSecret(text) || containsSecret(decoded(text)) ? IN_PATH : text;
+    const kept = params.length > 0 ? cleanParams(params.join('&'), true) : '';
+    return kept ? `${name}&${kept}` : name;
+  });
+  // A secret can have a slash.
+  return SECRET_PATTERNS.reduce((text, pattern) => text.replace(pattern, IN_PATH), parts.join('/'));
+}
+
+/**
+ * An address or path as a name that people may see: without its secret parameters, also those after a `#`, and with
+ * `:secret` in place of a secret in the path. The rest stays as it is. Doing it twice changes nothing.
+ */
 export function withoutSecretParams(address: string): string {
-  return address.replace(/\?([^?#]*)/g, (all, query: string) => {
-    const params = query.split('&');
-    const kept = params.flatMap((param) => {
-      const [name = '', ...rest] = param.split('=');
-      const value = rest.join('=');
-      const inside = changedInside(value, withoutSecretParams);
-      // An address in the value can hold a secret of its own, as in `?next=%2Finvite%3Ftoken%3D…`.
-      const clean = inside === undefined ? param : `${name}=${inside}`;
-      return isSecretParam(name, inside ?? value) ? [] : [clean];
-    });
-    if (kept.join('&') === query) return all;
-    return kept.length > 0 ? `?${kept.join('&')}` : '';
+  const [, origin = '', rest = ''] = /^([a-z][a-z0-9+.-]*:\/\/[^/?#]*)?([\s\S]*)$/i.exec(address)!;
+  return origin + rest.replace(/([?#]?)([^?#]*)/g, (all, mark: string, text: string) => {
+    if (!text) return all;
+    const isPath = mark === '' || (mark === '#' && /^!?\//.test(text));
+    const clean = isPath ? cleanPath(text) : cleanParams(text, mark === '#');
+    return clean ? mark + clean : '';
   });
 }
 

@@ -175,6 +175,21 @@ describe('a page that only a secret tells from another one', () => {
     expect((await run('routes')).exit).toBe(0);
   });
 
+  it('is not asked for without its secret, which can answer 404 while the page is there', async () => {
+    const page = '/invite/ghp_abcdefghijklmnopqrstuvwxyz0123456789';
+    app.site = { '/': { links: [page, '/b'] }, '/b': {}, [page]: {} };
+    setUp('crawl');
+    await save('crawl');
+    expect(pages()).toEqual(['/', '/b', '/invite/:secret']);
+    expect((await run('crawl')).exit).toBe(0);
+    app.site['/'] = { links: ['/b'] };
+    expect(reasons(await run('crawl'))).toEqual({ '/invite/:secret': expect.stringContaining('has a secret that is not saved') });
+    expect((await prune()).text).toContain('cannot open them');
+    expect(pages()).toHaveLength(3);
+    expect((await prune({ confirmGone: true })).exit).toBe(0);
+    expect(pages()).toEqual(['/', '/b']);
+  });
+
   it('is new when it really is', async () => {
     setUp('routes', { routes: invite('one') });
     await save('routes');

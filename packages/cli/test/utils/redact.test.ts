@@ -120,6 +120,26 @@ describe('secret parameters of an address', () => {
     expect(withoutSecretParams('/a?next=/b?token=1')).toBe('/a?next=/b');
     expect(withoutSecretParams('/a?')).toBe('/a?');
   });
+
+  const github = `ghp_${'a1'.repeat(18)}`;
+  it.each([
+    [`/invite/${github}`, '/invite/:secret'],
+    [`https://a.com/r/${github}/x#top`, 'https://a.com/r/:secret/x#top'],
+    [`/r/${encodeURIComponent(`https://a.com/invite?token=${github}`)}`, `/r/${encodeURIComponent('https://a.com/invite')}`],
+    [`/a/token=${'abcde/'.repeat(9)}`, '/a/:secret'],
+    ['/a&token=abc&b=1', '/a&b=1'],
+    ['/a#token=abc', '/a'],
+    ['/a#x=1&sig=abc', '/a#x=1'],
+    [`/a#${github}`, '/a'],
+    [`/a?${github}`, '/a'],
+    [`/#/reset/${github}?tab=1`, '/#/reset/:secret?tab=1'],
+    ['/docs#credentials', '/docs#credentials'],
+    ['/risk-assessment/sk-learn-tutorial-for-teams#/a/b', '/risk-assessment/sk-learn-tutorial-for-teams#/a/b'],
+  ])('leave the name of %s, wherever they are', (address, name) => {
+    expect(withoutSecretParams(address)).toBe(name);
+    expect(withoutSecretParams(name)).toBe(name);
+    expect(redact(name)).toBe(name);
+  });
 });
 
 describe('containsSecret', () => {
