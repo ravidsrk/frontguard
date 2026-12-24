@@ -34,7 +34,8 @@ The app reads the first of these files from the base branch:
 1. `.github/frontguard.yml` or `.github/frontguard.yaml`
 2. `frontguard.config.json`
 
-and passes on `routes`, `viewports`, `browsers`, `threshold` and `projectId`. The check names
+and passes on `routes`, `viewports`, `browsers`, `threshold` and `projectId`. `previewMatch` stays
+with the app and [chooses the preview to test](#several-previews-of-one-commit). The check names
 other settings in the file, because cloud runs do not use them.
 
 `frontguard.config.ts`, `.js` and `.mjs` are code. The app does not execute code
@@ -44,7 +45,8 @@ defaults were used. Add one of the files above to change the settings of cloud r
 On install the app can open a **bootstrap PR** with a `frontguard.config.json` in a
 repo that has no config. Its generated workflow is pinned to `ravidsrk/frontguard@v0`,
 but it is only a scaffold: it must be adapted to start the app or provide a reachable
-preview URL before Frontguard can capture screenshots.
+preview URL before Frontguard can capture screenshots. When an attempt fails half-way, the next
+one goes on with its branch. A bootstrap PR that somebody closed is not opened again.
 
 ## Install
 
@@ -96,7 +98,7 @@ you pick must match the webhook URL configured on the GitHub App.
 | ------------------------------ | -------- | ------------------------------------------------------------------------- |
 | `GITHUB_WEBHOOK_SECRET`        | yes      | HMAC secret GitHub signs webhook deliveries with. Fail-closed — without it every webhook is rejected. |
 | `GITHUB_APP_ID`                | yes      | Numeric App id from the App settings page.                                |
-| `GITHUB_APP_PRIVATE_KEY`       | yes      | PEM-encoded private key (PKCS#1 `RSA PRIVATE KEY` from GitHub or PKCS#8 `PRIVATE KEY`). |
+| `GITHUB_APP_PRIVATE_KEY`       | yes      | PEM-encoded private key (PKCS#1 `RSA PRIVATE KEY` from GitHub or PKCS#8 `PRIVATE KEY`). `\n` in place of the line breaks works too. |
 | `FRONTGUARD_API_URL`           | yes      | Base URL of the Cloud API the app forwards runs to.                       |
 | `FRONTGUARD_API_KEY`           | single-tenant | Bearer token used only when `FRONTGUARD_SINGLE_TENANT_INSTALLATION_ID` matches the installation. |
 | `FRONTGUARD_SINGLE_TENANT_INSTALLATION_ID` | single-tenant | Explicit GitHub installation ID bound to `FRONTGUARD_API_KEY`. |
@@ -104,6 +106,7 @@ you pick must match the webhook URL configured on the GitHub App.
 | `FRONTGUARD_INSTALLATION_KEYS` | multi-tenant | JSON map `{ "<installationId>": "<apiKey>" }`, or `{ "<installationId>": { "apiKey": "…", "teamId": "…" } }`. In KV, store `{ "apiKey": "…", "teamId": "…" }` under `installation:<id>:credentials`. |
 | `FRONTGUARD_CALLBACK_SECRET`   | yes      | Shared secret sent on `POST /v1/run` (`X-Frontguard-Callback-Secret`) and required on `/runs/:id/complete` callbacks. Fail-closed. |
 | `FRONTGUARD_PREVIEW_URL_TEMPLATE` | no    | Fallback `https:` URL template (e.g. `https://pr-{prNumber}.preview.example.com`) used when no Vercel/Netlify/Cloudflare deployment event has been observed for the PR's head commit. `{branch}` is slugified to a safe DNS label. |
+| `FRONTGUARD_PREVIEW_MATCH`     | no       | Which preview to test when several projects deploy the same commit, for repositories without `previewMatch`. See [below](#several-previews-of-one-commit). |
 | `FRONTGUARD_ALLOW_FORK_PRS`    | no       | Set to `"true"` to opt in to running checks on fork PRs (disabled by default). |
 | `KV`                           | recommended | Cloudflare Workers KV namespace for durable preview caches, pending PRs, Check Run bindings, and per-installation credentials. Without it a pull request that waits for its preview is only known to one isolate, and its check can stay queued. |
 
@@ -147,8 +150,31 @@ The app looks for the address of the preview deployment in this order:
 2. **`FRONTGUARD_PREVIEW_URL_TEMPLATE`** — rendered with the PR's
    `{owner}`, `{repo}`, `{prNumber}`, `{commitSha}`, `{commitShortSha}`, and
    `{branch}`.
+   In the host name, a long branch is cut so that the whole part between two dots
+   has at most 63 characters, as DNS requires: `preview-{branch}` keeps 55 characters of the
+   branch. Your deployment has to cut the name in the same way. If the address is still not
+   valid, the check ends at once with the reason.
 3. **Nothing** — the check stays queued until a deployment event arrives, for at
    most 30 minutes. We deliberately never fall back to the github.com URL.
+
+### Several previews of one commit
+
+In a monorepo, each project can deploy a preview of the same commit. Name the one to test in the
+configuration file on the base branch:
+
+```yaml
+# .github/frontguard.yml
+previewMatch: "Preview – web"
+```
+
+The text is compared with the whole deployment environment (for a Vercel commit status, its
+context, such as `Vercel – web`) and with the whole host name. `*` stands for any text, and upper
+and lower case are the same: `"*– web"` or `"web-*.vercel.app"`. Other previews are ignored, also
+on a re-run. If none matches within 30 minutes, the check ends and names those that were reported.
+
+`FRONTGUARD_PREVIEW_MATCH` does the same for all repositories without `previewMatch`.
+Without either, the first preview is tested, and when another project deploys the commit too, the
+check says so.
 
 ## Development
 

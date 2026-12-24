@@ -11,17 +11,28 @@
 
 import { readRefusal, refusalForUsers, teamToSet } from '@frontguard/cloud-api/refusal';
 import { installationToken, resolveInstallationCredential, type Credential, type GitHubAppEnv } from './env.js';
-import { createCheckRun, getRepoConfig, updateCheckRun } from './github-api.js';
-import { assertSafePreviewUrl, inferPreviewUrl, type InferredPreviewUrl } from './preview-url.js';
+import { createCheckRun, getCheckRun, getRepoConfig, updateCheckRun, type RepoConfig } from './github-api.js';
+import {
+  assertSafePreviewUrl,
+  inferPreviewUrl,
+  matchesPreview,
+  previewProject,
+  templateProblem,
+  type InferredPreviewUrl,
+  type ObservedPreview,
+} from './preview-url.js';
 import { readRepoConfig, type CloudRunConfig } from './repo-config.js';
 import {
   forgetEnding,
   listEndings,
   listPending,
-  recallPreviewUrlDurable,
+  recallPending,
+  recallPreviews,
+  recallTested,
   rememberCheckRunBinding,
   rememberEnding,
   rememberPending,
+  rememberTested,
   takePending,
   type PendingRun,
   type RunRequest,
@@ -50,6 +61,31 @@ interface TriggerCloudRunFailure {
   ok: false;
   status: 400 | 502;
   error: string;
+}
+
+const SETTING = '`previewMatch`';
+
+/** Which preview of a repository to test, if a setting says so. */
+const previewMatch = (env: GitHubAppEnv, config: CloudRunConfig): string | undefined =>
+  config.previewMatch ?? (env.FRONTGUARD_PREVIEW_MATCH?.trim() || undefined);
+
+/** The setting and its value, for the text of a check. */
+const nameMatch = (match: string, config: CloudRunConfig): string =>
+  `${config.previewMatch ? SETTING : '`FRONTGUARD_PREVIEW_MATCH`'} (\`${match}\`)`;
+
+const hostOf = ({ url }: InferredPreviewUrl): string => `\`${new URL(url).hostname}\``;
+
+/** What a check says when it tested one of several previews and no setting names one. */
+export function otherPreviewsNote(tested: ObservedPreview, seen: ObservedPreview[]): string | undefined {
+  const others = new Map(seen.map((preview) => [previewProject(preview), hostOf(preview)]));
+  others.delete(previewProject(tested));
+  if (others.size === 0) return undefined;
+  return (
+    `This check tested ${hostOf(tested)}, the first preview of this commit. Also deployed: ${[...others.values()].join(', ')}. ` +
+    `To choose the one to test, set ${SETTING} in the Frontguard configuration on the base branch: ` +
+    '`.github/frontguard.yml`, or `frontguard.config.json` if the repository uses that. ' +
+    'It is the deployment environment or the host, with `*` for any text.'
+  );
 }
 
 async function triggerCloudRun(
@@ -101,6 +137,7 @@ async function triggerCloudRun(
       installationId,
       createdAt: new Date().toISOString(),
       note: params.config.note,
+      ...(isUnnamed(env, params) ? { preview: params.preview } : {}),
     });
   };
 
@@ -151,6 +188,10 @@ async function triggerCloudRun(
     };
   }
 }
+
+/** Whether the preview was only the first to be reported, not named by a setting or the template. */
+const isUnnamed = (env: GitHubAppEnv, { preview, config }: { preview: InferredPreviewUrl; config: CloudRunConfig }): boolean =>
+  preview.source !== 'template' && !previewMatch(env, config);
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -210,32 +251,61 @@ async function launch(
     await endWithoutRun(env, target, result.error);
     return { status: result.status, body: { triggered: false, checkRunId, error: result.error } };
   }
+  if (checkRunId != null && target.installationId != null && isUnnamed(env, { preview, config: target.config })) {
+    await rememberTested(env, target, { checkRunId, installationId: target.installationId, preview }).catch((err: unknown) => {
+      console.warn(`[github-app] Check Run ${checkRunId} does not learn of later previews: ${errorText(err)}`);
+    });
+  }
   return { status: 200, body: { triggered: true, runId: result.runId, checkRunId } };
 }
 
 /** Tests a pull request now, or as soon as its preview is deployed. */
 export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<RunAttempt> {
   const { owner, repo, commitSha, installationId } = request;
-  const preview = inferPreviewUrl({
+  const previews = await recallPreviews(env, owner, repo, commitSha).catch((err: unknown) => {
+    console.error(`[github-app] The previews of ${owner}/${repo}@${commitSha} could not be read`, err);
+    return [];
+  });
+
+  const canCheck = Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY && installationId);
+  let config: CloudRunConfig = { settings: {} };
+  let configPath: string | null = null;
+  let problem: string | undefined;
+  if (canCheck) {
+    let file: RepoConfig | null = null;
+    try {
+      // Strictly from the trusted base branch, never from the pull request.
+      file = await getRepoConfig(await installationToken(env, installationId!), owner, repo, request.baseRef);
+    } catch (err) {
+      // Non-fatal: the run is still useful without the settings.
+      console.warn(`[github-app] Configuration not available: ${errorText(err)}`);
+      config.note = `The repository's Frontguard configuration could not be read, so the defaults were used (${errorText(err)}).`;
+    }
+    configPath = file?.path ?? null;
+    try {
+      config = file ? readRepoConfig(file) : config;
+    } catch (err) {
+      problem = errorText(err);
+    }
+  }
+
+  const match = previewMatch(env, config);
+  const source = {
     event: {
       number: request.prNumber,
       pull_request: { head: { sha: commitSha, ref: request.branch } },
       repository: { name: repo, owner: { login: owner } },
     },
     template: env.FRONTGUARD_PREVIEW_URL_TEMPLATE,
-    observed: await recallPreviewUrlDurable(env, owner, repo, commitSha).catch((err: unknown) => {
-      console.error(`[github-app] The preview URL of ${owner}/${repo}@${commitSha} could not be read`, err);
-      return null;
-    }),
-  });
+    observed: previews.find((seen) => !match || matchesPreview(match, seen)),
+  };
+  const preview = inferPreviewUrl(source);
+  if (!preview) problem ??= templateProblem(source);
 
   let checkRunId: number | undefined;
-  let config: CloudRunConfig = { settings: {} };
-  let configPath: string | null = null;
-  if (env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY && installationId) {
-    let file = null;
+  if (canCheck) {
     try {
-      const token = await installationToken(env, installationId);
+      const token = await installationToken(env, installationId!);
       const payload = buildCheckRunPayload(
         preview
           ? { commitSha, status: 'in_progress' }
@@ -243,26 +313,18 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
               commitSha,
               status: 'queued',
               title: 'Waiting for the preview deployment',
-              summary: `The check starts when Vercel, Netlify or Cloudflare Pages reports a preview of this commit. It ends without a result after ${PREVIEW_WAIT_MINUTES} minutes.`,
+              summary: `The check starts when Vercel, Netlify or Cloudflare Pages reports a preview of this commit${match ? ` that matches ${nameMatch(match, config)}` : ''}. It ends without a result after ${PREVIEW_WAIT_MINUTES} minutes.`,
             },
       );
       checkRunId = (await createCheckRun(token, owner, repo, payload)).id;
-      // Strictly from the trusted base branch, never from the pull request.
-      file = await getRepoConfig(token, owner, repo, request.baseRef);
     } catch (err) {
-      // Non-fatal: the run is still useful without the check or the settings.
-      const message = err instanceof Error ? err.message : String(err);
-      console.warn(`[github-app] Check Run or configuration not available: ${message}`);
-      config.note = `The repository's Frontguard configuration could not be read, so the defaults were used (${message}).`;
+      // Non-fatal: the run is still useful without the check.
+      console.warn(`[github-app] Check Run not available: ${errorText(err)}`);
     }
-    configPath = file?.path ?? null;
-    try {
-      if (file) config = readRepoConfig(file);
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      await endWithoutRun(env, { ...request, checkRunId }, reason);
-      return { status: 200, body: { triggered: false, reason, checkRunId, config: configPath } };
-    }
+  }
+  if (problem) {
+    await endWithoutRun(env, { ...request, checkRunId }, problem);
+    return { status: 200, body: { triggered: false, reason: problem, checkRunId, config: configPath } };
   }
 
   const target = { ...request, checkRunId, config };
@@ -291,8 +353,15 @@ export async function startPending(
   owner: string,
   repo: string,
   sha: string,
-  preview: InferredPreviewUrl,
+  preview: ObservedPreview,
 ): Promise<RunAttempt | null> {
+  const waiting = await recallPending(env, owner, repo, sha);
+  if (!waiting) {
+    await tellOfOtherPreview(env, owner, repo, sha);
+    return null;
+  }
+  const match = previewMatch(env, waiting.config);
+  if (match && !matchesPreview(match, preview)) return null;
   const pending = await takePending(env, owner, repo, sha);
   if (!pending) return null;
   await updateCheck(env, pending, { status: 'in_progress' });
@@ -304,6 +373,24 @@ export async function startPending(
       console.error(`[github-app] ${owner}/${repo}@${sha} is only remembered by this isolate`, again);
     });
     throw err;
+  }
+}
+
+/** Adds to a check that is completed already that the commit has a preview of another project too. */
+async function tellOfOtherPreview(env: GitHubAppEnv, owner: string, repo: string, sha: string): Promise<void> {
+  try {
+    const tested = await recallTested(env, owner, repo, sha);
+    const note = tested && otherPreviewsNote(tested.preview, await recallPreviews(env, owner, repo, sha));
+    if (!note) return;
+    const token = await installationToken(env, tested.installationId);
+    const { status, output } = await getCheckRun(token, owner, repo, tested.checkRunId);
+    // One that is not completed gets the note with its result.
+    if (status !== 'completed' || !output?.title || output.summary?.includes(SETTING)) return;
+    await updateCheckRun(token, owner, repo, tested.checkRunId, {
+      output: { title: output.title, summary: [output.summary, note].filter(Boolean).join('\n\n') },
+    });
+  } catch (err) {
+    console.error(`[github-app] The check of ${owner}/${repo}@${sha} does not name its other preview: ${errorText(err)}`);
   }
 }
 
@@ -330,18 +417,19 @@ export async function sweepPending(env: GitHubAppEnv, now = Date.now()): Promise
   }
 }
 
-async function sweepOne(env: GitHubAppEnv, { owner, repo, commitSha, since }: PendingRun, now: number): Promise<void> {
-  const preview = await recallPreviewUrlDurable(env, owner, repo, commitSha);
+async function sweepOne(env: GitHubAppEnv, { owner, repo, commitSha, since, config }: PendingRun, now: number): Promise<void> {
+  const previews = await recallPreviews(env, owner, repo, commitSha);
+  const match = previewMatch(env, config);
+  const preview = previews.find((seen) => !match || matchesPreview(match, seen));
   if (preview) {
     await startPending(env, owner, repo, commitSha, preview);
   } else if (now - since >= PREVIEW_WAIT_MINUTES * 60_000) {
     const pending = await takePending(env, owner, repo, commitSha);
     if (!pending) return;
-    await endWithoutRun(
-      env,
-      pending,
-      `No preview deployment of this commit was reported within ${PREVIEW_WAIT_MINUTES} minutes. ` +
-        'Re-run this check once the preview is deployed.',
-    );
+    const missing = match
+      ? `No preview deployment of this commit that matches ${nameMatch(match, config)} was reported within ${PREVIEW_WAIT_MINUTES} minutes. ` +
+        (previews.length > 0 ? `Reported: ${[...new Set(previews.map(hostOf))].join(', ')}. ` : '')
+      : `No preview deployment of this commit was reported within ${PREVIEW_WAIT_MINUTES} minutes. `;
+    await endWithoutRun(env, pending, `${missing}Re-run this check once the preview is deployed.`);
   }
 }

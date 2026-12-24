@@ -332,4 +332,56 @@ describe('bootstrapConfigPr', () => {
     expect(writtenWorkflow).not.toContain('@main');
     expect(calls.some((c) => c.url.includes('/pulls'))).toBe(true);
   });
+
+  describe('when the branch is left from an attempt that failed', () => {
+    const CONFIG = 'frontguard.config.json';
+    const WORKFLOW = '.github/workflows/frontguard.yml';
+    /** GitHub with a repository whose branch has these files, and these pull requests for it. */
+    function github(onBranch: string[], pulls: string[], message = 'Reference already exists') {
+      const done: string[] = [];
+      const fetchImpl = (async (input: string, init?: RequestInit) => {
+        const url = new URL(input);
+        const method = init?.method ?? 'GET';
+        const file = /\/contents\/(.+)$/.exec(url.pathname)?.[1];
+        const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+        if (file && method === 'GET') {
+          const there = url.searchParams.get('ref') === 'frontguard/bootstrap-config' && onBranch.includes(file);
+          return there ? answer({ sha: 's', content: 'e30=', encoding: 'base64' }) : answer({}, 404);
+        }
+        if (url.pathname.includes('/git/ref/')) return answer({ object: { sha: 'base' } });
+        if (url.pathname.endsWith('/git/refs')) return answer({ message }, 422);
+        if (url.pathname.endsWith('/pulls') && method === 'GET') {
+          expect(url.searchParams.get('head')).toBe('acme:frontguard/bootstrap-config');
+          return answer(url.searchParams.get('state') === 'all' ? pulls.map((state) => ({ number: 1, state })) : []);
+        }
+        done.push(file ?? url.pathname.split('/').at(-1)!);
+        // GitHub refuses to replace a file without its sha.
+        if (file && onBranch.includes(file)) return answer({ message: 'sha was not supplied' }, 422);
+        return answer({ number: 2, html_url: 'x' }, 201);
+      }) as unknown as typeof fetch;
+      return { done, fetchImpl };
+    }
+
+    it.each([
+      [[], [CONFIG, WORKFLOW, 'pulls']],
+      [[CONFIG], [WORKFLOW, 'pulls']],
+      [[CONFIG, WORKFLOW], ['pulls']],
+    ])('goes on where it stopped, with %j there', async (onBranch, expected) => {
+      const { done, fetchImpl } = github(onBranch, []);
+      expect(await bootstrapConfigPr('tok', repo, fetchImpl)).toMatchObject({ number: 2 });
+      expect(done).toEqual(expected);
+    });
+
+    it.each(['open', 'closed'])('leaves a pull request that is %s alone', async (state) => {
+      const { done, fetchImpl } = github([CONFIG], [state]);
+      expect(await bootstrapConfigPr('tok', repo, fetchImpl)).toBeNull();
+      expect(done).toEqual([]);
+    });
+
+    it('still fails when the branch cannot be created for another reason', async () => {
+      const { done, fetchImpl } = github([], [], 'Object does not exist');
+      await expect(bootstrapConfigPr('tok', repo, fetchImpl)).rejects.toThrow('422');
+      expect(done).toEqual([]);
+    });
+  });
 });

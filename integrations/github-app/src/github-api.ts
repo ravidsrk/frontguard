@@ -84,6 +84,8 @@ export function encodeContentsPath(filePath: string): string {
  * (`BEGIN RSA PRIVATE KEY`) PEM private key for RS256 signing.
  */
 export async function importPrivateKey(pem: string, subtle: SubtleCrypto = crypto.subtle): Promise<CryptoKey> {
+  // A key kept in one line has the two characters \\n where it had line breaks.
+  pem = pem.replace(/\\n/g, '\n');
   const isPkcs1 = /-----BEGIN RSA PRIVATE KEY-----/.test(pem);
   const isPkcs8 = /-----BEGIN PRIVATE KEY-----/.test(pem);
   if (!isPkcs1 && !isPkcs8) {
@@ -213,6 +215,22 @@ export async function updateCheckRun(
   return (await res.json()) as { id: number };
 }
 
+/** Reads how far a Check Run is, and what it says. */
+export async function getCheckRun(
+  token: string,
+  owner: string,
+  repo: string,
+  checkRunId: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ status: string; output?: { title?: string | null; summary?: string | null } }> {
+  const res = await fetchImpl(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/check-runs/${encodeURIComponent(String(checkRunId))}`,
+    { headers: ghHeaders(token), signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS) },
+  );
+  if (!res.ok) throw new Error(`Failed to read check run: ${res.status}`);
+  return (await res.json()) as { status: string; output?: { title?: string | null; summary?: string | null } };
+}
+
 /** A repository accessible to an installation. */
 export interface InstallationRepo {
   name: string;
@@ -329,6 +347,7 @@ export async function getBranchSha(
 
 /**
  * Creates a new branch (`refs/heads/<branch>`) pointing at `fromSha`.
+ * Answers with false when it is there already.
  */
 export async function createBranch(
   token: string,
@@ -337,7 +356,7 @@ export async function createBranch(
   branch: string,
   fromSha: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<void> {
+): Promise<boolean> {
   const res = await fetchImpl(
     `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/refs`,
     {
@@ -347,7 +366,9 @@ export async function createBranch(
       signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
     },
   );
+  if (res.status === 422 && (await res.text()).includes('already exists')) return false;
   if (!res.ok) throw new Error(`Failed to create branch ${branch}: ${res.status}`);
+  return true;
 }
 
 /**
@@ -406,6 +427,17 @@ export async function createPullRequest(
   );
   if (!res.ok) throw new Error(`Failed to open PR on ${owner}/${repo}: ${res.status}`);
   return (await res.json()) as { number: number; html_url: string };
+}
+
+/** Whether a branch of the repo itself has, or had, a pull request. */
+async function hasPullRequest(token: string, owner: string, repo: string, branch: string, fetchImpl: typeof fetch): Promise<boolean> {
+  const query = new URLSearchParams({ head: `${owner}:${branch}`, state: 'all', per_page: '1' });
+  const res = await fetchImpl(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?${query}`,
+    { headers: ghHeaders(token), signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS) },
+  );
+  if (!res.ok) throw new Error(`Failed to list the PRs of ${owner}/${repo}: ${res.status}`);
+  return ((await res.json()) as unknown[]).length > 0;
 }
 
 /** A frontguard config discovered in a repo. */
@@ -518,7 +550,7 @@ jobs:
  * Bootstraps a default `frontguard.config.json` (and matching workflow) via a
  * pull request when the repo has no Frontguard config yet.
  *
- * Returns the opened PR, or `null` when a config already exists (skipped).
+ * Returns the opened PR, or `null` when a config already exists, or a PR for it does or did (skipped).
  */
 export async function bootstrapConfigPr(
   token: string,
@@ -531,33 +563,19 @@ export async function bootstrapConfigPr(
 
   const branch = 'frontguard/bootstrap-config';
   const baseSha = await getBranchSha(token, repo.owner, repo.name, repo.default_branch, fetchImpl);
-  await createBranch(token, repo.owner, repo.name, branch, baseSha, fetchImpl);
-  await createOrUpdateFile(
-    token,
-    repo.owner,
-    repo.name,
-    'frontguard.config.json',
-    DEFAULT_CONFIG_JSON,
-    'chore: add Frontguard config',
-    branch,
-    undefined,
-    fetchImpl,
-  );
+  const created = await createBranch(token, repo.owner, repo.name, branch, baseSha, fetchImpl);
+  // The branch of an attempt that failed is used again. A pull request that somebody closed is not opened again.
+  if (!created && (await hasPullRequest(token, repo.owner, repo.name, branch, fetchImpl))) return null;
+  const addFile = async (path: string, content: string, message: string): Promise<void> => {
+    if (!created && (await getFileContents(token, repo.owner, repo.name, path, branch, fetchImpl))) return;
+    await createOrUpdateFile(token, repo.owner, repo.name, path, content, message, branch, undefined, fetchImpl);
+  };
+  await addFile('frontguard.config.json', DEFAULT_CONFIG_JSON, 'chore: add Frontguard config');
   // The workflow file is best-effort: if a repo already pins a different
   // CI tool or restricts workflow writes, we still want the config PR to
   // succeed. Per-file failures are swallowed.
   try {
-    await createOrUpdateFile(
-      token,
-      repo.owner,
-      repo.name,
-      '.github/workflows/frontguard.yml',
-      DEFAULT_WORKFLOW_YML,
-      'chore: add Frontguard workflow',
-      branch,
-      undefined,
-      fetchImpl,
-    );
+    await addFile('.github/workflows/frontguard.yml', DEFAULT_WORKFLOW_YML, 'chore: add Frontguard workflow');
   } catch (err) {
     console.warn(
       `[github-app] Could not plant workflow file in ${repo.owner}/${repo.name}: ` +

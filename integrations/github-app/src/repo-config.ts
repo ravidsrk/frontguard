@@ -11,6 +11,8 @@ import type { RepoConfig } from './github-api.js';
 /** The part of `POST /v1/run` a repo can configure. The API validates the values. */
 export interface CloudRunConfig {
   settings: { routes?: unknown; viewports?: unknown; browsers?: unknown; threshold?: unknown; projectId?: unknown };
+  /** Which preview to test: the environment of the deployment or its host, with `*` for any text. */
+  previewMatch?: string;
   /** What the check has to say about the file. */
   note?: string;
 }
@@ -52,9 +54,14 @@ export function readRepoConfig(file: RepoConfig | null): CloudRunConfig {
       typeof route === 'string' ? { path: route } : { path: route?.path, name: route?.name ?? route?.label },
     );
   }
-  const unused = Object.keys(config).filter((key) => ![...SETTINGS, ...SILENT].includes(key));
+  const { previewMatch } = config;
+  if (previewMatch != null && (typeof previewMatch !== 'string' || !previewMatch.trim())) {
+    throw new Error(`\`previewMatch\` in \`${file.path}\` must be text: the environment of a deployment or its host, such as \`"*web*"\`.`);
+  }
+  const unused = Object.keys(config).filter((key) => ![...SETTINGS, ...SILENT, 'previewMatch'].includes(key));
   return {
     settings,
+    ...(typeof previewMatch === 'string' ? { previewMatch: previewMatch.trim() } : {}),
     note: unused.length
       ? `Cloud runs do not use these settings from \`${file.path}\`: ${unused.map((key) => `\`${key}\``).join(', ')}.`
       : undefined,

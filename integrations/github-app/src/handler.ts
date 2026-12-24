@@ -40,8 +40,8 @@ import {
   type CommitStatusEvent,
   type DeploymentStatusEvent,
 } from './preview-url.js';
-import { startPending, startRun, sweepPending } from './run.js';
-import { recallCheckRunBinding, rememberPreviewUrlDurable } from './state.js';
+import { otherPreviewsNote, startPending, startRun, sweepPending } from './run.js';
+import { recallCheckRunBinding, recallPreviews, rememberPreviewUrlDurable } from './state.js';
 
 export type { GitHubAppEnv, KVNamespace } from './env.js';
 export {
@@ -231,13 +231,14 @@ export function createGitHubApp() {
       } catch {
         return c.json({ error: 'Invalid JSON' }, 400);
       }
-      const [preview, sha] =
+      const [found, sha, environment] =
         'deployment' in payload
-          ? [previewUrlFromDeploymentStatus(payload), payload.deployment.sha]
-          : [previewUrlFromCommitStatus(payload), payload.sha];
-      if (!preview || !payload.repository) {
+          ? [previewUrlFromDeploymentStatus(payload), payload.deployment.sha, payload.deployment.environment]
+          : [previewUrlFromCommitStatus(payload), payload.sha, payload.context];
+      if (!found || !payload.repository) {
         return c.json({ handled: true, cached: false, reason: 'No preview URL detected' });
       }
+      const preview = { ...found, environment };
       const owner = payload.repository.owner.login;
       const repo = payload.repository.name;
       try {
@@ -385,6 +386,12 @@ export function createGitHubApp() {
       return c.json({ error: 'GitHub App credentials not configured' }, 500);
     }
 
+    const { owner, repo, commitSha } = body;
+    // A result without this note is better than none.
+    const otherPreviews = binding?.preview
+      ? otherPreviewsNote(binding.preview, await recallPreviews(env, owner, repo, commitSha).catch(() => []))
+      : undefined;
+
     const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
     const payload = buildCheckRunPayload({
       commitSha: body.commitSha,
@@ -398,7 +405,7 @@ export function createGitHubApp() {
       // The Cloud API can supply richer texts.
       title: typeof body.title === 'string' && body.title ? body.title : undefined,
       summary: typeof body.summary === 'string' ? body.summary : undefined,
-      note: binding?.note,
+      note: [binding?.note, otherPreviews].filter(Boolean).join('\n\n') || undefined,
     });
 
     try {

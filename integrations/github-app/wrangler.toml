@@ -38,6 +38,9 @@ crons = ["*/5 * * * *"]
 # `{owner}`, `{repo}`, `{prNumber}`, `{commitSha}`, `{commitShortSha}`
 # and `{branch}` placeholders.
 # FRONTGUARD_PREVIEW_URL_TEMPLATE = "https://pr-{prNumber}.preview.example.com"
+# Which preview to test when several projects deploy the same commit: the
+# deployment environment or the host, with `*` for any text.
+# FRONTGUARD_PREVIEW_MATCH = "*web*"
 
 # ---------------------------------------------------------------------------
 # Secrets (set via `wrangler secret put`):

@@ -56,8 +56,7 @@ beforeEach(() => {
     if (url.pathname.endsWith('/check-runs')) return json({ id: checks.push(body) }, 201);
     const check = /\/check-runs\/(\d+)$/.exec(url.pathname);
     if (check) {
-      Object.assign(checks[Number(check[1]) - 1]!, body);
-      return json({ id: Number(check[1]) });
+      return json({ id: Number(check[1]), ...Object.assign(checks[Number(check[1]) - 1]!, body) });
     }
     if (url.pathname === '/installation/repositories') {
       const page = Number(url.searchParams.get('page') ?? 1);
@@ -236,6 +235,133 @@ it('starts one run when status and deployment_status arrive together', async () 
     await Promise.all([send('status', vercelStatus, bindings), send('deployment_status', deployed, bindings)]);
     expect(runs).toHaveLength(1);
   }
+});
+
+describe('two projects that each deploy a preview of the commit', () => {
+  const vercel = (project: string) => ({
+    deployment: { sha: SHA, environment: `Preview – ${project}` },
+    deployment_status: { state: 'success', environment_url: `https://${project}-git-feature-acme.vercel.app` },
+    repository,
+  });
+  const netlify = (site: string) => ({
+    ...deployed, deployment_status: { state: 'success', environment_url: `https://deploy-preview-7--${site}.netlify.app` },
+  });
+  const rerun = {
+    action: 'rerequested', repository, installation: { id: 123 },
+    check_run: { head_sha: SHA, pull_requests: [{ number: 7, head: { ref: 'feature' }, base: { ref: 'main' } }] },
+  };
+  const complete = (bindings: object, id = 1) =>
+    createGitHubApp().request(`/runs/${id}/complete`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer cb' },
+      body: JSON.stringify({ owner: 'acme', repo: 'web', commitSha: SHA, installationId: 123, total: 1 }),
+    }, bindings);
+  const tested = () => runs.map(({ body }) => /(?:^|--)(web|docs)/.exec(new URL(String(body.url)).hostname)?.[1]);
+  const summary = (i = 0) => checks[i]!.output!.summary;
+
+  describe.each([
+    ['the environment in the file of the repository', { file: 'previewMatch: "preview – web"' }],
+    ['a pattern for the host in the file of the repository', { file: 'previewMatch: "web-git-*"' }],
+    ['a pattern for the environment in the variable', { variable: '* web' }],
+    ['the file before the variable', { file: 'previewMatch: "*web*"', variable: '*docs*' }],
+  ])('with %s', (_how, { file, variable }: { file?: string; variable?: string }) => {
+    it.each([['KV', true], ['memory', false]])('tests that one, whatever comes first, and also on a re-run (%s)', async (_name, durable) => {
+      if (file) files['.github/frontguard.yml'] = file;
+      const bindings = { ...env, FRONTGUARD_PREVIEW_MATCH: variable, KV: durable ? memoryKv() : undefined };
+      const elsewhere = () => durable && clearPreviewUrlCache();
+      await send('pull_request', pullRequest, bindings);
+      elsewhere();
+      await send('deployment_status', vercel('docs'), bindings);
+      await sweepPending(bindings);
+      expect(tested()).toEqual([]);
+      elsewhere();
+      await send('deployment_status', vercel('web'), bindings);
+      expect(tested()).toEqual(['web']);
+      expect((await complete(bindings)).status).toBe(200);
+      await send('deployment_status', vercel('docs'), bindings);
+      expect(summary()).not.toContain('previewMatch');
+      elsewhere();
+      await send('check_run', rerun, bindings);
+      expect(tested()).toEqual(['web', 'web']);
+    });
+  });
+
+  it('says so when only others were deployed', async () => {
+    files['.github/frontguard.yml'] = 'previewMatch: "*shop*"';
+    await send('pull_request', pullRequest);
+    expect(summary()).toContain('`*shop*`');
+    await send('deployment_status', vercel('web'));
+    await sweepPending(env, Date.now() + 31 * 60_000);
+    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'neutral' });
+    expect(summary()).toMatch(/matches `previewMatch` \(`\*shop\*`\).*`web-git-feature-acme\.vercel\.app`/s);
+  });
+
+  it('ends the check when the setting is not text', async () => {
+    files['.github/frontguard.yml'] = 'previewMatch: [web]';
+    await send('pull_request', pullRequest);
+    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'neutral' });
+    expect(summary()).toContain('`previewMatch`');
+  });
+
+  describe.each([['Vercel', vercel], ['Netlify', netlify]])('without a setting (%s)', (_name, deploy) => {
+    it.each([['before', memoryKv()], ['after', memoryKv()], ['before', undefined], ['after', undefined]])('tests the first one and names the setting, when the second came %s the result', async (when, KV) => {
+      const bindings = { ...env, KV };
+      await send('pull_request', pullRequest, bindings);
+      await send('deployment_status', deploy('web'), bindings);
+      if (when === 'after') await complete(bindings);
+      if (KV) clearPreviewUrlCache();
+      await send('deployment_status', deploy('docs'), bindings);
+      await send('deployment_status', deploy('docs'), bindings);
+      if (when === 'before') await complete(bindings);
+      expect(tested()).toEqual(['web']);
+      expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'success' });
+      expect(summary()).toContain('Frontguard tested 1 snapshot(s)');
+      expect(summary().match(/previewMatch/g)).toHaveLength(1);
+      expect(summary()).toContain(new URL(deploy('docs').deployment_status.environment_url).hostname);
+      if (KV) clearPreviewUrlCache();
+      await send('check_run', rerun, bindings);
+      expect(tested()).toEqual(['web', 'web']);
+    });
+  });
+
+  it('does not take a status, a deployment and a second deployment of one project for two', async () => {
+    await send('pull_request', pullRequest);
+    await send('status', { ...vercelStatus, context: 'Vercel – web', target_url: 'https://web-1.vercel.app' });
+    await send('deployment_status', vercel('web'));
+    await send('deployment_status', { ...vercel('web'), deployment_status: { state: 'success', environment_url: 'https://web-2.vercel.app' } });
+    await complete(env);
+    expect(summary()).not.toContain('previewMatch');
+  });
+});
+
+describe('an address from the template', () => {
+  const branch = (ref: string) => ({ ...pullRequest, pull_request: { ...pullRequest.pull_request, head: { ...pullRequest.pull_request.head, ref } } });
+  it('is short enough for a long branch', async () => {
+    await send('pull_request', branch('dependabot/npm_and_yarn/apps/web/development-dependencies-3f2c1b9d77'), { ...env, FRONTGUARD_PREVIEW_URL_TEMPLATE: 'https://preview-{branch}.example.com' });
+    expect(runs.map((r) => r.body.url)).toEqual(['https://preview-dependabot-npm-and-yarn-apps-web-development-dependenci.example.com']);
+  });
+  it.each([
+    ['https://{branch}-preview.example.com', '///', /`https:\/\/-preview\.example\.com`/],
+    ['https://10.0.0.{prNumber}', 'x', /`https:\/\/10\.0\.0\.7`/],
+    [`https://${'a'.repeat(60)}-{commitSha}.example.com`, 'x', /63 characters/],
+  ])('that is not valid ends the check at once: %s', async (template, ref, reason) => {
+    const { body } = await send('pull_request', branch(ref), { ...env, FRONTGUARD_PREVIEW_URL_TEMPLATE: template });
+    expect(body.triggered).toBe(false);
+    expect(checks).toMatchObject([{ status: 'completed', conclusion: 'neutral' }]);
+    expect(checks[0]!.output!.summary).toContain('FRONTGUARD_PREVIEW_URL_TEMPLATE');
+    expect(checks[0]!.output!.summary).toMatch(reason);
+  });
+});
+
+it('takes the address from target_url when environment_url is empty', async () => {
+  await send('pull_request', pullRequest);
+  await send('deployment_status', { ...deployed, deployment_status: { state: 'success', environment_url: '', target_url: PREVIEW } });
+  expect(runs.map((r) => r.body.url)).toEqual([PREVIEW]);
+});
+
+it('takes a private key whose line breaks were pasted as \\n', async () => {
+  await send('pull_request', pullRequest, { ...withTemplate, GITHUB_APP_PRIVATE_KEY: PEM.replace(/\n/g, '\\n') });
+  expect(checks).toHaveLength(1);
 });
 
 describe('when KV or GitHub fails for a moment', () => {

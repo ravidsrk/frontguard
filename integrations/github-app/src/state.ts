@@ -7,7 +7,7 @@
  */
 
 import type { GitHubAppEnv, KVNamespace } from './env.js';
-import type { InferredPreviewUrl } from './preview-url.js';
+import { previewProject, type ObservedPreview } from './preview-url.js';
 import type { CloudRunConfig } from './repo-config.js';
 
 /** Long, so that a check can be re-run days later. A deployed preview does not change. */
@@ -109,17 +109,30 @@ export interface CheckRunBinding {
   commitSha: string;
   installationId: number;
   createdAt: string;
+  /** The preview it tests, when no setting names one. */
+  preview?: ObservedPreview;
   /** Something the check has to say about the repo's configuration. */
   note?: string;
 }
 
-const previewUrlCache = new BoundedTtlMap<InferredPreviewUrl>(
+/** A preview, and when the first one of its project and environment was seen. */
+type SeenPreview = ObservedPreview & { at?: number };
+
+/** The check that a preview of a commit was tested for, and which preview that was. */
+export interface TestedPreview {
+  checkRunId: number;
+  installationId: number;
+  preview: ObservedPreview;
+}
+
+const previewUrlCache = new BoundedTtlMap<SeenPreview[]>(
   MAX_PREVIEW_CACHE_ENTRIES,
   PREVIEW_TTL_MS,
 );
 const pendingCache = new BoundedTtlMap<PendingRun>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
 /** Pending runs this isolate has taken, so that two events at once start one run. */
 const takenCache = new BoundedTtlMap<true>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
+const testedCache = new BoundedTtlMap<TestedPreview>(MAX_PREVIEW_CACHE_ENTRIES, PREVIEW_TTL_MS);
 const endingCache = new BoundedTtlMap<EndingCheck>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
 const checkRunBindingCache = new BoundedTtlMap<CheckRunBinding>(
   MAX_BINDING_CACHE_ENTRIES,
@@ -165,6 +178,13 @@ export async function rememberPending(env: GitHubAppEnv, pending: PendingRun): P
   await env.KV?.put(kvPendingKey(pending.owner, pending.repo, pending.commitSha), JSON.stringify(pending), {
     expirationTtl: PENDING_TTL_SEC,
   });
+}
+
+/** The pending run of a commit, which stays pending. */
+export async function recallPending(env: GitHubAppEnv, owner: string, repo: string, sha: string): Promise<PendingRun | null> {
+  const key = previewCacheKey(owner, repo, sha);
+  if (takenCache.get(key)) return null;
+  return pendingCache.get(key) ?? parseJson<PendingRun>((await env.KV?.get(kvPendingKey(owner, repo, sha))) ?? null);
 }
 
 /**
@@ -216,20 +236,39 @@ export async function forgetEnding(env: GitHubAppEnv, checkRunId: number): Promi
 async function listEntries<V>(env: GitHubAppEnv, prefix: string, cache: BoundedTtlMap<V>): Promise<V[]> {
   if (!env.KV?.list) return cache.values();
   const found: V[] = [];
+  for (const name of await listKeys(env.KV, prefix)) {
+    try {
+      const entry = parseJson<V>(await env.KV.get(name));
+      if (entry) found.push(entry);
+    } catch (err) {
+      console.error(`[github-app] ${name} could not be read and is left for the next time`, err);
+    }
+  }
+  return found;
+}
+
+async function listKeys(kv: KVNamespace, prefix: string): Promise<string[]> {
+  const names: string[] = [];
   let cursor: string | undefined;
   do {
-    const page = await env.KV.list({ prefix, cursor });
-    for (const { name } of page.keys) {
-      try {
-        const entry = parseJson<V>(await env.KV.get(name));
-        if (entry) found.push(entry);
-      } catch (err) {
-        console.error(`[github-app] ${name} could not be read and is left for the next time`, err);
-      }
-    }
-    cursor = page.list_complete ? undefined : page.cursor;
+    const page = await kv.list?.({ prefix, cursor });
+    names.push(...(page?.keys ?? []).map(({ name }) => name));
+    cursor = page?.list_complete ? undefined : page?.cursor;
   } while (cursor);
-  return found;
+  return names;
+}
+
+/** Short enough for a key of KV, and the same for each deployment of a project to an environment, so that the newest one replaces the others. */
+const previewId = (preview: ObservedPreview): string => `${previewProject(preview)}|${preview.environment ?? ''}`.slice(0, 100);
+
+/** Puts previews together, in the order in which their projects were first seen. */
+function mergePreviews(known: SeenPreview[], more: SeenPreview[]): SeenPreview[] {
+  const byId = new Map(known.map((preview) => [previewId(preview), preview]));
+  for (const preview of more) {
+    const at = Math.min(byId.get(previewId(preview))?.at ?? Infinity, preview.at ?? 0);
+    byId.set(previewId(preview), { ...preview, at });
+  }
+  return [...byId.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 }
 
 /**
@@ -240,58 +279,57 @@ export function rememberPreviewUrl(
   owner: string,
   repo: string,
   sha: string,
-  preview: InferredPreviewUrl,
+  preview: ObservedPreview,
 ): void {
-  previewUrlCache.set(previewCacheKey(owner, repo, sha), preview);
+  const key = previewCacheKey(owner, repo, sha);
+  previewUrlCache.set(key, mergePreviews(previewUrlCache.get(key) ?? [], [{ ...preview, at: Date.now() }]));
 }
 
+/** Each preview has a key of its own, because KV cannot add to a value that two workers change at once. */
 export async function rememberPreviewUrlDurable(
   env: GitHubAppEnv,
   owner: string,
   repo: string,
   sha: string,
-  preview: InferredPreviewUrl,
+  preview: ObservedPreview,
 ): Promise<void> {
   rememberPreviewUrl(owner, repo, sha, preview);
-  if (env.KV) {
-    await env.KV.put(kvPreviewKey(owner, repo, sha), JSON.stringify(preview), {
-      expirationTtl: PREVIEW_TTL_SEC,
-    });
-  }
+  if (!env.KV) return;
+  const key = `${kvPreviewKey(owner, repo, sha)}:${previewId(preview)}`;
+  const earlier = parseJson<SeenPreview>(await env.KV.get(key));
+  await env.KV.put(key, JSON.stringify({ ...preview, at: earlier?.at ?? Date.now() }), { expirationTtl: PREVIEW_TTL_SEC });
 }
 
-/** Look up a previously-observed preview URL from the isolate cache. */
+/** Look up the first observed preview URL from the isolate cache. */
 export function recallPreviewUrl(
   owner: string,
   repo: string,
   sha: string,
-): InferredPreviewUrl | null {
-  return previewUrlCache.get(previewCacheKey(owner, repo, sha));
+): ObservedPreview | null {
+  return previewUrlCache.get(previewCacheKey(owner, repo, sha))?.[0] ?? null;
 }
 
-export async function recallPreviewUrlDurable(
-  env: GitHubAppEnv,
-  owner: string,
-  repo: string,
-  sha: string,
-): Promise<InferredPreviewUrl | null> {
-  const cached = recallPreviewUrl(owner, repo, sha);
-  if (cached) return cached;
-  if (env.KV) {
-    const raw = await env.KV.get(kvPreviewKey(owner, repo, sha));
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw) as InferredPreviewUrl;
-        if (parsed && typeof parsed.url === 'string' && typeof parsed.source === 'string') {
-          rememberPreviewUrl(owner, repo, sha, parsed);
-          return parsed;
-        }
-      } catch {
-        return null;
-      }
-    }
-  }
-  return null;
+/** The previews that were reported for a commit, the first one first. */
+export async function recallPreviews(env: GitHubAppEnv, owner: string, repo: string, sha: string): Promise<ObservedPreview[]> {
+  const cached = previewUrlCache.get(previewCacheKey(owner, repo, sha)) ?? [];
+  if (!env.KV) return cached;
+  const prefix = kvPreviewKey(owner, repo, sha);
+  // Workers from before December 2026 kept one preview, under the prefix itself.
+  const names = [prefix, ...(await listKeys(env.KV, `${prefix}:`))];
+  const kept = await Promise.all(names.map(async (name) => parseJson<SeenPreview>(await env.KV!.get(name))));
+  const usable = kept.filter((entry): entry is SeenPreview => typeof entry?.url === 'string' && typeof entry.source === 'string');
+  return mergePreviews(cached, usable);
+}
+
+export async function rememberTested(env: GitHubAppEnv, { owner, repo, commitSha }: RunRequest, tested: TestedPreview): Promise<void> {
+  const key = previewCacheKey(owner, repo, commitSha);
+  testedCache.set(key, tested);
+  await env.KV?.put(`tested:${key}`, JSON.stringify(tested), { expirationTtl: PREVIEW_TTL_SEC });
+}
+
+export async function recallTested(env: GitHubAppEnv, owner: string, repo: string, sha: string): Promise<TestedPreview | null> {
+  const key = previewCacheKey(owner, repo, sha);
+  return parseJson<TestedPreview>((await env.KV?.get(`tested:${key}`)) ?? null) ?? testedCache.get(key);
 }
 
 export async function rememberCheckRunBinding(
@@ -337,5 +375,6 @@ export function clearPreviewUrlCache(): void {
   pendingCache.clear();
   takenCache.clear();
   endingCache.clear();
+  testedCache.clear();
   checkRunBindingCache.clear();
 }

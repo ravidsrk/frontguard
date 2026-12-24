@@ -56,6 +56,12 @@ export interface GitHubAppEnv {
    */
   FRONTGUARD_PREVIEW_URL_TEMPLATE?: string;
   /**
+   * Which preview to test when several projects deploy the same commit: the name of the
+   * deployment environment or the host, with `*` for any text. `previewMatch` in the
+   * configuration of a repository goes before it.
+   */
+  FRONTGUARD_PREVIEW_MATCH?: string;
+  /**
    * Set to `"true"` to opt into running checks on fork PRs. Disabled by default.
    */
   FRONTGUARD_ALLOW_FORK_PRS?: string;
