@@ -61,6 +61,9 @@ function words(text: string): string {
     .replace(/>/g, '&gt;')
     .replace(/([\\[\]|])/g, '\\$1')
     .replace(/@(?=[a-zA-Z0-9-])/g, '@\u200b')
+    // GitHub makes a link of a bare address too. The text can come from the tested page.
+    .replace(/:(?=\/\/)/g, ':\u200b')
+    .replace(/\bwww(?=\.)/gi, '$&\u200b')
     .replace(/(^|\W)#(?=\d)/g, '$1#\u200b');
 }
 
@@ -439,7 +442,7 @@ function explain(reason: string): string {
   return blocks
     .map((block) => (block.command
       ? codeBlock(block.lines.join('\n'))
-      : words(block.lines.join(' ')).replace(/Here is how: (https:\/\/frontguard\.dev\/\S+)/, '[Here is how]($1).')))
+      : words(block.lines.join(' ')).replace(/Here is how: https:\u200b(\/\/frontguard\.dev\/\S+)/, '[Here is how](https:$1).')))
     .join('\n\n');
 }
 

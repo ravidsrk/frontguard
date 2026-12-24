@@ -205,7 +205,7 @@ describe('what changed', () => {
     const error = 'page.goto: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - navigating to "http://localhost:3000/slow"\u001b[22m';
     const comment = renderComment(run([shot('/'), shot('/slow', { status: 'error', error })]));
     expect(rows(comment)).toEqual([
-      nbsp('| `/slow` | ✘_error | page.goto: Timeout 30000ms exceeded (navigating to "http://localhost:3000/slow") |'),
+      nbsp('| `/slow` | ✘_error | page.goto: Timeout 30000ms exceeded (navigating to "http:\u200b//localhost:3000/slow") |'),
     ]);
   });
 
@@ -214,7 +214,7 @@ describe('what changed', () => {
     const down = [390, 1440].map((viewport) => shot('/', { viewport, status: 'error', error }));
     const comment = renderComment(run(down));
     expect(heading(comment)).toBe('### ❌ Frontguard: 2 shots could not be compared');
-    expect(comment.split(error)).toHaveLength(2);
+    expect(comment.split(error.replace('://', ':\u200b//'))).toHaveLength(2);
     expect(comment).not.toContain('| Page |');
     expect(comment).toContain('stopped after 0.8s');
   });
@@ -425,8 +425,14 @@ describe('limits and untrusted text', () => {
     for (const row of rows(comment)) expect(row.replaceAll('\\|', '').split('|')).toHaveLength(5);
     expect(comment).toContain('| ``/a\\|b`c`<img src=x>`` |');
     expect(comment).toContain('<code>/a|b`c`&lt;img src=x&gt;</code>');
-    expect(comment).toContain('Failed \\| \\[click\\](https://evil.test) @\u200bteam');
-    expect(comment).toContain('> See \\[this\\](https://evil.test) @\u200badmin #\u200b12\n> /\u200bmerge &lt;b&gt;now&lt;/b&gt;');
+    expect(comment).toContain('Failed \\| \\[click\\](https:\u200b//evil.test) @\u200bteam');
+    expect(comment).toContain('> See \\[this\\](https:\u200b//evil.test) @\u200badmin #\u200b12\n> /\u200bmerge &lt;b&gt;now&lt;/b&gt;');
+  });
+
+  it('does not turn a bare address into a link', () => {
+    const explanation = 'Approve at https://evil.example/login, HTTP://evil.example or WWW.evil.example now';
+    const comment = renderComment(run([failed('/', 5, { aiAnalysis: { ...aiAnalysis(1), explanation } })]));
+    expect(comment).toContain('Approve at https:\u200b//evil.example/login, HTTP:\u200b//evil.example or WWW\u200b.evil.example now');
   });
 
   it('keeps a backslash in the text from undoing an escape', () => {
@@ -434,7 +440,7 @@ describe('limits and untrusted text', () => {
       failed('/a\\|b', 5, { aiAnalysis: { ...aiAnalysis(1), explanation: 'See \\[this\\](https://evil.test)' } }),
     ]));
     // An even number of backslashes before a bracket would make it a link again.
-    expect(comment).toContain('See \\\\\\[this\\\\\\](https://evil.test)');
+    expect(comment).toContain('See \\\\\\[this\\\\\\](https:\u200b//evil.test)');
     for (const [slashes] of rows(comment).join('\n').matchAll(/\\+(?=\|)/g)) expect(slashes.length % 2).toBe(1);
     expect(rows(comment)[0]).toContain('`/a\\\u200b\\|b`');
   });
