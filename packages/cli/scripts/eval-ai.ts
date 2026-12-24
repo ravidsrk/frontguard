@@ -7,6 +7,7 @@
  * Options:
  *   --provider openai|anthropic|gemini   default: $FRONTGUARD_EVAL_PROVIDER or openai
  *   --model <id>                         default: Frontguard's default model for the provider
+ *   --compare <id>                       also run this model and exit 1 if it scores worse than --model
  *   --base-url <url>                     custom OpenAI-compatible / proxy endpoint
  *   --sets synthetic,ui                  default: both (ui needs Playwright Chromium)
  *   --fixes                              also generate fixes for regression UI cases and re-render them
@@ -21,7 +22,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { formatMetrics } from './eval/metrics.js';
+import { compareModels, formatComparison, formatMetrics } from './eval/metrics.js';
 import { runEval, type EvalOptions } from './eval/runner.js';
 import type { AIProviderName } from '../src/diff/ai-provider.js';
 
@@ -69,6 +70,19 @@ async function main(): Promise<number> {
   const t = report.usage.totals;
   console.log(`Usage: ${t.calls} calls, ${t.inputTokens} input / ${t.outputTokens} output tokens, ${t.latencyMs}ms`);
   console.log(`Report: ${out}`);
+
+  const candidate = arg('compare');
+  if (candidate) {
+    const other = await runEval({ ...options, model: candidate });
+    const comparisonFile = out.replace(/\.json$/, `-vs-${candidate.replace(/[^\w.-]+/g, '_')}.json`);
+    writeFileSync(comparisonFile, `${JSON.stringify([report, other], null, 2)}\n`);
+    const scores = [report, other].map((r) => ({ model: r.model, metrics: r.metrics, totals: r.usage.totals }));
+    const verdict = compareModels(scores[0], scores[1]);
+    console.log(`\n${formatComparison(scores)}`);
+    console.log(verdict.passes ? `${candidate} is at least as good.` : `Keep ${report.model}: ${verdict.reasons.join('; ')}.`);
+    console.log(`Comparison: ${comparisonFile}`);
+    if (!verdict.passes) return 1;
+  }
 
   const min = arg('min-accuracy');
   if (min !== undefined && (report.metrics.accuracy ?? 0) < Number(min)) {

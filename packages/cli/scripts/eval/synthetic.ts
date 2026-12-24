@@ -335,5 +335,25 @@ export function syntheticCases(): EvalCase[] {
         H,
       ),
     },
+    {
+      id: 'syn-tall-mobile-buy-button-missing',
+      set: 'synthetic',
+      description: 'A 9,000 px phone page whose buy button, far below the first screen, is gone',
+      viewport: 375,
+      expected: ['regression'],
+      ...pair(
+        (b, a) => {
+          for (const png of [b, a]) {
+            navbar(png, C.navy, C.white, 48);
+            for (let y = 80; y < 8800; y += 240) card(png, 12, y, 351, 200, C.white, C.darkGray, C.blue, C.white);
+          }
+          rect(b, 12, 7280, 351, 200, C.green);
+          text(b, 40, 7360, 280, 2, C.white);
+          rect(a, 12, 7280, 351, 200, C.white);
+        },
+        375,
+        9000,
+      ),
+    },
   ];
 }

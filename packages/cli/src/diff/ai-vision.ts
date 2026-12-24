@@ -17,14 +17,15 @@ import {
   CLASSIFICATION_SYSTEM_PROMPT,
   DEFAULT_AI_MODELS,
   callModel,
-  downscaleForModel,
+  comparisonImages,
+  describeView,
   parseModelJson,
   resolveApiKey,
-  toModelImage,
   validateClassification,
+  withViewNote,
   wrapUntrusted,
   type CallModelOptions,
-  type ModelImage,
+  type ModelImageSet,
 } from './ai-provider.js';
 import { logger } from '../utils/logger.js';
 
@@ -89,22 +90,10 @@ export function describeImages(count: number): string {
     : 'Image 1: baseline, Image 2: current. No pixel diff overlay was provided.';
 }
 
-/**
- * Downscale a PNG buffer to a maximum width for AI analysis.
- * Returns the original buffer unchanged if already within maxWidth.
- */
-export function downscaleForAI(buffer: Buffer, maxWidth = 800): Buffer {
-  return downscaleForModel(buffer, { maxWidth, maxHeight: Number.POSITIVE_INFINITY }).buffer;
-}
-
 /** Images for a diff in prompt order: baseline, current, then the overlay when present. */
-export function diffImages(diff: DiffResult): ModelImage[] {
-  if (!diff.baselineImage || !diff.currentImage) return [];
-  return [
-    toModelImage(diff.baselineImage, 'baseline'),
-    toModelImage(diff.currentImage, 'current'),
-    ...(diff.diffImage ? [toModelImage(diff.diffImage, 'diff')] : []),
-  ];
+export function diffImages(diff: DiffResult): ModelImageSet {
+  if (!diff.baselineImage || !diff.currentImage) return { images: [] };
+  return comparisonImages(diff.baselineImage, diff.currentImage, diff.diffImage);
 }
 
 /**
@@ -135,7 +124,7 @@ export async function analyzeWithAI(
     );
   }
 
-  const images = diffImages(diff);
+  const { images, view } = diffImages(diff);
   const contextLines: string[] = [
     wrapUntrusted(
       'Route path (untrusted)',
@@ -143,6 +132,8 @@ export async function analyzeWithAI(
     ),
     `Pixel diff: ${diff.diffPercentage.toFixed(2)}% of pixels changed`,
   ];
+  if (view) contextLines.push(`The images show ${describeView(view)}, around the change.`);
+  if (diff.mode) contextLines.push(wrapUntrusted('Capture mode (untrusted)', diff.mode));
   if (diff.status) contextLines.push(`Status: ${diff.status}`);
   const domClusterContext = buildDomClusterContext(diff.clusters);
   if (domClusterContext) {
@@ -182,7 +173,8 @@ export async function analyzeWithAI(
   );
 
   const parsed = parseModelJson(response.text, { structured: response.structured, provider: config.provider });
-  return { ...validateClassification(parsed, config.provider), rawResponse: response.text };
+  const result = validateClassification(parsed, config.provider);
+  return { ...result, explanation: withViewNote(result.explanation, view), rawResponse: response.text };
 }
 
 export const analyzePair = analyzeWithAI;

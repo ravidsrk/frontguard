@@ -31,7 +31,7 @@ export type AIProviderName = 'openai' | 'anthropic' | 'gemini';
  * (checked 2026-11-14): Anthropic retired Claude Sonnet 4 on 2026-06-15,
  * Google shuts down Gemini 2.5 Flash on 2026-12-01, and OpenAI shuts down
  * GPT-4.1 mini on 2027-01-14. Change these only together with an eval run
- * (`npm run eval:ai --workspace=packages/cli`); `test/core/model-ids.test.ts`
+ * (`npm run eval:ai --workspace=packages/cli -- --compare <id>`); `test/core/model-ids.test.ts`
  * fails if docs or source name any other model ID.
  */
 export const DEFAULT_AI_MODELS: Record<AIProviderName, string> = {
@@ -52,8 +52,14 @@ export const AI_REQUEST_DEFAULTS = {
   backoffMs: 2_000,
   /** Screenshots are downscaled to this width before they are sent. */
   maxImageWidth: 800,
-  /** Screenshots taller than this are cropped (top kept) before downscaling. */
-  maxImageHeight: 5_000,
+  /**
+   * Tallest image sent. Vendors shrink anything taller (Anthropic at 2,576 px on the
+   * long edge), which halved the detail of a phone screenshot. Taller pages are cropped
+   * around the change instead, see {@link comparisonImages}.
+   */
+  maxImageHeight: 2_400,
+  /** Parts a tall page is split into when there is no change to crop around. */
+  maxTiles: 4,
   /** Maximum HTTP response body size accepted from a provider (4 MiB). */
   maxResponseBytes: 4 * 1024 * 1024,
   /** Maximum Retry-After delay honoured on 429/503 responses. */
@@ -71,7 +77,9 @@ export const PROVIDER_ENV: Record<AIProviderName, { key: string; fallbackKey: st
   gemini: { key: 'FRONTGUARD_GEMINI_KEY', fallbackKey: 'GEMINI_API_KEY', baseUrl: 'FRONTGUARD_GEMINI_BASE_URL' },
 };
 
-const ANTHROPIC_VERSION = '2023-06-01';
+const ANTHROPIC_VERSION = '2026-10-21';
+/** Proxies and older gateways may not know the newest version yet. */
+const ANTHROPIC_VERSION_CUSTOM = '2023-06-01';
 const ANTHROPIC_FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
@@ -135,7 +143,7 @@ export class AIAnalysisError extends Error {
 // ---------------------------------------------------------------------------
 
 const SECRET_TOKEN_RE =
-  /\b(?:(?:Bearer|Basic)\s+[a-zA-Z0-9_\-/.+=]{12,}|(?:sk-proj-|sk-ant-|sk-|anthropic-|glpat-|xai-)[a-zA-Z0-9_-]{20,}|sk_(?:live|test)_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|fg_[a-zA-Z0-9_-]{8,}|figd_[a-zA-Z0-9_-]{16,}|github_pat_[a-zA-Z0-9_]{22,}|gh[psou]_[a-zA-Z0-9]{36,}|AKIA[0-9A-Z]{16}|xox[bpors]-[a-zA-Z0-9-]{10,}|vercel_[a-zA-Z0-9_-]{24,})/gi;
+  /(?<![a-zA-Z0-9])(?:(?:Bearer|Basic)\s+[a-zA-Z0-9_\-/.+=]{12,}|(?:sk-proj-|sk-ant-|sk-|anthropic-|glpat-|xai-)[a-zA-Z0-9_-]{20,}|sk_(?:live|test)_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|fg_[a-zA-Z0-9_-]{8,}|figd_[a-zA-Z0-9_-]{16,}|github_pat_[a-zA-Z0-9_]{22,}|gh[pousr]_[a-zA-Z0-9]{36,}|A(?:KIA|SIA)[0-9A-Z]{16}|xox[bpors]-[a-zA-Z0-9-]{10,}|vercel_[a-zA-Z0-9_-]{24,})/gi;
 const KV_SECRET_RE =
   /((?:x-api-key|x-goog-api-key|authorization|api[_-]?key|token|secret|password)["']?\s*[:=]\s*["']?)[a-zA-Z0-9_\-/.+=]{12,}(["']?)/gi;
 const URL_USERINFO_RE = /(https?:\/\/)([^/\s@]+@)/gi;
@@ -382,67 +390,170 @@ export interface ModelImage {
   height: number;
 }
 
-/** Result of {@link downscaleForModel}. */
-export interface DownscaledImage {
-  buffer: Buffer;
-  width: number;
-  height: number;
-  originalWidth: number;
-  originalHeight: number;
-  cropped: boolean;
+/** Rows of a page that the model was shown, in screenshot pixels. */
+export interface PageView {
+  top: number;
+  bottom: number;
+  pageHeight: number;
+}
+
+/** Images for one request, and which part of the page they show when it is not all of it. */
+export interface ModelImageSet {
+  images: ModelImage[];
+  /** Set only when part of the page was left out. */
+  view?: PageView;
+}
+
+/** How far a color channel must move for {@link comparisonImages} to call a pixel changed. */
+const CHANGE_THRESHOLD = 24;
+/** Rows of unchanged page kept above a change that is taller than the window. */
+const CONTEXT_ROWS = 80;
+
+function toImage(png: PNG, label: string): ModelImage {
+  return { data: PNG.sync.write(png).toString('base64'), label, width: png.width, height: png.height };
 }
 
 /**
- * Crops a PNG to `maxHeight` (keeping the top) and downscales it to `maxWidth`
- * with nearest-neighbour sampling. Returns the input unchanged when it already fits.
+ * Cuts `rows` rows starting at `top` out of a PNG and scales them to `maxWidth`.
+ * Each output pixel is the average of the source pixels it covers, so thin text
+ * and hairlines survive.
  */
-export function downscaleForModel(
-  buffer: Buffer,
+function cutAndScale(png: PNG, top: number, rows: number, maxWidth: number): PNG {
+  const scale = Math.min(1, maxWidth / png.width);
+  const width = Math.max(1, Math.round(png.width * scale));
+  const height = Math.max(1, Math.round(rows * scale));
+  const out = new PNG({ width, height });
+  if (scale === 1) {
+    png.data.copy(out.data, 0, top * png.width * 4, (top + rows) * png.width * 4);
+    return out;
+  }
+  for (let y = 0; y < height; y++) {
+    const y0 = top + Math.floor((y * rows) / height);
+    const y1 = Math.max(y0 + 1, top + Math.floor(((y + 1) * rows) / height));
+    for (let x = 0; x < width; x++) {
+      const x0 = Math.floor((x * png.width) / width);
+      const x1 = Math.max(x0 + 1, Math.floor(((x + 1) * png.width) / width));
+      let red = 0;
+      let green = 0;
+      let blue = 0;
+      let alpha = 0;
+      for (let sy = y0; sy < y1; sy++) {
+        for (let sx = x0; sx < x1; sx++) {
+          const s = (sy * png.width + sx) << 2;
+          red += png.data[s];
+          green += png.data[s + 1];
+          blue += png.data[s + 2];
+          alpha += png.data[s + 3];
+        }
+      }
+      const n = (y1 - y0) * (x1 - x0);
+      const d = (y * width + x) << 2;
+      out.data[d] = Math.round(red / n);
+      out.data[d + 1] = Math.round(green / n);
+      out.data[d + 2] = Math.round(blue / n);
+      out.data[d + 3] = Math.round(alpha / n);
+    }
+  }
+  return out;
+}
+
+/** Source rows that fit in one image once the page is scaled to `maxWidth`. */
+function windowRows(width: number, maxWidth: number, maxHeight: number): number {
+  return Math.max(1, Math.floor(maxHeight / Math.min(1, maxWidth / width)));
+}
+
+/** First and last row that differ. Rows only one screenshot has count as changed. */
+function changedRows(a: PNG, b: PNG): { first: number; last: number } | undefined {
+  if (a.width !== b.width) return { first: 0, last: Math.max(a.height, b.height) - 1 };
+  const shared = Math.min(a.height, b.height);
+  const stride = a.width * 4;
+  const differs = (y: number): boolean => {
+    for (let i = y * stride; i < (y + 1) * stride; i++) {
+      if (Math.abs(a.data[i] - b.data[i]) > CHANGE_THRESHOLD) return true;
+    }
+    return false;
+  };
+  let first = 0;
+  while (first < shared && !differs(first)) first++;
+  if (a.height !== b.height) return { first, last: Math.max(a.height, b.height) - 1 };
+  if (first === shared) return undefined;
+  let last = shared - 1;
+  while (last > first && !differs(last)) last--;
+  return { first, last };
+}
+
+/**
+ * Prepares a baseline and current pair (and the diff overlay when given).
+ * A page too tall for one image is cropped to the same rows in every image,
+ * around the change, so the change is always in view at full detail.
+ */
+export function comparisonImages(
+  baseline: Buffer,
+  current: Buffer,
+  diff?: Buffer | null,
   opts: { maxWidth?: number; maxHeight?: number } = {},
-): DownscaledImage {
+): ModelImageSet {
+  const maxWidth = opts.maxWidth ?? AI_REQUEST_DEFAULTS.maxImageWidth;
+  const maxHeight = opts.maxHeight ?? AI_REQUEST_DEFAULTS.maxImageHeight;
+  const before = PNG.sync.read(baseline);
+  const after = PNG.sync.read(current);
+  const pages: Array<[PNG, string]> = [
+    [before, 'baseline'],
+    [after, 'current'],
+  ];
+  if (diff) pages.push([PNG.sync.read(diff), 'diff']);
+
+  const pageHeight = Math.max(before.height, after.height);
+  const rows = Math.min(...pages.map(([png]) => windowRows(png.width, maxWidth, maxHeight)));
+  let top = 0;
+  if (pageHeight > rows) {
+    const change = changedRows(before, after) ?? { first: 0, last: 0 };
+    const span = change.last - change.first + 1;
+    top = span <= rows ? change.first - Math.floor((rows - span) / 2) : change.first - CONTEXT_ROWS;
+    // Keep a strip of the shorter page in view, so there is something to compare.
+    top = Math.min(top, pageHeight - rows, Math.min(before.height, after.height) - CONTEXT_ROWS);
+    top = Math.max(0, top);
+  }
+  const images = pages.map(([png, label]) => {
+    const start = Math.min(top, png.height - 1);
+    return toImage(cutAndScale(png, start, Math.min(rows, png.height - start), maxWidth), label);
+  });
+  const bottom = Math.min(pageHeight, top + rows);
+  return { images, ...(bottom - top < pageHeight ? { view: { top, bottom, pageHeight } } : {}) };
+}
+
+/**
+ * Prepares one screenshot with no baseline. A tall page is split top to bottom
+ * into up to `maxTiles` images, so the model sees more than the first screen.
+ */
+export function pageImages(
+  buffer: Buffer,
+  label: string,
+  opts: { maxWidth?: number; maxHeight?: number; maxTiles?: number } = {},
+): ModelImageSet {
   const maxWidth = opts.maxWidth ?? AI_REQUEST_DEFAULTS.maxImageWidth;
   const maxHeight = opts.maxHeight ?? AI_REQUEST_DEFAULTS.maxImageHeight;
   const png = PNG.sync.read(buffer);
-  const srcW = png.width;
-  const cropH = Math.min(png.height, maxHeight);
-  const cropped = cropH < png.height;
-  if (srcW <= maxWidth && !cropped) {
-    return { buffer, width: srcW, height: png.height, originalWidth: srcW, originalHeight: png.height, cropped };
-  }
-  const scale = srcW > maxWidth ? maxWidth / srcW : 1;
-  const outW = Math.max(1, Math.round(srcW * scale));
-  const outH = Math.max(1, Math.round(cropH * scale));
-  const out = new PNG({ width: outW, height: outH });
-  for (let y = 0; y < outH; y++) {
-    const srcY = Math.min(cropH - 1, Math.floor(y / scale));
-    for (let x = 0; x < outW; x++) {
-      const srcX = Math.min(srcW - 1, Math.floor(x / scale));
-      const s = (srcW * srcY + srcX) << 2;
-      const d = (outW * y + x) << 2;
-      out.data[d] = png.data[s];
-      out.data[d + 1] = png.data[s + 1];
-      out.data[d + 2] = png.data[s + 2];
-      out.data[d + 3] = png.data[s + 3];
-    }
-  }
-  return {
-    buffer: PNG.sync.write(out),
-    width: outW,
-    height: outH,
-    originalWidth: srcW,
-    originalHeight: png.height,
-    cropped,
-  };
+  const rows = windowRows(png.width, maxWidth, maxHeight);
+  const count = Math.min(Math.ceil(png.height / rows), Math.max(1, opts.maxTiles ?? AI_REQUEST_DEFAULTS.maxTiles));
+  const images = Array.from({ length: count }, (_, i) => {
+    const top = i * rows;
+    const part = cutAndScale(png, top, Math.min(rows, png.height - top), maxWidth);
+    return toImage(part, count > 1 ? `${label} part ${i + 1} of ${count}` : label);
+  });
+  const bottom = Math.min(png.height, count * rows);
+  return { images, ...(bottom < png.height ? { view: { top: 0, bottom, pageHeight: png.height } } : {}) };
 }
 
-/** Downscales a PNG and wraps it as a {@link ModelImage}. */
-export function toModelImage(
-  buffer: Buffer,
-  label: string,
-  opts: { maxWidth?: number; maxHeight?: number } = {},
-): ModelImage {
-  const img = downscaleForModel(buffer, opts);
-  return { data: img.buffer.toString('base64'), label, width: img.width, height: img.height };
+/** Says which part of a page was looked at, for the prompt and for the reader. */
+export function describeView(view: PageView): string {
+  const n = (value: number): string => value.toLocaleString('en-US');
+  return `rows ${n(view.top)} to ${n(view.bottom)} of a page ${n(view.pageHeight)} px tall`;
+}
+
+/** Appends the part of the page that was looked at to a model's explanation. */
+export function withViewNote(explanation: string, view: PageView | undefined): string {
+  return view ? `${explanation} (The AI saw ${describeView(view)}.)` : explanation;
 }
 
 // ---------------------------------------------------------------------------
@@ -501,6 +612,18 @@ export function supportsServerSideFallback(model: string): boolean {
   return /^claude-(opus|sonnet|fable|mythos)-5(?:[-.]|$)/.test(model);
 }
 
+/**
+ * Reasoning effort sent with a request. It is always stated, because vendors change
+ * their default between model versions (Claude Sonnet went from high to medium).
+ * Undefined for models that reject the field.
+ */
+export function effortFor(provider: AIProviderName, model: string): string | undefined {
+  if (provider === 'openai') return /^(?:gpt-(?:[5-9]|\d\d)|o\d)/.test(model) ? 'medium' : undefined;
+  if (provider === 'gemini') return /^(?:models\/)?gemini-[3-9][\d.]*-flash-lite/.test(model) ? 'minimal' : undefined;
+  if (/^claude-(?:opus-5-[5-9]|sonnet-5-[6-9]|haiku-5)/.test(model)) return 'medium';
+  return /^claude-(?:(?:opus|sonnet|fable|mythos)-5|opus-4-[5-9]|sonnet-4-6)/.test(model) ? 'high' : undefined;
+}
+
 function geminiUrl(custom: string | undefined, model: string): string {
   const clean = encodeURIComponent(model.replace(/^models\//, ''));
   if (!custom) return `${GEMINI_MODELS_URL}/${clean}:generateContent`;
@@ -515,6 +638,7 @@ export function buildRequest(req: ModelRequest, env: NodeJS.ProcessEnv = process
   const firstParty = custom === undefined;
   const structured = firstParty && req.schema !== undefined;
   const maxOutputTokens = req.maxOutputTokens ?? AI_REQUEST_DEFAULTS.maxOutputTokens;
+  const effort = firstParty ? effortFor(req.provider, req.model) : undefined;
 
   if (req.provider === 'openai') {
     const url = custom ? (custom.endsWith('/chat/completions') ? custom : `${custom}/chat/completions`) : OPENAI_URL;
@@ -538,6 +662,7 @@ export function buildRequest(req: ModelRequest, env: NodeJS.ProcessEnv = process
     // servers (Ollama, vLLM, OpenRouter, LiteLLM) still expect max_tokens.
     if (firstParty) body.max_completion_tokens = maxOutputTokens;
     else body.max_tokens = maxOutputTokens;
+    if (effort) body.reasoning_effort = effort;
     if (structured && req.schema) {
       body.response_format = {
         type: 'json_schema',
@@ -558,7 +683,7 @@ export function buildRequest(req: ModelRequest, env: NodeJS.ProcessEnv = process
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'x-api-key': req.apiKey,
-      'anthropic-version': ANTHROPIC_VERSION,
+      'anthropic-version': firstParty ? ANTHROPIC_VERSION : ANTHROPIC_VERSION_CUSTOM,
     };
     const body: Record<string, unknown> = {
       model: req.model,
@@ -577,8 +702,11 @@ export function buildRequest(req: ModelRequest, env: NodeJS.ProcessEnv = process
         },
       ],
     };
-    if (structured && req.schema) {
-      body.output_config = { format: { type: 'json_schema', schema: req.schema.schema } };
+    if (effort || (structured && req.schema)) {
+      body.output_config = {
+        ...(effort ? { effort } : {}),
+        ...(structured && req.schema ? { format: { type: 'json_schema', schema: req.schema.schema } } : {}),
+      };
     }
     if (firstParty && req.allowFallback === true && supportsServerSideFallback(req.model)) {
       headers['anthropic-beta'] = ANTHROPIC_FALLBACK_BETA;
@@ -594,6 +722,7 @@ export function buildRequest(req: ModelRequest, env: NodeJS.ProcessEnv = process
     maxOutputTokens,
   };
   if (structured && req.schema) generationConfig.responseJsonSchema = req.schema.schema;
+  if (effort) generationConfig.thinkingConfig = { thinkingLevel: effort };
   return {
     url,
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': req.apiKey },
@@ -609,6 +738,8 @@ export function buildRequest(req: ModelRequest, env: NodeJS.ProcessEnv = process
         },
       ],
       generationConfig,
+      // New Gemini projects keep requests, and so screenshots, unless told not to.
+      ...(firstParty ? { store: false } : {}),
     },
     firstParty,
     structured,
@@ -759,6 +890,14 @@ export function parseResponse(
         responseModel ?? ctx.model,
         `refusal${data.stop_details?.category ? `: ${data.stop_details.category}` : ''}`,
       );
+    }
+    if (stop === 'schema_enforcement_failed') {
+      // The text does not match the schema and must not be read. A resend can succeed.
+      throw new AIAnalysisError(`${label} could not produce an answer in the required format.`, undefined, provider, {
+        kind: 'invalid_output',
+        model: responseModel ?? ctx.model,
+        retryable: true,
+      });
     }
     const blocks = Array.isArray(data.content) ? data.content : [];
     const text = blocks

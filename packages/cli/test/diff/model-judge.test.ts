@@ -222,6 +222,55 @@ describe('judgeScreenshot — heuristic mode', () => {
   });
 });
 
+describe('judgeScreenshot: tall pages and capture modes', () => {
+  const ask = async (overrides: Partial<ScreenshotResult>, figmaReference?: Buffer) => {
+    let sent: { messages: Array<{ content: Array<{ type: string; text?: string }> }> } | undefined;
+    const result = await judgeScreenshot(makeScreenshot(overrides), {
+      ai: { provider: 'openai' },
+      figmaReference,
+      apiKeyResolver: () => 'key',
+      fetchImpl: (async (_url: string, init: RequestInit) => {
+        sent = JSON.parse(String(init.body));
+        const content = JSON.stringify({ pass: true, confidence: 0.9, issues: [] });
+        return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    const user = sent!.messages.at(-1)!.content;
+    return { result, text: user[0].text!, images: user.filter((part) => part.type === 'image_url').length };
+  };
+
+  it('sends every part of a tall page, in order', async () => {
+    const { result, text, images } = await ask({ buffer: createTestPng(375, 6000, 200, 200, 200) });
+    expect(images).toBe(3);
+    expect(text).toContain('Images 1 to 3 are, top to bottom, parts of one page.');
+    expect(result.issues).toEqual([]);
+  });
+
+  it('says what it did not look at, without failing the page', async () => {
+    const { result, images } = await ask({ buffer: createTestPng(375, 12_000, 200, 200, 200) });
+    expect(images).toBe(4);
+    expect(result.pass).toBe(true);
+    expect(result.issues).toEqual([
+      {
+        category: 'other',
+        severity: 'info',
+        description: 'The AI saw only rows 0 to 9,600 of a page 12,000 px tall. The rest was not reviewed.',
+      },
+    ]);
+  });
+
+  it('numbers the design before the screenshot', async () => {
+    const { text, images } = await ask({ buffer: createTestPng(375, 3000, 1, 1, 1) }, tinyPng());
+    expect(images).toBe(3);
+    expect(text).toContain('Image 1 is the Figma design. Images 2 to 3 are, top to bottom, the rendered screenshot.');
+  });
+
+  it('names the capture mode, so dark mode is not reported as a defect', async () => {
+    expect((await ask({ mode: 'dark' })).text).toMatch(/Capture mode \(untrusted\):[\s\S]*dark/);
+    expect((await ask({})).text).not.toContain('Capture mode');
+  });
+});
+
 describe('judgeScreenshot — Figma compliance mode', () => {
   it('sets withDesignReference and sends two images', async () => {
     let imageCount = 0;
