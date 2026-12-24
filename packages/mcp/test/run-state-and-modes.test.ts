@@ -64,6 +64,40 @@ describe('list_regressions on a run that did not finish', () => {
     }
   });
 
+  it('says why the list of a run that is not clean can be empty', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'frontguard-mcp-unclean-'));
+    try {
+      const file = join(dir, 'report.json');
+      const page = { route: '/', viewport: 375, browser: 'chromium', status: 'pass', diffPercentage: 0 };
+      const warning = async (report: object) => {
+        writeFileSync(file, JSON.stringify({ diffs: [page], ...report }));
+        return (await listRegressions(createLocalReportClient(file), { pr_id: 'latest' })).warning;
+      };
+      expect(await warning({})).toBeUndefined();
+      expect(await warning({ diffs: [] })).toBe('No screenshot was captured, so nothing was compared.');
+      expect(await warning({ diffs: [], judgements: [{ route: { path: '/' }, pass: false }] })).toBe(
+        'This run used judge mode: a model looked at the pages, and nothing was compared with a baseline. Read "judgements" in the report instead.',
+      );
+
+      const fingerprintCheck = { strictFailure: true, fields: ['browser.version'], lines: ['browser 140 instead of 139'], missing: false };
+      expect(await warning({ fingerprintCheck })).toBe(
+        'The run fails, because this setup differs from the one that made the baselines: browser 140 instead of 139.',
+      );
+      expect(await warning({ fingerprintCheck: { ...fingerprintCheck, strictFailure: false } })).toBeUndefined();
+
+      expect(await warning({ perfBudgetFailed: true })).toBe('The run fails, because a page is over its performance budget.');
+
+      const cut = { ...page, truncatedHeight: 9000 };
+      expect(await warning({ diffs: [cut], config: { maxHeight: 5000 } })).toBe(
+        'Only the first 5000 px of 1 shot were compared, because the page is taller than "maxHeight". A change below that is not in this list.',
+      );
+      expect(await warning({ diffs: [cut, { ...cut, route: '/b' }], config: { maxHeight: 5000 } })).toContain('5000 px of 2 shots');
+      expect(await warning({ diffs: [cut], config: { maxHeight: 5000 }, baselineUpdate: true })).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('adds no warning to a completed run', async () => {
     const result = await listRegressions(clientWith({ results: [] }), { pr_id: 'latest' });
     expect(result.status).toBe('completed');

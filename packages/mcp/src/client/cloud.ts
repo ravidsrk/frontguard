@@ -46,6 +46,8 @@ export interface CloudRunResult {
   /** Stable id assigned by the cloud-api when present; we synthesize one otherwise. */
   diffId?: string;
   clusters?: CloudDiffCluster[];
+  /** Only in a local report: height of the whole page, when only its top was captured. */
+  truncatedHeight?: number;
 }
 
 export interface CloudSuggestedFix {
@@ -89,6 +91,14 @@ export interface CloudRun {
   accessibilityFailure?: string;
   /** Only in a local report: this run saved baselines, so its `new` results have one now. */
   baselineUpdate?: boolean;
+  /** Only in a local report: the run compared no pages, because it captured none or judged them instead. */
+  nothingCompared?: 'no-shots' | 'judged';
+  /** Only in a local report: how the setup differs from the baselines, when that fails the run. */
+  setupMismatch?: string[];
+  /** Only in a local report: a page over its performance budget fails the run. */
+  perfBudgetFailed?: boolean;
+  /** Only in a local report: pages are captured up to this many pixels. */
+  maxHeight?: number;
   projectId?: string;
   error?: string;
   github?: {
@@ -684,6 +694,7 @@ function normalizeLocalDiffItem(
     ...(suggestedFix ? { suggestedFix } : {}),
     ...(item.diffId ? { diffId: String(item.diffId) } : {}),
     ...(clusters ? { clusters } : {}),
+    ...(typeof item.truncatedHeight === 'number' ? { truncatedHeight: item.truncatedHeight } : {}),
   };
 }
 
@@ -739,6 +750,8 @@ export function loadLocalReportAsRun(
         : typeof configObj?.baseUrl === 'string'
           ? configObj.baseUrl
           : 'http://localhost';
+  const judged = Array.isArray(obj.judgements) && obj.judgements.length > 0;
+  const fingerprint = isPlainRecord(obj.fingerprintCheck) ? obj.fingerprintCheck : undefined;
   const horizontalOverflow = readHorizontalOverflow(obj.horizontalOverflow);
 
   const rawId = typeof obj.id === 'string' && isValidRunId(obj.id) ? obj.id : 'run_local';
@@ -769,6 +782,12 @@ export function loadLocalReportAsRun(
     ...(horizontalOverflow ? { horizontalOverflow } : {}),
     ...(typeof obj.accessibilityFailure === 'string' ? { accessibilityFailure: obj.accessibilityFailure } : {}),
     ...(obj.baselineUpdate === true ? { baselineUpdate: true } : {}),
+    ...(results.length === 0 ? { nothingCompared: judged ? 'judged' : 'no-shots' } : {}),
+    ...(fingerprint?.strictFailure === true
+      ? { setupMismatch: Array.isArray(fingerprint.lines) ? fingerprint.lines.map(String) : [] }
+      : {}),
+    ...(obj.perfBudgetFailed === true ? { perfBudgetFailed: true } : {}),
+    ...(typeof configObj?.maxHeight === 'number' ? { maxHeight: configObj.maxHeight } : {}),
   };
 }
 

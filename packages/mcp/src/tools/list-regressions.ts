@@ -182,6 +182,14 @@ function runWarning(run: CloudRun): string | undefined {
     return `This run failed. An empty list does not mean the pages are unchanged.${reason}`;
   }
   const notes: string[] = [];
+  if (run.nothingCompared === 'judged') {
+    notes.push(
+      'This run used judge mode: a model looked at the pages, and nothing was compared with a baseline. ' +
+        'Read "judgements" in the report instead.',
+    );
+  } else if (run.nothingCompared && !run.accessibilityFailure) {
+    notes.push('No screenshot was captured, so nothing was compared.');
+  }
   const added = run.baselineUpdate ? 0 : (run.results ?? []).filter((r) => r.status === 'new').length;
   if (added > 0) {
     notes.push(
@@ -189,6 +197,18 @@ function runWarning(run: CloudRun): string | undefined {
         'The run fails until a person saves a baseline. This list does not include new shots.',
     );
   }
+  const cut = run.baselineUpdate ? 0 : (run.results ?? []).filter((r) => r.truncatedHeight).length;
+  if (cut > 0) {
+    notes.push(
+      `Only the ${run.maxHeight ? `first ${run.maxHeight} px` : 'top'} of ${cut} ${cut === 1 ? 'shot' : 'shots'} were compared, because the page is taller than "maxHeight". ` +
+        'A change below that is not in this list.',
+    );
+  }
+  if (run.setupMismatch) {
+    const lines = run.setupMismatch.length > 0 ? `: ${capSingleLine(run.setupMismatch.join('; '), MAX_REASON_LENGTH)}` : '';
+    notes.push(`The run fails, because this setup differs from the one that made the baselines${lines}.`);
+  }
+  if (run.perfBudgetFailed) notes.push('The run fails, because a page is over its performance budget.');
   if (run.accessibilityFailure) notes.push(capSingleLine(run.accessibilityFailure, MAX_REASON_LENGTH));
   return notes.length > 0 ? notes.join(' ') : undefined;
 }
