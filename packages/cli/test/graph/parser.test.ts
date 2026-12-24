@@ -258,6 +258,20 @@ describe('parseImports', () => {
     });
   });
 
+  it('reads a long generated file without semicolons as fast as any other', () => {
+    const tmp = createTempDir();
+    cleanup = tmp.cleanup;
+    const line = (i: number): string => `export type T${i} = number\nexport interface I${i} { a: number }\nexport const n${i} = ${i}`;
+    writeFiles(tmp.dir, {
+      'ids.ts': `import a, {\n  type B, // it's here\n  c as d\n} from './a'\nexport * as b from './b'\n${Array.from({ length: 8000 }, (_, i) => line(i)).join('\n')}\n`,
+      'a.ts': '',
+      'b.ts': '',
+    });
+    const start = performance.now();
+    expect(parseImports(`${tmp.dir}/ids.ts`)).toEqual([join(tmp.dir, 'a.ts'), join(tmp.dir, 'b.ts')]);
+    expect(performance.now() - start).toBeLessThan(1500);
+  });
+
   it('resolves index files', () => {
     const tmp = createTempDir();
     cleanup = tmp.cleanup;

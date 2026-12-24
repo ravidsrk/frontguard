@@ -32,8 +32,13 @@ const INDEX_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx'];
 // Regex patterns
 // ---------------------------------------------------------------------------
 
-/** `import … from 'x'` and `export … from 'x'`, wherever they are on a line and also when minified. */
-const FROM_RE = /(?<![\w$.@])(?:import|export)\b(?:\{[^{}]*\}|[^'"`;{}])*?\bfrom\s*(['"])([^'"\n]+)\1/g;
+/**
+ * `import … from 'x'` and `export … from 'x'`, wherever they are on a line and also when minified.
+ * It gives up at the next `import` or `export`: a long file without quotes would otherwise be read to its end
+ * for each one.
+ */
+const FROM_RE =
+  /(?<![\w$.@])(?:import|export)\b(?:\{[^{}]*\}|(?!\b(?:import|export)\b)[^'"`;{}])*?\bfrom\s*(['"])([^'"\n]+)\1/g;
 
 /** `import 'x'`, for what the file does when it loads. */
 const SIDE_EFFECT_RE = /(?<![\w$.@])import\s*(['"])([^'"\n]+)\1/g;
