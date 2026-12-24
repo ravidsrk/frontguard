@@ -14,7 +14,7 @@ import {
   createPullRequest,
   getRepoConfig,
   bootstrapConfigPr,
-  DEFAULT_CONFIG_TS,
+  DEFAULT_CONFIG_JSON,
 } from '../src/github-api.js';
 
 /** Builds a fetch mock from an ordered list of route handlers. */
@@ -243,20 +243,19 @@ describe('getRepoConfig', () => {
     }) as unknown as typeof fetch;
     const cfg = await getRepoConfig('t', 'acme', 'web', 'main', fakeFetch);
     expect(cfg).not.toBeNull();
-    expect(cfg!.format).toBe('ts');
+    expect(cfg!.format).toBe('code');
     expect(cfg!.path).toBe('frontguard.config.ts');
   });
 
-  it('falls back to .github/frontguard.yml', async () => {
+  it('prefers .github/frontguard.yml, which the app can read', async () => {
     const b64 = Buffer.from('threshold: 0.02\n').toString('base64');
     const fakeFetch = (async (url: string) => {
-      if (url.includes('frontguard.config.ts')) return new Response('nope', { status: 404 });
-      if (url.includes('frontguard.yml'))
+      if (url.includes('frontguard.config.ts') || url.includes('frontguard.yml'))
         return new Response(JSON.stringify({ sha: 's', content: b64, encoding: 'base64' }), { status: 200 });
       return new Response('nope', { status: 404 });
     }) as unknown as typeof fetch;
     const cfg = await getRepoConfig('t', 'acme', 'web', undefined, fakeFetch);
-    expect(cfg!.format).toBe('yml');
+    expect(cfg!.format).toBe('data');
     expect(cfg!.content).toContain('threshold');
   });
 
@@ -278,6 +277,7 @@ describe('bootstrapConfigPr', () => {
           match: (u) => u.includes('contents/frontguard.config.ts'),
           respond: () => new Response(JSON.stringify({ sha: 's', content: b64, encoding: 'base64' }), { status: 200 }),
         },
+        { match: (u) => u.includes('/contents/'), respond: () => new Response('no', { status: 404 }) },
       ],
       calls,
     );
@@ -302,7 +302,7 @@ describe('bootstrapConfigPr', () => {
         { match: (u, i) => u.includes('/git/refs') && i?.method === 'POST', respond: () => new Response('{}', { status: 201 }) },
         // write config file
         {
-          match: (u, i) => u.includes('/contents/frontguard.config.ts') && i?.method === 'PUT',
+          match: (u, i) => u.includes('/contents/frontguard.config.json') && i?.method === 'PUT',
           respond: (_u, i) => {
             const body = JSON.parse((i!.body as string) ?? '{}');
             writtenConfig = Buffer.from(body.content, 'base64').toString();
@@ -326,14 +326,10 @@ describe('bootstrapConfigPr', () => {
     const pr = await bootstrapConfigPr('tok', repo, fetchImpl);
     expect(pr).not.toBeNull();
     expect(pr!.number).toBe(1);
-    expect(writtenConfig).toBe(DEFAULT_CONFIG_TS);
+    expect(writtenConfig).toBe(DEFAULT_CONFIG_JSON);
     // The workflow file pins to the tagged action ref (P1-11), not @main.
     expect(writtenWorkflow).toContain('ravidsrk/frontguard@v0');
     expect(writtenWorkflow).not.toContain('@main');
-    // The config file imports from @frontguard/cli, not the never-published
-    // @frontguard/core.
-    expect(writtenConfig).toContain("from '@frontguard/cli'");
-    expect(writtenConfig).not.toContain('@frontguard/core');
     expect(calls.some((c) => c.url.includes('/pulls'))).toBe(true);
   });
 });

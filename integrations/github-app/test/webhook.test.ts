@@ -115,10 +115,7 @@ describe('decidePullRequest', () => {
     for (const action of ['opened', 'synchronize', 'reopened', 'ready_for_review']) {
       const d = decidePullRequest(prEvent(action));
       expect(d.trigger).toBe(true);
-      expect(d.commitSha).toBe(VALID_SHA);
-      expect(d.owner).toBe('acme');
-      expect(d.baseRef).toBe('main');
-      expect(d.installationId).toBe(123);
+      expect(d).toMatchObject({ request: { commitSha: VALID_SHA, owner: 'acme', baseRef: 'main', installationId: 123 } });
     }
   });
   it('ignores closed/labeled', () => {
@@ -367,7 +364,7 @@ describe('GitHub App handler — installation bootstrap', () => {
       { test: (u, i) => u.includes('/contents/') && (i?.method ?? 'GET') === 'GET', res: () => new Response('no', { status: 404 }) },
       { test: (u) => u.includes('/git/ref/heads/main'), res: () => new Response(JSON.stringify({ object: { sha: 'base' } }), { status: 200 }) },
       { test: (u, i) => u.includes('/git/refs') && i?.method === 'POST', res: () => new Response('{}', { status: 201 }) },
-      { test: (u, i) => u.includes('/contents/frontguard.config.ts') && i?.method === 'PUT', res: () => new Response('{}', { status: 201 }) },
+      { test: (u, i) => u.includes('/contents/frontguard.config.json') && i?.method === 'PUT', res: () => new Response('{}', { status: 201 }) },
       // Workflow file is also planted alongside the config.
       { test: (u, i) => u.includes('/contents/') && u.includes('frontguard.yml') && i?.method === 'PUT', res: () => new Response('{}', { status: 201 }) },
       {
@@ -406,6 +403,7 @@ describe('GitHub App handler — installation bootstrap', () => {
           ),
       },
       { test: (u) => u.includes('/contents/frontguard.config.ts'), res: () => new Response(JSON.stringify({ sha: 's', content: b64, encoding: 'base64' }), { status: 200 }) },
+      { test: (u) => u.includes('/contents/'), res: () => new Response('no', { status: 404 }) },
       { test: (u, i) => u.includes('/pulls') && i?.method === 'POST', res: () => { prOpened = true; return new Response('{}', { status: 201 }); } },
     ]);
     try {
@@ -443,13 +441,6 @@ describe('GitHub App handler — per-repo config in run trigger', () => {
     globalThis.fetch = ghRouter([
       { test: (u, i) => u.includes('/check-runs') && i?.method === 'POST', res: () => new Response(JSON.stringify({ id: 777 }), { status: 201 }) },
       {
-        test: (u) => u.includes('/contents/frontguard.config.ts'),
-        res: (u) => {
-          contentUrls.push(u);
-          return new Response('no', { status: 404 });
-        },
-      },
-      {
         test: (u) => u.includes('/contents/.github/frontguard.yml'),
         res: (u) => {
           contentUrls.push(u);
@@ -484,10 +475,12 @@ describe('GitHub App handler — per-repo config in run trigger', () => {
       expect(json.checkRunId).toBe(777);
       expect(json.config).toBe('.github/frontguard.yml');
       expect(runAuthHeader).toBe('Bearer fg_tenant_123');
-      expect((runRequestBody!.config as { path: string }).path).toBe('.github/frontguard.yml');
+      // The API takes settings, not a file.
+      expect(runRequestBody!.threshold).toBe(0.05);
+      expect(runRequestBody).not.toHaveProperty('config');
       expect(runRequestBody!.checkRunId).toBe(777);
       // Config MUST be read from base.ref (`main`), never head.ref (`feature`).
-      expect(contentUrls.length).toBe(2);
+      expect(contentUrls.length).toBe(1);
       expect(contentUrls.every((u) => u.endsWith('?ref=main'))).toBe(true);
       // Preview URL was forwarded from the template, not the PR html_url.
       expect(runRequestBody!.url).toBe('https://pr-7.preview.example.com');
