@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Usage events go only to a collector you name in `FRONTGUARD_TELEMETRY_ENDPOINT`. There is no default address any more, so opting in alone sends nothing.
 - The HTML report is now a review tool. It opens on the first shot that needs a decision, names the element that changed, and shows baseline and current side by side, as a draggable split, overlaid, or as a pixel diff. Mark each shot as right, a bug, or noise; the last page turns those choices into the exact `frontguard review` command. It works on a phone and by keyboard, and still shows every screenshot with JavaScript off. The report remains one self-contained HTML file.
 - `frontguard run` prints one summary instead of two. It says how far each regression is past its limit and which element changed, gives the reason a shot could not be compared, lists new pages by size, and ends with the command to run next. In CI that command uses `--from`. The JSON report and exit codes are unchanged.
 - Each stage takes one line in the terminal, and the progress bar moves as screenshots are taken. `--verbose` brings back the details behind each stage; it used to do nothing.
@@ -46,7 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.0] - 2026-12-19
 
-> Note: Tag `v0.2.3` created a GitHub Release without publishing to npm because npm authentication failed; `0.3.0` is the first npm release since `0.2.2` and supersedes `0.2.3`.
+> Not on npm yet: the newest version there is 0.2.2. The date above is the day this section was prepared. It is set again when the version is published, and the changes under [Unreleased] ship with it.
+>
+> Note: Tag `v0.2.3` created a GitHub Release without publishing to npm because npm authentication failed; `0.3.0` will be the first npm release since `0.2.2` and supersedes `0.2.3`.
 
 ### Breaking Changes
 
@@ -55,7 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `list_regressions` moves run fields (`runId`, `reportUrl`, `prNumber`, `repo`, `commitSha`) to the top level, adds `clusterCount` per row, adds pagination (`limit` default 25 / max 200, `cursor`, `total`, `count`, `nextCursor`), accepts `pr_id: "latest"`, and drops the ignored `branch` input.
   - `list_horizontal_overflow` adds pagination (`limit`, `cursor`, `total`, `count`, `nextCursor`) and returns flagged rows only unless `flagged_only: false`, largest overflow first.
   - `verify_css_patch` returns `staticCheck` (`pass` | `fail`), `rendered: false`, and `nextStep` instead of `recommendation`.
-  - `promote_baseline` returns `approvalRecorded: true`, `screenshotsPromoted: false`, and `reviewedRoutes` instead of `promoted` and `promotedRoutes`.
+  - `promote_baseline` returns `approvalRecorded`, `screenshotsPromoted`, and `reviewedRoutes` instead of `promoted` and `promotedRoutes`.
 
 ### Added
 
@@ -67,7 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Named capture modes (`modes` in `frontguard.config.ts`) with `colorScheme`, `reducedMotion`, `forcedColors`, `contrast`, `locale`, and `timezoneId`, mode-keyed baselines (`baselines/<route>/<viewport>/<mode>/<browser>.png`), and full mode propagation across reports, uploads, accessibility audits, and aged-ignore reporting.
 - `frontguard update-baselines` now accepts `-v/--viewports`, `-b/--browsers`, `--all-routes`, and `--docker`.
 - `create-frontguard-plugin` now supports `--help`/`-h`, `--version`/`-V`, and `--template <basic|lifecycle|reporter>` (`-t`).
-- Performance budgets plugin now collects real LCP and CLS measurements via `PerformanceObserver` init scripts alongside TTFB, DOMContentLoaded, load time, transfer size, resource count, and DOM nodes.
+- Performance budgets plugin now collects real LCP and CLS measurements via `PerformanceObserver` init scripts alongside TTFB, DOMContentLoaded, transfer size, and resource count.
 - Release workflow (`release.yml` + `scripts/release.sh`) supports GitHub Actions npm OIDC Trusted Publishing on Node 24 (`npm >= 11.5.1`) as well as `NPM_TOKEN` fallback with `0600` temp `.npmrc`.
 
 ### Changed
@@ -113,7 +116,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Normalize `bin`, `exports` (`types` before `import`), `repository`, `engines`, `publishConfig`, and `LICENSE` files across all five published npm packages.
   - Reconcile web app (`frontguard.dev`), sitemap generator, docs, READMEs, agent skills, and launch drafts with the verified product contract.
 
-### Published packages
+### Packages in this version
 
 - `@frontguard/cli@0.3.0`
 - `@frontguard/playwright@0.3.0`
@@ -179,7 +182,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Apply supply-chain security updates and align version-sync coverage across
   workspace packages and `SECURITY.md`.
 
-### Published packages
+### Packages in this version
 
 - `@frontguard/cli@0.2.3`
 - `@frontguard/playwright@0.2.3`

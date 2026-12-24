@@ -129,7 +129,8 @@ publishes. Maintainers cutting a new version:
    every manifest and `scripts/stats.json` reflects the new build.
 2. Update [`CHANGELOG.md`](./CHANGELOG.md): move `[Unreleased]` content into
    a dated `[X.Y.Z] - YYYY-MM-DD` section, leave a fresh `[Unreleased]`
-   placeholder.
+   placeholder. If the section exists already, add to it, set its date to the
+   day of the release and delete the line that says it is not on npm.
 3. `bash scripts/release.sh --dry-run --require-prepared` — verifies
    `npm pack --dry-run` for every workspace, validates manifests for the four
    marketplaces, and drafts release notes under `$RELEASE_EVIDENCE_DIR/release-notes.md`
@@ -141,7 +142,12 @@ publishes. Maintainers cutting a new version:
    repo secret with provenance. The marketplace submission URLs are emitted
    as a workflow summary.
 5. Once npm has the new version, remove the note about npm near the top of
-   [`README.md`](./README.md) and update the website. In
+   [`README.md`](./README.md) and of
+   [`packages/playwright/README.md`](./packages/playwright/README.md), add the
+   version to [`SECURITY.md`](./SECURITY.md), and pin it in
+   [`apps/demo/README.md`](./apps/demo/README.md), the drafts in
+   [`docs/launch/`](./docs/launch/) and `scripts/test/launch-examples.test.ts`.
+   Then update the website. In
    `apps/web/src/lib/release.ts`, set `PUBLISHED_VERSION` to the new version: the
    notes that tell readers npm is behind go away. Then update the release date in
    `apps/web/src/routes/changelog/-releases.ts`, the note at the top of
