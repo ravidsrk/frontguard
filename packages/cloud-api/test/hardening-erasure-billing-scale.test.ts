@@ -408,6 +408,23 @@ describe('#413 — metering, AI quota, monitor fan-out, & Stripe webhook hardeni
     expect((await stale.json()).reason).toBe('stale_event');
     expect((await store.getTeam('team-pro'))?.plan).toBe('pro');
 
+    // A failed payment that arrives late goes into the activity log, once, and leaves the plan alone
+    const latePayment = {
+      id: 'evt_late_payfail',
+      created: 1600,
+      type: 'invoice.payment_failed',
+      data: { object: { customer: 'cus_pro', subscription: 'sub_pro', next_payment_attempt: null } },
+    };
+    expect((await (await postEvent(latePayment)).json()).reason).toBe('stale_event');
+    expect((await (await postEvent(latePayment)).json()).duplicate).toBe(true);
+    const failures = (await store.listActivity('team-pro')).filter((a) => a.action === 'billing.payment_failed');
+    expect(failures.map((a) => JSON.parse(a.metadata!).eventId)).toEqual(['evt_late_payfail']);
+    expect(await store.getTeam('team-pro')).toMatchObject({
+      plan: 'pro',
+      stripeSubscriptionId: 'sub_pro',
+      stripeLastEventCreated: 2000,
+    });
+
     // Terminal invoice.payment_failed downgrades team-pro, logs activity, keeps owner on business!
     const failedPay = await postEvent({
       id: 'evt_payfail',
@@ -421,7 +438,7 @@ describe('#413 — metering, AI quota, monitor fan-out, & Stripe webhook hardeni
     expect((await store.getTeam('team-pro'))?.plan).toBe('free');
     expect((await store.getUser(ownerId))?.plan).toBe('business');
     const acts = await store.listActivity('team-pro');
-    expect(acts.some((a) => a.action === 'billing.payment_failed')).toBe(true);
+    expect(acts.filter((a) => a.action === 'billing.payment_failed')).toHaveLength(2);
   });
 
   it('evaluateSpendCap reads team_usage when teamId is provided on a paid plan', async () => {
