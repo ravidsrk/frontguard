@@ -145,7 +145,7 @@ describe('HTML report in a browser', () => {
   it('gives one answer to the same change on other shots, and takes it back as one', async () => {
     await open([named('/', 390), named('/', 1280), named('/about', 390), named('/pay', 390, 'button.pay'), shot('/odd', 390)]);
     const progress = page.locator('#progress span');
-    expect(await page.locator('.dock-same').textContent()).toBe('Same for 2 shots like this');
+    expect(await page.locator('.dock-same').textContent()).toBe('Same for 2 like this');
     await page.locator('#dock-same').check();
     // The letters keep working while the checkbox has the focus.
     await page.keyboard.press('a');
@@ -468,7 +468,7 @@ describe('HTML report in a browser', () => {
     expect(row!.y + row!.height).toBeLessThanOrEqual(450);
   });
 
-  it.each([[375, 667], [390, 844]])('keeps the question and the position on one row at %i px', async (width, height) => {
+  it.each([[375, 667], [390, 844], [1280, 800]])('keeps the question and the position on one row at %i px', async (width, height) => {
     await open(Array.from({ length: 20 }, (_, i) => shot(`/page-${i}`, 390)), width, height);
     const middle = (selector: string): Promise<number> => page.locator(selector).evaluate((el) => {
       const { top, bottom } = el.getBoundingClientRect();

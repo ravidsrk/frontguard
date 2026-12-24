@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import { copyableCode, escapeHtml, highlightCode, terminalHtml } from '../lib/code'
 import { CopyButton } from './CopyButton'
 
@@ -34,7 +35,14 @@ export function CodeBlock({ title, note, code }: { title: string; note?: string;
   return (
     <figure className="fg-code">
       <figcaption className="fg-code-head">
-        <span>{title}</span>
+        <span>
+          {title.split('/').map((part, at) => (
+            <Fragment key={at}>
+              {at > 0 && <>/<wbr /></>}
+              {part}
+            </Fragment>
+          ))}
+        </span>
         {note ? <span>{note}</span> : <CopyButton text={copyableCode(code)} label={`Copy ${title}`} />}
       </figcaption>
       <pre tabIndex={0} dangerouslySetInnerHTML={{ __html: highlightCode(escapeHtml(code)) }} />

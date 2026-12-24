@@ -42,6 +42,7 @@ async function checkPages(browser, base) {
       const page = await open(browser, size, faults);
       const response = await page.goto(base + path);
       if (response.status() !== 200) faults.push(`status ${response.status()}`);
+      await page.evaluate(() => document.fonts.ready.then(() => null));
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (wide > 0) faults.push(`${wide}px wider than the screen`);
       faults.push(...(await page.evaluate(brokenWords)).map((text) => `a line breaks inside ${text}`));

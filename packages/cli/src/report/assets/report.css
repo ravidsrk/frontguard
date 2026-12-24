@@ -251,13 +251,13 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .fix-panel .btn { margin-top: var(--s3); }
 
 /* ---- Dock: the one question the report exists to answer, on film --------- */
-.dock { color-scheme: dark; display: none; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s4); padding: var(--s3) var(--gap); background: var(--film); color: var(--body); }
+.dock { color-scheme: dark; display: none; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); padding: var(--s3) var(--gap); background: var(--film); color: var(--body); }
 .dock-q { color: var(--ink); font-size: 1.0625rem; font-weight: 650; }
 .dock-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .dock-actions .btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
 .dock-same { display: flex; align-items: center; gap: var(--s2); min-height: 32px; font-size: var(--t-xs); cursor: pointer; }
 .dock-same input { width: 18px; height: 18px; accent-color: var(--amber); }
-.dock-pos { display: flex; align-items: center; gap: var(--s2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dock-pos { display: flex; align-items: center; gap: var(--s1); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .undo { color-scheme: dark; display: flex; align-items: center; gap: var(--s4); padding: var(--s1) var(--gap); border-bottom: 1px solid var(--film-line); background: var(--film); color: var(--body); font-size: var(--t-xs); }
 
 .cmd { display: flex; align-items: stretch; margin-top: var(--s2); background: var(--sheet); border: 1px solid var(--line-strong); border-radius: var(--radius); }
@@ -327,6 +327,15 @@ h2:focus { outline: none; }
 .js .shot[data-view-mode="swipe"] .pane-current figcaption, .js .shot[data-view-mode="onion"] .pane-current figcaption { background: none; }
 .js .shot:not(.show-details) .details { display: none; }
 .js .dock.is-open { display: flex; }
+@media (min-width: 901px) and (max-width: 1365px) { .dock-actions .btn { padding-inline: var(--s3); } }
+/* No room for one row: the position stays beside the question, and the answers get the second row. */
+@media (min-width: 901px) and (max-width: 1269px) {
+  .toolbar { column-gap: var(--s1); }
+  .toolbar :is(.tool, .seg button) { padding-inline: var(--s2); }
+  .dock-q { flex: 1 0 60%; }
+  .dock-pos { order: 1; }
+  .dock-actions, .dock-same { order: 2; }
+}
 .js .notice { max-height: 34vh; overflow-y: auto; }
 /* Without the script the page is one long list. Wait a moment for it, so that the list does not flash first. */
 @media (scripting: enabled) { html:not(.js) body { animation: wait 0.8s; } }
@@ -390,7 +399,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .stage { padding-bottom: var(--s4); }
   .dock { gap: var(--s2); padding-block: var(--s2) var(--s3); }
   .dock-q { flex: 1; min-width: 0; font-size: var(--t-sm); line-height: 1.25; }
-  .dock-pos { gap: var(--s1); order: 1; }
+  .dock-pos { order: 1; }
   .dock-pos .tool { padding-inline: var(--s2); }
   .dock-same { order: 2; flex: 1 1 100%; min-height: 44px; }
   .dock-actions { order: 3; flex: 1 1 100%; flex-wrap: nowrap; gap: var(--s2); }

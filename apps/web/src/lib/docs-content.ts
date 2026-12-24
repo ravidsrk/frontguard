@@ -72,7 +72,7 @@ const npmFetch = (before: string) =>
 
 /** A file or commands. The docs page adds a copy button to the title bar. */
 const code = (title: string, body: string) =>
-  `<figure class="fg-code"><figcaption class="fg-code-head"><span>${title}</span></figcaption><pre tabindex="0">${highlightCode(body)}</pre></figure>`
+  `<figure class="fg-code"><figcaption class="fg-code-head"><span>${title.replaceAll('/', '/<wbr>')}</span></figcaption><pre tabindex="0">${highlightCode(body)}</pre></figure>`
 
 /** What a command printed. */
 const output = (title: string, html: string) =>
