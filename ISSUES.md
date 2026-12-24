@@ -629,3 +629,10 @@ Paths without a package are under packages/cli/src.
 | R-383 | cli/report/console.ts | The terminal says "baselines updated" when none changed | audit 10 design | cosmetic | Fixed |
 | R-384 | cli/report/html-shot.ts | The report shows raw backticks around a command | audit 10 design | cosmetic | Fixed |
 | R-385 | github-app/runs.ts | When the App could not start a run, a required check passed | found while fixing R-353, cloud | medium | Fixed |
+| R-386 | cloud-api/dashboard/render.ts | A page without its baseline fails for ever, and the dashboard has no button to save the new picture | audit 11 cloud ran it | high | Open |
+| R-387 | github-app/run.ts | A broken config on the main branch blocks every pull request, also the one that repairs it | audit 11 cloud ran it | medium | Open |
+| R-388 | cloud-api/approve-run.ts | Accepting the change of one page also saves the picture of a page that was not compared | audit 11 cloud ran it | medium | Open |
+| R-389 | cloud-api/expected-pages.ts | A new page with a date in its address counts as renamed when the address of the site holds a secret | audit 11 cloud ran it | medium | Open |
+| R-390 | cloud-api/expected-pages.ts | A page with a JWT or `#token=` in its address can never pass | audit 11 cloud ran it | low | Open |
+| R-391 | cloud-api/dashboard/render.ts | The page of a monitor does not say why a check failed | audit 11 cloud ran it | low | Open |
+| R-392 | cloud-api/dashboard | After an approval the dashboard does not say that the GitHub check has to be run again | audit 11 cloud, read | low | Open |
