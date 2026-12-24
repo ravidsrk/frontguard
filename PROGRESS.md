@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[12:46] Phase 7 of 7: Fix until done
+Done: all 50 findings of the third audit are fixed, plus the bugs found while fixing them. Our packages work in ordinary npm projects, and a page that looks the same no longer fails at a strict limit (checked with a real run).
+Now: fourth full audit, with four new reviewers.
+Next: fix what they find and audit again, until two in a row find nothing new.
+Issues: 381 fixed / 0 open / 3 blocked / 1 on the roadmap / 385 total
+Checks: build pass, types pass, lint pass, tests pass (3,770; 2 Docker tests skipped), browser pass (144 page views, 11 journeys), Lighthouse 97 to 100, npm audit 0
+Decisions or problems: nothing new is blocked. The --docker changes and the Vercel install are only tested with stand-ins, because there is no Docker and no Vercel account here.
+Commit: 90636da Write up the third audit and rebuild the sample report
+
 [12:02] Phase 7 of 7: Fix until done
 Done: the third full audit is in, with 50 new findings: 5 high, 45 medium or lower. The 12 in the report and on two website tables are fixed.
 Now: three agents fix the other 38, in the command line, the hosted service, and the packages and docs.
