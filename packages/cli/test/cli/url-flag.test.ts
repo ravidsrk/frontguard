@@ -52,6 +52,12 @@ describe('--url', () => {
     cleanup?.();
     const app = await configFor({}, preview);
     expect(app).toMatchObject({ baseUrl: 'https://shop-git-new.example.com', explicitBaseUrl: true });
+    cleanup?.();
+    const shop = await configFor({ baseUrl: 'https://app.example.com/shop/' }, preview);
+    expect(shop.baseUrl).toBe('https://shop-git-new.example.com/shop/');
+    cleanup?.();
+    const elsewhere = await configFor({ baseUrl: 'https://app.example.com/shop/' }, { url: 'https://other.example.com' });
+    expect(elsewhere.baseUrl).toBe('https://other.example.com');
   });
 
   it('stops when there are no stories, instead of comparing the pages of whatever answers', async () => {

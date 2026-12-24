@@ -170,7 +170,7 @@ function findStart(cwd: string, framework: string | null, { target, address, dir
   if (target === 'app') {
     const expectedScripts = getFrameworkInfo(framework).ciScripts;
     const devScript = expectedScripts.find(commandOf);
-    const devPort = devScript && (portOf(commandOf(devScript)) ?? (/\bnext\b/.test(commandOf(devScript)) ? undefined : portInConfig(cwd)));
+    const devPort = devScript && (portOf(commandOf(devScript)) ?? (/\bnext\b/.test(commandOf(devScript)) ? undefined : portInConfig(cwd) ?? (/\bremix vite:dev\b/.test(commandOf(devScript)) ? 5173 : undefined)));
     // `vite preview` answers on a port of its own, and a config that names that port means the built app.
     const other =
       wanted !== undefined && wanted !== (devPort || getFrameworkInfo(framework).defaultPort)

@@ -27,6 +27,13 @@ describe('--routes', () => {
     expect(await routesFor('/b,/a', [small, '/b', large])).toEqual(['/b', small, large]);
   });
 
+  it('finds a page by the name in a report too, and says when only a token tells pages apart', async () => {
+    const invite = { path: '/invite?token=a', threshold: 0.2 };
+    expect(await routesFor('/invite', ['/', invite])).toEqual([invite]);
+    await expect(routesFor('/invite?token=b', ['/invite?token=a', '/invite?token=b'])).rejects.toThrow('Only a token tells');
+    expect(await routesFor('/invite?token=a,/invite?token=b', ['/invite?token=a', '/invite?token=b'])).toHaveLength(2);
+  });
+
   it('works without routes in the config', async () => {
     expect(await routesFor('/a,/b')).toEqual(['/a', '/b']);
   });

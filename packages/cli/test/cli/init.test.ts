@@ -204,6 +204,18 @@ describe('init --ci activation', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it.each([
+    ['remix vite:dev', 5173],
+    ['remix dev', 3000],
+    ['node ./server.js', 3000],
+    ['remix vite:dev --port 4000', 4000],
+  ])('expects Remix with the script "%s" on port %i', async (script, port) => {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { '@remix-run/node': '^2.0.0', vite: '^5.0.0' }, scripts: { dev: script } }));
+    writeFileSync(join(dir, 'package-lock.json'), '{}');
+    await runInit({ cwd: dir, format: 'json', ci: true, yes: true });
+    expect(readFileSync(join(dir, 'frontguard.config.json'), 'utf8')).toContain(`http://localhost:${port}`);
+  });
+
   it.each(frameworkCases)(
     'generates a runnable $framework workflow on port $port',
     async ({ dependency, framework, script, port }) => {
