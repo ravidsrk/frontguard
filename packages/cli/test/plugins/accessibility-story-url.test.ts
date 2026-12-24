@@ -72,7 +72,7 @@ describe('accessibility audit URL', () => {
     ]);
   });
 
-  it('keeps a normal route and a Storybook iframe on the URL capture uses', async () => {
+  it('opens a normal route and a Storybook iframe where the capture does', async () => {
     const plugin = createAccessibilityPlugin();
     const ctx = context('https://example.com/components');
     await plugin.setup!(ctx);
@@ -82,7 +82,7 @@ describe('accessibility audit URL', () => {
     );
 
     expect(goto.mock.calls.map((call) => call[0])).toEqual([
-      'https://example.com/pricing',
+      'https://example.com/components/pricing',
       'https://example.com/components/iframe.html?id=button--primary',
     ]);
   });
