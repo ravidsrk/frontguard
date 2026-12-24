@@ -7,12 +7,11 @@ Deterministic pixel visual regression testing for Playwright with an explicit pa
 
 ## Install
 
-The latest registry-verified release is `0.2.2`; the repository's next version
-is still pre-release until it is published.
-
 ```bash
-npm install --save-dev @frontguard/playwright@0.2.2 @playwright/test
+npm install --save-dev @frontguard/playwright @playwright/test
 ```
+
+This page describes 0.3.0. npm still has 0.2.2, which knows only `threshold`, `fullPage`, `mask`, `maskRegions`, `freezeTime`, `ai` (OpenAI, Anthropic), `baselineDir` and `update`, and passes in CI when a baseline is missing.
 
 ## Usage
 
@@ -35,17 +34,19 @@ That's it. First local run creates baselines (`isNewBaseline: true`). Subsequent
 2. **Subsequent runs** → takes a new screenshot, compares pixel-by-pixel against baseline
 3. **If diff exceeds threshold** → test fails with diff image + optional AI explanation
 
+`await expectVisual(page, 'home', options)` takes the same options and fails the test itself, with the reason in the message. You need no `expect` line.
+
 Baselines are plain PNG files in `__visual_baselines__/`. Commit them to git. Review diffs in PRs.
 
 ## Features
 
-- 📸 **Pixel-perfect diffs** — pixelmatch + 16×16 localized window guard + SSIM perceptual comparison
-- 🤖 **Optional AI classification** — advisory regression / intentional / content_update triage without altering pass/fail
-- 🎭 **Element masking** — hide dynamic content (ads, timestamps, avatars)
-- ⏱️ **Time freeze** — deterministic screenshots with frozen `Date.now()`
-- 📁 **File-based baselines** — commit to git, review in PRs
-- 🔌 **Zero config** — works with any Playwright test suite
-- 🪶 **Lightweight** — only 2 runtime dependencies (pixelmatch + pngjs)
+- **Pixel comparison** — pixelmatch, plus a check of every 16×16 square so that a small change on a big page still fails
+- **Optional AI notes** — a model can describe a change; it never decides whether a test passes
+- **Element masking** — hide dynamic content (ads, timestamps, avatars)
+- **Time freeze** — deterministic screenshots with frozen `Date.now()`
+- **File-based baselines** — commit to git, review in PRs
+- **No config file** — works with the Playwright tests you have
+- **Small** — only 2 runtime dependencies (pixelmatch + pngjs)
 
 ## Examples
 
@@ -168,6 +169,8 @@ test('homepage with AI analysis', async ({ page }) => {
 
 AI is **always optional** and never changes `passed`: pixels decide. When AI was requested but could not answer — no API key, an invalid or retired model, a timeout — the result carries `aiError` (`provider`, `model`, `kind`, `status`, `message`) and the plugin logs one warning per error kind per run. It uses the same prompt, schema, taxonomy and default models as `@frontguard/cli`, crops screenshots to 5,000 px tall and downscales them to 800 px wide before sending.
 
+The plugin makes at most 50 model calls per test process. Set `FRONTGUARD_AI_MAX_CALLS` to change that. Calls over the limit show up in `aiError`.
+
 ## Update Baselines
 
 When you intentionally change your UI:
@@ -210,7 +213,7 @@ interface VisualTestResult {
     id: number;
     bbox: { x: number; y: number; width: number; height: number };
     rawDiffPixels: number;
-    targetSelector?: string; // Most-specific DOM selector at cluster center
+    targetSelector?: string; // The element that overlaps the changed area most
   }>;
   ariaSnapshot?: string;     // Captured ARIA tree when captureAriaSnapshot is enabled
   textSnapshots?: Array<{ kind: 'aria' | 'json' | 'markdown'; status: 'match' | 'mismatch' | 'new' | 'error'; path: string; excerpt?: string }>;

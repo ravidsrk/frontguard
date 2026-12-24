@@ -42,7 +42,7 @@ git add frontguard.config.ts .gitignore && git commit -m "Add Frontguard"
 
 Check the `routes` in `frontguard.config.ts` before you go on. Without a framework it knows, `init` guesses `/`, `/about` and `/contact`, and a route that does not exist saves its 404 page as the baseline without a warning.
 
-`--ci` is optional. `frontguard init --ci` also writes a GitHub workflow that checks every pull request, now or later. It needs a `package.json` with a start script, and one lockfile. With more than one, set `packageManager` in `package.json`.
+`--ci` is optional. `frontguard init --ci` also writes a GitHub workflow that checks pull requests into `main` or `master`, now or later. It needs a `package.json` with a start script, and one lockfile. With more than one, set `packageManager` in `package.json`.
 
 ### 2. Start your app
 
@@ -324,9 +324,9 @@ jobs:
 
 A workflow-level `paths:` filter on that required check skips the job when the queue commit does not touch those paths, and the queue stays pending. Do not put `paths:` on a required Frontguard check.
 
-Queue runs compare against the shared latest `frontguard-baselines` branch until [#306](https://github.com/ravidsrk/frontguard/issues/306). They do not auto-pass. `update-baselines: true` on `merge_group` exits 2 and pushes nothing, even if `allow-baseline-writes` is `true`.
+Queue runs compare against the shared latest `frontguard-baselines` branch. They do not auto-pass. `update-baselines: true` on `merge_group` exits 2 and pushes nothing, even if `allow-baseline-writes` is `true`.
 
-Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, `github.event.merge_group.head_sha` in the queue). Check out with `fetch-depth: 0`. smartFilter's `git diff <base>...HEAD` needs that base commit in the clone; `fetch-depth: 1` does not include it. On `merge_group` the Action passes `--all-routes` and, when the payload has one, sets `FRONTGUARD_DIFF_BASE` from `github.event.merge_group.base_sha`.
+Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, `github.event.merge_group.head_sha` in the queue). Check out with `fetch-depth: 0`. Skipping pages a change cannot affect (`smartRender`) needs that base commit in the clone; `fetch-depth: 1` does not include it. On `merge_group` the Action passes `--all-routes` and, when the payload has one, sets `FRONTGUARD_DIFF_BASE` from `github.event.merge_group.base_sha`.
 
 ## CLI Commands & Flags Reference
 
@@ -359,11 +359,11 @@ Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, 
 - `--seed-random [seed]` — Seed `Math.random()` with a deterministic PRNG (`true` or numeric seed)
 - `--block-urls <patterns...>` — Abort matching third-party / analytics / ad request URLs during render
 - `--output <console|json>` — Emit human-readable console report or structured JSON to stdout
-- `--all-routes` — Render every discovered route. Skips smartFilter for this run and leaves animation freeze and font waiting on. The merge-queue Action passes it on `merge_group`.
+- `--all-routes` — Check every page, also those your changes cannot affect. Same as `smartRender: false` for one run, but animations stay frozen. The merge-queue Action passes it on `merge_group`.
 
 ## Built in the Open
 
-The MIT-licensed repository contains the CLI, optional AI pipeline, cloud API source, integrations, MCP server, and Docker renderer source. The local CLI is the supported product path. Hosted, MCP, GitHub App, and Docker Compose onboarding remain pre-release; see the [August 2026 launch audit](./docs/archive/launch-audit-2026-08.md) for the acceptance work it left open.
+The MIT-licensed repository contains the CLI, optional AI pipeline, cloud API source, integrations, MCP server, and Docker renderer source. The local CLI is the supported product path. The MCP server needs 0.3.0. The hosted API, the GitHub App, and Docker Compose onboarding remain pre-release; see the [August 2026 launch audit](./docs/archive/launch-audit-2026-08.md) for the acceptance work it left open.
 
 AI is optional; without it, the CLI performs local pixel comparison and writes local reports. Cloud source and the [self-host guide](https://frontguard.dev/docs/self-host) are available for evaluation, not as a verified production quick start.
 
