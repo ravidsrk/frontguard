@@ -120,6 +120,11 @@ async function runCapturedPipeline(
   // -----------------------------------------------------------------------
   const pm = new PluginManager();
   const pluginCtx = { config, logger, metadata: new Map<string, unknown>() };
+  /** The base URL and the routes can still change. Plugins have to see the page that is captured. */
+  const useConfig = (next: FrontguardConfig): void => {
+    config = next;
+    pluginCtx.config = next;
+  };
   if (config.plugins) {
     for (const plugin of config.plugins) {
       pm.register(plugin);
@@ -148,7 +153,7 @@ async function runCapturedPipeline(
     const previewUrl = detectPreviewUrl();
     if (previewUrl) {
       logger.info(`Using preview URL: ${previewUrl}`);
-      config = { ...config, baseUrl: previewUrl };
+      useConfig({ ...config, baseUrl: previewUrl });
 
       // Wait for the deployment to be ready before proceeding
       const isReady = await waitForUrl(previewUrl, {
@@ -172,7 +177,7 @@ async function runCapturedPipeline(
   let routes: Route[] = [];
 
   // Plugin hook: beforeDiscover — can modify config before discovery
-  config = await pm.runHook('beforeDiscover', config);
+  useConfig(await pm.runHook('beforeDiscover', config));
 
   rp.onStageStart('discover', 'Determining routes to test…');
   try {
@@ -313,7 +318,7 @@ async function runCapturedPipeline(
       { routes: fr, config },
     );
     if (renderInput && renderInput.routes) fr = renderInput.routes;
-    if (renderInput && renderInput.config) config = renderInput.config;
+    if (renderInput && renderInput.config) useConfig(renderInput.config);
   }
 
   const captureSpan = trace.start('frontguard.capture');
@@ -525,17 +530,20 @@ async function runCapturedPipeline(
       );
 
       // Collect results
-      for (const outcome of batchResults) {
+      for (const [i, outcome] of batchResults.entries()) {
         if (outcome.status === 'fulfilled') {
           const { diff } = outcome.value;
           diffs.push(diff);
         } else {
           const msg = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
-          logger.error(`Comparison failed: ${msg}`);
+          const { route, viewport, browser, mode } = shots[i]!;
+          const modeName = (mode ?? route.mode)?.trim();
+          logger.error(`Comparison failed for ${route.path} @ ${viewport}px [${browser}]: ${msg}`);
           diffs.push({
-            route: { path: 'unknown', label: 'unknown' },
-            viewport: 0,
-            browser: 'chromium',
+            route,
+            viewport,
+            browser,
+            ...(modeName && modeName !== 'default' ? { mode: modeName } : {}),
             status: 'error',
             diffPercentage: 0,
             error: msg,
@@ -593,11 +601,11 @@ async function runCapturedPipeline(
     const diff = diffs[i];
     const isChanged = diff.status === 'changed' || diff.status === 'regression' || diff.status === 'new';
     if (isChanged) {
-      const key = `${i}_${diff.route.path}_${diff.viewport}_${diff.browser}`;
+      // Named by number: a route can be longer than a file name may be.
       tempPaths.set(i, {
-        baseline: persistBufferToTemp(compareTempDir, `${key}_baseline`, diff.baselineImage),
-        current: persistBufferToTemp(compareTempDir, `${key}_current`, diff.currentImage),
-        diff: persistBufferToTemp(compareTempDir, `${key}_diff`, diff.diffImage),
+        baseline: persistBufferToTemp(compareTempDir, `${i}_baseline`, diff.baselineImage),
+        current: persistBufferToTemp(compareTempDir, `${i}_current`, diff.currentImage),
+        diff: persistBufferToTemp(compareTempDir, `${i}_diff`, diff.diffImage),
       });
     }
     disposeBuffers(diff);
@@ -891,6 +899,10 @@ async function runCapturedPipeline(
   const a11yResults = pluginCtx.metadata.get('accessibility:results');
   if (Array.isArray(a11yResults) && a11yResults.length > 0) {
     result.accessibility = a11yResults as RunResult['accessibility'];
+  }
+  const a11yIncomplete = pluginCtx.metadata.get('accessibility:incomplete');
+  if (Array.isArray(a11yIncomplete) && a11yIncomplete.length > 0) {
+    result.accessibilityIncomplete = a11yIncomplete as RunResult['accessibilityIncomplete'];
   }
   if (hx.length > 0) result.horizontalOverflow = hx;
 
