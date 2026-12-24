@@ -58,15 +58,14 @@ function article(id: string) {
 const textOf = (id: string) => plainText(article(id).html);
 
 describe("docs content store", () => {
-  it("has all 37 articles with unique ids", () => {
-    expect(articles).toHaveLength(37);
-    expect(new Set(DOC_SLUGS).size).toBe(37);
+  it("gives every article an id of its own", () => {
+    expect(new Set(DOC_SLUGS).size).toBe(articles.length);
   });
 
   it("exposes nav groups matching the public docs tree", () => {
     const navIds = navGroups.flatMap((group) => group.ids);
-    expect(navIds).toHaveLength(37);
-    expect(new Set(navIds).size).toBe(37);
+    expect(navIds).toHaveLength(articles.length);
+    expect(new Set(navIds).size).toBe(articles.length);
     expect(navGroups.map((group) => group.label)).toEqual(EXPECTED_NAV_LABELS);
     for (const slug of DOC_SLUGS) expect(navIds).toContain(slug);
   });
@@ -190,7 +189,7 @@ describe("docs content store", () => {
 
   it("keeps unsupported launch claims out of all article bodies", () => {
     const allHtml = articles.map((value) => value.html).join("\n");
-    expect(allHtml).not.toMatch(/expectVisual|DOM \+ computed-style|computed-style diff/i);
+    expect(allHtml).not.toMatch(/DOM \+ computed-style|computed-style diff/i);
     expect(allHtml).not.toMatch(/~40%|73%|<10%|\$100M|\$20B\+|~90%/);
     expect(allHtml).not.toMatch(/only fixes that provably|maps it to the exact code/i);
     expect(allHtml).not.toMatch(/byte-equivalent|most popular|in \d+ minutes/i);
@@ -246,7 +245,7 @@ describe("docs routes", () => {
 
   it("opens both lists from buttons on a screen without room for them", async () => {
     await renderArticle(FIRST_DOC_SLUG);
-    for (const [button, title] of [["All 37 articles", "All articles"], ["On this page", "On this page"]]) {
+    for (const [button, title] of [[`All ${articles.length} articles`, "All articles"], ["On this page", "On this page"]]) {
       const target = screen.getByRole("button", { name: button }).getAttribute("popovertarget");
       const drawer = document.getElementById(target ?? "");
       expect(drawer).toHaveAttribute("popover", "auto");
@@ -348,8 +347,8 @@ describe("docs routes", () => {
     await renderAt(`/docs/${articles[5].id}`);
     expect(pager()).toEqual([previous(4), next(6)]);
     cleanup();
-    await renderAt(`/docs/${articles[36].id}`);
-    expect(pager()).toEqual([previous(35)]);
+    await renderAt(`/docs/${articles.at(-1)!.id}`);
+    expect(pager()).toEqual([previous(articles.length - 2)]);
   });
 
   it("lists every article in the sidebar, under its section, and marks the open one", async () => {

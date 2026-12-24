@@ -41,10 +41,11 @@ describe('agents.md', () => {
     expect(content).not.toMatch(/sk-[A-Za-z0-9]{20,}/)
   })
 
-  it('does not claim cloud approval promotes screenshots', () => {
+  it('says what approving a run in a Cloud API changes', () => {
     const content = readAgentsMd()
-    expect(content).toContain('does not yet promote screenshots')
-    expect(content).not.toContain('Promote every screenshot')
+    expect(content).toContain("makes its screenshots that API's baselines")
+    expect(content).toContain('It never changes the `frontguard-baselines` git branch')
+    expect(content).toContain('agents should not call them')
   })
 
   it('scopes bearer auth to agent routes and identifies public and signature-authenticated surfaces', () => {

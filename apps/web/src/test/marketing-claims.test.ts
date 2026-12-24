@@ -106,7 +106,9 @@ describe('C14 marketing claims — cross-surface Chromatic pricing (claim-9)', (
     expect(llms).not.toContain("consensus: 'majority'")
     expect(llms).not.toContain("provider: 'auto'")
     expect(llms).toContain("ai: { provider: 'openai' }")
-    expect(llms).toContain("outputDir: '.frontguard/results'")
+    // upload-artifact leaves out hidden folders, so a report in one never reaches the pull request.
+    expect(llms).not.toContain('.frontguard/results')
+    expect(llms.match(/^ +(?:path: |- )frontguard-report\/$/gm)).toHaveLength(2)
     expect(llms).not.toContain('GitHub App one-click baseline accept')
     expect(llms).toContain('thumbnails require a configured `imageUpload` backend')
   })
@@ -117,7 +119,7 @@ describe('C14 marketing claims — unsupported launch claims stay removed', () =
     for (const file of CLAIM_SURFACES) {
       const surface = readUtf8(file)
       expect(surface, file).not.toMatch(
-        /expectVisual|DOM \+ computed-style|DOM and computed-style|computed-style diff/i,
+        /DOM \+ computed-style|DOM and computed-style|computed-style diff/i,
       )
       expect(surface, file).not.toMatch(/~40%|73%|<10%|\$100M|\$20B\+|~90%/)
       expect(surface, file).not.toMatch(/only fixes that provably|maps it to the exact code/i)

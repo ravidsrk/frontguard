@@ -7,7 +7,7 @@ export const Route = createFileRoute('/status')({
   head: () =>
     buildSeoHead({
       title: 'Release status — Frontguard',
-      description: 'Which parts of Frontguard you can use today, and which are not ready yet.',
+      description: 'Which parts of Frontguard you can use today, such as the CLI and the Playwright plugin, and which are not ready yet, such as the Cloud API.',
       path: '/status',
     }),
   component: StatusPage,

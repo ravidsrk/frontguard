@@ -76,11 +76,9 @@ Then add it to `netlify.toml`:
 
 ## Plugin manifest
 
-The full manifest is in [`manifest.yml`](./manifest.yml). The Netlify Build
-Plugins directory listing is **in review** — until it is live, install via
-`netlify.toml` using the in-repo manifest (see the docs site Install section).
-Once approved, Netlify reads this manifest when the plugin is installed from
-the Marketplace.
+The full manifest is in [`manifest.yml`](./manifest.yml). There is no
+marketplace listing. Install it via `netlify.toml` using the in-repo manifest
+(see the docs site Install section).
 
 ```yaml
 name: "@frontguard/netlify-plugin"
@@ -132,7 +130,7 @@ agree on the verdict.
 ## Local development
 
 ```bash
-npm test         # vitest, 55 tests
+npm test         # vitest
 npm run typecheck # tsc --noEmit on the JS sources (checkJs: true)
 ```
 

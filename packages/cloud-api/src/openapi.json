@@ -403,7 +403,8 @@
       "post": {
         "operationId": "approveBaseline",
         "tags": ["Runs"],
-        "summary": "Approve baselines for a run",
+        "summary": "Approve a run and make its screenshots the baselines",
+        "description": "Approves the whole run and makes its current screenshots the baselines of this API. There is no way to approve single pages. It never changes the frontguard-baselines git branch that the CLI compares with.",
         "security": [
           {
             "bearerAuth": []

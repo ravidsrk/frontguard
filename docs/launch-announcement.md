@@ -54,7 +54,7 @@ Full draft: [`docs/launch/reddit-posts.md`](./launch/reddit-posts.md).
 
 ## 4. X/Twitter Thread
 
-A 8-tweet thread: hook → problem → solution → demo → CTA.
+An 8-tweet thread: hook → problem → solution → demo → CTA.
 
 Full draft: [`docs/launch/twitter-thread.md`](./launch/twitter-thread.md).
 

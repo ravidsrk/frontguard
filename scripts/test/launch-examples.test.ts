@@ -125,8 +125,12 @@ function workflowRunScripts(workflow: string): string[] {
 
 describe('copy-ready launch examples', () => {
   it('uses only the exported visualTest API and asserts every result', () => {
-    const allCopy = markdownPaths.map(read).join('\n');
-    expect(allCopy).not.toContain('expectVisual');
+    // These pin 0.2.2, which has no expectVisual.
+    const pinnedCopy = markdownPaths
+      .filter((file) => file !== 'packages/playwright/README.md')
+      .map(read)
+      .join('\n');
+    expect(pinnedCopy).not.toContain('expectVisual');
 
     let visualTestCalls = 0;
     for (const block of codeBlocks(['ts', 'typescript'])) {

@@ -10,28 +10,26 @@ const DOCS_CONTENT = path.resolve(WEB_ROOT, 'src/lib/docs-content.ts')
 const OUT_PATH = path.resolve(WEB_ROOT, 'public/sitemap.xml')
 
 const SITE = 'https://frontguard.dev'
-const LASTMOD = '2026-12-19'
 
 const MARKETING = [
   { loc: `${SITE}/`, priority: '1.0', changefreq: 'weekly' },
   { loc: `${SITE}/pricing`, priority: '0.9', changefreq: 'weekly' },
   { loc: `${SITE}/comparisons`, priority: '0.8', changefreq: 'weekly' },
-  { loc: `${SITE}/docs`, priority: '0.8', changefreq: 'weekly' },
   { loc: `${SITE}/changelog`, priority: '0.7', changefreq: 'weekly' },
   { loc: `${SITE}/brand`, priority: '0.6', changefreq: 'monthly' },
+  { loc: `${SITE}/status`, priority: '0.5', changefreq: 'monthly' },
+  { loc: `${SITE}/privacy`, priority: '0.3', changefreq: 'yearly' },
+  { loc: `${SITE}/terms`, priority: '0.3', changefreq: 'yearly' },
 ]
 
 const src = fs.readFileSync(DOCS_CONTENT, 'utf8')
 const slugs = [...src.matchAll(/makeArticle\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1])
 
-if (slugs.length !== 37) {
-  throw new Error(`Expected 37 doc slugs, found ${slugs.length}`)
-}
+if (slugs.length === 0) throw new Error('Found no articles in docs-content.ts')
 
 function urlEntry({ loc, priority, changefreq }) {
   return `  <url>
     <loc>${loc}</loc>
-    <lastmod>${LASTMOD}</lastmod>
     <changefreq>${changefreq}</changefreq>
     <priority>${priority}</priority>
   </url>`

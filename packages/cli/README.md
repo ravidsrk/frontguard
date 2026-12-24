@@ -149,7 +149,7 @@ A pixel counts as changed when its color moved by more than `0.1` on a scale whe
 - `--seed-random [seed]` — Seed `Math.random()` with a deterministic PRNG (`true` or numeric seed)
 - `--block-urls <patterns...>` — Abort matching third-party / analytics / ad request URLs during render
 - `--output <console|json>` — Emit console summary or structured JSON to stdout
-- `--all-routes` — Render every discovered route. Skips smartFilter for this run and leaves animation freeze and font waiting on.
+- `--all-routes` — Check every page, also those your changes cannot affect. Same as `smartRender: false` for one run, but animations stay frozen.
 - `--update-baselines` — Accept current screenshots as new baselines. Requires `--confirm-baselines`.
 - `--confirm-baselines` — Human confirmation for a baseline write. `--mode judge` and an advisory caption cannot set it.
 
@@ -223,7 +223,7 @@ export default {
 };
 ```
 
-`failOnViolation: true` also refuses `frontguard update-baselines` when a violation is at or above `impact`, including when the pixel status is not a regression, and when an audit does not complete. The audit uses the same page URL, storage state, color scheme, viewport height, wait, and route actions as the capture. A Ladle or Histoire preview hosted under a directory is audited at that preview, not at the site root. The report lists those violations beside the pixel result, says the baselines were not written, and does not call them accepted. It does not change the pixel status. A clean audit leaves a pixel regression as a regression.
+`failOnViolation: true` also refuses `frontguard update-baselines` and `frontguard review` when a violation is at or above `impact`, including when the pixel status is not a regression, and when an audit does not complete. The audit uses the same page URL, storage state, color scheme, viewport height, wait, and route actions as the capture. A Ladle or Histoire preview hosted under a directory is audited at that preview, not at the site root. The report lists those violations beside the pixel result, says the baselines were not written, and does not call them accepted. It does not change the pixel status. A clean audit leaves a pixel regression as a regression.
 
 Optional text snapshots use `createTextSnapshotPlugin({ aria: true, json: "#payload", markdown: "article" })`. Each enabled kind writes a sibling of the PNG (`.aria.txt`, `.json`, or `.md`) and diffs it as text. A mismatch is reported on its own, with a short excerpt. It does not change `comparisonMethod` from pixelmatch and does not pass or fail a pixel regression. axe-core remains the accessibility plugin. Text diff is not a gate.
 
@@ -243,9 +243,9 @@ Histoire is read from `histoire.json` while its native visual testing is still u
 
 ## Current CLI Scope
 
-The supported path is the local CLI. Hosted cloud, MCP, GitHub App, and Docker Compose onboarding remain pre-release:
+The supported path is the local CLI. The MCP server needs 0.3.0. The hosted API, the GitHub App, and Docker Compose onboarding remain pre-release:
 
-- **Spatial diff clusters & DOM selector attribution** — Connected-component diff clusters report Chroma-SSIM, CW-SSIM, and `cluster.targetSelector` (the most-specific DOM selector at the cluster center).
+- **Spatial diff clusters & DOM selector attribution** — Connected-component diff clusters report Chroma-SSIM, CW-SSIM, and `cluster.targetSelector` (the element that overlaps the changed area most).
 - **Optional AI analysis** — Multi-provider BYOK (`openai`, `anthropic`, `gemini`, plus custom OpenAI-compatible `baseUrl` for OpenRouter / Ollama / vLLM) can classify a pixel change on the default compare path; it does not change pass/fail and has no published accuracy benchmark. Experimental `frontguard run --mode judge --experimental` prints advisory notes only. A failing note does not set exit code 1, and a note of "no change" does not pass a pixel comparison. Exit 2 means the judge run could not complete. There is no published accuracy figure for this mode. `docs/ROADMAP.md` records the external studies (WUICC-bench, arXiv:2607.01728; LLMShot, arXiv:2507.10062, whose semantic-diff scalar splits about 0.921 versus 0.079 across model sizes). Those figures are not Frontguard detection accuracy, and a scalar is not a threshold. The advisory protocol, including what this repo has not measured, is `docs/judge-protocol.md`.
 - **Experimental AI fixes** — `--generate-fixes` and `--verify-fixes` are separate opt-ins; unverified suggestions remain labeled for review.
 - **Fix-pattern database** — `accept-fix` / `reject-fix` / `export-patterns` train and share a local pattern store that the pipeline reuses before calling the AI.
@@ -258,15 +258,15 @@ See the [full CHANGELOG](https://github.com/ravidsrk/frontguard/blob/main/CHANGE
 
 ## Telemetry
 
-Anonymous usage telemetry is **off by default**. Nothing is sent unless you opt in with `FRONTGUARD_TELEMETRY=1` or `telemetry: true` in config.
+Anonymous usage telemetry is **off by default**. Nothing is sent unless you do two things: opt in with `FRONTGUARD_TELEMETRY=1` or `telemetry: true` in config, and set `FRONTGUARD_TELEMETRY_ENDPOINT` to a collector of your own. There is no default collector.
 
 Opt out with any of `--no-telemetry`, `FRONTGUARD_TELEMETRY=0`, `DO_NOT_TRACK=1`, or `telemetry: false`.
 
-When enabled, the CLI POSTs one JSON event to `https://telemetry.frontguard.dev/v1/events` (override with `FRONTGUARD_TELEMETRY_ENDPOINT`). Fields: `command`, `version`, `routes`, `regressions`, `aiProvider`, `antiFlake`, `ci`, `durationMs`, `errorType`, `ts`. No URLs, paths, screenshots, or keys. The HTTP peer can see the source IP. There is no published retention period for the default collector.
+With both, `run`, `init`, `doctor`, `monitor` and `plugin install` each POST one JSON event to your collector. Fields: `command`, `version`, `routes`, `regressions`, `aiProvider`, `antiFlake`, `ci`, `durationMs`, `errorType`, `ts`. No URLs, paths, screenshots, or keys. The collector can see the source IP.
 
 Full schema: [telemetry.md](https://github.com/ravidsrk/frontguard/blob/main/docs/telemetry.md).
 
-Capture and compare traces are separate from those events. They are sent only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, as OTLP/HTTP JSON to that collector. Each span records a screenshot count and no URL, path, or image.
+Capture and compare traces are separate from those events. They are sent only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, as OTLP/HTTP JSON to that collector. Spans record counts only — screenshots, and for model calls the number of calls, errors, skips and tokens — and no URL, path, prompt, or image.
 
 ## License
 

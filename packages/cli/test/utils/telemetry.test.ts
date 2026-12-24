@@ -113,11 +113,36 @@ describe('sendTelemetry', () => {
     expect(body.ts).toBeDefined();
   });
 
+  it('sends nothing without an endpoint, because there is no default collector', async () => {
+    const fetchImpl = vi.fn();
+    for (const FRONTGUARD_TELEMETRY_ENDPOINT of [undefined, '', ' ']) {
+      await sendTelemetry(evt, {
+        enabled: true,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        env: { FRONTGUARD_TELEMETRY: '1', FRONTGUARD_TELEMETRY_ENDPOINT } as NodeJS.ProcessEnv,
+      });
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('POSTs to FRONTGUARD_TELEMETRY_ENDPOINT', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true });
+    await sendTelemetry(evt, {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      env: {
+        FRONTGUARD_TELEMETRY: '1',
+        FRONTGUARD_TELEMETRY_ENDPOINT: 'https://t.test/from-env',
+      } as NodeJS.ProcessEnv,
+    });
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://t.test/from-env');
+  });
+
   it('never throws when fetch rejects', async () => {
     const fetchImpl = vi.fn().mockRejectedValue(new Error('network down'));
     await expect(
       sendTelemetry(evt, {
         enabled: true,
+        endpoint: 'https://t.test/e',
         fetchImpl: fetchImpl as unknown as typeof fetch,
         env: {} as NodeJS.ProcessEnv,
       }),
@@ -128,7 +153,12 @@ describe('sendTelemetry', () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: true });
     await sendTelemetry(
       { command: 'run', version: '0.2.0', routes: 5, regressions: 1, aiProvider: 'openai' },
-      { enabled: true, fetchImpl: fetchImpl as unknown as typeof fetch, env: {} as NodeJS.ProcessEnv },
+      {
+        enabled: true,
+        endpoint: 'https://t.test/e',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        env: {} as NodeJS.ProcessEnv,
+      },
     );
     const body = JSON.parse(fetchImpl.mock.calls[0][1].body);
     const keys = Object.keys(body);
@@ -147,23 +177,20 @@ describe('G-11 telemetry disclosure', () => {
     'FRONTGUARD_TELEMETRY',
     '--no-telemetry',
     'DO_NOT_TRACK',
-    'https://telemetry.frontguard.dev/v1/events',
+    'FRONTGUARD_TELEMETRY_ENDPOINT',
   ];
 
   it.each(['README.md', 'packages/cli/README.md', 'docs/telemetry.md'])(
-    '%s names opt-in, opt-out, and the default endpoint',
+    '%s names opt-in, opt-out and the endpoint, and does not name a collector that does not exist',
     (relative) => {
       const text = readFileSync(join(repoRoot, relative), 'utf8');
       for (const token of required) {
         expect(text, `${relative} missing ${token}`).toContain(token);
       }
+      expect(text).toMatch(/no default collector/i);
+      expect(text).not.toContain('telemetry.frontguard.dev');
     },
   );
-
-  it('docs/telemetry.md states there is no published retention period', () => {
-    const text = readFileSync(join(repoRoot, 'docs/telemetry.md'), 'utf8');
-    expect(text).toMatch(/no published retention period/i);
-  });
 
   it('does not leave an unused first-run notice in the CLI', () => {
     const source = readFileSync(join(repoRoot, 'packages/cli/src/utils/telemetry.ts'), 'utf8');

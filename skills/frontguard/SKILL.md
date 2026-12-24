@@ -1,11 +1,11 @@
 ---
 name: frontguard
-description: Visual regression testing, perceptual diff clustering, sensitive-DOM redaction, component-scoped Playwright assertions, and agentic MCP visual verification with Frontguard. Activate when setting up visual regression tests, verifying UI changes after frontend edits, debugging visual regressions, or configuring @frontguard/cli, @frontguard/playwright, or @frontguard/mcp.
+description: Visual regression testing with Frontguard: compare pages with approved screenshots, find the element that changed, cover sensitive fields, check one component in a Playwright test, and read the report through MCP. Activate when setting up visual regression tests, verifying UI changes after frontend edits, debugging visual regressions, or configuring @frontguard/cli, @frontguard/playwright, or @frontguard/mcp.
 ---
 
-# Frontguard Visual Verification Skill
+# Frontguard
 
-Frontguard is a local-first visual regression and perceptual UI verification toolkit with zero-SaaS git baseline storage (`frontguard-baselines` orphan branch), perceptual diff clustering (`YIQ` + `Chroma-SSIM` + `CW-SSIM`), sensitive-DOM redaction, and an active Visual Cortex MCP server (`@frontguard/mcp`).
+Frontguard takes screenshots of a web app and compares them with approved ones. It runs on your machine and in CI, and keeps the approved screenshots on a git branch called `frontguard-baselines`. Pixels decide whether a run passes. `@frontguard/mcp` lets an agent read the report.
 
 ## Quick Decision Tree
 
@@ -99,7 +99,7 @@ test('checkout form stays visually stable', async ({ page }) => {
 ## Reference Guides
 
 - [Setup & Configuration (`references/setup.md`)](references/setup.md)
-- [Perceptual Diffing, Frame Stability & Redaction (`references/diffing.md`)](references/diffing.md)
-- [MCP Visual Cortex Workflow (`references/mcp.md`)](references/mcp.md)
+- [How it compares, frame stability & redaction (`references/diffing.md`)](references/diffing.md)
+- [MCP server (`references/mcp.md`)](references/mcp.md)
 - [Playwright Integration (`references/playwright.md`)](references/playwright.md)
 - [CI/CD & GitHub Actions (`references/ci.md`)](references/ci.md)
