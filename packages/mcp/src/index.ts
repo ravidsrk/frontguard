@@ -159,7 +159,7 @@ function registerCoreTools(server: McpServer, writesEnabled: boolean): void {
     {
       ...readOnlyAnnotations('List regressions for a PR'),
       description:
-        'Return the visual regressions Frontguard detected for a GitHub PR number, a run id, or `"latest"` (the newest run; in local-report mode, the report\'s run). Rows come worst first (regression and error before changed, then by `diffPercentage`), at most `limit` per page (default 25, max 200); pass `nextCursor` back as `cursor` for more. Run fields (`runId`, `reportUrl`, PR, repo, commit) are top level. Each row carries a `diffId` for `inspect_diff_cluster_dom`, `get_suggested_fix` and `verify_css_patch`, plus a `clusterCount`.',
+        'Return what Frontguard found for a GitHub PR number, a run id, or `"latest"` (the newest run; in local-report mode, the report\'s run). `regressionsCount` is what fails: differences over the limit. `changedCount` is differences under it, which pass, and `errorsCount` is shots that could not be compared, which fail the run too. The rows in `regressions` are all of these; `status` says which. `notChecked` names pages that the run left out, so nothing is known about them. Rows come worst first (regression and error before changed, then by `diffPercentage`), at most `limit` per page (default 25, max 200); pass `nextCursor` back as `cursor` for more. Run fields (`runId`, `reportUrl`, PR, repo, commit) are top level. Each row carries a `diffId` for `inspect_diff_cluster_dom`, `get_suggested_fix` and `verify_css_patch`, plus a `clusterCount`.',
       inputSchema: listRegressionsInputSchema,
       outputSchema: listRegressionsOutputSchema,
     },
@@ -211,7 +211,7 @@ function registerExtendedTools(server: McpServer, writesEnabled: boolean): void 
     {
       ...readOnlyAnnotations('List recent Frontguard runs'),
       description:
-        'List the most recent runs the API key has access to. Optional `repo` and `branch` filters narrow the results.',
+        'List the most recent runs the API key has access to. Optional `repo` and `branch` filters narrow the results. `regressionsCount` counts differences over the limit, `changedCount` those under it, `errorsCount` shots that could not be compared, and `notCheckedCount` pages that the run left out.',
       inputSchema: recentRunsInputSchema,
       outputSchema: recentRunsOutputSchema,
     },

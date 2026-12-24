@@ -15,7 +15,7 @@ import { z } from 'zod';
 import type { CloudClient, CloudRun, CloudRunResult } from '../client/cloud.js';
 import { diffIdFor, isValidRunId } from '../client/cloud.js';
 import { pageCursorInput, pageLimitInput, paginate } from './_paging.js';
-import { isRegressionResult } from './_regression.js';
+import { countGroups, groupOf, type ResultGroup } from './_regression.js';
 import { LATEST_RUN, matchesRepo, newestRun } from './_runs.js';
 import {
   capSingleLine,
@@ -53,7 +53,16 @@ export type ListRegressionsInput = {
   cursor?: string;
 };
 
-/** One regression. Run-level fields live on {@link ListRegressionsResult}. */
+/** How many pages a run left out, and the first of their names. */
+export interface NotChecked {
+  count: number;
+  pages: string[];
+}
+
+/** The most names in {@link NotChecked}. */
+const MAX_NOT_CHECKED = 50;
+
+/** One result to look at. Run-level fields live on {@link ListRegressionsResult}. */
 export interface RegressionRow {
   diffId: string;
   route: string;
@@ -79,13 +88,21 @@ export interface ListRegressionsResult {
   status?: CloudRun['status'];
   /** Why this list does not show everything: the run did not finish, or it failed for another reason. */
   warning?: string;
-  /** Regression rows in the whole run. */
+  /** Over the limit. These fail the run. */
+  regressionsCount: number;
+  /** Differences under the limit. These pass. */
+  changedCount: number;
+  /** Shots that could not be compared. These fail the run. */
+  errorsCount: number;
+  /** Pages that the run left out, because `onlyChanged` is on. This list says nothing about them. */
+  notChecked?: NotChecked;
+  /** Rows in the whole run: regressions, errors and changes together. */
   total: number;
   /** Rows in this page. */
   count: number;
   /** Pass back as `cursor` for the next page; null on the last page. */
   nextCursor: string | null;
-  /** Worst first: regression/error, then changed; then `diffPercentage` descending. */
+  /** Worst first: regression and error, then changed; then `diffPercentage` descending. `status` says which one a row is. */
   regressions: RegressionRow[];
   /** Set when no matching run could be found. */
   notFound?: { reason: string };
@@ -112,6 +129,10 @@ export const listRegressionsOutputSchema = z.object({
   commitSha: z.string().optional(),
   status: z.enum(['queued', 'running', 'completed', 'failed']).optional(),
   warning: z.string().optional(),
+  regressionsCount: z.number().int().nonnegative(),
+  changedCount: z.number().int().nonnegative(),
+  errorsCount: z.number().int().nonnegative(),
+  notChecked: z.object({ count: z.number().int().positive(), pages: z.array(z.string()) }).optional(),
   total: z.number().int().nonnegative(),
   count: z.number().int().nonnegative(),
   nextCursor: z.string().nullable(),
@@ -123,27 +144,17 @@ export const listRegressionsOutputSchema = z.object({
     .optional(),
 });
 
-function isRegression(r: CloudRunResult): boolean {
-  return isRegressionResult(r);
-}
-
-/** regression and error rank before changed; anything else after. */
-const STATUS_RANK: Readonly<Record<string, number>> = { regression: 0, error: 0, changed: 1 };
-
-function statusRank(status: string): number {
-  return STATUS_RANK[status] ?? 2;
-}
+/** What fails the run comes before what passes. */
+const GROUP_RANK: Readonly<Record<ResultGroup, number>> = { regression: 0, error: 0, changed: 1 };
 
 function sortKey(diffPercentage: number): number {
   return Number.isFinite(diffPercentage) ? diffPercentage : 0;
 }
 
 /** Worst first. Array#sort is stable, so equal rows keep report order. */
-function compareRows(a: RegressionRow, b: RegressionRow): number {
-  return (
-    statusRank(a.status) - statusRank(b.status) ||
-    sortKey(b.diffPercentage) - sortKey(a.diffPercentage)
-  );
+function compareResults(a: CloudRunResult, b: CloudRunResult): number {
+  const rank = (result: CloudRunResult): number => GROUP_RANK[groupOf(result) ?? 'changed'];
+  return rank(a) - rank(b) || sortKey(b.diffPercentage) - sortKey(a.diffPercentage);
 }
 
 function matchesPrFilter(run: CloudRun, prId: number | string, repo?: string): boolean {
@@ -204,6 +215,13 @@ function runWarning(run: CloudRun): string | undefined {
         'A change below that is not in this list.',
     );
   }
+  const left = run.notChecked?.length ?? 0;
+  if (left > 0) {
+    notes.push(
+      `${left} ${left === 1 ? 'page was' : 'pages were'} not checked, because "onlyChanged" is on and no change seemed to reach ${left === 1 ? 'it' : 'them'}. ` +
+        'This list says nothing about them. "frontguard run --all-routes" checks every page.',
+    );
+  }
   if (run.setupMismatch) {
     const lines = run.setupMismatch.length > 0 ? `: ${capSingleLine(run.setupMismatch.join('; '), MAX_REASON_LENGTH)}` : '';
     notes.push(`The run fails, because this setup differs from the one that made the baselines${lines}.`);
@@ -248,6 +266,7 @@ export async function listRegressions(
       total: 0,
       count: 0,
       nextCursor: null,
+      ...countGroups([]),
       regressions: [],
       notFound: { reason: notFoundReason(client, input, runs) },
     };
@@ -255,7 +274,8 @@ export async function listRegressions(
 
   const runId = capSingleLine(run.id, MAX_LABEL_LENGTH);
   const rows: RegressionRow[] = (run.results ?? [])
-    .filter(isRegression)
+    .filter((r) => groupOf(r) !== undefined)
+    .sort(compareResults)
     .map((r) => ({
       diffId: capSingleLine(r.diffId ?? diffIdFor(runId, r), MAX_DIFF_ID_LENGTH),
       route: capSingleLine(r.route, MAX_ROUTE_LENGTH),
@@ -267,8 +287,7 @@ export async function listRegressions(
       ...(r.classification ? { classification: capSingleLine(r.classification, MAX_LABEL_LENGTH) } : {}),
       hasSuggestedFix: Boolean(r.suggestedFix),
       clusterCount: r.clusters?.length ?? 0,
-    }))
-    .sort(compareRows);
+    }));
   const warning = runWarning(run);
   const page = paginate(rows, { runId, limit: input.limit, cursor: input.cursor });
 
@@ -280,6 +299,15 @@ export async function listRegressions(
     commitSha: run.github?.commitSha ? capSingleLine(run.github.commitSha, MAX_LABEL_LENGTH) : undefined,
     status: run.status,
     ...(warning ? { warning } : {}),
+    ...countGroups(run.results),
+    ...(run.notChecked?.length
+      ? {
+          notChecked: {
+            count: run.notChecked.length,
+            pages: run.notChecked.slice(0, MAX_NOT_CHECKED).map((page) => capSingleLine(page, MAX_ROUTE_LENGTH)),
+          },
+        }
+      : {}),
     total: page.total,
     count: page.count,
     nextCursor: page.nextCursor,

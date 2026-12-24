@@ -99,6 +99,8 @@ export interface CloudRun {
   perfBudgetFailed?: boolean;
   /** Only in a local report: pages are captured up to this many pixels. */
   maxHeight?: number;
+  /** Only in a local report: pages that the run left out, because `onlyChanged` is on. */
+  notChecked?: string[];
   projectId?: string;
   error?: string;
   github?: {
@@ -789,6 +791,7 @@ export function loadLocalReportAsRun(
       : {}),
     ...(obj.perfBudgetFailed === true ? { perfBudgetFailed: true } : {}),
     ...(typeof configObj?.maxHeight === 'number' ? { maxHeight: configObj.maxHeight } : {}),
+    ...(Array.isArray(obj.notChecked) && obj.notChecked.length > 0 ? { notChecked: obj.notChecked.map(String) } : {}),
   };
 }
 

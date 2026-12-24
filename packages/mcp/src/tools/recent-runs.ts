@@ -9,7 +9,7 @@
 
 import { z } from 'zod';
 import type { CloudClient, CloudRun } from '../client/cloud.js';
-import { isRegressionResult } from './_regression.js';
+import { countGroups } from './_regression.js';
 import { matchesRepo } from './_runs.js';
 import { capSingleLine, MAX_LABEL_LENGTH, MAX_URL_LENGTH } from './_sanitize.js';
 
@@ -51,7 +51,14 @@ export interface RecentRunSummary {
   completedAt?: string;
   durationMs?: number;
   routesCount: number;
+  /** Over the limit. These fail the run. */
   regressionsCount: number;
+  /** Differences under the limit. These pass. */
+  changedCount: number;
+  /** Shots that could not be compared. These fail the run. */
+  errorsCount: number;
+  /** Pages that the run left out, because `onlyChanged` is on. */
+  notCheckedCount?: number;
   baselinesApproved: boolean;
   reportUrl: string | null;
   repo?: string;
@@ -73,6 +80,9 @@ const recentRunSummaryOutputSchema = z.object({
   durationMs: z.number().optional(),
   routesCount: z.number().int().nonnegative(),
   regressionsCount: z.number().int().nonnegative(),
+  changedCount: z.number().int().nonnegative(),
+  errorsCount: z.number().int().nonnegative(),
+  notCheckedCount: z.number().int().positive().optional(),
   baselinesApproved: z.boolean(),
   reportUrl: z.string().nullable(),
   repo: z.string().optional(),
@@ -84,10 +94,6 @@ export const recentRunsOutputSchema = z.object({
   count: z.number().int().nonnegative(),
   runs: z.array(recentRunSummaryOutputSchema),
 });
-
-function regressionsCount(run: CloudRun): number {
-  return (run.results ?? []).filter(isRegressionResult).length;
-}
 
 /** A local report has no list of routes, only the pages it compared. */
 function routesCount(run: CloudRun): number {
@@ -122,7 +128,8 @@ export async function recentRuns(
       completedAt: r.completedAt,
       durationMs: r.duration,
       routesCount: routesCount(r),
-      regressionsCount: regressionsCount(r),
+      ...countGroups(r.results),
+      ...(r.notChecked?.length ? { notCheckedCount: r.notChecked.length } : {}),
       baselinesApproved: Boolean(r.baselinesApproved),
       reportUrl: r.reportUrl ? capSingleLine(r.reportUrl, MAX_URL_LENGTH) : null,
       repo: r.github ? capSingleLine(`${r.github.owner}/${r.github.repo}`, MAX_LABEL_LENGTH) : undefined,
