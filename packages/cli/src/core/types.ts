@@ -295,6 +295,8 @@ export interface ImageUploadConfig {
   region?: string;
   /** Custom endpoint (R2: `https://<account>.r2.cloudflarestorage.com`). */
   endpoint?: string;
+  /** Put the bucket in the path (`https://host/bucket`), not in front of the host. Many MinIO servers need it. */
+  forcePathStyle?: boolean;
   /** Access key id (or env `FRONTGUARD_S3_ACCESS_KEY`). */
   accessKeyId?: string;
   /** Secret access key (or env `FRONTGUARD_S3_SECRET_KEY`). */

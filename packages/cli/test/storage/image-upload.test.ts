@@ -8,6 +8,8 @@ import {
   type ImageUploader,
 } from '../../src/storage/image-upload.js';
 import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -164,6 +166,38 @@ describe('S3CompatibleUploader.getUrl', () => {
       secretAccessKey: 'SK',
     });
     expect(u.getUrl('k.png')).toBe('https://mybucket.s3.eu-west-1.amazonaws.com/k.png');
+  });
+
+  // The link has to be where the file went, or pull requests show broken pictures.
+  it.each([
+    ['https://nyc3.example.com', undefined, 'https://mybucket.nyc3.example.com/a/k.png'],
+    ['https://example.com/s3/', undefined, 'https://mybucket.example.com/s3/a/k.png'],
+    ['https://minio.example.com/', true, 'https://minio.example.com/mybucket/a/k.png'],
+  ])('links to the endpoint %s (path style: %s)', (endpoint, forcePathStyle, link) => {
+    const u = new S3CompatibleUploader({
+      provider: 's3', bucket: 'mybucket', endpoint, forcePathStyle, accessKeyId: 'AK', secretAccessKey: 'SK',
+    });
+    expect(u.getUrl('a/k.png')).toBe(link);
+  });
+
+  it.each(['127.0.0.1', 'localhost'])('uploads to a server on %s and links to the same file', async (host) => {
+    const files: string[] = [];
+    const server = createServer((request, response) => {
+      files.push(`${request.method} http://${request.headers.host}${request.url!.replace(/\?.*/, '')}`);
+      request.resume().on('end', () => response.end());
+    });
+    await new Promise<void>((done) => server.listen(0, host, done));
+    try {
+      const endpoint = `http://${host}:${(server.address() as AddressInfo).port}`;
+      const u = new S3CompatibleUploader({
+        provider: 's3', bucket: 'mybucket', endpoint, accessKeyId: 'AK', secretAccessKey: 'SK',
+      });
+      const link = await u.upload('a/k.png', Buffer.from('x'));
+      expect(link).toBe(`${endpoint}/mybucket/a/k.png`);
+      expect(files).toEqual([`PUT ${link}`]);
+    } finally {
+      server.close();
+    }
   });
 });
 

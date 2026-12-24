@@ -23,6 +23,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ImageUploadConfig } from '../core/types.js';
+import { reachableUrl } from '../utils/docker-host.js';
 
 function sanitizeKeySegment(raw: string, fallback: string): string {
   const cleaned = raw
@@ -236,7 +237,8 @@ export class S3CompatibleUploader implements ImageUploader {
     if (!this.client) {
       this.client = new mod.S3Client({
         region: this.config.region ?? (this.config.provider === 'r2' ? 'auto' : 'us-east-1'),
-        endpoint: this.config.endpoint,
+        endpoint: this.config.endpoint && reachableUrl(this.config.endpoint),
+        ...(this.bucketInPath() ? { forcePathStyle: true } : {}),
         credentials: {
           accessKeyId: this.accessKeyId,
           secretAccessKey: this.secretAccessKey,
@@ -264,12 +266,22 @@ export class S3CompatibleUploader implements ImageUploader {
     return this.getUrl(key);
   }
 
+  /** A name such as `bucket.localhost` often leads nowhere, and an IP address cannot have one. */
+  private bucketInPath(): boolean {
+    const { endpoint, forcePathStyle } = this.config;
+    return forcePathStyle ?? (endpoint !== undefined && /^https?:\/\/(localhost|[\d.]+|\[[^\]]*\])(?=[:/]|$)/i.test(endpoint));
+  }
+
   getUrl(key: string): string {
     if (this.config.publicUrlPrefix) {
       return `${this.config.publicUrlPrefix.replace(/\/$/, '')}/${key}`;
     }
     if (this.config.provider === 'r2' && this.config.endpoint) {
       return `${this.config.endpoint.replace(/\/$/, '')}/${this.bucket}/${key}`;
+    }
+    if (this.config.endpoint) {
+      const base = this.config.endpoint.replace(/\/$/, '');
+      return this.bucketInPath() ? `${base}/${this.bucket}/${key}` : `${base.replace('://', `://${this.bucket}.`)}/${key}`;
     }
     const region = this.config.region ?? 'us-east-1';
     return `https://${this.bucket}.s3.${region}.amazonaws.com/${key}`;

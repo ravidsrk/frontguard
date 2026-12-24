@@ -160,6 +160,7 @@ const imageUploadSchema = z
     bucket: z.string().optional(),
     region: z.string().optional(),
     endpoint: z.string().optional(),
+    forcePathStyle: z.boolean().optional(),
     accessKeyId: z.string().optional(),
     secretAccessKey: z.string().optional(),
     publicUrlPrefix: z.string().optional(),
