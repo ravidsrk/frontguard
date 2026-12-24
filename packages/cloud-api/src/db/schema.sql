@@ -36,14 +36,18 @@ CREATE TABLE IF NOT EXISTS runs (
   version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   completed_at TEXT,
-  project_slug TEXT,             -- owner/repo of a run without a registered project
+  project_slug TEXT,             -- owner/repo or site origin of a run without a registered project
   started_at TEXT,
-  job TEXT                       -- JSON blob: what the run reserved, never returned
+  job TEXT,                      -- JSON blob: what the run reserved, never returned
+  monitor_id TEXT,               -- the monitor that made it, kept when the monitor is deleted
+  idempotency_key TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_runs_user ON runs(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_runs_project_slug ON runs(user_id, project_slug, created_at);
 CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_runs_monitor ON runs(monitor_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_idempotency ON runs(user_id, idempotency_key);
 
 -- Screenshots (metadata only — images live in R2) -------------------------
 CREATE TABLE IF NOT EXISTS screenshots (
@@ -127,8 +131,20 @@ CREATE TABLE IF NOT EXISTS team_usage (
   diffs_used INTEGER NOT NULL DEFAULT 0,
   ai_calls_used INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  alert_tier INTEGER NOT NULL DEFAULT 0, -- highest usage warning already sent: 0, 80, 95
   PRIMARY KEY (team_id, month)
 );
+
+-- What each member used of the pool.
+CREATE TABLE IF NOT EXISTS team_member_usage (
+  team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  month TEXT NOT NULL,
+  runs_count INTEGER NOT NULL DEFAULT 0,
+  screenshots_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (team_id, user_id, month)
+);
+CREATE INDEX IF NOT EXISTS idx_team_member_usage_user ON team_member_usage(user_id);
 
 -- Baseline approvals (review workflow, Task 8.1) --------------------------
 CREATE TABLE IF NOT EXISTS baseline_approvals (
@@ -197,6 +213,7 @@ CREATE TABLE IF NOT EXISTS monitor_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_monitor_runs_monitor ON monitor_runs(monitor_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_monitor_runs_user ON monitor_runs(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_monitor_runs_run ON monitor_runs(run_id);
 
 -- Alert state per monitor (dedup + snooze, Task 6.2) ----------------------
 CREATE TABLE IF NOT EXISTS monitor_alert_state (
@@ -208,7 +225,7 @@ CREATE TABLE IF NOT EXISTS monitor_alert_state (
 
 -- Ignore-region masks (Task 15.5) ----------------------------------------
 -- A saved rectangle (in image coordinates relative to a route+viewport)
--- that diff comparisons should ignore. Scoped to the owning user so private.
+-- that diff comparisons should ignore. Without a scope it applies to all sites of its owner.
 CREATE TABLE IF NOT EXISTS masks (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),
@@ -219,10 +236,12 @@ CREATE TABLE IF NOT EXISTS masks (
   width INTEGER NOT NULL,
   height INTEGER NOT NULL,
   label TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  scope TEXT                     -- project id, owner/repo or site origin
 );
 CREATE INDEX IF NOT EXISTS idx_masks_user ON masks(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_masks_match ON masks(user_id, route, viewport);
+CREATE INDEX IF NOT EXISTS idx_masks_scope ON masks(scope, route, viewport);
 
 -- Per-diff baseline decisions (Task 15.4) ---------------------------------
 -- Bulk-approve / reject decisions made in the diff viewer. One row per

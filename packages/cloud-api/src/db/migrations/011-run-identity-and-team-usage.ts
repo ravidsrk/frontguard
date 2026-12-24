@@ -1,0 +1,60 @@
+/**
+ * v11 migration: what keeps runs, regions and usage apart.
+ *
+ * - `runs.project_slug`: a run with only a URL is now found by the origin of that URL.
+ * - `runs.monitor_id`: the monitor that made a run, so that its runs can go with it.
+ * - `runs.idempotency_key`: a repeated submission finds the run of the first one.
+ * - `masks.scope`: the project or site an ignored region belongs to. Older regions have
+ *   none and still apply to every site of their owner.
+ * - `team_usage.alert_tier` and `team_member_usage`: one usage warning per team, and
+ *   what each member used of the team's pool.
+ *
+ * @module db/migrations/011-run-identity-and-team-usage
+ */
+
+import type { Migration } from './types.js';
+
+const REST = `substr(json_extract(config, '$.url'), instr(json_extract(config, '$.url'), '://') + 3)`;
+
+export const migration011RunIdentityAndTeamUsage: Migration = {
+  version: '011',
+  name: 'run_identity_and_team_usage',
+  sql: `
+ALTER TABLE runs ADD COLUMN monitor_id TEXT;
+ALTER TABLE runs ADD COLUMN idempotency_key TEXT;
+ALTER TABLE masks ADD COLUMN scope TEXT;
+ALTER TABLE team_usage ADD COLUMN alert_tier INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS team_member_usage (
+  team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  month TEXT NOT NULL,
+  runs_count INTEGER NOT NULL DEFAULT 0,
+  screenshots_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (team_id, user_id, month)
+);
+CREATE INDEX IF NOT EXISTS idx_team_member_usage_user ON team_member_usage(user_id);
+CREATE INDEX IF NOT EXISTS idx_monitor_runs_run ON monitor_runs(run_id);
+CREATE INDEX IF NOT EXISTS idx_runs_monitor ON runs(monitor_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_idempotency ON runs(user_id, idempotency_key);
+CREATE INDEX IF NOT EXISTS idx_masks_scope ON masks(scope, route, viewport);
+UPDATE runs SET monitor_id = (SELECT monitor_id FROM monitor_runs WHERE run_id = runs.id LIMIT 1)
+  WHERE monitor_id IS NULL AND id IN (SELECT run_id FROM monitor_runs WHERE run_id IS NOT NULL);
+UPDATE runs SET project_slug = lower(
+    substr(json_extract(config, '$.url'), 1, instr(json_extract(config, '$.url'), '://') + 2)
+    || substr(${REST}, 1, instr(replace(replace(${REST}, '?', '/'), '#', '/') || '/', '/') - 1))
+  WHERE project_id IS NULL AND project_slug IS NULL AND monitor_id IS NULL
+    AND instr(json_extract(config, '$.url'), '://') > 0;
+`,
+  down: `
+UPDATE runs SET project_slug = NULL WHERE project_slug LIKE 'http%://%';
+DROP INDEX IF EXISTS idx_masks_scope;
+DROP INDEX IF EXISTS idx_runs_idempotency;
+DROP INDEX IF EXISTS idx_runs_monitor;
+DROP INDEX IF EXISTS idx_monitor_runs_run;
+DROP TABLE IF EXISTS team_member_usage;
+ALTER TABLE team_usage DROP COLUMN alert_tier;
+ALTER TABLE masks DROP COLUMN scope;
+ALTER TABLE runs DROP COLUMN idempotency_key;
+ALTER TABLE runs DROP COLUMN monitor_id;
+`,
+};

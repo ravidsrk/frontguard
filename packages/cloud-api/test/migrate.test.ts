@@ -35,12 +35,13 @@ const BASELINE_TABLES = [
   'run_attachments',
   'usage_alert_state',
   'team_usage',
+  'team_member_usage',
   'account_write_locks',
   'pending_run_updates',
   'stripe_webhook_events',
 ] as const;
 
-const ALL_VERSIONS = ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010'] as const;
+const ALL_VERSIONS = ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010', '011'] as const;
 
 function listTables(raw: ReturnType<typeof createNodeSqliteD1>['raw']): Set<string> {
   const rows = raw
@@ -153,7 +154,7 @@ describe('migrate (DM-1)', () => {
   });
 
   it('exposes a production registry with baseline and DM-2/DM-3 migration', () => {
-    expect(MIGRATIONS).toHaveLength(10);
+    expect(MIGRATIONS).toHaveLength(11);
     expect(MIGRATIONS[0]?.version).toBe('001');
     expect(MIGRATIONS[0]?.name).toBe('baseline');
     expect(MIGRATIONS[0]?.sql).toContain('CREATE TABLE IF NOT EXISTS users');
@@ -230,6 +231,7 @@ describe('migrate (DM-1)', () => {
 
   it('undoes 010 and applies it again, keeping the runs', async () => {
     const { db, raw } = createNodeSqliteD1();
+    const upTo010 = { migrations: MIGRATIONS.slice(0, 10) };
     await runMigrations(db, { migrations: MIGRATIONS.slice(0, 9) });
     raw.exec(`
       INSERT INTO users (id, plan, created_at) VALUES ('u1', 'free', '2026-01-01T00:00:00Z');
@@ -249,20 +251,64 @@ describe('migrate (DM-1)', () => {
       );
     const expected = { plain: null, ci: 'acme/site', linked: 'acme/app', registered: null };
 
-    await migrate(db);
+    await migrate(db, upTo010);
     expect(slugs()).toEqual(expected);
     const upSchema = describeSchema(raw);
 
-    expect(await rollbackLatest(db)).toBe('010');
+    expect(await rollbackLatest(db, upTo010)).toBe('010');
     assertLedger(raw, ALL_VERSIONS.slice(0, 9));
     const columns = raw.prepare('PRAGMA table_info(runs)').all() as Array<{ name: string }>;
     expect(columns.map((c) => c.name)).not.toEqual(expect.arrayContaining(['job']));
     expect(raw.prepare('SELECT COUNT(*) AS n FROM runs').get()).toEqual({ n: 4 });
 
-    await migrate(db);
-    assertLedger(raw, ALL_VERSIONS);
+    await migrate(db, upTo010);
+    assertLedger(raw, ALL_VERSIONS.slice(0, 10));
     expect(slugs()).toEqual(expected);
     expect(describeSchema(raw)).toEqual(upSchema);
+  });
+
+  it('applies 011 to older rows, undoes it and applies it again', async () => {
+    const { db, raw } = createNodeSqliteD1();
+    await runMigrations(db, { migrations: MIGRATIONS.slice(0, 10) });
+    // What a database made before 011 looks like: the baseline has the columns, older rows do not use them.
+    raw.exec(`
+      INSERT INTO users (id, plan, created_at) VALUES ('u1', 'free', '2026-01-01T00:00:00Z');
+      INSERT INTO monitors (id, user_id, name, url, routes, viewports, created_at)
+        VALUES ('m1', 'u1', 'Home', 'https://example.com', '["/"]', '[1440]', '2026-01-01T00:00:00Z');
+      INSERT INTO runs (id, user_id, status, config, project_slug, created_at) VALUES
+        ('path', 'u1', 'completed', '{"url":"https://Example.com/a?b=1"}', NULL, '2026-01-01T00:00:00Z'),
+        ('query', 'u1', 'completed', '{"url":"http://example.com:81?b=/x"}', NULL, '2026-01-01T00:00:00Z'),
+        ('ci', 'u1', 'completed', '{"url":"https://example.com"}', 'acme/site', '2026-01-01T00:00:00Z'),
+        ('monitored', 'u1', 'completed', '{"url":"https://example.com"}', NULL, '2026-01-01T00:00:00Z');
+      INSERT INTO monitor_runs (id, monitor_id, user_id, run_id, status, created_at)
+        VALUES ('mr1', 'm1', 'u1', 'monitored', 'passed', '2026-01-01T00:00:00Z');
+    `);
+    const rows = () => raw.prepare('SELECT id, project_slug, monitor_id FROM runs ORDER BY id').all();
+    const expected = [
+      { id: 'ci', project_slug: 'acme/site', monitor_id: null },
+      { id: 'monitored', project_slug: null, monitor_id: 'm1' },
+      { id: 'path', project_slug: 'https://example.com', monitor_id: null },
+      { id: 'query', project_slug: 'http://example.com:81', monitor_id: null },
+    ];
+    await migrate(db);
+    expect(rows()).toEqual(expected);
+    const upSchema = describeSchema(raw);
+
+    expect(await rollbackLatest(db)).toBe('011');
+    const { runs, masks, team_usage, team_member_usage } = describeSchema(raw);
+    expect(runs.columns).not.toContain('monitor_id');
+    expect(masks.columns).not.toContain('scope');
+    expect(team_usage.columns).not.toContain('alert_tier');
+    expect(team_member_usage).toBeUndefined();
+    expect(raw.prepare('SELECT id, project_slug FROM runs WHERE project_slug IS NOT NULL').all()).toEqual([
+      { id: 'ci', project_slug: 'acme/site' },
+    ]);
+
+    await migrate(db);
+    assertLedger(raw, ALL_VERSIONS);
+    expect(rows()).toEqual(expected);
+    expect(describeSchema(raw)).toEqual(upSchema);
+    expect(raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
   it('refuses to undo a migration that has no rollback', async () => {

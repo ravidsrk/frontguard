@@ -21,6 +21,7 @@ import { migration007AccountWriteLocks } from './007-account-write-locks.js';
 import { migration008PendingRunUpdates } from './008-pending-run-updates.js';
 import { migration009MeteringBillingMonitorRunId } from './009-metering-billing-monitor-run-id.js';
 import { migration010RunJobsAndIndexes } from './010-run-jobs-and-indexes.js';
+import { migration011RunIdentityAndTeamUsage } from './011-run-identity-and-team-usage.js';
 import type { Migration } from './types.js';
 
 export type { Migration } from './types.js';
@@ -40,4 +41,5 @@ export const MIGRATIONS: readonly Migration[] = [
   migration008PendingRunUpdates,
   migration009MeteringBillingMonitorRunId,
   migration010RunJobsAndIndexes,
+  migration011RunIdentityAndTeamUsage,
 ];

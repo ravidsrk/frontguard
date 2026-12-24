@@ -74,7 +74,7 @@ const BASELINE_VERSION = '001';
  * The baseline skips such an index: the later migration that adds the column creates it.
  */
 async function indexesMissingColumn(db: D1Database, sql: string): Promise<boolean> {
-  const match = /^CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+\w+\s+ON\s+(\w+)\s*\(([^)]*)\)/i.exec(sql);
+  const match = /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+\w+\s+ON\s+(\w+)\s*\(([^)]*)\)/i.exec(sql);
   if (!match) return false;
   const [, table, columns] = match;
   const { results } = await db.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>();
