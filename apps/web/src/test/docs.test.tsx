@@ -83,7 +83,7 @@ describe("docs content store", () => {
     expect(quickStart).toContain("frontguard update-baselines --confirm-baselines");
     expect(quickStart).toContain("git push origin frontguard-baselines");
     expect(quickStart).toContain("app terminal - leave running");
-    expect(quickStart).toContain("generated config baseUrl");
+    expect(quickStart).toContain("baseUrl in your config");
     expect(quickStart).not.toContain("frontguard run --url");
     expect(quickStart.indexOf("frontguard update-baselines")).toBeLessThan(
       quickStart.indexOf("frontguard run"),

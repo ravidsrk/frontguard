@@ -43,6 +43,7 @@ function Split({ shot }: { shot: SampleShot }) {
   const drag = useRef<{ x: number; y: number; started: boolean } | null>(null)
   const isPhone = shot.viewport < 700
   const { x, y, width, height } = shot.area!
+  const rest = isPhone ? 50 : ((x + width / 2) / shot.viewport) * 100
 
   const follow = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect()
@@ -55,7 +56,7 @@ function Split({ shot }: { shot: SampleShot }) {
       className="fg-view fg-split"
       data-moved={seam === null ? undefined : ''}
       style={{
-        '--rest': `${isPhone ? 50 : ((x + width / 2) / shot.viewport) * 100}%`,
+        '--rest': `${rest}%`,
         ...(seam === null ? {} : { '--seam': `${seam}%` }),
       } as CSSProperties}
       onPointerDown={(event) => {
@@ -115,7 +116,7 @@ function Split({ shot }: { shot: SampleShot }) {
         type="range"
         className="fg-sr-only"
         aria-label="Move the line between the approved page and this change"
-        value={Math.round(seam ?? 50)}
+        value={Math.round(seam ?? rest)}
         onChange={(event) => setSeam(Number(event.target.value))}
       />
     </div>
@@ -128,6 +129,7 @@ export function Compare({ shot }: { shot: SampleShot }) {
     <figure
       className="fg-compare"
       data-size={shot.viewport < 700 ? 'phone' : 'desktop'}
+      style={{ '--shape': `${shot.viewport} / ${shot.height}` } as CSSProperties}
       aria-live="polite"
     >
       {shot.area ? (

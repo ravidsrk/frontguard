@@ -22,6 +22,14 @@ export function getRouter() {
     scrollRestoration: true,
     ...(nonce ? { ssr: { nonce } } : {}),
   })
+  router.subscribe('onRendered', ({ fromLocation, pathChanged, hashChanged, toLocation }) => {
+    // A link inside the site loads no page, so put the reader at the top of the new one, as a browser would.
+    if (!fromLocation || !pathChanged || (hashChanged && toLocation.hash)) return
+    const heading = document.querySelector<HTMLElement>('#main-content h1, h1')
+    if (!heading) return
+    heading.tabIndex = -1
+    heading.focus({ preventScroll: true })
+  })
   return router
 }
 

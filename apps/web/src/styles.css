@@ -413,6 +413,8 @@ summary { cursor: pointer; }
 .fg-compare[data-size='phone'] figcaption { width: min(100%, 390px); margin-inline: auto; }
 /* A page keeps its real size on a phone shot, and shrinks to fit on a desktop one. */
 .fg-view { container-type: size; position: relative; flex: 1; min-height: 400px; overflow: clip; }
+/* A desktop page fits the width, so the frame is exactly as high as the picture. */
+.fg-compare[data-size='desktop'] .fg-view { flex: 0 1 auto; height: auto; min-height: 0; aspect-ratio: var(--shape); }
 .fg-view-page {
   --w: min(var(--page), 100cqw);
   --h: calc(var(--w) * var(--ratio));
@@ -737,7 +739,7 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
 .fg-matrix .fg-matrix-group > * { padding-top: var(--s6); border-color: var(--line-strong); }
 .fg-matrix .fg-matrix-group th { font-size: var(--t-md); font-weight: 650; }
 .fg-matrix tr > .fg-matrix-us { background: var(--raised); color: var(--ink); font-weight: 550; }
-.fg-matrix thead .fg-matrix-us { box-shadow: inset 0 3px 0 var(--ink); }
+.fg-matrix thead .fg-matrix-us { font-weight: 650; box-shadow: inset 0 3px 0 var(--ink); }
 .fg-mark { display: flex; align-items: center; gap: var(--s2); }
 .fg-mark svg { flex: none; fill: var(--ink); stroke: var(--ink); stroke-width: 1.5; }
 .fg-mark .fg-mark-outline { fill: none; }
@@ -803,6 +805,9 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
 .fg-lost-frame { position: relative; width: fit-content; margin-bottom: var(--s6); padding: var(--s3) var(--s4); color: var(--mute); font: 500 0.75rem/1.4 var(--mono); }
 .fg-lost-frame::after { content: ''; display: block; width: 220px; height: 138px; margin-block: var(--s2); border: 1px dashed var(--line-strong); }
 .fg-lost .fg-lead { margin-block: var(--s4) var(--s6); }
+
+/* Takes the focus after a link inside the site. It is not a control, so it needs no ring. */
+h1:focus { outline: none; }
 
 /* ---- Narrower screens ------------------------------------------------------------ */
 
@@ -889,12 +894,15 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
 @media (max-width: 640px) {
   :root { --t-md: 1rem; --t-lg: 1.125rem; --t-xl: 1.5rem; --s9: 56px; }
 
-  /* The home page is a tour here: long output is cut, and the list of features is only links. */
-  .fg-step .fg-term pre { max-height: 344px; overflow: hidden; mask: linear-gradient(black 70%, transparent); }
+  /* The home page is a tour here: the list of features is only links. */
   .fg-report-shot img { height: 420px; object-fit: cover; object-position: top; }
   .fg-more p { display: none; }
   .fg-more li { display: flex; align-items: center; min-height: 48px; }
   .fg-actions .fg-btn { flex: 1; }
+  .fg-compare[data-size='desktop'] .fg-split-seam > span { right: var(--s1); padding: 2px 6px; font-size: var(--t-xs); }
+  .fg-compare[data-size='desktop'] .fg-split-seam > span + span { right: auto; left: var(--s1); }
+  /* Below the change, so that it does not hide what vanished. */
+  .fg-compare[data-size='desktop'] .fg-split-seam i { top: auto; bottom: 0; }
   .fg-btn { padding-inline: var(--s4); }
 
   /* Each row of a table becomes a small block, with the name of a column before its value. */
@@ -943,6 +951,30 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
   .fg-theme { width: 100%; }
   .fg-theme label { flex: 1; }
   .fg-footer-about { max-width: none; }
+}
+
+@media (max-width: 360px) {
+  .fg-nav-inner > .fg-btn:not(.fg-nav-toggle) { display: none; }
+}
+
+/* What needs a script to work is not shown without one, and what it would have opened is. */
+@media (scripting: none) {
+  .fg-copy, .fg-theme, .fg-tabs, .fg-docs-nav form, .fg-matrix-pick, .fg-split input, .fg-split-seam i { display: none; }
+  .fg-tabs ~ .fg-place[hidden] { display: grid !important; }
+  .fg-frame, .fg-split { cursor: auto; }
+  .fg-frame[data-size] { pointer-events: none; }
+  .fg-matrix-sheet { overflow-x: auto; }
+  .fg-matrix { min-width: 900px; }
+  .fg-matrix tr > :nth-child(n + 3):not(.fg-matrix-picked) { display: table-cell; }
+}
+
+/* A contrast theme replaces colors, so what is selected takes the color the system uses for that. */
+@media (forced-colors: active) {
+  .fg-theme label:has(:checked), .fg-tabs button[aria-selected='true'], .fg-docs-nav a[aria-current] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .fg-nav-links a:not([aria-current]) { border-color: Canvas; }
+  .fg-frame-shot::before { border-color: Canvas; }
+  .fg-frame[aria-pressed='true'] .fg-frame-shot::before { border-color: Highlight; }
+  .fg-split-seam, .fg-ring { forced-color-adjust: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

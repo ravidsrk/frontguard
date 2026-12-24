@@ -15,6 +15,8 @@ export function Shield({ w = 22, h = 26, line = 1.5 }: { w?: number; h?: number;
         flex: 'none',
         width: w,
         height: h,
+        // A contrast theme would paint it like the page.
+        forcedColorAdjust: 'none',
         background: 'var(--amber)',
         clipPath: SHIELD_CLIP,
         WebkitMaskImage: split,

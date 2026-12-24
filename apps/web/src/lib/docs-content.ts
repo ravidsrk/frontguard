@@ -340,7 +340,7 @@ export const articles: Article[] = [
       'terminal',
       `$ npx -p @frontguard/cli playwright install chromium`,
     )}${h2('Approve your pages')}${p(
-      'Start your app with its own dev command and leave it running. Wait until the generated config baseUrl responds.',
+      `Start your app with its own dev command and leave it running. Frontguard looks for it at the ${ic('baseUrl')} in your config, so check that this address opens in your browser.`,
     )}${code('app terminal - leave running', `$ npm run dev`)}${p(
       `In the second terminal, let ${ic('doctor')} check your setup, then take the first screenshots.`,
     )}${code(

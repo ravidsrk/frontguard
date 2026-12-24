@@ -14,7 +14,7 @@ import { chromium } from 'playwright';
 import { paths, withSite } from './site.mjs';
 
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
-const SIZES = { phone: { width: 375, height: 812 }, desktop: { width: 1280, height: 800 } };
+const SIZES = { narrow: { width: 320, height: 568 }, phone: { width: 375, height: 812 }, desktop: { width: 1280, height: 800 } };
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 const WORKERS = 4;
 const problems = [];
@@ -44,6 +44,11 @@ async function checkPages(browser, base) {
       if (response.status() !== 200) faults.push(`status ${response.status()}`);
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (wide > 0) faults.push(`${wide}px wider than the screen`);
+      if (size === 'narrow') {
+        problems.push(...faults.map((fault) => `${path} (${size}) ${fault}`));
+        await page.context().close();
+        continue;
+      }
       await page.evaluate(axe);
       for (const colorScheme of ['light', 'dark']) {
         await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
@@ -61,6 +66,28 @@ async function checkPages(browser, base) {
 }
 
 const JOURNEYS = {
+  'a link inside the site takes the focus to the new page': async (browser, base, faults) => {
+    const page = await open(browser, 'desktop', faults);
+    await page.goto(base);
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Terms' }).click();
+    await page.waitForURL(/\/terms/);
+    await page.waitForFunction(() => document.activeElement === document.querySelector('h1'));
+  },
+  'what is chosen shows in a contrast theme': async (browser, base, faults) => {
+    const page = await open(browser, 'desktop', faults, { forcedColors: 'active' });
+    await page.goto(base);
+    const looks = await page.getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => getComputedStyle(tab).backgroundColor));
+    assert.equal(new Set(looks).size, 2);
+  },
+  'everything can be read without a script': async (browser, base) => {
+    // Its own list of faults, because scripts that do not load are the point here.
+    const page = await open(browser, 'phone', [], { javaScriptEnabled: false });
+    await page.goto(base);
+    assert.equal(await page.locator('[role=tabpanel]:visible').count(), 4);
+    assert.equal(await page.locator('.fg-copy:visible, .fg-theme:visible').count(), 0);
+    await page.goto(`${base}/comparisons`);
+    assert.equal(await page.locator('.fg-matrix thead tr').first().locator('> :visible').count(), 7);
+  },
   'the menu on a phone opens, closes with Escape and leads to the docs': async (browser, base, faults) => {
     const page = await open(browser, 'phone', faults);
     await page.goto(base);

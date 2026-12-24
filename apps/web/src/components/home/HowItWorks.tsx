@@ -133,7 +133,7 @@ export function HowItWorks() {
                 />
               </picture>
               <span className="fg-report-bar">
-                This is the report from that run. Click around in it.
+                This is the report from that run. Open it and click around.
                 <span className="fg-btn">Open the report</span>
               </span>
             </a>

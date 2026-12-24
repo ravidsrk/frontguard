@@ -8,7 +8,7 @@ import { Footer } from '../components/Footer'
 import { Nav } from '../components/Nav'
 import { NotFound } from '../components/NotFound'
 import { buildSecurityHeaders } from '../lib/security-headers'
-import { THEME_SCRIPT } from '../lib/theme'
+import { BAR, THEME_SCRIPT } from '../lib/theme'
 import archivo from '../assets/fonts/archivo.woff2?url'
 import appCss from '../styles.css?url'
 
@@ -52,8 +52,8 @@ function RootComponent() {
     <html lang="en" suppressHydrationWarning>
       <head>
         {/* Not in head(), which keeps only one tag per name. */}
-        <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-        <meta name="theme-color" content="#313539" media="(prefers-color-scheme: dark)" />
+        <meta name="theme-color" content={BAR.light} suppressHydrationWarning media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content={BAR.dark} suppressHydrationWarning media="(prefers-color-scheme: dark)" />
         <HeadContent />
       </head>
       <body>
