@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[16:55] Phase 7 of 7: Fix until done
+Done: the seventh audit is complete: 35 findings, 2 of them high. 13 are fixed.
+Now: 22 findings are being fixed, in the command line and the hosted service.
+Next: build, run every check, then the eighth audit.
+Issues: 478 fixed / 22 open / 3 blocked / 1 on the roadmap / 504 total
+Checks: website browser check (144 page views, 12 journeys) and report tests (195) pass. The rest not rerun while fixes are open
+Decisions or problems: every run will check every page by default. Skipping pages becomes something you turn on.
+Commit: 70571e1 Keep a printed shot on one sheet, and make the current article readable in a contrast theme
+
 [16:40] Phase 7 of 7: Fix until done
 Done: all findings of the sixth audit, and the five that the seventh found in the hosted service so far, are fixed. All checks ran again.
 Now: the seventh audit, with four new reviewers.
