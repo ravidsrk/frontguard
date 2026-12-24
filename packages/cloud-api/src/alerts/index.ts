@@ -77,7 +77,8 @@ export function alertFingerprint(alerts: MonitorAlert[]): string {
   return alerts
     .map((a) => {
       if (a.kind === 'error') {
-        return `error:${a.message ?? 'check-failed'}`;
+        // The reason in brackets can differ from one check to the next while the same pages fail.
+        return `error:${(a.message ?? 'check-failed').replace(/( could not be compared: .*?) \(.*$/s, '$1')}`;
       }
       return `${a.route}@${a.viewport}:${alertSeverity(a.diffPercentage, a.threshold)}:${diffBucket(a.diffPercentage)}`;
     })

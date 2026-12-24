@@ -96,7 +96,7 @@ beforeAll(async () => {
   await store.createRun(run('same', { results: ['/', '/pricing', '/checkout'].map((route) => result(route, 'pass', 0)), reportHtml: '<p>Report</p>' }), 'ann', undefined, { monitorId: 'shop' });
   await store.createRun(run('new-again', { results: [result('/', 'new', 0), result('/pricing', 'new', 0), result('/checkout', 'pass', 0)] }), 'ann', undefined, { monitorId: 'refused' });
   await store.addMonitorRun({ id: 'n0', monitorId: 'refused', userId: 'ann', runId: 'new-again', status: 'passed', regressionsCount: 0, attempts: 1,
-    screenshots: ['/', '/pricing'].map((route) => ({ r2Key: `x${route}`, route, viewport: 1440, browser: 'chromium', type: 'current', answer: 'needed', rejected: true })), createdAt: ago(30) });
+    screenshots: ['/', '/pricing'].map((route) => ({ r2Key: `x${route}`, route, viewport: 1440, browser: 'chromium', type: 'baseline', answer: 'needed', rejected: true })), createdAt: ago(30) });
   await store.addMonitorRun({ id: 'n1', monitorId: 'refused', userId: 'ann', runId: 'same', status: 'passed', regressionsCount: 0, attempts: 1, createdAt: ago(90) });
   await store.createRun(run('failed', { status: 'failed', results: null, error: 'net::ERR_NAME_NOT_RESOLVED at https://shop.example/a-long-path-that-does-not-wrap-by-itself' }), 'ann', undefined, { monitorId: 'shop' });
   await store.createRun(run('accepted', { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)], baselinesApproved: true }), 'ann');

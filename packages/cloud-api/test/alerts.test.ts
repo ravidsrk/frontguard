@@ -231,6 +231,14 @@ describe('alertFingerprint', () => {
     expect(alertFingerprint(a)).toBe(alertFingerprint(b));
   });
 
+  it('stays the same while the same pages cannot be compared, whatever the reason', () => {
+    const error = (message: string) =>
+      alertFingerprint([{ kind: 'error', url: 'u', route: '/', viewport: 1440, diffPercentage: 0, threshold: 0.05, message }]);
+    const failed = '1 of 2 snapshot(s) could not be compared: /a';
+    expect(error(`${failed} (page.goto: Timeout (30000ms) exceeded)`)).toBe(error(`${failed} (net::ERR_FAILED)`));
+    expect(error(`${failed}, /b (net::ERR_FAILED)`)).not.toBe(error(`${failed} (net::ERR_FAILED)`));
+  });
+
   it('dedups within the same severity + bucket band (small fluctuations)', () => {
     // Both 6.1% and 6.4% land in bucket 3 (5–10%) with same severity tier.
     const a: MonitorAlert[] = [

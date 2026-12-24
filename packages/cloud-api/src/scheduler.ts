@@ -280,7 +280,7 @@ export async function findRunToSave(store: Store, monitor: Monitor, pages: Monit
   const checks = await store.listMonitorRuns(monitor.id, 50); // newest first
   return checks.find(
     (check) => check.runId && parseMonitorScreenshots(check.screenshots, monitor.routes)
-      .some((shot) => shot.type === 'current' && shot.answer !== 'no' && wanted.has(pageOf(shot))),
+      .some((shot) => shot.type !== 'diff' && shot.answer !== 'no' && wanted.has(pageOf(shot))),
   )?.runId;
 }
 
