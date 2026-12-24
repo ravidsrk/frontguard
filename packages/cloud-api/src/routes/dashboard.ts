@@ -65,12 +65,7 @@ import {
   MAX_ROUTES,
 } from '../limits.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
-import {
-  approvalsToReviewEvents,
-  deriveRunPixelmatchStatus,
-  evaluatePromotionGate,
-  standingRejections,
-} from '../review-policy.js';
+import { deriveRunPixelmatchStatus, evaluatePromotionGate, reviewEventsForRun } from '../review-policy.js';
 import { NO_COMPARISON_ERROR } from '../processor.js';
 
 type Variables = { store: Store; userId: string };
@@ -738,20 +733,13 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   let promoted = false;
   if (validDiffIds.size > 0 && accepted.length === validDiffIds.size) {
     const run = await store.getRun(runId);
-    const existingApprovals = await store.listApprovals(runId);
-    const existingDecisions = await store.listScreenshotDecisions(runId);
     const nowIso = new Date().toISOString();
-    const events = approvalsToReviewEvents([
-      {
+    const gate = evaluatePromotionGate({
+      reviews: await reviewEventsForRun(store, runId, {
         reviewerUserId: userId,
         status: 'approved',
         createdAt: nowIso,
-      },
-      ...existingApprovals,
-      ...standingRejections(existingDecisions),
-    ]);
-    const gate = evaluatePromotionGate({
-      reviews: events,
+      }),
       actorKind: 'human',
       confirmHumanReview: true,
       pixelmatchStatus: run ? deriveRunPixelmatchStatus(run, NO_COMPARISON_ERROR) : 'pass',

@@ -45,9 +45,9 @@ import {
 import { promoteRunCurrentScreenshotsToBaseline } from "../storage/persist-screenshots.js";
 import type { R2Bucket } from "../storage/screenshots.js";
 import {
-  approvalsToReviewEvents,
   deriveRunPixelmatchStatus,
   evaluatePromotionGate,
+  reviewEventsForRun,
 } from "../review-policy.js";
 import { NO_COMPARISON_ERROR } from "../processor.js";
 import { clampLimit } from "../limits.js";
@@ -653,9 +653,8 @@ teamRoutes.post(
     };
 
     if (parsed.data.status === "approved") {
-      const existingApprovals = await store.listApprovals(runId);
       const gate = evaluatePromotionGate({
-        reviews: approvalsToReviewEvents([approval, ...existingApprovals]),
+        reviews: await reviewEventsForRun(store, runId, approval),
         actorKind: parsed.data.actorKind ?? "human",
         confirmHumanReview: parsed.data.confirmHumanReview ?? true,
         judgeMode: parsed.data.judgeMode ?? false,
