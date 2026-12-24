@@ -5,7 +5,7 @@
  * to verify fixes with `--fix-sandbox=daytona` (`packages/cli/src/sandbox/daytona.ts`).
  *
  * The Cloud API's runs use another snapshot, `frontguard-cli-<version>`. Publish that
- * one with `npx tsx packages/cloud-api/src/snapshot.ts`.
+ * one with `npx tsx packages/cloud-api/src/snapshot-cli.ts create`.
  *
  * What it does
  * ------------
@@ -296,7 +296,7 @@ function printNoKeyInstructions(name: string): void {
   log('       npx tsx scripts/build-daytona-snapshot.ts');
   log('');
   log(`The snapshot will be published as "${name}". The CLI uses it with`);
-  log('--fix-sandbox=daytona. Cloud runs use another one: packages/cloud-api/src/snapshot.ts.');
+  log('--fix-sandbox=daytona. Cloud runs use another one: packages/cloud-api/src/snapshot-cli.ts.');
   log('');
   log('Until the snapshot exists in your Daytona account, Frontguard transparently');
   log('falls back to the local Playwright sandbox — fix verification still works,');

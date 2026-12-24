@@ -17,7 +17,7 @@ import {
  * install step and boot in sub-100ms.
  *
  * Run this once (or on version bumps) via:
- *   npx tsx packages/cloud-api/src/snapshot.ts
+ *   npx tsx packages/cloud-api/src/snapshot-cli.ts create
  */
 export async function createFrontguardSnapshot(): Promise<string> {
   const daytona = new Daytona().v0;

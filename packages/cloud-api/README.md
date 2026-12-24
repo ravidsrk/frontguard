@@ -40,6 +40,20 @@ and does not turn billing on.
   pre-baked Daytona snapshot. Excluded from the Workers bundle (see
   `tsconfig.json`).
 
+## How runs, baselines and usage work
+
+- **What a run is compared with.** The newest approved screenshot of each page, width and browser,
+  among the runs of the same site. A run belongs to its `projectId`, else to its GitHub repository,
+  else to the origin of its URL. Without a registered project the baselines stay in one account.
+- **Monitors** compare with the newest check somebody accepted, else the newest one that passed,
+  never with a regression. The cleanup keeps those checks. Deleting a monitor deletes its runs and
+  images. Only runs whose images are baselines of a project stay.
+- **Ignored regions** apply to the project or site they were drawn on, and the whole team sees those
+  of a project. Regions from before migration 011 apply to all sites of their owner.
+- **Sending a run twice.** `POST /v1/run` takes an `Idempotency-Key` header of up to 200 characters. The
+  same key and URL give the first run again and count once. The same key with another URL is a 409.
+- **Usage.** `GET /v1/usage` shows the pool that the key's runs count against. `?teamId=` names a team.
+
 ## Local dev
 
 ```sh
@@ -49,7 +63,9 @@ npm run dev               # wrangler dev — Workers runtime
 `npm run db:migrate:local` applies pending migrations to the local database,
 `npm run db:migrate` to the deployed one. Add `-- --rollback` to undo the newest one.
 The self-host container applies them on every start, and triggers the scheduled work
-every 15 minutes, because `wrangler dev` does not run cron triggers.
+every 15 minutes, because `wrangler dev` does not run cron triggers. A setting may contain any
+character except a single quote, a line break, or a backslash at the end. With one of those the container says
+so and stops.
 
 `process.env` is not available on Workers; every secret/binding is read
 from `env` via Hono's `c.env`. The Workers `tsconfig.json` types against
