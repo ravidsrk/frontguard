@@ -37,7 +37,6 @@ import {
   MAX_PATCH_LENGTH,
   MAX_SELECTOR_LENGTH,
 } from '../src/tools/_sanitize.js';
-import { acceptBaseline } from '../src/tools/accept-baseline.js';
 import { pageCursorInput } from '../src/tools/_paging.js';
 import { detectDangerousCss, parseCssPatch } from '../src/tools/css-parser.js';
 
