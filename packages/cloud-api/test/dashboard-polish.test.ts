@@ -95,7 +95,8 @@ describe('renderMonitorHistory', () => {
   });
 
   it('sorts oldest-first when asked', () => {
-    const html = renderMonitorHistory(m, runs, { sort: 'oldest' });
+    // The strip above the table always has the newest first.
+    const [, html] = renderMonitorHistory(m, runs, { sort: 'oldest' }).split('<tbody');
     const i1 = html.indexOf('/dashboard/runs/r3');
     const i2 = html.indexOf('/dashboard/runs/r1');
     expect(i1).toBeGreaterThan(-1);

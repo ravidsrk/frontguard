@@ -80,7 +80,9 @@ describe(`a run with the real CLI${missing && ` (skipped: ${missing})`}`, () => 
     };
 
     await run('unreachable', 'http://127.0.0.1:1');
-    expect(await store.getRun('unreachable')).toMatchObject({ status: 'failed', error: expect.stringContaining('127.0.0.1:1') });
+    expect(await store.getRun('unreachable')).toMatchObject({
+      status: 'failed', error: expect.stringContaining('127.0.0.1:1'), results: [{ status: 'error', error: expect.stringContaining('127.0.0.1:1') }],
+    });
 
     html = '<body style="background:#fff"><h1>Shop</h1></body>';
     expect(await run('first')).toEqual({ results: ['new'], images: ['current'] });
