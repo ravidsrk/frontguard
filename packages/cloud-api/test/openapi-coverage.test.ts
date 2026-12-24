@@ -1,16 +1,19 @@
-/** The contract names every API route, and only those (C-35). */
+/** The contract names every API route that clients call (C-35). */
 import { expect, it } from 'vitest';
 import { app } from '../src/index.js';
 import { OPENAPI_SPEC } from '../src/openapi-spec.js';
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
 
-it('documents exactly the routes that exist', () => {
+/** Left out on purpose; apps/web/src/test/openapi.test.ts keeps them out of the public contract. */
+const INTERNAL = /^\/v1\/(billing|keys|integrations)(\/|$)/;
+
+it('documents exactly the routes that exist, except internal ones', () => {
   // Parameter names may differ between the code and the contract.
   const shape = (method: string, path: string) =>
     `${method.toLowerCase()} ${path.replace(/:\w+|\{\w+\}/g, '*').replace(/(.)\/$/, '$1')}`;
   const routes = app.routes
-    .filter((r) => METHODS.includes(r.method.toLowerCase()) && /^\/(v1|health)/.test(r.path))
+    .filter((r) => METHODS.includes(r.method.toLowerCase()) && /^\/(v1|health)/.test(r.path) && !INTERNAL.test(r.path))
     .map((r) => shape(r.method, r.path));
   const paths = (OPENAPI_SPEC as { paths: Record<string, object> }).paths;
   const documented = Object.entries(paths).flatMap(([path, operations]) =>

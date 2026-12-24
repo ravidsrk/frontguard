@@ -3,16 +3,14 @@
   "info": {
     "title": "Frontguard Cloud API",
     "version": "0.3.0",
-    "description": "OpenAPI contract for the agent and CI-facing pre-release Frontguard Cloud API surface. No default hosted endpoint is live. This document is derived from packages/cloud-api/src/index.ts and the mounted route modules under packages/cloud-api/src/routes, and intentionally excludes the browser session and OAuth routes.",
+    "description": "OpenAPI contract for the agent and CI-facing pre-release Frontguard Cloud API surface. No default hosted endpoint is live. This document is derived from packages/cloud-api/src/index.ts and the mounted route modules under packages/cloud-api/src/routes, and intentionally excludes browser session, OAuth, Stripe billing, and API-key bootstrap routes.",
     "x-generated-from": [
       "packages/cloud-api/src/index.ts",
       "packages/cloud-api/src/routes/screenshots.ts",
       "packages/cloud-api/src/routes/cas.ts",
       "packages/cloud-api/src/routes/monitors.ts",
       "packages/cloud-api/src/routes/dashboard.ts",
-      "packages/cloud-api/src/routes/teams.ts",
-      "packages/cloud-api/src/routes/keys.ts",
-      "packages/cloud-api/src/routes/billing.ts"
+      "packages/cloud-api/src/routes/teams.ts"
     ]
   },
   "servers": [
@@ -45,15 +43,6 @@
     },
     {
       "name": "Account"
-    },
-    {
-      "name": "API keys"
-    },
-    {
-      "name": "Billing"
-    },
-    {
-      "name": "Integrations"
     }
   ],
   "paths": {
@@ -404,21 +393,13 @@
           "410": {
             "description": "The run failed, so there will be no report. The error says why.",
             "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/XRateLimitLimit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/XRateLimitRemaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/XRateLimitReset"
-              }
+              "X-RateLimit-Limit": { "$ref": "#/components/headers/XRateLimitLimit" },
+              "X-RateLimit-Remaining": { "$ref": "#/components/headers/XRateLimitRemaining" },
+              "X-RateLimit-Reset": { "$ref": "#/components/headers/XRateLimitReset" }
             },
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
                 "example": {
                   "error": "The run failed",
                   "status": "failed"
@@ -457,23 +438,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "actorKind": {
-                    "type": "string",
-                    "enum": ["human", "agent"]
-                  },
-                  "confirmHumanReview": {
-                    "type": "boolean"
-                  },
-                  "judgeMode": {
-                    "type": "boolean"
-                  },
-                  "axeBlocked": {
-                    "type": "boolean"
-                  },
-                  "axeViolationSummary": {
-                    "type": "string",
-                    "maxLength": 500
-                  }
+                  "actorKind": { "type": "string", "enum": ["human", "agent"] },
+                  "confirmHumanReview": { "type": "boolean" },
+                  "judgeMode": { "type": "boolean" },
+                  "axeBlocked": { "type": "boolean" },
+                  "axeViolationSummary": { "type": "string", "maxLength": 500 }
                 }
               }
             }
@@ -996,9 +965,7 @@
           "402": {
             "$ref": "#/components/responses/PaymentRequiredError"
           },
-          "409": {
-            "$ref": "#/components/responses/ConflictError"
-          },
+          "409": { "$ref": "#/components/responses/ConflictError" },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
@@ -1537,18 +1504,14 @@
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
           },
-          "402": {
-            "$ref": "#/components/responses/PaymentRequiredError"
-          },
+          "402": { "$ref": "#/components/responses/PaymentRequiredError" },
           "403": {
             "$ref": "#/components/responses/ForbiddenError"
           },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
           },
-          "409": {
-            "$ref": "#/components/responses/ConflictError"
-          },
+          "409": { "$ref": "#/components/responses/ConflictError" },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
@@ -1726,21 +1689,13 @@
           "409": {
             "description": "The team's paid subscription could not be cancelled, so the team was not deleted.",
             "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/XRateLimitLimit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/XRateLimitRemaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/XRateLimitReset"
-              }
+              "X-RateLimit-Limit": { "$ref": "#/components/headers/XRateLimitLimit" },
+              "X-RateLimit-Remaining": { "$ref": "#/components/headers/XRateLimitRemaining" },
+              "X-RateLimit-Reset": { "$ref": "#/components/headers/XRateLimitReset" }
             },
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
                 "example": {
                   "deleted": false,
                   "error": "The subscription of team \"Acme\" could not be cancelled, so nothing was deleted. Try again later."
@@ -2257,9 +2212,7 @@
           "404": {
             "$ref": "#/components/responses/NotFoundError"
           },
-          "409": {
-            "$ref": "#/components/responses/ConflictError"
-          },
+          "409": { "$ref": "#/components/responses/ConflictError" },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
           },
@@ -2726,530 +2679,15 @@
           "409": {
             "description": "Nothing was erased, because a team's paid subscription could not be cancelled.",
             "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/XRateLimitLimit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/XRateLimitRemaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/XRateLimitReset"
-              }
+              "X-RateLimit-Limit": { "$ref": "#/components/headers/XRateLimitLimit" },
+              "X-RateLimit-Remaining": { "$ref": "#/components/headers/XRateLimitRemaining" },
+              "X-RateLimit-Reset": { "$ref": "#/components/headers/XRateLimitReset" }
             },
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AccountErasureResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/AccountErasureResponse" }
               }
             }
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimitError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/v1/keys": {
-      "get": {
-        "operationId": "listApiKeys",
-        "tags": ["API keys"],
-        "summary": "List API keys",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Keys of the caller, without the key values.",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/XRateLimitLimit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/XRateLimitRemaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/XRateLimitReset"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiKeyListResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/UnauthorizedError"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimitError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      },
-      "post": {
-        "operationId": "createApiKey",
-        "tags": ["API keys"],
-        "summary": "Create an API key",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApiKeyCreateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Key created. This is the only response that contains it.",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/XRateLimitLimit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/XRateLimitRemaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/XRateLimitReset"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiKeyCreateResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequestError"
-          },
-          "401": {
-            "$ref": "#/components/responses/UnauthorizedError"
-          },
-          "409": {
-            "$ref": "#/components/responses/ConflictError"
-          },
-          "429": {
-            "description": "Rate limit exceeded, or the account already has 10 keys.",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/XRateLimitLimit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/XRateLimitRemaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/XRateLimitReset"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "API key limit reached",
-                  "limit": 10
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/v1/keys/{id}": {
-      "delete": {
-        "operationId": "revokeApiKey",
-        "tags": ["API keys"],
-        "summary": "Revoke an API key",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdPath"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Deletion result.",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/XRateLimitLimit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/XRateLimitRemaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/XRateLimitReset"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeletedResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/UnauthorizedError"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFoundError"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimitError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/v1/billing/checkout": {
-      "post": {
-        "operationId": "createCheckout",
-        "tags": ["Billing"],
-        "summary": "Subscribe a team, or manage its subscription",
-        "description": "Opens a Stripe Checkout Session. A team that already has a subscription gets a link to the Stripe billing portal instead. Only team owners and admins may call it.",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CheckoutRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Stripe page to open.",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/XRateLimitLimit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/XRateLimitRemaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/XRateLimitReset"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CheckoutResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequestError"
-          },
-          "401": {
-            "$ref": "#/components/responses/UnauthorizedError"
-          },
-          "403": {
-            "$ref": "#/components/responses/ForbiddenError"
-          },
-          "409": {
-            "$ref": "#/components/responses/ConflictError"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimitError"
-          },
-          "501": {
-            "description": "Billing is not configured on this deployment.",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/XRateLimitLimit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/XRateLimitRemaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/XRateLimitReset"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Billing is not configured"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Stripe did not accept the request.",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/XRateLimitLimit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/XRateLimitRemaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/XRateLimitReset"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Stripe checkout failed: 500"
-                }
-              }
-            }
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/v1/billing/usage": {
-      "get": {
-        "operationId": "getBillingUsage",
-        "tags": ["Billing"],
-        "summary": "Usage of this month against the plan",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/TeamIdQuery"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Plan, usage and limits.",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/XRateLimitLimit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/XRateLimitRemaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/XRateLimitReset"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BillingUsageResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/UnauthorizedError"
-          },
-          "403": {
-            "$ref": "#/components/responses/ForbiddenError"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimitError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/v1/billing/webhook": {
-      "post": {
-        "operationId": "receiveStripeWebhook",
-        "tags": ["Billing"],
-        "summary": "Receive Stripe events",
-        "description": "Called by Stripe, not by API clients. The request is authenticated by its signature.",
-        "security": [],
-        "parameters": [
-          {
-            "name": "stripe-signature",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Event received.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StripeWebhookResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body is not JSON.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The signature is missing or invalid.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The webhook is not configured on this deployment.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/integrations/vercel/install": {
-      "post": {
-        "operationId": "registerVercelInstall",
-        "tags": ["Integrations"],
-        "summary": "Register an installation of the Vercel integration",
-        "description": "Called by the Vercel integration service, which proves itself with the shared secret.",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "X-Vercel-Integration-Secret",
-            "in": "header",
-            "required": false,
-            "description": "Required when the deployment has VERCEL_INTEGRATION_SECRET set, which production needs.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VercelInstallRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Installation registered.",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/XRateLimitLimit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/XRateLimitRemaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/XRateLimitReset"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VercelInstallResponse"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Installation registered, and a team created for it.",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/XRateLimitLimit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/XRateLimitRemaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/XRateLimitReset"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VercelInstallResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequestError"
-          },
-          "401": {
-            "$ref": "#/components/responses/UnauthorizedError"
-          },
-          "403": {
-            "$ref": "#/components/responses/ForbiddenError"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFoundError"
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -3705,7 +3143,10 @@
         "properties": {
           "provider": {
             "type": "string",
-            "enum": ["openai", "anthropic"]
+            "enum": [
+              "openai",
+              "anthropic"
+            ]
           },
           "model": {
             "type": "string"
@@ -4061,12 +3502,7 @@
       },
       "CasCheckResponse": {
         "type": "object",
-        "required": [
-          "existing",
-          "missing",
-          "totalRequested",
-          "deduplicatedCount"
-        ],
+        "required": ["existing", "missing", "totalRequested", "deduplicatedCount"],
         "properties": {
           "existing": {
             "type": "array",
@@ -5065,31 +4501,13 @@
         "type": "object",
         "required": ["id", "teamId", "role", "createdAt"],
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "teamId": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string",
-            "format": "email"
-          },
-          "githubLogin": {
-            "type": "string"
-          },
-          "role": {
-            "type": "string",
-            "enum": ["owner", "admin", "member", "viewer"]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          }
+          "id": { "type": "string" },
+          "teamId": { "type": "string" },
+          "email": { "type": "string", "format": "email" },
+          "githubLogin": { "type": "string" },
+          "role": { "type": "string", "enum": ["owner", "admin", "member", "viewer"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "expiresAt": { "type": "string", "format": "date-time" }
         },
         "additionalProperties": true
       },
@@ -5103,9 +4521,7 @@
               "$ref": "#/components/schemas/TeamInvitationSummary"
             }
           },
-          "total": {
-            "type": "integer"
-          }
+          "total": { "type": "integer" }
         },
         "additionalProperties": false
       },
@@ -5113,9 +4529,7 @@
         "type": "object",
         "required": ["revoked"],
         "properties": {
-          "revoked": {
-            "type": "boolean"
-          }
+          "revoked": { "type": "boolean" }
         },
         "additionalProperties": false
       },
@@ -5123,24 +4537,11 @@
         "type": "object",
         "required": ["erased", "userId", "runs", "baselines", "reports"],
         "properties": {
-          "erased": {
-            "type": "boolean"
-          },
-          "userId": {
-            "type": "string"
-          },
-          "runs": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "baselines": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "reports": {
-            "type": "integer",
-            "minimum": 0
-          },
+          "erased": { "type": "boolean" },
+          "userId": { "type": "string" },
+          "runs": { "type": "integer", "minimum": 0 },
+          "baselines": { "type": "integer", "minimum": 0 },
+          "reports": { "type": "integer", "minimum": 0 },
           "reason": {
             "type": "string",
             "description": "Why the account was not erased, for example sole-owner or subscription-active."
@@ -5152,219 +4553,6 @@
             }
           },
           "error": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "ApiKeySummary": {
-        "type": "object",
-        "required": ["id", "name", "createdAt", "lastUsedAt"],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "First 12 characters of the key's hash. Use it to revoke the key."
-          },
-          "name": {
-            "type": "string"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "lastUsedAt": {
-            "type": ["string", "null"],
-            "format": "date-time"
-          }
-        },
-        "additionalProperties": false
-      },
-      "ApiKeyListResponse": {
-        "type": "object",
-        "required": ["keys", "total"],
-        "properties": {
-          "keys": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ApiKeySummary"
-            }
-          },
-          "total": {
-            "type": "integer"
-          }
-        },
-        "additionalProperties": false
-      },
-      "ApiKeyCreateRequest": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "description": "Cut to 100 characters.",
-            "default": "API key"
-          }
-        }
-      },
-      "ApiKeyCreateResponse": {
-        "type": "object",
-        "required": ["id", "name", "apiKey", "note"],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "apiKey": {
-            "type": "string",
-            "description": "The key itself. It is not shown again."
-          },
-          "note": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "CheckoutRequest": {
-        "type": "object",
-        "required": ["plan", "teamId"],
-        "properties": {
-          "plan": {
-            "type": "string",
-            "enum": ["pro", "business"]
-          },
-          "teamId": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string",
-            "format": "email"
-          }
-        }
-      },
-      "CheckoutResponse": {
-        "type": "object",
-        "required": ["url", "sessionId"],
-        "properties": {
-          "url": {
-            "type": "string",
-            "format": "uri",
-            "description": "Stripe page to open."
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "portal": {
-            "type": "boolean",
-            "description": "True when the team already has a subscription and the URL opens the billing portal."
-          }
-        },
-        "additionalProperties": false
-      },
-      "BillingUsageResponse": {
-        "type": "object",
-        "required": ["plan", "usage", "limits"],
-        "properties": {
-          "plan": {
-            "type": "string",
-            "enum": ["free", "pro", "business"]
-          },
-          "usage": {
-            "type": "object",
-            "required": ["runs", "screenshots"],
-            "properties": {
-              "runs": {
-                "type": "integer"
-              },
-              "screenshots": {
-                "type": "integer"
-              }
-            }
-          },
-          "limits": {
-            "type": "object",
-            "required": ["runs", "screenshots", "teamMembers", "monitors"],
-            "properties": {
-              "runs": {
-                "type": ["integer", "null"],
-                "description": "null means unlimited."
-              },
-              "screenshots": {
-                "type": ["integer", "null"],
-                "description": "null means unlimited."
-              },
-              "teamMembers": {
-                "type": ["integer", "null"],
-                "description": "null means unlimited."
-              },
-              "monitors": {
-                "type": ["integer", "null"],
-                "description": "null means unlimited."
-              }
-            }
-          }
-        },
-        "additionalProperties": false
-      },
-      "StripeWebhookResponse": {
-        "type": "object",
-        "required": ["handled"],
-        "properties": {
-          "handled": {
-            "type": "boolean"
-          },
-          "type": {
-            "type": "string"
-          },
-          "teamId": {
-            "type": "string"
-          },
-          "plan": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string",
-            "description": "Why the event changed nothing."
-          }
-        },
-        "additionalProperties": true
-      },
-      "VercelInstallRequest": {
-        "type": "object",
-        "required": ["configurationId"],
-        "properties": {
-          "configurationId": {
-            "type": "string"
-          },
-          "vercelTeamId": {
-            "type": ["string", "null"]
-          },
-          "vercelUserId": {
-            "type": ["string", "null"]
-          },
-          "installationType": {
-            "type": "string"
-          },
-          "teamId": {
-            "type": "string",
-            "description": "Existing Frontguard team to use. Without it, a team for this Vercel account is created."
-          },
-          "projectId": {
-            "type": "string"
-          }
-        }
-      },
-      "VercelInstallResponse": {
-        "type": "object",
-        "required": ["installed", "teamId", "configurationId"],
-        "properties": {
-          "installed": {
-            "type": "boolean"
-          },
-          "teamId": {
-            "type": "string"
-          },
-          "configurationId": {
             "type": "string"
           }
         },
