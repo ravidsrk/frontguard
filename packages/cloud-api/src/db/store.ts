@@ -1233,8 +1233,21 @@ export class InMemoryStore implements Store {
           )
           .map((a) => ({ from: time(base), to: time(a) })),
       );
+    // The same for baselines of its project, when they have a page in common.
+    const projectId = this.monitors.get(monitorId)?.projectId;
+    const pagesOf = (runId = '') => (this.screenshots.get(runId) ?? []).map((s) => `${s.viewport} ${s.route}`);
+    const withdrawn = (projectId ? this.projectRuns(projectId) : [])
+      .filter((base) => !base.baselinesApproved)
+      .map((base) => ({ pages: pagesOf(base.id), reviews: this.approvals.filter((a) => a.runId === base.id) }));
+    const usedWithdrawn = (r: MonitorRun) =>
+      withdrawn.some(
+        ({ pages, reviews }) =>
+          reviews.some((a) => a.status === 'approved' && time(a) <= time(r)) &&
+          reviews.some((a) => a.status === 'rejected' && time(a) >= time(r)) &&
+          pagesOf(r.runId).some((page) => pages.includes(page)),
+      );
     const usable = all
-      .filter((r) => r.status !== 'regression' && !rejections.some(({ from, to }) => time(r) >= from && time(r) <= to))
+      .filter((r) => r.status !== 'regression' && !usedWithdrawn(r) && !rejections.some(({ from, to }) => time(r) >= from && time(r) <= to))
       .sort((a, b) => Number(b.status === 'passed') - Number(a.status === 'passed'));
     const best = new Map<string, MonitorRun>();
     for (const r of usable) {

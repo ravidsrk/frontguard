@@ -172,6 +172,32 @@ describe('taking an approval back', () => {
     expect((await check(5, ...compared('pass', 5, 5))).comparedWith).toEqual([['/', 5]]);
   });
 
+  it('of the project also drops the checks that were compared with it', async () => {
+    await ctx.store.createMonitor(makeMonitor({ projectId: 'p', routes: ['/', '/x'] }));
+    const accept = async (day: number, id: string, images: Images) => {
+      at(day);
+      executeInSandbox.mockResolvedValueOnce(sandboxAnswer(images.map((i) => result(i.route, 'new')), images));
+      await ctx.store.createRun(makeRun(id, { projectId: 'p', createdAt: onDay(day).toISOString() }), 'ann');
+      await executeRun(ctx.env, id, ctx.store);
+      await approve(id);
+    };
+    at(1);
+    await check(1, [result('/', 'new'), result('/x', 'new')], [image('/', 'current', 1), image('/x', 'current', 7)]);
+    await accept(2, 'r2', [image('/', 'current', 2)]);
+    at(3);
+    expect((await check(3, ...compared('changed', 2, 3))).comparedWith).toEqual([['/', 2], ['/x', 7]]);
+    // This page has nothing to do with what is taken back.
+    at(4);
+    await check(4, [result('/', 'pass'), result('/x', 'changed')], [image('/x', 'baseline', 7), image('/x', 'current', 8), image('/x', 'diff', 99)]);
+    at(5);
+    await reject('r2');
+    at(6);
+    const small = compared('changed', 1, 5);
+    expect((await check(6, ...small)).comparedWith).toEqual(expect.arrayContaining([['/', 1], ['/x', 8]]));
+    await ctx.store.pruneMonitorRuns('ann', '2026-12-01T00:00:00.000Z');
+    expect((await check(7, ...small)).comparedWith).toEqual(expect.arrayContaining([['/', 5], ['/x', 8]]));
+  });
+
   it('takes new pictures when the very first ones were rejected', async () => {
     await ctx.store.createMonitor(makeMonitor());
     at(1);

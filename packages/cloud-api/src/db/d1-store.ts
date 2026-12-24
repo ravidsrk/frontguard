@@ -159,6 +159,8 @@ const NOT_LAST_OWNER = `(role != 'owner' OR EXISTS (
 /**
  * Ids of the runs in `passed` of {@link D1Store.listMonitorBaselines}: the best one for each
  * page. Runs from before pages were stored with their pictures count as one page.
+ * The first condition is about baselines of the monitor itself that were rejected since, the
+ * second about those of its project.
  */
 const passedBaselineIds = (scope: string): string => `
   SELECT id FROM (
@@ -177,7 +179,15 @@ const passedBaselineIds = (scope: string): string => `
           AND NOT EXISTS (
             SELECT 1 FROM baseline_approvals later
             WHERE later.run_id = base.run_id AND later.reviewer_user_id = rejection.reviewer_user_id
-              AND later.created_at > rejection.created_at)))
+              AND later.created_at > rejection.created_at))
+      AND NOT EXISTS (
+        SELECT 1 FROM monitors
+          JOIN runs base ON base.project_id = monitors.project_id AND base.baselines_approved = 0
+          JOIN baseline_approvals approval ON approval.run_id = base.id AND approval.status = 'approved'
+          JOIN baseline_approvals rejection ON rejection.run_id = base.id AND rejection.status = 'rejected'
+          JOIN screenshots old ON old.run_id = base.id
+          JOIN screenshots mine ON mine.run_id = m.run_id AND mine.route = old.route AND mine.viewport = old.viewport
+        WHERE monitors.id = m.monitor_id AND m.created_at BETWEEN approval.created_at AND rejection.created_at))
   WHERE position = 1`;
 
 /** Orders roles like `roleAtLeast`. */

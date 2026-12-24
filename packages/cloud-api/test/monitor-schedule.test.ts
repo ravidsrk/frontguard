@@ -88,6 +88,44 @@ describe.each(stores)('%s store', (_kind, create) => {
     expect(found.passed.map((r) => r.id)).toEqual(['good']);
     expect(found.approved.map((r) => r.id)).toEqual(['approved']);
   });
+
+  it('does not compare with a check that used a project baseline rejected since', async () => {
+    const store = await create();
+    const createdAt = noon.toISOString();
+    await store.createUser({ id: 'u1', plan: 'business', createdAt });
+    await store.createTeam({ id: 't', name: 'T', plan: 'business', createdAt }, 'u1');
+    await store.createProject({ id: 'p', teamId: 't', name: 'P', createdAt });
+    await store.createMonitor(makeMonitor({ projectId: 'p' }));
+    const shoot = async (id: string, route: string) => {
+      await store.createRun(
+        { id, url: 'https://example.com', routes: [{ path: route }], viewports: [1440], browsers: ['chromium'], status: 'completed', threshold: 0.01, ai: null, results: [], reportUrl: null, projectId: 'p', createdAt },
+        'u1',
+      );
+      await store.addScreenshot({ id: `s-${id}`, runId: id, route, viewport: 1440, browser: 'chromium', type: 'current', r2Key: id, createdAt });
+    };
+    const passed = async (id: string, route: string, minute: number) => {
+      await shoot(id, route);
+      await store.addMonitorRun({
+        id, runId: id, monitorId: 'm1', userId: 'u1', status: 'passed', regressionsCount: 0, attempts: 1, createdAt: minutes(minute).toISOString(),
+        screenshots: [{ route, r2Key: id, viewport: 1440, browser: 'chromium', type: 'current' }],
+      });
+    };
+    const review = (status: 'approved' | 'rejected', minute: number) =>
+      store.addApproval({ id: `${status}${minute}`, runId: 'base', reviewerUserId: 'u1', status, createdAt: minutes(minute).toISOString() });
+    const ids = async () => (await store.listMonitorBaselines('m1')).passed.map((r) => r.id).sort();
+    await shoot('base', '/');
+    await passed('before', '/', 0);
+    await review('approved', 10);
+    await store.updateRun('base', { baselinesApproved: true });
+    await passed('during', '/', 20);
+    await passed('other-page', '/x', 20);
+    expect(await ids()).toEqual(['during', 'other-page']);
+    await review('rejected', 30);
+    await store.updateRun('base', { baselinesApproved: false });
+    expect(await ids()).toEqual(['before', 'other-page']);
+    await passed('after', '/', 40);
+    expect(await ids()).toEqual(['after', 'other-page']);
+  });
 });
 
 it('refuses intervals shorter than the cron trigger', async () => {
