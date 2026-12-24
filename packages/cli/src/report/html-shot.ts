@@ -91,7 +91,7 @@ export function renderShot(
 
   const sizes = siblings.length > 1
     ? `<div class="sizes" role="group" aria-label="Sizes of this page">${siblings
-        .map((s) => `<a href="#${s.id}">${statusIcon(s.diff.status)}${escapeHtml(captureName(s.diff, result))}</a>`)
+        .map((s) => `<a href="#${s.id}"${s.id === id ? ' aria-current="true"' : ''}>${statusIcon(s.diff.status)}${escapeHtml(captureName(s.diff, result))}</a>`)
         .join('')}</div>`
     : `<div class="sizes"><span>${escapeHtml(name)}</span></div>`;
 

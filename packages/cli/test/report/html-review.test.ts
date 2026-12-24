@@ -427,4 +427,45 @@ describe('HTML report in a browser', () => {
     const [area, handle] = [await box('.area.is-current'), await box('.seam svg')];
     expect(handle.y).toBeGreaterThan(area.y + area.height);
   });
+  it('keeps the list usable in a low window, and on the shot you are on', async () => {
+    await open(Array.from({ length: 20 }, (_, i) => shot(`/page-${i}`, 390)), 1280, 560);
+    expect(await page.locator('.verdict').boundingBox().then((box) => box!.y)).toBeGreaterThan(0);
+    for (let i = 0; i < 12; i++) await page.keyboard.press('j');
+    const top = async (selector: string): Promise<DOMRect> =>
+      page.locator(selector).evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
+    const row = await top('.shot-link[aria-current]');
+    expect(row.top).toBeGreaterThanOrEqual(0);
+    expect(row.bottom).toBeLessThanOrEqual((await top('.rail-foot')).top);
+  });
+
+  it('shows the size you are looking at, on a phone and on paper', async () => {
+    const widths = [320, 390, 768, 1024, 1280, 1440];
+    await open(widths.map((width) => shot('/a', width)), 390, 844);
+    for (let i = 1; i < widths.length; i++) {
+      await page.keyboard.press('j');
+      const own = page.locator('.shot.is-active .sizes [aria-current]');
+      expect(await own.textContent()).toContain(`${widths[i]} px`);
+      const [chip, row] = [(await own.boundingBox())!, (await page.locator('.shot.is-active .sizes').boundingBox())!];
+      expect(chip.x).toBeGreaterThanOrEqual(row.x - 1);
+      expect(chip.x + chip.width).toBeLessThanOrEqual(row.x + row.width + 1);
+    }
+    expect(await page.locator('.sizes [aria-current]').count()).toBe(widths.length);
+  });
+
+  it('closes the details on a phone when you choose how to compare', async () => {
+    await open([shot('/a', 390)], 390, 844);
+    const stage = page.locator('.shot.is-active .stage');
+    await page.getByRole('button', { name: 'Details' }).click();
+    expect(await stage.isVisible()).toBe(false);
+    await page.getByRole('button', { name: 'Flip', exact: true }).click();
+    expect(await stage.isVisible()).toBe(true);
+    expect(await page.getByRole('button', { name: 'Details' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('wraps a long page address in the next steps', async () => {
+    await open([shot(`/${'a-long-part-of-an-address-'.repeat(5)}`, 390)], 320, 568);
+    await page.locator('.rail-toggle').click();
+    await page.locator('.rail-foot .btn').click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
 });

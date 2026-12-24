@@ -951,6 +951,11 @@ h1:focus { outline: none; }
 
 @media (max-width: 360px) {
   .fg-nav-inner > .fg-btn:not(.fg-nav-toggle) { display: none; }
+  .fg-term pre { padding-inline: var(--s2); font-size: 0.5938rem; }
+  .fg-matrix tr > :first-child { width: 28%; }
+  .fg-matrix tr > .fg-matrix-us { width: 38%; }
+  .fg-matrix :is(th, td) { padding-inline: var(--s2) 0; overflow-wrap: anywhere; }
+  .fg-matrix .fg-mark { gap: var(--s1); }
 }
 
 /* What needs a script to work is not shown without one, and what it would have opened is. */

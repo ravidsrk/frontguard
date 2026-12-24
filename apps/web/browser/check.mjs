@@ -88,6 +88,26 @@ const JOURNEYS = {
     await page.goto(`${base}/comparisons`);
     assert.equal(await page.locator('.fg-matrix thead tr').first().locator('> :visible').count(), 7);
   },
+  'every tool fits next to ours on the smallest phone': async (browser, base, faults) => {
+    const page = await open(browser, 'narrow', faults);
+    await page.goto(`${base}/comparisons`);
+    const pick = page.locator('.fg-matrix-pick select');
+    for (const value of await pick.locator('option').evaluateAll((options) => options.map((option) => option.value))) {
+      await pick.selectOption(value);
+      const cut = await page.locator('.fg-matrix .fg-mark').evaluateAll((marks) =>
+        marks.filter((mark) => mark.checkVisibility() && mark.scrollWidth > mark.clientWidth).map((mark) => mark.textContent));
+      assert.deepEqual(cut, [], value);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, value);
+    }
+  },
+  'the terminal shows whole lines on the smallest phone': async (browser, base, faults) => {
+    const page = await open(browser, 'narrow', faults);
+    for (const path of ['/', '/docs/quick-start']) {
+      await page.goto(base + path);
+      assert.deepEqual(await page.locator('.fg-term-row').evaluateAll((rows) =>
+        rows.filter((row) => row.scrollWidth > row.clientWidth).map((row) => row.textContent)), [], path);
+    }
+  },
   'the menu on a phone opens, closes with Escape and leads to the docs': async (browser, base, faults) => {
     const page = await open(browser, 'phone', faults);
     await page.goto(base);
