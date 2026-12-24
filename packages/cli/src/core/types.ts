@@ -394,12 +394,14 @@ export interface FrontguardConfig {
   ignore: IgnoreRule[];
   /** Authentication configuration for protected routes. */
   auth?: AuthConfig;
-  /** Enable smart rendering — waits for animations, fonts, lazy images (default `true`). */
+  /** Freezes CSS animations and waits for web fonts before a screenshot (default `true`). */
   smartRender: boolean;
   /**
-   * Check every page, also those the change cannot affect. Set by `--all-routes`.
-   * Does not turn off animation freeze or font waiting; `smartRender: false` does.
+   * Skips pages that the changed files do not seem to reach (default `false`). Set by `--only-changed`.
+   * It reads code to tell, and cannot see everything, so a change can go unnoticed.
    */
+  onlyChanged?: boolean;
+  /** Check every page, also with `onlyChanged`. Set by `--all-routes`. */
   includeAllRoutes?: boolean;
   /** True when `baseUrl` was passed explicitly via CLI `--url` (prevents preview-URL env overrides). */
   explicitBaseUrl?: boolean;
@@ -1052,6 +1054,8 @@ export interface RunResult {
   timing: RunTiming;
   /** Configuration used for this run. */
   config: FrontguardConfig;
+  /** Pages that this run left out, because `onlyChanged` is on and no change seemed to reach them. */
+  notChecked?: string[];
   /**
    * Renderer fingerprint check against the baseline.
    * `strictFailure` means the comparison is untrusted (exit 2), not that pixels failed.

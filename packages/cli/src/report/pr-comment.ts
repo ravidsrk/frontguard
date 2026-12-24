@@ -464,7 +464,7 @@ function introduction(result: RunResult, reason: string | undefined): string {
   }
   const note = result.summary.regressions > 0 ? setupNote(result) : undefined;
   const accessibilityNote = result.accessibilityFailure ? words(result.accessibilityFailure) : '';
-  return [verdictNote(result), accessibilityNote, words(cutPagesNote(result) ?? ''), note ? `${note.join(' ')} ${makeInCi}` : ''].filter(Boolean).join('\n\n');
+  return [words(verdictNote(result)), accessibilityNote, words(cutPagesNote(result) ?? ''), note ? `${note.join(' ')} ${makeInCi}` : ''].filter(Boolean).join('\n\n');
 }
 
 function footer(result: RunResult, started: boolean, linked: boolean): string {

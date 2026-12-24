@@ -5,9 +5,9 @@
  * which routes are affected by the current set of file changes, so only
  * those pages need to be re-rendered.
  *
- * This is purely an optimization — if anything fails, or the graph cannot
+ * It is off unless `onlyChanged` is on: reading code cannot show everything that a page depends on.
+ * If anything fails, or the graph cannot
  * prove which routes are unaffected, it falls back to rendering ALL routes.
- * Smart filter should never cause missed regressions.
  *
  * A page is skipped only on proof that no change reaches it. The proof has these parts, and
  * without any of them every page is checked, with the reason in the log:
@@ -81,8 +81,8 @@ function fallBack(routes: Route[], reason: string): SmartFilterResult {
  * need re-rendering.
  *
  * Flow:
- * 1. Honor an explicit renderer-fingerprint bypass (before the smart-render gate)
- * 2. Check if smart rendering is enabled
+ * 1. Honor an explicit renderer-fingerprint bypass
+ * 2. Check that someone asked for it: `onlyChanged` or `--only-changed`
  * 3. Detect changed files via Git
  * 4. Map routes to their source file entry points
  * 5. Build dependency graph from route entry files
@@ -102,7 +102,6 @@ export async function smartFilter(
   options?: { bypassReason?: string },
 ): Promise<SmartFilterResult> {
   // A browser-build or comparator change makes a scoped render untrustworthy.
-  // Checked before the smart-render gate so the log says why every route ran.
   // The comparison warns about the setup itself, with every field that differs.
   if (options?.bypassReason) return includeAll(routes, options.bypassReason);
 
@@ -111,9 +110,8 @@ export async function smartFilter(
     return includeAll(routes, 'all routes requested; capture settings unchanged');
   }
 
-  // Gate: smart rendering must be enabled
-  if (!config.smartRender) {
-    return includeAll(routes, 'smart rendering disabled');
+  if (!config.onlyChanged) {
+    return includeAll(routes, 'onlyChanged is off');
   }
 
   // Gate: need routes to filter

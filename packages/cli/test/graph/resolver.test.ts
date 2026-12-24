@@ -305,7 +305,7 @@ describe('incompleteAnalysisReason', () => {
       expect(about(file), file).toContain(file);
     }
     // One is imported, so the graph knows who uses it. The others are not in any page.
-    for (const file of ['lib/prices.json', 'README.md', 'packages/ui/CHANGELOG.md', 'LICENSE', '.github/workflows/ci.yml', 'e2e/users.json']) {
+    for (const file of ['lib/prices.json', 'README.md', 'CHANGELOG.md', 'LICENSE', '.github/workflows/ci.yml', 'e2e/users.json']) {
       expect(about(file), file).toBeNull();
     }
   });

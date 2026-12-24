@@ -228,6 +228,16 @@ describe('action baseline write guard', () => {
     expect(result.pushed).toBe(false);
   });
 
+  it('passes on whether a person or the hosting service gave the address', () => {
+    const app = 'https://shop-git-new.vercel.app';
+    const found = runAction({ IN_PREVIEW_URL: app });
+    expect(found.args).toContain(`--preview-url\n${app}\n`);
+    expect(found.args).not.toContain('--url\n');
+    const given = runAction({ IN_URL: 'https://stories.example.com', IN_PREVIEW_URL: 'https://stories.example.com' });
+    expect(given.args).toContain('--url\nhttps://stories.example.com\n');
+    expect(given.args).not.toContain('--preview-url');
+  });
+
   it('renders every route on merge_group and does not push', () => {
     const result = runAction({
       IN_UPDATE_BASELINES: 'false',

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FrontguardConfig, Route } from '../../src/core/types.js';
 import { smartFilter } from '../../src/graph/filter.js';
 import { getChangedPaths } from '../../src/graph/resolver.js';
@@ -35,11 +35,14 @@ function changed(env: NodeJS.ProcessEnv = {}): string[] {
 async function checkedRoutes(...routes: (string | Route)[]): Promise<string[]> {
   const previous = process.cwd();
   process.chdir(dir);
+  // On the default branch only a person can say what to compare with. These tests ask about their last commit.
+  if (git('rev-parse', '--abbrev-ref', 'HEAD') === 'master') vi.stubEnv('FRONTGUARD_DIFF_BASE', 'HEAD~1');
   try {
-    const result = await smartFilter(routes.map((route) => (typeof route === 'string' ? { path: route } : route)), { smartRender: true } as FrontguardConfig);
+    const result = await smartFilter(routes.map((route) => (typeof route === 'string' ? { path: route } : route)), { onlyChanged: true } as FrontguardConfig);
     return result.filtered.map((route) => route.path);
   } finally {
     process.chdir(previous);
+    vi.unstubAllEnvs();
   }
 }
 
@@ -103,6 +106,17 @@ describe('changed files', () => {
     writeFileSync(event, JSON.stringify({ before }));
     const env = { GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: event, GITHUB_WORKSPACE: dir };
     expect(changed(env)).toEqual(['app/about/page.tsx', 'app/page.tsx']);
+  });
+
+  it('does not guess on the default branch, where the last commit is not all that is new', () => {
+    commit({ 'app/about/page.tsx': page('new about') });
+    commit({ 'app/page.tsx': page('new home') });
+    expect(getChangedPaths(dir, {}).unknownBase).toMatch(/rendering all routes/);
+    git('checkout', '--quiet', '--detach');
+    expect(getChangedPaths(dir, {}).unknownBase).toMatch(/rendering all routes/);
+    git('checkout', '--quiet', '-b', 'feature');
+    write({ 'app/page.tsx': page('newer home') });
+    expect(changed()).toEqual(['app/page.tsx']);
   });
 
   it('says so when there is nothing to compare with', () => {
@@ -226,16 +240,16 @@ describe('Astro', () => {
 });
 
 describe('text with the name of a project file', () => {
-  it.each(['content/security.md', 'content/legal/license.md', 'content/changelog.md', 'data/components.json', 'docs/components.md'])(
+  it.each(['content/security.md', 'content/legal/license.md', 'content/changelog.md', 'data/components.json', 'docs/components.md', 'docs/README.md', 'content/agents.md', 'content/coverage/plans.json', 'app/test-results/table.tsx'])(
     'checks every page after a change to %s',
     async (file) => {
       commit({ 'README.md': 'x' });
-      commit({ [file]: '{}' });
+      commit({ [file]: '{}', 'app/about/page.tsx': page('new about') });
       expect(await checkedRoutes('/', '/about')).toEqual(['/', '/about']);
     },
   );
 
-  it.each(['SECURITY.md', 'CHANGELOG.md', 'docs/README.md', 'packages/ui/LICENSE.md', 'app/AGENTS.md'])(
+  it.each(['SECURITY.md', 'CHANGELOG.md', 'AGENTS.md', 'packages/ui/README.md', 'packages/ui/LICENSE.md', 'coverage/index.html'])(
     'does not count %s',
     async (file) => {
       commit({ 'packages/ui/package.json': '{}' });
@@ -406,6 +420,8 @@ describe('a file that a page loads out of sight', () => {
   it.each([
     ['a redirect', "import { redirect } from 'next/navigation';\nexport default () => redirect('/seen');\n"],
     ['a redirect with another name', "import { redirect as leave } from 'next/navigation';\nexport default () => leave('/seen');\n"],
+    ['the router that next/router exports', "import Router from 'next/router';\nuseEffect(() => { Router.push('/seen'); }, []);\n"],
+    ['the same under another name', "import { default as go } from 'next/router';\nuseEffect(() => { go.replace('/seen'); }, []);\n"],
     ['a router in an effect', "const router = useRouter();\nuseEffect(() => router.replace('/seen'), [router]);\n"],
     ['the text of the other page', 'export default async () => (await fetch(`${process.env.URL}/seen`)).text();\n'],
   ])('a page that shows another one through %s', async (_name, code) => {
@@ -418,6 +434,62 @@ describe('a file that a page loads out of sight', () => {
     git('checkout', '--quiet', '-b', 'feature');
     commit({ 'lib/used.ts': 'new' });
     expect(await checkedRoutes('/seen', '/hidden', '/other')).toEqual(['/seen', '/hidden']);
+  });
+
+  it.each([
+    ['a frame with an address from data', '<iframe src={demo.url} />', '/other'],
+    ['a frame with an address that code puts together', '<iframe src={`/${name}`} />', '/other'],
+    ['an embed', '<embed src={demo.url} />', '/other'],
+    ['an object', '<object data={demo.url} />', '/other'],
+    ['text from an address that comes from a helper', '{await (await fetch(urlOf(demo))).text()}', '/other'],
+  ])('%s, which can be any page', async (_name, code) => {
+    commit({
+      'app/seen/page.tsx': "import '../../lib/used';\n",
+      'app/other/page.tsx': page('other'),
+      'app/hidden/page.tsx': `export default async () => <p>${code}</p>;\n`,
+      'lib/used.ts': '',
+    });
+    git('checkout', '--quiet', '-b', 'feature');
+    commit({ 'lib/used.ts': 'new' });
+    expect(await checkedRoutes('/seen', '/hidden', '/other')).toEqual(['/seen', '/hidden']);
+  });
+
+  /** `@acme/auth` stands for a package such as Clerk, whose `protect()` can answer with the sign-in page. */
+  it.each([
+    ['a call into a package that can redirect', "import { auth } from '@acme/auth/server';\nexport default async () => { await auth.protect(); return null; };\n", ['/seen', '/hidden']],
+    ['a component that redirects', "import { RedirectToSignIn } from '@acme/auth';\nexport default () => <RedirectToSignIn />;\n", ['/seen', '/hidden']],
+    ['not a component that only shows something', "import { UserButton } from '@acme/auth';\nexport default () => <UserButton />;\n", ['/seen']],
+    ['not a package without a way to the framework', "import { format } from 'dates';\nexport default () => <p>{format(1)}</p>;\n", ['/seen']],
+  ])('%s', async (_name, code, expected) => {
+    commit({
+      '.gitignore': 'node_modules\n',
+      'app/seen/page.tsx': "import '../../lib/used';\n",
+      'app/other/page.tsx': page('other'),
+      'app/hidden/page.tsx': code,
+      'lib/used.ts': '',
+    });
+    write({
+      'node_modules/@acme/auth/package.json': '{"name":"@acme/auth","peerDependencies":{"next":"*"}}',
+      'node_modules/@acme/auth/index.js': "import { redirect } from 'next/navigation';\nexport const auth = { protect: () => redirect(signIn) };\n",
+      'node_modules/dates/package.json': '{"name":"dates"}',
+      'node_modules/dates/index.js': 'export const format = String;\n',
+    });
+    git('checkout', '--quiet', '-b', 'feature');
+    commit({ 'lib/used.ts': 'new' });
+    expect(await checkedRoutes('/seen', '/hidden', '/other')).toEqual(expected);
+  });
+
+  it.each([
+    ['Tailwind', { 'package.json': '{"dependencies":{"next":"16"},"devDependencies":{"tailwindcss":"4"}}' }],
+    ['Tailwind that only PostCSS names', { 'postcss.config.mjs': "export default { plugins: ['@tailwindcss/postcss'] };\n" }],
+    ['UnoCSS', { 'package.json': '{"dependencies":{"next":"16"},"devDependencies":{"unocss":"66"}}' }],
+    ['Panda', { 'package.json': '{"dependencies":{"next":"16"},"devDependencies":{"@pandacss/dev":"1"}}' }],
+    ['WindiCSS', { 'windi.config.ts': 'export default {};\n' }],
+  ])('any page, where %s collects the classes of all files', async (_name, files) => {
+    commit(files as Record<string, string>);
+    git('checkout', '--quiet', '-b', 'feature');
+    commit({ 'app/page.tsx': page('new home') });
+    expect(await checkedRoutes('/', '/about')).toEqual(['/', '/about']);
   });
 
   it('whatever a click leads to', async () => {

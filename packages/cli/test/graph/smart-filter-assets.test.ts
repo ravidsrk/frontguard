@@ -11,7 +11,7 @@ import type { FrontguardConfig, Route } from '../../src/core/types.js';
 import { smartFilter } from '../../src/graph/filter.js';
 
 const routes: Route[] = [{ path: '/' }, { path: '/about' }];
-const config = { smartRender: true } as FrontguardConfig;
+const config = { onlyChanged: true } as FrontguardConfig;
 const directories: string[] = [];
 
 function git(cwd: string, args: string[]): void {
@@ -42,6 +42,7 @@ function initFixture(files: Record<string, string>): string {
     '-c', 'commit.gpgsign=false',
     'commit', '--quiet', '-m', 'Record fixture',
   ]);
+  git(dir, ['checkout', '--quiet', '-b', 'feature']);
   return dir;
 }
 

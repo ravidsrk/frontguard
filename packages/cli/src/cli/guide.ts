@@ -56,6 +56,8 @@ export default defineConfig({
 
 \`colorScheme\` and \`--color-scheme\` change emulation only on the default baseline file (\`baselines/<route>/<viewport>/<browser>.png\`) and warn when the stored scheme differs without changing the exit code. Use named capture \`modes\` (\`modes: { light: { colorScheme: 'light' }, dark: { colorScheme: 'dark' } }\`) for separate mode-keyed baselines (\`baselines/<route>/<viewport>/<mode>/<browser>.png\`). Two route entries that share a path, viewport, mode, and browser are a config error.
 
+\`onlyChanged\` is off by default, so a run checks every page. \`onlyChanged: true\` or \`--only-changed\` skips pages that the changed files do not seem to reach. That is faster and can miss a change, so do not turn it on for a person who did not ask. The report names the pages that were not checked.
+
 ## 2. Automatic Route & Storybook Discovery
 - **Filesystem discovery**: Automatically detects Next.js App Router (including route groups and parallel slot filtering), Next.js Pages, Remix (\`_index\` and pathless layouts), SvelteKit, and Nuxt routes when \`routes\` is omitted.
 - **Crawler discovery**: Set \`discover: { startUrl: 'http://localhost:3000', maxDepth: 3, maxRoutes: 50, exclude: ['/admin/*'] }\`.

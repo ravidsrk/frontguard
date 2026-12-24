@@ -13,7 +13,7 @@
  * @module cli/index
  */
 
-import { Command, CommanderError } from 'commander';
+import { Command, CommanderError, Option } from 'commander';
 import { configError, configSchema, duplicateBaselineKeyMessage, loadConfig } from '../core/config.js';
 import { runPipeline, runJudgePipeline, updateBaselines } from '../core/pipeline.js';
 import { SetupError } from '../core/pipeline-errors.js';
@@ -106,10 +106,10 @@ export async function buildConfig(
       err.message.startsWith('No Frontguard config found.');
     // A URL or a finished report can replace an absent config, but must never
     // mask a config that exists and failed to load or validate.
-    if ((opts.url || opts.hasReport) && noConfigFound) {
+    if ((opts.url || opts.previewUrl || opts.hasReport) && noConfigFound) {
       config = {
         version: 1,
-        baseUrl: (opts.url as string | undefined) ?? 'http://localhost:3000',
+        baseUrl: ((opts.url ?? opts.previewUrl) as string | undefined) ?? 'http://localhost:3000',
         viewports: [375, 768, 1440],
         browsers: ['chromium'],
         threshold: 0.1,
@@ -127,11 +127,6 @@ export async function buildConfig(
 
   // Merge CLI overrides
 
-  if (opts.url && typeof opts.url === 'string') {
-    config.baseUrl = opts.url;
-    config.explicitBaseUrl = true;
-  }
-
   if (opts.routes && typeof opts.routes === 'string') {
     const listed = config.routes ?? [];
     config.routes = opts.routes
@@ -143,6 +138,15 @@ export async function buildConfig(
         const entries = listed.filter((entry) => (typeof entry === 'string' ? entry : entry.path) === path);
         return entries.length > 0 ? entries : [path];
       });
+  }
+
+  const previewUrl = typeof opts.previewUrl === 'string' ? opts.previewUrl : '';
+  const url = typeof opts.url === 'string' && opts.url ? opts.url : previewUrl;
+  if (url && (url === opts.url || !comparedRunner(config))) {
+    config.baseUrl = url;
+    config.explicitBaseUrl = true;
+  } else if (url) {
+    logger.info(`Not using the preview at ${url}: your config compares stories, and those are at ${comparedAddress(config)}`);
   }
 
   // Stories have an address of their own, which wins over baseUrl.
@@ -228,11 +232,8 @@ export async function buildConfig(
     }
   }
 
-  // smartRender also freezes animations and waits for fonts. This flag only
-  // skips route filtering, so a full capture still matches a normal baseline.
-  if (opts.allRoutes === true) {
-    config.includeAllRoutes = true;
-  }
+  if (opts.onlyChanged === true) config.onlyChanged = true;
+  if (opts.allRoutes === true) config.includeAllRoutes = true;
 
   if (opts.blockUrls !== undefined) {
     if (Array.isArray(opts.blockUrls)) {
@@ -368,7 +369,9 @@ export async function main(argv?: string[]): Promise<number> {
     .option('--verbose', 'Also print what each stage is doing')
     .option('--debug', 'Debug output')
     .option('--update-baselines', 'Accept current screenshots as new baselines')
-    .option('--all-routes', 'Check every page, also those your changes cannot affect. Same as smartRender: false for one run, but animations stay frozen.')
+    .addOption(new Option('--preview-url <url>', 'Address of a preview of the app. Unlike --url, it does not replace the address of stories').hideHelp())
+    .option('--only-changed', 'Skip pages that your changed files do not seem to reach. Faster, but it can miss a change')
+    .option('--all-routes', 'Check every page. This is the default, and wins over --only-changed and onlyChanged')
     .option(
       '--confirm-baselines',
       'Human confirmation required with --update-baselines. Judge mode and an advisory caption cannot set this. An agent setting confirm_reviewed: true is not a human review.',
@@ -561,7 +564,7 @@ export async function main(argv?: string[]): Promise<number> {
     .option('--ci', 'Also generate a GitHub Actions workflow in .github/workflows')
     .option('--storybook', 'Force-emit a Storybook-aware config (auto-detected when .storybook/main.* exists)')
     .option('--no-storybook', 'Skip Storybook scaffolding even when .storybook/main.* is present')
-    .option('--storybook-url <url>', 'Storybook URL to scaffold against', 'http://localhost:6006')
+    .option('--storybook-url <url>', 'Address of your Storybook. Without it, the port in your storybook script, or else 6006')
     .action(async (opts) => {
       try {
         oneOf('--format', opts.format, ['ts', 'js', 'json']);
@@ -604,7 +607,7 @@ export async function main(argv?: string[]): Promise<number> {
     .option('-v, --viewports <vp>', 'Comma-separated viewport widths')
     .option('-b, --browsers <br>', 'Comma-separated browsers')
     .option('-c, --config <path>', 'Config file path')
-    .option('--all-routes', 'Check every page, also those your changes cannot affect')
+    .option('--all-routes', 'Save every page. This is always so')
     .option('--docker', 'Run inside the repository-source renderer image')
     .option('--redact-sensitive', 'Mask password/credit-card/sensitive inputs before screenshot capture')
     .option('--wait-for-stability', 'Wait for consecutive frames to converge before screenshot capture')
@@ -817,6 +820,8 @@ export async function main(argv?: string[]): Promise<number> {
             historyDir: opts.historyDir as string,
           });
           config.threshold = alertThreshold;
+          // A page can break without a change in this project.
+          config.includeAllRoutes = true;
           config.plugins = [
             ...(config.plugins ?? []),
             monitorPlugin,

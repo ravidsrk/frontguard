@@ -94,8 +94,8 @@ const CODE_BLOCK_RE = /^(\s*)(```+|~~~+)[\s\S]*?^\s*\2/gm;
 /** With one of these a file can read any other, and the path is only known when it runs. */
 const READS_FILES_RE =
   /^(?:(?:node:)?(?:fs|fs\/promises|module|child_process|worker_threads)|fs-extra|graceful-fs|globby|fast-glob|glob|tinyglobby)$/;
-/** The same without an import, and a page that shows another one in a frame. */
-const READS_FILES_CODE_RE = /\b(?:Deno\.(?:read|open)|Bun\.(?:file|Glob))|<iframe\b[^>]*?\ssrc\s*=\s*\{?['"`]\/(?!\/)/;
+/** The same without an import. */
+const READS_FILES_CODE_RE = /\b(?:Deno\.(?:read|open)|Bun\.(?:file|Glob))/;
 
 /** `.contentlayer/generated`: a tool made it from other files, which it does not name. */
 const GENERATED_RE = /[\\/]\.(?!\.?[\\/])[^\\/]+[\\/]/;
@@ -132,7 +132,7 @@ function parseJsonc(raw: string): unknown {
 }
 
 /** `dir`, the folder above it, and so on up to the root. */
-function* foldersUp(dir: string): Generator<string> {
+export function* foldersUp(dir: string): Generator<string> {
   for (let current = dir; ; current = dirname(current)) {
     yield current;
     if (dirname(current) === current) return;
@@ -334,11 +334,9 @@ function resolveImportPath(
   if (specifier.startsWith('@/') || specifier.startsWith('~/')) {
     const rest = specifier.slice(2);
     const root = projectDir ? resolve(projectDir) : fromDir;
-    for (const candidate of [resolve(root, 'src', rest), resolve(root, rest)]) {
-      const found = resolveCandidateFile(candidate);
-      if (found) return found;
-    }
-    return null;
+    // Nuxt 4 and Remix start at `app/`. With a file in two of these places, nobody here can tell which one it is.
+    const found = new Set(['src', '', 'app'].flatMap((dir) => resolveCandidateFile(resolve(root, dir, rest)) ?? []));
+    return found.size === 1 ? [...found][0]! : null;
   }
 
   // For Vite, `/src/main.ts` starts at the project.

@@ -14,6 +14,7 @@ write_github_output() {
 }
 
 IN_URL="${IN_URL:-}"
+IN_PREVIEW_URL="${IN_PREVIEW_URL:-}"
 IN_ROUTES="${IN_ROUTES:-}"
 IN_VIEWPORTS="${IN_VIEWPORTS:-}"
 IN_BROWSERS="${IN_BROWSERS:-}"
@@ -63,7 +64,9 @@ if [ "${IN_UPDATE_BASELINES:-}" = "true" ]; then
 fi
 
 CMD=(frontguard run)
-if [ -n "$IN_URL" ]; then CMD+=(--url "$IN_URL"); fi
+# An address that the hosting service set is that of the app, so stories keep their own.
+if [ -n "$IN_URL" ]; then CMD+=(--url "$IN_URL")
+elif [ -n "$IN_PREVIEW_URL" ]; then CMD+=(--preview-url "$IN_PREVIEW_URL"); fi
 if [ -n "$IN_ROUTES" ]; then CMD+=(--routes "$IN_ROUTES"); fi
 if [ -n "$IN_VIEWPORTS" ]; then CMD+=(--viewports "$IN_VIEWPORTS"); fi
 if [ -n "$IN_BROWSERS" ]; then CMD+=(--browsers "$IN_BROWSERS"); fi
@@ -71,8 +74,7 @@ if [ -n "$IN_THRESHOLD" ]; then CMD+=(--threshold "$IN_THRESHOLD"); fi
 if [ -n "$IN_CONFIG" ]; then CMD+=(--config "$IN_CONFIG"); fi
 if [ "$WRITE_BASELINES" -eq 1 ]; then CMD+=(--update-baselines --confirm-baselines); fi
 if [ "$BASELINE_EVENT" = "merge_group" ]; then CMD+=(--all-routes); fi
-# Pin smartFilter when the queue payload includes a base. --all-routes still
-# renders every route and does not turn off animation freeze or font waiting.
+# What the queue compares with. It checks every page, also when the config has onlyChanged.
 MERGE_BASE="${IN_MERGE_GROUP_BASE_SHA:-}"
 case "$MERGE_BASE" in
   ""|-*|*[[:space:]]*) ;;

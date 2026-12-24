@@ -123,6 +123,8 @@ interface SerializedRunResult {
   thirdPartyScripts?: RunResult['thirdPartyScripts'];
   /** Model-call accounting: one record per call, totals, and budget skips. */
   aiUsage?: RunResult['aiUsage'];
+  /** Pages that were left out, because `onlyChanged` is on. */
+  notChecked?: string[];
   config: {
     project?: string;
     baseUrl: string;
@@ -157,6 +159,7 @@ function serializeRunResult(result: RunResult): SerializedRunResult {
     fingerprintCheck: result.fingerprintCheck,
     thirdPartyScripts: result.thirdPartyScripts,
     ...(result.aiUsage ? { aiUsage: result.aiUsage } : {}),
+    ...(result.notChecked ? { notChecked: result.notChecked } : {}),
     config: {
       ...(result.config.project ? { project: result.config.project } : {}),
       baseUrl: result.config.baseUrl,

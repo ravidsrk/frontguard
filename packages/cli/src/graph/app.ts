@@ -7,8 +7,9 @@
  * @module graph/app
  */
 
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { addsRoutes } from './packages.js';
 import { buildDependencyGraph, codeOf, externalImports, filesBelow } from './parser.js';
 
 export type Framework = 'next' | 'nuxt' | 'sveltekit' | 'astro' | 'remix';
@@ -30,6 +31,10 @@ const LOCALIZED_ROUTES =
 /** Plugins that import code which no file names. */
 const IMPORTS_BY_ITSELF = /^unplugin-(?:auto-import|vue-components)$/;
 
+/** Tools that write one stylesheet from the class names in every file. A class that one page adds can win on all of them. */
+const COLLECTS_CLASSES = /^(?:tailwindcss|@tailwindcss\/.+|windicss|(?:.+-)?plugin-windicss|unocss|@unocss\/.+|@pandacss\/.+|@stylexjs\/.+|@master\/css.*|twind|@twind\/.+)$/;
+const COLLECTS_CLASSES_CONFIG = /^(?:tailwind|windi|uno|unocss|panda)\.config\./;
+
 /** Settings that move pages, add some or change their address. */
 const MOVES_PAGES =
   /i18n|\bintl|locale|rewrite|redirect|reroute|\b(?:routes?|pages|router|routeRules|pageExtensions|srcDir|appDirectory|ignoredRouteFiles|files|extends|dirs?|components|imports)['"]?\s*[:(]/i;
@@ -48,6 +53,8 @@ const SCRIPT = '\\.[cm]?[jt]sx?';
 
 export interface App {
   framework: Framework;
+  /** Where the pages of Nuxt are, from the project: `app/pages/`. */
+  nuxtPages?: string[];
 }
 
 function read(file: string): string {
@@ -72,6 +79,20 @@ export function buildConfigs(proj: string): string[] {
   return filesIn(proj).filter((file) => builds.test(basename(file)));
 }
 
+const NUXT_SOURCE = /\bsrcDir\s*:\s*(['"`])([^'"`$]+)\1/;
+
+/**
+ * The folders that can hold the pages, layouts and `app.vue` of a Nuxt app, from the project:
+ * what `srcDir` says, or else `app` for Nuxt 4 and the project itself for Nuxt 3. Both, when both look like it.
+ */
+export function nuxtFolders(proj: string): string[] {
+  const config = buildConfigs(proj).find((file) => basename(file).startsWith('nuxt.config.'));
+  const named = config && NUXT_SOURCE.exec(codeOf(config))?.[2];
+  if (named) return [join(named).replace(/[\\/]+$/, '').replace(/^\.$/, '')];
+  const has = (dir: string): boolean => ['pages', 'layouts', 'app.vue', 'app.tsx'].some((name) => existsSync(join(proj, dir, name)));
+  return ['', 'app'].filter(has);
+}
+
 /** Code that a framework runs before a page, and that can answer with another page. */
 function guards(proj: string, framework: Framework): string[] {
   const named = (dir: string, names: string): string[] =>
@@ -85,10 +106,23 @@ function guards(proj: string, framework: Framework): string[] {
     case 'astro':
       return [...named('src', 'middleware'), ...code('src/middleware')];
     case 'nuxt':
-      return ['middleware', 'plugins', 'modules', 'server/middleware', 'server/plugins', 'app'].flatMap(code);
+      return [
+        ...['modules', 'server/middleware', 'server/plugins'].flatMap(code),
+        ...nuxtFolders(proj).flatMap((dir) => [
+          ...['middleware', 'plugins'].flatMap((name) => code(join(dir, name))),
+          ...named(join(dir, 'app'), 'router\\.options'),
+        ]),
+      ];
     default:
       return [];
   }
+}
+
+/** The packages that a config hands to the framework. Nuxt also takes them by name. */
+function pluginsIn(config: string, proj: string, framework: Framework): string[] {
+  const lists = framework === 'nuxt' ? (codeOf(config).match(/\bmodules\s*:\s*\[[^]*?\]/g) ?? []) : [];
+  const named = lists.flatMap((list) => [...list.matchAll(/(['"`])([@\w][^'"`\s]*)\1/g)].map((match) => match[2]!));
+  return [...externalImports(config, proj), ...named];
 }
 
 /**
@@ -121,6 +155,11 @@ export function readApp(projectDir: string): App | { unknown: string } {
 
   const localized = packages.find((name) => LOCALIZED_ROUTES.test(name));
   if (localized) return { unknown: `${localized} gives a page several addresses` };
+  const collector =
+    packages.find((name) => COLLECTS_CLASSES.test(name)) ??
+    buildConfigs(proj).map((file) => basename(file)).find((name) => COLLECTS_CLASSES_CONFIG.test(name)) ??
+    filesIn(proj).filter((file) => /^(?:postcss\.config\.|\.postcssrc)/.test(basename(file))).map(read).join('\n').match(/tailwindcss|windicss|unocss|pandacss/)?.[0];
+  if (collector) return { unknown: `${collector} makes one stylesheet from the classes in all files` };
   const importer = packages.find((name) => IMPORTS_BY_ITSELF.test(name));
   if (importer) return { unknown: `${importer} imports code that no file names` };
 
@@ -133,8 +172,13 @@ export function readApp(projectDir: string): App | { unknown: string } {
 
   const configs = buildConfigs(proj).filter((file) => FRAMEWORK_CONFIG.test(basename(file)));
   for (const file of [...buildDependencyGraph(configs, proj).keys()]) {
-    const setting = MOVES_PAGES.exec(codeOf(file))?.[0];
+    const code = codeOf(file).replace(NUXT_SOURCE, '');
+    const setting = MOVES_PAGES.exec(code)?.[0];
     if (setting) return { unknown: `${basename(file)} can change which page is behind an address ("${setting.trim()}")` };
+  }
+  if (framework === 'astro' || framework === 'nuxt') {
+    const plugin = configs.flatMap((file) => pluginsIn(file, proj, framework)).find((name) => addsRoutes(name, proj));
+    if (plugin) return { unknown: `${plugin} can add pages, or code that runs before them` };
   }
   const host = HOST_SETTINGS.find((name) => /rewrite|redirect|route|\/\s/i.test(read(join(proj, name))));
   if (host) return { unknown: `${host} can change which page is behind an address` };
@@ -150,10 +194,13 @@ export function readApp(projectDir: string): App | { unknown: string } {
   }
 
   if (framework === 'nuxt') {
-    const own = filesBelow(join(proj, 'pages')).find((file) =>
+    if (existsSync(join(proj, 'layers'))) return { unknown: 'a layer of Nuxt can add pages' };
+    const folders = nuxtFolders(proj);
+    const own = folders.flatMap((dir) => filesBelow(join(proj, dir, 'pages'))).find((file) =>
       /\bdefinePage(?:Meta)?\s*\([^]*?\b(?:path|alias|redirect)\s*:/.test(codeOf(file)),
     );
     if (own) return { unknown: `${basename(own)} sets its own address` };
+    return { framework, nuxtPages: folders.map((dir) => `${dir && `${dir.replaceAll('\\', '/')}/`}pages/`) };
   }
   return { framework };
 }
@@ -166,12 +213,12 @@ const NEXT_PAGES = new RegExp(`^(?:src/)?pages/(?!api(?:/|\\.))(?:.*/)?(?!_)[^/]
  * True for the file of a page or its layout. The framework draws it at its own address, so it does
  * nothing for another page. `path` starts at the project.
  */
-export function isPageFile(path: string, framework: Framework, file: string): boolean {
+export function isPageFile(path: string, { framework, nuxtPages }: App, file: string): boolean {
   switch (framework) {
     case 'next':
       return NEXT_APP.test(path) || NEXT_PAGES.test(path);
     case 'nuxt':
-      return /^pages\/.*\.vue$/.test(path);
+      return path.endsWith('.vue') && !!nuxtPages?.some((dir) => path.startsWith(dir));
     case 'sveltekit':
       return /^src\/routes\/(?:.*\/)?\+(?:page|layout|error)[@.]/.test(path);
     case 'astro':

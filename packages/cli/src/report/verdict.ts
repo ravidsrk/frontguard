@@ -53,11 +53,23 @@ export function verdict(result: RunResult): string {
   if (parts.length > 0) return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]!;
 
   if (result.perfBudgetFailed) return 'A page is over its performance budget';
+  if (result.notChecked?.length) return `Nothing failed, ${plural(result.notChecked.length, 'page')} not checked`;
   return warnings > 0 ? 'Nothing failed' : 'Everything matches';
 }
 
-/** What the verdict leaves out: how much matches. Empty when there is nothing to add. */
+/** Which pages a run with `onlyChanged` left out. */
+export function notCheckedNote({ notChecked = [] }: RunResult): string {
+  if (notChecked.length === 0) return '';
+  const more = notChecked.length > 20 ? ` and ${notChecked.length - 20} more` : '';
+  return `${plural(notChecked.length, 'page')} not checked, because your changes do not seem to reach ${notChecked.length === 1 ? 'it' : 'them'}: ${notChecked.slice(0, 20).join(', ')}${more}. --all-routes checks every page.`;
+}
+
+/** What the verdict leaves out: how much matches, and what was not checked. Empty when there is nothing to add. */
 export function verdictNote(result: RunResult): string {
+  return [matchNote(result), notCheckedNote(result)].filter(Boolean).join(' ');
+}
+
+function matchNote(result: RunResult): string {
   if (isJudged(result)) return 'This is a model’s opinion. It does not fail the run.';
   const { total, passed, warnings } = result.summary;
   if (result.baselineUpdate || passed + warnings === 0) return '';

@@ -15,11 +15,9 @@
 import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-/** Written about the project, and by name never a page of it. A page that reads one says so in its code. */
-const ABOUT_THE_PROJECT = /^(?:readme|agents|claude)(?:\.[\w-]+)?(?:\.(?:md|mdx|txt|rst))?$/i;
-/** The same, where a project starts. In any other folder it is a page: `content/security.md`. */
-const ABOUT_THE_PROJECT_AT_THE_TOP =
-  /^(?:changelog|contributing|licen[cs]e|notice|authors|codeowners|security|support|code_of_conduct)(?:\.(?:md|txt|rst))?$/i;
+/** Written about the project, where a project starts. In any other folder it can be a page: `docs/readme.md`. */
+const ABOUT_THE_PROJECT =
+  /^(?:(?:readme|agents|claude)(?:\.[\w-]+)?|changelog|contributing|licen[cs]e|notice|authors|codeowners|security|support|code_of_conduct)(?:\.(?:md|txt|rst))?$/i;
 
 /** Folders for GitHub, editors, agents and git, where a repository starts. */
 const TOOL_FOLDERS = /^\.(?:github|gitlab|circleci|vscode|idea|zed|cursor|claude|husky|changeset|devcontainer)\//;
@@ -32,7 +30,9 @@ const TOOL_SETTINGS =
   /^(?:(?:playwright|vitest|jest|eslint|cypress|stylelint|commitlint|prettier|lint-staged|release)(?:\.[\w-]+)*\.config\.[cm]?[jt]s|vitest\.(?:workspace|setup)\.[cm]?[jt]s|\.(?:eslint|prettier|stylelint|commitlint|lintstaged|markdownlint)(?:rc|ignore)?(?:\.[cm]?js|\.jsonc?|\.ya?ml)?|\.editorconfig|biome\.jsonc?|renovate\.json5?|\.gitlab-ci\.yml|\.DS_Store)$/;
 
 /** What tools leave behind. */
-const OUTPUT = /(?:^|\/)(?:frontguard-report|\.frontguard|\.frontguard-debug|node_modules|test-results|playwright-report|coverage)\/|\.log$/;
+const OUTPUT = /(?:^|\/)(?:frontguard-report|\.frontguard|\.frontguard-debug|node_modules)\/|\.log$/;
+/** The same, where a project starts. `app/coverage/` is a page. */
+const OUTPUT_AT_THE_TOP = /^(?:test-results|playwright-report|coverage)\//;
 
 const startsAProject = (dir: string): boolean => ['package.json', '.git'].some((entry) => existsSync(join(dir, entry)));
 
@@ -48,11 +48,8 @@ function fromItsProject(file: string, projectDir: string): string {
 /** True when no page can show `file`. It says nothing about a file that a page imports. */
 export function isHarmless(file: string, projectDir: string): boolean {
   const name = basename(file);
-  if (ABOUT_THE_PROJECT.test(name) || name === 'CHANGELOG.md' || TOOL_SETTINGS.test(name)) return true;
-  if (TEST_FILES.test(file.replaceAll('\\', '/')) || isOutput(file)) return true;
+  const slashed = file.replaceAll('\\', '/');
+  if (TOOL_SETTINGS.test(name) || TEST_FILES.test(slashed) || OUTPUT.test(slashed)) return true;
   const path = fromItsProject(file, resolve(projectDir));
-  return TOOL_FOLDERS.test(path) || TEST_FOLDERS.test(path) || (path === name && ABOUT_THE_PROJECT_AT_THE_TOP.test(name));
+  return [TOOL_FOLDERS, TEST_FOLDERS, OUTPUT_AT_THE_TOP].some((folders) => folders.test(path)) || (path === name && ABOUT_THE_PROJECT.test(name));
 }
-
-/** True for a report, a log or anything else that a tool wrote. */
-export const isOutput = (file: string): boolean => OUTPUT.test(file.replaceAll('\\', '/'));

@@ -14,9 +14,9 @@ import type { DiffResult, Reporter, PipelineStage, RunResult } from '../core/typ
 import { setStageShown } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
-import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError, shortId } from '../utils/text.js';
+import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError, plural, shortId } from '../utils/text.js';
 import { captureVariant } from './html-shot.js';
-import { cutPagesNote, sharedError } from './verdict.js';
+import { cutPagesNote, notCheckedNote, sharedError } from './verdict.js';
 
 // Strip ANSI CSI/OSC/DCS/ESC sequences and C0/C1 control chars (preserving \n and \t).
 const TERMINAL_ESCAPE_RE =
@@ -155,7 +155,8 @@ export class ConsoleReporter implements Reporter {
       const hasNewPages = result.summary.newPages > 0;
 
       if (!hasRegressions && !hasWarnings && !hasErrors && !hasNewPages) {
-        console.log(chalk.green.bold('  ✓ All pages match baselines'));
+        const left = result.notChecked?.length ?? 0;
+        console.log(chalk.green.bold(left > 0 ? `  ✓ Every checked page matches. ${plural(left, 'page')} not checked` : '  ✓ All pages match baselines'));
         console.log('');
       } else {
         this.printRegressions(result);
@@ -635,6 +636,9 @@ export class ConsoleReporter implements Reporter {
     }
 
     console.log(`  ${parts.join(chalk.dim(' · '))}`);
+
+    const left = notCheckedNote(result);
+    if (left) console.log(chalk.yellow(`  ${sanitizeConsoleText(left)}`));
 
     const cut = cutPagesNote(result);
     if (cut) console.log(chalk.yellow(`  ${sanitizeConsoleText(cut)}`));

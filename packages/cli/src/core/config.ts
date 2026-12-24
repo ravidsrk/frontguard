@@ -584,6 +584,14 @@ export const configSchema = z.object({
     })
     .default(true),
 
+  onlyChanged: z
+    .boolean({
+      error: invalidTypeError(
+        "Config error at `onlyChanged`: expected boolean",
+      ),
+    })
+    .default(false),
+
   includeAllRoutes: z.boolean().optional(),
   explicitBaseUrl: z.boolean().optional(),
   configDir: z.string().optional(),

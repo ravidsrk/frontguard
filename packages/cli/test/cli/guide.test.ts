@@ -90,4 +90,9 @@ describe('buildConfig CLI flags for stability, redaction, and colorScheme', () =
     expect(allRoutes.smartRender).toBe(true);
     expect(allRoutes.includeAllRoutes).toBe(true);
   });
+
+  it('skips pages only when --only-changed asks for it', async () => {
+    expect((await buildConfig({ url: 'http://localhost:3000' })).onlyChanged ?? false).toBe(false);
+    expect((await buildConfig({ url: 'http://localhost:3000', onlyChanged: true })).onlyChanged).toBe(true);
+  });
 });

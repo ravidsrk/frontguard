@@ -207,34 +207,38 @@ async function runCapturedPipeline(
       );
     }
   }
-  const bypassReason = manifestReadable
-    ? rendererBypassReason(baselineManifest, config.browsers, {
-        routes,
-        viewports: config.viewports,
-      })
-    : undefined;
+  const notChecked: string[] = [];
+  if (config.onlyChanged && !config.includeAllRoutes) {
+    const bypassReason = manifestReadable
+      ? rendererBypassReason(baselineManifest, config.browsers, {
+          routes,
+          viewports: config.viewports,
+        })
+      : undefined;
 
-  rp.onStageStart('filter', 'Analyzing dependency graph…');
-  try {
-    const [filterResult, filterDuration] = await timed(async () => {
-      const { smartFilter } = await loadSibling<typeof SmartFilter>('smart-filter', 'graph/filter');
-      return smartFilter(routes, config, bypassReason ? { bypassReason } : undefined);
-    });
+    rp.onStageStart('filter', 'Looking for pages that your changes reach…');
+    try {
+      const [filterResult, filterDuration] = await timed(async () => {
+        const { smartFilter } = await loadSibling<typeof SmartFilter>('smart-filter', 'graph/filter');
+        return smartFilter(routes, config, bypassReason ? { bypassReason } : undefined);
+      });
 
-    fr = filterResult.filtered;
-    logger.info(`Smart filter: ${filterResult.reason} (${filterDuration}ms)`);
+      fr = filterResult.filtered;
+      notChecked.push(...filterResult.skipped.map((route) => route.path));
+      logger.info(`Smart filter: ${filterResult.reason} (${filterDuration}ms)`);
 
-    rp.onStageComplete(
-      'filter',
-      fr.length === routes.length
-        ? `Checking every route${filterResult.warned ? '' : `: ${filterResult.reason.replace(/; rendering all routes$/, '')}`}`
-        : `Checking ${fr.length} of ${plural(routes.length, 'route')}: your changes do not affect the rest (--all-routes checks them too)`,
-    );
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    logger.warn(`Smart filter failed: ${msg} — rendering all ${routes.length} routes`);
-    fr = routes;
-    rp.onStageComplete('filter', 'Checking every route: could not tell which ones changed');
+      rp.onStageComplete(
+        'filter',
+        notChecked.length === 0
+          ? `Checking every route${filterResult.warned ? '' : `: ${filterResult.reason.replace(/; rendering all routes$/, '')}`}`
+          : `Checking ${fr.length} of ${plural(routes.length, 'route')}: your changes do not seem to reach the rest (--all-routes checks them too)`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn(`Smart filter failed: ${msg} — rendering all ${routes.length} routes`);
+      fr = routes;
+      rp.onStageComplete('filter', 'Checking every route: could not tell which ones changed');
+    }
   }
 
   const globalModeCount = config.modes ? Math.max(1, Object.keys(config.modes).length) : 1;
@@ -823,6 +827,7 @@ async function runCapturedPipeline(
 
   timing.total = Math.round(performance.now() - totalStart);
   const result = buildResult(diffs, timing, totalStart, config);
+  if (notChecked.length > 0) result.notChecked = notChecked;
   if (fingerprintCheck) result.fingerprintCheck = fingerprintCheck;
   if (aiUsage) {
     result.aiUsage = aiUsage.summary();

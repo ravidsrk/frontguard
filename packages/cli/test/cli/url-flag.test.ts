@@ -44,6 +44,16 @@ describe('--url', () => {
     expect(comparedAddress(config)).toBe('http://127.0.0.1:1');
   });
 
+  it('leaves stories where they are when the address is only that of a preview of the app', async () => {
+    const preview = { url: undefined, previewUrl: 'https://shop-git-new.example.com' };
+    const stories = await configFor({ storybook: { url: 'https://stories.example.com' } }, preview);
+    expect(comparedAddress(stories)).toBe('https://stories.example.com');
+    expect(stories.baseUrl).toBe('https://app.example.com');
+    cleanup?.();
+    const app = await configFor({}, preview);
+    expect(app).toMatchObject({ baseUrl: 'https://shop-git-new.example.com', explicitBaseUrl: true });
+  });
+
   it('stops when there are no stories, instead of comparing the pages of whatever answers', async () => {
     const config = await configFor({ storybook: { url: 'https://stories.example.com', fetchTimeoutMs: 500 } });
     await expect(discoverAllRoutes(config)).rejects.toThrow(/no Storybook stories at http:\/\/127\.0\.0\.1:1/i);

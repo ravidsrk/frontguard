@@ -19,6 +19,8 @@ describe('configSchema', () => {
     expect(result.threshold).toBe(0.1);
     expect(result.workers).toBe(4);
     expect(result.smartRender).toBe(true);
+    // Checking every page is what a visual test is for, so leaving some out is a choice.
+    expect(result.onlyChanged).toBe(false);
     expect(result.pageTimeout).toBe(30000);
     expect(result.maxHeight).toBe(5000);
     expect(result.outputDir).toBe('./frontguard-report');

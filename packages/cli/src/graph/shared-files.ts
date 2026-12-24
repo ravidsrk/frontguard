@@ -12,6 +12,7 @@ import { basename, extname, resolve, sep } from 'node:path';
 import { gitLines } from '../utils/git.js';
 import { type App, buildConfigs, isPageFile } from './app.js';
 import { isHarmless } from './harmless.js';
+import { redirectingPackage } from './packages.js';
 import { buildDependencyGraph, codeOf, DependencyGraph, MARKDOWN_RE, namedFiles, PREPROCESSED_STYLE_RE, unresolvedImports } from './parser.js';
 
 const CODE_RE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|mdx|html)$/i;
@@ -45,15 +46,20 @@ const RENAMED_RE =
   /\b(?:redirect|permanentRedirect|redirectDocument|rewrite|navigateTo|goto|preloadData|useRouter|useNavigate|useFetcher|useSubmit|Navigate)\s+as\s/;
 /** `const router = useRouter()`: what it is called decides what to look for. */
 const ROUTER_RE = /(?:\b(?:const|let|var)\s+(?:([\w$]+)|(\{[^{}=]*\}))\s*=\s*)?\b(useRouter|useNavigate|useFetcher|useSubmit)\s*(?:<[^>()]*>)?\s*\(/g;
-/** Parts of a page that come from an address, such as htmx's `hx-get="/news"`. */
-const INCLUDES_RE = /\b(?:fetch\s*\(\s*|(?:src|data|hx-get|hx-post|data-hx-get|formAction)\s*=\s*\{?)(?=['"`]\/(?!\/))/g;
+/** What draws another page: a frame, or htmx with `hx-get="/news"`. */
+const FRAME_RE = /<(iframe|frame|embed|object)\b|\b(?:data-)?hx-(?:get|post|boost)\s*=\s*/g;
+/** The same without a tag. */
+const MADE_FRAME_RE = /['"`](?:iframe|frame|embed|object)['"`]\s*[,)]|\bcontentWindow\b/;
+const FETCH_RE = /(?<![\w$])fetch\s*\(\s*/g;
 
 /** The path in the first argument of a call. Undefined when only a run shows it, and an empty string when there is none. */
 function pathAt(code: string, from: number): string | undefined {
   const text = code.slice(from, from + 400).replace(/^\d+\s*,\s*/, '');
   // `navigate(-1)`, and a call or a function without arguments.
   if (/^(?:\)|-?\d)/.test(text)) return '';
-  const written = /^(['"`])((?:\\.|(?!\1)[^\\])*)\1/.exec(text)?.[2];
+  const [whole = '', , written] = /^(['"`])((?:\\.|(?!\1)[^\\])*)\1/.exec(text) ?? [];
+  // `'/news/' + id`
+  if (/^\s*\+/.test(text.slice(whole.length)) && !/^[a-z][a-z\d+.-]*:\/\/[^/]+\//i.test(written ?? '')) return undefined;
   if (written === undefined) return undefined;
   if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(written)) return '';
   if (!written.startsWith('/')) return undefined;
@@ -70,7 +76,11 @@ function opens(code: string): string[] | undefined {
   collect(OPENS_VALUE_RE);
   if (/redirect/i.test(code)) collect(REDIRECT_SETTING_RE);
   if (REFRESH_RE.test(code) || RENAMED_RE.test(code)) paths.add(undefined);
-  for (const [, name, parts, hook] of code.matchAll(ROUTER_RE)) {
+  const routers = [...code.matchAll(/\bimport\s+(?:([\w$]+)|\{\s*default\s+as\s+([\w$]+))[^'"]*?\bfrom\s*['"]next\/router['"]/g)];
+  for (const [, name, parts, hook] of [
+    ...routers.map(([, first, second]): (string | undefined)[] => ['', first ?? second]),
+    ...code.matchAll(ROUTER_RE),
+  ]) {
     // `const { query } = useRouter()` only reads.
     if (parts && !/\b(?:push|replace|navigate|load|submit)\b|\.\.\./.test(parts)) continue;
     if (!name) {
@@ -88,12 +98,55 @@ function opens(code: string): string[] | undefined {
   return [...paths].filter((path): path is string => Boolean(path));
 }
 
-/** Pages that a file asks for as text. An address that is not one of a page is an endpoint or an asset, which count anyway. */
-const includes = (code: string): string[] => {
+/** The tag that starts at `from`, up to the `>` that ends it. `onLoad={() => go()}` has one of its own. */
+function tagAt(code: string, from: number): string {
+  let depth = 0;
+  let quote = '';
+  for (let at = from; at < code.length; at++) {
+    const char = code[at]!;
+    if (quote) quote = char === quote ? '' : quote;
+    else if (/['"`]/.test(char)) quote = char;
+    else if (char === '{') depth++;
+    else if (char === '}') depth--;
+    else if (char === '>' && depth <= 0) return code.slice(from, at);
+  }
+  return code.slice(from);
+}
+
+/** What a page draws can be any page once a part of the address is only known in a run: `/${name}`. */
+const drawnAt = (code: string, from: number): string | undefined =>
+  /^`[^`]*\$\{/.test(code.slice(from, from + 400)) ? undefined : pathAt(code, from);
+
+/** The address of a frame. Undefined when it is not written in the tag. */
+function frameAddress(tag: string): string | undefined {
+  const attribute = /\s(:|v-bind:)?(?:src|data)\s*=\s*(\{\s*)?/.exec(tag);
+  if (!attribute) return /\ssrcdoc\s*=/i.test(tag) && !/\{\s*\.\.\.|v-bind\s*=/.test(tag) ? '' : undefined;
+  if (/\{\s*\.\.\./.test(tag)) return undefined;
+  const rest = tag.slice(attribute.index + attribute[0].length);
+  // Vue has the expression in quotes: `:src="'/news'"`.
+  const value = attribute[1] ? rest.slice(1) : rest;
+  // Html needs no quotes.
+  return drawnAt(/^[/\w]/.test(value) && !attribute[1] && !attribute[2] ? `"${/^[^\s>]*/.exec(value)![0]}"` : value, 0);
+}
+
+/** The pages that a file draws or reads. Undefined when only a run shows which ones. An endpoint or an asset counts anyway. */
+function includes(source: string): string[] | undefined {
   // `${host}/news` is a page of this app as often as one of another.
-  const text = code.replace(/(?<=`)\$\{[^}]*\}(?=\/)/g, '');
-  return [...text.matchAll(INCLUDES_RE)].flatMap((match) => pathAt(text, match.index + match[0].length) || []);
-};
+  const code = source.replace(/(?<=`)\$\{[^}]*\}(?=\/)/g, '');
+  const paths = new Set<string | undefined>();
+  if (MADE_FRAME_RE.test(code)) paths.add(undefined);
+  for (const match of code.matchAll(FRAME_RE)) {
+    const from = match.index + match[0].length;
+    paths.add(match[1] ? frameAddress(tagAt(code, from)) : drawnAt(code, from));
+  }
+  const fetched = [...code.matchAll(FETCH_RE)].map((match) => drawnAt(code, match.index + match[0].length));
+  for (const path of fetched) if (path !== undefined) paths.add(path);
+  // A page is not JSON, so what is read as that comes from somewhere else.
+  const unknown = fetched.filter((path) => path === undefined).length;
+  if (unknown > (code.match(/\.json\s*\(/g)?.length ?? 0)) paths.add(undefined);
+  if (paths.has(undefined)) return undefined;
+  return [...paths].filter((path): path is string => Boolean(path));
+}
 
 /**
  * Adds what no import shows: the pages that a page opens, and files that a tool wrote from
@@ -110,8 +163,10 @@ export function completeGraph(graph: Map<string, Set<string>>, projectDir: strin
       if (!CODE_RE.test(file) && !MARKDOWN_RE.test(file)) continue;
       const code = codeOf(file);
       const opened = opens(code)?.map((path) => filesOf(path));
-      if (!opened || opened.some((files) => files.length === 0)) graph.readsFiles.add(file);
-      for (const page of new Set([...(opened ?? []), ...includes(code).map((path) => filesOf(path))].flat())) {
+      const drawn = includes(code)?.map((path) => filesOf(path));
+      const isUnsure = !drawn || !opened || opened.some((files) => files.length === 0) || redirectingPackage(file, projectDir);
+      if (isUnsure) graph.readsFiles.add(file);
+      for (const page of new Set([...(opened ?? []), ...(drawn ?? [])].flat())) {
         graph.get(file)!.add(resolve(page));
         if (!graph.has(resolve(page))) addTo(graph, buildDependencyGraph([page], projectDir, (one) => graph.has(one)));
       }
@@ -176,7 +231,7 @@ export function sharedCodeReason(
   entryFiles: string[],
   projectDir: string,
   graph: Map<string, Set<string>>,
-  { framework }: App,
+  app: App,
 ): string | null {
   const proj = resolve(projectDir);
   const inProject = (file: string): string => file.slice(proj.length + 1).split(sep).join('/');
@@ -186,7 +241,7 @@ export function sharedCodeReason(
   const others = [...changedFiles].filter((file) => !entries.has(file) && (graph.has(file) || !isHarmless(file, proj)));
 
   // Nuxt and its modules import by name, from folders that any of them can add. Only a page is a page.
-  const elsewhere = framework === 'nuxt' && others.find((file) => !/^pages\//.test(inProject(file)));
+  const elsewhere = app.nuxtPages && others.find((file) => !app.nuxtPages!.some((dir) => inProject(file).startsWith(dir)));
   if (elsewhere) return `${nameOf(elsewhere)} changed, and Nuxt imports code without naming its file`;
 
   const tracked = gitLines(proj, ['ls-files', '--cached', '--others', '--exclude-standard', '-z']);
@@ -202,7 +257,7 @@ export function sharedCodeReason(
   if (named) return `${nameOf(named)} changed, and the settings of the build name it`;
 
   // What only a page outside this run uses does nothing for the pages in it.
-  const pages = code.filter((file) => isPageFile(inProject(file), framework, file));
+  const pages = code.filter((file) => isPageFile(inProject(file), app, file));
   const ofOtherPages = buildDependencyGraph(pages.filter((file) => !graph.has(file)), proj, (file) => graph.has(file));
   const isWrapper = (file: string): boolean => WRAPPER_RE.test(inProject(file));
   const roots = [

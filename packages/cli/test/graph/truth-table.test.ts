@@ -45,7 +45,7 @@ const APPS: Record<string, Table> = {
     ...COMMON,
     'package.json': [project({ next: '16', react: '19' }), ALL],
     'next.config.ts': ['export default { reactStrictMode: true };\n', ALL],
-    'postcss.config.mjs': ["export default { plugins: ['@tailwindcss/postcss'] };\n", ALL],
+    'postcss.config.mjs': ["export default { plugins: ['autoprefixer'] };\n", ALL],
     'app/layout.tsx': [jsx('./globals.css', '../components/Header'), ALL],
     'app/globals.css': ["@import '../styles/tokens.css';\n", ALL],
     'styles/tokens.css': [':root { --ink: #111 }\n', ALL],
@@ -186,6 +186,36 @@ const APPS: Record<string, Table> = {
     'pages/shop.vue': [vue(), ['/shop']],
     'pages/posts/[slug].vue': [vue(), ['/posts/hello']],
   },
+  'Nuxt 4': {
+    ...COMMON,
+    'package.json': [project({ nuxt: '4' }), ALL],
+    'nuxt.config.ts': ["export default defineNuxtConfig({ css: ['~/assets/base.css'] });\n", ALL],
+    'app/app.vue': [vue(), ALL],
+    'app/assets/base.css': ['a {}\n', ALL],
+    'app/layouts/default.vue': [vue(), ALL],
+    'app/components/Card.vue': [vue(), ALL],
+    'app/composables/useCart.ts': ['export default 1;\n', ALL],
+    'app/plugins/time.ts': ['export default defineNuxtPlugin(() => {});\n', ALL],
+    'app/middleware/auth.global.ts': ['export default defineNuxtRouteMiddleware(() => {});\n', ALL],
+    'shared/prices.ts': ['export default 1;\n', ALL],
+    'server/api/search.ts': ['export default 1;\n', ALL],
+    'app/pages/index.vue': [vue('../components/Card.vue'), ['/']],
+    'app/pages/about.vue': [vue(), ['/about']],
+    'app/pages/shop.vue': [vue(), ['/shop']],
+    'app/pages/posts/[slug].vue': [vue(), ['/posts/hello']],
+  },
+  'Nuxt with a srcDir': {
+    ...COMMON,
+    'package.json': [project({ nuxt: '3' }), ALL],
+    'nuxt.config.ts': ["export default defineNuxtConfig({ srcDir: 'client/' });\n", ALL],
+    'client/app.vue': [vue(), ALL],
+    'client/layouts/default.vue': [vue(), ALL],
+    'client/components/Card.vue': [vue(), ALL],
+    'client/pages/index.vue': [vue(), ['/']],
+    'client/pages/about.vue': [vue(), ['/about']],
+    'client/pages/shop.vue': [vue(), ['/shop']],
+    'client/pages/posts/[slug].vue': [vue(), ['/posts/hello']],
+  },
 };
 
 describe.each(Object.entries(APPS))('%s', (_name, table) => {
@@ -202,6 +232,7 @@ describe.each(Object.entries(APPS))('%s', (_name, table) => {
     git('init', '--quiet', '--initial-branch=main');
     git('add', '-A');
     git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'app');
+    git('checkout', '--quiet', '-b', 'feature');
     process.chdir(dir);
   });
   afterAll(() => {
@@ -213,7 +244,7 @@ describe.each(Object.entries(APPS))('%s', (_name, table) => {
     const before = changed.map((path) => (existsSync(join(dir, path)) ? readFileSync(join(dir, path)) : null));
     changed.forEach((path) => writeFiles(dir, { [path]: `${table[path]?.[0] ?? 'new'}\n` }));
     try {
-      const result = await smartFilter(ROUTES.map((path) => ({ path })), { smartRender: true, baseUrl: 'http://localhost:3000' } as FrontguardConfig);
+      const result = await smartFilter(ROUTES.map((path) => ({ path })), { onlyChanged: true, baseUrl: 'http://localhost:3000' } as FrontguardConfig);
       return result.filtered.map(({ path }) => path);
     } finally {
       changed.forEach((path, i) => (before[i] ? writeFileSync(join(dir, path), before[i]) : rmSync(join(dir, path))));

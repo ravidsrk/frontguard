@@ -22,8 +22,8 @@ import {
   PREPROCESSED_STYLE_RE,
   unresolvedImports,
 } from './parser.js';
-import type { Framework } from './app.js';
-import { isHarmless, isOutput } from './harmless.js';
+import { type Framework, nuxtFolders } from './app.js';
+import { isHarmless } from './harmless.js';
 import { pinnedDiffBase, pushedFromCommit } from './diff-base.js';
 import {
   FolderReader,
@@ -197,17 +197,20 @@ function getRouteFiles(rpath: string, proj: string, reader: FolderReader, framew
         add(svelteKitFiles(reader, join(proj, 'src', 'routes'), segments));
         break;
 
-      case 'nuxt': {
-        const layouts = join(proj, 'layouts');
-        add(
-          pageFiles(reader, join(proj, 'pages'), segments),
-          // A page picks its layout by name, so any of them may be the one.
-          ...reader.read(layouts).files.map((file) => join(layouts, file)),
-          join(proj, 'app.vue'),
-          join(proj, 'error.vue'),
-        );
+      case 'nuxt':
+        for (const dir of nuxtFolders(proj)) {
+          add(pageFiles(reader, join(proj, dir, 'pages'), segments));
+        }
+        // A page picks its layout by name, so any of them may be the one.
+        for (const dir of files.length > 0 ? nuxtFolders(proj) : []) {
+          const layouts = join(proj, dir, 'layouts');
+          files.push(
+            ...reader.read(layouts).files.map((file) => join(layouts, file)),
+            join(proj, dir, 'app.vue'),
+            join(proj, dir, 'error.vue'),
+          );
+        }
         break;
-      }
 
       default:
         for (const dir of ['src/views', 'views']) add(pageFiles(reader, join(proj, dir), segments));
@@ -303,13 +306,21 @@ function findBaseBranch(proj: string, env: NodeJS.ProcessEnv): string | null {
   return null;
 }
 
+/** True on the default branch, and on a commit without a branch. */
+function isOnBaseBranch(proj: string, env: NodeJS.ProcessEnv): boolean {
+  const nameOf = (ref: string): string | undefined => gitLines(proj, ['rev-parse', '--abbrev-ref', ref])?.[0];
+  const base = findBaseBranch(proj, env);
+  const current = nameOf('HEAD');
+  return current === 'HEAD' || (base !== null && nameOf(base)?.replace(/^origin\//, '') === current);
+}
+
 /**
  * Detects every file that differs from the base branch.
  *
  * 1. Committed: `<base>...HEAD`. The base is `FRONTGUARD_DIFF_BASE` when that is set,
  *    otherwise the pull request's target or the default branch.
- * 2. When that is empty, HEAD is on the base branch itself. Then it is what the last
- *    push brought, or the last commit.
+ * 2. When that is empty in a push run, it is what the push brought. On the base branch
+ *    itself nothing else says what to compare with.
  * 3. On top of either: files changed but not committed, and new files git does not track.
  *
  * A base that git cannot compare is reported, because an incomplete list would skip
@@ -350,13 +361,13 @@ export function getChangedPaths(
     }
   }
 
-  if (committed.length === 0 && hasCommits) {
-    const pushedFrom = pinnedBase ? null : pushedFromCommit(resolvedDir, env);
-    const last = gitDiff(resolvedDir, pushedFrom ?? 'HEAD~1', 'HEAD');
-    if (last) committed = last;
-    else if (pushedFrom || gitLines(resolvedDir, ['rev-parse', '--is-shallow-repository'])?.[0] === 'true') {
-      return unknown('this checkout does not have the commit to compare with');
-    }
+  if (committed.length === 0 && hasCommits && !pinnedBase) {
+    const pushedFrom = pushedFromCommit(resolvedDir, env);
+    const pushed = pushedFrom && gitDiff(resolvedDir, pushedFrom, 'HEAD');
+    if (pushed) committed = pushed;
+    else if (pushedFrom) return unknown('this checkout does not have the commit to compare with');
+    // Nobody knows which of its commits the baselines have. Work that starts on another branch has only its own changes.
+    else if (isOnBaseBranch(resolvedDir, env)) return unknown('this is the branch that others are compared with');
   }
 
   // Before the first commit, everything that was staged is a change.
@@ -364,7 +375,7 @@ export function getChangedPaths(
   // An app in a monorepo runs from its own folder, and a change to a package beside it counts too.
   const top = resolve(resolvedDir, gitLines(resolvedDir, ['rev-parse', '--show-cdup'])?.[0] ?? '');
   const untracked = (gitLines(top, ['ls-files', '--others', '--exclude-standard', '-z']) ?? [])
-    .filter((path) => !isOutput(path) && !isHarmless(resolve(top, path), resolvedDir));
+    .filter((path) => !isHarmless(resolve(top, path), resolvedDir));
 
   const present: string[] = [];
   const removed: string[] = [];

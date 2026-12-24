@@ -25,3 +25,12 @@ it.each([
   const config = await withPreviewUrl({ baseUrl } as FrontguardConfig);
   expect(config.baseUrl).toBe(preview + path);
 });
+
+it('keeps the address of stories, which a preview of the app does not have', async () => {
+  vi.stubEnv('DEPLOY_URL', preview);
+  const config = { baseUrl: 'http://localhost:61000', ladle: { dir: 'build' } } as FrontguardConfig;
+  expect((await withPreviewUrl(config)).baseUrl).toBe('http://localhost:61000');
+  expect((await withPreviewUrl({ baseUrl: 'http://localhost:3000' } as FrontguardConfig)).baseUrl).toBe(preview);
+  vi.stubEnv('FRONTGUARD_URL', preview);
+  expect((await withPreviewUrl(config)).baseUrl).toBe(preview);
+});
