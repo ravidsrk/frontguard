@@ -132,12 +132,12 @@ Generate \`./frontguard-report/report.json\` with \`mkdir -p frontguard-report &
 5. \`recent_runs\`: List recent visual test runs and their regression counts; optional \`repo\`, \`branch\`, \`limit\`.
 6. \`list_horizontal_overflow\`: List visible unclipped boxes past the right edge, flagged rows only unless \`flagged_only\` is false, paged with \`limit\` and \`cursor\`. It does not change the pixel exit code.
 
-\`promote_baseline\` and \`accept_baseline\` are not part of the agent workflow. They are unregistered unless \`FRONTGUARD_MCP_WRITES=1\`, and refuse to work with a local report. With a Cloud API both approve the whole run and make its screenshots that API's baselines. They never change the \`frontguard-baselines\` git branch. \`confirm_reviewed: true\` is UX only — an agent setting it is not a human review. A human writes baselines with \`frontguard update-baselines --confirm-baselines\`.
+\`promote_baseline\` and \`accept_baseline\` are not part of the agent workflow. They are unregistered unless \`FRONTGUARD_MCP_WRITES=1\`, and refuse to work with a local report. With a Cloud API both approve the whole run and make its screenshots that API's baselines. They never change the \`frontguard-baselines\` git branch. \`confirm_reviewed: true\` is UX only — an agent setting it is not a human review. A human writes baselines with \`npx -p @frontguard/cli frontguard update-baselines --confirm-baselines\`.
 
 ## 3. Agent Loop
 1. Call \`list_regressions\` with \`{"pr_id": "latest"}\`.
 2. For each row, call \`inspect_diff_cluster_dom\` with \`{"diff_id": "<diffId>"}\`.
-3. Check a candidate fix with \`verify_css_patch\`, apply it, and re-run \`frontguard run\` to confirm the pixels.
+3. Check a candidate fix with \`verify_css_patch\`, apply it, and re-run \`npx -p @frontguard/cli frontguard run\` to confirm the pixels.
 4. Stop. A human reviews the report and updates baselines.`,
   },
   {
@@ -209,7 +209,7 @@ export function formatGuideIndex(): string {
     '  Frontguard Developer & Agent Guide',
     '  ==================================',
     '',
-    '  Available topics (run `frontguard guide <topic>` or `frontguard guide --json`):',
+    '  Available topics (run `npx -p @frontguard/cli frontguard guide <topic>`, or with --json for all of them):',
     '',
   ];
 

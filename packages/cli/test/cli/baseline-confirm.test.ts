@@ -57,19 +57,20 @@ describe('baseline write confirmation', () => {
         writing: true,
         confirmBaselines: true,
         judgeMode: false,
+        command: 'review',
       }),
     ).toBeNull();
   });
 
-  it('does not treat an advisory caption or confirm_reviewed as the flag', () => {
+  it('leaves the step to a person', () => {
     const reason = baselineWriteBlockReason({
       writing: true,
       confirmBaselines: false,
       judgeMode: false,
+      command: 'review',
     });
     expect(reason).toMatch(/--confirm-baselines/);
-    expect(reason).toMatch(/advisory caption cannot set the flag/);
-    expect(reason).toMatch(/confirm_reviewed: true on itself is not a human review/);
+    expect(reason).toMatch(/An agent must leave this step to a person/);
   });
 
   it('refuses judge mode even when --confirm-baselines is present', () => {
@@ -78,6 +79,7 @@ describe('baseline write confirmation', () => {
         writing: true,
         confirmBaselines: true,
         judgeMode: true,
+        command: 'review',
       }),
     ).toMatch(/judge cannot confirm/);
   });

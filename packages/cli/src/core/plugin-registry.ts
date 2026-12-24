@@ -21,6 +21,7 @@ import { promisify } from 'node:util';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { FrontguardPlugin } from './plugins.js';
+import { CLI_COMMAND } from '../utils/text.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -291,7 +292,7 @@ export async function loadPlugin(
   } catch (err) {
     throw new Error(
       `Could not load plugin "${packageName}": ${err instanceof Error ? err.message : String(err)}. ` +
-        `Is it installed? Try: frontguard plugin install ${shortNameOf(packageName)}`,
+        `Is it installed? Try: ${CLI_COMMAND} plugin install ${shortNameOf(packageName)}`,
     );
   }
   return extractPlugin(mod, config);

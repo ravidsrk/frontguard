@@ -114,6 +114,7 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
     writing: true,
     confirmBaselines: request.confirmBaselines,
     judgeMode: request.judgeMode === true,
+    command: 'review',
   });
   if (blocked) return { exitCode: 2, message: blocked, audits: [], written: [] };
 
@@ -596,6 +597,7 @@ export async function reviewCli(
     writing: true,
     confirmBaselines,
     judgeMode,
+    command: 'review',
   });
   if (blocked) {
     logger.error(blocked);

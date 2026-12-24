@@ -5,7 +5,7 @@
  * for the diff, and an AST-level deny list of exfiltration and hiding rules.
  *
  * Nothing is rendered (#383). A static pass is not a visual fix: the agent
- * applies the patch and re-runs `frontguard run` to confirm the pixels.
+ * applies the patch and re-runs `npx -p @frontguard/cli frontguard run` to confirm the pixels.
  *
  * @module tools/verify-css-patch
  */
@@ -60,7 +60,7 @@ export interface VerifyCssPatchResult {
   knownTargets: string[];
   normalizedPatch: string;
   reason: string;
-  /** Static safe guidance: refine and re-check, or apply locally and re-run `frontguard run`. */
+  /** Static safe guidance: refine and re-check, or apply locally and re-run `npx -p @frontguard/cli frontguard run`. */
   nextStep: string;
 }
 
@@ -79,7 +79,7 @@ export const verifyCssPatchOutputSchema = z.object({
 
 /** `nextStep` after a static pass. Only a render can confirm a visual fix. */
 export const VERIFY_CSS_PASS_NEXT_STEP =
-  'Apply the patch locally and re-run `frontguard run` to confirm the pixels.';
+  'Apply the patch locally and re-run `npx -p @frontguard/cli frontguard run` to confirm the pixels.';
 
 const VERIFY_CSS_SYNTAX_NEXT_STEP =
   'Fix the CSS: balanced braces, valid rules (or bare declarations), each declaration written as `property: value;`. Then call verify_css_patch again.';

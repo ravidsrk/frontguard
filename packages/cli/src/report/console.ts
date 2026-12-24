@@ -487,7 +487,7 @@ export class ConsoleReporter implements Reporter {
         }
         if (fix.patternId) {
           const id = shortId(sanitizeConsoleText(fix.patternId));
-          console.log(chalk.dim(`    Good or bad? frontguard accept-fix ${id}, or reject-fix ${id}`));
+          console.log(chalk.dim(`    Good or bad? ${CLI_COMMAND} accept-fix ${id}, or reject-fix ${id}`));
         }
       }
 

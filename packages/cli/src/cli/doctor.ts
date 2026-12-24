@@ -26,7 +26,7 @@ import { comparedAddress } from '../discovery/capture-runner.js';
 import { gitEnv } from '../utils/git.js';
 import { PROVIDER_ENV, type AIProviderName } from '../diff/ai-provider.js';
 import type { BrowserEngine } from '../core/types.js';
-import { oneLineError } from '../utils/text.js';
+import { CLI_COMMAND, oneLineError } from '../utils/text.js';
 import { launchBrowser, sandboxOffReason } from '../render/launch.js';
 import { redact } from '../utils/redact.js';
 
@@ -242,7 +242,7 @@ export async function checkConfig(cwd: string = process.cwd()): Promise<CheckRes
         name: 'Configuration',
         status: 'warn',
         message: 'no config file found',
-        fix: 'Run `frontguard init` to create one, or pass --url at runtime.',
+        fix: `Run ${CLI_COMMAND} init to create one, or pass --url at runtime.`,
         critical: false,
       };
     }
@@ -251,7 +251,7 @@ export async function checkConfig(cwd: string = process.cwd()): Promise<CheckRes
       name: 'Configuration',
       status: 'fail',
       message: `config file is invalid: ${message}`,
-      fix: 'Fix the config errors above, or regenerate with `frontguard init`.',
+      fix: `Fix the config errors above, or make a new one with ${CLI_COMMAND} init.`,
       critical: true,
     };
   }
@@ -363,7 +363,7 @@ export function checkBaselineBranch(
     name: 'Baseline branch',
     status: 'warn',
     message: `'${branch}' not found`,
-    fix: 'Accept the initial state with `frontguard update-baselines --confirm-baselines`, then push the branch for CI.',
+    fix: `Save the first baselines with ${CLI_COMMAND} update-baselines --confirm-baselines, then push the branch for CI.`,
     critical: false,
   };
 }
@@ -432,7 +432,7 @@ export function formatReport(results: CheckResult[]): string {
     );
   } else {
     lines.push(
-      `❌ ${criticalFailures.length} critical check(s) failed. Fix the issues above and re-run \`frontguard doctor\`.`,
+      `❌ ${criticalFailures.length} critical check(s) failed. Fix the issues above and run ${CLI_COMMAND} doctor again.`,
     );
   }
   lines.push('');

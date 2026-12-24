@@ -392,7 +392,7 @@ export async function main(argv?: string[]): Promise<number> {
     .option('--all-routes', 'Check every page. This is the default, and wins over --only-changed and onlyChanged')
     .option(
       '--confirm-baselines',
-      'Human confirmation required with --update-baselines. Judge mode and an advisory caption cannot set this. An agent setting confirm_reviewed: true is not a human review.',
+      'Needed with --update-baselines: you have looked at the changes and want to keep them. An agent must not set this by itself.',
     )
     .option('--generate-fixes', 'Generate AI-powered CSS fixes for regressions (requires AI)')
     .option('--verify-fixes', 'Verify generated fixes in a sandbox (implies --generate-fixes)')
@@ -414,6 +414,7 @@ export async function main(argv?: string[]): Promise<number> {
         writing: opts.updateBaselines === true,
         confirmBaselines: opts.confirmBaselines === true,
         judgeMode: opts.mode === 'judge',
+        command: 'run --update-baselines',
       });
       if (writeBlock) {
         logger.error(writeBlock);
@@ -456,7 +457,7 @@ export async function main(argv?: string[]): Promise<number> {
           if (!opts.experimental) {
             logger.error(
               '⚠️  Judge mode is experimental. Re-run with --experimental to enable it:\n' +
-                '    frontguard run --mode judge --experimental',
+                `    ${CLI_COMMAND} run --mode judge --experimental`,
             );
             exitCode = 2;
             return;
@@ -616,7 +617,7 @@ export async function main(argv?: string[]): Promise<number> {
     .description('Accept current screenshots as new baselines')
     .option(
       '--confirm-baselines',
-      'Human confirmation required before writing baselines. Judge mode and an advisory caption cannot set this. An agent setting confirm_reviewed: true is not a human review.',
+      'Needed to save: you have looked at the pages and want to keep them. An agent must not set this by itself.',
     )
     .option('--undo', 'Take back the last save. Run it again to go one save further back.')
     .option('--mode <mode>', 'Run mode. judge cannot be combined with a baseline write.')
@@ -640,6 +641,7 @@ export async function main(argv?: string[]): Promise<number> {
         writing: true,
         confirmBaselines: opts.confirmBaselines === true,
         judgeMode: opts.mode === 'judge',
+        command: 'update-baselines',
       });
       if (writeBlock) {
         logger.error(writeBlock);
