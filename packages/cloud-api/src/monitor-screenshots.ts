@@ -25,9 +25,14 @@ export interface MonitorScreenshotRef {
    * checks from before December 2026.
    */
   comparedWith?: string | null;
-  /** A reviewer rejected this picture or one that it was compared with, so no check may use it. */
+  /** The last answer of a reviewer about this picture. */
+  answer?: 'yes' | 'no';
+  /** The answer is no, or it is missing and the picture this one was compared with is rejected. No check may use it. */
   rejected?: boolean;
 }
+
+/** What monitors take their pictures with. */
+export const MONITOR_BROWSER = 'chromium';
 
 /** Names a page of a monitor, which always uses the same browser. */
 export const pageOf = ({ route, viewport }: Pick<MonitorScreenshotRef, 'route' | 'viewport'>): string => `${viewport} ${route}`;

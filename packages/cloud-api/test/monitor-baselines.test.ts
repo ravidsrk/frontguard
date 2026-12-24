@@ -101,6 +101,30 @@ describe('what a monitor compares with', () => {
   });
 });
 
+describe('an answer about one small change on the dashboard', () => {
+  it('decides whether the monitor compares with that page, and can be changed', async () => {
+    await ctx.store.createMonitor(makeMonitor({ routes: ['/', '/x'] }));
+    const changed = (before: [number, number], now: [number, number]): [RunResult[], Images] => [
+      [result('/', 'changed'), result('/x', 'changed')],
+      ['/', '/x'].flatMap((page, i) => [image(page, 'baseline', before[i]!), image(page, 'current', now[i]!), image(page, 'diff', 99)]),
+    ];
+    const nothing: [RunResult[], Images] = [[result('/', 'pass'), result('/x', 'pass')], []];
+    await check(1, [result('/', 'new'), result('/x', 'new')], [image('/', 'current', 1), image('/x', 'current', 2)]);
+    const { runId, status } = await check(2, ...changed([1, 2], [3, 4]));
+    expect(status).toBe('passed');
+    await check(3, ...changed([3, 4], [5, 6]));
+    const diff = (await ctx.store.listScreenshots(runId)).find((s) => s.type === 'diff' && s.route === '/x')!;
+    const say = async (answer: string) =>
+      expect((await ctx.visit('ann', `/dashboard/runs/${runId}/diffs/${diff.id}/${answer}`, {})).status).toBe(302);
+
+    // Picture 6 was only compared with the rejected picture 4, so it goes as well.
+    await say('reject');
+    expect((await check(4, ...nothing)).comparedWith).toEqual([['/', 5], ['/x', 2]]);
+    await say('accept');
+    expect((await check(5, ...nothing)).comparedWith).toEqual([['/', 5], ['/x', 6]]);
+  });
+});
+
 describe('a monitor keeps a baseline of every page', () => {
   const two = { routes: ['/', '/x'] };
 

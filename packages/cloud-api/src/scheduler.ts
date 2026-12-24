@@ -41,6 +41,7 @@ import type { BaselineRestore } from './daytona-runner.js';
 import {
   baselineRestoreFromRefs,
   buildMonitorScreenshotRefs,
+  MONITOR_BROWSER,
   pageOf,
   parseMonitorScreenshots,
   promoteRefsForBaselineStorage,
@@ -70,9 +71,6 @@ export interface MonitorExecution {
   alerts: MonitorAlert[];
   run: MonitorRun;
 }
-
-/** Monitors check in one browser. */
-const MONITOR_BROWSER = 'chromium';
 
 /** Maximum attempts per monitor execution (1 initial + 1 retry). */
 const MAX_ATTEMPTS = 2;

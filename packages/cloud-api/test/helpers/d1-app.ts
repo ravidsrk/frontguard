@@ -34,6 +34,18 @@ export class MemoryBucket implements R2Bucket {
   }
 }
 
+/** A request of a signed-in browser. A body is sent as a form. */
+export const browserFor = (env: Bindings) => async function visit(user: string, path: string, form?: Record<string, string> | URLSearchParams): Promise<Response> {
+  const cookie = await createSessionCookie(user, SESSION_SECRET);
+  const token = await createCsrfToken(cookie, SESSION_SECRET);
+  const headers = { Cookie: `fg_session=${cookie}`, Accept: 'text/html', [CSRF_HEADER]: token };
+  return app.request(
+    path,
+    form ? { method: 'POST', headers, body: new URLSearchParams([...new URLSearchParams(form), [CSRF_FIELD, token]]) } : { headers },
+    env,
+  );
+};
+
 /** Ann owns the Business team `t` with the project `p`, and Bob is a member of it. */
 export async function setupApp() {
   const { db, raw } = createNodeSqliteD1();
@@ -48,17 +60,7 @@ export async function setupApp() {
   await store.addMember({ teamId: 't', userId: 'bob', role: 'member', createdAt: '2026-01-01T00:00:00Z' });
   await store.createProject({ id: 'p', teamId: 't', name: 'shop', createdAt: '2026-01-01T00:00:00Z' });
 
-  /** A request of a signed-in browser. A body is sent as a form. */
-  async function visit(user: string, path: string, form?: Record<string, string>): Promise<Response> {
-    const cookie = await createSessionCookie(user, SESSION_SECRET);
-    const token = await createCsrfToken(cookie, SESSION_SECRET);
-    const headers = { Cookie: `fg_session=${cookie}`, Accept: 'text/html', [CSRF_HEADER]: token };
-    return app.request(
-      path,
-      form ? { method: 'POST', headers, body: new URLSearchParams({ ...form, [CSRF_FIELD]: token }) } : { headers },
-      env as Bindings,
-    );
-  }
+  const visit = browserFor(env as Bindings);
   return { db, raw, store, bucket, env: env as Bindings & { DAYTONA_API_KEY: string }, visit };
 }
 

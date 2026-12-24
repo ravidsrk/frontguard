@@ -7,9 +7,9 @@
  */
 
 import { canUserApproveRun } from './auth/run-access.js';
-import type { Store } from './db/store.js';
+import type { ScreenshotRecord, Store } from './db/store.js';
 import type { BaselineApproval, TeamProject } from './db/teams.js';
-import { dropBaseline } from './monitor-baselines.js';
+import { recordAnswer } from './monitor-baselines.js';
 import { NO_COMPARISON_ERROR } from './processor.js';
 import {
   deriveRunPixelmatchStatus,
@@ -83,6 +83,7 @@ export async function approveRun(
   if (reason === undefined) {
     // The images first: if one cannot be saved, the run is not approved and can be tried again.
     await promoteRunCurrentScreenshotsToBaseline(store, run.id);
+    await recordAnswer(store, run, 'yes');
     await store.addApproval(approval);
     await store.updateRun(run.id, { baselinesApproved: true });
   }
@@ -95,13 +96,15 @@ export async function approveRun(
 
 /**
  * Rejects a run. When it was approved, its images are no longer baselines, so later runs and
- * the checks of its monitor are compared with what was approved before.
+ * the checks of its monitor are compared with what was approved before. With `only`, the monitor
+ * keeps comparing with the pictures of the other pages.
  */
 export async function rejectRun(
   store: Store,
   run: Run,
   userId: string,
   comment?: string,
+  only?: ScreenshotRecord,
 ): Promise<BaselineApproval> {
   const project = run.projectId ? await store.getProjectById(run.projectId) : null;
   const approval: BaselineApproval = {
@@ -115,10 +118,30 @@ export async function rejectRun(
   };
   await store.addApproval(approval);
   // Before the run loses its approval: if this fails, it can be rejected again.
-  await dropBaseline(store, run);
+  await recordAnswer(store, run, 'no', only);
   if (run.baselinesApproved) await store.updateRun(run.id, { baselinesApproved: false });
   if (project) await recordReview(store, project, approval, 'baseline.rejected', { comment });
   return approval;
+}
+
+/**
+ * Answers for one difference of a run. A small change needs no approval to become what a monitor
+ * compares with, so "no" counts for it too. A run is approved as a whole or not at all, so "no"
+ * takes its approval back. Returns whether it did.
+ */
+export async function answerDifference(
+  store: Store,
+  run: Run,
+  diff: ScreenshotRecord,
+  userId: string,
+  answer: 'yes' | 'no',
+): Promise<boolean> {
+  if (answer === 'no' && run.baselinesApproved) {
+    await rejectRun(store, run, userId, undefined, diff);
+    return true;
+  }
+  await recordAnswer(store, run, answer, diff);
+  return false;
 }
 
 /** Adds a review to the team's activity. The review itself stands even if this fails. */

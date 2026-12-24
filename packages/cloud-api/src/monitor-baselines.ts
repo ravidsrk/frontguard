@@ -2,78 +2,97 @@
  * What a monitor is compared with, and what must not be used for that any more.
  *
  * Each picture in the history of a monitor names the run whose picture it was compared with
- * (`comparedWith`). When a reviewer rejects a run, its picture and those that were compared with
- * it, directly or through others, are marked `rejected` once and for all. So nothing has to be
- * worked out from old reviews, which can be deleted with their run or their author.
+ * (`comparedWith`) and the last answer a reviewer gave about it (`answer`). A picture is
+ * `rejected` while the answer is no, or while it has no answer of its own and the picture it was
+ * compared with is rejected. An answer updates the pictures that depend on it, so nothing has
+ * to be worked out from old reviews, which can be deleted with their run or their author.
  *
  * @module monitor-baselines
  */
 
 import type { MonitorRun } from './db/monitors.js';
-import type { BaselineApproval, Store } from './db/store.js';
-import { buildMonitorScreenshotRefs, pageOf, parseMonitorScreenshots, type MonitorScreenshotRef } from './monitor-screenshots.js';
+import type { BaselineApproval, ScreenshotRecord, Store } from './db/store.js';
+import { buildMonitorScreenshotRefs, MONITOR_BROWSER, pageOf, parseMonitorScreenshots, type MonitorScreenshotRef } from './monitor-screenshots.js';
 import type { Run } from './types.js';
 
 /** Checks read at once. */
 const PAGE_SIZE = 100;
-/** A check that is stored while its history is being marked is found by another pass. */
+/** A check that is stored while its history is being updated is found by another pass. */
 const MAX_PASSES = 5;
 
 /** Whether the last review of a run rejected it. */
 const lastReviewRejects = (reviews: BaselineApproval[]): boolean =>
   [...reviews].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)?.status === 'rejected';
 
-/** Marks the pictures that must not be compared with once `run` is rejected. Safe to repeat. */
-export async function dropBaseline(store: Store, run: Run): Promise<void> {
+/** Drops empty marks, so that a picture nobody rejected looks like one that was never asked about. */
+const marked = (ref: MonitorScreenshotRef, rejected: boolean, answer = ref.answer): MonitorScreenshotRef => {
+  const { rejected: _rejected, answer: _answer, ...rest } = ref;
+  return { ...rest, ...(answer ? { answer } : {}), ...(rejected ? { rejected } : {}) };
+};
+
+/**
+ * Keeps the answer of a reviewer about the pictures of `run`, or about one page of it, and updates
+ * the pictures that were compared with them. Safe to repeat.
+ */
+export async function recordAnswer(store: Store, run: Run, answer: 'yes' | 'no', only?: ScreenshotRecord): Promise<void> {
+  const shots = only ? [only] : await store.listScreenshots(run.id);
   const approvals = (await store.listApprovals(run.id)).filter((a) => a.status === 'approved').map((a) => a.createdAt).sort();
   const approvedAt = approvals[0] ?? (run.baselinesApproved ? run.createdAt : undefined);
   for (const monitorId of await store.listMonitorsOfRun(run.id)) {
+    const routes = (await store.getMonitor(monitorId))?.routes ?? [];
+    const pages = new Set(buildMonitorScreenshotRefs(routes, shots).filter((ref) => ref.browser === MONITOR_BROWSER).map(pageOf));
+    if (pages.size === 0) continue;
     let passes = 0;
-    while (passes++ < MAX_PASSES && (await markHistory(store, monitorId, run, approvedAt)) > 0);
+    while (passes++ < MAX_PASSES && (await updateHistory(store, monitorId, routes, run, pages, answer, approvedAt)) > 0);
   }
 }
 
 /** One pass through the checks of a monitor, oldest first, so that a check comes after what it was compared with. */
-async function markHistory(store: Store, monitorId: string, run: Run, approvedAt: string | undefined): Promise<number> {
-  const routes = (await store.getMonitor(monitorId))?.routes ?? [];
-  const pages = new Set(buildMonitorScreenshotRefs(routes, await store.listScreenshots(run.id)).map(pageOf));
-  /** Rejected pictures, as run and page. */
-  const rejected = new Set([...pages].map((page) => `${run.id} ${page}`));
+async function updateHistory(
+  store: Store,
+  monitorId: string,
+  routes: string[],
+  run: Run,
+  pages: Set<string>,
+  answer: 'yes' | 'no',
+  approvedAt: string | undefined,
+): Promise<number> {
+  /** Whether a picture is rejected, by run and page: those of the answer, and all that depend on them. */
+  const rejected = new Map([...pages].map((page) => [`${run.id} ${page}`, answer === 'no']));
   // Checks from before December 2026 do not say what they were compared with. They count as
   // compared with the run if they are younger than its time as a baseline.
   let baselineSince = approvedAt;
-  let marked = 0;
+  let changes = 0;
   let after: { createdAt: string; id: string } | undefined;
   for (;;) {
-    const checks = await store.listGoodChecks(monitorId, run.createdAt, after, PAGE_SIZE);
+    const checks = await store.listPicturedChecks(monitorId, run.createdAt, after, PAGE_SIZE);
     const changed = new Map<string, MonitorScreenshotRef[]>();
     for (const { check, approved } of checks) {
       const own = check.runId === run.id;
-      if (own) baselineSince = check.createdAt;
-      // A picture that a reviewer accepted is good, whatever it was compared with.
-      else if (approved) continue;
+      if (own && check.status !== 'regression') baselineSince = check.createdAt;
       const refs = parseMonitorScreenshots(check.screenshots, routes);
-      let found = 0;
       const next = refs.map((ref) => {
-        const { comparedWith } = ref;
-        const bad =
-          ref.rejected ||
-          own ||
-          (comparedWith === undefined
-            ? baselineSince !== undefined && check.createdAt >= baselineSince && pages.has(pageOf(ref))
-            : rejected.has(`${comparedWith} ${pageOf(ref)}`));
-        if (!bad) return ref;
-        rejected.add(`${check.runId} ${pageOf(ref)}`);
-        if (ref.rejected) return ref;
-        found++;
-        return { ...ref, rejected: true };
+        const page = pageOf(ref);
+        if (own) {
+          const same = ref.answer === answer && Boolean(ref.rejected) === (answer === 'no');
+          return same || !pages.has(page) ? ref : marked(ref, answer === 'no', answer);
+        }
+        const said = ref.answer ?? (approved ? 'yes' : undefined);
+        let { comparedWith } = ref;
+        const unknown = comparedWith === undefined && baselineSince !== undefined && check.createdAt >= baselineSince;
+        if (unknown && answer === 'no' && !said && !ref.rejected && pages.has(page)) comparedWith = run.id;
+        const inherited = comparedWith ? rejected.get(`${comparedWith} ${page}`) : undefined;
+        if (inherited === undefined) return ref;
+        const isRejected = said ? said === 'no' : inherited;
+        rejected.set(`${check.runId} ${page}`, isRejected);
+        return isRejected === Boolean(ref.rejected) ? ref : marked({ ...ref, comparedWith }, isRejected);
       });
-      if (found > 0) changed.set(check.id, next);
+      if (next.some((ref, i) => ref !== refs[i])) changed.set(check.id, next);
     }
     if (changed.size > 0) await store.setCheckScreenshots(changed);
-    marked += changed.size;
+    changes += changed.size;
     const last = checks.at(-1)?.check;
-    if (!last || checks.length < PAGE_SIZE) return marked;
+    if (!last || checks.length < PAGE_SIZE) return changes;
     after = last;
   }
 }
@@ -85,17 +104,15 @@ export async function dropRejectedMeanwhile(store: Store, check: MonitorRun): Pr
   for (const { comparedWith } of refs) {
     if (!comparedWith || isRejected.has(comparedWith)) continue;
     const run = await store.getRun(comparedWith);
-    if (!run || lastReviewRejects(await store.listApprovals(comparedWith))) {
-      isRejected.set(comparedWith, () => true);
-    } else if (run.baselinesApproved) {
-      isRejected.set(comparedWith, () => false);
-    } else {
-      const [first] = await store.listGoodChecks(check.monitorId, run.createdAt, undefined, 1);
-      const source = (first?.check.runId === comparedWith ? first.check.screenshots! : []) as MonitorScreenshotRef[];
-      const pages = new Set(source.filter((ref) => ref.rejected).map(pageOf));
+    const [first] = run ? await store.listPicturedChecks(check.monitorId, run.createdAt, undefined, 1) : [];
+    if (first?.check.runId === comparedWith) {
+      const pages = new Set((first.check.screenshots as MonitorScreenshotRef[]).filter((ref) => ref.rejected).map(pageOf));
       isRejected.set(comparedWith, (ref) => pages.has(pageOf(ref)));
+    } else {
+      const gone = !run || (!run.baselinesApproved && lastReviewRejects(await store.listApprovals(comparedWith)));
+      isRejected.set(comparedWith, () => gone);
     }
   }
-  const next = refs.map((ref) => (ref.comparedWith && isRejected.get(ref.comparedWith)!(ref) ? { ...ref, rejected: true } : ref));
+  const next = refs.map((ref) => (ref.comparedWith && isRejected.get(ref.comparedWith)!(ref) ? marked(ref, true) : ref));
   if (next.some((ref, i) => ref !== refs[i])) await store.setCheckScreenshots(new Map([[check.id, next]]));
 }

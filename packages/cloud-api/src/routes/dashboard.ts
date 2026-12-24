@@ -83,7 +83,7 @@ import {
 import { assertSeparateBaselines, distinct } from '../page-selection.js';
 import { wantsHtml } from '../message-page.js';
 import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter } from '../rate-limit.js';
-import { approveRun, rejectRun } from '../approve-run.js';
+import { answerDifference, approveRun, rejectRun } from '../approve-run.js';
 import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
 import { REPORT_CSP } from '../report-html.js';
 import { acceptInvitation, findInvitation } from '../teams/accept-invitation.js';
@@ -920,7 +920,10 @@ async function decideDiff(c: Context<{ Bindings: Bindings }>, decision: 'accepte
   const shots = await store.listScreenshots(runId);
   const diffs = shots.filter((s) => s.type === 'diff');
   const index = diffs.findIndex((s) => s.id === diffId);
-  if (index < 0) return refuse(c, 404, { error: 'Diff not found' }, () => notFound(c, 'Diff'));
+  const run = await store.getRun(runId);
+  if (index < 0 || !run) return refuse(c, 404, { error: 'Diff not found' }, () => notFound(c, 'Diff'));
+  // Before the answer is shown as given: if this fails, it can be given again.
+  const revoked = await answerDifference(store, run, diffs[index]!, userId, decision === 'accepted' ? 'yes' : 'no');
   await store.addScreenshotDecision({
     id: crypto.randomUUID(),
     screenshotId: diffId,
@@ -933,15 +936,10 @@ async function decideDiff(c: Context<{ Bindings: Bindings }>, decision: 'accepte
   const answer = (body: Record<string, unknown>) =>
     wantsHtml(c) ? c.redirect(`${next ? pageOf(next.id) : runHref}#title`, 302) : c.json(body);
 
-  if (decision === 'rejected') {
-    const run = await store.getRun(runId);
-    const revoked = Boolean(run?.baselinesApproved);
-    if (run && revoked) await rejectRun(store, run, userId);
-    return answer({ ok: true, rejected: 1, revoked });
-  }
+  if (decision === 'rejected') return answer({ ok: true, rejected: 1, revoked });
   // Accepting the last open difference approves the run, like accepting all at once.
-  const run = (await acceptsEveryDiff(store, runId, shots)) ? await store.getRun(runId) : null;
-  const result = run && !run.baselinesApproved ? await approveRun(store, run, userId) : undefined;
+  const complete = !run.baselinesApproved && (await acceptsEveryDiff(store, runId, shots));
+  const result = complete ? await approveRun(store, run, userId) : undefined;
   if (result && !result.approved && wantsHtml(c)) {
     return runPage(c, session, runId, 409, { error: `Accepted, but the run is not approved yet: ${result.reason}` });
   }
@@ -1012,9 +1010,9 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   // review rules do not allow that, nothing is saved.
   let promoted = false;
   const firstRun = wholeRun && shots.length > 0 && validDiffIds.size === 0;
+  const run = await store.getRun(runId);
+  if (!run) return c.json({ error: 'Run not found' }, 404);
   if (firstRun || (await acceptsEveryDiff(store, runId, shots, accepted))) {
-    const run = await store.getRun(runId);
-    if (!run) return c.json({ error: 'Run not found' }, 404);
     const result = await approveRun(store, run, userId);
     if (!result.approved) {
       if (contentType.includes('application/json')) {
@@ -1024,6 +1022,8 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
       return refuse(c, 409, { error }, () => runPage(c, session, runId, 409, { error }));
     }
     promoted = true;
+  } else {
+    for (const diff of shots) if (accepted.includes(diff.id)) await answerDifference(store, run, diff, userId, 'yes');
   }
   const nowIso = new Date().toISOString();
   for (const id of accepted) {

@@ -1,17 +1,21 @@
 /**
- * Random histories of a monitor, against a model that is simple enough to be read as the rule:
- * a check is compared with the newest picture a reviewer accepted, or else with the newest one of
- * a check that passed, or else of one in which another page failed. Taking an approval back also
- * drops every picture that was compared with it, unless a reviewer accepted that one itself.
+ * Random histories of a monitor, against a model that is simple enough to be read as the rule.
+ * For each page, a check is compared with the newest picture of a run a reviewer accepted, or else
+ * with the newest one of a check that passed, or else of one in which another page failed. A picture
+ * is out while its last answer is no, or while it has no answer and the one it was compared with is out.
  */
 import { afterEach, describe as describeBase, expect, it, vi } from 'vitest';
 import { approveRun, rejectRun } from '../src/approve-run.js';
-import { InMemoryStore, type Store } from '../src/db/store.js';
+import { hashKey } from '../src/auth/keys.js';
+import { getMemoryStore, resetMemoryStore, type Bindings } from '../src/db/factory.js';
+import type { Store } from '../src/db/store.js';
+import { app } from '../src/index.js';
 import { deleteLeftoverMonitorRuns } from '../src/monitor-cleanup.js';
 import { executeRun } from '../src/run-pipeline.js';
+import { apiRateLimiter } from '../src/rate-limit.js';
 import { runMonitor } from '../src/scheduler.js';
 import type { RunResult } from '../src/types.js';
-import { image, makeMonitor, makeRun, MemoryBucket, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
+import { browserFor, image, makeMonitor, makeRun, MemoryBucket, result, sandboxAnswer, SESSION_SECRET, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 const executeInSandbox = vi.hoisted(() => vi.fn());
@@ -32,91 +36,139 @@ function randomFrom(seed: number): () => number {
   };
 }
 
+const PAGES = ['/', '/x'] as const;
+type Page = (typeof PAGES)[number];
+
 interface Picture {
   byte: number;
+  /** The last answer about this picture, by itself or with its whole run. */
+  answer?: 'yes' | 'no';
+  comparedWith?: Picture;
+  /** Whether the picture it was compared with was out when that one was deleted. */
+  inherited?: boolean;
+}
+
+interface Taken {
   runId: string;
   at: number;
   /** `project` is a run of the project, not a check. */
   kind: 'passed' | 'error' | 'regression' | 'project';
-  comparedWith?: Picture;
+  pictures: Partial<Record<Page, Picture>>;
+  /** Pages with a difference to answer about. */
+  diffs: Page[];
+  /** The answers given to single differences, oldest first. */
+  decisions: Array<{ page: Page; decision: 'accepted' | 'rejected'; by: string }>;
   accepted: boolean;
-  dropped: boolean;
 }
+
+const isOut = (p: Picture): boolean =>
+  p.answer ? p.answer === 'no' : p.comparedWith ? isOut(p.comparedWith) : Boolean(p.inherited);
 
 class Model {
-  pictures: Picture[] = [];
-  private newest(which: (p: Picture) => boolean) {
-    return this.pictures.filter(which).sort((a, b) => b.at - a.at)[0];
+  runs: Taken[] = [];
+  private newest(which: (run: Taken) => boolean) {
+    return this.runs.filter(which).sort((a, b) => b.at - a.at)[0];
   }
   /** What is left to compare with when nobody accepted anything. */
-  private good() {
-    return this.newest((p) => p.kind === 'passed' && !p.dropped) ?? this.newest((p) => p.kind === 'error' && !p.dropped);
+  private good(page: Page) {
+    const usable = (kind: Taken['kind']) =>
+      this.newest(({ kind: k, pictures }) => k === kind && pictures[page] !== undefined && !isOut(pictures[page]));
+    return usable('passed') ?? usable('error');
   }
-  baseline() {
-    return this.newest((p) => p.accepted) ?? this.good();
+  baseline(page: Page): Picture | undefined {
+    return (this.newest((run) => run.accepted && run.pictures[page] !== undefined) ?? this.good(page))?.pictures[page];
   }
-  takeBack(picture: Picture) {
-    picture.accepted = false;
-    const drop = (p: Picture) => {
-      p.dropped = true;
-      for (const next of this.pictures) if (next.comparedWith === p && !next.accepted && !next.dropped) drop(next);
-    };
-    drop(picture);
+  answerAll(run: Taken, answer: 'yes' | 'no') {
+    run.accepted = answer === 'yes';
+    for (const picture of Object.values(run.pictures)) picture.answer = answer;
+  }
+  allAccepted(run: Taken) {
+    return run.diffs.length > 0 && run.diffs.every((page) => run.decisions.findLast((d) => d.page === page)?.decision === 'accepted');
+  }
+  forget(gone: Taken[]) {
+    const pictures = new Set(gone.flatMap((run) => Object.values(run.pictures)));
+    for (const next of this.runs.flatMap((run) => Object.values(run.pictures))) {
+      if (!next.comparedWith || !pictures.has(next.comparedWith)) continue;
+      next.inherited = isOut(next.comparedWith);
+      next.comparedWith = undefined;
+    }
+    this.runs = this.runs.filter((run) => !gone.includes(run));
   }
   prune(before: number) {
-    const good = this.good();
-    this.pictures = this.pictures.filter((p) => p.kind === 'project' || p.at >= before || p.accepted || p === good);
+    const kept = PAGES.map((page) => this.good(page));
+    this.forget(this.runs.filter((run) => run.kind !== 'project' && run.at < before && !run.accepted && !kept.includes(run)));
   }
 }
 
-async function setup(kind: 'd1' | 'memory'): Promise<{ store: Store; env: Parameters<typeof runMonitor>[0]; bucket: MemoryBucket }> {
+type App = { store: Store; env: Bindings & { DAYTONA_API_KEY: string }; bucket: MemoryBucket };
+
+async function setup(kind: 'd1' | 'memory'): Promise<App> {
   if (kind === 'd1') {
     const ctx = await setupApp();
     await ctx.store.updateMemberRole('t', 'bob', 'admin');
-    return ctx;
+    for (const id of ['ann', 'bob']) {
+      await ctx.store.createApiKey({ keyHash: await hashKey(`fg_${id}`), userId: id, name: 'k', createdAt: '2026-01-01T00:00:00Z' });
+    }
+    return { ...ctx, env: { ...ctx.env, ENVIRONMENT: 'production' } };
   }
-  const store = new InMemoryStore();
+  resetMemoryStore();
+  const store = getMemoryStore();
   const bucket = new MemoryBucket();
   const createdAt = '2026-01-01T00:00:00Z';
   for (const id of ['ann', 'bob']) await store.createUser({ id, plan: 'business', createdAt });
   await store.createTeam({ id: 't', name: 'Acme', plan: 'business', createdAt }, 'ann');
   await store.addMember({ teamId: 't', userId: 'bob', role: 'admin', createdAt });
   await store.createProject({ id: 'p', teamId: 't', name: 'shop', createdAt });
-  return { store, bucket, env: { SCREENSHOTS: bucket, DAYTONA_API_KEY: 'k' } };
+  return { store, bucket, env: { SCREENSHOTS: bucket, DAYTONA_API_KEY: 'k', DASHBOARD_SESSION_SECRET: SESSION_SECRET } as unknown as App['env'] };
 }
 
 async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
+  apiRateLimiter.reset();
   const random = randomFrom(seed);
-  const pick = <T>(from: T[]): T | undefined => from[Math.floor(random() * from.length)];
+  const pick = <T>(from: readonly T[]): T | undefined => from[Math.floor(random() * from.length)];
   const inProject = seed % 2 === 0;
   const { store, env, bucket } = await setup(kind);
-  await store.createMonitor(makeMonitor({ routes: ['/', '/x'], ...(inProject ? { projectId: 'p' } : {}) }));
+  const visit = browserFor(env);
+  await store.createMonitor(makeMonitor({ routes: [...PAGES], ...(inProject ? { projectId: 'p' } : {}) }));
   const model = new Model();
   const log: string[] = [];
   let hour = 0;
   let byte = 0;
   let bobIsThere = true;
   const now = () => new Date(Date.UTC(2026, 4, 1, hour));
+  const nameOf = (run: Taken) => `#${Object.values(run.pictures).map((p) => p.byte).join('+')}`;
 
-  /** One check, and whether it was given the picture the model expects. */
-  async function check(outcome: 'same' | Picture['kind']): Promise<void> {
+  /** One check, and whether it was given the pictures the model expects. */
+  async function check(outcome: 'same' | 'passed' | 'error' | 'regression'): Promise<void> {
     vi.setSystemTime(new Date(Date.UTC(2026, 4, 1, ++hour)));
-    const before = model.baseline();
-    const status = { same: 'pass', passed: before ? 'changed' : 'new', error: before ? 'changed' : 'new', regression: 'regression', project: '' }[outcome];
-    const results: RunResult[] = [result('/', status), result('/x', outcome === 'error' ? 'error' : 'pass')];
-    const images = outcome === 'same' ? [] : [
-      ...(before ? [image('/', 'baseline', before.byte), image('/', 'diff', 0)] : []),
-      image('/', 'current', ++byte),
-    ];
+    const before = Object.fromEntries(PAGES.map((page) => [page, model.baseline(page)])) as Record<Page, Picture | undefined>;
+    const changed: Page[] = outcome === 'same' ? [] : outcome !== 'error' && random() < 0.6 ? [...PAGES] : ['/'];
+    const results: RunResult[] = PAGES.map((page) => {
+      if (page === '/x' && outcome === 'error') return result(page, 'error');
+      if (!changed.includes(page)) return result(page, 'pass');
+      if (!before[page]) return result(page, 'new');
+      return result(page, page === '/' && outcome === 'regression' ? 'regression' : 'changed');
+    });
+    const pictures: Taken['pictures'] = {};
+    const images = changed.flatMap((page) => {
+      pictures[page] = { byte: ++byte, comparedWith: before[page] };
+      const old = before[page];
+      return [...(old ? [image(page, 'baseline', old.byte), image(page, 'diff', 0)] : []), image(page, 'current', byte)];
+    });
     executeInSandbox.mockResolvedValue(sandboxAnswer(results, images));
     const { run } = await runMonitor(env, store, (await store.getMonitor('m'))!, now(), async () => new Response('ok'));
-    const given: Array<{ r2Key: string }> = executeInSandbox.mock.lastCall![0].baselineRestore?.baselines ?? [];
-    log.push(`${outcome}${outcome === 'same' ? '' : ` #${byte}`}`);
+    const given: Array<{ route: string; r2Key: string }> = executeInSandbox.mock.lastCall![0].baselineRestore?.baselines ?? [];
+    const taken: Taken = {
+      runId: run.runId!, at: hour, kind: outcome as Taken['kind'], pictures, diffs: changed.filter((page) => before[page]), decisions: [], accepted: false,
+    };
+    log.push(`${outcome}${outcome === 'same' ? '' : ` ${nameOf(taken)}`}`);
     const say = `${kind}, seed ${seed}: ${log.join(', ')}`;
-    expect(given.map((b) => bucket.images.get(b.r2Key)![0]), say).toEqual(before ? [before.byte] : []);
+    expect(Object.fromEntries(given.map((b) => [b.route, bucket.images.get(b.r2Key)![0]])), say).toEqual(
+      Object.fromEntries(PAGES.flatMap((page) => (before[page] ? [[page, before[page].byte]] : []))),
+    );
     if (outcome === 'same') return;
     expect(run.status, say).toBe(outcome);
-    model.pictures.push({ byte, runId: run.runId!, at: hour, kind: outcome, comparedWith: before, accepted: false, dropped: false });
+    model.runs.push(taken);
   }
 
   async function projectRun(): Promise<void> {
@@ -124,35 +176,89 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
     executeInSandbox.mockResolvedValue(sandboxAnswer([result('/', 'new')], [image('/', 'current', byte)]));
     await store.createRun(makeRun(runId, { projectId: 'p', createdAt: now().toISOString() }), 'ann');
     await executeRun(env, runId, store);
-    model.pictures.push({ byte, runId, at: hour, kind: 'project', accepted: false, dropped: false });
+    model.runs.push({ runId, at: hour, kind: 'project', pictures: { '/': { byte } }, diffs: [], decisions: [], accepted: false });
     log.push(`project run #${byte}`);
+  }
+
+  const isApproved = async (run: Taken) => Boolean((await store.getRun(run.runId))!.baselinesApproved);
+  const diffId = async (run: Taken, page: Page) =>
+    (await store.listScreenshots(run.runId)).find((s) => s.type === 'diff' && s.route === page)!.id;
+  /** What Slack, GitHub and the command line call. */
+  const api = (by: string, path: string, body: unknown = {}) =>
+    app.request(path, { method: 'POST', headers: { Authorization: `Bearer fg_${by}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, env);
+  const teamReview = (by: string, run: Taken, status: string) => api(by, `/v1/teams/t/projects/p/runs/${run.runId}/review`, { status });
+
+  async function accept(run: Taken, by: string): Promise<void> {
+    const ways = ['store', 'dashboard', ...(kind === 'd1' ? ['api', ...(inProject ? ['team'] : [])] : [])] as const;
+    const way = pick(ways)!;
+    if (way === 'store') await approveRun(store, (await store.getRun(run.runId))!, by);
+    else if (way === 'api') await api(by, `/v1/baselines/${run.runId}/approve`);
+    else if (way === 'team') await teamReview(by, run, 'approved');
+    else {
+      const ids = await Promise.all(run.diffs.map((page) => diffId(run, page)));
+      const form = new URLSearchParams(run.diffs.length ? ids.map((id) => ['diff_ids', id]) : [['whole_run', '1']]);
+      await visit(by, `/dashboard/runs/${run.runId}/approve`, form);
+    }
+    const approved = await isApproved(run);
+    if (approved) model.answerAll(run, 'yes');
+    if (approved && way === 'dashboard') for (const page of run.diffs) run.decisions.push({ page, decision: 'accepted', by });
+    log.push(`${by} ${approved ? 'accepts' : 'may not accept'} ${nameOf(run)} (${way})`);
+  }
+
+  async function reject(run: Taken, by: string): Promise<void> {
+    const ways = ['store', ...(run.accepted ? ['dashboard'] : []), ...(kind === 'd1' && inProject ? ['team'] : [])] as const;
+    const way = pick(ways)!;
+    if (way === 'store') await rejectRun(store, (await store.getRun(run.runId))!, by);
+    else if (way === 'team') expect((await teamReview(by, run, 'rejected')).status).toBe(201);
+    else {
+      const res = await visit(by, `/dashboard/runs/${run.runId}/take-back`, {});
+      expect(res.status, await res.text()).toBe(302);
+    }
+    model.answerAll(run, 'no');
+    log.push(`${by} rejects ${nameOf(run)} (${way})`);
+  }
+
+  /** "Yes, keep it" or "No, it's a bug" for one page. */
+  async function answerOne(run: Taken, page: Page, decision: 'accepted' | 'rejected', by: string): Promise<void> {
+    const path = `/dashboard/runs/${run.runId}`;
+    const id = await diffId(run, page);
+    const inList = decision === 'accepted' && random() < 0.3;
+    const res = await (inList
+      ? visit(by, `${path}/approve`, { diff_ids: id })
+      : visit(by, `${path}/diffs/${id}/${decision === 'accepted' ? 'accept' : 'reject'}`, {}));
+    log.push(`${by} says ${decision} to ${page} of ${nameOf(run)}`);
+    expect([200, 302, 409], log.join(', ')).toContain(res.status);
+    // Accepted with others in the list, nothing is saved when the run may not be approved.
+    if (inList && res.status === 409) return;
+    run.decisions.push({ page, decision, by });
+    run.pictures[page]!.answer = decision === 'accepted' ? 'yes' : 'no';
+    if (decision === 'rejected') run.accepted = false;
+    else if (model.allAccepted(run) && (await isApproved(run))) model.answerAll(run, 'yes');
+    expect(await isApproved(run), log.join(', ')).toBe(run.accepted);
   }
 
   for (let step = 0; step < STEPS; step++) {
     vi.setSystemTime(new Date(Date.UTC(2026, 4, 1, ++hour)));
     const dice = random();
     const reviewer = bobIsThere && inProject && random() < 0.5 ? 'bob' : 'ann';
-    const any = pick(model.pictures);
-    if (dice < 0.4) {
-      await check(model.baseline() ? pick<Picture['kind']>(['passed', 'passed', 'error', 'regression'])! : pick<Picture['kind']>(['passed', 'error'])!);
-    } else if (dice < 0.5 && inProject) {
+    const any = pick(model.runs);
+    if (dice < 0.35) {
+      await check(model.baseline('/') ? pick(['passed', 'passed', 'error', 'regression'] as const)! : pick(['passed', 'error'] as const)!);
+    } else if (dice < 0.42 && inProject) {
       await projectRun();
-    } else if (dice < 0.65 && any && !any.accepted) {
-      const { approved } = await approveRun(store, (await store.getRun(any.runId))!, reviewer);
-      any.accepted = approved;
-      log.push(`${reviewer} ${approved ? 'accepts' : 'may not accept'} #${any.byte}`);
-    } else if (dice < 0.8) {
-      const accepted = pick(model.pictures.filter((p) => p.accepted)) ?? any;
-      if (accepted) {
-        await rejectRun(store, (await store.getRun(accepted.runId))!, reviewer);
-        model.takeBack(accepted);
-        log.push(`${reviewer} rejects #${accepted.byte}`);
-      }
-    } else if (dice < 0.88 && any) {
+    } else if (dice < 0.53 && any && !any.accepted) {
+      await accept(any, reviewer);
+    } else if (dice < 0.66) {
+      const run = pick(model.runs.filter((r) => r.accepted)) ?? any;
+      if (run) await reject(run, reviewer);
+    } else if (dice < 0.82) {
+      const run = pick(model.runs.filter((r) => r.diffs.length > 0));
+      if (run) await answerOne(run, pick(run.diffs)!, random() < 0.6 ? 'rejected' : 'accepted', reviewer);
+    } else if (dice < 0.89 && any) {
       for (const key of [...bucket.images.keys()]) if (key.includes(any.runId)) bucket.images.delete(key);
       await store.deleteRun(any.runId, 'ann');
-      model.pictures = model.pictures.filter((p) => p !== any);
-      log.push(`run #${any.byte} is deleted`);
+      log.push(`run ${nameOf(any)} is deleted`);
+      model.forget([any]);
     } else if (dice < 0.96) {
       const before = Math.floor(random() * (hour + 2));
       await store.pruneMonitorRuns('ann', new Date(Date.UTC(2026, 4, 1, before)).toISOString());
@@ -162,6 +268,7 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
     } else if (bobIsThere) {
       expect(await store.eraseAccount('bob')).toMatchObject({ erased: true });
       bobIsThere = false;
+      for (const run of model.runs) run.decisions = run.decisions.filter((d) => d.by !== 'bob');
       log.push('bob is erased');
     }
     await check('same');

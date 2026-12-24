@@ -158,10 +158,10 @@ export interface MonitorStore {
   /** Monitors with checks that can have been compared with a run: its own and those of its project. */
   listMonitorsOfRun(runId: string): Promise<string[]>;
   /**
-   * The checks of a monitor since `since` (ISO string) that have screenshots and found no regression,
+   * The checks of a monitor since `since` (ISO string) that have screenshots,
    * oldest first and after `after`, and whether their run is approved.
    */
-  listGoodChecks(
+  listPicturedChecks(
     monitorId: string,
     since: string,
     after: { createdAt: string; id: string } | undefined,

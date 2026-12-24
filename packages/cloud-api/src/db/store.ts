@@ -1290,7 +1290,7 @@ export class InMemoryStore implements Store {
     }
     return [...new Set(ids)];
   }
-  async listGoodChecks(
+  async listPicturedChecks(
     monitorId: string,
     since: string,
     after: { createdAt: string; id: string } | undefined,
@@ -1299,7 +1299,7 @@ export class InMemoryStore implements Store {
     const order = (a: { createdAt: string; id: string }, b: { createdAt: string; id: string }) =>
       a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
     return this.monitorRuns
-      .filter((r) => r.monitorId === monitorId && r.createdAt >= since && r.status !== 'regression' && r.screenshots)
+      .filter((r) => r.monitorId === monitorId && r.createdAt >= since && r.screenshots)
       .filter((r) => !after || order(r, after) > 0)
       .sort(order)
       .slice(0, limit)

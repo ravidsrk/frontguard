@@ -1540,7 +1540,7 @@ export class D1Store implements Store {
       .all<{ id: string }>();
     return results.map(({ id }) => id);
   }
-  async listGoodChecks(
+  async listPicturedChecks(
     monitorId: string,
     since: string,
     after: { createdAt: string; id: string } | undefined,
@@ -1550,7 +1550,7 @@ export class D1Store implements Store {
       .prepare(
         `SELECT m.*, ${APPROVED} AS approved FROM monitor_runs m
          WHERE m.monitor_id = ? AND m.created_at >= ? AND (m.created_at, m.id) > (?, ?)
-           AND m.status != 'regression' AND m.screenshots IS NOT NULL
+           AND m.screenshots IS NOT NULL
          ORDER BY m.created_at, m.id LIMIT ?`,
       )
       .bind(monitorId, since, after?.createdAt ?? '', after?.id ?? '', limit)
