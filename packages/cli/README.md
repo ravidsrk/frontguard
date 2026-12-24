@@ -116,7 +116,7 @@ The report opens on the first change, with the approved screenshot and the new o
 
 A screenshot fails when more than 10% of its pixels changed (`threshold: 0.1`), for the whole app or with a limit of its own per page. It also fails when a smaller change is packed into one spot, like a button that lost its color: more than 64 of the 256 pixels in any 16×16 square. Scattered speckle below that passes.
 
-A pixel counts as changed when its color moved by more than `0.1` on a scale where 1 is black against white. Playwright's own default is `0.2`. In an even area or a straight line, a much smaller step counts too, from 4 of the 255 levels of a color, such as white to `#fafafa`.
+A pixel counts as changed when its color moved by more than `0.1` on a scale where 1 is black against white. Playwright's own default is `0.2`. In a large even area a much smaller step counts too, from 4 of the 255 levels of a color, such as white to `#fafafa`. Soft shadows, thin lines and icons with a slightly different color are listed as changed, and do not fail the run.
 
 ## Commands Reference
 

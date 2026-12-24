@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `POST /v1/run` answers 404 for a `projectId` that is neither a registered project nor the repository in `github`. A typo made every run a first run.
 - Deleting a run, project or team answers 503 and keeps the records when its images cannot be deleted. Send the request again.
-- A flat area or a line that got another color now counts as changed, also when the step is small, such as white to `#fafafa` or blue to indigo. Runs that passed before can fail. Look at them once and save the ones that are right.
+- A flat area that got another color now counts as changed, such as blue to indigo, and in a large area also a small step, such as white to `#fafafa`. Runs that passed before can fail. Look at them once and save the ones that are right. A new color on icons, outlines, small dots and links, and a slightly different shadow, are listed as changed and do not fail the run.
 - Images and frames with `loading="lazy"` are loaded before the screenshot, down to `maxHeight`. Pages that had empty boxes show a change once.
 - With a path in `baseUrl`, such as `https://example.com/shop/`, routes open below it, and the crawl starts and stays there. Routes that already contain the path work as before.
 - Usage events go only to a collector you name in `FRONTGUARD_TELEMETRY_ENDPOINT`. There is no default address any more, so opting in alone sends nothing.
@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub checks no longer stay in progress after one failed request. The result is sent again for 24 hours.
 - The GitHub and Slack apps survive a brief failure of the key-value store or the queue without losing a run or an answer.
 - Quota is given back when a run or an upload fails half way, and a usage warning that could not be sent is tried again.
+- The smart filter checks a page that loads a changed file without a visible import: Astro content collections, files read with `fs`, automatic imports of Nuxt, middleware, API endpoints, build configs, Sass partials and workspace packages.
+- A full-page shot waits until a lazy frame has fetched and drawn its content.
+- `--debug` also applies to fixes, uploads and Storybook.
 - The smart filter works in a folder of a monorepo, follows Astro pages and layouts, and no longer skips pages for files such as `content/security.md`.
 - Baselines are saved also when a `.gitignore` covers their name.
 - A story that Storybook cannot show gives a warning. One misspelled story in `--routes` no longer opens the others in the app.

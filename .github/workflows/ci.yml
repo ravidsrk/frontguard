@@ -152,7 +152,10 @@ jobs:
         #   ceiling is 255KB and the bin stays at 425KB. Checking every page
         #   when a content file changes, tiled pictures of tall pages and the
         #   baseline and branch checks of December 2026 measure the library
-        #   entry at 257518 bytes, so its ceiling is 262KB. The report's
+        #   entry at 257518 bytes, so its ceiling was 262KB. With the smart filter in
+        #   dist/smart-filter.js, loaded when used, the library entry is
+        #   231786 bytes and the published bin 378265, so the ceilings are
+        #   245KB and 400KB. The report's
         #   script, styles and font are files next to the bundle, not in it.
         #   No dependency is inlined.
         # dist/cli/index.js  — the actual published bin (bin.frontguard). This
@@ -178,8 +181,8 @@ jobs:
             fi
           }
           status=0
-          check packages/cli/dist/index.js     262000 "library entry" || status=1
-          check packages/cli/dist/cli/index.js 425000 "published bin" || status=1
+          check packages/cli/dist/index.js     245000 "library entry" || status=1
+          check packages/cli/dist/cli/index.js 400000 "published bin" || status=1
           exit $status
 
   audit:

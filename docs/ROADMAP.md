@@ -23,7 +23,6 @@ Effort: S is up to two days, M up to two weeks, L more than that.
 
 | Idea | Value | Effort | What it takes |
 | --- | --- | --- | --- |
-| Smart filter for one package of a monorepo | Medium: today such a project always checks every page. That is safe, only slower | M | Read the workspace's package graph |
 | A tested Linux container for the same pixels everywhere | Medium: baselines from a Mac do not match CI | M | Publish the image, then measure two machines. Until then baselines come from CI |
 | Import baselines of Playwright's `toHaveScreenshot` | Medium: makes trying Frontguard cheaper | S | Copy the files under our names, with a fingerprint |
 | JUnit output | Low: some CI systems list results from it | S | One more reporter |

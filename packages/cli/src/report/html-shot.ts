@@ -135,7 +135,7 @@ function renderFinding(diff: DiffResult, result: RunResult): string {
     }
     case 'changed':
       if (diff.ssimOverride) {
-        return `${changed}${renderAreaNames(diff.clusters ?? [])}. That is over the ${limitText} limit, but every changed spot has the same shapes and colors, so it does not fail the run.`;
+        return `${changed}${renderAreaNames(diff.clusters ?? [])}. That is over the ${limitText} limit, but the shapes are the same and no color changed clearly, so it does not fail the run.`;
       }
       return `${changed}${renderAreaNames(diff.clusters ?? [])}. That is within the ${limitText} limit, so it does not fail the run.`;
     case 'new':

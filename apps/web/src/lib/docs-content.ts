@@ -516,9 +516,11 @@ $ npx -p @frontguard/cli playwright install chromium`,
       'the route files of your framework',
       'a crawl from your home page, up to 3 links deep and 50 pages',
     ])}${p(
-      `Then it skips pages that the files you changed cannot affect (${ic('smartRender')}, on by default). It looks at your commits since the target branch, and at changes you have not committed. When it cannot be sure, for example after a change to a text or a data file, it checks everything and says why. ${ic('--all-routes')} checks everything for one run.`,
+      `Then it skips pages that the files you changed cannot affect (${ic('smartRender')}, on by default). It looks at your commits since the target branch, and at changes you have not committed. A page is skipped only when Frontguard can see everything that it loads. One that reads files with ${ic('fs')} is always checked, and a change to middleware, an API endpoint or a build config checks every page. When it checks everything, it says why. ${ic('--all-routes')} checks everything for one run.`,
     )}${h2('Take the pictures')}${p(
       `Four pages are open at a time by default (${ic('workers')}). Frontguard opens a page, waits until its requests are done and its fonts are loaded, and stops animations. Then it does your ${ic('actions')}, such as opening a menu, hides what you told it to ignore, and takes a screenshot of the whole page, up to 5,000 pixels tall.`,
+    )}${p(
+      'A frame from another website, such as a map or a video, stays blank in the picture when it is below the first screen. Chromium does not draw it there, so Frontguard cannot see changes in it.',
     )}${p(
       `Pages that move on their own need a little help. See ${a('/docs/cli/configuration#keep-pages-still', 'Keep pages still')}.`,
     )}${h2('Compare')}${p(
@@ -527,7 +529,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       `more of the page changed than your ${ic('threshold')} allows, which is 10% unless you set it`,
       'in any 16×16 square, more than 64 of the 256 pixels changed',
     ])}${p(
-      `A pixel counts as changed when its color is clearly different. In an even area, such as a background, a small step is enough: white to ${ic('#fafafa')} counts.`,
+      `A pixel counts as changed when its color is clearly different. In a large even area, such as a background, a small step is enough: white to ${ic('#fafafa')} counts. Soft shadows, thin lines and icons that got a slightly different color are listed as changed, and do not fail the run.`,
     )}${p(
       'The second rule catches small things that matter, like a missing button. Smaller differences are listed as changed, and do not fail the run. Pixels that differ only in anti-aliasing are listed, but never fail a page, unless the shape they belong to changed, like a 3 that became an 8.',
     )}${p(

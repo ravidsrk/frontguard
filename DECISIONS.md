@@ -248,7 +248,11 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **A page that is cut at `maxHeight` is named, and does not fail the run.** Failing would break projects that set the limit
   on purpose.
 - **A color step in a flat area is a change.** The tolerance of pixelmatch is for smoothed edges, and flat areas have none.
-  Limits: 4 levels, and 16 flat pixels or a line of 64 px. Four Chromium builds drew the same page with identical bytes,
-  and text moved by up to 0.3 px gave no recolored pixel.
+  It fails a page only when no image encoder makes one like it: 16 levels or more, or a sharp border and at least 1000
+  pixels in one color. Smaller steps and thin strokes are listed. Four Chromium builds drew the same page with identical
+  bytes, and text moved by up to 0.3 px gave no recolored pixel. A corner radius that grows on a pale card is still not
+  seen: a rule for it would also list harmless differences of rendering.
+- **When the import graph cannot see everything a page loads, that page is checked.** Code that runs for every page checks
+  all pages.
 - **A path in `baseUrl` is where the app lives.** A route is joined to it, and one that already starts with it stays.
 - **Lazy images load through `loading="eager"`, not a scroll,** because a scroll starts things on the page.
