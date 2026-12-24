@@ -13,9 +13,12 @@ describe('MCP publish surface — no false hosted API default', () => {
     expect(readme).toMatch(/no hosted default|FRONTGUARD_API_URL.*required/i);
   });
 
-  it('documents accept_baseline as Cloud API whole-run approval and refuses local-report writes', () => {
-    expect(readme).toMatch(/records whole-run cloud approval.*refuses local-report mode/i);
-    expect(readme).not.toMatch(/promotes the.*run.*baseline/i);
+  it('says that the write tools change the baselines of a Cloud API, not the git branch, and refuse a local report', () => {
+    const row = (tool: string) => readme.split('\n').find((line) => line.startsWith(`| \`${tool}\``));
+    expect(row('promote_baseline')).toMatch(
+      /makes its screenshots that API's baselines\. It never changes the `frontguard-baselines` git branch.*Refused with a local report/,
+    );
+    expect(row('accept_baseline')).toMatch(/the same approval.*Refused with a local report/);
   });
 
   it('auth.ts does not define a DEFAULT_API_URL fallback', () => {

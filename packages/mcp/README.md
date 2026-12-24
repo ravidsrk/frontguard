@@ -6,9 +6,9 @@
 
 ## Why
 
-Frontguard runs your visual-regression checks locally or in CI. The expensive part of that loop isn't the screenshots — it's the agent context-switch between "agent sees diff" and "agent inspects the report, DOM cluster, and suggested fix." This MCP server collapses that loop with **six read tools** across **Local Report Mode** (zero Cloud API key required) and **Cloud API Mode**: the agent calls `list_regressions`, inspects spatial diff clusters and their recorded selectors with `inspect_diff_cluster_dom`, retrieves stored patches via `get_suggested_fix`, and statically checks candidate CSS via `verify_css_patch`. Two write tools that record approval metadata are registered only with `FRONTGUARD_MCP_WRITES=1`. Local screenshot baselines are updated through the CLI review workflow.
+Frontguard runs your visual-regression checks locally or in CI. The expensive part of that loop isn't the screenshots — it's the agent context-switch between "agent sees diff" and "agent inspects the report, DOM cluster, and suggested fix." This MCP server collapses that loop with **six read tools** across **Local Report Mode** (zero Cloud API key required) and **Cloud API Mode**: the agent calls `list_regressions`, inspects spatial diff clusters and their recorded selectors with `inspect_diff_cluster_dom`, retrieves stored patches via `get_suggested_fix`, and statically checks candidate CSS via `verify_css_patch`. Two write tools that approve a run in a Cloud API are registered only with `FRONTGUARD_MCP_WRITES=1`. Local screenshot baselines are updated through the CLI review workflow.
 
-Published to the [MCP Registry (`io.github.ravidsrk/frontguard`)](https://registry.modelcontextprotocol.io/?q=io.github.ravidsrk%2Ffrontguard) via `server.json`, negotiating both `2025-11-25` and `2026-07-28` MCP protocol versions.
+It speaks the `2025-11-25` and `2026-07-28` versions of the protocol. `server.json` is ready for the MCP Registry; it is submitted with the 0.3.0 release.
 
 ## Install
 
@@ -117,8 +117,8 @@ Six read tools are always registered. `promote_baseline` and `accept_baseline` e
 | `inspect_diff_cluster_dom` | `diff_id` from `list_regressions`, optional `cluster_id` | connected-component diff bounding boxes with recorded `targetSelector`s, plus the diff's classification, explanation, and suggested fix |
 | `get_suggested_fix` | `diff_id` from `list_regressions` | AI-generated patch (`fixType`, `patch`, `confidence`, `explanation`), or `fix: null` with a reason; fixes exist only when the run had an `ai` provider and `generateFixes: true` |
 | `verify_css_patch` | `diff_id`, `css_patch`, `target_selector` | a static check of CSS syntax, a deny list, and whether `target_selector` matches a selector recorded for the diff. It renders nothing: `staticCheck` is `pass` or `fail`, `rendered` is always `false`, and `nextStep` says what to do next |
-| `promote_baseline` | `run_id`, `confirm_reviewed: true`, optional `routes` | requires an explicit `run_id` (bare PR numbers are rejected); calls Cloud API `POST /v1/baselines/:runId/approve` and returns truthful `approvalRecorded` / `screenshotsPromoted` state. `routes` must include every changed route; refuses local-report mode |
-| `accept_baseline` | `run_id`, `confirm_all_regressions_reviewed: true` | records whole-run cloud approval through `POST /v1/baselines/:runId/approve` in Cloud API mode; refuses local-report mode and never modifies local JSON reports |
+| `promote_baseline` | `run_id`, `confirm_reviewed: true`, optional `routes` | approves the whole run in a Cloud API (`POST /v1/baselines/:runId/approve`) and makes its screenshots that API's baselines. It never changes the `frontguard-baselines` git branch. Needs an explicit `run_id`, not a PR number; `routes` must include every changed route. Returns `approvalRecorded`, `screenshotsPromoted` and `reviewedRoutes`. Refused with a local report |
+| `accept_baseline` | `run_id`, `confirm_all_regressions_reviewed: true` | the same approval, without a list of pages. Refused with a local report |
 | `recent_runs` | optional `repo`, `branch`, `limit` | newest-first run summary list from the Cloud API or local report |
 | `list_horizontal_overflow` | optional `run_id`, `flagged_only` (default true), `limit` (default 25, max 200), `cursor` | visible unclipped boxes past the right edge, largest `overflowPx` first, plus `scrollWidth` and `innerWidth`. It does not change the pixel result |
 
@@ -138,7 +138,7 @@ npx -p @frontguard/cli frontguard update-baselines --confirm-baselines
 
 `run --update-baselines` needs the same `--confirm-baselines` flag. Without it the CLI exits 2 and writes nothing. `--mode judge` cannot supply the flag, even if `--confirm-baselines` is also present, and an advisory caption cannot set it. `confirm_reviewed: true` is UX only. An agent setting `confirm_reviewed: true` on itself is not a human review.
 
-Cloud `approveRun` records approval metadata. It is not a production path. Do not point `FRONTGUARD_API_URL` at a production host. There is no hosted default.
+Approving in a Cloud API makes the screenshots of that run the baselines of that API. It never changes the `frontguard-baselines` git branch that the CLI compares with. There is no hosted default.
 
 ## Example agent prompts
 
@@ -146,7 +146,7 @@ Cloud `approveRun` records approval metadata. It is not a production path. Do no
 - _"What regressed on PR 42 in acme/shop?"_ → calls `list_regressions` with `{"pr_id": 42, "repo": "acme/shop"}`.
 - _"Inspect the DOM around the first diff cluster and show the suggested fix."_ → calls `inspect_diff_cluster_dom` with `{"diff_id": "run_local:/pricing:1440:chromium"}`, then `get_suggested_fix` with the same `diff_id`.
 - _"Check this candidate CSS patch against the diff cluster."_ → calls `verify_css_patch` with `{"diff_id": "run_local:/pricing:1440:chromium", "target_selector": ".pricing-card", "css_patch": ".pricing-card { min-width: 0; }"}`. A static `pass` is not a visual fix; re-run `frontguard run` to confirm the pixels.
-- _"Record approval for the reviewed cloud run."_ → an agent should not do this. With writes enabled (`FRONTGUARD_MCP_WRITES=1`), `promote_baseline` and `accept_baseline` record cloud approval metadata only and refuse local-report mode. A human uses the CLI `frontguard update-baselines --confirm-baselines` workflow for local baseline writes.
+- _"Record approval for the reviewed cloud run."_ → an agent should not do this. With writes enabled (`FRONTGUARD_MCP_WRITES=1`), `promote_baseline` and `accept_baseline` change the baselines of the Cloud API, and refuse to work with a local report. A human uses the CLI `frontguard update-baselines --confirm-baselines` workflow for local baseline writes.
 
 ## Modes: Local Report Mode vs Cloud API Mode
 

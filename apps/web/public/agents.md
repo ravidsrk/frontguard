@@ -2,7 +2,7 @@
 
 Frontguard is open-source frontend visual regression testing for web teams, with deterministic pixel comparison and optional model-assisted review. It renders pages, compares screenshots to baselines, and optionally classifies visual changes and suggests CSS fixes so coding agents can identify UI regressions before they ship.
 
-> **Pre-release cloud status:** `api.frontguard.dev` is not a live default endpoint. The API and MCP surfaces below describe repository interfaces for development against a verified deployment. Cloud baseline approval currently records approval but does not promote screenshots, so do not use it as a baseline update workflow.
+> **Pre-release cloud status:** `api.frontguard.dev` is not a live default endpoint. The API and MCP surfaces below describe repository interfaces for development against a verified deployment. Approving a run there makes its screenshots the baselines of that API. It never changes the `frontguard-baselines` git branch that the CLI compares with, so do not use it to update those.
 
 ## How agents use Frontguard
 
@@ -11,7 +11,9 @@ Agents have two public integration paths (plus offline CLI reference via `frontg
 1. **MCP server:** run `@frontguard/mcp` in an editor or IDE agent that supports MCP. Supports local report mode (`FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json`) or a verified API deployment:
 
    ```bash
+   # A local report:
    FRONTGUARD_LOCAL_REPORT=./frontguard-report/report.json
+   # Or an API:
    FRONTGUARD_API_URL=https://your-frontguard-api.example.com
    FRONTGUARD_API_KEY=<frontguard-api-key>
    ```
@@ -22,16 +24,16 @@ Agents have two public integration paths (plus offline CLI reference via `frontg
 
 Six read tools are always registered. The two write tools, `promote_baseline` and `accept_baseline`, exist only when the server starts with `FRONTGUARD_MCP_WRITES=1`, and agents should not call them.
 
-| MCP tool                   | API route / Local source                                             | Agent use                                                                                                                                                                                                                    |
-| -------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `recent_runs`              | `GET /v1/runs` or local report                                       | Browse recent runs the key can access or inspect the local report run summary.                                                                                                                                               |
-| `list_regressions`         | `GET /v1/runs` (`GET /v1/runs/:id` for run ids) or local report      | Find the run for a PR number, a run id, or `"latest"` (the newest run) and return regression rows worst first, each with a `diffId` and a `clusterCount`. Pages hold 25 rows by default; pass `nextCursor` back as `cursor`. |
-| `inspect_diff_cluster_dom` | `GET /v1/runs/:id` or local report                                   | Return a diff's cluster bounding boxes with recorded target selectors, plus its classification, explanation, and suggested fix.                                                                                              |
-| `get_suggested_fix`        | `GET /v1/runs/:id` or local report                                   | Load the run behind a `diffId` and return the stored AI fix for that route, viewport, and browser. Fixes exist only when the run had an `ai` provider and `generateFixes: true`.                                             |
-| `verify_css_patch`         | `GET /v1/runs/:id` or local report                                   | Statically check a candidate CSS patch: syntax, a deny list, and whether `target_selector` matches a selector recorded for the diff. It renders nothing; re-run `frontguard run` to confirm the pixels.                      |
-| `list_horizontal_overflow` | `GET /v1/runs/:id` (`GET /v1/runs` without `run_id`) or local report | List visible unclipped boxes past the right edge, largest first, flagged rows only by default. Pages hold 25 rows by default. This does not change the pixel result.                                                         |
-| `promote_baseline`         | `POST /v1/baselines/:runId/approve`                                  | Not registered unless `FRONTGUARD_MCP_WRITES=1`. Records whole-run approval through the same endpoint as `accept_baseline` and promotes no screenshots. Local-report mode refuses it and does not write baselines.           |
-| `accept_baseline`          | `POST /v1/baselines/:runId/approve`                                  | Not registered unless `FRONTGUARD_MCP_WRITES=1`. Records run approval metadata in Cloud API mode; screenshot promotion is not implemented yet. Local-report mode refuses it.                                                 |
+| MCP tool | API route / Local source | Agent use |
+| --- | --- | --- |
+| `recent_runs` | `GET /v1/runs` or local report | Browse recent runs the key can access or inspect the local report run summary. |
+| `list_regressions` | `GET /v1/runs` (`GET /v1/runs/:id` for run ids) or local report | Find the run for a PR number, a run id, or `"latest"` (the newest run) and return regression rows worst first, each with a `diffId` and a `clusterCount`. Pages hold 25 rows by default; pass `nextCursor` back as `cursor`. |
+| `inspect_diff_cluster_dom` | `GET /v1/runs/:id` or local report | Return a diff's cluster bounding boxes with recorded target selectors, plus its classification, explanation, and suggested fix. |
+| `get_suggested_fix` | `GET /v1/runs/:id` or local report | Load the run behind a `diffId` and return the stored AI fix for that route, viewport, and browser. Fixes exist only when the run had an `ai` provider and `generateFixes: true`. |
+| `verify_css_patch` | `GET /v1/runs/:id` or local report | Statically check a candidate CSS patch: syntax, a deny list, and whether `target_selector` matches a selector recorded for the diff. It renders nothing; re-run `frontguard run` to confirm the pixels. |
+| `list_horizontal_overflow` | `GET /v1/runs/:id` (`GET /v1/runs` without `run_id`) or local report | List visible unclipped boxes past the right edge, largest first, flagged rows only by default. Pages hold 25 rows by default. This does not change the pixel result. |
+| `promote_baseline` | `POST /v1/baselines/:runId/approve` | Not registered unless `FRONTGUARD_MCP_WRITES=1`. Approves the whole run in a Cloud API and makes its screenshots that API's baselines. It never changes the `frontguard-baselines` git branch. `routes` has to name every changed page. Refused with a local report. |
+| `accept_baseline` | `POST /v1/baselines/:runId/approve` | Not registered unless `FRONTGUARD_MCP_WRITES=1`. The same approval, without a list of pages. Refused with a local report. |
 
 Useful REST routes for agent workflows:
 
@@ -39,7 +41,7 @@ Useful REST routes for agent workflows:
 - `GET /v1/runs` lists accessible runs.
 - `GET /v1/runs/:id` returns one run, including results and suggested fixes when available.
 - `GET /v1/reports/:id` returns the completed HTML report.
-- `POST /v1/baselines/:runId/approve` records whole-run approval but does not yet promote screenshots.
+- `POST /v1/baselines/:runId/approve` approves the whole run and makes its screenshots that API's baselines. It never changes the git branch.
 - `GET /v1/usage` returns current monthly run and screenshot usage.
 
 ## Authentication, limits, and errors
@@ -53,7 +55,7 @@ For "on PR N, what regressed and how do we fix it?":
 1. Call `list_regressions` with `{"pr_id": 42}`, using your PR number. Add `"repo": "owner/name"` when the same PR number exists in several repos, or call it with `{"pr_id": "latest"}` for the newest run. For local CLI workflow reference, run `frontguard guide --json`; it covers deterministic render flags `--freeze-time`, `--seed-random`, `--block-urls`, `--wait-for-stability`, `--redact-sensitive`, and multi-provider BYOK via `openai`, `anthropic`, `gemini`, or a custom OpenAI-compatible `baseUrl`.
 2. For each returned `diffId`, call `inspect_diff_cluster_dom` and `get_suggested_fix`, then check candidate CSS patches with `verify_css_patch`. That check is static and renders nothing.
 3. Review the route, viewport, browser, classification, report URL, and suggested patch before editing code. After applying a fix, re-run `frontguard run` to confirm the pixels.
-4. Stop after the evidence above. Do not call `promote_baseline` or `accept_baseline`, and do not run an unconfirmed baseline write. A human reviews the report and runs `frontguard update-baselines --confirm-baselines`. `confirm_reviewed: true` is UX only and is not that review. Cloud `approveRun` is not a production path.
+4. Stop after the evidence above. Do not call `promote_baseline` or `accept_baseline`, and do not run an unconfirmed baseline write. A human reviews the report and runs `frontguard update-baselines --confirm-baselines`. `confirm_reviewed: true` is UX only and is not that review. Approving in a Cloud API does not change what the CLI compares with.
 
 ## Machine-readable companions
 
