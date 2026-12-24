@@ -3,7 +3,7 @@
  *
  * Two ratios matter: 80% (yellow warning) and 95% (red critical). We email
  * once per tier per month so a user near the cap doesn't get re-spammed on
- * every run. State lives in `usage_alert_state`.
+ * every run. State lives in `usage_alert_state`, for a team in `team_usage.alert_tier`.
  *
  * @module billing/spend-cap
  */
@@ -77,6 +77,18 @@ export async function evaluateSpendCap(
       : (await store.getUsage(user.id, month)).runsCount;
   const tier = highestTierCrossed(runsCount, limit);
   if (tier === 0) return { reason: 'unchanged', tier: 0 };
+  const usage = { plan: plan.name, tier, used: runsCount, limit };
+
+  if (teamId && plan.id !== 'free') {
+    // The pool is the team's, so its owners hear about it, once and not once per member.
+    const members = await store.listMembers(teamId);
+    const owners = await Promise.all(members.filter((m) => m.role === 'owner').map((m) => store.getUser(m.userId)));
+    const emails = owners.flatMap((owner) => owner?.email ?? []);
+    const recipients = emails.length > 0 ? emails : user.email ? [user.email] : [];
+    if (recipients.length === 0) return { reason: 'no-email', tier };
+    if (!(await store.claimTeamUsageWarning(teamId, month, tier))) return { reason: 'unchanged', tier };
+    return { reason: 'sent', tier, delivery: await sendUsageWarningEmail(env, recipients, usage, fetchImpl) };
+  }
 
   const state = await store.getUsageAlertState(user.id, month);
   if (state && state.lastTier >= tier) {
@@ -93,7 +105,7 @@ export async function evaluateSpendCap(
   const delivery = await sendUsageWarningEmail(
     env,
     [user.email],
-    { plan: plan.name, tier, used: runsCount, limit },
+    usage,
     fetchImpl,
   );
   await store.setUsageAlertState({ userId: user.id, month, lastTier: tier, lastAlertAt: now.toISOString() });

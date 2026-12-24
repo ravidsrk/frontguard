@@ -507,6 +507,7 @@ export class D1Store implements Store {
       this.db.prepare(`DELETE FROM runs WHERE user_id = ?`).bind(userId),
       this.db.prepare(`DELETE FROM api_keys WHERE user_id = ?`).bind(userId),
       this.db.prepare(`DELETE FROM usage WHERE user_id = ?`).bind(userId),
+      this.db.prepare(`DELETE FROM team_member_usage WHERE user_id = ?`).bind(userId),
       this.db.prepare(`DELETE FROM usage_alert_state WHERE user_id = ?`).bind(userId),
       this.db.prepare(`DELETE FROM masks WHERE user_id = ?`).bind(userId),
       this.db
@@ -561,6 +562,7 @@ export class D1Store implements Store {
         this.db.prepare(`DELETE FROM team_activity WHERE team_id = ?`).bind(soloTeamId),
         this.db.prepare(`DELETE FROM team_invitations WHERE team_id = ?`).bind(soloTeamId),
         this.db.prepare(`DELETE FROM team_usage WHERE team_id = ?`).bind(soloTeamId),
+        this.db.prepare(`DELETE FROM team_member_usage WHERE team_id = ?`).bind(soloTeamId),
         this.db
           .prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE team_id = ?)`)
           .bind(soloTeamId),
@@ -1584,6 +1586,7 @@ export class D1Store implements Store {
       this.db.prepare(`DELETE FROM team_members WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM team_invitations WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM team_usage WHERE team_id = ?`).bind(id),
+      this.db.prepare(`DELETE FROM team_member_usage WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE team_id = ?)`).bind(id),
       // CASCADE (DM-2): deleting projects removes project-scoped runs and children.
       this.db.prepare(`DELETE FROM team_projects WHERE team_id = ?`).bind(id),
@@ -1861,12 +1864,44 @@ export class D1Store implements Store {
     return results.map(activityFromRow);
   }
 
+  async addTeamMemberUsage(
+    teamId: string,
+    userId: string,
+    month: string,
+    runs: number,
+    screenshots: number,
+  ): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO team_member_usage (team_id, user_id, month, runs_count, screenshots_count)
+         VALUES (?1, ?2, ?3, MAX(0, ?4), MAX(0, ?5))
+         ON CONFLICT(team_id, user_id, month) DO UPDATE SET
+           runs_count = MAX(0, runs_count + ?4),
+           screenshots_count = MAX(0, screenshots_count + ?5)`,
+      )
+      .bind(teamId, userId, month, runs, screenshots)
+      .run();
+  }
+
+  async claimTeamUsageWarning(teamId: string, month: string, tier: number): Promise<boolean> {
+    const result = await this.db
+      .prepare(`UPDATE team_usage SET alert_tier = ?1 WHERE team_id = ?2 AND month = ?3 AND alert_tier < ?1`)
+      .bind(tier, teamId, month)
+      .run();
+    return (result.meta?.changes ?? 0) > 0;
+  }
+
   async getTeamUsage(teamId: string, month: string): Promise<TeamUsage> {
     const { results: members } = await this.db
       .prepare(
-        `SELECT m.user_id, u.runs_count, u.screenshots_count FROM team_members m
-         LEFT JOIN usage u ON u.user_id = m.user_id AND u.month = ?
-         WHERE m.team_id = ?`,
+        `SELECT m.user_id,
+                CASE WHEN t.plan = 'free' THEN u.runs_count ELSE p.runs_count END AS runs_count,
+                CASE WHEN t.plan = 'free' THEN u.screenshots_count ELSE p.screenshots_count END AS screenshots_count
+         FROM team_members m
+         JOIN teams t ON t.id = m.team_id
+         LEFT JOIN usage u ON u.user_id = m.user_id AND u.month = ?1
+         LEFT JOIN team_member_usage p ON p.team_id = m.team_id AND p.user_id = m.user_id AND p.month = ?1
+         WHERE m.team_id = ?2`,
       )
       .bind(month, teamId)
       .all<Record<string, unknown>>();

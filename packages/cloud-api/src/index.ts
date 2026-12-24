@@ -14,7 +14,7 @@ import {
   clientIpFromHeaders,
   enforceRateLimit,
 } from "./rate-limit.js";
-import { currentMonth, type Store } from "./db/store.js";
+import { currentMonth, type Store, type User } from "./db/store.js";
 import { hashKey } from "./auth/keys.js";
 import { allocateDemoUserId } from "./auth/demo-user.js";
 import {
@@ -37,7 +37,7 @@ import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
 import { endSubscriptionsBeforeErasure } from "./billing/cancel.js";
 import { billingRoutes } from "./routes/billing.js";
-import { checkLimit, getPlan } from "./billing/plans.js";
+import { checkLimit, getPlan, highestPlanId } from "./billing/plans.js";
 import {
   MAX_ROUTES,
   MAX_VIEWPORTS,
@@ -467,11 +467,9 @@ app.post("/v1/run", async (c) => {
   }
   let billingTeamId = queryTeamId ?? projectTeamId;
   const user = billingTeamId ? null : await store.getUser(userId);
-  if (user && getPlan(user.plan).id !== "free") {
+  if (user) {
     // Integrations often do not know the team. With one paid team there is no doubt.
-    const paidTeams = (await store.listTeamsForUser(userId)).filter(
-      (team) => getPlan(team.plan).id !== "free" && can(team.role, "run_tests"),
-    );
+    const paidTeams = await listPaidTeams(store, user);
     if (paidTeams.length === 1) billingTeamId = paidTeams[0]!.id;
   }
   let planId = user?.plan ?? "free";
@@ -690,6 +688,7 @@ app.post("/v1/run", async (c) => {
   };
 
   try {
+    if (job.teamId) await store.addTeamMemberUsage(job.teamId, userId, month, 1, plannedScreenshots);
     await store.createRun(run, userId, job);
   } catch (err) {
     await refundRun(store, userId, job);
@@ -947,11 +946,21 @@ app.delete("/v1/runs/:id", async (c) => {
 app.get("/v1/usage", async (c) => {
   const store = c.get("store");
   const userId = c.get("userId");
-  const [usage, user] = await Promise.all([
-    store.getUsage(userId, currentMonth()),
-    store.getUser(userId),
-  ]);
-  const plan = getPlan(user?.plan);
+  const month = currentMonth();
+  // The same team that POST /v1/run counts the runs of this key against.
+  const teamId = c.req.query("teamId");
+  if (teamId && !(await store.getMember(teamId, userId))) {
+    return c.json({ error: "Not a member of the requested team" }, 403);
+  }
+  const user = await store.getUser(userId);
+  const paidTeams = teamId || !user ? [] : await listPaidTeams(store, user);
+  const best = highestPlanId(paidTeams.map((t) => t.plan));
+  const team = teamId ? await store.getTeam(teamId) : paidTeams.find((t) => t.plan === best);
+  const plan = getPlan(team ? team.plan : user?.plan);
+  const usage =
+    team && plan.id !== "free"
+      ? { teamId: team.id, ...(await store.getTeamUsage(team.id, month)) }
+      : { teamId: undefined, ...(await store.getUsage(userId, month)) };
   return c.json({
     runs: usage.runsCount,
     screenshots: usage.screenshotsCount,
@@ -961,8 +970,17 @@ app.get("/v1/usage", async (c) => {
       runs: plan.limits.runsPerMonth,
       screenshots: plan.limits.screenshotsPerMonth,
     },
+    ...(usage.teamId ? { teamId: usage.teamId } : {}),
   });
 });
+
+/** The paid teams that a user with a paid plan may run tests for. */
+async function listPaidTeams(store: Store, user: Pick<User, "id" | "plan">) {
+  if (getPlan(user.plan).id === "free") return [];
+  return (await store.listTeamsForUser(user.id)).filter(
+    (team) => getPlan(team.plan).id !== "free" && can(team.role, "run_tests"),
+  );
+}
 
 // ---------------------------------------------------------------------------
 // POST /v1/integrations/vercel/install — Register a Vercel integration install

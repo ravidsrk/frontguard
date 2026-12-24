@@ -36,6 +36,8 @@ type PipelineEnv = Bindings & OtelEnv & ProcessorEnv;
 /** Gives back what a run reserved. */
 export async function refundRun(store: Store, userId: string, job: RunJob): Promise<void> {
   if (job.teamId) {
+    if (!(await store.getTeam(job.teamId))) return; // Its usage was deleted with it.
+    await store.addTeamMemberUsage(job.teamId, userId, job.month, -1, -job.screenshots);
     await store.incrementTeamUsage(job.teamId, job.month, -1, -job.screenshots);
     if (job.aiCalls > 0) await store.incrementTeamAiCalls(job.teamId, job.month, -job.aiCalls);
   } else {
@@ -92,14 +94,21 @@ export async function failStaleRuns(env: PipelineEnv, now: Date = new Date()): P
   const ids = await store.listStaleRuns(before(MAX_QUEUED_MS), before(MAX_RUNNING_MS), STALE_BATCH);
   let failed = 0;
   for (const id of ids) {
-    if (!(await store.failUnfinishedRun(id, STALE_RUN_ERROR))) continue;
-    failed++;
-    const stored = await store.getStoredRun(id);
-    if (!stored) continue;
-    if (stored.job) await refundRun(store, stored.userId, stored.job);
-    const run = withCheckRun(stored);
-    await recordFailure(store, run, stored.userId);
-    await reportRun(env, run);
+    // One run that cannot be cleaned up must not hold up the others, nor its own check run.
+    const attempt = (what: string, work: Promise<unknown>) =>
+      work.catch((err: unknown) => console.error(`[runs] stale run ${id}: ${what} failed`, err));
+    try {
+      if (!(await store.failUnfinishedRun(id, STALE_RUN_ERROR))) continue;
+      failed++;
+      const stored = await store.getStoredRun(id);
+      if (!stored) continue;
+      if (stored.job) await attempt('refund', refundRun(store, stored.userId, stored.job));
+      const run = withCheckRun(stored);
+      await attempt('recording the failure', recordFailure(store, run, stored.userId));
+      await reportRun(env, run);
+    } catch (err) {
+      console.error(`[runs] stale run ${id} could not be failed`, err);
+    }
   }
   return failed;
 }

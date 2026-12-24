@@ -67,8 +67,8 @@ describe.each(stores)('%s store', (_kind, create) => {
   it('adds up the usage of a team', async () => {
     const store = await create();
     await fill(store, { owner: 'owner', two: 'member' });
-    await store.incrementUsage('two', '2026-01', 3, 9);
-    await store.incrementUsage('two', '2026-02', 5, 5);
+    await store.addTeamMemberUsage('t', 'two', '2026-01', 3, 9);
+    await store.addTeamMemberUsage('t', 'two', '2026-02', 5, 5);
     const usage = await store.getTeamUsage('t', '2026-01');
     expect(usage.memberCount).toBe(2);
     expect(usage.perMember).toEqual(

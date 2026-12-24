@@ -421,6 +421,7 @@ export async function runMonitor(
     const sandboxMinutes = Math.ceil(totalDurationMs / 60_000);
     if (meterTeamId) {
       await store.incrementTeamUsage(meterTeamId, month, 1, screenshotCount);
+      await store.addTeamMemberUsage(meterTeamId, monitor.userId, month, 1, screenshotCount);
       if (sandboxMinutes > 0) await store.addTeamSandboxMinutes(meterTeamId, month, sandboxMinutes);
     } else {
       await store.incrementUsage(monitor.userId, month, 1, screenshotCount);

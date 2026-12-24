@@ -316,6 +316,10 @@ export class InMemoryStore implements Store {
       aiCallsUsed: number;
     }
   >();
+  /** By team, member and month. */
+  private teamMemberUsage = new Map<string, { runsCount: number; screenshotsCount: number }>();
+  /** The highest usage warning sent, by team and month. */
+  private teamWarnings = new Map<string, number>();
   private stripeEvents = new Map<string, { eventType: string; created: number; teamId?: string; processedAt: string }>();
   private monitors = new Map<string, Monitor>();
   private monitorRuns: MonitorRun[] = [];
@@ -1489,11 +1493,36 @@ export class InMemoryStore implements Store {
       .slice(0, safeLimit);
   }
 
+  async addTeamMemberUsage(
+    teamId: string,
+    userId: string,
+    month: string,
+    runs: number,
+    screenshots: number,
+  ): Promise<void> {
+    const key = `${teamId}:${userId}:${month}`;
+    const cur = this.teamMemberUsage.get(key);
+    this.teamMemberUsage.set(key, {
+      runsCount: Math.max(0, (cur?.runsCount ?? 0) + runs),
+      screenshotsCount: Math.max(0, (cur?.screenshotsCount ?? 0) + screenshots),
+    });
+  }
+
+  async claimTeamUsageWarning(teamId: string, month: string, tier: number): Promise<boolean> {
+    const key = `${teamId}:${month}`;
+    if ((this.teamWarnings.get(key) ?? 0) >= tier) return false;
+    this.teamWarnings.set(key, tier);
+    return true;
+  }
+
   async getTeamUsage(teamId: string, month: string): Promise<TeamUsage> {
     const members = await this.listMembers(teamId);
+    const pool = (this.teams.get(teamId)?.plan ?? 'free') !== 'free';
     const perMember = await Promise.all(
       members.map(async (m) => {
-        const u = await this.getUsage(m.userId, month);
+        const u = pool
+          ? (this.teamMemberUsage.get(`${teamId}:${m.userId}:${month}`) ?? { runsCount: 0, screenshotsCount: 0 })
+          : await this.getUsage(m.userId, month);
         return { userId: m.userId, runsCount: u.runsCount, screenshotsCount: u.screenshotsCount };
       }),
     );
@@ -1522,6 +1551,8 @@ export class InMemoryStore implements Store {
     this.screenshots.clear();
     this.usage.clear();
     this.teamUsage.clear();
+    this.teamMemberUsage.clear();
+    this.teamWarnings.clear();
     this.stripeEvents.clear();
     this.monitors.clear();
     this.monitorRuns = [];

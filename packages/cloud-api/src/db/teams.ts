@@ -87,7 +87,10 @@ export interface TeamActivity {
   createdAt: string;
 }
 
-/** Aggregated team usage for a month. */
+/**
+ * Aggregated team usage for a month. `perMember` says what each member used of the pool of a
+ * paid team. A free team has no pool, so there it is their personal usage.
+ */
 export interface TeamUsage {
   month: string;
   runsCount: number;
@@ -183,4 +186,8 @@ export interface TeamStore {
 
   // Aggregated usage
   getTeamUsage(teamId: string, month: string): Promise<TeamUsage>;
+  /** Adds to what a member used of the team's pool. Negative amounts give back, never below zero. */
+  addTeamMemberUsage(teamId: string, userId: string, month: string, runs: number, screenshots: number): Promise<void>;
+  /** Marks a usage warning as sent. False when this one, or a higher one, already was this month. */
+  claimTeamUsageWarning(teamId: string, month: string, tier: number): Promise<boolean>;
 }

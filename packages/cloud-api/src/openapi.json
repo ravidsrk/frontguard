@@ -505,9 +505,20 @@
             "bearerAuth": []
           }
         ],
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "query",
+            "required": false,
+            "description": "Shows the usage of this team. By default it is the team that runs of this key count against, or else your personal usage.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Current month usage counters and static default limits.",
+            "description": "Usage of the current month and the limits of the plan. `teamId` is set when it is the usage of a team.",
             "headers": {
               "X-RateLimit-Limit": {
                 "$ref": "#/components/headers/XRateLimitLimit"
@@ -529,6 +540,9 @@
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -3467,16 +3481,25 @@
             "type": "string",
             "enum": ["current_month"]
           },
+          "plan": {
+            "type": "string",
+            "enum": ["free", "pro", "business"]
+          },
+          "teamId": {
+            "type": "string"
+          },
           "limits": {
             "type": "object",
             "required": ["runs", "screenshots"],
             "properties": {
               "runs": {
-                "type": "integer",
+                "type": ["integer", "null"],
+                "description": "Null means no limit.",
                 "example": 500
               },
               "screenshots": {
-                "type": "integer",
+                "type": ["integer", "null"],
+                "description": "Null means no limit.",
                 "example": 35000
               }
             },
