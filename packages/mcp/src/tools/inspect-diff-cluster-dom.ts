@@ -78,7 +78,7 @@ export const inspectDiffClusterDomOutputSchema = z.object({
   viewport: z.number(),
   browser: z.string().optional(),
   mode: z.string().optional(),
-  diffPercentage: z.number(),
+  diffPercentage: z.number().describe('Changed pixels in percent: 0.15 means 0.15%, not 15%. The `threshold` in the config is a ratio, so 0.1 there is 10%.'),
   classification: z.string().nullable(),
   explanation: z.string().nullable(),
   suggestedFix: z

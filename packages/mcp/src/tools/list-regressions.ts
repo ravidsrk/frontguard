@@ -80,6 +80,7 @@ export interface RegressionRow {
   /** Capture mode, such as `dark`, when the page was captured in more than one. */
   mode?: string;
   status: string;
+  /** In percent: `0.15` is 0.15%. */
   diffPercentage: number;
   classification?: string;
   hasSuggestedFix: boolean;
@@ -124,7 +125,7 @@ const regressionRowOutputSchema = z.object({
   browser: z.string().optional(),
   mode: z.string().optional(),
   status: z.string(),
-  diffPercentage: z.number(),
+  diffPercentage: z.number().describe('Changed pixels in percent: 0.15 means 0.15%, not 15%. The `threshold` in the config is a ratio, so 0.1 there is 10%.'),
   classification: z.string().optional(),
   hasSuggestedFix: z.boolean(),
   clusterCount: z.number().int().nonnegative(),
