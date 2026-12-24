@@ -58,7 +58,8 @@ describeBase('a page of a run', () => {
 
   it('keeps a name for each page when only a secret tells them apart', () => {
     const { routes, opens } = pagesOfRun({ url: 'https://example.com' }, ['/a?token=1', '/a?token=2', '/a?token=1'].map((path) => ({ path })));
-    expect(routes.map(({ path }) => path)).toEqual(['/a', expect.stringMatching(/^\/a#[0-9a-f]{8}$/)]);
+    expect(routes.map(({ path }) => path)).toEqual(Array(2).fill(expect.stringMatching(/^\/a#[0-9a-f]{8}$/)));
+    expect(new Set(routes.map(({ path }) => path)).size).toBe(2);
     expect(opens?.paths).toEqual(['/a?token=1', '/a?token=2']);
   });
 

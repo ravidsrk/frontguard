@@ -120,10 +120,34 @@ describe('a run', () => {
     await run('r1', ...answer('0123abcd', 'new'), named('0123abcd'), ['/invite?token=a', '/invite?token=b']);
     await approve('r1');
     const rotated = await run('r2', [result('/invite', 'pass'), result('/invite#4567cdef', 'new')], [image('/invite#4567cdef', 'current', 1)], named('4567cdef'), ['/invite?token=a', '/invite?token=c']);
-    expect(rotated.results![1]).toMatchObject({ status: 'error', error: expect.stringContaining('that secret has changed') });
+    expect(rotated.results![1]).toMatchObject({ status: 'error', error: expect.stringContaining('No baseline has its name now') });
     // Pages that are really called so have no secret that could change.
     const other = await run('r3', [result('/invite', 'pass'), result('/invite#89abcdef', 'new')], [image('/invite#89abcdef', 'current', 1)], named('89abcdef'));
     expect(other.results![1]!.status).toBe('new');
+  });
+
+  // The names of such pages depend on which others are listed. An earlier version gave the first of them no hash.
+  it.each([
+    ['gets a hash', ['/a'], ['/a#0123abcd', '/a#4567cdef'], ['/a?token=1', '/a?token=2']],
+    ['loses its hash', ['/a#0123abcd', '/a#4567cdef'], ['/a'], ['/a?token=1']],
+  ])('does not call a page new whose name %s', async (_what, before, now, opened) => {
+    const taken = (routes: string[]): [RunResult[], ReturnType<typeof image>[]] => [routes.map((route) => result(route, 'new')), routes.map((route) => image(route, 'current', 1))];
+    await run('r1', ...taken(['/', ...before]), ['/', ...before]);
+    await approve('r1');
+    const [, pictures] = taken(now);
+    const next = await run('r2', [result('/', 'pass'), ...now.map((route) => result(route, 'new'))], pictures, ['/', ...now], ['/', ...opened]);
+    expect(next.results!.slice(1).map((r) => r.status)).toEqual(now.map(() => 'error'));
+    await approve('r2');
+    const saved = await run('r3', ['/', ...now].map((route) => result(route, 'pass')), [], ['/', ...now], ['/', ...opened]);
+    expect(runVerdict(saved).conclusion).toBe('success');
+  });
+
+  it('calls a page new that only shares its path with one that has a baseline', async () => {
+    const pages = ['/', '/a#0123abcd'];
+    await run('r1', pages.map((route) => result(route, 'new')), pages.map((route) => image(route, 'current', 1)), pages);
+    await approve('r1');
+    const next = await run('r2', [result('/', 'pass'), result('/a', 'new')], [image('/a', 'current', 1)], ['/', '/a'], ['/', '/a']);
+    expect(next.results![1]!.status).toBe('new');
   });
 });
 
@@ -155,7 +179,7 @@ describe('a monitor', () => {
     await ctx.store.updateMonitor('m', { routes: ['/invite?token=a', '/invite?token=c'] });
     const [first, second] = await routes();
     const lost = [result(first!, 'pass'), result(second!, 'new')];
-    expect(await check(3, lost, [image(second!, 'current', 2)])).toMatchObject({ status: 'error', error: expect.stringContaining('that secret has changed') });
+    expect(await check(3, lost, [image(second!, 'current', 2)])).toMatchObject({ status: 'error', error: expect.stringContaining('No baseline has its name now') });
     const again = await check(5, lost, [image(second!, 'current', 2)]);
     expect(again.status).toBe('error');
     await approve(again.runId!);
