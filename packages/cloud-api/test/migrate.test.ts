@@ -310,7 +310,13 @@ describe('migrate (DM-1)', () => {
         ('hash', 'u1', 'x', 'https://a.com/#/x', '["/","/b","/#/x"]', '[1440]', '2026-01-01T00:00:00Z'),
         ('hash2', 'u1', 'x', 'https://a.com/app/#!/x', '["/"]', '[1440]', '2026-01-01T00:00:00Z'),
         ('hash3', 'u1', 'x', 'https://a.com/#/', '["/"]', '[1440]', '2026-01-01T00:00:00Z'),
-        ('place', 'u1', 'x', 'https://a.com/#top', '["/"]', '[1440]', '2026-01-01T00:00:00Z');
+        ('place', 'u1', 'x', 'https://a.com/#top', '["/"]', '[1440]', '2026-01-01T00:00:00Z'),
+        ('query', 'u1', 'x', 'https://a.com/b?c=1&d=e\\f#top', '["/","/?c=1","/g"]', '[1440]', '2026-01-01T00:00:00Z'),
+        ('query2', 'u1', 'x', 'https://a.com/b?c=1#/x?y=2', '["/"]', '[1440]', '2026-01-01T00:00:00Z'),
+        ('query3', 'u1', 'x', 'https://a.com/b?', '["/"]', '[1440]', '2026-01-01T00:00:00Z'),
+        ('query4', 'u1', 'x', 'https://a.com/#top?c=1', '["/"]', '[1440]', '2026-01-01T00:00:00Z'),
+        ('query6', 'u1', 'x', 'https://a.com/?q=${'a'.repeat(300)}', '["/"]', '[1440]', '2026-01-01T00:00:00Z'),
+        ('query5', 'u1', 'x', 'https://a.com/b?c=1', '["/g"]', '[1440]', '2026-01-01T00:00:00Z');
       INSERT INTO runs (id, user_id, status, config, project_slug, created_at) VALUES
         ('secret', 'u1', 'completed', '{"url":"https://ann:p@ss@example.com:443/@a"}', NULL, '2026-01-01T00:00:00Z'),
         ('secret2', 'u1', 'completed', '{"url":"http://ann@example.com:81?to=me@x.com"}', NULL, '2026-01-01T00:00:00Z'),
@@ -342,11 +348,13 @@ describe('migrate (DM-1)', () => {
       { id: 'secret2', project_slug: 'http://example.com:81', monitor_id: null },
       { id: 'secret3', project_slug: null, monitor_id: null },
     ];
-    // A monitor of a page behind a hash looked at the start page until now.
+    // A monitor of an address with a query or a page behind a hash looked at the page without it until now.
     const pages = () => raw.prepare('SELECT id, routes FROM monitors ORDER BY id').all();
     const expectedPages = [
       { id: 'hash', routes: '["/#/x","/b"]' }, { id: 'hash2', routes: '["/#!/x"]' }, { id: 'hash3', routes: '["/"]' },
       { id: 'm1', routes: '["/"]' }, { id: 'place', routes: '["/"]' },
+      { id: 'query', routes: '["/?c=1&d=e%5Cf","/?c=1","/g"]' }, { id: 'query2', routes: '["/?c=1#/x?y=2"]' },
+      { id: 'query3', routes: '["/"]' }, { id: 'query4', routes: '["/"]' }, { id: 'query5', routes: '["/g"]' }, { id: 'query6', routes: '["/"]' },
     ];
     await migrate(db);
     expect(rows()).toEqual(expected);

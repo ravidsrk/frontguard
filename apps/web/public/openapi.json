@@ -3878,7 +3878,7 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "The site. With a page behind its hash, such as `https://example.com/#/pricing` or `#!/pricing`, the route `/` is that page and is saved as `/#/pricing`."
+            "description": "The site. The route `/` is the page of this address, with its query and a page behind its hash: it is saved as `/?plan=pro` for `https://example.com/pricing?plan=pro`, and as `/#/pricing` for `https://example.com/#/pricing`. Other hashes are left out. A query can have up to 255 characters."
           },
           "projectId": {
             "type": "string",
@@ -3938,7 +3938,7 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "The site. When it changes, a route that was the page behind the old hash becomes the page of the new address."
+            "description": "The site. When it changes, a route that was the page of the old one becomes the page of the new address."
           },
           "projectId": {
             "type": "string",

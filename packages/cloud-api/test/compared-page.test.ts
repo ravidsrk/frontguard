@@ -7,7 +7,7 @@ import { app } from '../src/index.js';
 import { pagePath } from '../src/run-identity.js';
 import { executeRun, masksForRun } from '../src/run-pipeline.js';
 import { runScheduledChecks } from '../src/scheduler.js';
-import { makeRun, setupApp } from './helpers/d1-app.js';
+import { image, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 const executeInSandbox = vi.hoisted(() => vi.fn());
@@ -112,7 +112,13 @@ describe('the pages of a monitor', () => {
     ['routes', { url: hash, routes: ['/', '/#/pricing', '/about'] }, ['/#/pricing', '/about']],
     ['a folder', { url: `${site}/app/#/pricing` }, ['/#/pricing']],
     ['a place in a page', { url: `${site}/#plans` }, ['/']],
-  ])('by the API, with %s', async (_what, body, expected) => {
+    ['a query', { url: `${site}/pricing?plan=pro` }, ['/?plan=pro'], ['/pricing?plan=pro']],
+    ['a query and a place in the page', { url: `${site}/pricing/?plan=pro#top` }, ['/?plan=pro'], ['/pricing/?plan=pro']],
+    ['a query and a page behind a hash', { url: `${site}/app?plan=pro#/pricing` }, ['/?plan=pro#/pricing'], ['/app?plan=pro#/pricing']],
+    ['a query and routes', { url: `${site}/shop?plan=pro`, routes: ['/', '/cart', '/cart?a=1', '/?plan=pro'] }, ['/?plan=pro', '/cart', '/cart?a=1'], ['/shop?plan=pro', '/shop/cart', '/shop/cart?a=1']],
+    ['an empty query', { url: `${site}/pricing?` }, ['/'], ['/pricing']],
+    ['a query with a backslash', { url: `${site}/?dir=a\\b` }, ['/?dir=a%5Cb']],
+  ])('by the API, with %s', async (_what, body, expected, opens?: string[]) => {
     const { status, monitor } = await call('POST', '', { name: 'Shop', ...body });
     expect(status).toBe(201);
     expect(monitor.routes).toEqual(expected);
@@ -120,6 +126,37 @@ describe('the pages of a monitor', () => {
     const { url, routes } = executeInSandbox.mock.lastCall![0];
     const opened = routes.map(({ path }: { path: string }) => new URL(pageUrl(url, path)));
     expect(opened.map((page: URL) => page.hash)).toEqual(expected.map((path) => (path.includes('#') ? '#/pricing' : '')));
+    if (opens) expect(opened.map((page: URL) => page.href.slice(site.length))).toEqual(opens);
+  });
+
+  it('by the form of the dashboard, with a query', async () => {
+    await ctx.visit('ann', '/dashboard/monitors', { name: 'Shop', url: `${site}/pricing?dir=a\\b#/x`, routes: '/, /about' });
+    expect((await ctx.store.listMonitors('ann')).map((m) => m.routes)).toEqual([['/?dir=a%5Cb#/x', '/about']]);
+  });
+
+  it('cannot have a query that is too long for the name of its baseline', async () => {
+    const url = (length: number) => `${site}/?q=${'a'.repeat(length - 3)}`;
+    expect((await call('POST', '', { name: 'Shop', url: url(256) })).status).toBe(400);
+    const form = await ctx.visit('ann', '/dashboard/monitors', { name: 'Shop', url: url(256) });
+    expect([form.status, await form.text()]).toEqual([400, expect.stringContaining('too long to compare')]);
+    const { status, monitor } = await call('POST', '', { name: 'Shop', url: url(255) });
+    expect(status).toBe(201);
+    expect((await call('PATCH', `/${monitor.id}`, { url: url(256) })).status).toBe(400);
+  });
+
+  it('take a new first picture without an alert when the address gets a query', async () => {
+    executeInSandbox.mockReset().mockImplementation(async (options: { routes: Array<{ path: string }> }) => {
+      const [{ path }] = options.routes as [{ path: string }];
+      return sandboxAnswer([result(path, 'new')], [image(path, 'current', 1)]);
+    });
+    const { monitor } = await call('POST', '', { name: 'Shop', url: `${site}/pricing`, alerts: { email: ['ops@example.com'] } });
+    await runScheduledChecks(ctx.env);
+    await call('PATCH', `/${monitor.id}`, { url: `${site}/pricing?plan=pro` });
+    ctx.raw.exec('UPDATE monitors SET last_run_at = NULL, leased_until = NULL');
+    expect(await runScheduledChecks(ctx.env)).toMatchObject({ processed: 1, alerted: 0, errors: 0 });
+    expect(executeInSandbox).toHaveBeenCalledTimes(2);
+    expect(executeInSandbox.mock.lastCall![0]).toMatchObject({ routes: [{ path: '/?plan=pro' }] });
+    expect(executeInSandbox.mock.lastCall![0].baselineRestore).toBeUndefined();
   });
 
   it('by the form of the dashboard', async () => {
@@ -134,6 +171,11 @@ describe('the pages of a monitor', () => {
     expect(await change({ url: `${site}/#/plans` })).toEqual(['/#/plans', '/about']);
     expect(await change({ url: site })).toEqual(['/', '/about']);
     expect(await change({ url: hash, routes: ['/'] })).toEqual(['/#/pricing']);
+    expect(await change({ url: `${site}/shop?q=é#/x` })).toEqual(['/?q=%C3%A9#/x']);
+    // The migration keeps an address as it was typed.
+    ctx.raw.prepare('UPDATE monitors SET routes = ?').run('["/?q=é#/x"]');
+    expect(await change({ url: `${site}/pricing?plan=pro` })).toEqual(['/?plan=pro']);
+    expect(await change({ url: `${site}/pricing` })).toEqual(['/']);
   });
 });
 

@@ -59,10 +59,18 @@ function hashPage(url: string): string | undefined {
 /** `/` stands for the address itself, so with `https://example.com/#/pricing` it is the page `/#/pricing`. */
 const startPage = (url: string, path: string): string => (path === '/' ? (hashPage(url) ?? path) : path);
 
+/** What `/` is for a monitor: `/?plan=pro` for `https://example.com/pricing?plan=pro`. The CLI adds the folder. */
+function monitoredPage(url: string): string {
+  const page = `/${new URL(url).search}${hashPage(url)?.slice(1) ?? ''}`;
+  // A route cannot have a backslash.
+  return page.replaceAll('\\', '%5C');
+}
+
 /** The pages of a monitor. After a change of its address, `/` is the page of the new one (`before` is the old one). */
 export function pagesOfMonitor(url: string, routes: readonly string[], before = url): string[] {
-  const old = hashPage(before);
-  return distinct(routes.map((path) => startPage(url, path === old ? '/' : path)));
+  const old = monitoredPage(before);
+  const isOld = (path: string) => path === '/' || (/^\/[?#]/.test(path) && monitoredPage(new URL(path, before).href) === old);
+  return distinct(routes.map((path) => (isOld(path) ? monitoredPage(url) : path)));
 }
 
 /**

@@ -15,8 +15,10 @@
  * - `monitor_runs.screenshots`: pictures that were compared with one that was rejected since are
  *   marked `rejected`, which from now on happens when a reviewer rejects it.
  * - `monitor_pages_awaiting_yes`: pages of a monitor that a reviewer said no to.
- * - `monitors.routes`: with an address such as `https://example.com/#/pricing`, `/` becomes the page `/#/pricing`.
- *   Until now the monitor looked at `/` instead. Those pictures show another page, so the next check starts anew.
+ * - `monitors.routes`: with an address such as `https://example.com/#/pricing`, `/` becomes the page `/#/pricing`,
+ *   and with `https://example.com/pricing?plan=pro` it becomes `/?plan=pro`. One of more than 255 characters stays `/`,
+ *   because it could not be compared.
+ *   Until now the monitor looked at the page without them instead. Those pictures show another page, so the next check starts anew.
  *   It stays like this after a rollback, because the older code opens such a path as well.
  * - `installation`: a name for this database, which tells its Stripe subscriptions from those of another one.
  *
@@ -64,9 +66,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_idempotency ON runs(user_id, idempote
 CREATE INDEX IF NOT EXISTS idx_runs_check_due ON runs(check_due) WHERE check_due IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_masks_scope ON masks(scope, route, viewport);
 UPDATE monitors SET routes = (
-    SELECT json_group_array(DISTINCT CASE route.value WHEN '/' THEN '/' || substr(url, instr(url, '#')) ELSE route.value END)
+    SELECT json_group_array(DISTINCT CASE route.value WHEN '/' THEN page.path ELSE route.value END)
     FROM json_each(monitors.routes) route)
-  WHERE substr(url, instr(url, '#')) GLOB '[#]/?*' OR substr(url, instr(url, '#')) GLOB '[#]!/?*';
+  FROM (
+    SELECT id, replace('/' ||
+      CASE WHEN address LIKE '%?_%' THEN substr(address, instr(address, '?')) ELSE '' END ||
+      CASE WHEN hash GLOB '[#]/?*' OR hash GLOB '[#]!/?*' THEN hash ELSE '' END, '\\', '%5C') AS path
+    FROM (
+      SELECT id, substr(url, 1, instr(url || '#', '#') - 1) AS address, substr(url, instr(url || '#', '#')) AS hash
+      FROM monitors)
+  ) page
+  WHERE page.id = monitors.id AND page.path <> '/' AND length(page.path) <= 255;
 UPDATE runs SET monitor_id = (SELECT monitor_id FROM monitor_runs WHERE run_id = runs.id LIMIT 1)
   WHERE monitor_id IS NULL AND id IN (SELECT run_id FROM monitor_runs WHERE run_id IS NOT NULL);
 UPDATE monitor_runs SET screenshots = NULL, run_id = NULL

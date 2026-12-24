@@ -42,7 +42,7 @@ import {
   MIN_MONITOR_INTERVAL_MINUTES,
   clampLimit,
 } from "../limits.js";
-import { assertSeparateBaselines, distinct } from "../page-selection.js";
+import { assertComparable, distinct } from "../page-selection.js";
 import { pagesOfMonitor } from "../run-identity.js";
 import { enforceRateLimit, testAlertRateLimiter } from "../rate-limit.js";
 
@@ -115,7 +115,7 @@ monitorRoutes.post("/", async (c) => {
   try {
     await assertSafeRenderTarget(d.url);
     assertSafeRoutePaths(d.url, d.routes);
-    assertSeparateBaselines(d.routes);
+    assertComparable(d.routes);
     if (d.alerts?.slack) {
       await assertSafeSlackWebhookUrl(d.alerts.slack);
     }
@@ -239,7 +239,7 @@ monitorRoutes.patch("/:id", async (c) => {
     }
     if (parsed.data.url || parsed.data.routes) {
       assertSafeRoutePaths(nextUrl, nextRoutes);
-      assertSeparateBaselines(nextRoutes);
+      assertComparable(nextRoutes);
     }
     if (parsed.data.alerts?.slack) {
       await assertSafeSlackWebhookUrl(parsed.data.alerts.slack);
