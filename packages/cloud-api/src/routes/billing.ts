@@ -139,15 +139,14 @@ billingRoutes.post('/webhook', async (c) => {
     return c.json({ handled: false, reason: 'team_not_resolved', type: billing.type });
   }
 
+  // Stripe does not promise any order. An older event must not change the plan, but a failed
+  // payment still belongs in the activity log.
   const team = await store.getTeam(teamId);
-  if (
-    team &&
-    billing.created &&
-    team.stripeLastEventCreated &&
-    billing.created < team.stripeLastEventCreated
-  ) {
-    return c.json({ handled: false, reason: 'stale_event', type: billing.type, teamId });
-  }
+  const stale = Boolean(
+    billing.created && team?.stripeLastEventCreated && billing.created < team.stripeLastEventCreated,
+  );
+  const staleResponse = { handled: false, reason: 'stale_event', type: billing.type, teamId };
+  if (stale && !billing.paymentFailed) return c.json(staleResponse);
 
   // Idempotency guard: skip duplicate Stripe webhook deliveries for the same event.id.
   if (billing.eventId) {
@@ -181,6 +180,7 @@ billingRoutes.post('/webhook', async (c) => {
       createdAt: new Date().toISOString(),
     });
   }
+  if (stale) return c.json(staleResponse);
 
   if (billing.plan) {
     await store.updateTeam(teamId, {

@@ -549,7 +549,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
       ],
     )}${h2('Threshold units')}${p(
-      `Changed-pixel ratio (0-1; 0.01 = 1%). Values over 1 still work as percentages but are deprecated. ${ic('frontguard monitor')} uses the same units, and starts at 0.05 = 5%.`,
+      `Changed-pixel ratio (0-1; 0.01 = 1%). Values over 1 still work as percentages but are deprecated. ${ic('frontguard monitor')} uses the same units, and starts at 0.05 = 5%, or at the ${ic('threshold')} of a config you pass with ${ic('--config')}.`,
     )}${h2('Exit codes')}${exitCodes}${p(
       'When a run has both, errors take precedence over regressions, so the exit code is 2.',
     )}`,
@@ -1721,7 +1721,7 @@ jobs:
         [
           '--threshold',
           '0.05',
-          'How much of a page may change before it alerts you. 0.05 is 5%. A broken button is often less than that, so choose a lower number for a page that rarely changes.',
+          `How much of a page may change before it alerts you. 0.05 is 5%. A broken button is often less than that, so choose a lower number for a page that rarely changes. If you pass a config with ${ic('--config')}, its ${ic('threshold')} is the default.`,
         ],
         ['--once', 'on', 'Checks once and stops.'],
         ['--interval', 'off', 'Keeps running and checks again after this many minutes.'],

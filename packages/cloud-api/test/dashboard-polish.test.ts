@@ -566,6 +566,19 @@ describe('attachments upload + download', () => {
 describe('per-diff accept/reject decision routes', () => {
   beforeEach(() => resetMemoryStore());
 
+  it('shows the newest decision on the run page', async () => {
+    const store = getMemoryStore();
+    await store.createRun(makeRunForUser(), 'u1');
+    await store.addScreenshot({ id: 'd1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt: 'now' });
+    const say = (decision: 'accepted' | 'rejected', createdAt: string) =>
+      store.addScreenshotDecision({ id: decision, screenshotId: 'd1', runId: 'r1', userId: 'u1', decision, createdAt });
+    await say('rejected', '2026-01-02T10:01:00.000Z');
+    await say('accepted', '2026-01-02T10:02:00.000Z');
+    const page = await (await app.request('/dashboard/runs/r1', { headers: await sessionHeader('u1') })).text();
+    expect(page).toContain('<span class="group-decision accepted">accepted</span>');
+    expect(page).not.toContain('<span class="group-decision rejected">');
+  });
+
   it('records a single accept', async () => {
     const store = getMemoryStore();
     await store.createRun(makeRunForUser(), 'u1');

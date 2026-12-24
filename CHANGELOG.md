@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A comment that GitHub refuses, as it does for every pull request from a fork, is one warning with the reason instead of two errors.
 - An error is called "out of memory" only when the browser was stopped for it. Before, "137" anywhere in the message was enough, such as in port 8137 or `/orders/1137`.
 - `frontguard review --help` explains every option, and `frontguard monitor --help` no longer says that Slack takes the alerts as they are.
+- Cloud API: approving every change of a run goes by the newest decision of each reviewer. It ignored a rejection that came after an approval, and still counted one the reviewer had taken back. The run page shows the newest decision too, not the first.
+- Cloud API: a failed payment that Stripe reports late is kept in the activity log. It used to be dropped. It still does not change the plan.
+- Performance budgets take the worst burst of layout shifts as `cls`, as the metric is defined, instead of the sum of all shifts. A page that moves a little now and then no longer goes over its budget.
+- Performance budgets keep the numbers of each mode and browser apart. They overwrote each other, so one could be judged, or compared with the last run, by the numbers of another. The reports name the mode and browser, and each `perf` entry in the JSON output has them.
+- In the terminal, the lists of changed pages say which mode a page was in, and which browser if there were several.
+- `frontguard monitor --help` and the docs say that a config passed with `--config` brings its own alert limit.
+- `create-frontguard-plugin --template reporter` writes the numbers of a run to the file in `outputPath`. The option did nothing.
 
 ## [0.3.0] - 2026-12-19
 

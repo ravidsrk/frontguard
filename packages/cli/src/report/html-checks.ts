@@ -8,6 +8,7 @@
 import type { RunResult } from '../core/types.js';
 import { isHttpUrl } from '../discovery/story-url.js';
 import { formatDeltaPct, formatPerfValue } from '../utils/text.js';
+import { captureName } from './html-shot.js';
 import { badge, escapeHtml, plural, statusIcon } from './html-util.js';
 
 export interface CheckPage {
@@ -115,14 +116,14 @@ function performance(result: RunResult): CheckPage | null {
   const perf = result.perf ?? [];
   const over = perf.flatMap((p) => p.violations.map((v) => [
     `<code>${escapeHtml(p.route)}</code>`,
-    `${p.viewport} px`,
+    escapeHtml(captureName(p, result)),
     escapeHtml(v.metric),
     escapeHtml(formatPerfValue(v.actual, v.unit)),
     escapeHtml(formatPerfValue(v.budget, v.unit)),
   ]));
   const slower = perf.flatMap((p) => (p.regressions ?? []).map((r) => [
     `<code>${escapeHtml(p.route)}</code>`,
-    `${p.viewport} px`,
+    escapeHtml(captureName(p, result)),
     escapeHtml(r.metric),
     escapeHtml(formatPerfValue(r.previous, r.unit)),
     escapeHtml(formatPerfValue(r.current, r.unit)),

@@ -69,6 +69,7 @@ import {
   approvalsToReviewEvents,
   deriveRunPixelmatchStatus,
   evaluatePromotionGate,
+  standingRejections,
 } from '../review-policy.js';
 import { NO_COMPARISON_ERROR } from '../processor.js';
 
@@ -739,13 +740,6 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
     const run = await store.getRun(runId);
     const existingApprovals = await store.listApprovals(runId);
     const existingDecisions = await store.listScreenshotDecisions(runId);
-    const perDiffRejections = existingDecisions
-      .filter((d) => d.decision === 'rejected')
-      .map((d) => ({
-        reviewerUserId: d.userId,
-        status: 'rejected' as const,
-        createdAt: d.createdAt,
-      }));
     const nowIso = new Date().toISOString();
     const events = approvalsToReviewEvents([
       {
@@ -754,7 +748,7 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
         createdAt: nowIso,
       },
       ...existingApprovals,
-      ...perDiffRejections,
+      ...standingRejections(existingDecisions),
     ]);
     const gate = evaluatePromotionGate({
       reviews: events,

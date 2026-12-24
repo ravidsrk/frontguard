@@ -15,7 +15,7 @@ import { isHttpUrl } from '../discovery/story-url.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, setupNote } from '../utils/approve.js';
 import { formatDeltaPct, formatPerfValue, oneLineError, plural } from '../utils/text.js';
-import { captureName } from './html-shot.js';
+import { captureName, captureVariant } from './html-shot.js';
 import { formatPercent, formatSeconds } from './html-util.js';
 import { runFailed, sharedError, verdict, verdictNote } from './verdict.js';
 
@@ -146,10 +146,9 @@ interface Row {
 
 /** One row per page. Browsers and modes get their own rows, so none hides another. */
 function pageRows(result: RunResult): Row[] {
-  const severalBrowsers = new Set(result.diffs.map((d) => d.browser)).size > 1;
   const rows = new Map<string, Row>();
   for (const diff of result.diffs) {
-    const extra = [severalBrowsers ? diff.browser : '', diff.mode ?? ''].filter(Boolean);
+    const extra = captureVariant(diff, result);
     const key = JSON.stringify([diff.route.path, ...extra]);
     const row = rows.get(key) ?? {
       label: [code(diff.route.path), ...extra.map(words)].join(', '),
@@ -264,7 +263,9 @@ function suggestedFix(diff: DiffResult): string {
 
 /** A page that changed and got slower in the same run is worth saying in one place. */
 function speed(diff: DiffResult, result: RunResult): string {
-  const perf = result.perf?.find((p) => p.route === diff.route.path && p.viewport === diff.viewport);
+  const perf = result.perf?.find((p) =>
+    p.route === diff.route.path && p.viewport === diff.viewport &&
+    (p.browser ?? diff.browser) === diff.browser && p.mode === diff.mode);
   const over = (perf?.violations ?? []).map((v) => `${words(v.metric)} is ${formatPerfValue(v.actual, v.unit)}, over its budget of ${formatPerfValue(v.budget, v.unit)}`);
   const worse = (perf?.regressions ?? []).map((r) => `${words(r.metric)} went from ${formatPerfValue(r.previous, r.unit)} to ${formatPerfValue(r.current, r.unit)}`);
   return over.length + worse.length > 0 ? `**Performance:** ${[...over, ...worse].join(', ')}.` : '';
@@ -333,7 +334,7 @@ function judgements(result: RunResult): string {
 
 function performance(result: RunResult): string {
   const rows = (result.perf ?? []).flatMap((p) => {
-    const page = [code(p.route), `${p.viewport} px`];
+    const page = [code(p.route), words(captureName(p, result))];
     return [
       ...p.violations.map((v) => [...page, words(v.metric), formatPerfValue(v.actual, v.unit), `budget ${formatPerfValue(v.budget, v.unit)}`]),
       ...(p.regressions ?? []).map((r) => [...page, words(r.metric), formatPerfValue(r.current, r.unit), `last run ${formatPerfValue(r.previous, r.unit)} (${formatDeltaPct(r.deltaPct)})`]),
