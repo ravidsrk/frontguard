@@ -21,8 +21,10 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import chalk from 'chalk';
-import { CONFIG_FILES, detectFramework, generateDefaultConfig } from '../core/config.js';
+import { CONFIG_FILES, detectFramework, generateDefaultConfig, loadConfigFrom } from '../core/config.js';
 import { browserInstallCommand } from '../core/pipeline-errors.js';
+import type { CaptureRunnerName } from '../core/types.js';
+import { comparedAddress, comparedRunner } from '../discovery/capture-runner.js';
 import {
   generateGitHubActionsWorkflow,
   workflowKey,
@@ -32,7 +34,7 @@ import { getFrameworkInfo } from '../templates/index.js';
 import { APPROVE_ON_GITHUB, differsFromCi, MAKE_THEM_IN_CI } from '../utils/approve.js';
 import { gitEnv } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
-import { CLI_COMMAND } from '../utils/text.js';
+import { CLI_COMMAND, errorText } from '../utils/text.js';
 
 /** Storybook config filenames init looks for, in order. */
 const STORYBOOK_CONFIG_FILES = [
@@ -53,11 +55,23 @@ const PACKAGE_MANAGER_LOCKFILES: Record<PackageManager, readonly string[]> = {
   bun: ['bun.lock', 'bun.lockb'],
 };
 
+/** What a project compares: its app, or the stories of one runner. */
+type Target = CaptureRunnerName | 'app';
+
+/** How each story runner is started, and where it answers when nothing says otherwise. */
+const STORY_SERVERS: Record<CaptureRunnerName, { label: string; scripts: string[]; command: RegExp; port: number; example: string }> = {
+  storybook: { label: 'Storybook', scripts: ['storybook'], command: /\bstorybook dev\b|\bstart-storybook\b/, port: 6006, example: 'storybook dev -p 6006' },
+  ladle: { label: 'Ladle', scripts: ['ladle'], command: /\bladle (?:serve|dev)\b/, port: 61000, example: 'ladle serve' },
+  histoire: { label: 'Histoire', scripts: ['histoire', 'story:dev'], command: /\bhistoire dev\b/, port: 6006, example: 'histoire dev' },
+};
+
 interface CiWorkflowConfig {
   packageManager: PackageManager;
   lockfile: string;
   lockfileFolder: string;
   devScript: string;
+  /** The port that the script itself names. */
+  scriptPort?: number;
 }
 
 /** Where a project is in its repository. GitHub only reads workflows at the top. */
@@ -116,7 +130,7 @@ function resolveCiWorkflowConfig(
   cwd: string,
   place: Place,
   framework: string | null,
-  useStorybook: boolean,
+  target: Target,
 ): CiWorkflowResolution {
   const packagePath = join(cwd, 'package.json');
   if (!existsSync(packagePath)) {
@@ -136,20 +150,31 @@ function resolveCiWorkflowConfig(
     };
   }
 
-  const expectedScripts = useStorybook
-    ? ['storybook']
-    : getFrameworkInfo(framework).ciScripts;
   const scripts = isRecord(pkg.scripts) ? pkg.scripts : {};
-  const devScript = expectedScripts.find(
-    (script) => typeof scripts[script] === 'string' && scripts[script].trim() !== '',
-  );
-  if (!devScript) {
-    const target = useStorybook ? 'Storybook' : (framework ?? 'this project');
-    return {
-      error:
-        `Cannot generate CI workflow: package.json needs a non-empty ` +
-        `${formatScriptList(expectedScripts)} script to start ${target}.`,
-    };
+  const commandOf = (name: string): string => (typeof scripts[name] === 'string' ? scripts[name].trim() : '');
+  let devScript: string | undefined;
+  if (target === 'app') {
+    const expectedScripts = getFrameworkInfo(framework).ciScripts;
+    devScript = expectedScripts.find(commandOf);
+    if (!devScript) {
+      return {
+        error:
+          `Cannot generate CI workflow: package.json needs a non-empty ` +
+          `${formatScriptList(expectedScripts)} script to start ${framework ?? 'this project'}.`,
+      };
+    }
+  } else {
+    const { label, scripts: usual, command, example } = STORY_SERVERS[target];
+    devScript =
+      usual.find((name) => commandOf(name) && !/\bbuild\b/.test(commandOf(name))) ??
+      Object.keys(scripts).find((name) => command.test(commandOf(name)));
+    if (!devScript) {
+      return {
+        error:
+          `Cannot generate CI workflow: your config compares the stories of ${label}, and package.json has no script that starts it. ` +
+          `Add one, for example "${usual[0]}": "${example}".`,
+      };
+    }
   }
 
   // In a workspace the lockfile is above the app.
@@ -189,7 +214,14 @@ function resolveCiWorkflowConfig(
     };
   }
 
-  return { config: { ...selected, devScript } };
+  return { config: { ...selected, devScript, scriptPort: portOf(commandOf(devScript)) } };
+}
+
+/** The port in a command such as `next dev -p 4000`. A command that starts several programs does not say whose port it is. */
+function portOf(command: string): number | undefined {
+  if (/["'|]|\bconcurrently\b|\brun-p\b|(?<!&)&(?!&)/.test(command)) return undefined;
+  const port = /(?:^|\s)(?:-p|--port)[ =](\d+)\b/.exec(command) ?? /\bPORT=(\d+)\b/.exec(command);
+  return port ? Number(port[1]) : undefined;
 }
 
 /** What Node looks at to read a `.js` file: `type` in the nearest package.json. */
@@ -207,22 +239,71 @@ function isEsModuleProject(cwd: string): boolean {
   }
 }
 
+/** What a config says about the pages to compare. */
+interface Compared {
+  target: Target;
+  /** The address that a run would open. */
+  address?: string;
+}
+
+/** The settings of a machine that a config can need to load at all. */
+const KEPT_IN_CI = /^(?:PATH|PATHEXT|HOME|HOMEDRIVE|HOMEPATH|USER|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMFILES.*|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|SHELL|TMP|TEMP|TMPDIR|LANG|LC_.*|TZ|PWD|NODE_(?!ENV$).*|TSX_.*)$/i;
+
+/** Runs `load` with the variables that a job on GitHub has. `PREVIEW_URL` on this machine is not there. */
+async function asInCi<T>(load: () => Promise<T>): Promise<T> {
+  const before = { ...process.env };
+  for (const name of Object.keys(before)) {
+    if (!KEPT_IN_CI.test(name)) delete process.env[name];
+  }
+  Object.assign(process.env, { CI: 'true', GITHUB_ACTIONS: 'true' });
+  try {
+    return await load();
+  } finally {
+    for (const name of Object.keys(process.env)) {
+      if (!(name in before)) delete process.env[name];
+    }
+    Object.assign(process.env, before);
+  }
+}
+
+/** Reads the config the way `run` does. Its text has to do when it does not load, for example before an install. */
+async function readCompared(cwd: string, configFile: string): Promise<Compared & { problem?: string }> {
+  try {
+    const config = await asInCi(() => loadConfigFrom(cwd));
+    const target = comparedRunner(config) ?? 'app';
+    if (target !== 'app' && target !== 'storybook' && config[target]?.dir && !config[target].url) {
+      const { label } = STORY_SERVERS[target];
+      logger.warn(
+        `${configFile} reads the stories of ${label} from ${config[target].dir}. ` +
+          `Add a step to the workflow that builds that folder, or set ${target}.url instead.`,
+      );
+    }
+    return { target, address: comparedAddress(config) };
+  } catch (err) {
+    const source = readFileSync(join(cwd, configFile), 'utf-8').replace(/^\s*(?:\/\/.*$|\/\*[\s\S]*?\*\/)/gm, '');
+    const has = (key: string): boolean => new RegExp(`\\b${key}['"]?\\s*:`).test(source);
+    const target = has('routes') ? 'app' : ((['storybook', 'ladle', 'histoire'] as const).find(has) ?? 'app');
+    const address =
+      target === 'app'
+        ? /\bbaseUrl['"]?\s*:\s*['"`](https?:\/\/[^'"`]+)/
+        : new RegExp(`\\b${target}['"]?\\s*:\\s*\\{[^}]*?\\burl['"]?\\s*:\\s*['"\`](https?:\\/\\/[^'"\`]+)`);
+    return { target, address: address.exec(source)?.[1], problem: errorText(err instanceof Error ? err.message : String(err)).split('\n')[0] };
+  }
+}
+
 /**
  * The server that a workflow has to wait for. `url` is what the run needs besides the config: nothing when the
  * config names a server on the runner itself, or else the same page on that server.
  */
-function serverInConfig(source: string, useStorybook: boolean, defaultPort: number): { port: number; url?: string } {
-  const address = useStorybook
-    ? /\bstorybook['"]?\s*:\s*\{[^}]*?\burl['"]?\s*:\s*['"`](https?:\/\/[^'"`]+)/
-    : /\bbaseUrl['"]?\s*:\s*['"`](https?:\/\/[^'"`]+)/;
-  const written = address.exec(source)?.[1];
-  const named = written && URL.canParse(written) ? new URL(written) : undefined;
-  const port = Number(named?.port) || defaultPort;
-  const isLocal = named?.port && ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(named.hostname);
-  // Stories come from the address in the config, which --url does not change.
-  if (isLocal || useStorybook) return { port };
-  const path = named?.pathname.replace(/\/+$/, '') ?? '';
-  return { port, url: `http://localhost:${port}${/^[\w./~-]*$/.test(path) ? path : ''}` };
+function serverFor({ target, address }: Compared, framework: string | null, scriptPort?: number): { address: string; url?: string } {
+  const named = address && URL.canParse(address) ? new URL(address) : undefined;
+  const isLocal = named !== undefined && ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(named.hostname);
+  if (isLocal && named.port) return { address: `${named.protocol}//localhost:${named.port}` };
+  const port = scriptPort ?? (target === 'app' ? getFrameworkInfo(framework).defaultPort : STORY_SERVERS[target].port);
+  const server = `${isLocal ? named.protocol : 'http:'}//localhost:${port}`;
+  // A published Storybook can be in a folder. The one that a script starts is not.
+  const path = target === 'app' ? (named?.pathname.replace(/\/+$/, '') ?? '') : '';
+  return { address: server, url: `${server}${/^[\w./~-]*$/.test(path) ? path : ''}` };
 }
 
 /**
@@ -354,7 +435,7 @@ function printCommands(purpose: string, commands: string[]): void {
  *   4. Optionally write a GitHub Actions workflow, also when there is a config already.
  *   5. Append Frontguard entries to `.gitignore` if not already there.
  */
-export function runInit(opts: InitOptions = {}): InitResult {
+export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   const cwd = resolve(opts.cwd ?? process.cwd());
   const format: 'ts' | 'js' | 'json' = opts.format ?? 'ts';
   const storybookUrl = opts.storybookUrl ?? DEFAULT_STORYBOOK_URL;
@@ -366,6 +447,8 @@ export function runInit(opts: InitOptions = {}): InitResult {
   // the user explicitly opts in via `--storybook`, and isn't explicitly
   // opted out via `--no-storybook`.
   const useStorybook = !opts.noStorybook && (opts.storybook || storybookConfig !== null);
+
+  const target: Target = useStorybook ? 'storybook' : 'app';
 
   // --- Resolve target filename ---------------------------------------------
   const fileName =
@@ -379,10 +462,12 @@ export function runInit(opts: InitOptions = {}): InitResult {
   const workflowName = place.folder ? `frontguard-${workflowKey(place.folder)}.yml` : 'frontguard.yml';
   const workflowFile = `${place.up}.github/workflows/${workflowName}`;
   const workflowPath = join(cwd, workflowFile);
-  const writeWorkflow = (config: CiWorkflowConfig, server: { port: number; url?: string }) => {
+  const writeWorkflow = ({ scriptPort, ...config }: CiWorkflowConfig, compared: Compared) => {
+    const server = serverFor(compared, framework, scriptPort);
     mkdirSync(dirname(workflowPath), { recursive: true });
     writeFileSync(workflowPath, generateGitHubActionsWorkflow({ ...config, folder: place.folder, ...server }), 'utf-8');
     done(`Created ${workflowFile}`);
+    return server.address;
   };
   const printPush = (purpose: string, commitCommand: string) => {
     printCommands(`${purpose}, commit and push these files, then push your baselines`, [
@@ -412,15 +497,19 @@ export function runInit(opts: InitOptions = {}): InitResult {
     }
 
     // The project is set up already and only misses the workflow.
-    const source = readFileSync(join(cwd, existingConfig), 'utf-8').replace(/^\s*\/\/.*$/gm, '');
-    const comparesStorybook = /\bstorybook['"]?\s*:/.test(source);
-    const resolution = resolveCiWorkflowConfig(cwd, place, framework, comparesStorybook);
+    const { problem, ...compared } = await readCompared(cwd, existingConfig);
+    const resolution = resolveCiWorkflowConfig(cwd, place, framework, compared.target);
     if ('error' in resolution) {
       logger.error(resolution.error);
       return stopped;
     }
-    const defaultPort = comparesStorybook ? 6006 : getFrameworkInfo(framework).defaultPort;
-    writeWorkflow(resolution.config, serverInConfig(source, comparesStorybook, defaultPort));
+    const address = writeWorkflow(resolution.config, compared);
+    if (problem) {
+      logger.warn(
+        `Could not load ${existingConfig} (${problem}). The workflow runs "${resolution.config.devScript}" and waits for ${address}. ` +
+          'Check that this is right, or install your dependencies, delete the workflow and run this again.',
+      );
+    }
     done(`Kept ${existingConfig} as it is`);
     // The config may not be committed yet. Adding a file that has not changed does nothing.
     const files = [existingConfig, '.gitignore', workflowFile].filter((name) => existsSync(join(cwd, name)));
@@ -431,7 +520,7 @@ export function runInit(opts: InitOptions = {}): InitResult {
 
   let ciWorkflowConfig: CiWorkflowConfig | null = null;
   if (opts.ci && !existsSync(workflowPath)) {
-    const resolution = resolveCiWorkflowConfig(cwd, place, framework, useStorybook);
+    const resolution = resolveCiWorkflowConfig(cwd, place, framework, target);
     if ('error' in resolution) {
       logger.error(resolution.error);
       return { exitCode: 1, framework, storybookConfig, storybookScaffolded: false };
@@ -453,10 +542,8 @@ export function runInit(opts: InitOptions = {}): InitResult {
     if (existsSync(workflowPath)) {
       logger.warn(`${workflowFile} already exists, so it was left as it is.`);
     } else if (ciWorkflowConfig) {
-      writeWorkflow(
-        ciWorkflowConfig,
-        serverInConfig(content, useStorybook, useStorybook ? 6006 : getFrameworkInfo(framework).defaultPort),
-      );
+      const appUrl = `http://localhost:${getFrameworkInfo(framework).defaultPort}`;
+      writeWorkflow(ciWorkflowConfig, { target, address: useStorybook ? storybookUrl : appUrl });
     }
   }
 
@@ -500,7 +587,7 @@ export function runInit(opts: InitOptions = {}): InitResult {
   if (opts.ci && existsSync(workflowPath)) {
     commitPaths.push(workflowFile);
   }
-  const found = resolveCiWorkflowConfig(cwd, place, framework, useStorybook);
+  const found = resolveCiWorkflowConfig(cwd, place, framework, target);
   const script = 'config' in found ? found.config : found.devScript ? { packageManager: 'npm', devScript: found.devScript } : null;
   const startScript = script ? `: ${script.packageManager} run ${script.devScript}` : useStorybook ? ', for example with npm run storybook' : '';
   const start: Array<[text: string, command?: string]> = useStorybook

@@ -29,6 +29,8 @@ export interface GitHubActionsOptions {
   lockfileFolder?: string;
   /** Port the dev server listens on. */
   port?: number;
+  /** Where the dev server answers, such as `https://localhost:3000`. Wins over `port`. */
+  address?: string;
   /** Address to compare instead of the one in the config, such as `http://localhost:3000/shop`. */
   url?: string;
   /** Node.js version to use. */
@@ -72,6 +74,9 @@ export function generateGitHubActionsWorkflow(options: GitHubActionsOptions = {}
     port = 3000,
     nodeVersion = '22',
   } = options;
+  const address = options.address ?? `http://localhost:${port}`;
+  // Nobody signs the certificate of a dev server.
+  const wait = address.startsWith('https:') ? 'NODE_TLS_REJECT_UNAUTHORIZED=0 node --no-warnings' : 'node';
   const devCommand =
     options.devCommand ?? `${packageManager} run ${options.devScript ?? 'dev'}`;
   const lockfile = options.lockfile ?? managerConfig.defaultLockfile;
@@ -167,7 +172,7 @@ ${packageManagerSetup}
       - name: Start dev server
         run: |
           ${devCommand} &
-          node -e "const u='http://localhost:${port}',e=Date.now()+60000;(async()=>{while(Date.now()<e){try{await fetch(u);process.exit(0)}catch{}await new Promise(r=>setTimeout(r,500))}console.error('Timed out waiting for '+u);process.exit(1)})()"
+          ${wait} -e "const u='${address}',e=Date.now()+60000;(async()=>{while(Date.now()<e){try{await fetch(u);process.exit(0)}catch{}await new Promise(r=>setTimeout(r,500))}console.error('Timed out waiting for '+u);process.exit(1)})()"
 
       - name: Run Frontguard
         id: frontguard
