@@ -6,6 +6,7 @@
  * @module approve-run
  */
 
+import { canUserApproveRun } from './auth/run-access.js';
 import type { Store } from './db/store.js';
 import type { BaselineApproval, TeamProject } from './db/teams.js';
 import { NO_COMPARISON_ERROR } from './processor.js';
@@ -39,6 +40,18 @@ async function nothingToApprove(store: Store, run: Run): Promise<string | undefi
     : 'The run has no screenshots to approve.';
 }
 
+/** The reviews of the people who may review the run now, with their names. */
+async function standingReviews(store: Store, approval: BaselineApproval): Promise<Pick<PromotionGateInput, 'reviews' | 'names'>> {
+  const reviews = await reviewEventsForRun(store, approval.runId, approval);
+  const names = new Map<string, string>();
+  for (const id of new Set(reviews.map((review) => review.reviewerId))) {
+    if (id !== approval.reviewerUserId && !(await canUserApproveRun(store, approval.runId, id))) continue;
+    const user = await store.getUser(id);
+    names.set(id, user?.githubLogin ?? user?.email ?? id);
+  }
+  return { reviews: reviews.filter((review) => names.has(review.reviewerId)), names };
+}
+
 export async function approveRun(
   store: Store,
   run: Run,
@@ -56,7 +69,7 @@ export async function approveRun(
     createdAt: new Date().toISOString(),
   };
   const gate = evaluatePromotionGate({
-    reviews: await reviewEventsForRun(store, run.id, approval),
+    ...(await standingReviews(store, approval)),
     actorKind: options.actorKind ?? 'human',
     confirmHumanReview: options.confirmHumanReview ?? true,
     judgeMode: options.judgeMode ?? false,

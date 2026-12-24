@@ -23,7 +23,6 @@ import type { Store } from './db/store.js';
 import { currentMonth } from './db/store.js';
 import { can } from './db/teams.js';
 import { NO_COMPARISON_ERROR, processRun, type ProcessorEnv } from './processor.js';
-import { approvalsToReviewEvents, evaluateMultiUserReviews } from './review-policy.js';
 import {
   clearAlertsAfterRecovery,
   dispatchAlerts,
@@ -231,8 +230,7 @@ async function resolveMonitorBaseline(
     const { approved, passed } = await store.listMonitorBaselines(monitor.id);
     for (const prior of approved) {
       if (complete()) break;
-      const tally = evaluateMultiUserReviews(approvalsToReviewEvents(await store.listApprovals(prior.runId!)));
-      if (tally.approved) add(parseMonitorScreenshots(prior.screenshots, monitor.routes));
+      if ((await store.getRun(prior.runId!))?.baselinesApproved) add(parseMonitorScreenshots(prior.screenshots, monitor.routes));
     }
     for (const prior of passed) add(parseMonitorScreenshots(prior.screenshots, monitor.routes));
   }

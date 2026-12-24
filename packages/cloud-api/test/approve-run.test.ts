@@ -33,6 +33,12 @@ async function seed(patch: Partial<Run> = {}, shotTypes: Array<'current' | 'diff
   return store;
 }
 
+type SeededStore = Awaited<ReturnType<typeof seed>>;
+async function addReviewer(store: SeededStore, who: { githubLogin?: string } = {}) {
+  await store.createUser({ id: 'bob', plan: 'free', createdAt: at, ...who });
+  await store.addMember({ teamId: 't1', userId: 'bob', role: 'member', reviewer: true, createdAt: at });
+}
+
 async function dashboard(path: string, body?: unknown) {
   const secret = sessionSecret({});
   const cookie = await createSessionCookie(user, secret);
@@ -101,10 +107,29 @@ describe('accepting differences one by one', () => {
 
   it("keeps the accept, with the reason, when another reviewer's rejection blocks the approval", async () => {
     const store = await seed({}, ['current', 'diff']);
+    await addReviewer(store);
     await store.addApproval({ id: 'a0', runId: 'r1', reviewerUserId: 'bob', status: 'rejected', createdAt: at });
     await accept('/');
     expect(await accept('/about')).toMatchObject({ ok: true, promoted: false, reason: expect.stringContaining('bob') });
     expect(await store.listScreenshotDecisions('r1')).toHaveLength(2);
+  });
+
+  it.each([
+    ['left the team', (store: SeededStore) => store.removeMember('t1', 'bob')],
+    ['is no longer a reviewer', (store: SeededStore) => store.setReviewer('t1', 'bob', false)],
+  ])('does not wait for a person who %s', async (_what, change) => {
+    const store = await seed();
+    await addReviewer(store);
+    await store.addApproval({ id: 'a0', runId: 'r1', reviewerUserId: 'bob', status: 'rejected', createdAt: at });
+    await change(store);
+    expect(await (await approveAll()).json()).toMatchObject({ promoted: true });
+  });
+
+  it('names the person whose rejection stands, not their id', async () => {
+    const store = await seed();
+    await addReviewer(store, { githubLogin: 'bobby' });
+    await store.addApproval({ id: 'a0', runId: 'r1', reviewerUserId: 'bob', status: 'rejected', createdAt: at });
+    expect(await (await approveAll()).json()).toMatchObject({ error: 'Promotion blocked by rejection from: bobby.', tally: { rejections: ['bob'] } });
   });
 });
 
