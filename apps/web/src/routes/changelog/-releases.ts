@@ -26,7 +26,7 @@ export const RELEASES: Release[] = [
           ['You need Node.js 22.', 'Node.js 20 no longer gets security fixes.'],
           [
             'Your GitHub workflow needs replacing.',
-            'The one that 0.2.2 wrote uses Node.js 20 and never got your baselines, so it passed without comparing anything. Delete `.github/workflows/frontguard.yml` and run `frontguard init --ci` again.',
+            'The one that 0.2.2 wrote uses Node.js 20 and never got your baselines, so it passed without comparing anything. Delete `frontguard.yml` in `.github/workflows` and run `frontguard init --ci` again.',
           ],
           [
             'Small changes fail.',

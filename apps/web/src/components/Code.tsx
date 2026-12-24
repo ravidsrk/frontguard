@@ -2,7 +2,7 @@ import { copyableCode, escapeHtml, highlightCode, terminalHtml } from '../lib/co
 import { CopyButton } from './CopyButton'
 
 /** Text that may wrap at spaces, but never inside a flag such as --ci. */
-function Unsplit({ text }: { text: string }) {
+export function Unsplit({ text }: { text: string }) {
   return text.split(/(\S*-\S*)/).map((part, i) =>
     i % 2 ? (
       <span key={i} className="fg-nowrap">

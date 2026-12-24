@@ -678,6 +678,8 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
 .fg-table thead > tr > * { border-color: var(--line-strong); color: var(--mute); }
 .fg-table tbody td:first-child { color: var(--ink); }
 .fg-table tbody td:first-child code { white-space: nowrap; }
+/* A column gets as wide as its longest name, so that a name is never cut in two. */
+@media (min-width: 641px) { .fg-table td code { overflow-wrap: break-word; } }
 .fg-table-3 th:first-child { width: 164px; }
 .fg-table-3 th:nth-child(2) { width: 128px; }
 .fg-table-4 th:nth-child(2) { width: 176px; }
@@ -956,6 +958,7 @@ h1:focus { outline: none; }
   .fg-matrix tr > .fg-matrix-us { width: 38%; }
   .fg-matrix :is(th, td) { padding-inline: var(--s2) 0; overflow-wrap: anywhere; }
   .fg-matrix .fg-mark { gap: var(--s1); }
+  .fg-matrix tr > :first-child { font-size: 0.75rem; }
 }
 
 /* What needs a script to work is not shown without one, and what it would have opened is. */

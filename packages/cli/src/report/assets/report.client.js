@@ -287,7 +287,7 @@
     $('#dock-q').textContent = isNew ? 'Does this page look right?' : 'Did you mean to change this?';
     const same = decisions[active.id] ? 0 : sameChange(active).length;
     $('.dock-same').hidden = same === 0;
-    $('.dock-same span').textContent = `Same answer for ${same === 1 ? '1 other shot' : `${same} other shots`} with this change`;
+    $('.dock-same span').textContent = same === 1 ? 'Same for 1 shot like this' : `Same for ${same} shots like this`;
     $('#dock-pos').textContent = `${position + 1} of ${queue.length}`;
     $$('[data-decide]', dock).forEach((btn) => {
       btn.setAttribute('aria-pressed', String(decisions[active.id] === btn.dataset.decide));

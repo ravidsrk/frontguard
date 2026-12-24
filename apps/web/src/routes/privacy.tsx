@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { Unsplit } from '../components/Code'
 import { InfoPage, InfoSection } from '../components/InfoPage'
 import { buildSeoHead } from '../lib/seo'
 
@@ -27,8 +28,8 @@ function PrivacyPage() {
         </p>
         <p>
           Enable <code>redactSensitive: true</code> in <code>frontguard.config.ts</code> (or pass{' '}
-          <code>--redact-sensitive</code> on the CLI) to mask password, credit-card (<code>autocomplete=&quot;cc-*&quot;</code>),
-          one-time-code, and <code>[data-frontguard-redact]</code> / <code>[data-sensitive]</code> inputs and scrub{' '}
+          <code><Unsplit text="--redact-sensitive" /></code> on the CLI) to mask password, credit-card (<code>autocomplete=&quot;cc-*&quot;</code>),
+          one-time-code, and <code><Unsplit text="[data-frontguard-redact]" /></code> / <code><Unsplit text="[data-sensitive]" /></code> inputs and scrub{' '}
           <code>domSnapshot</code> input <code>value</code> attributes locally before screenshots are captured or sent
           to an AI provider.
         </p>
@@ -45,7 +46,7 @@ function PrivacyPage() {
           repository names, config contents, or provider API keys.
         </p>
         <p>
-          You can disable or override telemetry at any time via <code>--no-telemetry</code>,{' '}
+          You can disable or override telemetry at any time via <code><Unsplit text="--no-telemetry" /></code>,{' '}
           <code>FRONTGUARD_TELEMETRY=0</code>, <code>DO_NOT_TRACK=1</code>, or <code>telemetry: false</code> in{' '}
           <code>frontguard.config.ts</code>.
         </p>
@@ -63,15 +64,15 @@ function PrivacyPage() {
       </InfoSection>
       <InfoSection title="Data retention and erasure">
         <p>
-          For the local CLI, accepted baselines stay in your repository&apos;s <code>frontguard-baselines</code> git
-          orphan branch, reports stay in <code>frontguard-report/</code>, and monitoring history stays in{' '}
+          For the local CLI, accepted baselines stay in your repository&apos;s <code><Unsplit text="frontguard-baselines" /></code> git
+          orphan branch, reports stay in <code><Unsplit text="frontguard-report/" /></code>, and monitoring history stays in{' '}
           <code>.frontguard/</code>. You can delete local artifacts directly from disk and remove the baseline branch
-          with <code>git branch -D frontguard-baselines</code> (and{' '}
-          <code>git push origin --delete frontguard-baselines</code> if pushed).
+          with <code><Unsplit text="git branch -D frontguard-baselines" /></code> (and{' '}
+          <code><Unsplit text="git push origin --delete frontguard-baselines" /></code> if pushed).
         </p>
         <p>
           There is no generally available hosted Frontguard cloud endpoint today. In self-operated deployments of the
-          pre-release <code>packages/cloud-api</code> service, authenticated accounts can erase their account record
+          pre-release <code><Unsplit text="packages/cloud-api" /></code> service, authenticated accounts can erase their account record
           along with owned baselines, runs, and reports via <code>DELETE /v1/account</code> (and remove individual runs
           via <code>DELETE /v1/runs/:id</code> or teams via <code>DELETE /v1/teams/:id</code>). General run images do
           not yet enforce automated time-based retention windows, and object-store cleanup runs on a best-effort basis;

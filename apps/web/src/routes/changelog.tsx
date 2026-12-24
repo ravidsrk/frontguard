@@ -5,6 +5,7 @@ import {
   breadcrumbListJsonLd,
   jsonLdScript,
 } from '../lib/schema-org'
+import { Unsplit } from '../components/Code'
 import { buildSeoHead, canonicalUrl } from '../lib/seo'
 import { REPO_URL } from '../lib/site'
 import { RELEASES, releaseStatus } from './changelog/-releases'
@@ -63,7 +64,7 @@ export const Route = createFileRoute('/changelog')({
 
 /** Text between backticks is code. */
 function withCode(text: string) {
-  return text.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))
+  return text.split('`').map((part, i) => (i % 2 ? <code key={i}><Unsplit text={part} /></code> : part))
 }
 
 function longDate(date: string) {

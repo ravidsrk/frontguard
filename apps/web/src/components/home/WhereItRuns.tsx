@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { NPM_IS_BEHIND, PUBLISHED_VERSION, SITE_VERSION } from '../../lib/release'
-import { CodeBlock } from '../Code'
+import { CodeBlock, Unsplit } from '../Code'
 
 type Place = {
   id: string
@@ -42,7 +42,7 @@ $ npx -p @frontguard/cli frontguard doctor`,
     text: (
       <>
         <p>
-          <code>init --ci</code> writes a workflow that checks every pull request and uploads the
+          <code><Unsplit text="init --ci" /></code> writes a workflow that checks every pull request and uploads the
           report. It compares with your baselines and never changes them.
         </p>
         <p>

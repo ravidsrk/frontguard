@@ -251,7 +251,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .fix-panel .btn { margin-top: var(--s3); }
 
 /* ---- Dock: the one question the report exists to answer, on film --------- */
-.dock { color-scheme: dark; display: none; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s5); padding: var(--s3) var(--gap); background: var(--film); color: var(--body); }
+.dock { color-scheme: dark; display: none; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s4); padding: var(--s3) var(--gap); background: var(--film); color: var(--body); }
 .dock-q { color: var(--ink); font-size: 1.0625rem; font-weight: 650; }
 .dock-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .dock-actions .btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
@@ -308,6 +308,14 @@ h2:focus { outline: none; }
 .js .rail { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; scroll-padding-bottom: 170px; }
 .js .rail-list { flex: 1 0 auto; }
 .js .rail-foot { position: sticky; bottom: 0; background: var(--sheet); }
+/* In a low window the shot you are on needs that room. */
+@media (min-width: 901px) and (max-height: 700px) {
+  .js .rail { scroll-padding-bottom: var(--s4); }
+  .js .rail-foot { position: static; }
+  .rail-top { padding-block: var(--s3); }
+  .rail-top :is(.verdict, .progress) { margin-top: var(--s3); }
+  .rail-filter { padding-bottom: var(--s3); }
+}
 .js .main { display: flex; flex-direction: column; min-height: 0; }
 .js .shot, .js .page { display: none; }
 .page:focus { outline: none; }
@@ -381,8 +389,9 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .panes { gap: var(--s3); }
   .stage { padding-bottom: var(--s4); }
   .dock { gap: var(--s2); padding-block: var(--s2) var(--s3); }
-  .dock-q { font-size: var(--t-sm); }
-  .dock-pos { order: 1; }
+  .dock-q { flex: 1; min-width: 0; font-size: var(--t-sm); line-height: 1.25; }
+  .dock-pos { gap: var(--s1); order: 1; }
+  .dock-pos .tool { padding-inline: var(--s2); }
   .dock-same { order: 2; flex: 1 1 100%; min-height: 44px; }
   .dock-actions { order: 3; flex: 1 1 100%; flex-wrap: nowrap; gap: var(--s2); }
   .dock-actions .btn { flex: 1 1 auto; padding: var(--s1) var(--s2); font-size: var(--t-xs); white-space: normal; }
@@ -427,6 +436,8 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .rail-list, .rail-filter, .rail-foot, .progress, .toolbar, .js .dock.is-open, .undo, .rail-toggle { display: none; }
   .rail { border: 0; }
   .js .shot:not([data-status="pass"]) { display: block; }
+  .shift, .shift b { print-color-adjust: exact; }
+  .area.is-lit { animation: none; }
   .shot:not([data-status="pass"]) ~ .shot:not([data-status="pass"]) { break-before: page; }
   .js .page { display: block; }
   .js .shot .details { display: block; width: auto; border: 0; }

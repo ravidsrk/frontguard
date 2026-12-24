@@ -44,6 +44,7 @@ async function checkPages(browser, base) {
       if (response.status() !== 200) faults.push(`status ${response.status()}`);
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (wide > 0) faults.push(`${wide}px wider than the screen`);
+      faults.push(...(await page.evaluate(brokenWords)).map((text) => `a line breaks inside ${text}`));
       if (size === 'narrow') {
         problems.push(...faults.map((fault) => `${path} (${size}) ${fault}`));
         await page.context().close();
@@ -63,6 +64,30 @@ async function checkPages(browser, base) {
     }
   }));
   return count;
+}
+
+/** Runs in the page: names, flags and words that a line break cuts in two. */
+function brokenWords() {
+  const found = new Set();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent;
+    if (!text.trim() || node.parentElement.closest('script, style, pre') || !node.parentElement.checkVisibility()) continue;
+    const range = document.createRange();
+    let before = null;
+    for (let i = 0; i < text.length; i++) {
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const box = range.getClientRects()[0];
+      if (!box?.width) continue;
+      const nextLine = before && box.top > before.top + 5 && box.left < before.left;
+      if (nextLine && (/\w\w/.test(text.slice(i - 1, i + 1)) || text.slice(i - 2, i) === '--')) {
+        found.add(text.slice(text.lastIndexOf(' ', i) + 1).split(' ')[0]);
+      }
+      before = box;
+    }
+  }
+  return [...found];
 }
 
 const JOURNEYS = {

@@ -452,3 +452,16 @@ Paths without a package are under packages/cli/src.
 | R-206 | packages/cli/src/cli/init.ts | init tells people to run `npm run dev`, which their project may not have | reviewer ran it | low | Fixed |
 | R-207 | web/docs-content.ts | Wrong rule for a verified fix | reviewer ran it | low | Fixed |
 | R-208 | docs/ops-actions.md, DESIGN.md, skills | Wrong version from /health, old names of the ways to compare, one option missing | reviewer compared them | cosmetic | Fixed |
+| R-209 | integrations/vercel | The install says nothing when previews will not be tested | reviewer ran it | medium | Open |
+| R-210 | integrations/slack-app | A headline contradicts its own text when the installation was not saved | reviewer read it | low | Open |
+| R-211 | cloud-api/dashboard/render.ts | A paused monitor promises a run that will not come | reviewer's screenshot | low | Open |
+| R-212 | cloud-api/dashboard/styles.ts | The monitors table is squeezed between 761 and 900 px | reviewer's screenshot | low | Open |
+| R-213 | cloud-api/dashboard/styles.ts | Ignored regions at 320 px: text in a very narrow column | reviewer's screenshot | low | Open |
+| R-214 | cloud-api/dashboard/render.ts | Without JavaScript, the page of one change has dead buttons | reviewer clicked them | low | Open |
+| R-215 | cloud-api/dashboard/styles.ts | Message pages of Slack and Vercel use a fallback font | reviewer's screenshot | cosmetic | Open |
+| R-216 | report/assets/report.css | The previous and next buttons wrap to a row of their own | reviewer measured it | low | Fixed |
+| R-217 | report/assets/report.client.js | On a low laptop window, the current shot is not visible when the report opens | reviewer measured it | low | Fixed |
+| R-218 | report/assets/report.css | Printed report: the "64 px added" label cannot be read | reviewer's PDF | low | Fixed |
+| R-219 | web/docs-content.ts | Names of API keys and types are split inside the word | reviewer's screenshot | low | Fixed |
+| R-220 | web/routes/changelog, web/routes/privacy | Flags are split after the dashes | reviewer measured it | cosmetic | Fixed |
+| R-221 | web/styles.css | Comparisons at 320 px breaks a row label inside the word | reviewer's screenshot | cosmetic | Fixed |
