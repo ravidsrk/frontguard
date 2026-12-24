@@ -47,7 +47,7 @@ const SIDE_EFFECT_RE = /(?<![\w$.@])import\s*(['"])([^'"\n]+)\1/g;
 const CALL_RE = /(?<![\w$.@])(?:import|require)\s*\(\s*(['"`])([^'"`$\n]+)\1\s*[,)]/g;
 
 /** The start of every such call, and of those that take a pattern: any of them can load any file. */
-const ANY_CALL_RE = /(?<![\w$.@])(?:import(?:\.meta\.glob\w*)?|require(?:\.context)?)\s*\(/g;
+const ANY_CALL_RE = /(?<![\w$.@])(?:import(?:\.meta\.glob\w*)?|require(?:\.context)?|Astro\.glob)\s*\(/g;
 
 /** `@import 'x.css'`, `@import url(x.css)`, and Tailwind's `@reference`, which reads a file the same way. */
 const CSS_IMPORT_RE = /@(?:import|reference)\s*(?:(?:url\(\s*)?(['"])([^'"\n]+)\1|url\(\s*([^\s'"()]+))/g;
@@ -57,6 +57,13 @@ const CSS_FROM_RE = /(?:\bcomposes\s*:|@value\b)[^'"`;{}]*?\bfrom\s*(['"])([^'"\
 
 /** The script, template or style of a Vue component that has a file of its own. */
 const VUE_BLOCK_RE = /<(?:script|template|style)\b[^>]*?\ssrc\s*=\s*(['"])([^'"\n]+)\1/g;
+
+/** The settings at the top of a Markdown page, and the layout they name: `layout: ../layouts/Post.astro`. */
+const FRONTMATTER_RE = /^---\r?\n[\s\S]*?\r?\n---/;
+const LAYOUT_RE = /^layout:\s*(['"]?)([^'"\s]*\/[^'"\s]*)\1\s*$/m;
+
+/** Code that a Markdown page shows. Its imports are not those of the page. */
+const CODE_BLOCK_RE = /^(\s*)(```+|~~~+)[\s\S]*?^\s*\2/gm;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -319,6 +326,10 @@ const allOf = (source: string, ...patterns: RegExp[]): string[] =>
 function readSpecifiers(source: string, filePath: string): { paths: string[]; calls: string[] } {
   const ext = extname(filePath).toLowerCase();
   const isCss = ext === '.css';
+  const isMarkdown = ext === '.md' || ext === '.mdx';
+  const layout = isMarkdown && LAYOUT_RE.exec(FRONTMATTER_RE.exec(source)?.[0] ?? '')?.[2];
+  if (ext === '.md') return { paths: layout ? [layout] : [], calls: [] };
+  if (isMarkdown) source = source.replace(CODE_BLOCK_RE, '');
   const code = withoutComments(source, isCss);
   if (isCss) {
     const paths = allOf(code, CSS_IMPORT_RE, CSS_FROM_RE).filter((path) => !path.startsWith('//'));
@@ -328,6 +339,7 @@ function readSpecifiers(source: string, filePath: string): { paths: string[]; ca
   // Text in JSX can look like the start of a comment or a string, and hide what follows. So
   // the source as it is counts too: one import too many is better than one that is missed.
   const paths = [source, code].flatMap((text) => allOf(text, FROM_RE, SIDE_EFFECT_RE, CALL_RE));
+  if (layout) paths.push(layout);
   if (ext === '.vue') paths.push(...allOf(source, VUE_BLOCK_RE));
   // Styles of a component. A Sass file is never in the graph, so a change to it checks every page anyway.
   paths.push(...allOf(source, CSS_IMPORT_RE).filter((path) => path.endsWith('.css') && !path.startsWith('//')));

@@ -14,7 +14,7 @@
 import { readdirSync } from 'node:fs';
 import { join, parse as parsePath } from 'node:path';
 
-const PAGE_EXTENSIONS = new Set(['.tsx', '.jsx', '.ts', '.js', '.vue', '.svelte', '.mdx', '.md']);
+const PAGE_EXTENSIONS = new Set(['.tsx', '.jsx', '.ts', '.js', '.vue', '.svelte', '.astro', '.mdx', '.md']);
 
 /** Next.js App Router files that wrap or stand in for the pages below them. */
 const APP_ROUTER_SHARED = new Set(['layout', 'template', 'loading', 'error', 'not-found', 'default']);

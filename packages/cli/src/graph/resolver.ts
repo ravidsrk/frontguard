@@ -2,7 +2,7 @@
  * Route-to-file resolver and change-impact analysis for Frontguard.
  *
  * Maps routes to their source file entry points across multiple frameworks
- * (Next.js, Remix, SvelteKit, Nuxt), detects changed files via Git, and
+ * (Next.js, Remix, SvelteKit, Nuxt, Astro), detects changed files via Git, and
  * determines which routes are affected by a set of file changes using
  * transitive dependency analysis.
  *
@@ -10,7 +10,7 @@
  */
 
 import { existsSync } from 'node:fs';
-import { join, resolve, basename, extname, sep } from 'node:path';
+import { join, resolve, relative, dirname, basename, extname, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { gitEnv } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
@@ -275,9 +275,9 @@ function gitLines(proj: string, args: string[]): string[] | null {
   }
 }
 
-/** Changed paths. `-z` keeps names with spaces or accents as they are. */
+/** Changed paths, from the top folder of the repository. `-z` keeps names with spaces or accents as they are. */
 function gitDiff(proj: string, ...args: string[]): string[] | null {
-  return gitLines(proj, ['diff', '--name-only', '--no-renames', '-z', ...args, '--']);
+  return gitLines(proj, ['-c', 'diff.relative=false', 'diff', '--name-only', '--no-renames', '-z', ...args, '--']);
 }
 
 export interface ChangedPaths {
@@ -369,13 +369,15 @@ export function getChangedPaths(
 
   // Before the first commit, everything that was staged is a change.
   const uncommitted = gitDiff(resolvedDir, hasCommits ? 'HEAD' : '--cached') ?? [];
-  const untracked = (gitLines(resolvedDir, ['ls-files', '--others', '--exclude-standard', '-z']) ?? [])
-    .filter(untrackedMatters);
+  // An app in a monorepo runs from its own folder, and a change to a package beside it counts too.
+  const top = resolve(resolvedDir, gitLines(resolvedDir, ['rev-parse', '--show-cdup'])?.[0] ?? '');
+  const untracked = (gitLines(top, ['ls-files', '--others', '--exclude-standard', '-z']) ?? [])
+    .filter((path) => untrackedMatters(path, top));
 
   const present: string[] = [];
   const removed: string[] = [];
   for (const relPath of new Set([...committed, ...uncommitted, ...untracked])) {
-    const absPath = resolve(resolvedDir, relPath);
+    const absPath = resolve(top, relPath);
     if (existsSync(absPath)) present.push(absPath);
     else removed.push(absPath);
   }
@@ -385,14 +387,14 @@ export function getChangedPaths(
 }
 
 /** Reports, logs and test output are often left untracked. Only files a page can use count. */
-function untrackedMatters(relPath: string): boolean {
+function untrackedMatters(relPath: string, top: string): boolean {
   if (/(?:^|\/)(?:frontguard-report|node_modules|test-results|playwright-report|coverage)\//.test(relPath)) {
     return false;
   }
   const extension = extname(relPath).toLowerCase();
   return SOURCE_EXTENSIONS.has(extension)
     || UNTRACED_STYLE_EXTENSIONS.has(extension)
-    || (CONTENT_EXTENSIONS.has(extension) && !NOT_CONTENT.test(relPath))
+    || isContentFile(join(top, relPath))
     || isPublicOrStaticAsset(relPath);
 }
 
@@ -410,7 +412,7 @@ const STATIC_ASSET_EXTENSIONS = new Set([
 ]);
 
 const SOURCE_EXTENSIONS = new Set([
-  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.css',
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro', '.css',
 ]);
 
 /** Style languages whose own imports the graph does not follow. */
@@ -419,21 +421,34 @@ const UNTRACED_STYLE_EXTENSIONS = new Set(['.scss', '.sass', '.less', '.styl', '
 /** Text and data that a page can read while it is built or served, which no import shows. */
 const CONTENT_EXTENSIONS = new Set(['.md', '.mdx', '.markdown', '.json', '.json5', '.yml', '.yaml', '.toml', '.csv', '.html', '.graphql', '.gql']);
 
-/** Of those, the ones that are about the project and not in it: READMEs, licences, tool settings. */
+/** Of those, the ones that are about the project and not in it: READMEs, notes for agents, tool settings. */
 const NOT_CONTENT =
-  /(?:^|\/)(?:readme|changelog|contributing|license|licence|security|code_of_conduct|agents|claude)(?:\.[^/]*)?$|(?:^|\/)(?:package|tsconfig[^/]*|turbo|nx|vercel|netlify|renovate|biome|components|lerna|pnpm-workspace|docker-compose[^/]*)\.[a-z]+$/i;
+  /^(?:(?:readme|agents|claude)(?:\..*)?|(?:package|tsconfig.*|turbo|nx|vercel|netlify|renovate|biome|lerna|pnpm-workspace|docker-compose.*)\.(?:jsonc?|ya?ml|toml))$/i;
+
+/** The same, where a project starts. In any other folder it is a page: `content/security.md`. */
+const NOT_CONTENT_AT_THE_TOP =
+  /^(?:(?:changelog|contributing|licen[cs]e|security|code_of_conduct)(?:\..*)?|components\.json)$/i;
+
+/** True for text or data that a page can show. */
+function isContentFile(filePath: string): boolean {
+  const name = basename(filePath);
+  if (!CONTENT_EXTENSIONS.has(extname(name).toLowerCase()) || NOT_CONTENT.test(name)) return false;
+  // Tools write a package's own as CHANGELOG.md. A page is `changelog.md`.
+  if (name === 'CHANGELOG.md') return false;
+  const isTop = ['package.json', '.git'].some((entry) => existsSync(join(dirname(filePath), entry)));
+  return !(isTop && NOT_CONTENT_AT_THE_TOP.test(name));
+}
 
 /** Files that no page draws, so their absence from the graph says nothing. */
 const NOT_PAGE_CODE =
   /\.(?:test|spec|stories|story|cy|d)\.[a-z]+$|(?:^|\/)(?:\.[^/]+|__tests__|__mocks__|tests?|e2e|cypress|scripts)\//;
 
 function toProjectRelative(filePath: string, proj: string): string {
-  const root = resolve(proj);
-  const abs = resolve(filePath);
-  const prefix = root.endsWith(sep) ? root : root + sep;
-  const relative = abs.startsWith(prefix) ? abs.slice(prefix.length) : abs;
-  return relative.split(sep).join('/');
+  return relative(resolve(proj), resolve(filePath)).split(sep).join('/');
 }
+
+/** Without the way up to a file outside the project, `..` would count as a hidden folder. */
+const withoutWayUp = (relativePath: string): string => relativePath.replace(/^(?:\.\.\/)+/, '');
 
 /** Public and static directories are addressed by URL, which the import graph does not record. */
 function isPublicOrStaticAsset(relativePath: string): boolean {
@@ -491,7 +506,7 @@ export function incompleteAnalysisReason(input: {
   for (const file of input.changedFiles) {
     const relative = toProjectRelative(file, input.projectDir);
     const extension = extname(file).toLowerCase();
-    const publicAsset = isPublicOrStaticAsset(relative);
+    const publicAsset = isPublicOrStaticAsset(withoutWayUp(relative));
     const unimportedAsset = STATIC_ASSET_EXTENSIONS.has(extension)
       && !graphImports(input.graph, file);
     if (publicAsset || unimportedAsset) {
@@ -505,9 +520,8 @@ export function incompleteAnalysisReason(input: {
     for (const file of input.changedFiles) {
       const extension = extname(file).toLowerCase();
       const relative = toProjectRelative(file, input.projectDir);
-      const isContent = CONTENT_EXTENSIONS.has(extension) && !NOT_CONTENT.test(relative);
-      if (!isContent && !SOURCE_EXTENSIONS.has(extension) && !UNTRACED_STYLE_EXTENSIONS.has(extension)) continue;
-      if (known.has(resolve(file)) || NOT_PAGE_CODE.test(relative)) continue;
+      if (!isContentFile(file) && !SOURCE_EXTENSIONS.has(extension) && !UNTRACED_STYLE_EXTENSIONS.has(extension)) continue;
+      if (known.has(resolve(file)) || NOT_PAGE_CODE.test(withoutWayUp(relative))) continue;
       if (isGlobalImpactFile(file, input.projectDir)) continue;
       return `no page is known to use ${relative}, which changed — rendering all routes`;
     }
@@ -519,7 +533,7 @@ export function incompleteAnalysisReason(input: {
     ...input.changedFiles,
     ...input.graph.keys(),
   ]) {
-    if (!SOURCE_EXTENSIONS.has(extname(file).toLowerCase())) continue;
+    if (!SOURCE_EXTENSIONS.has(extname(file).toLowerCase()) && !/\.mdx?$/i.test(file)) continue;
     if (!existsSync(file)) continue;
     sources.add(resolve(file));
   }
@@ -541,9 +555,7 @@ export function incompleteAnalysisReason(input: {
  * Returns the matched pattern name, or null if no match.
  */
 function isGlobalImpactFile(filePath: string, proj: string): string | null {
-  const relative = filePath.startsWith(proj)
-    ? filePath.slice(proj.length + 1)
-    : basename(filePath);
+  const relative = toProjectRelative(filePath, proj);
 
   const fileBasename = basename(filePath);
 

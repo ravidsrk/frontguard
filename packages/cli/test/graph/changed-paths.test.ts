@@ -133,3 +133,107 @@ describe('smart filter', () => {
     expect(await checkedRoutes('/', '/about')).toEqual(['/']);
   });
 });
+
+describe('an app in a folder of a monorepo', () => {
+  const root = (): string => dir;
+  async function checkedInApp(...routes: string[]): Promise<string[]> {
+    const top = root();
+    dir = join(top, 'apps/web');
+    try {
+      return await checkedRoutes(...routes);
+    } finally {
+      dir = top;
+    }
+  }
+
+  beforeEach(() => {
+    commit({
+      'package.json': '{"private":true,"workspaces":["apps/*","packages/*"]}',
+      'apps/web/package.json': '{"name":"web","dependencies":{"@acme/ui":"*"}}',
+      'apps/web/app/page.tsx': page('home'),
+      'apps/web/app/about/page.tsx': page('about'),
+      'packages/ui/button.tsx': page('button'),
+    });
+    git('checkout', '--quiet', '-b', 'feature');
+  });
+
+  it('finds the changed files, and checks only their pages', async () => {
+    commit({ 'apps/web/app/about/page.tsx': page('new about') });
+    const { present, removed } = getChangedPaths(join(dir, 'apps/web'), {});
+    expect(present).toEqual([join(dir, 'apps/web/app/about/page.tsx')]);
+    expect(removed).toEqual([]);
+    expect(await checkedInApp('/', '/about')).toEqual(['/about']);
+  });
+
+  it('does so with diff.relative in the git settings', async () => {
+    git('config', 'diff.relative', 'true');
+    commit({ 'apps/web/app/about/page.tsx': page('new about') });
+    expect(await checkedInApp('/', '/about')).toEqual(['/about']);
+  });
+
+  it.each([
+    ['a package beside the app', 'packages/ui/button.tsx'],
+    ['the root package.json', 'package.json'],
+    ['a new file in a package', 'packages/ui/new.tsx'],
+  ])('checks every page after a change to %s', async (_what, file) => {
+    write({ [file]: file.endsWith('.json') ? '{"private":true}' : page('changed') });
+    expect(await checkedInApp('/', '/about')).toEqual(['/', '/about']);
+  });
+});
+
+describe('Astro', () => {
+  beforeEach(() => {
+    commit({
+      'src/pages/index.astro': "---\nimport Base from '../layouts/Base.astro';\n---\n<Base>Home</Base>\n",
+      'src/pages/contact.astro': '<p>Contact</p>\n',
+      'src/pages/posts/[slug].astro': '<p>Post</p>\n',
+      'src/pages/terms.md': "---\ntitle: Terms\nlayout: '../layouts/Legal.astro'\n---\n\n```js\nimport a from './no-such-file';\n```\n",
+      'src/layouts/Base.astro': "---\nimport '../styles/base.css';\n---\n<slot />\n",
+      'src/layouts/Legal.astro': '<slot />\n',
+      'src/styles/base.css': 'p { color: red }\n',
+    });
+    git('checkout', '--quiet', '-b', 'feature');
+  });
+
+  it.each([
+    ['src/layouts/Legal.astro', '/terms'],
+    ['src/layouts/Base.astro', '/'],
+    ['src/styles/base.css', '/'],
+    ['src/pages/terms.md', '/terms'],
+    ['src/pages/posts/[slug].astro', '/posts/hello'],
+  ])('checks after a change to %s only %s', async (file, route) => {
+    commit({ [file]: '<b>changed</b>\n' });
+    expect(await checkedRoutes('/', '/contact', '/terms', '/posts/hello')).toEqual([route]);
+  });
+
+  it('checks every page after a change to a component that no page is known to use', async () => {
+    commit({ 'src/components/Card.astro': '<b>new</b>\n' });
+    expect(await checkedRoutes('/', '/contact')).toEqual(['/', '/contact']);
+  });
+
+  it('checks every page when the layout of a page cannot be found', async () => {
+    commit({ 'src/pages/terms.md': '---\nlayout: "#layouts/Legal.astro"\n---\n' });
+    expect(await checkedRoutes('/', '/contact')).toEqual(['/', '/contact']);
+  });
+});
+
+describe('text with the name of a project file', () => {
+  it.each(['content/security.md', 'content/legal/license.md', 'content/changelog.md', 'data/components.json', 'docs/components.md'])(
+    'checks every page after a change to %s',
+    async (file) => {
+      commit({ 'package.json': '{}' });
+      commit({ [file]: '{}' });
+      expect(await checkedRoutes('/', '/about')).toEqual(['/', '/about']);
+    },
+  );
+
+  it.each(['SECURITY.md', 'CHANGELOG.md', 'docs/README.md', 'packages/ui/LICENSE.md', 'app/AGENTS.md'])(
+    'does not count %s',
+    async (file) => {
+      commit({ 'package.json': '{}', 'packages/ui/package.json': '{}' });
+      git('checkout', '--quiet', '-b', 'feature');
+      commit({ [file]: 'text', 'app/about/page.tsx': page('new about') });
+      expect(await checkedRoutes('/', '/about')).toEqual(['/about']);
+    },
+  );
+});
