@@ -11,6 +11,8 @@
 - The commit status is `pending` while the run is going on, and stays so, with a link to the run, when the
   time is over. Before, a slow run became an `error`.
 - `teamId` or `FRONTGUARD_TEAM_ID` names the team that is billed, for owners of several paid teams.
+- A request that gets no answer no longer fails the check. The plugin asks again until its time is
+  over, and sends the run a second time with the same `Idempotency-Key`, so it counts once.
 - The build log says why the Cloud API refused a run.
 - Links open the run in the dashboard. The report link of the API needs an API key.
 

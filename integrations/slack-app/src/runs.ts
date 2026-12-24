@@ -267,7 +267,7 @@ export async function submitCloudRun(
 /** A 4xx answer: asking again would not help. */
 export class PermanentApiError extends Error {}
 
-/** Reads a run once. `null` when the API is briefly not available. */
+/** Reads a run once. `null` when the API is briefly not available or its answer got lost. */
 async function readRun(
   opts: { apiBaseUrl: string; apiKey: string; runId: string },
   fetchImpl: typeof fetch,
@@ -278,8 +278,9 @@ async function readRun(
       headers: { Authorization: `Bearer ${opts.apiKey}` },
       signal: AbortSignal.timeout(POLL_REQUEST_TIMEOUT_MS),
     },
-  );
-  if (res.ok) return (await res.json()) as CloudRunStatus;
+  ).catch(() => null);
+  if (!res) return null;
+  if (res.ok) return (await res.json().catch(() => null)) as CloudRunStatus | null;
   if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
     throw new PermanentApiError(`Cloud API poll failed: HTTP ${res.status}`);
   }

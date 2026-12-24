@@ -176,6 +176,24 @@ describe('triggerRun', () => {
     await expect(triggerRun({ apiUrl: 'https://api', apiKey: 'k', previewUrl: 'https://p' }, fakeFetch)).rejects.toThrow(/500/);
   });
 
+  it('sends a request that got no answer once more, as the same run', async () => {
+    const keys = [];
+    const fakeFetch = async (_u, init) => {
+      keys.push(init.headers['Idempotency-Key']);
+      if (keys.length === 1) throw new TypeError('connection reset');
+      return new Response(JSON.stringify({ id: 'r' }));
+    };
+    const opts = { apiUrl: 'https://api', apiKey: 'k', previewUrl: 'https://p' };
+    expect(await triggerRun(opts, fakeFetch)).toEqual({ id: 'r' });
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[1]).toBe(keys[0]);
+
+    let calls = 0;
+    const refused = async () => (calls++, new Response('{"error":"Invalid url"}', { status: 400 }));
+    await expect(triggerRun(opts, refused)).rejects.toThrow(/400 Invalid url/);
+    expect(calls).toBe(1);
+  });
+
   it('forwards projectId when provided so Cloud API can restore project baselines', async () => {
     let body;
     const fakeFetch = async (_u, init) => {
@@ -223,6 +241,22 @@ describe('pollRun', () => {
       pollRun({ apiUrl: 'https://api/', apiKey: 'k', runId: 'run/1', timeoutMs: 60000 }, fakeFetch, noSleep),
     ).rejects.toThrow(/401/);
     expect(calls).toBe(1);
+  });
+
+  it('goes on after a poll that got no answer or no JSON, until the time is up', async () => {
+    const answers = [
+      async () => {
+        throw new TypeError('connection reset');
+      },
+      async () => new Response('<html>busy</html>'),
+      async () => new Response(JSON.stringify({ status: 'completed' })),
+    ];
+    const poll = { apiUrl: 'https://api', apiKey: 'k', runId: 'r' };
+    expect(await pollRun(poll, async () => answers.shift()(), noSleep)).toMatchObject({ status: 'completed' });
+    const offline = async () => {
+      throw new TypeError('connection reset');
+    };
+    expect(await pollRun({ ...poll, timeoutMs: 0 }, offline, noSleep)).toMatchObject({ status: 'timeout' });
   });
 
   it('encodes runId and strips trailing slash on apiUrl and sets timeout signal', async () => {

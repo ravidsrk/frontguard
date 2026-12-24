@@ -34,7 +34,12 @@ describe('buildVisualResultBlocks', () => {
     expect((blocks as Array<{ type: string }>).some((b) => b.type === 'actions')).toBe(false);
   });
 
-  it('omits non-https reportUrl buttons and escapes mrkdwn in URL field', () => {
+  it('links to the run on a self-hosted server without https', () => {
+    const summary: RunSummary = { url: 'https://x.com', total: 1, regressions: 0, warnings: 0, reportUrl: 'http://frontguard.internal:8787/dashboard/runs/r' };
+    expect(JSON.stringify(buildVisualResultBlocks(summary))).toContain('"url":"http://frontguard.internal:8787/dashboard/runs/r"');
+  });
+
+  it('omits reportUrl buttons that are no web page and escapes mrkdwn in URL field', () => {
     const blocks = buildVisualResultBlocks({
       url: 'https://x.com/<!channel>',
       total: 1,

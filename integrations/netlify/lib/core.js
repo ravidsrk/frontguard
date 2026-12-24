@@ -8,6 +8,8 @@
  * @module core
  */
 
+import { randomUUID } from 'node:crypto';
+
 /**
  * @typedef {Object} NetlifyContext
  * @property {string} [DEPLOY_PRIME_URL]  Permalink to this specific deploy (preview).
@@ -242,11 +244,14 @@ export function resolveWait(inputs = {}, env = process.env) {
 export async function triggerRun(opts, fetchImpl = fetch) {
   const baseUrl = normalizeApiUrl(opts.apiUrl);
   const team = opts.teamId ? `?teamId=${encodeURIComponent(opts.teamId)}` : '';
-  const res = await fetchImpl(`${baseUrl}/v1/run${team}`, {
+  // The same key makes the second request find the run of the first, if that one arrived.
+  const idempotencyKey = randomUUID();
+  const send = () => fetchImpl(`${baseUrl}/v1/run${team}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${opts.apiKey}`,
+      'Idempotency-Key': idempotencyKey,
     },
     body: JSON.stringify({
       url: opts.previewUrl,
@@ -256,6 +261,7 @@ export async function triggerRun(opts, fetchImpl = fetch) {
     }),
     signal: AbortSignal.timeout(opts.requestTimeoutMs ?? DEFAULT_TRIGGER_TIMEOUT_MS),
   });
+  const res = await send().catch(send);
   if (!res.ok) {
     const { error } = /** @type {{ error?: unknown }} */ ((await res.json().catch(() => null)) ?? {});
     // The text goes to the build log, and to the commit status on one line.
@@ -274,7 +280,8 @@ export async function triggerRun(opts, fetchImpl = fetch) {
  * different times.
  *
  * Fails fast on permanent 4xx errors (other than 408/429) instead of spinning
- * until `timeoutMs`.
+ * until `timeoutMs`. Anything else that goes wrong with one request is passing:
+ * the run goes on without us.
  *
  * @param {Object} opts
  * @param {string} opts.apiUrl
@@ -301,11 +308,11 @@ export async function pollRun(opts, fetchImpl = fetch, sleepImpl = defaultSleep)
     const res = await fetchImpl(runUrl, {
       headers: { Authorization: `Bearer ${opts.apiKey}` },
       signal: AbortSignal.timeout(requestTimeoutMs),
-    });
-    if (res.ok) {
-      const data = /** @type {any} */ (await res.json());
-      if (terminal.has(data.status)) return data;
-    } else if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+    }).catch(() => null);
+    if (res?.ok) {
+      const data = /** @type {any} */ (await res.json().catch(() => null));
+      if (terminal.has(data?.status)) return data;
+    } else if (res && res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
       throw new Error(`Frontguard run poll failed: ${res.status}`);
     }
     if (Date.now() >= deadline) {

@@ -209,6 +209,18 @@ describe('pollRunUntilTerminal', () => {
     expect(calls.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('goes on after a poll that got no answer or no JSON', async () => {
+    const { fetch } = recordingFetch([
+      () => {
+        throw new TypeError('connection reset');
+      },
+      () => new Response('<html>busy</html>'),
+      () => new Response(JSON.stringify({ id: 'r', status: 'completed' })),
+    ]);
+    const poll = { apiBaseUrl: 'https://api.frontguard.dev', apiKey: 'x', runId: 'r', sleep: async () => undefined, now: () => 0 };
+    expect((await pollRunUntilTerminal({ ...poll, fetchImpl: fetch })).status).toBe('completed');
+  });
+
   it('caps maxWaitMs to the Workers-safe ceiling (<= 25s) and fails fast on 4xx', async () => {
     let t = 0;
     const alwaysRunning = (async () =>
@@ -469,11 +481,15 @@ describe('deliverRunResult', () => {
     expect(body.text).toContain('No visual regressions');
   });
 
-  it('reports the poll error back through the response_url', async () => {
+  it.each([
+    ['a refusal, which is final', () => new Response('no', { status: 403 }), ['errored', 'HTTP 403']],
+    ['no answer, with the link to a run that goes on without us', () => Promise.reject(new Error('upstream down')), ['/dashboard/runs/r']],
+  ])('reports %s back through the response_url', async (_what, poll, texts) => {
     const fakeFetch = (async (url: string) => {
-      if (url.includes('/v1/runs/')) throw new Error('upstream down');
+      if (url.includes('/v1/runs/')) return poll();
       return new Response('ok', { status: 200 });
     }) as unknown as typeof fetch;
+    let t = 0;
 
     const captured: Array<{ url: string; body?: string }> = [];
     const wrapped = (async (url: string, init?: RequestInit) => {
@@ -488,15 +504,14 @@ describe('deliverRunResult', () => {
       url: 'https://example.com',
       responseUrl: 'https://hooks.slack.com/y',
       fetchImpl: wrapped,
-      sleep: async () => undefined,
-      now: () => 0,
+      sleep: async (ms) => void (t += ms),
+      now: () => t,
       intervalMs: 1,
       maxWaitMs: 5,
     });
 
     const slackCall = captured.find((c) => c.url === 'https://hooks.slack.com/y');
     expect(slackCall).toBeTruthy();
-    expect(slackCall!.body).toContain('errored');
-    expect(slackCall!.body).toContain('upstream down');
+    for (const text of texts) expect(slackCall!.body).toContain(text);
   });
 });

@@ -57,11 +57,12 @@ export function describeResult(summary: RunSummary): { badge: string; headline: 
   return { badge: '🟢', headline: 'No visual regressions' };
 }
 
-function isSafeHttpsButtonUrl(raw: string | undefined): raw is string {
+/** A self-hosted Cloud API may have no https. Slack opens the link in the browser of the reader. */
+function isSafeButtonUrl(raw: string | undefined): raw is string {
   if (!raw || CONTROL_CHARS_RE.test(raw)) return false;
   try {
     const parsed = new URL(raw);
-    return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+    return ['https:', 'http:'].includes(parsed.protocol) && !parsed.username && !parsed.password;
   } catch {
     return false;
   }
@@ -87,7 +88,7 @@ export function buildVisualResultBlocks(summary: RunSummary): unknown[] {
     },
     ...(summary.firstRun ? [{ type: 'section', text: { type: 'mrkdwn', text: FIRST_RUN_HELP } }] : []),
   ];
-  if (isSafeHttpsButtonUrl(summary.reportUrl)) {
+  if (isSafeButtonUrl(summary.reportUrl)) {
     blocks.push({
       type: 'actions',
       elements: [
