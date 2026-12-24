@@ -13,6 +13,7 @@ import {
 import { getSuggestedFix } from '../src/tools/get-suggested-fix.js';
 import { inspectDiffClusterDom } from '../src/tools/inspect-diff-cluster-dom.js';
 import { listRegressions } from '../src/tools/list-regressions.js';
+import { recentRuns } from '../src/tools/recent-runs.js';
 
 function clientWith(run: Partial<CloudRun>): CloudClient {
   const full: CloudRun = {
@@ -30,6 +31,23 @@ function clientWith(run: Partial<CloudRun>): CloudClient {
     getRun: async () => full,
   } as unknown as CloudClient;
 }
+
+describe('recent_runs on a local report', () => {
+  it('counts the pages of the report and says how long it took', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'frontguard-mcp-recent-'));
+    try {
+      const file = join(dir, 'report.json');
+      const diffs = ['/', '/about'].flatMap((route) =>
+        [375, 1440].map((viewport) => ({ route, viewport, browser: 'chromium', status: 'pass', diffPercentage: 0 })),
+      );
+      writeFileSync(file, JSON.stringify({ timing: { total: 3184 }, diffs }));
+      const { runs } = await recentRuns(createLocalReportClient(file), {});
+      expect(runs).toMatchObject([{ routesCount: 2, durationMs: 3184 }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('list_regressions on a run that did not finish', () => {
   it.each(['queued', 'running'] as const)('says that a %s run is not a clean result', async (status) => {

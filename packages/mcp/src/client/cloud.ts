@@ -773,6 +773,7 @@ export function loadLocalReportAsRun(
         : typeof obj.timestamp === 'string'
           ? obj.timestamp
           : now,
+    ...(isPlainRecord(obj.timing) && typeof obj.timing.total === 'number' ? { duration: obj.timing.total } : {}),
     results,
     reportUrl: typeof obj.reportUrl === 'string' ? obj.reportUrl : filePath,
     ...(typeof obj.baselinesApproved === 'boolean'

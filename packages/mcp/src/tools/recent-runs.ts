@@ -89,6 +89,11 @@ function regressionsCount(run: CloudRun): number {
   return (run.results ?? []).filter(isRegressionResult).length;
 }
 
+/** A local report has no list of routes, only the pages it compared. */
+function routesCount(run: CloudRun): number {
+  return run.routes?.length ?? new Set(run.results?.map((result) => result.route)).size;
+}
+
 function matchesBranch(run: CloudRun, branch: string): boolean {
   if (!run.github) return false;
   if (run.github.commitSha && run.github.commitSha.startsWith(branch)) return true;
@@ -116,7 +121,7 @@ export async function recentRuns(
       createdAt: r.createdAt,
       completedAt: r.completedAt,
       durationMs: r.duration,
-      routesCount: r.routes?.length ?? 0,
+      routesCount: routesCount(r),
       regressionsCount: regressionsCount(r),
       baselinesApproved: Boolean(r.baselinesApproved),
       reportUrl: r.reportUrl ? capSingleLine(r.reportUrl, MAX_URL_LENGTH) : null,

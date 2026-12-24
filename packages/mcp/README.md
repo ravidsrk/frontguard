@@ -49,7 +49,7 @@ Refresh it after each comparison. Exit 1 can produce a regression report; invest
 
 ### Claude Code (Cloud API Mode)
 
-Add an entry to `~/.claude/mcp.json` (or your project-scoped `.mcp.json`):
+Add an entry to `.mcp.json` in your project, or to `~/.claude.json` for all your projects:
 
 ```json
 {
