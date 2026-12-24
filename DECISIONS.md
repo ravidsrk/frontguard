@@ -204,8 +204,12 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   the same rule, and a refused run names the teams that can be used.
 - **A monitor without a project counts on the best paid team its owner owns,** then the oldest, else on the owner. It never
   counts on a team the owner merely belongs to: that team did not ask for it, and the monitor would stop when their pool is empty.
-- **When a deletion removes the record of a rejection, the checks that used the rejected image lose their pictures first.**
-  Otherwise the rejected state becomes the baseline again.
+- **Which picture is a monitor's baseline is recorded, not derived.** Working it out from reviews gave a new bug in three
+  audits in a row, because reviews disappear with runs and reviewers. Each picture stores what it was compared with and
+  whether it was rejected. A randomized test compares both stores with a simple model.
+- **The step that can fail comes first.** Images go before rows, an alert before its usage is counted, and a reservation is
+  undone on failure. The price is that a deletion can answer 503 and has to be repeated.
+- **An unknown `projectId` is refused.** Guessing would hide a typo.
 - **Only people who may review a run now can block it.** Someone who left the team could otherwise block it for good.
 - **Monitor runs are deleted after the shortest retention of any plan**, once the history no longer lists them.
 - **One test runs the real command line in an empty folder.** Every other test replaces the sandbox, and that hid that the

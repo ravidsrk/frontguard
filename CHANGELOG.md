@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `POST /v1/run` answers 404 for a `projectId` that is neither a registered project nor the repository in `github`. A typo made every run a first run.
+- Deleting a run, project or team answers 503 and keeps the records when its images cannot be deleted. Send the request again.
 - A flat area or a line that got another color now counts as changed, also when the step is small, such as white to `#fafafa` or blue to indigo. Runs that passed before can fail. Look at them once and save the ones that are right.
 - Images and frames with `loading="lazy"` are loaded before the screenshot, down to `maxHeight`. Pages that had empty boxes show a change once.
 - With a path in `baseUrl`, such as `https://example.com/shop/`, routes open below it, and the crawl starts and stays there. Routes that already contain the path work as before.
@@ -23,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- An API keys page in the dashboard, to list, create and revoke keys, also when you lost your only one.
 - Cloud API: a redesigned dashboard with light and dark themes that works on a phone, asks before it deletes, and can approve a first run as a whole. The hosted report looks like it. Runs go through a queue when one is bound.
 - Cloud API: `Idempotency-Key` on `POST /v1/run`, so that a retry does not start a second run, and `teamId` on `GET /v1/usage`.
 - The GitHub, Vercel and Netlify integrations take a project id, for two apps in one repository or a site that is not on GitHub. Netlify also takes `teamId` and `waitMinutes`.
@@ -37,6 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pull requests in a repository that is itself a fork are tested.
+- GitHub checks no longer stay in progress after one failed request. The result is sent again for 24 hours.
+- The GitHub and Slack apps survive a brief failure of the key-value store or the queue without losing a run or an answer.
+- Quota is given back when a run or an upload fails half way, and a usage warning that could not be sent is tried again.
 - The smart filter works in a folder of a monorepo, follows Astro pages and layouts, and no longer skips pages for files such as `content/security.md`.
 - Baselines are saved also when a `.gitignore` covers their name.
 - A story that Storybook cannot show gives a warning. One misspelled story in `--routes` no longer opens the others in the app.

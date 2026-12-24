@@ -488,3 +488,9 @@ Paths without a package are under packages/cli/src.
 | R-242 | cli/graph/parser.ts, resolver.ts | The smart filter skips Astro pages whose content uses the changed component | reviewer ran it | high | Open |
 | R-243 | cli/render/page-scripts.ts | Late frames are photographed before they are drawn, so unchanged pages fail at random | reviewer ran it | medium | Open |
 | R-244 | cli/diff/recolor.ts | A new color on icons, outlines and dots is not even listed | reviewer ran it | medium | Open |
+| R-245 | cloud-api/db/d1-store.ts | After a rejected run is deleted, approving a later check does nothing | reviewer ran it | medium | Fixed |
+| R-246 | integrations/github-app/webhook.ts | Every pull request is ignored in a repository that is itself a fork | reviewer ran it | medium | Fixed |
+| R-247 | cloud-api/github-callback.ts | One failed callback leaves the GitHub check in progress for ever | reviewer ran it | medium | Fixed |
+| R-248 | cloud-api/routes/auth.ts, keys.ts | Someone who loses their API key cannot get another one | reviewer ran it | medium | Fixed |
+| R-249 | integrations/github-app/run.ts | A storage error while a preview starts its run loses the run | reviewer ran it | low | Fixed |
+| R-250 | integrations/slack-app/handler.ts | A Slack mention can still go unanswered when the store fails | reviewer ran it | low | Fixed |
