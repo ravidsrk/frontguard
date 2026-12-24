@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
-import { readFileSync, existsSync, realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { stdin, stdout } from 'node:process';
 import { baselineWriteBlockReason } from './baseline-confirm.js';
@@ -627,6 +627,24 @@ export function writeReviewManifest(result: RunResult, outputDir: string): void 
     logger.debug(
       `Could not write review.json: ${err instanceof Error ? err.message : String(err)}`,
     );
+  }
+  try {
+    removeOldImages(outputDir, JSON.stringify(payload));
+  } catch (err) {
+    logger.debug(`Could not remove old report images: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/**
+ * Removes screenshots of earlier runs that neither `report.html` nor `review.json` shows.
+ * Only names that a report gives its images are touched. `outputDir` can hold other files.
+ */
+function removeOldImages(outputDir: string, review: string): void {
+  const used = readFileSync(join(outputDir, 'report.html'), 'utf8') + review;
+  for (const name of readdirSync(join(outputDir, 'images'))) {
+    if (/^\d+_.+_\d+_(baseline|current|diff)\.png$/.test(name) && !used.includes(`images/${name}`)) {
+      rmSync(join(outputDir, 'images', name));
+    }
   }
 }
 
