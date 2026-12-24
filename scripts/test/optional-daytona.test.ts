@@ -16,7 +16,7 @@ describe('optional @daytona/sdk in CLI (C11 / install-13)', () => {
 
     expect(pkg.dependencies?.['@daytona/sdk']).toBeUndefined();
     expect(pkg.dependencies?.['@daytonaio/sdk']).toBeUndefined();
-    expect(pkg.optionalDependencies?.['@daytona/sdk']).toMatch(/^\^0\./);
+    expect(pkg.optionalDependencies?.['@daytona/sdk']).toMatch(/^\^2\./);
   });
 
   it('keeps dynamic import fallback in daytona sandbox source', () => {

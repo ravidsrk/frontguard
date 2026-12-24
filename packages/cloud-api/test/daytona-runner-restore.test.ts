@@ -42,13 +42,15 @@ const h = vi.hoisted(() => {
 
 vi.mock('@daytona/sdk', () => ({
   Daytona: class {
-    async create() {
-      h.calls.push('create');
-      return h.sandbox;
-    }
-    async delete() {
-      h.calls.push('delete');
-    }
+    v0 = {
+      create: async () => {
+        h.calls.push('create');
+        return h.sandbox;
+      },
+      delete: async () => {
+        h.calls.push('delete');
+      },
+    };
   },
 }));
 

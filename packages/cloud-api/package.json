@@ -36,7 +36,7 @@
     "lint": "eslint src/"
   },
   "dependencies": {
-    "@daytona/sdk": "^0.242.0",
+    "@daytona/sdk": "^2.19.0",
     "hono": "^5.0.5",
     "zod": "^4.6.7"
   },

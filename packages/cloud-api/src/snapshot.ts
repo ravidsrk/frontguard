@@ -1,4 +1,5 @@
-import { Daytona, Image } from '@daytona/sdk';
+import { Daytona } from '@daytona/sdk';
+import { Image } from '@daytona/sdk/v0';
 import { FRONTGUARD_CLI_VERSION } from './daytona-runner.js';
 
 // ---------------------------------------------------------------------------
@@ -16,7 +17,7 @@ const SNAPSHOT_NAME = 'frontguard-playwright-v1';
  *   npx tsx cloud/api/src/snapshot.ts
  */
 export async function createFrontguardSnapshot(): Promise<string> {
-  const daytona = new Daytona();
+  const daytona = new Daytona().v0;
 
   console.log('Creating Frontguard snapshot...');
 
@@ -57,7 +58,7 @@ export async function createFrontguardSnapshot(): Promise<string> {
  * Lists available Frontguard snapshots
  */
 export async function listSnapshots(): Promise<void> {
-  const daytona = new Daytona();
+  const daytona = new Daytona().v0;
   const result = await daytona.snapshot.list();
 
   console.log(`Found ${result.total} snapshots:`);
@@ -71,7 +72,7 @@ export async function listSnapshots(): Promise<void> {
  * Deletes the Frontguard snapshot (for rebuilding)
  */
 export async function deleteFrontguardSnapshot(): Promise<void> {
-  const daytona = new Daytona();
+  const daytona = new Daytona().v0;
   const snapshot = await daytona.snapshot.get(SNAPSHOT_NAME);
   await daytona.snapshot.delete(snapshot);
   console.log(`✅ Snapshot "${SNAPSHOT_NAME}" deleted.`);

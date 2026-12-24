@@ -212,27 +212,6 @@ function dockerBuildSmokeTest(): { ok: boolean; reason?: string } {
 // Daytona publish
 // ---------------------------------------------------------------------------
 
-interface DaytonaSnapshotModule {
-  Daytona: new () => {
-    snapshot: {
-      create: (
-        opts: {
-          name: string;
-          image: unknown;
-          resources: { cpu: number; memory: number; disk: number };
-          entrypoint: string[];
-        },
-        callbacks: { onLogs?: (chunk: string) => void; timeout: number },
-      ) => Promise<{ name: string; id: string; imageName: string; state: string }>;
-    };
-  };
-  Image: {
-    base: (img: string) => {
-      runCommands: (...cmds: string[]) => unknown;
-    };
-  };
-}
-
 /**
  * Publishes the snapshot using `@daytona/sdk`. The runCommands here mirror
  * the steps in `packages/cli/docker/Dockerfile` — keep them aligned when you
@@ -240,9 +219,11 @@ interface DaytonaSnapshotModule {
  * we reproduce the install sequence using `Image.base().runCommands()`.
  */
 async function publishSnapshot(args: { name: string; dryRun: boolean }): Promise<void> {
-  let mod: DaytonaSnapshotModule;
+  let sdk: typeof import('@daytona/sdk');
+  let v0: typeof import('@daytona/sdk/v0');
   try {
-    mod = (await import('@daytona/sdk')) as unknown as DaytonaSnapshotModule;
+    sdk = await import('@daytona/sdk');
+    v0 = await import('@daytona/sdk/v0');
   } catch {
     throw new Error(
       'The @daytona/sdk package is not installed. Run `npm install` at the repo root first.',
@@ -254,10 +235,10 @@ async function publishSnapshot(args: { name: string; dryRun: boolean }): Promise
     return;
   }
 
-  const daytona = new mod.Daytona();
+  const daytona = new sdk.Daytona().v0;
   // These runCommands intentionally mirror packages/cli/docker/Dockerfile to
   // reduce dependency drift. Cross-host equivalence still requires measurement.
-  const image = mod.Image.base(PLAYWRIGHT_BASE).runCommands(
+  const image = v0.Image.base(PLAYWRIGHT_BASE).runCommands(
     'apt-get update',
     'apt-get install -y --no-install-recommends fonts-liberation fonts-liberation2 fonts-dejavu-core fonts-dejavu-extra fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fontconfig',
     'fc-cache -f',

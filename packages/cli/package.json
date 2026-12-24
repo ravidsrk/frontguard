@@ -80,7 +80,7 @@
   },
   "optionalDependencies": {
     "@axe-core/playwright": "~4.14.1",
-    "@daytona/sdk": "^0.242.0",
+    "@daytona/sdk": "^2.19.0",
     "better-sqlite3": "^13.2.0"
   },
   "devDependencies": {

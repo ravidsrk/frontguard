@@ -10,7 +10,8 @@
  */
 
 import type { BrowserEngine } from '../core/types.js';
-import type { Daytona, Sandbox as DaytonaRemoteSandbox } from '@daytona/sdk';
+import type { DaytonaV0Client } from '@daytona/sdk';
+import type { Sandbox as DaytonaRemoteSandbox } from '@daytona/sdk/v0';
 import type { Sandbox, SandboxPatch, SandboxScreenshotParams } from './types.js';
 import { assertSafeCssPatch } from './css-sanitize.js';
 import { logger } from '../utils/logger.js';
@@ -57,7 +58,7 @@ function validateUrl(raw: string): string {
 export class DaytonaSandbox implements Sandbox {
   private cssPatches: string[] = [];
   private sandbox: DaytonaRemoteSandbox | null = null;
-  private daytona: Daytona | null = null;
+  private daytona: DaytonaV0Client | null = null;
 
   async create(): Promise<void> {
     // Validate config BEFORE attempting the SDK import. Otherwise a missing
@@ -85,7 +86,7 @@ export class DaytonaSandbox implements Sandbox {
       );
     }
 
-    this.daytona = new mod.Daytona();
+    this.daytona = new mod.Daytona().v0;
     this.sandbox = await this.daytona.create({ snapshot: FRONTGUARD_SNAPSHOT });
     logger.debug('Daytona sandbox created');
   }

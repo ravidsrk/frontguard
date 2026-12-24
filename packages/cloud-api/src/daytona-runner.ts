@@ -206,7 +206,7 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
   // The SDK falls back to a DAYTONA_API_KEY shell variable on Node, but
   // Workers has no Node env — the caller must pass the key from the
   // Worker env binding.
-  const daytona = new Daytona(request.daytonaApiKey ? { apiKey: request.daytonaApiKey } : undefined);
+  const daytona = new Daytona(request.daytonaApiKey ? { apiKey: request.daytonaApiKey } : undefined).v0;
 
   // Try to create from pre-baked snapshot first, fall back to fresh image
   let sandbox;

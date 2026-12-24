@@ -12,7 +12,7 @@ import { Daytona } from '@daytona/sdk';
 async function test() {
   console.log('🧪 Testing Daytona sandbox creation...\n');
 
-  const daytona = new Daytona();
+  const daytona = new Daytona().v0;
 
   // --------------------------------------------------
   // 1. Create a minimal sandbox
