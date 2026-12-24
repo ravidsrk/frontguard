@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { FrontguardConfig } from '../../src/core/types.js';
+import type { FrontguardConfig, Route } from '../../src/core/types.js';
 import { smartFilter } from '../../src/graph/filter.js';
 import { getChangedPaths } from '../../src/graph/resolver.js';
 
@@ -32,11 +32,11 @@ function changed(env: NodeJS.ProcessEnv = {}): string[] {
   return getChangedPaths(dir, env).present.map((file) => file.slice(dir.length + 1)).sort();
 }
 
-async function checkedRoutes(...routes: string[]): Promise<string[]> {
+async function checkedRoutes(...routes: (string | Route)[]): Promise<string[]> {
   const previous = process.cwd();
   process.chdir(dir);
   try {
-    const result = await smartFilter(routes.map((path) => ({ path })), { smartRender: true } as FrontguardConfig);
+    const result = await smartFilter(routes.map((route) => (typeof route === 'string' ? { path: route } : route)), { smartRender: true } as FrontguardConfig);
     return result.filtered.map((route) => route.path);
   } finally {
     process.chdir(previous);
@@ -418,6 +418,14 @@ describe('a file that a page loads out of sight', () => {
     git('checkout', '--quiet', '-b', 'feature');
     commit({ 'lib/used.ts': 'new' });
     expect(await checkedRoutes('/seen', '/hidden', '/other')).toEqual(['/seen', '/hidden']);
+  });
+
+  it('whatever a click leads to', async () => {
+    git('checkout', '--quiet', '-b', 'feature');
+    commit({ 'app/page.tsx': page('new home') });
+    const actions: Route['actions'] = [{ type: 'click', selector: 'nav a' }];
+    expect(await checkedRoutes('/', '/about')).toEqual(['/']);
+    expect(await checkedRoutes('/', { path: '/about', actions })).toEqual(['/', '/about']);
   });
 
   it('any page, where the routes are written in code', async () => {
