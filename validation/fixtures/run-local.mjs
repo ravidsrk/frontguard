@@ -174,7 +174,7 @@ function baseUrlOf(server) {
   return `http://127.0.0.1:${address.port}`;
 }
 
-function writeConfig(file, { baseUrl, routes, smartRender, viewports }) {
+function writeConfig(file, { baseUrl, routes, onlyChanged, viewports }) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify({
     version: 1,
@@ -183,7 +183,7 @@ function writeConfig(file, { baseUrl, routes, smartRender, viewports }) {
     viewports,
     browsers: ['chromium'],
     threshold: 0.1,
-    smartRender,
+    onlyChanged,
     telemetry: false,
     // One capture at a time. The default of 4 shares this process's server
     // and makes sub-threshold pixel noise harder to read.
@@ -458,17 +458,17 @@ async function measurePixel(bin, outDir) {
     writeConfig(configPath, {
       baseUrl: baseUrlOf(server),
       routes,
-      smartRender: false,
+      onlyChanged: false,
       viewports: PIXEL_VIEWPORTS,
     });
-    return runCli(bin, ['update-baselines', '--config', configPath], root, childEnv());
+    return runCli(bin, ['update-baselines', '--confirm-baselines', '--config', configPath], root, childEnv());
   });
   const manifest = readManifest(root);
   const recheck = await withServer(root, async (server) => {
     writeConfig(configPath, {
       baseUrl: baseUrlOf(server),
       routes,
-      smartRender: false,
+      onlyChanged: false,
       viewports: PIXEL_VIEWPORTS,
     });
     return runCli(bin, ['run', '--config', configPath, '--output', 'json'], root, childEnv({
@@ -482,7 +482,7 @@ async function measurePixel(bin, outDir) {
     writeConfig(configPath, {
       baseUrl: baseUrlOf(server),
       routes,
-      smartRender: false,
+      onlyChanged: false,
       viewports: PIXEL_VIEWPORTS,
     });
     return runCli(bin, ['run', '--config', configPath, '--output', 'json'], root, childEnv({
@@ -557,10 +557,10 @@ async function measureSelection(bin, outDir) {
     writeConfig(configPath, {
       baseUrl: baseUrlOf(server),
       routes: SELECTION_ROUTES,
-      smartRender: false,
+      onlyChanged: false,
       viewports: [1440],
     });
-    return runCli(bin, ['update-baselines', '--config', configPath], root, childEnv());
+    return runCli(bin, ['update-baselines', '--confirm-baselines', '--config', configPath], root, childEnv());
   });
   const scenarios = [];
   for (const name of SELECTION_SCENARIOS) {
@@ -569,11 +569,11 @@ async function measureSelection(bin, outDir) {
     writeTree(root, renderSelection({ seed: PIXEL_VALIDATION_SEED, name }).files);
     commitAll(root, `validation: ${name}`);
     const changedFiles = changedSinceParent(root);
-    const runMode = async (smartRender) => withServer(root, async (server) => {
+    const runMode = async (onlyChanged) => withServer(root, async (server) => {
       writeConfig(configPath, {
         baseUrl: baseUrlOf(server),
         routes: SELECTION_ROUTES,
-        smartRender,
+        onlyChanged,
         viewports: [1440],
       });
       return runCli(bin, ['run', '--config', configPath, '--output', 'json'], root, childEnv({
