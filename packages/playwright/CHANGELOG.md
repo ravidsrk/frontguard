@@ -7,9 +7,11 @@
 - Raise minimum supported Node.js from 20 to 22 (`engines.node: ">=22"`).
 - Adopt the CLI's unified AI transport, prompt, schema, taxonomy, `confidence`, `aiError` reporting, `allowFallback`, and diff overlay cropping/downscaling.
 - Upgrade to `pixelmatch` 8 with 16×16 localized window guard (`windowMax`), CLI-parity `ssimOverride`, CI fail-closed missing-baseline handling (`missingBaseline`), and optional ARIA/JSON/Markdown text snapshots.
+- Add `restoreAfter`, which puts the clock and `Math.random` back after a screenshot.
 
 ### Patch Changes
 
+- `Date()` and `instanceof Date` work while the clock is frozen, masks stay in place on a scrolled page, blocked URLs leave the test's own mocks alone, and text snapshots with CRLF match.
 - Prevent double-wrapping `FrozenDate` when `page.clock` is absent and tighten `waitForStable` frame-convergence tolerance.
 - Normalize package metadata (`exports`, `repository`, `engines`).
 
