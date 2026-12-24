@@ -23,7 +23,17 @@ import { resolve, dirname, extname, isAbsolute, join } from 'node:path';
 export const DEPENDENCY_GRAPH_FILE_CAP = 10_000;
 
 /** Extensions to try when resolving extensionless import specifiers. */
-const TRY_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.css', '.module.css', '.vue', '.svelte'];
+const TRY_EXTENSIONS = [
+  '.ts', '.tsx', '.js', '.jsx', '.mts', '.mjs', '.cts', '.cjs', '.css', '.module.css', '.vue', '.svelte', '.astro', '.mdx', '.json', '.d.ts',
+];
+
+/** TypeScript lets an import name the file that it will write: `./a.js` for `a.ts`. */
+const WRITTEN_AS: Record<string, readonly string[]> = {
+  '.js': ['.ts', '.tsx'],
+  '.jsx': ['.tsx'],
+  '.mjs': ['.mts'],
+  '.cjs': ['.cts'],
+};
 
 /** Style languages that are not plain CSS. */
 const STYLE_EXTENSIONS = ['.scss', '.sass', '.less', '.styl', '.pcss', '.postcss', '.css'];
@@ -33,7 +43,7 @@ export const PREPROCESSED_STYLE_RE = /\.(?:s[ac]ss|less|styl|pcss|postcss)$/i;
 export const MARKDOWN_RE = /\.(?:mdx?|markdown|mdoc|svx)$/i;
 
 /** Extensions to try for index-file resolution. */
-const INDEX_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx'];
+const INDEX_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mts', '.mjs', '.cts', '.cjs', '.vue', '.svelte', '.json', '.d.ts'];
 
 // ---------------------------------------------------------------------------
 // Regex patterns
@@ -268,30 +278,16 @@ function isDirectory(p: string): boolean {
 }
 
 function resolveCandidateFile(target: string): string | null {
-  if (extname(target) && existsSync(target) && !isDirectory(target)) {
-    return target;
-  }
-  if (!extname(target)) {
-    for (const ext of TRY_EXTENSIONS) {
-      const withExt = target + ext;
-      if (existsSync(withExt) && !isDirectory(withExt)) {
-        return withExt;
-      }
-    }
-  }
-  if (existsSync(target) && isDirectory(target)) {
-    for (const ext of INDEX_EXTENSIONS) {
-      const indexPath = join(target, `index${ext}`);
-      if (existsSync(indexPath)) return indexPath;
-    }
-  }
-  if (!extname(target)) {
-    for (const ext of INDEX_EXTENSIONS) {
-      const indexPath = join(target, `index${ext}`);
-      if (existsSync(indexPath)) return indexPath;
-    }
-  }
-  return null;
+  const isFile = (path: string): boolean => existsSync(path) && !isDirectory(path);
+  const written = extname(target);
+  // The last part of `./Chart.client` looks like an extension and is a part of the name.
+  const candidates = [
+    ...(written ? [target] : []),
+    ...(WRITTEN_AS[written] ?? []).map((ext) => target.slice(0, -written.length) + ext),
+    ...TRY_EXTENSIONS.map((ext) => target + ext),
+    ...INDEX_EXTENSIONS.map((ext) => join(target, `index${ext}`)),
+  ];
+  return candidates.find(isFile) ?? null;
 }
 
 /** True when an alias leads to files that a tool generated, also before it did. */
@@ -511,12 +507,15 @@ interface Imports {
   readsFiles: boolean;
   /** Folders with packages of this repository that the file uses. */
   packages: string[];
+  /** Names of everything it imports from outside the project. */
+  external: string[];
 }
 
 function readImports(filePath: string, projectDir?: string): Imports {
   const files = new Set<string>();
   const missing = new Set<string>();
   const packages = new Set<string>();
+  const external = new Set<string>();
   const source = readSource(filePath);
   let readsFiles = false;
   if (source !== null) {
@@ -525,6 +524,7 @@ function readImports(filePath: string, projectDir?: string): Imports {
     const { paths, calls, styles } = readSpecifiers(source, filePath);
     readsFiles = /\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/i.test(filePath) && READS_FILES_CODE_RE.test(source);
     const addPackage = (specifier: string): void => {
+      external.add(specifier);
       const folder = workspaceFolder(specifier, fromDir);
       if (folder) packages.add(folder);
     };
@@ -571,7 +571,7 @@ function readImports(filePath: string, projectDir?: string): Imports {
       else missing.add(call.length > 80 ? `${call.slice(0, 80)}…` : call);
     }
   }
-  return { files: [...files], missing: [...missing], readsFiles, packages: [...packages] };
+  return { files: [...files], missing: [...missing], readsFiles, packages: [...packages], external: [...external] };
 }
 
 /**
@@ -587,6 +587,16 @@ export function parseImports(filePath: string, projectDir?: string): string[] {
  */
 export function unresolvedImports(filePath: string, projectDir?: string): string[] {
   return readImports(filePath, projectDir).missing;
+}
+
+/** Names of everything that `filePath` imports from outside the project. */
+export function externalImports(filePath: string, projectDir?: string): string[] {
+  return readImports(filePath, projectDir).external;
+}
+
+/** The text of a file without its comments, or nothing when it cannot be read. */
+export function codeOf(filePath: string): string {
+  return withoutComments(readSource(filePath) ?? '', /\.(?:css|html?)$/i.test(filePath));
 }
 
 /** Files of the project that `filePath` names in a string, such as `css: ['~/main.css']` in a config. */

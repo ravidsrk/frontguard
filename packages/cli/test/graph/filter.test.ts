@@ -31,6 +31,9 @@ vi.mock('../../src/graph/resolver.js', () => ({
   incompleteAnalysisReason: vi.fn(() => null),
 }));
 
+vi.mock('../../src/graph/app.js', () => ({ readApp: vi.fn(() => ({ framework: 'next' })) }));
+vi.mock('../../src/graph/shared-files.js', () => ({ completeGraph: vi.fn(), sharedCodeReason: vi.fn(() => null) }));
+
 vi.mock('../../src/utils/logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));

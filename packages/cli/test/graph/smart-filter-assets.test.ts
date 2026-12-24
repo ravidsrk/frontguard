@@ -46,6 +46,7 @@ function initFixture(files: Record<string, string>): string {
 }
 
 const baseFiles = {
+  'package.json': '{ "dependencies": { "next": "16" } }',
   'app/layout.tsx': 'export default function Layout({ children }) { return children; }\n',
   'app/page.tsx': 'export default function Home() { return <img src="/brand.svg" alt="Brand" />; }\n',
   'app/about/page.tsx': 'export default function About() { return <p>About</p>; }\n',
@@ -140,7 +141,7 @@ describe('smartFilter public assets', () => {
     ['an alias that only the bundler knows', {}, /unresolved import @components\/Btn/],
   ])('checks a page that uses a changed component through %s', async (_how, files, reason) => {
     const dir = initFixture({
-      'package.json': '{}',
+      'package.json': '{ "dependencies": { "next": "16" } }',
       'base.json': '{ "compilerOptions": { "paths": { "@components/*": ["./components/*"] } } }',
       ...files,
       'components/Btn.tsx': 'export const Btn = 1;\n',

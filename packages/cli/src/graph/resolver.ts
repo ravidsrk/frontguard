@@ -10,9 +10,8 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve, relative, dirname, basename, extname, sep } from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { gitEnv } from '../utils/git.js';
+import { join, resolve, relative, basename, extname, sep } from 'node:path';
+import { gitLines } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
 import { baseFolder, isInFolder } from '../discovery/story-url.js';
 import type { Route } from '../core/types.js';
@@ -23,7 +22,8 @@ import {
   PREPROCESSED_STYLE_RE,
   unresolvedImports,
 } from './parser.js';
-import { sharedCodeReason } from './shared-files.js';
+import type { Framework } from './app.js';
+import { isHarmless, isOutput } from './harmless.js';
 import { pinnedDiffBase, pushedFromCommit } from './diff-base.js';
 import {
   FolderReader,
@@ -97,6 +97,15 @@ const px = ['.tsx', '.jsx', '.ts', '.js', '.vue', '.svelte'];
 
 type FrameworkType = 'nextjs-app' | 'nextjs-pages' | 'remix' | 'sveltekit' | 'nuxt' | 'generic';
 
+/** Astro names its pages the way the Pages Router does. */
+const ROUTE_RULES: Record<Framework, FrameworkType[]> = {
+  next: ['nextjs-app', 'nextjs-pages'],
+  nuxt: ['nuxt'],
+  sveltekit: ['sveltekit'],
+  astro: ['nextjs-pages'],
+  remix: ['remix'],
+};
+
 /**
  * Detects the frontend framework in use by checking for characteristic
  * directory structures.
@@ -156,7 +165,7 @@ function withExtensions(dir: string, ...names: string[]): string[] {
 }
 
 /** The page behind a route and the files around it, for every framework that has one. */
-function getRouteFiles(rpath: string, proj: string, reader: FolderReader): string[] {
+function getRouteFiles(rpath: string, proj: string, reader: FolderReader, frameworks: FrameworkType[]): string[] {
   const segments = routeSegments(rpath);
   const files: string[] = [];
   /** Adds the page, and what wraps every page. Without a page the route stays unknown. */
@@ -164,7 +173,7 @@ function getRouteFiles(rpath: string, proj: string, reader: FolderReader): strin
     if (page.length > 0) files.push(...page, ...shared);
   };
 
-  for (const framework of detectFramework(proj)) {
+  for (const framework of frameworks) {
     switch (framework) {
       case 'nextjs-app':
         for (const dir of ['app', 'src/app']) add(nextAppFiles(reader, join(proj, dir), segments));
@@ -218,16 +227,18 @@ function getRouteFiles(rpath: string, proj: string, reader: FolderReader): strin
  * @param routes     - Routes to map
  * @param projectDir - Project root directory
  * @param baseUrl    - Address of the app. Its path is often a setting and not a folder in the project
+ * @param framework - What makes the pages. Without it, the folders of the project tell
  * @returns Map from route path to array of existing entry file paths
  */
 export function mapRoutesToFiles(
   routes: Route[],
   proj: string,
   baseUrl = 'http://localhost',
+  framework?: Framework,
 ): Map<string, string[]> {
   const folder = baseFolder(baseUrl);
   const routeFileMap = new Map<string, string[]>();
-  const frameworks = detectFramework(proj);
+  const frameworks = framework ? ROUTE_RULES[framework] : detectFramework(proj);
 
   logger.debug(`Detected framework(s): ${frameworks.join(', ')}`);
   const reader = new FolderReader();
@@ -236,7 +247,7 @@ export function mapRoutesToFiles(
     // `/shop/cart` can be `app/cart`, with a base path in the settings, or `app/shop/cart`.
     const within = isInFolder(route.path, folder) ? route.path.slice(folder.length) : route.path;
     const existing = [...new Set([within, folder + within, route.path])]
-      .flatMap((path) => getRouteFiles(path, proj, reader))
+      .flatMap((path) => getRouteFiles(path, proj, reader, frameworks))
       .filter((c) => existsSync(c));
     const unique = [...new Set(existing)];
 
@@ -255,28 +266,6 @@ export function mapRoutesToFiles(
 // ---------------------------------------------------------------------------
 // Git Change Detection
 // ---------------------------------------------------------------------------
-
-/**
- * Runs git and returns its output lines, or null when git exits non-zero.
- *
- * Takes argv rather than a command string and uses execFileSync, so no shell is
- * involved and nothing in `args` can be read as shell syntax.
- */
-function gitLines(proj: string, args: string[]): string[] | null {
-  try {
-    const output = execFileSync('git', args, {
-      cwd: proj,
-      encoding: 'utf-8',
-      timeout: 10_000,
-      maxBuffer: 64 * 1024 * 1024,
-      env: gitEnv(),
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    return output.split(/[\n\0]/).filter((line) => line.length > 0);
-  } catch {
-    return null;
-  }
-}
 
 /** Changed paths, from the top folder of the repository. `-z` keeps names with spaces or accents as they are. */
 function gitDiff(proj: string, ...args: string[]): string[] | null {
@@ -375,7 +364,7 @@ export function getChangedPaths(
   // An app in a monorepo runs from its own folder, and a change to a package beside it counts too.
   const top = resolve(resolvedDir, gitLines(resolvedDir, ['rev-parse', '--show-cdup'])?.[0] ?? '');
   const untracked = (gitLines(top, ['ls-files', '--others', '--exclude-standard', '-z']) ?? [])
-    .filter((path) => untrackedMatters(path, top));
+    .filter((path) => !isOutput(path) && !isHarmless(resolve(top, path), resolvedDir));
 
   const present: string[] = [];
   const removed: string[] = [];
@@ -387,18 +376,6 @@ export function getChangedPaths(
 
   logger.debug(`Git detected ${present.length} changed file(s), ${removed.length} removed`);
   return { present, removed };
-}
-
-/** Reports, logs and test output are often left untracked. Only files a page can use count. */
-function untrackedMatters(relPath: string, top: string): boolean {
-  if (/(?:^|\/)(?:frontguard-report|node_modules|test-results|playwright-report|coverage)\//.test(relPath)) {
-    return false;
-  }
-  const extension = extname(relPath).toLowerCase();
-  return SOURCE_EXTENSIONS.has(extension)
-    || PREPROCESSED_STYLE_RE.test(relPath)
-    || isContentFile(join(top, relPath))
-    || isPublicOrStaticAsset(relPath);
 }
 
 /** Existing changed files. Deletions are omitted; use {@link getChangedPaths} to see them. */
@@ -415,33 +392,8 @@ const STATIC_ASSET_EXTENSIONS = new Set([
 ]);
 
 const SOURCE_EXTENSIONS = new Set([
-  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro', '.css',
+  '.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs', '.vue', '.svelte', '.astro', '.css',
 ]);
-
-/** Text and data that a page can read while it is built or served, which no import shows. */
-const CONTENT_EXTENSIONS = new Set(['.md', '.mdx', '.markdown', '.mdoc', '.svx', '.json', '.json5', '.yml', '.yaml', '.toml', '.csv', '.html', '.graphql', '.gql']);
-
-/** Of those, the ones that are about the project and not in it: READMEs, notes for agents, tool settings. */
-const NOT_CONTENT =
-  /^(?:(?:readme|agents|claude)(?:\..*)?|(?:package|tsconfig.*|turbo|nx|vercel|netlify|renovate|biome|lerna|pnpm-workspace|docker-compose.*)\.(?:jsonc?|ya?ml|toml))$/i;
-
-/** The same, where a project starts. In any other folder it is a page: `content/security.md`. */
-const NOT_CONTENT_AT_THE_TOP =
-  /^(?:(?:changelog|contributing|licen[cs]e|security|code_of_conduct)(?:\..*)?|components\.json)$/i;
-
-/** True for text or data that a page can show. */
-function isContentFile(filePath: string): boolean {
-  const name = basename(filePath);
-  if (!CONTENT_EXTENSIONS.has(extname(name).toLowerCase()) || NOT_CONTENT.test(name)) return false;
-  // Tools write a package's own as CHANGELOG.md. A page is `changelog.md`.
-  if (name === 'CHANGELOG.md') return false;
-  const isTop = ['package.json', '.git'].some((entry) => existsSync(join(dirname(filePath), entry)));
-  return !(isTop && NOT_CONTENT_AT_THE_TOP.test(name));
-}
-
-/** Files that no page draws, so their absence from the graph says nothing. */
-const NOT_PAGE_CODE =
-  /\.(?:test|spec|stories|story|cy|d)\.[a-z]+$|(?:^|\/)(?:\.[^/]+|__tests__|__mocks__|tests?|e2e|cypress|scripts)\//;
 
 function toProjectRelative(filePath: string, proj: string): string {
   return relative(resolve(proj), resolve(filePath)).split(sep).join('/');
@@ -490,11 +442,8 @@ function graphImports(graph: Map<string, Set<string>>, filePath: string): boolea
  *   unchanged intermediate files recorded as graph keys. A bare name counts too when
  *   no package.json declares it: it can be an alias that only the bundler knows.
  * - A walk that hit the file cap is not a complete graph.
- * - Code that a framework runs for every page, an endpoint and the build config reach
- *   pages without an import, and so does what they import.
- * - A changed style or source file that the graph never met may be loaded in a way
- *   it cannot see: a glob, a framework's automatic imports, a workspace package. The same goes for text and data, such as a blog post in
- *   Markdown, that a page reads as a file.
+ * - Any other changed file that the graph never met can be anything: data that a page reads, `.env`, a patch
+ *   for a package. Only the files that `harmless.ts` lists are known to do nothing.
  */
 export function incompleteAnalysisReason(input: {
   changedFiles: string[];
@@ -526,30 +475,8 @@ export function incompleteAnalysisReason(input: {
     }
   }
 
-  if (input.graph.size > 0) {
-    const known = new Set([...input.graph.keys(), ...input.entryFiles.map((file) => resolve(file))]);
-    for (const deps of input.graph.values()) for (const dep of deps) known.add(dep);
-    for (const file of input.changedFiles) {
-      const extension = extname(file).toLowerCase();
-      const relative = toProjectRelative(file, input.projectDir);
-      if (!isContentFile(file) && !SOURCE_EXTENSIONS.has(extension) && !PREPROCESSED_STYLE_RE.test(file)) continue;
-      if (known.has(resolve(file)) || NOT_PAGE_CODE.test(withoutWayUp(relative))) continue;
-      if (isGlobalImpactFile(file, input.projectDir)) continue;
-      return `no page is known to use ${relative}, which changed — rendering all routes`;
-    }
-  }
-
-  const shared = sharedCodeReason(input.changedFiles, input.entryFiles, input.projectDir, (file) =>
-    toProjectRelative(file, input.projectDir),
-  );
-  if (shared) return `${shared} — rendering all routes`;
-
   const sources = new Set<string>();
-  for (const file of [
-    ...input.entryFiles,
-    ...input.changedFiles,
-    ...input.graph.keys(),
-  ]) {
+  for (const file of [...input.entryFiles, ...input.graph.keys()]) {
     if (!SOURCE_EXTENSIONS.has(extname(file).toLowerCase()) && !MARKDOWN_RE.test(file) && !PREPROCESSED_STYLE_RE.test(file)) continue;
     if (!existsSync(file)) continue;
     sources.add(resolve(file));
@@ -558,6 +485,14 @@ export function incompleteAnalysisReason(input: {
     const missing = unresolvedImports(file, input.projectDir);
     if (missing.length === 0) continue;
     return `unresolved import ${missing[0]} in ${toProjectRelative(file, input.projectDir)} — rendering all routes`;
+  }
+
+  // The graph is the only proof. A file that it does not have can be anything.
+  const known = new Set([...input.graph.keys(), ...input.entryFiles.map((file) => resolve(file))]);
+  for (const deps of input.graph.values()) for (const dep of deps) known.add(dep);
+  for (const file of input.changedFiles) {
+    if (known.has(resolve(file)) || isHarmless(file, input.projectDir) || isGlobalImpactFile(file, input.projectDir)) continue;
+    return `no page is known to use ${toProjectRelative(file, input.projectDir)}, which changed — rendering all routes`;
   }
 
   return null;
@@ -672,6 +607,7 @@ export function filterAffectedRoutes(
 
   // Check for global impact files first — if any match, ALL routes are affected
   for (const file of changedFiles) {
+    if (!graph.has(file) && isHarmless(file, proj)) continue;
     const globalPattern = isGlobalImpactFile(file, proj);
     if (globalPattern) {
       logger.info(

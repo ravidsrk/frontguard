@@ -1,5 +1,7 @@
 /** Settings for the git commands that Frontguard runs for itself. */
 
+import { execFileSync } from 'node:child_process';
+
 /**
  * Arguments that turn the person's git hooks off for one command. A pre-commit or
  * commit-msg hook is meant for their commits. On the baseline branch it can only
@@ -49,4 +51,26 @@ export function gitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C' };
   for (const name of REPOSITORY_VARIABLES) delete env[name];
   return env;
+}
+
+/**
+ * Runs git and returns its output lines, or null when git exits non-zero.
+ *
+ * Takes argv rather than a command string and uses execFileSync, so no shell is
+ * involved and nothing in `args` can be read as shell syntax.
+ */
+export function gitLines(proj: string, args: string[]): string[] | null {
+  try {
+    const output = execFileSync('git', args, {
+      cwd: proj,
+      encoding: 'utf-8',
+      timeout: 10_000,
+      maxBuffer: 64 * 1024 * 1024,
+      env: gitEnv(),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    return output.split(/[\n\0]/).filter((line) => line.length > 0);
+  } catch {
+    return null;
+  }
 }

@@ -43,6 +43,9 @@ async function checkedRoutes(...routes: string[]): Promise<string[]> {
   }
 }
 
+/** A package.json that says which framework makes the pages. */
+const project = (framework: string): string => JSON.stringify({ name: 'web', dependencies: { [framework]: '1', '@acme/ui': '*', vite: '6' } });
+
 const page = (text: string): string => `export default function Page() { return <p>${text}</p>; }\n`;
 
 beforeEach(() => {
@@ -52,6 +55,7 @@ beforeEach(() => {
   git('config', 'user.name', 'Test');
   git('config', 'commit.gpgsign', 'false');
   commit({
+    'package.json': project('next'),
     'app/layout.tsx': 'export default function Layout({ children }) { return children; }\n',
     'app/page.tsx': page('home'),
     'app/about/page.tsx': page('about'),
@@ -128,9 +132,11 @@ describe('smart filter', () => {
     expect(await checkedRoutes('/', '/about')).toEqual(['/', '/about']);
   });
 
-  it('still skips pages when only a test or a script changed beside a page', async () => {
-    commit({ 'app/page.tsx': page('new home'), 'app/page.test.tsx': 'test\n', 'scripts/x.ts': 'x\n' });
+  it('still skips pages when only a test changed beside a page, but not after a script, which can write anything', async () => {
+    commit({ 'app/page.tsx': page('new home'), 'app/page.test.tsx': 'test\n', 'e2e/a.ts': 'x\n' });
     expect(await checkedRoutes('/', '/about')).toEqual(['/']);
+    commit({ 'scripts/x.ts': 'x\n' });
+    expect(await checkedRoutes('/', '/about')).toEqual(['/', '/about']);
   });
 });
 
@@ -149,7 +155,7 @@ describe('an app in a folder of a monorepo', () => {
   beforeEach(() => {
     commit({
       'package.json': '{"private":true,"workspaces":["apps/*","packages/*"]}',
-      'apps/web/package.json': '{"name":"web","dependencies":{"@acme/ui":"*"}}',
+      'apps/web/package.json': project('next'),
       'apps/web/app/page.tsx': page('home'),
       'apps/web/app/about/page.tsx': page('about'),
       'packages/ui/button.tsx': page('button'),
@@ -183,7 +189,9 @@ describe('an app in a folder of a monorepo', () => {
 
 describe('Astro', () => {
   beforeEach(() => {
+    rmSync(join(dir, 'app'), { recursive: true });
     commit({
+      'package.json': project('astro'),
       'src/pages/index.astro': "---\nimport Base from '../layouts/Base.astro';\n---\n<Base>Home</Base>\n",
       'src/pages/contact.astro': '<p>Contact</p>\n',
       'src/pages/posts/[slug].astro': '<p>Post</p>\n',
@@ -221,7 +229,7 @@ describe('text with the name of a project file', () => {
   it.each(['content/security.md', 'content/legal/license.md', 'content/changelog.md', 'data/components.json', 'docs/components.md'])(
     'checks every page after a change to %s',
     async (file) => {
-      commit({ 'package.json': '{}' });
+      commit({ 'README.md': 'x' });
       commit({ [file]: '{}' });
       expect(await checkedRoutes('/', '/about')).toEqual(['/', '/about']);
     },
@@ -230,7 +238,7 @@ describe('text with the name of a project file', () => {
   it.each(['SECURITY.md', 'CHANGELOG.md', 'docs/README.md', 'packages/ui/LICENSE.md', 'app/AGENTS.md'])(
     'does not count %s',
     async (file) => {
-      commit({ 'package.json': '{}', 'packages/ui/package.json': '{}' });
+      commit({ 'packages/ui/package.json': '{}' });
       git('checkout', '--quiet', '-b', 'feature');
       commit({ [file]: 'text', 'app/about/page.tsx': page('new about') });
       expect(await checkedRoutes('/', '/about')).toEqual(['/about']);
@@ -240,15 +248,16 @@ describe('text with the name of a project file', () => {
 
 /** Each case: a file that one page imports in plain sight, and that `/hidden` loads in a way that no import shows. */
 describe('a file that a page loads out of sight', () => {
-  const PACKAGE = '{"name":"web","dependencies":{"astro":"5","nuxt":"3","@acme/ui":"*","vite":"6"}}';
   const SEEN = "import '../lib/used';\n";
   const next = (hidden: Record<string, string>): Record<string, string> => ({
+    'package.json': project('next'),
     'app/seen/page.tsx': `import '../../lib/used';\n${page('seen')}`,
     'app/hidden/page.tsx': page('hidden'),
     'lib/used.ts': 'export const a = 1;\n',
     ...hidden,
   });
   const astro = (hidden: Record<string, string>): Record<string, string> => ({
+    'package.json': project('astro'),
     'src/pages/seen.astro': `---\n${SEEN}---\n`,
     'src/pages/plain.astro': '<p>Plain</p>\n',
     'src/lib/used.ts': 'export const a = 1;\n',
@@ -257,6 +266,7 @@ describe('a file that a page loads out of sight', () => {
   const CONTENT = "---\nimport { getCollection } from 'astro:content';\n---\n";
   const IN_POST = "import '../../lib/used';\n\n# Post\n";
   const nuxt = (hidden: Record<string, string>): Record<string, string> => ({
+    'package.json': project('nuxt'),
     'nuxt.config.ts': 'export default defineNuxtConfig({});\n',
     'pages/seen.vue': "<script setup>import '../lib/used';</script>\n",
     'pages/hidden.vue': '<template><TheCard /></template>\n',
@@ -264,6 +274,7 @@ describe('a file that a page loads out of sight', () => {
     ...hidden,
   });
   const svelte = (hidden: Record<string, string>): Record<string, string> => ({
+    'package.json': project('@sveltejs/kit'),
     'src/routes/seen/+page.svelte': "<script>import '$lib/used';</script>\n",
     'src/routes/hidden/+page.svelte': '<p>Hidden</p>\n',
     'src/lib/used.ts': 'export const a = 1;\n',
@@ -307,7 +318,7 @@ describe('a file that a page loads out of sight', () => {
     ['files that a tool generated from others', next({
       'app/hidden/page.tsx': "import { posts } from 'contentlayer/generated';\n",
       'tsconfig.json': '{"compilerOptions":{"paths":{"contentlayer/generated":["./.contentlayer/generated"]}}}',
-      'package.json': '{"dependencies":{"contentlayer":"1"}}',
+      'package.json': '{"dependencies":{"next":"16","contentlayer":"1"}}',
     })],
     ['an unknown virtual module', next({ 'app/hidden/page.tsx': "import x from 'virtual:x';\n" })],
     ['an icon module', next({ 'app/hidden/page.tsx': "import x from '~icons/my/x';\n" })],
@@ -342,7 +353,7 @@ describe('a file that a page loads out of sight', () => {
     }), 'components/TheCard.vue'],
     ['a component in a folder that nuxt.config names', nuxt({ 'nuxt.config.ts': "export default defineNuxtConfig({ components: ['~/lib'] });\n" })],
     ['a Nuxt plugin', nuxt({ 'plugins/a.ts': SEEN })],
-    ['a component that a Vite plugin imports by itself', next({ 'package.json': '{"devDependencies":{"unplugin-vue-components":"1"}}' })],
+    ['a component that a Vite plugin imports by itself', next({ 'package.json': '{"devDependencies":{"next":"16","unplugin-vue-components":"1"}}' })],
     ['a SvelteKit layout on the server', svelte({ 'src/routes/+layout.server.ts': '', 'src/routes/hidden/+page.server.ts': "import '$lib/used';\n" }), 'src/lib/used.ts'],
     ['SvelteKit hooks', svelte({ 'src/hooks.server.ts': "import './lib/used';\n" }), 'src/lib/used.ts'],
     ['a SvelteKit endpoint', svelte({ 'src/routes/api/+server.ts': "import '$lib/used';\n" }), 'src/lib/used.ts'],
@@ -363,7 +374,7 @@ describe('a file that a page loads out of sight', () => {
 
   it.each(cases)('%s', async (_what, files, file = 'lib/used.ts') => {
     rmSync(join(dir, 'app'), { recursive: true });
-    commit({ 'package.json': PACKAGE, ...files });
+    commit(files);
     git('checkout', '--quiet', '-b', 'feature');
     commit({ [file]: `${files[file]}\n/* new */\n` });
     expect(await checkedRoutes('/seen', '/hidden')).toEqual(['/seen', '/hidden']);
@@ -375,7 +386,6 @@ describe('a file that a page loads out of sight', () => {
       ...next({
         'app/seen/page.tsx': "import '../../../../packages/tokens/a';\n",
         'app/hidden/page.tsx': "import '@acme/ui';\n",
-        'package.json': PACKAGE,
       }),
       '../../packages/ui/index.ts': "import '@acme/tokens';\n",
       '../../packages/tokens/a.ts': '',
@@ -393,9 +403,10 @@ describe('a file that a page loads out of sight', () => {
     }
   });
 
-  it('leaves a page alone that only the shell of the app lists', async () => {
+  it('any page, where the routes are written in code', async () => {
     rmSync(join(dir, 'app'), { recursive: true });
     commit({
+      'package.json': '{"dependencies":{"react-router-dom":"6","vite":"6"}}',
       'src/pages/seen.tsx': "import '../lib/used';\n",
       'src/pages/hidden.tsx': page('hidden'),
       'src/lib/used.ts': '',
@@ -403,13 +414,12 @@ describe('a file that a page loads out of sight', () => {
     });
     git('checkout', '--quiet', '-b', 'feature');
     commit({ 'src/lib/used.ts': 'new' });
-    expect(await checkedRoutes('/seen', '/hidden')).toEqual(['/seen']);
+    expect(await checkedRoutes('/seen', '/hidden')).toEqual(['/seen', '/hidden']);
   });
 
   it('does not make other pages part of a change', async () => {
     rmSync(join(dir, 'app'), { recursive: true });
     commit({
-      'package.json': PACKAGE,
       ...astro({
         'src/pages/hidden.astro': CONTENT,
         'src/content/blog/a.mdx': IN_POST,

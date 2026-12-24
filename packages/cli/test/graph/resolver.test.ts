@@ -273,6 +273,7 @@ describe('incompleteAnalysisReason', () => {
   it('leaves a route-only source edit scoped', () => {
     expect(incompleteAnalysisReason({
       ...empty,
+      entryFiles: ['/project/app/about/page.tsx'],
       changedFiles: ['/project/app/about/page.tsx'],
     })).toBeNull();
   });
@@ -300,11 +301,11 @@ describe('incompleteAnalysisReason', () => {
     const graph = new Map<string, Set<string>>([['/project/app/page.tsx', new Set(['/project/lib/prices.json'])]]);
     const about = (file: string): string | null =>
       incompleteAnalysisReason({ ...empty, graph, changedFiles: [`/project/${file}`] });
-    for (const file of ['content/posts/hello.mdx', 'data/team.yml', 'docs/setup.md', 'src/locales/de.json']) {
+    for (const file of ['content/posts/hello.mdx', 'data/team.yml', 'docs/setup.md', 'src/locales/de.json', '.env.production', 'patches/react.patch', 'turbo.json', 'lib/new.mts', 'vendor/ui']) {
       expect(about(file), file).toContain(file);
     }
     // One is imported, so the graph knows who uses it. The others are not in any page.
-    for (const file of ['lib/prices.json', 'README.md', 'packages/ui/CHANGELOG.md', 'LICENSE', '.github/workflows/ci.yml', 'turbo.json', 'e2e/users.json']) {
+    for (const file of ['lib/prices.json', 'README.md', 'packages/ui/CHANGELOG.md', 'LICENSE', '.github/workflows/ci.yml', 'e2e/users.json']) {
       expect(about(file), file).toBeNull();
     }
   });
