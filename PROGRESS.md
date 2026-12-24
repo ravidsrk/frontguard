@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[16:40] Phase 7 of 7: Fix until done
+Done: all findings of the sixth audit, and the five that the seventh found in the hosted service so far, are fixed. All checks ran again.
+Now: the seventh audit, with four new reviewers.
+Next: fix what they find. I stop after two clean audits in a row.
+Issues: 470 fixed / 0 open / 3 blocked / 1 on the roadmap / 474 total
+Checks: build, types, lint, tests (4480), command line e2e (7 pass, 2 need Docker), browser (144 page views, 12 journeys): pass. Lighthouse 97 to 100. No known vulnerabilities
+Decisions or problems: apps whose routes are written in code (plain Vite, React Router, Vue) are now always checked in full
+Commit: 83aaf45 Accept the settings of the GitHub App in a CLI config, and rebuild the sample report
+
 [15:33] Phase 7 of 7: Fix until done
 Done: the sixth audit is complete: 26 new findings from its last four reviews, 3 of them high. Fixed so far: 8 in docs, report and website.
 Now: 18 open findings, 12 in the command line and 6 in the hosted service, are being fixed.
