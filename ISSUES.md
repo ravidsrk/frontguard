@@ -30,7 +30,7 @@ Status is **Open**, **Fixed** or **Blocked** (with the step needed).
 | V-18 | cloud-api/src/routes/dashboard.ts | Form errors are shown to people as raw JSON | c.json in form handlers | high | Fixed |
 | V-19 | cloud-api/src/dashboard/render.ts | The create form is offered on plans that cannot create monitors; sending it answers 402 JSON | plan gate in POST /monitors | medium | Fixed |
 | V-20 | web, report, dashboard | Tokens are copied by hand in three places and have drifted (muted text #a89f94, #8c847a) | three :root blocks | medium | Fixed |
-| V-21 | apps/demo | Fixture app has its own unrelated look; check it is readable and has no console errors | apps/demo | low | Open |
+| V-21 | apps/demo | Fixture app has its own unrelated look; check it is readable and has no console errors | apps/demo | low | Fixed |
 | V-22 | apps/web/vite.config.ts | In a production build, dark sections on a light page had dark text: the build rewrote light-dark() | home page from the built site | high | Fixed |
 | V-23 | report | The layout jumped while the script loaded (layout shift 0.67), and the first glide began before the pictures were there | Lighthouse on the sample report | medium | Fixed |
 
@@ -227,7 +227,7 @@ Paths without a package are under packages/cli/src.
 | S-06 | packages/playwright/test/ai.test.ts | Test of tall screenshots runs into its 5 s limit on a busy machine | baseline rerun | low | Fixed |
 | S-07 | packages/playwright/test/visual-test.test.ts | Test of an unreadable file cannot pass as root | baseline rerun | low | Fixed |
 | S-08 | CI | No browser test of the website: no axe, no console check, no Lighthouse | ci.yml | medium | Fixed |
-| S-09 | packages/cli/docker/Dockerfile | Changed but never built here: this machine has no Docker | docker: not found | low | Open |
+| S-09 | packages/cli/docker/Dockerfile | Changed but never built here: this machine has no Docker | docker: not found | low | Blocked: no Docker on this machine. Tried: docker (not found); the entrypoint and every RUN step were checked by hand. Step: run 'docker build -f packages/cli/docker/Dockerfile packages/cli' and 'docker build packages/cloud-api' on a machine with Docker |
 
 ## Product gaps
 

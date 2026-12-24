@@ -1,58 +1,37 @@
+const spokes = Array.from({ length: 12 }, (_, i) => i * 15);
+
 export default function Home() {
   return (
-    <div className="mx-auto max-w-4xl px-6 py-24 text-center">
-      {/* Hero */}
-      <div className="mb-6 inline-block rounded-full bg-amber-500/10 px-4 py-1 text-sm text-amber-400">
-        🚀 Now in public beta
-      </div>
-      <h1 className="mb-6 text-5xl font-extrabold leading-tight tracking-tight sm:text-6xl">
-        Ship frontend changes<br />
-        <span className="text-amber-400">without breaking things</span>
-      </h1>
-      <p className="mx-auto mb-10 max-w-2xl text-lg text-stone-400">
-        Acme Inc helps engineering teams build, test, and deploy frontend
-        applications with confidence. Visual regression testing catches UI bugs
-        before your users do.
-      </p>
-      <div className="flex items-center justify-center gap-4">
-        <a
-          href="/pricing"
-          className="rounded-lg bg-amber-500 px-6 py-3 font-semibold text-stone-950 transition hover:bg-amber-400"
-        >
-          Get Started Free
-        </a>
-        <a
-          href="/about"
-          className="rounded-lg border border-stone-700 px-6 py-3 font-semibold text-stone-300 transition hover:border-stone-500"
-        >
-          View Demo
-        </a>
-      </div>
-
-      {/* Features */}
-      <div className="mt-24 grid gap-8 sm:grid-cols-3 text-left">
-        <div className="rounded-xl border border-stone-800 bg-stone-900 p-6">
-          <div className="mb-3 text-2xl">🔍</div>
-          <h3 className="mb-2 font-semibold text-white">Pixel-Perfect Diffs</h3>
-          <p className="text-sm text-stone-400">
-            Compare screenshots pixel by pixel across every page and viewport.
-          </p>
+    <div className="wrap">
+      <section className="hero">
+        <div>
+          <h1>Your bike back by Friday</h1>
+          <p>Bring it in from Monday to Wednesday. We look at it with you, tell you the price, and fix it in our own workshop.</p>
+          <a href="/pricing" className="button">See prices</a>
         </div>
-        <div className="rounded-xl border border-stone-800 bg-stone-900 p-6">
-          <div className="mb-3 text-2xl">🤖</div>
-          <h3 className="mb-2 font-semibold text-white">AI-Powered Analysis</h3>
-          <p className="text-sm text-stone-400">
-            GPT-4o explains what changed in plain English — not just pixel counts.
-          </p>
+        <svg className="wheel" viewBox="0 0 200 200" aria-hidden="true">
+          <circle cx="100" cy="100" r="92" strokeWidth="9" />
+          <circle cx="100" cy="100" r="83" strokeWidth="2" />
+          <circle cx="100" cy="100" r="9" strokeWidth="5" />
+          {spokes.map((angle) => (
+            <path key={angle} d="M17 100H183" strokeWidth="1" transform={`rotate(${angle} 100 100)`} />
+          ))}
+        </svg>
+      </section>
+      <section className="steps">
+        <div>
+          <h2>Bring it in</h2>
+          <p>No appointment. It takes ten minutes to go over the bike together.</p>
         </div>
-        <div className="rounded-xl border border-stone-800 bg-stone-900 p-6">
-          <div className="mb-3 text-2xl">⚡</div>
-          <h3 className="mb-2 font-semibold text-white">Zero Config</h3>
-          <p className="text-sm text-stone-400">
-            Auto-discovers routes. No test files to write. Works in any CI.
-          </p>
+        <div>
+          <h2>Know the price</h2>
+          <p>You get one before we start. If we find more, we call you first.</p>
         </div>
-      </div>
+        <div>
+          <h2>Ride home</h2>
+          <p>We send a message when it is ready. The repair is good for six months.</p>
+        </div>
+      </section>
     </div>
   );
 }

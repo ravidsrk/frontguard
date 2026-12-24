@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Frontguard Demo',
+  title: 'Acme Bike Repair, a Frontguard demo',
   description: 'A demo app for visual regression testing with Frontguard',
 };
 
@@ -15,30 +15,26 @@ export default function RootLayout({
 
   return (
     <html lang="en">
-      <body className="bg-[#0d0c0b] text-stone-100 antialiased">
-        <nav className="border-b border-stone-800 px-6 py-4">
-          <div className="mx-auto flex max-w-6xl items-center justify-between">
-            <a href="/" className="text-xl font-bold text-amber-400">
-              Acme Inc
-            </a>
-            <div className="flex gap-6 text-sm text-stone-400">
-              <a href="/" className="hover:text-white transition">Home</a>
-              <a href="/pricing" className="hover:text-white transition">Pricing</a>
-              <a href="/about" className="hover:text-white transition">About</a>
-            </div>
+      <body>
+        <header className="bar">
+          <div className="wrap">
+            <a href="/" className="name">Acme Bike Repair</a>
+            <nav aria-label="Pages">
+              <a href="/pricing">Prices</a>
+              <a href="/about">Workshop</a>
+            </nav>
           </div>
-        </nav>
+        </header>
         <main
           data-frontguard-negative-control={negativeControl ? 'enabled' : undefined}
           style={negativeControl ? { transform: 'translateX(160px)' } : undefined}
         >
           {children}
         </main>
-        <footer className="border-t border-stone-800 px-6 py-8 text-center text-sm text-stone-500">
-          © 2025 Acme Inc. Visual testing powered by{' '}
-          <a href="https://github.com/ravidsrk/frontguard" className="text-amber-400 hover:underline">
-            Frontguard
-          </a>
+        <footer className="foot">
+          <div className="wrap">
+            An invented shop, made to test <a href="https://github.com/ravidsrk/frontguard">Frontguard</a>.
+          </div>
         </footer>
       </body>
     </html>
