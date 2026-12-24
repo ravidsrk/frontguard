@@ -49,7 +49,7 @@ export const SAMPLE_RUN: ReadonlyArray<ReadonlyArray<TerminalPiece>> = [
   [],
   [['  '], ['2 regressions', 'red'], [' · ', 'dim'], ['4 passed', 'green'], [' · ', 'dim'], ['2 new', 'blue']],
   [['  Report: ./frontguard-report/report.html']],
-  [['  Done in 3.4s (render 2.4s, compare 0.8s)', 'dim']],
+  [['  Done in 3.8s (render 2.6s, compare 1.0s)', 'dim']],
   [],
   [['  Next: open the report to compare each one.']],
   [['  If a change is right, save it as the baseline:']],
