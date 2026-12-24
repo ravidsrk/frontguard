@@ -759,9 +759,10 @@ describe('visualTest', () => {
     expect(res.message).toContain(`Each operating system has its own baselines, and there is only one for ${other === 'darwin' ? 'macOS' : 'Windows'}`);
     expect(warn).toHaveBeenCalledWith(`[frontguard] ${res.message}`);
 
-    // Nothing is said about other systems when none has a baseline.
+    // Baselines from a Mac would not help a Linux runner, so it says where to make them.
     const none = await visualTest(createMockPage(img), 'nowhere', { baselineDir: TEST_BASELINE_DIR });
-    expect(none.message).not.toContain('operating system');
+    expect(none.message).not.toContain('there is only one for');
+    expect(none.message).toMatch(/run the tests once in CI with FRONTGUARD_UPDATE=1 and commit the baselines/);
 
     warn.mockClear();
     await expect(

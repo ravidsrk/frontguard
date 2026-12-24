@@ -644,7 +644,7 @@ async function compareVisual(
     const why =
       others.length > 0
         ? ` Each operating system has its own baselines, and there is only one for ${others.map((one) => SYSTEMS[one]).join(' and ')}. This is ${SYSTEMS[process.platform] ?? process.platform}, so make the baseline there, for example in a CI run with FRONTGUARD_UPDATE=1.`
-        : ' Generate and commit baselines locally or run with update: true / FRONTGUARD_UPDATE=1.';
+        : ` Each operating system has its own baselines, so make this one on ${SYSTEMS[process.platform] ?? process.platform} too: run the tests once in CI with FRONTGUARD_UPDATE=1 and commit the baselines from that run. Baselines that you make locally only count if your computer runs the same system.`;
     return {
       passed: false,
       message: `Missing visual baseline for "${name}" in CI (${storage.getPath(baselineKey)}).${why}`,
