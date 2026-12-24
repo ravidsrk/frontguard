@@ -236,6 +236,10 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   named after what the address has below its folder, so two addresses never share one. Other paths are used as they are
   written. The command line and the service follow one table of cases (`page-addresses.json`). A path that is too long
   for the name of its baseline is refused, because it could never be compared.
+- **A secret in an address is only used to open the page.** It never becomes part of a name, because names of baselines are
+  committed to git. The service has to store it for its monitors and runs.
+- **The service uses the command line's own code for page names and secrets.** It has copies, because its container image is
+  built from one package. A test fails when they differ.
 - **Two pages are open per core, from 4 to 8, and fewer when memory is short.** Measured on 4 cores: 13 to 38% faster than
   always 4, no clear gain on a busy machine, and no pixel differed in any run. The fixed wait of 500 ms for a quiet
   network stays, because a shorter one could make shots flaky.

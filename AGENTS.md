@@ -58,6 +58,9 @@ typecheck 18 s, lint 6 s, tests 67 s.
   that has a copy. [DESIGN.md](DESIGN.md) says how to use them.
 - The GitHub Action is generated. Edit `packages/cli/action.template.yml` and
   `packages/cli/action-run.sh`, then run `node packages/cli/scripts/sync-root-action.mjs`.
+- `packages/cloud-api/src/cli/` has copies of `utils/redact.ts`, `discovery/story-url.ts` and `discovery/page-names.ts`
+  from `packages/cli/src`. Change them there and copy them. `test/page-addresses.test.ts` in cloud-api fails when they
+  differ and prints the command.
 - Model calls live in one file, `packages/cli/src/diff/ai-provider.ts` (default models, request
   shapes, schemas, retries). `@frontguard/playwright` bundles that file, so change it there, not in
   the plugin. After an AI change, run `npm run eval:ai --workspace=packages/cli -- --mock` (no key
