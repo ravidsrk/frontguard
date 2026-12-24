@@ -276,6 +276,14 @@ describe('createPerfBudgetPlugin', () => {
     expect(plugin.afterRun).toBeTypeOf('function');
   });
 
+  it('setup says that a fid budget is not checked', () => {
+    const warn = vi.fn();
+    createPerfBudgetPlugin({ budgets: { fid: 100 } }).setup!(
+      makeContext({ logger: { ...makeContext().logger, warn } }),
+    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('fid budget is not checked'));
+  });
+
   it('setup warns when no budgets are configured', () => {
     const warnMock = vi.fn();
     const ctx = makeContext({ logger: { ...makeContext().logger, warn: warnMock, info: () => {} } });

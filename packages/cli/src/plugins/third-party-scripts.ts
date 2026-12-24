@@ -158,6 +158,8 @@ export function createThirdPartyScriptPlugin(
       // De-duplicate by route+viewport (script set is browser-independent).
       const seen = new Set<string>();
       for (const shot of shots) {
+        // A capture that failed has no page to read. An empty list would say that every script is gone.
+        if (!shot.domSnapshot) continue;
         const key = inventoryKey(shot.route.path, shot.viewport);
         if (seen.has(key)) continue;
         seen.add(key);
