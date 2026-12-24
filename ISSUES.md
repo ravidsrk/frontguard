@@ -601,38 +601,38 @@ Paths without a package are under packages/cli/src.
 | R-355 | cloud-api/index.ts | `POST /v1/run` accepts a path too long to be compared | audit 10 ran it | low | Fixed |
 | R-356 | docs-content.ts, docs/baselines.md | The docs say `prune-baselines` keeps every shot with page discovery, but it asks the app and can remove them | audit 10 docs ran it | medium | Fixed |
 | R-357 | docs-content.ts, ARCHITECTURE.md | The docs say that a failed AI call fails the run, but it does not | audit 10 docs ran it | medium | Fixed |
-| R-358 | cli/render/playwright.ts | Chromium always runs without its sandbox, though the docs say it has one | audit 10 docs, launch line | medium | Open |
+| R-358 | cli/render/playwright.ts | Chromium always runs without its sandbox, though the docs say it has one | audit 10 docs, launch line | medium | Fixed |
 | R-359 | docs-content.ts | The plugin page says that four pages are checked at a time | audit 10 docs | low | Fixed |
 | R-360 | docs-content.ts, README | A `dir` of Ladle or Histoire stories needs a server, and no doc says so | audit 10 docs ran it | low | Fixed |
 | R-361 | docs-content.ts | The guides to approve a change have no step for a page that was removed on purpose | audit 10 docs ran it | low | Fixed |
 | R-362 | llms-full.txt | The example commands fail on an app with a dark mode | audit 10 docs ran it | low | Fixed |
-| R-363 | skills/mcp.md, packages/mcp | `diffPercentage` is a percentage and `threshold` a ratio, and nothing says so | audit 10 docs | low | Open |
-| R-364 | cli/storage | Saving unchanged pictures adds a commit, so `--undo` may take back nothing | audit 10 docs, not run | low | Open |
+| R-363 | skills/mcp.md, packages/mcp | `diffPercentage` is a percentage and `threshold` a ratio, and nothing says so | audit 10 docs | low | Fixed |
+| R-364 | cli/storage | Saving unchanged pictures adds a commit, so `--undo` may take back nothing | audit 10 docs, not run | low | Fixed |
 | R-365 | slack-app and vercel README | Settings are missing in the tables, and the order of looking up a consent is wrong | audit 10 docs | low | Fixed |
-| R-366 | cli/pipeline-run.ts | With `onlyChanged` a page with a baseline that answers 404 is skipped, and the run passes | audit 10 ran it | high | Open |
-| R-367 | cli/pipeline-pages.ts | When `baseUrl` redirects out of its folder, pages that vanish are not noticed, and the run passes | audit 10 ran it | high | Open |
-| R-368 | cli/pipeline-pages.ts | A page approved in one pull request makes every other branch fail, and the advice deletes its baseline | audit 10 ran it | high | Open |
-| R-369 | cli/crawler.ts, prune | A page that `discover.exclude` names is saved when a redirect leads to it, and then pruned again | audit 10 ran it | medium | Open |
-| R-370 | cli/prune-baselines.ts | `prune-baselines --apply` trusts any app that answers at the address, also that of another project | audit 10 ran it | medium | Open |
-| R-371 | cli/pipeline-run.ts | A secret in the address of a page that a plugin adds goes into git | audit 10 ran it | medium | Open |
-| R-372 | cli/prune-baselines.ts | `prune-baselines` prints the password of an address with login data, and says that nothing answers | audit 10 ran it | low | Open |
-| R-373 | cli/pipeline-pages.ts | A story with a baseline that is gone is not mentioned | audit 10 ran it | low | Open |
-| R-374 | cli/redact.ts, page-names.ts | Secrets inside another parameter, and a JWT under a neutral name, stay in the names of pages | audit 10 ran one, read the other | low | Open |
+| R-366 | cli/pipeline-run.ts | With `onlyChanged` a page with a baseline that answers 404 is skipped, and the run passes | audit 10 ran it | high | Fixed |
+| R-367 | cli/pipeline-pages.ts | When `baseUrl` redirects out of its folder, pages that vanish are not noticed, and the run passes | audit 10 ran it | high | Fixed |
+| R-368 | cli/pipeline-pages.ts | A page approved in one pull request makes every other branch fail, and the advice deletes its baseline | audit 10 ran it | high | Fixed |
+| R-369 | cli/crawler.ts, prune | A page that `discover.exclude` names is saved when a redirect leads to it, and then pruned again | audit 10 ran it | medium | Fixed |
+| R-370 | cli/prune-baselines.ts | `prune-baselines --apply` trusts any app that answers at the address, also that of another project | audit 10 ran it | medium | Fixed |
+| R-371 | cli/pipeline-run.ts | A secret in the address of a page that a plugin adds goes into git | audit 10 ran it | medium | Fixed |
+| R-372 | cli/prune-baselines.ts | `prune-baselines` prints the password of an address with login data, and says that nothing answers | audit 10 ran it | low | Fixed |
+| R-373 | cli/pipeline-pages.ts | A story with a baseline that is gone is not mentioned | audit 10 ran it | low | Fixed |
+| R-374 | cli/redact.ts, page-names.ts | Secrets inside another parameter, and a JWT under a neutral name, stay in the names of pages | audit 10 ran one, read the other | low | Fixed |
 | R-375 | apps/web/src/styles.css | On phones, words with a hyphen in a command are printed over the word before, `npxp` instead of `npx -p` | audit 10 design, 20 pages | high | Fixed |
 | R-376 | cli/report/pr-comment.ts | A command in the pull request comment has an invisible character and cannot be pasted | audit 10 design | medium | Fixed |
 | R-377 | cli/report/report.css | With 200% text on a phone and a long page name, the picture disappears behind the questions | audit 10 design | medium | Fixed |
-| R-378 | cli/review-command.ts | In the terminal, `review` takes `y` and typing errors as "skip" without a word, and does not say how many are left | audit 10 design | low | Open |
-| R-379 | cli/review-command.ts | Ctrl+C in `review` looks like a crash and does not say that nothing was saved | audit 10 design | low | Open |
+| R-378 | cli/review-command.ts | In the terminal, `review` takes `y` and typing errors as "skip" without a word, and does not say how many are left | audit 10 design | low | Fixed |
+| R-379 | cli/review-command.ts | Ctrl+C in `review` looks like a crash and does not say that nothing was saved | audit 10 design | low | Fixed |
 | R-380 | cli/report.client.js | Screen readers do not hear how many pages a search found | audit 10 design | low | Fixed |
 | R-381 | cli/report/html.ts | The links in the list of shots do not name their page to screen readers | audit 10 design | low | Fixed |
 | R-382 | cloud-api/dashboard/styles.ts | On an upright tablet the header of the dashboard breaks into two uneven rows | audit 10 design | low | Fixed |
 | R-383 | cli/report/console.ts | The terminal says "baselines updated" when none changed | audit 10 design | cosmetic | Fixed |
 | R-384 | cli/report/html-shot.ts | The report shows raw backticks around a command | audit 10 design | cosmetic | Fixed |
 | R-385 | github-app/runs.ts | When the App could not start a run, a required check passed | found while fixing R-353, cloud | medium | Fixed |
-| R-386 | cloud-api/dashboard/render.ts | A page without its baseline fails for ever, and the dashboard has no button to save the new picture | audit 11 cloud ran it | high | Open |
-| R-387 | github-app/run.ts | A broken config on the main branch blocks every pull request, also the one that repairs it | audit 11 cloud ran it | medium | Open |
-| R-388 | cloud-api/approve-run.ts | Accepting the change of one page also saves the picture of a page that was not compared | audit 11 cloud ran it | medium | Open |
-| R-389 | cloud-api/expected-pages.ts | A new page with a date in its address counts as renamed when the address of the site holds a secret | audit 11 cloud ran it | medium | Open |
+| R-386 | cloud-api/dashboard/render.ts | A page without its baseline fails for ever, and the dashboard has no button to save the new picture | audit 11 cloud ran it | high | Fixed |
+| R-387 | github-app/run.ts | A broken config on the main branch blocks every pull request, also the one that repairs it | audit 11 cloud ran it | medium | Fixed |
+| R-388 | cloud-api/approve-run.ts | Accepting the change of one page also saves the picture of a page that was not compared | audit 11 cloud ran it | medium | Fixed |
+| R-389 | cloud-api/expected-pages.ts | A new page with a date in its address counts as renamed when the address of the site holds a secret | audit 11 cloud ran it | medium | Fixed |
 | R-390 | cloud-api/expected-pages.ts | A page with a JWT or `#token=` in its address can never pass | audit 11 cloud ran it | low | Open |
-| R-391 | cloud-api/dashboard/render.ts | The page of a monitor does not say why a check failed | audit 11 cloud ran it | low | Open |
-| R-392 | cloud-api/dashboard | After an approval the dashboard does not say that the GitHub check has to be run again | audit 11 cloud, read | low | Open |
+| R-391 | cloud-api/dashboard/render.ts | The page of a monitor does not say why a check failed | audit 11 cloud ran it | low | Fixed |
+| R-392 | cloud-api/dashboard | After an approval the dashboard does not say that the GitHub check has to be run again | audit 11 cloud, read | low | Fixed |

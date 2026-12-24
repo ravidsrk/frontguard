@@ -56,8 +56,13 @@ export function verdict(result: RunResult): string {
   if (parts.length > 0) return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]!;
 
   if (result.perfBudgetFailed) return 'A page is over its performance budget';
-  if (result.notChecked?.length) return `Nothing failed, ${plural(result.notChecked.length, 'page')} not checked`;
+  if (result.notChecked?.length) return `Nothing failed, ${plural(countPages(result.notChecked), 'page')} not checked`;
   return warnings > 0 ? 'Nothing failed' : 'Everything matches';
+}
+
+/** One entry can stand for the links that the crawl had no room for, such as "21 more linked pages". */
+export function countPages(pages: readonly string[]): number {
+  return pages.reduce((sum, page) => sum + Number(/^(\d+) more linked pages?$/.exec(page)?.[1] ?? 1), 0);
 }
 
 /** The pages that were not checked, by reason. Each reason is a sentence that follows "2 pages not checked". */
@@ -68,7 +73,7 @@ export function notCheckedGroups({ notChecked = [], notCheckedReasons = {} }: Ru
     groups.set(reason, [...(groups.get(reason) ?? []), page]);
   }
   return [...groups].map(([reason, pages]) => ({
-    count: `${plural(pages.length, 'page')} not checked, because ${reason || `your changes do not seem to reach ${pages.length === 1 ? 'it' : 'them'}`}`,
+    count: `${plural(countPages(pages), 'page')} not checked, because ${reason || `your changes do not seem to reach ${pages.length === 1 ? 'it' : 'them'}`}`,
     pages,
     hint: reason ? '' : '--all-routes checks every page.',
   }));

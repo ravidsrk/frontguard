@@ -16,7 +16,7 @@ import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
 import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError, plural, shortId, withoutLogs } from '../utils/text.js';
 import { captureVariant } from './html-shot.js';
-import { cutPagesNote, notCheckedNote, sharedError } from './verdict.js';
+import { countPages, cutPagesNote, notCheckedNote, sharedError } from './verdict.js';
 
 // Strip ANSI CSI/OSC/DCS/ESC sequences and C0/C1 control chars (preserving \n and \t).
 const TERMINAL_ESCAPE_RE =
@@ -155,7 +155,7 @@ export class ConsoleReporter implements Reporter {
       const hasNewPages = result.summary.newPages > 0;
 
       if (!hasRegressions && !hasWarnings && !hasErrors && !hasNewPages) {
-        const left = result.notChecked?.length ?? 0;
+        const left = countPages(result.notChecked ?? []);
         console.log(chalk.green.bold(left > 0 ? `  ✓ Every checked page matches. ${plural(left, 'page')} not checked` : '  ✓ All pages match baselines'));
         console.log('');
       } else {

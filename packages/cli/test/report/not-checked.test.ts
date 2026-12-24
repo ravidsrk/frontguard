@@ -99,3 +99,10 @@ describe('a run that left pages out', () => {
     expect(await printed(run())).toContain('All pages match baselines');
   });
 });
+
+it('counts the links that the crawl had no room for', async () => {
+  const result = { ...run(['/old', '21 more linked pages']), notCheckedReasons: { '/old': 'the app answered HTTP 404', '21 more linked pages': 'the crawl stops after 100 addresses' } } as RunResult;
+  expect(verdict(result)).toBe('Nothing failed, 22 pages not checked');
+  expect(notCheckedNote(result)).toContain('21 pages not checked, because the crawl stops after 100 addresses');
+  expect(await printed(result)).toContain('22 pages not checked');
+});

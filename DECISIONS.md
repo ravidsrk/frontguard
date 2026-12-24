@@ -305,8 +305,15 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   fail without reporting it. A lost baseline is never replaced by itself, because the page can be broken by then.
 - **A cloud run that fails as a whole blocks the pull request once the project has baselines.** GitHub lets a required check pass
   on `neutral`, so an outage would have let any change through. A first run stays `neutral`.
-- **A page that was saved on another branch does not fail this one.** All branches share the baselines, so a page that is new in
-  one pull request is not there in the others. It is named as not checked.
+- **Each baseline stores the commit it was first saved from.** All branches share one set of baselines, so a page that is new in
+  one pull request is not there in the others. A 404 is excused only when that commit is in another branch and not merged here.
+  When that cannot be known, it stays an error.
+- **Prune does not trust an app that lost most of its pages.** Another project can answer at the same address, so a person confirms.
+- **Chromium falls back to no sandbox instead of failing**, because Docker and Ubuntu 23.10 and later often forbid it.
 - **A rejected page without an approved picture fails its monitor**, because a check that passes hides that nobody watches the page.
 - **When the GitHub App cannot start a run, the check says `action_required`**, which blocks a required check. Two cases stay
   `neutral`: the App has no key yet, and no preview was reported, because a change to the docs often has none.
+- **An approval saves only what the person chose.** A picture that was compared with nothing needs its own yes, because
+  accepting a difference elsewhere says nothing about it.
+- **The GitHub App checks the config of a pull request but never uses its settings**, so a pull request cannot loosen its own check.
+- **An approval does not turn the GitHub check green.** The person runs it again, which compares with the new baselines.

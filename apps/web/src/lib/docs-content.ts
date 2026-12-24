@@ -627,7 +627,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
         [
           ic('frontguard prune-baselines'),
-          `Finds baselines your config no longer uses. It only prints a plan until you add ${ic('--apply')}. Without ${ic('routes')} in the config it asks your running app, and lists pages that answer 404 or 410. It removes nothing when the config compares stories, or lists ${ic('routes')} and uses ${ic('discover')} or a plugin that adds pages.`,
+          `Finds baselines your config no longer uses. It only prints a plan until you add ${ic('--apply')}. Without ${ic('routes')} in the config it asks your running app, and lists pages that answer 404 or 410. It removes nothing when the config lists ${ic('routes')} and uses ${ic('discover')} or a plugin that adds pages.`,
         ],
         [
           ic('frontguard plugin'),
@@ -707,6 +707,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ['--from', ic('review'), 'Uses a report from CI. Your system and browser have to be the same as there.'],
         ['--url', ic('prune-baselines'), 'Address of your app. Without routes in the config, it is asked which pages are gone.'],
         ['--apply', ic('prune-baselines'), 'Removes what the plan lists. Without it nothing changes.'],
+        ['--confirm-gone', ic('prune-baselines'), 'A person checked that the pages are gone on purpose. Needed when most of them are gone, or when it is not known whether they belong to another branch.'],
       ],
     )}${p(
       `${ic('monitor')} has ${a('/docs/guides/production-monitoring#options', 'options of its own')}. Every command prints its options with ${ic('--help')}.`,
@@ -995,7 +996,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
     )}${h2('Command line')}${reference(
       ['Variable', 'What it does'],
       [
-        ['FRONTGUARD_CHROMIUM_NO_SANDBOX', `${ic('1')} starts Chromium without its sandbox. Some containers need it. Only use it for pages you trust.`],
+        ['FRONTGUARD_CHROMIUM_NO_SANDBOX', `${ic('1')} starts Chromium without its sandbox. As root, or where the system does not allow the sandbox, Frontguard does so by itself. Only use it for pages you trust.`],
         ['FRONTGUARD_DIFF_BASE', `With ${ic('onlyChanged')}: the commit to compare your code with, to find out which pages a change can reach. If you do not set it, it is the target of the pull request, or the default branch.`],
         ['FRONTGUARD_COMMENT_KEY', `A name for this job, when several jobs check one pull request. Each name gets a comment of its own.`],
         ['FRONTGUARD_CAPTURE_RUNNER', `The same as ${ic('captureRunner')} in the config.`],
@@ -1303,7 +1304,7 @@ $ git push origin frontguard-baselines`,
     )}${steps([
       {
         title: 'Gets your code and your baselines.',
-        body: `A normal checkout (${ic('fetch-depth: 1')}) brings one commit and no other branch. So the workflow fetches ${ic('frontguard-baselines')} by name, and your history too, which only ${ic('onlyChanged')} needs, to see what the pull request changed.`,
+        body: `A normal checkout (${ic('fetch-depth: 1')}) brings one commit and no other branch. So the workflow fetches ${ic('frontguard-baselines')} by name, and your history too. A run needs it to tell a page of an unmerged branch from a page that is gone, and ${ic('onlyChanged')} to see what the pull request changed.`,
       },
       {
         title: 'Starts your app.',
@@ -2525,7 +2526,7 @@ createServer(async (req, res) =&gt; {
     )}${list([
       'It needs a Cloud API, and we do not run one.',
       `It reads ${ic('.github/frontguard.yml')} or ${ic('frontguard.config.json')}. It never runs a config written in TypeScript or JavaScript. A ${ic('projectId')} there keeps two apps in one repository apart. One that does not exist is refused. When several projects deploy the same commit, ${ic('previewMatch')} names the environment or the host to test, for example ${ic('"*web*"')}, with the quotes.`,
-      'Approving a run changes the baselines in the Cloud API, not the ones in git.',
+      'Approving a run changes the baselines in the Cloud API, not the ones in git. Run the check on GitHub again after it.',
     ])}${p(`The source is in ${ic('integrations/github-app')}.`)}`,
   ),
 

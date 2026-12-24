@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Cloud: approving a run saves only the pictures it names. `POST /v1/baselines/:runId/approve` and the team review leave out pages that were not compared, list them in `notSaved`, and save them with `saveNotCompared: true`.
+- Cloud: `POST /v1/run/validate` says whether `/v1/run` would take these settings, without starting a run.
+- A page whose baseline was saved on a branch that is not merged no longer fails other branches. The report names it, and `prune-baselines` keeps its baseline. CI needs the whole history for this (`fetch-depth: 0`).
+- `prune-baselines --apply` removes nothing when most pages are gone, or only `/` is left, until you add `--confirm-gone`. It also removes stories that are no longer in the index.
+- Chromium runs in its sandbox where the system allows it. `doctor` says whether it does.
+- `frontguard review` accepts `y`, asks again when it does not know a word, and shows how many shots are left. Ctrl+C saves nothing.
+- Saving baselines that did not change adds no commit.
 - A cloud run that fails as a whole blocks a pull request as soon as one of its pages has a baseline. It says that nothing was compared, why, and how to run it again. Without a baseline it stays `neutral`.
 - The GitHub check blocks (`action_required`) and says what to do when no run could start: the limit is used up, the API key is refused, the configuration is not valid, or the Cloud API does not answer. Without an API key or a preview it stays `neutral`.
 - A monitor fails, and alerts once, while a page that somebody rejected has no approved picture. Before, such a check passed.
@@ -64,6 +71,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cloud: a page whose baseline is gone, renamed or rejected can always be saved from the page of the run, also when other pages were compared.
+- A pull request that repairs the Frontguard configuration is no longer blocked by it, and one that breaks it is told before the merge.
+- The page of a monitor says why its last check failed.
+- Cloud: a page with a token in its path can pass, and a new page with a date in its address is not taken for a renamed one.
+- `onlyChanged` no longer skips a page that answers with an error.
+- Pages outside the folder of `baseUrl`, pages that a plugin removes, stories that are gone, and links beyond the limit of the crawl are named as not checked.
+- Secrets in routes from plugins, in nested addresses and in JSON Web Tokens stay out of page names.
+- A login in `baseUrl` also works for `prune-baselines` and for waiting on a preview.
+- A page whose name changed because of a secret in its address is an error, not a new page.
 - Cloud: a page passes only when it was opened and compared with the baseline it should have. A baseline that is gone or cannot be read, a page that is missing in the answer of the sandbox, and a first screenshot that could not be stored are now errors, and a monitor never takes such a picture as its baseline.
 - Cloud: a sandbox that does not start is tried a second time.
 - Cloud: a page is no longer called new when only the hash in its name came or went.
