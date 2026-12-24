@@ -105,6 +105,18 @@ describe.each([
     ]);
   });
 
+  it('stops when two found pages would share one baseline file', async () => {
+    const found = (paths: string[]): FrontguardPlugin => ({
+      name: 'found',
+      afterDiscover: () => paths.map((path) => ({ path, discoveredVia: 'crawl' })),
+    });
+    await expect(start(config({ plugins: [found(['/v1.2', '/v1_2'])] }), reporter())).rejects.toThrow(
+      '/v1.2 and /v1_2 would share one baseline file (baselines/v1_2/375/chromium.png)',
+    );
+    expect(mocks.renderPages).not.toHaveBeenCalled();
+    await expect(start(config({ plugins: [found(['/v1.2', '/v1-3'])] }), reporter())).resolves.toBeDefined();
+  });
+
   it('uses the address of the preview deployment', async () => {
     vi.stubEnv('FRONTGUARD_URL', 'http://preview.example');
     await start(config(), reporter());

@@ -23,7 +23,7 @@ import type { PendingTextSnapshot } from '../plugins/text-snapshot.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
 import { captureSummary, reportCaptures, timed } from './pipeline-batch.js';
-import { discoverAllRoutes } from './pipeline-discover.js';
+import { baselineClash, discoverAllRoutes } from './pipeline-discover.js';
 import { SetupError, UnreachableBaseUrlError, isUnreachableHostError } from './pipeline-errors.js';
 import { buildResult } from './pipeline-result.js';
 
@@ -99,6 +99,8 @@ async function captureAndSave(
 
   routes = await plugins.beforeRender(await plugins.afterDiscover(routes));
   config = plugins.config;
+  const clash = baselineClash(routes, config);
+  if (clash) throw clash;
 
   rp.onStageStart('render', `Capturing ${plural(routes.length, 'route')}…`);
   logger.info(`Capturing ${plural(routes.length, 'route')} for new baselines…`);

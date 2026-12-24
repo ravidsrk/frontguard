@@ -17,7 +17,7 @@ import { isNamedMode, parseBaselineManifest } from '../core/fingerprint.js';
 import type { BaselineManifest, CaptureModeConfig, RouteEntry } from '../core/types.js';
 import { isHttpUrl } from '../discovery/story-url.js';
 import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
-import { baselineStoragePath } from './git-orphan.js';
+import { baselineStoragePath } from './baseline-path.js';
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 const BRANCH = 'frontguard-baselines';

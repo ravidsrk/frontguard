@@ -19,8 +19,8 @@ export { isNamedMode };
 import { isCi } from '../utils/approve.js';
 import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
+import { baselineStoragePath, sanitizeRoutePath } from './baseline-path.js';
 
-const VALID_BROWSERS = new Set<string>(['chromium', 'firefox', 'webkit']);
 const NULL_OID = '0000000000000000000000000000000000000000';
 
 /**
@@ -85,63 +85,6 @@ export interface GitOrphanStorageOptions {
    * pictures that way.
    */
   mayBeEmpty?: boolean;
-}
-
-/**
- * Converts a route path to a safe filesystem path for baseline storage.
- *
- * - Strips leading, trailing and repeated slashes, and path traversal attempts.
- *   Git merges repeated slashes when it saves a path but not when it looks one
- *   up, so a baseline saved under `about//390` would never be found again.
- * - Preserves directory structure for safe characters only
- * - Converts `/` root to `_root`
- *
- * @example
- * sanitizeRoutePath('/checkout/step-1') // => 'checkout/step-1'
- * sanitizeRoutePath('/about/')          // => 'about'
- * sanitizeRoutePath('/')                // => '_root'
- * sanitizeRoutePath('../../etc/passwd') // => '____etc_passwd'
- */
-function sanitizeRoutePath(route: string): string {
-  let sanitized = route.split('/').filter(Boolean).join('/').replace(/\.\./g, '_');
-  if (!sanitized || sanitized === '.') sanitized = '_root';
-  // Allow only safe characters: alphanumeric, underscore, hyphen, forward slash
-  return sanitized.replace(/[^a-zA-Z0-9_\-\/]/g, '_');
-}
-
-/**
- * Builds the storage path for a baseline image within the orphan branch.
- *
- * Default mode uses `baselines/<sanitized-route>/<viewport>/<browser>.png`.
- * Named modes use `baselines/<sanitized-route>/<viewport>/<mode>/<browser>.png`.
- */
-export function baselineStoragePath(
-  route: string,
-  viewport: number,
-  browser: BrowserEngine,
-  mode?: string,
-): string {
-  if (!VALID_BROWSERS.has(browser)) {
-    throw new Error(`Invalid browser engine "${String(browser)}"`);
-  }
-  if (!Number.isInteger(viewport) || viewport <= 0) {
-    throw new Error(`Invalid viewport "${String(viewport)}"`);
-  }
-  const trimmed = typeof mode === 'string' ? mode.trim() : '';
-  if (trimmed.length > 0 && trimmed !== 'default') {
-    const safeMode = trimmed.replace(/\.\./g, '_').replace(/[^a-zA-Z0-9_\-]/g, '_') || 'default';
-    return `baselines/${sanitizeRoutePath(route)}/${viewport}/${safeMode}/${browser}.png`;
-  }
-  return `baselines/${sanitizeRoutePath(route)}/${viewport}/${browser}.png`;
-}
-
-function baselinePath(
-  route: string,
-  viewport: number,
-  browser: BrowserEngine,
-  mode?: string,
-): string {
-  return baselineStoragePath(route, viewport, browser, mode);
 }
 
 function gitErrorOutput(err: unknown): string {
@@ -381,7 +324,7 @@ export class GitOrphanStorage implements BaselineStorage {
     mode?: string,
   ): Promise<Buffer | null> {
     this.ensureInitialized();
-    const path = baselinePath(route, viewport, browser, mode);
+    const path = baselineStoragePath(route, viewport, browser, mode);
     if (this.readRef === null) return null;
 
     try {
@@ -411,7 +354,7 @@ export class GitOrphanStorage implements BaselineStorage {
   ): Promise<string | null> {
     this.ensureInitialized();
     if (!/^\.(aria\.txt|json|md)$/.test(suffix)) throw new Error('Unknown text snapshot');
-    const path = baselinePath(route, viewport, browser, mode).replace(/\.png$/, suffix);
+    const path = baselineStoragePath(route, viewport, browser, mode).replace(/\.png$/, suffix);
     if (body === undefined) {
       if (this.readRef === null) return null;
       try {
@@ -447,7 +390,7 @@ export class GitOrphanStorage implements BaselineStorage {
   ): Promise<void> {
     this.ensureInitialized();
     this.ensureWritable();
-    const path = baselinePath(route, viewport, browser, mode);
+    const path = baselineStoragePath(route, viewport, browser, mode);
 
     await this.writeToOrphanBranch(
       (wt) => {
@@ -508,7 +451,7 @@ export class GitOrphanStorage implements BaselineStorage {
       (wt) => {
         for (const entry of entries) {
           const browser = entry.browser ?? 'chromium';
-          const path = baselinePath(entry.route, entry.viewport, browser, entry.mode);
+          const path = baselineStoragePath(entry.route, entry.viewport, browser, entry.mode);
           const fullPath = join(wt, path);
           if (existsSync(fullPath)) {
             try {
@@ -524,7 +467,7 @@ export class GitOrphanStorage implements BaselineStorage {
         }
         for (const item of texts) {
           const browser = item.browser ?? 'chromium';
-          const path = baselinePath(item.route, item.viewport, browser, item.mode).replace(/\.png$/, item.suffix);
+          const path = baselineStoragePath(item.route, item.viewport, browser, item.mode).replace(/\.png$/, item.suffix);
           const fullPath = join(wt, path);
           mkdirSync(dirname(fullPath), { recursive: true });
           writeFileSync(fullPath, item.body);
@@ -1010,4 +953,4 @@ export class GitOrphanStorage implements BaselineStorage {
   }
 }
 
-export { sanitizeRoutePath };
+export { baselineStoragePath, sanitizeRoutePath };

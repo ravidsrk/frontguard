@@ -9,7 +9,7 @@
  */
 
 import { z } from "zod";
-import { baselineStoragePath } from "../storage/git-orphan.js";
+import { baselineStoragePath } from "../storage/baseline-path.js";
 import { SetupError } from "./pipeline-errors.js";
 import { DEFAULT_AI_MODELS } from "../diff/ai-provider.js";
 import {
@@ -471,6 +471,26 @@ export function duplicateBaselineKeyMessage(config: {
     }
   }
   return null;
+}
+
+/**
+ * Two routes of a run with different paths but one baseline file, such as `/v1.2` and `/v1_2`.
+ * The config check above cannot see routes that a crawl, a framework or a plugin found.
+ */
+export function sharedBaselineFile(
+  routes: readonly BaselineKeyEntry[],
+  config: Pick<FrontguardConfig, "viewports" | "browsers" | "modes">,
+): { paths: [string, string]; file: string } | undefined {
+  const seen = new Map<string, string>();
+  for (const [index, route] of routes.entries()) {
+    const path = typeof route === "string" ? route : route.path;
+    for (const file of expandBaselineKeyFiles(index, route, config).files) {
+      const previous = seen.get(file);
+      if (previous !== undefined && previous !== path) return { paths: [previous, path], file };
+      seen.set(file, path);
+    }
+  }
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------

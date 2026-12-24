@@ -63,7 +63,7 @@ import {
   UnreachableBaseUrlError,
   isUnreachableHostError,
 } from './pipeline-errors.js';
-import { discoverAllRoutes, resolveThreshold } from './pipeline-discover.js';
+import { baselineClash, discoverAllRoutes, resolveThreshold } from './pipeline-discover.js';
 import { buildResult } from './pipeline-result.js';
 
 /**
@@ -162,6 +162,8 @@ async function runCapturedPipeline(
 
   // Plugin hook: afterDiscover — can add, remove, or modify routes
   routes = await plugins.afterDiscover(routes);
+  let cannotCompare = baselineClash(routes, config);
+  if (cannotCompare && !needsResult) throw cannotCompare;
 
   // -----------------------------------------------------------------------
   // Stage 2: FILTER (dependency graph analysis)
@@ -176,7 +178,6 @@ async function runCapturedPipeline(
   let baselineManifest: BaselineManifest | null = null;
   let manifestReadable = false;
   let manifestReadAttempted = false;
-  let cannotCompare: SetupError | undefined;
   try {
     cs = new GitOrphanStorage(process.cwd(), { mayBeEmpty: isMonitoring(config) });
     await cs.init();
@@ -259,6 +260,8 @@ async function runCapturedPipeline(
   // Plugin hook: beforeRender — can modify routes or config per-render
   fr = await plugins.beforeRender(fr);
   config = plugins.config;
+  cannotCompare ??= baselineClash(fr, config);
+  if (cannotCompare && !needsResult) throw cannotCompare;
 
   const captureSpan = trace.start('frontguard.capture');
   if (!cannotCompare) rp.onStageStart('render', `Capturing ${plural(totalCombinations, 'screenshot')}…`);

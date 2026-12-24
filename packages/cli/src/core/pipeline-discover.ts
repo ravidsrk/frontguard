@@ -14,6 +14,8 @@ import {
   selectedCaptureRunner,
   warnIfCaptureRunnerChanged,
 } from '../discovery/capture-runner.js';
+import { sharedBaselineFile } from './config.js';
+import { SetupError } from './pipeline-errors.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
 
@@ -63,6 +65,17 @@ export function toRouteObjects(entries: RouteEntry[]): Route[] {
  */
 export function resolveThreshold(route: Route, globalThreshold: number): number {
   return typeof route.threshold === 'number' ? route.threshold : globalThreshold;
+}
+
+/** Why these routes cannot be compared: one would be checked against the picture of another. */
+export function baselineClash(routes: Route[], config: FrontguardConfig): SetupError | undefined {
+  const clash = sharedBaselineFile(routes, config);
+  if (!clash) return undefined;
+  const [first, second] = clash.paths;
+  return new SetupError(
+    `${first} and ${second} would share one baseline file (${clash.file}), so one would be compared with a picture of the other.\n` +
+      'Leave one of them out: add it to discover.exclude, or list the pages to check under routes.',
+  );
 }
 
 /**
