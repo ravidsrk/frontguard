@@ -131,6 +131,10 @@ export interface FixPattern {
   contextHash: string;
   /** Whether this pattern was accepted (true) or rejected (false). */
   accepted: boolean;
+  /** True while nobody has accepted or rejected the pattern yet. */
+  pending?: boolean;
+  /** How often the pattern was accepted. */
+  acceptCount?: number;
   /** Confidence of the originating fix. */
   confidence: number;
   /** ISO timestamp. */
@@ -391,7 +395,7 @@ export interface FrontguardConfig {
   /** Enable smart rendering — waits for animations, fonts, lazy images (default `true`). */
   smartRender: boolean;
   /**
-   * Render every discovered route. Set by `--all-routes`.
+   * Check every page, also those the change cannot affect. Set by `--all-routes`.
    * Does not turn off animation freeze or font waiting; `smartRender: false` does.
    */
   includeAllRoutes?: boolean;
@@ -855,6 +859,10 @@ export interface JudgeResult {
   viewport: number;
   /** Browser engine used for the judgement. */
   browser: BrowserEngine;
+  /** Named capture mode, when non-default. */
+  mode?: string;
+  /** Set when the page was too tall to send whole: the model saw only its top. */
+  cropped?: { shownHeight: number; pageHeight: number };
   /** Whether the screenshot passes the quality bar. */
   pass: boolean;
   /** Issues found during evaluation. */
@@ -1029,6 +1037,11 @@ export interface RunResult {
   fingerprintCheck?: FingerprintCheck;
   /** Accessibility audit results (Task 5.1), if the a11y plugin ran. */
   accessibility?: AccessibilityResult[];
+  /**
+   * Pages whose accessibility audit did not finish. Nothing is known about their
+   * violations. This does not change the exit code of a comparison.
+   */
+  accessibilityIncomplete?: { route: string; viewport: number; mode?: string; error: string }[];
   /**
    * Optional ARIA, JSON, or Markdown snapshots beside the PNG.
    * A mismatch is reported here and does not change pixel status or exit code.

@@ -1,3 +1,4 @@
+import { PNG } from 'pngjs';
 /**
  * Unit tests for the model-as-judge module (src/diff/model-judge.ts).
  *
@@ -240,23 +241,21 @@ describe('judgeScreenshot: tall pages and capture modes', () => {
   };
 
   it('sends every part of a tall page, in order', async () => {
-    const { result, text, images } = await ask({ buffer: createTestPng(375, 6000, 200, 200, 200) });
+    const { result, text, images } = await ask({ mode: 'dark', buffer: createTestPng(375, 6000, 200, 200, 200) });
+    expect(result.mode).toBe('dark');
+    expect(result.cropped).toBeUndefined();
     expect(images).toBe(3);
     expect(text).toContain('Images 1 to 3 are, top to bottom, parts of one page.');
     expect(result.issues).toEqual([]);
   });
 
   it('says what it did not look at, without failing the page', async () => {
-    const { result, images } = await ask({ buffer: createTestPng(375, 12_000, 200, 200, 200) });
+    const { result, text, images } = await ask({ buffer: createTestPng(375, 12_000, 200, 200, 200) });
     expect(images).toBe(4);
     expect(result.pass).toBe(true);
-    expect(result.issues).toEqual([
-      {
-        category: 'other',
-        severity: 'info',
-        description: 'The AI saw only rows 0 to 9,600 of a page 12,000 px tall. The rest was not reviewed.',
-      },
-    ]);
+    expect(result.issues).toEqual([]);
+    expect(result.cropped).toEqual({ shownHeight: 9_600, pageHeight: 12_000 });
+    expect(text).toContain('You see rows 0 to 9,600 of a page 12,000 px tall.');
   });
 
   it('numbers the design before the screenshot', async () => {

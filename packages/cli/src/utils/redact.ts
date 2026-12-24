@@ -5,40 +5,48 @@
  * report outputs to prevent secret leakage.
  */
 
+/** A key starts a word. Without this, `/risk-assessment…` contains an `sk-` key. */
+const START = '(?<![a-zA-Z0-9])';
+
+/**
+ * Not plain lower-case words such as `sk-learn-tutorial-for-teams`. Those are page
+ * addresses and class names. A real key is random, so it does not look like this.
+ */
+const WORD = '(?:[a-z]{1,20}\\d{0,2}|\\d{1,4})';
+const NOT_WORDS = `(?!${WORD}(?:[-_]${WORD})+(?![a-zA-Z0-9_-]))`;
+
+const key = (prefix: string, rest: string): RegExp => new RegExp(START + prefix + NOT_WORDS + rest, 'g');
+
 /** Patterns that match common API key, token, and private key formats. */
 const SECRET_PATTERNS: RegExp[] = [
   // PEM private keys
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
-  // OpenAI (project keys first — more specific)
-  /sk-proj-[a-zA-Z0-9_-]{20,}/g,
-  // Anthropic
-  /sk-ant-[a-zA-Z0-9_-]{20,}/g,
-  /anthropic-[a-zA-Z0-9_-]{20,}/g,
-  // Generic sk- keys (OpenAI, etc.)
-  /sk-[a-zA-Z0-9_-]{20,}/g,
+  // OpenAI (also sk-proj-), Anthropic (sk-ant-) and others
+  key('sk-', '[a-zA-Z0-9_-]{20,}'),
+  key('anthropic-', '[a-zA-Z0-9_-]{20,}'),
   // Gemini / Google API keys
-  /AIza[0-9A-Za-z_-]{35}/g,
+  key('AIza', '[0-9A-Za-z_-]{35}'),
   // Figma personal access tokens
-  /figd_[a-zA-Z0-9_-]{20,}/g,
+  key('figd_', '[a-zA-Z0-9_-]{20,}'),
   // Frontguard API keys
-  /fg_[a-zA-Z0-9_-]{20,}/g,
-  // GitHub (fine-grained first — more specific)
-  /github_pat_[a-zA-Z0-9_]{22,}/g,
-  /gh[psor]_[a-zA-Z0-9]{36,}/g,
+  key('fg_', '[a-zA-Z0-9_-]{20,}'),
+  // GitHub: fine-grained, personal, OAuth, user-to-server, server-to-server, refresh
+  key('github_pat_', '[a-zA-Z0-9_]{22,}'),
+  key('gh[pousr]_', '[a-zA-Z0-9]{36,}'),
   // GitLab
-  /glpat-[a-zA-Z0-9_-]{20,}/g,
+  key('glpat-', '[a-zA-Z0-9_-]{20,}'),
   // xAI
-  /xai-[a-zA-Z0-9]{20,}/g,
+  key('xai-', '[a-zA-Z0-9]{20,}'),
   // AWS access keys
-  /(?:AKIA|ASIA)[0-9A-Z]{16}/g,
-  // Bearer / Basic auth headers
-  /\b(?:Bearer|Basic)\s+[a-zA-Z0-9_\-/.+=]{16,}/gi,
+  key('(?:AKIA|ASIA)', '[0-9A-Z]{16}'),
+  // Bearer / Basic auth headers, but not "basic internationalization"
+  /\b(?:[Bb]earer|[Bb]asic|BEARER|BASIC)\s+(?![A-Za-z]?[a-z-]+(?![a-zA-Z0-9_\-/.+=]))[a-zA-Z0-9_\-/.+=]{16,}/g,
   // Slack tokens
-  /xox[bpors]-[a-zA-Z0-9-]{10,}/g,
+  key('xox[bpors]-', '[a-zA-Z0-9-]{10,}'),
   // Stripe
-  /sk_(?:live|test)_[a-zA-Z0-9]{24,}/g,
+  key('sk_(?:live|test)_', '[a-zA-Z0-9]{24,}'),
   // Vercel
-  /vercel_[a-zA-Z0-9_-]{24,}/g,
+  key('vercel_', '[a-zA-Z0-9_-]{24,}'),
   // Generic long key/token/secret assignments (40+ chars)
   /(?:key|token|secret|password|apikey|api_key)["']?\s*[:=]\s*["']?([a-zA-Z0-9_\-/.+=]{40,})["']?/gi,
 ];

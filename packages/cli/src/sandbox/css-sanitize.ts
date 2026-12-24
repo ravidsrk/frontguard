@@ -12,8 +12,9 @@
  */
 
 const FORBIDDEN_AT_RULES = /@(?:import|font-face|charset|namespace|document)\b/i;
+// `data:` and `behavior:` count as whole names only: `.data:hover` and `scroll-behavior` are fine.
 const FORBIDDEN_CONSTRUCTS =
-  /<\/style|(?:\burl|\bimage-set|-webkit-image-set|\bcross-fade|\belement|\bexpression)\s*\(|\b(?:javascript|vbscript|data)\s*:|\b(?:-moz-binding|behavior)\b/i;
+  /<\/style|(?:\burl|\bimage-set|-webkit-image-set|\bcross-fade|\belement|\bexpression)\s*\(|\b(?:javascript|vbscript)\s*:|(?<![\w.#-])(?:data|-moz-binding|behavior)\s*:/i;
 const SAFE_PROP_RE = /^(?:--[a-z0-9_-]+|[a-z][a-z0-9-]*)$/;
 const FORBIDDEN_PROPS = new Set(['behavior', '-moz-binding', 'src']);
 

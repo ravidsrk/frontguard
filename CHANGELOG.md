@@ -44,6 +44,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In the terminal, the lists of changed pages say which mode a page was in, and which browser if there were several.
 - `frontguard monitor --help` and the docs say that a config passed with `--config` brings its own alert limit.
 - `create-frontguard-plugin --template reporter` writes the numbers of a run to the file in `outputPath`. The option did nothing.
+- The smart filter compares with the pull request's target branch, or with the default branch, and counts files you have not committed. It follows more kinds of routes and shared files, so a change no longer skips a page it affects.
+- Page discovery finds more pages from your files and links. They show as new, so the first run in CI after an upgrade can fail until you approve them.
+- `frontguard run --docker` maps `localhost` in your config to your own computer, and passes the pull request variables on to the container.
+- Several Frontguard jobs on one pull request can each keep a comment: set `comment-key` in the action, or `FRONTGUARD_COMMENT_KEY`.
+- A wrong value for `--mode`, `--output`, `--interval` or `--limit` stops with exit code 2. Settings that Frontguard does not know give a warning.
+- Secrets are hidden in more places, and page addresses such as `/risk-assessment` are no longer taken for keys.
+- `frontguard doctor` checks the settings, browser and AI key that a run really uses.
+- Comparing long pages takes about a third less time.
+- The JSON report says why a run failed when no page did: `perfBudgetFailed`, `fingerprintCheck` and `accessibilityIncomplete`.
+- `@frontguard/playwright` can put a page back as it was after a check with `restoreAfter`. It is off by default.
+- AI review of a tall page says how much of the page it saw.
 
 ## [0.3.0] - 2026-12-19
 
@@ -260,7 +271,7 @@ The "ship it in public" release. Five npm packages went live at 0.2.0
 (`@frontguard/cli`, `@frontguard/playwright`, `@frontguard/mcp`,
 `@frontguard/netlify-plugin`, `create-frontguard-plugin`). Twenty PRs of
 engineering work landed between 2026-06-14 and 2026-06-17 — full punch list
-in [`docs/launch-readiness.md`](./docs/launch-readiness.md). Later adversarial
+in [`docs/archive/launch-readiness.md`](./docs/archive/launch-readiness.md). Later adversarial
 validation found that the Docker and hosted surfaces had not met their release
 acceptance contracts; current status pages supersede those original claims.
 

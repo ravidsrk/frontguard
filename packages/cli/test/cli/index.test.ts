@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { Writable } from 'node:stream';
+import { exitWhenWritten } from '../../src/cli/index.js';
 import { execFile, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -102,6 +104,35 @@ describe('CLI', () => {
     expect(stdout).toContain('--watch');
     expect(stdout).toContain('--history');
     expect(stdout.replace(/\s+/g, ' ')).toContain('(default: 0.05, or the threshold of the --config file)');
+  });
+
+  it.each([
+    [['run', '--mode', 'bogus'], 'Invalid --mode value "bogus": expected "compare" or "judge"'],
+    [['run', '--output', 'xml'], 'Invalid --output value "xml": expected "console" or "json"'],
+    [['monitor', '--interval', 'abc'], 'Invalid --interval value "abc": expected a whole number'],
+    [['monitor', '--history', '--limit', 'many'], 'Invalid --limit value "many": expected a whole number'],
+  ])('%j says what is wrong and exits 2', (args, message) => {
+    const { exitCode, stdout, stderr } = runCli([...args, '--url', 'http://127.0.0.1:1']);
+    expect(exitCode).toBe(2);
+    expect(stdout + stderr).toContain(message);
+  });
+
+  it('--debug promises no traces, for there are none', () => {
+    expect(runCli(['run', '--help']).stdout).not.toMatch(/traces/i);
+  });
+
+  it('ends only after a slow reader has all of the output', async () => {
+    const chunks: string[] = [];
+    const pipe = new Writable({
+      decodeStrings: false,
+      write(chunk: string, _encoding, done) {
+        setTimeout(() => { chunks.push(chunk); done(); }, 20);
+      },
+    });
+    pipe.write('a large report');
+    const exit = vi.fn(() => expect(chunks.join('')).toBe('a large report'));
+    await exitWhenWritten(1, [pipe], exit);
+    expect(exit).toHaveBeenCalledWith(1);
   });
 
   it('monitor with an invalid URL fails gracefully (exit 2, no crash)', () => {

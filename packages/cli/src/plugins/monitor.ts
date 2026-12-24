@@ -112,19 +112,28 @@ export function resolveMonitorUrls(
   });
 }
 
+/** How long to wait for the webhook. The report is written after it answers. */
+const WEBHOOK_TIMEOUT_MS = 10_000;
+
 /**
- * Send an alert payload to a webhook URL.
+ * Send an alert payload to a webhook URL. A webhook that refuses, does not answer or
+ * cannot be reached is a warning: the run and its report go on.
  */
 export async function sendWebhookAlert(webhookUrl: string, payload: AlertPayload): Promise<void> {
   assertHttpUrl(webhookUrl, 'monitor webhook');
-  const response = await fetch(webhookUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(redactDeep(payload)),
-  });
-  if (!response.ok) {
-    // Log but don't throw — alert failures shouldn't break the run
-    console.warn(`[frontguard-monitor] Webhook alert failed: ${response.status}`);
+  try {
+    const response = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(redactDeep(payload)),
+      signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+    });
+    if (!response.ok) console.warn(`[frontguard-monitor] Webhook alert failed: ${response.status}`);
+  } catch (err) {
+    const { message, cause } = err as Error;
+    const why = cause instanceof Error ? `${message} (${cause.message})` : message;
+    // The address can hold a secret, so only its host is named.
+    console.warn(`[frontguard-monitor] Webhook alert to ${new URL(webhookUrl).host} failed: ${why}`);
   }
 }
 

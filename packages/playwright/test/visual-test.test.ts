@@ -10,6 +10,19 @@ import {
   matchesBlockedUrl,
 } from '../src/visual-test.js';
 
+// File permissions do not stop root, so one path is refused here instead.
+const unreadable = vi.hoisted(() => ({ path: '' }));
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs')>();
+  const readFileSync = ((file: string, ...rest: []) => {
+    if (unreadable.path !== '' && file === unreadable.path) {
+      throw Object.assign(new Error(`EACCES: permission denied, open '${file}'`), { code: 'EACCES' });
+    }
+    return real.readFileSync(file, ...rest);
+  }) as typeof real.readFileSync;
+  return { ...real, readFileSync };
+});
+
 const TEST_BASELINE_DIR = '__test_visual_baselines__';
 
 /** Create a solid-color PNG buffer */
@@ -229,7 +242,7 @@ describe('visualTest', () => {
     expect(result.isNewBaseline).toBe(true);
   });
 
-  it.skipIf(process.platform === 'win32')(
+  it(
     'does not overwrite or pass when an existing baseline cannot be read',
     async () => {
       const baselineImage = createPNG(100, 100, [255, 0, 0, 255]);
@@ -237,7 +250,7 @@ describe('visualTest', () => {
       const first = await visualTest(createMockPage(baselineImage), 'read-error', {
         baselineDir: TEST_BASELINE_DIR,
       });
-      fs.chmodSync(first.baselinePath, 0o200);
+      unreadable.path = first.baselinePath;
 
       let operationError: unknown;
       let result: Awaited<ReturnType<typeof visualTest>> | undefined;
@@ -248,7 +261,7 @@ describe('visualTest', () => {
       } catch (error) {
         operationError = error;
       } finally {
-        fs.chmodSync(first.baselinePath, 0o600);
+        unreadable.path = '';
       }
 
       expect(operationError).toMatchObject({ code: 'EACCES' });

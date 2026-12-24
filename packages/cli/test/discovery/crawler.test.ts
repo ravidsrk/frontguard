@@ -1,71 +1,18 @@
-/**
- * Tests for src/discovery/crawler.ts
- *
- * The crawler uses Playwright for actual browser crawling. We test the
- * internal pure logic (URL canonicalization, filtering, route extraction)
- * by exercising the module's helper functions indirectly through the
- * main export, with Playwright mocked.
- */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+/** Tests for src/discovery/crawler.ts: the address rules, and a crawl of a small site. */
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import {
+  canonicalize,
+  discoverRoutes,
+  isApiRoute as isApiRouteOf,
+  isExcluded,
+  isNonPageFile,
+} from '../../src/discovery/crawler.js';
+import type { FrontguardConfig } from '../../src/core/types.js';
+import { logger } from '../../src/utils/logger.js';
 
-// We test the pure URL/filtering logic by reconstructing it from the source patterns.
-// The actual crawl function requires Playwright, which we can't mock cleanly in ESM.
-// Instead, we test the logic that the crawler USES.
-
-// Replicate the internal patterns for testing (these are private in the module)
-const API_PATTERNS = [
-  /\/api\//i,
-  /\/graphql/i,
-  /\/webhook/i,
-  /\/_next\//i,
-  /\/__/,
-  /\/\.well-known\//i,
-  /\/sitemap/i,
-  /\/robots\.txt$/i,
-  /\/favicon\.ico$/i,
-  /\/manifest\.json$/i,
-];
-
-const NON_PAGE_EXTENSIONS = [
-  '.pdf', '.zip', '.tar', '.gz', '.bz2',
-  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif', '.svg', '.ico',
-  '.mp4', '.mp3', '.webm', '.ogg', '.wav',
-  '.woff', '.woff2', '.ttf', '.eot',
-  '.css', '.js', '.mjs', '.cjs', '.map',
-  '.json', '.xml', '.rss', '.atom',
-  '.txt', '.csv', '.xls', '.xlsx', '.doc', '.docx',
-];
-
-function canonicalize(url: string, keepHash = false): string {
-  try {
-    const parsed = new URL(url);
-    parsed.search = '';
-    if (!keepHash) parsed.hash = '';
-    let pathname = parsed.pathname;
-    if (pathname.length > 1 && pathname.endsWith('/')) {
-      pathname = pathname.slice(0, -1);
-    }
-    parsed.pathname = pathname;
-    return parsed.href;
-  } catch {
-    return url;
-  }
-}
-
-function isApiRoute(url: string): boolean {
-  return API_PATTERNS.some((p) => p.test(url));
-}
-
-function isNonPageFile(url: string): boolean {
-  try {
-    const pathname = new URL(url).pathname.toLowerCase();
-    return NON_PAGE_EXTENSIONS.some((ext) => pathname.endsWith(ext));
-  } catch {
-    return false;
-  }
-}
-
-import { isExcluded } from '../../src/discovery/crawler.js';
+const isApiRoute = (url: string): boolean => isApiRouteOf(url, new URL('https://example.com'));
 
 describe('Crawler URL Canonicalization', () => {
   it('strips query parameters', () => {
@@ -117,6 +64,14 @@ describe('Crawler API Route Detection', () => {
 
   it('detects /__firebase/', () => {
     expect(isApiRoute('https://example.com/__/auth/handler')).toBe(true);
+  });
+
+  it('takes the general words only at the start of the path', () => {
+    expect(isApiRoute('https://example.com/docs/api/auth')).toBe(false);
+    expect(isApiRoute('https://example.com/docs/webhooks')).toBe(false);
+    expect(isApiRoute('https://example.com/webhooks/stripe')).toBe(true);
+    // An app under a folder starts there.
+    expect(isApiRouteOf('https://example.com/shop/api/cart', new URL('https://example.com/shop/'))).toBe(true);
   });
 
   it('does not flag normal pages', () => {
@@ -190,4 +145,33 @@ describe('Crawler Exclude Patterns', () => {
   it('matches exact paths', () => {
     expect(isExcluded('https://example.com/secret', ['/secret'])).toBe(true);
   });
+});
+
+describe('discoverRoutes', () => {
+  let server: Server | undefined;
+  afterEach(() => {
+    server?.close();
+    vi.restoreAllMocks();
+  });
+
+  it('leaves a linked page that does not exist out, and says so', async () => {
+    const pages: Record<string, string> = {
+      '/': '<a href="/docs/api/auth">API guide</a> <a href="/gone">Old page</a>',
+      '/docs/api/auth': 'Guide',
+    };
+    server = createServer((req, res) => {
+      const body = pages[req.url!];
+      res.writeHead(body ? 200 : 404, { 'content-type': 'text/html' }).end(body ?? '<a href="/">Not found</a>');
+    });
+    await new Promise<void>((done) => server!.listen(0, '127.0.0.1', done));
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+
+    const routes = await discoverRoutes({
+      baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      discover: { startUrl: '/' },
+    } as FrontguardConfig);
+
+    expect(routes.map((route) => route.path)).toEqual(['/', '/docs/api/auth']);
+    expect(warn).toHaveBeenCalledWith('Skipping /gone: it answered HTTP 404');
+  }, 30_000);
 });

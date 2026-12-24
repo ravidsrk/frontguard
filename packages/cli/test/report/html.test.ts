@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { HTMLReporter } from '../../src/report/html.js';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTempDir, createTestPng } from '../fixtures/helpers.js';
 import type { RunResult, DiffResult, FrontguardConfig } from '../../src/core/types.js';
@@ -298,6 +298,27 @@ describe('HTMLReporter', () => {
       expect(new Set(imageContents)).toEqual(
         new Set([firstImage.toString('base64'), secondImage.toString('base64')]),
       );
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('removes the images of an earlier run, and nothing else', async () => {
+    const { dir, cleanup } = createTempDir();
+    try {
+      const png = createTestPng(2, 2);
+      const write = (...paths: string[]) => new HTMLReporter().writeReport(
+        makeRunResult(paths.map((path) => makeDiff({ route: { path }, currentImage: png, baselineImage: png }))),
+        dir,
+      );
+      await write('/', '/old');
+      writeFileSync(join(dir, 'images', 'logo.png'), png);
+      await write('/');
+      expect(readdirSync(join(dir, 'images')).sort()).toEqual([
+        expect.stringMatching(/^0__root_.*_baseline\.png$/),
+        expect.stringMatching(/^0__root_.*_current\.png$/),
+        'logo.png',
+      ]);
     } finally {
       cleanup();
     }

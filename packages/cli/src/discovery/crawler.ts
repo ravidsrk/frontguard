@@ -18,15 +18,18 @@ import { chromiumLaunchArgs } from '../render/chromium-args.js';
 // Cached Playwright module to avoid repeated dynamic imports
 let _playwrightModule: typeof import('playwright') | undefined;
 
-/** Patterns that indicate an API / non-page endpoint */
+/**
+ * Paths that are an API or another non-page endpoint. The general words count
+ * only at the start: `/docs/api/auth` and `/blog/webhooks` are pages.
+ */
 const API_PATTERNS = [
-  /\/api\//i,
-  /\/graphql/i,
-  /\/webhook/i,
+  /^\/api\//i,
+  /^\/graphql/i,
+  /^\/webhook/i,
   /\/_next\//i,
   /\/__/,
   /\/\.well-known\//i,
-  /\/sitemap/i,
+  /^\/sitemap/i,
   /\/robots\.txt$/i,
   /\/favicon\.ico$/i,
   /\/manifest\.json$/i,
@@ -55,7 +58,7 @@ const NON_PAGE_EXTENSIONS = [
  * @param keepHash - Whether to preserve the hash (for hash-based routing)
  * @returns Canonicalized URL string
  */
-function canonicalize(url: string, keepHash = false): string {
+export function canonicalize(url: string, keepHash = false): string {
   try {
     const parsed = new URL(url);
     parsed.search = '';
@@ -77,14 +80,18 @@ function canonicalize(url: string, keepHash = false): string {
 /**
  * Checks if a URL matches an API / non-page pattern.
  */
-function isApiRoute(url: string): boolean {
-  return API_PATTERNS.some((pattern) => pattern.test(url));
+export function isApiRoute(url: string, baseUrl: URL): boolean {
+  let { pathname } = new URL(url);
+  // The app can live under a folder, as in `https://example.com/shop`.
+  const root = baseUrl.pathname.replace(/\/$/, '');
+  if (root && pathname.startsWith(`${root}/`)) pathname = pathname.slice(root.length);
+  return API_PATTERNS.some((pattern) => pattern.test(pathname));
 }
 
 /**
  * Checks if a URL points to a non-page file by extension.
  */
-function isNonPageFile(url: string): boolean {
+export function isNonPageFile(url: string): boolean {
   try {
     const pathname = new URL(url).pathname.toLowerCase();
     return NON_PAGE_EXTENSIONS.some((ext) => pathname.endsWith(ext));
@@ -326,6 +333,15 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
           continue;
         }
 
+        // A link to a missing page is not a page to check. The start page stays:
+        // its links are still worth following.
+        const status = response?.status() ?? 200;
+        if (status >= 400 && depth > 0) {
+          logger.warn(`Skipping ${new URL(currentUrl).pathname}: it answered HTTP ${status}`);
+          await page.close();
+          continue;
+        }
+
         // Skip non-HTML responses
         const contentType = response?.headers()['content-type'] ?? '';
         if (!contentType.includes('text/html') && !contentType.includes('application/xhtml')) {
@@ -389,7 +405,7 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
           }
 
           // Skip API / non-page routes
-          if (isApiRoute(canonical)) {
+          if (isApiRoute(canonical, baseUrlObj)) {
             logger.debug(`Skipping API route: ${canonical}`);
             continue;
           }

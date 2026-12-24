@@ -334,7 +334,7 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
 
       // De-duplicate by route+viewport+mode (browsers don't change a11y outcome, but modes can).
       const seen = new Set<string>();
-      const auditFailures: string[] = [];
+      const auditFailures: NonNullable<RunResult['accessibilityIncomplete']> = [];
       for (const shot of shots) {
         const modeName = shot.mode ?? shot.route.mode ?? '';
         const key = modeName ? `${shot.route.path}:${shot.viewport}:${modeName}` : `${shot.route.path}:${shot.viewport}`;
@@ -366,12 +366,14 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
           );
           results.push(parseAxeResults(raw, shot.route.path, shot.viewport, config));
         } catch (err) {
-          auditFailures.push(`${shot.route.path}@${shot.viewport}`);
-          logger.debug(
-            `Accessibility audit failed for ${shot.route.path}@${shot.viewport}: ${
-              err instanceof Error ? err.message : String(err)
-            }`,
-          );
+          const error = err instanceof Error ? err.message : String(err);
+          auditFailures.push({
+            route: shot.route.path,
+            viewport: shot.viewport,
+            ...(modeName ? { mode: modeName } : {}),
+            error,
+          });
+          logger.debug(`Accessibility audit failed for ${shot.route.path}@${shot.viewport}: ${error}`);
         }
       }
 
@@ -379,6 +381,17 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
       // RunResult, and retain the metadata write for backward compatibility.
       collected = results;
       ctx.metadata.set(ACCESSIBILITY_RESULTS_KEY, results);
+      ctx.metadata.set('accessibility:incomplete', auditFailures);
+      if (auditFailures.length > 0) {
+        const names = auditFailures.map(
+          ({ route, viewport, mode }) => `${route} @ ${viewport}px${mode ? ` (${mode})` : ''}`,
+        );
+        const more = names.length > 5 ? ` and ${names.length - 5} more` : '';
+        logger.warn(
+          `Accessibility: ${auditFailures.length} of ${seen.size} audit(s) did not finish, so nothing is known about ` +
+            `${names.slice(0, 5).join(', ')}${more}. First error: ${auditFailures[0]!.error.split('\n')[0]}`,
+        );
+      }
 
       const totalViolations = results.reduce((n, r) => n + r.violations.length, 0);
       if (totalViolations > 0) {

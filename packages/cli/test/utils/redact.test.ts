@@ -37,6 +37,34 @@ describe('redact', () => {
     expect(result).toContain('[REDACTED]');
   });
 
+  it.each(['ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'])('redacts every kind of GitHub token (%s)', (prefix) => {
+    expect(redact(`token ${prefix}${'aB3'.repeat(12)}`)).toBe('token [REDACTED]');
+  });
+
+  it.each([
+    'sk-ant-api03-Ab1_cD-2eFgHiJkLmNoPqRsTuV',
+    'sk-proj-Ab1_cD-2eFgHiJkLmNoPqRsTuV',
+    'xoxb-123456789012-abcdefABCDEF',
+    'Basic dXNlcjpwYXNzd29yZDEyMw==',
+    'bearer abcdefghijklmnop1234',
+  ])('redacts %s inside other text', (secret) => {
+    expect(redact(`x="${secret}" y`)).toBe('x="[REDACTED]" y');
+    expect(redact(`/path/${secret}`)).toBe('/path/[REDACTED]');
+  });
+
+  it.each([
+    '/risk-assessment-questionnaire/step-1',
+    '/help-desk-ticket-management-console',
+    '.task-list-item-description-wrapper',
+    '/sk-learn-tutorial-for-beginners-2024',
+    '/news/anthropic-partnership-announcement-day',
+    '.fg_color_on_dark_surface_muted',
+    'Covers basic internationalization-support',
+  ])('leaves the page address, selector or text %s as it is', (text) => {
+    expect(redact(text)).toBe(text);
+    expect(containsSecret(text)).toBe(false);
+  });
+
   it('leaves normal text unchanged', () => {
     const text = 'Hello world, this is a normal log message with no secrets.';
     expect(redact(text)).toBe(text);

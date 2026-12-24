@@ -148,10 +148,17 @@ A pixel counts as changed when its color moved by more than `0.1` on a scale whe
 - `--freeze-time [timestamp]` — Freeze `Date.now()` / `new Date()` (boolean default, epoch ms, or ISO 8601 date string)
 - `--seed-random [seed]` — Seed `Math.random()` with a deterministic PRNG (`true` or numeric seed)
 - `--block-urls <patterns...>` — Abort matching third-party / analytics / ad request URLs during render
-- `--output <console|json>` — Emit console summary or structured JSON to stdout
+- `--output <console|json>` — Emit console summary or structured JSON to stdout. The JSON says why a run failed when no page did: `perfBudgetFailed`, `fingerprintCheck` and `accessibilityIncomplete`.
+- `--docker` — Run in the renderer image. `localhost` in your config or `FRONTGUARD_URL` still means your own computer.
 - `--all-routes` — Check every page, also those your changes cannot affect. Same as `smartRender: false` for one run, but animations stay frozen.
 - `--update-baselines` — Accept current screenshots as new baselines. Requires `--confirm-baselines`.
 - `--confirm-baselines` — Human confirmation for a baseline write. `--mode judge` and an advisory caption cannot set it.
+
+A value that a flag does not know, such as `--output xml`, exits `2`. A top-level setting that the config does not know is ignored with a warning that names the likely one.
+
+### Which pages a run checks
+
+With `smartRender` on, a run checks the pages that your changes can reach: everything since the branch point with the pull request's target (or the default branch), and everything not committed yet. When a change cannot be traced to a page, such as one in a global stylesheet or `package.json`, it checks every page. Set `FRONTGUARD_DIFF_BASE` to compare with another branch, or pass `--all-routes`.
 
 ## Recipes
 
@@ -229,6 +236,12 @@ Optional text snapshots use `createTextSnapshotPlugin({ aria: true, json: "#payl
 
 The capture page also records horizontal overflow: `scrollWidth` against `innerWidth`, and visible elements whose border box passes the right edge with no clipping ancestor. Clipped and transparent overflow is not flagged. The HTML report, JSON output, and MCP `list_horizontal_overflow` show the finding. It does not change the exit code. Precision for the fixture set is in `validation/results-overflow.md`.
 
+In `createPerfBudgetPlugin`, `fid` is deprecated and not checked. Interaction to Next Paint replaced it, and a page load without a visitor has neither.
+
+### 3. Run more than one job on a pull request
+
+Jobs share one comment, and the last one to finish writes it. Give each job a name of its own to keep them apart: `comment-key: mobile` in the GitHub Action, or `FRONTGUARD_COMMENT_KEY=mobile`. The Action's report artifact is then called `frontguard-report-mobile`.
+
 ## Story discovery
 
 Story discovery is off unless you set it. Default route discovery stays the crawler and the filesystem scan. Explicit `routes` still win. When a story runner is set, Frontguard uses one of them, in this order: Storybook, then Ladle, then Histoire. Discovered stories are ordinary routes on the same pixelmatch path. A 1px difference is not auto-approved.
@@ -247,10 +260,10 @@ The supported path is the local CLI. The MCP server needs 0.3.0. The hosted API,
 
 - **Spatial diff clusters & DOM selector attribution** — Connected-component diff clusters report Chroma-SSIM, CW-SSIM, and `cluster.targetSelector` (the element that overlaps the changed area most).
 - **Optional AI analysis** — Multi-provider BYOK (`openai`, `anthropic`, `gemini`, plus custom OpenAI-compatible `baseUrl` for OpenRouter / Ollama / vLLM) can classify a pixel change on the default compare path; it does not change pass/fail and has no published accuracy benchmark. Experimental `frontguard run --mode judge --experimental` prints advisory notes only. A failing note does not set exit code 1, and a note of "no change" does not pass a pixel comparison. Exit 2 means the judge run could not complete. There is no published accuracy figure for this mode. `docs/ROADMAP.md` records the external studies (WUICC-bench, arXiv:2607.01728; LLMShot, arXiv:2507.10062, whose semantic-diff scalar splits about 0.921 versus 0.079 across model sizes). Those figures are not Frontguard detection accuracy, and a scalar is not a threshold. The advisory protocol, including what this repo has not measured, is `docs/judge-protocol.md`.
-- **Experimental AI fixes** — `--generate-fixes` and `--verify-fixes` are separate opt-ins; unverified suggestions remain labeled for review.
+- **Experimental AI fixes** — `--generate-fixes` and `--verify-fixes` are separate opt-ins; unverified suggestions remain labeled for review. The local sandbox takes the screenshot as the run did, with the same mode, sign-in and route actions. When a fix could not be verified, the result says why.
 - **Fix-pattern database** — `accept-fix` / `reject-fix` / `export-patterns` train and share a local pattern store that the pipeline reuses before calling the AI.
 - **`frontguard doctor`** — environment diagnostics for sources of non-determinism (Node, Playwright/Chromium, browsers, config, git).
-- **`frontguard monitor`** — live production-URL monitoring with daemon polling, history, and webhook alerts.
+- **`frontguard monitor`** — live production-URL monitoring with daemon polling, history, and webhook alerts. An unreachable webhook is a warning and does not stop the monitor.
 - **Accessibility + performance-budget plugins** — axe-core audits captured route/viewport pairs in Chromium pages that use the same page URL, storage state, color scheme, viewport height, wait, and route actions as the capture; performance budgets report LCP/CLS/TTFB evidence alongside visual diffs. Optional ARIA, JSON, and Markdown text snapshots are a separate plugin and do not replace axe-core or the pixel gate.
 - **Inspectable artifacts** — HTML reports retain baseline/current/diff images; remote thumbnails require an explicit image-upload backend.
 

@@ -73,6 +73,7 @@ export default defineConfig([
     esbuildPlugins: [copyRuntimeFiles()],
     esbuildOptions(options) {
       options.minifyWhitespace = true;
+      options.minifySyntax = true;
     },
   },
   // frontguard-render — thin renderer bin (imported by ./bin/frontguard-render
@@ -105,6 +106,7 @@ export default defineConfig([
     esbuildPlugins: [copyRuntimeFiles()],
     esbuildOptions(options) {
       options.minifyWhitespace = true;
+      options.minifySyntax = true;
     },
   },
 ]);

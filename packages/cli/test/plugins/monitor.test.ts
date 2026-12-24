@@ -572,4 +572,24 @@ describe('runPollingLoop / createPollingController', () => {
     // Only one sleep between the two iterations (none after the last).
     expect(sleeps).toEqual([5000]);
   });
+
+  it('goes on with a warning when the webhook cannot be reached', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed', { cause: new Error('ECONNREFUSED') }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await sendWebhookAlert('https://hooks.example.com/services/T0/secret', {
+        tool: 'frontguard-monitor',
+        timestamp: '2026-01-01T00:00:00.000Z',
+        alerts: [],
+        summary: { total: 1, passed: 0, alerted: 1 },
+      });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('hooks.example.com failed: fetch failed (ECONNREFUSED)'));
+      expect(warn.mock.calls.flat().join()).not.toContain('secret');
+      expect(fetchMock.mock.calls[0]![1].signal).toBeInstanceOf(AbortSignal);
+    } finally {
+      vi.unstubAllGlobals();
+      warn.mockRestore();
+    }
+  });
 });

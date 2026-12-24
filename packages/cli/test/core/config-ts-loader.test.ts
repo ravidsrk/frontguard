@@ -1,4 +1,6 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { logger } from '../../src/utils/logger.js';
+import { detectPreviewUrl } from '../../src/utils/preview-url.js';
 import { loadConfig } from '../../src/core/config.js';
 import { createTempDir, writeFiles } from '../fixtures/helpers.js';
 
@@ -45,5 +47,50 @@ describe('loadConfig: TypeScript config files', () => {
     } finally {
       process.chdir(originalCwd);
     }
+  });
+});
+
+describe('loadConfig: what the config says', () => {
+  let cleanup: (() => void) | undefined;
+  afterEach(() => {
+    cleanup?.();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  const load = async (config: object) => {
+    const { dir, cleanup: c } = createTempDir();
+    cleanup = c;
+    writeFiles(dir, { 'frontguard.config.json': JSON.stringify(config) });
+    return loadConfig(`${dir}/frontguard.config.json`);
+  };
+
+  it('names a setting that does not exist, with the likely one', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    await load({
+      $schema: './schema.json',
+      baseUrl: 'http://localhost:3000',
+      threshold: 0.1,
+      treshold: 0.2,
+      smartRendr: false,
+      colour: 'red',
+    });
+    expect(warn.mock.calls.map(([line]) => line)).toEqual([
+      'Unknown setting "treshold" in the Frontguard config is ignored. Did you mean "threshold"?',
+      'Unknown setting "smartRendr" in the Frontguard config is ignored. Did you mean "smartRender"?',
+      'Unknown setting "colour" in the Frontguard config is ignored.',
+    ]);
+  });
+
+  it('reaches the host from the --docker container', async () => {
+    const config = { baseUrl: 'http://localhost:3000', storybook: { url: 'http://127.0.0.1:6006' } };
+    expect((await load(config)).baseUrl).toBe('http://localhost:3000');
+    vi.stubEnv('FRONTGUARD_IN_DOCKER', '1');
+    expect(await load(config)).toMatchObject({
+      baseUrl: 'http://host.docker.internal:3000',
+      storybook: { url: 'http://host.docker.internal:6006' },
+    });
+    vi.stubEnv('FRONTGUARD_URL', 'http://localhost:4000/');
+    expect(detectPreviewUrl()).toBe('http://host.docker.internal:4000');
   });
 });

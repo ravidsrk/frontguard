@@ -1,7 +1,7 @@
 {
   "name": "@frontguard/playwright",
   "version": "0.3.0",
-  "description": "AI-powered visual regression testing for Playwright. 3 lines to visual test any page.",
+  "description": "Visual regression testing inside Playwright tests, with PNG baselines you commit and optional AI notes.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

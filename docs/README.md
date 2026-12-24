@@ -45,7 +45,6 @@ Every maintained doc under `docs/`, one line each. User-facing docs are publishe
 - [launch/reddit-posts.md](launch/reddit-posts.md): Reddit post drafts. `scripts/test/launch-examples.test.ts` checks its code.
 - [launch/show-hn.md](launch/show-hn.md): Show HN post draft.
 - [launch/twitter-thread.md](launch/twitter-thread.md): X thread draft.
-- [launch-readiness.md](launch-readiness.md): June 2026 v0.2.0 punch list. Superseded, kept here because `CHANGELOG.md` links to it.
 
 ## Design
 

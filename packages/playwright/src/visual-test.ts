@@ -1,11 +1,16 @@
 import * as path from 'node:path';
-import { test as playwrightTest, type Page, type TestInfo } from '@playwright/test';
+import { test as playwrightTest, type Page, type Route, type TestInfo } from '@playwright/test';
 import type { VisualTestOptions, VisualTestResult } from './types.js';
 import { compareImages } from './diff.js';
 import { analyzeWithAI, warnOnce } from './ai.js';
 import { BaselineStorage } from './storage.js';
 import { recordTextSnapshots } from './text-snapshot.js';
 import type { TextSnapshotKind } from './types.js';
+import {
+  coverRectsInPage,
+  freezeDateInPage,
+  freezeDateScript,
+} from '../../cli/src/render/page-scripts.js';
 
 /** Default frozen timestamp when `freezeTime: true` (`2024-01-01T00:00:00.000Z`, matching CLI). */
 export const DEFAULT_FREEZE_TIMESTAMP = 1704067200000;
@@ -122,6 +127,28 @@ function getBaselineKey(page: Page, name: string): string {
   return `${readable}__identity-${JSON.stringify(identity)}`;
 }
 
+/** Lets the page's clock run at the real time again and puts the real `Math.random` back. */
+async function restoreTimeAndRandom(page: Page, wasFrozen: boolean): Promise<void> {
+  const clock = (page as { clock?: Page['clock'] }).clock;
+  if (wasFrozen && typeof clock?.setSystemTime === 'function') {
+    await clock.setSystemTime(Date.now()).catch(() => {});
+  }
+  await page
+    .evaluate(() => {
+      const saved = globalThis as unknown as Record<symbol, unknown>;
+      const random = Symbol.for('frontguard.random');
+      if (saved[random]) Math.random = saved[random] as () => number;
+      delete saved[random];
+      const date = Symbol.for('frontguard.date');
+      if (saved[date]) {
+        globalThis.Date = saved[date] as DateConstructor;
+        Date.prototype.constructor = Date;
+      }
+      delete saved[date];
+    })
+    .catch(() => {});
+}
+
 export async function visualTest(
   page: Page,
   name: string,
@@ -142,38 +169,14 @@ export async function visualTest(
   // Freeze time if requested.
   const frozenTs = resolveFreezeTimestamp(opts.freezeTime);
   if (frozenTs !== null) {
-    const clock = (page as { clock?: { setFixedTime?: (t: number) => Promise<void> } }).clock;
-    if (clock?.setFixedTime) {
+    const clock = (page as { clock?: Page['clock'] }).clock;
+    if (clock) {
+      // Works on a page that is already loaded.
       await clock.setFixedTime(frozenTs).catch(() => {});
-      await page
-        .evaluate((fixedTs: number) => {
-          const OrigDate = window.Date;
-          const FrozenDate = class extends OrigDate {
-            constructor(...args: unknown[]) {
-              if (args.length === 0) {
-                super(fixedTs);
-              } else {
-                // @ts-expect-error spread into Date constructor
-                super(...args);
-              }
-            }
-            static now() {
-              return fixedTs;
-            }
-          };
-          window.Date = FrozenDate as DateConstructor;
-        }, frozenTs)
-        .catch(() => {});
+      // Changes something only if the clock did not take the time.
+      await page.evaluate(freezeDateInPage, frozenTs).catch(() => {});
     } else {
-      await page.addInitScript(`{
-        const __ts = ${frozenTs};
-        const __D = Date;
-        const __FrozenDate = class extends __D {
-          constructor(...a) { super(...(a.length ? a : [__ts])); }
-          static now() { return __ts; }
-        };
-        window.Date = __FrozenDate;
-      }`);
+      await page.addInitScript(freezeDateScript(frozenTs));
       await page.reload();
     }
   }
@@ -183,6 +186,9 @@ export async function visualTest(
     const seed = typeof opts.seedRandom === 'number' ? opts.seedRandom : 42;
     await page
       .evaluate((initialSeed: number) => {
+        // Kept for `restoreAfter`.
+        const saved = globalThis as unknown as Record<symbol, (() => number) | undefined>;
+        saved[Symbol.for('frontguard.random')] ??= Math.random;
         let state = initialSeed >>> 0;
         Math.random = () => {
           state = (state + 0x6d2b79f5) >>> 0;
@@ -196,29 +202,21 @@ export async function visualTest(
 
   // Block matching network URLs if requested.
   let blockedRequestsCount: number | undefined;
-  let routeInterceptor: ((route: any) => Promise<void>) | undefined;
-  const pageWithRoutes = page as unknown as {
-    route?: (url: string, handler: (route: any) => Promise<void>) => Promise<void>;
-    unroute?: (url: string, handler?: (route: any) => Promise<void>) => Promise<void>;
-  };
-
-  if (opts.blockUrls && opts.blockUrls.length > 0 && typeof pageWithRoutes.route === 'function') {
+  let routeInterceptor: ((route: Route) => Promise<void>) | undefined;
+  if (opts.blockUrls && opts.blockUrls.length > 0 && typeof page.route === 'function') {
     blockedRequestsCount = 0;
     const patterns = opts.blockUrls;
-
-    routeInterceptor = async (route: any) => {
-      const reqUrl =
-        typeof route?.request === 'function'
-          ? (route.request()?.url?.() ?? '')
-          : (route?.url ?? '');
-      if (!reqUrl || matchesBlockedUrl(reqUrl, patterns)) {
+    routeInterceptor = async (route) => {
+      if (matchesBlockedUrl(route.request().url(), patterns)) {
         blockedRequestsCount = (blockedRequestsCount ?? 0) + 1;
-        await route?.abort?.();
+        await route.abort();
       } else {
-        await route?.continue?.();
+        // `continue()` would skip the test's own `page.route` mocks. It is left
+        // for Playwright versions before 1.23, which have no `fallback()`.
+        await (typeof route.fallback === 'function' ? route.fallback() : route.continue());
       }
     };
-    await pageWithRoutes.route('**/*', routeInterceptor);
+    await page.route('**/*', routeInterceptor);
   }
 
   const redactSelectors = !opts.redactSensitive
@@ -322,14 +320,10 @@ export async function visualTest(
 
     // Mask regions
     if (opts.maskRegions?.length) {
-      await page.evaluate((regions: Array<{ x: number; y: number; width: number; height: number }>) => {
-        for (const r of regions) {
-          const d = document.createElement('div');
-          d.setAttribute('data-frontguard-mask-region', 'true');
-          d.style.cssText = `position:fixed;left:${r.x}px;top:${r.y}px;width:${r.width}px;height:${r.height}px;background:#808080;z-index:999999;`;
-          document.body.appendChild(d);
-        }
-      }, opts.maskRegions);
+      await page.evaluate(coverRectsInPage, {
+        rects: opts.maskRegions,
+        viewport: !opts.fullPage && !opts.selector,
+      });
     }
 
     const takeCapture = async (): Promise<Buffer> => {
@@ -580,9 +574,10 @@ export async function visualTest(
         })
         .catch(() => {});
     }
-    if (routeInterceptor && typeof pageWithRoutes.unroute === 'function') {
-      await pageWithRoutes.unroute('**/*', routeInterceptor).catch(() => {});
+    if (routeInterceptor && typeof page.unroute === 'function') {
+      await page.unroute('**/*', routeInterceptor).catch(() => {});
     }
+    if (opts.restoreAfter) await restoreTimeAndRandom(page, frozenTs !== null);
   }
   const current = Buffer.from(currentBuffer);
 

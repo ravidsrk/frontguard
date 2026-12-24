@@ -75,9 +75,25 @@ process.on('uncaughtException', (error) => {
 // Config Builder (merges CLI opts with config file)
 // ---------------------------------------------------------------------------
 
+function oneOf(flag: string, value: unknown, allowed: readonly string[]): void {
+  if (value === undefined || allowed.includes(value as string)) return;
+  const names = allowed.map((name) => `"${name}"`).join(' or ');
+  throw new SetupError(`Invalid ${flag} value "${String(value)}": expected ${names}`);
+}
+
+function wholeNumber(flag: string, value: unknown, min = 1): number | undefined {
+  if (value === undefined) return undefined;
+  if (/^\d+$/.test(String(value).trim()) && Number(value) >= min) return Number(value);
+  throw new SetupError(`Invalid ${flag} value "${String(value)}": expected a whole number of ${min} or more`);
+}
+
 export async function buildConfig(
   opts: Record<string, unknown>,
 ): Promise<FrontguardConfig> {
+  // A misspelled choice must not run something else.
+  oneOf('--mode', opts.mode, ['compare', 'judge']);
+  oneOf('--output', opts.output, ['console', 'json']);
+
   // Load base config from file (or defaults)
   let config: FrontguardConfig;
   try {
@@ -196,6 +212,7 @@ export async function buildConfig(
       config.seedRandom = opts.seedRandom;
     } else if (typeof opts.seedRandom === 'string') {
       const num = Number(opts.seedRandom.trim());
+      if (Number.isNaN(num)) logger.warn(`--seed-random "${opts.seedRandom}" is not a number. The default seed is used.`);
       config.seedRandom = Number.isNaN(num) ? true : num;
     }
   }
@@ -318,9 +335,9 @@ export async function main(argv?: string[]): Promise<number> {
     .option('-o, --output <format>', 'Output format: console, json', 'console')
     .option('-t, --threshold <ratio>', 'Changed-pixel ratio from 0 to 1 (0.01 = 1%)')
     .option('--verbose', 'Also print what each stage is doing')
-    .option('--debug', 'Debug output (includes Playwright traces)')
+    .option('--debug', 'Debug output')
     .option('--update-baselines', 'Accept current screenshots as new baselines')
-    .option('--all-routes', 'Render every discovered route. Skips smartFilter for this run and leaves animation freeze and font waiting on.')
+    .option('--all-routes', 'Check every page, also those your changes cannot affect. Same as smartRender: false for one run, but animations stay frozen.')
     .option(
       '--confirm-baselines',
       'Human confirmation required with --update-baselines. Judge mode and an advisory caption cannot set this. An agent setting confirm_reviewed: true is not a human review.',
@@ -552,7 +569,7 @@ export async function main(argv?: string[]): Promise<number> {
     .option('-v, --viewports <vp>', 'Comma-separated viewport widths')
     .option('-b, --browsers <br>', 'Comma-separated browsers')
     .option('-c, --config <path>', 'Config file path')
-    .option('--all-routes', 'Render every discovered route')
+    .option('--all-routes', 'Check every page, also those your changes cannot affect')
     .option('--docker', 'Run inside the repository-source renderer image')
     .option('--redact-sensitive', 'Mask password/credit-card/sensitive inputs before screenshot capture')
     .option('--wait-for-stability', 'Wait for consecutive frames to converge before screenshot capture')
@@ -719,7 +736,7 @@ export async function main(argv?: string[]): Promise<number> {
         // ----- --history: print stored history and exit (no checks) -----
         if (opts.history) {
           const historyDir = opts.historyDir as string;
-          const limit = Math.max(1, parseInt(opts.limit as string, 10) || 20);
+          const limit = wholeNumber('--limit', opts.limit) ?? 20;
           const records = readRecentHistory(historyDir, limit);
           logger.info(`📜 Recent monitoring history (${historyDir}):`);
           // Print the table to stdout so it can be piped/captured cleanly.
@@ -730,6 +747,7 @@ export async function main(argv?: string[]): Promise<number> {
           return;
         }
 
+        const intervalMin = wholeNumber('--interval', opts.interval, 0) || undefined; // 0 runs once
         const urls = typeof opts.url === 'string'
           ? opts.url.split(',').map((u: string) => u.trim()).filter(Boolean)
           : undefined;
@@ -775,13 +793,12 @@ export async function main(argv?: string[]): Promise<number> {
           return monitorExit;
         };
 
-        const intervalMin = opts.interval ? parseInt(opts.interval as string, 10) : null;
         // --watch enters a continuous polling loop. When --interval is also
         // given it sets the watch period; otherwise default to 1 minute.
-        const isLoop = (intervalMin && intervalMin > 0) || Boolean(opts.watch);
+        const isLoop = intervalMin !== undefined || Boolean(opts.watch);
 
         if (isLoop) {
-          const periodMin = intervalMin && intervalMin > 0 ? intervalMin : 1;
+          const periodMin = intervalMin ?? 1;
           const intervalMs = periodMin * 60_000;
           const mode = opts.watch ? 'watch' : 'daemon';
           logger.info(
@@ -1054,8 +1071,27 @@ function isDirectExecution(): boolean {
   }
 }
 
+/**
+ * Ends the process once the output is written. On macOS and Windows a pipe
+ * takes it in the background, and `process.exit` alone would cut long JSON off.
+ */
+export async function exitWhenWritten(
+  code: number,
+  streams: readonly NodeJS.WritableStream[] = [process.stdout, process.stderr],
+  exit: (code: number) => void = process.exit,
+): Promise<void> {
+  await Promise.all(
+    streams.map((stream) => new Promise<void>((done) => {
+      if (!stream.writable) done();
+      // An empty write is answered after everything before it, or when the reader is gone.
+      else stream.write('', () => done());
+    })),
+  );
+  exit(code);
+}
+
 if (isDirectExecution()) {
-  main(process.argv).then((code) => process.exit(code)).catch((err) => {
+  main(process.argv).then((code) => exitWhenWritten(code)).catch((err) => {
     console.error('[frontguard] Fatal:', redact(err instanceof Error ? err.message : String(err)));
     process.exit(2);
   });

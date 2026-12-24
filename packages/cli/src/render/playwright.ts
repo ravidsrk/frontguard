@@ -42,6 +42,7 @@ import {
   matchesBlockedUrl,
   resolveFreezeTimestamp,
 } from './chromium-args.js';
+import { coverRectsInPage, freezeTimeBeforeLoad, seedRandomBeforeLoad } from './page-scripts.js';
 export { matchesBlockedUrl, resolveFreezeTimestamp };
 import {
   applySensitiveRedactionInPage,
@@ -459,6 +460,14 @@ function failedCapture(task: RenderTask, error: string): ScreenshotResult {
   };
 }
 
+/** Changes to a capture that fix verification needs. */
+export interface CaptureExtras {
+  /** Runs on the new context, before its page opens. */
+  prepareContext?: (context: BrowserContext) => Promise<unknown>;
+  /** Stylesheets added after the page has loaded. */
+  css?: string[];
+}
+
 /**
  * Execute a single render task: open page, navigate, screenshot, close.
  */
@@ -466,6 +475,7 @@ export async function executeTask(
   task: RenderTask,
   config: FrontguardConfig,
   browserMap: Map<BrowserEngine, Browser>,
+  extras: CaptureExtras = {},
 ): Promise<ScreenshotResult> {
   const startTime = Date.now();
   const consoleErrors: string[] = [];
@@ -542,6 +552,7 @@ export async function executeTask(
       });
     }
 
+    await extras.prepareContext?.(context);
     page = await context.newPage();
 
     // --- Collect console errors ------------------------------------------------
@@ -551,29 +562,9 @@ export async function executeTask(
       }
     });
 
-    // --- Freeze Date/time if configured (must be before navigation) -----------
-    const effectiveFreezeTime = task.route.freezeTime ?? config.freezeTime;
-    const frozenTimestamp = resolveFreezeTimestamp(effectiveFreezeTime);
-    if (frozenTimestamp !== null) {
-      const pageWithClock = page as {
-        clock?: { setFixedTime?: (time: number) => Promise<void> };
-      };
-      if (typeof pageWithClock.clock?.setFixedTime === 'function') {
-        await pageWithClock.clock.setFixedTime(frozenTimestamp).catch(() => {});
-      }
-      if (typeof (page as { addInitScript?: unknown }).addInitScript === 'function') {
-        await page.addInitScript(`{const __fg_frozen=${frozenTimestamp};const __fg_OrigDate=Date;Date=class extends __fg_OrigDate{constructor(...args){if(args.length===0)return new __fg_OrigDate(__fg_frozen);return new __fg_OrigDate(...args);}static now(){return __fg_frozen;}};Date.prototype=__fg_OrigDate.prototype;}`);
-      }
-    }
-
-    // --- Seed Math.random if configured (must be before navigation) -----------
-    const effectiveSeedRandom = task.route.seedRandom ?? config.seedRandom;
-    if (effectiveSeedRandom !== undefined && effectiveSeedRandom !== false) {
-      const seedVal = effectiveSeedRandom === true ? 42 : effectiveSeedRandom;
-      if (typeof (page as { addInitScript?: unknown }).addInitScript === 'function') {
-        await page.addInitScript(`{let __fg_seed=(${Number(seedVal)}>>>0)||42;Math.random=function(){let t=(__fg_seed+=0x6D2B79F5);t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};}`);
-      }
-    }
+    // --- Fixed clock and seeded random numbers (must be before navigation) ----
+    await freezeTimeBeforeLoad(page, task.route.freezeTime ?? config.freezeTime);
+    await seedRandomBeforeLoad(page, task.route.seedRandom ?? config.seedRandom);
 
     // --- Observe LCP & CLS before navigation when perf plugin is active -------
     const hasPerfScript = typeof (config as { _perfScript?: string })._perfScript === 'string';
@@ -601,6 +592,8 @@ export async function executeTask(
       // Wait for web fonts, but do not let a stuck document.fonts.ready hang the run.
       await waitForDocumentFonts(page, task.route.path);
     }
+
+    for (const content of extras.css ?? []) await page.addStyleTag({ content });
 
     // --- Optional per-route waitForSelector & pre-capture interaction steps ----
     if (task.route.waitForSelector) {
@@ -659,17 +652,9 @@ export async function executeTask(
       }, selectorRules.map(r => ({ selector: r.selector! })));
     }
 
-    // --- Apply rect-based ignore rules (overlay fixed-position masks) --------
-    if (mergedIgnore.some(r => r.rect)) {
-      const rects = mergedIgnore.filter(r => r.rect).map(r => r.rect!);
-      await page.evaluate((rects) => {
-        for (const rect of rects) {
-          const overlay = document.createElement('div');
-          overlay.style.cssText = `position:fixed;left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;height:${rect.height}px;background:#808080;z-index:999999;pointer-events:none;`;
-          document.body.appendChild(overlay);
-        }
-      }, rects);
-    }
+    // --- Apply rect-based ignore rules (cover boxes at page coordinates) ------
+    const ignoredRects = mergedIgnore.flatMap((r) => (r.rect ? [r.rect] : []));
+    if (ignoredRects.length > 0) await page.evaluate(coverRectsInPage, { rects: ignoredRects });
 
     // --- Apply sensitive input redaction if configured -------------------------
     const redactSelectors = resolveRedactSelectors(config.redactSensitive);

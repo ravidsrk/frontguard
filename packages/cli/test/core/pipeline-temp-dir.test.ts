@@ -213,6 +213,62 @@ describe('REL-5: compare temp directory', () => {
   });
 });
 
+describe('what plugins and reports are told', () => {
+  it('gives plugins the preview URL and the settings another plugin changed', async () => {
+    vi.stubEnv('FRONTGUARD_URL', 'https://preview.example.test');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('ok')));
+    const seen: string[] = [];
+    const plugin: FrontguardPlugin = {
+      name: 'reads-the-config',
+      beforeDiscover: (config) => ({ ...config, pageTimeout: 1234 }),
+      afterRender: (_shots, ctx) => {
+        seen.push(ctx.config.baseUrl, String(ctx.config.pageTimeout));
+      },
+    };
+    try {
+      await runPipeline(makeConfig([plugin]), makeReporter());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(seen).toEqual(['https://preview.example.test', '1234']);
+  });
+
+  it('keeps the images of a route that is too long for a file name', async () => {
+    const path = `/${'long-'.repeat(60)}`;
+    renderPages.mockResolvedValue([{ ...shot(), route: { path } }]);
+
+    const result = await new Promise<Buffer | undefined>((resolve, reject) => {
+      const reporter = makeReporter();
+      reporter.onComplete = (run) => resolve(run.diffs[0]?.currentImage);
+      runPipeline(makeConfig(), reporter).catch(reject);
+    });
+
+    expect(result).toEqual(Buffer.from('png'));
+  });
+
+  it('names the page whose comparison failed', async () => {
+    renderPages.mockResolvedValue([
+      shot(),
+      { ...shot(), route: { path: '/broken' }, viewport: 390, browser: 'webkit', mode: 'dark' },
+    ]);
+    storage.readBaseline.mockImplementation(async (route: string) => {
+      if (route === '/broken') throw new Error('unreadable baseline');
+      return null;
+    });
+
+    const result = await runPipeline(makeConfig(), makeReporter());
+
+    expect(result.diffs[1]).toMatchObject({
+      route: { path: '/broken' },
+      viewport: 390,
+      browser: 'webkit',
+      mode: 'dark',
+      status: 'error',
+      error: 'unreadable baseline',
+    });
+  });
+});
+
 describe('baseline capture safety', () => {
   it('refuses to update baselines when any capture failed', async () => {
     renderPages.mockResolvedValue([

@@ -86,6 +86,7 @@ vi.mock('playwright', () => ({
   },
 }));
 
+import { logger } from '../../src/utils/logger.js';
 import { runPipeline, updateBaselines } from '../../src/core/pipeline.js';
 import { createAccessibilityPlugin } from '../../src/plugins/accessibility.js';
 
@@ -304,6 +305,17 @@ describe('pixelmatch regression with an accessibility plugin', () => {
     expect(result.summary.regressions).toBe(1);
     expect(comparisonExitCode(result.summary)).toBe(1);
     expect(result.baselineUpdate).toBeUndefined();
+  });
+
+  it('says which audits did not finish', async () => {
+    mocks.failUrls = ['http://localhost:3000/'];
+
+    const result = await runPipeline(config({ failOnViolation: true }), reporter());
+
+    expect(result.accessibilityIncomplete).toEqual([
+      { route: '/', viewport: 1440, error: expect.stringContaining('navigation failed') },
+    ]);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/1 of 1 audit\(s\) did not finish.*\/ @ 1440px/));
   });
 
   it('lists a violation beside a pixel regression without changing that status', async () => {

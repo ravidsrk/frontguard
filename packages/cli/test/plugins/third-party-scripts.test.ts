@@ -154,4 +154,19 @@ describe('createThirdPartyScriptPlugin', () => {
     expect(r2.thirdPartyScripts?.[0].added).toEqual(['https://ads.network']);
     expect(r2.thirdPartyScripts?.[0].removed).toEqual([]);
   });
+
+  it('does not call scripts removed when the capture failed', () => {
+    historyDir = mkdtempSync(join(tmpdir(), 'fg-scripts-'));
+    const html = '<script src="https://analytics.io/a.js"></script>';
+    const runs = [html, '', html].map((snapshot) => {
+      const plugin = createThirdPartyScriptPlugin({ historyDir });
+      const ctx = makeContext();
+      plugin.afterRender!([makeScreenshot('/', 1440, snapshot)], ctx);
+      const result = makeRunResult();
+      plugin.afterRun!(result, ctx);
+      return result.thirdPartyScripts;
+    });
+    expect(runs[1]).toBeUndefined();
+    expect(runs[2]).toMatchObject([{ added: [], removed: [] }]);
+  });
 });

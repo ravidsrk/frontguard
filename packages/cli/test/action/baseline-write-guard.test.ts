@@ -20,11 +20,12 @@ interface RunResult {
   pushed: boolean;
   diffBase: string;
   summary: string;
+  outputs: string;
 }
 
 function runAction(
   env: Record<string, string>,
-  stub: { exitCode?: number; regressions?: number } = {},
+  stub: { exitCode?: number; regressions?: number; extra?: string } = {},
 ): RunResult {
   const dir = mkdtempSync(join(tmpdir(), 'frontguard-action-guard-'));
   const binDir = join(dir, 'bin');
@@ -43,7 +44,7 @@ printf '%s\\n' "$@" > "$CAPTURE_ARGS"
 printf '%s\\n' "\${FRONTGUARD_DIFF_BASE:-}" > "$CAPTURE_BASE"
 mkdir -p custom-report
 printf '<html></html>' > custom-report/report.html
-printf '%s\\n' '{"summary":{"total":1,"regressions":${regressions},"newPages":0,"errors":0},"config":{"outputDir":"./custom-report"}}'
+printf '%s\\n' '{${stub.extra ?? ''}"summary":{"total":1,"regressions":${regressions},"newPages":0,"errors":0},"config":{"outputDir":"./custom-report"}}'
 exit ${exitCode}
 `,
   );
@@ -102,8 +103,9 @@ exec "$REAL_GIT" "$@"
   const pushed = exists(pushPath);
   const diffBase = exists(basePath) ? readFileSync(basePath, 'utf8').trim() : '';
   const summary = exists(summaryPath) ? readFileSync(summaryPath, 'utf8') : '';
+  const outputs = exists(outputPath) ? readFileSync(outputPath, 'utf8') : '';
   rmSync(dir, { recursive: true, force: true });
-  return { status, stdout, stderr, args, pushed, diffBase, summary };
+  return { outputs, status, stdout, stderr, args, pushed, diffBase, summary };
 }
 
 function exists(path: string): boolean {
@@ -233,5 +235,19 @@ describe('action baseline write guard', () => {
     expect(result.status).toBe(2);
     expect(result.pushed).toBe(false);
     expect(result.summary).toBe('');
+  });
+
+  it('reports an exceeded performance budget as a failed check, not as a crash', () => {
+    const result = runAction({ IN_EVENT_NAME: 'pull_request' }, { exitCode: 1, extra: '"perfBudgetFailed":true,' });
+    expect(result.status).toBe(1);
+    expect(result.outputs).toMatch(/status<<(\S+)\nfail\n\1/);
+    expect(result.stderr).toContain('over its performance budget');
+    expect(result.stderr).not.toContain('unexpectedly');
+  });
+
+  it('still calls exit code 1 without a reason an error', () => {
+    const result = runAction({ IN_EVENT_NAME: 'pull_request' }, { exitCode: 1 });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('exited unexpectedly');
   });
 });

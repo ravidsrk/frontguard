@@ -47,41 +47,62 @@ export function computeSSIM(img1: Buffer, img2: Buffer): number {
     return 0; // Different dimensions = completely different
   }
 
-  // Convert to grayscale luminance
-  const lum1 = toGrayscale(png1);
-  const lum2 = toGrayscale(png2);
+  return lumaSSIM(png1.data, png2.data, png1.width, png1.height) ?? 0;
+}
 
-  // Compute SSIM using sliding window (8×8 blocks)
-  const windowSize = 8;
-  const K1 = 0.01;
-  const K2 = 0.03;
-  const L = 255; // dynamic range of pixel values
-  const C1 = (K1 * L) ** 2;
-  const C2 = (K2 * L) ** 2;
-
+/**
+ * Average SSIM over the 8×8 blocks of two decoded RGBA images of the same size,
+ * on ITU-R BT.709 luminance. Reads the pixels in place: a long page has tens of
+ * millions of them, so nothing is allocated per block or per image.
+ *
+ * @returns A value up to 1 (identical), or undefined when no block fits
+ */
+export function lumaSSIM(
+  data1: Uint8Array,
+  data2: Uint8Array,
+  width: number,
+  height: number,
+): number | undefined {
+  const size = 8;
+  const n = size * size;
+  const C1 = (0.01 * 255) ** 2;
+  const C2 = (0.03 * 255) ** 2;
+  const block1 = new Float64Array(n);
+  const block2 = new Float64Array(n);
   let ssimSum = 0;
   let count = 0;
 
-  for (let y = 0; y <= png1.height - windowSize; y += windowSize) {
-    for (let x = 0; x <= png1.width - windowSize; x += windowSize) {
-      const block1 = extractBlock(lum1, png1.width, x, y, windowSize);
-      const block2 = extractBlock(lum2, png2.width, x, y, windowSize);
-
-      const mean1 = mean(block1);
-      const mean2 = mean(block2);
-      const var1 = variance(block1, mean1);
-      const var2 = variance(block2, mean2);
-      const cov = covariance(block1, block2, mean1, mean2);
-
-      const numerator = (2 * mean1 * mean2 + C1) * (2 * cov + C2);
-      const denominator = (mean1 ** 2 + mean2 ** 2 + C1) * (var1 + var2 + C2);
-
+  for (let y = 0; y <= height - size; y += size) {
+    for (let x = 0; x <= width - size; x += size) {
+      let sum1 = 0;
+      let sum2 = 0;
+      let k = 0;
+      for (let dy = 0; dy < size; dy++) {
+        let i = ((y + dy) * width + x) * 4;
+        for (let dx = 0; dx < size; dx++, i += 4, k++) {
+          sum1 += block1[k] = 0.2126 * data1[i] + 0.7152 * data1[i + 1] + 0.0722 * data1[i + 2];
+          sum2 += block2[k] = 0.2126 * data2[i] + 0.7152 * data2[i + 1] + 0.0722 * data2[i + 2];
+        }
+      }
+      const mean1 = sum1 / n;
+      const mean2 = sum2 / n;
+      let var1 = 0;
+      let var2 = 0;
+      let cov = 0;
+      for (k = 0; k < n; k++) {
+        const d1 = block1[k] - mean1;
+        const d2 = block2[k] - mean2;
+        var1 += d1 * d1;
+        var2 += d2 * d2;
+        cov += d1 * d2;
+      }
+      const numerator = (2 * mean1 * mean2 + C1) * ((2 * cov) / n + C2);
+      const denominator = (mean1 ** 2 + mean2 ** 2 + C1) * (var1 / n + var2 / n + C2);
       ssimSum += numerator / denominator;
       count++;
     }
   }
-
-  return count > 0 ? ssimSum / count : 0;
+  return count > 0 ? ssimSum / count : undefined;
 }
 
 /**

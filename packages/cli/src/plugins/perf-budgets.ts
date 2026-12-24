@@ -31,7 +31,10 @@ export interface PerfBudgetConfig {
     lcp?: number;
     /** Cumulative Layout Shift. */
     cls?: number;
-    /** First Input Delay in ms. */
+    /**
+     * First Input Delay in ms.
+     * @deprecated It needs a person's click, so it is never measured here. Use `tbt`.
+     */
     fid?: number;
     /** Total Blocking Time in ms. */
     tbt?: number;
@@ -300,6 +303,12 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
 
       if (budgetCount === 0) {
         ctx.logger.warn('[frontguard-perf-budgets] no budgets configured — plugin will have no effect');
+      }
+
+      if (config.budgets.fid !== undefined) {
+        ctx.logger.warn(
+          '[frontguard-perf-budgets] the fid budget is not checked: it needs a real click. Use tbt instead.',
+        );
       }
 
       // Store perf script in metadata so the renderer can inject it

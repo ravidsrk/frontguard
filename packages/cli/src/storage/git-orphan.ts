@@ -17,6 +17,7 @@ import { emptyBaselineManifest, isNamedMode, parseBaselineManifest } from '../co
 import { DivergedBaselinesError, MissingBaselinesError, SetupError } from '../core/pipeline-errors.js';
 export { isNamedMode };
 import { isCi } from '../utils/approve.js';
+import { NO_HOOKS, gitEnv } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
 
 const VALID_BROWSERS = new Set<string>(['chromium', 'firefox', 'webkit']);
@@ -149,6 +150,12 @@ function gitErrorOutput(err: unknown): string {
   return [error.message, stderr].filter(Boolean).join('\n');
 }
 
+/** The manifest in a checked-out baseline branch, or an empty one. */
+function manifestOnDisk(path: string): BaselineManifest {
+  if (!existsSync(path)) return emptyBaselineManifest();
+  return parseBaselineManifest(readFileSync(path, 'utf8')) ?? emptyBaselineManifest();
+}
+
 /**
  * Git orphan branch baseline storage implementation.
  *
@@ -159,7 +166,7 @@ function gitErrorOutput(err: unknown): string {
  * Error handling:
  * - Not a git repo → clear error "frontguard requires a git repository"
  * - Permission denied → error with fix instructions
- * - Concurrent updates → detect, warn, retry once
+ * - Concurrent updates → detect, warn, retry on top of the newer commit
  * - Branch missing → create only in explicit update mode
  */
 export class GitOrphanStorage implements BaselineStorage {
@@ -198,17 +205,18 @@ export class GitOrphanStorage implements BaselineStorage {
   }
 
   /**
-   * Executes a git command in a specific directory.
+   * Executes a git command in a specific directory, without the person's hooks.
    */
   private gitIn(cwd: string, ...args: string[]): string {
     try {
-      return execFileSync('git', args, {
+      return execFileSync('git', [...NO_HOOKS, ...args], {
         cwd,
         encoding: 'utf-8',
         // Without this, git's stderr goes straight to the user's terminal. It is still in the thrown error.
         stdio: ['pipe', 'pipe', 'pipe'],
         timeout: 30_000,
         maxBuffer: GIT_MAX_BUFFER,
+        env: gitEnv(),
       }).trim();
     } catch (err: unknown) {
       throw new Error(gitSpawnErrorMessage(args[0] ?? 'command', err, cwd));
@@ -226,6 +234,7 @@ export class GitOrphanStorage implements BaselineStorage {
       stdio: ['pipe', 'pipe', 'pipe'],
       timeout: 30_000,
       maxBuffer: GIT_MAX_BUFFER,
+      env: gitEnv(),
     });
   }
 
@@ -239,6 +248,7 @@ export class GitOrphanStorage implements BaselineStorage {
         stdio: ['pipe', 'pipe', 'pipe'],
         timeout: 10_000,
         maxBuffer: GIT_MAX_BUFFER,
+        env: gitEnv(),
       });
       return true;
     } catch {
@@ -256,6 +266,7 @@ export class GitOrphanStorage implements BaselineStorage {
         stdio: ['pipe', 'pipe', 'pipe'],
         timeout: 10_000,
         maxBuffer: GIT_MAX_BUFFER,
+        env: gitEnv(),
       });
       return true;
     } catch {
@@ -460,6 +471,10 @@ export class GitOrphanStorage implements BaselineStorage {
   /**
    * Write multiple baseline images, optional sibling text snapshots, and an
    * optional manifest in a single worktree transaction and single commit.
+   *
+   * Pass the manifest as a function to add to the one that is on the branch at the
+   * moment of writing. Another update may have saved its own entries since this
+   * one started, and a manifest worked out earlier would drop them.
    */
   async writeBaselines(
     entries: Array<{
@@ -469,7 +484,7 @@ export class GitOrphanStorage implements BaselineStorage {
       mode?: string;
       buffer: Buffer;
     }>,
-    manifest?: BaselineManifest,
+    manifest?: BaselineManifest | ((current: BaselineManifest) => BaselineManifest),
     textFiles?: Array<{
       route: string;
       viewport: number;
@@ -516,7 +531,8 @@ export class GitOrphanStorage implements BaselineStorage {
         }
         if (manifest) {
           const manifestPath = join(wt, 'manifest.json');
-          writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+          const next = typeof manifest === 'function' ? manifest(manifestOnDisk(manifestPath)) : manifest;
+          writeFileSync(manifestPath, JSON.stringify(next, null, 2) + '\n');
         }
       },
       `Update ${entries.length} baseline(s)`,
@@ -595,6 +611,7 @@ export class GitOrphanStorage implements BaselineStorage {
           stdio: ['pipe', 'pipe', 'pipe'],
           timeout: 30_000,
           maxBuffer: GIT_MAX_BUFFER,
+          env: gitEnv(),
         },
       );
       return true;
@@ -876,7 +893,7 @@ export class GitOrphanStorage implements BaselineStorage {
     writeFn: (wt: string) => void,
     commitMessage: string
   ): Promise<void> {
-    const maxAttempts = 3;
+    const maxAttempts = 6;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const scratch = mkdtempSync(join(tmpdir(), 'frontguard-wt-'));
@@ -945,7 +962,8 @@ export class GitOrphanStorage implements BaselineStorage {
             logger.warn(
               `Concurrent update detected on "${this.branch}", retrying (attempt ${attempt}/${maxAttempts})...`
             );
-            await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+            // The random part keeps updates that collided once from colliding again.
+            await new Promise((resolve) => setTimeout(resolve, (0.5 + Math.random()) * 250 * attempt));
             continue;
           }
         }

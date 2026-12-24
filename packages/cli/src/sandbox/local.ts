@@ -8,18 +8,17 @@
  * @module sandbox/local
  */
 
+import type { FrontguardConfig } from '../core/types.js';
 import type { Sandbox, SandboxPatch, SandboxScreenshotParams } from './types.js';
 import { assertSafeCssPatch } from './css-sanitize.js';
 import { assertHttpUrl } from '../discovery/story-url.js';
 import { chromiumLaunchArgs } from '../render/chromium-args.js';
 import { logger } from '../utils/logger.js';
-import { cropToMaxHeight } from '../render/crop.js';
 
 /** Local Playwright-based sandbox. */
 export class LocalSandbox implements Sandbox {
   private cssPatches: string[] = [];
-  // Browser handles are typed loosely to avoid importing playwright types eagerly.
-  private browser: { newPage: () => Promise<unknown>; close: () => Promise<void> } | null = null;
+  private blockedRequests = 0;
 
   async create(): Promise<void> {
     // Nothing to boot ahead of time — browsers are launched per screenshot to
@@ -44,79 +43,76 @@ export class LocalSandbox implements Sandbox {
 
   async screenshot(params: SandboxScreenshotParams): Promise<Buffer> {
     const target = assertHttpUrl(params.url, 'sandbox url');
+    this.blockedRequests = 0;
     const pw = await import('playwright');
-    const engine = pw[params.browser];
-    const browser = await engine.launch({
+    const { executeTask } = await import('../render/playwright.js');
+    const capture = params.capture ?? captureFor(target, params);
+    const browser = await pw[params.browser].launch({
       headless: true,
       args: params.browser === 'chromium' ? chromiumLaunchArgs() : undefined,
     });
     try {
-      const context = await browser.newContext({
-        viewport: { width: params.viewport, height: params.viewportHeight ?? 720 },
-      });
-      // Restrict sandbox browser egress strictly to the target origin.
-      if (typeof (context as { route?: unknown }).route === 'function') {
-        await context.route('**/*', async (route) => {
-          try {
-            const reqUrl = route.request().url();
-            if (reqUrl.startsWith('about:')) {
-              await route.continue();
-              return;
-            }
-            const parsed = new URL(reqUrl);
-            if (parsed.origin === target.origin) {
-              await route.continue();
-            } else {
-              await route.abort('blockedbyclient');
-            }
-          } catch {
-            try {
-              await route.abort('blockedbyclient');
-            } catch {
-              // Context closed mid-flight
-            }
-          }
-        });
-      }
-      const page = await context.newPage();
-      await page.goto(target.href, { waitUntil: 'networkidle', timeout: 30_000 });
-
-      // Disable animations for stable screenshots.
-      await page.addStyleTag({
-        content: '*,*::before,*::after{animation:none!important;transition:none!important;}',
-      });
-
-      // Inject each CSS patch as a stylesheet.
-      for (const css of this.cssPatches) {
-        await page.addStyleTag({ content: css });
-      }
-
-      // Let the layout settle after patches.
-      await page.waitForTimeout(300);
-
-      let buffer = Buffer.from(await page.screenshot({ fullPage: true, type: 'png' }));
-      await context.close();
-
-      // Crop to maxHeight so the after-fix buffer matches the main renderer's
-      // baseline dimensions on tall pages (otherwise the diff is always 100%).
-      if (params.maxHeight && params.maxHeight > 0) {
-        buffer = Buffer.from(await cropToMaxHeight(buffer, params.maxHeight));
-      }
-      return buffer;
+      // The same code as the normal capture, so the page differs only by the patch.
+      const shot = await executeTask(
+        capture.task,
+        capture.config,
+        new Map([[params.browser, browser]]),
+        {
+          css: this.cssPatches,
+          // The patch comes from a model, so the page may only reach its own origin.
+          prepareContext: (context) =>
+            context.route('**/*', async (route) => {
+              try {
+                const url = route.request().url();
+                if (url.startsWith('about:') || new URL(url).origin === target.origin) {
+                  // On to the `blockUrls` rules, if there are any.
+                  await route.fallback();
+                } else {
+                  this.blockedRequests++;
+                  await route.abort('blockedbyclient');
+                }
+              } catch {
+                await route.abort('blockedbyclient').catch(() => {});
+              }
+            }),
+        },
+      );
+      return shot.buffer;
     } finally {
       await browser.close();
     }
   }
 
+  difference(): string | undefined {
+    if (this.blockedRequests === 0) return undefined;
+    return `the check blocks requests to other hosts, and this page made ${this.blockedRequests}`;
+  }
+
   async destroy(): Promise<void> {
     this.cssPatches = [];
-    if (this.browser) {
-      try {
-        await this.browser.close();
-      } catch {
-        /* already closed */
-      }
-      this.browser = null;
-    }
   }
+}
+
+/** A plain capture of `url`, for a caller that has no capture to repeat. */
+function captureFor(
+  url: URL,
+  params: SandboxScreenshotParams,
+): NonNullable<SandboxScreenshotParams['capture']> {
+  return {
+    task: {
+      route: { path: url.pathname + url.search + url.hash, discoveredVia: 'config' },
+      viewport: params.viewport,
+      browser: params.browser,
+    },
+    config: {
+      version: 1,
+      baseUrl: url.origin,
+      viewports: [params.viewport],
+      browsers: [params.browser],
+      threshold: 0,
+      ignore: [],
+      viewportHeight: params.viewportHeight,
+      maxHeight: params.maxHeight ?? 0,
+    } as unknown as FrontguardConfig,
+  };
 }

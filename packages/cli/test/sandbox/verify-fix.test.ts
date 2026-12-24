@@ -1,4 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { chromium, type Browser } from 'playwright';
+import { afterAll, beforeAll, describe, it, expect } from 'vitest';
+import { executeTask } from '../../src/render/playwright.js';
 import { verifyFix, diffPercentageBetween, createSandbox } from '../../src/sandbox/verify-fix.js';
 import { LocalSandbox } from '../../src/sandbox/local.js';
 import { DaytonaSandbox } from '../../src/sandbox/daytona.js';
@@ -194,5 +198,80 @@ describe('verifyFix', () => {
       sandboxImpl: new FakeSandbox(modified),
     });
     expect(result.verified).toBe(true);
+  });
+});
+
+describe('verifyFix repeats the capture of the shot', () => {
+  let browser: Browser;
+  let server: Server;
+  let baseUrl: string;
+  let broken = false;
+
+  beforeAll(async () => {
+    browser = await chromium.launch();
+    server = createServer((req, res) => {
+      res.setHeader('content-type', 'text/html');
+      const signedIn = req.headers.cookie?.includes('user=1');
+      res.end(`<!doctype html><style>
+        body { margin: 0; background: #fff }
+        @media (prefers-color-scheme: dark) { body { background: #111 } }
+        .card { width: 200px; height: 200px; background: #36c; ${broken ? 'margin-left: 100px;' : ''} }
+      </style><div class="card">${signedIn ? '' : 'Sign in'}</div>
+      <p id="time"></p><p id="noise"></p><button onclick="this.remove()">Close</button>
+      <script>document.getElementById('time').textContent = Date.now(); document.getElementById('noise').textContent = performance.timeOrigin</script>`);
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  }, 60_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    server?.close();
+  });
+
+  it('verifies a right fix in dark mode, signed in, with a frozen clock, ignore rules and actions', async () => {
+    const config = {
+      ...baseConfig,
+      baseUrl,
+      threshold: 0,
+      freezeTime: true,
+      ignore: [{ selector: '#noise' }],
+      auth: {
+        storageState: {
+          cookies: [
+            { name: 'user', value: '1', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' },
+          ],
+          origins: [],
+        },
+      },
+    } as unknown as FrontguardConfig;
+    const task = {
+      route: { path: '/', actions: [{ type: 'click' as const, selector: 'button' }] },
+      viewport: 400,
+      browser: 'chromium' as const,
+      mode: 'dark',
+      modeConfig: { colorScheme: 'dark' as const },
+    };
+    const shot = await executeTask(task, config, new Map([['chromium', browser]]));
+    broken = true;
+    try {
+      const diff = { ...makeDiff(shot.buffer), ...task } as DiffResult;
+      const check = (patch: string) => verifyFix(diff, { ...fix, patch }, config, { baseUrl });
+      expect(await check('.card { margin-left: 0; }')).toEqual({ fixApplied: true, diffPercentage: 0, verified: true });
+      expect((await check('.card { margin-left: 50px; }')).verified).toBe(false);
+    } finally {
+      broken = false;
+    }
+  }, 60_000);
+
+  it('says which settings a Daytona render leaves out', () => {
+    const task = { route: { path: '/', colorScheme: 'dark' as const }, viewport: 400, browser: 'chromium' as const };
+    const params = { url: baseUrl, viewport: 400, browser: 'chromium' as const };
+    const config = { ...baseConfig, ignore: [{ selector: '.ad' }] };
+    const sandbox = new DaytonaSandbox();
+    expect(sandbox.difference({ ...params, capture: { task, config } })).toMatch(/without colorScheme, ignore/);
+    expect(
+      sandbox.difference({ ...params, capture: { task: { ...task, route: { path: '/' } }, config: baseConfig } }),
+    ).toBeUndefined();
   });
 });

@@ -79,6 +79,16 @@ describe('COU-1: root shim stays synced with canonical action manifest', () => {
   });
 });
 
+describe('several jobs on one pull request', () => {
+  it('gives each comment-key its own comment and its own report artifact', () => {
+    for (const path of [rootAction, cliAction]) {
+      const yml = readAction(path);
+      expect(yml).toContain('FRONTGUARD_COMMENT_KEY: ${{ inputs.comment-key || env.FRONTGUARD_COMMENT_KEY }}');
+      expect(yml).toContain("name: frontguard-report${{ inputs.comment-key && format('-{0}', inputs.comment-key) }}");
+    }
+  });
+});
+
 describe('SEC-1: no untrusted input interpolation inside shell run blocks', () => {
   for (const [label, path] of [
     ['root', rootAction],

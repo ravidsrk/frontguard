@@ -254,10 +254,11 @@ export async function judgeScreenshot(
 ): Promise<JudgeResult> {
   const { ai, figmaReference, apiKeyResolver, ...transport } = options;
   const withDesignReference = Boolean(figmaReference);
-  const base: Pick<JudgeResult, 'route' | 'viewport' | 'browser' | 'withDesignReference'> = {
+  const base: Pick<JudgeResult, 'route' | 'viewport' | 'browser' | 'mode' | 'cropped' | 'withDesignReference'> = {
     route: screenshot.route,
     viewport: screenshot.viewport,
     browser: screenshot.browser,
+    ...(screenshot.mode ? { mode: screenshot.mode } : {}),
     withDesignReference,
   };
 
@@ -270,6 +271,9 @@ export async function judgeScreenshot(
     const design = figmaReference ? pageImages(figmaReference, 'figma', { maxTiles }).images : [];
     const shot = pageImages(screenshot.buffer, 'screenshot', { maxTiles });
     const images = [...design, ...shot.images];
+    if (shot.view) {
+      base.cropped = { shownHeight: shot.view.bottom - shot.view.top, pageHeight: shot.view.pageHeight };
+    }
 
     const range = (from: number, count: number): string =>
       count === 1 ? `Image ${from} is` : `Images ${from} to ${from + count - 1} are, top to bottom,`;
@@ -301,13 +305,6 @@ export async function judgeScreenshot(
     );
 
     const { pass, confidence, issues } = parseJudgeResponse(response.text, { structured: response.structured });
-    if (shot.view) {
-      issues.push({
-        category: 'other',
-        severity: 'info',
-        description: `The AI saw only ${describeView(shot.view)}. The rest was not reviewed.`,
-      });
-    }
     return { ...base, pass, confidence, issues, rawResponse: response.text };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

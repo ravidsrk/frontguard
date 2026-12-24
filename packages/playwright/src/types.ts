@@ -35,6 +35,11 @@ export interface VisualTestOptions {
   freezeTime?: boolean | number | string;
   /** Seed Math.random() with a deterministic Mulberry32 PRNG before capture */
   seedRandom?: boolean | number;
+  /**
+   * Undo `freezeTime` and `seedRandom` after the capture: the clock runs at the
+   * real time again. Default false: the page keeps them until it is closed.
+   */
+  restoreAfter?: boolean;
   /** Block matching network URLs (e.g. analytics, ads) during capture */
   blockUrls?: string[];
   /** Capture a Playwright ARIA / accessibility tree snapshot alongside the visual test */

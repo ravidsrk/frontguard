@@ -343,5 +343,20 @@ describe('JSONReporter', () => {
     expect(parsed.judgements[0].pass).toBe(true);
     spy.mockRestore();
   });
+
+  it('says why a run failed when no page changed', () => {
+    const result = makeRunResult([makeDiff()], {
+      perfBudgetFailed: true,
+      fingerprintCheck: { fields: ['os'], lines: ['os: linux vs darwin'], missing: false, strictFailure: true },
+      accessibilityIncomplete: [{ route: '/home', viewport: 1440, error: 'timeout' }],
+    });
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    new JSONReporter().onComplete(result);
+    const parsed = JSON.parse(spy.mock.calls[0][0] as string);
+    spy.mockRestore();
+    expect(parsed.perfBudgetFailed).toBe(true);
+    expect(parsed.fingerprintCheck.strictFailure).toBe(true);
+    expect(parsed.accessibilityIncomplete).toEqual([{ route: '/home', viewport: 1440, error: 'timeout' }]);
+  });
 });
 

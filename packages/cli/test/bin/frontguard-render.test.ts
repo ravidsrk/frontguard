@@ -9,9 +9,9 @@
  * so the tests run without launching a real browser.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Writable } from 'node:stream';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { renderCli, type RenderFn } from '../../src/cli/render.js';
@@ -50,6 +50,18 @@ function stubRender(png = createTestPng(4, 4)): { render: RenderFn; calls: Param
   });
   return { render, calls };
 }
+
+const tempDirs: string[] = [];
+/** A new folder that is removed after the test. */
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(prefix);
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 // ---------------------------------------------------------------------------
 // --help / --version
@@ -118,7 +130,7 @@ describe('frontguard-render: rendering', () => {
   });
 
   it('reads --inject-css-file and forwards the contents to the renderer', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'frontguard-render-'));
+    const dir = tempDir(join(tmpdir(), 'frontguard-render-'));
     const cssPath = join(dir, 'inject.css');
     writeFileSync(cssPath, '.card { overflow: hidden; }');
 
@@ -147,7 +159,7 @@ describe('frontguard-render: rendering', () => {
   });
 
   it('writes base64 to --out when --encoding=base64 (matches Daytona contract)', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'frontguard-render-'));
+    const dir = tempDir(join(tmpdir(), 'frontguard-render-'));
     const out = join(dir, 'shot-b64.txt');
 
     const stdout = new BufferSink();
@@ -180,7 +192,7 @@ describe('frontguard-render: rendering', () => {
   });
 
   it('writes raw PNG bytes to --out when --encoding=binary', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'frontguard-render-'));
+    const dir = tempDir(join(tmpdir(), 'frontguard-render-'));
     const out = join(dir, 'shot.png');
 
     const stdout = new BufferSink();
