@@ -194,6 +194,25 @@ describe('an answer about one small change on the dashboard', () => {
     expect((await check(4, ...same)).comparedWith).toEqual([['/', 1]]);
   });
 
+  it('is not overwritten by a check that is just being finished', async () => {
+    await smallBug();
+    const list = ctx.store.listPagesAwaitingYes.bind(ctx.store);
+    // Another no came while the check was stored, and so did a yes to the check itself.
+    let calls = 0;
+    vi.spyOn(ctx.store, 'listPagesAwaitingYes').mockImplementation(async (id) => {
+      if (calls++ === 0) return new Set();
+      const [{ runId }] = await ctx.store.listMonitorRuns('m');
+      const pages = await list(id);
+      await say('accept', runId!);
+      return pages;
+    });
+    await check(3, ...compared('changed', 1, 2));
+    vi.mocked(ctx.store.listPagesAwaitingYes).mockRestore();
+    const [{ screenshots }] = await ctx.store.listMonitorRuns('m');
+    expect(screenshots).toEqual(screenshots!.map((shot) => expect.objectContaining({ ...(shot as object), answer: 'yes' })));
+    expect(JSON.stringify(screenshots)).not.toContain('rejected');
+  });
+
   it('that is no is not ended by a check that was compared with the rejected picture', async () => {
     await ctx.store.createMonitor(makeMonitor());
     await check(1, ...captured(1));
@@ -352,7 +371,20 @@ describe('taking an approval back', () => {
     at(2);
     await reject(runId);
     at(3);
-    expect(await check(3, ...captured(2))).toMatchObject({ status: 'passed', comparedWith: [] });
+    const again = await check(3, ...captured(2));
+    expect(again).toMatchObject({ status: 'passed', comparedWith: [] });
+    // They may show the same bug, so somebody has to save them.
+    at(4);
+    expect(await check(4, ...captured(2))).toMatchObject({ comparedWith: [] });
+    const notice = '1 page is not compared until you save a picture of it';
+    const textOf = async (path: string) => (await ctx.visit('ann', path)).text();
+    expect(await textOf('/dashboard/monitors/m')).toContain(notice);
+    const run = await textOf(`/dashboard/runs/${again.runId}`);
+    expect(run).toContain(notice);
+    expect(run).toContain('Save as baselines');
+    expect((await ctx.visit('ann', `/dashboard/runs/${again.runId}/approve`, { whole_run: '1' })).status).toBe(302);
+    expect(await textOf('/dashboard/monitors/m')).not.toContain('not compared until');
+    expect((await check(5, ...captured(2))).comparedWith).toEqual([['/', 2]]);
   });
 });
 
@@ -595,6 +627,30 @@ describe('deleting a monitor', () => {
     expect(count()).toBe(1);
     expect(await deleteLeftoverMonitorRuns(ctx.env, ctx.store)).toBe(1);
     expect(ctx.bucket.images.size).toBe(0);
+  });
+});
+
+describe.each(['D1', 'memory'])('changing the pictures of a check (%s)', (kind) => {
+  const ref = (r2Key: string, over: object = {}) => ({ r2Key, route: '/', viewport: 1440, browser: 'chromium', type: 'baseline' as const, ...over });
+  async function stored(screenshots: ReturnType<typeof ref>[] | string[]) {
+    const store = kind === 'D1' ? ctx.store : new InMemoryStore();
+    if (kind === 'memory') await store.createUser({ id: 'ann', plan: 'free', createdAt: '2026-01-01T00:00:00Z' });
+    await store.createMonitor(makeMonitor());
+    await store.addMonitorRun({ id: 'c', monitorId: 'm', userId: 'ann', status: 'passed', regressionsCount: 0, attempts: 1, screenshots, createdAt: '2026-01-01T00:00:00Z' });
+    return { store, read: async () => (await store.listMonitorRuns('m'))[0]!.screenshots };
+  }
+
+  it('leaves the others, and those that were answered meanwhile', async () => {
+    const { store, read } = await stored([ref('a'), ref('b', { answer: 'yes' }), ref('c', { answer: 'no', rejected: true })]);
+    const to = { rejected: true };
+    await store.setCheckScreenshots(new Map([['c', [{ from: ref('a'), to: ref('a', to) }, { from: ref('b'), to: ref('b', to) }]]]));
+    expect(await read()).toEqual([ref('a', to), ref('b', { answer: 'yes' }), ref('c', { answer: 'no', rejected: true })]);
+  });
+
+  it('turns the keys of an older check into pictures', async () => {
+    const { store, read } = await stored(['a', 'unknown', 'b']);
+    await store.setCheckScreenshots(new Map([['c', ['a', 'b'].map((key) => ({ from: ref(key), to: ref(key, { rejected: true }) }))]]));
+    expect(await read()).toEqual([ref('a', { rejected: true }), ref('b', { rejected: true })]);
   });
 });
 

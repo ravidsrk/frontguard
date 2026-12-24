@@ -27,7 +27,7 @@ import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { byteLength, clampLimit, MAX_VALUE_BYTES } from '../limits.js';
 import { countResults } from '../outcome.js';
 import { runIdentity } from '../run-identity.js';
-import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorScreenshotRef } from './monitors.js';
+import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState, PictureChange } from './monitors.js';
 import { isMonitorDue, MONITOR_DUE_TOLERANCE_MS } from './monitors.js';
 import type {
   Team,
@@ -1577,13 +1577,14 @@ export class D1Store implements Store {
       .all<Record<string, unknown>>();
     return results.map((row) => ({ check: monitorRunFromRow(row), approved: row.approved === 1 }));
   }
-  async setCheckScreenshots(screenshots: Map<string, MonitorScreenshotRef[]>): Promise<void> {
+  async setCheckScreenshots(changes: Map<string, PictureChange[]>): Promise<void> {
     /** JSON objects of some checks each, none too large for one value. */
     const parts: string[] = [];
     let entries: string[] = [];
     let size = 0;
-    for (const [id, refs] of screenshots) {
-      const entry = `${JSON.stringify(id)}:${JSON.stringify(refs)}`;
+    for (const [id, pictures] of changes) {
+      const byKey = Object.fromEntries(pictures.map(({ from, to }) => [from.r2Key, { was: from.answer ?? null, to }]));
+      const entry = `${JSON.stringify(id)}:${JSON.stringify(byKey)}`;
       const bytes = byteLength(entry) + 1;
       if (entries.length > 0 && size + bytes > MAX_VALUE_BYTES) {
         parts.push(`{${entries.join(',')}}`);
@@ -1595,7 +1596,15 @@ export class D1Store implements Store {
     }
     if (entries.length > 0) parts.push(`{${entries.join(',')}}`);
     const update = this.db.prepare(
-      `UPDATE monitor_runs SET screenshots = changed.value
+      `UPDATE monitor_runs SET screenshots = (
+         SELECT json_group_array(json(CASE
+           WHEN new IS NULL OR (type = 'object' AND json_extract(value, '$.answer') IS NOT json_extract(new, '$.was'))
+           THEN value ELSE json_extract(new, '$.to') END))
+         FROM (
+           SELECT type, value, json_extract(changed.value,
+             '$."' || CASE type WHEN 'object' THEN json_extract(value, '$.r2Key') ELSE value END || '"') AS new
+           FROM json_each(monitor_runs.screenshots))
+         WHERE type = 'object' OR new IS NOT NULL)
        FROM json_each(?) changed WHERE monitor_runs.id = changed.key AND monitor_runs.screenshots IS NOT NULL`,
     );
     if (parts.length > 0) await this.db.batch(parts.map((part) => update.bind(part)));

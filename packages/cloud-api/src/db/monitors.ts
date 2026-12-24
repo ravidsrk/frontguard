@@ -91,6 +91,12 @@ export interface MonitorAlertState {
   snoozedUntil?: string;
 }
 
+/** A picture as it was read, and as it should be. */
+export interface PictureChange {
+  from: MonitorScreenshotRef;
+  to: MonitorScreenshotRef;
+}
+
 /** Storage operations for monitors (implemented by both stores). */
 export interface MonitorStore {
   createMonitor(m: Monitor): Promise<void>;
@@ -167,8 +173,11 @@ export interface MonitorStore {
     after: { createdAt: string; id: string } | undefined,
     limit: number,
   ): Promise<Array<{ check: MonitorRun; approved: boolean }>>;
-  /** Replaces the screenshots of checks, by check id. A check that has lost them stays without. */
-  setCheckScreenshots(screenshots: Map<string, MonitorScreenshotRef[]>): Promise<void>;
+  /**
+   * Changes pictures of checks, by check id. One whose answer is another one by now stays as it is, and
+   * a check that has lost its pictures stays without. Older checks list only keys; they need all pictures.
+   */
+  setCheckScreenshots(changes: Map<string, PictureChange[]>): Promise<void>;
   /** From `since` (ISO string) on, checks of these pages of a monitor need a yes. Nothing happens when the monitor is gone. */
   awaitYes(monitorId: string, pages: string[], since: string): Promise<void>;
   /** Ends that for these pages, or only where it began no later than `until`. */

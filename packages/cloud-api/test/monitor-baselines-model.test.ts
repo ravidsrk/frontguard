@@ -3,8 +3,8 @@
  * For each page, a check is compared with the newest picture of a run a reviewer accepted, or else
  * with the newest one of a check that passed, or else of one in which another page failed. A picture
  * is out while its last answer is no, or while it has no answer and the one it was compared with is out.
- * After a no to a page, a picture that differs from what it was compared with is out until somebody says
- * yes to it. That ends with a check in which the page did not differ, or with a yes to the page.
+ * After a no to a page, a picture that differs from what it was compared with, or was compared with nothing,
+ * is out until somebody says yes to it. That ends with a check in which the page did not differ, or with a yes to the page.
  */
 import { afterEach, describe as describeBase, expect, it, vi } from 'vitest';
 import { approveRun, rejectRun } from '../src/approve-run.js';
@@ -163,7 +163,7 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
     });
     const pictures: Taken['pictures'] = {};
     const images = changed.flatMap((page) => {
-      const held = before[page] && model.waiting.has(page);
+      const held = model.waiting.has(page);
       pictures[page] = { byte: ++byte, comparedWith: before[page], ...(held ? { answer: 'needed' } : {}) };
       const old = before[page];
       return [...(old ? [image(page, 'baseline', old.byte), image(page, 'diff', 0)] : []), image(page, 'current', byte)];
@@ -236,14 +236,13 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
   async function answerOne(run: Taken, page: Page, decision: 'accepted' | 'rejected', by: string): Promise<void> {
     const path = `/dashboard/runs/${run.runId}`;
     const id = await diffId(run, page);
-    const inList = decision === 'accepted' && random() < 0.3;
-    const res = await (inList
+    const res = await (decision === 'accepted' && random() < 0.3
       ? visit(by, `${path}/approve`, { diff_ids: id })
       : visit(by, `${path}/diffs/${id}/${decision === 'accepted' ? 'accept' : 'reject'}`, {}));
     log.push(`${by} says ${decision} to ${page} of ${nameOf(run)}`);
     expect([200, 302, 409], log.join(', ')).toContain(res.status);
-    // Accepted with others in the list, nothing is saved when the run may not be approved.
-    if (inList && res.status === 409) return;
+    // Somebody else's no stands, so nothing is saved.
+    if (res.status === 409) return;
     run.decisions.push({ page, decision, by });
     model.answer(run, [page], decision === 'accepted' ? 'yes' : 'no');
     if (decision === 'rejected') run.accepted = false;

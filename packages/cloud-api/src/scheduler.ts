@@ -254,6 +254,20 @@ async function resolveMonitorBaseline(
   return found.size > 0 ? { restore: { bucket, baselines: [...found.values()] }, runOf } : undefined;
 }
 
+/**
+ * How many pages of a monitor are not watched: somebody said no to them, and there is no other
+ * picture to compare them with, so they wait until somebody saves one.
+ */
+export async function countPagesNotCompared(store: Store, monitor: Monitor, bucket: R2Bucket | undefined): Promise<number> {
+  const awaiting = await store.listPagesAwaitingYes(monitor.id);
+  const pages = monitor.routes
+    .flatMap((route) => monitor.viewports.map((viewport) => pageOf({ route, viewport })))
+    .filter((page) => awaiting.has(page));
+  if (pages.length === 0) return 0;
+  const baseline = await resolveMonitorBaseline(store, monitor, bucket);
+  return pages.filter((page) => !baseline?.runOf.has(page)).length;
+}
+
 /** Executes a single check attempt against a monitor's URL (REL-2 baseline wiring). */
 async function attemptCheck(
   monitor: Monitor,

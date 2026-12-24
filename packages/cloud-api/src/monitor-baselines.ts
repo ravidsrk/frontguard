@@ -8,14 +8,15 @@
  * to be worked out from old reviews, which can be deleted with their run or their author.
  *
  * After a no, the page awaits a yes: a later check in which it still differs, however little, is
- * `needed` to be answered and is not used until then. That ends when a check finds no
+ * `needed` to be answered and is not used until then. So is its picture when there is nothing
+ * left to compare the page with: it can show the same bug. That ends when a check finds no
  * difference, or with a yes. The store keeps these pages, because a check without a difference
  * leaves no picture, and history can be deleted.
  *
  * @module monitor-baselines
  */
 
-import type { MonitorRun } from './db/monitors.js';
+import type { MonitorRun, PictureChange } from './db/monitors.js';
 import type { BaselineApproval, ScreenshotRecord, Store } from './db/store.js';
 import { buildMonitorScreenshotRefs, MONITOR_BROWSER, pageOf, parseMonitorScreenshots, type MonitorScreenshotRef } from './monitor-screenshots.js';
 import type { Run } from './types.js';
@@ -77,7 +78,7 @@ async function updateHistory(
   let after: { createdAt: string; id: string } | undefined;
   for (;;) {
     const checks = await store.listPicturedChecks(monitorId, run.createdAt, after, PAGE_SIZE);
-    const changed = new Map<string, MonitorScreenshotRef[]>();
+    const changed = new Map<string, PictureChange[]>();
     for (const { check, approved } of checks) {
       const own = check.runId === run.id;
       if (own && check.status !== 'regression') baselineSince = check.createdAt;
@@ -98,7 +99,8 @@ async function updateHistory(
         rejected.set(`${check.runId} ${page}`, isRejected);
         return isRejected === Boolean(ref.rejected) ? ref : marked({ ...ref, comparedWith }, isRejected);
       });
-      if (next.some((ref, i) => ref !== refs[i])) changed.set(check.id, next);
+      const pictures = refs.map((from, i) => ({ from, to: next[i]! }));
+      if (pictures.some(({ from, to }) => from !== to)) changed.set(check.id, pictures);
     }
     if (changed.size > 0) await store.setCheckScreenshots(changed);
     changes += changed.size;
@@ -108,9 +110,9 @@ async function updateHistory(
   }
 }
 
-/** Marks the pictures that differ from their baseline although somebody said no to their page. */
+/** Marks the pictures of pages that somebody said no to. A page that looks as before has none. */
 export const holdBack = (refs: MonitorScreenshotRef[], awaiting: Set<string>): MonitorScreenshotRef[] =>
-  refs.map((ref) => (ref.comparedWith && !ref.answer && awaiting.has(pageOf(ref)) ? marked(ref, true, 'needed') : ref));
+  refs.map((ref) => (!ref.answer && awaiting.has(pageOf(ref)) ? marked(ref, true, 'needed') : ref));
 
 /** A check that was just stored loses the pictures that were rejected, by their page or their baseline, while it ran. */
 export async function dropRejectedMeanwhile(store: Store, check: MonitorRun): Promise<void> {
@@ -130,5 +132,6 @@ export async function dropRejectedMeanwhile(store: Store, check: MonitorRun): Pr
   }
   const held = holdBack(refs, await store.listPagesAwaitingYes(check.monitorId));
   const next = held.map((ref) => (ref.comparedWith && isRejected.get(ref.comparedWith)!(ref) ? marked(ref, true) : ref));
-  if (next.some((ref, i) => ref !== refs[i])) await store.setCheckScreenshots(new Map([[check.id, next]]));
+  const pictures = refs.map((from, i) => ({ from, to: next[i]! })).filter(({ from, to }) => from !== to);
+  if (pictures.length > 0) await store.setCheckScreenshots(new Map([[check.id, pictures]]));
 }

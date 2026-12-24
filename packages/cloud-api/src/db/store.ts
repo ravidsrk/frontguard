@@ -20,7 +20,7 @@ import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import { runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
-import type { Monitor, MonitorRun, MonitorAlertState, MonitorScreenshotRef, MonitorStore } from './monitors.js';
+import type { Monitor, MonitorRun, MonitorAlertState, MonitorScreenshotRef, MonitorStore, PictureChange } from './monitors.js';
 import { isMonitorDue } from './monitors.js';
 import { roleAtLeast } from './teams.js';
 import type {
@@ -1333,8 +1333,16 @@ export class InMemoryStore implements Store {
       .slice(0, limit)
       .map((r) => ({ check: { ...r }, approved: this.isApproved(r) }));
   }
-  async setCheckScreenshots(screenshots: Map<string, MonitorScreenshotRef[]>): Promise<void> {
-    for (const r of this.monitorRuns) if (r.screenshots && screenshots.has(r.id)) r.screenshots = screenshots.get(r.id);
+  async setCheckScreenshots(changes: Map<string, PictureChange[]>): Promise<void> {
+    for (const r of this.monitorRuns) {
+      const change = new Map(changes.get(r.id)?.map((picture) => [picture.from.r2Key, picture]));
+      if (!r.screenshots || change.size === 0) continue;
+      r.screenshots = r.screenshots.flatMap((shot) => {
+        const picture = change.get(typeof shot === 'string' ? shot : shot.r2Key);
+        if (typeof shot === 'string') return picture ? [picture.to] : [];
+        return [picture && picture.from.answer === shot.answer ? picture.to : shot];
+      });
+    }
   }
   async awaitYes(monitorId: string, pages: string[], since: string): Promise<void> {
     if (!this.monitors.has(monitorId)) return;
