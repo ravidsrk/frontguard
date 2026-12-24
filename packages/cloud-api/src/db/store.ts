@@ -199,6 +199,13 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   listStaleRuns(queuedBefore: string, startedBefore: string, limit: number): Promise<string[]>;
   /** Fails a run that is still queued or running. False when it finished meanwhile. */
   failUnfinishedRun(id: string, error: string): Promise<boolean>;
+  /**
+   * Finished runs whose GitHub check was not told the result, the one tried longest ago first.
+   * A run waits for that from its creation on, so that no failure in between can lose it.
+   */
+  listChecksDue(limit: number): Promise<string[]>;
+  /** Notes when a check was told in vain, or with null that nothing is left to do. */
+  setCheckDue(id: string, triedAt: string | null): Promise<void>;
   getRun(id: string): Promise<Run | null>;
   getRunOwner(id: string): Promise<string | null>;
   /** The monitor that made a run, or null. */
@@ -303,7 +310,7 @@ export class InMemoryStore implements Store {
   /** Finished runs waiting for an erasure lock to reopen. */
   private pendingRunUpdates = new Map<string, { userId: string; run: Run }>();
   private apiKeys = new Map<string, ApiKeyRecord>();
-  private runs = new Map<string, StoredRun & { startedAt?: string; origin?: RunOrigin }>();
+  private runs = new Map<string, StoredRun & { startedAt?: string; origin?: RunOrigin; checkDue?: string }>();
   private runVersions = new Map<string, number>();
   private monitorVersions = new Map<string, number>();
   private teamVersions = new Map<string, number>();
@@ -642,7 +649,7 @@ export class InMemoryStore implements Store {
     if (origin?.idempotencyKey && (await this.getRunByIdempotencyKey(userId, origin.idempotencyKey))) {
       throw new Error('This idempotency key is already used');
     }
-    this.runs.set(run.id, { run: { ...run }, userId, job, origin });
+    this.runs.set(run.id, { run: { ...run }, userId, job, origin, checkDue: job?.checkRunId ? run.createdAt : undefined });
     this.runVersions.set(run.id, 0);
   }
   async getStoredRun(id: string): Promise<StoredRun | null> {
@@ -672,6 +679,17 @@ export class InMemoryStore implements Store {
     run.status = 'failed';
     run.error = error;
     return true;
+  }
+  async listChecksDue(limit: number): Promise<string[]> {
+    return [...this.runs.values()]
+      .filter(({ run, checkDue }) => checkDue && (run.status === 'completed' || run.status === 'failed'))
+      .sort((a, b) => a.checkDue!.localeCompare(b.checkDue!))
+      .slice(0, limit)
+      .map(({ run }) => run.id);
+  }
+  async setCheckDue(id: string, triedAt: string | null): Promise<void> {
+    const entry = this.runs.get(id);
+    if (entry) entry.checkDue = triedAt ?? undefined;
   }
   async getRun(id: string): Promise<Run | null> {
     return this.runs.get(id)?.run ?? null;

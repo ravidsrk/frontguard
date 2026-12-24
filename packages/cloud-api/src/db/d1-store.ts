@@ -655,8 +655,8 @@ export class D1Store implements Store {
     const storedProject = run.projectId ? await this.getProjectById(run.projectId) : null;
     await this.db
       .prepare(
-        `INSERT INTO runs (id, user_id, project_id, status, config, results, report_html, routes_count, regressions_count, baselines_approved, error, created_at, completed_at, project_slug, job, monitor_id, idempotency_key)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO runs (id, user_id, project_id, status, config, results, report_html, routes_count, regressions_count, baselines_approved, error, created_at, completed_at, project_slug, job, monitor_id, idempotency_key, check_due)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         run.id,
@@ -676,6 +676,7 @@ export class D1Store implements Store {
         job ? JSON.stringify(job) : null,
         origin.monitorId ?? null,
         origin.idempotencyKey ?? null,
+        job?.checkRunId ? run.createdAt : null,
       )
       .run();
   }
@@ -717,6 +718,18 @@ export class D1Store implements Store {
       .bind(error, id)
       .run();
     return (res.meta?.changes ?? 0) > 0;
+  }
+  async listChecksDue(limit: number): Promise<string[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT id FROM runs WHERE check_due IS NOT NULL AND status IN ('completed', 'failed') ORDER BY check_due LIMIT ?`,
+      )
+      .bind(limit)
+      .all<{ id: string }>();
+    return results.map((row) => row.id);
+  }
+  async setCheckDue(id: string, triedAt: string | null): Promise<void> {
+    await this.db.prepare(`UPDATE runs SET check_due = ? WHERE id = ?`).bind(triedAt, id).run();
   }
   async getRun(id: string): Promise<Run | null> {
     const row = await this.db.prepare(`SELECT * FROM runs WHERE id = ?`).bind(id).first<RunRow>();

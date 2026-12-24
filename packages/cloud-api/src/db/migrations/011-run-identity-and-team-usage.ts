@@ -5,6 +5,7 @@
  *   which leaves out a user name, a password and the usual port.
  * - `runs.monitor_id`: the monitor that made a run, so that its runs can go with it.
  * - `runs.idempotency_key`: a repeated submission finds the run of the first one.
+ * - `runs.check_due`: a GitHub check still waits for the result of the run.
  * - `masks.scope`: the project or site an ignored region belongs to. Older regions have
  *   none and still apply to every site of their owner.
  * - `team_usage.alert_tier` and `team_member_usage`: one usage warning per team, and
@@ -30,6 +31,7 @@ export const migration011RunIdentityAndTeamUsage: Migration = {
   sql: `
 ALTER TABLE runs ADD COLUMN monitor_id TEXT;
 ALTER TABLE runs ADD COLUMN idempotency_key TEXT;
+ALTER TABLE runs ADD COLUMN check_due TEXT;
 ALTER TABLE masks ADD COLUMN scope TEXT;
 ALTER TABLE team_usage ADD COLUMN alert_tier INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS team_member_usage (
@@ -44,6 +46,7 @@ CREATE INDEX IF NOT EXISTS idx_team_member_usage_user ON team_member_usage(user_
 CREATE INDEX IF NOT EXISTS idx_monitor_runs_run ON monitor_runs(run_id);
 CREATE INDEX IF NOT EXISTS idx_runs_monitor ON runs(monitor_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_idempotency ON runs(user_id, idempotency_key);
+CREATE INDEX IF NOT EXISTS idx_runs_check_due ON runs(check_due) WHERE check_due IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_masks_scope ON masks(scope, route, viewport);
 UPDATE runs SET monitor_id = (SELECT monitor_id FROM monitor_runs WHERE run_id = runs.id LIMIT 1)
   WHERE monitor_id IS NULL AND id IN (SELECT run_id FROM monitor_runs WHERE run_id IS NOT NULL);
@@ -72,12 +75,14 @@ UPDATE runs SET project_slug = substr(project_slug, 1, length(project_slug) - 3)
   down: `
 UPDATE runs SET project_slug = NULL WHERE project_slug LIKE 'http%://%';
 DROP INDEX IF EXISTS idx_masks_scope;
+DROP INDEX IF EXISTS idx_runs_check_due;
 DROP INDEX IF EXISTS idx_runs_idempotency;
 DROP INDEX IF EXISTS idx_runs_monitor;
 DROP INDEX IF EXISTS idx_monitor_runs_run;
 DROP TABLE IF EXISTS team_member_usage;
 ALTER TABLE team_usage DROP COLUMN alert_tier;
 ALTER TABLE masks DROP COLUMN scope;
+ALTER TABLE runs DROP COLUMN check_due;
 ALTER TABLE runs DROP COLUMN idempotency_key;
 ALTER TABLE runs DROP COLUMN monitor_id;
 `,

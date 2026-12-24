@@ -7,7 +7,7 @@ import { migrate } from '../src/db/migrate.js';
 import { currentMonth } from '../src/db/store.js';
 import * as processor from '../src/processor.js';
 import { consumeRunQueue } from '../src/queue.js';
-import { executeRun, failStaleRuns, STALE_RUN_ERROR } from '../src/run-pipeline.js';
+import { executeRun, failStaleRuns, STALE_RUN_ERROR, tellWaitingChecks } from '../src/run-pipeline.js';
 import type { Run, RunJob } from '../src/types.js';
 import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
@@ -218,6 +218,74 @@ describe.each([
     expect(process.mock.calls[0]![4]).toMatchObject({
       masks: [{ route: '/', viewport: 1440, x: 1, y: 2, width: 3, height: 4 }],
     });
+  });
+});
+
+describe.each(nodeSqliteAvailable ? ['memory', 'D1'] : ['memory'])('a GitHub check that could not be told its result (%s store)', (backend) => {
+  async function finishedRun(answers: Array<() => Response>) {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const told: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      told.push(`${url} ${JSON.parse(String(init.body)).conclusion}`);
+      return (answers.shift() ?? (() => new Response('{}')))();
+    });
+    const env = { ...callbackEnv } as Bindings;
+    if (backend === 'D1') await migrate((env.DB = createNodeSqliteD1().db));
+    const store = env.DB ? new D1Store(env.DB) : getMemoryStore();
+    await store.createUser({ id: 'u1', plan: 'free', createdAt: '2026-01-01T00:00:00Z' });
+    await store.createRun(storedRun(), 'u1', job);
+    vi.spyOn(processor, 'processRun').mockImplementation(async (run) => {
+      Object.assign(run, { status: 'completed', results: [], completedAt: new Date().toISOString() });
+    });
+    const execute = async () => {
+      const work = executeRun(env, 'run-1');
+      await vi.runAllTimersAsync();
+      await work;
+    };
+    return { env, store, told, execute };
+  }
+  afterEach(() => void vi.useRealTimers());
+  const refuse = (status: number) => () => new Response('no', { status });
+  const never = () => { throw new DOMException('timed out', 'TimeoutError'); };
+  const once = ['https://app.test/runs/77/complete success'];
+
+  it('is told again at once', async () => {
+    // 403 is the answer until the GitHub App has noted which run belongs to the check.
+    const { env, told, execute } = await finishedRun([refuse(502), refuse(403)]);
+    await execute();
+    expect(told).toEqual([...once, ...once, ...once]);
+    await tellWaitingChecks(env);
+    expect(told).toHaveLength(3);
+  });
+
+  it.each([['timed out', [never]], ['was refused each time', [refuse(502), refuse(502), refuse(502)]]])('is told by the cron trigger when that %s', async (_why, answers) => {
+    const { env, told, execute } = await finishedRun([...answers, refuse(502)]);
+    await execute();
+    told.length = 0;
+    await tellWaitingChecks(env); // refused
+    await tellWaitingChecks(env);
+    await tellWaitingChecks(env);
+    expect(told).toEqual([...once, ...once]);
+  });
+
+  it('is told by the cron trigger when the worker stopped before it could', async () => {
+    const { env, store, told } = await finishedRun([]);
+    await tellWaitingChecks(env); // not finished yet
+    expect(told).toEqual([]);
+    await store.updateRun('run-1', { status: 'completed', results: [] });
+    const pending: Promise<unknown>[] = [];
+    await worker.scheduled({ cron: '*/15 * * * *', scheduledTime: Date.now() }, env, { waitUntil: (p: Promise<unknown>) => void pending.push(p) });
+    await Promise.all(pending);
+    expect(told).toEqual(once);
+  });
+
+  it('is given up after a day', async () => {
+    const { env, store, told, execute } = await finishedRun([never]);
+    await execute();
+    await tellWaitingChecks(env, new Date(Date.now() + 24 * 60 * 60_000));
+    expect(told).toHaveLength(1);
+    expect(await store.listChecksDue(10)).toEqual([]);
   });
 });
 

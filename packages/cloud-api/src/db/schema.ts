@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS runs (
   started_at TEXT,
   job TEXT,                      -- JSON blob: what the run reserved, never returned
   monitor_id TEXT,               -- the monitor that made it, kept when the monitor is deleted
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  check_due TEXT                 -- its GitHub check waits for the result; when it was last tried
 );
 CREATE INDEX IF NOT EXISTS idx_runs_user ON runs(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_id, created_at);
@@ -55,6 +56,7 @@ CREATE INDEX IF NOT EXISTS idx_runs_project_slug ON runs(user_id, project_slug, 
 CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_runs_monitor ON runs(monitor_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_idempotency ON runs(user_id, idempotency_key);
+CREATE INDEX IF NOT EXISTS idx_runs_check_due ON runs(check_due) WHERE check_due IS NOT NULL;
 
 -- Screenshots (metadata only — images live in R2) -------------------------
 CREATE TABLE IF NOT EXISTS screenshots (

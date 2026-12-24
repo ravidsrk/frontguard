@@ -48,7 +48,7 @@ import {
   plannedScreenshotCount,
 } from "./limits.js";
 import { consumeRunQueue } from "./queue.js";
-import { executeRun, failStaleRuns, refundRun } from "./run-pipeline.js";
+import { executeRun, failStaleRuns, refundRun, tellWaitingChecks } from "./run-pipeline.js";
 import { assertSeparateBaselines, distinct } from "./page-selection.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { deleteLeftoverMonitorRuns } from "./monitor-cleanup.js";
@@ -1106,6 +1106,11 @@ export default {
     ctx.waitUntil(
       failStaleRuns(env).then((failed) => {
         if (failed > 0) console.error(`[scheduler] failed ${failed} run(s) that never finished`);
+      }),
+    );
+    ctx.waitUntil(
+      tellWaitingChecks(env).catch((err: unknown) => {
+        console.error("[scheduler] waiting GitHub checks were not told their results", err);
       }),
     );
     ctx.waitUntil(

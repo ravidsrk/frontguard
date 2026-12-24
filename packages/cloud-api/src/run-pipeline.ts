@@ -26,6 +26,12 @@ import type { Run, RunJob, StoredRun } from './types.js';
 const MAX_QUEUED_MS = 60 * 60_000;
 /** Longer than a queue consumer may run (15 minutes), so a run this old was cut off. */
 const MAX_RUNNING_MS = 20 * 60_000;
+/** Results of GitHub checks sent again per cron tick. */
+const CHECKS_PER_TICK = 50;
+/** The GitHub App knows for this long which run belongs to a check. */
+const CHECK_WAITS_MS = 24 * 60 * 60_000;
+/** A check that was not told its result is told again after these pauses, and then by the cron trigger. */
+const CHECK_RETRY_AFTER_MS = [500, 2_000];
 /** Stale runs handled per cron tick. */
 const STALE_BATCH = 50;
 
@@ -84,7 +90,7 @@ export async function executeRun(env: PipelineEnv, runId: string, store: Store =
   await store.commitFinishedRun(userId, run, async () => {
     if (run.status === 'failed') await recordFailure(store, run, userId);
   });
-  await reportRun(env, run);
+  await reportRun(env, store, run);
 }
 
 /** Fails runs that were queued or started too long ago, refunds them and tells their check runs. */
@@ -105,12 +111,38 @@ export async function failStaleRuns(env: PipelineEnv, now: Date = new Date()): P
       if (stored.job) await attempt('refund', refundRun(store, stored.userId, stored.job));
       const run = withCheckRun(stored);
       await attempt('recording the failure', recordFailure(store, run, stored.userId));
-      await reportRun(env, run);
+      await reportRun(env, store, run);
     } catch (err) {
       console.error(`[runs] stale run ${id} could not be failed`, err);
     }
   }
   return failed;
+}
+
+/** Sends the outcome to the check run, or notes that it has to be sent again. */
+async function tellCheck(env: PipelineEnv, store: Store, run: Run, retryAfterMs?: readonly number[]): Promise<void> {
+  const told = await completeCheckRun(env, run, fetch, retryAfterMs).catch((err: unknown) => {
+    console.error(`[github] check run ${run.checkRunId} was not completed for run ${run.id}`, err);
+    return false;
+  });
+  await store.setCheckDue(run.id, told ? null : new Date().toISOString());
+}
+
+/** Sends the results that GitHub checks still wait for, for as long as the GitHub App takes them. */
+export async function tellWaitingChecks(env: PipelineEnv, now: Date = new Date()): Promise<void> {
+  const store = getStore(env);
+  const attempts = (await store.listChecksDue(CHECKS_PER_TICK)).map(async (id) => {
+    const stored = await store.getStoredRun(id);
+    if (!stored) return;
+    if (now.getTime() - new Date(stored.run.createdAt).getTime() < CHECK_WAITS_MS) {
+      return tellCheck(env, store, withCheckRun(stored));
+    }
+    console.error(`[github] check run ${stored.job?.checkRunId} was never completed for run ${id}, giving up`);
+    await store.setCheckDue(id, null);
+  });
+  for (const result of await Promise.allSettled(attempts)) {
+    if (result.status === 'rejected') console.error('[github] a waiting check run could not be handled', result.reason);
+  }
 }
 
 function withCheckRun({ run, job }: StoredRun): Run {
@@ -144,11 +176,11 @@ async function meterSandboxTime(
 }
 
 /** Sends the outcome to the check run and the telemetry collector. Neither can fail the run. */
-async function reportRun(env: PipelineEnv, run: Run): Promise<void> {
+async function reportRun(env: PipelineEnv, store: Store, run: Run): Promise<void> {
   const telemetry = emitRunTelemetry(env, runMetricsFromRun(run)).then((result) => {
     if (!result.ok) console.error(`[runs] telemetry for run ${run.id} was not sent: ${result.error}`);
   });
-  const check = run.github ? completeCheckRun(env, run) : undefined;
+  const check = run.checkRunId ? tellCheck(env, store, run, CHECK_RETRY_AFTER_MS) : undefined;
   for (const result of await Promise.allSettled([telemetry, check])) {
     if (result.status === 'rejected') console.error(`[runs] reporting run ${run.id} failed`, result.reason);
   }
