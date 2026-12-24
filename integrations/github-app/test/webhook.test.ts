@@ -377,6 +377,7 @@ describe('GitHub App handler — installation bootstrap', () => {
       { test: (u, i) => u.includes('/contents/frontguard.config.json') && i?.method === 'PUT', res: () => new Response('{}', { status: 201 }) },
       // Workflow file is also planted alongside the config.
       { test: (u, i) => u.includes('/contents/') && u.includes('frontguard.yml') && i?.method === 'PUT', res: () => new Response('{}', { status: 201 }) },
+      { test: (u, i) => u.includes('/pulls?') && (i?.method ?? 'GET') === 'GET', res: () => new Response('[]') },
       {
         test: (u, i) => u.includes('/pulls') && i?.method === 'POST',
         res: () => {

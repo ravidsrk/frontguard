@@ -440,6 +440,20 @@ async function hasPullRequest(token: string, owner: string, repo: string, branch
   return ((await res.json()) as unknown[]).length > 0;
 }
 
+/** The open pull requests whose newest commit this is, from branches of the repo itself. */
+export async function getOpenPullRequests(token: string, owner: string, repo: string, sha: string, fetchImpl: typeof fetch = fetch): Promise<number[]> {
+  const res = await fetchImpl(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/pulls?per_page=100`,
+    { headers: ghHeaders(token), signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS) },
+  );
+  if (!res.ok) throw new Error(`Failed to list the PRs of ${owner}/${repo}@${sha}: ${res.status}`);
+  const found = (await res.json()) as { number: number; state: string; head: { sha: string; repo?: { full_name?: string } | null } }[];
+  const name = `${owner}/${repo}`.toLowerCase();
+  return found
+    .filter(({ state, head }) => state === 'open' && head.sha === sha && head.repo?.full_name?.toLowerCase() === name)
+    .map(({ number }) => number);
+}
+
 /** A frontguard config discovered in a repo. */
 export interface RepoConfig {
   path: string;
@@ -562,10 +576,11 @@ export async function bootstrapConfigPr(
   if (existing) return null;
 
   const branch = 'frontguard/bootstrap-config';
+  // A pull request that somebody closed is not opened again, also when its branch was deleted.
+  if (await hasPullRequest(token, repo.owner, repo.name, branch, fetchImpl)) return null;
   const baseSha = await getBranchSha(token, repo.owner, repo.name, repo.default_branch, fetchImpl);
   const created = await createBranch(token, repo.owner, repo.name, branch, baseSha, fetchImpl);
-  // The branch of an attempt that failed is used again. A pull request that somebody closed is not opened again.
-  if (!created && (await hasPullRequest(token, repo.owner, repo.name, branch, fetchImpl))) return null;
+  // The branch of an attempt that failed is used again.
   const addFile = async (path: string, content: string, message: string): Promise<void> => {
     if (!created && (await getFileContents(token, repo.owner, repo.name, path, branch, fetchImpl))) return;
     await createOrUpdateFile(token, repo.owner, repo.name, path, content, message, branch, undefined, fetchImpl);

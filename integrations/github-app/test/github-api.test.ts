@@ -318,6 +318,7 @@ describe('bootstrapConfigPr', () => {
             return new Response('{}', { status: 201 });
           },
         },
+        { match: (u, i) => u.includes('/pulls?') && (i?.method ?? 'GET') === 'GET', respond: () => new Response('[]') },
         // open PR
         { match: (u, i) => u.includes('/pulls') && i?.method === 'POST', respond: () => new Response(JSON.stringify({ number: 1, html_url: 'https://github.com/acme/web/pull/1' }), { status: 201 }) },
       ],
@@ -331,6 +332,21 @@ describe('bootstrapConfigPr', () => {
     expect(writtenWorkflow).toContain('ravidsrk/frontguard@v0');
     expect(writtenWorkflow).not.toContain('@main');
     expect(calls.some((c) => c.url.includes('/pulls'))).toBe(true);
+  });
+
+  it('does not open a PR again that somebody closed, also when its branch was deleted', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchImpl = mockFetch(
+      [
+        { match: (u) => u.includes('/pulls?') && u.includes('state=all'), respond: () => new Response('[{"number":1}]') },
+        { match: (u, i) => u.includes('/contents/') && (i?.method ?? 'GET') === 'GET', respond: () => new Response('no', { status: 404 }) },
+        { match: (u) => u.includes('/git/ref/heads/main'), respond: () => new Response('{"object":{"sha":"base"}}') },
+        { match: () => true, respond: () => new Response('{"number":2,"html_url":"x"}', { status: 201 }) },
+      ],
+      calls,
+    );
+    expect(await bootstrapConfigPr('tok', repo, fetchImpl)).toBeNull();
+    expect(calls.filter(({ init }) => (init?.method ?? 'GET') !== 'GET')).toEqual([]);
   });
 
   describe('when the branch is left from an attempt that failed', () => {
