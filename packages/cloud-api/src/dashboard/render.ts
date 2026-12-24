@@ -225,10 +225,11 @@ const howToSave = (toSave: string | undefined, paused: boolean): string =>
       ? 'Resume the monitor to take a new picture.'
       : 'The next check takes a new picture.';
 
-/** The result of the last check. A check can pass although some pages were not compared. */
+/** The result of the last check. It fails while a page is not compared, so then the number of those says enough. */
 function monitorResult(monitor: Monitor, notCompared: number): string {
-  const warning = notCompared > 0 ? `<span class="badge warn">${count(notCompared, 'page')} not compared</span>` : '';
-  return warning && !isFailing(monitor) ? warning : [statusBadge(monitor.lastStatus), warning].filter(Boolean).join(' ');
+  if (notCompared === 0) return statusBadge(monitor.lastStatus);
+  const badge = `<span class="badge ${isFailing(monitor) ? 'err' : 'warn'}">${count(notCompared, 'page')} not compared</span>`;
+  return monitor.lastStatus === 'regression' ? `${statusBadge(monitor.lastStatus)} ${badge}` : badge;
 }
 
 const NOT_CHECKED = '<span class="badge idle">Not checked</span>';

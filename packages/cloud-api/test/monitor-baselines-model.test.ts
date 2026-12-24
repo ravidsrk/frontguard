@@ -5,6 +5,7 @@
  * is out while its last answer is no, or while it has no answer and the one it was compared with is out.
  * After a no to a page, a picture that differs from what it was compared with, or was compared with nothing,
  * is out until somebody says yes to it. That ends with a check in which the page did not differ, or with a yes to the page.
+ * Until then a check in which nothing else is wrong is an error, when there is no other picture of that page.
  * An answer to a whole run is an answer to each of its differences. A yes counts unless a no of another reviewer stands,
  * and the last open difference approves the run.
  */
@@ -186,8 +187,11 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
     executeInSandbox.mockResolvedValue(sandboxAnswer(results, images));
     const { run } = await runMonitor(env, store, (await store.getMonitor('m'))!, now(), async () => new Response('ok'));
     const given: Array<{ route: string; r2Key: string }> = executeInSandbox.mock.lastCall![0].baselineRestore?.baselines ?? [];
+    // A page that somebody said no to is not compared with nothing: that is an error until somebody says yes to a picture of it.
+    const lost = PAGES.some((page) => model.waiting.has(page) && !before[page]);
+    const ended = outcome === 'passed' && lost ? 'error' : outcome;
     const taken: Taken = {
-      runId: run.runId!, at: hour, kind: outcome as Taken['kind'], pictures, diffs: changed.filter((page) => before[page]), decisions: [], reviews: [], accepted: false,
+      runId: run.runId!, at: hour, kind: ended as Taken['kind'], pictures, diffs: changed.filter((page) => before[page]), decisions: [], reviews: [], accepted: false,
     };
     log.push(`${outcome}${changed.length ? ` ${nameOf(taken)}` : ''}`);
     const say = `${kind}, seed ${seed}: ${log.join(', ')}`;
@@ -196,7 +200,7 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
     );
     for (const { route, status } of results) if (status === 'pass' && before[route as Page]) model.waiting.delete(route as Page);
     if (changed.length === 0) return;
-    expect(run.status, say).toBe(outcome);
+    expect(run.status, say).toBe(ended);
     model.runs.push(taken);
   }
 

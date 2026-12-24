@@ -47,6 +47,8 @@ const SECRET_PATTERNS: RegExp[] = [
   key('sk_(?:live|test)_', '[a-zA-Z0-9]{24,}'),
   // Vercel
   key('vercel_', '[a-zA-Z0-9_-]{24,}'),
+  // JSON Web Tokens
+  key('eyJ', '[a-zA-Z0-9_-]{8,}\\.eyJ[a-zA-Z0-9_-]{8,}(?:\\.[a-zA-Z0-9_-]*)?'),
   // Generic long key/token/secret assignments (40+ chars)
   /(?:key|token|secret|password|apikey|api_key)["']?\s*[:=]\s*["']?([a-zA-Z0-9_\-/.+=]{40,})["']?/gi,
 ];
@@ -60,24 +62,42 @@ const RANDOM_VALUE = /^(?=.*\d)(?=.*[a-z])[\w%.~+/=-]{16,}$/i;
 
 const PARAM_RE = /([?&#]|&amp;)([\w.%-]{1,64})=((?!\[REDACTED)[^\s&#"'<>)\]\\]+)/g;
 
-function isSecretParam(name: string, value: string): boolean {
+function decoded(text: string): string {
   try {
-    name = decodeURIComponent(name);
+    return decodeURIComponent(text);
   } catch {
     // Not encoded, then.
+    return text;
   }
-  return SECRET_PARAM.test(name) || (MAYBE_SECRET_PARAM.test(name) && RANDOM_VALUE.test(value)) || containsSecret(value);
+}
+
+/** The address in a value such as `%2Finvite%3Ftoken%3Dabc`, changed by `change`. Nothing when there is nothing to change. */
+function changedInside(value: string, change: (address: string) => string): string | undefined {
+  if (!/%/.test(value) && !/[?&#]/.test(value)) return undefined;
+  const address = decoded(value);
+  if (address === value && !/[?#]/.test(value)) return undefined;
+  const next = change(address);
+  return next === address ? undefined : address === value ? next : encodeURIComponent(next);
+}
+
+function isSecretParam(name: string, value: string): boolean {
+  name = decoded(name);
+  return SECRET_PARAM.test(name) || (MAYBE_SECRET_PARAM.test(name) && RANDOM_VALUE.test(value)) || containsSecret(value) || containsSecret(decoded(value));
 }
 
 /** An address or path without its secret parameters, also the ones behind a `#/`. The others stay as they are. */
 export function withoutSecretParams(address: string): string {
   return address.replace(/\?([^?#]*)/g, (all, query: string) => {
     const params = query.split('&');
-    const kept = params.filter((param) => {
-      const [name = '', ...value] = param.split('=');
-      return !isSecretParam(name, value.join('='));
+    const kept = params.flatMap((param) => {
+      const [name = '', ...rest] = param.split('=');
+      const value = rest.join('=');
+      const inside = changedInside(value, withoutSecretParams);
+      // An address in the value can hold a secret of its own, as in `?next=%2Finvite%3Ftoken%3D…`.
+      const clean = inside === undefined ? param : `${name}=${inside}`;
+      return isSecretParam(name, inside ?? value) ? [] : [clean];
     });
-    if (kept.length === params.length) return all;
+    if (kept.join('&') === query) return all;
     return kept.length > 0 ? `?${kept.join('&')}` : '';
   });
 }
@@ -95,9 +115,11 @@ export function redact(text: string): string {
   if (!text) return text;
 
   let result = text.replace(URL_USERINFO_RE, '$1[REDACTED]@');
-  result = result.replace(PARAM_RE, (all, before: string, name: string, value: string) =>
-    isSecretParam(name, value) ? `${before}${name}=[REDACTED]` : all,
-  );
+  result = result.replace(PARAM_RE, (all, before: string, name: string, value: string) => {
+    const inside = changedInside(value, redact);
+    if (isSecretParam(name, inside ?? value)) return `${before}${name}=[REDACTED]`;
+    return inside === undefined ? all : `${before}${name}=${inside.replaceAll('%5BREDACTED%5D', '[REDACTED]')}`;
+  });
   for (const pattern of SECRET_PATTERNS) {
     pattern.lastIndex = 0;
     result = result.replace(pattern, '[REDACTED]');

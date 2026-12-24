@@ -35,6 +35,8 @@ export const shotsOfRun = (run: Pick<Run, 'routes' | 'viewports' | 'browsers'>):
 const SAVE_NEW = 'Save the new screenshot as its baseline.';
 
 export const BASELINE_GONE = `The saved baseline of this page is gone from the image storage. ${SAVE_NEW}`;
+export const BASELINE_REJECTED =
+  'The look of this page was rejected, and there is no approved one to compare with. Save a picture in which it looks right.';
 export const BASELINE_NOT_RESTORED = 'The saved baseline of this page could not be read, so there was nothing to compare with';
 export const NO_IMAGE_STORAGE = 'The saved baseline of this page could not be read, because this server has no image storage (SCREENSHOTS)';
 const BASELINE_RENAMED = `Only a secret in its address tells this page from another one, and that secret has changed, so its baseline was not found. ${SAVE_NEW}`;

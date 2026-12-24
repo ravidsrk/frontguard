@@ -39,7 +39,7 @@ import type { Run, RunResult } from './types.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
 import { persistScreenshots, type PendingScreenshot } from './storage/persist-screenshots.js';
 import type { BaselineRestore, MissingBaseline } from './daytona-runner.js';
-import { renamedPages, shotKey, shotsOfRun, type Shot } from './expected-pages.js';
+import { BASELINE_REJECTED, renamedPages, shotKey, shotsOfRun, type Shot } from './expected-pages.js';
 import {
   baselineRestoreFromRefs,
   buildMonitorScreenshotRefs,
@@ -110,6 +110,8 @@ interface CheckAttempt {
   run: Run;
   screenshotRefs: MonitorScreenshotRef[];
   hasPriorBaseline: boolean;
+  /** No page can be compared until somebody saves a picture, so a second try would end the same. */
+  mustWait: boolean;
 }
 
 /**
@@ -213,6 +215,7 @@ interface MonitorBaseline {
  *   3. The last run of this monitor that passed with a picture of the page.
  * When there was such a picture and none is left in the bucket, the page is `missing` and not compared,
  * until somebody saves a new one. It must not start again by itself: the page can be broken by now.
+ * The same goes for a page whose pictures were all rejected.
  */
 async function resolveMonitorBaseline(
   store: Store,
@@ -263,6 +266,12 @@ async function resolveMonitorBaseline(
       const good = parseMonitorScreenshots(prior.screenshots, monitor.routes).filter((ref) => !ref.rejected);
       await add(prior.runId!, good);
     }
+  }
+
+  const awaiting = found.size < pages.length ? await store.listPagesAwaitingYes(monitor.id) : new Set<string>();
+  for (const shot of pages) {
+    const page = pageOf(shot);
+    if (awaiting.has(page) && !found.has(page) && !missing.has(page)) missing.set(page, { ...shot, reason: BASELINE_REJECTED });
   }
 
   const renamed = renamedPages(pages, monitor.opens, new Set([...found.values()].map(shotKey)), saved);
@@ -346,7 +355,9 @@ async function attemptCheck(
   // A page that could not be compared can be broken, so no later check may use its picture without a yes.
   const notCompared = (run.results ?? []).filter(isResultError).map(pageOf);
   const screenshotRefs = holdBack(refs, new Set([...(await store.listPagesAwaitingYes(monitor.id)), ...notCompared]));
-  return { run, screenshotRefs, hasPriorBaseline };
+  const reasons = new Map(baseline?.restore.missing.map((page) => [pageOf(page), page.reason]));
+  const mustWait = run.results?.every((r) => r.error !== undefined && r.error === reasons.get(pageOf(r))) ?? false;
+  return { run, screenshotRefs, hasPriorBaseline, mustWait };
 }
 
 /** Counts a check against the pool that pays for it, unless the user's account has been closed for erasure. */
@@ -486,7 +497,7 @@ export async function runMonitor(
         screenshotRefs.length > 0;
 
       // processRun marks failures on the run without throwing (REL-6).
-      if (run.status === 'failed' && !firstCapture) {
+      if (run.status === 'failed' && !firstCapture && !attempt.mustWait) {
         const notCompared = alertsFromResults(monitor, run.results ?? []).find((a) => a.kind === 'error');
         throw new Error(notCompared?.message ?? run.error ?? 'check failed');
       }

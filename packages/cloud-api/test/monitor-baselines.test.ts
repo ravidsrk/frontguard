@@ -389,7 +389,7 @@ describe('taking an approval back', () => {
     await reject(runId);
     at(3);
     const again = await check(3, ...captured(2));
-    expect(again).toMatchObject({ status: 'passed', comparedWith: [] });
+    expect(again).toMatchObject({ status: 'error', alerts: 1, comparedWith: [] });
     // They may show the same bug, so somebody has to save them.
     at(4);
     const last = await check(4, ...captured(2));
@@ -403,7 +403,52 @@ describe('taking an approval back', () => {
     expect(run).toContain('Save as baselines');
     expect((await ctx.visit('ann', `/dashboard/runs/${again.runId}/approve`, { whole_run: '1' })).status).toBe(302);
     expect(await textOf('/dashboard/monitors/m')).not.toContain('not compared until');
-    expect((await check(5, ...captured(2))).comparedWith).toEqual([['/', 2]]);
+    expect(await check(5, ...compared('pass', 2, 2))).toMatchObject({ status: 'passed', alerts: 0, comparedWith: [['/', 2]] });
+  });
+
+  it('fails with the reason, and alerts once, until somebody approves a picture of a page that was rejected', async () => {
+    const sent: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) =>
+      Response.json({ Status: 0, Answer: String(url).includes('type=28') ? [] : [{ type: 1, data: '93.184.216.34' }] }));
+    const taken = vi.fn(async () => sandboxAnswer([result('/', 'new'), result('/x', 'pass')], [image('/', 'current', 2)]));
+    const checkAt = async (day: number) => {
+      executeInSandbox.mockImplementation(taken);
+      const { run } = await runMonitor(ctx.env, ctx.store, (await ctx.store.getMonitor('m'))!, onDay(day), async (_url, init) => {
+        sent.push(String(init?.body));
+        return new Response('ok');
+      });
+      return run;
+    };
+    await ctx.store.createMonitor(makeMonitor({ routes: ['/', '/x'], alerts: { slack: 'https://hooks.slack.com/services/T/B/x' } }));
+    at(1);
+    const first = await check(1, [result('/', 'new'), result('/x', 'new')], [image('/', 'current', 1), image('/x', 'current', 7)]);
+    at(2);
+    await reject(first.runId);
+    at(3);
+    await approveRun(ctx.store, (await ctx.store.getRun((await check(3, [result('/', 'new'), result('/x', 'new')], [image('/x', 'current', 7)])).runId))!, 'ann');
+    const reason = 'The look of this page was rejected, and there is no approved one to compare with. Save a picture in which it looks right.';
+    for (const day of [4, 5, 6]) {
+      at(day);
+      expect(await checkAt(day)).toMatchObject({ status: 'error', attempts: 1, error: `1 of 2 screenshots could not be compared: / (${reason})` });
+    }
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('was rejected');
+    vi.unstubAllGlobals();
+  });
+
+  it('does not check a second time when no page can be compared until somebody approves a picture', async () => {
+    await ctx.store.createMonitor(makeMonitor());
+    at(1);
+    const { runId } = await check(1, ...captured(1));
+    at(2);
+    await reject(runId);
+    executeInSandbox.mockClear();
+    expect(await check(3, ...captured(2))).toMatchObject({ status: 'error', alerts: 1 });
+    expect(executeInSandbox).toHaveBeenCalledTimes(1);
+    // One that did not load can be there a moment later.
+    executeInSandbox.mockClear();
+    await check(4, [{ ...result('/', 'error'), error: 'net::ERR_TIMED_OUT' }], []);
+    expect(executeInSandbox).toHaveBeenCalledTimes(2);
   });
 });
 
