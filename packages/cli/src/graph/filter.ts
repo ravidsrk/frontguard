@@ -28,6 +28,7 @@ import {
 } from './resolver.js';
 import { pinnedDiffBase } from './diff-base.js';
 import { logger } from '../utils/logger.js';
+import { plural } from '../utils/text.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -41,6 +42,8 @@ export interface SmartFilterResult {
   skipped: Route[];
   /** Human-readable explanation of the filtering result. */
   reason: string;
+  /** True when `reason` was already printed as a warning. */
+  warned?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -56,6 +59,12 @@ function includeAll(routes: Route[], reason: string): SmartFilterResult {
     skipped: [],
     reason,
   };
+}
+
+/** The same, for when the analysis cannot be trusted. That deserves a warning. */
+function fallBack(routes: Route[], reason: string): SmartFilterResult {
+  logger.warn(reason);
+  return { ...includeAll(routes, reason), warned: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -89,10 +98,8 @@ export async function smartFilter(
 ): Promise<SmartFilterResult> {
   // A browser-build or comparator change makes a scoped render untrustworthy.
   // Checked before the smart-render gate so the log says why every route ran.
-  if (options?.bypassReason) {
-    logger.warn(options.bypassReason);
-    return includeAll(routes, options.bypassReason);
-  }
+  // The comparison warns about the setup itself, with every field that differs.
+  if (options?.bypassReason) return includeAll(routes, options.bypassReason);
 
   // --all-routes asks for every route without turning off capture stabilization.
   if (config.includeAllRoutes) {
@@ -123,20 +130,16 @@ export async function smartFilter(
   let removedFiles: string[];
   try {
     const changed = getChangedPaths(process.cwd());
-    if (changed.pinnedDiffError) {
-      logger.warn(changed.pinnedDiffError);
-      return includeAll(routes, changed.pinnedDiffError);
-    }
+    if (changed.pinnedDiffError) return fallBack(routes, changed.pinnedDiffError);
     cf = changed.present;
     removedFiles = changed.removed;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    logger.warn(`Could not detect changed files: ${msg}`);
-    return includeAll(routes, `could not detect changed files: ${msg}`);
+    return fallBack(routes, `could not detect changed files: ${msg}`);
   }
 
   if (cf.length === 0 && removedFiles.length === 0) {
-    return includeAll(routes, 'no changes detected');
+    return includeAll(routes, 'git shows no changes');
   }
 
   logger.debug(`Changed files (${cf.length}):`);
@@ -153,8 +156,7 @@ export async function smartFilter(
     routeFileMap = mapRoutesToFiles(routes, process.cwd());
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    logger.warn(`Route-to-file mapping failed: ${msg}`);
-    return includeAll(routes, `route-to-file mapping failed: ${msg}`);
+    return fallBack(routes, `route-to-file mapping failed: ${msg}`);
   }
 
   // Collect all entry files for the dependency graph
@@ -165,7 +167,7 @@ export async function smartFilter(
 
   // If no entry files were found, we can't do dependency analysis
   if (allEntryFiles.length === 0) {
-    logger.info('No route entry files found — rendering all routes');
+    logger.debug('No route entry files found — rendering all routes');
     return includeAll(routes, 'no route entry files found on disk');
   }
 
@@ -175,8 +177,7 @@ export async function smartFilter(
     graph = buildDependencyGraph(allEntryFiles, process.cwd());
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    logger.warn(`Dependency graph build failed: ${msg}`);
-    return includeAll(routes, `dependency graph build failed: ${msg}`);
+    return fallBack(routes, `dependency graph build failed: ${msg}`);
   }
 
   const gap = incompleteAnalysisReason({
@@ -186,10 +187,7 @@ export async function smartFilter(
     entryFiles: allEntryFiles,
     projectDir: process.cwd(),
   });
-  if (gap) {
-    logger.warn(gap);
-    return includeAll(routes, gap);
-  }
+  if (gap) return fallBack(routes, gap);
 
   // Step 4: Filter affected routes
   let affected: Route[];
@@ -197,8 +195,7 @@ export async function smartFilter(
     affected = filterAffectedRoutes(routes, cf, graph, routeFileMap);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    logger.warn(`Route filtering failed: ${msg}`);
-    return includeAll(routes, `route filtering failed: ${msg}`);
+    return fallBack(routes, `route filtering failed: ${msg}`);
   }
 
   // Build results
@@ -208,14 +205,13 @@ export async function smartFilter(
   // Determine reason
   let reason: string;
   if (affected.length === routes.length) {
-    reason = `all ${routes.length} routes affected by ${cf.length} changed file(s)`;
+    reason = `all ${routes.length} routes affected by ${plural(cf.length, 'changed file')}`;
   } else if (affected.length === 0) {
     // This shouldn't happen (routes with no mapping are always included),
     // but handle it gracefully — never miss a regression
-    logger.warn('Smart filter produced 0 affected routes — falling back to all');
-    return includeAll(routes, 'smart filter returned empty — rendering all as safety fallback');
+    return fallBack(routes, 'smart filter returned empty — rendering all as safety fallback');
   } else {
-    reason = `${affected.length}/${routes.length} routes affected by ${cf.length} changed file(s)`;
+    reason = `${affected.length}/${routes.length} routes affected by ${plural(cf.length, 'changed file')}`;
   }
 
   logger.info(`Dependency graph: ${reason}`);

@@ -29,13 +29,14 @@ import {
   rendererBypassReason,
 } from './fingerprint.js';
 import { smartFilter } from '../graph/filter.js';
-import { renderPages } from '../render/playwright.js';
+import { failedCaptures, renderPages } from '../render/playwright.js';
 import { overflowReports } from '../render/horizontal-overflow.js';
 import {
   compareScreenshot,
   createNewPageResult,
 } from '../diff/pixel.js';
 import { compareDiffToThreshold } from '../diff/threshold.js';
+import { isMonitoring } from '../utils/approve.js';
 import { analyzeWithAI } from '../diff/ai-vision.js';
 import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
 import { loadFixStage } from '../sandbox/load-fix-stage.js';
@@ -46,6 +47,7 @@ import {
   waitForUrl,
 } from '../utils/preview-url.js';
 import { logger } from '../utils/logger.js';
+import { plural } from '../utils/text.js';
 import { PluginManager } from './plugins.js';
 import {
   AI_BATCH_SIZE,
@@ -55,9 +57,13 @@ import {
   persistBufferToTemp,
   readTemp,
   processBatched,
+  captureSummary,
+  reportCaptures,
+  seconds,
   timed,
 } from './pipeline-batch.js';
 import {
+  SetupError,
   UnreachableBaseUrlError,
   isUnreachableHostError,
 } from './pipeline-errors.js';
@@ -120,6 +126,10 @@ async function runCapturedPipeline(
     }
   }
 
+  // One message is enough for the person at the terminal. Scripts, pull request
+  // comments and alerts are made from the result, so they need one in any case.
+  const needsResult = rp.needsResult || pm.getPlugins().some((plugin) => plugin.afterRun);
+
   let tempDir: string | undefined;
   const diffs: DiffResult[] = [];
 
@@ -170,7 +180,7 @@ async function runCapturedPipeline(
 
     routes = discovered;
     timing.discovery = duration;
-    rp.onStageComplete('discover', `Found ${routes.length} route(s)`);
+    rp.onStageComplete('discover', `Found ${plural(routes.length, 'route')}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
 
@@ -182,11 +192,14 @@ async function runCapturedPipeline(
         'discover',
         `Failed — ${config.baseUrl} is unreachable`,
       );
-      throw new UnreachableBaseUrlError(config.baseUrl, err);
+      if (!needsResult) throw new UnreachableBaseUrlError(config.baseUrl, err);
+    } else if (err instanceof SetupError) {
+      rp.onStageComplete('discover', 'Failed');
+      if (!needsResult) throw err;
+    } else {
+      logger.error(`Discovery failed: ${msg}`);
+      rp.onStageComplete('discover', `Failed — falling back to /`);
     }
-
-    logger.error(`Discovery failed: ${msg}`);
-    rp.onStageComplete('discover', `Failed — falling back to /`);
 
     // Absolute fallback: just test the root
     routes = [{ path: '/', label: 'Home', discoveredVia: 'config' }];
@@ -213,11 +226,17 @@ async function runCapturedPipeline(
   let baselineManifest: BaselineManifest | null = null;
   let manifestReadable = false;
   let manifestReadAttempted = false;
+  let cannotCompare: SetupError | undefined;
   try {
-    cs = new GitOrphanStorage(process.cwd());
+    cs = new GitOrphanStorage(process.cwd(), { mayBeEmpty: isMonitoring(config) });
     await cs.init();
     comparisonStorageReady = true;
   } catch (err) {
+    // Nothing can be compared, so do not spend minutes on screenshots first.
+    if (err instanceof SetupError) {
+      if (!needsResult) throw err;
+      cannotCompare = err;
+    }
     const msg = err instanceof Error ? err.message : String(err);
     logger.debug(`Baseline storage unavailable before filtering: ${msg}`);
   }
@@ -251,30 +270,19 @@ async function runCapturedPipeline(
     );
 
     fr = filterResult.filtered;
-    const skippedCount = filterResult.skipped.length;
-
-    if (skippedCount > 0) {
-      logger.info(
-        `Smart filter: ${filterResult.reason} (${filterDuration}ms)`,
-      );
-      logger.info(
-        `Skipped ${skippedCount} unaffected route(s): ${filterResult.skipped.map((r) => r.path).join(', ')}`,
-      );
-    } else {
-      logger.info(
-        `Smart filter: ${filterResult.reason} (${filterDuration}ms)`,
-      );
-    }
+    logger.info(`Smart filter: ${filterResult.reason} (${filterDuration}ms)`);
 
     rp.onStageComplete(
       'filter',
-      `${fr.length}/${routes.length} route(s) to render — ${filterResult.reason}`,
+      fr.length === routes.length
+        ? `Checking every route${filterResult.warned ? '' : `: ${filterResult.reason.replace(/; rendering all routes$/, '')}`}`
+        : `Checking ${fr.length} of ${plural(routes.length, 'route')}: your changes do not affect the rest (--all-routes checks them too)`,
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     logger.warn(`Smart filter failed: ${msg} — rendering all ${routes.length} routes`);
     fr = routes;
-    rp.onStageComplete('filter', `${fr.length} route(s) to render (filter failed, rendering all)`);
+    rp.onStageComplete('filter', 'Checking every route: could not tell which ones changed');
   }
 
   const globalModeCount = config.modes ? Math.max(1, Object.keys(config.modes).length) : 1;
@@ -292,9 +300,6 @@ async function runCapturedPipeline(
               : globalModeCount;
     return sum + vpCount * modeCount * config.browsers.length;
   }, 0);
-  logger.info(
-    `Projected captures: ${totalCombinations} (${fr.length} route(s) × ${config.viewports.length} viewport(s)${globalModeCount > 1 ? ` × ${globalModeCount} mode(s)` : ''} × ${config.browsers.length} browser(s))`,
-  );
 
   // -----------------------------------------------------------------------
   // Stage 3: RENDER
@@ -312,37 +317,33 @@ async function runCapturedPipeline(
   }
 
   const captureSpan = trace.start('frontguard.capture');
-  rp.onStageStart('render', `Capturing ${totalCombinations} screenshot(s)…`);
+  if (!cannotCompare) rp.onStageStart('render', `Capturing ${plural(totalCombinations, 'screenshot')}…`);
+  logger.info(
+    `Projected captures: ${totalCombinations} (${plural(fr.length, 'route')} × ${plural(config.viewports.length, 'viewport')}${globalModeCount > 1 ? ` × ${plural(globalModeCount, 'mode')}` : ''} × ${plural(config.browsers.length, 'browser')})`,
+  );
   try {
-    const [captured, duration] = await timed(async () => {
-      const results = await renderPages(fr, config);
-
-      // Report progress per screenshot
-      results.forEach((shot, i) => {
-        rp.onStageProgress(
-          'render',
-          i + 1,
-          totalCombinations,
-          `${shot.route.path} @ ${shot.viewport}px [${shot.browser}]`,
-        );
-      });
-
-      return results;
-    });
+    if (cannotCompare) throw cannotCompare;
+    const [captured, duration] = await timed(() => renderPages(fr, config, reportCaptures(rp)));
 
     shots = captured;
     timing.render = duration;
-    rp.onStageComplete('render', `Captured ${shots.length} screenshot(s) in ${duration}ms`);
+    rp.onStageComplete('render', captureSummary(shots, duration));
     captureSpan.end(shots.length === 0 ? 'error' : 'ok', {
       'frontguard.shots': shots.length,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    logger.error(`Render stage failed: ${msg}`);
-    rp.onStageComplete('render', `Failed: ${msg}`);
     captureSpan.end('error', { 'frontguard.shots': shots.length });
-    if (err instanceof Error && err.name === 'CaptureEnvironmentMismatchError') {
-      throw err;
+    if (err instanceof SetupError) {
+      if (!cannotCompare) rp.onStageComplete('render', 'Failed');
+      if (!needsResult) throw err;
+      shots = failedCaptures(fr, config, err);
+    } else {
+      logger.error(`Render stage failed: ${msg}`);
+      rp.onStageComplete('render', `Failed: ${msg}`);
+      if (err instanceof Error && err.name === 'CaptureEnvironmentMismatchError') {
+        throw err;
+      }
     }
   }
 
@@ -372,10 +373,10 @@ async function runCapturedPipeline(
   const compareSpan = trace.start('frontguard.compare');
   rp.onStageStart('compare', 'Comparing against baselines…');
   if (!cs) {
-    cs = new GitOrphanStorage(process.cwd());
+    cs = new GitOrphanStorage(process.cwd(), { mayBeEmpty: isMonitoring(config) });
   }
   const storage = cs;
-  if (!comparisonStorageReady) {
+  if (!comparisonStorageReady && !cannotCompare) {
     try {
       await storage.init();
       comparisonStorageReady = true;
@@ -544,7 +545,8 @@ async function runCapturedPipeline(
     });
 
     timing.compare = duration;
-    rp.onStageComplete('compare', `Compared ${diffs.length} screenshot(s) in ${duration}ms`);
+    const compared = diffs.filter((diff) => diff.status !== 'error').length;
+    rp.onStageComplete('compare', compared > 0 ? `Compared ${plural(compared, 'screenshot')} in ${seconds(duration)}` : 'Failed: nothing to compare');
     compareSpan.end('ok', { 'frontguard.shots': diffs.length });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

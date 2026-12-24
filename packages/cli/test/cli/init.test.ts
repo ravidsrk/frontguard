@@ -5,6 +5,19 @@ import { join } from 'node:path';
 import { runInit } from '../../src/cli/init.js';
 import { logger } from '../../src/utils/logger.js';
 
+/** Runs `init` and returns its result with everything it printed. */
+function initWithOutput(options: Parameters<typeof runInit>[0]) {
+  const printed: string[] = [];
+  const spy = vi.spyOn(console, 'error').mockImplementation((line = '') => {
+    printed.push(String(line).replace(/\u001b\[[0-9;]*m/g, ''));
+  });
+  try {
+    return { ...runInit(options), output: printed.join('\n') };
+  } finally {
+    spy.mockRestore();
+  }
+}
+
 /**
  * Regression coverage for install-2: `frontguard init` must seed `node_modules/`
  * (and the secret-bearing paths) into the .gitignore it appends. Without it, a
@@ -62,21 +75,48 @@ describe('init .gitignore entries (install-2)', () => {
   });
 
   it('directs users to accept and push baselines explicitly', () => {
-    const infoSpy = vi.spyOn(logger, 'info').mockImplementation(() => {});
-    try {
-      const { exitCode } = runInit({ cwd: dir, format: 'json', yes: true });
-      expect(exitCode).toBe(0);
+    const { exitCode, output } = initWithOutput({ cwd: dir, format: 'json', yes: true });
+    expect(exitCode).toBe(0);
 
-      const output = infoSpy.mock.calls.flat().join('\n');
-      expect(output).toContain('frontguard update-baselines');
-      expect(output).toContain('git push origin frontguard-baselines');
-      expect(output).toContain(
-        'git add frontguard.config.json .gitignore && git commit -m "Add Frontguard"',
-      );
-      expect(output).not.toContain('git add -A');
-      expect(output).not.toContain('On first run, Frontguard captures baselines');
+    expect(output).toContain('frontguard update-baselines');
+    expect(output).toContain('git push origin frontguard-baselines');
+    // Without the browser, the baseline command cannot work.
+    expect(output).toContain('npx -p @frontguard/cli playwright install chromium');
+    expect(output.indexOf('playwright install')).toBeLessThan(output.indexOf('update-baselines'));
+    expect(output).toContain(
+      'git add frontguard.config.json .gitignore && git commit -m "Add Frontguard"',
+    );
+    expect(output).not.toContain('git add -A');
+    expect(output).not.toContain('On first run, Frontguard captures baselines');
+  });
+
+  it('prints each command on a line of its own, so it can be copied', () => {
+    const { output } = initWithOutput({ cwd: dir, yes: true });
+    const lines = output.split('\n').map((line) => line.trim());
+    expect(lines.filter((line) => /^(npx|git) /.test(line))).toEqual([
+      'npx -p @frontguard/cli playwright install chromium',
+      'npx -p @frontguard/cli frontguard update-baselines --confirm-baselines',
+      'npx -p @frontguard/cli frontguard run',
+      'git add frontguard.config.ts .gitignore && git commit -m "Add Frontguard"',
+      'git push origin frontguard-baselines',
+      'npx -p @frontguard/cli frontguard init --ci',
+    ]);
+  });
+
+  it('says on a Mac that CI may draw text differently', () => {
+    const system = process.platform;
+    const hint = 'CI usually runs Linux, where text looks a little different.';
+    vi.stubEnv('CI', '');
+    try {
+      Object.defineProperty(process, 'platform', { value: 'linux' });
+      expect(initWithOutput({ cwd: mkdtempSync(join(dir, 'linux-')), yes: true }).output).not.toContain(hint);
+      Object.defineProperty(process, 'platform', { value: 'darwin' });
+      const { output } = initWithOutput({ cwd: mkdtempSync(join(dir, 'mac-')), yes: true });
+      expect(output).toContain(hint);
+      expect(output).toContain('https://frontguard.dev/docs/guides/github-actions#approve-from-github');
     } finally {
-      infoSpy.mockRestore();
+      Object.defineProperty(process, 'platform', { value: system });
+      vi.unstubAllEnvs();
     }
   });
 
@@ -84,19 +124,13 @@ describe('init .gitignore entries (install-2)', () => {
     const storybookDir = join(dir, '.storybook');
     mkdirSync(storybookDir, { recursive: true });
     writeFileSync(join(storybookDir, 'main.ts'), 'export default {};\n');
-    const infoSpy = vi.spyOn(logger, 'info').mockImplementation(() => {});
-    try {
-      const { exitCode } = runInit({ cwd: dir, format: 'ts', yes: true, storybook: true });
-      expect(exitCode).toBe(0);
-      const output = infoSpy.mock.calls.flat().join('\n');
-      expect(output).toContain(
-        'git add frontguard.config.ts .gitignore && git commit -m "Add Frontguard"',
-      );
-      expect(output).toContain('npm run storybook');
-      expect(output).not.toContain('git add -A');
-    } finally {
-      infoSpy.mockRestore();
-    }
+    const { exitCode, output } = initWithOutput({ cwd: dir, format: 'ts', yes: true, storybook: true });
+    expect(exitCode).toBe(0);
+    expect(output).toContain(
+      'git add frontguard.config.ts .gitignore && git commit -m "Add Frontguard"',
+    );
+    expect(output).toContain('npm run storybook');
+    expect(output).not.toContain('git add -A');
   });
 });
 
@@ -243,5 +277,77 @@ describe('init --ci activation', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+});
+
+describe('init --ci in a project that is already set up', () => {
+  let dir: string;
+  const workflow = () => join(dir, '.github', 'workflows', 'frontguard.yml');
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'fg-init-existing-'));
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ scripts: { dev: 'vite', storybook: 'storybook dev -p 6106' } }),
+    );
+    writeFileSync(join(dir, 'package-lock.json'), '{}');
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('adds the workflow, waits for the port in the config, and leaves the config alone', () => {
+    const config = "export default {\n  // baseUrl: 'http://localhost:9999',\n  baseUrl: 'http://localhost:4321',\n}\n";
+    writeFileSync(join(dir, 'frontguard.config.ts'), config);
+
+    expect(runInit({ cwd: dir, ci: true }).exitCode).toBe(0);
+    expect(readFileSync(workflow(), 'utf-8')).toContain("'http://localhost:4321'");
+    expect(readFileSync(workflow(), 'utf-8')).toContain('npm run dev &');
+    expect(readFileSync(join(dir, 'frontguard.config.ts'), 'utf-8')).toBe(config);
+  });
+
+  it('commits what is there, and leaves out a .gitignore that is not', () => {
+    writeFileSync(join(dir, 'frontguard.config.mjs'), "export default { baseUrl: 'http://localhost:3000' }\n");
+
+    const { exitCode, output } = initWithOutput({ cwd: dir, ci: true });
+    expect(exitCode).toBe(0);
+    expect(output).toContain('git add frontguard.config.mjs .github/workflows/frontguard.yml && git commit');
+    expect(output).toContain('git push origin frontguard-baselines');
+  });
+
+  it('starts Storybook when that is what the config compares', () => {
+    writeFileSync(
+      join(dir, 'frontguard.config.ts'),
+      "export default { baseUrl: 'http://localhost:3000', storybook: { url: 'http://localhost:6106' } }\n",
+    );
+
+    expect(runInit({ cwd: dir, ci: true }).exitCode).toBe(0);
+    expect(readFileSync(workflow(), 'utf-8')).toContain('npm run storybook &');
+    expect(readFileSync(workflow(), 'utf-8')).toContain("'http://localhost:6106'");
+  });
+
+  it('does not write a second config next to one in another format', () => {
+    writeFileSync(join(dir, 'frontguard.config.mjs'), "export default { baseUrl: 'http://localhost:3000' }\n");
+
+    const { exitCode, output } = initWithOutput({ cwd: dir });
+    expect(exitCode).toBe(1);
+    expect(output).toContain('frontguard.config.mjs already exists, so nothing was written');
+    expect(output).toContain('frontguard init --ci');
+
+    expect(runInit({ cwd: dir, ci: true }).exitCode).toBe(0);
+    expect(existsSync(join(dir, 'frontguard.config.ts'))).toBe(false);
+    expect(existsSync(workflow())).toBe(true);
+  });
+
+  it('stops when both files are there', () => {
+    writeFileSync(join(dir, 'frontguard.config.ts'), "export default { baseUrl: 'http://localhost:3000' }\n");
+    expect(runInit({ cwd: dir, ci: true }).exitCode).toBe(0);
+
+    const { exitCode, output } = initWithOutput({ cwd: dir, ci: true });
+    expect(exitCode).toBe(1);
+    expect(output).toContain('frontguard.config.ts and .github/workflows/frontguard.yml already exist');
+    // The command it would suggest is the one that just ran.
+    expect(output).not.toContain('init --ci');
   });
 });

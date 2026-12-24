@@ -1191,6 +1191,12 @@ export type BaselineManifestEntry = BaselineRouteInfo;
  * (terminal, HTML file, CI comment, etc.).
  */
 export interface Reporter {
+  /**
+   * True when someone other than the person at the terminal reads the result,
+   * such as a script or the people on a pull request. A run that cannot start
+   * then still ends with a result, and not only with an error message.
+   */
+  readonly needsResult?: boolean;
   /** Called when a pipeline stage begins. */
   onStageStart(stage: PipelineStage, detail?: string): void;
   /** Called periodically during a stage with progress numbers. */

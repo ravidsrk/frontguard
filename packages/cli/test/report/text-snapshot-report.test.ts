@@ -85,12 +85,10 @@ describe('text snapshot reports', () => {
   it('adds a GitHub section that does not change the pixel result', () => {
     const comment = new GitHubPRReporter().generateComment(result('pass', 'mismatch'));
 
-    expect(comment).toContain('## Text snapshots');
-    expect(comment).toContain('do not change the pixel result');
-    expect(comment).toContain('aria: mismatch');
-    expect(comment).toContain('`was Save now Cancel`');
-    expect(comment).toContain('All 1 pages match baselines');
-    expect(comment).not.toContain('## ❌ Regressions');
+    expect(comment).toContain('### ✅ Frontguard: everything matches');
+    expect(comment).toContain('<summary>Text snapshots: 1 different</summary>');
+    expect(comment).toContain('They do not change the pixel result.');
+    expect(comment).toContain('| aria: mismatch | `was Save now Cancel` |');
   });
 
   it('keeps Markdown in a text excerpt literal', () => {

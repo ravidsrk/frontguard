@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DiffResult, FrontguardConfig, Reporter, ScreenshotResult } from '../../src/core/types.js';
+import { createMonitorPlugin } from '../../src/plugins/monitor.js';
 
 const mocks = vi.hoisted(() => ({
   renderPages: vi.fn(),
@@ -98,10 +99,15 @@ describe('pipeline SSIM configuration', () => {
   it('initializes comparison storage in compare mode', async () => {
     await runPipeline(config(), reporter());
 
-    // Compare mode is the constructor default, so the pipeline passes no options.
-    // Asserting the exact single-argument call still fails if an update-mode
-    // options object is ever threaded through this path.
-    expect(mocks.storageConstructor).toHaveBeenCalledWith(process.cwd());
+    // Compare mode is the constructor default. Asserting the exact options still
+    // fails if update mode is ever threaded through this path.
+    expect(mocks.storageConstructor).toHaveBeenCalledWith(process.cwd(), { mayBeEmpty: false });
+  });
+
+  it('lets a monitored site start without baselines', async () => {
+    const plugins = [createMonitorPlugin({ urls: ['http://localhost:3000/'] })];
+    await runPipeline({ ...config(), plugins }, reporter());
+    expect(mocks.storageConstructor).toHaveBeenCalledWith(process.cwd(), { mayBeEmpty: true });
   });
 
   it('propagates baseline initialization failures before reading screenshots', async () => {

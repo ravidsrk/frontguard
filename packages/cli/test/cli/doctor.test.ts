@@ -57,7 +57,8 @@ describe('doctor: checkBrowsersAvailable', () => {
 
     expect(r.status).toBe('fail');
     expect(r.message).toContain('firefox');
-    expect(r.fix).toContain('firefox');
+    // Plain `npx playwright` can fetch browsers for another Playwright version.
+    expect(r.fix).toContain('npx -p @frontguard/cli playwright install firefox');
   });
 
   it('passes only when every required browser is available', async () => {

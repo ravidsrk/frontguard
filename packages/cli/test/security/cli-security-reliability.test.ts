@@ -855,12 +855,14 @@ describe('#409: CSS sanitizer, PR comment authorship & escaping, console ANSI st
     });
 
     const prMd = new GitHubPRReporter().generateComment(run);
-    expect(prMd).toContain('<summary>`/x&lt;script&gt;`');
+    expect(prMd).toContain('<summary><code>/x&lt;script&gt;</code>');
     expect(prMd).toContain('Bad &lt;img src=x&gt;');
     expect(prMd).not.toContain('javascript:alert(1)');
     expect(prMd).not.toContain(secret);
     expect(prMd).not.toContain('@admin');
-    expect(prMd).toContain('````diff');
+    // The fence is longer than the one in the patch, and no line can start a command for another bot.
+    expect(prMd).toContain('````css\n.a { margin: 0; }\n```\n/deploy\n````');
+    expect(prMd).not.toMatch(/^> \/(?:merge|approve)/m);
 
     const html = new HTMLReporter().generateReport(run);
     expect(html).not.toContain('href="javascript:alert(1)"');

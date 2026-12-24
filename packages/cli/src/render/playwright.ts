@@ -23,8 +23,16 @@ import type {
   CaptureModeConfig,
 } from '../core/types.js';
 import { resolveRouteModes } from '../core/config.js';
+import {
+  isDeadHostError,
+  isMissingBrowserError,
+  isOutOfMemoryError,
+  MissingBrowserError,
+  UnreachableBaseUrlError,
+} from '../core/pipeline-errors.js';
 import { executeRouteActions } from './route-actions.js';
 import { logger } from '../utils/logger.js';
+import { oneLineError } from '../utils/text.js';
 import { cropToMaxHeight } from './crop.js';
 import { pageUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
@@ -210,6 +218,8 @@ export interface RenderTask {
   modeConfig?: CaptureModeConfig;
 }
 
+export type CaptureProgress = (done: number, total: number, task: RenderTask) => void;
+
 /**
  * Expands routes × viewports × modes × browsers into the ordered capture plan.
  */
@@ -276,11 +286,13 @@ const FREEZE_ANIMATIONS_CSS =
  *
  * @param routes  - Routes to capture
  * @param config  - Frontguard configuration
+ * @param onProgress - Called after each capture, whether or not it worked
  * @returns Array of screenshot results (one per task that succeeded or failed gracefully)
  */
 export async function renderPages(
   routes: Route[],
   config: FrontguardConfig,
+  onProgress?: CaptureProgress,
 ): Promise<ScreenshotResult[]> {
   const workers = config.workers ?? 4;
 
@@ -295,6 +307,7 @@ export async function renderPages(
   // Remove duplicate Projected captures log (pipeline-run logs projected count).
   // --- Launch all required browsers once ---------------------------------------
   const browserMap = new Map<BrowserEngine, Browser>();
+  const missing: BrowserEngine[] = [];
 
   for (const engine of config.browsers) {
     try {
@@ -306,24 +319,60 @@ export async function renderPages(
       browserMap.set(engine, browser);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      // Detect OOM (exit code 137)
-      if (message.includes('137') || message.includes('OOM') || message.includes('out of memory')) {
-        logger.error(`Out-of-memory detected while launching ${engine}. Reduce config.workers or free system resources.`);
+      if (isMissingBrowserError(err)) {
+        missing.push(engine);
+        logger.debug(message);
+      } else if (isOutOfMemoryError(err)) {
+        logger.error(`Not enough memory to start ${engine}. Lower \`workers\` in your config, or close other programs.`);
       } else {
         logger.error(`Failed to launch ${engine}: ${message}`);
       }
       // Continue — tasks for this engine will produce error results below.
     }
   }
+  if (missing.length > 0) {
+    const error = new MissingBrowserError(missing);
+    if (browserMap.size === 0) throw error;
+    logger.error(error.message.replace('\n', ' '));
+  }
+
+  const closeBrowsers = async () => {
+    for (const [engine, browser] of browserMap) {
+      try {
+        await browser.close();
+        logger.debug(`Closed ${engine}`);
+      } catch {
+        // Best-effort close
+      }
+    }
+  };
 
   // --- Process tasks in batches ------------------------------------------------
   const results: ScreenshotResult[] = [];
+  let done = 0;
 
   for (let i = 0; i < tasks.length; i += workers) {
     const batch = tasks.slice(i, i + workers);
     const batchResults = await Promise.allSettled(
-      batch.map((task) => executeTaskWithRetry(task, config, browserMap)),
+      batch.map((task) =>
+        executeTaskWithRetry(task, config, browserMap).finally(() =>
+          onProgress?.(++done, tasks.length, task),
+        ),
+      ),
     );
+
+    // Nothing answered, so every other page would fail the same way. Monitored
+    // pages can be on different hosts, and a dead one has to reach the alerts.
+    const unreachable = batchResults.every(
+      (outcome, j) =>
+        outcome.status === 'rejected' &&
+        isDeadHostError(String(outcome.reason)) &&
+        batch[j].route.discoveredVia !== 'monitor',
+    );
+    if (i === 0 && unreachable) {
+      await closeBrowsers();
+      throw new UnreachableBaseUrlError(config.baseUrl);
+    }
 
     for (let j = 0; j < batchResults.length; j++) {
       const outcome = batchResults[j];
@@ -331,13 +380,7 @@ export async function renderPages(
         results.push(outcome.value);
       } else {
         if (outcome.reason instanceof CaptureEnvironmentMismatchError) {
-          for (const [, browser] of browserMap) {
-            try {
-              await browser.close();
-            } catch {
-              // Best-effort close
-            }
-          }
+          await closeBrowsers();
           throw outcome.reason;
         }
         // Produce an error-state ScreenshotResult so downstream stages can report it
@@ -346,42 +389,48 @@ export async function renderPages(
           ? outcome.reason.message
           : String(outcome.reason);
 
-        logger.error(`Task failed [${task.browser} ${task.viewport}px ${task.route.path}]: ${errMsg}`);
+        logger.error(`${task.route.path} @ ${task.viewport}px in ${task.browser}: ${oneLineError(errMsg)}`);
 
-        results.push({
-          route: task.route,
-          viewport: task.viewport,
-          browser: task.browser,
-          ...(task.mode ? { mode: task.mode, modeConfig: task.modeConfig } : {}),
-          buffer: Buffer.alloc(0),
-          domSnapshot: '',
-          consoleErrors: [`Render error: ${errMsg}`],
-          timestamp: Date.now(),
-          duration: 0,
-        });
+        results.push(failedCapture(task, `Render error: ${errMsg}`));
       }
     }
 
     logger.debug(`Batch complete: ${Math.min(i + workers, tasks.length)}/${tasks.length}`);
   }
 
-  // --- Teardown ----------------------------------------------------------------
-  for (const [engine, browser] of browserMap) {
-    try {
-      await browser.close();
-      logger.debug(`Closed ${engine}`);
-    } catch {
-      // Best-effort close — swallow errors
-    }
-  }
+  await closeBrowsers();
 
   logger.info(`Rendering complete — ${results.filter((r) => r.buffer.length > 0).length}/${tasks.length} succeeded`);
   return results;
 }
 
+/** The result of a run in which no page could be captured, all for the same reason. */
+export function failedCaptures(
+  routes: Route[],
+  config: FrontguardConfig,
+  reason: Error,
+): ScreenshotResult[] {
+  return projectCaptureTasks(routes, config).map((task) => failedCapture(task, reason.message));
+}
+
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/** A capture without a picture. Later stages report the message. */
+function failedCapture(task: RenderTask, error: string): ScreenshotResult {
+  return {
+    route: task.route,
+    viewport: task.viewport,
+    browser: task.browser,
+    ...(task.mode ? { mode: task.mode, modeConfig: task.modeConfig } : {}),
+    buffer: Buffer.alloc(0),
+    domSnapshot: '',
+    consoleErrors: [error],
+    timestamp: Date.now(),
+    duration: 0,
+  };
+}
 
 /**
  * Execute a single render task: open page, navigate, screenshot, close.
@@ -729,17 +778,12 @@ export async function executeTask(
       ...(blockUrls.length > 0 || blockedRequestsCount > 0 ? { blockedRequestsCount } : {}),
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-
-    // Detect OOM (exit code 137)
-    if (message.includes('137') || message.includes('OOM') || message.includes('out of memory')) {
-      throw new Error(
-        `Out-of-memory (OOM) while rendering ${task.route.path} @ ${task.viewport}px with ${task.browser}. ` +
-        `Try reducing config.workers, config.maxHeight, or closing other processes.`,
-      );
-    }
-
-    throw err;
+    if (!isOutOfMemoryError(err)) throw err;
+    throw new Error(
+      `The browser ran out of memory on ${task.route.path} @ ${task.viewport}px (${task.browser}). ` +
+        'Lower `workers` or `maxHeight` in your config, or close other programs.',
+      { cause: err },
+    );
   } finally {
     // Always close the context (and its page) to free resources
     try {

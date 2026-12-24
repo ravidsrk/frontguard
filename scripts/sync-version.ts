@@ -143,12 +143,12 @@ const FILE_EDITS: Array<{ file: string; edits: RequiredEdit[] }> = [
     ],
   },
   {
-    file: "apps/web/src/components/Nav.tsx",
+    file: "apps/web/src/lib/release.ts",
     edits: [
       {
-        find: /\bv\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\b/g,
-        replace: `v${version}`,
-        label: "web nav version badge",
+        find: /SITE_VERSION: string = '[^']*'/g,
+        replace: `SITE_VERSION: string = '${version}'`,
+        label: "version the website describes",
         expected: 1,
       },
     ],
@@ -201,9 +201,9 @@ const FILE_EDITS: Array<{ file: string; edits: RequiredEdit[] }> = [
     file: "packages/cli/README.md",
     edits: [
       {
-        find: /frontguard v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/g,
-        replace: `frontguard v${version}`,
-        label: "CLI-output example",
+        find: /This page describes version \d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/g,
+        replace: `This page describes version ${version}`,
+        label: "version the README describes",
         expected: 1,
       },
     ],

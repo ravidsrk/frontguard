@@ -4,6 +4,10 @@ import type { PipelineStage, Reporter, RunResult } from '../core/types.js';
 export class CompositeReporter implements Reporter {
   constructor(private readonly reporters: Reporter[]) {}
 
+  get needsResult(): boolean {
+    return this.reporters.some((rp) => rp.needsResult);
+  }
+
   onStageStart(stage: PipelineStage, detail?: string): void {
     for (const rp of this.reporters) rp.onStageStart(stage, detail);
   }

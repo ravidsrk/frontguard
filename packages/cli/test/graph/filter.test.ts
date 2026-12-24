@@ -143,6 +143,9 @@ describe('smartFilter', () => {
 
     expect(result.filtered).toEqual(routes);
     expect(result.reason).toContain('FRONTGUARD_DIFF_BASE');
+    // The caller leaves the reason out of its own line when it was printed already.
+    expect(result.warned).toBe(true);
+    expect(logger.warn).toHaveBeenCalledWith(result.reason);
     expect(mockedMapRoutesToFiles).not.toHaveBeenCalled();
   });
 
@@ -385,20 +388,23 @@ describe('smartFilter', () => {
     mockedGetChangedPaths.mockReturnValue({ present: ['src/pages/about.tsx'], removed: [] });
     mockedFilterAffectedRoutes.mockReturnValue([route('/about')]);
     const reason =
-      'renderer fingerprint changed since the baseline (browser.version "1" → "2"); rendering all routes';
+      'the baselines came from a different setup (browser.version "1" → "2"); rendering all routes';
+    vi.mocked(logger.warn).mockClear();
 
     const result = await smartFilter(routes, makeConfig(), { bypassReason: reason });
 
     expect(result.filtered.map((entry) => entry.path)).toEqual(['/', '/about']);
     expect(result.skipped).toHaveLength(0);
     expect(result.reason).toBe(reason);
-    expect(logger.warn).toHaveBeenCalledWith(reason);
+    // The comparison warns about the setup, so a warning here would say it twice.
+    expect(result.warned).toBeUndefined();
+    expect(logger.warn).not.toHaveBeenCalled();
     expect(mockedGetChangedPaths).not.toHaveBeenCalled();
   });
 
   it('reports a renderer bypass before the smart-render disabled gate', async () => {
     const reason =
-      'renderer fingerprint changed since the baseline (pixelmatch.version "7.1.0" → "7.2.0"); rendering all routes';
+      'the baselines came from a different setup (pixelmatch.version "7.1.0" → "7.2.0"); rendering all routes';
 
     const result = await smartFilter([route('/')], makeConfig({ smartRender: false }), {
       bypassReason: reason,

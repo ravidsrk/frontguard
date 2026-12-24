@@ -1,22 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { s } from "../lib/style";
-import { Nav } from "../components/Nav";
-import { Footer } from "../components/Footer";
 import { buildSeoHead } from "../lib/seo";
 import {
   FRONTGUARD_ORGANIZATION,
   FRONTGUARD_WEBSITE,
   jsonLdScript,
 } from "../lib/schema-org";
-import { HeroStage } from "../components/home/HeroStage";
-import { SignalTelemetryBand } from "../components/home/SignalTelemetryBand";
-import { PipelineAndInspector } from "../components/home/PipelineAndInspector";
-import { ArchitecturalPillars } from "../components/home/ArchitecturalPillars";
-import { WorkflowEntryDeck } from "../components/home/WorkflowEntryDeck";
-import { FeatureBentoGrid } from "../components/home/FeatureBentoGrid";
-import { ComparisonAndPlugins } from "../components/home/ComparisonAndPlugins";
-import { ValidationAndHonesty } from "../components/home/ValidationAndHonesty";
-import { ClosingCommandDeck } from "../components/home/ClosingCommandDeck";
+import { Closing } from "../components/home/Closing";
+import { Hero } from "../components/home/Hero";
+import { HowItWorks } from "../components/home/HowItWorks";
+import { MoreChecks } from "../components/home/MoreChecks";
+import { NoiseRules } from "../components/home/NoiseRules";
+import { WhatWeTested } from "../components/home/WhatWeTested";
+import { WhereItRuns } from "../components/home/WhereItRuns";
 
 const SEO_TITLE = "Frontguard — Catch the regression, not the noise";
 const SEO_DESCRIPTION =
@@ -68,24 +63,16 @@ export const Route = createFileRoute("/")({
 
 function Home() {
   return (
-    <div
-      style={s(
-        "min-height: 100vh; background: #0d0c0b; color: #f5f1ea; font-family: 'IBM Plex Sans', system-ui, sans-serif; -webkit-font-smoothing: antialiased;",
-      )}
-    >
-      <Nav />
-      <main id="main-content">
-        <HeroStage />
-        <SignalTelemetryBand />
-        <PipelineAndInspector />
-        <ArchitecturalPillars />
-        <WorkflowEntryDeck />
-        <FeatureBentoGrid />
-        <ComparisonAndPlugins />
-        <ValidationAndHonesty />
-        <ClosingCommandDeck />
-      </main>
-      <Footer />
-    </div>
+    <main id="main-content">
+      <Hero />
+      <HowItWorks />
+      <NoiseRules />
+      <WhereItRuns />
+      <MoreChecks />
+      <WhatWeTested />
+      <Closing title="Start with one page.">
+        Set it up, approve one page, then break something on purpose and run it again.
+      </Closing>
+    </main>
   );
 }

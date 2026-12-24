@@ -70,8 +70,8 @@ export const CAPTURE_SCREENSHOT_OPTIONS = {
 export const CAPTURE_DEVICE_SCALE_FACTOR = 1;
 
 const MISSING_FINGERPRINT_WARNING =
-  'Baseline has no renderer fingerprint (written before fingerprints). ' +
-  'Comparison continues; strict mode does not fail when there is nothing to mismatch.';
+  'Some baselines do not say which browser and system made them, because an older version saved them. ' +
+  'They are compared as usual.';
 
 interface PlaywrightBrowserPin {
   name?: string;
@@ -388,7 +388,7 @@ export function formatFingerprintLine(diff: FieldDiff, where?: string): string {
 
 export function formatFingerprintWarning(lines: readonly string[]): string {
   return [
-    'Renderer fingerprint differs from the baseline. This is not a pixel failure:',
+    'The baselines came from a different setup. Small differences can come from that, not from your code:',
     ...lines.map((line) => `  ${line}`),
   ].join('\n');
 }
@@ -575,7 +575,7 @@ export function rendererBypassReason(
     }
   }
   if (reasons.size === 0) return undefined;
-  return `renderer fingerprint changed since the baseline (${[...reasons].join('; ')}); rendering all routes`;
+  return `the baselines came from a different setup (${[...reasons].join('; ')}); rendering all routes`;
 }
 
 export function fingerprintMode(mode: string | undefined): 'warn' | 'strict' {

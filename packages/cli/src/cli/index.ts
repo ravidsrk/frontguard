@@ -14,8 +14,9 @@
  */
 
 import { Command } from 'commander';
-import { configSchema, duplicateBaselineKeyMessage, loadConfig } from '../core/config.js';
+import { configError, configSchema, duplicateBaselineKeyMessage, loadConfig } from '../core/config.js';
 import { runPipeline, runJudgePipeline, updateBaselines } from '../core/pipeline.js';
+import { SetupError } from '../core/pipeline-errors.js';
 import {
   installPlugin,
   uninstallPlugin,
@@ -33,15 +34,18 @@ import { comparisonExitCode, runExitCode } from './exit-code.js';
 import { baselineWriteBlockReason } from './baseline-confirm.js';
 import { loadReview } from './load-review.js';
 import { parseThresholdRatio } from './threshold.js';
-import { compareDiffToThreshold } from '../diff/threshold.js';
 import { sendTelemetry, isTelemetryEnabled, type TelemetryEvent } from '../utils/telemetry.js';
 import { ConsoleReporter } from '../report/console.js';
 import { HTMLReporter } from '../report/html.js';
 import { createReporter } from '../report/factory.js';
-import { logger, setLogLevel } from '../utils/logger.js';
+import { sharedError, verdict } from '../report/verdict.js';
+import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
+import { approveInCiUrl, fromAnotherSystem, isCi } from '../utils/approve.js';
+import { CLI_COMMAND, plural } from '../utils/text.js';
 import { FixPatternDB } from '../storage/fix-patterns.js';
 import {
+  applyAlertThreshold,
   createMonitorPlugin,
   createPollingController,
   runPollingLoop,
@@ -83,12 +87,12 @@ export async function buildConfig(
       !opts.config &&
       err instanceof Error &&
       err.message.startsWith('No Frontguard config found.');
-    // A URL can replace an absent config, but must never mask a config that
-    // exists and failed to load or validate.
-    if (opts.url && noConfigFound) {
+    // A URL or a finished report can replace an absent config, but must never
+    // mask a config that exists and failed to load or validate.
+    if ((opts.url || opts.hasReport) && noConfigFound) {
       config = {
         version: 1,
-        baseUrl: opts.url as string,
+        baseUrl: (opts.url as string | undefined) ?? 'http://localhost:3000',
         viewports: [375, 768, 1440],
         browsers: ['chromium'],
         threshold: 0.1,
@@ -125,7 +129,7 @@ export async function buildConfig(
       .filter(Boolean);
     const parsedViewports = rawViewports.map((v: string) => (/^\d+$/.test(v) ? Number(v) : NaN));
     if (parsedViewports.length === 0 || parsedViewports.some((v: number) => !Number.isInteger(v) || v <= 0)) {
-      throw new Error(`Invalid --viewports value "${opts.viewports}": expected comma-separated positive integers`);
+      throw new SetupError(`Invalid --viewports value "${opts.viewports}": expected comma-separated positive integers`);
     }
     config.viewports = parsedViewports;
   }
@@ -158,7 +162,7 @@ export async function buildConfig(
 
   if (opts.fixSandbox !== undefined) {
     if (opts.fixSandbox !== 'local' && opts.fixSandbox !== 'daytona') {
-      throw new Error(`Invalid --fix-sandbox value "${String(opts.fixSandbox)}": expected "local" or "daytona"`);
+      throw new SetupError(`Invalid --fix-sandbox value "${String(opts.fixSandbox)}": expected "local" or "daytona"`);
     }
     config.fixSandbox = opts.fixSandbox;
   }
@@ -173,7 +177,7 @@ export async function buildConfig(
 
   if (opts.colorScheme !== undefined) {
     if (opts.colorScheme !== 'light' && opts.colorScheme !== 'dark') {
-      throw new Error(`Invalid --color-scheme value "${String(opts.colorScheme)}": expected "light" or "dark"`);
+      throw new SetupError(`Invalid --color-scheme value "${String(opts.colorScheme)}": expected "light" or "dark"`);
     }
     config.colorScheme = opts.colorScheme;
   }
@@ -218,26 +222,20 @@ export async function buildConfig(
 
   // Validate baseUrl is set
   if (!config.baseUrl) {
-    throw new Error(
-      'No base URL specified. Provide one via:\n' +
-        '  --url http://localhost:3000\n' +
-        '  or set baseUrl in your frontguard config file\n' +
-        '  Run `frontguard init` to create a config file.',
+    throw new SetupError(
+      'No base URL. Set baseUrl in your config, or pass it with --url http://localhost:3000',
     );
   }
 
   // Re-validate the merged config (catches invalid CLI overrides like --browsers, --url, --routes)
   const validated = configSchema.safeParse(config);
-  if (!validated.success) {
-    const details = validated.error.issues.map((i) => i.message).join('; ');
-    throw new Error(`Invalid Frontguard config: ${details}`);
-  }
+  if (!validated.success) throw configError(validated.error);
   config = validated.data as FrontguardConfig;
 
   // Schema validation ran on the file. Overrides can still collide.
   const collision = duplicateBaselineKeyMessage(config);
   if (collision) {
-    throw new Error(`Invalid Frontguard config: ${collision}`);
+    throw new SetupError(`Invalid Frontguard config: ${collision}`);
   }
 
   return config;
@@ -249,41 +247,13 @@ export async function buildConfig(
 
 function formatFatalError(err: unknown): string {
   const error = err instanceof Error ? err : new Error(String(err));
-  const safeMessage = redact(error.message);
-
-  const lines: string[] = [];
-  lines.push('');
-  lines.push('╔══════════════════════════════════════════════════════════╗');
-  lines.push('║                   FRONTGUARD ERROR                      ║');
-  lines.push('╚══════════════════════════════════════════════════════════╝');
-  lines.push('');
-  lines.push(`  ${safeMessage}`);
-
-  // Provide actionable hints for common errors
-  if (safeMessage.includes('ECONNREFUSED') || safeMessage.includes('Cannot reach')) {
-    lines.push('');
-    lines.push('  Hint: Is your dev server running?');
-    lines.push('  Try: npm run dev (in another terminal)');
-  } else if (safeMessage.includes('Config file not found') || safeMessage.includes('No base URL')) {
-    lines.push('');
-    lines.push('  Hint: Run `frontguard init` to create a config file,');
-    lines.push('  or pass --url to specify the base URL directly.');
-  } else if (safeMessage.includes('browserType.launch')) {
-    lines.push('');
-    lines.push('  Hint: Playwright browsers may not be installed.');
-    lines.push('  Try: npx playwright install');
-  }
-
-  lines.push('');
-
+  const lines = redact(error.message).split('\n');
   if (process.env.FRONTGUARD_DEBUG === '1' || process.env.DEBUG) {
-    lines.push('Stack trace:');
-    lines.push(redact(error.stack ?? '(no stack)'));
-  } else {
-    lines.push('  Set FRONTGUARD_DEBUG=1 for full stack trace.');
+    lines.push('', ...redact(error.stack ?? '(no stack)').split('\n'));
+  } else if (!('isSetup' in error)) {
+    lines.push('Set FRONTGUARD_DEBUG=1 for the full stack trace.');
   }
-
-  return lines.join('\n');
+  return lines.join('\n    ');
 }
 
 // ---------------------------------------------------------------------------
@@ -347,7 +317,7 @@ export async function main(argv?: string[]): Promise<number> {
     .option('-c, --config <path>', 'Config file path')
     .option('-o, --output <format>', 'Output format: console, json', 'console')
     .option('-t, --threshold <ratio>', 'Changed-pixel ratio from 0 to 1 (0.01 = 1%)')
-    .option('--verbose', 'Verbose output')
+    .option('--verbose', 'Also print what each stage is doing')
     .option('--debug', 'Debug output (includes Playwright traces)')
     .option('--update-baselines', 'Accept current screenshots as new baselines')
     .option('--all-routes', 'Render every discovered route. Skips smartFilter for this run and leaves animation freeze and font waiting on.')
@@ -390,7 +360,7 @@ export async function main(argv?: string[]): Promise<number> {
         if (opts.debug) {
           setLogLevel('debug');
         } else if (opts.verbose) {
-          setLogLevel('info');
+          setVerbose(true);
         }
 
         // Load and merge config
@@ -402,9 +372,10 @@ export async function main(argv?: string[]): Promise<number> {
 
         // Update baselines mode
         if (opts.updateBaselines) {
-          logger.info('Updating baselines…');
           await updateBaselines(config, new HTMLReporter(rp));
-          logger.info('✅ Baselines updated successfully');
+          if (opts.output === 'json') {
+            logger.info('Baselines saved. Share them with CI: git push origin frontguard-baselines');
+          }
           exitCode = 0;
           return;
         }
@@ -451,7 +422,7 @@ export async function main(argv?: string[]): Promise<number> {
           logger.info('─'.repeat(60));
           exitCode = comparisonExitCode(js);
           if (exitCode === 2) {
-            logger.error('❌ Design evaluation could not complete');
+            logger.error('Design evaluation could not complete');
           } else {
             logger.info('Model notes are advisory and do not change the exit code.');
           }
@@ -462,20 +433,21 @@ export async function main(argv?: string[]): Promise<number> {
         logger.info(`Running Frontguard against ${config.baseUrl}`);
         const result = await runPipeline(config, new HTMLReporter(rp));
 
-        // Print summary
         const { summary } = result;
-        logger.info('');
-        logger.info('─'.repeat(60));
-        logger.info(
-          `Results: ${summary.total} tested, ` +
-            `${summary.passed} passed, ` +
-            `${summary.regressions} regressions, ` +
-            `${summary.warnings} warnings, ` +
-            `${summary.newPages} new, ` +
-            `${summary.errors} errors`,
-        );
-        logger.info(`Timing: ${result.timing.total}ms total`);
-        logger.info('─'.repeat(60));
+        // The console reporter has already printed the results. With JSON on
+        // stdout, a person reading the log only has stderr, so say it there.
+        const summarise = opts.output === 'json';
+        if (summarise) {
+          logger.info(
+            `Results: ${summary.total} tested, ` +
+              `${summary.passed} passed, ` +
+              `${summary.regressions} regressions, ` +
+              `${summary.warnings} warnings, ` +
+              `${summary.newPages} new, ` +
+              `${summary.errors} errors in ${result.timing.total}ms`,
+          );
+          logger.info(`Report: ${config.outputDir}/report.html`);
+        }
 
         // Exit code
         exitCode = runExitCode(
@@ -484,19 +456,21 @@ export async function main(argv?: string[]): Promise<number> {
           summary.regressions,
           result.perfBudgetFailed === true,
         );
-        if (exitCode === 2) {
-          logger.error('❌ Visual comparison could not complete');
-        } else if (summary.regressions > 0) {
-          logger.error(`❌ ${summary.regressions} regression(s) detected`);
-        } else if (summary.newPages > 0) {
-          logger.error(
-            `❌ ${summary.newPages} new screenshot(s) require review; ` +
-              'accept them with `frontguard update-baselines --confirm-baselines`',
-          );
+        if (result.fingerprintCheck?.strictFailure) {
+          logger.error(`${verdict(result)}. Your config has fingerprint: 'strict', so this run does not count.`);
+        } else if (exitCode === 2) {
+          const reason = summarise ? sharedError(result) : undefined;
+          logger.error(reason?.replace(/\n/g, '\n    ') ?? 'Visual comparison could not complete');
+        } else if (summary.regressions + summary.newPages > 0) {
+          if (summarise) {
+            logger.error(`${verdict(result)}. Compare each one in the report.`);
+            const how = isCi() || fromAnotherSystem(result) ? approveInCiUrl(result) : `${CLI_COMMAND} review --confirm-baselines`;
+            logger.info(`If a change is right, save it as the baseline: ${how}`);
+          }
         } else if (result.perfBudgetFailed) {
-          logger.error('❌ Performance budget(s) exceeded');
-        } else {
-          logger.info('✅ No regressions detected');
+          logger.error('Performance budget(s) exceeded');
+        } else if (summarise) {
+          logger.info('No regressions detected');
         }
 
         // Anonymous telemetry (opt-in).
@@ -586,7 +560,7 @@ export async function main(argv?: string[]): Promise<number> {
     .option('--freeze-time [timestamp]', 'Freeze browser clock (Date/Date.now) to a fixed timestamp or ISO date')
     .option('--seed-random [seed]', 'Seed Math.random() with a deterministic PRNG (default seed: 42)')
     .option('--block-urls <patterns...>', 'Block noisy third-party URLs (glob or substring patterns)')
-    .option('--verbose', 'Verbose output')
+    .option('--verbose', 'Also print what each stage is doing')
     .option('--debug', 'Debug output')
     .action(async (opts) => {
       const writeBlock = baselineWriteBlockReason({
@@ -604,15 +578,12 @@ export async function main(argv?: string[]): Promise<number> {
         if (opts.debug) {
           setLogLevel('debug');
         } else if (opts.verbose) {
-          setLogLevel('info');
+          setVerbose(true);
         }
 
         const config = await buildConfig(opts);
-        const rp = new ConsoleReporter();
-
-        logger.info('Updating baselines…');
-        await updateBaselines(config, rp);
-        logger.info('✅ Baselines updated successfully');
+        // Write the report too, so there is a way to look at what was just accepted.
+        await updateBaselines(config, new HTMLReporter(new ConsoleReporter()));
         exitCode = 0;
       } catch (err) {
         logger.error(formatFatalError(err));
@@ -626,13 +597,13 @@ export async function main(argv?: string[]): Promise<number> {
 
   program
     .command('review')
-    .description('Accept shots one at a time')
-    .option('--from <dir>')
-    .option('--all')
-    .option('--filter <routes>')
-    .option('--confirm-baselines')
-    .option('--mode <mode>')
-    .option('-c, --config <path>')
+    .description('Save changes from the last report as the new baselines, one at a time')
+    .option('--confirm-baselines', 'Required. It says that a person looked at the screenshots')
+    .option('--filter <routes>', 'Save only these pages, comma separated, without asking')
+    .option('--all', 'Save everything in the report, without asking')
+    .option('--from <dir>', 'Use a report from CI. Works only with the same system and browser as CI')
+    .option('--mode <mode>', 'Run mode. judge cannot be combined with a baseline write.')
+    .option('-c, --config <path>', 'Config file path')
     .action(async (opts) => {
       try {
         const { reviewCli } = await loadReview();
@@ -729,19 +700,19 @@ export async function main(argv?: string[]): Promise<number> {
     .option('-u, --url <urls>', 'Comma-separated URLs to monitor (overrides config)')
     .option('-c, --config <path>', 'Config file path')
     .option('-t, --threshold <ratio>', 'Alert threshold ratio from 0 to 1 (default: 0.05)')
-    .option('--webhook <url>', 'Webhook URL for alerts (Slack, Discord, etc.)')
+    .option('--webhook <url>', 'Address that receives alerts as JSON. Slack needs an adapter')
     .option('--history-dir <dir>', 'Directory to store run history', '.frontguard/monitor-history')
     .option('--interval <minutes>', 'Run repeatedly every N minutes (daemon mode)')
     .option('--watch', 'Continuously poll (local dev). Use --interval to set the period (default 1m)')
     .option('--history', 'Show recent stored monitoring history and exit (no checks run)')
     .option('--limit <n>', 'Number of history rows to show with --history', '20')
     .option('--once', 'Run a single check and exit (default)')
-    .option('--verbose', 'Verbose output')
+    .option('--verbose', 'Also print what each stage is doing')
     .option('--debug', 'Debug output')
     .action(async (opts) => {
       try {
         if (opts.debug) setLogLevel('debug');
-        else if (opts.verbose) setLogLevel('info');
+        else if (opts.verbose) setVerbose(true);
 
         let telemetryConfig: boolean | undefined;
 
@@ -783,25 +754,22 @@ export async function main(argv?: string[]): Promise<number> {
             alerts: opts.webhook ? { webhook: opts.webhook as string } : undefined,
             historyDir: opts.historyDir as string,
           });
-          config.plugins = [...(config.plugins ?? []), monitorPlugin];
+          config.threshold = alertThreshold;
+          config.plugins = [
+            ...(config.plugins ?? []),
+            monitorPlugin,
+            { name: 'alert-threshold', afterCompare: (diffs) => applyAlertThreshold(diffs, alertThreshold) },
+          ];
 
-          const rp = new ConsoleReporter();
-          logger.info(`🔍 Monitoring ${monitorUrls.length} URL(s)…`);
-          const result = await runPipeline(config, rp);
-          const regressions = result.diffs.filter(
-            (diff) => compareDiffToThreshold(diff.diffPercentage, alertThreshold) > 0,
-          ).length;
-          const monitorExit = runExitCode(result.summary, result.fingerprintCheck, regressions);
+          // `review` reads the report, and is how a monitored page gets its first baseline.
+          const rp = new HTMLReporter(new ConsoleReporter());
+          logger.info(`Monitoring ${plural(monitorUrls.length, 'URL')}…`);
+          const { summary, fingerprintCheck } = await runPipeline(config, rp);
+          const monitorExit = runExitCode(summary, fingerprintCheck);
           if (monitorExit === 2) {
-            logger.error('❌ Monitoring comparison could not complete');
-          } else if (result.summary.newPages > 0) {
-            logger.error(
-              `❌ ${result.summary.newPages} new screenshot(s) require an accepted baseline`,
-            );
-          } else if (regressions > 0) {
-            logger.error(`⚠ ${regressions} URL(s) exceeded the alert threshold`);
-          } else {
-            logger.info('✅ All monitored URLs within threshold');
+            logger.error('Monitoring comparison could not complete');
+          } else if (monitorExit === 0 && summary.warnings > 0) {
+            logger.info('No alert: every change is within the limit.');
           }
           return monitorExit;
         };

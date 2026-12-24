@@ -402,7 +402,6 @@ export function getChangedPaths(
     const pinnedFiles = gitDiff(resolvedDir, ['diff', '--name-only', `${pinnedBase}...HEAD`]);
     if (pinnedFiles === null) {
       const pinnedDiffError = `FRONTGUARD_DIFF_BASE ${pinnedBase} could not be compared; rendering all routes`;
-      logger.warn(pinnedDiffError);
       return { present: [], removed: [], pinnedDiffError };
     }
     for (const f of pinnedFiles) allFiles.add(f);

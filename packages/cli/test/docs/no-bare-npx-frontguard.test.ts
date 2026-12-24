@@ -18,6 +18,9 @@ function installationHtml(): string {
   return installation!.html;
 }
 
+/** What a reader sees. Highlighting puts tags inside the commands. */
+const textOf = (html: string) => html.replace(/<[^>]+>/g, '');
+
 describe('docs: no bare `npx frontguard` invocations', () => {
   it('matches zero occurrences of the bare unscoped `npx <bin>` form', () => {
     const hits = execSync(
@@ -32,7 +35,7 @@ describe('docs: no bare `npx frontguard` invocations', () => {
 });
 
 describe('docs: installation page documents the scoped package', () => {
-  const installation = installationHtml();
+  const installation = textOf(installationHtml());
 
   it('does not document an install of the unscoped `frontguard` package (404 on npm)', () => {
     expect(installation).not.toContain('-D frontguard');
@@ -47,7 +50,7 @@ describe('docs-10: installation verification uses executable commands', () => {
   const installation = installationHtml();
 
   it('uses doctor for environment verification', () => {
-    expect(installation).toContain('npx -p @frontguard/cli frontguard doctor');
+    expect(textOf(installation)).toContain('npx -p @frontguard/cli frontguard doctor');
   });
 
   it('does not present a command name as fabricated version output', () => {

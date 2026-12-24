@@ -10,6 +10,7 @@
  */
 
 import type { FrontguardConfig, Route } from '../core/types.js';
+import { isMissingBrowserError, MissingBrowserError } from '../core/pipeline-errors.js';
 import { logger } from '../utils/logger.js';
 import { assertHttpUrl, isHttpUrl, isOriginBoundPath } from './story-url.js';
 import { chromiumLaunchArgs } from '../render/chromium-args.js';
@@ -234,7 +235,7 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
         .join(' ');
       throw new Error(`Cannot reach base URL "${resolvedStartUrl}": ${msg}.`);
     }
-    throw launchErr;
+    throw isMissingBrowserError(launchErr) ? new MissingBrowserError(['chromium'], launchErr) : launchErr;
   }
 
   // Build context options
