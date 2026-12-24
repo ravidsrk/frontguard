@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[17:53] Phase 7 of 7: Fix until done
+Done: every finding of the seventh audit is fixed, the hosted service included.
+Now: the eighth audit has started for the hosted service, the docs and the design. Full runs are being made faster.
+Next: audit the command line when that is in, then rebuild and run every check.
+Issues: 500 fixed / 0 open / 3 blocked / 1 on the roadmap / 504 total
+Checks: build, types, lint pass; tests pass per package (cloud 1218, integrations 505, command line 2449, website 210); browser check passed at 16:50. The complete gate is not rerun yet
+Decisions or problems: a finished check on GitHub is never opened again, and closing a pull request ends its waiting check
+Commit: f531367 Write up the cloud fixes of the second look of audit seven
+
 [16:55] Phase 7 of 7: Fix until done
 Done: the seventh audit is complete: 35 findings, 2 of them high. 13 are fixed.
 Now: 22 findings are being fixed, in the command line and the hosted service.
