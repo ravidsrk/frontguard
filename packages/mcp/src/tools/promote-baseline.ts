@@ -11,7 +11,7 @@
  */
 
 import { z } from 'zod';
-import { assertValidRunId, type CloudClient } from '../client/cloud.js';
+import { assertValidRunId, type CloudClient, type NotSaved } from '../client/cloud.js';
 
 export const promoteBaselineInputSchema = z.object({
   run_id: z
@@ -44,6 +44,8 @@ export interface PromoteBaselineResult {
   approvalRecorded: true;
   /** Truthful screenshot promotion status based on the Cloud API approve response. */
   screenshotsPromoted: boolean;
+  /** Pictures that did not become baselines, because their pages were not compared. */
+  notSaved?: NotSaved[];
   runId: string;
   /** Routes the caller reviewed (all changed routes when `routes` is omitted). */
   reviewedRoutes: string[];
@@ -53,6 +55,7 @@ export interface PromoteBaselineResult {
 export const promoteBaselineOutputSchema = z.object({
   approvalRecorded: z.literal(true),
   screenshotsPromoted: z.boolean(),
+  notSaved: z.array(z.object({ route: z.string(), viewport: z.number(), browser: z.string() })).optional().describe('Pictures that did not become baselines, because their pages were not compared. Somebody has to look at them.'),
   runId: z.string(),
   reviewedRoutes: z.array(z.string()),
   mode: z.enum(['local-report', 'cloud-api']),
@@ -125,6 +128,7 @@ export async function promoteBaseline(
   return {
     approvalRecorded: true,
     screenshotsPromoted,
+    ...(res.notSaved?.length ? { notSaved: res.notSaved } : {}),
     runId: run.id,
     reviewedRoutes,
     mode: client.mode ?? 'cloud-api',

@@ -508,11 +508,16 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "actorKind": { "type": "string", "enum": ["human", "agent"] },
+                  "actorKind": { "type": "string", "enum": ["human", "agent", "model"] },
                   "confirmHumanReview": { "type": "boolean" },
                   "judgeMode": { "type": "boolean" },
                   "axeBlocked": { "type": "boolean" },
-                  "axeViolationSummary": { "type": "string", "maxLength": 500 }
+                  "axeViolationSummary": { "type": "string", "maxLength": 500 },
+                  "saveNotCompared": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also saves the screenshots of pages that were not compared."
+                  }
                 }
               }
             }
@@ -2952,11 +2957,6 @@
                   "error": "Invalid request: missing or invalid field(s): url",
                   "details": {
                     "url": ["url must be a valid URL"]
-                  },
-                  "saveNotCompared": {
-                    "type": "boolean",
-                    "default": false,
-                    "description": "Also saves the screenshots of pages that were not compared."
                   }
                 }
               },

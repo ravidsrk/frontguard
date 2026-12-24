@@ -636,3 +636,20 @@ Paths without a package are under packages/cli/src.
 | R-390 | cloud-api/expected-pages.ts | A page with a JWT or `#token=` in its address can never pass | audit 11 cloud ran it | low | Fixed |
 | R-391 | cloud-api/dashboard/render.ts | The page of a monitor does not say why a check failed | audit 11 cloud ran it | low | Fixed |
 | R-392 | cloud-api/dashboard | After an approval the dashboard does not say that the GitHub check has to be run again | audit 11 cloud, read | low | Fixed |
+| R-393 | docs-content.ts, GitHub Actions guide | The box to remove the baselines of deleted pages is in the wrong workflow, and without the history nothing is removed | audit 12 docs ran it, my edit in d38 | high | Fixed |
+| R-394 | openapi.json | `saveNotCompared` is in the example of an error instead of the request | audit 12 docs | medium | Fixed |
+| R-395 | packages/mcp, agent docs | The tools and docs for agents say that an approval saves the whole run, and hide what was left out | audit 12 docs | medium | Fixed |
+| R-396 | llms-full.txt, README, skills, guides | Several places say that only `onlyChanged` needs the whole history | audit 12 docs | low | Fixed |
+| R-397 | docs/baselines.md | It describes a field of the manifest that nothing writes | audit 12 docs | low | Fixed |
+| R-398 | docs/ops-actions.md | It says the opposite of what a failed restore of baselines does | audit 12 docs | low | Fixed |
+| R-399 | CHANGELOG.md | It promises that every secret in a path is left out, but only known formats are | audit 12 docs ran it | low | Fixed |
+| R-400 | docs-content.ts | The sample output of `doctor` misses the line about the sandbox | audit 12 docs | low | Fixed |
+| R-401 | .env.example | Two variables of GitHub are missing | audit 12 docs | cosmetic | Fixed |
+| R-402 | docs-content.ts, run --help | `--no-telemetry` is not in the help of `run`, though the docs say so | audit 12 docs | cosmetic | Fixed |
+| R-403 | cloud-api/approve-run.ts | Saying "it's a bug" to one change also drops the new pages saved in that run, and a later break of them passes | audit 12 cloud ran it | high | Open |
+| R-404 | cloud-api/dashboard/render.ts | Enter on a checkbox of an accepted run takes back all its baselines | audit 12 cloud, browser | medium | Open |
+| R-405 | cloud-api/db/d1-store.ts | When a member erases their account, the project of the team loses its baselines | audit 12 cloud ran it | medium | Open |
+| R-406 | cloud-api/scheduler.ts | A page added to a monitor while another page fails gets no baseline, and a later break of it is adopted | audit 12 cloud ran it | medium | Open |
+| R-407 | cloud-api/migrations/011 | Rolling the migration back turns pictures that nobody chose into baselines | audit 12 cloud ran it | low | Open |
+| R-408 | cloud-api/scheduler.ts | Saving on the run of a first attempt that failed does nothing | audit 12 cloud ran it | low | Open |
+| R-409 | github-app/run.ts | A pull request "repairs" the config although the API refuses its settings | audit 12 cloud ran it | low | Open |

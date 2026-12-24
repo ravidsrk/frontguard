@@ -4,7 +4,7 @@
 
 Frontguard stores baseline PNGs and `manifest.json` (with SHA-256 content hashes) in a dedicated git orphan branch named `frontguard-baselines`.
 
-- **Important CI Requirement**: Explicitly fetch `origin/frontguard-baselines` (e.g. `git fetch origin frontguard-baselines:frontguard-baselines || true`), and use `fetch-depth: 0` if the config has `onlyChanged`: `git diff <base>...HEAD` needs the base commit.
+- **Important CI Requirement**: Explicitly fetch `origin/frontguard-baselines` (e.g. `git fetch origin frontguard-baselines:frontguard-baselines || true`), and use `fetch-depth: 0`. Without the history a run cannot tell a page of an unmerged branch from a page that is gone, `prune-baselines` keeps baselines whose branch it does not know, and `onlyChanged` misses the base commit.
 
 ## GitHub Actions Workflow (`.github/workflows/frontguard.yml`)
 

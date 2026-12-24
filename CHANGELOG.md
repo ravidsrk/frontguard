@@ -71,7 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A secret in the path of an address (`/reset/<token>`) or after its `#` (`#access_token=…`) stays out of page names, baselines and reports. The page is called `/reset/:secret`. Save its baseline once more.
+- A secret in a known format, such as a JSON Web Token or an API key, in the path of an address (`/reset/<token>`) or after its `#` (`#access_token=…`) stays out of page names, baselines and reports. The page is called `/reset/:secret`. Save its baseline once more.
 - Cloud: a page whose baseline is gone, renamed or rejected can always be saved from the page of the run, also when other pages were compared.
 - A pull request that repairs the Frontguard configuration is no longer blocked by it, and one that breaks it is told before the merge.
 - The page of a monitor says why its last check failed.

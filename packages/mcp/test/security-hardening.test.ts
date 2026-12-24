@@ -37,6 +37,7 @@ import {
   MAX_PATCH_LENGTH,
   MAX_SELECTOR_LENGTH,
 } from '../src/tools/_sanitize.js';
+import { acceptBaseline } from '../src/tools/accept-baseline.js';
 import { pageCursorInput } from '../src/tools/_paging.js';
 import { detectDangerousCss, parseCssPatch } from '../src/tools/css-parser.js';
 
@@ -283,6 +284,16 @@ describe('#410 local-report explicit opt-in, directory support, lstat, size cap,
     });
     const res2 = await promoteBaseline(explicitFalseClient, { run_id: 'run_promo', confirm_reviewed: true });
     expect(res2.screenshotsPromoted).toBe(false);
+  });
+
+  it('names the pictures that an approval left out', async () => {
+    const notSaved = [{ route: '/b', viewport: 1280, browser: 'chromium' }];
+    const client = makeClientWithRun(
+      { id: 'run_left', status: 'completed', url: 'https://shop.example.com', createdAt: '2026-06-10T10:00:00.000Z', reportUrl: null, results: [] },
+      { approved: true, runId: 'run_left', notSaved },
+    );
+    expect(await promoteBaseline(client, { run_id: 'run_left', confirm_reviewed: true })).toMatchObject({ notSaved });
+    expect(await acceptBaseline(client, { run_id: 'run_left', confirm_all_regressions_reviewed: true })).toMatchObject({ notSaved });
   });
 });
 

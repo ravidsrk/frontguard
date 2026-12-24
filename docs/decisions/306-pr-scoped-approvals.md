@@ -4,7 +4,7 @@ Decision record for [#306](https://github.com/ravidsrk/frontguard/issues/306). T
 
 ## 1. What an orphan-branch commit represents
 
-Each baseline commit records the default-branch commit it represents in `sourceCommitSha` (already on the manifest). A pull-request write is not that commit. Promotion onto the default branch, after merge, is what publishes a set other pull requests can select.
+Each baseline commit records the default-branch commit it represents in `sourceCommitSha` (the manifest has the field, but nothing writes it yet). A pull-request write is not that commit. Promotion onto the default branch, after merge, is what publishes a set other pull requests can select.
 
 ## 2. Which set a pull request compares against
 

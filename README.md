@@ -326,7 +326,7 @@ A workflow-level `paths:` filter on that required check skips the job when the q
 
 Queue runs compare against the shared latest `frontguard-baselines` branch. They do not auto-pass. `update-baselines: true` on `merge_group` exits 2 and pushes nothing, even if `allow-baseline-writes` is `true`.
 
-Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, `github.event.merge_group.head_sha` in the queue). Check out with `fetch-depth: 0`. `onlyChanged` needs that base commit in the clone; `fetch-depth: 1` does not include it. On `merge_group` the Action passes `--all-routes` and, when the payload has one, sets `FRONTGUARD_DIFF_BASE` from `github.event.merge_group.base_sha`.
+Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, `github.event.merge_group.head_sha` in the queue). Check out with `fetch-depth: 0`. A run needs the history to tell a page of an unmerged branch from a page that is gone, and `onlyChanged` needs the base commit; `fetch-depth: 1` includes neither. On `merge_group` the Action passes `--all-routes` and, when the payload has one, sets `FRONTGUARD_DIFF_BASE` from `github.event.merge_group.base_sha`.
 
 ## CLI Commands & Flags Reference
 

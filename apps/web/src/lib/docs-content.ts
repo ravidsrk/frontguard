@@ -438,7 +438,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
     )}${p(
       `For the Playwright package, see ${a('/docs/playwright/setup', 'Playwright setup')}.`,
     )}${h2('Check your setup')}${p(
-      `${ic('doctor')} checks Node.js, the browser, your config and the baseline branch, and tells you how to fix what is missing. A yellow line is a hint. Only a red one stops you.`,
+      `${ic('doctor')} checks Node.js, the browser and its sandbox, your config and the baseline branch, and tells you how to fix what is missing. A yellow line is a hint. Only a red one stops you.`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard doctor`)}${output(
       'what it prints',
       plainOutput([
@@ -446,6 +446,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         '✅ Node.js version: v22.24.0 (>= 22 required)',
         '✅ Playwright installed: playwright package is resolvable',
         '✅ Browser binaries: all required browsers available: chromium',
+        '✅ Chromium sandbox: on',
         '✅ Configuration: loaded config (baseUrl: http://localhost:3000)',
         '🟡 AI provider keys: no AI keys found (AI classification disabled)',
         '   → Set FRONTGUARD_OPENAI_KEY, FRONTGUARD_ANTHROPIC_KEY, or FRONTGUARD_GEMINI_KEY to enable AI analysis.',
@@ -639,7 +640,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
       ],
     )}${h2('Options for run')}${p(
-      `These replace the matching setting in your config for one run. ${ic('frontguard run --help')} lists all of them.`,
+      `These replace the matching setting in your config for one run. ${ic('frontguard run --help')} lists nearly all of them, and ${ic('frontguard --help')} has ${ic('--no-telemetry')}.`,
     )}${reference(
       ['Option', 'Value', 'What it does'],
       [
@@ -1127,12 +1128,8 @@ artifacts/visual/*.diff.png`,
     )}${code(
       '.github/workflows/visual-baselines.yml',
       `name: Visual baselines
-on:
-  workflow_dispatch:
-    inputs:
-      prune:
-        description: Also remove the baselines of pages that are gone
-        type: boolean
+on: workflow_dispatch
+
 permissions:
   contents: write
 jobs:
@@ -1245,7 +1242,7 @@ test('checkout summary', async ({ page }) =&gt; {
 $ npx -p @frontguard/cli playwright install --with-deps chromium
 $ npx -p @frontguard/cli frontguard run`,
     )}${p(
-      `Before the last one, start your app in the background and wait until it answers. Or check a preview deployment with ${ic('--url')}.`,
+      `Before the last one, start your app in the background and wait until it answers. Or check a preview deployment with ${ic('--url')}. Fetch the whole git history too, so that a run can tell a page of an unmerged branch from a page that is gone.`,
     )}${p(
       `Keep the ${ic('frontguard-report')} folder as an artifact, also when the job fails. That is when you need it.`,
     )}${h2('Approve a change')}${p(
@@ -1264,7 +1261,7 @@ $ git push origin frontguard-baselines`,
     }${p(
       'The job has to be allowed to push, and to run on the branch whose look you want to keep. It saves every page. Run the check again afterwards.',
     )}${p(
-      `Is a page gone on purpose? Its baseline stays until you remove it, and the check fails until then. Run ${ic('frontguard prune-baselines --apply')} before the push.`,
+      `Is a page gone on purpose? Its baseline stays until you remove it, and the check fails until then. Run ${ic('frontguard prune-baselines --apply')} before the push. The job needs the whole git history for it. Without that it cannot know which branch a baseline is from, and keeps it.`,
     )}${p(
       'Does your computer have the same system and browser as your CI? Then you can save single pages from the report you downloaded, without that job:',
     )}${code(
@@ -1396,7 +1393,12 @@ ${npmFetch('      # Gets your baselines. This fails until you have pushed some.\
     }${code(
       '.github/workflows/update-baselines.yml',
       `name: Update Frontguard baselines
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      prune:
+        description: Also remove the baselines of pages that are gone
+        type: boolean
 
 permissions:
   contents: write
@@ -1406,6 +1408,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -1581,7 +1585,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
         [
           'promote_baseline',
           'run_id, confirm_reviewed: true; optional routes',
-          'Approves a whole run in a Cloud API and makes its screenshots the baselines there. It never changes your git baselines. Off by default.',
+          'Approves a whole run in a Cloud API and makes its screenshots the baselines there, except of pages that were not compared. It never changes your git baselines. Off by default.',
         ],
         [
           'accept_baseline',

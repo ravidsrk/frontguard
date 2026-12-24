@@ -32,7 +32,7 @@ Six read tools are always registered. The two write tools, `promote_baseline` an
 | `get_suggested_fix` | `GET /v1/runs/:id` or local report | Load the run behind a `diffId` and return the stored AI fix for that route, viewport, and browser. Fixes exist only when the run had an `ai` provider and `generateFixes: true`. |
 | `verify_css_patch` | `GET /v1/runs/:id` or local report | Statically check a candidate CSS patch: syntax, a deny list, and whether `target_selector` matches a selector recorded for the diff. It renders nothing; re-run `frontguard run` to confirm the pixels. |
 | `list_horizontal_overflow` | `GET /v1/runs/:id` (`GET /v1/runs` without `run_id`) or local report | List visible unclipped boxes past the right edge, largest first, flagged rows only by default. Pages hold 25 rows by default. This does not change the pixel result. |
-| `promote_baseline` | `POST /v1/baselines/:runId/approve` | Not registered unless `FRONTGUARD_MCP_WRITES=1`. Approves the whole run in a Cloud API and makes its screenshots that API's baselines. It never changes the `frontguard-baselines` git branch. `routes` has to name every changed page. Refused with a local report. |
+| `promote_baseline` | `POST /v1/baselines/:runId/approve` | Not registered unless `FRONTGUARD_MCP_WRITES=1`. Approves the whole run in a Cloud API and makes its screenshots that API's baselines, except of pages that were not compared, which `notSaved` names. It never changes the `frontguard-baselines` git branch. `routes` has to name every changed page. Refused with a local report. |
 | `accept_baseline` | `POST /v1/baselines/:runId/approve` | Not registered unless `FRONTGUARD_MCP_WRITES=1`. The same approval, without a list of pages. Refused with a local report. |
 
 Useful REST routes for agent workflows:
@@ -41,7 +41,7 @@ Useful REST routes for agent workflows:
 - `GET /v1/runs` lists accessible runs.
 - `GET /v1/runs/:id` returns one run, including results and suggested fixes when available.
 - `GET /v1/reports/:id` returns the completed HTML report.
-- `POST /v1/baselines/:runId/approve` approves the whole run and makes its screenshots that API's baselines. It never changes the git branch.
+- `POST /v1/baselines/:runId/approve` approves the whole run and makes its screenshots that API's baselines, except of pages that were not compared, which `notSaved` names. It never changes the git branch.
 - `GET /v1/usage` returns current monthly run and screenshot usage.
 
 ## Authentication, limits, and errors

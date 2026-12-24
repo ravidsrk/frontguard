@@ -123,6 +123,14 @@ export interface CloudApproveResponse {
   runId: string;
   /** Present when the cloud-api explicitly reports whether screenshots were promoted. */
   screenshotsPromoted?: boolean;
+  /** Pictures that are no baselines after this approval, because their pages were not compared. */
+  notSaved?: NotSaved[];
+}
+
+export interface NotSaved {
+  route: string;
+  viewport: number;
+  browser: string;
 }
 
 // ---------------------------------------------------------------------------

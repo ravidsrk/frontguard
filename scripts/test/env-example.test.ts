@@ -29,9 +29,11 @@ const example = readFileSync(path.join(repoRoot, '.env.example'), 'utf8');
 describe('.env.example', () => {
   it('lists every variable the code reads', () => {
     const read = new Set(
-      sources.flatMap((source) =>
-        [...source.matchAll(/\benv\??(?:\.|\[['"]|\?\.\[['"])([A-Z][A-Z0-9_]+)\b/g)].map((match) => match[1]),
-      ),
+      sources.flatMap((source) => [
+        // const { GITHUB_REF = '' } = process.env
+        ...[...source.matchAll(/\{([^{}]*)\}\s*=\s*process\.env\b/g)].flatMap((match) => match[1].match(/\b[A-Z][A-Z0-9_]+\b/g) ?? []),
+        ...[...source.matchAll(/\benv\??(?:\.|\[['"]|\?\.\[['"])([A-Z][A-Z0-9_]+)\b/g)].map((match) => match[1]),
+      ]),
     );
     expect(read.size).toBeGreaterThan(50);
     const missing = [...read].filter(
