@@ -99,6 +99,90 @@ export function markRecolored(png1: Picture, png2: Picture, diff: Picture): numb
   return marked;
 }
 
+/** For {@link markThinRecolored}: how far the color has to move, and in how many pixels that touch. */
+const MIN_THIN_STEP = 16;
+const MIN_THIN_AREA = 12;
+/** How far a pixel may be from the color that the same shape has in the new color. */
+const SHAPE_TOLERANCE = 10;
+
+/**
+ * Turns thin strokes with another color red in `diff`: icons, outlines, small dots. They are
+ * too thin to be flat, and an edge that is smoothed in another way moves as many pixels. What
+ * tells them apart is the shape: with a new color, every pixel stays the same part of the way
+ * from the background to the color of the stroke.
+ *
+ * That is not sure enough to fail a page. Use it to list one that would pass without a word.
+ *
+ * @returns How many pixels it turned red.
+ */
+export function markThinRecolored(png1: Picture, png2: Picture, diff: Picture): number {
+  const { width, height, data } = diff;
+  const a = png1.data;
+  const b = png2.data;
+  const moved = new Uint8Array(width * height);
+  for (let i = 0, at = 0; i < moved.length; i++, at += 4) {
+    if (a[at] === b[at] && a[at + 1] === b[at + 1] && a[at + 2] === b[at + 2]) continue;
+    if (distance(a, at, b, at) >= MIN_THIN_STEP && !isRed(data, at)) moved[i] = 1;
+  }
+
+  let marked = 0;
+  for (let start = 0; start < moved.length; start++) {
+    if (moved[start] !== 1) continue;
+    moved[start] = 2;
+    const group = [start];
+    /** Pixels around the group that kept their color, by color. */
+    const around = new Map<number, { at: number; count: number }>();
+    for (let next = 0; next < group.length; next++) {
+      const i = group[next]!;
+      const x = i % width;
+      for (let to = i - width - 1, n = 0; n < 9; n++, to = i - width - 1 + (n % 3) + Math.floor(n / 3) * width) {
+        const toX = x - 1 + (n % 3);
+        if (toX < 0 || toX >= width || to < 0 || to >= moved.length || moved[to] === 2) continue;
+        if (moved[to] === 1) {
+          moved[to] = 2;
+          group.push(to);
+        } else if (isSameInBoth(a, b, to)) {
+          const color = (a[to * 4]! << 16) | (a[to * 4 + 1]! << 8) | a[to * 4 + 2]!;
+          const seen = around.get(color);
+          if (seen) seen.count++;
+          else around.set(color, { at: to * 4, count: 1 });
+        }
+      }
+    }
+    if (group.length < MIN_THIN_AREA || around.size === 0) continue;
+    const background = [...around.values()].reduce((most, one) => (one.count > most.count ? one : most)).at;
+    if (!isSameShape(a, b, group, background)) continue;
+    for (const i of group) data.set([255, 0, 0, 255], i * 4);
+    marked += group.length;
+  }
+  return marked;
+}
+
+const isSameInBoth = (a: Uint8Array, b: Uint8Array, i: number): boolean => distance(a, i * 4, b, i * 4) === 0;
+
+/** True when the pixels of `group` differ as if one color on top of the background was replaced. */
+function isSameShape(a: Uint8Array, b: Uint8Array, group: readonly number[], background: number): boolean {
+  // The middle of the stroke has the color itself.
+  let core = 0;
+  let contrast = 0;
+  for (const i of group) {
+    const far = distance(a, i * 4, a, background);
+    if (far > contrast) [core, contrast] = [i * 4, far];
+  }
+  if (contrast === 0) return false;
+  // The channel with the most contrast says how much of a pixel the stroke covers.
+  const channel = [0, 1, 2].find((c) => Math.abs(a[core + c]! - a[background + c]!) === contrast)!;
+  const span = a[core + channel]! - a[background + channel]!;
+  const wrong = group.filter((i) => {
+    const covered = (a[i * 4 + channel]! - a[background + channel]!) / span;
+    return [0, 1, 2].some((c) => {
+      const ground = a[background + c]!;
+      return Math.abs(ground + covered * (b[core + c]! - ground) - b[i * 4 + c]!) > SHAPE_TOLERANCE;
+    });
+  });
+  return wrong.length <= group.length / 20;
+}
+
 /** The most red pixels in any square of 16 by 16, which is what pixelmatch's `windowSize` counts. */
 export function redWindowMax(diff: Picture): number {
   const { width, height, data } = diff;

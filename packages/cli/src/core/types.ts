@@ -774,7 +774,7 @@ export interface DiffResult {
   ssim?: number;
   /** The pixels are over the limit, but every changed spot looks the same, so the page does not fail. */
   ssimOverride?: boolean;
-  /** Every changed spot looks the same. Unlike `ssimOverride`, also set when the page is within the limit. */
+  /** Every changed spot looks the same, but for the color of thin strokes. Unlike `ssimOverride`, also set when the page is within the limit. */
   looksSame?: boolean;
   /**
    * How the pixel engine compared images. Survives buffer disposal in the

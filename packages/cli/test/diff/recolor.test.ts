@@ -119,4 +119,48 @@ describe('a page drawn by a browser', () => {
   ])('fails another %s', async (_name, css) => {
     expect(compare(await draw(), await draw(css)).status).toBe('regression');
   });
+
+  const icon = (color: string, width = 2): string =>
+    `<svg width="24" height="24" fill="none" stroke="${color}" stroke-width="${width}"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>`;
+  const html = async (body: string): Promise<Buffer> => {
+    await page.setContent(`<body style="font:16px sans-serif">${body}`);
+    return page.screenshot();
+  };
+  const colors: [string, string, string][] = [
+    ['blue', '#2563eb', '#4f46e5'],
+    ['red', '#dc2626', '#e11d48'],
+    ['amber', '#f59e0b', '#eab308'],
+    ['gray', '#374151', '#52525b'],
+  ];
+  const thin: [string, (color: string) => string][] = [
+    ['icon', (color) => icon(color)],
+    ['icon on a dark page', (color) => `<div style="background:#0f172a">${icon(color)}</div>`],
+    ['dot', (color) => `<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${color}"></span> Online`],
+    ['outline button', (color) => `<button style="border:1px solid ${color};border-radius:6px;background:#fff;width:70px;height:32px">Save</button>`],
+    ['link', (color) => `<a style="color:${color}">Forgot your password?</a>`],
+  ];
+  it.each(thin.flatMap(([name, draws]) => colors.map(([color, before, after]) => [name, color, draws(before), draws(after)])))(
+    'lists a new color and never fails it: %s, %s',
+    async (_name, _color, before, after) => {
+      const [a, b] = [await html(before!), await html(after!)];
+      for (const threshold of [0.1, 0]) {
+        const result = compare(a, b, threshold);
+        expect(result.status).toBe('changed');
+        expect(result.clusters!.length).toBeGreaterThan(0);
+        const inPlugin = compareImages(a, b, threshold);
+        expect(inPlugin.passed).toBe(true);
+        expect(inPlugin.clusters.length).toBeGreaterThan(0);
+      }
+    },
+  );
+
+  it('does not take an icon that was moved or made thicker by a hair for a new color', async () => {
+    const { markThinRecolored } = await import('../../src/diff/recolor.js');
+    const move = (y: number): string => `<div style="position:relative;top:10px;transform:translate(0,${y}px)">${icon('#2563eb')}</div>`;
+    for (const [before, after] of [[move(0), move(0.3)], [icon('#2563eb'), icon('#2563eb', 2.2)]]) {
+      const [a, b] = [PNG.sync.read(await html(before!)), PNG.sync.read(await html(after!))];
+      expect(a.data.equals(b.data)).toBe(false);
+      expect(markThinRecolored(a, b, new PNG({ width: a.width, height: a.height }))).toBe(0);
+    }
+  });
 });

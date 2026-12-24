@@ -23,7 +23,7 @@ import { compareDiffToThreshold } from './threshold.js';
 import type { ScreenshotResult, DiffResult, DiffCluster } from '../core/types.js';
 import { readPngSafe } from './png-safe.js';
 import { lumaSSIM, computeRegionSimilarity, looksUnchanged, markHiddenEdits } from './ssim.js';
-import { markRecolored, redWindowMax } from './recolor.js';
+import { markRecolored, markThinRecolored, redWindowMax } from './recolor.js';
 import { extractDiffClusters, attributeClustersToDom } from './regions.js';
 import { logger } from '../utils/logger.js';
 
@@ -141,8 +141,8 @@ export function compareScreenshot(
   let wmax = 0;
   /** An edit that pixelmatch did not count. It was judged already, so it gets no second look. */
   let hiddenEdit = false;
-  /** Only smoothed edges differ, and the shapes look the same. Worth a mention, never a failure. */
-  let onlySmoothing = false;
+  /** Only smoothed edges or the color of thin strokes differ. Worth a mention, never a failure. */
+  let onlyListed = false;
   /** Pixels of areas and lines with another color, which pixelmatch did not count. */
   let recolored = 0;
   try {
@@ -159,8 +159,8 @@ export function compareScreenshot(
       numDiffPixels = markHiddenEdits(bp, cp, diffPng);
       hiddenEdit = numDiffPixels > 0;
       if (!hiddenEdit && recolored === 0) {
-        numDiffPixels = markHiddenEdits(bp, cp, diffPng, false);
-        onlySmoothing = numDiffPixels > 0;
+        numDiffPixels = markHiddenEdits(bp, cp, diffPng, false) || markThinRecolored(bp, cp, diffPng);
+        onlyListed = numDiffPixels > 0;
       }
     }
     // windowSize replaces the return value with a window max, so the percentage
@@ -193,7 +193,7 @@ export function compareScreenshot(
   let status: DiffResult['status'];
   if (diffPercentage === 0) {
     status = 'pass';
-  } else if (!onlySmoothing && (wmax > 64 || overLimit)) {
+  } else if (!onlyListed && (wmax > 64 || overLimit)) {
     status = 'regression';
   } else {
     status = 'changed';
@@ -216,7 +216,7 @@ export function compareScreenshot(
     ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
   };
   if (wmax > 64) result.windowMax = wmax;
-  if (onlySmoothing) {
+  if (onlyListed) {
     result.looksSame = true;
     if (overLimit) result.ssimOverride = true;
   }
@@ -274,7 +274,7 @@ export function compareScreenshot(
     result.ssim = ssim;
 
     if (
-      !onlySmoothing &&
+      !onlyListed &&
       ssim > ssimThreshold &&
       wmax <= 64 &&
       !hiddenEdit &&
