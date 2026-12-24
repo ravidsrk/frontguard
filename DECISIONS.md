@@ -224,6 +224,11 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **Only the newest check of a commit waits for a preview.** Before a worker starts or ends a waiting check it asks GitHub
   for its state, because the key-value store can be a minute behind. A new base branch starts a check again only while it
   waits.
+- **Without a project or repository, a page is its whole path.** With one, the folder is part of the address, because
+  previews live in folders that change, such as `/pr-7/`.
+- **The API says how a run ended, and the integrations show it.** Each of them used to work it out, and they disagreed.
+- **A subscription that arrives after its team is gone is cancelled only if this installation started it.** Another one may
+  use the same Stripe account. Refunds are made by hand.
 - **A deletion goes: images, subscription, records.** If Stripe fails, the images are gone, the team stays, and the request
   can be sent again.
 - **An unknown `projectId` is refused.** Guessing would hide a typo.

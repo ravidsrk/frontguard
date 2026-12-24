@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Netlify plugin skips local builds.
 - **Every run checks every page.** Before, `smartRender: true`, which `init` wrote into every config, also skipped pages that a change did not seem to reach, and that could miss a real change. Runs of large sites take longer. To skip pages again, set `onlyChanged: true` or pass `--only-changed`. The report then names the pages that were not checked. `smartRender` still freezes animations and waits for fonts.
 - Pages found in the files of your project that answer 404 are left out, with a warning. Pages of Next.js in `src/` are ignored when `app/` or `pages/` is at the top, as Next.js does.
 - The Action uses a preview address that it detected only for the app. Stories keep the address in your config unless you set `url`.
@@ -32,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `outcome` in `GET /v1/runs/:id` says how a run ended. Every form of the dashboard says what it did.
 - GitHub App: `previewMatch` in the repo config, or `FRONTGUARD_PREVIEW_MATCH`, names the preview to test when several projects deploy the same commit. Without it, the check says when another project deployed the commit too.
 - An API keys page in the dashboard, to list, create and revoke keys, also when you lost your only one.
 - Cloud API: a redesigned dashboard with light and dark themes that works on a phone, asks before it deletes, and can approve a first run as a whole. The hosted report looks like it. Runs go through a queue when one is bound.
@@ -48,6 +50,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A run of an address with a path is compared with the baseline of that page, not with the one of the home page.
+- Slack, GitHub and Netlify name the pages that did not load, instead of calling the run a first run.
+- When a plan has no monitoring any more, or the sandbox minutes run out, the dashboard says that checks have stopped and why.
+- A payment that takes days activates the plan. Deleting a team closes its open checkouts, and people return to the dashboard after paying.
+- An image that is uploaded twice at the same moment counts once. Erasing an account deletes only its own attachments.
 - The report opens at its top on small windows, and the table in the terminal lines up with light and dark mode.
 - Underscores and asterisks in page names and errors stay as they are in the pull request comment.
 - The website fits on a phone with text at 200%.
