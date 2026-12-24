@@ -1,5 +1,5 @@
 /**
- * Approves a run's screenshots as the new baselines. The API, the team review
+ * Approves a run's screenshots as the new baselines, or rejects them. The API, the team review
  * route and the dashboard all go through here, so they apply the same rules and
  * leave the same trail.
  *
@@ -7,7 +7,7 @@
  */
 
 import type { Store } from './db/store.js';
-import type { BaselineApproval } from './db/teams.js';
+import type { BaselineApproval, TeamProject } from './db/teams.js';
 import { NO_COMPARISON_ERROR } from './processor.js';
 import {
   deriveRunPixelmatchStatus,
@@ -67,25 +67,63 @@ export async function approveRun(
   const reason = (await nothingToApprove(store, run)) ?? gate.reason;
 
   if (reason === undefined) {
+    // The images first: if one cannot be saved, the run is not approved and can be tried again.
+    await promoteRunCurrentScreenshotsToBaseline(store, run.id);
     await store.addApproval(approval);
     await store.updateRun(run.id, { baselinesApproved: true });
-    await promoteRunCurrentScreenshotsToBaseline(store, run.id);
   }
   if (project) {
     const detail = reason === undefined ? { comment } : { reason, tally: gate.tally };
-    try {
-      await store.recordActivity({
-        id: crypto.randomUUID(),
-        teamId: project.teamId,
-        userId,
-        action: reason === undefined ? 'baseline.approved' : 'baseline.approval_blocked',
-        target: run.id,
-        metadata: JSON.stringify({ projectId: project.id, ...detail }),
-        createdAt: approval.createdAt,
-      });
-    } catch (err) {
-      console.error('[approve] activity was not recorded', err);
-    }
+    await recordReview(store, project, approval, reason === undefined ? 'baseline.approved' : 'baseline.approval_blocked', detail);
   }
   return reason === undefined ? { approved: true, approval } : { approved: false, reason, tally: gate.tally };
+}
+
+/**
+ * Rejects a run. When it was approved, its images are no longer baselines, so later runs and
+ * the checks of its monitor are compared with what was approved before.
+ */
+export async function rejectRun(
+  store: Store,
+  run: Run,
+  userId: string,
+  comment?: string,
+): Promise<BaselineApproval> {
+  const project = run.projectId ? await store.getProjectById(run.projectId) : null;
+  const approval: BaselineApproval = {
+    id: crypto.randomUUID(),
+    runId: run.id,
+    projectId: project?.id,
+    reviewerUserId: userId,
+    status: 'rejected',
+    comment,
+    createdAt: new Date().toISOString(),
+  };
+  await store.addApproval(approval);
+  if (run.baselinesApproved) await store.updateRun(run.id, { baselinesApproved: false });
+  if (project) await recordReview(store, project, approval, 'baseline.rejected', { comment });
+  return approval;
+}
+
+/** Adds a review to the team's activity. The review itself stands even if this fails. */
+async function recordReview(
+  store: Store,
+  project: TeamProject,
+  review: BaselineApproval,
+  action: string,
+  detail: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await store.recordActivity({
+      id: crypto.randomUUID(),
+      teamId: project.teamId,
+      userId: review.reviewerUserId,
+      action,
+      target: review.runId,
+      metadata: JSON.stringify({ projectId: project.id, ...detail }),
+      createdAt: review.createdAt,
+    });
+  } catch (err) {
+    console.error('[approve] activity was not recorded', err);
+  }
 }

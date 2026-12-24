@@ -4,6 +4,7 @@
  * @module dashboard/render
  */
 
+import { NO_COMPARISON_ERROR } from '../processor.js';
 import type { Monitor, MonitorRun, MonitorAlertState } from '../db/monitors.js';
 import type { ScreenshotRecord, ScreenshotDecision } from '../db/store.js';
 import type { IgnoreMask } from '../db/masks.js';
@@ -580,7 +581,9 @@ export function renderScreenshotComparison(
   const diffShots = screenshots.filter((s) => s.type === 'diff');
   const open = diffShots.filter((s) => !decisionByShot.has(s.id)).length;
   const approved = !!opts.run?.baselinesApproved;
-  const firstRun = screenshots.length > 0 && diffShots.length === 0 && !approved && opts.run?.status === 'completed';
+  // A first run is stored as failed, because there was nothing to compare with.
+  const finished = opts.run?.status === 'completed' || opts.run?.error === NO_COMPARISON_ERROR;
+  const firstRun = screenshots.length > 0 && diffShots.length === 0 && !approved && finished;
   const dock = !sessioned
     ? ''
     : diffShots.length

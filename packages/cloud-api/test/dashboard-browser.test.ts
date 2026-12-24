@@ -14,6 +14,7 @@ import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import type { Monitor, MonitorRun } from '../src/db/monitors.js';
 import type { ScreenshotRecord } from '../src/db/store.js';
 import { app } from '../src/index.js';
+import { NO_COMPARISON_ERROR } from '../src/processor.js';
 import { generateReportHtml } from '../src/report-html.js';
 import type { Run } from '../src/types.js';
 
@@ -86,7 +87,7 @@ beforeAll(async () => {
   }
   await store.addMonitorRun({ id: 'd0', monitorId: 'docs', userId: 'ann', status: 'passed', regressionsCount: 0, attempts: 1, createdAt: ago(30) });
   await store.createRun(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/', 'pass', 0)], reportHtml: generateReportHtml(run('r1', { results: [result('/checkout', 'regression', 4.21)] })) }), 'ann');
-  await store.createRun(run('first', { results: [result('/', 'new', 0)] }), 'ann');
+  await store.createRun(run('first', { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)] }), 'ann');
   await store.createRun(run('failed', { status: 'failed', results: null }), 'ann');
   const shot = (runId: string, route: string, type: ScreenshotRecord['type']): ScreenshotRecord => ({
     id: `${runId}${route.replace('/', '-')}-${type}`, runId, route, viewport: 1440, browser: 'chromium', type, r2Key: type, createdAt: ago(28),

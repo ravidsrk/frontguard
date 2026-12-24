@@ -41,7 +41,7 @@ import {
   purgeTeamRunBlobs,
 } from "../storage/purge-team-blobs.js";
 import type { R2Bucket } from "../storage/screenshots.js";
-import { approveRun } from "../approve-run.js";
+import { approveRun, rejectRun } from "../approve-run.js";
 import { MAX_PROJECTS_PER_TEAM, clampLimit } from "../limits.js";
 
 type Variables = { store: Store; userId: string };
@@ -607,23 +607,7 @@ teamRoutes.post(
       return c.json({ reviewed: true, status, approval: result.approval }, 201);
     }
 
-    const approval = {
-      id: crypto.randomUUID(),
-      runId,
-      projectId,
-      reviewerUserId: userId,
-      status,
-      comment: options.comment,
-      createdAt: new Date().toISOString(),
-    };
-    await store.addApproval(approval);
-    if (run.baselinesApproved) {
-      await store.updateRun(runId, { baselinesApproved: false });
-    }
-    await logActivity(store, teamId, userId, "baseline.rejected", runId, {
-      projectId,
-      comment: options.comment,
-    });
+    const approval = await rejectRun(store, run, userId, options.comment);
     return c.json({ reviewed: true, status, approval }, 201);
   },
 );

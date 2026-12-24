@@ -21,6 +21,7 @@ import type { Bindings } from '../db/factory.js';
 import { getStore } from '../db/factory.js';
 import { currentMonth, type ScreenshotRecord, type Store } from '../db/store.js';
 import type { Monitor } from '../db/monitors.js';
+import type { Run } from '../types.js';
 import {
   renderConfirmDelete,
   renderDashboard,
@@ -73,7 +74,7 @@ import {
   MIN_MONITOR_INTERVAL_MINUTES,
 } from '../limits.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
-import { approveRun } from '../approve-run.js';
+import { approveRun, rejectRun } from '../approve-run.js';
 import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
 import { REPORT_CSP } from '../report-html.js';
 import { acceptInvitation, findInvitation } from '../teams/accept-invitation.js';
@@ -186,10 +187,16 @@ dashboardRoutes.get('/', async (c) => {
   const userId = c.get('userId');
   const [monitors, runs] = await Promise.all([
     store.listMonitors(userId),
-    store.listRuns(userId, { limit: 10 }),
+    recentRuns(store, userId),
   ]);
   return renderHtmlWithCsp(c, renderDashboard(monitors, runs));
 });
+
+/** The newest runs of the user and of the projects of their teams. */
+async function recentRuns(store: Store, userId: string): Promise<Run[]> {
+  const teams = await store.listTeamsForUser(userId);
+  return store.listRuns(userId, { teamIds: teams.map((team) => team.id), limit: 10 });
+}
 
 /** Stability scores from the last 30 runs of each monitor. */
 async function flakeMap(store: Store, userId: string): Promise<Record<string, number>> {
@@ -378,7 +385,7 @@ async function dashboardPage(
 ): Promise<Response> {
   const [monitors, runs, spend, flakes] = await Promise.all([
     store.listMonitors(userId),
-    store.listRuns(userId, { limit: 10 }),
+    recentRuns(store, userId),
     spendCapFor(store, userId),
     flakeMap(store, userId),
   ]);
@@ -884,7 +891,10 @@ sessionDashboardRoutes.post('/runs/:runId/diffs/:diffId/reject', async (c) => {
     decision: 'rejected',
     createdAt: new Date().toISOString(),
   });
-  return c.json({ ok: true, rejected: 1 });
+  const run = await store.getRun(runId);
+  const revoked = Boolean(run?.baselinesApproved);
+  if (run && revoked) await rejectRun(store, run, userId);
+  return c.json({ ok: true, rejected: 1, revoked });
 });
 
 // POST /dashboard/runs/:runId/approve — bulk-accept N baselines (Task 15.4).
