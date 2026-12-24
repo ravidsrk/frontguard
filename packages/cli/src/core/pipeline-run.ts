@@ -404,10 +404,7 @@ async function runCapturedPipeline(
 
             if (!baseline) {
               // No baseline exists — this is a new page
-              diff = {
-                ...createNewPageResult(shot),
-                ...(hasNamedShotMode ? { mode: shotMode } : {}),
-              };
+              diff = createNewPageResult(shot);
               logger.debug(`New page: ${shot.route.path} @ ${shot.viewport}px [${shot.browser}]`);
             } else {
               noteComparedFingerprint(

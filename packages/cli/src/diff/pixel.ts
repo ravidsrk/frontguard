@@ -18,7 +18,7 @@
 
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
-import { PIXELMATCH_OPTIONS } from '../core/fingerprint.js';
+import { PIXELMATCH_OPTIONS, isNamedMode } from '../core/fingerprint.js';
 import { compareDiffToThreshold } from './threshold.js';
 import type { ScreenshotResult, DiffResult, DiffCluster } from '../core/types.js';
 import { readPngSafe } from './png-safe.js';
@@ -293,10 +293,12 @@ export function compareScreenshot(
  * @returns A DiffResult with status `'new'` and zero diff
  */
 export function createNewPageResult(current: ScreenshotResult): DiffResult {
+  const mode = current.mode ?? current.route.mode;
   return {
     route: current.route,
     viewport: current.viewport,
     browser: current.browser,
+    ...(isNamedMode(mode) ? { mode: mode.trim() } : {}),
     status: 'new',
     diffPercentage: 0,
     diffImage: undefined,
