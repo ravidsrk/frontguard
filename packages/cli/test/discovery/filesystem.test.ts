@@ -98,10 +98,47 @@ describe('discoverRoutesFromFilesystem', () => {
       },
       ['/', '/admin', '/docs/lib', '/login'],
     ],
+    [
+      'the pages of both Next.js routers',
+      {
+        'next.config.js': '',
+        'app/layout.tsx': '',
+        'app/page.tsx': '',
+        'app/shop/page.tsx': '',
+        'pages/_app.tsx': '',
+        'pages/about.tsx': '',
+        'pages/shop.tsx': '',
+      },
+      ['/', '/about', '/shop'],
+    ],
+    [
+      'Next.js pages when every root layout is in a group',
+      { 'next.config.js': '', 'app/(site)/layout.tsx': '', 'app/(site)/news/page.tsx': '', 'src/pages/old.tsx': '' },
+      ['/', '/news', '/old'],
+    ],
+    [
+      'React Router routes that follow the file names',
+      {
+        'app/routes.ts': "import { flatRoutes } from '@react-router/fs-routes';\nexport default flatRoutes();\n",
+        'app/routes/_index.tsx': '',
+        'app/routes/about.tsx': '',
+      },
+      ['/', '/about'],
+    ],
   ])('finds %s', (_name, files, expected) => {
     ({ dir: tempDir, cleanup } = createTempDir());
     writeFiles(tempDir, files as unknown as Record<string, string>);
     expect(discoverRoutesFromFilesystem(tempDir)!.map((r) => r.path).sort()).toEqual(expected);
+  });
+
+  it('invents no routes from file names when app/routes.ts lists them', () => {
+    ({ dir: tempDir, cleanup } = createTempDir());
+    writeFiles(tempDir, {
+      'app/routes.ts': "import { index, route } from '@react-router/dev/routes';\nexport default [index('routes/home.tsx'), route('us', 'routes/about.tsx')];\n",
+      'app/routes/home.tsx': '',
+      'app/routes/about.tsx': '',
+    });
+    expect(discoverRoutesFromFilesystem(tempDir)).toBeNull();
   });
 
   it('returns null when no framework is detected', () => {

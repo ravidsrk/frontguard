@@ -15,6 +15,7 @@
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, relative, parse as parsePath } from 'node:path';
 import type { Route } from '../core/types.js';
+import { routesFollowNames } from '../graph/app.js';
 import { remixRouteParts } from '../graph/route-files.js';
 import { logger } from '../utils/logger.js';
 
@@ -94,57 +95,33 @@ function hasConfigFile(proj: string, baseName: string): boolean {
  * Detects which framework is being used based on config files and directory structure.
  *
  * Detection order (first match wins):
- * 1. Next.js App Router — `next.config.*` + `app/` with `layout.*` or `page.*`
- * 2. Next.js Pages Router — `next.config.*` + `pages/` directory
- * 3. Remix — `remix.config.*` or `app/routes/` directory
- * 4. SvelteKit — `svelte.config.*` + `src/routes/`
- * 5. Nuxt — `nuxt.config.*` + `pages/`
+ * 1. Next.js — `next.config.*` + `app/` or `pages/`, also below `src/`. An app can use both routers.
+ * 2. Remix, or React Router with `flatRoutes()` — `app/routes/`
+ * 3. SvelteKit — `svelte.config.*` + `src/routes/`
+ * 4. Nuxt — `nuxt.config.*` + `pages/`
  *
- * @param projectDir - Root directory of the project
- * @returns Detected framework and its route directory, or null
+ * @param proj - Root directory of the project
+ * @returns Every folder with routes, and the rules for the names in it
  */
-function detectFramework(
-  proj: string
-): { framework: Framework; routeDir: string } | null {
-  const hasNextConfig = hasConfigFile(proj, 'next.config');
-
-  // Next.js App Router — check both app/ and src/app/
-  if (hasNextConfig) {
-    for (const candidate of ['src/app', 'app']) {
-      const appDir = join(proj, candidate);
-      if (existsSync(appDir)) {
-        // App Router requires a layout or page file at root
-        const hasLayout = px.has('.tsx') &&
-          [...px].some(
-            (ext) =>
-              existsSync(join(appDir, `layout${ext}`)) ||
-              existsSync(join(appDir, `page${ext}`))
-          );
-        if (hasLayout) {
-          logger.info(`Detected Next.js App Router (${candidate}/)`);
-          return { framework: 'nextjs-app', routeDir: appDir };
-        }
-      }
-    }
-
-    // Next.js Pages Router — check both pages/ and src/pages/
-    for (const candidate of ['src/pages', 'pages']) {
-      const pagesDir = join(proj, candidate);
-      if (existsSync(pagesDir)) {
-        logger.info(`Detected Next.js Pages Router (${candidate}/)`);
-        return { framework: 'nextjs-pages', routeDir: pagesDir };
-      }
-    }
+function detectFramework(proj: string): { framework: Framework; routeDir: string }[] {
+  if (hasConfigFile(proj, 'next.config')) {
+    const found = (['app', 'pages'] as const).flatMap((name) =>
+      [name, `src/${name}`].filter((dir) => existsSync(join(proj, dir))).map((dir) => {
+        logger.info(`Detected Next.js ${name === 'app' ? 'App' : 'Pages'} Router (${dir}/)`);
+        return { framework: `nextjs-${name}` as const, routeDir: join(proj, dir) };
+      }),
+    );
+    if (found.length > 0) return found;
   }
 
-  // Remix — remix.config.* or app/routes/ directory
-  const hasRemixConfig = hasConfigFile(proj, 'remix.config');
   const remixRoutesDir = join(proj, 'app', 'routes');
-  if (hasRemixConfig || existsSync(remixRoutesDir)) {
-    if (existsSync(remixRoutesDir)) {
-      logger.info('Detected Remix (app/routes/)');
-      return { framework: 'remix', routeDir: remixRoutesDir };
-    }
+  if (routesFollowNames(proj) === false) {
+    logger.info('app/routes.ts lists the routes, so file names do not tell their addresses');
+    return [];
+  }
+  if (existsSync(remixRoutesDir)) {
+    logger.info('Detected Remix (app/routes/)');
+    return [{ framework: 'remix', routeDir: remixRoutesDir }];
   }
 
   // SvelteKit — svelte.config.* + src/routes/
@@ -152,7 +129,7 @@ function detectFramework(
   const svelteRoutesDir = join(proj, 'src', 'routes');
   if (hasSvelteConfig && existsSync(svelteRoutesDir)) {
     logger.info('Detected SvelteKit (src/routes/)');
-    return { framework: 'sveltekit', routeDir: svelteRoutesDir };
+    return [{ framework: 'sveltekit', routeDir: svelteRoutesDir }];
   }
 
   // Nuxt — nuxt.config.* + pages/
@@ -160,10 +137,10 @@ function detectFramework(
   const nuxtPagesDir = join(proj, 'pages');
   if (hasNuxtConfig && existsSync(nuxtPagesDir)) {
     logger.info('Detected Nuxt (pages/)');
-    return { framework: 'nuxt', routeDir: nuxtPagesDir };
+    return [{ framework: 'nuxt', routeDir: nuxtPagesDir }];
   }
 
-  return null;
+  return [];
 }
 
 /**
@@ -400,9 +377,8 @@ function scanDirectory(
  * @returns Array of discovered routes with `discoveredVia: 'filesystem'`, or null if no framework detected
  */
 export function discoverRoutesFromFilesystem(proj: string): Route[] | null {
-  const detection = detectFramework(proj);
-
-  if (!detection) {
+  const found = detectFramework(proj);
+  if (found.length === 0) {
     logger.debug(
       'No supported framework detected for filesystem route discovery. ' +
         'Checked for: Next.js, Remix, SvelteKit, Nuxt.'
@@ -410,17 +386,11 @@ export function discoverRoutesFromFilesystem(proj: string): Route[] | null {
     return null;
   }
 
-  const { framework, routeDir } = detection;
-
-  if (!existsSync(routeDir)) {
-    logger.warn(`Route directory not found: ${routeDir}`);
-    return null;
-  }
-
   const routes: Route[] = [];
   const dw = new Set<string>();
-
-  scanDirectory(routeDir, routeDir, framework, routes, dw);
+  for (const { framework, routeDir } of found) scanDirectory(routeDir, routeDir, framework, routes, dw);
+  // A folder called `app` without a page in it is something else.
+  if (routes.length === 0 && dw.size === 0) return null;
 
   // Ensure root route exists (most apps have one)
   if (!routes.some((r) => r.path === '/')) {
@@ -432,7 +402,7 @@ export function discoverRoutesFromFilesystem(proj: string): Route[] | null {
   }
 
   logger.info(
-    `Filesystem discovery (${framework}): found ${routes.length} route(s)` +
+    `Filesystem discovery (${found.map(({ framework }) => framework).join(', ')}): found ${routes.length} route(s)` +
       (dw.size > 0
         ? ` (skipped ${dw.size} dynamic segment(s))`
         : '')

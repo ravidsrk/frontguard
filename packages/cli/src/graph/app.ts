@@ -92,6 +92,15 @@ function guards(proj: string, framework: Framework): string[] {
 }
 
 /**
+ * Whether the routes in `app/routes.ts` are the ones that the names in `app/routes/` give.
+ * Undefined without that file, as in Remix.
+ */
+export function routesFollowNames(proj: string): boolean | undefined {
+  const file = filesIn(join(proj, 'app')).find((one) => /^routes\.[cm]?[jt]s$/.test(basename(one)));
+  return file === undefined ? undefined : /\bexport\s+default\s+(?:await\s+)?flatRoutes\(\s*\)/.test(codeOf(file));
+}
+
+/**
  * The framework of the app, or why the files behind its pages cannot be known. An app whose
  * routes are written in code, such as one with React Router and `src/pages`, gives its pages any address it likes.
  */
@@ -116,9 +125,8 @@ export function readApp(projectDir: string): App | { unknown: string } {
   if (importer) return { unknown: `${importer} imports code that no file names` };
 
   if (framework === 'remix') {
-    const routes = filesIn(join(proj, 'app')).find((file) => /^routes\.[cm]?[jt]s$/.test(basename(file)));
-    const isFlat = routes && /^[^]*export\s+default\s+(?:await\s+)?flatRoutes\(\s*\)[^]*$/.test(codeOf(routes));
-    if (routes ? !isFlat : packages.includes('@react-router/dev')) {
+    const byName = routesFollowNames(proj);
+    if (byName === undefined ? packages.includes('@react-router/dev') : !byName) {
       return { unknown: 'app/routes.ts decides which file is behind an address' };
     }
   }
