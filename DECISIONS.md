@@ -264,8 +264,10 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   pixels in one color. Smaller steps and thin strokes are listed. Four Chromium builds drew the same page with identical
   bytes, and text moved by up to 0.3 px gave no recolored pixel. A corner radius that grows on a pale card is still not
   seen: a rule for it would also list harmless differences of rendering.
-- **A page is skipped only on proof.** Lists of risky files missed cases in several audits. Now only what is harmless in every
-  framework is listed, and everything else checks every page. The price is more full runs, above all for apps whose routes
-  are written in code (plain Vite, React Router, Vue) and for Nuxt.
+- **Skipping pages is opt-in (`onlyChanged`).** Seven audits each found a way for a changed page to be skipped, such as
+  classes that Tailwind collects from other files, or addresses made at run time. Reading code cannot prove that a page is
+  unaffected, and a visual test that passes a broken page is worse than a slow one. This changes the default on purpose:
+  `smartRender: true` is not read as a wish to skip, because `init` wrote it for everybody. For those who opt in, only
+  what is harmless in every framework is listed, and everything else checks every page.
 - **A path in `baseUrl` is where the app lives.** A route is joined to it, and one that already starts with it stays.
 - **Lazy images load through `loading="eager"`, not a scroll,** because a scroll starts things on the page.

@@ -29,7 +29,7 @@ export default defineConfig({
   viewports: [375, 768, 1440],
   browsers: ['chromium'],
   threshold: 0.01,            // 1% changed-pixel ratio
-  smartRender: true,          // Skips pages a change provably cannot reach, freezes CSS animations
+  smartRender: true,          // Freezes CSS animations and waits for web fonts
   redactSensitive: true,      // Masks password, credit-card, OTP, and [data-frontguard-redact] / [data-sensitive] fields
   waitForStability: {
     maxAttempts: 4,           // Max frames captured while waiting for convergence (default: 4, min: 2, max: 10)

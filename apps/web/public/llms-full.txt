@@ -192,7 +192,7 @@ Only `baseUrl` is required. Details: https://frontguard.dev/docs/cli/configurati
 - Screenshots: `viewports` (375, 768, 1440), `viewportHeight` (720), `maxHeight` (5000; images with `loading="lazy"` are loaded down to it, images that a script loads on scroll are not), `browsers` (chromium), `colorScheme`, `modes`, `redactSensitive`
 - Comparing: `threshold` (0.1, which is 10% of the pixels), `ssimFallback` (true), `ssimThreshold` (0.98), `ignore`, `fingerprint` (`warn` or `strict`)
 - Keeping pages still: `freezeTime`, `seedRandom`, `blockUrls`, `waitForStability`, `antiFlakeRenders`
-- Speed and output: `smartRender` (true: skips pages a change cannot affect), `workers` (4), `pageTimeout` (30000), `renderRetries` (0), `outputDir`, `imageUpload`
+- Speed and output: `onlyChanged` (false: every page is checked; true skips pages that changed files do not seem to reach), `smartRender` (true: freezes animations, waits for fonts), `workers` (4), `pageTimeout` (30000), `renderRetries` (0), `outputDir`, `imageUpload`
 - Extras: `ai`, `generateFixes`, `verifyFixes`, `fixSandbox`, `plugins`, `telemetry` (false), `captureRunner`, `judge`
 
 ### Exit codes
@@ -212,7 +212,7 @@ Frontguard does not read `.env` files. Set these in the shell or in CI. All of t
 - `FRONTGUARD_API_URL` / `FRONTGUARD_API_KEY` — a verified self-hosted or future hosted cloud endpoint.
 - `FRONTGUARD_UPDATE=1` — the Playwright plugin replaces the baselines of the tests you run.
 - `FRONTGUARD_AI_MAX_CALLS` — the most model calls the Playwright plugin makes in one test process (50).
-- `FRONTGUARD_DIFF_BASE` — the commit to compare your code with when Frontguard decides which pages a change can affect. Default: the target of the pull request, or the default branch.
+- `FRONTGUARD_DIFF_BASE` — the commit to compare your code with when Frontguard decides which pages a change can reach, with `onlyChanged`. Default: the target of the pull request, or the default branch.
 - `FIGMA_ACCESS_TOKEN` — needed to compare pages with Figma designs.
 - `FRONTGUARD_TELEMETRY=1` with `FRONTGUARD_TELEMETRY_ENDPOINT` — sends usage events to your own collector. Nothing is sent without both. `DO_NOT_TRACK=1` turns them off.
 - `OTEL_EXPORTER_OTLP_ENDPOINT` — sends timings of a run to your OpenTelemetry collector.

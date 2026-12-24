@@ -326,7 +326,7 @@ A workflow-level `paths:` filter on that required check skips the job when the q
 
 Queue runs compare against the shared latest `frontguard-baselines` branch. They do not auto-pass. `update-baselines: true` on `merge_group` exits 2 and pushes nothing, even if `allow-baseline-writes` is `true`.
 
-Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, `github.event.merge_group.head_sha` in the queue). Check out with `fetch-depth: 0`. Skipping pages a change cannot affect (`smartRender`) needs that base commit in the clone; `fetch-depth: 1` does not include it. On `merge_group` the Action passes `--all-routes` and, when the payload has one, sets `FRONTGUARD_DIFF_BASE` from `github.event.merge_group.base_sha`.
+Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, `github.event.merge_group.head_sha` in the queue). Check out with `fetch-depth: 0`. `onlyChanged` needs that base commit in the clone; `fetch-depth: 1` does not include it. On `merge_group` the Action passes `--all-routes` and, when the payload has one, sets `FRONTGUARD_DIFF_BASE` from `github.event.merge_group.base_sha`.
 
 ## CLI Commands & Flags Reference
 
@@ -360,7 +360,8 @@ Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, 
 - `--seed-random [seed]` — Seed `Math.random()` with a deterministic PRNG (a number; 42 without a value)
 - `--block-urls <patterns...>` — Abort matching third-party / analytics / ad request URLs during render
 - `--output <console|json>` — Emit human-readable console report or structured JSON to stdout
-- `--all-routes` — Check every page, also those your changes cannot affect. Same as `smartRender: false` for one run, but animations stay frozen. The merge-queue Action passes it on `merge_group`.
+- `--only-changed` — Skip pages that your changed files do not seem to reach. Faster, but it can miss a change.
+- `--all-routes` — Check every page, also when the config has `onlyChanged`. The merge-queue Action passes it on `merge_group`.
 
 ## Built in the Open
 

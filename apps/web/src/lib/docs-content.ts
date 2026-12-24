@@ -517,7 +517,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       'the route files of your framework',
       'a crawl from your home page, up to 3 links deep and 50 pages',
     ])}${p(
-      `Then it skips pages that the files you changed cannot affect (${ic('smartRender')}, on by default). It looks at your commits since the target branch, and at changes you have not committed. A page is skipped only when Frontguard can prove that nothing you changed reaches it. This works for Next.js, Nuxt, SvelteKit, Astro, Remix and React Router with ${ic('flatRoutes()')}. In other apps, with localized routes, or after a change to a file it does not know, it checks every page. When it checks everything, it says why. ${ic('--all-routes')} checks everything for one run.`,
+      `Every page is checked. To save time, ${ic('onlyChanged')} or ${ic('--only-changed')} skips pages that your changed files do not seem to reach. It reads your code to tell, and can miss a change, so it is off by default. The report names the pages that were not checked.`,
     )}${h2('Take the pictures')}${p(
       `Four pages are open at a time by default (${ic('workers')}). Frontguard opens a page, waits until its requests are done and its fonts are loaded, and stops animations. Then it does your ${ic('actions')}, such as opening a menu, hides what you told it to ignore, and takes a screenshot of the whole page, up to 5,000 pixels tall.`,
     )}${p(
@@ -648,7 +648,8 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ['--routes', 'paths, comma separated', 'Checks only these pages, with the settings your config has for them.'],
         ['--viewports', 'widths, comma separated', 'Checks only these widths.'],
         ['--browsers', 'chromium, firefox, webkit', 'Browsers to use.'],
-        ['--all-routes', '', 'Checks every page, also those your changes cannot affect.'],
+        ['--only-changed', '', 'Skips pages that your changed files do not seem to reach. Faster, but it can miss a change.'],
+        ['--all-routes', '', 'Checks every page, also when the config has onlyChanged.'],
         ['--threshold', '0 to 1', 'How much of a page may change.'],
         ['--output', 'console or json', 'json prints the full result to standard output.'],
         [
@@ -933,10 +934,11 @@ $ npx -p @frontguard/cli playwright install chromium`,
     )}${h3('Speed and output')}${reference(
       ['Setting', 'Default', 'What it does'],
       [
+        ['onlyChanged', 'false', 'Skips pages that your changed files do not seem to reach. Faster, but it can miss a change.'],
         [
           'smartRender',
           'true',
-          'Skips pages your changes cannot affect, when that can be proven. Turning it off also stops Frontguard from freezing animations.',
+          'Freezes animations and waits for web fonts before a screenshot.',
         ],
         ['workers', '4', 'Pages open at the same time, up to 16.'],
         ['pageTimeout', '30000', 'How long a page may take to load, in milliseconds.'],
@@ -992,7 +994,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       ['Variable', 'What it does'],
       [
         ['FRONTGUARD_CHROMIUM_NO_SANDBOX', `${ic('1')} starts Chromium without its sandbox. Some containers need it. Only use it for pages you trust.`],
-        ['FRONTGUARD_DIFF_BASE', `The commit to compare your code with, to find out which pages a change can affect. If you do not set it, it is the target of the pull request, or the default branch.`],
+        ['FRONTGUARD_DIFF_BASE', `With ${ic('onlyChanged')}: the commit to compare your code with, to find out which pages a change can reach. If you do not set it, it is the target of the pull request, or the default branch.`],
         ['FRONTGUARD_COMMENT_KEY', `A name for this job, when several jobs check one pull request. Each name gets a comment of its own.`],
         ['FRONTGUARD_CAPTURE_RUNNER', `The same as ${ic('captureRunner')} in the config.`],
         ['FRONTGUARD_DEBUG', `${ic('1')} prints the full error when something breaks.`],

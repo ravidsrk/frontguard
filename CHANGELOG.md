@@ -9,9 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Every run checks every page.** Before, `smartRender: true`, which `init` wrote into every config, also skipped pages that a change did not seem to reach, and that could miss a real change. Runs of large sites take longer. To skip pages again, set `onlyChanged: true` or pass `--only-changed`. The report then names the pages that were not checked. `smartRender` still freezes animations and waits for fonts.
+- Pages found in the files of your project that answer 404 are left out, with a warning. Pages of Next.js in `src/` are ignored when `app/` or `pages/` is at the top, as Next.js does.
+- The Action uses a preview address that it detected only for the app. Stories keep the address in your config unless you set `url`.
 - A yes is not saved while another reviewer's no stands.
 - After a no or a take-back, a page without any other baseline is not compared until somebody saves a picture of it. The dashboard says so.
-- The smart filter skips a page only when it can prove that no change reaches it. Apps whose routes are written in code, frameworks it does not know and localized routes are always checked in full.
 - `--url` replaces the address of the Storybook, Ladle or Histoire when the config compares stories.
 - `DELETE /v1/account` answers 503 when images could not be deleted. Send the request again.
 - `POST /v1/run` answers 404 for a `projectId` that is neither a registered project nor the repository in `github`. A typo made every run a first run.
@@ -46,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `init` uses the port that your script or the config of your dev server names, builds and serves stories that the config reads from a folder, and shows the whole reason when a config does not load.
+- Pages of Nuxt 4 and of a `srcDir` of Nuxt are found.
+- `https://shop.localhost` works with a self-signed certificate.
 - A printed report keeps the heading and the pictures of the first shot together. In a contrast theme, the current article can be read in the docs.
 - A run without differences no longer says that its screenshots are missing.
 - Preview addresses made from a template fit the limit of 63 characters for a part of a host name. One that is not valid ends the check at once with the reason.

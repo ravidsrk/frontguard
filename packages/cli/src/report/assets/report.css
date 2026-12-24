@@ -376,7 +376,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .btn, .tool, .sizes a, .seg button, .shot-link, .is-compact .shot-link, .text-btn, .dock-same, .rail-filter input { min-height: 44px; }
   .tool { min-width: 44px; }
   .dock-actions { gap: var(--s2); }
-  .notice > summary { padding-block: 12px; }
+  .notice > summary { padding-block: var(--s3); }
   .notice:has(> summary) { padding-block: 0; }
   .notice[open] { padding-bottom: var(--s3); }
 }

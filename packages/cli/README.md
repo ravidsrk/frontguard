@@ -151,7 +151,8 @@ A pixel counts as changed when its color moved by more than `0.1` on a scale whe
 - `--block-urls <patterns...>` — Abort matching third-party / analytics / ad request URLs during render
 - `--output <console|json>` — Emit console summary or structured JSON to stdout. The JSON says why a run failed when no page did: `perfBudgetFailed`, `fingerprintCheck` and `accessibilityIncomplete`.
 - `--docker` — Run in the renderer image. `localhost` in your config or `FRONTGUARD_URL` still means your own computer.
-- `--all-routes` — Check every page, also those your changes cannot affect. Same as `smartRender: false` for one run, but animations stay frozen.
+- `--only-changed` — Skip pages that your changed files do not seem to reach. Faster, but it can miss a change.
+- `--all-routes` — Check every page, also when the config has `onlyChanged`.
 - `--update-baselines` — Accept current screenshots as new baselines. Requires `--confirm-baselines`.
 - `--confirm-baselines` — Human confirmation for a baseline write. `--mode judge` and an advisory caption cannot set it.
 
@@ -159,7 +160,7 @@ A value that a flag does not know, such as `--output xml`, exits `2`. A top-leve
 
 ### Which pages a run checks
 
-With `smartRender` on, a run checks the pages that your changes can reach: everything since the branch point with the pull request's target (or the default branch), and everything not committed yet. A page is skipped only when Frontguard can prove that no change reaches it. That works for Next.js, Nuxt, SvelteKit, Astro, Remix and React Router with `flatRoutes()`. In other apps, with localized routes, or after a change to a global stylesheet, `package.json` or a file it does not know, it checks every page. Set `FRONTGUARD_DIFF_BASE` to compare with another branch, or pass `--all-routes`.
+A run checks every page. With `onlyChanged: true` or `--only-changed` it skips pages that your changes do not seem to reach: everything since the branch point with the pull request's target (or the default branch), and everything not committed yet. It does this for Next.js, Nuxt, SvelteKit, Astro, Remix and React Router with `flatRoutes()`. On the default branch, with Tailwind or a similar tool, with localized routes, or after a change to a file it does not know, it still checks every page. It can miss a change, so the report names the pages that were not checked. `FRONTGUARD_DIFF_BASE` sets another commit to compare with.
 
 ## Recipes
 
