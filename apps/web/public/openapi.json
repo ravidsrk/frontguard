@@ -2993,6 +2993,13 @@
           },
           "X-RateLimit-Reset": {
             "$ref": "#/components/headers/XRateLimitReset"
+          },
+          "Retry-After": {
+            "description": "Seconds until the next request is accepted.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
           }
         },
         "content": {
@@ -3087,6 +3094,7 @@
           "routes": {
             "type": "array",
             "maxItems": 50,
+            "description": "A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400.",
             "items": {
               "$ref": "#/components/schemas/RunRouteRequest"
             },
@@ -3178,7 +3186,9 @@
             ]
           },
           "model": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "description": "Leave it out for the default model of the provider."
           }
         },
         "additionalProperties": false
@@ -3382,6 +3392,10 @@
           "timestamp": {
             "type": "string",
             "format": "date-time"
+          },
+          "error": {
+            "type": "string",
+            "description": "Why the page was not captured or not compared."
           },
           "suggestedFix": {
             "$ref": "#/components/schemas/SuggestedFix"
@@ -3755,6 +3769,7 @@
           "routes": {
             "type": "array",
             "minItems": 1,
+            "description": "A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400.",
             "items": {
               "type": "string"
             },
@@ -3813,6 +3828,7 @@
           "routes": {
             "type": "array",
             "minItems": 1,
+            "description": "A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400.",
             "items": {
               "type": "string"
             }

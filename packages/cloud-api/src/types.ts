@@ -94,6 +94,8 @@ export interface RunResult {
   diffPercentage: number;
   classification?: string;
   timestamp: string;
+  /** Why the page was not captured or not compared. */
+  error?: string;
   /** AI-generated fix for this diff, when an `ai` provider produced one. */
   suggestedFix?: SuggestedFix;
 }
