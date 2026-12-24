@@ -119,7 +119,7 @@ Add \`@frontguard/mcp\` to \`.mcp.json\` or \`.cursor/mcp.json\`:
 }
 \`\`\`
 
-Generate \`./frontguard-report/report.json\` with \`npx -p @frontguard/cli frontguard run --output json > frontguard-report/report.json\` and set \`FRONTGUARD_LOCAL_REPORT\` for zero-cloud local mode, or set \`FRONTGUARD_API_URL\` and \`FRONTGUARD_API_KEY\` for self-hosted Cloud API mode (there is no hosted default).
+Generate \`./frontguard-report/report.json\` with \`mkdir -p frontguard-report && npx -p @frontguard/cli frontguard run --output json > frontguard-report/report.json\` and set \`FRONTGUARD_LOCAL_REPORT\` for zero-cloud local mode, or set \`FRONTGUARD_API_URL\` and \`FRONTGUARD_API_KEY\` for self-hosted Cloud API mode (there is no hosted default).
 
 ## 2. Available Tools (six read tools)
 1. \`list_regressions\`: List regression rows for \`pr_id\`: a PR number, a run ID (a local report is \`run_local\` unless it sets an id), or \`"latest"\` for the newest run, which in local-report mode is the report's run. Rows come worst first, each with a \`diffId\` and a \`clusterCount\`. Optional \`repo\`, \`limit\` (default 25, max 200), and \`cursor\` (pass back \`nextCursor\` for the next page).
@@ -129,7 +129,7 @@ Generate \`./frontguard-report/report.json\` with \`npx -p @frontguard/cli front
 5. \`recent_runs\`: List recent visual test runs and their regression counts; optional \`repo\`, \`branch\`, \`limit\`.
 6. \`list_horizontal_overflow\`: List visible unclipped boxes past the right edge, flagged rows only unless \`flagged_only\` is false, paged with \`limit\` and \`cursor\`. It does not change the pixel exit code.
 
-\`promote_baseline\` and \`accept_baseline\` are not part of the agent workflow. They are unregistered unless \`FRONTGUARD_MCP_WRITES=1\`, both record whole-run approval through the same endpoint, and neither promotes screenshots. \`confirm_reviewed: true\` is UX only — an agent setting it is not a human review. Local-report mode refuses promotion. A human writes baselines with \`frontguard update-baselines --confirm-baselines\`. Cloud \`approveRun\` is not a production path.
+\`promote_baseline\` and \`accept_baseline\` are not part of the agent workflow. They are unregistered unless \`FRONTGUARD_MCP_WRITES=1\`, and refuse to work with a local report. With a Cloud API both approve the whole run and make its screenshots that API's baselines. They never change the \`frontguard-baselines\` git branch. \`confirm_reviewed: true\` is UX only — an agent setting it is not a human review. A human writes baselines with \`frontguard update-baselines --confirm-baselines\`.
 
 ## 3. Agent Loop
 1. Call \`list_regressions\` with \`{"pr_id": "latest"}\`.

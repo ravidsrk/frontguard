@@ -174,7 +174,7 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **One token file** (`branding/tokens.css`), copied into the site, the report and the dashboard by a script, because
   they are served separately. A check fails on drift and on colors written by hand.
 - **Archivo and JetBrains Mono, served by us.** One variable file covers every width and weight. The report carries a
-  27 KB subset inside it, since it must stay one file that loads nothing.
+  27 KB subset inside it, since it must open from a folder and load nothing from the internet.
 - **Light and dark follow the system, with a switch on the site.** The report only follows the system: it is opened
   for minutes, and has no place to keep a setting.
 - **The report's keys changed**: flip is `3`, fade moved to `4`, changed pixels to `5`, in the order of the buttons.

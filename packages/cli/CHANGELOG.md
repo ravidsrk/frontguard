@@ -19,7 +19,7 @@
 - Fix verification captures the page as the run did, and says why a fix could not be verified.
 - `--docker` reaches `localhost` of the host from the config file. Misspelled flag values exit 2, and unknown settings are named. `doctor` checks the browser revision and accepts `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`.
 - Remove the images of earlier runs from the report folder.
-- Upgrade to `pixelmatch` 8 (with 16×16 localized window guard), pin Playwright to `1.65.0`, update `@daytona/sdk` to `0.242.0` and `better-sqlite3` to `13.2`, clearing all npm audit advisories.
+- Upgrade to `pixelmatch` 8 (with 16×16 localized window guard), pin Playwright to `1.66.1`, update `@daytona/sdk` to `2.19` and `better-sqlite3` to `13.2`, clearing all npm audit advisories.
 - Fix `frontguard monitor` URL validation and abortable polling, `perf-budgets` DCL calculation, `fingerprint` Ladle/Histoire runner tracking, `PluginManager.runHook('onError')`, SQLite `fix-patterns` candidate recording, `doctor` broken-config diagnostics, strict CLI/config validation, lazy `guide` chunking, and GitHub Action / Dockerfiles.
 
 ## 0.2.3 (unreleased — superseded by 0.3.0)

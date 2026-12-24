@@ -645,7 +645,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         [
           ic('frontguard accept-fix'),
           `Records a suggested CSS fix as good. ${ic('reject-fix')} records it as bad, and ${ic('export-patterns')} prints the records as JSON. ${a('/docs/guides/ai-fixes', 'AI fixes')}`,
-          ic('frontguard accept-fix 1'),
+          ic('frontguard accept-fix 3fa94c1e'),
         ],
       ],
     )}${h2('Options for run')}${p(
@@ -697,7 +697,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
         ['--no-telemetry', '', `Sends no ${a('/docs/cli/environment#usage-events', 'usage events')}, also when your config turns them on.`],
         ['--verbose', '', 'Also prints what each stage is doing.'],
-        ['--debug', '', 'Prints more, and keeps Playwright traces.'],
+        ['--debug', '', 'Prints more, for a bug report.'],
         [
           '--docker',
           '',
@@ -1306,7 +1306,7 @@ jobs:
   visual-regression:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 ${npmFetch('      # Gets your baselines. This fails until you have pushed some.\n      - run: ')}      - uses: actions/setup-node@v7
@@ -1367,7 +1367,7 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -1661,12 +1661,12 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
     )}${p(
       `Verified says something about one page at one width. Read the CSS, put it where it belongs in your code, and run Frontguard again. ${a('/docs/sandbox', 'How fixes are checked')}`,
     )}${h2('Let it learn')}${p(
-      `Tell Frontguard which suggestions were good. It keeps them on your machine, in ${ic('.frontguard/fix-patterns.db')}, and uses one again without asking the model once it was accepted three times and never rejected.`,
+      `Tell Frontguard which suggestions were good. The terminal and the report show the name of each one, such as ${ic('3fa94c1e')}. Frontguard keeps them on your machine, in ${ic('.frontguard/fix-patterns.db')}, and uses one again without asking the model once it was accepted three times and never rejected.`,
     )}${code(
       'terminal',
-      `# the first suggestion of the last run was good, the second was not
-$ npx -p @frontguard/cli frontguard accept-fix 1
-$ npx -p @frontguard/cli frontguard reject-fix 2
+      `# this suggestion was good, the other one was not
+$ npx -p @frontguard/cli frontguard accept-fix 3fa94c1e
+$ npx -p @frontguard/cli frontguard reject-fix b07d52a8
 
 # save them to a file, for example to share them
 $ npx -p @frontguard/cli frontguard export-patterns &gt; patterns.json`,
@@ -1920,7 +1920,7 @@ jobs:
   save:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -1955,7 +1955,7 @@ jobs:
   monitor:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22

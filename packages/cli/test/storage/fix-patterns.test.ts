@@ -1,3 +1,4 @@
+import { shortId } from '../../src/utils/text.js';
 import { createHash } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { FixPatternDB, contextHashFor, patternId } from '../../src/storage/fix-patterns.js';
@@ -167,6 +168,15 @@ describe('FixPatternDB (in-memory)', () => {
     } finally {
       db2.close();
     }
+  });
+
+  it('finds a fix by the short name that reports show', () => {
+    const { id } = db.recordCandidate(fix, 'ctx')!;
+    db.recordCandidate({ ...fix, patch: '.b { margin: 0; }' }, 'ctx');
+    expect(db.matchIds(shortId(id))).toEqual([id]);
+    expect(db.matchIds(shortId(id).toUpperCase())).toEqual([id]);
+    expect(db.matchIds('1')).toEqual([]);
+    expect(db.matchIds('%%%%')).toEqual([]);
   });
 
   it('reports stats', () => {

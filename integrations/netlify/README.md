@@ -214,4 +214,4 @@ deploys against your self-hosted Frontguard dashboard first.
 
 ## License
 
-MIT © Frontguard. See [LICENSE](../../LICENSE) at the repo root.
+MIT © Frontguard. See [LICENSE](LICENSE).

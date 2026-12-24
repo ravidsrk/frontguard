@@ -240,6 +240,18 @@ export class FixPatternDB {
   }
 
   /**
+   * The full ids that start with `prefix`, two at most: one is a match, two say it is ambiguous.
+   * Reports show the start of an id (`shortId`).
+   */
+  matchIds(prefix: string): string[] {
+    if (!this.db || !/^[0-9a-f]{4,64}$/i.test(prefix)) return [];
+    const rows = this.db
+      .prepare('SELECT id FROM fix_patterns WHERE substr(id, 1, ?) = ? LIMIT 2')
+      .all(prefix.length, prefix.toLowerCase()) as { id: string }[];
+    return rows.map((row) => row.id);
+  }
+
+  /**
    * Marks an existing pattern accepted/rejected by id. Returns true if found. A rejected fix
    * has to be accepted as often as a new one before it is used again.
    */

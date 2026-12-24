@@ -14,6 +14,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -121,5 +122,14 @@ describe('repository hygiene (#385)', () => {
     );
 
     expect(dead).toEqual([]);
+  });
+});
+
+describe('agent skill', () => {
+  it('has a header that a strict YAML parser can read', () => {
+    const text = readFileSync(path.join(repoRoot, 'skills/frontguard/SKILL.md'), 'utf8');
+    const header = parse(text.split('---')[1]!) as { name: string; description: string };
+    expect(header.name).toBe('frontguard');
+    expect(header.description).toContain('Visual regression testing');
   });
 });

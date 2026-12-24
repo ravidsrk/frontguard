@@ -55,3 +55,6 @@ export function closestName(word: string, names: readonly string[]): string | un
     .sort((a, b) => a.score - b.score);
   return scored[0] && scored[0].score <= 2 ? scored[0].name : undefined;
 }
+
+/** The part of a fix pattern's id that people see and type. */
+export const shortId = (id: string): string => id.slice(0, 8);

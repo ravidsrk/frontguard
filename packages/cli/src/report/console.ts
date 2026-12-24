@@ -14,7 +14,7 @@ import type { DiffResult, Reporter, PipelineStage, RunResult } from '../core/typ
 import { setStageShown } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
-import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError } from '../utils/text.js';
+import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError, shortId } from '../utils/text.js';
 import { captureVariant } from './html-shot.js';
 import { sharedError } from './verdict.js';
 
@@ -470,6 +470,10 @@ export class ConsoleReporter implements Reporter {
         // Indent the patch.
         for (const line of sanitizeConsoleText(fix.patch).split('\n')) {
           console.log(chalk.green(`      ${line}`));
+        }
+        if (fix.patternId) {
+          const id = shortId(sanitizeConsoleText(fix.patternId));
+          console.log(chalk.dim(`    Good or bad? frontguard accept-fix ${id}, or reject-fix ${id}`));
         }
       }
 

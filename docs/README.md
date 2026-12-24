@@ -13,7 +13,7 @@ Every maintained doc under `docs/`, one line each. User-facing docs are publishe
 
 ## Decisions
 
-- [../DECISIONS.md](../DECISIONS.md): coordinator logs for the design adoption, the 2026-06-19 adversarial review and the 2026-06-20 production close.
+- [../DECISIONS.md](../DECISIONS.md): coordinator logs for the design adoption, the 2026-06-19 adversarial review, the 2026-06-20 production close and the upgrade of 2026-12-24.
 - [DECISIONS.md](DECISIONS.md): decision log for the June 2026 product-completion build and remediation kickoff.
 - [decisions/294-hosted-review-ui.md](decisions/294-hosted-review-ui.md): hosted multi-reviewer UI design record and in-memory spike.
 - [decisions/295-s3-baseline-storage.md](decisions/295-s3-baseline-storage.md): S3-compatible baseline storage design record and in-memory spike.

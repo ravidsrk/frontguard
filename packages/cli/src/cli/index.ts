@@ -889,35 +889,31 @@ export async function main(argv?: string[]): Promise<number> {
     }
   };
 
-  program
-    .command('accept-fix <id>')
-    .description('Mark a suggested fix as accepted (improves future suggestions)')
-    .action(async (id: string) => {
-      await withPatternDB((db) => {
-        const found = db.setAccepted(id, true);
-        if (found) {
-          logger.info(`✅ Fix ${id} marked as accepted`);
-          return 0;
-        }
-        logger.error(`No fix pattern found with id ${id}`);
+  const judgeFix = (id: string, accepted: boolean): Promise<void> =>
+    withPatternDB((db) => {
+      const ids = db.matchIds(id);
+      if (ids.length !== 1) {
+        logger.error(
+          ids.length > 1
+            ? `More than one suggested fix starts with ${id}. Type more of its name.`
+            : `There is no suggested fix ${id}. The report names each one, and export-patterns lists them all.`,
+        );
         return 1;
-      });
+      }
+      db.setAccepted(ids[0]!, accepted);
+      logger.info(`Recorded fix ${id} as ${accepted ? 'good' : 'bad'}.`);
+      return 0;
     });
 
   program
+    .command('accept-fix <id>')
+    .description('Record a suggested fix as good. The report shows the id')
+    .action((id: string) => judgeFix(id, true));
+
+  program
     .command('reject-fix <id>')
-    .description('Mark a suggested fix as rejected (negative training signal)')
-    .action(async (id: string) => {
-      await withPatternDB((db) => {
-        const found = db.setAccepted(id, false);
-        if (found) {
-          logger.info(`🚫 Fix ${id} marked as rejected`);
-          return 0;
-        }
-        logger.error(`No fix pattern found with id ${id}`);
-        return 1;
-      });
-    });
+    .description('Record a suggested fix as bad. The report shows the id')
+    .action((id: string) => judgeFix(id, false));
 
   program
     .command('export-patterns')

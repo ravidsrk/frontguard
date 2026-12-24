@@ -67,14 +67,13 @@
     "node": ">=22"
   },
   "dependencies": {
-    "storybook": "~11.1.0",
     "chalk": "^6.0.0",
     "commander": "^15.1.0",
-    "hono": "^5.0.5",
     "ora": "^10.0.0",
     "pixelmatch": "^8.0.0",
     "playwright": "1.66.1",
     "pngjs": "^7.0.0",
+    "storybook": "~11.1.0",
     "tsx": "^4.23.16",
     "zod": "^4.6.7"
   },

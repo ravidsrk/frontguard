@@ -17,7 +17,7 @@ import {
   statusIcon,
 } from './html-util.js';
 import { findShift, type Shift } from './shift.js';
-import { errorText } from '../utils/text.js';
+import { errorText, shortId } from '../utils/text.js';
 
 /** Resolves an image buffer to a `src` value. `name` is a unique filename stem. */
 export type ImageResolver = (buf: Buffer | undefined, name: string) => string;
@@ -290,6 +290,7 @@ function renderFix(shot: Shot): string {
       ${fix.target ? `<p>Applies to <code>${escapeHtml(fix.target)}</code></p>` : ''}
       <pre class="fix-code"><code id="${patchId}">${escapeHtml(fix.patch)}</code></pre>
       <p>${Math.round(fix.confidence * 100)}% confident${fix.category === 'other' ? '' : ` (${escapeHtml(fix.category)})`}.</p>
+      ${fix.patternId ? `<p>Good or bad? Record it with <code>frontguard accept-fix ${escapeHtml(shortId(fix.patternId))}</code> or <code>reject-fix</code>.</p>` : ''}
       <button class="btn copy-fix-btn js-only" data-copy-from="${patchId}" type="button">Copy fix</button>
     </section>`;
 }

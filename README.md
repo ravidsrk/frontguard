@@ -356,8 +356,8 @@ Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, 
 - `--wait-for-stability` — Wait for consecutive animation frames to converge before capturing
 - `--redact-sensitive` — Redact password, payment, and `[data-frontguard-redact]` inputs and scrub DOM snapshots before capture
 - `--color-scheme <scheme>` — Emulate `light` or `dark` `prefers-color-scheme`. Compares against the same baseline file as the default scheme unless named capture modes (`modes` in `frontguard.config.ts`) are configured, and warns when the stored scheme differs. The warning does not change the exit code.
-- `--freeze-time [timestamp]` — Freeze `Date.now()` / `new Date()` (boolean default, epoch ms, or ISO 8601 date string)
-- `--seed-random [seed]` — Seed `Math.random()` with a deterministic PRNG (`true` or numeric seed)
+- `--freeze-time [timestamp]` — Freeze `Date.now()` / `new Date()` (epoch ms or an ISO 8601 date; January 1, 2024 without a value)
+- `--seed-random [seed]` — Seed `Math.random()` with a deterministic PRNG (a number; 42 without a value)
 - `--block-urls <patterns...>` — Abort matching third-party / analytics / ad request URLs during render
 - `--output <console|json>` — Emit human-readable console report or structured JSON to stdout
 - `--all-routes` — Check every page, also those your changes cannot affect. Same as `smartRender: false` for one run, but animations stay frozen. The merge-queue Action passes it on `merge_group`.

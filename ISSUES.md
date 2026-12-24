@@ -237,5 +237,25 @@ Paths without a package are under packages/cli/src.
 | F-02 | report | No quick way to flip between the two versions | competitor comparison | medium | Fixed |
 | F-03 | report | Moved content looks the same as changed content | competitor comparison | high | Fixed |
 | F-04 | report | No filter by status next to the search | competitor comparison | low | Fixed |
-| F-05 | storage/baseline-selection.ts | Approvals per pull request (#306) written and tested but not used by a run | 0 imports | medium | Fixed |
+| F-05 | storage/baseline-selection.ts | Approvals per pull request (#306) written and tested but not used by a run | 0 imports. Decided: on the [roadmap](docs/ROADMAP.md), not built (DECISIONS.md) | medium | On the roadmap |
 | F-06 | cli update-baselines | Approving a change by mistake can only be undone with git commands on the baselines branch | no undo command in `frontguard --help` | medium | Fixed |
+
+## First re-audit, by reviewers who had not seen the work (24 December)
+
+| ID | Where | Problem | Evidence | Severity | Status |
+| --- | --- | --- | --- | --- | --- |
+| R-01 | skills/frontguard/SKILL.md:3 | Description is not valid YAML, so a strict client cannot load the skill | yaml parse error | medium | Fixed |
+| R-02 | cli/guide.ts:132 | `guide mcp` says cloud approval does not change baselines; it does | approve-run.ts | medium | Fixed |
+| R-03 | docs, cli accept-fix | Documented `accept-fix 1` cannot work, and only the JSON report shows the real id | ran it | medium | Fixed |
+| R-04 | CHANGELOG.md:108, packages/cli/CHANGELOG.md:22 | Name Playwright 1.65, daytona 0.242 and hono 4.13; the code has 1.66.1, 2.19 and 5.0 | package.json | medium | Fixed |
+| R-05 | docs-content.ts:700 | `--debug` does not keep Playwright traces | no tracing code | low | Fixed |
+| R-06 | CHANGELOG.md:13, ARCHITECTURE.md:109 | Call the report one file; its pictures are in a folder beside it | html.ts:142 | low | Fixed |
+| R-07 | .env.example:64, llms-full.txt:215 | Wrong default for FRONTGUARD_DIFF_BASE | diff-base.ts | low | Fixed |
+| R-08 | README.md:359 | `--seed-random` and `--freeze-time` do not take `true` | ran it | low | Fixed |
+| R-09 | cli/guide.ts:122 | Command writes into a folder that may not exist | shell error | low | Fixed |
+| R-10 | templates/github-actions.ts | `init --ci` says every pull request, but the workflow only runs for `main` and `master` | template | low | Fixed |
+| R-11 | packages/cli/package.json:73 | `hono` is a dependency that nothing imports | grep | low | Fixed |
+| R-12 | integrations/netlify | No LICENSE file in the package | npm pack | low | Fixed |
+| R-13 | ISSUES.md, docs/README.md, CLI README | F-05 marked fixed; decision log and undo missing from two indexes | read | low | Fixed |
+| R-14 | templates/github-actions.ts:140 | A browser cache hit skips the system libraries of Firefox and WebKit | template | low | Fixed |
+| R-15 | templates, docs, skill, github-app | New workflows use actions/checkout@v4 beside v7 actions | grep | low | Fixed |

@@ -11,7 +11,8 @@
     "index.js",
     "lib/",
     "manifest.yml",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "homepage": "https://frontguard.dev/docs/integrations/netlify",
   "repository": {

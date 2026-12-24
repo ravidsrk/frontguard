@@ -1,6 +1,6 @@
 ---
 name: frontguard
-description: Visual regression testing with Frontguard: compare pages with approved screenshots, find the element that changed, cover sensitive fields, check one component in a Playwright test, and read the report through MCP. Activate when setting up visual regression tests, verifying UI changes after frontend edits, debugging visual regressions, or configuring @frontguard/cli, @frontguard/playwright, or @frontguard/mcp.
+description: "Visual regression testing with Frontguard: compare pages with approved screenshots, find the element that changed, cover sensitive fields, check one component in a Playwright test, and read the report through MCP. Activate when setting up visual regression tests, verifying UI changes after frontend edits, debugging visual regressions, or configuring @frontguard/cli, @frontguard/playwright, or @frontguard/mcp."
 ---
 
 # Frontguard

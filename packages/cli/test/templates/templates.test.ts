@@ -95,7 +95,7 @@ describe('generateGitHubActionsWorkflow', () => {
     expect(yaml).toContain(
       `npm exec --yes --package="@frontguard/cli@${cliVersion}" -- frontguard run`,
     );
-    expect(yaml).toContain('actions/checkout@v4');
+    expect(yaml).toContain('actions/checkout@v7');
     expect(yaml).toContain('fetch-depth: 0');
     expect(yaml).toContain(
       'git fetch --no-tags origin +refs/heads/frontguard-baselines:refs/remotes/origin/frontguard-baselines',

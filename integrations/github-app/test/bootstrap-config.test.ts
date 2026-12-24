@@ -176,7 +176,7 @@ describe('DEFAULT_WORKFLOW_YML', () => {
   });
 
   it('checks out the repo before running the action', () => {
-    expect(DEFAULT_WORKFLOW_YML).toContain('actions/checkout@v4');
+    expect(DEFAULT_WORKFLOW_YML).toContain('actions/checkout@v7');
   });
 
   it('fetches the orphan baseline ref that default checkout omits', () => {
@@ -185,7 +185,7 @@ describe('DEFAULT_WORKFLOW_YML', () => {
       'git fetch --no-tags origin +refs/heads/frontguard-baselines:refs/remotes/origin/frontguard-baselines',
     );
     expect(DEFAULT_WORKFLOW_YML).toContain('elif [ "$status" -eq 2 ]');
-    expect(DEFAULT_WORKFLOW_YML.indexOf('actions/checkout@v4')).toBeLessThan(
+    expect(DEFAULT_WORKFLOW_YML.indexOf('actions/checkout@v7')).toBeLessThan(
       DEFAULT_WORKFLOW_YML.indexOf('Fetch Frontguard baselines'),
     );
     expect(DEFAULT_WORKFLOW_YML.indexOf('Fetch Frontguard baselines')).toBeLessThan(

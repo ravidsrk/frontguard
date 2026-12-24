@@ -80,7 +80,6 @@ name: Frontguard
 
 on:
   pull_request:
-    branches: [main, master]
 
 # This comparison workflow reads baselines and comments on PRs; it never updates baselines.
 permissions:
@@ -97,7 +96,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # fetch-depth: 0 is the triggering ref's history, not sibling branches.
           # The next step fetches the orphan baseline branch explicitly.
@@ -131,13 +130,11 @@ ${packageManagerSetup}
 
       - name: Cache Playwright browsers
         uses: actions/cache@v6
-        id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
           key: \${{ runner.os }}-playwright-frontguard-${CLI_VERSION}-\${{ hashFiles('**/${lockfile}') }}
 
       - name: Install Playwright browsers
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npm exec --yes --package="@frontguard/cli@${CLI_VERSION}" -- playwright install --with-deps chromium firefox webkit
 
       - name: Start dev server

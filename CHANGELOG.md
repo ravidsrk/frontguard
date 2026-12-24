@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Usage events go only to a collector you name in `FRONTGUARD_TELEMETRY_ENDPOINT`. There is no default address any more, so opting in alone sends nothing.
-- The HTML report is now a review tool. It opens on the first shot that needs a decision, names the element that changed, and shows baseline and current side by side, as a draggable split, overlaid, or as a pixel diff. Mark each shot as right, a bug, or noise; the last page turns those choices into the exact `frontguard review` command. It works on a phone and by keyboard, and still shows every screenshot with JavaScript off. The report remains one self-contained HTML file.
+- The HTML report is now a review tool. It opens on the first shot that needs a decision, names the element that changed, and shows baseline and current side by side, as a draggable split, overlaid, or as a pixel diff. Mark each shot as right, a bug, or noise; the last page turns those choices into the exact `frontguard review` command. It works on a phone and by keyboard, and still shows every screenshot with JavaScript off. The report loads nothing from the internet. Its screenshots are in the `images` folder beside it, so share the whole folder.
 - The report has light and dark themes, a flip mode that swaps the two versions in place (`f`), one answer for the same change on many shots, undo (`u`), a count of what is decided, a list of only the open shots, and a list of its keys (`?`). When content only moved, it says from where and by how much. Its compare modes are now `1` to `5`; fade moved from `3` to `4` and changed pixels from `4` to `5`.
 - `frontguard run` prints one summary instead of two. It says how far each regression is past its limit and which element changed, gives the reason a shot could not be compared, lists new pages by size, and ends with the command to run next. In CI that command uses `--from`. The JSON report and exit codes are unchanged.
 - Each stage takes one line in the terminal, and the progress bar moves as screenshots are taken. `--verbose` brings back the details behind each stage; it used to do nothing.
@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `accept-fix` and `reject-fix` take the short name that the terminal and the report now show for each suggested fix. Before, only the JSON report had it.
+- The workflow from `init --ci` checks every pull request, not only those into `main` or `master`, and installs the system libraries for Firefox and WebKit also when the browsers come from the cache.
 - `frontguard monitor` exits 1 when a page is over a performance budget that fails the run. It used to exit 0.
 - A change to a text or data file that a page may read, such as a Markdown post, makes the smart filter check every page. It used to skip them. READMEs, licences and tool settings do not count.
 - A suggested CSS fix is checked in full. Declarations after a nested rule used to be skipped.
@@ -105,8 +107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Anthropic server-side refusal fallback (`fallbacks: "default"`) is opt-in via `ai.allowFallback: true` (default `false`).
 - Unified AI transport serves CLI analysis, fix generation, judge mode, and `@frontguard/playwright` with typed errors, selective retries, and screenshot cropping/downscaling (5,000 px tall / 800 px wide).
 - `@frontguard/playwright` adopts the CLI's prompt, schema, taxonomy (`regression` / `intentional` / `content_update`; severity `critical` / `warning` / `info`), `confidence`, and diff overlay.
-- Pin Playwright to `1.65.0` across `@frontguard/cli`, `@frontguard/playwright`, Dockerfiles, and GitHub Actions.
-- Update workspace dependencies (`@daytona/sdk` `0.242.0`, `hono` `4.13`, `better-sqlite3` `13.2`, `vite` `8.4`, `next` `16.4.6`, `wrangler` `4.176`) and overrides to clear all production and dev `npm audit` vulnerabilities (0 vulnerabilities).
+- Pin Playwright to `1.66.1` across `@frontguard/cli`, `@frontguard/playwright`, Dockerfiles, and GitHub Actions.
+- Update workspace dependencies (`@daytona/sdk` `2.19`, `hono` `5.0`, `better-sqlite3` `13.2`, `vite` `8.4`, `next` `16.4.6`, `wrangler` `4.176`) and overrides to clear all production and dev `npm audit` vulnerabilities (0 vulnerabilities).
 - Switch CI and action-smoke workflow jobs from stalled CodeBuild runners to `ubuntu-latest`, and update pinned `actions/checkout` (`v7.0.1`) and `actions/github-script` (`v9.0.0`).
 - MCP text blocks are compact JSON; Cloud API errors strip HTML, cap bodies at 300 chars, name method/path, and add status hints; local-report errors include local hints.
 - Extract `frontguard guide` into a lazy sibling chunk (`dist/cli/load-guide.js`) so the CLI entrypoint stays well below the 425 KB bundle budget.
