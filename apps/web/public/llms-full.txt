@@ -192,7 +192,7 @@ Only `baseUrl` is required. Details: https://frontguard.dev/docs/cli/configurati
 - Screenshots: `viewports` (375, 768, 1440), `viewportHeight` (720), `maxHeight` (5000; images with `loading="lazy"` are loaded down to it, images that a script loads on scroll are not), `browsers` (chromium), `colorScheme`, `modes`, `redactSensitive`
 - Comparing: `threshold` (0.1, which is 10% of the pixels), `ssimFallback` (true), `ssimThreshold` (0.98), `ignore`, `fingerprint` (`warn` or `strict`)
 - Keeping pages still: `freezeTime`, `seedRandom`, `blockUrls`, `waitForStability`, `antiFlakeRenders`
-- Speed and output: `onlyChanged` (false: every page is checked; true skips pages that changed files do not seem to reach, and lists them as `notChecked` in the JSON report), `smartRender` (true: freezes animations, waits for fonts), `workers` (4), `pageTimeout` (30000), `renderRetries` (0), `outputDir`, `imageUpload`
+- Speed and output: `onlyChanged` (false: every page is checked; true skips pages that changed files do not seem to reach, and lists them as `notChecked` in the JSON report), `smartRender` (true: freezes animations, waits for fonts), `workers` (4 to 8, two for each core; up to 16), `pageTimeout` (30000), `renderRetries` (0), `outputDir`, `imageUpload`
 - Extras: `ai`, `generateFixes`, `verifyFixes`, `fixSandbox`, `plugins`, `telemetry` (false), `captureRunner`, `judge`
 
 ### Exit codes

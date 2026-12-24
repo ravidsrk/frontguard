@@ -232,8 +232,13 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   Refunds are made by hand.
 - **A hash that starts with `#/` or `#!/` is part of the page.** Any other hash is a place in the page and is dropped.
   Older baselines stay with the page they show.
-- **`/` stands for the address that was given**, with its query and a page behind the hash. Other paths are used as they
-  are written. A path that is too long for the name of its baseline is refused, because it could never be compared.
+- **`/` stands for the address that was given**, with its file name, its query and a page behind the hash. Its baseline is
+  named after what the address has below its folder, so two addresses never share one. Other paths are used as they are
+  written. The command line and the service follow one table of cases (`page-addresses.json`). A path that is too long
+  for the name of its baseline is refused, because it could never be compared.
+- **Two pages are open per core, from 4 to 8, and fewer when memory is short.** Measured on 4 cores: 13 to 38% faster than
+  always 4, no clear gain on a busy machine, and no pixel differed in any run. The fixed wait of 500 ms for a quiet
+  network stays, because a shorter one could make shots flaky.
 - **A run counts as started only when everything it needs has been read.** Before that a retry is safe. After it, the
   clean-up fails and refunds the run, because a second try would pay for the sandbox twice.
 - **A deletion goes: images, subscription, records.** If Stripe fails, the images are gone, the team stays, and the request

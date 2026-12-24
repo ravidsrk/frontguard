@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`/` opens exactly the address you give**, with its file name, its query and its `#/` route. Before, `https://example.com/about.html` or `/#/pricing` tested the first page. Such a page has a baseline name of its own (`/about.html`, `/?plan=pro`, `/#/pricing`), so save its baseline once more.
+- Runs are faster: a slow page no longer holds up the others, and a screenshot is unpacked only when it is too tall. In our tests 150 shots took 20 to 45% less time.
+- Without `workers` in the config, Frontguard opens 4 to 8 pages at a time, depending on cores and free memory. `init` no longer writes `workers: 4`. Delete that line to get the new default.
+- The crawl follows `#/` links.
+- MCP: regressions, changes under the limit and errors are counted apart, and pages that were not checked are named.
 - The Netlify plugin skips local builds.
 - **Every run checks every page.** Before, `smartRender: true`, which `init` wrote into every config, also skipped pages that a change did not seem to reach, and that could miss a real change. Runs of large sites take longer. To skip pages again, set `onlyChanged: true` or pass `--only-changed`. The report then names the pages that were not checked. `smartRender` still freezes animations and waits for fonts.
 - Pages found in the files of your project that answer 404 are left out, with a warning. Pages of Next.js in `src/` are ignored when `app/` or `pages/` is at the top, as Next.js does.
@@ -50,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Apps of Next.js, Nuxt and SvelteKit without a config file are found by their package.
 - A monitor of an address with a query, such as `https://example.com/pricing?plan=pro`, checks that page. Before, it checked `/pricing`. It takes a new first picture at its next check.
 - An address such as `https://example.com/#/pricing` tests that page, in runs of the service, in Slack and in monitors. Before, the first page was tested. A monitor with such an address takes a new first picture at its next check.
 - The workflow that the GitHub App proposes can comment on pull requests, and stops an older run when a new commit arrives.

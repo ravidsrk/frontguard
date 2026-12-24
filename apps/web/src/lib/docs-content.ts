@@ -519,7 +519,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
     ])}${p(
       `Every page is checked. To save time, ${ic('onlyChanged')} or ${ic('--only-changed')} skips pages that your changed files do not seem to reach. It reads your code to tell, and can miss a change, so it is off by default. The report names the pages that were not checked.`,
     )}${h2('Take the pictures')}${p(
-      `Four pages are open at a time by default (${ic('workers')}). Frontguard opens a page, waits until its requests are done and its fonts are loaded, and stops animations. Then it does your ${ic('actions')}, such as opening a menu, hides what you told it to ignore, and takes a screenshot of the whole page, up to 5,000 pixels tall.`,
+      `Four to eight pages are open at a time by default, depending on your machine (${ic('workers')}). Frontguard opens a page, waits until its requests are done and its fonts are loaded, and stops animations. Then it does your ${ic('actions')}, such as opening a menu, hides what you told it to ignore, and takes a screenshot of the whole page, up to 5,000 pixels tall.`,
     )}${p(
       'A frame from another website, such as a map or a video, stays blank in the picture when it is below the first screen. Chromium does not draw it there, so Frontguard cannot see changes in it.',
     )}${p(
@@ -853,7 +853,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       ['Setting', 'Default', 'What it does'],
       [
         ['version', '1', 'The format of this file. Always 1 for now.'],
-        ['baseUrl', 'required', `The address your app runs at. With a path, such as ${ic('http://localhost:3000/shop')}, routes are below it.`],
+        ['baseUrl', 'required', `The address your app runs at. ${ic('/')} is exactly this address, with its file name, its query and its ${ic('#/')} route. Other routes are below its folder, such as ${ic('http://localhost:3000/shop')}.`],
         ['routes', 'found for you', 'The pages to check: paths, or objects with settings of their own.'],
         ['project', 'none', 'A name for this app, when several apps in one repository each need baselines of their own. Lowercase letters, digits, dots, dashes and underscores.'],
         [
@@ -940,7 +940,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
           'true',
           'Freezes animations and waits for web fonts before a screenshot.',
         ],
-        ['workers', '4', 'Pages open at the same time, up to 16.'],
+        ['workers', '4 to 8', 'Pages open at the same time, up to 16. Without it: two for each core, and fewer when memory is short.'],
         ['pageTimeout', '30000', 'How long a page may take to load, in milliseconds.'],
         ['renderRetries', '0', 'Tries a page again when it fails to load, up to 3 times.'],
         ['outputDir', './frontguard-report', 'Where the report goes.'],
@@ -1539,7 +1539,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
         [
           'list_regressions',
           'pr_id; optional repo, limit, cursor',
-          'The regressions, worst first, 25 at a time. Takes a pull request number, a run id, or “latest”.',
+          'What the run found, worst first, 25 at a time, with separate counts for regressions, changes under the limit and pages that could not be compared. It also names the pages that the run did not check. Takes a pull request number, a run id, or “latest”.',
         ],
         [
           'inspect_diff_cluster_dom',

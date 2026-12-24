@@ -575,10 +575,10 @@ Paths without a package are under packages/cli/src.
 | R-329 | netlify/README.md | The Netlify README says new baselines do not fail a run, but a first run fails | audit 8 docs ran it | low | Fixed |
 | R-330 | netlify/README.md | The Netlify README names a log line that does not appear in that case | audit 8 docs | low | Fixed |
 | R-331 | cli/utils/approve.ts | `frontguard monitor` in CI links to the section for your own computer | audit 8 docs | low | Fixed |
-| R-332 | docs-content.ts, mcp | `notChecked` in the JSON report is not documented, and the MCP server does not show it | audit 8 docs | low | Open |
-| R-333 | packages/mcp | `regressionsCount` and `list_regressions` include changes that did not fail | audit 8 docs ran it | low | Open |
+| R-332 | docs-content.ts, mcp | `notChecked` in the JSON report is not documented, and the MCP server does not show it | audit 8 docs | low | Fixed |
+| R-333 | packages/mcp | `regressionsCount` and `list_regressions` include changes that did not fail | audit 8 docs ran it | low | Fixed |
 | R-334 | netlify/README.md | A heading in the Netlify troubleshooting does not match the log | audit 8 docs | cosmetic | Fixed |
-| R-335 | cli/discovery/filesystem.ts | Pages of a Next.js app without next.config are not found | audit 8 docs ran it | low | Open |
+| R-335 | cli/discovery/filesystem.ts | Pages of a Next.js app without next.config are not found | audit 8 docs ran it | low | Fixed |
 | R-336 | cloud-api/billing | A payment that takes days, such as SEPA, never activates the plan | suspicion of audit 8, confirmed with a stand-in for Stripe | medium | Fixed |
 | R-337 | cloud-api/billing | Someone who pays after the team was deleted pays for nothing | suspicion of audit 8, confirmed with a stand-in for Stripe | medium | Fixed |
 | R-338 | cloud-api/cas.ts | Two uploads of one new image at once count twice | suspicion of audit 8, confirmed | low | Fixed |
@@ -586,6 +586,6 @@ Paths without a package are under packages/cli/src.
 | R-340 | cloud-api/run-identity.ts | An address with a `#/…` route tests the first page instead, and names the other one as checked | audit 9 ran it | medium | Fixed |
 | R-341 | github-app/github-api.ts | The workflow of the setup pull request cannot comment where the token of GitHub is read-only | audit 9 read the file it makes | low | Fixed |
 | R-342 | cloud-api/queue | When the database fails right after a run starts, the retry does nothing and the run waits for the clean-up | audit 9 saw it | low | Fixed |
-| R-343 | cli/story-url.ts | `frontguard run --url https://a.com/#/x` tests the first page instead | found while fixing R-340 | medium | Open |
+| R-343 | cli/story-url.ts | `frontguard run --url https://a.com/#/x` tests the first page instead | found while fixing R-340 | medium | Fixed |
 | R-344 | cloud-api/monitors | A monitor of an address with a query, such as `/pricing?plan=pro`, tests the page without it | found while fixing R-340 | medium | Fixed |
 | R-345 | cli/story-url.ts, cloud-api | An address of a file at the top of a site, such as `https://a.com/about.html`, tests `/`; and with a list of routes `/` drops the query of the address | found while fixing R-344 | medium | Open |
