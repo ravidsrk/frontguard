@@ -92,9 +92,18 @@ export interface PendingRun extends RunRequest {
   since: number;
 }
 
+/** A Check Run that has to end without a run, because GitHub did not take that yet. */
+export interface EndingCheck extends RunRequest {
+  checkRunId: number;
+  reason: string;
+  /** Milliseconds since the epoch. */
+  since: number;
+}
+
 /** Server-side binding created when `github-app` registers a run for a Check Run. */
 export interface CheckRunBinding {
-  runId: string;
+  /** Missing until the Cloud API has answered. */
+  runId?: string;
   owner: string;
   repo: string;
   commitSha: string;
@@ -111,6 +120,7 @@ const previewUrlCache = new BoundedTtlMap<InferredPreviewUrl>(
 const pendingCache = new BoundedTtlMap<PendingRun>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
 /** Pending runs this isolate has taken, so that two events at once start one run. */
 const takenCache = new BoundedTtlMap<true>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
+const endingCache = new BoundedTtlMap<EndingCheck>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
 const checkRunBindingCache = new BoundedTtlMap<CheckRunBinding>(
   MAX_BINDING_CACHE_ENTRIES,
   BINDING_TTL_MS,
@@ -188,15 +198,34 @@ export async function takePending(
 }
 
 /** Every pending run this worker knows of. */
-export async function listPending(env: GitHubAppEnv): Promise<PendingRun[]> {
-  if (!env.KV?.list) return pendingCache.values();
-  const found: PendingRun[] = [];
+export const listPending = (env: GitHubAppEnv): Promise<PendingRun[]> => listEntries(env, 'pending:', pendingCache);
+
+/** Every check that still has to end. */
+export const listEndings = (env: GitHubAppEnv): Promise<EndingCheck[]> => listEntries(env, 'ending:', endingCache);
+
+export async function rememberEnding(env: GitHubAppEnv, ending: EndingCheck): Promise<void> {
+  endingCache.set(String(ending.checkRunId), ending);
+  await env.KV?.put(`ending:${ending.checkRunId}`, JSON.stringify(ending), { expirationTtl: PENDING_TTL_SEC });
+}
+
+export async function forgetEnding(env: GitHubAppEnv, checkRunId: number): Promise<void> {
+  endingCache.delete(String(checkRunId));
+  if (env.KV) await deleteKvKey(env.KV, `ending:${checkRunId}`);
+}
+
+async function listEntries<V>(env: GitHubAppEnv, prefix: string, cache: BoundedTtlMap<V>): Promise<V[]> {
+  if (!env.KV?.list) return cache.values();
+  const found: V[] = [];
   let cursor: string | undefined;
   do {
-    const page = await env.KV.list({ prefix: 'pending:', cursor });
+    const page = await env.KV.list({ prefix, cursor });
     for (const { name } of page.keys) {
-      const pending = parseJson<PendingRun>(await env.KV.get(name));
-      if (pending) found.push(pending);
+      try {
+        const entry = parseJson<V>(await env.KV.get(name));
+        if (entry) found.push(entry);
+      } catch (err) {
+        console.error(`[github-app] ${name} could not be read and is left for the next time`, err);
+      }
     }
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
@@ -290,7 +319,7 @@ export async function recallCheckRunBinding(
     if (raw) {
       try {
         const parsed = JSON.parse(raw) as CheckRunBinding;
-        if (parsed && parsed.runId && parsed.owner && parsed.repo && parsed.commitSha) {
+        if (parsed && parsed.owner && parsed.repo && parsed.commitSha) {
           checkRunBindingCache.set(String(checkRunId), parsed);
           return parsed;
         }
@@ -302,17 +331,11 @@ export async function recallCheckRunBinding(
   return null;
 }
 
-export async function deleteCheckRunBinding(env: GitHubAppEnv, checkRunId: number): Promise<void> {
-  checkRunBindingCache.delete(String(checkRunId));
-  if (env.KV) {
-    await deleteKvKey(env.KV, kvCheckRunKey(checkRunId));
-  }
-}
-
 /** Test-only: wipes the in-memory caches between runs. */
 export function clearPreviewUrlCache(): void {
   previewUrlCache.clear();
   pendingCache.clear();
   takenCache.clear();
+  endingCache.clear();
   checkRunBindingCache.clear();
 }

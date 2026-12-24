@@ -41,7 +41,7 @@ import {
   type DeploymentStatusEvent,
 } from './preview-url.js';
 import { startPending, startRun, sweepPending } from './run.js';
-import { deleteCheckRunBinding, recallCheckRunBinding, rememberPreviewUrlDurable } from './state.js';
+import { recallCheckRunBinding, rememberPreviewUrlDurable } from './state.js';
 
 export type { GitHubAppEnv, KVNamespace } from './env.js';
 export {
@@ -240,7 +240,12 @@ export function createGitHubApp() {
       }
       const owner = payload.repository.owner.login;
       const repo = payload.repository.name;
-      await rememberPreviewUrlDurable(env, owner, repo, sha, preview);
+      try {
+        await rememberPreviewUrlDurable(env, owner, repo, sha, preview);
+      } catch (err) {
+        // A pull request that waits for it can still be tested, and GitHub does not send this again.
+        console.error(`[github-app] The preview URL of ${owner}/${repo}@${sha} was not kept`, err);
+      }
       const attempt = await keepAlive(c, startPending(env, owner, repo, sha, preview)).work;
       const seen = { handled: true, cached: true, source: preview.source, url: preview.url };
       return attempt ? c.json({ ...seen, ...attempt.body }, attempt.status) : c.json(seen);
@@ -368,7 +373,7 @@ export function createGitHubApp() {
       const repoMatch = binding.repo.toLowerCase() === body.repo.toLowerCase();
       const shaMatch = binding.commitSha.toLowerCase() === body.commitSha.toLowerCase();
       const installMatch = binding.installationId === body.installationId;
-      const runMatch = body.runId === undefined || binding.runId === body.runId;
+      const runMatch = body.runId === undefined || binding.runId === undefined || binding.runId === body.runId;
       if (!ownerMatch || !repoMatch || !shaMatch || !installMatch || !runMatch) {
         return c.json({ error: 'Check run binding mismatch' }, 403);
       }
@@ -399,7 +404,7 @@ export function createGitHubApp() {
     try {
       const token = await installationToken(env, body.installationId);
       await updateCheckRun(token, body.owner, body.repo, checkRunId, payload);
-      await deleteCheckRunBinding(env, checkRunId);
+      // The binding stays until it expires: the Cloud API sends a result again when it missed this answer.
       return c.json({ completed: true, checkRunId, conclusion: payload.conclusion });
     } catch (err) {
       return c.json(

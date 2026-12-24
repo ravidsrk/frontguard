@@ -238,6 +238,139 @@ it('starts one run when status and deployment_status arrive together', async () 
   }
 });
 
+describe('when KV or GitHub fails for a moment', () => {
+  /** A KV whose method fails for the keys that `broken` matches. */
+  function fragileKv() {
+    const kv = memoryKv();
+    const state: { method: 'get' | 'put' | 'delete'; broken: RegExp | null; KV: KVNamespace } = { method: 'get', broken: null, KV: { ...kv } };
+    for (const method of ['get', 'put', 'delete'] as const) {
+      state.KV[method] = (async (...args: [string, string]) => {
+        if (state.method === method && state.broken?.test(args[0])) throw new Error('KV down');
+        return kv[method]!(...args);
+      }) as never;
+    }
+    return state;
+  }
+  beforeEach(() => {
+    for (const method of ['error', 'warn'] as const) vi.spyOn(console, method).mockImplementation(() => {});
+  });
+  afterEach(() => void vi.restoreAllMocks());
+  const keyInKv = { FRONTGUARD_INSTALLATION_KEYS: undefined };
+  const credentials = ['installation:123:credentials', JSON.stringify({ apiKey: 'fg_key' })] as const;
+
+  it('starts a waiting run later when its key could not be read', async () => {
+    const kv = fragileKv();
+    const bindings = { ...env, ...keyInKv, KV: kv.KV };
+    await kv.KV.put(...credentials);
+    await send('pull_request', pullRequest, bindings);
+    kv.broken = /^installation:/;
+    expect((await send('deployment_status', deployed, bindings).catch(() => ({ status: 500 }))).status).toBe(500);
+    expect(runs).toHaveLength(0);
+    kv.broken = null;
+    clearPreviewUrlCache(); // the schedule runs in another isolate
+    await sweepPending(bindings);
+    expect(runs).toHaveLength(1);
+    expect(checks).toMatchObject([{ status: 'in_progress' }]);
+  });
+
+  it('does not let one waiting pull request hold up the others', async () => {
+    const kv = fragileKv();
+    const bindings = { ...env, KV: kv.KV };
+    const at = (sha: string) => ({ ...pullRequest, pull_request: { ...pullRequest.pull_request, head: { ...pullRequest.pull_request.head, sha } } });
+    const other = SHA.replace('dead', 'cafe');
+    await send('pull_request', pullRequest, bindings);
+    await send('pull_request', at(other), bindings);
+    for (const [method, broken] of [['get', 'preview'], ['get', 'pending'], ['delete', 'pending']] as const) {
+      clearPreviewUrlCache();
+      checks[1]!.status = 'queued';
+      await rememberAgain(kv.KV, other);
+      kv.method = method;
+      kv.broken = new RegExp(`^${broken}:acme/web@${SHA}`);
+      await sweepPending(bindings, Date.now() + 31 * 60_000);
+      expect(checks.map((c) => c.status), `${method} ${broken}`).toEqual(['queued', 'completed']);
+      kv.broken = null;
+    }
+  });
+  /** Puts back what an earlier round of the test has taken. */
+  async function rememberAgain(KV: KVNamespace, sha: string) {
+    const first = JSON.parse((await KV.get(`pending:acme/web@${SHA}`))!);
+    await KV.put(`pending:acme/web@${sha}`, JSON.stringify({ ...first, commitSha: sha, checkRunId: 2 }));
+  }
+
+  it.each(['the pending pull request cannot be kept', 'its key cannot be read'])('ends the check when %s', async (what) => {
+    const kv = fragileKv();
+    const wait = what.startsWith('the pending');
+    [kv.method, kv.broken] = wait ? ['put', /^pending:/] : ['get', /^installation:/];
+    const { status, body } = await send('pull_request', pullRequest, { ...(wait ? env : withTemplate), KV: kv.KV });
+    expect([status, body.triggered]).toEqual([502, false]);
+    expect(checks).toMatchObject([{ status: 'completed', conclusion: 'neutral' }]);
+  });
+
+  it('starts a run that waited even if its preview address cannot be kept', async () => {
+    const kv = fragileKv();
+    const bindings = { ...env, KV: kv.KV };
+    await send('pull_request', pullRequest, bindings);
+    [kv.method, kv.broken] = ['put', /^preview:/];
+    expect((await send('deployment_status', deployed, bindings)).status).toBe(200);
+    expect(runs).toHaveLength(1);
+  });
+
+  it('ends a check later when GitHub did not take that at first', async () => {
+    const bindings = { ...withTemplate, KV: memoryKv() };
+    answerRun = () => json({ error: 'Monthly run limit reached' }, 402);
+    const answer = globalThis.fetch;
+    let down = true;
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+      down && init?.method === 'PATCH' ? Promise.resolve(json({}, 502)) : answer(url, init));
+    await send('pull_request', pullRequest, bindings);
+    await sweepPending(bindings);
+    expect(checks[0]!.status).toBe('in_progress');
+    down = false;
+    clearPreviewUrlCache();
+    await sweepPending(bindings);
+    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'neutral', output: { summary: 'Monthly run limit reached' } });
+    checks[0]!.status = 'told once';
+    await sweepPending(bindings);
+    expect(checks[0]!.status).toBe('told once');
+  });
+
+  const complete = (bindings: object, body: object = {}) =>
+    createGitHubApp().request('/runs/1/complete', {
+      method: 'POST',
+      headers: { authorization: 'Bearer cb' },
+      body: JSON.stringify({ owner: 'acme', repo: 'web', commitSha: SHA, installationId: 123, runId: 'run_1', conclusion: 'success', ...body }),
+    }, bindings);
+
+  it('takes the result of a run that ended before the API had answered', async () => {
+    const bindings = { ...withTemplate, KV: memoryKv() };
+    let status = 0;
+    const answer = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (new URL(url).pathname === '/v1/run') status = (await complete(bindings)).status;
+      return answer(url, init);
+    });
+    await send('pull_request', pullRequest, bindings);
+    expect(status).toBe(200);
+  });
+
+  it('starts no run whose result it could not take', async () => {
+    const kv = fragileKv();
+    [kv.method, kv.broken] = ['put', /^checkrun:/];
+    expect((await send('pull_request', pullRequest, { ...withTemplate, KV: kv.KV })).status).toBe(502);
+    expect(runs).toHaveLength(0);
+    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'neutral' });
+  });
+
+  it('takes a result that is sent twice, but not that of another run', async () => {
+    const bindings = { ...withTemplate, KV: memoryKv() };
+    await send('pull_request', pullRequest, bindings);
+    expect((await complete(bindings)).status).toBe(200);
+    clearPreviewUrlCache();
+    expect((await complete(bindings)).status).toBe(200);
+    expect((await complete(bindings, { runId: 'run_2' })).status).toBe(403);
+  });
+});
+
 describe('repo configuration', () => {
   it('sends the settings of a YAML file to the cloud', async () => {
     files['.github/frontguard.yml'] = [
