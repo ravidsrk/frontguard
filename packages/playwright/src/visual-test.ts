@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { test as playwrightTest, type Page, type Route, type TestInfo } from '@playwright/test';
 import type { VisualTestOptions, VisualTestResult } from './types.js';
@@ -97,6 +98,20 @@ function readablePart(value: string, maxLength: number): string {
   return value.slice(0, maxLength);
 }
 
+/**
+ * The id of the first of the runs that `--repeat-each` makes of one test. Each has an id of its own,
+ * and would get a baseline of its own, so the page would never be compared. An id that was not made
+ * the way we know stays as it is.
+ */
+function firstRunId(testInfo: TestInfo): string {
+  if (!testInfo.repeatEachIndex) return testInfo.testId;
+  const [file = '', ...titles] = testInfo.titlePath;
+  const test = `[project=${testInfo.project.name}]${file.replaceAll('\\', '/')}\x1e${titles.join('\x1e')}`;
+  const idOf = (text: string): string =>
+    testInfo.testId.replace(/-.*/, `-${createHash('sha1').update(text).digest('hex').slice(0, 20)}`);
+  return idOf(`${test} (repeat:${testInfo.repeatEachIndex})`) === testInfo.testId ? idOf(test) : testInfo.testId;
+}
+
 function getBaselineKey(page: Page, name: string): string {
   const testInfo = currentTestInfo();
   const viewport = page.viewportSize();
@@ -107,7 +122,7 @@ function getBaselineKey(page: Page, name: string): string {
   const testName = testInfo ? testInfo.titlePath.slice(1).join(' ') : 'standalone';
   const viewportName = viewport ? `${viewport.width}x${viewport.height}` : 'default';
   const identity = {
-    test: testInfo ? { id: testInfo.testId, file: testFile, titlePath: testInfo.titlePath } : null,
+    test: testInfo ? { id: firstRunId(testInfo), file: testFile, titlePath: testInfo.titlePath } : null,
     project: testInfo?.project.name ?? null,
     browser,
     platform: process.platform,

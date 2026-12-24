@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -13,6 +13,13 @@ function safeKeyName(key: string): string {
   const digest = createHash('sha256').update(key).digest('hex');
 
   return `${readable}-${digest}`;
+}
+
+/** Workers can use one file at the same time with `--repeat-each`, so nobody may see half of it. */
+function writeWhole(filePath: string, data: Buffer | string): void {
+  const partial = path.join(path.dirname(filePath), `.${randomUUID()}.tmp`);
+  fs.writeFileSync(partial, data);
+  fs.renameSync(partial, filePath);
 }
 
 /**
@@ -46,7 +53,7 @@ export class BaselineStorage {
    */
   writeBaseline(key: string, data: Buffer): void {
     this.ensureDir();
-    fs.writeFileSync(this.getPath(key), data);
+    writeWhole(this.getPath(key), data);
   }
 
   /**
@@ -54,7 +61,7 @@ export class BaselineStorage {
    */
   writeFile(key: string, suffix: string, data: Buffer): void {
     this.ensureDir();
-    fs.writeFileSync(this.getPath(key, suffix), data);
+    writeWhole(this.getPath(key, suffix), data);
   }
 
   textPath(key: string, ext: string): string {
@@ -73,7 +80,7 @@ export class BaselineStorage {
 
   writeText(key: string, ext: string, text: string): void {
     this.ensureDir();
-    fs.writeFileSync(this.textPath(key, ext), text);
+    writeWhole(this.textPath(key, ext), text);
   }
 
   /**
