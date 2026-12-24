@@ -120,4 +120,46 @@ describe('lazy pictures', () => {
     ])).toEqual([0, 100, 'lazy']);
     await tab.close();
   }, 60_000);
+
+  const WIDGET = `<body style="margin:0"><script>onload = async () => {
+    for (const path of ['/one', '/two']) await fetch(path);
+    setTimeout(() => { document.body.style.background = '#008080'; }, 50);
+  }</script>`;
+  const slowWidget = (path: string, res: ServerResponse): void =>
+    path === '/widget'
+      ? void res.setHeader('content-type', 'text/html').end(WIDGET)
+      : void setTimeout(() => res.end('{}'), 300);
+
+  it('wait for a frame that fetches its content after it loaded', async () => {
+    answer = slowWidget;
+    const png = await capture(at(5000, '<iframe loading="lazy" src="/widget" width="100" height="100"></iframe>'));
+    expect(colorAt(png, 5050)).toEqual([0, 128, 128]);
+  }, 60_000);
+
+  it('do so when a test stopped the clock of the page, and not longer than the time limit', async () => {
+    answer = (path, res) => (path === '/two' ? undefined : slowWidget(path, res));
+    page = at(5000, '<iframe loading="lazy" src="/widget"></iframe>');
+    asked = [];
+    const tab = await browser.newPage();
+    await tab.clock.install();
+    await tab.goto(baseUrl);
+    await tab.clock.pauseAt(Date.now() + 60_000);
+    const start = Date.now();
+    expect(await loadLazyPictures(tab, { timeout: 1500 })).toBe(0);
+    expect(asked).toEqual(['/widget', '/one', '/two']);
+    expect(Date.now() - start).toBeGreaterThan(1400);
+    expect(Date.now() - start).toBeLessThan(3000);
+    await tab.close();
+  }, 60_000);
+
+  it('do not make a page without any wait', async () => {
+    page = '<img src="/a.svg"><script>setInterval(() => fetch("/poll"), 20)</script>';
+    answer = slowSvg;
+    const tab = await browser.newPage();
+    await tab.goto(baseUrl);
+    const start = Date.now();
+    expect(await loadLazyPictures(tab)).toBe(0);
+    expect(Date.now() - start).toBeLessThan(90);
+    await tab.close();
+  }, 60_000);
 });

@@ -9,7 +9,7 @@
  * @module render/page-scripts
  */
 
-import type { Page } from 'playwright';
+import type { Page, Request } from 'playwright';
 import { resolveFreezeTimestamp } from './chromium-args.js';
 
 /** The parts of a Playwright page that are needed before navigation. */
@@ -108,31 +108,64 @@ export function coverRectsInPage(arg: {
 /** How long pictures further down the page may take. A picture that hangs must not hold up the run. */
 const LAZY_TIMEOUT_MS = 10_000;
 
+/**
+ * How long no request may be open after pictures, or after a frame. A frame is loaded before
+ * its script has fetched and drawn anything, so it gets as long as Playwright's `networkidle`.
+ */
+const QUIET_MS = { none: 0, pictures: 100, frames: 500 };
+
 /** Where {@link loadLazyInPage} keeps what it waits for. */
 const LAZY_PENDING = 'frontguard.lazy';
 
 /**
- * Loads the pictures further down the page, down to `maxHeight` when there is one.
- * The time limit is kept here, because a test can stop the clock of the page.
+ * Loads the pictures further down the page, down to `maxHeight` when there is one, and
+ * waits until what they started is over.
+ * The time is kept here, because a test can stop the clock of the page.
  *
  * @returns How many had not loaded in time.
  */
 export async function loadLazyPictures(
-  page: Pick<Page, 'evaluate'>,
+  page: Pick<Page, 'evaluate'> & Partial<Pick<Page, 'on' | 'off'>>,
   { maxHeight = 0, timeout = LAZY_TIMEOUT_MS }: { maxHeight?: number; timeout?: number } = {},
 ): Promise<number> {
+  const end = Date.now() + Math.min(timeout, LAZY_TIMEOUT_MS);
+  const open = new Set<Request>();
+  let lastChange = 0;
+  const onRequest = (request: Request): void => {
+    // A stream stays open for as long as the page does.
+    if (!/^(?:eventsource|media)$/.test(request.resourceType())) open.add(request);
+    lastChange = Date.now();
+  };
+  const onDone = (request: Request): void => {
+    if (open.delete(request)) lastChange = Date.now();
+  };
+  page.on?.('request', onRequest);
+  page.on?.('requestfinished', onDone);
+  page.on?.('requestfailed', onDone);
+
   let timer: NodeJS.Timeout | undefined;
-  const loaded = page.evaluate(loadLazyInPage, { maxHeight, key: LAZY_PENDING }).then(() => true);
-  const late = new Promise<false>((done) => {
-    timer = setTimeout(() => done(false), Math.min(timeout, LAZY_TIMEOUT_MS));
+  const loading = page.evaluate(loadLazyInPage, { maxHeight, key: LAZY_PENDING });
+  const late = new Promise<'late'>((done) => {
+    timer = setTimeout(() => done('late'), end - Date.now());
   });
   try {
-    if (await Promise.race([loaded, late])) return 0;
+    const loaded = await Promise.race([loading, late]);
+    if (loaded !== 'late') {
+      const quiet = QUIET_MS[loaded] ?? 0;
+      lastChange = Date.now();
+      while (Date.now() < end && (open.size > 0 || Date.now() - lastChange < quiet) && quiet > 0) {
+        await new Promise((done) => setTimeout(done, 20));
+      }
+      return 0;
+    }
   } finally {
     clearTimeout(timer);
+    page.off?.('request', onRequest);
+    page.off?.('requestfinished', onDone);
+    page.off?.('requestfailed', onDone);
   }
   // The page can close while a picture still hangs.
-  loaded.catch(() => {});
+  loading.catch(() => {});
   return page.evaluate((key) => (globalThis as unknown as Record<string, Set<Element>>)[key]?.size ?? 0, LAZY_PENDING);
 }
 
@@ -141,9 +174,12 @@ export async function loadLazyPictures(
  * A browser loads those when they come near the screen, so a shot of the whole page
  * would show empty boxes. Changing the attribute does it without a scroll, which could
  * start things on the page.
+ *
+ * @returns What it loaded.
  */
-export async function loadLazyInPage(arg: { maxHeight: number; key: string }): Promise<void> {
+export async function loadLazyInPage(arg: { maxHeight: number; key: string }): Promise<'none' | 'pictures' | 'frames'> {
   const pending = new Set<Element>();
+  let kind: 'none' | 'pictures' | 'frames' = 'none';
   const loads: Promise<unknown>[] = [];
   const roots: ParentNode[] = [document];
   for (const root of roots) {
@@ -159,6 +195,8 @@ export async function loadLazyInPage(arg: { maxHeight: number; key: string }): P
       if (isLoaded || el.getClientRects().length === 0) continue;
       if (arg.maxHeight > 0 && el.getBoundingClientRect().top + window.scrollY >= arg.maxHeight) continue;
       pending.add(el);
+      if (el instanceof HTMLIFrameElement) kind = 'frames';
+      else if (kind === 'none') kind = 'pictures';
       loads.push(
         new Promise((done) => {
           el.addEventListener('load', done);
@@ -175,4 +213,5 @@ export async function loadLazyInPage(arg: { maxHeight: number; key: string }): P
   }
   Object.defineProperty(globalThis, arg.key, { value: pending, configurable: true });
   await Promise.all(loads);
+  return kind;
 }

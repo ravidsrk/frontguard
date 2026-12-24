@@ -104,6 +104,34 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  it('waits for a lazy frame that draws after it loaded', async () => {
+    const page = await browser.newPage({ viewport: { width: 300, height: 300 } });
+    const html = (body: string) => ({ contentType: 'text/html', body: `<body style="margin:0">${body}` });
+    await page.route('http://app.test/**', async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/') {
+        await route.fulfill(html('<div style="height:6000px"></div><iframe loading="lazy" src="/widget" style="border:0;display:block"></iframe>'));
+      } else if (pathname === '/widget') {
+        await route.fulfill(html(`<script>onload = async () => {
+          await fetch('/data');
+          document.body.style.background = '#008080';
+        }</script>`));
+      } else {
+        await new Promise((done) => setTimeout(done, 300));
+        await route.fulfill({ body: '{}' });
+      }
+    });
+    try {
+      await page.goto('http://app.test/');
+      const { baselinePath } = await visualTest(page, 'integration-lazy-frame', { baselineDir, update: true });
+      const png = PNG.sync.read(fs.readFileSync(baselinePath));
+      const at = (6050 * png.width + 50) * 4;
+      expect([...png.data.subarray(at, at + 3)]).toEqual([0, 128, 128]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   it('passes when the page is unchanged', async () => {
     const url = writeHtml('stable.html', 'green');
     const page = await browser.newPage({ viewport: { width: 300, height: 300 } });
