@@ -157,6 +157,7 @@ export const DASHBOARD_STYLES = `${TOKENS}${BASE}
 .spend.crit strong { color: var(--fail); }
 
 /* ---- Head of a page ---------------------------------------------------- */
+.back, .mname, .group-head .mute { overflow-wrap: anywhere; }
 .back { display: inline-flex; align-items: center; min-height: var(--target); margin-top: calc(-1 * var(--s5)); }
 .head { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s4) var(--s6); margin-bottom: var(--s6); }
 .head > div { flex: 1 1 380px; min-width: 0; }
@@ -205,6 +206,7 @@ form:not(.dock) > .actions { margin-top: var(--s5); }
 .add > .sheet { margin-top: var(--s4); }
 
 .notice { margin-bottom: var(--s5); padding: var(--s3) var(--s4); border-left: 4px solid var(--warn); background: var(--warn-tint); color: var(--ink); }
+.notice.done { border-color: var(--pass); background: var(--pass-tint); }
 .form-error { margin-bottom: var(--s5); padding: var(--s3) var(--s4); border-left: 4px solid var(--fail); background: var(--fail-tint); color: var(--ink); }
 .ask { max-width: 560px; padding-block: var(--s8); }
 .ask p { margin: var(--s4) 0 var(--s5); font-size: var(--t-md); }
@@ -212,6 +214,8 @@ form:not(.dock) > .actions { margin-top: var(--s5); }
 
 /* ---- Lists ------------------------------------------------------------- */
 .mname { font-weight: 650; }
+/* After a press the page returns to the button. The name and the state above it stay in the window. */
+[id^=toggle-] { scroll-margin-top: 40vh; }
 td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 .lines li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: 56px; padding: var(--s2) 0; border-bottom: 1px solid var(--line-strong); }
 .lines .when { flex: 0 0 84px; color: var(--mute); font-variant-numeric: tabular-nums; }

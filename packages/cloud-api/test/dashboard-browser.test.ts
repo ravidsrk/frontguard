@@ -155,6 +155,9 @@ const PAGES: [name: string, path: string, user?: string | null][] = [
   ['monitor', '/dashboard/monitors/shop'],
   ['paused-monitor', '/dashboard/monitors/paused'],
   ['alerts-saved', '/dashboard/monitors/shop?saved=alerts#save-alerts'],
+  ['snoozed', '/dashboard/monitors/shop?saved=snooze#snooze'],
+  ['paid', '/dashboard?billing=paid'],
+  ['paid-signed-out', '/dashboard?billing=cancelled', null],
   ['history', '/dashboard/monitors/shop/history?status=passed'],
   ['delete', '/dashboard/monitors/shop/delete'],
   ['run', '/dashboard/runs/r1'],
@@ -283,6 +286,93 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  const press = (name: string) => (page: Page) => page.getByRole('button', { name, exact: true }).click();
+  type Form = [what: string, path: (id: string) => string, act: (page: Page, id: string) => Promise<unknown>, said: string | RegExp];
+  const forms: Form[] = [
+    ['adds a monitor', () => '/dashboard', async (page) => {
+      await page.getByText('Add a monitor').click();
+      await page.getByLabel('Name', { exact: true }).fill('New');
+      await page.getByLabel('Address').fill('https://93.184.216.34');
+      await press('Create monitor')(page);
+    }, /The monitor is added/],
+    ['pauses a monitor on the list', () => '/dashboard', (page, id) => press(`Pause ${id}`)(page), 'Resume'],
+    ['pauses a monitor on its page', (id) => `/dashboard/monitors/${id}`, press('Pause'), 'Resume'],
+    ['deletes a monitor', (id) => `/dashboard/monitors/${id}/delete`, press('Delete'), 'The monitor is deleted.'],
+    ['saves alerts', (id) => `/dashboard/monitors/${id}`, press('Save alerts'), 'Saved'],
+    ['snoozes alerts', (id) => `/dashboard/monitors/${id}`, press('Snooze alerts'), /^No alerts until/],
+    ['turns alerts on again', (id) => `/dashboard/monitors/${id}`, async (page) => {
+      await page.getByLabel('Hours').fill('0');
+      await press('Snooze alerts')(page);
+    }, 'Alerts are on'],
+    ['accepts selected changes', (id) => `/dashboard/runs/${id}`, async (page) => {
+      await page.getByLabel('Select /5 @').check();
+      await press('Accept selected')(page);
+    }, 'Your answer is saved.'],
+    ['answers a change', (id) => `/dashboard/runs/${id}/diffs/${id}-0`, (page) => page.locator('#approve').click(), 'Your answer is saved. This is the next change.'],
+    ['answers the last change', (id) => `/dashboard/runs/${id}/diffs/${id}-5`, (page) => page.locator('#reject').click(), 'Your answer is saved.'],
+    ['saves the first baselines', (id) => `/dashboard/runs/${id}-first`, press('Save as baselines'), 'Your answer is saved.'],
+    ['takes baselines back', (id) => `/dashboard/runs/${id}-accepted`, press('Take back'), /^Taken back/],
+    ['deletes a region', (id) => `/dashboard/settings/masks/${id}/delete`, press('Delete'), /^The region is deleted/],
+    ['revokes a key', () => '/dashboard/settings/keys', async (page) => {
+      await page.getByRole('link', { name: 'Revoke' }).first().click();
+      await press('Revoke')(page);
+    }, 'The key is revoked.'],
+    ['joins a team', (id) => `/dashboard/invite/${id}`, press('Join the team'), /^You joined/],
+  ];
+  describe.each([['with', true], ['without', false]] as const)('%s scripts', (_how, script) => {
+    it.each(forms.flatMap((form) => [[390, 844], [1280, 800]].map(([width, height]) => [form[0], width, height, form] as const)))(
+      '%s and sees the result at %i by %ipx', async (what, width, height, [, path, act, said]) => {
+        const id = `${what.replaceAll(' ', '-')}-${width}-${script}`;
+        const store = getMemoryStore();
+        await store.createUser({ id, plan: 'business', githubLogin: id, email: `${id}@example.com`, createdAt: ago(9) });
+        // Enough of everything that a page is longer than the window.
+        for (let i = 0; i < 8; i++) await store.createMonitor({ ...monitor(i === 5 ? id : `${id}-${i}`, i === 5 ? id : `Site ${i}`), userId: id });
+        await store.createRun(run(id, { results: [0, 1, 2, 3, 4, 5].map((n) => result(`/${n}`, 'regression', 4)) }), id);
+        await store.createRun(run(`${id}-first`, { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)] }), id);
+        await store.createRun(run(`${id}-accepted`, { results: [result('/', 'new', 0)], baselinesApproved: true }), id);
+        const pictures = [
+          ...[0, 1, 2, 3, 4, 5].flatMap((n) => (['baseline', 'current', 'diff'] as const).map((type) => ({ id: type === 'diff' ? `${id}-${n}` : `${id}-${n}-${type}`, runId: id, route: `/${n}`, type }))),
+          ...['first', 'accepted'].map((kind) => ({ id: `${id}-${kind}-shot`, runId: `${id}-${kind}`, route: '/', type: 'current' as const })),
+        ];
+        for (const shot of pictures) await store.addScreenshot({ ...shot, viewport: 1440, browser: 'chromium', r2Key: shot.id, createdAt: ago(9) });
+        for (let i = 0; i < 12; i++) await store.createMask({ id: i ? `${id}-${i}` : id, userId: id, route: `/${i}`, viewport: 1440, x: 1, y: 1, width: 9, height: 9, createdAt: ago(9) });
+        for (let i = 0; i < 2; i++) await store.createApiKey({ keyHash: `${i}`.repeat(12) + id, userId: id, name: `Key ${i}`, createdAt: ago(9) });
+        await store.createTeam({ id: `team-${id}`, name: 'Acme', plan: 'business', createdAt: ago(9) }, 'ann');
+        await store.createInvitation({ id, token: id, teamId: `team-${id}`, email: `${id}@example.com`, role: 'member', status: 'pending', invitedBy: 'ann', createdAt: ago(9), expiresAt: ago(-900) } as never);
+
+        const { page } = await open(path(id), { user: id, width, height, scheme: 'light', script });
+        await act(page, id);
+        const result_ = page.locator('main :is([role=status], [role=status] *, button, h1)').getByText(said).or(page.locator('main :is([role=status], button, h1)').filter({ hasText: said })).first();
+        await result_.waitFor({ timeout: 8000 });
+        if (shots) await page.screenshot({ path: join(shots, `result-${id}.png`) });
+        const box = (await result_.boundingBox())!;
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(height);
+        await page.context().close();
+      });
+  });
+
+  it('is told to select a change first without JavaScript', async () => {
+    const { page } = await open('/dashboard/runs/r1', { width: 390, scheme: 'light', script: false });
+    const answer = page.waitForResponse((res) => res.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Accept selected' }).click();
+    expect((await answer).status()).toBe(400);
+    expect(await page.getByRole('alert').innerText()).toBe('Select a change first.');
+    await page.context().close();
+  });
+
+  it('can scroll the strip of a monitor without pictures with the keyboard', async () => {
+    await getMemoryStore().createMonitor(monitor('down', 'Down', { lastStatus: 'error' }));
+    for (let i = 0; i < 20; i++) await getMemoryStore().addMonitorRun({ id: `down${i}`, monitorId: 'down', userId: 'ann', status: 'error', regressionsCount: 0, attempts: 2, error: 'No answer', createdAt: ago(60 * i) });
+    const { page } = await open('/dashboard/monitors/down', { width: 390, scheme: 'light' });
+    const strip = page.getByRole('list', { name: 'Last runs, newest first' });
+    expect(await strip.getAttribute('tabindex')).toBe('0');
+    await strip.press('ArrowRight');
+    await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    await page.context().close();
+    await getMemoryStore().deleteMonitor('down', 'ann');
+  });
+
   it('compares by swiping', async () => {
     const { page } = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width: 1280, scheme: 'dark' });
     await page.getByText('Swipe').click();
@@ -399,7 +489,7 @@ describe('a person with a browser', () => {
     for (const { path, user } of pages) {
       const { page } = await open(path, { user, width: 320, height: 568, scheme: 'light' });
       const wide = await page.evaluate((text) =>
-        [...document.querySelectorAll('main :is(h1, h2, p, dd, li, label, code, .mono, .what, .what *, td:last-child .mute, [role=alert], [role=status])')]
+        [...document.querySelectorAll('main :is(h1, h2, p, dd, li, label, code, .mono, .what, .what *, td:last-child .mute, .mname, .back, .group-head .mute, [role=alert], [role=status])')]
           .filter((el) => el.children.length === 0 && el.checkVisibility() && !el.closest('.badge, .strip, .sr, .seg, .slide'))
           .flatMap((el) => {
             const before = el.textContent;

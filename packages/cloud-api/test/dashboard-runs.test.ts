@@ -54,7 +54,7 @@ describe('recent runs', () => {
 /** Presses a button of the page of one change, in a browser without scripts. */
 async function decide(path: string) {
   const res = await ctx.visit('ann', path, {});
-  expect([res.status, res.headers.get('location')]).toEqual([302, '/dashboard/runs/r1#title']);
+  expect([res.status, res.headers.get('location')]).toEqual([302, '/dashboard/runs/r1?done=answered#title']);
 }
 
 describe('rejecting a change of a run that was accepted', () => {

@@ -88,7 +88,7 @@ describe('the API keys page', () => {
     expect(ask).toContain('>Revoke</button>');
     expect(await names()).toEqual(['Laptop', 'Leaked']);
     const res = await ctx.visit('ann', `${PATH}/${id}/delete`, {});
-    expect([res.status, res.headers.get('Location')]).toEqual([302, `${PATH}#title`]);
+    expect([res.status, res.headers.get('Location')]).toEqual([302, `${PATH}?done=key-revoked#title`]);
     expect(await names()).toEqual(['Laptop']);
     expect((await ctx.visit('ann', `${PATH}/${id}/delete`)).status).toBe(404);
   });

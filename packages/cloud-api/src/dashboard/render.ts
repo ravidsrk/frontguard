@@ -46,6 +46,25 @@ export interface FormProblem {
   upgradeUrl?: string;
 }
 
+/** What a form did, by the `done` or `billing` in the address it leads to. */
+const DONE: Record<string, string> = {
+  'monitor-added': 'The monitor is added. Its first run starts within 15 minutes.',
+  'monitor-deleted': 'The monitor is deleted.',
+  'region-deleted': 'The region is deleted. Later comparisons include it again.',
+  'key-revoked': 'The key is revoked.',
+  answered: 'Your answer is saved.',
+  'taken-back': 'Taken back. These screenshots are not used as baselines any more.',
+  paid: 'The checkout is complete. The plan changes when the payment arrives: within minutes for a card, and after some days for a bank debit.',
+  cancelled: 'The checkout was cancelled, and nothing was charged.',
+};
+
+/** The sentence for `done`, or nothing. It comes from the address, so only known words count. */
+const doneText = (done: string | undefined): string => (done && Object.hasOwn(DONE, done) ? DONE[done] : '');
+
+/** That a form worked, below the title of the page it leads to. */
+const renderDone = (done: string | undefined): string =>
+  doneText(done) && `<p class="notice done" role="status">${doneText(done)}</p>`;
+
 /** The message on top of a page whose form was not accepted. It takes the focus, so it is read out. */
 function renderProblem(problem: FormProblem | undefined): string {
   if (!problem || problem.field) return '';
@@ -229,7 +248,9 @@ function renderStrip(runs: MonitorRun[], now: Date): string {
         ? `<li><a class="${tone}" href="/dashboard/runs/${encodePathSegment(r.runId)}" title="${name}" aria-label="${name}">${sign}</a></li>`
         : `<li><span class="${tone}" role="img" title="${name}" aria-label="${name}">${sign}</span></li>`;
     });
-  return `<ol class="film strip" aria-label="Last runs, newest first">${frames.join('')}</ol>`;
+  // Without a link in it, only its own focus lets a keyboard scroll it. Five frames fit on every phone.
+  const focus = runs.length > 5 && !runs.some((r) => r.runId) ? ' tabindex="0"' : '';
+  return `<ol class="film strip" aria-label="Last runs, newest first"${focus}>${frames.join('')}</ol>`;
 }
 
 /** Human-friendly relative time (e.g. "5m ago"). */
@@ -272,6 +293,7 @@ export function renderSpendChip(cap?: SpendCap): string {
  * @param problem     - Why the "create monitor" form was not accepted.
  * @param notCompared - How many pages of each monitor wait until somebody saves a picture of them.
  * @param notChecked - Why the scheduler does not check a monitor, for each where that is so.
+ * @param done       - What the person did just now, as a key of {@link DONE}.
  */
 export function renderDashboard(
   monitors: Monitor[],
@@ -284,6 +306,7 @@ export function renderDashboard(
   problem?: FormProblem,
   notCompared: Record<string, number> = {},
   notChecked: Record<string, string> = {},
+  done?: string,
 ): string {
   // What an earlier check found says nothing about a site that nobody looks at any more.
   const stopped = monitors.filter((m) => m.enabled && notChecked[m.id]);
@@ -367,6 +390,7 @@ export function renderDashboard(
     `<main class="wrap" id="main-content">
   ${renderProblem(problem)}
   <div class="head"><div><h1 id="title" tabindex="-1">${verdict}</h1><p>${lead}</p></div></div>
+  ${renderDone(done)}
   ${reasons.map((reason) => `<p class="notice">Not checked. ${escapeHtml(reason)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>`).join('')}
   ${list}
   ${add}
@@ -422,9 +446,10 @@ function renderCreateForm(csrfToken?: string, problem?: FormProblem): string {
 export const signInHref = (next: string): string => `/auth/github?redirect=${encodeURIComponent(next).replace(/%2F/g, '/')}`;
 
 /** Renders the login page. Signing in leads to `next`, the page the person wanted. */
-export function renderLogin(next = '/dashboard'): string {
+export function renderLogin(next = '/dashboard', done?: string): string {
   return page('Sign in', `<main class="wrap ask" id="main-content">
   <h1>See what changed on your live sites</h1>
+  ${renderDone(done)}
   <p>Sign in to look at your monitors and the runs of your team.</p>
   ${actionLink(signInHref(next), 'Sign in with GitHub')}
 </main>`);
@@ -449,7 +474,7 @@ function runOutcomeBadge(run: Run): string {
  * @param runs       - Recent monitor runs (already newest-first).
  * @param now        - Current time (injectable for tests).
  * @param alertState - Optional alert state for active snooze banner.
- * @param alertsSaved - Whether the alert settings were saved just now.
+ * @param savedNow    - What was saved just now: `alerts` or `snooze`.
  * @param notChecked - Why the scheduler passes over this monitor, if it does.
  * @param notCompared - The pages that wait until somebody saves a picture of them.
  * @param toSave     - The run that has such pictures.
@@ -461,7 +486,7 @@ export function renderMonitorDetail(
   alertState?: MonitorAlertState | null,
   security?: RenderSecurityOptions,
   problem?: FormProblem,
-  alertsSaved = false,
+  savedNow?: string,
   notChecked?: string,
   notCompared: MonitorPage[] = [],
   toSave?: string,
@@ -528,7 +553,7 @@ export function renderMonitorDetail(
     <form class="sheet" method="post" action="/dashboard/monitors/${id}/alerts">
       ${hiddenCsrf}
       <div class="fields">${alertFields('alert', value, problem)}</div>
-      <div class="actions"><button type="submit" id="save-alerts"${alertsSaved ? ' aria-describedby="alerts-saved"' : ''}>Save alerts</button>${alertsSaved ? '<span id="alerts-saved" class="badge ok" role="status">Saved</span>' : ''}</div>
+      <div class="actions"><button type="submit" id="save-alerts"${savedNow === 'alerts' ? ' aria-describedby="alerts-saved"' : ''}>Save alerts</button>${savedNow === 'alerts' ? '<span id="alerts-saved" class="badge ok" role="status">Saved</span>' : ''}</div>
     </form>
   </section>
 
@@ -538,7 +563,8 @@ export function renderMonitorDetail(
       ${hiddenCsrf}
       <label for="snooze-hours">Hours</label>
       <input id="snooze-hours" name="hours" type="number" value="${escapeHtml(typed.hours ?? '24')}" min="0" max="720" style="width:7rem"${hours.attributes}/>
-      <button type="submit" id="snooze">Snooze alerts</button>
+      <button type="submit" id="snooze"${savedNow === 'snooze' ? ' aria-describedby="snooze-saved"' : ''}>Snooze alerts</button>
+      ${savedNow === 'snooze' ? `<span id="snooze-saved" class="badge ok" role="status">${isSnoozed ? `No alerts until ${escapeHtml(dateTime(alertState!.snoozedUntil!))}` : 'Alerts are on'}</span>` : ''}
       ${hours.notes}
     </form>
   </section>
@@ -578,6 +604,8 @@ export function renderScreenshotComparison(
     csrfToken?: string;
     cspNonce?: string;
     problem?: FormProblem;
+    /** What the person did just now, as a key of {@link DONE}. */
+    done?: string;
     /** The monitor that made the run. */
     monitor?: Pick<Monitor, 'id' | 'name' | 'enabled'>;
     /** The pages of that monitor that wait until somebody saves a picture of them. */
@@ -790,6 +818,7 @@ export function renderScreenshotComparison(
   ${opts.monitor ? `<a class="back" href="/dashboard/monitors/${encodePathSegment(opts.monitor.id)}">${escapeHtml(opts.monitor.name)}</a>` : '<a class="back" href="/dashboard">All monitors</a>'}
   ${renderProblem(opts.problem)}
   <div class="head"><div><h1 id="title" tabindex="-1">${verdict}</h1></div>${links.length ? `<div class="actions" style="flex:0 1 auto">${links.join('')}</div>` : ''}</div>
+  ${renderDone(opts.done)}
   ${facts || `<p class="mute">Run <code>${rid}</code></p>`}
   ${notes.join('\n')}
   ${groupsHtml.join('\n')}
@@ -907,6 +936,8 @@ export interface DiffViewerData {
   masks: IgnoreMask[];
   csrfToken?: string;
   cspNonce?: string;
+  /** What the person did just now, as a key of {@link DONE}. */
+  done?: string;
 }
 
 /**
@@ -988,7 +1019,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
   <form class="film dock" method="post">
     ${csrfInput(data.csrfToken)}
     <span class="dock-q">Meant to look like this?</span>
-    <span id="viewer-status" role="status"></span>
+    <span id="viewer-status" role="status">${doneText(data.done) && `${doneText(data.done)} This is the next change.`}</span>
     <div class="actions">
       <button type="submit" id="reject" formaction="${changePath}/reject">No, it’s a bug <kbd>R</kbd></button>
       <button type="submit" id="approve" formaction="${changePath}/accept" class="primary">Yes, accept it <kbd>A</kbd></button>
@@ -1209,7 +1240,7 @@ ${scriptOpen(data.cspNonce)}
         if (!j) return;
         setBusy(true);
         setStatus('Saved');
-        location.href = (nextHref || '/dashboard/runs/' + encodeURIComponent(runId)) + '#title';
+        location.href = (nextHref || '/dashboard/runs/' + encodeURIComponent(runId)) + '?done=answered#title';
       });
   }
   function approve(){ decide('accept'); }
@@ -1262,6 +1293,7 @@ export function renderMasksSettings(
   now = new Date(),
   security?: RenderSecurityOptions,
   projectNames: Record<string, string> = {},
+  done?: string,
 ): string {
   const rows = masks.map((m) => {
     // Where the region is, on a page drawn as wide as the swatch.
@@ -1276,6 +1308,7 @@ export function renderMasksSettings(
   });
   return page('Ignored regions', `<main class="wrap" id="main-content">
   <div class="head"><div><h1 id="title" tabindex="-1">Ignored regions</h1><p>Comparisons skip these parts of a page, such as a clock or an ad. To add one, open a change and choose “Ignore a region”.</p></div></div>
+  ${renderDone(done)}
   ${rows.length ? `<ul class="lines">${rows.join('\n')}</ul>` : '<p class="empty">No ignored regions yet.</p>'}
 </main>`, { current: 'regions', csrfToken: security?.csrfToken });
 }
@@ -1287,7 +1320,7 @@ export function renderApiKeys(
   keys: ApiKeyRecord[],
   now = new Date(),
   security?: RenderSecurityOptions,
-  { created, problem }: { created?: { name: string; apiKey: string }; problem?: FormProblem } = {},
+  { created, problem, done }: { created?: { name: string; apiKey: string }; problem?: FormProblem; done?: string } = {},
 ): string {
   const rows = keys.map((k) => {
     const used = k.lastUsedAt ? `last used ${relativeTime(k.lastUsedAt, now)}` : 'never used';
@@ -1342,6 +1375,7 @@ export function renderApiKeys(
   return page(problemTitle(problem, 'API keys'), `<main class="wrap" id="main-content">
   ${renderProblem(problem)}
   <div class="head"><div><h1 id="title" tabindex="-1">API keys</h1><p>The command line, CI and the apps for GitHub, Slack, Vercel and Netlify use a key to act for you. If a key may have leaked, revoke it.</p></div></div>
+  ${renderDone(done)}
   ${fresh}
   ${list}
   ${created ? '' : add}

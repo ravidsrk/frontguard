@@ -289,7 +289,7 @@ describe('dashboard monitor CRUD via forms', () => {
       }).toString(),
     });
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe('/dashboard#title');
+    expect(res.headers.get('location')).toBe('/dashboard?done=monitor-added#title');
     const monitors = await getMemoryStore().listMonitors('bob');
     expect(monitors).toHaveLength(1);
     expect(monitors[0].name).toBe('My Site');

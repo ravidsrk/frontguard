@@ -67,7 +67,7 @@ export function generateReportHtml(run: Run): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(title)} · Frontguard</title>
   <style>${REPORT_STYLES}
-.back { display: inline-flex; align-items: center; min-height: var(--target); }
+.back { display: inline-flex; align-items: center; min-height: var(--target); overflow-wrap: anywhere; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s5); margin: var(--s6) 0; overflow-wrap: anywhere; }
 .facts dt { color: var(--mute); }
 .facts dd { color: var(--ink); }
