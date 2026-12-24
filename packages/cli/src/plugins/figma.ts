@@ -40,6 +40,9 @@ export interface FigmaConfig {
 // Internal Types
 // ---------------------------------------------------------------------------
 
+/** How long to wait for Figma. It draws a large frame while the request is open. */
+const FIGMA_TIMEOUT_MS = 60_000;
+
 /** Metadata key used to store Figma images in the plugin context. */
 const FIGMA_IMAGES_KEY = 'figma:images';
 
@@ -77,6 +80,7 @@ export async function fetchFigmaImage(
   const url = `https://api.figma.com/v1/images/${fileKey}?ids=${encodeURIComponent(nodeId)}&format=png&scale=${scale}`;
   const response = await fetch(url, {
     headers: { 'X-Figma-Token': accessToken },
+    signal: AbortSignal.timeout(FIGMA_TIMEOUT_MS),
   });
 
   if (!response.ok) {
@@ -98,7 +102,7 @@ export async function fetchFigmaImage(
   }
 
   // Step 2: Download the rendered PNG
-  const imgResponse = await fetch(imageUrl);
+  const imgResponse = await fetch(imageUrl, { signal: AbortSignal.timeout(FIGMA_TIMEOUT_MS) });
   if (!imgResponse.ok) {
     throw new Error(`Failed to download Figma image: ${imgResponse.status} ${imgResponse.statusText}`);
   }

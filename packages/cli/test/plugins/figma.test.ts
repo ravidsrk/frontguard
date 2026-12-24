@@ -209,6 +209,17 @@ describe('FigmaPlugin.afterRender', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('stops waiting for a Figma that does not answer', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    fetchSpy
+      .mockResolvedValueOnce(new Response(JSON.stringify({ err: null, images: { '1:2': 'https://img.example/a.png' } })))
+      .mockResolvedValueOnce(new Response('png'));
+    await fetchDesignReference({ fileKey: 'f', pages: { '/': '1:2' }, accessToken: 't' }, '/');
+    expect(fetchSpy.mock.calls.map(([, init]) => init?.signal)).toEqual(timeout.mock.results.map((r) => r.value));
+    expect(timeout.mock.calls).toEqual([[60_000], [60_000]]);
+    timeout.mockRestore();
+  });
+
   it('fetches Figma images for matching routes', async () => {
     const pngBuffer = createTestPng(100, 100, 0, 255, 0);
 
