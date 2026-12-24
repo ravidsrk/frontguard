@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[22:41] Phase 7 of 7: Fix until done
+Done: everything the tenth audit found, and the eleventh of the hosted service except one small rest. Two randomized tests now guard the rules that broke most often.
+Now: that last issue, a login token in the path of a page that still shows in its saved name.
+Next: rebuild, all checks together, then a new full audit of all four areas.
+Issues: 579 fixed / 1 open / 3 blocked / 1 on the roadmap / 584 total
+Checks: build, types and lint pass; tests pass: command line 2635, plugin 80, MCP 166, website 210, hosted service 1509, integrations 544; e2e 7 pass, 2 need Docker. Website browser check passed before the last docs changes
+Decisions or problems: prune-baselines asks for --confirm-gone when most pages are gone; Chromium uses its sandbox where it can
+Commit: fdb0d2b Document pruning with --confirm-gone, the sandbox and saved branches, and count the links a crawl left out
+
 [21:08] Phase 7 of 7: Fix until done
 Done: the critical bug is fixed: a page with a baseline is checked until someone removes the baseline on purpose.
 Now: the tenth audit of the command line, the docs and the design. Three fixes in the hosted service.
