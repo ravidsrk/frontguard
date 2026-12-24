@@ -190,3 +190,21 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **A wrong alert limit is refused.** It used to become 0.05 without a word. Saving something else than what a person typed is worse than an error.
 - **A first run can be accepted in the browser.** It has no differences to select, so the page offers to save the whole run. Before, only the API could.
 
+### What the re-audit changed in the cloud code
+
+- **Which run belongs to which baselines:** the named project, else the GitHub repository, else the address of the site.
+  The last two never cross accounts. Previews that get a new address each time need a project id, and the READMEs say so.
+- **A monitor never compares with a regression.** It uses the last check a person accepted, else the last one that passed.
+- **Ignored regions belong to a project or a site.** Old ones keep working on every site of their owner, so nobody loses one.
+- **A Netlify check that runs out of time stays pending**, with a link, instead of being an error. It waits 10 minutes, not 2.
+- **A last failed payment sets the plan to Free but keeps the subscription id**, because the subscription may still exist at
+  Stripe and a second one would charge the team twice.
+- **Use per member starts at migration 011.** Earlier runs of the month are not guessed.
+- **Tests that asserted these bugs were changed** (personal use for a paid team, a small change shown as "No visual changes").
+
+### What it changed in the report and on the website
+
+- **Single-letter keys can be switched off**, in the list of keys, because speech input can press them by accident.
+- **The report scrolls as a page when there is little height** (a phone on its side, 200% zoom). A fixed frame left 16 px for
+  the picture.
+- **An answer belongs to one picture.** The report used to remember it for any picture with the same numbers.

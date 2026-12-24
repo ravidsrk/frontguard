@@ -41,7 +41,9 @@ previously described here.
 
 ### Implemented retention and deletion
 
-- Plan-based pruning currently applies to monitor-run history only.
+- Plan-based pruning currently applies to monitor-run history only. The checks a person accepted and the
+  last one that passed are kept, because the monitor compares with them.
+- Deleting a monitor deletes its runs and images, except runs that are the baselines of a project.
 - General run history, screenshots, and team activity do not have automated
   time-based retention enforcement.
 - `DELETE /v1/account` marks the account's writes closed and erases user-owned

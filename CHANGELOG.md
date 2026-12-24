@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Cloud API: a redesigned dashboard with light and dark themes that works on a phone, asks before it deletes, and can approve a first run as a whole. The hosted report looks like it. Runs go through a queue when one is bound.
+- Cloud API: `Idempotency-Key` on `POST /v1/run`, so that a retry does not start a second run, and `teamId` on `GET /v1/usage`.
+- The GitHub, Vercel and Netlify integrations take a project id, for two apps in one repository or a site that is not on GitHub. Netlify also takes `teamId` and `waitMinutes`.
+- The single-letter keys of the report and the dashboard can be switched off, and both work in a contrast theme. The report prints without its controls.
 - `.mcp.json` for contributors: a real browser and Frontguard's own MCP server, with pinned versions.
 - `frontguard update-baselines --undo --confirm-baselines` takes back the last save of baselines. It adds a commit, so nothing is lost and a normal push is enough. Run it again to go one save further back.
 - In the GitHub Action, the jobs of a matrix get their number as `comment-key` when you set none, so each has its own comment and report. They used to fail on the name of the artifact.
@@ -29,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Saving baselines from a git hook no longer writes into the commit that is being made. It could remove your files from that commit.
+- The report can be used at 200% zoom and on a phone held sideways, keeps the keyboard focus, and does not apply an old answer to a new picture.
+- Cloud API: a first run can be accepted in the dashboard, runs of a team are listed, and rejecting a change takes its approval back.
+- Cloud API: baselines are found by project, repository or site, so Slack checks can pass. Pages that a later run left out keep theirs. Monitors never compare with a regression, and deleting one deletes its runs and pictures.
+- Cloud API: the hosted report no longer says "No visual changes" when there is a regression, an error or a new page.
+- Cloud API: a team whose payment failed gets back to its own subscription, and members can leave a team. Ignored regions belong to the project or site they were drawn on.
 - `accept-fix` and `reject-fix` take the short name that the terminal and the report now show for each suggested fix. Before, only the JSON report had it.
 - The workflow from `init --ci` checks every pull request, not only those into `main` or `master`, and installs the system libraries for Firefox and WebKit also when the browsers come from the cache.
 - `frontguard monitor` exits 1 when a page is over a performance budget that fails the run. It used to exit 0.

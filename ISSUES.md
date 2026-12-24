@@ -259,47 +259,47 @@ Paths without a package are under packages/cli/src.
 | R-13 | ISSUES.md, docs/README.md, CLI README | F-05 marked fixed; decision log and undo missing from two indexes | read | low | Fixed |
 | R-14 | templates/github-actions.ts:140 | A browser cache hit skips the system libraries of Firefox and WebKit | template | low | Fixed |
 | R-15 | templates, docs, skill, github-app | New workflows use actions/checkout@v4 beside v7 actions | grep | low | Fixed |
-| R-16 | dashboard/render.ts:583 | A first run cannot be accepted in the dashboard, only through the API | ran it | high | Open |
-| R-17 | integrations/slack-app/src/runs.ts | Slack checks never find a baseline, so they can never pass | two runs, first approved | high | Open |
-| R-18 | db/d1-store.ts:1721 | Approving a run drops the baselines of pages it has no image for | three runs | medium | Open |
-| R-19 | routes/dashboard.ts:188 | "Recent runs" leaves out runs of team projects | ran it | medium | Open |
-| R-20 | routes/dashboard.ts:866 | Rejecting a change does not undo an approved run | ran it | medium | Open |
-| R-21 | scheduler.ts resolveMonitorBaseline | A monitor's regression becomes its baseline at the next check | three checks | medium | Open |
-| R-22 | scheduler.ts resolveMonitorBaseline | A monitor whose pages are not in the project's baseline fails for ever | three checks | medium | Open |
-| R-23 | integrations/github-app/src/run.ts | One repository means one baseline, also for two apps | two runs | medium | Open |
-| R-24 | routes/teams.ts:411 | A member cannot leave a team | 403 | low | Open |
-| R-25 | integrations/netlify/lib/core.js | No way to name the team, and the API's reason is not shown | 400 | low | Open |
-| R-26 | routes/dashboard.ts:1168 | Attachments with non-Latin names cannot be downloaded | 500 | low | Open |
-| R-27 | docker-entrypoint.sh | Secrets are cut at # | ran wrangler | low | Open |
-| R-28 | run-pipeline.ts failStaleRuns | One stale run of a deleted team stops the clean-up | foreign key error | low | Open |
-| R-29 | db/d1-store.ts:1031 | A late subscription update is dropped after a failed payment | ran it | low | Open |
-| R-30 | db/d1-store.ts:1794 | Usage per team member is always 0 | ran it | low | Open |
-| R-31 | run-pipeline.ts masksForRun | Ignored regions apply by account and path, also to another site | ran it | low | Open |
-| R-32 | billing/spend-cap.ts | A usage warning goes out once per member | ran it | low | Open |
-| R-33 | routes/dashboard.ts:577 | Deleting a monitor keeps its runs and images, but says they are deleted | ran it | low | Open |
-| R-34 | approve-run.ts:69 | A run is marked approved before its images are promoted | code path | low | Open |
-| R-35 | scheduler.ts pruneForUser | Pruning deletes the approved run a monitor compares with | code path | low | Open |
-| R-36 | billing, invoice.payment_failed | A last failed payment forgets a subscription that may still exist | code path | low | Open |
-| R-37 | slack-app, vercel | A retry after a slow answer makes a second paid run | code path | low | Open |
-| R-38 | github-app/src/state.ts takePending | Two events at once can start two runs | code path | low | Open |
-| R-39 | netlify poll | Gives up after 120 s although a run may take longer | code path | low | Open |
-| R-40 | scripts/build-daytona-snapshot.ts | Comments and help describe the wrong image | read | low | Open |
+| R-16 | dashboard/render.ts:583 | A first run cannot be accepted in the dashboard, only through the API | ran it | high | Fixed |
+| R-17 | integrations/slack-app/src/runs.ts | Slack checks never find a baseline, so they can never pass | two runs, first approved | high | Fixed |
+| R-18 | db/d1-store.ts:1721 | Approving a run drops the baselines of pages it has no image for | three runs | medium | Fixed |
+| R-19 | routes/dashboard.ts:188 | "Recent runs" leaves out runs of team projects | ran it | medium | Fixed |
+| R-20 | routes/dashboard.ts:866 | Rejecting a change does not undo an approved run | ran it | medium | Fixed |
+| R-21 | scheduler.ts resolveMonitorBaseline | A monitor's regression becomes its baseline at the next check | three checks | medium | Fixed |
+| R-22 | scheduler.ts resolveMonitorBaseline | A monitor whose pages are not in the project's baseline fails for ever | three checks | medium | Fixed |
+| R-23 | integrations/github-app/src/run.ts | One repository means one baseline, also for two apps | two runs | medium | Fixed |
+| R-24 | routes/teams.ts:411 | A member cannot leave a team | 403 | low | Fixed |
+| R-25 | integrations/netlify/lib/core.js | No way to name the team, and the API's reason is not shown | 400 | low | Fixed |
+| R-26 | routes/dashboard.ts:1168 | Attachments with non-Latin names cannot be downloaded | 500 | low | Fixed |
+| R-27 | docker-entrypoint.sh | Secrets are cut at # | ran wrangler | low | Fixed |
+| R-28 | run-pipeline.ts failStaleRuns | One stale run of a deleted team stops the clean-up | foreign key error | low | Fixed |
+| R-29 | db/d1-store.ts:1031 | A late subscription update is dropped after a failed payment | ran it | low | Fixed |
+| R-30 | db/d1-store.ts:1794 | Usage per team member is always 0 | ran it | low | Fixed |
+| R-31 | run-pipeline.ts masksForRun | Ignored regions apply by account and path, also to another site | ran it | low | Fixed |
+| R-32 | billing/spend-cap.ts | A usage warning goes out once per member | ran it | low | Fixed |
+| R-33 | routes/dashboard.ts:577 | Deleting a monitor keeps its runs and images, but says they are deleted | ran it | low | Fixed |
+| R-34 | approve-run.ts:69 | A run is marked approved before its images are promoted | code path | low | Fixed |
+| R-35 | scheduler.ts pruneForUser | Pruning deletes the approved run a monitor compares with | code path | low | Fixed |
+| R-36 | billing, invoice.payment_failed | A last failed payment forgets a subscription that may still exist | code path | low | Fixed |
+| R-37 | slack-app, vercel | A retry after a slow answer makes a second paid run | code path | low | Fixed |
+| R-38 | github-app/src/state.ts takePending | Two events at once can start two runs | code path | low | Fixed |
+| R-39 | netlify poll | Gives up after 120 s although a run may take longer | code path | low | Fixed |
+| R-40 | scripts/build-daytona-snapshot.ts | Comments and help describe the wrong image | read | low | Fixed |
 | R-41 | report.css | Report is unusable at 200% zoom and on a phone held sideways | r-640x400.png | high | Fixed |
-| R-42 | cloud-api report-html.ts | The hosted report calls a regression, an error and a new page "No visual changes" | ran it | high | Open |
+| R-42 | cloud-api report-html.ts | The hosted report calls a regression, an error and a new page "No visual changes" | ran it | high | Fixed |
 | R-43 | apps/web nav | Every page scrolls sideways at 320 to 341 px and cuts off "Menu" | scrollWidth | high | Fixed |
-| R-44 | report.css, styles.css, dashboard | Forced colors hide what is selected | fc-*.png | medium | Open |
+| R-44 | report.css, styles.css, dashboard | Forced colors hide what is selected | fc-*.png | medium | Fixed |
 | R-45 | report.client.js | Focus is lost after the last decision and after choosing from the phone list | ran it | medium | Fixed |
 | R-46 | report.client.js:62 | "All shots" stays marked as open after its list closes | ran it | medium | Fixed |
 | R-47 | report.css:365 | The swipe slider has no visible focus at 640 px and below | r-640slider.png | medium | Fixed |
-| R-48 | report, dashboard | Single-letter keys cannot be turned off (WCAG 2.1.4) | keys tried | medium | Open |
+| R-48 | report, dashboard | Single-letter keys cannot be turned off (WCAG 2.1.4) | keys tried | medium | Fixed |
 | R-49 | styles.css:415 | The home 1280 frame: the seam runs past the picture and a label is cut | w-frame390.png | medium | Fixed |
 | R-50 | apps/web routing | Links inside the site leave focus behind | ran it | medium | Fixed |
-| R-51 | dashboard/render.ts:667 | One text for every empty run, and a failed run gives no reason | failed-run png | medium | Open |
+| R-51 | dashboard/render.ts:667 | One text for every empty run, and a failed run gives no reason | failed-run png | medium | Fixed |
 | R-52 | report.client.js:283 | "Copied" is not announced | DOM | medium | Fixed |
-| R-53 | dashboard/render.ts:572 | A new page shows as a green tick with 0.00% | first-run png | low | Open |
-| R-54 | dashboard/render.ts:194 | Status marks differ from DESIGN.md | png | low | Open |
-| R-55 | dashboard/render.ts:755 | Run history has no "Sign out" | png | low | Open |
-| R-56 | dashboard/render.ts:1062 | Decision buttons have no busy state | code | low | Open |
+| R-53 | dashboard/render.ts:572 | A new page shows as a green tick with 0.00% | first-run png | low | Fixed |
+| R-54 | dashboard/render.ts:194 | Status marks differ from DESIGN.md | png | low | Fixed |
+| R-55 | dashboard/render.ts:755 | Run history has no "Sign out" | png | low | Fixed |
+| R-56 | dashboard/render.ts:1062 | Decision buttons have no busy state | code | low | Fixed |
 | R-57 | report.css:121 | The progress bar moves with reduced motion | prog0.png | low | Fixed |
 | R-58 | report.css | Printing gives controls and only the current shot | rpdf | low | Fixed |
 | R-59 | Compare.tsx:118 | The 1280 slider says 50 while the line is at 75% | first key jumps | low | Fixed |
@@ -311,7 +311,7 @@ Paths without a package are under packages/cli/src.
 | R-65 | __root.tsx:55 | Browser bar color ignores the theme chosen on the site | read | low | Fixed |
 | R-66 | DESIGN.md:43 | Says a straight outline, the current change gets the drawn ring | png | low | Fixed |
 | R-67 | apps/web without JavaScript | Tabs, copy, theme switch and rival choice show but do nothing | w-nojs png | low | Fixed |
-| R-68 | cloud-api report-html.ts | The hosted report shows raw times and has no link back | ran it | low | Open |
+| R-68 | cloud-api report-html.ts | The hosted report shows raw times and has no link back | ran it | low | Fixed |
 | R-69 | utils/git.ts:14 | Saving baselines from a git hook rewrites the person's own commit and drops files from it | ran a pre-commit hook | critical | Open |
 | R-70 | graph/parser.ts:99 | Smart filter ignores tsconfig `extends`, so a changed page is skipped and the run passes | ran it | high | Open |
 | R-71 | diff/pixel.ts:240 | The SSIM second look passes visible text changes ($19 to $79) | ran it | high | Open |

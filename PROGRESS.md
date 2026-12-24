@@ -3,7 +3,7 @@
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
 [10:20] Phase 7 of 7: Fix until done
-Done: first full re-audit, 80 findings in all. The 15 docs and tooling ones and 20 of the design ones are fixed: the report now works at 200% zoom, printed and in contrast themes, and the site fits 320 px screens.
+Done: first full re-audit, 90 findings in all. The 15 docs and tooling ones and 20 of the design ones are fixed: the report now works at 200% zoom, printed and in contrast themes, and the site fits 320 px screens.
 Now: two agents fix the command line (critical one first) and the cloud code.
 Next: rebuild the sample report, full gate, then a second full audit with new reviewers.
 Issues: 223 fixed / 56 open / 3 blocked / 1 on the roadmap / 283 total

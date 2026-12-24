@@ -2348,7 +2348,7 @@ $ export FRONTGUARD_API_KEY=fg_live_your_token_here`,
       ['Endpoint', 'What it does'],
       [
         ['GET /health', 'Says whether the service and its database work.'],
-        ['POST /v1/run', 'Submits a run. It is processed later.'],
+        ['POST /v1/run', `Submits a run. It is processed later. Send an ${ic('Idempotency-Key')} header, and a retry does not start a second one.`],
         ['GET /v1/runs', 'Lists your recent runs.'],
         ['GET /v1/runs/{id}', 'Returns one run with the result of each page.'],
         ['DELETE /v1/runs/{id}', 'Deletes a run and tries to delete its screenshots.'],
@@ -2357,7 +2357,7 @@ $ export FRONTGUARD_API_KEY=fg_live_your_token_here`,
           'POST /v1/baselines/{runId}/approve',
           'Approves a run and makes its screenshots the baselines of the API. It does not change the baselines in git.',
         ],
-        ['GET /v1/usage', 'Returns the runs and screenshots of this month.'],
+        ['GET /v1/usage', `Returns the runs and screenshots of this month. ${ic('teamId')} chooses a team.`],
         ['POST /v1/cas/check', 'Says which of these pictures it already has.'],
         ['PUT /v1/cas/blobs/{sha256}', 'Stores a picture under its checksum.'],
         ['GET /v1/cas/blobs/{sha256}', 'Returns a picture.'],
@@ -2399,7 +2399,7 @@ $ export FRONTGUARD_API_KEY=fg_live_your_token_here`,
     )}${p(
       `${ic('DEPLOY_PRIME_URL')} is what Netlify calls it in its own builds. In another CI, put the address there yourself.`,
     )}${h2('The plugin')}${p(
-      `It is pre-release and not a verified marketplace plugin. It runs after the deploy, so it cannot stop one. It sets a status on the commit, ${ic('frontguard/netlify')}, which your branch protection can require. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/netlify')}.`,
+      `It is pre-release and not a verified marketplace plugin. It runs after the deploy, so it cannot stop one. It sets a status on the commit, ${ic('frontguard/netlify')}, which your branch protection can require. The settings ${ic('projectId')}, ${ic('teamId')} and ${ic('waitMinutes')} say where the run belongs and how long to wait. A site that is not on GitHub needs a project id. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/netlify')}.`,
     )}`,
   ),
 
@@ -2468,7 +2468,7 @@ createServer(async (req, res) =&gt; {
       'terminal',
       `${npmFetch('$ ')}$ npx -p @frontguard/cli frontguard run --url https://my-app-git-my-branch.vercel.app`,
     )}${h2('The integration')}${p(
-      `It is pre-release and not a verified marketplace integration. It runs on Cloudflare Workers, checks previews only, and needs one key per installation. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/vercel')}.`,
+      `It is pre-release and not a verified marketplace integration. It runs on Cloudflare Workers, checks previews only, and needs one key per installation. A site that is not on GitHub also needs a project id. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/vercel')}.`,
     )}`,
   ),
 
@@ -2483,7 +2483,7 @@ createServer(async (req, res) =&gt; {
       'What to know first',
     )}${list([
       'It needs a Cloud API, and we do not run one.',
-      `It reads ${ic('.github/frontguard.yml')} or ${ic('frontguard.config.json')}. It never runs a config written in TypeScript or JavaScript.`,
+      `It reads ${ic('.github/frontguard.yml')} or ${ic('frontguard.config.json')}. It never runs a config written in TypeScript or JavaScript. A ${ic('projectId')} there keeps two apps in one repository apart.`,
       'Approving a run changes the baselines in the Cloud API, not the ones in git.',
     ])}${p(`The source is in ${ic('integrations/github-app')}.`)}`,
   ),
