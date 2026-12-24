@@ -507,6 +507,62 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
     expect(memDash.status).toBe(403);
   });
 
+  describe('approving every diff after another reviewer spoke', () => {
+    async function approveAsOwnerAfter(
+      speak: (store: Awaited<ReturnType<typeof seedTeamProject>>['store'], reviewerId: string) => Promise<void>,
+    ): Promise<{ status: number; promoted: boolean }> {
+      const { store, ownerId, reviewerId } = await seedTeamProject();
+      await speak(store, reviewerId);
+      const res = await app.request('/dashboard/runs/run-proj-1/approve', {
+        method: 'POST',
+        headers: { ...(await sessionAuth(ownerId)).headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ diff_ids: ['d1', 'd2'] }),
+      });
+      return { status: res.status, promoted: Boolean((await store.getRun('run-proj-1'))?.baselinesApproved) };
+    }
+
+    const decision = (screenshotId: string, userId: string, said: 'accepted' | 'rejected', minute: number) => ({
+      id: `${screenshotId}-${minute}`,
+      screenshotId,
+      runId: 'run-proj-1',
+      userId,
+      decision: said,
+      createdAt: `2026-01-02T10:0${minute}:00.000Z`,
+    });
+
+    it('works once they accept the diff they had rejected', async () => {
+      const result = await approveAsOwnerAfter(async (store, reviewerId) => {
+        await store.addScreenshotDecision(decision('d1', reviewerId, 'rejected', 1));
+        await store.addScreenshotDecision(decision('d1', reviewerId, 'accepted', 2));
+      });
+      expect(result).toEqual({ status: 200, promoted: true });
+    });
+
+    it('stays blocked while another diff of theirs is rejected', async () => {
+      const result = await approveAsOwnerAfter(async (store, reviewerId) => {
+        await store.addScreenshotDecision(decision('d1', reviewerId, 'rejected', 1));
+        await store.addScreenshotDecision(decision('d2', reviewerId, 'rejected', 2));
+        await store.addScreenshotDecision(decision('d1', reviewerId, 'accepted', 3));
+      });
+      expect(result).toEqual({ status: 409, promoted: false });
+    });
+
+    it('stays blocked when they reject a diff after approving the run', async () => {
+      const result = await approveAsOwnerAfter(async (store, reviewerId) => {
+        await store.addApproval({
+          id: 'approved-first',
+          runId: 'run-proj-1',
+          projectId: 'p1',
+          reviewerUserId: reviewerId,
+          status: 'approved',
+          createdAt: '2026-01-02T10:01:00.000Z',
+        });
+        await store.addScreenshotDecision(decision('d1', reviewerId, 'rejected', 2));
+      });
+      expect(result).toEqual({ status: 409, promoted: false });
+    });
+  });
+
   it('revokes former member access to project runs and pauses/unlinks their project monitors', async () => {
     const { store, memberId } = await seedTeamProject();
 
