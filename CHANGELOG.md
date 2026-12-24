@@ -72,7 +72,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A server without `DAYTONA_API_KEY` says so, instead of reporting a first run. `docker-compose.yml` passes on every setting.
 - Billing: usage shows only the runs of the team once a team pays, and a subscription that ended is not brought back by an update from the same second.
 - The Vercel integration can be installed from the marketplace and from deploy buttons, and no longer stores the access tokens of Vercel.
-- Problems with signing in or installing show a page instead of JSON.
+- Problems with signing in or installing show a page instead of JSON. The end of a Vercel or Slack install says what is still missing and who has to add it, and a failed sign-in for an API key leads back to the key.
+- Vercel can return to the installation, and removing one installation leaves the others in place. Slack shows a short reason when a run is refused.
+- The usage figure shows the plan that counts, and a refused run says how to use the plan of your team. Checks of a monitor count in the same place as runs, and uploaded images in the share of the member who sent them.
+- Dashboard: changes can be accepted or rejected without JavaScript, a paused monitor can be resumed from its own page, the list of monitors is readable on a tablet, and the history has no links to deleted runs.
 - Dashboard: form errors stand next to their field, checks that never started say why, the keyboard focus stays visible on a run, and a completed run shows what it found.
 - The OpenAPI document lists every status and query parameter that the API routes use.
 - Cloud API: a first run can be accepted in the dashboard, runs of a team are listed, and rejecting a change takes its approval back.

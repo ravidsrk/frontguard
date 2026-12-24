@@ -31,6 +31,7 @@ import {
   type MonitorAlert,
 } from './alerts/index.js';
 import { checkLimit, getPlan, hasFeature } from './billing/plans.js';
+import { usageOfPlan } from './billing/usage.js';
 import { plannedScreenshotCount } from './limits.js';
 import { isRegression, isResultError } from './outcome.js';
 import type { Run, RunResult } from './types.js';
@@ -326,11 +327,11 @@ export async function runMonitor(
     return { alerts, run: monitorRun };
   }
 
-  // Checks count against the plan of the project's team, or else of the owner.
+  // Checks count where runs do: against the team of the project, or else what the owner's runs use.
   const month = currentMonth(now);
   const team = access.teamId ? await store.getTeam(access.teamId) : null;
-  const meterTeamId = team && getPlan(team.plan).id !== 'free' ? team.id : undefined;
-  const plan = getPlan(meterTeamId ? team!.plan : (await store.getUser(monitor.userId))?.plan);
+  const paying = team && getPlan(team.plan).id !== 'free' ? team : undefined;
+  const { plan, teamId: meterTeamId } = await usageOfPlan(store, monitor.userId, paying);
   const usage = meterTeamId
     ? await store.getTeamUsage(meterTeamId, month)
     : await store.getUsage(monitor.userId, month);

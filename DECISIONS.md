@@ -200,6 +200,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   This also goes for baselines of the monitor's project.
 - **An installation of the Vercel integration that arrives without a `state` asks the person first**, because nothing else
   shows that they started it.
+- **A member on the Free plan uses their own quota until they name a team** or one of its projects. The dashboard figure and
+  the checks of monitors follow the same rule, and a refused run names the teams that can be used.
 - **Only people who may review a run now can block it.** Someone who left the team could otherwise block it for good.
 - **Monitor runs are deleted after the shortest retention of any plan**, once the history no longer lists them.
 - **One test runs the real command line in an empty folder.** Every other test replaces the sandbox, and that hid that the

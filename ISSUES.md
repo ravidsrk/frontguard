@@ -444,21 +444,21 @@ Paths without a package are under packages/cli/src.
 | R-198 | cli/graph/resolver.ts | The smart filter skips Astro Markdown pages when their layout changes | reviewer ran it | medium | Open |
 | R-199 | cli/graph/resolver.ts | The smart filter ignores content files named security, license and so on | reviewer ran it | medium | Open |
 | R-200 | cli/storage/git-orphan.ts | Baselines are not saved when an ignore rule of the person matches the route | reviewer ran it | low | Open |
-| R-201 | cloud-api/billing/usage.ts | A member of a paid team sees "Unlimited runs" while their runs are refused at the Free limit | reviewer ran it | low | Open |
-| R-202 | cloud-api/routes/auth.ts | "Sign in with GitHub" after a failed sign-in never gives the API key | reviewer ran it | low | Open |
-| R-203 | cloud-api/dashboard/render.ts | The history of a monitor links to runs that were deleted | reviewer ran it | cosmetic | Open |
-| R-204 | integrations/slack-app | Slack shows raw JSON when the API refuses a run | reviewer ran it | cosmetic | Open |
+| R-201 | cloud-api/billing/usage.ts | A member of a paid team sees "Unlimited runs" while their runs are refused at the Free limit | reviewer ran it | low | Fixed |
+| R-202 | cloud-api/routes/auth.ts | "Sign in with GitHub" after a failed sign-in never gives the API key | reviewer ran it | low | Fixed |
+| R-203 | cloud-api/dashboard/render.ts | The history of a monitor links to runs that were deleted | reviewer ran it | cosmetic | Fixed |
+| R-204 | integrations/slack-app | Slack shows raw JSON when the API refuses a run | reviewer ran it | cosmetic | Fixed |
 | R-205 | packages/cloud-api/README.md | Promises a type check that does not exist | reviewer ran it | low | Fixed |
 | R-206 | packages/cli/src/cli/init.ts | init tells people to run `npm run dev`, which their project may not have | reviewer ran it | low | Fixed |
 | R-207 | web/docs-content.ts | Wrong rule for a verified fix | reviewer ran it | low | Fixed |
 | R-208 | docs/ops-actions.md, DESIGN.md, skills | Wrong version from /health, old names of the ways to compare, one option missing | reviewer compared them | cosmetic | Fixed |
-| R-209 | integrations/vercel | The install says nothing when previews will not be tested | reviewer ran it | medium | Open |
-| R-210 | integrations/slack-app | A headline contradicts its own text when the installation was not saved | reviewer read it | low | Open |
-| R-211 | cloud-api/dashboard/render.ts | A paused monitor promises a run that will not come | reviewer's screenshot | low | Open |
-| R-212 | cloud-api/dashboard/styles.ts | The monitors table is squeezed between 761 and 900 px | reviewer's screenshot | low | Open |
-| R-213 | cloud-api/dashboard/styles.ts | Ignored regions at 320 px: text in a very narrow column | reviewer's screenshot | low | Open |
-| R-214 | cloud-api/dashboard/render.ts | Without JavaScript, the page of one change has dead buttons | reviewer clicked them | low | Open |
-| R-215 | cloud-api/dashboard/styles.ts | Message pages of Slack and Vercel use a fallback font | reviewer's screenshot | cosmetic | Open |
+| R-209 | integrations/vercel | The install says nothing when previews will not be tested | reviewer ran it | medium | Fixed |
+| R-210 | integrations/slack-app | A headline contradicts its own text when the installation was not saved | reviewer read it | low | Fixed |
+| R-211 | cloud-api/dashboard/render.ts | A paused monitor promises a run that will not come | reviewer's screenshot | low | Fixed |
+| R-212 | cloud-api/dashboard/styles.ts | The monitors table is squeezed between 761 and 900 px | reviewer's screenshot | low | Fixed |
+| R-213 | cloud-api/dashboard/styles.ts | Ignored regions at 320 px: text in a very narrow column | reviewer's screenshot | low | Fixed |
+| R-214 | cloud-api/dashboard/render.ts | Without JavaScript, the page of one change has dead buttons | reviewer clicked them | low | Fixed |
+| R-215 | cloud-api/dashboard/styles.ts | Message pages of Slack and Vercel use a fallback font | reviewer's screenshot | cosmetic | Fixed |
 | R-216 | report/assets/report.css | The previous and next buttons wrap to a row of their own | reviewer measured it | low | Fixed |
 | R-217 | report/assets/report.client.js | On a low laptop window, the current shot is not visible when the report opens | reviewer measured it | low | Fixed |
 | R-218 | report/assets/report.css | Printed report: the "64 px added" label cannot be read | reviewer's PDF | low | Fixed |

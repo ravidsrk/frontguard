@@ -4,6 +4,7 @@ import { allocateDemoUserId } from '../src/auth/demo-user.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import { currentMonth } from '../src/db/store.js';
 import { app } from '../src/index.js';
+import { runMonitor } from '../src/scheduler.js';
 
 const at = '2026-01-01T00:00:00Z';
 let user: string;
@@ -22,6 +23,17 @@ const submit = (query = '') =>
     body: JSON.stringify({ url: 'https://example.com' }),
   });
 const runsOf = async (team: string) => (await getMemoryStore().getTeamUsage(team, currentMonth())).runsCount;
+
+it('counts the checks of a monitor without a project in the same place as runs', async () => {
+  const monitor = {
+    id: 'm', userId: user, name: 'Home', url: 'https://example.com', routes: ['/'], viewports: [1440],
+    intervalMinutes: 60, alertThreshold: 0.05, enabled: true, createdAt: at,
+  };
+  await getMemoryStore().createMonitor(monitor);
+  await runMonitor({}, getMemoryStore(), monitor, new Date());
+  expect(await runsOf('pro-team')).toBe(1);
+  expect((await getMemoryStore().getUsage(user, currentMonth())).runsCount).toBe(0);
+});
 
 it('uses the only paid team', async () => {
   expect((await submit()).status).toBe(202);
