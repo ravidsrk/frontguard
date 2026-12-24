@@ -5,7 +5,7 @@
 A [Netlify Build Plugin](https://docs.netlify.com/integrations/build-plugins/)
 that runs [Frontguard](https://frontguard.dev) visual-regression checks against
 every deploy preview, posts the results to the originating GitHub PR, and
-optionally fails the deploy when regressions are detected.
+optionally sets a failing commit status that can hold back the pull request.
 
 ## What it does
 
@@ -17,9 +17,10 @@ preview URL is reachable) and:
 3. Polls `${apiUrl}/v1/runs/:id` until the run reaches a terminal status
    (`completed` / `failed`), or until the 120s timeout elapses.
 4. Posts a Markdown summary to the GitHub PR (when a token is available).
-5. If `failBuild = true`, fails the Netlify deploy when the run has any
-   regression / changed / failed result, or the top-level status is
-   `failed` / `error` / `timeout`.
+5. If `failBuild = true`, sets the commit status `frontguard/netlify` on GitHub, and
+   fails the plugin when the run has a regression or a page that could not be
+   compared, or did not finish. The deploy itself stays live, see
+   [Holding back a pull request](#holding-back-a-pull-request).
 
 Production deploys are skipped by default; set `productionToo = true` to
 include them. The plugin no-ops when the Netlify `CONTEXT` env var is not set
@@ -54,9 +55,9 @@ Then add it to `netlify.toml`:
 | `apiUrl`        | —                            | Optional Frontguard Cloud API base URL (`https:`). **Prefer the env var `FRONTGUARD_API_URL`, which takes precedence over `netlify.toml`.** |
 | `apiKey`        | —                            | Frontguard API key. **Prefer the env var `FRONTGUARD_API_KEY`.**           |
 | `routes`        | `["/"]`                      | Routes (paths) to screenshot. Each is appended to the preview URL.         |
-| `failBuild`     | `false`                      | Fail the Netlify deploy when the run reports any regression.               |
+| `failBuild`     | `false`                      | Fail the plugin and the GitHub commit status on a regression.               |
 | `productionToo` | `false`                      | Also run on the `production` deploy context.                               |
-| `githubToken`   | —                            | Token to post PR comments. **Prefer the env var `GITHUB_TOKEN`.**          |
+| `githubToken`   | —                            | Token for PR comments and the commit status. **Prefer the env var `GITHUB_TOKEN`.**          |
 | `projectId`     | —                            | Optional Frontguard project ID to scope baseline lookups and runs. **Prefer the env var `FRONTGUARD_PROJECT_ID`.** |
 
 ### Secrets (Netlify UI → Site settings → Environment variables)
@@ -67,8 +68,8 @@ Then add it to `netlify.toml`:
   (`https:`). Takes precedence over `inputs.apiUrl` in `netlify.toml` so
   untrusted deploy-preview branches cannot redirect API requests.
 - `FRONTGUARD_PROJECT_ID` — optional. Frontguard project ID to scope runs and baseline lookups (takes precedence over `inputs.projectId`).
-- `GITHUB_TOKEN` — optional. Enables PR comments. A fine-grained PAT or
-  GitHub App token with `issues:write` / `pull_requests:write` is enough.
+- `GITHUB_TOKEN` — optional. Enables PR comments and, with `failBuild`, the commit status. A fine-grained PAT or
+  GitHub App token with `pull_requests:write` is enough for comments; the commit status also needs `statuses:write`.
 
 > Never put `FRONTGUARD_API_KEY` or `GITHUB_TOKEN` in `netlify.toml`. The
 > file is committed to your repository. Use Netlify environment variables —
@@ -114,25 +115,33 @@ If `CONTEXT` is unset — for example, when running `netlify build` locally
 without `--cwd-context` — the plugin does nothing. This guards against
 accidentally submitting runs from developer machines without a real deploy.
 
-## Failing the build
+## Holding back a pull request
 
-Set `failBuild = true` to fail the Netlify deploy when Frontguard reports a
-regression. A run is considered failing when **any** of the following holds:
+The plugin cannot stop a deploy. It needs the deployed URL, so it runs in `onSuccess`,
+when the deploy is already live, and Netlify does not let a plugin fail the build at
+that point. With `failBuild = true` it does two things instead:
+
+- It sets the commit status `frontguard/netlify` to `success`, `failure` or `error`.
+  Require that status in a GitHub branch protection rule or ruleset, and the pull
+  request cannot be merged while the check fails. This needs `GITHUB_TOKEN` with
+  permission to write commit statuses, and pull requests to write comments.
+- It fails the plugin, which the Netlify deploy log and deploy summary show.
+
+A run fails when **any** of the following holds:
 
 - top-level `run.status` is `failed`, `error`, or `timeout`
-- any `run.results[].status` is `regression`, `changed`, or `failed`
+- any `run.results[].status` is `regression` (over the threshold), `error` or `failed`
 
-Warnings and new-baseline results do **not** fail the build.
+`changed` (a difference under the threshold), warnings and new baselines do **not** fail
+the run.
 
-The full pass/fail rule is implemented in
-[`lib/core.js`](./lib/core.js#L454) (`isFailingRun`) — it mirrors the cloud
-API's own `deriveOutcome` logic so the Netlify build and the GitHub Check
-agree on the verdict.
+The rule is in [`lib/core.js`](./lib/core.js) (`isFailingRun`) and counts results the
+way the Cloud API does.
 
 ## Local development
 
 ```bash
-npm test         # vitest, 55 tests
+npm test         # vitest
 npm run typecheck # tsc --noEmit on the JS sources (checkJs: true)
 ```
 
@@ -168,11 +177,10 @@ The plugin skips `production` deploys by default to keep your screenshot
 budget on previews where reviewers can actually act on regressions. Set
 `productionToo = true` in `netlify.toml` to opt in.
 
-### "Run error (non-blocking): ..."
+### "Run error: ..."
 
-`failBuild = false` (the default) — the plugin logged the error and let the
-deploy continue. Set `failBuild = true` if you want errors to surface as
-build failures.
+The plugin could not start or read the run. With `failBuild = true` the commit status
+is `error` and the plugin fails. Otherwise the error is only logged.
 
 ### The PR comment never appears
 
@@ -191,7 +199,7 @@ these are missing.
 
 When the 120s poll deadline elapses, the run is reported as `status: timeout`
 and is treated as a failure by `isFailingRun`. With `failBuild = true`, the
-build fails; without it, the plugin logs `Run finished: timeout` and
+commit status is `error`; without it, the plugin logs `Run finished: timeout` and
 continues. If you regularly hit the timeout, your run is genuinely slow —
 reduce the number of routes or contact support to tune your account's
 concurrency.
@@ -203,7 +211,7 @@ nonexistent `run.results.changed` field; every build looked clean. After,
 it inspects `run.results[].status` per the actual cloud API response shape
 (see [`packages/cloud-api/src/types.ts`](https://github.com/ravidsrk/frontguard/blob/main/packages/cloud-api/src/types.ts)).
 If you had `failBuild = true` set and assumed it was working, expect real
-regressions to start failing your deploys after upgrading. Audit recent
+regressions to be reported after upgrading. Audit recent
 deploys against your self-hosted Frontguard dashboard first.
 
 ## License

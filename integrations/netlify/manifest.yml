@@ -17,7 +17,9 @@ inputs:
     default:
       - "/"
   - name: failBuild
-    description: Fail the Netlify build if visual changes are detected.
+    description: >-
+      Fail this plugin, and the commit status frontguard/netlify on GitHub, when
+      visual regressions are detected. The deploy is already live and stays live.
     default: false
   - name: productionToo
     description: Also run on the production deploy context (default previews only).

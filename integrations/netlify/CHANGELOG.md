@@ -1,5 +1,13 @@
 # @frontguard/netlify-plugin
 
+## Unreleased
+
+- `failBuild` never stopped a deploy, because the plugin runs when the deploy is already live. It now
+  fails the plugin and sets the commit status `frontguard/netlify` on GitHub, which a branch protection
+  rule can require. `GITHUB_TOKEN` needs permission to write commit statuses.
+- A `changed` result, a difference under the threshold, is a warning and no longer a regression.
+- Links open the run in the dashboard. The report link of the API needs an API key.
+
 ## 0.3.0
 
 ### Minor Changes

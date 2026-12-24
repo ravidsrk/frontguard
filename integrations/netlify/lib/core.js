@@ -25,7 +25,7 @@
  * @property {string} [apiUrl]        Frontguard Cloud API base URL (prefer env FRONTGUARD_API_URL).
  * @property {string} [apiKey]        Frontguard API key (prefer env FRONTGUARD_API_KEY).
  * @property {string[]} [routes]      Routes to screenshot. Defaults to ['/'].
- * @property {boolean} [failBuild]    If true, a failing run fails the Netlify build.
+ * @property {boolean} [failBuild]    If true, a failing run fails the plugin and the commit status on GitHub.
  * @property {boolean} [productionToo] If true, also run on production context.
  * @property {string} [githubToken]   Token to post results to the PR (optional; prefer env GITHUB_TOKEN).
  * @property {string} [projectId]     Optional project ID (prefer env FRONTGUARD_PROJECT_ID).
@@ -258,7 +258,7 @@ export async function triggerRun(opts, fetchImpl = fetch) {
  * @param {number} [opts.requestTimeoutMs] Per-request timeout. Default 15000.
  * @param {typeof fetch} [fetchImpl]
  * @param {(ms: number) => Promise<void>} [sleepImpl]
- * @returns {Promise<{ status: string, results?: Array<{ status: string, route?: string, viewport?: number, diffPercentage?: number, classification?: string }> | null, reportUrl?: string | null }>}
+ * @returns {Promise<{ id?: string, status: string, results?: Array<{ status: string, route?: string, viewport?: number, diffPercentage?: number, classification?: string }> | null, reportUrl?: string | null }>}
  */
 export async function pollRun(opts, fetchImpl = fetch, sleepImpl = defaultSleep) {
   const baseUrl = normalizeApiUrl(opts.apiUrl);
@@ -282,7 +282,7 @@ export async function pollRun(opts, fetchImpl = fetch, sleepImpl = defaultSleep)
       throw new Error(`Frontguard run poll failed: ${res.status}`);
     }
     if (Date.now() >= deadline) {
-      return { status: 'timeout' };
+      return { id: opts.runId, status: 'timeout' };
     }
     await sleepImpl(intervalMs);
   }
@@ -331,13 +331,71 @@ export async function postPrComment(opts, fetchImpl = fetch) {
   }
 }
 
+/** The context to require in a GitHub branch protection rule. */
+export const COMMIT_STATUS_CONTEXT = 'frontguard/netlify';
+
+/**
+ * Sets a status on the deployed commit. Returns false on any failure.
+ *
+ * @param {Object} opts
+ * @param {string} opts.token
+ * @param {string} opts.owner
+ * @param {string} opts.repo
+ * @param {string} opts.sha
+ * @param {'success' | 'failure' | 'error'} opts.state
+ * @param {string} opts.description
+ * @param {string | null} [opts.targetUrl]
+ * @param {typeof fetch} [fetchImpl]
+ * @returns {Promise<boolean>}
+ */
+export async function postCommitStatus(opts, fetchImpl = fetch) {
+  if (!/^[0-9a-f]{40}$/i.test(opts.sha ?? '')) return false;
+  try {
+    const res = await fetchImpl(
+      `https://api.github.com/repos/${encodeURIComponent(opts.owner)}/${encodeURIComponent(opts.repo)}/statuses/${opts.sha}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${opts.token}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          'User-Agent': 'frontguard-netlify-plugin',
+        },
+        body: JSON.stringify({
+          state: opts.state,
+          context: COMMIT_STATUS_CONTEXT,
+          description: opts.description.slice(0, 140),
+          ...(opts.targetUrl ? { target_url: opts.targetUrl } : {}),
+        }),
+        signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
+      },
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The page where a person can see a run. The API's own `reportUrl` needs an API key.
+ *
+ * @param {{ id?: string, reportUrl?: string | null }} run
+ * @param {string | null | undefined} [apiUrl]
+ * @returns {string | null}
+ */
+export function runPageUrl(run, apiUrl) {
+  return run.id && apiUrl
+    ? sanitizeMarkdownUrl(`${apiUrl}/dashboard/runs/${encodeURIComponent(run.id)}`)
+    : sanitizeMarkdownUrl(run.reportUrl, apiUrl);
+}
+
 /**
  * Counts results by category from a cloud-api `Run.results` array.
  *
- * Mirrors the cloud-api convention (see github-callback.ts:deriveOutcome):
- *   - `regression` and `changed` are visual regressions (failure-worthy).
- *   - `failed` would be a per-result error (treated as a failure too).
- *   - `warning` is a soft warning, surfaced but not a failure.
+ * Mirrors the cloud-api convention (see packages/cloud-api/src/outcome.ts):
+ *   - `regression` is a difference over the threshold (failure-worthy).
+ *   - `error` / `failed` pages were not compared (treated as a failure too).
+ *   - `changed` / `warning` is a difference under the threshold, not a failure.
  *   - `passed` and `new_baseline` are clean outcomes.
  *
  * @param {Array<{ status?: string }> | null | undefined} results
@@ -349,8 +407,8 @@ export function summarizeResults(results) {
   summary.total = results.length;
   for (const r of results) {
     const s = r && typeof r === 'object' ? r.status : undefined;
-    if (s === 'regression' || s === 'changed') summary.regressions += 1;
-    else if (s === 'warning') summary.warnings += 1;
+    if (s === 'regression') summary.regressions += 1;
+    else if (s === 'changed' || s === 'warning') summary.warnings += 1;
     else if (s === 'failed' || s === 'error') summary.failed += 1;
     else if (s === 'passed' || s === 'pass' || s === 'unchanged' || s === 'new_baseline') summary.passed += 1;
   }
@@ -405,18 +463,18 @@ export function escapeMarkdownInline(value) {
 /**
  * Renders a Markdown summary of a run for posting to a PR.
  *
- * @param {{ status: string, results?: Array<{ status?: string, route?: string, viewport?: number, diffPercentage?: number }> | null, reportUrl?: string | null }} run
+ * @param {{ id?: string, status: string, results?: Array<{ status?: string, route?: string, viewport?: number, diffPercentage?: number }> | null, reportUrl?: string | null }} run
  * @param {string} previewUrl
  * @param {string | null | undefined} [apiUrl]
  * @returns {string}
  */
 export function renderSummary(run, previewUrl, apiUrl) {
   // Derive the icon from isFailingRun so a completed-with-regressions run shows
-  // ❌, consistent with the fail-build decision.
+  // ❌, consistent with the commit status.
   const icon = isFailingRun(run) ? '❌' : '✅';
   const safePreview = sanitizeMarkdownUrl(previewUrl);
   const safeStatus = escapeMarkdownInline(run.status);
-  const safeReport = sanitizeMarkdownUrl(run.reportUrl, apiUrl);
+  const safeReport = runPageUrl(run, apiUrl);
   const lines = [
     `## ${icon} Frontguard visual check`,
     '',
@@ -435,18 +493,17 @@ export function renderSummary(run, previewUrl, apiUrl) {
 }
 
 /**
- * Determines whether a finished run represents a failure (for fail-build).
+ * Determines whether a finished run represents a failure (for `failBuild`).
  *
  * Cloud-api wire shape (from packages/cloud-api/src/types.ts):
  *   - top-level `status` ∈ `queued | running | completed | failed`
  *   - per-result `status` ∈ `passed | regression | changed | warning |
- *     new_baseline | failed` (failed is defensive; the API does not emit it
- *     today but the type is widened so we don't ignore it if it appears).
+ *     new_baseline | error | failed`.
  *
  * Failure conditions:
  *   - top-level `failed` / `error` (cloud-api errored before producing results)
- *   - `timeout` (we gave up polling — surface as failure so failBuild flags it)
- *   - any individual result with `status: failed | regression | changed`
+ *   - `timeout` (we gave up polling — surface as failure, not as a pass)
+ *   - any individual result with `status: regression | error | failed`
  *
  * @param {{ status: string, results?: Array<{ status?: string }> | null }} run
  * @returns {boolean}

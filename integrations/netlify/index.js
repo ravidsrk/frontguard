@@ -15,6 +15,10 @@
  *       routes = ["/", "/pricing"]
  *       failBuild = false
  *
+ * `failBuild` cannot stop the deploy: Netlify runs `onSuccess` when the deploy
+ * is already live, and only fails the plugin there. To hold back a pull request,
+ * the plugin sets a commit status that a branch protection rule can require.
+ *
  * Secrets (`FRONTGUARD_API_KEY`, optional `GITHUB_TOKEN`) come from the
  * Netlify site environment, never from `netlify.toml`.
  *
@@ -28,14 +32,17 @@ import {
   triggerRun,
   pollRun,
   postPrComment,
+  postCommitStatus,
+  runPageUrl,
   renderSummary,
   isFailingRun,
+  summarizeResults,
 } from './lib/core.js';
 
 /**
  * @param {Object} args
  * @param {Record<string, any>} args.inputs   Plugin inputs from netlify.toml.
- * @param {Object} args.utils                 Netlify build utils (build.failBuild, etc.).
+ * @param {Object} args.utils                 Netlify build utils (build.failPlugin, etc.).
  * @param {Object} [args.constants]           Netlify constants (unused, reserved).
  */
 export const onSuccess = async ({ inputs = {}, utils }) => {
@@ -58,6 +65,30 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
     return;
   }
 
+  const repo = parseGitHubRepo(ctx.REPOSITORY_URL);
+  const githubToken = process.env.GITHUB_TOKEN || inputs.githubToken;
+
+  /**
+   * The verdict for a branch protection rule. Only with `failBuild`.
+   *
+   * @param {'success' | 'failure' | 'error'} state
+   * @param {string} message
+   * @param {string | null} [targetUrl]
+   */
+  const conclude = async (state, message, targetUrl) => {
+    if (!inputs.failBuild) return;
+    if (githubToken && repo && ctx.COMMIT_REF) {
+      const ok = await postCommitStatus({
+        token: githubToken, ...repo, sha: ctx.COMMIT_REF, state, description: message, targetUrl,
+      });
+      log(ok ? `Set the commit status to ${state}.` : 'Could not set the commit status on GitHub.');
+    } else {
+      log('No commit status: it needs GITHUB_TOKEN and a GitHub repository.');
+    }
+    // The documented way to report a failure that does not touch the deploy.
+    if (state !== 'success') utils.build.failPlugin(message);
+  };
+
   let apiUrl;
   try {
     const resolved = resolveApiUrl(ctx, inputs, process.env);
@@ -67,11 +98,8 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
     apiUrl = resolved.apiUrl;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    if (inputs.failBuild) {
-      utils.build.failBuild(`Frontguard configuration error: ${message}`);
-    } else {
-      log(`Configuration error (non-blocking): ${message}`);
-    }
+    log(`Configuration error: ${message}`);
+    await conclude('error', `Frontguard configuration error: ${message}`);
     return;
   }
 
@@ -83,7 +111,6 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
 
   log(`Testing ${decision.previewUrl} (${decision.reason})`);
 
-  const repo = parseGitHubRepo(ctx.REPOSITORY_URL);
   const prNumber = decision.reviewId ? Number(decision.reviewId) : undefined;
   const github = repo
     ? {
@@ -109,16 +136,12 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
     log(`Run finished: ${run.status}`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    if (inputs.failBuild) {
-      utils.build.failBuild(`Frontguard run failed: ${message}`);
-    } else {
-      log(`Run error (non-blocking): ${message}`);
-    }
+    log(`Run error: ${message}`);
+    await conclude('error', `Frontguard run failed: ${message}`);
     return;
   }
 
   // Best-effort PR comment.
-  const githubToken = process.env.GITHUB_TOKEN || inputs.githubToken;
   if (githubToken && repo && decision.reviewId) {
     const ok = await postPrComment({
       token: githubToken,
@@ -130,8 +153,14 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
     log(ok ? 'Posted results to PR.' : 'Could not post PR comment (non-blocking).');
   }
 
-  if (inputs.failBuild && isFailingRun(run)) {
-    utils.build.failBuild('Frontguard detected visual changes. Review the report before deploying.');
+  const page = runPageUrl(run, apiUrl);
+  if (run.status !== 'completed' && run.status !== 'passed') {
+    await conclude('error', `Frontguard run ended as ${run.status}.`, page);
+  } else if (isFailingRun(run)) {
+    const { regressions, failed } = summarizeResults(run.results);
+    await conclude('failure', `${regressions} visual regression(s), ${failed} page(s) not compared.`, page);
+  } else {
+    await conclude('success', 'No visual regressions.', page);
   }
 };
 

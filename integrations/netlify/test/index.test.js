@@ -75,16 +75,87 @@ describe('onSuccess — missing API config', () => {
     const fetchSpy = vi.fn();
     globalThis.fetch = fetchSpy;
     process.env.FRONTGUARD_API_KEY = 'fg_secret_key';
-    const failBuild = vi.fn();
+    const failPlugin = vi.fn();
     try {
       await onSuccess({
         inputs: { apiUrl: 'http://evil.example.com', failBuild: true },
-        utils: { build: { failBuild } },
+        utils: { build: { failPlugin } },
       });
       expect(fetchSpy).not.toHaveBeenCalled();
-      expect(failBuild).toHaveBeenCalledWith(expect.stringMatching(/https/i));
+      expect(failPlugin).toHaveBeenCalledWith(expect.stringMatching(/https/i));
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+});
+
+/** C-04, C-09, C-22. */
+describe('onSuccess — verdict', () => {
+  const SHA = 'a'.repeat(40);
+  const origEnv = { ...process.env };
+  /** @type {Array<{ url: string, body: any }>} */
+  let github;
+  /** @type {any} */
+  let run;
+
+  beforeEach(() => {
+    github = [];
+    run = { id: 'run_1', status: 'completed', results: [{ status: 'regression' }, { status: 'error' }], reportUrl: '/v1/reports/run_1' };
+    Object.assign(process.env, {
+      CONTEXT: 'deploy-preview', DEPLOY_PRIME_URL: 'https://p.netlify.app', REVIEW_ID: '7', COMMIT_REF: SHA,
+      REPOSITORY_URL: 'https://github.com/acme/web', GITHUB_TOKEN: 'ghs', FRONTGUARD_API_KEY: 'fg', FRONTGUARD_API_URL: 'https://api.example.com',
+    });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.stubGlobal('fetch', async (/** @type {string} */ url, /** @type {any} */ init) => {
+      if (url.startsWith('https://api.github.com/')) github.push({ url, body: JSON.parse(init.body) });
+      return Response.json(url.endsWith('/v1/run') ? { id: 'run_1' } : run);
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    process.env = { ...origEnv };
+  });
+
+  /** Runs the plugin the way Netlify does. `failBuild` there would only fail the plugin. */
+  async function deploy(inputs = {}) {
+    const failPlugin = vi.fn();
+    const failBuild = vi.fn();
+    await onSuccess({ inputs, utils: { build: { failPlugin, failBuild } } });
+    expect(failBuild).not.toHaveBeenCalled();
+    return { failPlugin, status: github.find((c) => c.url.includes('/statuses/')) };
+  }
+
+  it('fails the plugin and the commit status, not the deploy that is already live', async () => {
+    const { failPlugin, status } = await deploy({ failBuild: true });
+    expect(failPlugin).toHaveBeenCalledWith('1 visual regression(s), 1 page(s) not compared.');
+    expect(status).toEqual({
+      url: `https://api.github.com/repos/acme/web/statuses/${SHA}`,
+      body: {
+        state: 'failure',
+        context: 'frontguard/netlify',
+        description: '1 visual regression(s), 1 page(s) not compared.',
+        target_url: 'https://api.example.com/dashboard/runs/run_1',
+      },
+    });
+  });
+
+  it('passes on changes under the threshold', async () => {
+    run.results = [{ status: 'changed' }];
+    const { failPlugin, status } = await deploy({ failBuild: true });
+    expect(failPlugin).not.toHaveBeenCalled();
+    expect(status?.body.state).toBe('success');
+  });
+
+  it('never leaves a required status green or missing when the run did not finish', async () => {
+    run = { id: 'run_1', status: 'failed', results: null };
+    expect((await deploy({ failBuild: true })).status?.body.state).toBe('error');
+  });
+
+  it('only comments without failBuild, with a link a person can open', async () => {
+    const { failPlugin, status } = await deploy();
+    expect(failPlugin).not.toHaveBeenCalled();
+    expect(status).toBeUndefined();
+    expect(github[0].body.body).toContain('(https://api.example.com/dashboard/runs/run_1)');
   });
 });
