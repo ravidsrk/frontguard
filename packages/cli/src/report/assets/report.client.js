@@ -287,7 +287,7 @@
     $('#dock-q').textContent = isNew ? 'Does this page look right?' : 'Did you mean to change this?';
     const same = decisions[active.id] ? 0 : sameChange(active).length;
     $('.dock-same').hidden = same === 0;
-    $('.dock-same span').textContent = `Same for ${same} like this`;
+    $('.dock-same span').firstChild.data = `Same answer for ${same} more `;
     $('#dock-pos').textContent = `${position + 1} of ${queue.length}`;
     $$('[data-decide]', dock).forEach((btn) => {
       btn.setAttribute('aria-pressed', String(decisions[active.id] === btn.dataset.decide));
@@ -401,7 +401,7 @@
     }
 
     const listOf = (list) => el('div', { className: 'to-list' }, ...list.map((shot) =>
-      el('a', { href: `#${shot.id}` }, el('code', { textContent: shot.dataset.label }), el('span', { textContent: shot.dataset.summary }))));
+      el('a', { href: `#${shot.id}` }, el('code', {}, ...shot.dataset.label.split(/(?<=.\/)/).flatMap((part) => [part, el('wbr')])), el('span', { textContent: shot.dataset.summary }))));
     if (left.length > 0) {
       out.push(
         el('h3', { textContent: `${left.length === 1 ? '1 shot' : `${left.length} shots`} still to review` }),

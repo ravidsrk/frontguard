@@ -29,6 +29,8 @@ export interface GitHubActionsOptions {
   lockfileFolder?: string;
   /** Port the dev server listens on. */
   port?: number;
+  /** Address to compare instead of the one in the config, such as `http://localhost:3000/shop`. */
+  url?: string;
   /** Node.js version to use. */
   nodeVersion?: string;
 }
@@ -173,7 +175,7 @@ ${packageManagerSetup}
         run: |
           set -uo pipefail
           set +e
-          npm exec --yes --package="@frontguard/cli@${CLI_VERSION}" -- frontguard run --url http://localhost:${port} --output json > /tmp/frontguard-result.json 2>/tmp/frontguard-stderr.log
+          npm exec --yes --package="@frontguard/cli@${CLI_VERSION}" -- frontguard run${options.url ? ` --url ${options.url}` : ''} --output json > /tmp/frontguard-result.json 2>/tmp/frontguard-stderr.log
           RUN_EXIT=$?
           set -e
 

@@ -48,7 +48,7 @@ const where = (route: string, viewport: number, browser?: string): string =>
   `<h3><code>${escapeHtml(route)}</code> at ${viewport} px${browser ? `, ${escapeHtml(browser)}` : ''}</h3>`;
 
 function table(headings: string[], rows: string[][]): string {
-  return `<div class="table-scroll"><table><thead><tr>${headings
+  return `<div class="table-scroll" tabindex="0" role="region" aria-label="${headings.join(', ')}"><table><thead><tr>${headings
     .map((h) => `<th scope="col">${h}</th>`)
     .join('')}</tr></thead><tbody>${rows
     .map((cells) => `<tr>${cells.map((cell) => `<td>${cell}</td>`).join('')}</tr>`)

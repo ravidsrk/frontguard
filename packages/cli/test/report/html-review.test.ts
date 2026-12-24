@@ -69,7 +69,7 @@ describe('HTML report in a browser', () => {
     await browser?.close();
   });
 
-  async function open(diffs: DiffResult[], width = 1280, height = 800, extra: Partial<RunResult> = {}): Promise<void> {
+  async function open(diffs: DiffResult[], width = 1280, height = 800, extra: Partial<RunResult> = {}, phone = {}): Promise<void> {
     const { dir, cleanup } = createTempDir();
     cleanups.push(cleanup);
     const count = (status: string): number => diffs.filter((d) => d.status === status).length;
@@ -81,7 +81,7 @@ describe('HTML report in a browser', () => {
       ...extra,
     } as RunResult;
     await new HTMLReporter().writeReport(result, dir);
-    context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce', ...phone });
     page = await context.newPage();
     page.on('pageerror', (error) => errors.push(String(error)));
     page.on('request', (request) => {
@@ -145,7 +145,7 @@ describe('HTML report in a browser', () => {
   it('gives one answer to the same change on other shots, and takes it back as one', async () => {
     await open([named('/', 390), named('/', 1280), named('/about', 390), named('/pay', 390, 'button.pay'), shot('/odd', 390)]);
     const progress = page.locator('#progress span');
-    expect(await page.locator('.dock-same').textContent()).toBe('Same for 2 like this');
+    expect(await page.locator('.dock-same').textContent()).toBe('Same answer for 2 more with this change');
     await page.locator('#dock-same').check();
     // The letters keep working while the checkbox has the focus.
     await page.keyboard.press('a');
@@ -468,13 +468,29 @@ describe('HTML report in a browser', () => {
     expect(row!.y + row!.height).toBeLessThanOrEqual(450);
   });
 
-  it.each([[375, 667], [390, 844], [1280, 800]])('keeps the question and the position on one row at %i px', async (width, height) => {
+  it.each([[375, 667], [390, 844], [1280, 800], [768, 1024]])('keeps the question and the position on one row at %i px', async (width, height) => {
     await open(Array.from({ length: 20 }, (_, i) => shot(`/page-${i}`, 390)), width, height);
     const middle = (selector: string): Promise<number> => page.locator(selector).evaluate((el) => {
       const { top, bottom } = el.getBoundingClientRect();
       return (top + bottom) / 2;
     });
     expect(Math.abs(await middle('#dock-q') - await middle('.dock-pos'))).toBeLessThan(8);
+  });
+
+  it('does not show the next shot as answered after a tap', async () => {
+    await open([shot('/a', 390), shot('/b', 390, { diffPercentage: 7 })], 390, 844, {}, { isMobile: true, hasTouch: true });
+    await page.getByRole('button', { name: 'No, it’s a bug' }).tap();
+    const color = (name: string): Promise<string> =>
+      page.getByRole('button', { name }).evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await page.locator('#dock-pos').textContent()).toBe('2 of 2');
+    // The browser takes the finger for a pointer a moment later.
+    await page.waitForFunction(() => document.querySelector('.dock-actions .btn:hover'));
+    expect(await color('No, it’s a bug')).toBe(await color('It changes every run'));
+  });
+
+  it('offers no list on a phone when nothing was compared', async () => {
+    await open([], 390, 844);
+    expect(await page.locator('.rail-toggle').count()).toBe(0);
   });
 
   it('wraps a long page address in the next steps', async () => {

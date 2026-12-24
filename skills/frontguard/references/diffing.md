@@ -6,6 +6,7 @@ A comparison has three steps, in `packages/cli/src/diff/`. The changed pixels de
 
 1. **Pixelmatch YIQ Anti-Aliasing Filter (`pixel.ts`)**:
    - Compares baseline and current PNGs in NTSC YIQ color space (`threshold: 0.1`), filtering subpixel font hinting and anti-aliasing edges.
+   - In an even area or a straight line, a color step of 4 of 255 levels counts as changed too (`recolor.ts`), such as white to `#fafafa`.
 2. **Connected-Component Diff Clustering (`regions.ts`)**:
    - Performs separable $O(W \times H)$ box dilation (`dilateRadiusX: 8`, `dilateRadiusY: 4`), 8-connected Union-Find component labeling, and bounding-box proximity merging.
    - Produces up to `maxClusters` localized `DiffCluster` bounding boxes (`bbox`, `rawDiffPixels`, `density`, `perimeterRatio`, `chromaSSIM`, `cwSSIM`).

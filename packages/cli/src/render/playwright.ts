@@ -45,8 +45,7 @@ import {
 import {
   coverRectsInPage,
   freezeTimeBeforeLoad,
-  LAZY_TIMEOUT_MS,
-  loadLazyInPage,
+  loadLazyPictures,
   seedRandomBeforeLoad,
 } from './page-scripts.js';
 export { matchesBlockedUrl, resolveFreezeTimestamp };
@@ -673,10 +672,7 @@ export async function executeTask(
     }
 
     // --- Load the pictures further down the page -------------------------------
-    const late = await page.evaluate(loadLazyInPage, {
-      maxHeight: config.maxHeight ?? 0,
-      timeout: Math.min(config.pageTimeout ?? 30_000, LAZY_TIMEOUT_MS),
-    });
+    const late = await loadLazyPictures(page, { maxHeight: config.maxHeight, timeout: config.pageTimeout });
     if (late > 0) {
       logger.warn(
         `${task.route.path} @ ${task.viewport}px: ${plural(late, 'picture')} further down the page did not load in time`,

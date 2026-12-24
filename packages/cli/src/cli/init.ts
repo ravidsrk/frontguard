@@ -207,13 +207,22 @@ function isEsModuleProject(cwd: string): boolean {
   }
 }
 
-/** Port of the server that a workflow has to wait for, if the config names it in plain text. */
-function portInConfig(source: string, useStorybook: boolean): number | undefined {
+/**
+ * The server that a workflow has to wait for. `url` is what the run needs besides the config: nothing when the
+ * config names a server on the runner itself, or else the same page on that server.
+ */
+function serverInConfig(source: string, useStorybook: boolean, defaultPort: number): { port: number; url?: string } {
   const address = useStorybook
-    ? /\bstorybook['"]?\s*:\s*\{[^}]*?\burl['"]?\s*:\s*['"`]https?:\/\/[^'"`/:]+:(\d+)/
-    : /\bbaseUrl['"]?\s*:\s*['"`]https?:\/\/[^'"`/:]+:(\d+)/;
-  const port = address.exec(source)?.[1];
-  return port ? Number(port) : undefined;
+    ? /\bstorybook['"]?\s*:\s*\{[^}]*?\burl['"]?\s*:\s*['"`](https?:\/\/[^'"`]+)/
+    : /\bbaseUrl['"]?\s*:\s*['"`](https?:\/\/[^'"`]+)/;
+  const written = address.exec(source)?.[1];
+  const named = written && URL.canParse(written) ? new URL(written) : undefined;
+  const port = Number(named?.port) || defaultPort;
+  const isLocal = named?.port && ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(named.hostname);
+  // Stories come from the address in the config, which --url does not change.
+  if (isLocal || useStorybook) return { port };
+  const path = named?.pathname.replace(/\/+$/, '') ?? '';
+  return { port, url: `http://localhost:${port}${/^[\w./~-]*$/.test(path) ? path : ''}` };
 }
 
 /**
@@ -370,9 +379,9 @@ export function runInit(opts: InitOptions = {}): InitResult {
   const workflowName = place.folder ? `frontguard-${workflowKey(place.folder)}.yml` : 'frontguard.yml';
   const workflowFile = `${place.up}.github/workflows/${workflowName}`;
   const workflowPath = join(cwd, workflowFile);
-  const writeWorkflow = (config: CiWorkflowConfig, port: number) => {
+  const writeWorkflow = (config: CiWorkflowConfig, server: { port: number; url?: string }) => {
     mkdirSync(dirname(workflowPath), { recursive: true });
-    writeFileSync(workflowPath, generateGitHubActionsWorkflow({ ...config, folder: place.folder, port }), 'utf-8');
+    writeFileSync(workflowPath, generateGitHubActionsWorkflow({ ...config, folder: place.folder, ...server }), 'utf-8');
     done(`Created ${workflowFile}`);
   };
   const printPush = (purpose: string, commitCommand: string) => {
@@ -411,7 +420,7 @@ export function runInit(opts: InitOptions = {}): InitResult {
       return stopped;
     }
     const defaultPort = comparesStorybook ? 6006 : getFrameworkInfo(framework).defaultPort;
-    writeWorkflow(resolution.config, portInConfig(source, comparesStorybook) ?? defaultPort);
+    writeWorkflow(resolution.config, serverInConfig(source, comparesStorybook, defaultPort));
     done(`Kept ${existingConfig} as it is`);
     // The config may not be committed yet. Adding a file that has not changed does nothing.
     const files = [existingConfig, '.gitignore', workflowFile].filter((name) => existsSync(join(cwd, name)));
@@ -444,7 +453,10 @@ export function runInit(opts: InitOptions = {}): InitResult {
     if (existsSync(workflowPath)) {
       logger.warn(`${workflowFile} already exists, so it was left as it is.`);
     } else if (ciWorkflowConfig) {
-      writeWorkflow(ciWorkflowConfig, useStorybook ? 6006 : getFrameworkInfo(framework).defaultPort);
+      writeWorkflow(
+        ciWorkflowConfig,
+        serverInConfig(content, useStorybook, useStorybook ? 6006 : getFrameworkInfo(framework).defaultPort),
+      );
     }
   }
 

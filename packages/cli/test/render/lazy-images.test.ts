@@ -6,7 +6,7 @@ import { chromium, type Browser } from 'playwright';
 import { PNG } from 'pngjs';
 import type { FrontguardConfig } from '../../src/core/types.js';
 import { executeTask } from '../../src/render/playwright.js';
-import { loadLazyInPage } from '../../src/render/page-scripts.js';
+import { loadLazyPictures } from '../../src/render/page-scripts.js';
 import { logger } from '../../src/utils/logger.js';
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#008080"/></svg>';
@@ -90,12 +90,29 @@ describe('lazy pictures', () => {
     expect(warn).toHaveBeenCalledWith('/ @ 300px: 1 picture further down the page did not load in time');
   }, 60_000);
 
+  it('do not wait for a frame that is meant to be empty, or for the clock of the page', async () => {
+    answer = () => {};
+    page = at(5000, '<iframe loading="lazy" src="about:blank" data-src="/later"></iframe>');
+    const tab = await browser.newPage();
+    await tab.goto(baseUrl);
+    const start = Date.now();
+    expect(await loadLazyPictures(tab)).toBe(0);
+    expect(Date.now() - start).toBeLessThan(2000);
+
+    page = at(5000, '<img loading="lazy" src="/hangs.svg">');
+    await tab.clock.install();
+    await tab.goto(baseUrl);
+    await tab.clock.pauseAt(Date.now() + 60_000);
+    expect(await loadLazyPictures(tab, { timeout: 500 })).toBe(1);
+    await tab.close();
+  }, 60_000);
+
   it('load without a scroll event', async () => {
     answer = slowSvg;
     page = `<!doctype html><script>window.scrolls=0;addEventListener('scroll',()=>scrolls++,true)</script><div style="height:6000px"></div><img loading="lazy" src="/a.svg">`;
     const tab = await browser.newPage();
     await tab.goto(baseUrl);
-    expect(await tab.evaluate(loadLazyInPage, { maxHeight: 0, timeout: 5000 })).toBe(0);
+    expect(await loadLazyPictures(tab, { timeout: 5000 })).toBe(0);
     expect(await tab.evaluate(() => [
       (window as unknown as { scrolls: number }).scrolls,
       document.querySelector('img')!.naturalWidth,

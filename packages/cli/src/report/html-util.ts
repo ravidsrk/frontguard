@@ -19,6 +19,11 @@ export function escapeHtml(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** A page address that breaks after a slash, not inside a name. */
+export function breakable(path: string): string {
+  return escapeHtml(path).replace(/(?<=.)\/(?=.)/g, '/<wbr>');
+}
+
 export function safeCssToken(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]/g, '');
 }

@@ -11,8 +11,7 @@ import {
   coverRectsInPage,
   freezeDateInPage,
   freezeDateScript,
-  LAZY_TIMEOUT_MS,
-  loadLazyInPage,
+  loadLazyPictures,
 } from '../../cli/src/render/page-scripts.js';
 
 /** Default frozen timestamp when `freezeTime: true` (`2024-01-01T00:00:00.000Z`, matching CLI). */
@@ -262,7 +261,7 @@ export async function visualTest(
   try {
     // Load the pictures further down. The visible part of the page has its own already.
     if (opts.fullPage || opts.selector) {
-      await page.evaluate(loadLazyInPage, { maxHeight: 0, timeout: LAZY_TIMEOUT_MS }).catch(() => {});
+      await loadLazyPictures(page).catch(() => {});
     }
 
     // Mask elements

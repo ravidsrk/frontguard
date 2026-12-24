@@ -348,6 +348,17 @@ describe('init --ci in a project that is already set up', () => {
     expect(readFileSync(workflow(), 'utf-8')).toContain("'http://localhost:6106'");
   });
 
+  it.each([
+    ["'http://localhost:5400/shop'", 'frontguard run --output', "'http://localhost:5400'"],
+    ["'https://staging.example.com/shop/'", 'frontguard run --url http://localhost:3000/shop --output', "'http://localhost:3000'"],
+    ['process.env.APP_URL', 'frontguard run --url http://localhost:3000 --output', "'http://localhost:3000'"],
+  ])('compares the pages below the path of baseUrl: %s', (address, command, server) => {
+    writeFileSync(join(dir, 'frontguard.config.ts'), `export default { baseUrl: ${address} }\n`);
+    expect(runInit({ cwd: dir, ci: true }).exitCode).toBe(0);
+    expect(readFileSync(workflow(), 'utf-8')).toContain(command);
+    expect(readFileSync(workflow(), 'utf-8')).toContain(server);
+  });
+
   it('does not write a second config next to one in another format', () => {
     writeFileSync(join(dir, 'frontguard.config.mjs'), "export default { baseUrl: 'http://localhost:3000' }\n");
 

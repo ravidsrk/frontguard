@@ -42,8 +42,9 @@ jobs:
 
       - name: Start app & run Frontguard
         run: |
-          npm run build && npm run start &
-          npx wait-on http://localhost:3000
+          npm run build
+          npm run start &
+          npx wait-on --timeout 60000 http://localhost:3000
           npx -p @frontguard/cli frontguard run --url http://localhost:3000 --wait-for-stability --redact-sensitive
 ```
 

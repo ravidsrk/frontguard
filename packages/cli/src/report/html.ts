@@ -22,6 +22,7 @@ import { renderChecks, type CheckPage } from './html-checks.js';
 import { captureName, renderShot, shotSummary, type ImageResolver, type Shot } from './html-shot.js';
 import {
   MARK_SVG,
+  breakable,
   escapeHtml,
   fontFace,
   formatSeconds,
@@ -103,7 +104,7 @@ ${renderNotices(result, this.errors)}
       <h1 class="verdict">${escapeHtml(verdict(result))}</h1>
       <p class="verdict-note">${escapeHtml([verdictNote(result), address].filter(Boolean).join(' '))}</p>
       ${canReview ? '<p class="progress js-only" id="progress"><span></span><progress value="0" max="1" aria-hidden="true"></progress></p>' : ''}
-      <button type="button" class="btn rail-toggle js-only" data-action="rail" aria-expanded="false" aria-controls="rail">All shots</button>
+      ${shots.length + checks.length > 0 ? '<button type="button" class="btn rail-toggle js-only" data-action="rail" aria-expanded="false" aria-controls="rail">All shots</button>' : ''}
     </div>
     ${shots.length > 8 ? `<div class="rail-filter js-only">
       <div class="search"><input type="search" id="route-search" placeholder="Find a page" aria-label="Search routes"></div>
@@ -282,7 +283,7 @@ function renderGroup(group: Group, result: RunResult): string {
         <summary>${statusIcon(group.status)} ${group.title} (${group.count})</summary>
         <div class="group-body">
           ${group.routes.map((route) => `<div class="rail-shots${group.status === 'pass' ? ' is-compact' : ''}" data-route="${escapeHtml(route.path)}">
-            <p class="rail-route">${escapeHtml(route.path)}</p>
+            <p class="rail-route">${breakable(route.path)}</p>
             <div>${route.shots.map((shot) => {
               const name = escapeHtml(captureName(shot.diff, result));
               return group.status === 'pass'
@@ -313,7 +314,7 @@ function renderDock(): string {
         <button type="button" class="btn" data-decide="bug" aria-pressed="false">No, it’s a bug</button>
         <button type="button" class="btn" data-decide="noise" aria-pressed="false">It changes every run</button>
       </div>
-      <label class="dock-same" hidden><input type="checkbox" id="dock-same"><span></span></label>
+      <label class="dock-same" hidden><input type="checkbox" id="dock-same"><span> <span class="sr-only">with this change</span></span></label>
       <div class="dock-pos push">
         <button type="button" class="tool" data-go="-1" aria-label="Previous shot">‹</button>
         <span id="dock-pos"></span>

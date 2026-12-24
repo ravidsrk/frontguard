@@ -77,7 +77,7 @@ export default defineConfig({
     content: `# Perceptual Diffing v2 & Git CAS Baselines
 
 ## 1. Three-Stage Perceptual Diff Engine
-1. **Pixel-level YIQ pass (\`pixelmatch\`)**: Fast byte-equality short-circuit followed by YIQ color-space diffing with anti-aliasing detection.
+1. **Pixel-level YIQ pass (\`pixelmatch\`)**: Fast byte-equality short-circuit followed by YIQ color-space diffing with anti-aliasing detection. In an even area or a straight line, a color step of 4 of 255 levels counts as changed too.
 2. **8-Connected Component Diff Clustering (\`extractDiffClusters\`) & Spatial DOM Attribution (\`attributeClustersToDom\`)**: Separable box dilation + Union-Find connected-component labeling groups changed pixels into discrete \`DiffCluster[]\` bounding boxes (\`{ id, bbox, rawDiffPixels, density, perimeterRatio, targetSelector, affectedElements }\`), attributing each cluster to the deepest intersecting DOM element selector.
 3. **Region-Scoped Perceptual Similarity (\`computeRegionSimilarity\`)**:
    - \`chromaSSIM\`: ITU-R BT.709 YCbCr weighted SSIM (\`0.8*Y + 0.1*Cb + 0.1*Cr\`) evaluated strictly inside each cluster's bounding box, preventing background whitespace dilution and catching isoluminant color regressions.

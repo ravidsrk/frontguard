@@ -79,6 +79,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@types/pngjs": "^6.0.5",
     "chalk": "^6.0.0",
     "commander": "^15.1.0",
     "ora": "^10.0.0",
@@ -97,7 +98,6 @@
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.12",
-    "@types/pngjs": "^6.0.5",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",
     "tsup": "^9.0.0",

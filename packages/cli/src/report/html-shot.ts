@@ -9,6 +9,7 @@ import type { DiffCluster, DiffResult, RunResult } from '../core/types.js';
 import {
   MARK_SVG,
   badge,
+  breakable,
   escapeHtml,
   formatPercent,
   plural,
@@ -98,7 +99,7 @@ export function renderShot(
   return `<article class="shot${openDetails ? ' show-details' : ''}" id="${id}" data-status="${safeCssToken(diff.status)}" data-route="${path}" data-label="${label}" data-summary="${escapeHtml(shotSummary(diff, result))}" data-change="${escapeHtml(changeKey(diff))}" data-view-mode="side-by-side" aria-labelledby="${id}-title">
   <header class="shot-head">
     <div class="shot-title">
-      <h2 id="${id}-title">${path}</h2>
+      <h2 id="${id}-title">${breakable(diff.route.path)}</h2>
       ${sizes}
     </div>
     <p class="finding">${statusIcon(diff.status)} <span class="sr-only">${STATUS_WORD[diff.status] ?? ''}.</span> ${renderFinding(diff, result)}${shift ? ` ${renderShift(shift)}` : ''}</p>
@@ -112,7 +113,7 @@ export function renderShot(
         ${diffImg ? pane('diff', 'Changed pixels', diffImg, areaLayer(diff, diff.diffImage)) : ''}
       </div>` : renderBlank(diff)}
     </div>
-    ${details ? `<aside class="details" aria-label="Details of ${label}">${details}</aside>` : ''}
+    ${details ? `<aside class="details" tabindex="0" aria-label="Details of ${label}">${details}</aside>` : ''}
   </div>
 </article>`;
 }
@@ -290,7 +291,7 @@ function renderFix(shot: Shot): string {
       <h3>Suggested fix <span>${text}</span></h3>
       <p>${escapeHtml(fix.explanation)}</p>
       ${fix.target ? `<p>Applies to <code>${escapeHtml(fix.target)}</code></p>` : ''}
-      <pre class="fix-code"><code id="${patchId}">${escapeHtml(fix.patch)}</code></pre>
+      <pre class="fix-code" tabindex="0"><code id="${patchId}">${escapeHtml(fix.patch)}</code></pre>
       <p>${Math.round(fix.confidence * 100)}% confident${fix.category === 'other' ? '' : ` (${escapeHtml(fix.category)})`}.</p>
       ${fix.patternId ? `<p>Good or bad? Record it with <code>frontguard accept-fix ${escapeHtml(shortId(fix.patternId))}</code> or <code>reject-fix</code>.</p>` : ''}
       <button class="btn copy-fix-btn js-only" data-copy-from="${patchId}" type="button">Copy fix</button>

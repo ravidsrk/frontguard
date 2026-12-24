@@ -362,7 +362,7 @@ $ npx -p @frontguard/cli frontguard update-baselines --confirm-baselines`,
       `<strong>It is right.</strong> Mark it “Yes, keep it” and the report gives you the exact command that saves it. To save everything after looking, run ${ic('npx -p @frontguard/cli frontguard review --all --confirm-baselines')}.`,
       `<strong>It changes every time</strong>, like a clock or an ad. Hide it, freeze it or block it with ${a('/docs/cli/configuration#keep-pages-still', 'one line in your config')}.`,
     ])}${p(
-      'When the same element changed on other pages or sizes, tick “Same answer” to decide on all of them at once. If you change your mind, press Undo. When a page only moved because something above it grew or went away, the report says where and by how much.',
+      'When the same element changed on other pages or sizes, tick “Same answer for 3 more” to decide on all of them at once. If you change your mind, press Undo. When a page only moved because something above it grew or went away, the report says where and by how much.',
     )}${p('The report works from the keyboard too:')}${table(
       ['Key', 'What it does'],
       [
@@ -527,6 +527,8 @@ $ npx -p @frontguard/cli playwright install chromium`,
       `more of the page changed than your ${ic('threshold')} allows, which is 10% unless you set it`,
       'in any 16×16 square, more than 64 of the 256 pixels changed',
     ])}${p(
+      `A pixel counts as changed when its color is clearly different. In an even area, such as a background, a small step is enough: white to ${ic('#fafafa')} counts.`,
+    )}${p(
       'The second rule catches small things that matter, like a missing button. Smaller differences are listed as changed, and do not fail the run. Pixels that differ only in anti-aliasing are listed, but never fail a page, unless the shape they belong to changed, like a 3 that became an 8.',
     )}${p(
       `Changed pixels that touch are grouped into areas, and each area is matched with the element under it. That is where names like ${ic('button.pay')} in the report come from.`,
@@ -885,7 +887,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       [
         ['viewports', '375, 768, 1440', 'Widths in pixels.'],
         ['viewportHeight', '720', 'Height of the browser window.'],
-        ['maxHeight', '5000', `Longer pages are cut off here. The rest is not checked, and the run says which pages that is. Lazy images are loaded down to here. Images that a script loads on scroll are not. Hover over them first, in ${ic('actions')}: that scrolls there.`],
+        ['maxHeight', '5000', `Longer pages are cut off here. The rest is not checked, and the run says which pages that is. Lazy images are loaded down to here. Images that a script loads on scroll are not. Hover over the box around them first, in ${ic('actions')}: that scrolls there.`],
         ['browsers', 'chromium', `Also ${ic('firefox')} and ${ic('webkit')}. Install the ones you add.`],
         ['colorScheme', 'light', `${ic('light')} or ${ic('dark')}. Both use the same baselines.`],
         ['modes', 'off', 'Named looks, each with baselines of its own.'],
