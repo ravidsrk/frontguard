@@ -32,7 +32,7 @@ import {
 } from '../core/pipeline-errors.js';
 import { executeRouteActions } from './route-actions.js';
 import { logger } from '../utils/logger.js';
-import { oneLineError } from '../utils/text.js';
+import { oneLineError, withoutColors } from '../utils/text.js';
 import { cropToMaxHeight, pngHeight } from './crop.js';
 import { pageUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
@@ -65,6 +65,7 @@ export interface CaptureEnvironmentProbe {
   devicePixelRatio?: number;
   language?: string;
   timeZone?: string;
+  timeZoneMatches?: boolean;
 }
 
 export class CaptureEnvironmentMismatchError extends Error {
@@ -88,7 +89,7 @@ export async function probeCaptureEnvironment(
   if (typeof page.evaluate !== 'function') return null;
   let probe: unknown;
   try {
-    probe = await page.evaluate(() => ({
+    probe = await page.evaluate((zone) => ({
       colorScheme: window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
       reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches
         ? 'reduce'
@@ -102,7 +103,15 @@ export async function probeCaptureEnvironment(
       devicePixelRatio: window.devicePixelRatio,
       language: navigator.language,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    }));
+      // A zone can have several names: the browser says Asia/Calcutta for Asia/Kolkata. Clocks tell.
+      ...(zone
+        ? {
+            timeZoneMatches: Array.from({ length: 12 }, (_, month) => new Date(Date.UTC(2026, month, 15))).every(
+              (date) => date.toLocaleString('en-US') === date.toLocaleString('en-US', { timeZone: zone }),
+            ),
+          }
+        : {}),
+    }), expected.timezoneId);
   } catch {
     return null;
   }
@@ -159,7 +168,7 @@ export async function probeCaptureEnvironment(
   if (
     expected.timezoneId &&
     typeof actual.timeZone === 'string' &&
-    actual.timeZone !== expected.timezoneId
+    !(actual.timeZoneMatches ?? actual.timeZone === expected.timezoneId)
   ) {
     mismatches.push(`timezoneId expected ${expected.timezoneId}, got ${actual.timeZone}`);
   }
@@ -419,7 +428,7 @@ export async function renderPages(
 
         logger.error(`${task.route.path} @ ${task.viewport}px in ${task.browser}: ${oneLineError(errMsg)}`);
 
-        results.push(failedCapture(task, `Render error: ${errMsg}`));
+        results.push(failedCapture(task, `Render error: ${withoutColors(errMsg)}`));
       }
     }
 

@@ -3,13 +3,18 @@ export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+/** Playwright dims a part of its messages with the color codes of a terminal. */
+export function withoutColors(message: string): string {
+  return message.replace(/\u001b\[[0-9;]*m/g, '');
+}
+
 /**
  * What went wrong, for people. Playwright adds a call log on new lines, and
  * its first entry says what it was waiting for.
  */
 export function errorText(message: string): string {
-  // The call log is dimmed with ANSI codes. "Render error:" is how the renderer marks its own errors.
-  const plain = message.replace(/\u001b\[[0-9;]*m/g, '').replace(/^Render error:\s*/, '').trim();
+  // "Render error:" is how the renderer marks its own errors.
+  const plain = withoutColors(message).replace(/^Render error:\s*/, '').trim();
   const [error, log = ''] = plain.split(/\s*Call log:\s*/);
   const waitingFor = log.split('\n')[0].replace(/^[-\s]+/, '').trim();
   return waitingFor ? `${error.replace(/\.$/, '')} (${waitingFor})` : error;
