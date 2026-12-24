@@ -29,7 +29,7 @@ describe('an ignored region', () => {
   });
 
   it('drawn on a site applies to that site of its owner', async () => {
-    await ctx.store.createRun(makeRun('r1', { url: 'https://shop.example/start' }), 'ann');
+    await ctx.store.createRun(makeRun('r1', { url: 'https://shop.example/' }), 'ann');
     expect((await save('ann', 'r1')).body.mask.scope).toBe('https://shop.example');
     expect(await skipped('ann', { url: 'https://shop.example' })).toBe(1);
     expect(await skipped('ann', { url: 'https://docs.example' })).toBe(0);

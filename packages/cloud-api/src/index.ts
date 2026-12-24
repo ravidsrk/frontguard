@@ -50,6 +50,7 @@ import {
   plannedScreenshotCount,
 } from "./limits.js";
 import { consumeRunQueue } from "./queue.js";
+import { pagesOfRun } from "./run-identity.js";
 import { executeRun, failStaleRuns, tellWaitingChecks } from "./run-pipeline.js";
 import { assertSeparateBaselines, distinct } from "./page-selection.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
@@ -402,13 +403,17 @@ app.post("/v1/run", async (c) => {
     }
   }
 
-  const routes = data.routes ?? [{ path: "/" }];
+  const asked = { url: data.url, projectId: data.projectId, github: data.github };
+  let url: string;
+  let routes: Run["routes"];
   const viewports = data.viewports ?? [1440];
   const browsers = data.browsers ?? ["chromium"];
 
   try {
     await assertSafeRenderTarget(data.url);
-    assertSafeRoutePaths(data.url, routes);
+    assertSafeRoutePaths(data.url, data.routes ?? []);
+    ({ url, routes } = pagesOfRun(asked, data.routes));
+    assertSafeRoutePaths(url, routes);
     assertSeparateBaselines(routes.map((route) => route.path));
   } catch (err) {
     if (err instanceof SafeRenderTargetError) {
@@ -436,9 +441,10 @@ app.post("/v1/run", async (c) => {
     if (!idempotencyKey) return null;
     const existing = await store.getRunByIdempotencyKey(userId, idempotencyKey);
     if (!existing) return null;
-    return existing.url === data.url
+    const paths = (list: Run["routes"]) => JSON.stringify(list.map((route) => route.path));
+    return existing.url === url && paths(existing.routes) === paths(routes)
       ? c.json(runAccepted(existing.id), 202)
-      : c.json({ error: "This Idempotency-Key was used for another url" }, 409);
+      : c.json({ error: "This Idempotency-Key was used for another url or other routes" }, 409);
   };
   const answer = await repeated();
   if (answer) return answer;
@@ -687,7 +693,7 @@ app.post("/v1/run", async (c) => {
   const run: Run = {
     id: runId,
     status: "queued",
-    url: data.url,
+    url,
     routes,
     viewports,
     browsers,

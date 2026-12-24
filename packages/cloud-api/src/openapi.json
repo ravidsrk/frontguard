@@ -3170,20 +3170,15 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "Target URL to render. The service also applies server-side render-target safety checks."
+            "description": "Target URL to render. The service also applies server-side render-target safety checks. Without `routes`, `https://example.com/pricing?plan=pro` tests the page `/pricing?plan=pro`, or, with `projectId` or `github`, the start page of the folder `/pricing`."
           },
           "routes": {
             "type": "array",
             "maxItems": 50,
-            "description": "A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400.",
+            "description": "The pages to test. Without it, that is the page of `url`. In a folder, such as `https://example.com/shop`, `/cart` is the page `/shop/cart`. Without `projectId` or `github` the run then keeps the origin as its `url` and the whole paths as its `routes`, so that the pages of a site have separate baselines. A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400.",
             "items": {
               "$ref": "#/components/schemas/RunRouteRequest"
-            },
-            "default": [
-              {
-                "path": "/"
-              }
-            ]
+            }
           },
           "viewports": {
             "type": "array",
@@ -3222,7 +3217,7 @@
           },
           "projectId": {
             "type": "string",
-            "description": "Whose approved baselines the run is compared with: the id of a team project, or the `owner/repo` that `github` names. Any other value is refused with 404. Without it, that is the repository in `github`, or else the origin of `url`, within your account."
+            "description": "Whose approved baselines the run is compared with: the id of a team project, or the `owner/repo` that `github` names. Any other value is refused with 404. Without it, that is the repository in `github`, or else the origin of `url`, within your account. For previews in changing folders, such as `/pr-7/`, name one of them: then the folder is not part of the page."
           },
           "github": {
             "$ref": "#/components/schemas/GitHubLinkage"

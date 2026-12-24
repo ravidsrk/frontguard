@@ -20,3 +20,44 @@ export function runIdentity(run: Pick<Run, 'projectId' | 'github' | 'url'>): str
     return undefined;
   }
 }
+
+/** Pages of a site are told apart by their whole path. In a project or repository the folder is part of the address. */
+const isKeptByOrigin = (run: Pick<Run, 'projectId' | 'github' | 'url'>): boolean => {
+  const identity = runIdentity(run);
+  return !run.projectId && identity !== undefined && identity.includes('://');
+};
+
+/**
+ * The path under which the baselines and ignored regions of a page are kept. For a site it is the path that
+ * the CLI opens (`pageUrl` in packages/cli): with `https://example.com/shop`, `/cart` is `/shop/cart` and
+ * `/` is `/shop`. In a project or repository the folder can be another one each time, such as `/pr-7/`,
+ * so there it is the route itself.
+ */
+export function pagePath(run: Pick<Run, 'projectId' | 'github' | 'url'>, route: string): string {
+  if (!isKeptByOrigin(run)) return route;
+  const base = new URL(run.url);
+  const folder = base.pathname.replace(/\/(?:[^/]*\.html?)?$/i, '');
+  if (!folder) return route;
+  const page = new URL(route, base);
+  if (page.pathname !== folder && !page.pathname.startsWith(`${folder}/`)) {
+    page.pathname = page.pathname === '/' ? base.pathname : folder + page.pathname;
+  }
+  return page.pathname + page.search + page.hash;
+}
+
+/**
+ * The address and pages of a new run. `https://example.com/pricing` without routes is the page `/pricing`
+ * of its site, and not the start page of a folder.
+ */
+export function pagesOfRun<T extends { path: string }>(
+  run: Pick<Run, 'projectId' | 'github' | 'url'>,
+  routes: T[] | undefined,
+): { url: string; routes: Array<T | { path: string }> } {
+  if (!isKeptByOrigin(run)) return { url: run.url, routes: routes ?? [{ path: '/' }] };
+  const { origin, pathname, search } = new URL(run.url);
+  const asked = routes?.map((route) => ({ ...route, path: pagePath(run, route.path) })) ?? [{ path: pathname + search }];
+  return {
+    url: pathname === '/' && !search ? run.url : origin,
+    routes: asked.filter(({ path }, i) => asked.findIndex((other) => other.path === path) === i),
+  };
+}

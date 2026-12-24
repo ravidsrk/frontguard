@@ -31,7 +31,7 @@ const first = (byte: number) => sandboxAnswer([result('/', 'new')], [image('/', 
 
 describe('what a run is compared with', () => {
   it('finds the baselines of a site by its origin when there is no project or repository', async () => {
-    expect(await execute(makeRun('r1', { url: 'https://shop.example/start' }), 'ann', first(1), true)).toEqual({});
+    expect(await execute(makeRun('r1', { url: 'https://shop.example/' }), 'ann', first(1), true)).toEqual({});
     expect(await execute(makeRun('r2', { url: 'https://shop.example' }), 'ann', first(2))).toEqual({ '/': 1 });
     expect(await execute(makeRun('r3', { url: 'https://docs.example' }), 'ann', first(3))).toEqual({});
   });

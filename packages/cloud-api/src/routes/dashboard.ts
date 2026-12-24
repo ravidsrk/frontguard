@@ -23,7 +23,8 @@ import type { Store } from '../db/store.js';
 import type { Monitor } from '../db/monitors.js';
 import type { IgnoreMask } from '../db/masks.js';
 import { can } from '../db/teams.js';
-import { runIdentity } from '../run-identity.js';
+import { pagePath, runIdentity } from '../run-identity.js';
+import { masksOfPage } from '../run-pipeline.js';
 import type { Run } from '../types.js';
 import {
   renderApiKeys,
@@ -874,12 +875,9 @@ sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
   const prev = idx > 0 ? diffs[idx - 1] : undefined;
   const next = idx >= 0 && idx < diffs.length - 1 ? diffs[idx + 1] : undefined;
   const [run, ownerId] = await Promise.all([store.getRun(runId), store.getRunOwner(runId)]);
-  const masks = await store.listMasksForTarget(
-    ownerId ?? userId,
-    diff.route,
-    diff.viewport,
-    run ? runIdentity(run) : undefined,
-  );
+  const masks = run
+    ? await masksOfPage(store, run, ownerId ?? userId, diff.route, diff.viewport)
+    : await store.listMasksForTarget(ownerId ?? userId, diff.route, diff.viewport);
   const cspNonce = generateCspNonce();
 
   return renderHtmlWithCsp(
@@ -1074,7 +1072,7 @@ sessionDashboardRoutes.post('/masks', async (c) => {
   const mask = {
     id: crypto.randomUUID(),
     userId,
-    route,
+    route: run ? pagePath(run, route) : route,
     viewport,
     x,
     y,

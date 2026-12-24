@@ -18,7 +18,7 @@ import { erasureBlockedBySoleOwnership } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
-import { runIdentity } from '../run-identity.js';
+import { pagePath, runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
 import type { Monitor, MonitorRun, MonitorAlertState, MonitorScreenshotRef, MonitorStore, PictureChange } from './monitors.js';
 import { isMonitorDue } from './monitors.js';
@@ -1602,8 +1602,10 @@ export class InMemoryStore implements Store {
     for (const run of this.projectRuns(projectId, userId)) {
       if (!run.baselinesApproved) continue;
       for (const shot of selectApprovedBaselineScreenshots(this.screenshots.get(run.id) ?? [])) {
-        const page = `${shot.route}\0${shot.viewport}\0${shot.browser}`;
-        if (!newest.has(page)) newest.set(page, shot);
+        // Runs from before `pagesOfRun` can have a folder in their url, and name the page inside it.
+        const route = pagePath(run, shot.route);
+        const page = `${route}\0${shot.viewport}\0${shot.browser}`;
+        if (!newest.has(page)) newest.set(page, { ...shot, route });
       }
     }
     return [...newest.values()];

@@ -11,6 +11,7 @@
 
 import type { BaselineBucket, BaselineRestore, MaskRegion } from './daytona-runner.js';
 import { getStore, type Bindings } from './db/factory.js';
+import type { IgnoreMask } from './db/masks.js';
 import type { Store } from './db/store.js';
 import { recordDeadLetter } from './dead-letter.js';
 import { completeCheckRun } from './github-callback.js';
@@ -18,7 +19,7 @@ import { emitRunTelemetry, runMetricsFromRun, type OtelEnv } from './otel/index.
 import { processRun, type ProcessorEnv } from './processor.js';
 import { byteLength, MAX_VALUE_BYTES } from './limits.js';
 import { generateReportHtml, linkReportImages } from './report-html.js';
-import { runIdentity } from './run-identity.js';
+import { pagePath, runIdentity } from './run-identity.js';
 import { persistScreenshots, type PendingScreenshot } from './storage/persist-screenshots.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
 import type { Run, RunJob, StoredRun } from './types.js';
@@ -204,12 +205,21 @@ async function resolveBaselines(
   return baselines.length > 0 ? { bucket, baselines } : undefined;
 }
 
+/** The saved regions of one page of a run. One without a scope is older, and names the route as the run did. */
+export async function masksOfPage(store: Store, run: Run, userId: string, route: string, viewport: number): Promise<IgnoreMask[]> {
+  const page = pagePath(run, route);
+  const masks = await store.listMasksForTarget(userId, page, viewport, runIdentity(run));
+  if (page === route) return masks;
+  return [...masks, ...(await store.listMasksForTarget(userId, route, viewport)).filter((mask) => !mask.scope)];
+}
+
 /** The regions to ignore on the pages of a run or monitor check: those of its project or site. */
 export async function masksForRun(store: Store, run: Run, userId: string): Promise<MaskRegion[]> {
-  const scope = runIdentity(run);
   const perPage = await Promise.all(
-    run.routes.flatMap((route) =>
-      run.viewports.map((viewport) => store.listMasksForTarget(userId, route.path, viewport, scope)),
+    run.routes.flatMap(({ path }) =>
+      run.viewports.map(async (viewport) =>
+        (await masksOfPage(store, run, userId, path, viewport)).map((mask) => ({ ...mask, route: path })),
+      ),
     ),
   );
   return perPage.flat().map(({ route, viewport, x, y, width, height }) => ({ route, viewport, x, y, width, height }));

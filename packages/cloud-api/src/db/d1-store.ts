@@ -26,7 +26,7 @@ import { purgeLateImages } from '../storage/purge-team-blobs.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { byteLength, clampLimit, MAX_VALUE_BYTES } from '../limits.js';
 import { countResults } from '../outcome.js';
-import { runIdentity } from '../run-identity.js';
+import { pagePath, runIdentity } from '../run-identity.js';
 import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState, PictureChange } from './monitors.js';
 import { isMonitorDue, MONITOR_DUE_TOLERANCE_MS } from './monitors.js';
 import type {
@@ -2001,20 +2001,30 @@ export class D1Store implements Store {
   }
   async listProjectBaselineScreenshots(projectId: string, userId?: string): Promise<ScreenshotRecord[]> {
     const { where, binds } = await this.projectRunsFilter(projectId, userId);
+    // Runs of a site from before `pagesOfRun` can have a folder in their url, and name the page inside it.
+    const site = projectId.includes('://');
     const { results } = await this.db
       .prepare(
         `SELECT * FROM (
-           SELECT s.*, ROW_NUMBER() OVER (
-             PARTITION BY s.route, s.viewport, s.browser
+           SELECT s.*, r.url AS run_url, ROW_NUMBER() OVER (
+             PARTITION BY r.url, s.route, s.viewport, s.browser
              ORDER BY r.created_at DESC, r.id, s.type = 'current' DESC, s.created_at
-           ) AS position
-           FROM (SELECT id, created_at FROM runs WHERE ${where} AND baselines_approved = 1) r
+           ) AS position, r.created_at AS run_created_at, r.id AS from_run
+           FROM (SELECT id, created_at, ${site ? "json_extract(config, '$.url')" : 'NULL'} AS url
+                 FROM runs WHERE ${where} AND baselines_approved = 1) r
            JOIN screenshots s ON s.run_id = r.id AND s.type IN ('current', 'baseline')
-         ) WHERE position = 1`,
+         ) WHERE position = 1 ORDER BY run_created_at DESC, from_run`,
       )
       .bind(...binds)
       .all<Record<string, unknown>>();
-    return results.map(screenshotFromRow);
+    const newest = new Map<string, ScreenshotRecord>();
+    for (const row of results) {
+      const shot = screenshotFromRow(row);
+      if (typeof row.run_url === 'string') shot.route = pagePath({ url: row.run_url }, shot.route);
+      const page = `${shot.route}\0${shot.viewport}\0${shot.browser}`;
+      if (!newest.has(page)) newest.set(page, shot);
+    }
+    return [...newest.values()];
   }
   /** A registered project's runs belong to its team. Any other id is a name private to one user. */
   private async projectRunsFilter(
