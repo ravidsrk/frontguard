@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type {
+  BrowserEngine,
   ScreenshotResult,
   DiffResult,
   RunResult,
@@ -58,7 +59,7 @@ export interface PerfBudgetConfig {
   regressionThreshold?: number;
 }
 
-/** Persisted metrics keyed by `route@viewport`, for run-over-run comparison. */
+/** Persisted metrics keyed by {@link metricKey}, for run-over-run comparison. */
 type MetricsHistory = Record<string, PerfMetrics>;
 
 const METRICS_HISTORY_FILE = 'metrics.json';
@@ -98,6 +99,8 @@ export interface PerfMetrics {
 export interface BudgetCheckResult {
   route: string;
   viewport: number;
+  browser: BrowserEngine;
+  mode?: string;
   metrics: PerfMetrics;
   violations: BudgetViolation[];
   passed: boolean;
@@ -124,16 +127,9 @@ export const PERF_COLLECTION_SCRIPT = `
       var entries = performance.getEntriesByType('resource');
       var navEntries = performance.getEntriesByType('navigation');
       var nav = navEntries[0] || {};
-      var lcpEntries = performance.getEntriesByType('largest-contentful-paint') || [];
-      var lcpVal = typeof window.__fg_lcp === 'number'
-        ? window.__fg_lcp
-        : (lcpEntries.length > 0 ? lcpEntries[lcpEntries.length - 1].startTime : undefined);
-      var clsEntries = performance.getEntriesByType('layout-shift') || [];
-      var clsVal = typeof window.__fg_cls === 'number'
-        ? window.__fg_cls
-        : (clsEntries.length > 0
-            ? clsEntries.reduce(function(s, e) { return s + (e.hadRecentInput ? 0 : (e.value || 0)); }, 0)
-            : undefined);
+      // Browsers report these two only to an observer. The renderer starts one before the page loads.
+      var lcpVal = window.__fg_lcp;
+      var clsVal = window.__fg_cls;
 
       var metrics = {
         resources: entries.length,
@@ -228,8 +224,13 @@ export function checkBudgets(
   return violations;
 }
 
-function metricKey(rpath: string, viewport: number, mode?: string): string {
-  return mode ? `${rpath}@${viewport}@${mode}` : `${rpath}@${viewport}`;
+/**
+ * Names one screenshot, also in the history file. The same page in another mode or browser has
+ * numbers of its own. Without a mode, a page in Chromium keeps the name that older files use.
+ */
+function metricKey(shot: Pick<DiffResult, 'route' | 'viewport' | 'browser' | 'mode'>): string {
+  const browser = shot.browser === 'chromium' ? '' : shot.browser;
+  return [shot.route.path, shot.viewport, shot.mode ?? shot.route.mode ?? '', browser].join('@').replace(/@+$/, '');
 }
 
 /**
@@ -287,7 +288,7 @@ function saveMetricsHistory(historyDir: string, history: MetricsHistory): void {
  */
 export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlugin {
   const metricsMap = new Map<string, PerfMetrics>();
-  const budgetResults: BudgetCheckResult[] = [];
+  const budgetResults: Array<BudgetCheckResult & { key: string }> = [];
   let hasBudgetFailures = false;
 
   return {
@@ -321,10 +322,7 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
     afterRender(shots: ScreenshotResult[], ctx: PluginContext): void {
       for (const shot of shots) {
         const metrics = shot.perfMetrics ?? extractMetricsFromSnapshot(shot.domSnapshot);
-        if (metrics) {
-          const key = metricKey(shot.route.path, shot.viewport, shot.mode ?? shot.route.mode);
-          metricsMap.set(key, metrics);
-        }
+        if (metrics) metricsMap.set(metricKey(shot), metrics);
       }
 
       // Store metrics in shared metadata
@@ -337,8 +335,8 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
       hasBudgetFailures = false;
 
       for (const diff of diffs) {
-        const key = metricKey(diff.route.path, diff.viewport, diff.mode ?? diff.route.mode);
-        const metrics = metricsMap.get(key) ?? metricsMap.get(metricKey(diff.route.path, diff.viewport));
+        const key = metricKey(diff);
+        const metrics = metricsMap.get(key);
 
         if (!metrics) continue;
 
@@ -347,9 +345,13 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
 
         if (!passed) hasBudgetFailures = true;
 
+        const mode = diff.mode ?? diff.route.mode;
         budgetResults.push({
+          key,
           route: diff.route.path,
           viewport: diff.viewport,
+          browser: diff.browser,
+          ...(mode ? { mode } : {}),
           metrics,
           violations,
           passed,
@@ -376,14 +378,15 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
       const nextMetrics: MetricsHistory = trackRegressions ? { ...prevMetrics } : {};
 
       // Surface results onto the RunResult so reporters can correlate perf
-      // budget violations with the visual diff for the same route × viewport
+      // budget violations with the visual diff of the same screenshot
       // (canonical-delivery pattern, mirroring the a11y plugin).
       if (budgetResults.length > 0) {
         result.perf = budgetResults.map((r): PerfReport => {
-          const key = metricKey(r.route, r.viewport);
           const report: PerfReport = {
             route: r.route,
             viewport: r.viewport,
+            browser: r.browser,
+            ...(r.mode ? { mode: r.mode } : {}),
             metrics: {
               lcp: r.metrics.lcp,
               cls: r.metrics.cls,
@@ -394,12 +397,12 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
             violations: r.violations,
           };
           if (trackRegressions) {
-            const prev = prevMetrics[key];
+            const prev = prevMetrics[r.key];
             if (prev) {
               const regressions = computePerfRegressions(prev, r.metrics, regressionThreshold);
               if (regressions.length > 0) report.regressions = regressions;
             }
-            nextMetrics[key] = r.metrics;
+            nextMetrics[r.key] = r.metrics;
           }
           return report;
         });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -13,6 +13,7 @@ import {
 } from '../../src/plugins/perf-budgets.js';
 import type { PluginContext } from '../../src/core/plugins.js';
 import type {
+  BrowserEngine,
   FrontguardConfig,
   DiffResult,
   ScreenshotResult,
@@ -50,10 +51,13 @@ function makeContext(overrides: Partial<PluginContext> = {}): PluginContext {
   };
 }
 
+type Variant = { browser?: BrowserEngine; mode?: string };
+
 function makeScreenshot(
   routePath: string,
   viewport: number,
   perfData?: PerfMetrics,
+  variant: Variant = {},
 ): ScreenshotResult {
   let domSnapshot = '<html><body>Hello</body></html>';
   if (perfData) {
@@ -68,16 +72,18 @@ function makeScreenshot(
     consoleErrors: [],
     timestamp: Date.now(),
     duration: 100,
+    ...variant,
   };
 }
 
-function makeDiff(routePath: string, viewport: number): DiffResult {
+function makeDiff(routePath: string, viewport: number, variant: Variant = {}): DiffResult {
   return {
     route: { path: routePath, label: routePath },
     viewport,
     browser: 'chromium',
     status: 'pass',
     diffPercentage: 0,
+    ...variant,
   };
 }
 
@@ -375,6 +381,56 @@ describe('createPerfBudgetPlugin', () => {
 // ---------------------------------------------------------------------------
 // Tests: PERF_COLLECTION_SCRIPT
 // ---------------------------------------------------------------------------
+
+describe('createPerfBudgetPlugin — modes and browsers', () => {
+  const withTtfb = (ttfb: number): PerfMetrics => ({ resources: 10, pageWeight: 1024, ttfb, domContentLoaded: 100 });
+
+  function reports(shots: Array<[Variant, number | undefined]>, config: PerfBudgetConfig): RunResult['perf'] {
+    const plugin = createPerfBudgetPlugin(config);
+    const ctx = makeContext();
+    const diffs = shots.map(([variant]) => makeDiff('/', 1440, variant));
+    plugin.afterRender!(
+      shots.map(([variant, ttfb]) => makeScreenshot('/', 1440, ttfb === undefined ? undefined : withTtfb(ttfb), variant)),
+      ctx,
+    );
+    plugin.afterCompare!(diffs, ctx);
+    const result = makeRunResult(diffs);
+    plugin.afterRun!(result, ctx);
+    return result.perf;
+  }
+
+  it('keeps the numbers of each one apart and says whose they are', () => {
+    const perf = reports(
+      [[{}, 100], [{ mode: 'dark' }, 900], [{ browser: 'webkit' }, 300], [{ browser: 'webkit', mode: 'dark' }, 400]],
+      { budgets: { ttfb: 800 } },
+    );
+    expect(perf?.map((p) => [p.browser, p.mode, p.metrics.ttfb, p.violations.length])).toEqual([
+      ['chromium', undefined, 100, 0],
+      ['chromium', 'dark', 900, 1],
+      ['webkit', undefined, 300, 0],
+      ['webkit', 'dark', 400, 0],
+    ]);
+  });
+
+  it('does not judge a mode by the numbers of another one', () => {
+    const perf = reports([[{}, 900], [{ mode: 'dark' }, undefined]], { budgets: { ttfb: 800 } });
+    expect(perf?.map((p) => p.mode)).toEqual([undefined]);
+  });
+
+  it('compares each one with its own last run', () => {
+    const historyDir = mkdtempSync(join(tmpdir(), 'fg-perf-modes-'));
+    try {
+      const config: PerfBudgetConfig = { budgets: {}, trackRegressions: true, historyDir };
+      reports([[{}, 400], [{ mode: 'dark' }, 800], [{ browser: 'webkit' }, 1200]], config);
+      const perf = reports([[{}, 700], [{ mode: 'dark' }, 810], [{ browser: 'webkit' }, 1210]], config);
+      expect(perf?.map((p) => p.regressions?.map((r) => [r.previous, r.current]))).toEqual([[[400, 700]], undefined, undefined]);
+      // A page without a mode in Chromium keeps its name, so an older history still counts.
+      expect(Object.keys(JSON.parse(readFileSync(join(historyDir, 'metrics.json'), 'utf8')))[0]).toBe('/@1440');
+    } finally {
+      rmSync(historyDir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('PERF_COLLECTION_SCRIPT', () => {
   it('is a non-empty string containing performance API calls', () => {

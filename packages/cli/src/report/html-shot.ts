@@ -36,12 +36,17 @@ const STATUS_WORD: Record<string, string> = {
   flaky: 'Flaky',
 };
 
+type CaptureOf = Pick<DiffResult, 'viewport' | 'mode'> & { browser?: DiffResult['browser'] };
+
+/** What tells screenshots of one page and size apart: the browser, if the run used several, and the mode. */
+export function captureVariant({ browser, mode }: Omit<CaptureOf, 'viewport'>, result: RunResult): string[] {
+  const severalBrowsers = new Set(result.diffs.map((d) => d.browser)).size > 1;
+  return [severalBrowsers ? browser : undefined, mode].filter((part): part is string => Boolean(part));
+}
+
 /** `390 px`, plus the browser and mode only when the run used more than one. */
-export function captureName(diff: DiffResult, result: RunResult): string {
-  const parts = [`${diff.viewport} px`];
-  if (new Set(result.diffs.map((d) => d.browser)).size > 1) parts.push(String(diff.browser));
-  if (diff.mode) parts.push(diff.mode);
-  return parts.join(', ');
+export function captureName(shot: CaptureOf, result: RunResult): string {
+  return [`${shot.viewport} px`, ...captureVariant(shot, result)].join(', ');
 }
 
 /** Short text for the list on the left. */

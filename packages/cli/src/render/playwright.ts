@@ -267,11 +267,38 @@ export function projectedCaptureCount(
 }
 
 // ---------------------------------------------------------------------------
-// CSS injected into every page to freeze animations / transitions
+// Injected into pages
 // ---------------------------------------------------------------------------
 
+/** Freezes animations and transitions. */
 const FREEZE_ANIMATIONS_CSS =
   '*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important;}';
+
+/**
+ * Runs before the page's own scripts, because browsers report these two only to an observer.
+ * Layout shifts count by their worst burst, not by their sum. A burst ends after a second
+ * without a shift, and after five seconds at the latest: https://web.dev/articles/cls
+ */
+const OBSERVE_WEB_VITALS = `{
+  try {
+    window.__fg_cls = 0;
+    new PerformanceObserver((list) => {
+      const entries = list.getEntries();
+      if (entries.length) window.__fg_lcp = entries[entries.length - 1].startTime;
+    }).observe({ type: 'largest-contentful-paint', buffered: true });
+    let burst = 0, first = 0, last = 0;
+    new PerformanceObserver((list) => {
+      for (const { startTime, value, hadRecentInput } of list.getEntries()) {
+        if (hadRecentInput) continue;
+        const goesOn = burst > 0 && startTime - last < 1000 && startTime - first < 5000;
+        if (!goesOn) first = startTime;
+        burst = goesOn ? burst + value : value;
+        last = startTime;
+        window.__fg_cls = Math.max(window.__fg_cls, burst);
+      }
+    }).observe({ type: 'layout-shift', buffered: true });
+  } catch {}
+}`;
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -551,7 +578,7 @@ export async function executeTask(
     // --- Observe LCP & CLS before navigation when perf plugin is active -------
     const hasPerfScript = typeof (config as { _perfScript?: string })._perfScript === 'string';
     if (hasPerfScript && typeof (page as { addInitScript?: unknown }).addInitScript === 'function') {
-      await page.addInitScript(`{try{window.__fg_cls=0;new PerformanceObserver(function(l){var e=l.getEntries();if(e.length)window.__fg_lcp=e[e.length-1].startTime;}).observe({type:'largest-contentful-paint',buffered:true});new PerformanceObserver(function(l){l.getEntries().forEach(function(e){if(!e.hadRecentInput)window.__fg_cls+=(e.value||0);});}).observe({type:'layout-shift',buffered:true});}catch{}}`);
+      await page.addInitScript(OBSERVE_WEB_VITALS);
     }
 
     // --- Navigate --------------------------------------------------------------

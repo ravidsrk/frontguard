@@ -422,6 +422,19 @@ describe('HTMLReporter', () => {
     expect(html).toContain('Card overflows horizontally');
   });
 
+  it('says which mode a slow page was in', () => {
+    const violations = [{ metric: 'lcp', actual: 3200, budget: 2500, unit: 'ms' }];
+    const regressions = [{ metric: 'ttfb', previous: 400, current: 540, deltaPct: 0.35, unit: 'ms' }];
+    const html = new HTMLReporter().generateReport(makeRunResult([], {
+      perf: [
+        { route: '/', viewport: 1440, browser: 'chromium', metrics: {}, violations, regressions },
+        { route: '/', viewport: 1440, browser: 'chromium', mode: 'dark', metrics: {}, violations, regressions },
+      ],
+    }));
+    const sizes = [...html.split('id="perf-section"')[1].matchAll(/<td[^>]*>(1440 px[^<]*)<\/td>/g)].map((m) => m[1]);
+    expect(sizes).toEqual(['1440 px', '1440 px, dark', '1440 px', '1440 px, dark']);
+  });
+
   it('adds search once the list is long, and shortcuts once there is something to review', () => {
     const passing = (count: number) => Array.from({ length: count }, (_, i) => makeDiff({ route: { path: `/page-${i}` } }));
     const short = new HTMLReporter().generateReport(makeRunResult(passing(8)));
