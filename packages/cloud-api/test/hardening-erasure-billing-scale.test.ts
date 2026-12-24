@@ -464,56 +464,69 @@ describe('#413 — metering, AI quota, monitor fan-out, & Stripe webhook hardeni
     };
 
     async function teamOnFreePlan() {
-      const DB = backend === 'D1' ? createNodeSqliteD1().db : undefined;
+      const { db: DB, raw } = backend === 'D1' ? createNodeSqliteD1() : { db: undefined, raw: undefined };
       if (DB) await migrate(DB);
       const store = DB ? new D1Store(DB) : getMemoryStore();
       await store.createUser({ id: 'owner', plan: 'free', createdAt: '2026-01-01T00:00:00Z' });
       await store.createTeam({ id: 'team', name: 'Team', plan: 'free', createdAt: '2026-01-01T00:00:00Z' }, 'owner');
-      const failuresLogged = async () =>
-        (await store.listActivity('team')).filter((a) => a.action === 'billing.payment_failed').length;
-      return { DB, store, failuresLogged };
+      return {
+        raw,
+        store,
+        // The app makes a D1 store of its own for each request.
+        methods: DB ? D1Store.prototype : store,
+        send: async (event: unknown) => {
+          const res = await postEvent(event, { DB });
+          return { status: res.status, ...(res.ok ? await res.json() : {}) } as { status: number; duplicate?: boolean };
+        },
+        saved: async () => ({
+          team: (await store.getTeam('team'))?.plan,
+          owner: (await store.getUser('owner'))?.plan,
+          failuresLogged: (await store.listActivity('team')).filter((a) => a.action === 'billing.payment_failed').length,
+        }),
+      };
     }
 
-    it('are finished on the next try when a write failed', async () => {
-      const { DB, store, failuresLogged } = await teamOnFreePlan();
-      // The app makes a D1 store of its own for each request.
-      const failOnce = (write: 'updateTeam' | 'recordActivity' | 'recordStripeEvent') =>
-        vi.spyOn(DB ? D1Store.prototype : store, write).mockRejectedValueOnce(new Error('database unavailable'));
+    it("reach the owner's plan on the next try if that step failed", async () => {
+      const { methods, send, saved } = await teamOnFreePlan();
       vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      failOnce('updateTeam');
-      expect((await postEvent(paid, { DB })).status).toBe(500);
-      expect(await (await postEvent(paid, { DB })).json()).toMatchObject({ handled: true, plan: 'pro' });
-      expect((await store.getTeam('team'))?.plan).toBe('pro');
-      expect(await (await postEvent(paid, { DB })).json()).toMatchObject({ duplicate: true });
-
-      for (const write of ['recordActivity', 'updateTeam', 'recordStripeEvent'] as const) {
-        failOnce(write);
-        expect((await postEvent(failedPayment, { DB })).status, write).toBe(500);
-      }
-      expect(await (await postEvent(failedPayment, { DB })).json()).toMatchObject({ handled: true, paymentFailed: true });
-      expect((await store.getTeam('team'))?.plan).toBe('free');
-      expect(await failuresLogged()).toBe(1);
+      vi.spyOn(methods, 'updateUserPlan').mockRejectedValueOnce(new Error('database unavailable'));
+      expect(await send(paid)).toMatchObject({ status: 500 });
+      expect(await send(paid)).toMatchObject({ status: 200, handled: true });
+      expect(await saved()).toEqual({ team: 'pro', owner: 'pro', failuresLogged: 0 });
     });
 
     it('count once when they arrive several times at the same moment', async () => {
-      const { DB, store, failuresLogged } = await teamOnFreePlan();
-      await postEvent(paid, { DB });
-      // Hold each one at the check for duplicates until all of them have passed it.
+      const { methods, send, saved } = await teamOnFreePlan();
+      await send(paid);
+      // Hold each one until all of them are about to be saved.
       let arrived = 0;
       let goOn = () => {};
       const allArrived = new Promise<void>((resolve) => (goOn = resolve));
-      vi.spyOn(DB ? D1Store.prototype : store, 'hasStripeEvent').mockImplementation(async () => {
+      const apply = methods.applyStripeEvent;
+      vi.spyOn(methods, 'applyStripeEvent').mockImplementation(async function (this: typeof methods, ...args) {
         if (++arrived === 3) goOn();
         await allArrived;
-        return false;
+        return apply.apply(this, args);
       });
-      const answers = await Promise.all(
-        [1, 2, 3].map(async () => (await (await postEvent(failedPayment, { DB })).json()) as { duplicate?: boolean }),
-      );
-      expect(answers.filter((answer) => !answer.duplicate)).toHaveLength(1);
-      expect(await failuresLogged()).toBe(1);
-      expect((await store.getTeam('team'))?.plan).toBe('free');
+      const answers = await Promise.all([failedPayment, failedPayment, failedPayment].map(send));
+      expect(answers.map((answer) => Boolean(answer.duplicate)).sort()).toEqual([false, true, true]);
+      expect(await saved()).toEqual({ team: 'free', owner: 'free', failuresLogged: 1 });
+    });
+
+    if (backend === 'memory') return; // It saves in one step, so it cannot fail halfway.
+
+    it('are saved completely or not at all', async () => {
+      const { raw, send, saved } = await teamOnFreePlan();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await send(paid);
+      for (const step of ['UPDATE ON teams', 'INSERT ON team_activity', 'INSERT ON stripe_webhook_events']) {
+        raw!.exec(`CREATE TRIGGER broken BEFORE ${step} BEGIN SELECT RAISE(ABORT, 'database unavailable'); END`);
+        expect(await send(failedPayment), step).toEqual({ status: 500 });
+        expect(await saved(), step).toEqual({ team: 'pro', owner: 'pro', failuresLogged: 0 });
+        raw!.exec('DROP TRIGGER broken');
+      }
+      expect(await send(failedPayment)).toMatchObject({ status: 200, handled: true, plan: 'free', paymentFailed: true });
+      expect(await saved()).toEqual({ team: 'free', owner: 'free', failuresLogged: 1 });
     });
   });
 
