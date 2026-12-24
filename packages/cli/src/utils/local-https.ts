@@ -39,7 +39,7 @@ export function fetchFrom(url: string, options: { signal?: AbortSignal } = {}): 
   if (!isNamed && !isLocalHttps(url)) return fetch(url, options);
   const open = protocol === 'https:' ? get : getHttp;
   return new Promise((resolve, reject) => {
-    open(url, { rejectUnauthorized: false, signal: options.signal, ...(isNamed && { lookup: lookupLocal }) } as RequestOptions, (res) => {
+    open(url, { headers: { accept: '*/*' }, rejectUnauthorized: false, signal: options.signal, ...(isNamed && { lookup: lookupLocal }) } as RequestOptions, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (chunk: Buffer) => chunks.push(chunk));
       res.on('error', reject);
