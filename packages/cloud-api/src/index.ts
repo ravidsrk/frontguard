@@ -918,7 +918,7 @@ app.delete("/v1/account", async (c) => {
   if (problem) return c.json({ ...kept, reason: "subscription-active", error: problem }, 409);
   const result = await store.eraseAccount(userId, blobs, async () => {
     for (const team of teams) {
-      const blocked = await endTeamSubscription(c.env, team, "account");
+      const blocked = await endTeamSubscription(c.env, store, team.id, "account");
       if (blocked) return blocked;
     }
     return undefined;

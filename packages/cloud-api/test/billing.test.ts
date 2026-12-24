@@ -53,6 +53,8 @@ const config: StripeConfig = {
   priceIds: { pro: 'price_pro', business: 'price_biz' },
   successUrl: 'https://x/success',
   cancelUrl: 'https://x/cancel',
+  portalReturnUrl: 'https://x/back',
+  installation: 'https://x',
 };
 
 describe('createCheckoutSession', () => {

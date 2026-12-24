@@ -50,9 +50,12 @@ export interface StripeConfig {
   webhookSecret: string;
   /** Map of planId → Stripe Price id. */
   priceIds: Partial<Record<PlanId, string>>;
-  /** Where to send users after checkout. */
+  /** Where to send people after checkout, and after the billing portal. */
   successUrl: string;
   cancelUrl: string;
+  portalReturnUrl: string;
+  /** The address of this installation. Its events are told by it from those of another one with the same Stripe account. */
+  installation: string;
 }
 
 /**
@@ -80,8 +83,10 @@ export async function createCheckoutSession(
   // Carry plan + team through checkout and onto the resulting Subscription.
   form.set('metadata[plan]', params.plan);
   form.set('metadata[team_id]', params.clientReferenceId);
+  form.set('metadata[installation]', config.installation);
   form.set('subscription_data[metadata][plan]', params.plan);
   form.set('subscription_data[metadata][team_id]', params.clientReferenceId);
+  form.set('subscription_data[metadata][installation]', config.installation);
 
   const res = await postForm(config.secretKey, 'checkout/sessions', form, fetchImpl);
   if (!res.ok) throw new Error(`Stripe checkout failed: ${res.status}`);
@@ -98,11 +103,38 @@ export async function createPortalSession(
   customerId: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ url: string; sessionId: string }> {
-  const form = new URLSearchParams({ customer: customerId, return_url: config.cancelUrl });
+  const form = new URLSearchParams({ customer: customerId, return_url: config.portalReturnUrl });
   const res = await postForm(config.secretKey, 'billing_portal/sessions', form, fetchImpl);
   if (!res.ok) throw new Error(`Stripe billing portal failed: ${res.status}`);
   const data = (await res.json()) as { id: string; url: string };
   return { url: data.url, sessionId: data.id };
+}
+
+/** Closes the checkouts of a team that are still open. Stripe cannot filter by team, but a session is open for a day at most. */
+export async function expireCheckoutSessions(
+  secretKey: string,
+  teamId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const open: string[] = [];
+  let after: string | undefined;
+  do {
+    const query = new URLSearchParams({ status: 'open', limit: '100', ...(after ? { starting_after: after } : {}) });
+    const res = await fetchImpl(`https://api.stripe.com/v1/checkout/sessions?${query}`, {
+      headers: { Authorization: `Bearer ${secretKey}`, 'Stripe-Version': STRIPE_API_VERSION },
+      signal: AbortSignal.timeout(STRIPE_FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`Stripe checkout list failed: ${res.status}`);
+    const page = (await res.json()) as { data?: Array<{ id: string; client_reference_id?: string | null }>; has_more?: boolean };
+    const sessions = page.data ?? [];
+    open.push(...sessions.filter((s) => s.client_reference_id === teamId).map((s) => s.id));
+    after = page.has_more ? sessions.at(-1)?.id : undefined;
+  } while (after);
+  const answers = await Promise.all(
+    open.map((id) => postForm(secretKey, `checkout/sessions/${encodeURIComponent(id)}/expire`, new URLSearchParams(), fetchImpl)),
+  );
+  const failed = answers.find((res) => !res.ok);
+  if (failed) throw new Error(`Stripe checkout expiry failed: ${failed.status}`);
 }
 
 /** Cancels a subscription now. One that Stripe does not know any more is already cancelled. */
@@ -208,6 +240,8 @@ export interface BillingEvent {
   paymentFailed?: boolean;
   /** Non-null when payment failed permanently (no further retry scheduled). */
   terminalFailure?: boolean;
+  /** The installation whose checkout started the subscription. */
+  installation?: string;
   /** When set, the event was intentionally ignored (e.g. unpaid checkout). */
   ignoredReason?: string;
 }
@@ -271,11 +305,24 @@ export function interpretStripeEvent(
       typeof event.created === 'number' && Number.isFinite(event.created) && event.created > 0
         ? event.created
         : undefined,
+    installation: obj.metadata?.installation,
   };
 
   switch (event.type) {
+    // A payment that takes days, such as a bank debit: the checkout completes unpaid, and a second
+    // event says how the payment ended.
+    case 'checkout.session.async_payment_failed':
+      return {
+        ...base,
+        type: event.type,
+        teamId: obj.metadata?.team_id ?? obj.client_reference_id,
+        customerId: obj.customer,
+        subscriptionId: obj.subscription,
+        ignoredReason: 'async_payment_failed',
+      };
+
+    case 'checkout.session.async_payment_succeeded':
     case 'checkout.session.completed': {
-      // Reject unpaid / incomplete checkout sessions (e.g. async SEPA/boleto pending).
       if (
         obj.payment_status !== undefined &&
         obj.payment_status !== 'paid' &&
@@ -325,6 +372,7 @@ export function interpretStripeEvent(
       };
     }
 
+    case 'customer.subscription.created':
     case 'customer.subscription.updated': {
       const subStatus = obj.status;
       // Without payment the plan is free. An unpaid subscription still exists: the customer pays

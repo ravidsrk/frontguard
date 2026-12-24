@@ -69,3 +69,5 @@ PUBLIC_BASE_URL = "https://api.frontguard.dev"
 #   STRIPE_WEBHOOK_SECRET  (billing, Task 8.2)
 #   STRIPE_PRICE_PRO       (billing — Stripe Price id)
 #   STRIPE_PRICE_BUSINESS  (billing — Stripe Price id)
+# Optional: BILLING_SUCCESS_URL and BILLING_CANCEL_URL, where Stripe sends people after they paid
+# or went back. Default: the dashboard at PUBLIC_BASE_URL.

@@ -99,6 +99,7 @@ describe('events of another subscription', () => {
     await store.createUser({ id: 'u', plan: 'free', createdAt: at });
     await store.createTeam({ id: 't', name: 'T', plan: 'free', createdAt: at }, 'u');
     const updated: BillingEvent = { type: 'customer.subscription.updated', created: 20, plan: 'pro', subscriptionId: 'sub_1' };
+    const started: BillingEvent = { ...updated, type: 'customer.subscription.created' };
     const checkout: BillingEvent = { type: 'checkout.session.completed', created: 20, plan: 'pro', subscriptionId: 'sub_1' };
     // Stripe counts in seconds and can send either of these first.
     expect(await store.applyStripeEvent('t', updated)).toBe('applied');
@@ -106,6 +107,7 @@ describe('events of another subscription', () => {
     expect(await store.applyStripeEvent('t', updated)).toBe('applied');
     expect(await store.applyStripeEvent('t', { type: 'customer.subscription.deleted', created: 20, plan: 'free', cancel: true, subscriptionId: 'sub_1' })).toBe('applied');
     expect(await store.applyStripeEvent('t', updated)).toBe('stale');
+    expect(await store.applyStripeEvent('t', started)).toBe('stale');
     expect(await store.getTeam('t')).toMatchObject({ plan: 'free', stripeSubscriptionId: undefined });
     // The team may subscribe again at once.
     expect(await store.applyStripeEvent('t', { ...checkout, subscriptionId: 'sub_2' })).toBe('applied');
@@ -139,7 +141,74 @@ describe('events of another subscription', () => {
   });
 });
 
+describe('a payment that takes days', () => {
+  const session = (type: string, payment_status: string, created: number) =>
+    signed({ id: `evt_${created}`, created, type, data: { object: { subscription: 'sub_1', customer: 'cus_1', status: 'complete', payment_status, client_reference_id: 't1', metadata: { team_id: 't1', plan: 'pro' } } } });
+
+  it.each([
+    ['succeeded', 'paid', ['pro', 'sub_1']],
+    ['failed', 'unpaid', ['free', undefined]],
+  ])('counts once it %s', async (end, status, expected) => {
+    const { store } = await seedTeam();
+    await store.updateTeam('t1', { plan: 'free' });
+    expect(await (await session('checkout.session.completed', 'unpaid', 1)).json()).toMatchObject({ handled: false, reason: 'payment_status:unpaid' });
+    expect(await store.getTeam('t1')).toMatchObject({ plan: 'free' });
+    await session(`checkout.session.async_payment_${end}`, status, 2);
+    const team = await store.getTeam('t1');
+    expect([team?.plan, team?.stripeSubscriptionId]).toEqual(expected);
+  });
+
+  it.each([['active', 'pro'], ['trialing', 'pro'], ['incomplete', undefined]])('reads a new subscription that is %s', (status, plan) => {
+    const event = { type: 'customer.subscription.created', data: { object: { id: 'sub_1', status, metadata: { team_id: 't1', plan: 'pro' } } } };
+    expect(interpretStripeEvent(event)).toMatchObject({ subscriptionId: 'sub_1', teamId: 't1' });
+    expect(interpretStripeEvent(event)?.plan).toBe(plan);
+  });
+});
+
+describe('a payment for a team that was deleted', () => {
+  const paid = (metadata: object) =>
+    signed({ id: 'evt_1', created: 1, type: 'checkout.session.completed', data: { object: { subscription: 'sub_1', customer: 'cus_1', payment_status: 'paid', metadata: { team_id: 'gone', plan: 'pro', ...metadata } } } });
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('ends its subscription', async () => {
+    const calls = stripe();
+    expect(await (await paid({ installation: 'http://localhost' })).json()).toMatchObject({ handled: true, cancelled: true });
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(['DELETE https://api.stripe.com/v1/subscriptions/sub_1']);
+  });
+
+  it('asks Stripe to send the event again when that fails', async () => {
+    stripe(500);
+    expect((await paid({ installation: 'http://localhost' })).status).toBe(503);
+  });
+
+  it('leaves the subscription of another installation with the same Stripe account alone', async () => {
+    const calls = stripe();
+    expect(await (await paid({ installation: 'https://staging.example' })).json()).toMatchObject({ handled: false, reason: 'team_not_resolved' });
+    await paid({});
+    expect(calls).toEqual([]);
+  });
+});
+
 describe('checkout', () => {
+  it.each([
+    [{}, ['http://localhost/dashboard?billing=paid', 'http://localhost/dashboard?billing=cancelled', 'http://localhost/dashboard']],
+    [{ PUBLIC_BASE_URL: 'https://fg.example/', BILLING_SUCCESS_URL: '', BILLING_CANCEL_URL: '' }, ['https://fg.example/dashboard?billing=paid', 'https://fg.example/dashboard?billing=cancelled', 'https://fg.example/dashboard']],
+    [{ PUBLIC_BASE_URL: 'https://fg.example', BILLING_SUCCESS_URL: 'https://a.example/ok', BILLING_CANCEL_URL: 'https://a.example/no' }, ['https://a.example/ok', 'https://a.example/no', 'https://fg.example/dashboard']],
+  ])('returns people to a page that exists, with %j', async (settings, [paidAt, cancelledAt, portalAt]) => {
+    const calls = stripe();
+    const { store } = await seedTeam();
+    const pay = () => app.request('/v1/billing/checkout', { method: 'POST', headers, body: JSON.stringify({ plan: 'pro', teamId: 't1' }) }, { ...env, ...settings });
+    await pay();
+    await store.updateTeam('t1', { stripeSubscriptionId: 'sub_1', stripeCustomerId: 'cus_1' } as never);
+    await pay();
+    const [session, portal] = calls.map((c) => new URLSearchParams(String(c.init.body)));
+    expect([session!.get('success_url'), session!.get('cancel_url'), portal!.get('return_url')]).toEqual([paidAt, cancelledAt, portalAt]);
+  });
+
+
   it('opens the billing portal for a team that already pays', async () => {
     const calls = stripe();
     await seedTeam(subscribed);
@@ -208,8 +277,44 @@ describe.each([
     const calls = stripe();
     const { store } = await seedTeam(subscribed);
     expect((await remove()).status).toBe(200);
-    expect(calls.map((c) => [c.init.method, c.url])).toEqual([['DELETE', 'https://api.stripe.com/v1/subscriptions/sub_1']]);
+    expect(calls.map((c) => `${c.init.method ?? 'GET'} ${c.url}`)).toEqual([
+      'GET https://api.stripe.com/v1/checkout/sessions?status=open&limit=100',
+      'DELETE https://api.stripe.com/v1/subscriptions/sub_1',
+    ]);
     expect(await store.getTeam('t1')).toBeNull();
+  });
+
+  it('closes the checkouts of the team that are still open, on every page of the list', async () => {
+    const { store } = await seedTeam();
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+      calls.push(`${init.method ?? 'GET'} ${url.replace('https://api.stripe.com/v1/checkout/sessions', '')}`);
+      if (init.method) return Response.json({});
+      return Response.json(
+        url.includes('starting_after')
+          ? { data: [{ id: 'cs_3', client_reference_id: 't1' }], has_more: false }
+          : { data: [{ id: 'cs_1', client_reference_id: 't1' }, { id: 'cs_2', client_reference_id: 'other' }], has_more: true },
+      );
+    });
+    expect((await remove()).status).toBe(200);
+    expect(calls).toEqual(['GET ?status=open&limit=100', 'GET ?status=open&limit=100&starting_after=cs_2', 'POST /cs_1/expire', 'POST /cs_3/expire']);
+    expect(await store.getTeam('t1')).toBeNull();
+  });
+
+  it('cancels a subscription that was paid while the images were being deleted', async () => {
+    const calls = stripe();
+    const { store, owner } = await seedTeam();
+    await store.createProject({ id: 'p1', teamId: 't1', name: 'shop', createdAt: at });
+    await store.createRun(makeRun('r', { projectId: 'p1' }), owner);
+    const bucket = new MemoryBucket();
+    await bucket.put(`${owner}/r/x.png`, new ArrayBuffer(1));
+    const list = bucket.list.bind(bucket);
+    vi.spyOn(bucket, 'list').mockImplementation(async (options) => {
+      await store.applyStripeEvent('t1', { type: 'checkout.session.completed', created: 10, plan: 'pro', subscriptionId: 'sub_9', customerId: 'cus_9' });
+      return list(options);
+    });
+    expect((await remove({ ...env, SCREENSHOTS: bucket })).status).toBe(200);
+    expect(calls.map((c) => c.url)).toContain('https://api.stripe.com/v1/subscriptions/sub_9');
   });
 
   it('keeps the subscription when the images cannot be deleted', async () => {
@@ -227,7 +332,7 @@ describe.each([
     expect(calls).toEqual([]);
     expect(await store.getTeam('t1')).toMatchObject({ stripeSubscriptionId: 'sub_1' });
     expect((await remove({ ...env, SCREENSHOTS: bucket })).status).toBe(200);
-    expect([calls.length, bucket.images.size, await store.getTeam('t1')]).toEqual([1, 0, null]);
+    expect([calls.map((c) => c.init.method ?? 'GET'), bucket.images.size, await store.getTeam('t1')]).toEqual([['GET', 'DELETE'], 0, null]);
   });
 
   it('says that the images are gone when Stripe fails after they were deleted', async () => {

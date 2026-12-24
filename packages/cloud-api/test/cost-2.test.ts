@@ -21,6 +21,8 @@ const config: StripeConfig = {
   priceIds: { pro: stripeEnv.STRIPE_PRICE_PRO, business: stripeEnv.STRIPE_PRICE_BUSINESS },
   successUrl: 'https://x/success',
   cancelUrl: 'https://x/cancel',
+  portalReturnUrl: 'https://x/back',
+  installation: 'https://x',
 };
 
 function stripeSig(payload: string, secret: string): string {

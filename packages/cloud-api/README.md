@@ -101,7 +101,14 @@ All of these are optional, and what they switch on stays off without them:
 - `RUN_QUEUE`: `wrangler queues create frontguard-runs`, then uncomment the blocks in `wrangler.toml`.
 - Stripe: create the webhook endpoint with API version `2026-12-16.endive` (the one in
   `src/billing/stripe.ts`), and save a billing portal configuration in the Stripe dashboard.
-  Teams that already subscribed are sent to the portal.
+  Teams that already subscribed are sent to the portal. Send these events to
+  `<PUBLIC_BASE_URL>/v1/billing/webhook`: `checkout.session.completed`,
+  `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+  `customer.subscription.created`, `customer.subscription.updated`,
+  `customer.subscription.deleted` and `invoice.payment_failed`.
+  After a payment people come back to `<PUBLIC_BASE_URL>/dashboard`, which says whether the
+  checkout was completed or cancelled. To use pages of your own, set `BILLING_SUCCESS_URL` and
+  `BILLING_CANCEL_URL`. The billing portal always leads back to the dashboard.
 - Daytona: `tsx src/snapshot-cli.ts create` builds the sandbox snapshot. Its name contains the CLI
   version, so build a new one after each CLI release. `npm run deploy` first checks that the
   CLI version is on npm.

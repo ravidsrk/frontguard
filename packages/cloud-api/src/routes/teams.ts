@@ -210,7 +210,7 @@ teamRoutes.delete("/:id", async (c) => {
     return c.json({ deleted: false, error: IMAGES_NOT_DELETED }, 503);
   }
   // After the images, so that a team that stays because of them keeps what it pays for.
-  const blocked = team && (await endTeamSubscription(c.env, team));
+  const blocked = await endTeamSubscription(c.env, store, id);
   if (blocked) return c.json({ deleted: false, error: blocked }, 409);
   const deleted = await store.deleteTeam(id);
   if (deleted) {

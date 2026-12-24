@@ -8,7 +8,7 @@
 import { erasureBlockedBySoleOwnership } from '../db/account-erasure.js';
 import type { Store } from '../db/store.js';
 import type { Team } from '../db/teams.js';
-import { cancelSubscription } from './stripe.js';
+import { cancelSubscription, expireCheckoutSessions } from './stripe.js';
 
 type StripeEnv = { STRIPE_SECRET_KEY?: string } | undefined;
 
@@ -19,15 +19,28 @@ export const cannotCancel = (env: StripeEnv, team: Team): string | undefined =>
     : undefined;
 
 /**
- * Cancels the subscription of a team whose images are deleted and whose rows are next. Returns why
- * the `what` must stay, or undefined when nothing is being charged any more.
+ * Cancels the subscription of a team whose images are deleted and whose rows are next, and closes a
+ * checkout that is still open. Returns why the `what` must stay, or undefined when nothing is being
+ * charged any more.
  */
 export async function endTeamSubscription(
   env: StripeEnv,
-  team: Team,
+  store: Store,
+  teamId: string,
   what: 'team' | 'account' = 'team',
   fetchImpl: typeof fetch = fetch,
 ): Promise<string | undefined> {
+  if (env?.STRIPE_SECRET_KEY) {
+    try {
+      await expireCheckoutSessions(env.STRIPE_SECRET_KEY, teamId, fetchImpl);
+    } catch (err) {
+      // Paid this very moment, or no answer. The webhook cancels a subscription whose team is gone.
+      console.error(`[billing] open checkouts of team ${teamId} were not closed`, err);
+    }
+  }
+  // Read now, because deleting the images takes time in which somebody can finish a checkout.
+  const team = await store.getTeam(teamId);
+  if (!team) return undefined;
   const problem = cannotCancel(env, team);
   if (problem || !team.stripeSubscriptionId) return problem;
   try {

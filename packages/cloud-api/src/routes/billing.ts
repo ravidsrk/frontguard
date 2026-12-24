@@ -20,6 +20,7 @@ import { allocateDemoUserId } from '../auth/demo-user.js';
 import { hashKey } from '../auth/keys.js';
 import { syncUserPlanFromTeams } from '../billing/spend-cap.js';
 import {
+  cancelSubscription,
   createCheckoutSession,
   createPortalSession,
   verifyStripeSignature,
@@ -37,6 +38,7 @@ export interface BillingEnv extends Bindings {
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_PRICE_PRO?: string;
   STRIPE_PRICE_BUSINESS?: string;
+  /** Where Stripe sends people after they paid, and after they went back. Default: the dashboard. */
   BILLING_SUCCESS_URL?: string;
   BILLING_CANCEL_URL?: string;
 }
@@ -52,15 +54,22 @@ const checkoutSchema = z.object(
 
 export const billingRoutes = new Hono<{ Bindings: BillingEnv }>();
 
+/** The address people reach this installation at. */
+const publicAddress = (env: BillingEnv | undefined, requestUrl: string): string =>
+  (env?.PUBLIC_BASE_URL || new URL(requestUrl).origin).replace(/\/+$/, '');
+
 /** Builds StripeConfig from env, or null if not configured. */
-function stripeConfig(env: BillingEnv | undefined): StripeConfig | null {
+function stripeConfig(env: BillingEnv | undefined, requestUrl: string): StripeConfig | null {
   if (!env?.STRIPE_SECRET_KEY || !env?.STRIPE_WEBHOOK_SECRET) return null;
+  const base = publicAddress(env, requestUrl);
   return {
     secretKey: env.STRIPE_SECRET_KEY,
     webhookSecret: env.STRIPE_WEBHOOK_SECRET,
     priceIds: { pro: env.STRIPE_PRICE_PRO, business: env.STRIPE_PRICE_BUSINESS },
-    successUrl: env.BILLING_SUCCESS_URL ?? 'https://frontguard.dev/billing/success',
-    cancelUrl: env.BILLING_CANCEL_URL ?? 'https://frontguard.dev/billing/cancel',
+    successUrl: env.BILLING_SUCCESS_URL || `${base}/dashboard?billing=paid`,
+    cancelUrl: env.BILLING_CANCEL_URL || `${base}/dashboard?billing=cancelled`,
+    portalReturnUrl: `${base}/dashboard`,
+    installation: base,
   };
 }
 
@@ -147,6 +156,21 @@ billingRoutes.post('/webhook', async (c) => {
       metadataTeamId: billing.teamId,
       subscriptionId: billing.subscriptionId,
     });
+    // Somebody paid while the team was being deleted. A subscription of another installation is not ours to end.
+    const ours = billing.teamId && billing.installation === publicAddress(c.env, c.req.url);
+    if (ours && billing.subscriptionId && billing.plan && billing.plan !== 'free' && c.env?.STRIPE_SECRET_KEY) {
+      try {
+        await cancelSubscription(c.env.STRIPE_SECRET_KEY, billing.subscriptionId);
+      } catch (err) {
+        console.error(`[billing/webhook] subscription ${billing.subscriptionId} of a deleted team was not cancelled`, err);
+        // Stripe sends the event again.
+        return c.json({ error: 'The subscription of a deleted team could not be cancelled' }, 503);
+      }
+      console.error(
+        `[billing/webhook] cancelled subscription ${billing.subscriptionId}: team ${billing.teamId} is deleted. Refund a payment at Stripe by hand.`,
+      );
+      return c.json({ handled: true, cancelled: true, reason: 'team_deleted', type: billing.type });
+    }
     return c.json({ handled: false, reason: 'team_not_resolved', type: billing.type });
   }
 
@@ -221,7 +245,7 @@ billingRoutes.post('/checkout', async (c) => {
   const blocked = enforceRateLimit(c, `user:${userId}`);
   if (blocked) return blocked;
 
-  const config = stripeConfig(c.env);
+  const config = stripeConfig(c.env, c.req.url);
   if (!config) return c.json({ error: 'Billing is not configured' }, 501);
 
   const parsed = checkoutSchema.safeParse(await c.req.json().catch(() => null));

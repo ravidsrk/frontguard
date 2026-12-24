@@ -1086,7 +1086,7 @@ export class InMemoryStore implements Store {
       return 'stale';
     }
     // Stripe counts in seconds: an update may come after the end it was sent before.
-    if (event.type === 'customer.subscription.updated' && !team.stripeSubscriptionId && event.created && event.created === team.stripeLastEventCreated) {
+    if (/^customer\.subscription\.(created|updated)$/.test(event.type) && !team.stripeSubscriptionId && event.created && event.created === team.stripeLastEventCreated) {
       return 'stale';
     }
     if (event.plan) {

@@ -1127,7 +1127,7 @@ export class D1Store implements Store {
                  stripe_last_event_created = COALESCE(?, stripe_last_event_created), version = version + 1
                WHERE id = ? AND stripe_last_event_created <= COALESCE(?, stripe_last_event_created)
                  AND COALESCE(stripe_subscription_id = ?, 1)
-                 AND NOT (? = 'customer.subscription.updated' AND stripe_subscription_id IS NULL
+                 AND NOT (? IN ('customer.subscription.created', 'customer.subscription.updated') AND stripe_subscription_id IS NULL
                    AND stripe_last_event_created = COALESCE(?, 0) AND stripe_last_event_created > 0)`,
             )
             .bind(

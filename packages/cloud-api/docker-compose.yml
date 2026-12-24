@@ -84,7 +84,7 @@ services:
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       STRIPE_PRICE_PRO: ${STRIPE_PRICE_PRO:-}
       STRIPE_PRICE_BUSINESS: ${STRIPE_PRICE_BUSINESS:-}
-      # Where Stripe sends people after they paid or went back.
+      # Where Stripe sends people after they paid or went back. Empty: the dashboard at PUBLIC_BASE_URL.
       BILLING_SUCCESS_URL: ${BILLING_SUCCESS_URL:-}
       BILLING_CANCEL_URL: ${BILLING_CANCEL_URL:-}
 
