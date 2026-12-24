@@ -10,7 +10,7 @@
 
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { CsfFile } from '@storybook/csf-tools';
+import type { CsfFile } from 'storybook/internal/csf-tools';
 import { chromiumLaunchArgs } from '../render/chromium-args.js';
 import { logger } from '../utils/logger.js';
 
@@ -151,7 +151,7 @@ async function parseFrontguardFromCsfFile(filePath: string): Promise<{
   const params = new Map<string, StoryFrontguardParameters>();
   const staticallyCompleteIds = new Set<string>();
   const code = readFileSync(filePath, 'utf-8');
-  const { loadCsf } = await import('@storybook/csf-tools');
+  const { loadCsf } = await import('storybook/internal/csf-tools');
   const csf: CsfFile = loadCsf(code, { makeTitle: (userTitle) => userTitle || '' });
   csf.parse();
 
