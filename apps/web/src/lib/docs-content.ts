@@ -1685,7 +1685,7 @@ $ npx -p @frontguard/cli frontguard export-patterns &gt; patterns.json`,
       },
       {
         title: 'Compare it.',
-        body: `If the new screenshot is within your ${ic('threshold')} of the baseline, the fix is verified.`,
+        body: `If a normal run would now pass this page, the fix is verified.`,
       },
     ])}${p(
       'If any of this fails or takes too long, the fix is marked as not verified. The regression stays a regression either way, so your CI still fails until the code is fixed.',

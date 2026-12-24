@@ -117,7 +117,7 @@ npm run deploy --workspace=packages/cloud-api
 
 ```bash
 # /health and the report footer track package.json (cloud-9)
-curl -s https://your-frontguard-api.example.com/health   # expect {"status":"ok","version":"<VERSION>"}
+curl -s https://your-frontguard-api.example.com/health   # expect {"status":"ok","version":"<version in packages/cloud-api/package.json>"}
 ```
 
 No D1 migration is required for C7: `run.github` (mcp-1) and `suggestedFix`

@@ -37,8 +37,7 @@ and does not turn billing on.
   Playwright when `env.DAYTONA_API_KEY` is set. A run is `completed` only
   after a baseline comparison. With no Daytona key the run is `failed`.
 - `src/snapshot.ts`, `src/snapshot-cli.ts` — Node CLI for managing the
-  pre-baked Daytona snapshot. Excluded from the Workers bundle (see
-  `tsconfig.json`).
+  pre-baked Daytona snapshot. The Worker does not import them.
 
 ## How runs, baselines and usage work
 
@@ -68,9 +67,9 @@ character except a single quote, a line break, or a backslash at the end. With o
 so and stops.
 
 `process.env` is not available on Workers; every secret/binding is read
-from `env` via Hono's `c.env`. The Workers `tsconfig.json` types against
-`@cloudflare/workers-types` (excluding Node-only snapshot scripts) so accidental
-Node-global usage is caught by `npm run typecheck --workspace=packages/cloud-api`.
+from `env` via Hono's `c.env`. The typecheck does not catch a Node global by accident,
+because the package uses the types of Node and describes D1 and R2 itself. Try new code with
+`npm run dev`, which runs it in the Workers runtime.
 
 ## Tests
 

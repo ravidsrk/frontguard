@@ -38,6 +38,7 @@ test('pricing tier card matches baseline', async ({ page }) => {
 - **`waitForStable`** (`boolean | { maxAttempts?: number; intervalMs?: number }`): Wait for consecutive frames to settle before returning the screenshot (defaults: `maxAttempts: 3`, `intervalMs: 80`).
 - **`freezeTime`** (`boolean | number | string`, default `false`): Stops the clock when the picture is taken. `true` is January 1, 2024. Also takes epoch milliseconds or an ISO date.
 - **`seedRandom`** (`boolean | number`, default `false`): Makes `Math.random()` repeatable. `true` uses the seed 42.
+- **`restoreAfter`** (`boolean`, default `false`): Undo `freezeTime` and `seedRandom` after the capture, so the rest of the test runs at the real time.
 - **`blockUrls`** (`string[]`): Patterns of requests to block while the picture is taken.
 - **`captureAriaSnapshot`** (`boolean`, default `false`): Also saves and compares the accessibility tree as text. A difference does not change `passed`.
 - **`textSnapshot`** (`{ json?: string; markdown?: string }`): Also saves and compares the text of these selectors. A difference does not change `passed`.

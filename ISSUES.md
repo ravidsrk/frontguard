@@ -437,3 +437,18 @@ Paths without a package are under packages/cli/src.
 | R-191 | cli/report/console.ts | Judge mode says FAIL for a page that no model looked at | reviewer ran it | low | Fixed |
 | R-192 | cli/core/pipeline-update.ts | The report after update-baselines does not name the capture mode | reviewer ran it | low | Fixed |
 | R-193 | cli/plugins/monitor.ts | Alerts hold terminal color codes | reviewer ran it | cosmetic | Fixed |
+| R-194 | cli/diff/pixel.ts, packages/playwright | Clear color changes, such as #2563eb to #4f46e5 or a white page to #e8e8e8, pass as "All pages match" | reviewer ran it | high | Open |
+| R-195 | cli/discovery/story-url.ts, cli/core/pipeline-discover.ts | A `baseUrl` with a path tests the wrong site | reviewer ran it | high | Open |
+| R-196 | cli/render/playwright.ts | Lazy images far down a page are captured blank, so changes to them pass | reviewer ran it | medium | Open |
+| R-197 | cli/graph/resolver.ts | The smart filter never works in an app folder inside a repository | reviewer ran it | medium | Open |
+| R-198 | cli/graph/resolver.ts | The smart filter skips Astro Markdown pages when their layout changes | reviewer ran it | medium | Open |
+| R-199 | cli/graph/resolver.ts | The smart filter ignores content files named security, license and so on | reviewer ran it | medium | Open |
+| R-200 | cli/storage/git-orphan.ts | Baselines are not saved when an ignore rule of the person matches the route | reviewer ran it | low | Open |
+| R-201 | cloud-api/billing/usage.ts | A member of a paid team sees "Unlimited runs" while their runs are refused at the Free limit | reviewer ran it | low | Open |
+| R-202 | cloud-api/routes/auth.ts | "Sign in with GitHub" after a failed sign-in never gives the API key | reviewer ran it | low | Open |
+| R-203 | cloud-api/dashboard/render.ts | The history of a monitor links to runs that were deleted | reviewer ran it | cosmetic | Open |
+| R-204 | integrations/slack-app | Slack shows raw JSON when the API refuses a run | reviewer ran it | cosmetic | Open |
+| R-205 | packages/cloud-api/README.md | Promises a type check that does not exist | reviewer ran it | low | Fixed |
+| R-206 | packages/cli/src/cli/init.ts | init tells people to run `npm run dev`, which their project may not have | reviewer ran it | low | Fixed |
+| R-207 | web/docs-content.ts | Wrong rule for a verified fix | reviewer ran it | low | Fixed |
+| R-208 | docs/ops-actions.md, DESIGN.md, skills | Wrong version from /health, old names of the ways to compare, one option missing | reviewer compared them | cosmetic | Fixed |

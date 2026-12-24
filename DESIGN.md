@@ -143,7 +143,7 @@ Report, wide:
 ```text
 ┌ 2 regressions, 2 new ─┬ /checkout   ✘ 390 px  ✘ 1280 px ───────────────────────┐
 │ [All][✘ 2][★ 2][✓ 4]  │ 3.86% of pixels changed, in 1 area: button.pay          │
-│ ✘ Regressions         │ [Side by side|Swipe|Fade|Blink|Changed pixels]          │
+│ ✘ Regressions         │ [Side by side|Swipe|Flip|Fade|Changed pixels]           │
 │   /checkout   390 px  │ ░░░░░░░░░░░░░ screenshots on the booth ░░░░░░░░░░░░░░░░ │
 │              1280 px  │ ░░░░░░░░░░░░░                          ░░░░░░░░░░░░░░░░ │
 │ ★ New pages           │ Did you mean to change this? [Yes, keep it][No, a bug]  │

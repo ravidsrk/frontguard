@@ -70,7 +70,7 @@ interface Place {
 
 type CiWorkflowResolution =
   | { config: CiWorkflowConfig }
-  | { error: string };
+  | { error: string; /** The script that starts the app, when only the lockfile is unclear. */ devScript?: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -166,6 +166,7 @@ function resolveCiWorkflowConfig(
 
   if (detectedManagers.length === 0) {
     return {
+      devScript,
       error:
         'Cannot generate CI workflow: no supported lockfile found ' +
         '(package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, or bun.lockb).',
@@ -487,11 +488,14 @@ export function runInit(opts: InitOptions = {}): InitResult {
   if (opts.ci && existsSync(workflowPath)) {
     commitPaths.push(workflowFile);
   }
+  const found = resolveCiWorkflowConfig(cwd, place, framework, useStorybook);
+  const script = 'config' in found ? found.config : found.devScript ? { packageManager: 'npm', devScript: found.devScript } : null;
+  const startScript = script ? `: ${script.packageManager} run ${script.devScript}` : useStorybook ? ', for example with npm run storybook' : '';
   const start: Array<[text: string, command?: string]> = useStorybook
-    ? [[`Start your Storybook, for example with npm run storybook. It should answer at ${storybookUrl}`]]
+    ? [[`Start your Storybook in another terminal${startScript}. It should answer at ${storybookUrl}`]]
     : [
         [`Check baseUrl and routes in ${fileName}`],
-        ['Start your app in another terminal, for example with npm run dev'],
+        [`Start your app in another terminal${startScript}`],
       ];
   const steps: typeof start = [
     ...start,

@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The report prints the pictures of every shot and marks its size, says why a shot failed in full on a phone, and lists up to 5 elements for each accessibility rule.
 - The smart filter follows `extends` in tsconfig and finds more kinds of imports: a file imported only for its side effects, several on one line, CSS modules, comments for webpack, and paths with a variable. When a path can be any file, or `bun.lock` changed, it checks every page.
 - CommonJS projects can import `@frontguard/cli` (Node 22.12 or later) and `@frontguard/playwright`, with matching types.
-- `frontguard init --ci` works for an app in a folder of the repository. It writes the workflow to the top of the repository, one file per app, and finds a lockfile higher up. `init` keeps `.env.example` in git.
+- `frontguard init --ci` works for an app in a folder of the repository. It writes the workflow to the top of the repository, one file per app, and finds a lockfile higher up. `init` keeps `.env.example` in git. The next steps name the script your project has.
 - The Action accepts a threshold written as `.05`.
 - New plugins use Vitest 5 and install with npm 10.
 - The MCP tool `recent_runs` gives the number of pages and the duration of a local report.

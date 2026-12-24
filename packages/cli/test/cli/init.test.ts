@@ -318,6 +318,16 @@ describe('init --ci in a project that is already set up', () => {
     expect(readFileSync(join(dir, 'frontguard.config.ts'), 'utf-8')).toBe(config);
   });
 
+  it('names the script and package manager of the project in the next steps', () => {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { start: 'node s.js' } }));
+    expect(initWithOutput({ cwd: dir }).output).toContain('Start your app in another terminal: npm run start');
+  });
+
+  it('names no script that the project does not have', () => {
+    writeFileSync(join(dir, 'package.json'), '{}');
+    expect(initWithOutput({ cwd: dir }).output).toMatch(/Start your app in another terminal$/m);
+  });
+
   it('commits what is there, and leaves out a .gitignore that is not', () => {
     writeFileSync(join(dir, 'frontguard.config.mjs'), "export default { baseUrl: 'http://localhost:3000' }\n");
 
