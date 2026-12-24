@@ -37,6 +37,6 @@ describe('optional @daytona/sdk in CLI (C11 / install-13)', () => {
     ) as { private?: boolean; dependencies?: Record<string, string> };
 
     expect(cloudApi.private).toBe(true);
-    expect(cloudApi.dependencies?.['@daytona/sdk']).toMatch(/^\^0\./);
+    expect(cloudApi.dependencies?.['@daytona/sdk']).toMatch(/^\^2\./);
   });
 });

@@ -113,7 +113,7 @@ function operations(pathItem: PathItemObject): OperationObject[] {
 
 describe('public OpenAPI contract', () => {
   it('is valid OpenAPI 3.1', async () => {
-    const result = await validate(readSpec())
+    const result = await validate(readSpec() as Parameters<typeof validate>[0])
     if (!result.valid) {
       throw new Error(compileErrors(result))
     }
