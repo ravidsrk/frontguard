@@ -197,7 +197,10 @@ describe('detectFramework', () => {
     { dependency: 'next', framework: 'Next.js' },
     { dependency: '@remix-run/react', framework: 'Remix' },
     { dependency: '@remix-run/node', framework: 'Remix' },
+    { dependency: '@remix-run/dev', framework: 'Remix' },
+    { dependency: '@react-router/dev', framework: 'React Router' },
     { dependency: 'nuxt', framework: 'Nuxt' },
+    { dependency: 'nuxt3', framework: 'Nuxt' },
     { dependency: '@sveltejs/kit', framework: 'SvelteKit' },
     { dependency: 'gatsby', framework: 'Gatsby' },
     { dependency: 'astro', framework: 'Astro' },
@@ -228,6 +231,23 @@ describe('detectFramework', () => {
     });
 
     expect(detectFramework(tempDir)).toBe('Astro');
+  });
+
+  it.each([
+    ['next.config.mjs', 'Next.js'],
+    ['nuxt.config.ts', 'Nuxt'],
+    ['astro.config.mjs', 'Astro'],
+    ['react-router.config.ts', 'React Router'],
+  ])('knows the framework by %s when package.json does not name it', (file, framework) => {
+    ({ dir: tempDir, cleanup } = createTempDir());
+    writeFiles(tempDir, { 'package.json': JSON.stringify({ devDependencies: { vite: '^7.0.0' } }), [file]: '' });
+    expect(detectFramework(tempDir)).toBe(framework);
+  });
+
+  it('does not take Svelte without SvelteKit for SvelteKit', () => {
+    ({ dir: tempDir, cleanup } = createTempDir());
+    writeFiles(tempDir, { 'package.json': JSON.stringify({ devDependencies: { vite: '^7.0.0', svelte: '^5.0.0' } }), 'svelte.config.js': '' });
+    expect(detectFramework(tempDir)).toBe('Vite');
   });
 
   it.each(['react', 'vue'])('does not return an unsupported %s label', (dependency) => {

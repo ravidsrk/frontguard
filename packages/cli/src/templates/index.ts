@@ -14,6 +14,10 @@ export interface FrameworkInfo {
   name: string;
   /** package.json dependencies that identify this framework. */
   dependencyNames: readonly string[];
+  /** Its config file, without the ending. */
+  configFile?: string;
+  /** A folder that has to be there too, when the config file alone does not prove it. */
+  configNeeds?: string;
   /** Default dev-server port. */
   defaultPort: number;
   /** Command that starts the dev server. */
@@ -36,6 +40,7 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   'Next.js': {
     name: 'Next.js',
     dependencyNames: ['next'],
+    configFile: 'next.config',
     defaultPort: 3000,
     devCommand: 'next dev',
     ciScripts: ['dev'],
@@ -45,7 +50,8 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   Remix: {
     name: 'Remix',
-    dependencyNames: ['@remix-run/react', '@remix-run/node'],
+    dependencyNames: ['@remix-run/react', '@remix-run/node', '@remix-run/dev'],
+    configFile: 'remix.config',
     defaultPort: 3000,
     devCommand: 'remix dev',
     ciScripts: ['dev'],
@@ -53,9 +59,21 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
     fileSystemRouting: true,
     note: 'Remix — routes live in app/routes. Use discover for auto-crawl.',
   },
+  'React Router': {
+    name: 'React Router',
+    dependencyNames: ['@react-router/dev'],
+    configFile: 'react-router.config',
+    defaultPort: 5173,
+    devCommand: 'react-router dev',
+    ciScripts: ['dev'],
+    typicalRoutes: ['/', '/about'],
+    fileSystemRouting: true,
+    note: 'React Router — routes live in app/routes, or in app/routes.ts. Use discover for auto-crawl.',
+  },
   Nuxt: {
     name: 'Nuxt',
-    dependencyNames: ['nuxt'],
+    dependencyNames: ['nuxt', 'nuxt3', 'nuxt-nightly', 'nuxt-edge'],
+    configFile: 'nuxt.config',
     defaultPort: 3000,
     devCommand: 'nuxt dev',
     ciScripts: ['dev'],
@@ -66,6 +84,9 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   SvelteKit: {
     name: 'SvelteKit',
     dependencyNames: ['@sveltejs/kit'],
+    // Svelte without SvelteKit has the same file.
+    configFile: 'svelte.config',
+    configNeeds: 'src/routes',
     defaultPort: 5173,
     devCommand: 'vite dev',
     ciScripts: ['dev'],
@@ -76,6 +97,7 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   Astro: {
     name: 'Astro',
     dependencyNames: ['astro'],
+    configFile: 'astro.config',
     defaultPort: 4321,
     devCommand: 'astro dev',
     ciScripts: ['dev'],
@@ -86,6 +108,7 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   Gatsby: {
     name: 'Gatsby',
     dependencyNames: ['gatsby'],
+    configFile: 'gatsby-config',
     defaultPort: 8000,
     devCommand: 'gatsby develop',
     ciScripts: ['develop'],

@@ -21,14 +21,13 @@ import { reachableUrl } from "../utils/docker-host.js";
 import { closestName } from "../utils/text.js";
 import { logger } from "../utils/logger.js";
 import { containsSecret } from "../utils/redact.js";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tsImport } from "tsx/esm/api";
 import type { CaptureModeConfig, FrontguardConfig } from "./types.js";
 import {
-  FRAMEWORK_TEMPLATES,
   getFrameworkInfo,
 } from "../templates/index.js";
 
@@ -1049,42 +1048,7 @@ function warnAboutUnknownKeys(raw: unknown, known = Object.keys(configSchema.sha
 // Framework Detection
 // ---------------------------------------------------------------------------
 
-/**
- * Detects the frontend framework used in a project directory by
- * inspecting its `package.json` dependencies.
- *
- * @param projectDir - Absolute or relative path to the project root.
- * @returns The human-readable framework name, or `null` if none detected.
- */
-export function detectFramework(projectDir: string): string | null {
-  const pkgPath = join(resolve(projectDir), "package.json");
-  if (!existsSync(pkgPath)) return null;
-
-  try {
-    const raw = readFileSync(pkgPath, "utf-8");
-    const pkg = JSON.parse(raw) as Record<string, unknown>;
-
-    const deps = {
-      ...(typeof pkg.dependencies === "object" && pkg.dependencies !== null
-        ? (pkg.dependencies as Record<string, string>)
-        : {}),
-      ...(typeof pkg.devDependencies === "object" &&
-      pkg.devDependencies !== null
-        ? (pkg.devDependencies as Record<string, string>)
-        : {}),
-    };
-
-    for (const info of Object.values(FRAMEWORK_TEMPLATES)) {
-      if (info.dependencyNames.some((pkgName) => pkgName in deps)) {
-        return info.name;
-      }
-    }
-  } catch {
-    // Malformed package.json — fall through
-  }
-
-  return null;
-}
+export { detectFramework } from "./framework.js";
 
 // ---------------------------------------------------------------------------
 // Default Config Generator

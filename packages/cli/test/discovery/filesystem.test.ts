@@ -34,6 +34,19 @@ describe('discoverRoutesFromFilesystem', () => {
     }
   });
 
+  // Most apps need no config file. `frontguard init` knew these, and discovery did not (R-335).
+  it.each([
+    ['next', { 'app/page.tsx': '', 'app/docs/page.tsx': '' }],
+    ['next', { 'src/pages/index.tsx': '', 'src/pages/docs.tsx': '' }],
+    ['nuxt', { 'pages/index.vue': '', 'pages/docs.vue': '' }],
+    ['@sveltejs/kit', { 'src/routes/+page.svelte': '', 'src/routes/docs/+page.svelte': '' }],
+    ['@remix-run/react', { 'app/routes/_index.tsx': '', 'app/routes/docs.tsx': '' }],
+  ])('finds the routes of an app that only names %s in package.json', (dependency, files) => {
+    ({ dir: tempDir, cleanup } = createTempDir());
+    writeFiles(tempDir, { 'package.json': JSON.stringify({ dependencies: { [dependency]: '1.0.0' } }), ...files });
+    expect(discoverRoutesFromFilesystem(tempDir)?.map((route) => route.path).sort()).toEqual(['/', '/docs']);
+  });
+
   it('discovers Next.js Pages Router routes', () => {
     ({ dir: tempDir, cleanup } = createTempDir());
     writeFiles(tempDir, {

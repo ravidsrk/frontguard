@@ -9,18 +9,28 @@
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { FRAMEWORK_TEMPLATES } from '../templates/index.js';
 import { addsRoutes } from './packages.js';
 import { buildDependencyGraph, codeOf, externalImports, filesBelow } from './parser.js';
 
 export type Framework = 'next' | 'nuxt' | 'sveltekit' | 'astro' | 'remix';
 
+/** The frameworks whose rules we follow, by their names in {@link FRAMEWORK_TEMPLATES}. */
+const FOLLOWED: Readonly<Record<string, Framework>> = {
+  'Next.js': 'next',
+  Nuxt: 'nuxt',
+  SvelteKit: 'sveltekit',
+  Astro: 'astro',
+  Remix: 'remix',
+  'React Router': 'remix',
+};
+
 /** The package that says what builds the pages. Those without a name we know, and cannot follow. */
 const FRAMEWORKS: ReadonlyArray<[RegExp, Framework | null]> = [
-  [/^next$/, 'next'],
-  [/^nuxt(?:3|-nightly|-edge)?$/, 'nuxt'],
-  [/^@sveltejs\/kit$/, 'sveltekit'],
-  [/^astro$/, 'astro'],
-  [/^(?:@remix-run\/(?:dev|react)|@react-router\/dev)$/, 'remix'],
+  ...Object.entries(FOLLOWED).map(([name, framework]): [RegExp, Framework] => [
+    new RegExp(`^(?:${FRAMEWORK_TEMPLATES[name]!.dependencyNames.join('|')})$`),
+    framework,
+  ]),
   [/^(?:gatsby|@docusaurus\/core|vitepress|vuepress|@angular\/core|@tanstack\/(?:react|solid)?-?start|@solidjs\/start|@builder\.io\/qwik-city|expo|expo-router|vike|vite-plugin-ssr|waku|@redwoodjs\/.*|blitz|@11ty\/eleventy|hexo|umi|@umijs\/max|ember-source|@analogjs\/.*)$/, null],
 ];
 
