@@ -139,7 +139,7 @@ const makeArticle = (id: string, label: string, section: string, body: string, t
 const exitCodes = table(
   ['Exit code', 'What it means'],
   [
-    ['0', 'Every page matches its baseline, or changed less than your limit.'],
+    ['0', 'Every page matches its baseline, or changed too little to fail.'],
     ['1', 'Something regressed, or a page has no baseline yet.'],
     ['2', 'The check itself could not run. Read the message, fix that and run it again.'],
   ],
@@ -236,8 +236,9 @@ const PLAYWRIGHT_NEW_RESULT = [
   [
     'ssimOverride',
     'boolean | undefined',
-    'Whether it was a little over the limit and passed because it looks the same.',
+    'Whether it was over the limit and passed because the shapes are the same and no color changed clearly.',
   ],
+  ['message', 'string | undefined', 'Why it did not pass.'],
   ['missingBaseline', 'boolean | undefined', 'Whether it failed in CI because there was no baseline.'],
   [
     'clusters',
@@ -1116,8 +1117,8 @@ __visual_baselines__/*.diff.png`,
       '.gitignore',
       `artifacts/visual/*.current.png
 artifacts/visual/*.diff.png`,
-    )}${h2('Make the baselines for CI in CI')}${p(
-      `Systems draw text differently, so each one has its own baselines: the file name ends in ${ic('platform-darwin')}, ${ic('platform-linux')} or ${ic('platform-win32')}. When CI runs on Linux and you work on a Mac or Windows, your own pictures do not count there, and a test fails in CI until its Linux picture is committed. Make those once with a workflow that you start by hand, and again after a change you want to keep:`,
+    )}${p('Paths in this file are relative to the folder it is in.')}${h2('Make the baselines for CI in CI')}${p(
+      `Systems draw text differently, so each one has its own baselines: the file name contains ${ic('platform-darwin')}, ${ic('platform-linux')} or ${ic('platform-win32')}. When CI runs on Linux and you work on a Mac or Windows, your own pictures do not count there, and a test fails in CI until its Linux picture is committed. Make those once with a workflow that you start by hand, and again after a change you want to keep. Add it to your default branch first, because GitHub only offers to start workflows it finds there:`,
     )}${code(
       '.github/workflows/visual-baselines.yml',
       `name: Visual baselines
@@ -1143,7 +1144,9 @@ jobs:
           git add __visual_baselines__
           git diff --cached --quiet || git commit -m 'Update visual baselines'
           git push`,
-    )}${p('Start it on your branch, then look at the new pictures in the commit.')}${p('Paths in this file are relative to the folder it is in.')}${h2('Use a browser that runs elsewhere')}${p(
+    )}${p('Start it on your branch, then look at the new pictures in its commit. GitHub starts no checks for a commit that a workflow made. Close your pull request and open it again, or push another commit, to check it with the new baselines.')}${npmNote(
+      `With ${PUBLISHED_VERSION}, all systems share one file, and a missing baseline passes in CI too. Save the baselines with this workflow only, and do not commit the ones from your own computer.`,
+    )}${h2('Use a browser that runs elsewhere')}${p(
       `The plugin works with any Playwright page, also one from ${ic('chromium.connectOverCDP()')}. Save and compare in the same browser, because another one can draw text differently. We tried the example above in a local Chrome and in a ${a('https://cloudbrowser.tv/virtual-browser', 'Cloudbrowser virtual browser')}, each with its own baselines.`,
     )}`,
   ),
@@ -2508,7 +2511,7 @@ createServer(async (req, res) =&gt; {
       'What to know first',
     )}${list([
       'It needs a Cloud API, and we do not run one.',
-      `It reads ${ic('.github/frontguard.yml')} or ${ic('frontguard.config.json')}. It never runs a config written in TypeScript or JavaScript. A ${ic('projectId')} there keeps two apps in one repository apart. One that does not exist is refused. When several projects deploy the same commit, ${ic('previewMatch')} names the environment or the host to test, for example ${ic('*web*')}.`,
+      `It reads ${ic('.github/frontguard.yml')} or ${ic('frontguard.config.json')}. It never runs a config written in TypeScript or JavaScript. A ${ic('projectId')} there keeps two apps in one repository apart. One that does not exist is refused. When several projects deploy the same commit, ${ic('previewMatch')} names the environment or the host to test, for example ${ic('"*web*"')}, with the quotes.`,
       'Approving a run changes the baselines in the Cloud API, not the ones in git.',
     ])}${p(`The source is in ${ic('integrations/github-app')}.`)}`,
   ),

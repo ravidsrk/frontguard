@@ -526,3 +526,16 @@ Paths without a package are under packages/cli/src.
 | R-280 | cloud-api/routes/dashboard.ts | A yes counts for the monitor although another reviewer's no blocks it | reviewer ran it | low | Fixed |
 | R-281 | cloud-api/monitor-baselines.ts | After a no, a page without any baseline takes the refused picture again | reviewer ran it | low | Fixed |
 | R-282 | integrations/github-app/preview-url.ts | A preview address template gives no preview for long branch names, and the reason is wrong | reviewer ran it | low | Fixed |
+| R-283 | cloud-api/processor.ts | A page that cannot be loaded is reported as "First run" when the run also has a new page | reviewer ran it | medium | Open |
+| R-284 | cloud-api/approve-run.ts, review-policy.ts | A no that a reviewer took back keeps blocking the others | reviewer ran it | low | Open |
+| R-285 | integrations/github-app/run.ts | Two previews at the same moment make the check name the wrong one | reviewer ran it | low | Open |
+| R-286 | integrations/github-app/state.ts | A second event for a waiting commit leaves the first check queued for ever | reviewer ran it | low | Open |
+| R-287 | integrations/github-app/github-api.ts | A closed setup pull request is opened again when its branch was deleted | reviewer ran it | low | Open |
+| R-288 | cli/init.ts | On a fresh project `init --ci` waits for the default port of the framework, not the port of the script it starts | reviewer ran it | medium | Open |
+| R-289 | docs-content.ts | The guide for plugin baselines in CI leaves out two steps, so its reader stays stuck | reviewer checked it against GitHub's docs | medium | Fixed |
+| R-290 | docs-content.ts, playwright README | Three wrong sentences about the files of the plugin (relative paths, "ends in", 0.2.2) | reviewer ran it | low | Fixed |
+| R-291 | cli/graph/parser.ts | The smart filter skips a page that shows another page in a frame when the address is in a variable | reviewer ran it with the real CLI | low | Open |
+| R-292 | docs-content.ts | The example for previewMatch is not valid YAML | reviewer ran it | low | Fixed |
+| R-293 | cli/init.ts | `init --ci` with a built folder of Histoire or Ladle writes a workflow that cannot pass | reviewer ran it | low | Open |
+| R-294 | cli/graph, cli/discovery | The default layout of Nuxt 4 (app/pages) is not known | reviewer ran it | low | Open |
+| R-295 | docs-content.ts, llms-full.txt, CHANGELOG | The new message field is missing in the API page, and three texts still say "a little over the limit" | reviewer read it | cosmetic | Fixed |

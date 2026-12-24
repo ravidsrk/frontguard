@@ -80,7 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The report shows no answer on the next shot after a tap on a phone, keeps its bars on tidy rows on a tablet, and can be scrolled with the keyboard in every browser.
 - The types of `@frontguard/cli` compile without `skipLibCheck`.
 - Saving baselines from a git hook no longer writes into the commit that is being made. It could remove your files from that commit.
-- A small text change, such as $46 to $48, no longer passes because the rest of the page looks the same or because it was taken for smoothed edges. A page that looks the same still does not fail when it is a little over the limit, but the difference is always listed (status `changed` in the JSON output, before it was `pass`).
+- A small text change, such as $46 to $48, no longer passes because the rest of the page looks the same or because it was taken for smoothed edges. A page that looks the same still does not fail when it is over the limit, but the difference is always listed (status `changed` in the JSON output, before it was `pass`).
 - The list of shots in the report stays usable in a low window and follows the shot you are on. On a phone, the size you are looking at stays in view, and choosing how to compare closes the details.
 - The report prints the pictures of every shot and marks its size, says why a shot failed in full on a phone, and lists up to 5 elements for each accessibility rule.
 - The smart filter follows `extends` in tsconfig and finds more kinds of imports: a file imported only for its side effects, several on one line, CSS modules, comments for webpack, and paths with a variable. When a path can be any file, or `bun.lock` changed, it checks every page.

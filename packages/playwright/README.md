@@ -238,7 +238,7 @@ interface VisualTestResult {
 
 ## CI/CD
 
-Commit your baselines. Each operating system has its own, because text is drawn differently: the file name ends in
+Commit your baselines. Each operating system has its own, because text is drawn differently: the file name contains
 `platform-darwin`, `platform-linux` or `platform-win32`. A picture made on a Mac or on Windows is not found on Linux, and
 in CI a missing baseline fails the test. Make the Linux ones in CI, with
 [a workflow you start by hand](https://frontguard.dev/docs/playwright/setup).
