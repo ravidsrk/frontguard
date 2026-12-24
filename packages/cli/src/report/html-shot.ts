@@ -72,13 +72,15 @@ export function renderShot(
   siblings: readonly Shot[],
   result: RunResult,
   resolveImage: ImageResolver,
+  /** The report opens on this one, so its pictures must not wait. */
+  first = false,
 ): string {
   const { diff, id } = shot;
   const path = escapeHtml(diff.route.path);
   const name = captureName(diff, result);
   const label = escapeHtml(`${diff.route.path} at ${name}`);
-  const baseline = image(diff.baselineImage, `${id}_baseline`, `Baseline of ${diff.route.path} at ${name}`, resolveImage);
-  const current = image(diff.currentImage, `${id}_current`, `Current ${diff.route.path} at ${name}`, resolveImage);
+  const baseline = image(diff.baselineImage, `${id}_baseline`, `Baseline of ${diff.route.path} at ${name}`, resolveImage, first);
+  const current = image(diff.currentImage, `${id}_current`, `Current ${diff.route.path} at ${name}`, resolveImage, first);
   const diffImg = image(diff.diffImage, `${id}_diff`, `Changed pixels of ${diff.route.path} at ${name}`, resolveImage);
   const canCompare = Boolean(baseline && current);
   const clusters = diff.clusters ?? [];
@@ -212,12 +214,13 @@ function image(
   name: string,
   alt: string,
   resolveImage: ImageResolver,
+  first = false,
 ): string {
   const src = escapeHtml(resolveImage(buffer, name));
   if (!src) return '';
   const size = pngSize(buffer);
   const dims = size ? ` width="${size.width}" height="${size.height}"` : '';
-  return `<img src="${src}" alt="${escapeHtml(alt)}"${dims} loading="lazy" draggable="false">`;
+  return `<img src="${src}" alt="${escapeHtml(alt)}"${dims} ${first ? 'fetchpriority="high"' : 'loading="lazy"'} draggable="false">`;
 }
 
 function pane(kind: string, caption: string, img: string, layers: string): string {

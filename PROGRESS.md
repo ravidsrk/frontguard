@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[10:20] Phase 7 of 7: Fix until done
+Done: first full re-audit, 80 findings in all. The 15 docs and tooling ones and 20 of the design ones are fixed: the report now works at 200% zoom, printed and in contrast themes, and the site fits 320 px screens.
+Now: two agents fix the command line (critical one first) and the cloud code.
+Next: rebuild the sample report, full gate, then a second full audit with new reviewers.
+Issues: 223 fixed / 56 open / 3 blocked / 1 on the roadmap / 283 total
+Checks: build pass, types pass, lint not rerun, tests: website 209 and report 169 pass, others wait for the agents, browser: website 144 page views and 8 journeys pass
+Decisions or problems: the re-audit found one critical bug I had missed: saving baselines inside a git hook could drop files from the person's own commit. A fix is committed (283f01e); I still have to check it. Lighthouse is 97 to 100, but the sample report paints at 2.5 s, right at the limit; I changed how it loads pictures.
+Commit: d429166 Let people accept a first run, see team runs and take back an approval in the dashboard
+
 [10:08] Phase 7 of 7: Fix until done
 Done: first re-audit of docs/tooling and of the cloud code by reviewers new to the work; 15 docs and tooling problems fixed.
 Now: an agent fixes the 25 cloud findings (2 high); two reviewers still test the command line and the website.

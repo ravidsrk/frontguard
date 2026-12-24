@@ -127,7 +127,7 @@ ${renderNotices(result, this.errors)}
   </nav>
   <main class="main" id="main">
     ${canReview ? '' : renderOpening(result, ordered)}
-    ${ordered.map((shot) => renderShot(shot, sizesOf(shots, shot.diff.route.path), result, resolveImage)).join('\n    ')}
+    ${ordered.map((shot, i) => renderShot(shot, sizesOf(shots, shot.diff.route.path), result, resolveImage, i === 0)).join('\n    ')}
     ${checks.map((check) => check.html).join('\n    ')}
     ${canReview ? `<section class="page js-only" id="next-steps" tabindex="-1"><h2>Next steps</h2><div id="next-steps-body"></div></section>` : ''}
     ${renderDock()}

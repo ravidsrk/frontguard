@@ -899,7 +899,7 @@ h1:focus { outline: none; }
   .fg-more p { display: none; }
   .fg-more li { display: flex; align-items: center; min-height: 48px; }
   .fg-actions .fg-btn { flex: 1; }
-  .fg-compare[data-size='desktop'] .fg-split-seam > span { right: var(--s1); padding: 2px 6px; font-size: var(--t-xs); }
+  .fg-compare[data-size='desktop'] .fg-split-seam > span { right: var(--s1); padding: 0 var(--s1); font-size: var(--t-xs); }
   .fg-compare[data-size='desktop'] .fg-split-seam > span + span { right: auto; left: var(--s1); }
   /* Below the change, so that it does not hide what vanished. */
   .fg-compare[data-size='desktop'] .fg-split-seam i { top: auto; bottom: 0; }
