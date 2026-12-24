@@ -1,7 +1,8 @@
 /**
  * Random histories of a monitor, against a model that is simple enough to be read as the rule.
  * For each page, a check is compared with the newest picture of a run a reviewer accepted, or else
- * with the newest one of a check that passed, or else of one in which another page failed. A picture
+ * with the newest one of a check that passed, or else of one in which another page failed. If that was a regression,
+ * only the first picture of a page counts. A picture
  * is out while its last answer is no, or while it has no answer and the one it was compared with is out.
  * After a no to a page, a picture that differs from what it was compared with, or was compared with nothing,
  * is out until somebody says yes to it. That ends with a check in which the page did not differ, or with a yes to the page.
@@ -10,6 +11,9 @@
  * and the last open difference approves the run.
  * A yes saves only what it names: one to the differences saves no page without a difference, and one to the whole run
  * saves no page that was not compared unless that was asked for. The others stay as they were and can be saved later.
+ * A no to one page of an approved run takes only that page back.
+ * A page is new once. When it was compared, or somebody answered about it, and nothing is left to compare it with, it
+ * is not compared, and its picture is out until somebody says yes, whatever took the baselines away.
  */
 import { afterEach, describe as describeBase, expect, it, vi } from 'vitest';
 import { approveRun, rejectRun } from '../src/approve-run.js';
@@ -52,6 +56,8 @@ interface Picture {
   /** The last answer about this picture, by itself or with its whole run, or that it needs a yes. */
   answer?: 'yes' | 'no' | 'needed';
   comparedWith?: Picture;
+  /** The page was new. */
+  first?: boolean;
   /** Whether the picture it was compared with was out when that one was deleted. */
   inherited?: boolean;
 }
@@ -83,14 +89,21 @@ class Model {
   runs: Taken[] = [];
   /** Pages of the monitor that somebody said no to. */
   waiting = new Set<Page>();
+  /** Pages that are not new any more. The monitor of a project knows those of the project too. */
+  known = new Set<Page>();
+  knownInProject = new Set<Page>();
+  constructor(private readonly inProject: boolean) {}
+  isKnown(page: Page) {
+    return this.known.has(page) || (this.inProject && this.knownInProject.has(page));
+  }
   private newest(which: (run: Taken) => boolean) {
     return this.runs.filter(which).sort((a, b) => b.at - a.at)[0];
   }
   /** What is left to compare with when nobody accepted anything. */
   private good(page: Page) {
-    const usable = (kind: Taken['kind']) =>
-      this.newest(({ kind: k, pictures }) => k === kind && pictures[page] !== undefined && !isOut(pictures[page]));
-    return usable('passed') ?? usable('error');
+    const usable = (counts: (kind: Taken['kind'], picture: Picture) => boolean) =>
+      this.newest(({ kind, pictures: { [page]: picture } }) => picture !== undefined && counts(kind, picture) && !isOut(picture));
+    return usable((kind) => kind === 'passed') ?? usable((kind, { first }) => kind === 'error' || (kind === 'regression' && Boolean(first)));
   }
   baseline(page: Page): Picture | undefined {
     return (this.newest((run) => run.saved.has(page)) ?? this.good(page))?.pictures[page];
@@ -98,6 +111,8 @@ class Model {
   answer(run: Taken, pages: Page[], answer: 'yes' | 'no') {
     for (const page of pages) {
       run.pictures[page]!.answer = answer;
+      if (run.kind !== 'project') this.known.add(page);
+      if (this.inProject) this.knownInProject.add(page);
       if (answer === 'yes') this.waiting.delete(page);
       // A run of the project says nothing about the monitor unless it was its baseline.
       else if (run.kind !== 'project' || run.saved.has(page)) this.waiting.add(page);
@@ -169,7 +184,7 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
   const { store, env, bucket } = await setup(kind);
   const visit = browserFor(env);
   await store.createMonitor(makeMonitor({ routes: [...PAGES], ...(inProject ? { projectId: 'p' } : {}) }));
-  const model = new Model();
+  const model = new Model(inProject);
   const log: string[] = [];
   let hour = 0;
   let byte = 0;
@@ -188,28 +203,30 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
       if (!before[page]) return result(page, 'new');
       return result(page, page === '/' && outcome === 'regression' ? 'regression' : 'changed');
     });
+    const isLost = (page: Page) => !before[page] && model.isKnown(page);
     const pictures: Taken['pictures'] = {};
     const images = changed.flatMap((page) => {
-      const held = model.waiting.has(page);
-      pictures[page] = { byte: ++byte, comparedWith: before[page], ...(held ? { answer: 'needed' } : {}) };
+      const held = model.waiting.has(page) || isLost(page);
+      pictures[page] = { byte: ++byte, comparedWith: before[page], ...(held ? { answer: 'needed' } : {}), first: !before[page] && !isLost(page) };
       const old = before[page];
       return [...(old ? [image(page, 'baseline', old.byte), image(page, 'diff', 0)] : []), image(page, 'current', byte)];
     });
     executeInSandbox.mockResolvedValue(sandboxAnswer(results, images));
     const { run } = await runMonitor(env, store, (await store.getMonitor('m'))!, now(), async () => new Response('ok'));
     const given: Array<{ route: string; r2Key: string }> = executeInSandbox.mock.lastCall![0].baselineRestore?.baselines ?? [];
-    // A page that somebody said no to is not compared with nothing: that is an error until somebody says yes to a picture of it.
-    const lost = PAGES.some((page) => model.waiting.has(page) && !before[page]);
+    // A page that is not new is not compared with nothing: that is an error until somebody says yes to a picture of it.
+    const lost = PAGES.some(isLost);
     const ended = outcome === 'passed' && lost ? 'error' : outcome;
     const taken: Taken = {
       runId: run.runId!, at: hour, kind: ended as Taken['kind'], pictures, diffs: changed.filter((page) => before[page]),
-      notCompared: changed.filter((page) => !before[page] && model.waiting.has(page)), saved: new Set(), decisions: [], reviews: [], accepted: false,
+      notCompared: changed.filter(isLost), saved: new Set(), decisions: [], reviews: [], accepted: false,
     };
     log.push(`${outcome}${changed.length ? ` ${nameOf(taken)}` : ''}`);
     const say = `${kind}, seed ${seed}: ${log.join(', ')}`;
     expect(Object.fromEntries(given.map((b) => [b.route, bucket.images.get(b.r2Key)![0]])), say).toEqual(
       Object.fromEntries(PAGES.flatMap((page) => (before[page] ? [[page, before[page].byte]] : []))),
     );
+    for (const page of PAGES) if (before[page] || pictures[page]?.first) model.known.add(page);
     for (const { route, status } of results) if (status === 'pass' && before[route as Page]) model.waiting.delete(route as Page);
     if (changed.length === 0) return;
     expect(run.status, say).toBe(ended);
@@ -218,8 +235,8 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
 
   async function projectRun(): Promise<void> {
     const runId = `project-${++byte}`;
-    // The sandbox calls the page new although the project has a baseline, so nothing was compared.
-    const notCompared = model.runs.some((run) => run.saved.has('/')) ? (['/'] as const).slice() : [];
+    // The sandbox calls the page new although the project knows it, so nothing was compared.
+    const notCompared = model.knownInProject.has('/') ? (['/'] as const).slice() : [];
     executeInSandbox.mockResolvedValue(sandboxAnswer([result('/', 'new')], [image('/', 'current', byte)]));
     await store.createRun(makeRun(runId, { projectId: 'p', createdAt: now().toISOString() }), 'ann');
     await executeRun(env, runId, store);
@@ -277,8 +294,8 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
     run.decisions.push({ page, decision, by });
     model.answer(run, [page], decision === 'accepted' ? 'yes' : 'no');
     if (decision === 'rejected' && run.saved.has(page)) {
-      run.accepted = false;
-      run.saved.clear();
+      run.saved.delete(page);
+      run.accepted = run.saved.size > 0;
     } else if (decision === 'accepted' && model.allAccepted(run)) model.answerAll(run, 'yes', by, run.diffs);
     expect(await isApproved(run), log.join(', ')).toBe(run.accepted);
   }

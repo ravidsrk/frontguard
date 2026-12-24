@@ -1,8 +1,8 @@
 import type { Run } from './types.js';
 import { REPORT_STYLES } from './dashboard/styles.js';
 import { PACKAGE_VERSION } from './version.js';
-import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, pagesNotChecked, table } from './dashboard/format.js';
-import { countResults, errorReason, isResultError } from './outcome.js';
+import { cell, count, dateTime, describeResult, escapeHtml, pagesNotChecked, table } from './dashboard/format.js';
+import { countResults, errorReason, isNewPage, isResultError } from './outcome.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 
 /** A report is a document: it runs no scripts, and shows images of this host only. */

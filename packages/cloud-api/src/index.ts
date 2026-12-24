@@ -39,7 +39,7 @@ import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
 import { cannotCancel, endTeamSubscription, teamsErasedWith } from "./billing/cancel.js";
 import { refundRun } from "./billing/refund.js";
-import { IMAGES_NOT_DELETED, purgeLateImages } from "./storage/purge-team-blobs.js";
+import { deleteRunImages, IMAGES_NOT_DELETED, purgeLateImages } from "./storage/purge-team-blobs.js";
 import { billingRoutes } from "./routes/billing.js";
 import { checkLimit, getPlan } from "./billing/plans.js";
 import { teamsToName, teamThatPays, usageOfPlan } from "./billing/usage.js";
@@ -931,7 +931,8 @@ app.post("/v1/baselines/:runId/approve", async (c) => {
 // DELETE /v1/account — Erase the calling account
 //
 // Deletes the user and the baselines, reports, and other rows that account
-// owns. A different account's rows are not deleted. This does not deploy.
+// owns. Finished runs, monitors and ignored regions of a project belong to its
+// team: they go over to another owner of it. A different account's rows are not deleted. This does not deploy.
 // ---------------------------------------------------------------------------
 app.delete("/v1/account", async (c) => {
   const store = c.get("store");
@@ -977,13 +978,9 @@ app.delete("/v1/runs/:id", async (c) => {
 
   const effectiveOwner = ownerId ?? userId;
   const blobs = getScreenshotStore(c.env?.SCREENSHOTS as R2Bucket | undefined);
-  const attachments = await store.listAttachments(id);
   // The images first: once the run is gone, nobody knows which ones were its own.
   try {
-    await blobs.deleteRun(effectiveOwner, id);
-    for (const att of attachments) {
-      await blobs.delete(att.r2Key);
-    }
+    await deleteRunImages(store, blobs, effectiveOwner, id);
   } catch (err) {
     console.error(`[runs] images of run ${id} were not deleted`, err);
     return c.json({ deleted: false, error: IMAGES_NOT_DELETED }, 503);

@@ -11,6 +11,7 @@
 import { PLANS } from './billing/plans.js';
 import type { Bindings } from './db/factory.js';
 import type { Store } from './db/store.js';
+import { deleteRunImages } from './storage/purge-team-blobs.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
 
 /** Runs deleted together with the monitor. */
@@ -64,8 +65,7 @@ export async function deleteLeftoverMonitorRuns(
       continue;
     }
     try {
-      await blobs.deleteRun(userId, run.id);
-      for (const { r2Key } of await store.listAttachments(run.id)) await blobs.delete(r2Key);
+      await deleteRunImages(store, blobs, userId, run.id);
       if (await store.deleteRun(run.id, userId)) deleted++;
     } catch (err) {
       console.error(`[monitors] run ${run.id} was not deleted and is tried again`, err);

@@ -143,6 +143,11 @@ describe('yes and no of two reviewers', () => {
   const says = (by: string, route: string, decision: 'accept' | 'reject') => dashboard(`/diffs/${encodeURIComponent(`diff${route}`)}/${decision}`, {}, by);
   const approved = async () => Boolean((await getMemoryStore().getRun('r1'))!.baselinesApproved);
 
+  const saved = async () => {
+    const shots = await getMemoryStore().listScreenshots('r1');
+    return [...new Set(shots.filter((shot) => !shot.leftOut).map(({ route }) => route))].sort();
+  };
+
   it.each([
     ['all at once', () => dashboard('/approve', { diff_ids: ['diff/', 'diff/about'] })],
     ['by the API', async () => approveRun(getMemoryStore(), (await getMemoryStore().getRun('r1'))!, user)],
@@ -150,10 +155,13 @@ describe('yes and no of two reviewers', () => {
     await addReviewer(await seed());
     await approve();
     expect(await (await says('bob', '/', 'reject')).json()).toMatchObject({ revoked: true });
-    expect(await approved()).toBe(false);
+    // Only that page is taken back.
+    expect(await approved()).toBe(true);
+    expect(await saved()).toEqual(['/about']);
     expect((await says(user, '/about', 'accept')).status).toBe(409);
     expect(await (await says('bob', '/', 'accept')).json()).toMatchObject({ promoted: true });
     expect(await approved()).toBe(true);
+    expect(await saved()).toEqual(['/', '/about']);
   });
 
   it('counts a no to the whole run as a no to each page', async () => {

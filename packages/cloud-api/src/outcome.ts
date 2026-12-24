@@ -32,6 +32,9 @@ export function isResultError(result: Pick<RunResult, 'status'>): boolean {
   return result.status === 'error' || result.status === 'failed';
 }
 
+/** Captured for the first time, so there was nothing to compare it with. */
+export const isNewPage = (result: Pick<RunResult, 'status'>): boolean => result.status === 'new' || result.status === 'new_baseline';
+
 /** Why a page was not compared, in one line: the browser adds a log that nobody needs here. */
 export const errorReason = (result: Pick<RunResult, 'error'>): string => (result.error ?? '').trim().split('\n')[0]!.slice(0, 200);
 

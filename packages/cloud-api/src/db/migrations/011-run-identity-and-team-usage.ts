@@ -20,6 +20,10 @@
  *   A file or a page behind the hash has a name of its own, which has no pictures yet.
  * - `monitors.url`: loses a query of more than 250 characters, which was never opened and is too long to compare.
  * - `screenshots.left_out`: a picture of an approved run that nobody chose, so it is no baseline.
+ *   The rollback keeps such pictures, and rejected ones, under another type, so that the older code does not compare with them.
+ * - `known_pages`: pages that were compared or answered about. They start with those of the approved runs and of the
+ *   checks of monitors, and with every page that somebody answered about. A name with a query is left out, because older rows have secrets there, and so is an older run
+ *   of a folder of a site. Those pages follow with their next comparison.
  * - `installation`: a name for this database, which tells its Stripe subscriptions from those of another one.
  *
  * @module db/migrations/011-run-identity-and-team-usage
@@ -31,6 +35,17 @@ const REST = `substr(json_extract(config, '$.url'), instr(json_extract(config, '
 /** What stands before the path, and in it only what follows the last `@`: no user name and no password. */
 const AUTHORITY = `substr(${REST}, 1, instr(replace(replace(${REST}, '?', '/'), '#', '/') || '/', '/') - 1)`;
 const HOST = `substr(${AUTHORITY}, length(rtrim(${AUTHORITY}, replace(${AUTHORITY}, '@', ''))) + 1)`;
+
+/** A picture that no code before this version may take for a baseline. */
+const HIDDEN = 'left_out:';
+const hiddenShot = (type: string, where: string): string => `UPDATE monitor_runs SET screenshots = (
+    SELECT json_group_array(json(CASE WHEN ${where} THEN json_set(shot.value, '$.type', ${type}) ELSE shot.value END))
+    FROM json_each(monitor_runs.screenshots) shot)
+  WHERE json_type(screenshots, '$[0]') = 'object' AND EXISTS (SELECT 1 FROM json_each(monitor_runs.screenshots) shot WHERE ${where});`;
+const SHOT_TYPE = `json_extract(shot.value, '$.type')`;
+
+/** A route as `shotKey` writes it. */
+const routeKey = (route: string): string => `CASE WHEN ${route} LIKE '/%' THEN '' ELSE '/' END || ${route}`;
 
 export const migration011RunIdentityAndTeamUsage: Migration = {
   version: '011',
@@ -56,10 +71,21 @@ CREATE TABLE IF NOT EXISTS monitor_pages_awaiting_yes (
   since TEXT NOT NULL,
   PRIMARY KEY (monitor_id, page)
 );
+CREATE TABLE IF NOT EXISTS known_pages (
+  history TEXT NOT NULL,
+  page TEXT NOT NULL,
+  project_id TEXT REFERENCES team_projects(id) ON DELETE CASCADE,
+  monitor_id TEXT REFERENCES monitors(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (history, page)
+);
 CREATE TABLE IF NOT EXISTS installation (
   only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
   id TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_known_pages_project ON known_pages(project_id);
+CREATE INDEX IF NOT EXISTS idx_known_pages_monitor ON known_pages(monitor_id);
+CREATE INDEX IF NOT EXISTS idx_known_pages_user ON known_pages(user_id);
 CREATE INDEX IF NOT EXISTS idx_team_member_usage_user ON team_member_usage(user_id);
 CREATE INDEX IF NOT EXISTS idx_monitor_runs_run ON monitor_runs(run_id);
 CREATE INDEX IF NOT EXISTS idx_runs_monitor ON runs(monitor_id);
@@ -94,9 +120,27 @@ UPDATE runs SET project_slug = lower(
     AND (json_extract(config, '$.url') LIKE 'http://%' OR json_extract(config, '$.url') LIKE 'https://%');
 UPDATE runs SET project_slug = substr(project_slug, 1, length(project_slug) - 4) WHERE project_slug LIKE 'https://%:443';
 UPDATE runs SET project_slug = substr(project_slug, 1, length(project_slug) - 3) WHERE project_slug LIKE 'http://%:80';
+UPDATE screenshots SET left_out = 1, type = substr(type, ${HIDDEN.length + 1}) WHERE type LIKE '${HIDDEN}%';
+${hiddenShot(`substr(${SHOT_TYPE}, ${HIDDEN.length + 1})`, `${SHOT_TYPE} LIKE '${HIDDEN}%'`)}
+INSERT OR IGNORE INTO known_pages (history, page, project_id, user_id)
+  SELECT DISTINCT coalesce(r.project_id, r.user_id || ' ' || r.project_slug), s.viewport || ' ' || s.browser || ' ' || ${routeKey('s.route')},
+    r.project_id, CASE WHEN r.project_id IS NULL THEN r.user_id END
+  FROM runs r JOIN screenshots s ON s.run_id = r.id
+  WHERE s.route NOT LIKE '%?%'
+    AND (r.project_id IS NOT NULL OR (r.monitor_id IS NULL AND (r.project_slug NOT LIKE '%://%'
+      OR rtrim(json_extract(r.config, '$.url'), '/') = r.project_slug)))
+    AND ((s.type = 'diff' AND r.monitor_id IS NULL)
+      OR (s.left_out = 0 AND (r.baselines_approved = 1 OR EXISTS (SELECT 1 FROM baseline_approvals a WHERE a.run_id = r.id))));
+INSERT OR IGNORE INTO known_pages (history, page, monitor_id)
+  SELECT DISTINCT m.monitor_id, json_extract(shot.value, '$.viewport') || ' ' || json_extract(shot.value, '$.browser') || ' '
+    || ${routeKey("json_extract(shot.value, '$.route')")}, m.monitor_id
+  FROM monitor_runs m JOIN monitors ON monitors.id = m.monitor_id, json_each(m.screenshots) shot
+  WHERE shot.type = 'object' AND json_extract(shot.value, '$.route') NOT LIKE '%?%';
 `,
   down: `
 UPDATE runs SET project_slug = NULL WHERE project_slug LIKE 'http%://%';
+UPDATE screenshots SET type = '${HIDDEN}' || type WHERE left_out = 1;
+${hiddenShot(`'${HIDDEN}' || ${SHOT_TYPE}`, `(json_extract(shot.value, '$.leftOut') = 1 OR json_extract(shot.value, '$.rejected') = 1)`)}
 DROP INDEX IF EXISTS idx_masks_scope;
 DROP INDEX IF EXISTS idx_runs_check_due;
 DROP INDEX IF EXISTS idx_runs_idempotency;
@@ -104,6 +148,7 @@ DROP INDEX IF EXISTS idx_runs_monitor;
 DROP INDEX IF EXISTS idx_monitor_runs_run;
 DROP TABLE IF EXISTS monitor_pages_awaiting_yes;
 DROP TABLE IF EXISTS team_member_usage;
+DROP TABLE IF EXISTS known_pages;
 DROP TABLE IF EXISTS installation;
 ALTER TABLE team_usage DROP COLUMN alert_tier;
 ALTER TABLE masks DROP COLUMN scope;

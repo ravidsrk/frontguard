@@ -20,8 +20,9 @@ import type {
   FinishedRunCommit,
   RunBlobDeleter,
 } from './store.js';
-import { erasureBlockedBySoleOwnership } from './account-erasure.js';
+import { erasureBlockedBySoleOwnership, keepsImagesOf } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
+import { historyKey, type PageHistory } from './known-pages.js';
 import { purgeLateImages } from '../storage/purge-team-blobs.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { byteLength, clampLimit, MAX_VALUE_BYTES } from '../limits.js';
@@ -182,7 +183,7 @@ const bestChecks = (scope: 'monitor_id' | 'user_id', which: string, order: strin
 const passedChecks = (scope: 'monitor_id' | 'user_id'): string =>
   bestChecks(
     scope,
-    `m.status IN ('passed', 'error') AND (shot.type != 'object' OR json_extract(shot.value, '$.rejected') IS NULL)`,
+    `(m.status IN ('passed', 'error') OR CASE shot.type WHEN 'object' THEN json_extract(shot.value, '$.first') END = 1) AND (shot.type != 'object' OR json_extract(shot.value, '$.rejected') IS NULL)`,
     `m.status = 'passed' DESC, m.created_at DESC`,
   );
 
@@ -197,6 +198,13 @@ const APPROVED_PICTURE = `${APPROVED} AND (shot.type != 'object' OR json_extract
  */
 const forgetRuns = (runs: string): string =>
   `UPDATE monitor_runs SET screenshots = NULL, run_id = NULL WHERE run_id IN (SELECT id FROM runs WHERE ${runs})`;
+
+/** Another owner of the team of a project, the one who joined first, when `?1` leaves. A team that goes with the account has none. */
+const heirOf = (projectId: string): string => `(SELECT heir.user_id FROM team_projects p JOIN team_members heir ON heir.team_id = p.team_id
+  WHERE p.id = ${projectId} AND heir.role = 'owner' AND heir.user_id != ?1 ORDER BY heir.created_at, heir.user_id LIMIT 1)`;
+/** Who gets a finished run of `?1`: it goes with its project, or with its monitor. */
+const HEIR_OF_RUN = `CASE WHEN runs.status NOT IN ('queued', 'running') THEN coalesce(${heirOf('runs.project_id')},
+  ${heirOf('(SELECT project_id FROM monitors WHERE monitors.id = runs.monitor_id)')}) END`;
 
 /** Orders roles like `roleAtLeast`. */
 const roleRank = (column: string): string =>
@@ -411,30 +419,27 @@ export class D1Store implements Store {
 
     const { results: runRows } = await this.db
       .prepare(
-        `SELECT id, CASE WHEN report_html IS NOT NULL AND report_html != '' THEN 1 ELSE 0 END AS has_report
-         FROM runs WHERE user_id = ?`,
+        `SELECT id, ${HEIR_OF_RUN} AS heir, report_html IS NOT NULL AND report_html != '' AS has_report,
+           (SELECT COUNT(*) FROM screenshots WHERE run_id = runs.id AND type = 'baseline') AS baselines
+         FROM runs WHERE user_id = ?1`,
       )
       .bind(userId)
-      .all<{ id: string; has_report: number }>();
-    const runIds = runRows.map((row) => row.id);
-    const reports = runRows.filter((row) => Number(row.has_report) === 1).length;
-    const baselineRow = await this.db
-      .prepare(
-        `SELECT COUNT(*) AS n FROM screenshots WHERE type = 'baseline' AND run_id IN (SELECT id FROM runs WHERE user_id = ?)`,
-      )
-      .bind(userId)
-      .first<{ n: number | bigint }>();
-    const baselines = Number(baselineRow?.n ?? 0);
-
+      .all<{ id: string; heir: string | null; has_report: number; baselines: number }>();
+    const keptRuns = new Set(runRows.filter((row) => row.heir).map((row) => row.id));
+    const erasedRuns = runRows.filter((row) => !row.heir);
+    const runIds = erasedRuns.map((row) => row.id);
+    const reports = erasedRuns.filter((row) => Number(row.has_report) === 1).length;
+    const baselines = erasedRuns.reduce((sum, row) => sum + Number(row.baselines), 0);
     // Collect attachment R2 keys for both owned runs and cross-user attachments uploaded by userId.
     const { results: attachmentRows } = await this.db
       .prepare(
-        `SELECT r2_key FROM run_attachments
+        `SELECT run_id, r2_key FROM run_attachments
          WHERE run_id IN (SELECT id FROM runs WHERE user_id = ?1)
             OR substr(r2_key, 1, length(?1) + 1) = ?1 || '/'`,
       )
       .bind(userId)
-      .all<{ r2_key: string }>();
+      .all<{ run_id: string; r2_key: string }>();
+    const attachmentKeys = attachmentRows.filter((row) => !keptRuns.has(row.run_id) || row.r2_key.startsWith(`${userId}/`)).map((row) => row.r2_key);
 
     // Identify solo teams where userId is the only remaining member.
     const { results: soloTeamRows } = await this.db
@@ -464,15 +469,27 @@ export class D1Store implements Store {
       soloTeamExtraRuns.push(...extraRuns);
     }
 
+    // Runs that came from an erased account have their images in its folder.
+    const { results: elsewhere } = await this.db
+      .prepare(
+        `SELECT files.run_id, files.r2_key FROM runs JOIN (
+           SELECT run_id, r2_key FROM screenshots UNION ALL SELECT run_id, r2_key FROM run_attachments) files ON files.run_id = runs.id
+         WHERE (runs.user_id = ?1 OR runs.project_id IN (SELECT id FROM team_projects WHERE team_id IN (SELECT value FROM json_each(?2))))
+           AND substr(files.r2_key, 1, length(runs.user_id) + 1) != runs.user_id || '/'`,
+      )
+      .bind(userId, JSON.stringify(soloTeamIds))
+      .all<{ run_id: string; r2_key: string }>();
+
     if (blobs) {
       try {
         for (const id of runIds) {
           await blobs.deleteRun(userId, id);
         }
-        for (const att of attachmentRows) {
-          await blobs.delete?.(att.r2_key);
+        for (const key of attachmentKeys) {
+          await blobs.delete?.(key);
         }
-        await blobs.deletePrefix?.(`${userId}/`);
+        for (const { run_id, r2_key } of elsewhere) if (!keptRuns.has(run_id)) await blobs.delete?.(r2_key);
+        await blobs.deletePrefix?.(`${userId}/`, keepsImagesOf(keptRuns));
         await blobs.deletePrefix?.(`cas/${userId}/`);
         for (const extra of soloTeamExtraRuns) {
           await blobs.deleteRun(extra.user_id, extra.id);
@@ -530,6 +547,29 @@ export class D1Store implements Store {
            )`,
         )
         .bind(userId, nowIso, userId, userId, userId),
+      // What belongs to a project of a team that stays goes over to another owner of the team. What is left of the
+      // person's is deleted below. Nobody starts to pay for a monitor by this: without a paid team it is paused.
+      this.db
+        .prepare(
+          `UPDATE monitors SET user_id = ${heirOf('monitors.project_id')},
+             enabled = CASE WHEN EXISTS (SELECT 1 FROM team_projects p JOIN teams ON teams.id = p.team_id
+               WHERE p.id = monitors.project_id AND teams.plan != 'free') THEN enabled ELSE 0 END,
+             alerts = CASE WHEN json_type(alerts, '$.email') = 'array' THEN json_set(alerts, '$.email', json((
+               SELECT json_group_array(address.value) FROM json_each(monitors.alerts, '$.email') address
+               WHERE lower(address.value) != lower(?2)))) ELSE alerts END
+           WHERE user_id = ?1 AND ${heirOf('monitors.project_id')} IS NOT NULL`,
+        )
+        .bind(userId, user.email ?? ''),
+      this.db
+        .prepare(
+          `UPDATE monitor_runs SET user_id = (SELECT user_id FROM monitors WHERE monitors.id = monitor_runs.monitor_id)
+           WHERE user_id = ?1 AND EXISTS (SELECT 1 FROM monitors WHERE monitors.id = monitor_runs.monitor_id AND monitors.user_id != ?1)`,
+        )
+        .bind(userId),
+      this.db
+        .prepare(`UPDATE runs SET user_id = ${HEIR_OF_RUN}, idempotency_key = NULL WHERE user_id = ?1 AND ${HEIR_OF_RUN} IS NOT NULL`)
+        .bind(userId),
+      this.db.prepare(`UPDATE masks SET user_id = ${heirOf('masks.scope')} WHERE user_id = ?1 AND ${heirOf('masks.scope')} IS NOT NULL`).bind(userId),
       this.db
         .prepare(
           `DELETE FROM background_failures
@@ -1658,6 +1698,28 @@ export class D1Store implements Store {
     const { results } = await this.db
       .prepare(`SELECT page FROM monitor_pages_awaiting_yes WHERE monitor_id = ?`)
       .bind(monitorId)
+      .all<{ page: string }>();
+    return new Set(results.map(({ page }) => page));
+  }
+  async rememberPages(history: PageHistory, pages: string[]): Promise<void> {
+    if (pages.length === 0) return;
+    const [projectId, monitorId, userId] = [
+      'projectId' in history ? history.projectId : null, 'monitorId' in history ? history.monitorId : null, 'userId' in history ? history.userId : null,
+    ];
+    await this.db
+      .prepare(
+        `INSERT OR IGNORE INTO known_pages (history, page, project_id, monitor_id, user_id)
+         SELECT ?1, page.value, ?3, ?4, ?5 FROM json_each(?2) page
+         WHERE EXISTS (SELECT 1 FROM team_projects WHERE id = ?3) OR EXISTS (SELECT 1 FROM monitors WHERE id = ?4)
+           OR EXISTS (SELECT 1 FROM users WHERE id = ?5)`,
+      )
+      .bind(historyKey(history), JSON.stringify(pages), projectId, monitorId, userId)
+      .run();
+  }
+  async listKnownPages(histories: PageHistory[]): Promise<Set<string>> {
+    const { results } = await this.db
+      .prepare(`SELECT page FROM known_pages WHERE history IN (SELECT value FROM json_each(?))`)
+      .bind(JSON.stringify(histories.map(historyKey)))
       .all<{ page: string }>();
     return new Set(results.map(({ page }) => page));
   }

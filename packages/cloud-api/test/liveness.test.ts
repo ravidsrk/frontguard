@@ -1,11 +1,13 @@
 /**
- * Two promises that hold after any history of a project with CI runs and monitors:
+ * Three promises that hold after any history of a project with CI runs and monitors:
  *
  * 1. From every state in which a run or a monitor fails or waits, a person with the right role gets to green with
  *    nothing but "run again", a site that works, and the forms that the dashboard really shows. The forms are read
  *    from the HTML and sent as they stand there, so a sentence without its button fails here.
  * 2. No run is compared with a picture that nobody chose. It has to have been in a form that a person sent, or, for a
  *    monitor, to be the first or a slightly changed picture of a page that was fine.
+ * 3. A page is new once. After it was compared, taken for the first time by a monitor, or answered about, it is never
+ *    new again, whatever takes its baselines away: a no, a deleted run or image, old history that goes, an erased account.
  */
 import { afterEach, describe as describeBase, expect, it, vi } from 'vitest';
 import { apiRateLimiter } from '../src/rate-limit.js';
@@ -15,6 +17,8 @@ import { runVerdict } from '../src/outcome.js';
 import { pagesOfRun } from '../src/run-identity.js';
 import { executeRun } from '../src/run-pipeline.js';
 import { runMonitor } from '../src/scheduler.js';
+import { deleteRunImages } from '../src/storage/purge-team-blobs.js';
+import { getScreenshotStore } from '../src/storage/screenshots.js';
 import type { RunResult } from '../src/types.js';
 import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
 import { formsOf, type OfferedForm } from './helpers/forms.js';
@@ -67,6 +71,9 @@ async function play(seed: number): Promise<void> {
   /** The pictures that somebody chose, as page and byte, and those that a monitor may take by itself. */
   const chosen = new Set<string>();
   const ownOf = new Map<string, Set<string>>();
+  /** The pages that are not new any more, for CI and for each monitor. */
+  const seen = new Map(['ci', 'beside-ci', 'alone'].map((who) => [who, new Set<string>()]));
+  let bobIsThere = true;
   /** The monitor whose check is under way. */
   let checking: string | undefined;
 
@@ -108,6 +115,27 @@ async function play(seed: number): Promise<void> {
     return { ...sandboxAnswer(results, images), notRestored };
   });
 
+  /** Promise 3, for the results of one run. A monitor of the project knows the pages of the project. */
+  function stayKnown(who: string, results: RunResult[]): void {
+    const known = seen.get(who)!;
+    for (const { route, status } of results) {
+      const page = shotKey({ route, viewport: 1440, browser: 'chromium' });
+      const isKnown = known.has(page) || (who === 'beside-ci' && seen.get('ci')!.has(page));
+      if (status === 'new') expect(isKnown, `${say()}: ${route} is new again for ${who}`).toBe(false);
+      if (status === 'error' || (status === 'new' && who === 'ci')) continue;
+      known.add(page);
+    }
+  }
+  const monitorOf = new Map<string, string>();
+  /** Somebody answered about these pages of a run. */
+  function answered(runId: string, shots: Array<{ route: string; viewport: number; browser: string }>): void {
+    const monitorId = monitorOf.get(runId);
+    for (const shot of shots) {
+      if (monitorId) seen.get(monitorId)!.add(shotKey(shot));
+      if (monitorId !== 'alone') seen.get('ci')!.add(shotKey(shot));
+    }
+  }
+
   const byteOf = (key: string): number | undefined => bucket.images.get(key)?.[0];
 
   async function ciRun(): Promise<{ id: string; conclusion: string }> {
@@ -115,7 +143,7 @@ async function play(seed: number): Promise<void> {
     const id = `ci-${hour}`;
     runs.push(id);
     const { routes, opens } = pagesOfRun({ projectId: 'p', url: URL_OF_SITE }, opened.map((path) => ({ path })));
-    await store.createRun(makeRun(id, { projectId: 'p', routes, createdAt: now().toISOString() }), 'ann', {
+    await store.createRun(makeRun(id, { projectId: 'p', routes, createdAt: now().toISOString() }), bobIsThere && random() < 0.4 ? 'bob' : 'ann', {
       month: '2026-05', screenshots: 1, aiCalls: 0, allowAi: false, ...(opens ? { opens } : {}),
     });
     try {
@@ -126,7 +154,9 @@ async function play(seed: number): Promise<void> {
       return { id, conclusion: 'failure' };
     }
     expect(unchosen).toBe('');
-    const { conclusion } = runVerdict((await store.getRun(id))!);
+    const done = (await store.getRun(id))!;
+    stayKnown('ci', done.results ?? []);
+    const { conclusion } = runVerdict(done);
     log.push(`${id} ${conclusion}`);
     return { id, conclusion };
   }
@@ -138,6 +168,8 @@ async function play(seed: number): Promise<void> {
     expect(unchosen).toBe('');
     const results = (run.runId && (await store.getRun(run.runId))?.results) || [];
     const shots = run.runId ? await store.listScreenshots(run.runId) : [];
+    if (run.runId) monitorOf.set(run.runId, id);
+    stayKnown(id, results);
     for (const { route, status } of results) {
       if (status !== 'new' && status !== 'changed') continue;
       const shot = shots.find((s) => s.type === 'current' && s.route === route);
@@ -165,6 +197,7 @@ async function play(seed: number): Promise<void> {
     const shots = await store.listScreenshots(runId);
     const named = shots.filter((shot) => form.choices.length === 0 || ticked.some(({ value }) => value === shot.id)).map(shotKey);
     for (const shot of shots) if (shot.type === 'current' && named.includes(shotKey(shot))) chosen.add(`${shotKey(shot)} ${byteOf(shot.r2Key)}`);
+    answered(runId, shots.filter((shot) => named.includes(shotKey(shot))));
     return true;
   }
 
@@ -175,11 +208,21 @@ async function play(seed: number): Promise<void> {
     if (page.status !== 200) return; // Bob does not see the runs of a monitor without a project.
     const buttons = formsOf(await page.text()).flatMap((form) => form.buttons);
     const back = buttons.find(({ action }) => action.endsWith('/take-back'));
-    const diff = (await store.listScreenshots(runId)).find((shot) => shot.type === 'diff');
-    const action = back?.action ?? (diff && `${path}/diffs/${diff.id}/reject`);
+    const shots = await store.listScreenshots(runId);
+    const diffs = shots.filter((shot) => shot.type === 'diff');
+    const diff = diffs.length > 0 && (!back || random() < 0.7) ? pick(diffs) : undefined;
+    const action = diff ? `${path}/diffs/${diff.id}/reject` : back?.action;
     if (!action) return;
+    const others = shots.filter((shot) => !shot.leftOut && diff && shotKey(shot) !== shotKey(diff)).map(({ id }) => id);
+    const { baselinesApproved } = (await store.getRun(runId))!;
     expect((await visit(user, action, {})).status, say()).toBe(302);
-    log.push(`${user} says no to ${runId}`);
+    log.push(`${user} says no to ${diff ? `${diff.route} of ` : ''}${runId}`);
+    answered(runId, diff ? [diff] : shots.filter((shot) => !shot.leftOut));
+    // A no to one page takes back only that page.
+    if (!baselinesApproved || others.length === 0) return;
+    expect((await store.getRun(runId))!.baselinesApproved, say()).toBe(true);
+    const saved = (await store.listScreenshots(runId)).filter((shot) => !shot.leftOut).map(({ id }) => id);
+    expect(saved, say()).toEqual(expect.arrayContaining(others));
   }
 
   const monitors = [
@@ -243,10 +286,31 @@ async function play(seed: number): Promise<void> {
     }
   }
 
+  /** Baselines go without anybody saying a word about them. */
+  async function lose(): Promise<void> {
+    const dice = random();
+    if (dice < 0.45) {
+      const id = anyRun();
+      const owner = await store.getRunOwner(id);
+      if (!owner) return;
+      await deleteRunImages(store, getScreenshotStore(env.SCREENSHOTS), owner, id);
+      await store.deleteRun(id, owner);
+      runs.splice(runs.indexOf(id), 1);
+      log.push(`${id} is deleted`);
+    } else if (dice < 0.8) {
+      await store.pruneMonitorRuns('ann', new Date(Date.UTC(2026, 4, 1, hour - Math.floor(random() * 4))).toISOString());
+      log.push('old history goes');
+    } else if (bobIsThere) {
+      expect(await store.eraseAccount('bob', getScreenshotStore(env.SCREENSHOTS))).toMatchObject({ erased: true });
+      bobIsThere = false;
+      log.push('bob is erased');
+    }
+  }
+
   await getsToGreen();
   for (let step = 0; step < STEPS; step++) {
     hour++;
-    const user = random() < 0.7 ? 'ann' : 'bob';
+    const user = random() < 0.7 || !bobIsThere ? 'ann' : 'bob';
     const dice = random();
     if (dice < 0.4) {
       await change();
@@ -254,8 +318,9 @@ async function play(seed: number): Promise<void> {
       broken = '';
     } else if (dice < 0.5) await ciRun();
     else if (dice < 0.6) await check(pick(monitors).id);
-    else if (dice < 0.85) await sayYes(user, anyRun(), () => random() < 0.6);
-    else if (dice < 0.95) await sayNo(user, anyRun());
+    else if (dice < 0.79) await sayYes(user, anyRun(), () => random() < 0.6);
+    else if (dice < 0.89) await sayNo(user, anyRun());
+    else if (dice < 0.96) await lose();
     else await getsToGreen();
   }
   await getsToGreen();

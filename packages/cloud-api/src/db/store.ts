@@ -14,8 +14,9 @@
 import { refundRun } from '../billing/refund.js';
 import type { BillingEvent } from '../billing/stripe.js';
 import type { Run, RunJob, RunOrigin, RunResult, StoredRun } from '../types.js';
-import { erasureBlockedBySoleOwnership } from './account-erasure.js';
+import { erasureBlockedBySoleOwnership, keepsImagesOf } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
+import { historyKey, type KnownPageStore, type PageHistory } from './known-pages.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
@@ -101,7 +102,8 @@ export interface UsageRecord {
 export interface RunBlobDeleter {
   deleteRun(userId: string, runId: string): Promise<void>;
   delete?(key: string): Promise<void>;
-  deletePrefix?(prefix: string): Promise<void>;
+  /** Keeps the objects for which `keep` says so. */
+  deletePrefix?(prefix: string, keep?: (key: string) => boolean): Promise<void>;
 }
 
 /** Result of erasing one account. Counts are what that account owned before deletion. */
@@ -150,7 +152,7 @@ export interface UsageAlertState {
 /**
  * Persistent storage contract. All methods are async to accommodate D1.
  */
-export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentStore, BackgroundFailureStore {
+export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentStore, BackgroundFailureStore, KnownPageStore {
   // Users
   createUser(user: User): Promise<void>;
   getUser(id: string): Promise<User | null>;
@@ -353,6 +355,8 @@ export class InMemoryStore implements Store {
   private alertState = new Map<string, MonitorAlertState>();
   /** By monitor and page: the time of the last no. */
   private awaitingYes = new Map<string, Map<string, string>>();
+  /** By history. */
+  private knownPages = new Map<string, { history: PageHistory; pages: Set<string> }>();
   private teams = new Map<string, Team>();
   private members = new Map<string, TeamMember>(); // key: `${teamId}:${userId}`
   private invitations = new Map<string, TeamInvitation>(); // key: token
@@ -486,11 +490,25 @@ export class InMemoryStore implements Store {
     // cannot slip past the listing window.
     await this.closeAccountWrites(userId);
 
+    /** Another owner of the team of a project, the one who joined first. A team that goes with the account has none. */
+    const heirOf = (projectId: string | undefined): string | undefined => {
+      const teamId = projectId && this.projects.get(projectId)?.teamId;
+      const owners = [...this.members.values()].filter((m) => m.teamId === teamId && m.role === 'owner' && m.userId !== userId);
+      return owners.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.userId.localeCompare(b.userId))[0]?.userId;
+    };
+    const keptRuns = new Map<string, string>();
     const ownedIds: string[] = [];
     let baselines = 0;
     let reports = 0;
     for (const [id, entry] of this.runs) {
       if (entry.userId !== userId) continue;
+      const monitor = this.monitors.get(entry.origin?.monitorId ?? '');
+      const isFinished = entry.run.status !== 'queued' && entry.run.status !== 'running';
+      const heir = isFinished ? (heirOf(entry.run.projectId) ?? heirOf(monitor?.projectId)) : undefined;
+      if (heir) {
+        keptRuns.set(id, heir);
+        continue;
+      }
       ownedIds.push(id);
       if (entry.run.reportHtml) reports++;
       baselines += (this.screenshots.get(id) ?? []).filter((shot) => shot.type === 'baseline').length;
@@ -527,6 +545,12 @@ export class InMemoryStore implements Store {
         attachmentKeysToDelete.add(att.r2Key);
       }
     }
+    // Runs that came from an erased account have their images in its folder.
+    const elsewhere = [...ownedIds, ...soloTeamRuns.map(({ runId }) => runId)].flatMap((runId) =>
+      [...(this.screenshots.get(runId) ?? []), ...[...this.attachments.values()].filter((att) => att.runId === runId)]
+        .map(({ r2Key }) => r2Key)
+        .filter((key) => !key.startsWith(`${this.runs.get(runId)!.userId}/`)),
+    );
 
     if (blobs) {
       try {
@@ -536,7 +560,8 @@ export class InMemoryStore implements Store {
         for (const key of attachmentKeysToDelete) {
           await blobs.delete?.(key);
         }
-        await blobs.deletePrefix?.(`${userId}/`);
+        for (const key of elsewhere) await blobs.delete?.(key);
+        await blobs.deletePrefix?.(`${userId}/`, keepsImagesOf(new Set(keptRuns.keys())));
         await blobs.deletePrefix?.(`cas/${userId}/`);
         for (const solo of soloTeamRuns) {
           await blobs.deleteRun(solo.ownerId, solo.runId);
@@ -579,6 +604,22 @@ export class InMemoryStore implements Store {
       deleteCasMemoryPrefix(`cas/${soloTeamId}/`);
     }
 
+    // What belongs to a project of a team that stays goes over to another owner of the team. What is left of the
+    // person's is deleted below. Nobody starts to pay for a monitor by this: without a paid team it is paused.
+    for (const monitor of this.monitors.values()) {
+      const heir = monitor.userId === userId ? heirOf(monitor.projectId) : undefined;
+      if (!heir) continue;
+      const isPaid = this.teams.get(this.projects.get(monitor.projectId!)!.teamId)!.plan !== 'free';
+      const emails = monitor.alerts?.email?.filter((address) => address.toLowerCase() !== user.email?.toLowerCase());
+      Object.assign(monitor, { userId: heir, enabled: monitor.enabled && isPaid, ...(emails ? { alerts: { ...monitor.alerts, email: emails } } : {}) });
+      this.monitorRuns = this.monitorRuns.map((check) => (check.monitorId === monitor.id ? { ...check, userId: heir } : check));
+    }
+    for (const [id, heir] of keptRuns) {
+      const entry = this.runs.get(id)!;
+      this.runs.set(id, { ...entry, userId: heir, ...(entry.origin ? { origin: { ...entry.origin, idempotencyKey: undefined } } : {}) });
+    }
+    for (const mask of this.masks.values()) if (mask.userId === userId) mask.userId = heirOf(mask.scope) ?? userId;
+
     for (const id of ownedIds) {
       await this.deleteRun(id, userId);
       this.runVersions.delete(id);
@@ -606,6 +647,7 @@ export class InMemoryStore implements Store {
     const monitorIds = [...this.monitors.values()].filter((monitor) => monitor.userId === userId).map((monitor) => monitor.id);
     for (const id of monitorIds) {
       this.monitors.delete(id);
+      this.forgetPages('monitorId', id);
       this.monitorVersions.delete(id);
       this.alertState.delete(id);
       this.awaitingYes.delete(id);
@@ -656,6 +698,7 @@ export class InMemoryStore implements Store {
     );
     this.dropPendingRunUpdates(userId);
     this.users.delete(userId);
+    this.forgetPages('userId', userId);
     return { erased: true, userId, runs: ownedIds.length, baselines, reports };
   }
 
@@ -1229,6 +1272,7 @@ export class InMemoryStore implements Store {
     const m = this.monitors.get(id);
     if (m && m.userId === userId) {
       this.monitors.delete(id);
+      this.forgetPages('monitorId', id);
       this.monitorVersions.delete(id);
       this.alertState.delete(id);
       this.awaitingYes.delete(id);
@@ -1307,10 +1351,10 @@ export class InMemoryStore implements Store {
     const time = (r: { createdAt: string }) => new Date(r.createdAt).getTime();
     const all = this.monitorRuns.filter((r) => r.monitorId === monitorId).sort((a, b) => time(b) - time(a));
     /** The first of `checks` for each page. */
-    const best = (checks: MonitorRun[], usable: (shot: MonitorScreenshotRef | string) => boolean) => {
+    const best = (checks: MonitorRun[], usable: (shot: MonitorScreenshotRef | string, check: MonitorRun) => boolean) => {
       const found = new Map<string, MonitorRun>();
       for (const r of checks) {
-        for (const shot of (r.screenshots ?? []).filter(usable)) {
+        for (const shot of (r.screenshots ?? []).filter((shot) => usable(shot, r))) {
           const page = typeof shot === 'string' ? '' : `${shot.viewport} ${shot.route}`;
           if (!found.has(page)) found.set(page, r);
         }
@@ -1321,8 +1365,9 @@ export class InMemoryStore implements Store {
     return {
       approved: best(all.filter((r) => this.isApproved(r)), (shot) => typeof shot === 'string' || !shot.leftOut),
       passed: best(
-        all.filter((r) => r.status !== 'regression').sort((a, b) => Number(b.status === 'passed') - Number(a.status === 'passed')),
-        (shot) => typeof shot === 'string' || !shot.rejected,
+        [...all].sort((a, b) => Number(b.status === 'passed') - Number(a.status === 'passed')),
+        (shot, r) =>
+          typeof shot === 'string' ? r.status !== 'regression' : !shot.rejected && (r.status !== 'regression' || Boolean(shot.first)),
       ),
     };
   }
@@ -1373,6 +1418,21 @@ export class InMemoryStore implements Store {
   }
   async listPagesAwaitingYes(monitorId: string): Promise<Set<string>> {
     return new Set(this.awaitingYes.get(monitorId)?.keys());
+  }
+  async rememberPages(history: PageHistory, pages: string[]): Promise<void> {
+    const isThere =
+      'projectId' in history ? this.projects.has(history.projectId) : 'monitorId' in history ? this.monitors.has(history.monitorId) : this.users.has(history.userId);
+    if (!isThere) return;
+    const known = this.knownPages.get(historyKey(history)) ?? { history, pages: new Set<string>() };
+    for (const page of pages) known.pages.add(page);
+    this.knownPages.set(historyKey(history), known);
+  }
+  async listKnownPages(histories: PageHistory[]): Promise<Set<string>> {
+    return new Set(histories.flatMap((history) => [...(this.knownPages.get(historyKey(history))?.pages ?? [])]));
+  }
+  /** As the foreign keys of D1 do. */
+  private forgetPages(of: 'projectId' | 'monitorId' | 'userId', id: string): void {
+    for (const [key, { history }] of this.knownPages) if ((history as Record<string, string>)[of] === id) this.knownPages.delete(key);
   }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
     const cut = new Date(cutoff).getTime();
@@ -1474,7 +1534,7 @@ export class InMemoryStore implements Store {
       if (key.startsWith(`${id}:`)) this.teamUsage.delete(key);
     }
     for (const [key, m] of this.members) if (m.teamId === id) this.members.delete(key);
-    for (const [key, p] of this.projects) if (p.teamId === id) this.projects.delete(key);
+    for (const [key, p] of this.projects) if (p.teamId === id && this.projects.delete(key)) this.forgetPages('projectId', key);
     for (const [key, inv] of this.invitations) if (inv.teamId === id) this.invitations.delete(key);
     this.teamVersions.delete(id);
     return this.teams.delete(id);
@@ -1603,6 +1663,7 @@ export class InMemoryStore implements Store {
         delete monitor.projectId;
       }
     }
+    this.forgetPages('projectId', id);
     return this.projects.delete(id);
   }
 

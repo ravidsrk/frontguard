@@ -10,7 +10,7 @@
 
 import { withoutSecretParams } from './cli/utils/redact.js';
 import type { BaselineRestore, MissingBaseline } from './daytona-runner.js';
-import { isBaselineComparison, isRegression, isResultError } from './outcome.js';
+import { isBaselineComparison, isNewPage, isRegression, isResultError } from './outcome.js';
 import type { Opens, Run, RunResult } from './types.js';
 
 /** One picture: a page at one size in one browser. */
@@ -40,6 +40,7 @@ export const BASELINE_REJECTED =
 export const BASELINE_NOT_RESTORED = 'The saved baseline of this page could not be read. Run the check again first, and save the new screenshot only if that does not help';
 export const NO_IMAGE_STORAGE = 'The saved baseline of this page could not be read, because this server has no image storage (SCREENSHOTS)';
 const BASELINE_RENAMED = `This page has another name now, because only a secret in its address tells it from another page. No baseline has its name now. ${SAVE_NEW}`;
+const BASELINE_LOST = `This page was checked before and has no baseline now. ${SAVE_NEW}`;
 const NO_RESULT = 'The sandbox sent no result for this page';
 const NOT_STORED = 'The first screenshot of this page could not be stored, so there is nothing to save as its baseline';
 
@@ -72,10 +73,33 @@ export function renamedPages(shots: readonly Shot[], opens: Opens | undefined, f
   });
 }
 
+/** A page as `shotKey` names it. */
+const shotOf = (key: string): Shot => {
+  const [, viewport, browser, route] = /^(\S+) (\S+) (.*)$/s.exec(key)!;
+  return { route: route!, viewport: Number(viewport), browser: browser! };
+};
+
+/**
+ * The pages of a run that have no baseline although they are not new, with the reason. This alone decides whether a
+ * page is new: it is when nobody ever compared or answered about it (see `db/known-pages`). `missing` has the pages
+ * whose reason is known already, and `found` those with a baseline.
+ */
+export function pagesNotNew(
+  shots: readonly Shot[],
+  { found, known, missing, opens }: { found: ReadonlySet<string>; known: ReadonlySet<string>; missing: readonly MissingBaseline[]; opens?: Opens },
+): MissingBaseline[] {
+  const reasons = new Map(missing.map((shot) => [shotKey(shot), shot]));
+  const renamed = renamedPages(shots, opens, new Set([...found, ...known]), [...known].map(shotOf));
+  for (const shot of renamed) if (!reasons.has(shotKey(shot))) reasons.set(shotKey(shot), shot);
+  for (const shot of shots) {
+    const key = shotKey(shot);
+    if (known.has(key) && !found.has(key) && !reasons.has(key)) reasons.set(key, { ...shot, reason: BASELINE_LOST });
+  }
+  return [...reasons.values()];
+}
+
 /** What the sandbox says about a page. */
 type Row = RunResult & { comparisonMethod?: string };
-
-const isNew = (row: Row): boolean => row.status === 'new' || row.status === 'new_baseline';
 
 /**
  * The results of a run, in which each picture that was asked for is there. One that is not as it has to be
@@ -102,7 +126,7 @@ export function judgeResults<T extends Row>(
     if (missing.has(key)) return missing.get(key);
     if (isBaselineComparison(row)) return undefined;
     if (expected.has(key)) return BASELINE_NOT_RESTORED;
-    if (!isNew(row)) return `The sandbox sent a result that is not known: ${row.status}`;
+    if (!isNewPage(row)) return `The sandbox sent a result that is not known: ${row.status}`;
     return stored && !stored.has(key) ? NOT_STORED : undefined;
   };
 

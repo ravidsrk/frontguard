@@ -12,6 +12,7 @@
 import { canUserApproveRun } from './auth/run-access.js';
 import type { ScreenshotRecord, Store } from './db/store.js';
 import type { BaselineApproval, TeamProject } from './db/teams.js';
+import { rememberShots } from './known-pages.js';
 import { recordAnswer } from './monitor-baselines.js';
 import { NO_COMPARISON_ERROR } from './outcome.js';
 import {
@@ -21,7 +22,7 @@ import {
   type PromotionGateInput,
   type PromotionGateResult,
 } from './review-policy.js';
-import { picturesOfRun, type PagePictures } from './run-pictures.js';
+import { picturesOfRun, screenshotGroupKey, type PagePictures } from './run-pictures.js';
 import { promoteRunCurrentScreenshotsToBaseline } from './storage/persist-screenshots.js';
 import type { Run } from './types.js';
 
@@ -117,6 +118,8 @@ async function savePages(
   const leftOut = pages.filter((page) => !chosen.includes(page) && !isSaved(run, page));
 
   if (reason === undefined) {
+    // From here on none of these pages is new, whatever fails or is taken back later.
+    await rememberShots(store, run, chosen.flatMap(({ shots }) => shots));
     // The images first: if one cannot be saved, the run is not approved and can be tried again.
     await store.leaveOut(run.id, [...leftOut, ...pages.filter(hasNoPicture)].flatMap(({ shots }) => shots.map(({ id }) => id)));
     await promoteRunCurrentScreenshotsToBaseline(store, run.id);
@@ -152,6 +155,7 @@ export async function rejectRun(
   const project = run.projectId ? await store.getProjectById(run.projectId) : null;
   const shots = (await store.listScreenshots(run.id)).filter((shot) => !(onlySaved && shot.leftOut));
   const approval = newReview(run, userId, 'rejected', project?.id, comment);
+  await rememberShots(store, run, shots);
   await store.addApproval(approval);
   // Before the run loses its approval: if this fails, it can be rejected again.
   await recordAnswer(store, run, 'no', shots);
@@ -196,6 +200,7 @@ export async function acceptDifferences(
   if (!complete && accepted.length > 0) {
     const { reason, tally } = await checkApproval(store, run, newReview(run, userId, 'approved'));
     if (reason !== undefined) return { accepted: false, reason, tally };
+    await rememberShots(store, run, accepted);
     await recordAnswer(store, run, 'yes', accepted);
     // Only now are they shown as answered: if something failed before, they can be answered again.
     await recordDecisions(store, run, accepted, userId, 'accepted');
@@ -205,18 +210,21 @@ export async function acceptDifferences(
 
 /**
  * Says no to one difference of a run. A small change needs no approval to become what a monitor
- * compares with, so "no" counts for it too. A run is approved as a whole or not at all, so "no"
- * takes its approval back. That is a decision about this difference and no review of the run, so
- * the same person's yes to it is enough to undo it. An approval that left this difference out stays.
- * Returns whether the approval was taken back.
+ * compares with, so "no" counts for it too. The page is no baseline of the run any more, and its other pages stay.
+ * That is a decision about this difference and no review of the run, so the same person's yes to it is enough to
+ * undo it. Returns whether the picture was a baseline.
  */
 export async function rejectDifference(store: Store, run: Run, diff: ScreenshotRecord, userId: string): Promise<boolean> {
   const revoked = Boolean(run.baselinesApproved) && !diff.leftOut;
-  // Before the run loses its approval: if one of these fails, it can be rejected again.
+  await rememberShots(store, run, [diff]);
+  // Before the picture is left out: if one of these fails, it can be rejected again.
   await recordAnswer(store, run, 'no', [diff]);
   await recordDecisions(store, run, [diff], userId, 'rejected');
   if (!revoked) return false;
-  await store.updateRun(run.id, { baselinesApproved: false });
+  const shots = await store.listScreenshots(run.id);
+  const saved = shots.filter((shot) => !shot.leftOut && screenshotGroupKey(shot) !== screenshotGroupKey(diff));
+  if (saved.length > 0) await store.leaveOut(run.id, shots.filter((shot) => !saved.includes(shot)).map(({ id }) => id));
+  else await store.updateRun(run.id, { baselinesApproved: false });
   const project = run.projectId ? await store.getProjectById(run.projectId) : null;
   if (project) await recordActivity(store, project, newReview(run, userId, 'rejected'), 'baseline.rejected', { route: diff.route, viewport: diff.viewport });
   return true;

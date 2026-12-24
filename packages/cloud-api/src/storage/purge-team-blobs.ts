@@ -11,7 +11,7 @@
 import type { Store } from '../db/store.js';
 import { MAX_LIST_LIMIT } from '../limits.js';
 import { deleteCasMemoryPrefix } from './cas-memory.js';
-import { getScreenshotStore, type R2Bucket, type ScreenshotStore } from './screenshots.js';
+import { getScreenshotStore, runPrefix, type R2Bucket, type ScreenshotStore } from './screenshots.js';
 
 /** Default page size when purging team/project run blobs in production. */
 export const DEFAULT_TEAM_RUN_PURGE_PAGE_SIZE = MAX_LIST_LIMIT;
@@ -23,6 +23,16 @@ export const IMAGES_NOT_DELETED = 'Not all images could be deleted, so nothing e
 export interface RunImages {
   ownerId: string;
   runId: string;
+}
+
+/**
+ * Deletes all images and attachments of a run. Its owner's folder does not have everything: an attachment is in the
+ * folder of who uploaded it, and a run that went over to the owner of the team keeps its images where they were.
+ */
+export async function deleteRunImages(store: Store, blobs: ScreenshotStore, ownerId: string, runId: string): Promise<void> {
+  await blobs.deleteRun(ownerId, runId);
+  const stored = [...(await store.listScreenshots(runId)), ...(await store.listAttachments(runId))];
+  for (const { r2Key } of stored) if (!r2Key.startsWith(runPrefix(ownerId, runId))) await blobs.delete(r2Key);
 }
 
 /** Deletes what a run stored between the deletion of its images and that of its row. From then on it stores nothing. */
@@ -54,13 +64,8 @@ export async function purgeProjectRunBlobs(
     for (const run of runs) {
       const ownerId = await store.getRunOwner(run.id);
       if (ownerId) {
-        await blobs.deleteRun(ownerId, run.id);
+        await deleteRunImages(store, blobs, ownerId, run.id);
         if (run.status === 'queued' || run.status === 'running') unfinished.push({ ownerId, runId: run.id });
-      }
-      // Also remove any attachments uploaded by another team member onto this run.
-      const attachments = await store.listAttachments(run.id);
-      for (const att of attachments) {
-        await blobs.delete(att.r2Key);
       }
     }
     if (runs.length < effectivePageSize) break;

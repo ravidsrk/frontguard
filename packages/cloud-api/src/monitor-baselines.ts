@@ -30,7 +30,7 @@ const MAX_PASSES = 5;
 const lastReviewRejects = (reviews: BaselineApproval[]): boolean =>
   [...reviews].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)?.status === 'rejected';
 
-/** The pages of a run, without its approval, that somebody said no to. */
+/** The pages of a run that somebody said no to last. */
 async function rejectedPages(store: Store, runId: string): Promise<Set<string> | 'all'> {
   const [reviews, decisions, shots] = await Promise.all([
     store.listApprovals(runId), store.listScreenshotDecisions(runId), store.listScreenshots(runId),
@@ -102,9 +102,10 @@ async function updateHistory(
         if (own) {
           if (!pages.has(page)) return saves && !run.baselinesApproved && !ref.leftOut ? { ...ref, leftOut: true } : ref;
           const { leftOut, ...rest } = ref;
-          const isLeftOut = leftOut && !saves;
-          const same = ref.answer === answer && Boolean(ref.rejected) === (answer === 'no') && isLeftOut === leftOut;
-          return same ? ref : marked(isLeftOut ? ref : rest, answer === 'no', answer);
+          // A no takes only this picture out of what the approval saved.
+          const isLeftOut = (Boolean(leftOut) && !saves) || (answer === 'no' && Boolean(run.baselinesApproved));
+          const same = ref.answer === answer && Boolean(ref.rejected) === (answer === 'no') && isLeftOut === Boolean(leftOut);
+          return same ? ref : marked(isLeftOut ? { ...rest, leftOut: true } : rest, answer === 'no', answer);
         }
         const said = ref.answer ?? (approved && !ref.leftOut ? 'yes' : undefined);
         let { comparedWith } = ref;
@@ -143,7 +144,7 @@ export async function dropRejectedMeanwhile(store: Store, check: MonitorRun): Pr
       const pages = new Set((first.check.screenshots as MonitorScreenshotRef[]).filter((ref) => ref.rejected).map(pageOf));
       isRejected.set(comparedWith, (ref) => pages.has(pageOf(ref)));
     } else {
-      const pages = run && !run.baselinesApproved ? await rejectedPages(store, comparedWith) : new Set<string>();
+      const pages = run ? await rejectedPages(store, comparedWith) : new Set<string>();
       isRejected.set(comparedWith, (ref) => !run || pages === 'all' || pages.has(pageOf(ref)));
     }
   }

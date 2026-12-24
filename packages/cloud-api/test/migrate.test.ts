@@ -376,12 +376,13 @@ describe('migrate (DM-1)', () => {
     const upSchema = describeSchema(raw);
 
     expect(await rollbackLatest(db)).toBe('011');
-    const { runs, masks, team_usage, team_member_usage, monitor_pages_awaiting_yes } = describeSchema(raw);
+    const { runs, masks, team_usage, team_member_usage, monitor_pages_awaiting_yes, known_pages } = describeSchema(raw);
     expect(runs.columns).not.toContain('monitor_id');
     expect(masks.columns).not.toContain('scope');
     expect(team_usage.columns).not.toContain('alert_tier');
     expect(team_member_usage).toBeUndefined();
     expect(monitor_pages_awaiting_yes).toBeUndefined();
+    expect(known_pages).toBeUndefined();
     expect(raw.prepare('SELECT id, project_slug FROM runs WHERE project_slug IS NOT NULL').all()).toEqual([
       { id: 'ci', project_slug: 'acme/site' },
     ]);
@@ -392,6 +393,75 @@ describe('migrate (DM-1)', () => {
     expect(pages()).toEqual(expectedPages);
     expect(describeSchema(raw)).toEqual(upSchema);
     expect(raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('knows after 011 which pages are not new', async () => {
+    const { db, raw } = createNodeSqliteD1();
+    await migrate(db, { migrations: MIGRATIONS.slice(0, 10) });
+    const shot = (route: string, type = 'current') => ({ r2Key: 'k', route, viewport: 1440, browser: 'chromium', type });
+    raw.exec(`
+      INSERT INTO users (id, plan, created_at) VALUES ('u1', 'pro', '2026-01-01');
+      INSERT INTO teams (id, name, plan, created_at) VALUES ('t', 'T', 'pro', '2026-01-01');
+      INSERT INTO team_projects (id, team_id, name, created_at) VALUES ('p', 't', 'P', '2026-01-01');
+      INSERT INTO monitors (id, user_id, name, url, routes, viewports, created_at) VALUES ('m1', 'u1', 'M', 'https://example.com', '["/"]', '[1440]', '2026-01-01');
+      INSERT INTO runs (id, user_id, project_id, project_slug, status, config, baselines_approved, created_at) VALUES
+        ('saved', 'u1', 'p', NULL, 'completed', '{}', 1, '2026-01-02'), ('taken-back', 'u1', 'p', NULL, 'completed', '{}', 0, '2026-01-02'),
+        ('compared', 'u1', 'p', NULL, 'completed', '{}', 0, '2026-01-02'), ('unseen', 'u1', 'p', NULL, 'completed', '{}', 0, '2026-01-02'),
+        ('repo', 'u1', NULL, 'acme/site', 'completed', '{"url":"https://example.com/x"}', 1, '2026-01-02'),
+        ('site', 'u1', NULL, 'https://example.com', 'completed', '{"url":"https://example.com/"}', 1, '2026-01-02'),
+        ('folder', 'u1', NULL, 'https://example.com', 'completed', '{"url":"https://example.com/docs"}', 1, '2026-01-02');
+      INSERT INTO screenshots (id, run_id, route, viewport, browser, type, r2_key, created_at) VALUES
+        ('1', 'saved', '/saved', 1440, 'chromium', 'current', 'k', '2026-01-02'), ('2', 'saved', '/in?token=a', 1440, 'chromium', 'current', 'k', '2026-01-02'),
+        ('3', 'taken-back', '/back', 1440, 'chromium', 'current', 'k', '2026-01-02'), ('4', 'compared', '/differs', 375, 'webkit', 'diff', 'k', '2026-01-02'),
+        ('5', 'unseen', '/unseen', 1440, 'chromium', 'current', 'k', '2026-01-02'), ('6', 'repo', 'plain', 1440, 'chromium', 'current', 'k', '2026-01-02'),
+        ('7', 'site', '/site', 1440, 'chromium', 'current', 'k', '2026-01-02'), ('8', 'folder', '/', 1440, 'chromium', 'current', 'k', '2026-01-02');
+      INSERT INTO baseline_approvals (id, run_id, reviewer_user_id, status, created_at) VALUES ('a', 'taken-back', 'u1', 'approved', '2026-01-03'), ('b', 'taken-back', 'u1', 'rejected', '2026-01-04');
+      INSERT INTO monitor_runs (id, monitor_id, user_id, status, screenshots, created_at) VALUES
+        ('c1', 'm1', 'u1', 'passed', '${JSON.stringify([shot('/')])}', '2026-01-02'),
+        ('c2', 'm1', 'u1', 'regression', '${JSON.stringify([shot('/new'), shot('/in?token=a')])}', '2026-01-03'),
+        ('c3', 'm1', 'u1', 'passed', '["u1/x/a.png"]', '2026-01-02');
+    `);
+    await migrate(db);
+    const known = () => raw.prepare('SELECT history, page, project_id, monitor_id, user_id FROM known_pages ORDER BY history, page').all();
+    const none = { project_id: null, monitor_id: null, user_id: null };
+    const expected = [
+      { ...none, history: 'm1', page: '1440 chromium /', monitor_id: 'm1' }, { ...none, history: 'm1', page: '1440 chromium /new', monitor_id: 'm1' },
+      { ...none, history: 'p', page: '1440 chromium /back', project_id: 'p' }, { ...none, history: 'p', page: '1440 chromium /saved', project_id: 'p' },
+      { ...none, history: 'p', page: '375 webkit /differs', project_id: 'p' },
+      { ...none, history: 'u1 acme/site', page: '1440 chromium /plain', user_id: 'u1' },
+      { ...none, history: 'u1 https://example.com', page: '1440 chromium /site', user_id: 'u1' },
+    ];
+    expect(known()).toEqual(expected);
+    await rollbackLatest(db);
+    await migrate(db);
+    expect(known()).toEqual(expected);
+  });
+
+  it('hides the pictures that nobody chose from the version before 011, and finds them again', async () => {
+    const { db, raw } = createNodeSqliteD1();
+    await migrate(db);
+    const ref = (route: string, marks = {}) => ({ r2Key: route, route, viewport: 1440, browser: 'chromium', type: 'current', ...marks });
+    const refs = [ref('/fine'), ref('/left', { leftOut: true }), ref('/no', { rejected: true, answer: 'no' })];
+    raw.exec(`
+      INSERT INTO users (id, plan, created_at) VALUES ('u1', 'pro', '2026-01-01');
+      INSERT INTO monitors (id, user_id, name, url, routes, viewports, created_at) VALUES ('m1', 'u1', 'M', 'https://example.com', '["/"]', '[1440]', '2026-01-01');
+      INSERT INTO runs (id, user_id, status, config, baselines_approved, created_at) VALUES ('r', 'u1', 'completed', '{}', 1, '2026-01-02');
+      INSERT INTO screenshots (id, run_id, route, viewport, browser, type, r2_key, left_out, created_at) VALUES
+        ('1', 'r', '/a', 1440, 'chromium', 'current', 'k', 0, '2026-01-02'), ('2', 'r', '/b', 1440, 'chromium', 'current', 'k', 1, '2026-01-02');
+      INSERT INTO monitor_runs (id, monitor_id, user_id, status, screenshots, created_at) VALUES ('c1', 'm1', 'u1', 'passed', '${JSON.stringify(refs)}', '2026-01-02');
+      INSERT INTO monitor_runs (id, monitor_id, user_id, status, screenshots, created_at) VALUES ('c2', 'm1', 'u1', 'passed', '["u1/x/a.png"]', '2026-01-02');
+    `);
+    const shots = () => raw.prepare('SELECT id, type FROM screenshots ORDER BY id').all();
+    const ofCheck = (id: string) => JSON.parse((raw.prepare('SELECT screenshots FROM monitor_runs WHERE id = ?').get(id) as { screenshots: string }).screenshots);
+    expect(await rollbackLatest(db)).toBe('011');
+    expect(shots()).toEqual([{ id: '1', type: 'current' }, { id: '2', type: 'left_out:current' }]);
+    expect(ofCheck('c1').map((shot: { type: string }) => shot.type)).toEqual(['current', 'left_out:current', 'left_out:current']);
+    await migrate(db);
+    expect(raw.prepare('SELECT id, type, left_out FROM screenshots ORDER BY id').all()).toEqual([
+      { id: '1', type: 'current', left_out: 0 }, { id: '2', type: 'current', left_out: 1 },
+    ]);
+    expect(ofCheck('c1')).toEqual(refs);
+    expect(ofCheck('c2')).toEqual(['u1/x/a.png']);
   });
 
   it('refuses to undo a migration that has no rollback', async () => {

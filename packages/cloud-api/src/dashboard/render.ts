@@ -12,10 +12,10 @@ import { attachmentLabel } from '../db/attachments.js';
 import { keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
 import type { MonitorPage } from '../monitor-screenshots.js';
-import { countResults, errorReason, isResultError, NO_COMPARISON_ERROR, runVerdict } from '../outcome.js';
+import { countResults, errorReason, isResultError, NO_COMPARISON_ERROR, runVerdict, isNewPage } from '../outcome.js';
 import { picturesOfRun, type PagePictures } from '../run-pictures.js';
 import type { Run } from '../types.js';
-import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, pagesNotChecked, table } from './format.js';
+import { cell, count, dateTime, describeResult, escapeHtml, pagesNotChecked, table } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
 import { actionLink, renderDocument, renderNotice } from './page.js';
 

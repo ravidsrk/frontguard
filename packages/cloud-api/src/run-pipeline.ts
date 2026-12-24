@@ -14,7 +14,8 @@ import { getStore, type Bindings } from './db/factory.js';
 import type { IgnoreMask } from './db/masks.js';
 import type { Store } from './db/store.js';
 import { recordDeadLetter } from './dead-letter.js';
-import { BASELINE_GONE, NO_IMAGE_STORAGE, renamedPages, shotKey, shotsOfRun } from './expected-pages.js';
+import { BASELINE_GONE, NO_IMAGE_STORAGE, pagesNotNew, shotKey, shotsOfRun } from './expected-pages.js';
+import { historyOfRun } from './known-pages.js';
 import { completeCheckRun } from './github-callback.js';
 import { emitRunTelemetry, runMetricsFromRun, type OtelEnv } from './otel/index.js';
 import { processRun, type ProcessorEnv } from './processor.js';
@@ -132,8 +133,8 @@ async function mayHaveBaseline(store: Store, id: string): Promise<boolean> {
   try {
     const stored = await store.getStoredRun(id);
     if (!stored) return false;
-    const { expected, renamed } = await findBaselines(store, stored.run, stored.userId, stored.job?.opens);
-    return expected.length + renamed.length > 0;
+    const { expected, missing } = await findBaselines(store, stored.run, stored.userId, stored.job?.opens);
+    return expected.length + missing.length > 0;
   } catch (err) {
     console.error(`[runs] the baselines of stale run ${id} could not be read`, err);
     return true;
@@ -208,7 +209,7 @@ async function reportRun(env: PipelineEnv, store: Store, run: Run): Promise<void
 }
 
 /**
- * The approved baselines of the pages in this run, and the pages whose baseline has another name now.
+ * The approved baselines of the pages in this run, and the pages without one that are not new.
  * Routes come from the database, because object keys shorten them.
  */
 async function findBaselines(
@@ -216,9 +217,10 @@ async function findBaselines(
   run: Run,
   userId: string,
   opens: Opens | undefined,
-): Promise<{ expected: BaselineRestore['baselines']; renamed: MissingBaseline[] }> {
+): Promise<{ expected: BaselineRestore['baselines']; missing: MissingBaseline[] }> {
   const identity = runIdentity(run);
-  if (!identity) return { expected: [], renamed: [] };
+  const history = await historyOfRun(store, run, userId);
+  if (!identity || !history) return { expected: [], missing: [] };
   const withSlash = (route: string) => (route.startsWith('/') ? route : `/${route}`);
   const routes = new Set(run.routes.map((r) => withSlash(typeof r === 'string' ? r : r.path)));
   const saved = await store.listProjectBaselineScreenshots(identity, userId);
@@ -230,7 +232,10 @@ async function findBaselines(
         run.browsers.includes(shot.browser),
     )
     .map(({ route, viewport, browser, r2Key }) => ({ route, viewport, browser, r2Key }));
-  return { expected, renamed: renamedPages(shotsOfRun(run), opens, new Set(expected.map(shotKey)), saved) };
+  const found = new Set(expected.map(shotKey));
+  // Baselines from before pages were remembered.
+  await store.rememberPages(history, saved.map(shotKey));
+  return { expected, missing: pagesNotNew(shotsOfRun(run), { found, known: await store.listKnownPages([history]), missing: [], opens }) };
 }
 
 /** What the sandbox compares with (cloud-1), and the pages whose baseline is not there any more. */
@@ -242,7 +247,7 @@ async function resolveBaselines(
   opens: Opens | undefined,
 ): Promise<BaselineRestore | undefined> {
   const bucket = env.SCREENSHOTS as R2Bucket | undefined;
-  const { expected, renamed: missing } = await findBaselines(store, run, userId, opens);
+  const { expected, missing } = await findBaselines(store, run, userId, opens);
   const baselines: BaselineRestore['baselines'] = [];
   for (const baseline of expected) {
     const reason = await whyNoImage(bucket, baseline.r2Key);

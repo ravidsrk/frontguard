@@ -241,6 +241,19 @@ CREATE TABLE IF NOT EXISTS monitor_pages_awaiting_yes (
   PRIMARY KEY (monitor_id, page)
 );
 
+-- Pages that were compared, saved or answered about before. Without a usable baseline they need a yes: they are not new.
+CREATE TABLE IF NOT EXISTS known_pages (
+  history TEXT NOT NULL,         -- project id, monitor id, or user id and site
+  page TEXT NOT NULL,            -- viewport, browser and route
+  project_id TEXT REFERENCES team_projects(id) ON DELETE CASCADE,
+  monitor_id TEXT REFERENCES monitors(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (history, page)
+);
+CREATE INDEX IF NOT EXISTS idx_known_pages_project ON known_pages(project_id);
+CREATE INDEX IF NOT EXISTS idx_known_pages_monitor ON known_pages(monitor_id);
+CREATE INDEX IF NOT EXISTS idx_known_pages_user ON known_pages(user_id);
+
 -- A name for this database, made when it is first needed. Stripe metadata carries it.
 -- Delete the row in a copy that serves as another installation.
 CREATE TABLE IF NOT EXISTS installation (

@@ -267,13 +267,22 @@ describe('a monitor keeps a baseline of every page', () => {
     );
   });
 
-  it('starts again when the run with its baseline is deleted', async () => {
+  /** The page can be broken by now, so its picture is not used until somebody saves it. */
+  async function waitsForAYes(reviewer = 'ann') {
+    expect(await check(2, ...captured(9))).toMatchObject({ status: 'error', alerts: 1, comparedWith: [] });
+    expect((await ctx.store.listMonitorRuns('m'))[0]!.error).toContain('This page was checked before and has no baseline now.');
+    const again = await check(2, ...captured(2));
+    expect(again).toMatchObject({ status: 'error', alerts: 1, comparedWith: [] });
+    await approveRun(ctx.store, (await ctx.store.getRun(again.runId))!, reviewer, { saveNotCompared: true });
+    expect(await check(3, [result('/', 'pass')], [])).toMatchObject({ comparedWith: [['/', 2]] });
+  }
+
+  it('waits for a yes when the run with its baseline is deleted', async () => {
     await ctx.store.createMonitor(makeMonitor());
     const { runId } = await check(1, ...captured(1));
     expect(await remove('ann', `/v1/runs/${runId}`)).toBe(200);
     expect(await ctx.store.getRun(runId)).toBeNull();
-    expect(await check(2, ...captured(2))).toMatchObject({ status: 'passed', alerts: 0, comparedWith: [] });
-    expect(await check(3, [result('/', 'pass')], [])).toMatchObject({ comparedWith: [['/', 2]] });
+    await waitsForAYes();
   });
 
   it.each([
@@ -283,15 +292,14 @@ describe('a monitor keeps a baseline of every page', () => {
       await ctx.store.removeMember('t', 'bob');
       return remove('ann', '/v1/account');
     }],
-  ])('starts again when its %s is deleted', async (_what, deleteIt) => {
+  ])('waits for a yes when its %s is deleted', async (_what, deleteIt) => {
     await ctx.store.createMonitor(makeMonitor({ userId: 'bob', projectId: 'p' }));
     await check(1, ...captured(1));
     await ctx.store.updateMonitor('m', { projectId: undefined });
     expect(await deleteIt()).toBe(200);
     expect(ctx.bucket.images.size).toBe(0);
     expect((await ctx.store.listMonitorBaselines('m')).passed).toEqual([]);
-    expect(await check(2, ...captured(2))).toMatchObject({ status: 'passed', alerts: 0, comparedWith: [] });
-    expect(await check(3, [result('/', 'pass')], [])).toMatchObject({ comparedWith: [['/', 2]] });
+    await waitsForAYes('bob');
   });
 
   it('does not start again by itself when the image is gone from the store', async () => {

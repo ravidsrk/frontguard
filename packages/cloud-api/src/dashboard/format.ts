@@ -4,7 +4,7 @@
  * @module dashboard/format
  */
 
-import { isRegression, isResultError } from '../outcome.js';
+import { isNewPage, isRegression, isResultError } from '../outcome.js';
 import { count } from '../count.js';
 import type { Run, RunResult } from '../types.js';
 
@@ -25,10 +25,6 @@ export function dateTime(iso: string): string {
   if (Number.isNaN(date.getTime())) return iso;
   return `${date.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC`;
 }
-
-/** Captured for the first time, so there was nothing to compare it with. */
-export const isNewPage = (result: Pick<RunResult, 'status'>): boolean =>
-  result.status === 'new' || result.status === 'new_baseline';
 
 /** How many of the pages that were not checked are named for each reason. */
 const MAX_NAMED = 20;

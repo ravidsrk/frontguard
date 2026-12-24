@@ -34,12 +34,12 @@ import {
 import { checkLimit, getPlan, hasFeature } from './billing/plans.js';
 import { ownPaidTeam, usageOfPlan, whoCanMonitor } from './billing/usage.js';
 import { plannedScreenshotCount } from './limits.js';
-import { errorReason, isRegression, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
+import { errorReason, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
 import type { Run, RunResult } from './types.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
 import { persistScreenshots, type PendingScreenshot } from './storage/persist-screenshots.js';
 import type { BaselineRestore, MissingBaseline } from './daytona-runner.js';
-import { BASELINE_REJECTED, renamedPages, shotKey, shotsOfRun, type Shot } from './expected-pages.js';
+import { BASELINE_REJECTED, pagesNotNew, shotKey, shotsOfRun } from './expected-pages.js';
 import {
   baselineRestoreFromRefs,
   buildMonitorScreenshotRefs,
@@ -110,6 +110,8 @@ interface CheckAttempt {
   run: Run;
   screenshotRefs: MonitorScreenshotRef[];
   hasPriorBaseline: boolean;
+  /** The pages that are known once this check is in the history. */
+  seen: string[];
   /** No page can be compared until somebody saves a picture, so a second try would end the same. */
   mustWait: boolean;
 }
@@ -212,10 +214,10 @@ interface MonitorBaseline {
  *   1. The project's approved baseline, when the monitor belongs to a project and its
  *      owner is still an active team member with `run_tests` permission.
  *   2. The newest run of this monitor that a person approved.
- *   3. The last run of this monitor that passed with a picture of the page.
+ *   3. The last run of this monitor that passed with a picture of the page, or the one with its first picture.
  * When there was such a picture and none is left in the bucket, the page is `missing` and not compared,
  * until somebody saves a new one. It must not start again by itself: the page can be broken by now.
- * The same goes for a page whose pictures were all rejected.
+ * The same goes for a page whose pictures were all rejected, and for every other one that is not new.
  */
 async function resolveMonitorBaseline(
   store: Store,
@@ -224,7 +226,6 @@ async function resolveMonitorBaseline(
 ): Promise<MonitorBaseline | undefined> {
   const pages = shotsOfRun({ routes: monitor.routes.map((path) => ({ path })), viewports: monitor.viewports, browsers: [MONITOR_BROWSER] });
   const missing = new Map<string, MissingBaseline>();
-  const saved: Shot[] = [];
   const found = new Map<string, BaselineRestore['baselines'][number]>();
   const runOf = new Map<string, string>();
   const complete = () => found.size >= monitor.routes.length * monitor.viewports.length;
@@ -233,7 +234,6 @@ async function resolveMonitorBaseline(
       const { route, viewport, browser } = baseline;
       const checked = monitor.routes.includes(route) && monitor.viewports.includes(viewport) && browser === MONITOR_BROWSER;
       const page = pageOf(baseline);
-      saved.push(baseline);
       if (!checked || found.has(page)) continue;
       const reason = await whyNoImage(bucket, baseline.r2Key);
       if (reason) {
@@ -265,7 +265,7 @@ async function resolveMonitorBaseline(
       await add(prior.runId!, parseMonitorScreenshots(prior.screenshots, monitor.routes).filter((ref) => !ref.leftOut));
     }
     for (const prior of passed) {
-      const good = parseMonitorScreenshots(prior.screenshots, monitor.routes).filter((ref) => !ref.rejected);
+      const good = parseMonitorScreenshots(prior.screenshots, monitor.routes).filter((ref) => !ref.rejected && (prior.status !== 'regression' || ref.first));
       await add(prior.runId!, good);
     }
   }
@@ -276,9 +276,10 @@ async function resolveMonitorBaseline(
     if (awaiting.has(page) && !found.has(page) && !missing.has(page)) missing.set(page, { ...shot, reason: BASELINE_REJECTED });
   }
 
-  const renamed = renamedPages(pages, monitor.opens, new Set([...found.values()].map(shotKey)), saved);
-  if (found.size + missing.size + renamed.length === 0) return undefined;
-  return { restore: { bucket, baselines: [...found.values()], missing: [...missing.values(), ...renamed] }, runOf };
+  const known = await store.listKnownPages([{ monitorId: monitor.id }, ...(monitor.projectId ? [{ projectId: monitor.projectId }] : [])]);
+  const notNew = pagesNotNew(pages, { found: new Set([...found.values()].map(shotKey)), known, missing: [...missing.values()], opens: monitor.opens });
+  if (found.size + notNew.length === 0) return undefined;
+  return { restore: { bucket, baselines: [...found.values()], missing: notNew }, runOf };
 }
 
 /**
@@ -350,16 +351,18 @@ async function attemptCheck(
   // The pages that look like their baseline again. A no that came meanwhile may be about that baseline.
   const unchanged = (run.results ?? []).filter((r) => r.status === 'pass').map(pageOf).filter((page) => baseline?.runOf.has(page));
   if (unchanged.length > 0) await store.stopAwaitingYes(monitor.id, unchanged, startedAt);
+  const firstTime = new Set((run.results ?? []).filter(isNewPage).map(pageOf));
   const refs = buildMonitorScreenshotRefs(
     monitor.routes,
     await store.listScreenshots(run.id),
-  ).map((ref) => ({ ...ref, comparedWith: baseline?.runOf.get(pageOf(ref)) ?? null }));
+  ).map((ref) => ({ ...ref, comparedWith: baseline?.runOf.get(pageOf(ref)) ?? null, ...(firstTime.has(pageOf(ref)) ? { first: true } : {}) }));
   // A page that could not be compared can be broken, so no later check may use its picture without a yes.
   const notCompared = (run.results ?? []).filter(isResultError).map(pageOf);
   const screenshotRefs = holdBack(refs, new Set([...(await store.listPagesAwaitingYes(monitor.id)), ...notCompared]));
   const reasons = new Map(baseline?.restore.missing.map((page) => [pageOf(page), page.reason]));
   const mustWait = run.results?.every((r) => r.error !== undefined && r.error === reasons.get(pageOf(r))) ?? false;
-  return { run, screenshotRefs, hasPriorBaseline, mustWait };
+  const seen = [...(baseline?.restore.baselines ?? []), ...screenshotRefs.filter((ref) => ref.first)].map(shotKey);
+  return { run, screenshotRefs, hasPriorBaseline, mustWait, seen };
 }
 
 /** Counts a check against the pool that pays for it, unless the user's account has been closed for erasure. */
@@ -469,6 +472,7 @@ export async function runMonitor(
   let attempts = 0;
   let succeeded = false;
   let screenshotRefs: MonitorScreenshotRef[] = [];
+  let seen: string[] = [];
   let lastRunId: string | undefined;
   let totalDurationMs = 0;
 
@@ -483,7 +487,7 @@ export async function runMonitor(
       const attempt = await attemptCheck(monitor, now, env, store);
       const { run, hasPriorBaseline } = attempt;
       lastRunId = run.id;
-      screenshotRefs = attempt.screenshotRefs;
+      ({ screenshotRefs, seen } = attempt);
       if (typeof run.duration === 'number' && Number.isFinite(run.duration) && run.duration > 0) {
         totalDurationMs += run.duration;
       }
@@ -535,6 +539,8 @@ export async function runMonitor(
     createdAt: now.toISOString(),
     completedAt: new Date().toISOString(),
   };
+  // Before the history: a page is never new again once a check can be compared with it.
+  await store.rememberPages({ monitorId: monitor.id }, seen);
   await store.addMonitorRun(monitorRun);
 
   // None of these may keep another from being done, above all not the alert. What failed is
