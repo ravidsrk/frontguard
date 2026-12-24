@@ -82,7 +82,7 @@ function packageJson(spec: PluginSpec): string {
         devDependencies: {
           '@types/node': '^22.0.0',
           typescript: '^5.9.0',
-          vitest: '^4.1.2',
+          vitest: '^5.1.2',
         },
         ...(spec.author ? { author: spec.author } : {}),
         license: 'MIT',
@@ -274,7 +274,7 @@ ${spec.description}
 ## Install
 
 \`\`\`bash
-frontguard plugin install ${spec.packageName.replace(PLUGIN_PREFIX, '')}
+npx -p @frontguard/cli frontguard plugin install ${spec.packageName.replace(PLUGIN_PREFIX, '')}
 # or
 npm install -D ${spec.packageName}
 \`\`\`

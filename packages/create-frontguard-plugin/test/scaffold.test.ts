@@ -59,6 +59,12 @@ describe('generateFiles', () => {
     expect(pkg.keywords).toContain('frontguard-plugin');
   });
 
+  it('uses the Vitest that this repository runs on', () => {
+    // npm 10 crashes on the peer dependencies of Vitest 4, so a new plugin could not be installed.
+    const own = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    expect(JSON.parse(byPath['package.json']).devDependencies.vitest).toBe(own.devDependencies.vitest);
+  });
+
   it('source exports a factory with the plugin name', () => {
     expect(byPath['src/index.ts']).toContain("name: 'slack'");
     expect(byPath['src/index.ts']).toContain('createSlackPlugin');

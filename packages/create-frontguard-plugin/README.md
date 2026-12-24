@@ -64,7 +64,8 @@ setup → beforeDiscover → afterDiscover → beforeRender → afterRender → 
 
 ## Registering a Plugin in `frontguard.config.ts`
 
-Install or link your plugin package and add it to the `plugins` array in `frontguard.config.ts`:
+Install the CLI (`npm install -D @frontguard/cli`) and your plugin package, then add the plugin to the `plugins`
+array in `frontguard.config.ts`:
 
 ```typescript
 // frontguard.config.ts
@@ -87,9 +88,9 @@ export default defineConfig({
 You can also manage installed plugins via the Frontguard CLI:
 
 ```bash
-frontguard plugin install my-plugin
-frontguard plugin list
-frontguard plugin uninstall my-plugin
+npx -p @frontguard/cli frontguard plugin install my-plugin
+npx -p @frontguard/cli frontguard plugin list
+npx -p @frontguard/cli frontguard plugin uninstall my-plugin
 ```
 
 ## License
