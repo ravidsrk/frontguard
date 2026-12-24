@@ -14,12 +14,26 @@ import { randomUUID } from 'node:crypto';
  * @typedef {Object} NetlifyContext
  * @property {string} [DEPLOY_PRIME_URL]  Permalink to this specific deploy (preview).
  * @property {string} [DEPLOY_URL]         Unique deploy URL.
+ * @property {string} [DEPLOY_ID]          ID of this deploy, `0` in a local build without one.
+ * @property {boolean} [IS_LOCAL]          The plugin constant: the Netlify CLI runs the build.
  * @property {string} [URL]                Production URL.
  * @property {string} [CONTEXT]            'production' | 'deploy-preview' | 'branch-deploy'.
  * @property {string} [REVIEW_ID]          PR number for deploy previews.
  * @property {string} [REPOSITORY_URL]     e.g. https://github.com/owner/repo.
  * @property {string} [COMMIT_REF]         Head commit SHA.
  * @property {string} [HEAD]               Head branch name.
+ */
+
+/**
+ * A run as `GET /v1/runs/:id` returns it, or `{ status: 'timeout' }`.
+ *
+ * @typedef {Object} FinishedRun
+ * @property {string} [id]
+ * @property {string} status
+ * @property {string} [error]
+ * @property {Array<{ status?: string, route?: string, viewport?: number, diffPercentage?: number, error?: string }> | null} [results]
+ * @property {string | null} [reportUrl]
+ * @property {{ conclusion: string, firstRun: boolean, title: string }} [outcome]
  */
 
 /**
@@ -40,6 +54,8 @@ const DEFAULT_TRIGGER_TIMEOUT_MS = 30_000;
 export const DEFAULT_WAIT_MINUTES = 10;
 const DEFAULT_POLL_REQUEST_TIMEOUT_MS = 15_000;
 const DEFAULT_GITHUB_TIMEOUT_MS = 15_000;
+/** How many pages that did not load a text names. */
+const MAX_NAMED_PAGES = 5;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 /**
@@ -152,12 +168,13 @@ export function resolveApiUrl(ctx, inputs = {}, env = process.env) {
  * the URL to test.
  *
  * Rules:
- * - When `CONTEXT` is undefined, never run. Netlify always sets `CONTEXT`
- *   during a real build, so a missing value means we are executing locally
- *   (or inside another tool's harness) and must do nothing (P2-9).
+ * - When `CONTEXT` is undefined, never run: some other tool runs the plugin (P2-9).
+ * - A local `netlify build` never runs. The Netlify CLI sets `CONTEXT` like a real build and makes
+ *   up the deploy URLs, but it deploys nothing. Its deploy id is then `0`.
+ * - `netlify deploy --build` is local too, but its deploy is real. Only `DEPLOY_URL` names it.
  * - `deploy-preview` and `branch-deploy` always run (preview URLs).
  * - `production` only runs when `inputs.productionToo` is set.
- * - Prefers `DEPLOY_PRIME_URL`, falling back to `DEPLOY_URL`, then `URL`.
+ * - Otherwise prefers `DEPLOY_PRIME_URL`, falling back to `DEPLOY_URL`, then `URL`.
  *
  * @param {NetlifyContext} ctx
  * @param {PluginInputs} [inputs]
@@ -167,8 +184,12 @@ export function decideRun(ctx, inputs = {}) {
   if (!ctx.CONTEXT) {
     return { run: false, reason: 'No Netlify CONTEXT set (not running inside a Netlify build)' };
   }
+  const deployed = Boolean(ctx.DEPLOY_ID) && ctx.DEPLOY_ID !== '0';
+  if (ctx.IS_LOCAL && !deployed) {
+    return { run: false, reason: 'This is a local build, so there is no deploy to test' };
+  }
   const context = ctx.CONTEXT;
-  const previewUrl = ctx.DEPLOY_PRIME_URL || ctx.DEPLOY_URL || ctx.URL;
+  const previewUrl = (ctx.IS_LOCAL && ctx.DEPLOY_URL) || ctx.DEPLOY_PRIME_URL || ctx.DEPLOY_URL || ctx.URL;
 
   if (context === 'production' && !inputs.productionToo) {
     return { run: false, reason: 'Skipping production context (set productionToo to enable)' };
@@ -404,7 +425,8 @@ export async function postCommitStatus(opts, fetchImpl = fetch) {
         body: JSON.stringify({
           state: opts.state,
           context: COMMIT_STATUS_CONTEXT,
-          description: opts.description.slice(0, 140),
+          // GitHub refuses a longer one.
+          description: opts.description.length > 140 ? `${opts.description.slice(0, 139)}…` : opts.description,
           ...(opts.targetUrl ? { target_url: opts.targetUrl } : {}),
         }),
         signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
@@ -501,20 +523,69 @@ export function escapeMarkdownInline(value) {
 }
 
 /**
- * True for a run that had nothing to compare with. The Cloud API ends it as `failed`, but
- * its screenshots only wait for a person to save them as baselines.
+ * What a finished run means. The Cloud API says it in `outcome`, in the same words as on GitHub and
+ * in the dashboard. An older one does not, so for that the same rule is here: a page that could not be
+ * compared comes first, because it may have a baseline.
  *
- * @param {{ status: string, error?: string }} run
- * @returns {boolean}
+ * @param {FinishedRun} run
+ * @returns {{ conclusion: string, firstRun: boolean, title: string }}
  */
-export function isFirstRun(run) {
-  return run.status === 'failed' && run.error === 'Run finished without a baseline comparison';
+export function verdictOf(run) {
+  if (run.outcome) return run.outcome;
+  const { regressions, failed } = summarizeResults(run.results);
+  if (regressions + failed > 0) {
+    const parts = [
+      ...(regressions > 0 ? [count(regressions, 'visual regression')] : []),
+      ...(failed > 0 ? [`${count(failed, 'screenshot')} ${regressions > 0 ? '' : 'could '}not ${regressions > 0 ? '' : 'be '}compared`] : []),
+    ];
+    return { conclusion: 'failure', firstRun: false, title: parts.join(', ') };
+  }
+  if (run.status !== 'failed' && run.status !== 'error') {
+    return { conclusion: 'success', firstRun: false, title: 'No visual regressions' };
+  }
+  const firstRun = run.error === 'Run finished without a baseline comparison';
+  return {
+    conclusion: 'neutral',
+    firstRun,
+    title: firstRun ? 'First run, nothing to compare with yet' : 'Visual check did not complete',
+  };
+}
+
+/** @param {number} n @param {string} one */
+const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/**
+ * The pages of a run that could not be compared, each once, and the first line of the reason.
+ *
+ * @param {FinishedRun} run
+ * @returns {Array<{ route: string, reason: string }>}
+ */
+export function pagesNotCompared(run) {
+  const pages = new Map();
+  for (const r of run.results ?? []) {
+    if (!r?.route || (r.status !== 'error' && r.status !== 'failed') || pages.has(r.route)) continue;
+    pages.set(r.route, (r.error ?? '').trim().split('\n')[0].slice(0, 200));
+  }
+  return [...pages].map(([route, reason]) => ({ route, reason }));
+}
+
+/**
+ * The verdict on a failing run for one line of plain text, with the pages that were not compared.
+ *
+ * @param {FinishedRun} run
+ * @returns {string}
+ */
+export function failureText(run) {
+  const pages = pagesNotCompared(run);
+  const named = pages.slice(0, MAX_NAMED_PAGES).map(({ route, reason }) => (reason ? `${route} (${reason})` : route));
+  const more = pages.length > MAX_NAMED_PAGES ? ` and ${pages.length - MAX_NAMED_PAGES} more` : '';
+  return `${verdictOf(run).title}${named.length > 0 ? `: ${named.join(', ')}${more}` : '.'}`;
 }
 
 /**
  * Renders a Markdown summary of a run for posting to a PR.
  *
- * @param {{ id?: string, status: string, error?: string, results?: Array<{ status?: string, route?: string, viewport?: number, diffPercentage?: number }> | null, reportUrl?: string | null }} run
+ * @param {FinishedRun} run
  * @param {string} previewUrl
  * @param {string | null | undefined} [apiUrl]
  * @returns {string}
@@ -523,11 +594,11 @@ export function renderSummary(run, previewUrl, apiUrl) {
   // Derive the icon from isFailingRun so a completed-with-regressions run shows
   // ❌, consistent with the commit status.
   const unfinished = run.status === 'timeout';
-  const firstRun = isFirstRun(run);
+  const { firstRun, title } = verdictOf(run);
   const icon = unfinished ? '⏳' : firstRun ? '★' : isFailingRun(run) ? '❌' : '✅';
   const safePreview = sanitizeMarkdownUrl(previewUrl);
-  const safeStatus = escapeMarkdownInline(run.status);
   const safeReport = runPageUrl(run, apiUrl);
+  const pages = pagesNotCompared(run);
   const lines = [
     `## ${icon} Frontguard visual check`,
     '',
@@ -536,8 +607,8 @@ export function renderSummary(run, previewUrl, apiUrl) {
       ? '**Status:** still running when the build stopped waiting. The report below shows the result.'
       : firstRun
         ? '**Status:** first run. Open it and save the screenshots as baselines, so that later runs have something to compare with.'
-        : `**Status:** \`${safeStatus}\``,
-    ...(run.error && !firstRun ? [`**Reason:** ${escapeMarkdownInline(run.error)}`] : []),
+        : `**Status:** ${escapeMarkdownInline(title)}`,
+    ...(run.error && !firstRun && pages.length === 0 ? [`**Reason:** ${escapeMarkdownInline(run.error)}`] : []),
   ];
   const counts = summarizeResults(run.results);
   if (counts.total > 0) {
@@ -546,7 +617,14 @@ export function renderSummary(run, previewUrl, apiUrl) {
     if (added > 0) lines.push(`**New pages:** ${added}`);
     if (counts.regressions > 0) lines.push(`**Regressions:** ${counts.regressions}`);
     if (counts.warnings > 0) lines.push(`**Warnings:** ${counts.warnings}`);
-    if (counts.failed > 0) lines.push(`**Failed:** ${counts.failed}`);
+    if (counts.failed > 0) lines.push(`**Not compared:** ${counts.failed}`);
+  }
+  if (pages.length > 0) {
+    lines.push('', 'These pages could not be compared:');
+    for (const { route, reason } of pages.slice(0, MAX_NAMED_PAGES)) {
+      lines.push(`- ${escapeMarkdownInline(route)}${reason ? `: ${escapeMarkdownInline(reason)}` : ''}`);
+    }
+    if (pages.length > MAX_NAMED_PAGES) lines.push(`- and ${pages.length - MAX_NAMED_PAGES} more`);
   }
   if (safeReport) lines.push('', `[View full report](${safeReport})`);
   return lines.join('\n');
@@ -565,11 +643,9 @@ export function renderSummary(run, previewUrl, apiUrl) {
  *   - `timeout` (we gave up polling — surface as failure, not as a pass)
  *   - any individual result with `status: regression | error | failed`
  *
- * @param {{ status: string, results?: Array<{ status?: string }> | null }} run
+ * @param {FinishedRun} run
  * @returns {boolean}
  */
 export function isFailingRun(run) {
-  if (run.status === 'failed' || run.status === 'error' || run.status === 'timeout') return true;
-  const counts = summarizeResults(run.results);
-  return counts.regressions > 0 || counts.failed > 0;
+  return run.status === 'timeout' || verdictOf(run).conclusion !== 'success';
 }

@@ -23,9 +23,7 @@ preview URL is reachable) and:
    [Holding back a pull request](#holding-back-a-pull-request).
 
 Production deploys are skipped by default; set `productionToo = true` to
-include them. The plugin no-ops when the Netlify `CONTEXT` env var is not set
-(for example, when running the same `netlify.toml` locally outside of a
-Netlify build).
+include them. A local `netlify build` is skipped too, because it deploys nothing.
 
 ## Install
 
@@ -125,9 +123,9 @@ in the dashboard and save its screenshots as baselines.
 | `REPOSITORY_URL`     | Always                                    | Parsed to `owner/repo` for comments.|
 | `CONTEXT`            | Always (inside a real Netlify build)      | Decides skip / run / production-too.|
 
-If `CONTEXT` is unset — for example, when running `netlify build` locally
-without `--cwd-context` — the plugin does nothing. This guards against
-accidentally submitting runs from developer machines without a real deploy.
+A local `netlify build` never starts a run, whatever its `--context` is. The Netlify CLI sets the
+same variables as a real build there, but the addresses in them do not exist.
+`netlify deploy --build` does deploy, so the plugin tests its `DEPLOY_URL`.
 
 ## Holding back a pull request
 
@@ -144,14 +142,16 @@ that point. With `failBuild = true` it does two things instead:
 
 A run fails when **any** of the following holds:
 
-- top-level `run.status` is `failed` or `error`
-- any `run.results[].status` is `regression` (over the threshold), `error` or `failed`
+- a page has a regression (over the threshold)
+- a page could not be compared, for example because it did not load
+- the run itself failed or did not finish in time
+- it is a first run: nothing was compared until you save its screenshots as baselines
 
-`changed` (a difference under the threshold), warnings and new baselines do **not** fail
-the run.
+A difference under the threshold does **not** fail the run, and neither does a new page beside
+pages that were compared.
 
-The rule is in [`lib/core.js`](./lib/core.js) (`isFailingRun`) and counts results the
-way the Cloud API does.
+The verdict comes from the Cloud API (`outcome` in `GET /v1/runs/{id}`). The commit status, the
+comment and the deploy log name the pages that could not be compared, and why.
 
 ## Local development
 
@@ -179,12 +179,14 @@ The plugin requires both an API URL and an API key. Confirm
 and that the deploy is using the right scope (you can scope env vars to a
 specific deploy context).
 
-### "Skipping: No Netlify CONTEXT set"
+### "Skipped: This is a local build, so there is no deploy to test"
 
-You are running outside a Netlify build (for example, `netlify build` locally
-without `--cwd-context`, or another tool sourcing `netlify.toml`). This is
-expected. To dry-run the plugin locally, set `CONTEXT=deploy-preview`
-manually.
+You ran `netlify build` on your own machine or in another CI service. This is expected.
+Use `netlify deploy --build` to test a real deploy from there.
+
+### "Skipped: No Netlify CONTEXT set (not running inside a Netlify build)"
+
+Something other than Netlify or the Netlify CLI ran the plugin.
 
 ### "Skipped: Skipping production context (set productionToo to enable)"
 
@@ -207,8 +209,9 @@ The PR comment is best-effort and requires three things:
 - `REVIEW_ID` set — Netlify provides this for deploy previews of GitHub PRs
   but not for branch deploys.
 
-The plugin logs `Could not post PR comment (non-blocking).` when any of
-these are missing.
+The plugin logs `No PR comment:` with what is missing. It logs
+`Could not post PR comment (non-blocking).` when GitHub refused the comment: check the
+permissions of the token.
 
 ### The run did not finish in time
 

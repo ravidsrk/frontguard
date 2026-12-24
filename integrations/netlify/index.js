@@ -37,22 +37,24 @@ import {
   runPageUrl,
   renderSummary,
   isFailingRun,
-  isFirstRun,
-  summarizeResults,
+  failureText,
+  verdictOf,
 } from './lib/core.js';
 
 /**
  * @param {Object} args
  * @param {Record<string, any>} args.inputs   Plugin inputs from netlify.toml.
  * @param {Object} args.utils                 Netlify build utils (build.failPlugin, etc.).
- * @param {Object} [args.constants]           Netlify constants (unused, reserved).
+ * @param {{ IS_LOCAL?: boolean }} [args.constants]  Netlify constants.
  */
-export const onSuccess = async ({ inputs = {}, utils }) => {
+export const onSuccess = async ({ inputs = {}, utils, constants }) => {
   const log = (msg) => console.log(`[frontguard] ${msg}`);
 
   const ctx = {
     DEPLOY_PRIME_URL: process.env.DEPLOY_PRIME_URL,
     DEPLOY_URL: process.env.DEPLOY_URL,
+    DEPLOY_ID: process.env.DEPLOY_ID,
+    IS_LOCAL: constants?.IS_LOCAL,
     URL: process.env.URL,
     CONTEXT: process.env.CONTEXT,
     REVIEW_ID: process.env.REVIEW_ID,
@@ -164,7 +166,14 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
   }
 
   // Best-effort PR comment.
-  if (githubToken && repo && decision.reviewId) {
+  const missing = [
+    ...(githubToken ? [] : ['GITHUB_TOKEN is not set']),
+    ...(repo ? [] : ['the repository is not on GitHub']),
+    ...(decision.reviewId ? [] : ['the deploy belongs to no pull request']),
+  ];
+  if (missing.length > 0) {
+    log(`No PR comment: ${missing.join(', and ')}.`);
+  } else {
     const ok = await postPrComment({
       token: githubToken,
       owner: repo.owner,
@@ -181,14 +190,13 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
     const message = `Not finished after ${wait.minutes} minutes. See the run, then retry the deploy.`;
     await setStatus('pending', message, page);
     if (inputs.failBuild) utils.build.failPlugin(message);
-  } else if (isFirstRun(run)) {
+  } else if (verdictOf(run).firstRun) {
     // Not green: nobody has looked at these screenshots yet.
     await conclude('failure', 'First run: open it and save the screenshots as baselines.', page);
-  } else if (run.status !== 'completed' && run.status !== 'passed') {
+  } else if (verdictOf(run).conclusion === 'neutral') {
     await conclude('error', run.error ? `Frontguard run failed: ${run.error}` : `Frontguard run ended as ${run.status}.`, page);
   } else if (isFailingRun(run)) {
-    const { regressions, failed } = summarizeResults(run.results);
-    await conclude('failure', `${regressions} visual regression(s), ${failed} page(s) not compared.`, page);
+    await conclude('failure', failureText(run), page);
   } else {
     await conclude('success', 'No visual regressions.', page);
   }

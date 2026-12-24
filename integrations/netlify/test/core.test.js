@@ -75,12 +75,19 @@ describe('decideRun', () => {
   });
 
   // P2-9 — CONTEXT is set by Netlify on every real build. Missing CONTEXT
-  // means the plugin is running inside a local build or another tool's
-  // harness and should not invoke cloud-api.
+  // means that another tool runs the plugin, and it should not invoke cloud-api.
   it('skips when CONTEXT is undefined (no Netlify build env)', () => {
     const d = decideRun({ DEPLOY_PRIME_URL: 'https://p.netlify.app' });
     expect(d.run).toBe(false);
     expect(d.reason).toMatch(/CONTEXT/i);
+  });
+
+  it('tests the address of `netlify deploy --build`, which is a real deploy', () => {
+    const d = decideRun({
+      CONTEXT: 'deploy-preview', IS_LOCAL: true, DEPLOY_ID: '65f0',
+      DEPLOY_PRIME_URL: 'https://master--shop.netlify.app', DEPLOY_URL: 'https://65f0--shop.netlify.app',
+    });
+    expect(d.previewUrl).toBe('https://65f0--shop.netlify.app');
   });
 
   it('skips when CONTEXT is the empty string', () => {

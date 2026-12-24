@@ -128,13 +128,13 @@ describe('onSuccess — verdict', () => {
 
   it('fails the plugin and the commit status, not the deploy that is already live', async () => {
     const { failPlugin, status } = await deploy({ failBuild: true });
-    expect(failPlugin).toHaveBeenCalledWith('1 visual regression(s), 1 page(s) not compared.');
+    expect(failPlugin).toHaveBeenCalledWith('1 visual regression, 1 screenshot not compared.');
     expect(status).toEqual({
       url: `https://api.github.com/repos/acme/web/statuses/${SHA}`,
       body: {
         state: 'failure',
         context: 'frontguard/netlify',
-        description: '1 visual regression(s), 1 page(s) not compared.',
+        description: '1 visual regression, 1 screenshot not compared.',
         target_url: 'https://api.example.com/dashboard/runs/run_1',
       },
     });
@@ -162,6 +162,60 @@ describe('onSuccess — verdict', () => {
     });
     run = { id: 'run_1', status: 'failed', error: 'The page did not load', results: null };
     expect((await deploy({ failBuild: true })).status?.body.description).toBe('Frontguard run failed: The page did not load');
+  });
+
+  it('names a page that did not load, and why, instead of calling it a first run', async () => {
+    const reason = 'page.goto: net::ERR_CONNECTION_REFUSED';
+    run = {
+      id: 'run_1', status: 'failed', error: 'Run finished without a baseline comparison',
+      results: [{ status: 'new', route: '/' }, { status: 'error', route: '/pricing', error: `${reason}\nCall log` }, { status: 'error', route: '/pricing', error: reason }],
+    };
+    const text = `2 screenshots could not be compared: /pricing (${reason})`;
+    const { failPlugin, status } = await deploy({ failBuild: true });
+    expect(status?.body).toMatchObject({ state: 'failure', description: text });
+    expect(failPlugin).toHaveBeenCalledWith(text);
+    const comment = github.find((c) => c.url.includes('/comments'))?.body.body;
+    expect(comment).toContain('- /pricing: page.goto: net::ERR\\_CONNECTION\\_REFUSED');
+    expect(comment).toContain('❌');
+    expect(comment).not.toContain('first run');
+  });
+
+  it('says what the Cloud API says about a run', async () => {
+    run = {
+      id: 'run_1', status: 'failed', error: 'a new kind of error', results: [{ status: 'new', route: '/' }],
+      outcome: { conclusion: 'neutral', firstRun: true, title: 'First run' },
+    };
+    expect((await deploy({ failBuild: true })).status?.body.description).toMatch(/^First run/);
+    run = { ...run, status: 'completed', outcome: { conclusion: 'failure', firstRun: false, title: '3 new problems' } };
+    expect((await deploy({ failBuild: true })).status?.body.description).toBe('3 new problems.');
+  });
+
+  it('keeps the commit status below the limit of GitHub', async () => {
+    run.results = [{ status: 'error', route: '/a', error: 'x'.repeat(500) }];
+    const description = (await deploy({ failBuild: true })).status?.body.description;
+    expect(description).toHaveLength(140);
+    expect(description).toMatch(/…$/);
+  });
+
+  it.each([
+    [{ GITHUB_TOKEN: '' }, 'No PR comment: GITHUB_TOKEN is not set.'],
+    [{ REPOSITORY_URL: 'https://gitlab.com/acme/web' }, 'No PR comment: the repository is not on GitHub.'],
+    [{ REVIEW_ID: '' }, 'No PR comment: the deploy belongs to no pull request.'],
+    [{ GITHUB_TOKEN: '', REVIEW_ID: '' }, 'No PR comment: GITHUB_TOKEN is not set, and the deploy belongs to no pull request.'],
+  ])('logs what is missing for the comment: %j', async (env, line) => {
+    Object.assign(process.env, env);
+    await deploy();
+    expect(console.log).toHaveBeenCalledWith(`[frontguard] ${line}`);
+  });
+
+  it.each(['deploy-preview', 'production'])('sends nothing for a local build with the context %s', async (CONTEXT) => {
+    // What netlify-cli 27 sets for `netlify build`.
+    Object.assign(process.env, { CONTEXT, DEPLOY_ID: '0', DEPLOY_PRIME_URL: 'https://master--site-name.netlify.app', DEPLOY_URL: 'https://0--site-name.netlify.app' });
+    const fetched = vi.fn();
+    vi.stubGlobal('fetch', fetched);
+    await onSuccess({ inputs: { productionToo: true }, utils: { build: {} }, constants: { IS_LOCAL: true } });
+    expect(fetched).not.toHaveBeenCalled();
+    expect(console.log).toHaveBeenCalledWith('[frontguard] Skipped: This is a local build, so there is no deploy to test');
   });
 
   it('leaves the status pending, with a link, when the time is over', async () => {
