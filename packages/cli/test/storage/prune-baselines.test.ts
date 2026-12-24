@@ -407,6 +407,27 @@ describe('prune-baselines git history', () => {
     expect(readBaselineCommits(repoDir)[0]!.shots.map((shot) => shot.route)).toEqual(['/keep']);
   });
 
+  it('keeps the baselines that monitor compares with', async () => {
+    await writeBaselines(git('rev-parse', 'HEAD'), [
+      { route: '/keep', buffer: keepBytes },
+      { route: '/gone', buffer: goneV1 },
+      { route: 'https://example.com/keep', buffer: goneV2 },
+    ]);
+    const lines: string[] = [];
+    const code = await runPruneBaselines({
+      cwd: repoDir,
+      apply: true,
+      configPath: 'frontguard.config.json',
+      stdout: (text) => lines.push(text),
+    });
+    expect(code).toBe(0);
+    expect(lines.join('\n')).toContain('Kept, because frontguard monitor compares with them:\n  https://example.com/keep');
+    expect(readBaselineCommits(repoDir)[0]!.shots.map((shot) => shot.route)).toEqual([
+      '/keep',
+      'https://example.com/keep',
+    ]);
+  });
+
   it('keeps the other baselines when it removes stale shots from a sparse checkout', async () => {
     const mainSha = git('rev-parse', 'HEAD');
     await writeBaselines(mainSha, [

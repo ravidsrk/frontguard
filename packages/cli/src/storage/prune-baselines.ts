@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { resolveRouteModes } from '../core/config.js';
 import { isNamedMode, parseBaselineManifest } from '../core/fingerprint.js';
 import type { BaselineManifest, CaptureModeConfig, RouteEntry } from '../core/types.js';
+import { isHttpUrl } from '../discovery/story-url.js';
 import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
 import { baselineStoragePath } from './git-orphan.js';
 
@@ -51,6 +52,8 @@ export interface PrunePlan {
   /** Tip the plan was read from. Apply refuses if the branch no longer points here. */
   tipId?: string;
   staleShots: PruneShot[];
+  /** Shots of whole URLs. `frontguard monitor` saves those, and the config does not declare them. */
+  monitoredShots?: PruneShot[];
   dropCommitIds: string[];
   keepCommitIdsOldestFirst: string[];
   keptForApproval: string[];
@@ -363,6 +366,7 @@ export function planBaselinePrune(input: {
 
   let staleSkippedReason: string | undefined;
   let staleShots: PruneShot[] = [];
+  let monitoredShots: PruneShot[] = [];
   if (input.discoveryIncomplete) {
     staleSkippedReason =
       'Stale-shot removal skipped: route discovery is configured, so this command cannot see every declared target.';
@@ -370,7 +374,9 @@ export function planBaselinePrune(input: {
     staleSkippedReason =
       'Stale-shot removal skipped: the config has no complete route and viewport list, so missing entries are not treated as deleted.';
   } else {
-    staleShots = tip.shots.filter((shot) => !input.declared.has(targetKey(shot)));
+    const undeclared = tip.shots.filter((shot) => !input.declared.has(targetKey(shot)));
+    staleShots = undeclared.filter((shot) => !isHttpUrl(shot.route));
+    monitoredShots = undeclared.filter((shot) => isHttpUrl(shot.route));
   }
 
   const keepCommitIdsOldestFirst = [...input.commitsNewestFirst]
@@ -387,6 +393,7 @@ export function planBaselinePrune(input: {
     staleSkippedReason: blockedReason ? undefined : staleSkippedReason,
     tipId: blockedReason ? undefined : tip.id,
     staleShots: blockedReason ? [] : staleShots,
+    monitoredShots: blockedReason ? [] : monitoredShots,
     dropCommitIds: blockedReason ? [] : dropCommitIds,
     keepCommitIdsOldestFirst: blockedReason ? [] : keepCommitIdsOldestFirst,
     keptForApproval,
@@ -413,6 +420,11 @@ export function formatPrunePlan(plan: PrunePlan, apply: boolean): string {
       const modeTag = shot.mode ? ` (${shot.mode})` : '';
       lines.push(`  ${shot.route} ${shot.viewport}${modeTag} ${shot.browser} ${shot.sha256}`);
     }
+  }
+
+  if (plan.monitoredShots?.length) {
+    const pages = [...new Set(plan.monitoredShots.map((shot) => shot.route))];
+    lines.push('Kept, because frontguard monitor compares with them:', ...pages.map((page) => `  ${page}`));
   }
 
   if (plan.dropCommitIds.length === 0) {
