@@ -28,16 +28,13 @@ export async function cropToMaxHeight(buffer: Buffer, maxHeight: number): Promis
     );
     return buffer;
   }
+  // The header says how tall it is. Unpacking a picture that stays as it is takes longer than anything else here.
+  if (pngHeight(buffer) <= maxHeight) return buffer;
   return new Promise<Buffer>((resolve, reject) => {
     const png = new PNG();
     png.parse(buffer, (err, parsed) => {
       if (err) {
         logger.warn(`Could not parse PNG for cropping: ${err.message}`);
-        resolve(buffer);
-        return;
-      }
-
-      if (parsed.height <= maxHeight) {
         resolve(buffer);
         return;
       }
