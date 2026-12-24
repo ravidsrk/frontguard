@@ -19,8 +19,9 @@ describe('GitHub App publish surface — honest marketplace + action ref', () =>
     }
   });
 
-  it('README states the marketplace listing is in review', () => {
-    expect(readme).toMatch(/in review/i);
+  it('README says there is no marketplace listing yet', () => {
+    expect(readme).toMatch(/no\s+(\w+\s+)?marketplace listing/i);
+    expect(readme).not.toMatch(/in review/i);
     expect(readme).toMatch(/self-host/i);
   });
 

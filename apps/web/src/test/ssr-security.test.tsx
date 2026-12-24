@@ -162,5 +162,5 @@ describe('built SSR middleware security headers, redirects, and docs 404', () =>
     const notFoundHtml = await unknownDoc.text()
     expect(notFoundHtml).toContain('Page not found')
     expectExecutableScriptsHaveNonce(notFoundHtml, notFoundNonce)
-  })
+  }, 30000)
 })

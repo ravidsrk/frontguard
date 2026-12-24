@@ -134,8 +134,8 @@ The handler is Workers-compatible (no Node APIs, only Web Crypto). Bundle
 
 ## Marketplace listing
 
-There is no marketplace listing. To try the integration, host this handler
-yourself. `manifest.yml` has the name, scopes, redirect URL, webhook URL and
+There is no marketplace listing. To try the integration, self-host this
+handler. `manifest.yml` has the name, scopes, redirect URL, webhook URL and
 permissions a listing would need.
 
 ## Scope explanation
