@@ -73,3 +73,19 @@ export function sharedError(result: RunResult): string | undefined {
   const reasons = new Set(result.diffs.map((d) => (d.status === 'error' ? errorText(d.error ?? '') : '')));
   return reasons.size === 1 ? [...reasons][0] || undefined : undefined;
 }
+
+/** Pages that are taller than the screenshots of them. Nothing in the pictures shows that. */
+export function cutPagesNote(result: RunResult): string | undefined {
+  const cut = new Map(
+    result.diffs.flatMap((diff): [string, string][] =>
+      diff.truncatedHeight ? [[`${diff.route.path} @ ${diff.viewport}px`, `${diff.truncatedHeight} px tall`]] : [],
+    ),
+  );
+  if (cut.size === 0) return undefined;
+  const names = [...cut].map(([name, height]) => `${name} (${height})`);
+  const more = names.length > 5 ? ` and ${names.length - 5} more` : '';
+  return (
+    `Only the first ${result.config.maxHeight} px of a page are checked. These go on below that: ` +
+    `${names.slice(0, 5).join(', ')}${more}. Raise maxHeight in your config to check all of them.`
+  );
+}

@@ -62,3 +62,8 @@ export async function cropToMaxHeight(buffer: Buffer, maxHeight: number): Promis
     });
   });
 }
+
+/** The height in a PNG's header, or 0 when the buffer is not a PNG. */
+export function pngHeight(buffer: Buffer): number {
+  return buffer.length >= 24 && buffer.toString('latin1', 12, 16) === 'IHDR' ? buffer.readUInt32BE(20) : 0;
+}

@@ -38,7 +38,7 @@ import { sendTelemetry, isTelemetryEnabled, type TelemetryEvent } from '../utils
 import { ConsoleReporter } from '../report/console.js';
 import { HTMLReporter } from '../report/html.js';
 import { createReporter } from '../report/factory.js';
-import { resultExitCode, sharedError, verdict } from '../report/verdict.js';
+import { cutPagesNote, resultExitCode, sharedError, verdict } from '../report/verdict.js';
 import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, fromAnotherSystem, isCi } from '../utils/approve.js';
@@ -483,6 +483,8 @@ export async function main(argv?: string[]): Promise<number> {
               `${summary.errors} errors in ${result.timing.total}ms`,
           );
           logger.info(`Report: ${config.outputDir}/report.html`);
+          const cut = cutPagesNote(result);
+          if (cut) logger.warn(cut);
         }
 
         // Exit code

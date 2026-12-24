@@ -664,6 +664,11 @@ export interface ScreenshotResult {
    * Absent when the page could not be evaluated. Not a pixel result.
    */
   horizontalOverflow?: HorizontalOverflowMeasure;
+  /**
+   * Height of the whole page in px, when it is taller than `maxHeight`. The image ends at
+   * `maxHeight`, so a change below that is not seen. Absent when the image shows the whole page.
+   */
+  truncatedHeight?: number;
   /** Number of network requests aborted via `blockUrls` rules during capture. */
   blockedRequestsCount?: number;
   /** Named capture mode used for this screenshot, when non-default. */
@@ -794,6 +799,11 @@ export interface DiffResult {
   stability?: ScreenshotResult['stability'];
   /** Number of sensitive DOM elements redacted prior to capture, when `redactSensitive` is enabled. */
   redactedCount?: number;
+  /**
+   * Height of the whole page in px, when it is taller than `maxHeight`. The image ends at
+   * `maxHeight`, so a change below that is not seen. Absent when the image shows the whole page.
+   */
+  truncatedHeight?: number;
   /** Number of network requests aborted via `blockUrls` rules during capture. */
   blockedRequestsCount?: number;
   /** Named capture mode used for this screenshot, when non-default. */

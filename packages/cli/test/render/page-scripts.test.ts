@@ -5,6 +5,7 @@ import { chromium, type Browser } from 'playwright';
 import { PNG } from 'pngjs';
 import { runInNewContext } from 'node:vm';
 import type { FrontguardConfig, Route } from '../../src/core/types.js';
+import { compareScreenshot, createNewPageResult } from '../../src/diff/pixel.js';
 import { executeTask } from '../../src/render/playwright.js';
 import { freezeDateScript, freezeTimeBeforeLoad } from '../../src/render/page-scripts.js';
 
@@ -41,6 +42,18 @@ describe('scripts that run in the page', () => {
   it('keeps Date() and instanceof Date working with freezeTime', async () => {
     const shot = await capture({}, { freezeTime: '2026-01-15T12:00:00Z' });
     expect(shot.domSnapshot).toContain(`Thu Jan 15 2026|true|${Date.parse('2026-01-15T12:00:00Z')}`);
+  }, 60_000);
+
+  it('says when a page is taller than its screenshot', async () => {
+    const [cut, whole] = [await capture({}, { maxHeight: 500 }), await capture({}, { maxHeight: 5_000 })];
+    expect(PNG.sync.read(cut.buffer).height).toBe(500);
+    const pageHeight = PNG.sync.read(whole.buffer).height;
+    expect(cut.truncatedHeight).toBe(pageHeight);
+    expect(whole).not.toHaveProperty('truncatedHeight');
+
+    // An equal picture says nothing about the part that is missing from it.
+    expect(compareScreenshot(cut, cut.buffer, 0.1)).toMatchObject({ status: 'pass', truncatedHeight: pageHeight });
+    expect(createNewPageResult(cut)).toMatchObject({ truncatedHeight: pageHeight });
   }, 60_000);
 
   it('covers an ignored rectangle at page coordinates after a scroll', async () => {

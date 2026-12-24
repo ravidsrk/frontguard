@@ -16,7 +16,7 @@ import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
 import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError, shortId } from '../utils/text.js';
 import { captureVariant } from './html-shot.js';
-import { sharedError } from './verdict.js';
+import { cutPagesNote, sharedError } from './verdict.js';
 
 // Strip ANSI CSI/OSC/DCS/ESC sequences and C0/C1 control chars (preserving \n and \t).
 const TERMINAL_ESCAPE_RE =
@@ -626,6 +626,9 @@ export class ConsoleReporter implements Reporter {
     }
 
     console.log(`  ${parts.join(chalk.dim(' · '))}`);
+
+    const cut = cutPagesNote(result);
+    if (cut) console.log(chalk.yellow(`  ${sanitizeConsoleText(cut)}`));
 
     console.log(`  Report: ${sanitizeConsoleText(`${config.outputDir}/report.html`)}`);
 

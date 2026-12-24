@@ -33,7 +33,7 @@ import {
 import { executeRouteActions } from './route-actions.js';
 import { logger } from '../utils/logger.js';
 import { oneLineError } from '../utils/text.js';
-import { cropToMaxHeight } from './crop.js';
+import { cropToMaxHeight, pngHeight } from './crop.js';
 import { pageUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
 import { captureStableScreenshot } from './stability.js';
@@ -730,7 +730,10 @@ export async function executeTask(
     }
 
     // --- Crop to maxHeight if configured ---------------------------------------
+    let truncatedHeight: number | undefined;
     if (config.maxHeight && config.maxHeight > 0) {
+      const pageHeight = pngHeight(screenshotBuffer);
+      if (pageHeight > config.maxHeight) truncatedHeight = pageHeight;
       screenshotBuffer = Buffer.from(await cropToMaxHeight(screenshotBuffer, config.maxHeight));
     }
 
@@ -783,6 +786,7 @@ export async function executeTask(
       timestamp: Date.now(),
       duration,
       ...(redactedCount !== undefined ? { redactedCount } : {}),
+      ...(truncatedHeight !== undefined ? { truncatedHeight } : {}),
       ...(stabilityMetadata !== undefined ? { stability: stabilityMetadata } : {}),
       ...(domElements.length > 0 ? { domElements } : {}),
       ...(hx ? { horizontalOverflow: hx } : {}),

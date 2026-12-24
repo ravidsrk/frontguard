@@ -69,6 +69,8 @@ interface SerializedDiff {
   clusters?: DiffCluster[];
   stability?: DiffResult['stability'];
   redactedCount?: number;
+  /** Height of the whole page, when only its first `config.maxHeight` px were captured. */
+  truncatedHeight?: number;
   aiAnalysis?: {
     classification: string;
     explanation: string;
@@ -125,6 +127,7 @@ interface SerializedRunResult {
     viewports: number[];
     browsers: string[];
     threshold: number;
+    maxHeight: number;
     outputDir: string;
     ai?: { provider: string; model: string };
   };
@@ -158,6 +161,7 @@ function serializeRunResult(result: RunResult): SerializedRunResult {
       viewports: result.config.viewports,
       browsers: [...result.config.browsers],
       threshold: result.config.threshold,
+      maxHeight: result.config.maxHeight,
       outputDir: result.config.outputDir,
       ai: result.config.ai
         ? {
@@ -201,6 +205,7 @@ function serializeDiff(diff: DiffResult): SerializedDiff {
     serialized.stability = diff.stability;
   }
 
+  if (diff.truncatedHeight !== undefined) serialized.truncatedHeight = diff.truncatedHeight;
   if (diff.redactedCount !== undefined) {
     serialized.redactedCount = diff.redactedCount;
   }

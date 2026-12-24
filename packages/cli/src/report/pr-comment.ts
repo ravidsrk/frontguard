@@ -17,7 +17,7 @@ import { approveInCiUrl, setupNote } from '../utils/approve.js';
 import { formatDeltaPct, formatPerfValue, oneLineError, plural } from '../utils/text.js';
 import { captureName, captureVariant } from './html-shot.js';
 import { formatPercent, formatSeconds } from './html-util.js';
-import { runFailed, sharedError, verdict, verdictNote } from './verdict.js';
+import { cutPagesNote, runFailed, sharedError, verdict, verdictNote } from './verdict.js';
 
 /** A key as it is shown and stored: letters, digits, dots, and single dashes. */
 export function cleanCommentKey(key: string | undefined): string {
@@ -454,7 +454,7 @@ function introduction(result: RunResult, reason: string | undefined): string {
   }
   const note = result.summary.regressions > 0 ? setupNote(result) : undefined;
   const accessibilityNote = result.accessibilityFailure ? words(result.accessibilityFailure) : '';
-  return [verdictNote(result), accessibilityNote, note ? `${note.join(' ')} ${makeInCi}` : ''].filter(Boolean).join('\n\n');
+  return [verdictNote(result), accessibilityNote, words(cutPagesNote(result) ?? ''), note ? `${note.join(' ')} ${makeInCi}` : ''].filter(Boolean).join('\n\n');
 }
 
 function footer(result: RunResult, started: boolean, linked: boolean): string {
