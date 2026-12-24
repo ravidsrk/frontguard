@@ -13,7 +13,7 @@
 import { z } from 'zod';
 import { assertValidRunId, type CloudClient } from '../client/cloud.js';
 
-export const promoteBaselineInputSchema = {
+export const promoteBaselineInputSchema = z.object({
   run_id: z
     .string()
     .min(1)
@@ -31,7 +31,7 @@ export const promoteBaselineInputSchema = {
   confirm_reviewed: z
     .boolean()
     .describe('Must be true to confirm the visual changes were reviewed before approval is recorded.'),
-} as const;
+});
 
 export type PromoteBaselineInput = {
   run_id: string;

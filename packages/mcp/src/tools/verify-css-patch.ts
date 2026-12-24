@@ -12,7 +12,7 @@
 
 import { z } from 'zod';
 import type { CloudClient } from '../client/cloud.js';
-import { diffIdFor, parseDiffId } from '../client/cloud.js';
+import { diffIdFor, findDiff, parseDiffId } from '../client/cloud.js';
 import {
   capMultiLine,
   capSingleLine,
@@ -23,7 +23,7 @@ import {
 } from './_sanitize.js';
 import { detectDangerousCss, parseCssPatch } from './css-parser.js';
 
-export const verifyCssPatchInputSchema = {
+export const verifyCssPatchInputSchema = z.object({
   diff_id: z
     .string()
     .min(1)
@@ -39,7 +39,7 @@ export const verifyCssPatchInputSchema = {
     .min(1)
     .max(16_384)
     .describe('Candidate CSS rule or declaration block to validate.'),
-} as const;
+});
 
 export type VerifyCssPatchInput = {
   diff_id: string;
@@ -133,18 +133,13 @@ export async function verifyCssPatch(
     );
   }
 
-  const { runId, route, viewport, browser } = parsed;
+  const { runId, route, viewport, browser, mode } = parsed;
   const run = await client.getRun(runId);
-  const match = (run.results ?? []).find(
-    (r) =>
-      r.route === route &&
-      r.viewport === viewport &&
-      (browser === undefined || r.browser === browser),
-  );
+  const match = findDiff(run, parsed);
 
   if (!match) {
     throw new Error(
-      `Diff not found in run ${runId} — route=${capSingleLine(route, 128)} viewport=${viewport}${browser ? ` browser=${browser}` : ''}.`,
+      `Diff not found in run ${runId} — route=${capSingleLine(route, 128)} viewport=${viewport}${browser ? ` browser=${browser}` : ''}${mode ? ` mode=${mode}` : ''}.`,
     );
   }
 

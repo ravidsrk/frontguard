@@ -21,11 +21,12 @@ import {
   capSingleLine,
   MAX_DIFF_ID_LENGTH,
   MAX_LABEL_LENGTH,
+  MAX_REASON_LENGTH,
   MAX_ROUTE_LENGTH,
   MAX_URL_LENGTH,
 } from './_sanitize.js';
 
-export const listRegressionsInputSchema = {
+export const listRegressionsInputSchema = z.object({
   pr_id: z
     .union([z.number().int(), z.string().min(1).max(256)])
     .describe(
@@ -41,7 +42,7 @@ export const listRegressionsInputSchema = {
     ),
   limit: pageLimitInput,
   cursor: pageCursorInput,
-} as const;
+});
 
 export type ListRegressionsInput = {
   pr_id: number | string;
@@ -57,6 +58,9 @@ export interface RegressionRow {
   diffId: string;
   route: string;
   viewport: number;
+  browser?: string;
+  /** Capture mode, such as `dark`, when the page was captured in more than one. */
+  mode?: string;
   status: string;
   diffPercentage: number;
   classification?: string;
@@ -71,6 +75,10 @@ export interface ListRegressionsResult {
   prNumber?: number;
   repo?: string;
   commitSha?: string;
+  /** `completed` is the only status in which `total: 0` means nothing changed. */
+  status?: CloudRun['status'];
+  /** Set when the run did not finish, or when it finished with an error. */
+  warning?: string;
   /** Regression rows in the whole run. */
   total: number;
   /** Rows in this page. */
@@ -87,6 +95,8 @@ const regressionRowOutputSchema = z.object({
   diffId: z.string(),
   route: z.string(),
   viewport: z.number(),
+  browser: z.string().optional(),
+  mode: z.string().optional(),
   status: z.string(),
   diffPercentage: z.number(),
   classification: z.string().optional(),
@@ -100,6 +110,8 @@ export const listRegressionsOutputSchema = z.object({
   prNumber: z.number().optional(),
   repo: z.string().optional(),
   commitSha: z.string().optional(),
+  status: z.enum(['queued', 'running', 'completed', 'failed']).optional(),
+  warning: z.string().optional(),
   total: z.number().int().nonnegative(),
   count: z.number().int().nonnegative(),
   nextCursor: z.string().nullable(),
@@ -160,6 +172,18 @@ function notFoundReason(
   return `No Frontguard run found for ${query}. The CI integration may not have completed yet.`;
 }
 
+/** An empty list from a run that never finished is not a clean result, so say so. */
+function runWarning(run: CloudRun): string | undefined {
+  if (run.status === 'queued' || run.status === 'running') {
+    return `This run is ${run.status}. Its results are not complete, so an empty list does not mean the pages are unchanged. Call again when the status is "completed".`;
+  }
+  if (run.status === 'failed') {
+    const reason = run.error ? ` Reason: ${capSingleLine(run.error, MAX_REASON_LENGTH)}` : '';
+    return `This run failed. An empty list does not mean the pages are unchanged.${reason}`;
+  }
+  return undefined;
+}
+
 export async function listRegressions(
   client: CloudClient,
   input: ListRegressionsInput,
@@ -207,6 +231,8 @@ export async function listRegressions(
       diffId: capSingleLine(r.diffId ?? diffIdFor(runId, r), MAX_DIFF_ID_LENGTH),
       route: capSingleLine(r.route, MAX_ROUTE_LENGTH),
       viewport: r.viewport,
+      ...(r.browser ? { browser: capSingleLine(r.browser, MAX_LABEL_LENGTH) } : {}),
+      ...(r.mode ? { mode: capSingleLine(r.mode, MAX_LABEL_LENGTH) } : {}),
       status: capSingleLine(r.status, MAX_LABEL_LENGTH),
       diffPercentage: r.diffPercentage,
       ...(r.classification ? { classification: capSingleLine(r.classification, MAX_LABEL_LENGTH) } : {}),
@@ -214,6 +240,7 @@ export async function listRegressions(
       clusterCount: r.clusters?.length ?? 0,
     }))
     .sort(compareRows);
+  const warning = runWarning(run);
   const page = paginate(rows, { runId, limit: input.limit, cursor: input.cursor });
 
   return {
@@ -222,6 +249,8 @@ export async function listRegressions(
     prNumber: run.github?.prNumber,
     repo: run.github ? capSingleLine(`${run.github.owner}/${run.github.repo}`, MAX_LABEL_LENGTH) : undefined,
     commitSha: run.github?.commitSha ? capSingleLine(run.github.commitSha, MAX_LABEL_LENGTH) : undefined,
+    status: run.status,
+    ...(warning ? { warning } : {}),
     total: page.total,
     count: page.count,
     nextCursor: page.nextCursor,

@@ -23,7 +23,7 @@ import {
   MAX_SELECTOR_LENGTH,
 } from './_sanitize.js';
 
-export const listHorizontalOverflowInputSchema = {
+export const listHorizontalOverflowInputSchema = z.object({
   run_id: z
     .string()
     .min(1)
@@ -38,7 +38,7 @@ export const listHorizontalOverflowInputSchema = {
     ),
   limit: pageLimitInput,
   cursor: pageCursorInput,
-} as const;
+});
 
 export type ListHorizontalOverflowInput = {
   run_id?: string;

@@ -7,7 +7,7 @@
 
 import { z } from 'zod';
 import type { CloudClient, CloudSuggestedFix } from '../client/cloud.js';
-import { diffIdFor, parseDiffId } from '../client/cloud.js';
+import { diffIdFor, findDiff, parseDiffId } from '../client/cloud.js';
 import {
   capSingleLine,
   MAX_DIFF_ID_LENGTH,
@@ -16,7 +16,7 @@ import {
   sanitizeSuggestedFix,
 } from './_sanitize.js';
 
-export const getSuggestedFixInputSchema = {
+export const getSuggestedFixInputSchema = z.object({
   diff_id: z
     .string()
     .min(3)
@@ -24,7 +24,7 @@ export const getSuggestedFixInputSchema = {
     .describe(
       'A diff id from `list_regressions` — encodes the run id, route, and viewport (e.g. `run_abc:/pricing:1280`).',
     ),
-} as const;
+});
 
 export type GetSuggestedFixInput = { diff_id: string };
 
@@ -39,6 +39,7 @@ export interface SuggestedFixResult {
   viewport: number;
   /** Browser the matched diff was captured in, when the run records it (mcp-9). */
   browser?: string;
+  mode?: string;
   fix: CloudSuggestedFix | null;
   /** Set when the diff exists but no AI-generated fix is available. */
   reason?: string;
@@ -60,6 +61,7 @@ export const getSuggestedFixOutputSchema = z.object({
   route: z.string(),
   viewport: z.number(),
   browser: z.string().optional(),
+  mode: z.string().optional(),
   fix: cloudSuggestedFixOutputSchema.nullable(),
   reason: z.string().optional(),
 });
@@ -80,18 +82,9 @@ export async function getSuggestedFix(
     };
   }
 
-  const { runId, route, viewport, browser } = parsed;
+  const { runId, route, viewport } = parsed;
   const run = await client.getRun(runId);
-  // When the diff_id carries a browser (multi-browser runs), match it exactly
-  // so two browsers regressing the same route+viewport don't resolve to the
-  // wrong fix. Legacy 3-segment ids have no browser, so they fall back to the
-  // route+viewport match (first result) and keep working (mcp-9).
-  const match = (run.results ?? []).find(
-    (r) =>
-      r.route === route &&
-      r.viewport === viewport &&
-      (browser === undefined || r.browser === browser),
-  );
+  const match = findDiff(run, parsed);
 
   if (!match) {
     return {
@@ -111,6 +104,7 @@ export async function getSuggestedFix(
       route: capSingleLine(route, MAX_ROUTE_LENGTH),
       viewport,
       ...(match.browser ? { browser: capSingleLine(match.browser, MAX_LABEL_LENGTH) } : {}),
+      ...(match.mode ? { mode: capSingleLine(match.mode, MAX_LABEL_LENGTH) } : {}),
       fix: null,
       reason: NO_FIX_REASON,
     };
@@ -122,6 +116,7 @@ export async function getSuggestedFix(
     route: capSingleLine(route, MAX_ROUTE_LENGTH),
     viewport,
     ...(match.browser ? { browser: capSingleLine(match.browser, MAX_LABEL_LENGTH) } : {}),
+    ...(match.mode ? { mode: capSingleLine(match.mode, MAX_LABEL_LENGTH) } : {}),
     fix: sanitizeSuggestedFix(match.suggestedFix),
   };
 }

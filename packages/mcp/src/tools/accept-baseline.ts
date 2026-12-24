@@ -9,7 +9,7 @@
 import { z } from 'zod';
 import { assertValidRunId, type CloudClient } from '../client/cloud.js';
 
-export const acceptBaselineInputSchema = {
+export const acceptBaselineInputSchema = z.object({
   run_id: z
     .string()
     .min(3)
@@ -22,7 +22,7 @@ export const acceptBaselineInputSchema = {
     .describe(
       'Must be `true`. Set only after you have reviewed every regression returned by `list_regressions` for this run.',
     ),
-} as const;
+});
 
 export type AcceptBaselineInput = {
   run_id: string;

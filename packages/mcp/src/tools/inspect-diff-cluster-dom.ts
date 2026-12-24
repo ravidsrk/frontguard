@@ -7,7 +7,7 @@
 
 import { z } from 'zod';
 import type { CloudClient, CloudRunResult } from '../client/cloud.js';
-import { diffIdFor, parseDiffId } from '../client/cloud.js';
+import { diffIdFor, findDiff, parseDiffId } from '../client/cloud.js';
 import {
   capMultiLine,
   capSingleLine,
@@ -20,13 +20,13 @@ import {
   sanitizeSuggestedFix,
 } from './_sanitize.js';
 
-export const inspectDiffClusterDomInputSchema = {
+export const inspectDiffClusterDomInputSchema = z.object({
   diff_id: z
     .string()
     .min(1)
     .max(MAX_DIFF_ID_LENGTH)
     .describe(
-      'Diff identifier from list_regressions (`<runId>:<route>@<viewport>` or `@<viewport>@<browser>`).',
+      'Diff identifier from list_regressions (`<runId>:<route>:<viewport>:<browser>`, plus `:mode=<mode>` for a capture mode).',
     ),
   cluster_id: z
     .number()
@@ -34,7 +34,7 @@ export const inspectDiffClusterDomInputSchema = {
     .min(1)
     .optional()
     .describe('Optional 1-based diff cluster index to inspect.'),
-} as const;
+});
 
 export type InspectDiffClusterDomInput = {
   diff_id: string;
@@ -57,6 +57,7 @@ export interface InspectDiffClusterDomResult {
   route: string;
   viewport: number;
   browser?: string;
+  mode?: string;
   diffPercentage: number;
   classification: string | null;
   explanation: string | null;
@@ -76,6 +77,7 @@ export const inspectDiffClusterDomOutputSchema = z.object({
   route: z.string(),
   viewport: z.number(),
   browser: z.string().optional(),
+  mode: z.string().optional(),
   diffPercentage: z.number(),
   classification: z.string().nullable(),
   explanation: z.string().nullable(),
@@ -185,18 +187,13 @@ export async function inspectDiffClusterDom(
     );
   }
 
-  const { runId, route, viewport, browser } = parsed;
+  const { runId, route, viewport, browser, mode } = parsed;
   const run = await client.getRun(runId);
-  const match = (run.results ?? []).find(
-    (r) =>
-      r.route === route &&
-      r.viewport === viewport &&
-      (browser === undefined || r.browser === browser),
-  );
+  const match = findDiff(run, parsed);
 
   if (!match) {
     throw new Error(
-      `Diff not found in run ${runId} — route=${route} viewport=${viewport}${browser ? ` browser=${browser}` : ''}.`,
+      `Diff not found in run ${runId} — route=${route} viewport=${viewport}${browser ? ` browser=${browser}` : ''}${mode ? ` mode=${mode}` : ''}.`,
     );
   }
 
@@ -235,6 +232,7 @@ export async function inspectDiffClusterDom(
     route: capSingleLine(match.route, MAX_ROUTE_LENGTH),
     viewport: match.viewport,
     ...(match.browser ? { browser: capSingleLine(match.browser, MAX_LABEL_LENGTH) } : {}),
+    ...(match.mode ? { mode: capSingleLine(match.mode, MAX_LABEL_LENGTH) } : {}),
     diffPercentage: match.diffPercentage,
     classification: match.classification ? capSingleLine(match.classification, MAX_LABEL_LENGTH) : null,
     explanation,

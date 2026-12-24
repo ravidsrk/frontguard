@@ -35,6 +35,8 @@ export interface CloudRunResult {
   viewport: number;
   /** Browser engine (chromium/firefox/webkit). Disambiguates multi-browser runs. */
   browser?: string;
+  /** Capture mode, such as `dark`, when the page was captured in more than one. */
+  mode?: string;
   status: string;
   diffPercentage: number;
   classification?: string;
@@ -126,22 +128,25 @@ export const ERROR_BODY_LIMIT = 300;
 
 const MAX_ERROR_READ_BYTES = 64 * 1024;
 
+// Same list as `packages/cli/src/utils/redact.ts`. A token never starts inside a
+// word, so `/risk-assessment-…` and `.task-list-…` are left alone.
+const TOKEN_PREFIXES = [
+  'sk-(?:proj-|ant-)?[a-zA-Z0-9_-]{20,}',
+  'sk_(?:live|test)_[a-zA-Z0-9]{20,}',
+  'anthropic-[a-zA-Z0-9_-]{20,}',
+  'AIza[0-9A-Za-z_-]{20,}',
+  'fg_[a-zA-Z0-9_-]{8,}',
+  'figd_[a-zA-Z0-9_-]{16,}',
+  'github_pat_[a-zA-Z0-9_]{22,}',
+  'gh[pousr]_[a-zA-Z0-9]{36,}',
+  'glpat-[a-zA-Z0-9_-]{20,}',
+  'xai-[a-zA-Z0-9]{20,}',
+  '(?:AKIA|ASIA)[0-9A-Z]{16}',
+  'xox[bpors]-[a-zA-Z0-9-]{10,}',
+  'vercel_[a-zA-Z0-9_-]{24,}',
+];
 const SECRET_PATTERNS: readonly RegExp[] = [
-  /sk-proj-[a-zA-Z0-9_-]{20,}/g,
-  /sk-ant-[a-zA-Z0-9_-]{20,}/g,
-  /sk_(?:live|test)_[a-zA-Z0-9]{20,}/g,
-  /sk-[a-zA-Z0-9_-]{20,}/g,
-  /anthropic-[a-zA-Z0-9_-]{20,}/g,
-  /AIza[0-9A-Za-z_-]{20,}/g,
-  /fg_[a-zA-Z0-9_-]{8,}/g,
-  /figd_[a-zA-Z0-9_-]{16,}/g,
-  /github_pat_[a-zA-Z0-9_]{22,}/g,
-  /gh[psou]_[a-zA-Z0-9]{36,}/g,
-  /glpat-[a-zA-Z0-9_-]{20,}/g,
-  /xai-[a-zA-Z0-9]{20,}/g,
-  /AKIA[0-9A-Z]{16}/g,
-  /xox[bpors]-[a-zA-Z0-9-]{10,}/g,
-  /vercel_[a-zA-Z0-9_-]{24,}/g,
+  new RegExp(`(?<![a-zA-Z0-9])(?:${TOKEN_PREFIXES.join('|')})`, 'g'),
   /\b(?:Bearer|Basic)\s+[a-zA-Z0-9_\-/.+=]{12,}/gi,
 ];
 
@@ -596,10 +601,15 @@ function readLocalReportTextSafe(reportPath: string, maxBytes: number): { filePa
   }
 }
 
-function normalizeLocalSuggestedFix(raw: unknown): CloudSuggestedFix | undefined {
+/** `verification` is the CLI's `fixVerification`, stored next to the fix. */
+function normalizeLocalSuggestedFix(
+  raw: unknown,
+  verification?: unknown,
+): CloudSuggestedFix | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   if (typeof obj.patch !== 'string') return undefined;
+  const verified = isPlainRecord(verification) ? verification.verified : obj.verified;
   const fixType =
     obj.fixType === 'css' || obj.fixType === 'html' || obj.fixType === 'config'
       ? obj.fixType
@@ -611,7 +621,7 @@ function normalizeLocalSuggestedFix(raw: unknown): CloudSuggestedFix | undefined
     confidence: typeof obj.confidence === 'number' && Number.isFinite(obj.confidence) ? obj.confidence : 0,
     explanation: typeof obj.explanation === 'string' ? obj.explanation : '',
     ...(typeof obj.target === 'string' ? { target: obj.target } : {}),
-    ...(typeof obj.verified === 'boolean' ? { verified: obj.verified } : {}),
+    ...(typeof verified === 'boolean' ? { verified } : {}),
   };
 }
 
@@ -655,12 +665,13 @@ function normalizeLocalDiffItem(
         : undefined;
   const clusters =
     normalizeLocalClusters(item.clusters) ?? normalizeLocalClusters(aiAnalysis?.clusters);
-  const suggestedFix = normalizeLocalSuggestedFix(item.suggestedFix);
+  const suggestedFix = normalizeLocalSuggestedFix(item.suggestedFix, item.fixVerification);
 
   return {
     route,
     viewport: Number(item.viewport ?? 1440),
     ...(item.browser ? { browser: String(item.browser) } : {}),
+    ...(typeof item.mode === 'string' && item.mode ? { mode: item.mode } : {}),
     status: String(item.status ?? 'unchanged'),
     diffPercentage: Number(item.diffPercentage ?? 0),
     ...(classification ? { classification } : {}),
@@ -824,74 +835,75 @@ export function createLocalReportClient(reportPath: string): CloudClient {
   );
 }
 
-/**
- * Stable id for a diff inside a run. The cloud-api does not currently expose
- * a per-diff primary key, so we derive one from `runId + route + viewport`,
- * plus `browser` when known — the sandbox emits one result per
- * browser×viewport×route, so without the browser dimension two browsers
- * regressing the same route+viewport collapse to one diffId (mcp-9).
- *
- * Legacy 3-segment ids (no browser) are still produced when `browser` is
- * absent, so existing agent sessions keep working.
- */
-export function diffIdFor(
-  runId: string,
-  result: Pick<CloudRunResult, 'route' | 'viewport' | 'browser'>,
-): string {
-  const base = `${runId}:${result.route}:${result.viewport}`;
-  return result.browser ? `${base}:${result.browser}` : base;
+/** Marks the capture mode in a diff id. Cannot be mistaken for a route, viewport or browser. */
+const MODE_SEGMENT = ':mode=';
+
+/** What a diff id points at. */
+export interface DiffRef {
+  runId: string;
+  route: string;
+  viewport: number;
+  browser?: string;
+  mode?: string;
 }
 
 /**
- * Parse a {@link diffIdFor} string back into its parts.
- *
- * Routes can contain colons, so we never split naively. Instead we peel from
- * the right: `runId` is everything before the first colon (validated against
- * {@link RUN_ID_PATTERN}); the viewport is the trailing numeric segment,
- * optionally followed by a non-numeric browser segment.
+ * Stable id for a diff inside a run: `<runId>:<route>:<viewport>`, then
+ * `:<browser>` and `:mode=<mode>` when known. A page is compared once per
+ * browser and capture mode, so both must be in the id (mcp-9).
  */
-export function parseDiffId(
-  diffId: string,
-): { runId: string; route: string; viewport: number; browser?: string } | null {
-  if (typeof diffId !== 'string' || diffId.length === 0) return null;
-  const first = diffId.indexOf(':');
-  if (first === -1) return null;
-  const runId = diffId.slice(0, first);
-  const rawRest = diffId.slice(first + 1); // `route…:viewport[:browser]` or `route@viewport[@browser]`
-  if (!isValidRunId(runId) || !rawRest) return null;
+export function diffIdFor(
+  runId: string,
+  result: Pick<CloudRunResult, 'route' | 'viewport' | 'browser' | 'mode'>,
+): string {
+  return [
+    `${runId}:${result.route}:${result.viewport}`,
+    ...(result.browser ? [`:${result.browser}`] : []),
+    ...(result.mode ? [`${MODE_SEGMENT}${encodeURIComponent(result.mode)}`] : []),
+  ].join('');
+}
 
-  const lastDelim = Math.max(rawRest.lastIndexOf(':'), rawRest.lastIndexOf('@'));
-  if (lastDelim === -1) return null; // need at least `route:viewport` or `route@viewport`
-
-  const lastSeg = rawRest.slice(lastDelim + 1);
-  const lastNum = Number(lastSeg);
-  const lastIsViewport =
-    lastSeg !== '' && Number.isInteger(lastNum) && lastNum > 0 && lastNum <= 100_000;
-
-  if (lastIsViewport) {
-    // 3-segment form: `route:viewport` or `route@viewport`.
-    const route = rawRest.slice(0, lastDelim);
-    if (!route) return null;
-    return { runId, route, viewport: lastNum };
-  }
-
-  // 4-segment form: `route:viewport:browser` or `route@viewport@browser`.
-  const browser = lastSeg;
-  const beforeBrowser = rawRest.slice(0, lastDelim);
-  const vpDelim = Math.max(beforeBrowser.lastIndexOf(':'), beforeBrowser.lastIndexOf('@'));
-  if (vpDelim === -1) return null;
-  const vpSeg = beforeBrowser.slice(vpDelim + 1);
-  const vpNum = Number(vpSeg);
-  const route = beforeBrowser.slice(0, vpDelim);
-  if (
-    !route ||
-    !browser ||
-    vpSeg === '' ||
-    !Number.isInteger(vpNum) ||
-    vpNum <= 0 ||
-    vpNum > 100_000
-  ) {
+function decodeMode(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw) || null;
+  } catch {
     return null;
   }
-  return { runId, route, viewport: vpNum, browser };
+}
+
+/**
+ * Parse a {@link diffIdFor} string back into its parts. `@` is accepted in
+ * place of `:` before the viewport and browser.
+ *
+ * Routes can contain colons, so the id is read from the right: the mode, then
+ * a browser (never a number), then the viewport. The run id ends at the first colon.
+ */
+export function parseDiffId(diffId: string): DiffRef | null {
+  if (typeof diffId !== 'string') return null;
+  const modeAt = diffId.lastIndexOf(MODE_SEGMENT);
+  const mode = modeAt === -1 ? undefined : decodeMode(diffId.slice(modeAt + MODE_SEGMENT.length));
+  if (mode === null) return null;
+
+  const match = /^([^:]+):(.+)[:@](\d+)(?:[:@]([^:@]*[^:@\d][^:@]*))?$/s.exec(
+    modeAt === -1 ? diffId : diffId.slice(0, modeAt),
+  );
+  if (!match) return null;
+  const [, runId, route, rawViewport, browser] = match;
+  const viewport = Number(rawViewport);
+  if (!isValidRunId(runId) || viewport <= 0 || viewport > 100_000) return null;
+  return { runId, route, viewport, ...(browser ? { browser } : {}), ...(mode ? { mode } : {}) };
+}
+
+/**
+ * The result a diff id points at. An id from before browsers or modes were part
+ * of it has neither, and then matches the first result of that page and width.
+ */
+export function findDiff(run: CloudRun, ref: DiffRef): CloudRunResult | undefined {
+  return (run.results ?? []).find(
+    (r) =>
+      r.route === ref.route &&
+      r.viewport === ref.viewport &&
+      (ref.browser === undefined || r.browser === ref.browser) &&
+      (ref.mode === undefined || r.mode === ref.mode),
+  );
 }

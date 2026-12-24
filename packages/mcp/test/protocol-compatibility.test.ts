@@ -1,49 +1,85 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createServer as createHttpServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createInterface } from 'node:readline';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { z } from 'zod';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createServer,
   MCP_REGISTRY_NAME,
-  SUPPORTED_MCP_PROTOCOL_VERSIONS,
 } from '../src/index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(here, '..');
 const repoRoot = resolve(packageRoot, '..', '..');
 
-const DiscoverResponseSchema = z.object({
-  protocolVersion: z.string(),
-  supportedProtocolVersions: z.array(z.string()),
-  capabilities: z.record(z.string(), z.unknown()),
-  serverInfo: z.object({
-    name: z.string(),
-    version: z.string(),
-    mcpName: z.string(),
-  }),
-  instructions: z.string().optional(),
-});
+/** The built server as a client starts it: a child process on stdio. */
+const SERVER_ENTRY = join(packageRoot, 'dist', 'index.js');
 
-const InitializeResponseSchema = z.object({
-  protocolVersion: z.string(),
-  capabilities: z.record(z.string(), z.unknown()),
-  serverInfo: z.object({
-    name: z.string(),
-    version: z.string(),
-  }),
-  instructions: z.string().optional(),
-});
+type Negotiation = 'legacy' | 'auto' | { pin: string };
+
+async function connectToBuiltServer(mode: Negotiation) {
+  const client = new Client(
+    { name: 'contract-client', version: '1.0.0' },
+    { versionNegotiation: { mode } },
+  );
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [SERVER_ENTRY],
+      env: serverEnv(),
+      stderr: 'ignore',
+    }),
+  );
+  return { client, close: () => client.close() };
+}
+
+function serverEnv(): Record<string, string> {
+  return {
+    PATH: process.env.PATH ?? '',
+    FRONTGUARD_API_URL: process.env.FRONTGUARD_API_URL!,
+    FRONTGUARD_API_KEY: process.env.FRONTGUARD_API_KEY!,
+    FRONTGUARD_MCP_WRITES: '1',
+  };
+}
+
+interface RawReply {
+  id?: number;
+  result?: Record<string, unknown>;
+  error?: { code: number };
+}
+
+/** Write JSON-RPC lines to the server and collect one reply per request. */
+async function rawExchange(requests: Array<{ id: number }>): Promise<Map<number, RawReply>> {
+  const child = spawn(process.execPath, [SERVER_ENTRY], {
+    env: serverEnv(),
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  const replies = new Map<number, RawReply>();
+  try {
+    for (const request of requests) child.stdin.write(`${JSON.stringify(request)}\n`);
+    for await (const line of createInterface({ input: child.stdout })) {
+      const reply = JSON.parse(line) as RawReply;
+      if (reply.id !== undefined) replies.set(reply.id, reply);
+      if (replies.size === requests.length) break;
+    }
+  } finally {
+    child.kill();
+  }
+  return replies;
+}
 
 describe('MCP protocol compatibility & registry packaging (#310)', () => {
   let reportDir: string;
   const savedEnv = { ...process.env };
-  const originalFetch = globalThis.fetch;
+  let api: Server;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     reportDir = mkdtempSync(join(tmpdir(), 'frontguard-mcp-310-'));
     mkdirSync(reportDir, { recursive: true });
     const sampleRun = {
@@ -99,132 +135,119 @@ describe('MCP protocol compatibility & registry packaging (#310)', () => {
       ],
     };
 
-    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-      const url =
-        typeof input === 'string'
-          ? input
-          : input instanceof URL
-            ? input.toString()
-            : (input as Request).url;
-      const method = (init?.method ?? 'GET').toUpperCase();
-      const path = new URL(url).pathname;
-      if (method === 'GET' && path === '/v1/runs') {
-        return Response.json({ runs: [sampleRun], total: 1 });
+    api = createHttpServer((req, res) => {
+      const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+      const send = (status: number, body: unknown) => {
+        res.writeHead(status, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(body));
+      };
+      if (req.method === 'GET' && path === '/v1/runs') {
+        return send(200, { runs: [sampleRun], total: 1 });
       }
-      if (method === 'GET' && path === '/v1/runs/run_pr42') {
-        return Response.json(sampleRun);
+      if (req.method === 'GET' && path === '/v1/runs/run_pr42') return send(200, sampleRun);
+      if (req.method === 'POST' && /^\/v1\/baselines\/.+\/approve$/.test(path)) {
+        return send(200, { approved: true, runId: 'run_pr42' });
       }
-      if (method === 'POST' && /^\/v1\/baselines\/.+\/approve$/.test(path)) {
-        return Response.json({ approved: true, runId: 'run_pr42' });
-      }
-      return Response.json({ error: 'Not found' }, { status: 404 });
-    }) as typeof fetch;
+      return send(404, { error: 'Not found' });
+    });
+    await new Promise<void>((ready) => api.listen(0, '127.0.0.1', ready));
 
     delete process.env.FRONTGUARD_LOCAL_REPORT;
-    process.env.FRONTGUARD_API_URL = 'https://your-frontguard-api.example.com';
+    process.env.FRONTGUARD_API_URL = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
     process.env.FRONTGUARD_API_KEY = 'fg_live_test_310';
     process.env.FRONTGUARD_MCP_WRITES = '1';
   });
 
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
+  afterEach(async () => {
+    await new Promise((done) => api.close(done));
     process.env = { ...savedEnv };
     rmSync(reportDir, { recursive: true, force: true });
   });
 
-  it('criterion 1: all 8 tools pass contract tests against both 2025-11-25 and 2026-07-28 clients with outputSchema, structuredContent, and JSON text mirror', async () => {
-    expect(SUPPORTED_MCP_PROTOCOL_VERSIONS).toContain('2025-11-25');
-    expect(SUPPORTED_MCP_PROTOCOL_VERSIONS).toContain('2026-07-28');
+  it('criterion 1: all 8 tools answer a 2025-11-25 and a 2026-07-28 client with outputSchema, structuredContent and the same JSON as text', async () => {
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = [
+      { name: 'list_regressions', args: { pr_id: 42 } },
+      { name: 'list_horizontal_overflow', args: { run_id: 'run_pr42' } },
+      { name: 'get_suggested_fix', args: { diff_id: 'run_pr42:/pricing:1440' } },
+      { name: 'recent_runs', args: {} },
+      {
+        name: 'inspect_diff_cluster_dom',
+        args: { diff_id: 'run_pr42:/pricing:1440', cluster_id: 1 },
+      },
+      {
+        name: 'verify_css_patch',
+        args: {
+          diff_id: 'run_pr42:/pricing:1440',
+          target_selector: '.cta-btn',
+          css_patch: '.cta-btn { margin-left: 0; }',
+        },
+      },
+      {
+        name: 'accept_baseline',
+        args: { run_id: 'run_pr42', confirm_all_regressions_reviewed: true },
+      },
+      { name: 'promote_baseline', args: { run_id: 'run_pr42', confirm_reviewed: true } },
+    ];
 
-    for (const protocolVersion of ['2025-11-25', '2026-07-28'] as const) {
-      const server = createServer();
-      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-      const client = new Client({
-        name: `contract-client-${protocolVersion}`,
-        version: '1.0.0',
-      });
+    for (const [mode, version] of [
+      ['legacy', '2025-11-25'],
+      ['auto', '2026-07-28'],
+      [{ pin: '2026-07-28' }, '2026-07-28'],
+    ] as const) {
+      const { client, close } = await connectToBuiltServer(mode);
+      try {
+        expect(client.getNegotiatedProtocolVersion()).toBe(version);
+        expect(client.getServerVersion()).toMatchObject({ name: '@frontguard/mcp' });
+        expect(client.getInstructions()).toContain('UNTRUSTED');
 
-      await server.connect(serverTransport);
-      await client.connect(clientTransport);
-
-      if (protocolVersion === '2026-07-28') {
-        const discovered = await client.request(
-          {
-            method: 'server/discover',
-            params: {
-              protocolVersion: '2026-07-28',
-              capabilities: {},
-              clientInfo: { name: 'mcp-2026-client', version: '1.0.0' },
-            },
-          },
-          DiscoverResponseSchema,
+        const listed = await client.listTools();
+        expect(listed.tools.map((tool) => tool.name).sort()).toEqual(
+          calls.map((call) => call.name).sort(),
         );
-        expect(discovered.protocolVersion).toBe('2026-07-28');
-        expect(discovered.supportedProtocolVersions).toEqual(['2025-11-25', '2026-07-28']);
-        expect(discovered.serverInfo.mcpName).toBe(MCP_REGISTRY_NAME);
+        for (const tool of listed.tools) expect(tool.outputSchema).toBeDefined();
+
+        for (const call of calls) {
+          const result = await client.callTool({ name: call.name, arguments: call.args });
+          expect(result.isError, call.name).not.toBe(true);
+          expect(result.structuredContent).toBeDefined();
+          const textBlock = (result.content as Array<{ type: string; text?: string }>)[0];
+          expect(textBlock?.type).toBe('text');
+          expect(JSON.parse(textBlock.text!)).toEqual(result.structuredContent);
+        }
+      } finally {
+        await close();
       }
-
-      const initResp = await client.request(
-        {
-          method: 'initialize',
-          params: {
-            protocolVersion,
-            capabilities: {},
-            clientInfo: { name: `init-client-${protocolVersion}`, version: '1.0.0' },
-          },
-        },
-        InitializeResponseSchema,
-      );
-      expect(initResp.protocolVersion).toBe(protocolVersion);
-
-      const listed = await client.listTools();
-      expect(listed.tools).toHaveLength(8);
-      for (const tool of listed.tools) {
-        expect(tool.outputSchema).toBeDefined();
-      }
-
-      const calls: Array<{ name: string; args: Record<string, unknown> }> = [
-        { name: 'list_regressions', args: { pr_id: 42 } },
-        { name: 'list_horizontal_overflow', args: { run_id: 'run_pr42' } },
-        { name: 'get_suggested_fix', args: { diff_id: 'run_pr42:/pricing:1440' } },
-        { name: 'recent_runs', args: {} },
-        {
-          name: 'inspect_diff_cluster_dom',
-          args: { diff_id: 'run_pr42:/pricing:1440', cluster_id: 1 },
-        },
-        {
-          name: 'verify_css_patch',
-          args: {
-            diff_id: 'run_pr42:/pricing:1440',
-            target_selector: '.cta-btn',
-            css_patch: '.cta-btn { margin-left: 0; }',
-          },
-        },
-        {
-          name: 'accept_baseline',
-          args: { run_id: 'run_pr42', confirm_all_regressions_reviewed: true },
-        },
-        {
-          name: 'promote_baseline',
-          args: { run_id: 'run_pr42', confirm_reviewed: true },
-        },
-      ];
-
-      for (const call of calls) {
-        const result = await client.callTool({
-          name: call.name,
-          arguments: call.args,
-        });
-        expect(result.isError).not.toBe(true);
-        expect(result.structuredContent).toBeDefined();
-        const textBlock = (result.content as Array<{ type: string; text?: string }>)[0];
-        expect(textBlock?.type).toBe('text');
-        expect(JSON.parse(textBlock.text!)).toEqual(result.structuredContent);
-      }
-
-      await client.close();
-      await server.close();
     }
+  });
+
+  it('answers raw 2026-07-28 requests as the specification asks', async () => {
+    const meta = (version: string) => ({
+      'io.modelcontextprotocol/protocolVersion': version,
+      'io.modelcontextprotocol/clientCapabilities': {},
+      'io.modelcontextprotocol/clientInfo': { name: 'raw', version: '1.0.0' },
+    });
+    const replies = await rawExchange([
+      { jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta: meta('2026-07-28') } },
+      { jsonrpc: '2.0', id: 2, method: 'tools/list', params: { _meta: meta('2026-07-28') } },
+    ]);
+    // A client that opens with a version nobody speaks is told so.
+    const refused = await rawExchange([
+      { jsonrpc: '2.0', id: 3, method: 'tools/list', params: { _meta: meta('1900-01-01') } },
+    ]);
+
+    expect(replies.get(1)?.result).toMatchObject({
+      resultType: 'complete',
+      supportedVersions: expect.arrayContaining(['2026-07-28']),
+      capabilities: { tools: expect.anything() },
+      ttlMs: expect.any(Number),
+      cacheScope: expect.any(String),
+    });
+    expect(replies.get(2)?.result).toMatchObject({
+      resultType: 'complete',
+      ttlMs: 3_600_000,
+      cacheScope: 'public',
+    });
+    expect(refused.get(3)?.error?.code).toBe(-32022);
   });
 
   it('criterion 2: tools/list order is identical across runs', async () => {

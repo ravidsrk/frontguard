@@ -7,9 +7,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import type { CallToolResult, Tool } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createServer } from '../src/index.js';
@@ -294,7 +293,7 @@ describe('tool semantics (#383)', () => {
 
   describe('list_regressions', () => {
     it('has no branch input and does not advertise one', async () => {
-      expect(Object.keys(listRegressionsInputSchema)).toEqual(['pr_id', 'repo', 'limit', 'cursor']);
+      expect(Object.keys(listRegressionsInputSchema.shape)).toEqual(['pr_id', 'repo', 'limit', 'cursor']);
       const { client, tools, close } = await connect();
       try {
         const tool = tools.get('list_regressions');

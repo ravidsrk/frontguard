@@ -13,7 +13,7 @@ import { isRegressionResult } from './_regression.js';
 import { matchesRepo } from './_runs.js';
 import { capSingleLine, MAX_LABEL_LENGTH, MAX_URL_LENGTH } from './_sanitize.js';
 
-export const recentRunsInputSchema = {
+export const recentRunsInputSchema = z.object({
   repo: z
     .string()
     .min(1)
@@ -35,7 +35,7 @@ export const recentRunsInputSchema = {
     .max(50)
     .optional()
     .describe('Maximum number of runs to return. Default 10, max 50.'),
-} as const;
+});
 
 export type RecentRunsInput = {
   repo?: string;

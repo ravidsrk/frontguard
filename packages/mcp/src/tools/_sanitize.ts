@@ -14,6 +14,7 @@ export const MAX_EXPLANATION_LENGTH = 1000;
 export const MAX_PATCH_LENGTH = 4096;
 export const MAX_URL_LENGTH = 512;
 export const MAX_LABEL_LENGTH = 128;
+export const MAX_REASON_LENGTH = 300;
 export const MAX_CLUSTERS_PER_DIFF = 25;
 export const MAX_OVERFLOW_ELEMENTS_PER_ROW = 25;
 export const MAX_CURSOR_LENGTH = 512;

@@ -13,12 +13,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import {
-  InMemoryTransport,
-} from '@modelcontextprotocol/sdk/inMemory.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import type { CallToolResult } from '@modelcontextprotocol/client';
 import { createServer } from '../src/index.js';
 import { CloudClient, createLocalReportClient, diffIdFor, parseDiffId } from '../src/client/cloud.js';
 import {
@@ -811,7 +807,7 @@ describe('MCP server tools/list + tools/call', () => {
       expect(tool?.annotations).toEqual({
         title,
         readOnlyHint: true,
-        openWorldHint: false,
+        openWorldHint: true,
         destructiveHint: false,
       });
       expect(tool?._meta?.['anthropic/requiresUserInteraction']).toBeUndefined();

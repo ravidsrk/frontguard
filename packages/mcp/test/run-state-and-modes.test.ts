@@ -1,0 +1,125 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  createLocalReportClient,
+  diffIdFor,
+  parseDiffId,
+  redactSecrets,
+  type CloudClient,
+  type CloudRun,
+} from '../src/client/cloud.js';
+import { getSuggestedFix } from '../src/tools/get-suggested-fix.js';
+import { inspectDiffClusterDom } from '../src/tools/inspect-diff-cluster-dom.js';
+import { listRegressions } from '../src/tools/list-regressions.js';
+
+function clientWith(run: Partial<CloudRun>): CloudClient {
+  const full: CloudRun = {
+    id: 'run_1',
+    status: 'completed',
+    url: 'https://shop.example.com',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    results: null,
+    reportUrl: null,
+    ...run,
+  };
+  return {
+    mode: 'cloud-api',
+    listRuns: async () => ({ runs: [full], total: 1 }),
+    getRun: async () => full,
+  } as unknown as CloudClient;
+}
+
+describe('list_regressions on a run that did not finish', () => {
+  it.each(['queued', 'running'] as const)('says that a %s run is not a clean result', async (status) => {
+    const result = await listRegressions(clientWith({ status }), { pr_id: 'latest' });
+    expect(result).toMatchObject({ status, total: 0 });
+    expect(result.warning).toContain('does not mean the pages are unchanged');
+  });
+
+  it('gives the reason of a failed run', async () => {
+    const run = { status: 'failed', error: 'Preview\nnever answered' } as const;
+    const result = await listRegressions(clientWith(run), { pr_id: 'latest' });
+    expect(result.status).toBe('failed');
+    expect(result.warning).toContain('Reason: Preview never answered');
+  });
+
+  it('adds no warning to a completed run', async () => {
+    const result = await listRegressions(clientWith({ results: [] }), { pr_id: 'latest' });
+    expect(result.status).toBe('completed');
+    expect(result.warning).toBeUndefined();
+  });
+});
+
+describe('capture modes', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'frontguard-mcp-modes-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  function reportWithModes(): CloudClient {
+    const shot = (mode: string, patch: string, verified: boolean) => ({
+      route: '/',
+      viewport: 400,
+      browser: 'chromium',
+      mode,
+      status: 'regression',
+      diffPercentage: 3,
+      suggestedFix: { fixType: 'css', category: 'color', patch, confidence: 1, explanation: '' },
+      fixVerification: { verified, sandbox: 'local' },
+      clusters: [{ id: 1, bbox: { x: 0, y: 0, width: 1, height: 1 }, targetSelector: `.${mode}` }],
+    });
+    const file = join(dir, 'report.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        results: [shot('light', 'a{color:red}', false), shot('dark', 'a{color:blue}', true)],
+      }),
+    );
+    return createLocalReportClient(file);
+  }
+
+  it('gives each mode its own id and reaches the right one', async () => {
+    const client = reportWithModes();
+    const { regressions } = await listRegressions(client, { pr_id: 'latest' });
+    expect(regressions.map((row) => row.mode).sort()).toEqual(['dark', 'light']);
+    expect(new Set(regressions.map((row) => row.diffId)).size).toBe(2);
+
+    const dark = regressions.find((row) => row.mode === 'dark')!;
+    const { fix } = await getSuggestedFix(client, { diff_id: dark.diffId });
+    expect(fix).toMatchObject({ patch: 'a{color:blue}', verified: true });
+    const inspected = await inspectDiffClusterDom(client, { diff_id: dark.diffId, cluster_id: 1 });
+    expect(JSON.stringify(inspected)).toContain('.dark');
+  });
+
+  it('round-trips ids with colons in the route and odd mode names', () => {
+    for (const ref of [
+      { runId: 'run_1', route: '/a:b/c', viewport: 390, browser: 'webkit', mode: '2' },
+      { runId: 'run_1', route: '/a:b', viewport: 390, browser: 'webkit', mode: 'high contrast:1' },
+      { runId: 'run_1', route: '/', viewport: 390 },
+    ]) {
+      expect(parseDiffId(diffIdFor(ref.runId, ref))).toEqual(ref);
+    }
+  });
+});
+
+describe('redactSecrets', () => {
+  it('leaves ordinary routes and selectors alone', () => {
+    for (const text of [
+      '/risk-assessment-questionnaire/step-1',
+      '.task-list-item-description-wrapper',
+      '/help-desk-ticket-management-console',
+    ]) {
+      expect(redactSecrets(text)).toBe(text);
+    }
+  });
+
+  it('removes every kind of GitHub token', () => {
+    for (const kind of ['p', 's', 'o', 'u', 'r']) {
+      expect(redactSecrets(`t=gh${kind}_${'a1'.repeat(18)}`)).not.toContain('a1a1');
+    }
+  });
+});
