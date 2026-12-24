@@ -152,6 +152,18 @@ describe('onSuccess — verdict', () => {
     expect((await deploy({ failBuild: true })).status?.body.state).toBe('error');
   });
 
+  it('leads from a first run to its baselines, and says why another one failed', async () => {
+    run = { id: 'run_1', status: 'failed', error: 'Run finished without a baseline comparison', results: [{ status: 'new' }] };
+    const first = await deploy({ failBuild: true });
+    expect(first.status?.body).toMatchObject({
+      state: 'failure',
+      description: 'First run: open it and save the screenshots as baselines.',
+      target_url: 'https://api.example.com/dashboard/runs/run_1',
+    });
+    run = { id: 'run_1', status: 'failed', error: 'The page did not load', results: null };
+    expect((await deploy({ failBuild: true })).status?.body.description).toBe('Frontguard run failed: The page did not load');
+  });
+
   it('leaves the status pending, with a link, when the time is over', async () => {
     vi.useFakeTimers();
     try {

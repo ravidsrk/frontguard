@@ -15,6 +15,10 @@ export interface RunSummary {
   warnings: number;
   /** Pages that could not be compared. */
   errors?: number;
+  /** Pages without a baseline. */
+  added?: number;
+  /** Nothing could be compared, because no baselines are saved yet. */
+  firstRun?: boolean;
   reportUrl?: string;
 }
 
@@ -40,9 +44,13 @@ export function escapeSlackCodeSpan(input: string): string {
   return escapeSlackMrkdwn(input).replace(/`/g, "'");
 }
 
+/** How to go on after a first run. */
+export const FIRST_RUN_HELP = 'Open the run and save the screenshots as baselines. Later runs are compared with them.';
+
 /** The result in a few words, and how it looks. */
 export function describeResult(summary: RunSummary): { badge: string; headline: string } {
   const { regressions, warnings, errors = 0 } = summary;
+  if (summary.firstRun) return { badge: '🟡', headline: 'First run, nothing to compare with yet' };
   if (regressions > 0) return { badge: '🔴', headline: `${regressions} visual regression(s)` };
   if (errors > 0) return { badge: '🔴', headline: `${errors} page(s) could not be compared` };
   if (warnings > 0) return { badge: '🟡', headline: `${warnings} visual change(s) to review` };
@@ -73,9 +81,11 @@ export function buildVisualResultBlocks(summary: RunSummary): unknown[] {
         { type: 'mrkdwn', text: `*Tested:*\n${summary.total} page(s)` },
         { type: 'mrkdwn', text: `*Regressions:*\n${summary.regressions}` },
         { type: 'mrkdwn', text: `*Warnings:*\n${summary.warnings}` },
+        ...(summary.added ? [{ type: 'mrkdwn', text: `*New pages:*\n${summary.added}` }] : []),
         ...(summary.errors ? [{ type: 'mrkdwn', text: `*Not compared:*\n${summary.errors}` }] : []),
       ],
     },
+    ...(summary.firstRun ? [{ type: 'section', text: { type: 'mrkdwn', text: FIRST_RUN_HELP } }] : []),
   ];
   if (isSafeHttpsButtonUrl(summary.reportUrl)) {
     blocks.push({

@@ -423,7 +423,7 @@ export function runPageUrl(run, apiUrl) {
  *   - `regression` is a difference over the threshold (failure-worthy).
  *   - `error` / `failed` pages were not compared (treated as a failure too).
  *   - `changed` / `warning` is a difference under the threshold, not a failure.
- *   - `passed` and `new_baseline` are clean outcomes.
+ *   - `passed` and `new` (once `new_baseline`) are clean outcomes.
  *
  * @param {Array<{ status?: string }> | null | undefined} results
  * @returns {{ total: number, regressions: number, warnings: number, failed: number, passed: number }}
@@ -437,7 +437,7 @@ export function summarizeResults(results) {
     if (s === 'regression') summary.regressions += 1;
     else if (s === 'changed' || s === 'warning') summary.warnings += 1;
     else if (s === 'failed' || s === 'error') summary.failed += 1;
-    else if (s === 'passed' || s === 'pass' || s === 'unchanged' || s === 'new_baseline') summary.passed += 1;
+    else if (s === 'passed' || s === 'pass' || s === 'unchanged' || s === 'new' || s === 'new_baseline') summary.passed += 1;
   }
   return summary;
 }
@@ -488,9 +488,20 @@ export function escapeMarkdownInline(value) {
 }
 
 /**
+ * True for a run that had nothing to compare with. The Cloud API ends it as `failed`, but
+ * its screenshots only wait for a person to save them as baselines.
+ *
+ * @param {{ status: string, error?: string }} run
+ * @returns {boolean}
+ */
+export function isFirstRun(run) {
+  return run.status === 'failed' && run.error === 'Run finished without a baseline comparison';
+}
+
+/**
  * Renders a Markdown summary of a run for posting to a PR.
  *
- * @param {{ id?: string, status: string, results?: Array<{ status?: string, route?: string, viewport?: number, diffPercentage?: number }> | null, reportUrl?: string | null }} run
+ * @param {{ id?: string, status: string, error?: string, results?: Array<{ status?: string, route?: string, viewport?: number, diffPercentage?: number }> | null, reportUrl?: string | null }} run
  * @param {string} previewUrl
  * @param {string | null | undefined} [apiUrl]
  * @returns {string}
@@ -499,7 +510,8 @@ export function renderSummary(run, previewUrl, apiUrl) {
   // Derive the icon from isFailingRun so a completed-with-regressions run shows
   // ❌, consistent with the commit status.
   const unfinished = run.status === 'timeout';
-  const icon = unfinished ? '⏳' : isFailingRun(run) ? '❌' : '✅';
+  const firstRun = isFirstRun(run);
+  const icon = unfinished ? '⏳' : firstRun ? '★' : isFailingRun(run) ? '❌' : '✅';
   const safePreview = sanitizeMarkdownUrl(previewUrl);
   const safeStatus = escapeMarkdownInline(run.status);
   const safeReport = runPageUrl(run, apiUrl);
@@ -509,11 +521,16 @@ export function renderSummary(run, previewUrl, apiUrl) {
     safePreview ? `**Preview:** \`${safePreview}\`` : '**Preview:** _(invalid URL omitted)_',
     unfinished
       ? '**Status:** still running when the build stopped waiting. The report below shows the result.'
-      : `**Status:** \`${safeStatus}\``,
+      : firstRun
+        ? '**Status:** first run. Open it and save the screenshots as baselines, so that later runs have something to compare with.'
+        : `**Status:** \`${safeStatus}\``,
+    ...(run.error && !firstRun ? [`**Reason:** ${escapeMarkdownInline(run.error)}`] : []),
   ];
   const counts = summarizeResults(run.results);
   if (counts.total > 0) {
     lines.push(`**Screenshots:** ${counts.total}`);
+    const added = (run.results ?? []).filter((r) => r?.status === 'new' || r?.status === 'new_baseline').length;
+    if (added > 0) lines.push(`**New pages:** ${added}`);
     if (counts.regressions > 0) lines.push(`**Regressions:** ${counts.regressions}`);
     if (counts.warnings > 0) lines.push(`**Warnings:** ${counts.warnings}`);
     if (counts.failed > 0) lines.push(`**Failed:** ${counts.failed}`);

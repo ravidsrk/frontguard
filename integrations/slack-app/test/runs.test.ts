@@ -338,6 +338,21 @@ describe('summarizeRun + buildFollowUpResponse', () => {
     expect(buildFollowUpResponse(run, 'https://fallback').text).toContain('No visual regressions');
   });
 
+  it('leads from a first run to its baselines instead of calling it a failure', () => {
+    const { text, blocks } = buildFollowUpResponse(
+      {
+        id: 'r1', status: 'failed', url: 'https://example.com', error: 'Run finished without a baseline comparison',
+        results: [{ route: '/', status: 'new' }, { route: '/x', status: 'new' }],
+      },
+      'https://example.com', 'https://api.example.com',
+    );
+    expect(text).toContain('First run');
+    expect(text).toContain('https://api.example.com/dashboard/runs/r1');
+    expect(text).not.toContain('failed');
+    expect(JSON.stringify(blocks)).toContain('*New pages:*\\n2');
+    expect(JSON.stringify(blocks)).toContain('save the screenshots as baselines');
+  });
+
   it('builds a failure message for a failed run', () => {
     const body = buildFollowUpResponse(
       { id: 'r', status: 'failed', error: 'sandbox crashed' },

@@ -22,6 +22,7 @@ import {
 import {
   buildVisualResultBlocks,
   describeResult,
+  FIRST_RUN_HELP,
   escapeSlackCodeSpan,
   escapeSlackMrkdwn,
   postSlackMessage,
@@ -285,6 +286,10 @@ async function readRun(
   return null;
 }
 
+/** The Cloud API ends a run without anything to compare with as failed. Its screenshots wait to be saved. */
+const isFirstRun = (run: CloudRunStatus) =>
+  run.status === 'failed' && run.error === 'Run finished without a baseline comparison';
+
 const isTerminal = (run: CloudRunStatus) => run.status === 'completed' || run.status === 'failed';
 
 /**
@@ -342,12 +347,15 @@ export function summarizeRun(
   const statuses = (run.results ?? []).map((r) => r?.status);
   const count = (...names: string[]) => statuses.filter((s) => s && names.includes(s)).length;
   const errors = count('error', 'failed');
+  const added = count('new', 'new_baseline');
   return {
     url: run.url ?? fallbackUrl,
     total: statuses.length,
     regressions: count('regression'),
     warnings: count('changed', 'warning'),
     ...(errors > 0 ? { errors } : {}),
+    ...(added > 0 ? { added } : {}),
+    ...(isFirstRun(run) ? { firstRun: true } : {}),
     reportUrl: apiBaseUrl ? runPageUrl(apiBaseUrl, run.id) : (run.reportUrl ?? undefined),
   };
 }
@@ -395,7 +403,7 @@ export function buildFollowUpResponse(
 } {
   const safeFallbackUrl = escapeSlackMrkdwn(fallbackUrl);
 
-  if (run.status === 'failed') {
+  if (run.status === 'failed' && !isFirstRun(run)) {
     const safeError = escapeSlackMrkdwn(run.error ?? 'unknown error');
     return {
       response_type: 'in_channel',
@@ -413,7 +421,7 @@ export function buildFollowUpResponse(
     };
   }
 
-  if (run.status !== 'completed') {
+  if (!isTerminal(run)) {
     const safeStatus = escapeSlackMrkdwn(run.status || 'running');
     const safeRunId = escapeSlackMrkdwn(run.id);
     const where = apiBaseUrl
@@ -441,7 +449,7 @@ export function buildFollowUpResponse(
 
   return {
     response_type: 'in_channel',
-    text: `Frontguard — ${headline} on ${safeUrl}`,
+    text: `Frontguard — ${headline} on ${safeUrl}${summary.firstRun ? `. ${FIRST_RUN_HELP} ${escapeSlackMrkdwn(summary.reportUrl ?? '')}`.trimEnd() : ''}`,
     blocks: buildVisualResultBlocks(summary),
     replace_original: false,
   };

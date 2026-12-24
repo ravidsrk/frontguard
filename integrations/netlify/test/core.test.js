@@ -308,6 +308,20 @@ describe('renderSummary', () => {
     expect(s).toContain('https://report');
   });
 
+  it('says what to do after a first run, and why another one failed', () => {
+    const run = {
+      id: 'run_1', status: 'failed', error: 'Run finished without a baseline comparison',
+      results: [{ status: 'new' }, { status: 'new' }],
+    };
+    const first = renderSummary(run, 'https://p', 'https://api.example.com');
+    expect(first).toContain('**Status:** first run. Open it and save the screenshots as baselines');
+    expect(first).toContain('**New pages:** 2');
+    expect(first).toContain('https://api.example.com/dashboard/runs/run_1');
+    expect(first).not.toContain('❌');
+    const failed = renderSummary({ status: 'failed', error: 'Timed out <b>', results: null }, 'https://p');
+    expect(failed).toContain('**Reason:** Timed out &lt;b&gt;');
+  });
+
   // FIX N1: a timed-out run shows ❌.
   it('shows ⏳ and no verdict for a run that is still going on', () => {
     const s = renderSummary({ status: 'timeout', results: null }, 'https://p');

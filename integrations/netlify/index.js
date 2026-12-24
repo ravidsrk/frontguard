@@ -37,6 +37,7 @@ import {
   runPageUrl,
   renderSummary,
   isFailingRun,
+  isFirstRun,
   summarizeResults,
 } from './lib/core.js';
 
@@ -180,8 +181,11 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
     const message = `Not finished after ${wait.minutes} minutes. See the run, then retry the deploy.`;
     await setStatus('pending', message, page);
     if (inputs.failBuild) utils.build.failPlugin(message);
+  } else if (isFirstRun(run)) {
+    // Not green: nobody has looked at these screenshots yet.
+    await conclude('failure', 'First run: open it and save the screenshots as baselines.', page);
   } else if (run.status !== 'completed' && run.status !== 'passed') {
-    await conclude('error', `Frontguard run ended as ${run.status}.`, page);
+    await conclude('error', run.error ? `Frontguard run failed: ${run.error}` : `Frontguard run ended as ${run.status}.`, page);
   } else if (isFailingRun(run)) {
     const { regressions, failed } = summarizeResults(run.results);
     await conclude('failure', `${regressions} visual regression(s), ${failed} page(s) not compared.`, page);
