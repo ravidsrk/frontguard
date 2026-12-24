@@ -164,6 +164,52 @@ export function computeRegionSimilarity(
   return { chromaSSIM, cwSSIM };
 }
 
+/** Side of the squares that {@link looksUnchanged} judges one at a time. */
+const TILE = 16;
+
+/**
+ * True when nobody could see a difference in any of `boxes`: the same shapes, moved by
+ * less than a pixel or smoothed differently.
+ *
+ * Every box is judged in small squares, and the worst one decides. An average hides a
+ * changed letter behind the text around it. The limits come from text drawn by Chromium
+ * in 6 styles: moved by up to 0.3 px it mostly scores above 0.95, and the nearest edit
+ * ("Il" to "ll" in 12 px) scores 0.94.
+ */
+export function looksUnchanged(png1: PNG, png2: PNG, boxes: readonly BoundingBox[]): boolean {
+  return boxes.every((box) => {
+    // Too large to be noise, and slow to judge.
+    if (box.width * box.height > 65536) return false;
+    for (let y = box.y; y < box.y + box.height; y += TILE) {
+      for (let x = box.x; x < box.x + box.width; x += TILE) {
+        const tile = {
+          x,
+          y,
+          width: Math.min(TILE, png1.width - x),
+          height: Math.min(TILE, png1.height - y),
+        };
+        const { chromaSSIM, cwSSIM } = computeRegionSimilarity(png1, png2, tile);
+        // Where one side is empty there is no shape to compare. Only faint dots may pass then.
+        const sameShape = cwSSIM < 0.01 ? chromaSSIM >= 0.85 : cwSSIM >= 0.95 && chromaSSIM >= 0.8;
+        if (!sameShape || meanShift(png1, png2, tile) > 4) return false;
+      }
+    }
+    return true;
+  });
+}
+
+/** How far the average color of `box` moved, in the channel that moved most (0 to 255). */
+function meanShift(png1: PNG, png2: PNG, box: BoundingBox): number {
+  const sums = [0, 0, 0];
+  for (let y = box.y; y < box.y + box.height; y++) {
+    for (let x = box.x; x < box.x + box.width; x++) {
+      const i = (y * png1.width + x) << 2;
+      for (let c = 0; c < 3; c++) sums[c] += png1.data[i + c]! - png2.data[i + c]!;
+    }
+  }
+  return Math.max(...sums.map(Math.abs)) / (box.width * box.height);
+}
+
 // ---------------------------------------------------------------------------
 // Grayscale & YCbCr helpers
 // ---------------------------------------------------------------------------

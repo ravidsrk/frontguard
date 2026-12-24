@@ -22,7 +22,7 @@ import { PIXELMATCH_OPTIONS } from '../core/fingerprint.js';
 import { compareDiffToThreshold } from './threshold.js';
 import type { ScreenshotResult, DiffResult, DiffCluster } from '../core/types.js';
 import { readPngSafe } from './png-safe.js';
-import { lumaSSIM, computeRegionSimilarity } from './ssim.js';
+import { lumaSSIM, computeRegionSimilarity, looksUnchanged } from './ssim.js';
 import { extractDiffClusters, attributeClustersToDom } from './regions.js';
 import { logger } from '../utils/logger.js';
 
@@ -230,42 +230,29 @@ export function compareScreenshot(
     result.clusters = clusters;
   }
 
-  // --- SSIM fallback for borderline diffs -----------------------------------
+  // --- Second look at small differences ---------------------------------------
+  // The page's average SSIM is nearly 1 for any small change, so it can only rule a
+  // rescue out. A price that changed must not pass: every changed spot has to look the same.
   if (
     ssimEnabled &&
     diffPercentage > 0 &&
-    compareDiffToThreshold(diffPercentage, threshold * 2) < 0 // borderline zone (< 2x threshold)
+    compareDiffToThreshold(diffPercentage, threshold * 2) < 0
   ) {
     // Uses the decoded images from above. Shots of different sizes score 0.
     const ssim = noteMsg ? 0 : (lumaSSIM(bp.data, cp.data, width, height) ?? 0);
-
-    // Localized cluster anti-dilution guard:
-    // Never allow SSIM to flip a confirmed localized regression (wmax > 64),
-    // any cluster too large for chromaSSIM evaluation (> 65536 px²), or a
-    // dense localized mutation whose chromaSSIM < 0.70.
-    const hasSkippedChromaCluster = clusters.some((cluster) => cluster.chromaSSIM === undefined);
-    const hasSevereLocalizedChange = clusters.some(
-      (cluster) =>
-        cluster.rawDiffPixels >= 32 &&
-        cluster.density >= 0.5 &&
-        totalPixels >= 10000 &&
-        cluster.chromaSSIM !== undefined &&
-        cluster.chromaSSIM < 0.70,
-    );
+    result.ssim = ssim;
 
     if (
       ssim > ssimThreshold &&
       wmax <= 64 &&
-      !hasSkippedChromaCluster &&
-      !hasSevereLocalizedChange
+      looksUnchanged(bp, cp, clusters.map((cluster) => cluster.bbox))
     ) {
       logger.debug(
         `SSIM override: ${current.route.path} @ ${current.viewport}px — ` +
-          `pixel diff ${diffPercentage.toFixed(2)}% but SSIM ${ssim.toFixed(4)} (perceptually identical)`,
+          `pixel diff ${diffPercentage.toFixed(2)}% but SSIM ${ssim.toFixed(4)} and no visible change`,
       );
-      return { ...result, status: 'pass', ssim, ssimOverride: true };
+      return { ...result, status: 'pass', ssimOverride: true };
     }
-    result.ssim = ssim;
   }
 
   return result;

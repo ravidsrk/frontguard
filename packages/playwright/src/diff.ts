@@ -6,7 +6,7 @@ import {
   extractDiffClusters as extractClusters,
   type ClusterExtractionOptions,
 } from '../../cli/src/diff/regions.js';
-import { computeRegionSimilarity, lumaSSIM } from '../../cli/src/diff/ssim.js';
+import { looksUnchanged, lumaSSIM } from '../../cli/src/diff/ssim.js';
 import type { CompareResult, PlaywrightDiffCluster } from './types.js';
 
 export type { ClusterExtractionOptions };
@@ -35,7 +35,7 @@ export function extractDiffClusters(
  * - Byte-identical fast path (unless `FRONTGUARD_DISABLE_BYTE_COMPARE=1`)
  * - `compareDiffToThreshold` float-epsilon parity
  * - 16×16 localized window guard (`windowMax > 64`)
- * - BT.709 SSIM + borderline SSIM override with localized chromaSSIM anti-dilution guard
+ * - A second look under twice the limit, which passes only when every changed spot looks the same
  * - CLI-parity dilated/capped/non-cubic diff clustering
  */
 export function compareImages(
@@ -119,7 +119,7 @@ export function compareImages(
 
     ssim = computeSSIM(baselineData, currentData, width, height);
 
-    // CLI-parity SSIM override for borderline diffs (< 2x threshold, no severe localized cluster)
+    // The CLI's second look: under twice the limit, and no changed spot that people can see
     const isBorderline =
       !passed &&
       windowMax <= 64 &&
@@ -127,23 +127,9 @@ export function compareImages(
       baseline.width === current.width &&
       baseline.height === current.height;
 
-    if (isBorderline && ssim > 0.98) {
-      let hasSevereLocalizedChange = false;
-      for (const cluster of clusters) {
-        const area = cluster.bbox.width * cluster.bbox.height;
-        const density = area > 0 ? cluster.rawDiffPixels / area : 0;
-        if (cluster.rawDiffPixels >= 32 && density >= 0.5 && totalPixels >= 10_000 && area <= 65_536) {
-          const metrics = computeRegionSimilarity(baselinePng, currentPng, cluster.bbox);
-          if (metrics.chromaSSIM < 0.70) {
-            hasSevereLocalizedChange = true;
-            break;
-          }
-        }
-      }
-      if (!hasSevereLocalizedChange) {
-        passed = true;
-        ssimOverride = true;
-      }
+    if (isBorderline && ssim > 0.98 && looksUnchanged(baselinePng, currentPng, clusters.map((c) => c.bbox))) {
+      passed = true;
+      ssimOverride = true;
     }
   }
 
