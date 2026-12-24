@@ -237,6 +237,8 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   tryReserveTeamAiCalls(teamId: string, month: string, limit: number, amount: number): Promise<boolean>;
   incrementAiCalls(userId: string, month: string, amount: number): Promise<void>;
   incrementTeamAiCalls(teamId: string, month: string, amount: number): Promise<void>;
+  /** Whether a Stripe webhook event was processed to the end. */
+  hasStripeEvent(eventId: string): Promise<boolean>;
   /**
    * Records a Stripe webhook event id for idempotency. Returns true if the
    * event was newly recorded, false if it was already processed.
@@ -950,6 +952,10 @@ export class InMemoryStore implements Store {
     });
   }
 
+  async hasStripeEvent(eventId: string): Promise<boolean> {
+    return this.stripeEvents.has(eventId);
+  }
+
   async recordStripeEvent(eventId: string, eventType: string, created: number, teamId?: string): Promise<boolean> {
     if (this.stripeEvents.has(eventId)) return false;
     this.stripeEvents.set(eventId, {
@@ -1347,6 +1353,7 @@ export class InMemoryStore implements Store {
   }
 
   async recordActivity(activity: TeamActivity): Promise<void> {
+    if (this.activity.some((a) => a.id === activity.id)) return;
     this.activity.push({ ...activity });
   }
   async listActivity(teamId: string, limit = 50): Promise<TeamActivity[]> {

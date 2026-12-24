@@ -52,6 +52,17 @@ function stripeSig(payload: string, secret: string, ts = Math.floor(Date.now() /
   return `t=${ts},v1=${mac}`;
 }
 
+const STRIPE_ENV = { STRIPE_WEBHOOK_SECRET: 'whsec_test', STRIPE_PRICE_PRO: 'price_pro', STRIPE_PRICE_BUSINESS: 'price_biz' };
+
+async function postEvent(event: unknown, env: Record<string, unknown> = {}): Promise<Response> {
+  const body = JSON.stringify(event);
+  return app.request(
+    '/v1/billing/webhook',
+    { method: 'POST', headers: { 'stripe-signature': stripeSig(body, 'whsec_test') }, body },
+    { ...STRIPE_ENV, ...env },
+  );
+}
+
 function stubPublicDoh() {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
@@ -362,16 +373,6 @@ describe('#413 — metering, AI quota, monitor fan-out, & Stripe webhook hardeni
     await store.createTeam({ id: 'team-pro', name: 'Pro', plan: 'free', createdAt: '2026-01-01T00:00:00Z' }, ownerId);
     await store.updateUserPlan(ownerId, 'business');
 
-    const env = { STRIPE_WEBHOOK_SECRET: 'whsec_test', STRIPE_PRICE_PRO: 'price_pro', STRIPE_PRICE_BUSINESS: 'price_biz' };
-    const postEvent = async (evt: unknown) => {
-      const body = JSON.stringify(evt);
-      return app.request(
-        '/v1/billing/webhook',
-        { method: 'POST', headers: { 'stripe-signature': stripeSig(body, 'whsec_test', ts) }, body },
-        env,
-      );
-    };
-
     // Upgrade team-pro at created=2000
     const ev1 = {
       id: 'evt_upgrade_1',
@@ -415,7 +416,14 @@ describe('#413 — metering, AI quota, monitor fan-out, & Stripe webhook hardeni
       type: 'invoice.payment_failed',
       data: { object: { customer: 'cus_pro', subscription: 'sub_pro', next_payment_attempt: null } },
     };
-    expect((await (await postEvent(latePayment)).json()).reason).toBe('stale_event');
+    expect(await (await postEvent(latePayment)).json()).toEqual({
+      handled: true,
+      stale: true,
+      type: 'invoice.payment_failed',
+      teamId: 'team-pro',
+      paymentFailed: true,
+      terminalFailure: true,
+    });
     expect((await (await postEvent(latePayment)).json()).duplicate).toBe(true);
     const failures = (await store.listActivity('team-pro')).filter((a) => a.action === 'billing.payment_failed');
     expect(failures.map((a) => JSON.parse(a.metadata!).eventId)).toEqual(['evt_late_payfail']);
@@ -440,6 +448,48 @@ describe('#413 — metering, AI quota, monitor fan-out, & Stripe webhook hardeni
     const acts = await store.listActivity('team-pro');
     expect(acts.filter((a) => a.action === 'billing.payment_failed')).toHaveLength(2);
   });
+
+  it.each(nodeSqliteAvailable ? ['memory', 'D1'] : ['memory'])(
+    'finishes a Stripe event on the next try when a write failed (%s)',
+    async (backend) => {
+      const DB = backend === 'D1' ? createNodeSqliteD1().db : undefined;
+      if (DB) await migrate(DB);
+      const store = DB ? new D1Store(DB) : getMemoryStore();
+      // The app makes a D1 store of its own for each request.
+      const failOnce = (write: 'updateTeam' | 'recordActivity' | 'recordStripeEvent') =>
+        vi.spyOn(DB ? D1Store.prototype : store, write).mockRejectedValueOnce(new Error('database unavailable'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await store.createUser({ id: 'owner', plan: 'free', createdAt: '2026-01-01T00:00:00Z' });
+      await store.createTeam({ id: 'team', name: 'Team', plan: 'free', createdAt: '2026-01-01T00:00:00Z' }, 'owner');
+
+      const paid = {
+        id: 'evt_paid',
+        created: 2000,
+        type: 'checkout.session.completed',
+        data: { object: { payment_status: 'paid', status: 'complete', client_reference_id: 'team', customer: 'cus', subscription: 'sub' } },
+      };
+      failOnce('updateTeam');
+      expect((await postEvent(paid, { DB })).status).toBe(500);
+      expect(await (await postEvent(paid, { DB })).json()).toMatchObject({ handled: true, plan: 'pro' });
+      expect((await store.getTeam('team'))?.plan).toBe('pro');
+      expect(await (await postEvent(paid, { DB })).json()).toMatchObject({ duplicate: true });
+
+      const failedPayment = {
+        id: 'evt_payfail',
+        created: 2500,
+        type: 'invoice.payment_failed',
+        data: { object: { customer: 'cus', subscription: 'sub', next_payment_attempt: null } },
+      };
+      for (const write of ['recordActivity', 'updateTeam', 'recordStripeEvent'] as const) {
+        failOnce(write);
+        expect((await postEvent(failedPayment, { DB })).status, write).toBe(500);
+      }
+      expect(await (await postEvent(failedPayment, { DB })).json()).toMatchObject({ handled: true, paymentFailed: true });
+      expect((await store.getTeam('team'))?.plan).toBe('free');
+      const failures = (await store.listActivity('team')).filter((a) => a.action === 'billing.payment_failed');
+      expect(failures).toHaveLength(1);
+    },
+  );
 
   it('evaluateSpendCap reads team_usage when teamId is provided on a paid plan', async () => {
     const store = getMemoryStore();

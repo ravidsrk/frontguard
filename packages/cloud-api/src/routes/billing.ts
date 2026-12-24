@@ -145,31 +145,25 @@ billingRoutes.post('/webhook', async (c) => {
   const stale = Boolean(
     billing.created && team?.stripeLastEventCreated && billing.created < team.stripeLastEventCreated,
   );
-  const staleResponse = { handled: false, reason: 'stale_event', type: billing.type, teamId };
-  if (stale && !billing.paymentFailed) return c.json(staleResponse);
+  if (stale && !billing.paymentFailed) {
+    return c.json({ handled: false, reason: 'stale_event', type: billing.type, teamId });
+  }
 
-  // Idempotency guard: skip duplicate Stripe webhook deliveries for the same event.id.
-  if (billing.eventId) {
-    const fresh = await store.recordStripeEvent(
-      billing.eventId,
-      billing.type,
-      billing.created ?? 0,
+  // Stripe delivers some events more than once.
+  if (billing.eventId && (await store.hasStripeEvent(billing.eventId))) {
+    return c.json({
+      handled: true,
+      duplicate: true,
+      eventId: billing.eventId,
+      type: billing.type,
       teamId,
-    );
-    if (!fresh) {
-      return c.json({
-        handled: true,
-        duplicate: true,
-        eventId: billing.eventId,
-        type: billing.type,
-        teamId,
-      });
-    }
+    });
   }
 
   if (billing.paymentFailed) {
     await store.recordActivity({
-      id: crypto.randomUUID(),
+      // The id of the event, so that a second try does not add a second entry.
+      id: billing.eventId ?? crypto.randomUUID(),
       teamId,
       action: 'billing.payment_failed',
       target: billing.subscriptionId ?? billing.customerId,
@@ -180,9 +174,10 @@ billingRoutes.post('/webhook', async (c) => {
       createdAt: new Date().toISOString(),
     });
   }
-  if (stale) return c.json(staleResponse);
 
-  if (billing.plan) {
+  if (stale) {
+    // Leave the plan as it is.
+  } else if (billing.plan) {
     await store.updateTeam(teamId, {
       plan: billing.plan,
       stripeCustomerId: billing.customerId ?? team?.stripeCustomerId,
@@ -201,10 +196,16 @@ billingRoutes.post('/webhook', async (c) => {
     await store.updateTeam(teamId, { stripeLastEventCreated: billing.created });
   }
 
+  // Last, because Stripe sends the event again if anything above fails. Were it already
+  // recorded, that try would pass for a duplicate and change nothing.
+  if (billing.eventId) {
+    await store.recordStripeEvent(billing.eventId, billing.type, billing.created ?? 0, teamId);
+  }
+
   return c.json({
     handled: true,
+    ...(stale ? { stale: true } : { plan: billing.plan }),
     type: billing.type,
-    plan: billing.plan,
     teamId,
     ...(billing.paymentFailed ? { paymentFailed: true, terminalFailure: Boolean(billing.terminalFailure) } : {}),
   });
