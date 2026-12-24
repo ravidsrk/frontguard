@@ -553,7 +553,7 @@ export async function main(argv?: string[]): Promise<number> {
     .description('Generate a starter Frontguard config file')
     .option('--format <format>', 'Config format: ts, js, json', 'ts')
     .option('-y, --yes', 'Skip prompts and use defaults (CI-friendly)')
-    .option('--ci', 'Also generate a GitHub Actions workflow at .github/workflows/frontguard.yml')
+    .option('--ci', 'Also generate a GitHub Actions workflow in .github/workflows')
     .option('--storybook', 'Force-emit a Storybook-aware config (auto-detected when .storybook/main.* exists)')
     .option('--no-storybook', 'Skip Storybook scaffolding even when .storybook/main.* is present')
     .option('--storybook-url <url>', 'Storybook URL to scaffold against', 'http://localhost:6006')

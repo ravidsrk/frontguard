@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { parse } from 'yaml';
 import { runInit } from '../../src/cli/init.js';
 import { logger } from '../../src/utils/logger.js';
 
@@ -359,6 +360,110 @@ describe('init --ci in a project that is already set up', () => {
     expect(output).toContain('frontguard.config.ts and .github/workflows/frontguard.yml already exist');
     // The command it would suggest is the one that just ran.
     expect(output).not.toContain('init --ci');
+  });
+});
+
+describe('init --ci for an app in a folder of the repository', () => {
+  let top: string;
+  const read = (path: string) => readFileSync(join(top, path), 'utf-8');
+  const write = (path: string, content: string | object) => {
+    mkdirSync(join(top, path, '..'), { recursive: true });
+    writeFileSync(join(top, path), typeof content === 'string' ? content : JSON.stringify(content));
+  };
+  const app = { scripts: { dev: 'vite' } };
+
+  /** What GitHub reads from a workflow. */
+  function workflow(name: string) {
+    const parsed = parse(read(`.github/workflows/${name}`));
+    const job = parsed.jobs['visual-regression'];
+    const step = (title: string) => job.steps.find((it: { name: string }) => it.name === title);
+    return { ...parsed, job, step };
+  }
+
+  beforeEach(() => {
+    top = mkdtempSync(join(tmpdir(), 'fg-init-folder-'));
+    execFileSync('git', ['init', '-q'], { cwd: top });
+  });
+
+  afterEach(() => {
+    rmSync(top, { recursive: true, force: true });
+  });
+
+  it('writes the workflow where GitHub reads it, and runs it in the folder of the app', () => {
+    write('apps/shop/package.json', app);
+    write('apps/shop/package-lock.json', '{}');
+
+    const { exitCode, output } = initWithOutput({ cwd: join(top, 'apps/shop'), ci: true });
+    expect(exitCode).toBe(0);
+    expect(existsSync(join(top, 'apps/shop/.github'))).toBe(false);
+    const add = output.match(/git add (.*) && git commit/)![1].split(' ');
+    expect(add).toEqual(['frontguard.config.ts', '.gitignore', '../../.github/workflows/frontguard-apps-shop.yml']);
+    execFileSync('git', ['add', ...add], { cwd: join(top, 'apps/shop') });
+
+    const { job, step } = workflow('frontguard-apps-shop.yml');
+    expect(job.defaults.run['working-directory']).toBe('apps/shop');
+    expect(step('Setup Node.js').with['cache-dependency-path']).toBe('apps/shop/package-lock.json');
+    expect(step('Install dependencies')['working-directory']).toBeUndefined();
+    expect(step('Cache Playwright browsers').with.key).toContain("hashFiles('apps/shop/package-lock.json')");
+  });
+
+  it('installs where the lockfile of the workspace is', () => {
+    write('package.json', { packageManager: 'pnpm@11.0.0' });
+    write('pnpm-lock.yaml', '');
+    write('package-lock.json', '{}');
+    write('apps/my shop/package.json', app);
+
+    expect(initWithOutput({ cwd: join(top, 'apps/my shop'), ci: true }).exitCode).toBe(0);
+    const { job, step } = workflow('frontguard-apps-my-shop.yml');
+    expect(job.defaults.run['working-directory']).toBe('apps/my shop');
+    expect(step('Install dependencies')).toMatchObject({ run: 'pnpm install --frozen-lockfile', 'working-directory': '.' });
+    expect(step('Cache Playwright browsers').with.key).toContain("hashFiles('pnpm-lock.yaml')");
+  });
+
+  it('keeps two apps apart and leaves the workflow of the other alone', () => {
+    write('.github/workflows/frontguard.yml', 'mine');
+    for (const name of ['shop', 'blog']) {
+      write(`${name}/package.json`, app);
+      write(`${name}/package-lock.json`, '{}');
+      expect(initWithOutput({ cwd: join(top, name), ci: true }).exitCode).toBe(0);
+    }
+    expect(read('.github/workflows/frontguard.yml')).toBe('mine');
+
+    const [shop, blog] = ['shop', 'blog'].map((name) => workflow(`frontguard-${name}.yml`));
+    // Jobs that share a group cancel each other, and required checks go by the name of the job.
+    expect(shop.concurrency.group).not.toBe(blog.concurrency.group);
+    expect(shop.job.name).not.toBe(blog.job.name);
+    expect(shop.step('Run Frontguard').env.FRONTGUARD_COMMENT_KEY).toBe('shop');
+    expect(shop.step('Upload Frontguard report').with.name).toBe('frontguard-report-shop');
+    expect(blog.step('Upload Frontguard report').with.name).toBe('frontguard-report-blog');
+
+    const again = initWithOutput({ cwd: join(top, 'shop'), ci: true });
+    expect(again.exitCode).toBe(1);
+    expect(again.output).toContain('../.github/workflows/frontguard-shop.yml already exist');
+  });
+
+  it('uploads the report from the folder of the app', () => {
+    write('shop/package.json', app);
+    write('shop/package-lock.json', '{}');
+    expect(initWithOutput({ cwd: join(top, 'shop'), ci: true }).exitCode).toBe(0);
+
+    // The real step, with a Frontguard that only writes its report.
+    write('bin/npm', `#!/usr/bin/env bash\nmkdir -p frontguard-report\necho '{"config":{"outputDir":"./frontguard-report"}}'\n`);
+    chmodSync(join(top, 'bin/npm'), 0o755);
+    const { job, step } = workflow('frontguard-shop.yml');
+    execFileSync('bash', ['-c', step('Run Frontguard').run], {
+      cwd: join(top, job.defaults.run['working-directory']),
+      env: {
+        ...process.env,
+        PATH: `${join(top, 'bin')}:${process.env.PATH}`,
+        GITHUB_WORKSPACE: top,
+        GITHUB_OUTPUT: join(top, 'outputs'),
+      },
+      stdio: 'ignore',
+    });
+    // The upload step looks from the top of the repository.
+    const reportPath = read('outputs').split('\n')[1];
+    expect(existsSync(resolve(top, reportPath))).toBe(true);
   });
 });
 

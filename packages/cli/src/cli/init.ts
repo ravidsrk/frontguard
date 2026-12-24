@@ -11,6 +11,7 @@
  * @module cli/init
  */
 
+import { execFileSync } from 'node:child_process';
 import {
   appendFileSync,
   existsSync,
@@ -24,10 +25,12 @@ import { CONFIG_FILES, detectFramework, generateDefaultConfig } from '../core/co
 import { browserInstallCommand } from '../core/pipeline-errors.js';
 import {
   generateGitHubActionsWorkflow,
+  workflowKey,
   type PackageManager,
 } from '../templates/github-actions.js';
 import { getFrameworkInfo } from '../templates/index.js';
 import { APPROVE_ON_GITHUB, differsFromCi, MAKE_THEM_IN_CI } from '../utils/approve.js';
+import { gitEnv } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
 import { CLI_COMMAND } from '../utils/text.js';
 
@@ -53,7 +56,16 @@ const PACKAGE_MANAGER_LOCKFILES: Record<PackageManager, readonly string[]> = {
 interface CiWorkflowConfig {
   packageManager: PackageManager;
   lockfile: string;
+  lockfileFolder: string;
   devScript: string;
+}
+
+/** Where a project is in its repository. GitHub only reads workflows at the top. */
+interface Place {
+  /** The way up from the project to the top, such as `../../`. Empty at the top and outside a repository. */
+  up: string;
+  /** The project from the top, such as `apps/shop`. */
+  folder: string;
 }
 
 type CiWorkflowResolution =
@@ -70,8 +82,39 @@ function formatScriptList(scripts: readonly string[]): string {
   return `${quoted.slice(0, -1).join(', ')} or ${quoted.at(-1)}`;
 }
 
+function placeInRepository(cwd: string): Place {
+  try {
+    const [up, prefix] = execFileSync('git', ['rev-parse', '--show-cdup', '--show-prefix'], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: gitEnv(),
+    }).split(/\r?\n/);
+    return { up, folder: prefix.replace(/\/$/, '') };
+  } catch {
+    return { up: '', folder: '' };
+  }
+}
+
+/** The project's folder and those above it, up to the top of the repository. */
+function foldersUpToTop({ folder }: Place): string[] {
+  const parts = folder ? folder.split('/') : [];
+  return Array.from({ length: parts.length + 1 }, (_, i) => parts.slice(0, parts.length - i).join('/'));
+}
+
+/** What `packageManager` of a package.json names, if it is one of ours. */
+function packageManagerIn(dir: string): PackageManager | undefined {
+  try {
+    const { packageManager } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')) as { packageManager?: unknown };
+    return /^(npm|pnpm|yarn|bun)(?:@|$)/.exec(String(packageManager))?.[1] as PackageManager | undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function resolveCiWorkflowConfig(
   cwd: string,
+  place: Place,
   framework: string | null,
   useStorybook: boolean,
 ): CiWorkflowResolution {
@@ -109,16 +152,17 @@ function resolveCiWorkflowConfig(
     };
   }
 
-  const detectedManagers: Array<{
-    packageManager: PackageManager;
-    lockfile: string;
-  }> = [];
-  for (const packageManager of Object.keys(PACKAGE_MANAGER_LOCKFILES) as PackageManager[]) {
-    const lockfile = PACKAGE_MANAGER_LOCKFILES[packageManager].find((candidate) =>
-      existsSync(join(cwd, candidate)),
-    );
-    if (lockfile) detectedManagers.push({ packageManager, lockfile });
-  }
+  // In a workspace the lockfile is above the app.
+  const detectedManagers = foldersUpToTop(place)
+    .map((lockfileFolder) =>
+      (Object.keys(PACKAGE_MANAGER_LOCKFILES) as PackageManager[]).flatMap((packageManager) => {
+        const lockfile = PACKAGE_MANAGER_LOCKFILES[packageManager].find((candidate) =>
+          existsSync(join(cwd, place.up, lockfileFolder, candidate)),
+        );
+        return lockfile ? [{ packageManager, lockfile, lockfileFolder }] : [];
+      }),
+    )
+    .find((found) => found.length > 0) ?? [];
 
   if (detectedManagers.length === 0) {
     return {
@@ -129,11 +173,7 @@ function resolveCiWorkflowConfig(
   }
 
   const packageManagerHint =
-    typeof pkg.packageManager === 'string'
-      ? (/^(npm|pnpm|yarn|bun)(?:@|$)/.exec(pkg.packageManager)?.[1] as
-          | PackageManager
-          | undefined)
-      : undefined;
+    packageManagerIn(cwd) ?? packageManagerIn(join(cwd, place.up, detectedManagers[0].lockfileFolder));
   const selected = packageManagerHint
     ? detectedManagers.find(({ packageManager }) => packageManager === packageManagerHint)
     : detectedManagers.length === 1
@@ -258,7 +298,7 @@ export interface InitOptions {
   noStorybook?: boolean;
   /** Skip interactive prompts and use defaults (CI-friendly). */
   yes?: boolean;
-  /** Also generate `.github/workflows/frontguard.yml`. */
+  /** Also generate a workflow in `.github/workflows` of the repository. */
   ci?: boolean;
   /** Override the Storybook URL (default: `http://localhost:6006`). */
   storybookUrl?: string;
@@ -324,12 +364,14 @@ export function runInit(opts: InitOptions = {}): InitResult {
     : 'frontguard.config.ts';
   const filePath = join(cwd, fileName);
 
-  const workflowDir = join(cwd, '.github', 'workflows');
-  const workflowFile = '.github/workflows/frontguard.yml';
-  const workflowPath = join(workflowDir, 'frontguard.yml');
+  // An app in a folder gets a file of its own, because another app may use frontguard.yml.
+  const place = placeInRepository(cwd);
+  const workflowName = place.folder ? `frontguard-${workflowKey(place.folder)}.yml` : 'frontguard.yml';
+  const workflowFile = `${place.up}.github/workflows/${workflowName}`;
+  const workflowPath = join(cwd, workflowFile);
   const writeWorkflow = (config: CiWorkflowConfig, port: number) => {
-    mkdirSync(workflowDir, { recursive: true });
-    writeFileSync(workflowPath, generateGitHubActionsWorkflow({ ...config, port }), 'utf-8');
+    mkdirSync(dirname(workflowPath), { recursive: true });
+    writeFileSync(workflowPath, generateGitHubActionsWorkflow({ ...config, folder: place.folder, port }), 'utf-8');
     done(`Created ${workflowFile}`);
   };
   const printPush = (purpose: string, commitCommand: string) => {
@@ -362,7 +404,7 @@ export function runInit(opts: InitOptions = {}): InitResult {
     // The project is set up already and only misses the workflow.
     const source = readFileSync(join(cwd, existingConfig), 'utf-8').replace(/^\s*\/\/.*$/gm, '');
     const comparesStorybook = /\bstorybook['"]?\s*:/.test(source);
-    const resolution = resolveCiWorkflowConfig(cwd, framework, comparesStorybook);
+    const resolution = resolveCiWorkflowConfig(cwd, place, framework, comparesStorybook);
     if ('error' in resolution) {
       logger.error(resolution.error);
       return stopped;
@@ -379,7 +421,7 @@ export function runInit(opts: InitOptions = {}): InitResult {
 
   let ciWorkflowConfig: CiWorkflowConfig | null = null;
   if (opts.ci && !existsSync(workflowPath)) {
-    const resolution = resolveCiWorkflowConfig(cwd, framework, useStorybook);
+    const resolution = resolveCiWorkflowConfig(cwd, place, framework, useStorybook);
     if ('error' in resolution) {
       logger.error(resolution.error);
       return { exitCode: 1, framework, storybookConfig, storybookScaffolded: false };
