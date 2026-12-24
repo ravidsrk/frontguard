@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[10:08] Phase 7 of 7: Fix until done
+Done: first re-audit of docs/tooling and of the cloud code by reviewers new to the work; 15 docs and tooling problems fixed.
+Now: an agent fixes the 25 cloud findings (2 high); two reviewers still test the command line and the website.
+Next: fix what those two find, then a second full audit.
+Issues: 203 fixed / 25 open / 3 blocked / 1 on the roadmap / 232 total
+Checks: build pass, types pass, lint pass, tests pass (2,512 before the last commit, affected ones after it), browser: end-to-end CLI pass, website not rerun yet
+Decisions or problems: F-05 is now counted as "on the roadmap", not as fixed. It was not built.
+Commit: 60fc60d Fix what the docs and tooling re-audit found
+
 [09:59] Phase 6 of 7: Redesign
 Done: cloud code merged (57 fixes); cloud dashboard, hosted report and demo app redesigned; undo for baselines; a short new roadmap; docs updated.
 Now: full gate on the merged branch.
