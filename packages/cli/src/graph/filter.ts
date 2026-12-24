@@ -14,6 +14,8 @@
  * - a `public/` or `static/` file, or an image/font no import edge names
  * - a relative import in a changed file or route entry that did not resolve
  * - a dependency walk that hit its file cap
+ * - a changed style or source file that no page is known to import
+ * - no commit to compare with
  *
  * @module graph/filter
  */
@@ -131,6 +133,7 @@ export async function smartFilter(
   try {
     const changed = getChangedPaths(process.cwd());
     if (changed.pinnedDiffError) return fallBack(routes, changed.pinnedDiffError);
+    if (changed.unknownBase) return fallBack(routes, changed.unknownBase);
     cf = changed.present;
     removedFiles = changed.removed;
   } catch (err) {
