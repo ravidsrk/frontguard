@@ -167,7 +167,7 @@ test('homepage with AI analysis', async ({ page }) => {
 // }
 ```
 
-AI is **always optional** and never changes `passed`: pixels decide. When AI was requested but could not answer — no API key, an invalid or retired model, a timeout — the result carries `aiError` (`provider`, `model`, `kind`, `status`, `message`) and the plugin logs one warning per error kind per run. It uses the same prompt, schema, taxonomy and default models as `@frontguard/cli`, crops screenshots to 5,000 px tall and downscales them to 800 px wide before sending.
+AI is **always optional** and never changes `passed`: pixels decide. When AI was requested but could not answer — no API key, an invalid or retired model, a timeout — the result carries `aiError` (`provider`, `model`, `kind`, `status`, `message`) and the plugin logs one warning per error kind per run. It uses the same prompt, schema, taxonomy and default models as `@frontguard/cli`, scales screenshots down to 800 px wide before sending. A page too tall for one 2,400 px image is cropped around the change, and the explanation says which rows the model saw.
 
 The plugin makes at most 50 model calls per test process. Set `FRONTGUARD_AI_MAX_CALLS` to change that. Calls over the limit show up in `aiError`.
 

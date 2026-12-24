@@ -126,3 +126,39 @@ No `wrangler deploy`; no `migrate()` against staging/prod D1; no DNS edit; no `d
 - **Hot-file serialization:** one in-flight task per hot file. Hot files = CLI config (C1), docs snippet sweep (C2), Storybook/render (C10), MCP (C12), cloud/API integration docs (C3), docs hygiene (C15), root README/marketing (C14), supply-chain/root manifests (C11), validation (C16). `apps/docs/.../cross-os-rendering.mdx` is shared by C4 and C15 → C4 first, C15 picks up leftovers (per cluster-specs wave order). int-7 (Slack-local SSRF, C8 residual) is independent of the integration-docs hot file.
 - **OPS vs code split:** every Wave-B OPS / VERIFY_AT_SCALE item is human-owned and seeded into the ledger's OPS queue (and remains in `docs/archive/arch-ops-actions.md`), NOT created as a dispatchable fix task. Only code/doc tasks become Orca tasks this run.
 - **Ledger:** `docs/archive/production-close-progress.md` (created this run) is the live coordinator ledger; `PHASE=FIXING` after this transcription commit. Orca task IDs are written into each ledger row's NOTE.
+
+---
+
+# Full product upgrade, 24 December 2026
+
+Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES.md).
+
+## Versions held back or handled with care
+
+| Item | Decision | Why |
+|---|---|---|
+| TypeScript 7 | Stay on 6.0.3 | typescript-eslint 8.77 supports TypeScript below 6.1 only. Forcing it would break linting |
+| `@cloudflare/vite-plugin` 2 | Stay on 1.72 | Tried 2.2.3 with its codemod: build and dry-run deploy passed. It replaces the Wrangler config and deploy command with the new `cf` tool, which cannot be proved without the Cloudflare account, and `vite preview` still fails |
+| Daytona SDK 2 | Upgraded, through its `v0` client | The old calls for snapshots, files and commands live there. No key to test the new ones. `DAYTONA_API_URL` no longer has any effect |
+| Storybook | `~11.1`, not `^11` | The story reader is imported from an internal path that can move in a minor version |
+| Hono 5, Playwright 1.66, jest-dom 8, openapi-parser 12 | Upgraded | No behaviour change found by the tests |
+| Dependency overrides | All removed | A lock file resolved from nothing has one React and 0 known vulnerabilities |
+| Node | CI and development on 26 (LTS); 22 and 24 still tested | `engines` stays at 22 or later so nobody is cut off |
+| `release.yml` | Not touched | The repository rules allow changes only as part of a release |
+
+## AI and MCP
+
+- **No agent framework.** [AGENT_PLATFORM.md](AGENT_PLATFORM.md) has the comparison.
+- **The Anthropic default stays `claude-sonnet-5-5` for now.** `claude-sonnet-5-6` is supported, but a default may change
+  only when the eval shows it is as good, and that needs a provider key.
+- **Effort is always sent**, at the level each default model used before, so quality does not change by surprise.
+- **Gemini is told not to store requests.** New projects keep them by default, and they hold screenshots.
+- **MCP moved to the 2026-07-28 protocol** with the official v2 SDK. Older clients still connect.
+
+## Product
+
+- **Telemetry sends nothing** unless someone opts in *and* sets `FRONTGUARD_TELEMETRY_ENDPOINT`. The old default address
+  belonged to a service that does not exist.
+- **0.3.0 keeps its date in the changelog**, with a note that it is not on npm, because the release script rejects a
+  heading without one.
+- **The unused `images/docs` folder (12.9 MB) was deleted.** Nothing linked to it. It is in git history.

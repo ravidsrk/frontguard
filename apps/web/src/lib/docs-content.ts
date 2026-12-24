@@ -1581,7 +1581,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
     ])}${p('It is a hint, not a verdict. Pixels decide whether the run passes, also when the model disagrees.')}${h2(
       'What leaves your machine',
     )}${p('For each regression, these go straight to the provider you chose:')}${list([
-      'the baseline, the new screenshot and the picture of the changed pixels, at most 800 pixels wide and 5,000 tall',
+      'the baseline, the new screenshot and the picture of the changed pixels, at most 800 pixels wide and 2,400 tall. A taller page is cropped around the change',
       'for up to five changed areas, the selector and up to 40 characters of the text in it',
     ])}${p(
       `Set ${ic('redactSensitive: true')} to cover passwords, card fields and marked elements before the screenshot is taken. To send nothing out at all, use a model on your own machine:`,

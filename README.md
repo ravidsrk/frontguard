@@ -251,7 +251,7 @@ export default {
 }
 ```
 
-Requests to the providers' own APIs ask for schema-constrained JSON. Custom `baseUrl` endpoints get the same prompt without a schema. Each run's JSON report includes `aiUsage`: one record per model call (tokens, latency, attempts, outcome). Set `FRONTGUARD_DEBUG_AI=1` to write each request (images replaced by size and hash) and raw response to `.frontguard-debug/ai/`. Check a model before switching to it with `npm run eval:ai --workspace=packages/cli -- --provider <name> --model <id>`.
+Requests to the providers' own APIs ask for schema-constrained JSON. Custom `baseUrl` endpoints get the same prompt without a schema. Each run's JSON report includes `aiUsage`: one record per model call (tokens, latency, attempts, outcome). Set `FRONTGUARD_DEBUG_AI=1` to write each request (images replaced by size and hash) and raw response to `.frontguard-debug/ai/`. Compare a model with the current default before switching to it with `npm run eval:ai --workspace=packages/cli -- --provider <name> --compare <id>`. [AGENT_PLATFORM.md](AGENT_PLATFORM.md) says how the models were chosen.
 
 ### 5. Let a coding agent read the report
 

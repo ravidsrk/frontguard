@@ -2,6 +2,16 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+## 2026-12-24 09:01
+
+[09:01] Phase 3 of 7: Upgrade the stack (finished), phase 4 under way
+Done: Node 26, Playwright 1.66, Hono 5, Daytona SDK 2, Storybook 11, MCP SDK 2 with protocol 2026-07-28; all 27 overrides removed; 0 known vulnerabilities. Docs corrections merged. AI now sees changes low on tall pages.
+Now: two agents fix CLI and cloud bugs; AGENT_PLATFORM.md and DECISIONS.md written.
+Next: website token system and redesign.
+Issues: 50 fixed / 132 open / 2 blocked / 184 total
+Checks: build, types, lint pass; tests pass on Node 26 except 1 plugin test that fails as root (S-07, being fixed); browser not run since the upgrade.
+Decisions or problems: no agent framework. TypeScript 7 and the Cloudflare plugin 2 held back (DECISIONS.md). The newer Claude default is blocked on a key for the live eval. New issue F-06: no undo for an approved baseline.
+
 ## 2026-12-24 08:35
 
 [08:35] Phase 2 of 7: Audit

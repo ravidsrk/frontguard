@@ -36,14 +36,14 @@ Status is **Open**, **Fixed** or **Blocked** (with the step needed).
 
 | ID | Where | Problem | Evidence | Severity | Status |
 | --- | --- | --- | --- | --- | --- |
-| W-01 | apps/web/src/routes/docs.tsx:53, docs/$.tsx:55 | Two canonical URLs and duplicate JSON-LD on all 37 docs pages | rendered HTML | high | Open |
-| W-02 | apps/web/package.json preview | `npm run preview` answers 500 on every page: the Cloudflare plugin loads only for build | curl of vite preview | medium | Open |
+| W-01 | apps/web/src/routes/docs.tsx:53, docs/$.tsx:55 | Two canonical URLs and duplicate JSON-LD on all 37 docs pages | rendered HTML | high | Fixed |
+| W-02 | apps/web/package.json preview | `npm run preview` answers 500 on every page: the Cloudflare plugin loads only for build | curl of vite preview | medium | Fixed |
 | W-03 | __root.tsx | Fonts come from Google: a request to a third party on each visit, render-blocking, and a wider CSP | link tags, CSP | medium | Open |
-| W-04 | generate-sitemap.mjs | Lists a redirect (/docs), omits /privacy /terms /status, one hardcoded date, fixed count of 37 | sitemap.xml | medium | Open |
+| W-04 | generate-sitemap.mjs | Lists a redirect (/docs), omits /privacy /terms /status, one hardcoded date, fixed count of 37 | sitemap.xml | medium | Fixed |
 | W-05 | /docs/ | Two 307 redirects in a row | curl | low | Open |
-| W-06 | docs titles and descriptions | 11 descriptions over 160 characters, 5 thin, 'Overview' title says nothing | rendered HTML | low | Open |
-| W-07 | lib/seo.ts | No alt text for the social image | source | low | Open |
-| W-08 | apps/web/public/images/docs | 15 unused pictures, 12.9 MB, deployed; the reason in CONTRIBUTING.md is wrong | 0 references in the repo and in all published READMEs | medium | Open |
+| W-06 | docs titles and descriptions | 11 descriptions over 160 characters, 5 thin, 'Overview' title says nothing | rendered HTML | low | Fixed |
+| W-07 | lib/seo.ts | No alt text for the social image | source | low | Fixed |
+| W-08 | apps/web/public/images/docs | 15 unused pictures, 12.9 MB, deployed; the reason in CONTRIBUTING.md is wrong | 0 references in the repo and in all published READMEs | medium | Fixed |
 | W-09 | apps/web/public/logo-*.webp and others | Unused small files, 7.9 KB | 0 references | low | Open |
 | W-10 | comparisons/-data.ts | 12 cells out of date (MCP at Argos, Percy, Chromatic; Argos $0.003; Percy $0.036; pictures in pull requests; BackstopJS --docker) | vendor pages, 24 Dec 2026 | high | Open |
 | W-11 | README.md, llms-full.txt, docs/research.md | The same outdated competitor claims | vendor pages | medium | Open |
@@ -53,37 +53,37 @@ Status is **Open**, **Fixed** or **Blocked** (with the step needed).
 
 | ID | Where | Problem | Evidence | Severity | Status |
 | --- | --- | --- | --- | --- | --- |
-| D-01 | agents.md, llms-full.txt, skills/mcp.md, docs-content.ts:1355,2235, mcp/README.md | Say cloud approval does not promote screenshots. It does | index.ts approve route | high | Open |
-| D-02 | llms-full.txt:112,176,201 | CI recipe uploads a hidden folder, so the artifact is empty | upload-artifact README | high | Open |
-| D-03 | docs-content.ts:1600-1605; perf-budgets.ts | `tbt` is a guess from domContentLoaded; lcp and cls are called estimates but are measured; `fid` is never checked | plugin source | high | Open |
-| D-04 | docs-content.ts:1370, mcp/README.md:11 | Say the server is in the MCP Registry. It is not | registry search: 0 results | high | Open |
-| D-05 | README.md:415, docs/telemetry.md | The default telemetry host does not exist | NXDOMAIN | medium | Open |
-| D-06 | .env.example | Claims to be complete; 20+ variables missing; says to copy to .env, which nothing loads | env reads in source | medium | Open |
-| D-07 | docs-content.ts:457 | `review` without --confirm-baselines does not ask, it exits 2 | review-command.ts | medium | Open |
-| D-08 | docs-content.ts playwright/api, playwright/README.md | `expectVisual` is documented nowhere | src/index.ts:1 | medium | Open |
-| D-09 | playwright/README.md:10 | Installs 0.2.2 and documents 0.3.0 | 0.2.2 index.d.ts | medium | Open |
-| D-10 | docs-content.ts:847,894,895,917,952,968,995 | Text that goes stale at release is not behind NPM_IS_BEHIND | source | medium | Open |
-| D-11 | docs | FRONTGUARD_AI_MAX_CALLS, FIGMA_ACCESS_TOKEN and the other variables have no page | source | medium | Open |
-| D-12 | docs-content.ts:563+ | Per-page settings and four global settings are missing | core/config.ts:258-277 | medium | Open |
-| D-13 | docs | Figma and text snapshot plugins have no page | plugins/index | medium | Open |
-| D-14 | docs-content.ts:1019,1078,1090,1101 | `init --ci` requirements and branches are described wrongly | templates/ | medium | Open |
-| D-15 | playwright/README.md:213, cli/README.md:248 | Selector choice described wrongly | visual-test.ts:710 | low | Open |
+| D-01 | agents.md, llms-full.txt, skills/mcp.md, docs-content.ts:1355,2235, mcp/README.md | Say cloud approval does not promote screenshots. It does | index.ts approve route | high | Fixed |
+| D-02 | llms-full.txt:112,176,201 | CI recipe uploads a hidden folder, so the artifact is empty | upload-artifact README | high | Fixed |
+| D-03 | docs-content.ts:1600-1605; perf-budgets.ts | `tbt` is a guess from domContentLoaded; lcp and cls are called estimates but are measured; `fid` is never checked | plugin source | high | Fixed |
+| D-04 | docs-content.ts:1370, mcp/README.md:11 | Say the server is in the MCP Registry. It is not | registry search: 0 results | high | Fixed |
+| D-05 | README.md:415, docs/telemetry.md | The default telemetry host does not exist | NXDOMAIN | medium | Fixed |
+| D-06 | .env.example | Claims to be complete; 20+ variables missing; says to copy to .env, which nothing loads | env reads in source | medium | Fixed |
+| D-07 | docs-content.ts:457 | `review` without --confirm-baselines does not ask, it exits 2 | review-command.ts | medium | Fixed |
+| D-08 | docs-content.ts playwright/api, playwright/README.md | `expectVisual` is documented nowhere | src/index.ts:1 | medium | Fixed |
+| D-09 | playwright/README.md:10 | Installs 0.2.2 and documents 0.3.0 | 0.2.2 index.d.ts | medium | Fixed |
+| D-10 | docs-content.ts:847,894,895,917,952,968,995 | Text that goes stale at release is not behind NPM_IS_BEHIND | source | medium | Fixed |
+| D-11 | docs | FRONTGUARD_AI_MAX_CALLS, FIGMA_ACCESS_TOKEN and the other variables have no page | source | medium | Fixed |
+| D-12 | docs-content.ts:563+ | Per-page settings and four global settings are missing | core/config.ts:258-277 | medium | Fixed |
+| D-13 | docs | Figma and text snapshot plugins have no page | plugins/index | medium | Fixed |
+| D-14 | docs-content.ts:1019,1078,1090,1101 | `init --ci` requirements and branches are described wrongly | templates/ | medium | Fixed |
+| D-15 | playwright/README.md:213, cli/README.md:248 | Selector choice described wrongly | visual-test.ts:710 | low | Fixed |
 | D-16 | playwright/package.json:4 | Description claims AI decides | file | low | Open |
-| D-17 | SECURITY.md | No 0.3.x row; puts an API in scope that is not deployed | file | medium | Open |
+| D-17 | SECURITY.md | No 0.3.x row; puts an API in scope that is not deployed | file | medium | Fixed |
 | D-18 | README.md:329,362, cli --help, skills/ci.md | `smartFilter` is not a setting; `smartRender` is | config.ts | medium | Open |
-| D-19 | llms.txt, llms-full.txt | Drift from the docs in 7 places; nothing keeps them in step | file | medium | Open |
+| D-19 | llms.txt, llms-full.txt | Drift from the docs in 7 places; nothing keeps them in step | file | medium | Fixed |
 | D-20 | skills/frontguard, guide.ts | Options and deny list are behind the code | css-parser.ts:870 | low | Open |
-| D-21 | docs/ROADMAP.md, README.md:327 | Contradict themselves about #293 and #306 | files | low | Open |
-| D-22 | docs/telemetry.md:14,100, cli/README.md:269 | Trace list and version are old | pipeline-run.ts:636,774 | low | Open |
-| D-23 | integrations/*/README.md | Say listings are in review; there are none | ROADMAP:265 | low | Open |
-| D-24 | CHANGELOG.md:47 | Dates 0.3.0 and lists it as published; npm has 0.2.2 | npm view | medium | Open |
-| D-25 | accessibility docs, cli/README.md:226 | Do not say that a violation also blocks review and update-baselines | README:311 | low | Open |
-| D-26 | docs-content.ts:509-550 | Flags missing from the commands page | cli/index.ts | low | Open |
-| D-27 | docs-content.ts:658 | 30 s cap of `wait` is not mentioned | route-actions.ts:44 | low | Open |
-| D-28 | docs-content.ts:2092 | Which API endpoints are open is described wrongly | index.ts | low | Open |
-| D-29 | .well-known/mcp.json, mcp/server.json | Example uses cloud placeholders; FRONTGUARD_MCP_WRITES missing | files | low | Open |
-| D-30 | README.md:366 | Calls MCP pre-release and a main way to use the product | README:22 | low | Open |
-| D-31 | docs examples | Action versions differ between pages and the generated workflow | files | low | Open |
+| D-21 | docs/ROADMAP.md, README.md:327 | Contradict themselves about #293 and #306 | files | low | Fixed |
+| D-22 | docs/telemetry.md:14,100, cli/README.md:269 | Trace list and version are old | pipeline-run.ts:636,774 | low | Fixed |
+| D-23 | integrations/*/README.md | Say listings are in review; there are none | ROADMAP:265 | low | Fixed |
+| D-24 | CHANGELOG.md:47 | Dates 0.3.0 and lists it as published; npm has 0.2.2 | npm view | medium | Fixed |
+| D-25 | accessibility docs, cli/README.md:226 | Do not say that a violation also blocks review and update-baselines | README:311 | low | Fixed |
+| D-26 | docs-content.ts:509-550 | Flags missing from the commands page | cli/index.ts | low | Fixed |
+| D-27 | docs-content.ts:658 | 30 s cap of `wait` is not mentioned | route-actions.ts:44 | low | Fixed |
+| D-28 | docs-content.ts:2092 | Which API endpoints are open is described wrongly | index.ts | low | Fixed |
+| D-29 | .well-known/mcp.json, mcp/server.json | Example uses cloud placeholders; FRONTGUARD_MCP_WRITES missing | files | low | Fixed |
+| D-30 | README.md:366 | Calls MCP pre-release and a main way to use the product | README:22 | low | Fixed |
+| D-31 | docs examples | Action versions differ between pages and the generated workflow | files | low | Fixed |
 | D-32 | docs/launch-readiness.md, launch-announcement.md:57 | Superseded file outside the archive; 'A 8-tweet' | files | low | Open |
 
 ## Cloud API and integrations
@@ -149,15 +149,15 @@ Status is **Open**, **Fixed** or **Blocked** (with the step needed).
 
 | ID | Where | Problem | Evidence | Severity | Status |
 | --- | --- | --- | --- | --- | --- |
-| A-01 | packages/mcp/src/index.ts | Claims MCP 2026-07-28, but a client that requires it cannot connect | ERA_NEGOTIATION_FAILED | high | Open |
-| A-02 | packages/mcp | SDK v1 is supported only until about 27 January 2027 | SDK README | high | Open |
-| A-03 | ai-provider.ts | schema_enforcement_failed is not handled | Anthropic docs | medium | Open |
-| A-04 | ai-provider.ts | Reasoning effort is left to each vendor's default, which changes between models | vendor docs | medium | Open |
-| A-05 | ai-provider.ts | New Gemini projects store requests, so screenshots, unless told not to | Gemini changelog 26 Oct 2026 | high | Open |
-| A-06 | ai-provider.ts maxImage* | Tall phone screenshots are sent at about half size and lose detail; what is cropped off is never looked at | vendor image limits | medium | Open |
-| A-07 | ai-provider.ts DEFAULT_AI_MODELS | claude-sonnet-5-5 is superseded at the same price | Anthropic models page | low | Open |
-| A-08 | ai-provider.ts | Gemini schema field is the older form | v1beta discovery document | low | Open |
-| A-09 | AGENT_PLATFORM.md | No record of why there is no agent framework | missing | low | Open |
+| A-01 | packages/mcp/src/index.ts | Claims MCP 2026-07-28, but a client that requires it cannot connect | ERA_NEGOTIATION_FAILED | high | Fixed |
+| A-02 | packages/mcp | SDK v1 is supported only until about 27 January 2027 | SDK README | high | Fixed |
+| A-03 | ai-provider.ts | schema_enforcement_failed is not handled | Anthropic docs | medium | Fixed |
+| A-04 | ai-provider.ts | Reasoning effort is left to each vendor's default, which changes between models | vendor docs | medium | Fixed |
+| A-05 | ai-provider.ts | New Gemini projects store requests, so screenshots, unless told not to | Gemini changelog 26 Oct 2026 | high | Fixed |
+| A-06 | ai-provider.ts maxImage* | Tall phone screenshots are sent at about half size and lose detail; what is cropped off is never looked at | vendor image limits | medium | Fixed |
+| A-07 | ai-provider.ts DEFAULT_AI_MODELS | claude-sonnet-5-5 is superseded at the same price | Anthropic models page | low | Blocked: ready in code; tried without a key, only the mock eval can run. Run the --compare command in AGENT_PLATFORM.md with an Anthropic key, then change DEFAULT_AI_MODELS |
+| A-08 | ai-provider.ts | Gemini schema field is the older form | v1beta discovery document | low | Blocked: the field in use is not marked deprecated and still documented for JavaScript; the newer one cannot be proved without a live call. With a Gemini key: replace responseMimeType and responseJsonSchema by responseFormat.text and run eval:ai --provider gemini |
+| A-09 | AGENT_PLATFORM.md | No record of why there is no agent framework | missing | low | Fixed |
 
 ## CLI, Playwright plugin and MCP
 
@@ -177,8 +177,8 @@ Paths without a package are under packages/cli/src.
 | K-10 | render/playwright.ts, plugins/text-snapshot.ts | freezeTime breaks Date() and instanceof Date | CLI audit item 10 | medium | Open |
 | K-11 | sandbox/local.ts, verify-fix.ts | Fix verification ignores color scheme and the other capture settings | CLI audit item 11 | medium | Open |
 | K-12 | action-run.sh, report/json.ts | An exceeded performance budget is reported as an Action crash | CLI audit item 12 | medium | Open |
-| K-13 | mcp/src/tools/list-regressions.ts | An unfinished or failed run looks like a clean one | CLI audit item 13 | medium | Open |
-| K-14 | mcp/src/client/cloud.ts | Capture modes are dropped, so the second mode of a page cannot be reached; verified never appears | CLI audit item 14 | medium | Open |
+| K-13 | mcp/src/tools/list-regressions.ts | An unfinished or failed run looks like a clean one | CLI audit item 13 | medium | Fixed |
+| K-14 | mcp/src/client/cloud.ts | Capture modes are dropped, so the second mode of a page cannot be reached; verified never appears | CLI audit item 14 | medium | Fixed |
 | K-15 | core/pipeline-update.ts, git-orphan.ts | Concurrent baseline updates lose manifest entries | CLI audit item 15 | medium | Open |
 | K-16 | report/github-pr.ts, pr-comment.ts | Two Frontguard jobs on one pull request overwrite each other's comment | CLI audit item 16 | medium | Open |
 | K-17 | render/playwright.ts, playwright/src/visual-test.ts | Rect masks land in the wrong place on a scrolled page | CLI audit item 17 | medium | Open |
@@ -199,11 +199,11 @@ Paths without a package are under packages/cli/src.
 | K-32 | render/docker.ts | run --docker cannot reach a localhost baseUrl from the config file; env allowlist incomplete | CLI audit item 32 | low | Open |
 | K-33 | utils/preview-url.ts | A server that answers 404 or 405 to HEAD is waited on for about 150 s | CLI audit item 33 | low | Open |
 | K-34 | report/pr-comment.ts | Backslashes are not escaped, so AI text can become a live link | CLI audit item 34 | low | Open |
-| K-35 | diff/model-judge.ts, ai-provider.ts | Tall pages are cropped before the model sees them and nobody is told; no mode | CLI audit item 35 | low | Open |
+| K-35 | diff/model-judge.ts, ai-provider.ts | Tall pages are cropped before the model sees them and nobody is told; no mode | CLI audit item 35 | low | Fixed |
 | K-36 | diff/pixel.ts | A 1440x10000 comparison took 5.8 s and 817 MB | CLI audit item 36 | low | Open |
 | K-37 | plugins/third-party-scripts.ts | A failed shot makes every script look removed | CLI audit item 37 | low | Open |
 | K-38 | cli/index.ts | process.exit after large JSON can cut the output | CLI audit item 38 | low | Open |
-| K-39 | mcp/src/index.ts | Read tools say openWorldHint: false although they return page text | CLI audit item 39 | low | Open |
+| K-39 | mcp/src/index.ts | Read tools say openWorldHint: false although they return page text | CLI audit item 39 | low | Fixed |
 | K-40 | storage/fix-patterns.ts | importAll turns pending patterns into rejected ones; hash ignores mode | CLI audit item 40 | low | Open |
 | K-41 | cli report/json.ts, sandbox/local.ts, storage/s3-baseline-layout.ts | Dead branches, unused field, unused modules; tests leave temp folders | CLI audit item 41 | cosmetic | Open |
 | K-42 | playwright/src | Own copies of cluster and SSIM loops, no PNG size limits, any types | CLI audit item 42 | low | Open |
@@ -212,11 +212,11 @@ Paths without a package are under packages/cli/src.
 
 | ID | Where | Problem | Evidence | Severity | Status |
 | --- | --- | --- | --- | --- | --- |
-| S-01 | all package.json | 38 packages behind; six behind a major version | npm view | medium | Open |
-| S-02 | CI, Dockerfiles, cloud-api/Dockerfile | Node 26 LTS is not tested or used | ci.yml matrix 22, 24 | medium | Open |
-| S-03 | action pins | setup-node 7.2.0 and wrangler-action 4 are out | git ls-remote | low | Open |
-| S-04 | @storybook/csf-tools | Ends at 8.6; moved into the storybook package | npm view | medium | Open |
-| S-05 | package.json overrides | 27 overrides, many probably no longer needed | file | low | Open |
+| S-01 | all package.json | 38 packages behind; six behind a major version | npm view | medium | Fixed |
+| S-02 | CI, Dockerfiles, cloud-api/Dockerfile | Node 26 LTS is not tested or used | ci.yml matrix 22, 24 | medium | Fixed |
+| S-03 | action pins | setup-node 7.2.0 and wrangler-action 4 are out | git ls-remote | low | Fixed |
+| S-04 | @storybook/csf-tools | Ends at 8.6; moved into the storybook package | npm view | medium | Fixed |
+| S-05 | package.json overrides | 27 overrides, many probably no longer needed | file | low | Fixed |
 | S-06 | packages/playwright/test/ai.test.ts | Test of tall screenshots runs into its 5 s limit on a busy machine | baseline rerun | low | Open |
 | S-07 | packages/playwright/test/visual-test.test.ts | Test of an unreadable file cannot pass as root | baseline rerun | low | Open |
 | S-08 | CI | No browser test of the website: no axe, no console check, no Lighthouse | ci.yml | medium | Open |
@@ -230,3 +230,4 @@ Paths without a package are under packages/cli/src.
 | F-03 | report | Moved content looks the same as changed content | competitor comparison | high | Open |
 | F-04 | report | No filter by status next to the search | competitor comparison | low | Open |
 | F-05 | storage/baseline-selection.ts | Approvals per pull request (#306) written and tested but not used by a run | 0 imports | medium | Open |
+| F-06 | cli update-baselines | Approving a change by mistake can only be undone with git commands on the baselines branch | no undo command in `frontguard --help` | medium | Open |
