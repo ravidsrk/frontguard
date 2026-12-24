@@ -186,6 +186,8 @@ label { display: block; margin-bottom: var(--s1); color: var(--ink); font-weight
 input:not([type=checkbox], [type=radio], [type=range]) { width: 100%; min-height: var(--target); padding: var(--s2) var(--s3); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--sheet); color: var(--ink); font: inherit; }
 .field-error { margin-top: var(--s1); color: var(--fail); font-weight: 550; }
 input[aria-invalid=true]:not([type=checkbox]) { border-color: var(--fail); box-shadow: inset 0 0 0 1px var(--fail); }
+/* The browser scrolls to the field only. This keeps its label and the message below it in the window. */
+input[aria-invalid=true] { scroll-margin-block: var(--s8); }
 input::placeholder { color: var(--mute); opacity: 1; }
 input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--ink); }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--s5); }

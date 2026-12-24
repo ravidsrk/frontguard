@@ -1256,15 +1256,23 @@ export function renderApiKeys(
   ${scriptOpen(security?.cspNonce)}
   // Loading this page again must not send the form again, which would create another key.
   history.replaceState(null, '', location.pathname);
+  var again;
   document.getElementById('copy-key').addEventListener('click', async function () {
+    var button = this;
     var key = document.getElementById('new-key');
     var status = document.getElementById('copy-status');
     try {
       await navigator.clipboard.writeText(key.textContent);
-      status.textContent = 'Copied';
+      // On the button too, because the text next to it can be below the window of a phone.
+      status.className = 'sr';
+      status.textContent = button.textContent = 'Copied';
+      clearTimeout(again);
+      again = setTimeout(function () { button.textContent = 'Copy'; }, 2000);
     } catch (err) {
       getSelection().selectAllChildren(key);
+      status.className = '';
       status.textContent = 'Your browser did not allow it. The key is selected, so copy it yourself.';
+      status.scrollIntoView({ block: 'nearest' });
     }
   });
   </script>`

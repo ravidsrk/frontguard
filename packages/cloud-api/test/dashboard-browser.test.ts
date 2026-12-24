@@ -295,19 +295,41 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
-  it('lands on the field that was refused, on a phone too', async () => {
-    const { page } = await open('/dashboard', { width: 390, scheme: 'light' });
-    await page.getByText('Add a monitor').click();
-    await page.getByLabel('Name', { exact: true }).fill('Shop');
-    await page.getByLabel('Address').fill('http://shop.example');
-    await page.getByRole('button', { name: 'Create monitor' }).click();
-    const field = page.getByRole('textbox', { name: 'Address' });
+  const refusals = [
+    ['monitor', 390, 844], ['monitor', 1280, 800], ['monitor', 320, 568], ['monitor', 640, 400],
+    ['key', 320, 568], ['key', 1280, 800], ['key', 640, 400],
+    ['first key', 320, 568], ['first key', 1280, 800], ['first key', 640, 400],
+  ] as const;
+  it.each(refusals)('sees the field that was refused and why: %s at %i by %ipx', async (form, width, height) => {
+    const key = form !== 'monitor';
+    const { page } = await open(key ? '/dashboard/settings/keys' : '/dashboard', { user: form === 'first key' ? 'new' : undefined, width, height, scheme: 'light' });
+    if (form !== 'first key') await page.getByText(key ? 'Create a key' : 'Add a monitor').click();
+    // Spaces, because the browser itself stops an empty name.
+    await page.getByLabel('Name', { exact: true }).fill(key ? '  ' : 'Shop');
+    if (form === 'monitor') await page.getByLabel('Address').fill('http://shop.example');
+    await page.getByRole('button', { name: key ? 'Create key' : 'Create monitor' }).click();
+    const field = page.getByRole('textbox', { name: key ? 'Name' : 'Address' });
     await expect.poll(() => field.evaluate((el) => el === document.activeElement)).toBe(true);
     const box = (await field.boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(0);
-    const message = page.getByText('The address has to start with https://');
-    const said = (await message.boundingBox())!;
-    expect(said.y + said.height).toBeLessThanOrEqual(844);
+    const said = (await page.getByText(key ? 'Enter a name.' : 'The address has to start with https://').boundingBox())!;
+    expect(said.y + said.height).toBeLessThanOrEqual(height);
+    await page.context().close();
+  });
+
+  it('sees that the key was copied on the narrowest phone', async () => {
+    await getMemoryStore().createUser({ id: 'copier', plan: 'free', createdAt: ago(1) });
+    const { page } = await open('/dashboard/settings/keys', { user: 'copier', width: 320, height: 568, scheme: 'light' });
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.getByLabel('Name').fill('CI');
+    await page.getByRole('button', { name: 'Create key' }).click();
+    const button = page.locator('#copy-key');
+    await button.click();
+    await expect.poll(() => button.textContent()).toBe('Copied');
+    expect(await page.getByRole('status').textContent()).toBe('Copied');
+    const after = (await button.boundingBox())!;
+    expect(after.y + after.height).toBeLessThanOrEqual(568);
+    await expect.poll(() => button.textContent(), { timeout: 5000 }).toBe('Copy');
     await page.context().close();
   });
 
