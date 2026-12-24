@@ -3219,7 +3219,7 @@
           },
           "projectId": {
             "type": "string",
-            "description": "Whose approved baselines the run is compared with. Without it, that is the repository in `github`, or else the origin of `url`, within your account."
+            "description": "Whose approved baselines the run is compared with: the id of a team project, or the `owner/repo` that `github` names. Any other value is refused with 404. Without it, that is the repository in `github`, or else the origin of `url`, within your account."
           },
           "github": {
             "$ref": "#/components/schemas/GitHubLinkage"

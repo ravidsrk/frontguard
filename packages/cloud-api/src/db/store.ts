@@ -11,6 +11,7 @@
  * @module db/store
  */
 
+import { refundRun } from '../billing/refund.js';
 import type { BillingEvent } from '../billing/stripe.js';
 import type { Run, RunJob, RunOrigin, RunResult, StoredRun } from '../types.js';
 import { erasureBlockedBySoleOwnership } from './account-erasure.js';
@@ -197,7 +198,7 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   startRun(id: string, at: string): Promise<boolean>;
   /** Ids of runs still queued since before `queuedBefore` or running since before `startedBefore`. */
   listStaleRuns(queuedBefore: string, startedBefore: string, limit: number): Promise<string[]>;
-  /** Fails a run that is still queued or running. False when it finished meanwhile. */
+  /** Fails a run that is still queued or running and gives back what its job reserved, both or neither. False when it finished meanwhile. */
   failUnfinishedRun(id: string, error: string): Promise<boolean>;
   /**
    * Finished runs whose GitHub check was not told the result, the one tried longest ago first.
@@ -674,10 +675,12 @@ export class InMemoryStore implements Store {
       .map(({ run }) => run.id);
   }
   async failUnfinishedRun(id: string, error: string): Promise<boolean> {
-    const run = this.runs.get(id)?.run;
+    const entry = this.runs.get(id);
+    const run = entry?.run;
     if (run?.status !== 'queued' && run?.status !== 'running') return false;
     run.status = 'failed';
     run.error = error;
+    if (entry?.job) await refundRun(this, entry.userId, entry.job);
     return true;
   }
   async listChecksDue(limit: number): Promise<string[]> {

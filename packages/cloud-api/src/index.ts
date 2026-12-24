@@ -36,6 +36,7 @@ import { hasValidSessionSecret } from "./auth/session.js";
 import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
 import { endSubscriptionsBeforeErasure } from "./billing/cancel.js";
+import { refundRun } from "./billing/refund.js";
 import { billingRoutes } from "./routes/billing.js";
 import { checkLimit, getPlan } from "./billing/plans.js";
 import { teamsToName, teamThatPays, usageOfPlan } from "./billing/usage.js";
@@ -48,7 +49,7 @@ import {
   plannedScreenshotCount,
 } from "./limits.js";
 import { consumeRunQueue } from "./queue.js";
-import { executeRun, failStaleRuns, refundRun, tellWaitingChecks } from "./run-pipeline.js";
+import { executeRun, failStaleRuns, tellWaitingChecks } from "./run-pipeline.js";
 import { assertSeparateBaselines, distinct } from "./page-selection.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { deleteLeftoverMonitorRuns } from "./monitor-cleanup.js";
@@ -458,8 +459,8 @@ app.post("/v1/run", async (c) => {
   }
 
   // Project scoping (Task 8.1): if a projectId is supplied, the caller must be
-  // a member of the project's team with run_tests capability (unless projectId
-  // is a GitHub repository slug on a CI run with github metadata).
+  // a member of the project's team with run_tests capability. CI runs may also name
+  // their repository. Any other name would silently start a history of its own.
   let projectTeamId: string | undefined;
   if (data.projectId) {
     const project = await store.getProjectById(data.projectId);
@@ -469,8 +470,15 @@ app.post("/v1/run", async (c) => {
         return c.json({ error: "Not a member of the project team" }, 403);
       }
       projectTeamId = project.teamId;
-    } else if (!data.github) {
-      return c.json({ error: "Project not found" }, 404);
+    } else {
+      const repository = `${data.github?.owner}/${data.github?.repo}`;
+      if (!data.github || data.projectId.toLowerCase() !== repository.toLowerCase()) {
+        return c.json(
+          { error: `There is no project with the id "${data.projectId}". Check the id, or leave out projectId.` },
+          404,
+        );
+      }
+      data.projectId = repository;
     }
   }
 
@@ -549,127 +557,130 @@ app.post("/v1/run", async (c) => {
     }
   }
 
-  // Atomic monthly reservations (CONC-1, COST-1, DM-3): reserve the run and
-  // planned screenshot count up front so concurrent submissions cannot overshoot
-  // limits and giant fan-out cannot spend compute before metering.
-  const runLimit = plan.limits.runsPerMonth;
-  if (runLimit !== null) {
-    const reserved = meterTeam
-      ? await store.tryReserveTeamRun(billingTeamId!, month, runLimit)
-      : await store.tryReserveRun(userId, month, runLimit);
-    if (!reserved) {
-      const usage = meterTeam
-        ? await store.getTeamUsage(billingTeamId!, month)
-        : await store.getUsage(userId, month);
-      return overLimit({
-        error: `Monthly run limit reached (${runLimit} on the ${plan.name} plan).`,
-        limit: runLimit,
-        current: usage.runsCount,
-      });
-    }
-  } else if (meterTeam) {
-    await store.incrementTeamUsage(billingTeamId!, month, 1, 0);
-  } else {
-    await store.incrementUsage(userId, month, 1, 0);
-  }
-
-  const screenshotLimit = plan.limits.screenshotsPerMonth;
-  if (screenshotLimit !== null) {
-    const reserved = meterTeam
-      ? await store.tryReserveTeamScreenshots(
-          billingTeamId!,
-          month,
-          screenshotLimit,
-          plannedScreenshots,
-        )
-      : await store.tryReserveScreenshots(
-          userId,
-          month,
-          screenshotLimit,
-          plannedScreenshots,
-        );
-    if (!reserved) {
-      if (meterTeam) {
-        await store.incrementTeamUsage(billingTeamId!, month, -1, 0);
-      } else {
-        await store.incrementUsage(userId, month, -1, 0);
-      }
-      const usage = meterTeam
-        ? await store.getTeamUsage(billingTeamId!, month)
-        : await store.getUsage(userId, month);
-      return overLimit({
-        error: `Monthly screenshot limit reached (${screenshotLimit} on the ${plan.name} plan).`,
-        limit: screenshotLimit,
-        current: usage.screenshotsCount,
-        requested: plannedScreenshots,
-      });
-    }
-  } else if (plannedScreenshots > 0) {
-    if (meterTeam) {
-      await store.incrementTeamUsage(
-        billingTeamId!,
-        month,
-        0,
-        plannedScreenshots,
-      );
-    } else {
-      await store.incrementUsage(userId, month, 0, plannedScreenshots);
-    }
-  }
-
-  // Reserve AI classification budget when AI analysis is requested.
-  if (data.ai) {
-    if (aiCallsLimit !== null) {
-      const reservedAi = meterTeam
-        ? await store.tryReserveTeamAiCalls(
-            billingTeamId!,
-            month,
-            aiCallsLimit,
-            plannedScreenshots,
-          )
-        : await store.tryReserveAiCalls(
-            userId,
-            month,
-            aiCallsLimit,
-            plannedScreenshots,
-          );
-      if (!reservedAi) {
-        if (meterTeam) {
-          await store.incrementTeamUsage(
-            billingTeamId!,
-            month,
-            -1,
-            -plannedScreenshots,
-          );
-        } else {
-          await store.incrementUsage(userId, month, -1, -plannedScreenshots);
-        }
-        const usage = meterTeam
-          ? await store.getTeamUsage(billingTeamId!, month)
-          : await store.getUsage(userId, month);
-        return overLimit({
-          error: `Monthly AI classification limit reached (${aiCallsLimit} on the ${plan.name} plan).`,
-          limit: aiCallsLimit,
-          current: usage.aiCallsUsed ?? 0,
-          requested: plannedScreenshots,
-        });
-      }
-    } else if (meterTeam) {
-      await store.incrementTeamAiCalls(billingTeamId!, month, plannedScreenshots);
-    } else {
-      await store.incrementAiCalls(userId, month, plannedScreenshots);
-    }
-  }
-
+  /** Grows with what is reserved, so that exactly that is given back when a later step fails. */
   const job: RunJob = {
     ...(meterTeam ? { teamId: billingTeamId } : {}),
     month,
-    screenshots: plannedScreenshots,
-    aiCalls: data.ai ? plannedScreenshots : 0,
+    screenshots: 0,
+    aiCalls: 0,
     allowAi: aiCallsLimit !== 0,
     checkRunId: data.checkRunId,
     installationId: data.installationId,
   };
+  let counted = false;
+  let shared = false;
+  const giveBack = async (): Promise<void> => {
+    if (!counted) return;
+    counted = false;
+    await refundRun(store, userId, job, shared);
+  };
+
+  // Atomic monthly reservations (CONC-1, COST-1, DM-3): reserve the run and
+  // planned screenshot count up front so concurrent submissions cannot overshoot
+  // limits and giant fan-out cannot spend compute before metering.
+  try {
+    const runLimit = plan.limits.runsPerMonth;
+    if (runLimit !== null) {
+      const reserved = meterTeam
+        ? await store.tryReserveTeamRun(billingTeamId!, month, runLimit)
+        : await store.tryReserveRun(userId, month, runLimit);
+      if (!reserved) {
+        const usage = meterTeam
+          ? await store.getTeamUsage(billingTeamId!, month)
+          : await store.getUsage(userId, month);
+        return overLimit({
+          error: `Monthly run limit reached (${runLimit} on the ${plan.name} plan).`,
+          limit: runLimit,
+          current: usage.runsCount,
+        });
+      }
+    } else if (meterTeam) {
+      await store.incrementTeamUsage(billingTeamId!, month, 1, 0);
+    } else {
+      await store.incrementUsage(userId, month, 1, 0);
+    }
+    counted = true;
+
+    const screenshotLimit = plan.limits.screenshotsPerMonth;
+    if (screenshotLimit !== null) {
+      const reserved = meterTeam
+        ? await store.tryReserveTeamScreenshots(
+            billingTeamId!,
+            month,
+            screenshotLimit,
+            plannedScreenshots,
+          )
+        : await store.tryReserveScreenshots(
+            userId,
+            month,
+            screenshotLimit,
+            plannedScreenshots,
+          );
+      if (!reserved) {
+        await giveBack();
+        const usage = meterTeam
+          ? await store.getTeamUsage(billingTeamId!, month)
+          : await store.getUsage(userId, month);
+        return overLimit({
+          error: `Monthly screenshot limit reached (${screenshotLimit} on the ${plan.name} plan).`,
+          limit: screenshotLimit,
+          current: usage.screenshotsCount,
+          requested: plannedScreenshots,
+        });
+      }
+    } else if (plannedScreenshots > 0) {
+      if (meterTeam) {
+        await store.incrementTeamUsage(
+          billingTeamId!,
+          month,
+          0,
+          plannedScreenshots,
+        );
+      } else {
+        await store.incrementUsage(userId, month, 0, plannedScreenshots);
+      }
+    }
+    job.screenshots = plannedScreenshots;
+
+    // Reserve AI classification budget when AI analysis is requested.
+    if (data.ai) {
+      if (aiCallsLimit !== null) {
+        const reservedAi = meterTeam
+          ? await store.tryReserveTeamAiCalls(
+              billingTeamId!,
+              month,
+              aiCallsLimit,
+              plannedScreenshots,
+            )
+          : await store.tryReserveAiCalls(
+              userId,
+              month,
+              aiCallsLimit,
+              plannedScreenshots,
+            );
+        if (!reservedAi) {
+          await giveBack();
+          const usage = meterTeam
+            ? await store.getTeamUsage(billingTeamId!, month)
+            : await store.getUsage(userId, month);
+          return overLimit({
+            error: `Monthly AI classification limit reached (${aiCallsLimit} on the ${plan.name} plan).`,
+            limit: aiCallsLimit,
+            current: usage.aiCallsUsed ?? 0,
+            requested: plannedScreenshots,
+          });
+        }
+      } else if (meterTeam) {
+        await store.incrementTeamAiCalls(billingTeamId!, month, plannedScreenshots);
+      } else {
+        await store.incrementAiCalls(userId, month, plannedScreenshots);
+      }
+      job.aiCalls = plannedScreenshots;
+    }
+  } catch (err) {
+    await giveBack();
+    throw err;
+  }
 
   const runId = crypto.randomUUID();
   const run: Run = {
@@ -692,9 +703,10 @@ app.post("/v1/run", async (c) => {
 
   try {
     if (job.teamId) await store.addTeamMemberUsage(job.teamId, userId, month, 1, plannedScreenshots);
+    shared = true;
     await store.createRun(run, userId, job, { idempotencyKey });
   } catch (err) {
-    await refundRun(store, userId, job);
+    await giveBack();
     // The same request may have arrived twice at the same moment.
     const first = await repeated();
     if (first) return first;
@@ -721,17 +733,21 @@ app.post("/v1/run", async (c) => {
     console.warn("[spend-cap] evaluation failed", err);
   }
 
-  // Record project run submission to the team activity feed.
+  // Record project run submission to the team activity feed. The run goes on without it.
   if (data.projectId && projectTeamId) {
-    await store.recordActivity({
-      id: crypto.randomUUID(),
-      teamId: projectTeamId,
-      userId,
-      action: "run.submitted",
-      target: runId,
-      metadata: JSON.stringify({ projectId: data.projectId, url: run.url }),
-      createdAt: new Date().toISOString(),
-    });
+    try {
+      await store.recordActivity({
+        id: crypto.randomUUID(),
+        teamId: projectTeamId,
+        userId,
+        action: "run.submitted",
+        target: runId,
+        metadata: JSON.stringify({ projectId: data.projectId, url: run.url }),
+        createdAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error(`[runs] activity for run ${runId} was not recorded`, err);
+    }
   }
 
   const env = c.env ?? {};

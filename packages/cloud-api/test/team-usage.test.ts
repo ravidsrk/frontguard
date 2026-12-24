@@ -241,7 +241,7 @@ describe.runIf(nodeSqliteAvailable)('on the real database', () => {
   });
 
   it('cleans up the other cut off runs when the team of one was deleted, or one fails', async () => {
-    const { store, env } = await setupApp();
+    const { store, env, raw } = await setupApp();
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const job = { month, screenshots: 1, aiCalls: 0, allowAi: true };
     await store.incrementUsage('ann', month, 1, 1);
@@ -253,8 +253,15 @@ describe.runIf(nodeSqliteAvailable)('on the real database', () => {
 
     await store.createRun(makeRun('c', { createdAt: '2026-05-01T00:00:00.000Z' }), 'ann', job);
     await store.createRun(makeRun('d', { createdAt: '2026-05-02T00:00:00.000Z' }), 'ann', job);
-    vi.spyOn(D1Store.prototype, 'incrementUsage').mockRejectedValueOnce(new Error('D1 down'));
-    expect(await failStaleRuns(env)).toBe(2);
+    await store.incrementUsage('ann', month, 2, 2);
+    raw.exec(`CREATE TRIGGER broken BEFORE UPDATE ON runs WHEN OLD.id = 'c' BEGIN SELECT RAISE(ABORT, 'D1 down'); END`);
+    expect(await failStaleRuns(env)).toBe(1);
+    // Not failed and not refunded, so that the next tick does both.
+    expect([(await store.getRun('c'))!.status, (await store.getUsage('ann', month)).runsCount]).toEqual(['queued', 1]);
+    raw.exec('DROP TRIGGER broken');
+    expect(await failStaleRuns(env)).toBe(1);
+    expect(await failStaleRuns(env)).toBe(0);
+    expect(await store.getUsage('ann', month)).toMatchObject({ runsCount: 0, screenshotsCount: 0 });
     expect((await store.listBackgroundFailures()).map((f) => f.sourceId).sort()).toEqual(['a', 'b', 'c', 'd']);
   });
 });

@@ -710,14 +710,41 @@ export class D1Store implements Store {
     return results.map((row) => row.id);
   }
   async failUnfinishedRun(id: string, error: string): Promise<boolean> {
-    const res = await this.db
-      .prepare(
-        `UPDATE runs SET status = 'failed', error = ?, version = version + 1
-         WHERE id = ? AND status IN ('queued', 'running')`,
-      )
-      .bind(error, id)
-      .run();
-    return (res.meta?.changes ?? 0) > 0;
+    const reserved = `(
+      SELECT user_id, json_extract(job, '$.teamId') AS team_id, json_extract(job, '$.month') AS month,
+        json_extract(job, '$.screenshots') AS screenshots, json_extract(job, '$.aiCalls') AS ai_calls
+      FROM runs WHERE id = ?1 AND status IN ('queued', 'running') AND job IS NOT NULL) reserved`;
+    const giveBack = (table: string) =>
+      `runs_count = MAX(0, ${table}.runs_count - 1), screenshots_count = MAX(0, ${table}.screenshots_count - reserved.screenshots)`;
+    const aiCalls = 'ai_calls_used = MAX(0, ai_calls_used - reserved.ai_calls)';
+    const results = (await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE usage SET ${giveBack('usage')}, ${aiCalls} FROM ${reserved}
+           WHERE reserved.team_id IS NULL AND usage.user_id = reserved.user_id AND usage.month = reserved.month`,
+        )
+        .bind(id),
+      this.db
+        .prepare(
+          `UPDATE team_usage SET ${giveBack('team_usage')}, ${aiCalls} FROM ${reserved}
+           WHERE team_usage.team_id = reserved.team_id AND team_usage.month = reserved.month`,
+        )
+        .bind(id),
+      this.db
+        .prepare(
+          `UPDATE team_member_usage SET ${giveBack('team_member_usage')} FROM ${reserved}
+           WHERE team_member_usage.team_id = reserved.team_id AND team_member_usage.user_id = reserved.user_id
+             AND team_member_usage.month = reserved.month`,
+        )
+        .bind(id),
+      this.db
+        .prepare(
+          `UPDATE runs SET status = 'failed', error = ?2, version = version + 1
+           WHERE id = ?1 AND status IN ('queued', 'running')`,
+        )
+        .bind(id, error),
+    ])) as Array<{ meta?: { changes?: number } }>;
+    return (results.at(-1)?.meta?.changes ?? 0) > 0;
   }
   async listChecksDue(limit: number): Promise<string[]> {
     const { results } = await this.db

@@ -339,37 +339,51 @@ casRoutes.put('/blobs/:sha256', async (c) => {
     return c.json({ error: 'SHA-256 digest mismatch' }, 400);
   }
 
-  if (!alreadyExists && store) {
-    if (screenshotLimit !== null) {
-      const reserved = meterTeam
-        ? await store.tryReserveTeamScreenshots(teamId!, month, screenshotLimit, 1)
-        : await store.tryReserveScreenshots(userId, month, screenshotLimit, 1);
-      if (!reserved) {
-        return overLimit();
+  /** Counts an upload, or with -1 gives it back. */
+  const count = async (screenshots: 1 | -1) => {
+    if (meterTeam) await store.incrementTeamUsage(teamId!, month, 0, screenshots);
+    else await store.incrementUsage(userId, month, 0, screenshots);
+  };
+  let counted = false;
+  let sharedOut = false;
+  try {
+    if (!alreadyExists && store) {
+      if (screenshotLimit !== null) {
+        const reserved = meterTeam
+          ? await store.tryReserveTeamScreenshots(teamId!, month, screenshotLimit, 1)
+          : await store.tryReserveScreenshots(userId, month, screenshotLimit, 1);
+        if (!reserved) {
+          return overLimit();
+        }
+      } else {
+        await count(1);
       }
-    } else if (meterTeam) {
-      await store.incrementTeamUsage(teamId!, month, 0, 1);
-    } else {
-      await store.incrementUsage(userId, month, 0, 1);
+      counted = true;
+      if (meterTeam) await store.addTeamMemberUsage(teamId!, userId, month, 0, 1);
+      sharedOut = meterTeam;
     }
-    if (meterTeam) await store.addTeamMemberUsage(teamId!, userId, month, 0, 1);
-  }
 
-  if (bucket) {
-    await bucket.put(key, buf, {
-      httpMetadata: {
-        contentType: 'image/png',
-        cacheControl: 'private, max-age=31536000, immutable',
-      },
-    });
-  } else {
-    if (!casMemoryStore.has(key) && casMemoryStore.size >= MAX_CAS_MEMORY_BLOBS) {
-      const oldestKey = casMemoryStore.keys().next().value;
-      if (oldestKey !== undefined) {
-        casMemoryStore.delete(oldestKey);
+    if (bucket) {
+      await bucket.put(key, buf, {
+        httpMetadata: {
+          contentType: 'image/png',
+          cacheControl: 'private, max-age=31536000, immutable',
+        },
+      });
+    } else {
+      if (!casMemoryStore.has(key) && casMemoryStore.size >= MAX_CAS_MEMORY_BLOBS) {
+        const oldestKey = casMemoryStore.keys().next().value;
+        if (oldestKey !== undefined) {
+          casMemoryStore.delete(oldestKey);
+        }
       }
+      casMemoryStore.set(key, new Uint8Array(buf));
     }
-    casMemoryStore.set(key, new Uint8Array(buf));
+  } catch (err) {
+    // Nothing was stored, so nothing is used up.
+    if (counted) await count(-1);
+    if (sharedOut) await store.addTeamMemberUsage(teamId!, userId, month, 0, -1);
+    throw err;
   }
 
   return c.json(

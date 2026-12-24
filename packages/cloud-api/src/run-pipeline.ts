@@ -39,19 +39,6 @@ export const STALE_RUN_ERROR = 'The run was interrupted before it finished. It d
 
 type PipelineEnv = Bindings & OtelEnv & ProcessorEnv;
 
-/** Gives back what a run reserved. */
-export async function refundRun(store: Store, userId: string, job: RunJob): Promise<void> {
-  if (job.teamId) {
-    if (!(await store.getTeam(job.teamId))) return; // Its usage was deleted with it.
-    await store.addTeamMemberUsage(job.teamId, userId, job.month, -1, -job.screenshots);
-    await store.incrementTeamUsage(job.teamId, job.month, -1, -job.screenshots);
-    if (job.aiCalls > 0) await store.incrementTeamAiCalls(job.teamId, job.month, -job.aiCalls);
-  } else {
-    await store.incrementUsage(userId, job.month, -1, -job.screenshots);
-    if (job.aiCalls > 0) await store.incrementAiCalls(userId, job.month, -job.aiCalls);
-  }
-}
-
 /** Does a queued run. Returns without doing anything when it was already started. */
 export async function executeRun(env: PipelineEnv, runId: string, store: Store = getStore(env)): Promise<void> {
   if (!(await store.startRun(runId, new Date().toISOString()))) return;
@@ -108,7 +95,6 @@ export async function failStaleRuns(env: PipelineEnv, now: Date = new Date()): P
       failed++;
       const stored = await store.getStoredRun(id);
       if (!stored) continue;
-      if (stored.job) await attempt('refund', refundRun(store, stored.userId, stored.job));
       const run = withCheckRun(stored);
       await attempt('recording the failure', recordFailure(store, run, stored.userId));
       await reportRun(env, store, run);
