@@ -73,12 +73,17 @@ const REDIRECT_COOKIE = 'fg_oauth_redirect';
 /** Short-lived cookie holding the OAuth `state` for CSRF verification. */
 const STATE_COOKIE = 'fg_oauth_state';
 
-/** Says why nobody was signed in, and leads a person to another try for the page they wanted. */
+/** Starts the state of a sign-in for an API key. It comes back in the address, so it outlives the cookies. */
+const KEY_STATE = 'key-';
+
+/** Says why nobody was signed in, and leads a person to another try for the page or the key they wanted. */
 function signInFailed(c: Context, status: ContentfulStatusCode, error: string, message: string): Response {
   if (!wantsHtml(c)) return c.json({ error }, status);
   const wanted = getCookie(c, REDIRECT_COOKIE);
-  const back = { href: signInHref(isSafeDashboardRedirect(wanted) ? wanted : '/dashboard'), label: 'Sign in with GitHub' };
-  return messagePage(c, 'You are not signed in', message, status, back);
+  let href = signInHref('/dashboard');
+  if (isSafeDashboardRedirect(wanted)) href = signInHref(wanted);
+  else if (c.req.query('state')?.startsWith(KEY_STATE)) href = '/auth/github';
+  return messagePage(c, 'You are not signed in', message, status, { href, label: 'Sign in with GitHub' });
 }
 
 const notConfigured = (c: Context): Response =>
@@ -92,7 +97,9 @@ authRoutes.get('/github', (c) => {
   if (!config) return notConfigured(c);
   // A random state mitigates CSRF. We persist it in an httpOnly cookie and
   // require an exact match on the callback to reject forged/replayed logins.
-  const state = crypto.randomUUID();
+  const redirect = c.req.query('redirect');
+  const toDashboard = isSafeDashboardRedirect(redirect);
+  const state = `${toDashboard ? '' : KEY_STATE}${crypto.randomUUID()}`;
   setCookie(c, STATE_COOKIE, state, {
     httpOnly: true,
     sameSite: 'Lax',
@@ -101,8 +108,7 @@ authRoutes.get('/github', (c) => {
     secure: isProduction(c.env),
   });
   // Remember a validated post-login redirect (e.g. the dashboard) across the round-trip.
-  const redirect = c.req.query('redirect');
-  if (isSafeDashboardRedirect(redirect)) {
+  if (toDashboard) {
     setCookie(c, REDIRECT_COOKIE, redirect, {
       httpOnly: true,
       sameSite: 'Lax',
@@ -110,6 +116,9 @@ authRoutes.get('/github', (c) => {
       maxAge: 600,
       secure: isProduction(c.env),
     });
+  } else {
+    // Without this, a sign-in that was never finished would send this one to the dashboard.
+    deleteCookie(c, REDIRECT_COOKIE, { path: '/' });
   }
   return c.redirect(buildAuthorizeUrl(config, state));
 });

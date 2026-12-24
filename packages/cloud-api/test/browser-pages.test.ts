@@ -51,6 +51,20 @@ describe('signing in with GitHub', () => {
     await pageOf(await get(`/auth/github/callback?code=x&state=${state}`, OAUTH, cookie), 502);
   });
 
+  it('leads a person who came for an API key back to the key, not to the dashboard', async () => {
+    const { cookie, state } = await start();
+    const callback = `/auth/github/callback?error=access_denied&state=${state}`;
+    expect(await pageOf(await get(callback, OAUTH, cookie), 400)).toContain('href="/auth/github"');
+    // The cookies are gone after ten minutes.
+    const late = `/auth/github/callback?code=x&state=${state}`;
+    expect(await pageOf(await get(late, OAUTH), 403)).toContain('href="/auth/github"');
+  });
+
+  it('forgets the page of an earlier sign-in that was not finished', async () => {
+    const res = await get('/auth/github', OAUTH, 'fg_oauth_redirect=/dashboard');
+    expect(res.headers.getSetCookie().join()).toMatch(/fg_oauth_redirect=;[^,]*Max-Age=0/);
+  });
+
   it('says that sign-in is not set up', async () => {
     expect(await pageOf(await get('/auth/github'), 501)).toContain('GITHUB_CLIENT_ID');
     await pageOf(await get('/auth/github/callback?code=x'), 501);
