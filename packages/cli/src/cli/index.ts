@@ -641,7 +641,7 @@ export async function main(argv?: string[]): Promise<number> {
         writing: true,
         confirmBaselines: opts.confirmBaselines === true,
         judgeMode: opts.mode === 'judge',
-        command: 'update-baselines',
+        command: opts.undo ? 'update-baselines --undo' : 'update-baselines',
       });
       if (writeBlock) {
         logger.error(writeBlock);

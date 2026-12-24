@@ -35,4 +35,10 @@ describe('a refused save', () => {
     expect(last).toMatch(/^An agent /);
     expect(more).toEqual([]);
   });
+
+  it('is an undo that did not happen, when that was asked for', () => {
+    const text = baselineWriteBlockReason({ writing: true, confirmBaselines: false, judgeMode: false, command: 'update-baselines --undo' })!;
+    expect(text).toMatch(/^Nothing was taken back, /);
+    expect(text).toContain(`${CLI_COMMAND} update-baselines --undo --confirm-baselines\n`);
+  });
 });
