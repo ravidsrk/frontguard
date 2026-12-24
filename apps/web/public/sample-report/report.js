@@ -58,12 +58,15 @@
   function show(target, { jump = true } = {}) {
     if (!target) return;
     [...shots, ...pages].forEach((el) => el.classList.toggle('is-active', el === target));
-    $$('[aria-current]').forEach((el) => el.removeAttribute('aria-current'));
-    $$(`a[href="#${CSS.escape(target.id)}"]`).forEach((el) => el.setAttribute('aria-current', 'true'));
+    // The sizes above a shot always mark that shot, so they are left alone.
+    $$('[aria-current]:not(.sizes a)').forEach((el) => el.removeAttribute('aria-current'));
+    $$(`a[href="#${CSS.escape(target.id)}"]:not(.sizes a)`).forEach((el) => el.setAttribute('aria-current', 'true'));
     rail.classList.remove('is-open');
     $('.rail-toggle')?.setAttribute('aria-expanded', 'false');
     const group = $(`.shot-link[href="#${CSS.escape(target.id)}"]`)?.closest('.group');
     if (group) group.open = true;
+    // On a small screen the page scrolls instead, and it must stay at the picture.
+    if (active && rail.scrollHeight > rail.clientHeight) $('.shot-link[aria-current]')?.scrollIntoView({ block: 'nearest' });
     history.replaceState(null, '', `#${target.id}`);
     const opening = !active;
     active = target;
@@ -71,6 +74,9 @@
     $('#dock-same').checked = false;
     if (target.classList.contains('shot')) {
       setMode(mode);
+      const sizes = $('.sizes', target);
+      const own = $('[aria-current]', sizes);
+      if (own) sizes.scrollLeft += own.getBoundingClientRect().right - sizes.getBoundingClientRect().right;
       if (jump) jumpWhenSeen(target);
       const position = queue.indexOf(target);
       live.textContent = `${target.dataset.label}. ${position < 0 ? '' : `Shot ${position + 1} of ${queue.length} to review.`}`;
@@ -99,6 +105,12 @@
       btn.setAttribute('aria-pressed', String(btn.dataset.viewMode === usable)));
     flip(false);
     if (usable === 'swipe') centerSeamOn(currentAreas()[areaIndex]);
+  }
+
+  /** On a small screen the details take the place of the pictures, so choosing how to compare closes them. */
+  function chooseMode(next) {
+    setMode(next);
+    if (!$('.stage', active)?.checkVisibility()) actions.details();
   }
 
   /** Shows the other version in the same place, which makes a small move easy to see. */
@@ -172,7 +184,7 @@
     const box = area.getBoundingClientRect();
     const view = stage.getBoundingClientRect();
     stage.scrollTo({
-      top: stage.scrollTop + box.top - view.top - Math.max(48, (view.height - box.height) / 2),
+      top: stage.scrollTop + box.top - view.top - Math.max(72, (view.height - box.height) / 2),
       left: stage.scrollLeft + box.left - view.left - Math.max(24, (view.width - box.width) / 2),
       behavior: calmMotion ? 'auto' : 'smooth',
     });
@@ -532,7 +544,7 @@
       return;
     }
     if (button.dataset.viewMode) {
-      setMode(button.dataset.viewMode);
+      chooseMode(button.dataset.viewMode);
       goToArea(areaIndex);
     } else if (button.dataset.action) actions[button.dataset.action]();
     else if (button.dataset.list) {
@@ -609,12 +621,12 @@
     else if (key === '?') actions.keys();
     else if (!active?.classList.contains('shot')) return;
     else if (MODES[key]) {
-      setMode(MODES[key]);
+      chooseMode(MODES[key]);
       goToArea(areaIndex);
     } else if (key === 'f') {
       if (active.dataset.viewMode === 'flip') flip();
       else if ($('.flip-btn', active)) {
-        setMode('flip');
+        chooseMode('flip');
         flip(true);
       }
     } else if (key === 'b') actions.outlines();

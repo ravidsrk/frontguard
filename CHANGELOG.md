@@ -66,7 +66,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud API: monitors keep a baseline for every page, report a page that is broken in the first check, and start again when their baseline run is deleted. Taking an approval back also drops the checks that were compared with it. So does rejecting a baseline of the monitor's project. Old monitor screenshots are deleted once they leave the history.
 - Cloud API: paths that would share a baseline file are refused with 400, and repeated paths count once. A rejection by someone who may no longer review a run does not block it.
 - Dashboard: accepted first runs can be taken back, saved alerts are confirmed, the newest check comes first, and screenshots have a limit of their own. Too many requests give a readable page.
-- The Netlify plugin and the Slack app say what to do after a first run.
+- GitHub checks, the Netlify plugin and the Slack app say what to do after a first run. Slack and Netlify go on after a dropped request, and GitHub checks link to servers with an http address.
+- Monitors start again after their project, team or images are deleted. A long history no longer slows them down, and a queued monitor is checked once, even if its message arrives twice.
+- Ignored regions no longer fail when a baseline is missing.
+- A server without `DAYTONA_API_KEY` says so, instead of reporting a first run. `docker-compose.yml` passes on every setting.
+- Billing: usage shows only the runs of the team once a team pays, and a subscription that ended is not brought back by an update from the same second.
+- The Vercel integration can be installed from the marketplace and from deploy buttons, and no longer stores the access tokens of Vercel.
+- Problems with signing in or installing show a page instead of JSON.
+- Dashboard: form errors stand next to their field, checks that never started say why, the keyboard focus stays visible on a run, and a completed run shows what it found.
+- The OpenAPI document lists every status and query parameter that the API routes use.
 - Cloud API: a first run can be accepted in the dashboard, runs of a team are listed, and rejecting a change takes its approval back.
 - Cloud API: baselines are found by project, repository or site, so Slack checks can pass. Pages that a later run left out keep theirs. Monitors never compare with a regression, and deleting one deletes its runs and pictures.
 - Cloud API: the hosted report no longer says "No visual changes" when there is a regression, an error or a new page.

@@ -118,7 +118,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .main { min-width: 0; }
 
 /* ---- Rail -------------------------------------------------------------- */
-.rail-top { padding: var(--s4) var(--s5) var(--s4); }
+.rail-top { padding: var(--s4) var(--gap) var(--s4); }
 .brand { display: flex; align-items: center; gap: var(--s2); color: var(--ink); font: 600 var(--t-xs)/1 var(--mono); letter-spacing: -0.03em; }
 .brand svg { width: 16px; height: 19px; }
 .verdict { margin-top: var(--s5); font-size: var(--t-xl); font-weight: 700; font-stretch: 82%; line-height: 1.05; letter-spacing: -0.012em; }
@@ -128,24 +128,24 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .progress ::-webkit-progress-bar { background: var(--line); }
 .progress ::-webkit-progress-value { background: var(--ink); transition: width var(--slow) var(--ease); }
 .progress ::-moz-progress-bar { background: var(--ink); }
-.rail-filter { display: grid; gap: var(--s2); padding: 0 var(--s5) var(--s4); }
+.rail-filter { display: grid; gap: var(--s2); padding: 0 var(--gap) var(--s4); }
 .search input { width: 100%; height: 40px; padding: 0 var(--s3); background: var(--sheet); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); font: inherit; }
 .search input::placeholder { color: var(--mute); opacity: 1; }
 .group { border-top: 1px solid var(--line); }
-.group > summary { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s5); color: var(--ink); font-weight: 650; list-style: none; }
+.group > summary { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--gap); color: var(--ink); font-weight: 650; list-style: none; }
 .group > summary:hover { background: var(--raised); }
 .group > summary::-webkit-details-marker { display: none; }
 .group > summary::after { content: ""; width: 7px; height: 7px; margin-left: auto; border-right: 1.5px solid var(--mute); border-bottom: 1.5px solid var(--mute); transform: rotate(45deg) translate(-2px, -2px); }
 .group:not([open]) > summary::after { transform: rotate(-45deg); }
 .group-body { padding-bottom: var(--s3); }
-.rail-route { padding: var(--s2) var(--s5) var(--s1); color: var(--body); font: 500 var(--t-xs)/1.4 var(--mono); overflow-wrap: anywhere; }
+.rail-route { padding: var(--s2) var(--gap) var(--s1); color: var(--body); font: 500 var(--t-xs)/1.4 var(--mono); overflow-wrap: anywhere; }
 .is-compact { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding-right: var(--s4); }
 .is-compact .rail-route { padding-block: 0; padding-right: 0; }
 .is-compact > div { flex: none; display: flex; }
 .is-compact .shot-link { min-height: 32px; padding: var(--s1) var(--s2); border-left: 0; border-bottom: 2px solid transparent; color: var(--mute); font-size: var(--t-xs); }
 .is-compact .shot-link[aria-current="true"] { border-bottom-color: var(--amber); }
 .is-compact .mark { display: none; }
-.shot-link { display: flex; align-items: center; gap: var(--s3); min-height: 36px; padding: var(--s1) var(--s5) var(--s1) calc(var(--s5) - var(--s1)); border-left: 4px solid transparent; color: var(--body); text-decoration: none; font-variant-numeric: tabular-nums; }
+.shot-link { display: flex; align-items: center; gap: var(--s3); min-height: 36px; padding: var(--s1) var(--gap) var(--s1) calc(var(--gap) - var(--s1)); border-left: 4px solid transparent; color: var(--body); text-decoration: none; font-variant-numeric: tabular-nums; }
 .shot-link:hover { background: var(--raised); }
 .shot-link[aria-current="true"] { background: var(--raised); border-left-color: var(--amber); color: var(--ink); font-weight: 600; }
 .shot-link .num { margin-left: auto; color: var(--mute); font-size: var(--t-xs); font-weight: 400; }
@@ -155,8 +155,8 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .shot-link[data-decision="accept"] .mark { color: var(--pass); }
 .shot-link[data-decision="bug"] .mark { color: var(--fail); }
 .shot-link[data-decision="noise"] .mark { color: var(--warn); }
-.empty-filter-state { padding: var(--s4) var(--s5); color: var(--mute); }
-.rail-foot { border-top: 1px solid var(--line); padding: var(--s4) var(--s5); color: var(--mute); font-size: var(--t-xs); }
+.empty-filter-state { padding: var(--s4) var(--gap); color: var(--mute); }
+.rail-foot { border-top: 1px solid var(--line); padding: var(--s4) var(--gap); color: var(--mute); font-size: var(--t-xs); }
 .rail-foot .btn { width: 100%; margin-bottom: var(--s2); font-size: var(--t-sm); }
 
 /* ---- Notices ----------------------------------------------------------- */
@@ -179,6 +179,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) 0; }
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); }
 .seg button { min-height: 32px; padding: var(--s1) var(--s3); color: var(--body); font-size: var(--t-xs); font-weight: 550; }
+.rail-filter .seg button { flex: 1; }
 .seg button + button { border-left: 1px solid var(--line-strong); }
 .seg button:hover { background: var(--raised); color: var(--ink); }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
@@ -242,7 +243,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .blank h3 { margin-bottom: var(--s2); font-size: var(--t-lg); }
 
 /* ---- Details ----------------------------------------------------------- */
-.details { flex: none; width: 340px; padding: var(--s1) var(--s5) var(--s5); background: var(--sheet); border-left: 1px solid var(--line); }
+.details { flex: none; width: 340px; padding: var(--s1) var(--gap) var(--gap); background: var(--sheet); border-left: 1px solid var(--line); }
 .details section { padding: var(--s4) 0; border-bottom: 1px solid var(--line); }
 .details section:last-child { border-bottom: 0; }
 .details h3 { margin-bottom: var(--s2); font-size: var(--t-sm); }
@@ -292,6 +293,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .badge-critical, .badge-serious { background: var(--fail-tint); color: var(--fail); }
 .badge-warning, .badge-moderate { background: var(--warn-tint); color: var(--warn); }
 .to-list a { display: flex; flex-wrap: wrap; gap: 0 var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--line-strong); text-decoration: none; }
+.to-list code { min-width: 0; overflow-wrap: anywhere; }
 .to-list a:hover { background: var(--raised); }
 .to-list span:last-child { margin-left: auto; color: var(--mute); }
 
@@ -310,8 +312,10 @@ h2:focus { outline: none; }
 .js, .js body { height: 100%; }
 .js body { display: flex; flex-direction: column; overflow: hidden; }
 .js .layout { flex: 1; min-height: 0; }
-.js .rail { display: flex; flex-direction: column; min-height: 0; }
-.js .rail-list { flex: 1; min-height: 0; overflow-y: auto; }
+/* One scroll for the whole rail: next to a long headline, a list with its own scroll shrinks to nothing in a low window. */
+.js .rail { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; scroll-padding-bottom: 170px; }
+.js .rail-list { flex: 1 0 auto; }
+.js .rail-foot { position: sticky; bottom: 0; background: var(--sheet); }
 .js .main { display: flex; flex-direction: column; min-height: 0; }
 .js .shot, .js .page { display: none; }
 .page:focus { outline: none; }
@@ -343,6 +347,11 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js .layout { display: flex; flex-direction: column; }
   .js .main { flex: 1; }
   .js .shot-body { flex-wrap: nowrap; }
+  .js .rail-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 var(--s3); padding: var(--s1) var(--s4); }
+  .js .rail-top .brand { font-size: 0; }
+  .js .rail-top .verdict { margin: 0; font-size: var(--t-sm); font-stretch: 100%; line-height: 1.2; letter-spacing: 0; }
+  .js .rail-top .verdict-note { display: none; }
+  .rail-top .progress { grid-column: 1 / -1; order: 1; padding-bottom: var(--s3); }
   .js .rail:not(.is-open) :is(.rail-list, .rail-foot, .rail-filter, .progress) { display: none; }
   .js .rail.is-open { flex: 1; }
   .js .rail.is-open + .main { display: none; }
@@ -355,11 +364,6 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
 
 /* On a phone the picture comes first: one row for the page, one for the reason, one for the tools. */
 @media (max-width: 640px) {
-  .js .rail-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 var(--s3); padding: var(--s1) var(--s4); }
-  .js .rail-top .brand { font-size: 0; }
-  .js .rail-top .verdict { margin: 0; font-size: var(--t-sm); font-stretch: 100%; line-height: 1.2; letter-spacing: 0; }
-  .js .rail-top .verdict-note { display: none; }
-  .rail-top .progress { grid-column: 1 / -1; order: 1; padding-bottom: var(--s3); }
   .shot-head { padding-top: var(--s1); }
   .shot-title { flex-wrap: nowrap; justify-content: space-between; }
   .shot-title h2 { min-width: 0; font-size: var(--t-sm); line-height: 1.2; }
@@ -400,7 +404,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js .shot-body { flex-wrap: wrap; }
   .js .stage { flex: 1 1 100%; height: 88vh; }
   .js .details { flex: 1 1 100%; border-left: 0; }
-  .js .rail-list { overflow: visible; }
+  .js .rail { overflow: visible; }
   .js .notice { max-height: none; }
 }
 
@@ -413,8 +417,8 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
 
 /* A contrast theme replaces colors, so what is selected takes the color the system uses for that. */
 @media (forced-colors: active) {
-  :is(.btn, .tool, .seg button)[aria-pressed="true"], :is(.shot-link, .sizes a)[aria-current="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
-  [aria-current="true"] :is(.num, .mark, .icon) { color: inherit; }
+  :is(.btn, .tool, .seg button, .dock-actions .btn)[aria-pressed="true"], :is(.shot-link, .sizes a)[aria-current="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  [aria-current="true"] :is(.num, .icon), .shot-link[aria-current="true"][data-decision] .mark { color: inherit; }
   .shot-link:not([aria-current="true"]) { border-color: Canvas; }
   .btn-main { border-width: 3px; }
   .progress progress { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; }
@@ -493,7 +497,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 3.8s. Discovery 0.0s, Render 2.8s, Compare 0.9s.</p>
+      <p class="timing">Completed in 3.5s. Discovery 0.0s, Render 2.5s, Compare 0.9s.</p>
     </div>
   </nav>
   <main class="main" id="main">
@@ -502,7 +506,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   <header class="shot-head">
     <div class="shot-title">
       <h2 id="1_checkout_390_chromium_0-title">/checkout</h2>
-      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#1_checkout_390_chromium_0"><span class="icon icon-regression" aria-hidden="true">✘</span>390 px</a><a href="#1_checkout_1280_chromium_1"><span class="icon icon-regression" aria-hidden="true">✘</span>1280 px</a></div>
+      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#1_checkout_390_chromium_0" aria-current="true"><span class="icon icon-regression" aria-hidden="true">✘</span>390 px</a><a href="#1_checkout_1280_chromium_1"><span class="icon icon-regression" aria-hidden="true">✘</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-regression" aria-hidden="true">✘</span> <span class="sr-only">Regression.</span> <strong>3.86% of pixels changed</strong>, in 1 area: <code>button.pay</code>. That is within the 10% limit, but it is packed into one spot, so it counts.</p>
     <div class="toolbar view-mode-toolbar js-only" role="toolbar" aria-label="View">
@@ -542,7 +546,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   <header class="shot-head">
     <div class="shot-title">
       <h2 id="1_checkout_1280_chromium_1-title">/checkout</h2>
-      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#1_checkout_390_chromium_0"><span class="icon icon-regression" aria-hidden="true">✘</span>390 px</a><a href="#1_checkout_1280_chromium_1"><span class="icon icon-regression" aria-hidden="true">✘</span>1280 px</a></div>
+      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#1_checkout_390_chromium_0"><span class="icon icon-regression" aria-hidden="true">✘</span>390 px</a><a href="#1_checkout_1280_chromium_1" aria-current="true"><span class="icon icon-regression" aria-hidden="true">✘</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-regression" aria-hidden="true">✘</span> <span class="sr-only">Regression.</span> <strong>1.51% of pixels changed</strong>, in 1 area: <code>button.pay</code>. That is within the 10% limit, but it is packed into one spot, so it counts.</p>
     <div class="toolbar view-mode-toolbar js-only" role="toolbar" aria-label="View">
@@ -582,7 +586,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   <header class="shot-head">
     <div class="shot-title">
       <h2 id="3_gift_cards_390_chromium_0-title">/gift-cards</h2>
-      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#3_gift_cards_390_chromium_0"><span class="icon icon-new" aria-hidden="true">★</span>390 px</a><a href="#3_gift_cards_1280_chromium_1"><span class="icon icon-new" aria-hidden="true">★</span>1280 px</a></div>
+      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#3_gift_cards_390_chromium_0" aria-current="true"><span class="icon icon-new" aria-hidden="true">★</span>390 px</a><a href="#3_gift_cards_1280_chromium_1"><span class="icon icon-new" aria-hidden="true">★</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-new" aria-hidden="true">★</span> <span class="sr-only">New page.</span> <strong>There is no baseline for this page yet</strong>, so nothing was compared.</p>
     <div class="toolbar view-mode-toolbar js-only" role="toolbar" aria-label="View">
@@ -607,7 +611,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   <header class="shot-head">
     <div class="shot-title">
       <h2 id="3_gift_cards_1280_chromium_1-title">/gift-cards</h2>
-      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#3_gift_cards_390_chromium_0"><span class="icon icon-new" aria-hidden="true">★</span>390 px</a><a href="#3_gift_cards_1280_chromium_1"><span class="icon icon-new" aria-hidden="true">★</span>1280 px</a></div>
+      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#3_gift_cards_390_chromium_0"><span class="icon icon-new" aria-hidden="true">★</span>390 px</a><a href="#3_gift_cards_1280_chromium_1" aria-current="true"><span class="icon icon-new" aria-hidden="true">★</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-new" aria-hidden="true">★</span> <span class="sr-only">New page.</span> <strong>There is no baseline for this page yet</strong>, so nothing was compared.</p>
     <div class="toolbar view-mode-toolbar js-only" role="toolbar" aria-label="View">
@@ -632,7 +636,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   <header class="shot-head">
     <div class="shot-title">
       <h2 id="0__root_390_chromium_0-title">/</h2>
-      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#0__root_390_chromium_0"><span class="icon icon-pass" aria-hidden="true">✓</span>390 px</a><a href="#0__root_1280_chromium_1"><span class="icon icon-pass" aria-hidden="true">✓</span>1280 px</a></div>
+      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#0__root_390_chromium_0" aria-current="true"><span class="icon icon-pass" aria-hidden="true">✓</span>390 px</a><a href="#0__root_1280_chromium_1"><span class="icon icon-pass" aria-hidden="true">✓</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-pass" aria-hidden="true">✓</span> <span class="sr-only">Passed.</span> <strong>Identical to its baseline</strong>, byte for byte.</p>
     <div class="toolbar"></div>
@@ -648,7 +652,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   <header class="shot-head">
     <div class="shot-title">
       <h2 id="0__root_1280_chromium_1-title">/</h2>
-      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#0__root_390_chromium_0"><span class="icon icon-pass" aria-hidden="true">✓</span>390 px</a><a href="#0__root_1280_chromium_1"><span class="icon icon-pass" aria-hidden="true">✓</span>1280 px</a></div>
+      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#0__root_390_chromium_0"><span class="icon icon-pass" aria-hidden="true">✓</span>390 px</a><a href="#0__root_1280_chromium_1" aria-current="true"><span class="icon icon-pass" aria-hidden="true">✓</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-pass" aria-hidden="true">✓</span> <span class="sr-only">Passed.</span> <strong>Identical to its baseline</strong>, byte for byte.</p>
     <div class="toolbar"></div>
@@ -664,7 +668,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   <header class="shot-head">
     <div class="shot-title">
       <h2 id="2_delivery_390_chromium_0-title">/delivery</h2>
-      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#2_delivery_390_chromium_0"><span class="icon icon-pass" aria-hidden="true">✓</span>390 px</a><a href="#2_delivery_1280_chromium_1"><span class="icon icon-pass" aria-hidden="true">✓</span>1280 px</a></div>
+      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#2_delivery_390_chromium_0" aria-current="true"><span class="icon icon-pass" aria-hidden="true">✓</span>390 px</a><a href="#2_delivery_1280_chromium_1"><span class="icon icon-pass" aria-hidden="true">✓</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-pass" aria-hidden="true">✓</span> <span class="sr-only">Passed.</span> <strong>Identical to its baseline</strong>, byte for byte.</p>
     <div class="toolbar"></div>
@@ -680,7 +684,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   <header class="shot-head">
     <div class="shot-title">
       <h2 id="2_delivery_1280_chromium_1-title">/delivery</h2>
-      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#2_delivery_390_chromium_0"><span class="icon icon-pass" aria-hidden="true">✓</span>390 px</a><a href="#2_delivery_1280_chromium_1"><span class="icon icon-pass" aria-hidden="true">✓</span>1280 px</a></div>
+      <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#2_delivery_390_chromium_0"><span class="icon icon-pass" aria-hidden="true">✓</span>390 px</a><a href="#2_delivery_1280_chromium_1" aria-current="true"><span class="icon icon-pass" aria-hidden="true">✓</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-pass" aria-hidden="true">✓</span> <span class="sr-only">Passed.</span> <strong>Identical to its baseline</strong>, byte for byte.</p>
     <div class="toolbar"></div>

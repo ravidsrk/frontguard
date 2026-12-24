@@ -30,7 +30,8 @@ missing below, or when a backticked type name is not exported from a workspace `
 | `apps/demo` | `frontguard-demo` | Small Next.js app with three routes to run the CLI against. A fixture, not a product. | Private |
 
 Three workspaces import another: `integrations/github-app`, `integrations/slack-app` and
-`integrations/vercel` import the SSRF guard from `@frontguard/cloud-api/render-target`. The MCP server reads the CLI's JSON report
+`integrations/vercel` import the SSRF guard from `@frontguard/cloud-api/render-target`. The last two also
+import `@frontguard/cloud-api/message-page`, the page people see when an install goes wrong. The MCP server reads the CLI's JSON report
 format rather than importing the CLI, and `packages/playwright` carries its own diff code. Its AI
 classification compiles in the CLI's `diff/ai-provider.ts` at build time, so both packages send the
 same prompt, schema and default models.
@@ -131,7 +132,7 @@ Source only. `api.frontguard.dev` does not resolve, and the deployment gates are
 | `db/` | `Store` interface with `InMemoryStore` (dev and tests) and `D1Store`; monitors, teams, masks, attachments, background failures; `schema.sql` and ordered `migrations/` (`Migration`), applied by `migrate-cli.ts`. |
 | `storage/` | Screenshot blobs (`ScreenshotStore`, `R2ScreenshotStore`), persistence of run screenshots, team blob purge. |
 | `auth/`, `security/` | OAuth, API-key hashing, session cookies, run access checks; the SSRF guard for render targets (`render-target.ts`, `SafeRenderTargetError`). |
-| `billing/`, `alerts/`, `dashboard/`, `otel/`, `ops/`, `teams/` | Stripe plans and spend caps; Slack, email and PagerDuty alerts; server-rendered dashboard (`render.ts`, `styles.ts` with a copy of the tokens, `font.ts`, `format.ts`); OTLP metrics; wrangler placeholder guard; invitation matching and email. |
+| `billing/`, `alerts/`, `dashboard/`, `otel/`, `ops/`, `teams/` | Stripe plans and spend caps; Slack, email and PagerDuty alerts; server-rendered dashboard (`render.ts`, `page.ts` for the frame of every page, `styles.ts` with a copy of the tokens, `font.ts`, `format.ts`); OTLP metrics; wrangler placeholder guard; invitation matching and email. |
 | `queue.ts`, `run-pipeline.ts`, `processor.ts`, `daytona-runner.ts`, `outcome.ts`, `mask-script.ts` | A run: taken from the queue, or processed with `waitUntil` when no queue is bound; the pinned CLI in a Daytona sandbox, with ignored regions hidden on the page; one definition of what counts as a regression. `run-identity.ts` says which baselines a run belongs to, and `page-selection.ts` checks its pages. |
 | `scheduler.ts` | The cron job: monitor checks, and failing runs that never finished. `monitor-cleanup.ts` deletes a monitor with its runs. |
 | `review-policy.ts`, `rate-limit.ts`, `limits.ts`, `dead-letter.ts`, `github-callback.ts`, other top-level files | Multi-reviewer promotion gate spike, per-isolate rate limiting (`BoundedRateLimiter`), fan-out caps, dead-letter records, Check Run completion, shared helpers. |

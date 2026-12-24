@@ -387,21 +387,21 @@ Paths without a package are under packages/cli/src.
 | R-141 | cloud-api/styles.ts | The hosted report uses a fallback font | reviewer saw it | low | Fixed |
 | R-142 | cloud-api/dashboard | Error messages use other names than the fields | reviewer read it | low | Fixed |
 | R-143 | report.css | In contrast themes the shots that are not selected look marked | reviewer saw it | cosmetic | Fixed |
-| R-144 | cloud-api/routes/teams.ts | Deleting a project or a team breaks its monitors for good | reviewer ran it | medium | Open |
-| R-145 | cloud-api/db/d1-store.ts | The query for the baselines of a page gets slow with a long history (14 s for 43,200 rows) | reviewer measured it | medium | Open |
-| R-146 | integrations/github-app | The GitHub check stays in progress for ever with a self-hosted Cloud API | reviewer ran it | medium | Open |
-| R-147 | integrations/vercel | The integration cannot be installed from Vercel itself | reviewer ran it and read the docs of Vercel | medium | Open |
-| R-148 | integrations/github-app | A first run on GitHub looks like a malfunction | reviewer ran it | low | Open |
-| R-149 | integrations/netlify, slack-app | One dropped request is reported as a failed run | reviewer ran it | low | Open |
-| R-150 | cloud-api/routes/billing.ts | Wrong usage figure after an upgrade | reviewer ran it | low | Open |
-| R-151 | cloud-api/routes/auth.ts | Cancelling the GitHub sign-in shows raw JSON | reviewer ran it | cosmetic | Open |
+| R-144 | cloud-api/routes/teams.ts | Deleting a project or a team breaks its monitors for good | reviewer ran it | medium | Fixed |
+| R-145 | cloud-api/db/d1-store.ts | The query for the baselines of a page gets slow with a long history (14 s for 43,200 rows) | reviewer measured it | medium | Fixed |
+| R-146 | integrations/github-app | The GitHub check stays in progress for ever with a self-hosted Cloud API | reviewer ran it | medium | Fixed |
+| R-147 | integrations/vercel | The integration cannot be installed from Vercel itself | reviewer ran it and read the docs of Vercel | medium | Fixed |
+| R-148 | integrations/github-app | A first run on GitHub looks like a malfunction | reviewer ran it | low | Fixed |
+| R-149 | integrations/netlify, slack-app | One dropped request is reported as a failed run | reviewer ran it | low | Fixed |
+| R-150 | cloud-api/routes/billing.ts | Wrong usage figure after an upgrade | reviewer ran it | low | Fixed |
+| R-151 | cloud-api/routes/auth.ts | Cancelling the GitHub sign-in shows raw JSON | reviewer ran it | cosmetic | Fixed |
 | R-152 | report/assets/report.css | Report: the list of shots shrinks to nothing on an ordinary laptop | reviewer measured 0 px at 1366x650 | high | Fixed |
 | R-153 | report/assets/report.client.js | Report: the list does not follow the shot you are on | reviewer measured it | medium | Fixed |
 | R-154 | report/assets/report.client.js | Report on a phone: the width you are looking at is scrolled out of view | reviewer measured it | medium | Fixed |
 | R-155 | report/html-shot.ts | Report, printed or without JavaScript: the sizes of one page cannot be told apart | reviewer's PDF | medium | Fixed |
-| R-156 | cloud-api/dashboard/styles.ts | Run page: keyboard focus is hidden behind the sticky bar | reviewer measured it | medium | Open |
-| R-157 | cloud-api/dashboard/render.ts | Checks that never started link to "Run not found", and the reason is not shown | reviewer ran it | medium | Open |
-| R-158 | cloud-api/security/render-target.ts | Add a monitor: errors name a field that does not exist | reviewer ran it | medium | Open |
+| R-156 | cloud-api/dashboard/styles.ts | Run page: keyboard focus is hidden behind the sticky bar | reviewer measured it | medium | Fixed |
+| R-157 | cloud-api/dashboard/render.ts | Checks that never started link to "Run not found", and the reason is not shown | reviewer ran it | medium | Fixed |
+| R-158 | cloud-api/security/render-target.ts | Add a monitor: errors name a field that does not exist | reviewer ran it | medium | Fixed |
 | R-159 | web/styles.css | Comparisons at 320 px: some rivals make the page scroll sideways | reviewer measured it | low | Fixed |
 | R-160 | web/styles.css | Terminal picture at 320 px: the last column is cut off | reviewer measured it | low | Fixed |
 | R-161 | report/assets/report.css | Next steps on a phone: a long route is cut off | reviewer measured it | low | Fixed |
@@ -409,9 +409,9 @@ Paths without a package are under packages/cli/src.
 | R-163 | report/assets/report.css | Light contrast theme: the answer you gave is the least visible button | reviewer's screenshot | low | Fixed |
 | R-164 | report/assets/report.css | Report at 641 to 900 px: loose and misaligned header | reviewer's screenshot | low | Fixed |
 | R-165 | report/assets/report.client.js | The "64 px added" label is cut in half on arrival | reviewer's screenshot | low | Fixed |
-| R-166 | cloud-api/dashboard/render.ts | A run with regressions carries a green mark | reviewer's screenshot | low | Open |
+| R-166 | cloud-api/dashboard/render.ts | A run with regressions carries a green mark | reviewer's screenshot | low | Fixed |
 | R-167 | web/docs-content.ts | Commands table: the explanation gets the narrowest column | reviewer measured it | low | Fixed |
-| R-168 | cloud-api/dashboard/styles.ts | Recent runs at 320 px: the address breaks into four pieces | reviewer's screenshot | cosmetic | Open |
+| R-168 | cloud-api/dashboard/styles.ts | Recent runs at 320 px: the address breaks into four pieces | reviewer's screenshot | cosmetic | Fixed |
 | R-169 | web/docs-content.ts | Validation results on a phone: no date, and two names for the page | reviewer saw it | cosmetic | Fixed |
 | R-170 | report/assets/report.css | The list filter leaves an empty box on the right | reviewer's screenshot | cosmetic | Fixed |
 | R-171 | packages/playwright, packages/cli | The packages cannot be imported in a project without "type": "module" | reviewer ran it: No "exports" main defined | high | Fixed |
@@ -419,7 +419,7 @@ Paths without a package are under packages/cli/src.
 | R-173 | packages/cli/src/cli/init.ts | `init --ci` in a subfolder writes a workflow that GitHub never reads | reviewer ran it | medium | Fixed |
 | R-174 | README.md, skills | Recipes that import from @frontguard/cli do not say to install it | reviewer ran it | low | Fixed |
 | R-175 | web/public/llms-full.txt | Two summaries differ from the docs pages, and "Storybook 11 alpha" is out of date | reviewer compared them | low | Fixed |
-| R-176 | web/public/openapi.json | Seven answers and parameters are missing | reviewer compared them with the routes | low | Open |
+| R-176 | web/public/openapi.json | Seven answers and parameters are missing | reviewer compared them with the routes | low | Fixed |
 | R-177 | packages/mcp | `recent_runs` always says 0 routes for a local report | reviewer ran it | low | Fixed |
 | R-178 | packages/mcp/README.md | Names a file that Claude Code does not read | reviewer checked the docs of Claude Code | low | Fixed |
 | R-179 | web/routes/docs | Every page downloads the text of all docs articles | reviewer measured about 37 KB | low | Fixed |
