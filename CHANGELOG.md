@@ -48,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A page that could not be loaded is named with its reason, and its check fails, also when other pages are new. Before, it could be reported as a first run.
+- A "No" to one picture of an approved run can be undone by the same person's "Yes".
+- The dashboard overview shows which sites have pages that are not compared, and links the run whose pictures can be saved.
+- GitHub App: a check that waits for a preview ends when its pull request is closed, gets a newer commit or gets a newer check. A finished check is never opened again. A closed setup pull request is not opened again when its branch was deleted.
 - `init` uses the port that your script or the config of your dev server names, builds and serves stories that the config reads from a folder, and shows the whole reason when a config does not load.
 - Pages of Nuxt 4 and of a `srcDir` of Nuxt are found.
 - `https://shop.localhost` works with a self-signed certificate.

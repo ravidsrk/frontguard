@@ -219,6 +219,11 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **The review gate comes before an answer is saved,** so a yes that cannot count is never stored.
 - **With several previews for one commit, the first is tested and the check names the setting.** Guessing the right project
   would be wrong without a word.
+- **Answers to single pictures are the source of truth for reviews.** An answer to a whole run is stored as an answer to
+  each difference, and a review only records an act on the whole run.
+- **Only the newest check of a commit waits for a preview.** Before a worker starts or ends a waiting check it asks GitHub
+  for its state, because the key-value store can be a minute behind. A new base branch starts a check again only while it
+  waits.
 - **A deletion goes: images, subscription, records.** If Stripe fails, the images are gone, the team stays, and the request
   can be sent again.
 - **An unknown `projectId` is refused.** Guessing would hide a typo.
