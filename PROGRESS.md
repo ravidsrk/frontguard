@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[15:33] Phase 7 of 7: Fix until done
+Done: the sixth audit is complete: 26 new findings from its last four reviews, 3 of them high. Fixed so far: 8 in docs, report and website.
+Now: 18 open findings, 12 in the command line and 6 in the hosted service, are being fixed.
+Next: build, run every check, then the seventh audit.
+Issues: 447 fixed / 18 open / 3 blocked / 1 on the roadmap / 469 total
+Checks: report tests (192) and website tests (210) pass. Build, full tests and browser: not rerun since these fixes
+Decisions or problems: the smart filter skips a page only when it can prove that the change does not reach it
+Commit: 77f882c Give every touch screen targets of 44 px, and correct what the report says about changes that pass
+
 [15:16] Phase 7 of 7: Fix until done
 Done: every finding so far is fixed. The smart filter checks a page when it cannot see everything the page loads. New limit, now in the docs: frames from another website are blank below the first screen.
 Now: the sixth audit, with four new reviewers.
