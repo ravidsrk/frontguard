@@ -23,6 +23,7 @@ import { captureName, renderShot, shotSummary, type ImageResolver, type Shot } f
 import {
   MARK_SVG,
   escapeHtml,
+  fontFace,
   formatSeconds,
   plural,
   readAsset,
@@ -91,7 +92,7 @@ export class HTMLReporter implements Reporter {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${escapeHtml(verdict(result))} · Frontguard</title>
-<style>${readAsset('report.css')}</style>
+<style>${fontFace()}${readAsset('report.css')}</style>
 </head>
 <body data-run="${result.baselineUpdate ? 'update' : 'compare'}" data-run-id="${runId(result)}" data-base-url="${escapeHtml(result.config.baseUrl)}"${approve ? ` data-approve-url="${approve}"` : ''}${isCi() ? ' data-from-ci="true"' : ''}>
 ${renderNotices(result, this.errors)}
@@ -101,26 +102,23 @@ ${renderNotices(result, this.errors)}
       <p class="brand">${MARK_SVG} frontguard</p>
       <h1 class="verdict">${escapeHtml(verdict(result))}</h1>
       <p class="verdict-note">${escapeHtml([verdictNote(result), address].filter(Boolean).join(' '))}</p>
+      ${canReview ? '<p class="progress js-only" id="progress"><span></span><progress value="0" max="1" aria-hidden="true"></progress></p>' : ''}
       <button type="button" class="btn rail-toggle js-only" data-action="rail" aria-expanded="false" aria-controls="rail">All shots</button>
     </div>
-    ${shots.length > 8 ? `<div class="search js-only"><input type="search" id="route-search" placeholder="Find a page" aria-label="Search routes"></div>` : ''}
+    ${shots.length > 8 ? `<div class="rail-filter js-only">
+      <div class="search"><input type="search" id="route-search" placeholder="Find a page" aria-label="Search routes"></div>
+      ${canReview ? `<div class="seg" role="group" aria-label="Which shots to list">
+        <button type="button" data-list="all" aria-pressed="true">All</button><button type="button" data-list="open" aria-pressed="false">Still to decide</button>
+      </div>` : ''}
+    </div>` : ''}
     <div class="rail-list">
       ${groups.map((group) => renderGroup(group, result)).join('\n      ')}
       ${checks.length > 0 ? renderCheckLinks(checks) : ''}
-      <p class="empty-filter-state" id="empty-filter-state" hidden>No routes match this filter</p>
+      <p class="empty-filter-state" id="empty-filter-state" hidden>No pages match</p>
     </div>
     <div class="rail-foot">
       ${canReview ? '<a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>' : ''}
-      ${canReview ? `<details class="shortcuts js-only">
-        <summary>Keyboard shortcuts</summary>
-        <dl>
-          <dt><kbd>j</kbd>/<kbd>k</kbd></dt><dd>next, previous shot</dd>
-          <dt><kbd>n</kbd>/<kbd>p</kbd></dt><dd>next, previous change</dd>
-          <dt><kbd>1</kbd> to <kbd>4</kbd></dt><dd>how to compare</dd>
-          <dt><kbd>a</kbd>/<kbd>x</kbd></dt><dd>keep it, it’s a bug</dd>
-          <dt><kbd>b</kbd>/<kbd>d</kbd></dt><dd>outlines, details</dd>
-        </dl>
-      </details>
+      ${canReview ? `<button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, ${approve
         ? `<a href="${approve}">save it as the baseline in CI</a>`
         : 'run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>'}.</p>` : ''}
@@ -136,6 +134,7 @@ ${renderNotices(result, this.errors)}
   </main>
 </div>
 <p class="sr-only" id="live" aria-live="polite"></p>
+${canReview ? KEYS : ''}
 <script>${readAsset('report.client.js')}</script>
 </body>
 </html>`;
@@ -305,15 +304,34 @@ function renderCheckLinks(checks: readonly CheckPage[]): string {
       </details>`;
 }
 
+const KEYS = `<dialog class="keys" id="keys" aria-labelledby="keys-title">
+  <h2 id="keys-title">Keyboard shortcuts</h2>
+  <dl>
+    <dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Next, previous shot</dd>
+    <dt><kbd>n</kbd> <kbd>p</kbd></dt><dd>Next, previous change on the page</dd>
+    <dt><kbd>f</kbd></dt><dd>Flip between baseline and current</dd>
+    <dt><kbd>1</kbd> to <kbd>5</kbd></dt><dd>Ways to compare, in the order of the buttons</dd>
+    <dt><kbd>a</kbd></dt><dd>Yes, keep it</dd>
+    <dt><kbd>x</kbd></dt><dd>No, it’s a bug</dd>
+    <dt><kbd>u</kbd></dt><dd>Undo the last decision</dd>
+    <dt><kbd>b</kbd> <kbd>d</kbd></dt><dd>Outlines, details</dd>
+    <dt><kbd>/</kbd></dt><dd>Find a page, in a long list</dd>
+    <dt><kbd>?</kbd></dt><dd>This list</dd>
+  </dl>
+  <form method="dialog"><button class="btn btn-main">Close</button></form>
+</dialog>`;
+
 /** Hidden until the script fills it in. Without the script there is nothing to record. */
 function renderDock(): string {
-  return `<section class="dock" id="dock" aria-label="Your decision">
+  return `<p class="undo js-only" id="undo" hidden><span></span><button type="button" class="text-btn" data-action="undo">Undo</button></p>
+    <section class="dock" id="dock" aria-label="Your decision">
       <p class="dock-q" id="dock-q"></p>
       <div class="dock-actions">
         <button type="button" class="btn" data-decide="accept" aria-pressed="false">Yes, keep it</button>
         <button type="button" class="btn" data-decide="bug" aria-pressed="false">No, it’s a bug</button>
         <button type="button" class="btn" data-decide="noise" aria-pressed="false">It changes every run</button>
       </div>
+      <label class="dock-same" hidden><input type="checkbox" id="dock-same"><span></span></label>
       <div class="dock-pos push">
         <button type="button" class="tool" data-go="-1" aria-label="Previous shot">‹</button>
         <span id="dock-pos"></span>
@@ -347,7 +365,7 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
       .map((line) => `<li><code>${escapeHtml(line)}</code></li>`)
       .join('')}</ul></details>`);
   }
-  return notices.join('\n');
+  return notices.length > 0 ? `<section aria-label="About this run">${notices.join('\n')}</section>` : '';
 }
 
 function renderTiming(result: RunResult): string {

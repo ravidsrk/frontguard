@@ -14,7 +14,7 @@
  * Nothing it writes is drawn by hand. When the CLI's output or its report changes, run it again.
  */
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -143,12 +143,16 @@ function publishReport(from) {
   mkdirSync(join(to, 'images'), { recursive: true });
 
   const html = readFileSync(join(from, 'report.html'), 'utf8');
+  const font = /url\(data:font\/woff2;base64,([^)]+)\)/.exec(html);
+  writeFileSync(join(to, 'archivo.woff2'), Buffer.from(font[1], 'base64'));
   const script = /<script>([\s\S]*?)<\/script>/.exec(html);
   if (!script) throw new Error('The report no longer has one inline script. Update publishReport().');
-  const banner = '<div class="notice"><strong>Sample report</strong> for a made-up record shop. '
-    + '<a href="/docs/quick-start">Set it up for your app</a></div>';
+  const banner = '<section class="notice" aria-label="About this report"><strong>Sample report</strong> for a made-up record shop. '
+    + '<a href="/docs/quick-start">Set it up for your app</a></section>';
   const page = html
     .replace(script[0], () => '<script src="/sample-report/report.js"></script>')
+    // The site's security policy does not allow fonts inside a page either.
+    .replace(font[0], 'url(/sample-report/archivo.woff2)')
     .replace('<title>', '<meta name="robots" content="noindex">\n<link rel="icon" href="/favicon.svg" type="image/svg+xml">\n<title>Sample report: ')
     .replace(/<body[^>]*>/, (body) => `${body}\n${banner}`);
   writeFileSync(join(to, 'index.html'), page);
@@ -165,7 +169,7 @@ function publishReport(from) {
 const FRAMES = { 390: { width: 156, ratio: 0.6 }, 1280: { width: 416, ratio: 1.6 } };
 
 /** Every shot of the run, as the report has it, plus a small picture of each for the film strip. */
-async function sampleShots(browser, report) {
+async function sampleShots(browser, report, approved) {
   const page = await browser.newPage();
   await page.goto(pathToFileURL(join(report, 'report.html')).href);
   const found = await page.$$eval('.shot', (nodes) => nodes.map((node) => {
@@ -182,12 +186,18 @@ async function sampleShots(browser, report) {
   }));
   await page.close();
   const images = readdirSync(join(report, 'images'));
+  const approvedImages = readdirSync(approved);
   const shots = [];
   // The report lists regressions first. The strip follows the config.
   for (const { id, ...shot } of found.sort((a, b) => parseInt(a.id, 10) - parseInt(b.id, 10) || a.viewport - b.viewport)) {
     const name = shot.route.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '') || 'home';
-    const file = images.find((image) => image === `${id}_current.png`);
-    if (!file) throw new Error(`No screenshot of ${shot.route} at ${shot.viewport} px in the report`);
+    const file = `${id}_current.png`;
+    if (!images.includes(file)) {
+      // The report keeps no picture of a page that matches, so show the approved one: they are the same.
+      const same = shot.status === 'pass' && approvedImages.find((image) => image.replace(/^\d+/, '') === file.replace(/^\d+/, ''));
+      if (same) copyFileSync(join(approved, same), join(report, 'images', file));
+    }
+    if (!existsSync(join(report, 'images', file))) throw new Error(`No screenshot of ${shot.route} at ${shot.viewport} px in the report`);
     const png = readFileSync(join(report, 'images', file));
     const height = png.readUInt32BE(20);
     const { width, ratio } = FRAMES[shot.viewport];
@@ -289,6 +299,8 @@ try {
     const file = readdirSync(saved).find((image) => image.includes(`_${route}_390_`));
     await writeWebp(browser, readFileSync(join(saved, file)), join(assets, `baseline-${name}.webp`));
   }
+  const approved = join(work, 'approved');
+  cpSync(saved, approved, { recursive: true });
   const phone = { width: 390, height: 844, scale: 2, fullPage: true };
   await writeWebp(browser, await capture(browser, `${baseUrl}/checkout`, phone), join(assets, 'checkout-approved.webp'));
   await stop(shop);
@@ -301,7 +313,7 @@ try {
 
   const report = join(work, 'frontguard-report');
   const version = readFileSync(join(repo, 'VERSION'), 'utf8').trim();
-  const shots = await sampleShots(browser, report);
+  const shots = await sampleShots(browser, report, approved);
   writeSampleRun({ lines: terminalLines(output), config: firstConfig, version, shots });
   publishReport(report);
   const reportUrl = pathToFileURL(join(report, 'report.html')).href;

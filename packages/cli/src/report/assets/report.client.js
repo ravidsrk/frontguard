@@ -26,6 +26,9 @@
   const { approveUrl, fromCi } = document.body.dataset;
 
   let decisions = {};
+  /** What to put back on undo: each entry is a sentence and the decisions as they were. */
+  const undoStack = [];
+  let onlyOpen = false;
   // Two screenshots next to each other are too small to read on a phone.
   let mode = matchMedia('(max-width: 640px)').matches ? 'swipe' : 'side-by-side';
   // Below 900px the details take the place of the screenshot, so start with the screenshot.
@@ -48,7 +51,7 @@
   // --- Showing one thing at a time ------------------------------------------
 
   const orderedShots = () =>
-    railLinks.filter((link) => !link.closest('[hidden]'))
+    railLinks.filter((link) => !link.closest('[hidden]') && !link.hidden)
       .map((link) => document.getElementById(link.hash.slice(1)));
 
   function show(target, { jump = true } = {}) {
@@ -62,6 +65,7 @@
     history.replaceState(null, '', `#${target.id}`);
     active = target;
     areaIndex = 0;
+    $('#dock-same').checked = false;
     if (target.classList.contains('shot')) {
       setMode(mode);
       if (jump) requestAnimationFrame(() => goToArea(0));
@@ -78,7 +82,19 @@
     active.dataset.viewMode = usable;
     $$('.view-mode-btn', active).forEach((btn) =>
       btn.setAttribute('aria-pressed', String(btn.dataset.viewMode === usable)));
+    flip(false);
     if (usable === 'swipe') centerSeamOn(currentAreas()[areaIndex]);
+  }
+
+  /** Shows the other version in the same place, which makes a small move easy to see. */
+  function flip(toBaseline = !active.classList.contains('is-flipped')) {
+    const stage = $('.stage', active);
+    const { scrollTop, scrollLeft } = stage;
+    active.classList.toggle('is-flipped', toBaseline);
+    stage.scrollTo(scrollLeft, scrollTop);
+    const button = $('.flip-btn', active);
+    if (button) button.textContent = toBaseline ? 'Show current' : 'Show baseline';
+    if (active.dataset.viewMode === 'flip') live.textContent = toBaseline ? 'Baseline' : 'Current';
   }
 
   // --- Changed areas ----------------------------------------------------------
@@ -86,7 +102,7 @@
   /** Outlines are repeated per image, so read them from whichever image is on screen. */
   function currentAreas() {
     if (!active) return [];
-    const pane = active.dataset.viewMode === 'diff' ? '.pane-diff' : '.pane-current';
+    const pane = { diff: '.pane-diff', flip: active.classList.contains('is-flipped') ? '.pane-baseline' : '.pane-current' }[active.dataset.viewMode] ?? '.pane-current';
     return $$(`${pane} .area`, active);
   }
 
@@ -99,6 +115,18 @@
     const value = Math.max(0, Math.min(100, percent));
     $('.stage', active).style.setProperty('--seam', `${value}%`);
     $('.swipe-slider', active).value = value;
+  }
+
+  /** One loose turn of a grease pencil, stretched to the change. The line keeps its width. */
+  function ring() {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    svg.setAttribute('class', 'ring');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    path.setAttribute('d', 'M64 5C32-2 5 10 2 44c-3 36 28 52 58 53c26 1 38-20 38-46C98 22 80 3 46 6C38 7 31 9 26 13');
+    svg.append(path);
+    return svg;
   }
 
   function goToArea(index) {
@@ -122,6 +150,7 @@
       el.classList.remove('is-lit');
       el.classList.toggle('is-current', el.dataset.area === id);
       if (el.dataset.area === id) {
+        if (!$('.ring', el)) el.prepend(ring());
         void el.offsetWidth; // Restart the animation when the same change is shown twice.
         el.classList.add('is-lit');
       }
@@ -132,20 +161,46 @@
 
   const undecided = () => queue.filter((shot) => !decisions[shot.id]);
 
-  function decide(value) {
-    if (!queue.includes(active)) return;
-    if (value === 'noise' && active.dataset.status !== 'regression') return;
-    if (decisions[active.id] === value) delete decisions[active.id];
-    else decisions[active.id] = value;
+  /** Undecided shots in which the same elements changed as in this one. */
+  const sameChange = (shot) => (shot.dataset.change
+    ? undecided().filter((other) => other !== shot && other.dataset.change === shot.dataset.change)
+    : []);
+
+  function save() {
     try {
       localStorage.setItem(storeKey, JSON.stringify(decisions));
     } catch {
       // See above.
     }
     renderDecisions();
+  }
+
+  function decide(value) {
+    if (!queue.includes(active)) return;
+    if (value === 'noise' && active.dataset.status !== 'regression') return;
+    const others = $('#dock-same').checked ? sameChange(active) : [];
+    const before = { ...decisions };
+    if (decisions[active.id] === value) delete decisions[active.id];
+    else [active, ...others].forEach((shot) => { decisions[shot.id] = value; });
+    const label = others.length > 0 ? `${others.length + 1} shots` : active.dataset.label;
+    undoStack.push({
+      before,
+      shot: active,
+      text: decisions[active.id] ? `${DECISION_LABEL[value]}: ${label}` : `No decision: ${label}`,
+    });
+    save();
     if (!decisions[active.id]) return updateDock();
     const after = queue.slice(queue.indexOf(active) + 1).concat(queue);
     show(after.find((shot) => !decisions[shot.id]) ?? nextSteps);
+  }
+
+  function undo() {
+    const last = undoStack.pop();
+    if (!last) return;
+    decisions = last.before;
+    save();
+    show(last.shot);
+    live.textContent = `Undone. ${last.shot.dataset.label}`;
   }
 
   const DECISION_LABEL = { accept: 'Keep', bug: 'Bug', noise: 'Noise' };
@@ -158,8 +213,20 @@
       $('.mark', link).textContent = DECISION_LABEL[value] ?? '';
     });
     const done = queue.length - undecided().length;
+    const progress = $('#progress');
+    if (progress) {
+      $('span', progress).textContent = `${done} of ${queue.length} decided`;
+      Object.assign($('progress', progress), { max: queue.length, value: done });
+    }
+    const last = undoStack.at(-1);
+    $('#undo').hidden = !last;
+    if (last) $('#undo span').textContent = last.text;
+    filterRail();
     const button = $('#next-steps-link');
-    if (button) button.textContent = done === 0 ? 'What to do next' : `Next steps (${done} of ${queue.length} reviewed)`;
+    if (button) {
+      button.textContent = done === 0 ? 'What to do next' : 'Next steps';
+      button.classList.toggle('btn-main', done === queue.length);
+    }
     renderNextSteps();
   }
 
@@ -170,6 +237,9 @@
     // A new page, or one whose baseline could not be read: there is only one image to judge.
     const isNew = active.dataset.status !== 'regression';
     $('#dock-q').textContent = isNew ? 'Does this page look right?' : 'Did you mean to change this?';
+    const same = decisions[active.id] ? 0 : sameChange(active).length;
+    $('.dock-same').hidden = same === 0;
+    $('.dock-same span').textContent = `Same answer for ${same === 1 ? '1 other shot' : `${same} other shots`} with this change`;
     $('#dock-pos').textContent = `${position + 1} of ${queue.length}`;
     $$('[data-decide]', dock).forEach((btn) => {
       btn.setAttribute('aria-pressed', String(decisions[active.id] === btn.dataset.decide));
@@ -322,21 +392,28 @@
   // --- Events -------------------------------------------------------------------
 
   function filterRail() {
-    const query = search.value.trim().toLowerCase();
+    const query = search?.value.trim().toLowerCase() ?? '';
     let visible = 0;
     $$('.group').forEach((group) => {
       let inGroup = 0;
       $$('.rail-shots', group).forEach((block) => {
-        const match = block.dataset.route.toLowerCase().includes(query);
+        const links = $$('.shot-link', block);
+        links.forEach((link) => {
+          const shot = document.getElementById(link.hash.slice(1));
+          link.hidden = onlyOpen && !(queue.includes(shot) && !decisions[shot.id]);
+        });
+        const match = block.dataset.route.toLowerCase().includes(query) && links.some((link) => !link.hidden);
         block.hidden = !match;
         if (match) inGroup += 1;
       });
-      // Other checks have no pages to match, so only a search hides them.
-      group.hidden = query !== '' && inGroup === 0;
+      // Other checks have no pages to match, so only a search or the list of open shots hides them.
+      group.hidden = (query !== '' || onlyOpen) && inGroup === 0;
       if (query && inGroup > 0) group.open = true;
       visible += inGroup;
     });
-    $('#empty-filter-state').hidden = visible > 0;
+    const empty = $('#empty-filter-state');
+    empty.textContent = onlyOpen && !query ? 'You have decided on every shot.' : 'No pages match';
+    empty.hidden = visible > 0 || (query === '' && !onlyOpen);
   }
 
   const actions = {
@@ -357,6 +434,9 @@
       const open = rail.classList.toggle('is-open');
       $('.rail-toggle').setAttribute('aria-expanded', String(open));
     },
+    flip: () => flip(),
+    undo,
+    keys: () => $('#keys')?.showModal(),
     next: () => goToArea(areaIndex + 1),
     prev: () => goToArea(areaIndex - 1),
   };
@@ -372,12 +452,19 @@
       return;
     }
     const button = event.target.closest('button');
-    if (!button) return;
+    if (!button) {
+      if (active?.dataset.viewMode === 'flip' && event.target.closest('.frame')) flip();
+      return;
+    }
     if (button.dataset.viewMode) {
       setMode(button.dataset.viewMode);
       goToArea(areaIndex);
     } else if (button.dataset.action) actions[button.dataset.action]();
-    else if (button.dataset.decide) decide(button.dataset.decide);
+    else if (button.dataset.list) {
+      onlyOpen = button.dataset.list === 'open';
+      $$('[data-list]').forEach((other) => other.setAttribute('aria-pressed', String(other === button)));
+      filterRail();
+    } else if (button.dataset.decide) decide(button.dataset.decide);
     else if (button.dataset.go) step(Number(button.dataset.go));
     else if (button.dataset.copyFrom) copy(document.getElementById(button.dataset.copyFrom).textContent, button);
   });
@@ -421,23 +508,32 @@
     });
   });
 
-  const MODES = { 1: 'side-by-side', 2: 'swipe', 3: 'onion', 4: 'diff' };
+  const MODES = { 1: 'side-by-side', 2: 'swipe', 3: 'flip', 4: 'onion', 5: 'diff' };
   document.addEventListener('keydown', (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.target.matches('input:not([type="range"]), textarea, select')) {
+    if (event.target.matches('input:not([type="range"], [type="checkbox"]), textarea, select')) {
       if (event.key === 'Escape') event.target.blur();
       return;
     }
+    if ($('#keys')?.open) return;
     const key = event.key;
     if (key === '/' && search) {
       event.preventDefault();
       search.focus();
     } else if (key === 'j') step(1);
     else if (key === 'k') step(-1);
+    else if (key === 'u') undo();
+    else if (key === '?') actions.keys();
     else if (!active?.classList.contains('shot')) return;
     else if (MODES[key]) {
       setMode(MODES[key]);
       goToArea(areaIndex);
+    } else if (key === 'f') {
+      if (active.dataset.viewMode === 'flip') flip();
+      else if ($('.flip-btn', active)) {
+        setMode('flip');
+        flip(true);
+      }
     } else if (key === 'b') actions.outlines();
     else if (key === 'd') actions.details();
     else if (key === 'n') actions.next();
