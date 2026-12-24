@@ -14,6 +14,8 @@ import { screenshotKey, resetMemoryScreenshotStore, getMemoryScreenshotStore } f
 import { purgeTeamRunBlobs } from '../src/storage/purge-team-blobs.js';
 import { resetMemoryStore, getMemoryStore } from '../src/db/factory.js';
 
+type D1PreparedStatementLike = ReturnType<ReturnType<typeof createNodeSqliteD1>['db']['prepare']>;
+
 function demoUserId(token: string): string {
   return `demo:${createHash('sha256').update(token).digest('hex')}`;
 }
@@ -81,6 +83,31 @@ describe('deleteRun — D1 cascade (DM-2)', () => {
     expect(await store.deleteRun('r1', 'u1')).toBe(true);
     expect(await store.getRun('r1')).toBeNull();
     expect(Object.values(await childCounts('r1')).every((n) => n === 0)).toBe(true);
+  });
+});
+
+describe('eraseAccount — attachments on runs of others (D1)', () => {
+  // D1 refuses a LIKE pattern over 50 bytes, and in a pattern `_` stands for any letter.
+  it.each([demoUserId('a'), 'a_b'])('deletes those of %s and nobody else’s', async (id) => {
+    const sqlite = createNodeSqliteD1();
+    await migrate(sqlite.db);
+    const bound: unknown[] = [];
+    const watch = (statement: D1PreparedStatementLike): D1PreparedStatementLike =>
+      new Proxy(statement, {
+        get: (target, key) =>
+          key === 'bind'
+            ? (...values: unknown[]) => (bound.push(...values), watch(target.bind(...values)))
+            : typeof target[key as never] === 'function' ? (target[key as never] as () => void).bind(target) : target[key as never],
+      });
+    const { prepare } = sqlite.db;
+    const store = new D1Store({ ...sqlite.db, prepare: (sql: string) => watch(prepare(sql)) } as typeof sqlite.db);
+    for (const user of [id, 'aXb', 'other']) await store.createUser({ id: user, plan: 'free', createdAt: 'now' });
+    await store.createRun(makeRun('r'), 'other');
+    for (const user of [id, 'aXb'])
+      await store.addAttachment({ id: user, runId: 'r', kind: 'trace', name: 't', r2Key: `${user}/r/t.zip`, createdAt: 'now' });
+    await store.eraseAccount(id);
+    expect((await store.listAttachments('r')).map((a) => a.id)).toEqual(['aXb']);
+    expect(bound.filter((value) => String(value).endsWith('%'))).toEqual([]);
   });
 });
 

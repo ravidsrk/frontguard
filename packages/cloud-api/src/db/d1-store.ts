@@ -419,10 +419,10 @@ export class D1Store implements Store {
     const { results: attachmentRows } = await this.db
       .prepare(
         `SELECT r2_key FROM run_attachments
-         WHERE run_id IN (SELECT id FROM runs WHERE user_id = ?)
-            OR r2_key LIKE ?`,
+         WHERE run_id IN (SELECT id FROM runs WHERE user_id = ?1)
+            OR substr(r2_key, 1, length(?1) + 1) = ?1 || '/'`,
       )
-      .bind(userId, `${userId}/%`)
+      .bind(userId)
       .all<{ r2_key: string }>();
 
     // Identify solo teams where userId is the only remaining member.
@@ -543,10 +543,10 @@ export class D1Store implements Store {
       this.db
         .prepare(
           `DELETE FROM run_attachments
-           WHERE run_id IN (SELECT id FROM runs WHERE user_id = ?)
-              OR r2_key LIKE ?`,
+           WHERE run_id IN (SELECT id FROM runs WHERE user_id = ?1)
+              OR substr(r2_key, 1, length(?1) + 1) = ?1 || '/'`,
         )
-        .bind(userId, `${userId}/%`),
+        .bind(userId),
       this.db
         .prepare(`DELETE FROM screenshots WHERE run_id IN (SELECT id FROM runs WHERE user_id = ?)`)
         .bind(userId),
