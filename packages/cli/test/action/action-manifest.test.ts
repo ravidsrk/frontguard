@@ -136,10 +136,15 @@ describe('DEP-1: CLI version is pinned, not @latest', () => {
 });
 
 describe('DEP-2: root Dockerfile Playwright matches package.json', () => {
-  it('packages/cli/Dockerfile pins Playwright v1.65.0-jammy', () => {
-    const dockerfile = readFileSync(join(repoRoot, 'packages/cli/Dockerfile'), 'utf8');
-    expect(dockerfile).toContain('mcr.microsoft.com/playwright:v1.65.0-jammy');
-    expect(dockerfile).not.toContain('v1.48.0-jammy');
+  it('every Docker image uses the Playwright version of package.json', () => {
+    const { dependencies } = JSON.parse(
+      readFileSync(join(repoRoot, 'packages/cli/package.json'), 'utf8'),
+    ) as { dependencies: { playwright: string } };
+    for (const file of ['packages/cli/Dockerfile', 'packages/cli/docker/Dockerfile']) {
+      const images = readFileSync(join(repoRoot, file), 'utf8').match(/playwright:v[\w.-]+/g) ?? [];
+      expect(images.length, file).toBeGreaterThan(0);
+      expect(new Set(images), file).toEqual(new Set([`playwright:v${dependencies.playwright}-jammy`]));
+    }
   });
 });
 
@@ -148,8 +153,7 @@ describe('DEP-4: Playwright is exact-pinned for deterministic renders', () => {
     const pkg = JSON.parse(readFileSync(join(repoRoot, 'packages/cli/package.json'), 'utf8')) as {
       dependencies: { playwright: string };
     };
-    expect(pkg.dependencies.playwright).toBe('1.65.0');
-    expect(pkg.dependencies.playwright).not.toMatch(/^\^/);
+    expect(pkg.dependencies.playwright).toMatch(/^\d+\.\d+\.\d+$/);
   });
 });
 
