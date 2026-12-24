@@ -99,7 +99,7 @@ export interface PerfMetrics {
 export interface BudgetCheckResult {
   route: string;
   viewport: number;
-  browser: BrowserEngine;
+  browser?: BrowserEngine;
   mode?: string;
   metrics: PerfMetrics;
   violations: BudgetViolation[];
