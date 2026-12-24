@@ -1,6 +1,6 @@
 /**
- * The baseline gate must audit the URL capture opened. A hosted Ladle or
- * Histoire preview keeps its directory; a normal route does not.
+ * The baseline gate must audit the URL capture opened. A hosted Storybook,
+ * Ladle or Histoire keeps its directory; a normal route does not.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginContext } from '../../src/core/plugins.js';
@@ -83,7 +83,7 @@ describe('accessibility audit URL', () => {
 
     expect(goto.mock.calls.map((call) => call[0])).toEqual([
       'https://example.com/pricing',
-      'https://example.com/iframe.html?id=button--primary',
+      'https://example.com/components/iframe.html?id=button--primary',
     ]);
   });
 });
