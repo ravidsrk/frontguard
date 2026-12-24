@@ -15,6 +15,9 @@
  * - `monitor_runs.screenshots`: pictures that were compared with one that was rejected since are
  *   marked `rejected`, which from now on happens when a reviewer rejects it.
  * - `monitor_pages_awaiting_yes`: pages of a monitor that a reviewer said no to.
+ * - `monitors.routes`: with an address such as `https://example.com/#/pricing`, `/` becomes the page `/#/pricing`.
+ *   Until now the monitor looked at `/` instead. Those pictures show another page, so the next check starts anew.
+ *   It stays like this after a rollback, because the older code opens such a path as well.
  *
  * @module db/migrations/011-run-identity-and-team-usage
  */
@@ -55,6 +58,10 @@ CREATE INDEX IF NOT EXISTS idx_runs_monitor ON runs(monitor_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_idempotency ON runs(user_id, idempotency_key);
 CREATE INDEX IF NOT EXISTS idx_runs_check_due ON runs(check_due) WHERE check_due IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_masks_scope ON masks(scope, route, viewport);
+UPDATE monitors SET routes = (
+    SELECT json_group_array(DISTINCT CASE route.value WHEN '/' THEN '/' || substr(url, instr(url, '#')) ELSE route.value END)
+    FROM json_each(monitors.routes) route)
+  WHERE substr(url, instr(url, '#')) GLOB '[#]/?*' OR substr(url, instr(url, '#')) GLOB '[#]!/?*';
 UPDATE runs SET monitor_id = (SELECT monitor_id FROM monitor_runs WHERE run_id = runs.id LIMIT 1)
   WHERE monitor_id IS NULL AND id IN (SELECT run_id FROM monitor_runs WHERE run_id IS NOT NULL);
 UPDATE monitor_runs SET screenshots = NULL, run_id = NULL

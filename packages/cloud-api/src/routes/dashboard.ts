@@ -23,7 +23,7 @@ import type { Store } from '../db/store.js';
 import type { Monitor } from '../db/monitors.js';
 import type { IgnoreMask } from '../db/masks.js';
 import { can } from '../db/teams.js';
-import { pagePath, runIdentity } from '../run-identity.js';
+import { pagePath, pagesOfMonitor, runIdentity } from '../run-identity.js';
 import { masksOfPage } from '../run-pipeline.js';
 import type { Run } from '../types.js';
 import {
@@ -601,7 +601,7 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
     return sendBack(400, { error: `Each path has to start with /, such as /pricing. This one does not work: ${notAPath}` }, 'routes');
   }
   try {
-    assertSeparateBaselines(routes);
+    assertSeparateBaselines(pagesOfMonitor(url, routes));
   } catch (err) {
     return sendBack(400, { error: (err as Error).message }, 'routes');
   }
@@ -620,7 +620,7 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
     userId,
     name,
     url,
-    routes,
+    routes: pagesOfMonitor(url, routes),
     viewports: [1440],
     intervalMinutes: rawInterval,
     alertThreshold,

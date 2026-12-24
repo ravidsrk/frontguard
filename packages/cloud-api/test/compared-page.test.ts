@@ -6,6 +6,7 @@ import { InMemoryStore, type Store } from '../src/db/store.js';
 import { app } from '../src/index.js';
 import { pagePath } from '../src/run-identity.js';
 import { executeRun, masksForRun } from '../src/run-pipeline.js';
+import { runScheduledChecks } from '../src/scheduler.js';
 import { makeRun, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
@@ -56,6 +57,8 @@ describe('what a run photographs and compares with', () => {
     await approved('repo-home', '/', { github });
     await approved('repo-cart', '/cart', { github });
     await approved('project-home', '/', { projectId: 'p' });
+    await approved('hash-pricing', '/#/pricing', {});
+    await approved('repo-hash', '/#/pricing', { github });
   });
   const routes = (...paths: string[]) => ({ routes: paths.map((path) => ({ path })) });
 
@@ -65,6 +68,15 @@ describe('what a run photographs and compares with', () => {
     ['Slack: a page without a baseline', { url: `${site}/about` }, [['/about', 'first run']]],
     ['Slack: a page with a query', { url: `${site}/pricing?plan=pro` }, [['/pricing?plan=pro', 'first run']]],
     ['Slack: a file', { url: `${site}/about.html` }, [['/about.html', 'first run']]],
+    ['Slack: a page behind a hash', { url: `${site}/#/pricing` }, [['/#/pricing', 'hash-pricing']]],
+    ['Slack: a page behind #!', { url: `${site}/#!/pricing` }, [['/#!/pricing', 'first run']]],
+    ['Slack: a page behind a hash, in a folder', { url: `${site}/app/?x=1#/pricing` }, [['/app/?x=1#/pricing', 'first run']]],
+    ['Slack: the start page behind a hash', { url: `${site}/#/` }, [['/', 'home']]],
+    ['Slack: a place in a page', { url: `${site}/pricing#plans` }, [['/pricing', 'pricing']]],
+    ['API: / is the address, with its hash', { url: `${site}/#/pricing`, ...routes('/', '/#/pricing', '/pricing') }, [['/#/pricing', 'hash-pricing'], ['/pricing', 'pricing']]],
+    ['API: a route with a hash', { url: site, ...routes('/#/pricing') }, [['/#/pricing', 'hash-pricing']]],
+    ['Vercel: a page behind a hash', { url: `${site}/#/pricing`, github }, [['/#/pricing', 'repo-hash']]],
+    ['GitHub: a page behind a hash, with routes', { url: `${site}/#/pricing`, github, ...routes('/', '/cart') }, [['/#/pricing', 'repo-hash'], ['/cart', 'repo-cart']]],
     ['API: routes', { url: site, ...routes('/', '/pricing') }, [['/', 'home'], ['/pricing', 'pricing']]],
     ['API: routes in a folder', { url: `${site}/shop`, ...routes('/', '/cart') }, [['/shop', 'first run'], ['/shop/cart', 'shop-cart']]],
     ['API: a route that names the folder too', { url: `${site}/shop/`, ...routes('/shop/cart', '/cart') }, [['/shop/cart', 'shop-cart']]],
@@ -82,6 +94,46 @@ describe('what a run photographs and compares with', () => {
     const { id } = (await (await post({ url: `${site}/pricing` }, same)).json()) as { id: string };
     expect(await (await post({ url: `${site}/pricing` }, same)).json()).toMatchObject({ id });
     expect((await post({ url: `${site}/about` }, same)).status).toBe(409);
+  });
+});
+
+describe('the pages of a monitor', () => {
+  const hash = `${site}/#/pricing`;
+  const call = async (method: string, path: string, body: object) => {
+    const res = await app.request(`/v1/monitors${path}`, {
+      method, headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }, { ...ctx.env, ENVIRONMENT: 'production' });
+    return { status: res.status, monitor: (await res.json()) as { id: string; routes: string[] } };
+  };
+  beforeEach(() => ctx.store.updateUserPlan('ann', 'business'));
+
+  it.each([
+    ['no routes', { url: hash }, ['/#/pricing']],
+    ['routes', { url: hash, routes: ['/', '/#/pricing', '/about'] }, ['/#/pricing', '/about']],
+    ['a folder', { url: `${site}/app/#/pricing` }, ['/#/pricing']],
+    ['a place in a page', { url: `${site}/#plans` }, ['/']],
+  ])('by the API, with %s', async (_what, body, expected) => {
+    const { status, monitor } = await call('POST', '', { name: 'Shop', ...body });
+    expect(status).toBe(201);
+    expect(monitor.routes).toEqual(expected);
+    await runScheduledChecks(ctx.env);
+    const { url, routes } = executeInSandbox.mock.lastCall![0];
+    const opened = routes.map(({ path }: { path: string }) => new URL(pageUrl(url, path)));
+    expect(opened.map((page: URL) => page.hash)).toEqual(expected.map((path) => (path.includes('#') ? '#/pricing' : '')));
+  });
+
+  it('by the form of the dashboard', async () => {
+    expect((await ctx.visit('ann', '/dashboard/monitors', { name: 'Shop', url: hash, routes: '' })).status).toBeLessThan(400);
+    expect((await ctx.store.listMonitors('ann')).map((m) => m.routes)).toEqual([['/#/pricing']]);
+  });
+
+  it('follow its address when that changes', async () => {
+    const { monitor } = await call('POST', '', { name: 'Shop', url: hash, routes: ['/', '/about'] });
+    const change = async (body: object) => (await call('PATCH', `/${monitor.id}`, body)).monitor.routes;
+    expect(await change({ name: 'Store' })).toEqual(['/#/pricing', '/about']);
+    expect(await change({ url: `${site}/#/plans` })).toEqual(['/#/plans', '/about']);
+    expect(await change({ url: site })).toEqual(['/', '/about']);
+    expect(await change({ url: hash, routes: ['/'] })).toEqual(['/#/pricing']);
   });
 });
 

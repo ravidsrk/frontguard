@@ -4,6 +4,7 @@
  * @module run-identity
  */
 
+import { distinct } from './page-selection.js';
 import type { Run } from './types.js';
 
 /**
@@ -46,6 +47,25 @@ export function pagePath(run: Pick<Run, 'projectId' | 'github' | 'url'>, route: 
 }
 
 /**
+ * The page behind the `#` of an address, for an app that keeps its routes there: `/#/pricing` for
+ * `https://example.com/#/pricing`, and the same with `#!/`. Other hashes lead to a place in the page,
+ * and `#/` alone is its start page.
+ */
+function hashPage(url: string): string | undefined {
+  const { hash } = new URL(url);
+  return /^#!?\/./.test(hash) ? `/${hash}` : undefined;
+}
+
+/** `/` stands for the address itself, so with `https://example.com/#/pricing` it is the page `/#/pricing`. */
+const startPage = (url: string, path: string): string => (path === '/' ? (hashPage(url) ?? path) : path);
+
+/** The pages of a monitor. After a change of its address, `/` is the page of the new one (`before` is the old one). */
+export function pagesOfMonitor(url: string, routes: readonly string[], before = url): string[] {
+  const old = hashPage(before);
+  return distinct(routes.map((path) => startPage(url, path === old ? '/' : path)));
+}
+
+/**
  * The address and pages of a new run. `https://example.com/pricing` without routes is the page `/pricing`
  * of its site, and not the start page of a folder.
  */
@@ -53,11 +73,13 @@ export function pagesOfRun<T extends { path: string }>(
   run: Pick<Run, 'projectId' | 'github' | 'url'>,
   routes: T[] | undefined,
 ): { url: string; routes: Array<T | { path: string }> } {
-  if (!isKeptByOrigin(run)) return { url: run.url, routes: routes ?? [{ path: '/' }] };
   const { origin, pathname, search } = new URL(run.url);
-  const asked = routes?.map((route) => ({ ...route, path: pagePath(run, route.path) })) ?? [{ path: pathname + search }];
+  const bySite = isKeptByOrigin(run);
+  const whole = (path: string) => (bySite ? pagePath(run, startPage(run.url, path)) : startPage(run.url, path));
+  const page = bySite ? pathname + search + (hashPage(run.url)?.slice(1) ?? '') : whole('/');
+  const asked = routes?.map((route) => ({ ...route, path: whole(route.path) })) ?? [{ path: page }];
   return {
-    url: pathname === '/' && !search ? run.url : origin,
+    url: !bySite || (pathname === '/' && !search && !hashPage(run.url)) ? run.url : origin,
     routes: asked.filter(({ path }, i) => asked.findIndex((other) => other.path === path) === i),
   };
 }

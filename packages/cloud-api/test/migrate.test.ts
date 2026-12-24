@@ -305,6 +305,11 @@ describe('migrate (DM-1)', () => {
       INSERT INTO users (id, plan, created_at) VALUES ('u1', 'free', '2026-01-01T00:00:00Z');
       INSERT INTO monitors (id, user_id, name, url, routes, viewports, created_at)
         VALUES ('m1', 'u1', 'Home', 'https://example.com', '["/"]', '[1440]', '2026-01-01T00:00:00Z');
+      INSERT INTO monitors (id, user_id, name, url, routes, viewports, created_at) VALUES
+        ('hash', 'u1', 'x', 'https://a.com/#/x', '["/","/b","/#/x"]', '[1440]', '2026-01-01T00:00:00Z'),
+        ('hash2', 'u1', 'x', 'https://a.com/app/#!/x', '["/"]', '[1440]', '2026-01-01T00:00:00Z'),
+        ('hash3', 'u1', 'x', 'https://a.com/#/', '["/"]', '[1440]', '2026-01-01T00:00:00Z'),
+        ('place', 'u1', 'x', 'https://a.com/#top', '["/"]', '[1440]', '2026-01-01T00:00:00Z');
       INSERT INTO runs (id, user_id, status, config, project_slug, created_at) VALUES
         ('secret', 'u1', 'completed', '{"url":"https://ann:p@ss@example.com:443/@a"}', NULL, '2026-01-01T00:00:00Z'),
         ('secret2', 'u1', 'completed', '{"url":"http://ann@example.com:81?to=me@x.com"}', NULL, '2026-01-01T00:00:00Z'),
@@ -336,8 +341,15 @@ describe('migrate (DM-1)', () => {
       { id: 'secret2', project_slug: 'http://example.com:81', monitor_id: null },
       { id: 'secret3', project_slug: null, monitor_id: null },
     ];
+    // A monitor of a page behind a hash looked at the start page until now.
+    const pages = () => raw.prepare('SELECT id, routes FROM monitors ORDER BY id').all();
+    const expectedPages = [
+      { id: 'hash', routes: '["/#/x","/b"]' }, { id: 'hash2', routes: '["/#!/x"]' }, { id: 'hash3', routes: '["/"]' },
+      { id: 'm1', routes: '["/"]' }, { id: 'place', routes: '["/"]' },
+    ];
     await migrate(db);
     expect(rows()).toEqual(expected);
+    expect(pages()).toEqual(expectedPages);
     // The images went with the run, so later checks must not look for them.
     expect(raw.prepare('SELECT id FROM monitor_runs WHERE screenshots IS NOT NULL ORDER BY id').all()).toEqual([
       { id: 'kept' }, { id: 'unlinked' },
@@ -361,6 +373,7 @@ describe('migrate (DM-1)', () => {
     await migrate(db);
     assertLedger(raw, ALL_VERSIONS);
     expect(rows()).toEqual(expected);
+    expect(pages()).toEqual(expectedPages);
     expect(describeSchema(raw)).toEqual(upSchema);
     expect(raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });

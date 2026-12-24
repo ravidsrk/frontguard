@@ -43,6 +43,7 @@ import {
   clampLimit,
 } from "../limits.js";
 import { assertSeparateBaselines, distinct } from "../page-selection.js";
+import { pagesOfMonitor } from "../run-identity.js";
 import { enforceRateLimit, testAlertRateLimiter } from "../rate-limit.js";
 
 type Variables = { store: Store; userId: string };
@@ -102,7 +103,7 @@ monitorRoutes.post("/", async (c) => {
       400,
     );
   }
-  const d = parsed.data;
+  const d = { ...parsed.data, routes: pagesOfMonitor(parsed.data.url, parsed.data.routes) };
   if (d.routes.length * d.viewports.length > MAX_FAN_OUT) {
     return c.json(
       {
@@ -214,7 +215,7 @@ monitorRoutes.patch("/:id", async (c) => {
     );
   }
   const nextUrl = parsed.data.url ?? m.url;
-  const nextRoutes = parsed.data.routes ?? m.routes;
+  const nextRoutes = pagesOfMonitor(nextUrl, parsed.data.routes ?? m.routes, parsed.data.routes ? nextUrl : m.url);
   const nextViewports = parsed.data.viewports ?? m.viewports;
   if (nextRoutes.length * nextViewports.length > MAX_FAN_OUT) {
     return c.json(
@@ -249,7 +250,8 @@ monitorRoutes.patch("/:id", async (c) => {
     }
     throw err;
   }
-  await store.updateMonitor(id, parsed.data);
+  const pages = parsed.data.url || parsed.data.routes ? { routes: nextRoutes } : {};
+  await store.updateMonitor(id, { ...parsed.data, ...pages });
   return c.json(await store.getMonitor(id));
 });
 
