@@ -312,6 +312,9 @@ describe('migrate (DM-1)', () => {
     expect(raw.prepare('SELECT id FROM monitor_runs WHERE screenshots IS NOT NULL ORDER BY id').all()).toEqual([
       { id: 'kept' }, { id: 'unlinked' },
     ]);
+    expect(raw.prepare('SELECT id, run_id FROM monitor_runs ORDER BY id').all()).toEqual([
+      { id: 'deleted', run_id: null }, { id: 'kept', run_id: 'monitored' }, { id: 'mr1', run_id: 'monitored' }, { id: 'unlinked', run_id: null },
+    ]);
     const upSchema = describeSchema(raw);
 
     expect(await rollbackLatest(db)).toBe('011');

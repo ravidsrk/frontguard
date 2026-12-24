@@ -729,7 +729,11 @@ export class InMemoryStore implements Store {
     }
     this.decisions = this.decisions.filter((d) => d.runId !== id);
     this.approvals = this.approvals.filter((a) => a.runId !== id);
-    for (const r of this.monitorRuns) if (r.runId === id) delete r.screenshots;
+    for (const r of this.monitorRuns) {
+      if (r.runId !== id) continue;
+      delete r.screenshots;
+      delete r.runId;
+    }
     return true;
   }
 

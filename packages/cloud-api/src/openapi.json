@@ -3975,6 +3975,10 @@
           "userId": {
             "type": "string"
           },
+          "runId": {
+            "type": "string",
+            "description": "The run of this check. Left out when the check never started one, or the run was deleted."
+          },
           "status": {
             "type": "string",
             "enum": ["passed", "regression", "error"]

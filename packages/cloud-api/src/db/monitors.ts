@@ -62,7 +62,7 @@ export interface MonitorRun {
   id: string;
   monitorId: string;
   userId: string;
-  /** Underlying `runs.id` for screenshot comparison links (`/dashboard/runs/:runId`). */
+  /** Underlying `runs.id` for screenshot comparison links (`/dashboard/runs/:runId`). None once it was deleted. */
   runId?: string;
   status: MonitorRunStatus;
   regressionsCount: number;

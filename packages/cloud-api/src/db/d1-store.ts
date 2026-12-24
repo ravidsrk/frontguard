@@ -198,11 +198,11 @@ const passedBaselineIds = (scope: 'monitor_id' | 'user_id'): string => `
   WHERE position = 1`;
 
 /**
- * No check may be compared with images that are deleted. Goes before the deletion of the runs
+ * No check may be compared with images that are deleted, or link to their run. Goes before the deletion of the runs
  * that the condition `runs` selects.
  */
-const forgetImagesOf = (runs: string): string =>
-  `UPDATE monitor_runs SET screenshots = NULL WHERE run_id IN (SELECT id FROM runs WHERE ${runs})`;
+const forgetRuns = (runs: string): string =>
+  `UPDATE monitor_runs SET screenshots = NULL, run_id = NULL WHERE run_id IN (SELECT id FROM runs WHERE ${runs})`;
 
 /** Orders roles like `roleAtLeast`. */
 const roleRank = (column: string): string =>
@@ -616,7 +616,7 @@ export class D1Store implements Store {
           .prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE team_id = ?)`)
           .bind(soloTeamId),
         this.db
-          .prepare(forgetImagesOf('project_id IN (SELECT id FROM team_projects WHERE team_id = ?)'))
+          .prepare(forgetRuns('project_id IN (SELECT id FROM team_projects WHERE team_id = ?)'))
           .bind(soloTeamId),
         this.db.prepare(`DELETE FROM team_projects WHERE team_id = ?`).bind(soloTeamId),
         this.db.prepare(`DELETE FROM teams WHERE id = ?`).bind(soloTeamId),
@@ -842,7 +842,7 @@ export class D1Store implements Store {
   }
   async deleteRun(id: string, userId: string): Promise<boolean> {
     const results = await this.db.batch([
-      this.db.prepare(forgetImagesOf('id = ? AND user_id = ?')).bind(id, userId),
+      this.db.prepare(forgetRuns('id = ? AND user_id = ?')).bind(id, userId),
       this.db.prepare(`DELETE FROM runs WHERE id = ? AND user_id = ?`).bind(id, userId),
     ]);
     const deletion = results[1] as { meta?: { changes?: number } };
@@ -1673,7 +1673,7 @@ export class D1Store implements Store {
       this.db.prepare(`DELETE FROM team_usage WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM team_member_usage WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE team_id = ?)`).bind(id),
-      this.db.prepare(forgetImagesOf('project_id IN (SELECT id FROM team_projects WHERE team_id = ?)')).bind(id),
+      this.db.prepare(forgetRuns('project_id IN (SELECT id FROM team_projects WHERE team_id = ?)')).bind(id),
       // CASCADE (DM-2): deleting projects removes project-scoped runs and children.
       this.db.prepare(`DELETE FROM team_projects WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM teams WHERE id = ?`).bind(id),
@@ -1844,7 +1844,7 @@ export class D1Store implements Store {
         .prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE id = ? AND team_id = ?)`)
         .bind(id, teamId),
       this.db
-        .prepare(forgetImagesOf('project_id IN (SELECT id FROM team_projects WHERE id = ? AND team_id = ?)'))
+        .prepare(forgetRuns('project_id IN (SELECT id FROM team_projects WHERE id = ? AND team_id = ?)'))
         .bind(id, teamId),
       this.db.prepare(`DELETE FROM team_projects WHERE id = ? AND team_id = ?`).bind(id, teamId),
     ])) as Array<{ meta?: { changes?: number } }>;

@@ -7,6 +7,7 @@ import { deleteLeftoverMonitorRuns } from '../src/monitor-cleanup.js';
 import { executeRun } from '../src/run-pipeline.js';
 import { runMonitor } from '../src/scheduler.js';
 import type { Monitor } from '../src/db/monitors.js';
+import { InMemoryStore } from '../src/db/store.js';
 import type { RunResult } from '../src/types.js';
 import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
@@ -266,6 +267,33 @@ describe('old checks', () => {
     });
     expect(await deleteLeftoverMonitorRuns(ctx.env, ctx.store)).toBe(2);
     expect((await ctx.store.listLeftoverMonitorRuns(10, onDay(20).toISOString())).map(({ run }) => run.id)).toEqual(['r1']);
+  });
+});
+
+describe('a check whose run was deleted', () => {
+  it.each([
+    ['by itself', (runId: string) => `/v1/runs/${runId}`],
+    ['with its project', () => '/v1/teams/t/projects/p'],
+    ['with its team', () => '/v1/teams/t'],
+  ])('%s has no link to it any more', async (_how, path) => {
+    await ctx.store.createMonitor(makeMonitor({ projectId: 'p' }));
+    const { runId } = await check(1, ...captured(1));
+    const page = async () => (await ctx.visit('ann', '/dashboard/monitors/m')).text();
+    expect(await page()).toContain('See the latest run');
+    expect(await remove('ann', path(runId))).toBe(200);
+    const after = await page();
+    expect(after).not.toContain(runId);
+    expect(after).not.toContain('See the latest run');
+    expect(after).toContain('Screenshots deleted');
+  });
+
+  it('is forgotten by the store in memory too', async () => {
+    const store = new InMemoryStore();
+    await store.createRun(makeRun('r'), 'ann');
+    await store.addMonitorRun({ id: 'c', monitorId: 'm', userId: 'ann', runId: 'r', status: 'passed', regressionsCount: 0, attempts: 1, screenshots: ['a'], createdAt: '2026-01-01T00:00:00Z' });
+    await store.deleteRun('r', 'ann');
+    const [check] = await store.listMonitorRuns('m');
+    expect([check!.runId, check!.screenshots]).toEqual([undefined, undefined]);
   });
 });
 

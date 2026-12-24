@@ -181,11 +181,11 @@ function statusBadge(status?: string): string {
   return `<span class="badge ${tone}">${label}</span>`;
 }
 
-/** What is there to see of a check: its screenshots, or why it never started. */
+/** What is there to see of a check: its screenshots, or why there are none. */
 function checkCell(check: MonitorRun): string {
   const content = check.runId
     ? `<a href="/dashboard/runs/${encodePathSegment(check.runId)}">View screenshots</a>`
-    : `<span class="mute">${escapeHtml(check.error ?? 'No screenshots')}</span>`;
+    : `<span class="mute">${escapeHtml(check.error ?? 'Screenshots deleted')}</span>`;
   return `<td role="cell">${content}</td>`;
 }
 
