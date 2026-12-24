@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[13:54] Phase 7 of 7: Fix until done
+Done: all 28 findings of the fourth audit are fixed. Small color changes now count, late-loading pictures are captured, and an app under a path such as /shop works.
+Now: the fifth audit, with four new reviewers.
+Next: fix what they find. I stop after two clean audits in a row.
+Issues: 409 fixed / 0 open / 3 blocked / 1 on the roadmap / 413 total
+Checks: build, types, lint, tests (3,904), command line e2e (7 pass, 2 need Docker), browser: pass. Lighthouse 97 to 100. No known vulnerabilities
+Decisions or problems: 2 mistakes of mine, both fixed: the docs named a way to scroll that does not exist, and the previous and next buttons still wrapped at 1280 px.
+Commit: fff3c9a Keep the bars of the report on tidy rows on a laptop, and break paths at a slash
+
 [13:06] Phase 7 of 7: Fix until done
 Done: the fourth full audit is in, with 28 new findings: 2 high, 5 medium, 21 low or cosmetic. The 10 in the report, website and docs are fixed.
 Now: two agents fix the other 18, in the command line and the hosted service.
