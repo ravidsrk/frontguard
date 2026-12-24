@@ -120,10 +120,12 @@ function normalizeUrl(raw: string, needsHttps: boolean): string {
  *   7. AMPLIFY_URL (AWS Amplify)
  *   8. SURGE_URL (Surge)
  *
+ * @param byPerson - Only takes FRONTGUARD_URL, which a person sets, and not what a host says about the app
  * @returns Normalized URL string or null if no platform detected.
  */
-export function detectPreviewUrl(): string | null {
+export function detectPreviewUrl(byPerson = false): string | null {
   for (const platform of PLATFORMS) {
+    if (byPerson && !platform.envVars.includes('FRONTGUARD_URL')) continue;
     for (const envVar of platform.envVars) {
       const value = process.env[envVar];
       if (value && value.trim().length > 0) {

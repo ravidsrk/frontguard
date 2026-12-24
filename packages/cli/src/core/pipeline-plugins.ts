@@ -113,10 +113,9 @@ export async function withPreviewUrl(config: FrontguardConfig): Promise<Frontgua
     (!config.baseUrl ||
       DEFAULT_URL_PATTERNS.some((pattern) => config.baseUrl.startsWith(reachableUrl(pattern))));
   if (!isDefaultUrl) return config;
-  // The preview is of the app. Only a person can say that it is of the stories.
-  if (comparedRunner(config) && !process.env.FRONTGUARD_URL) return config;
 
-  const detected = detectPreviewUrl();
+  // The preview is of the app. Only a person can say that it is of the stories.
+  const detected = detectPreviewUrl(comparedRunner(config) !== undefined);
   // An app under `/shop` is there in the preview too.
   const folder = config.baseUrl ? baseFolder(config.baseUrl) : '';
   const previewUrl =
