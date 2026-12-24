@@ -1085,7 +1085,9 @@ export class D1Store implements Store {
                  stripe_subscription_id = CASE WHEN ? THEN NULL ELSE COALESCE(?, stripe_subscription_id) END,
                  stripe_last_event_created = COALESCE(?, stripe_last_event_created), version = version + 1
                WHERE id = ? AND stripe_last_event_created <= COALESCE(?, stripe_last_event_created)
-                 AND COALESCE(stripe_subscription_id = ?, 1)`,
+                 AND COALESCE(stripe_subscription_id = ?, 1)
+                 AND NOT (? = 'customer.subscription.updated' AND stripe_subscription_id IS NULL
+                   AND stripe_last_event_created = COALESCE(?, 0) AND stripe_last_event_created > 0)`,
             )
             .bind(
               plan,
@@ -1097,6 +1099,9 @@ export class D1Store implements Store {
               teamId,
               created,
               event.subscriptionId ?? null,
+              // Stripe counts in seconds: an update may come after the end it was sent before.
+              event.type,
+              created,
             )
         : this.db
             .prepare(

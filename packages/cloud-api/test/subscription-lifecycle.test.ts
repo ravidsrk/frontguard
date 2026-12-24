@@ -93,6 +93,23 @@ describe('events of another subscription', () => {
     expect(await store.getTeam('t')).toMatchObject({ plan: 'business', stripeSubscriptionId: 'sub_2' });
   });
 
+  it.each(stores)('do not bring back a subscription that ended in the same second (%s store)', async (_kind, create) => {
+    const store = await create();
+    await store.createUser({ id: 'u', plan: 'free', createdAt: at });
+    await store.createTeam({ id: 't', name: 'T', plan: 'free', createdAt: at }, 'u');
+    const updated: BillingEvent = { type: 'customer.subscription.updated', created: 20, plan: 'pro', subscriptionId: 'sub_1' };
+    const checkout: BillingEvent = { type: 'checkout.session.completed', created: 20, plan: 'pro', subscriptionId: 'sub_1' };
+    // Stripe counts in seconds and can send either of these first.
+    expect(await store.applyStripeEvent('t', updated)).toBe('applied');
+    expect(await store.applyStripeEvent('t', checkout)).toBe('applied');
+    expect(await store.applyStripeEvent('t', updated)).toBe('applied');
+    expect(await store.applyStripeEvent('t', { type: 'customer.subscription.deleted', created: 20, plan: 'free', cancel: true, subscriptionId: 'sub_1' })).toBe('applied');
+    expect(await store.applyStripeEvent('t', updated)).toBe('stale');
+    expect(await store.getTeam('t')).toMatchObject({ plan: 'free', stripeSubscriptionId: undefined });
+    // The team may subscribe again at once.
+    expect(await store.applyStripeEvent('t', { ...checkout, subscriptionId: 'sub_2' })).toBe('applied');
+  });
+
   it.each(stores)('that change no plan do not hide an earlier one that does (%s store)', async (_kind, create) => {
     const store = await create();
     await store.createUser({ id: 'u', plan: 'free', createdAt: at });

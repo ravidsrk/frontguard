@@ -1033,6 +1033,10 @@ export class InMemoryStore implements Store {
     if (team.stripeSubscriptionId && event.subscriptionId && event.subscriptionId !== team.stripeSubscriptionId) {
       return 'stale';
     }
+    // Stripe counts in seconds: an update may come after the end it was sent before.
+    if (event.type === 'customer.subscription.updated' && !team.stripeSubscriptionId && event.created && event.created === team.stripeLastEventCreated) {
+      return 'stale';
+    }
     if (event.plan) {
       team.plan = event.plan;
       team.stripeCustomerId = event.customerId ?? team.stripeCustomerId;
