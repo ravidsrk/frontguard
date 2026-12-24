@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[12:02] Phase 7 of 7: Fix until done
+Done: the third full audit is in, with 50 new findings: 5 high, 45 medium or lower. The 12 in the report and on two website tables are fixed.
+Now: three agents fix the other 38, in the command line, the hosted service, and the packages and docs.
+Next: check their work, run every check, then a fourth audit.
+Issues: 343 fixed / 38 open / 3 blocked / 1 on the roadmap / 385 total
+Checks: website build and browser pass (144 page views, 10 journeys), report tests pass; types, lint and the full suite not rerun since these fixes
+Decisions or problems: one high finding is a mistake of mine from this morning: with a strict limit, a change that looks the same fails the page again. My test skipped the step that overrules it. The new test runs the whole command.
+Commit: ddefeb3 Keep the list and the size you are on in view in the report, and fit two tables on small phones
+
 [11:44] Phase 7 of 7: Fix until done
 Done: all 50 findings of the second audit are fixed, plus the extra bugs found while fixing them. A first run in the hosted service now works, with a permanent test that uses the real command line.
 Now: third full audit, with four new reviewers.
