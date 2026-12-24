@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- "No, it's a bug" on a small change stops the monitor from comparing with that page. Changing the answer to yes brings it back.
+- "No, it's a bug" on a small change stops the monitor from comparing with that page. While the page still differs from the picture before it, later checks need your yes too. That ends when the page looks as before, or when you say yes.
 - Deleting a run, project, team or account while a run is in progress leaves no images behind.
 - A team's subscription is only cancelled once its images are deleted, and the messages say what is already gone.
 - A monitor's alert is sent even if saving something after the check fails.

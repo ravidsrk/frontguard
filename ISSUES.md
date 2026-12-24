@@ -495,7 +495,7 @@ Paths without a package are under packages/cli/src.
 | R-249 | integrations/github-app/run.ts | A storage error while a preview starts its run loses the run | reviewer ran it | low | Fixed |
 | R-250 | integrations/slack-app/handler.ts | A Slack mention can still go unanswered when the store fails | reviewer ran it | low | Fixed |
 | R-251 | cli/render, docs | Frames from another site are blank below the first screen, and nothing says so | agent said it, I confirmed it | low | Fixed |
-| R-252 | cloud-api/routes/dashboard.ts | "No, it's a bug" on a small change in a monitor check does nothing, and the rejected picture becomes the baseline | reviewer ran it | medium | Open |
+| R-252 | cloud-api/routes/dashboard.ts | "No, it's a bug" on a small change in a monitor check does nothing, and the rejected picture becomes the baseline | reviewer ran it | medium | Fixed |
 | R-253 | cloud-api/index.ts, storage/persist-screenshots.ts | Deleting a run in progress leaves its images in storage | reviewer ran it | low | Fixed |
 | R-254 | cloud-api/routes/teams.ts | A failed team deletion says nothing was deleted, but the subscription is already cancelled | reviewer ran it | low | Fixed |
 | R-255 | cloud-api/scheduler.ts | One brief database error after a check holds back its alert | reviewer ran it | low | Fixed |

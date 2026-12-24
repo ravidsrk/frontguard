@@ -210,6 +210,10 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   is out, so an answer can be changed. A randomized test compares both stores with a simple model.
 - **The step that can fail comes first.** Images go before rows, an alert before its usage is counted, and a reservation is
   undone on failure. The price is that a deletion can answer 503 and has to be repeated.
+- **After a no, a page of a monitor needs a yes until it looks as before.** A small bug shows again at the next check,
+  passes under the limit and would become the baseline by itself, so the no lasted one interval. Alert limits do not
+  change. Taking an approval back counts as a no. These pages have a table of their own, because a check without a
+  difference leaves no picture, and history can be deleted.
 - **A deletion goes: images, subscription, records.** If Stripe fails, the images are gone, the team stays, and the request
   can be sent again.
 - **An unknown `projectId` is refused.** Guessing would hide a typo.
