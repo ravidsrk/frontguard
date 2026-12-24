@@ -29,7 +29,7 @@ if [ -n "$IN_BROWSERS" ] && ! echo "$IN_BROWSERS" | grep -Eq '^(chromium|firefox
   echo "Invalid browsers input: $IN_BROWSERS" >&2
   exit 1
 fi
-if [ -n "$IN_THRESHOLD" ] && ! echo "$IN_THRESHOLD" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then
+if [ -n "$IN_THRESHOLD" ] && ! echo "$IN_THRESHOLD" | grep -Eq '^([0-9]+\.?[0-9]*|\.[0-9]+)$'; then
   echo "Invalid threshold input: $IN_THRESHOLD" >&2
   exit 1
 fi

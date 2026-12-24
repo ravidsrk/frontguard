@@ -117,6 +117,21 @@ function exists(path: string): boolean {
   }
 }
 
+describe('threshold input of the Action', () => {
+  it.each(['0', '0.05', '.05', '5', '5.'])('passes %s on, as the CLI does', (value) => {
+    const { status, args } = runAction({ IN_THRESHOLD: value });
+    expect(status).toBe(0);
+    expect(args.split('\n')).toEqual(expect.arrayContaining(['--threshold', value]));
+  });
+
+  it.each(['.', '-1', '1,5', '0.1; rm x', '$(id)'])('refuses %s before anything runs', (value) => {
+    const { status, stderr, args } = runAction({ IN_THRESHOLD: value });
+    expect(status).toBe(1);
+    expect(stderr).toContain('Invalid threshold input');
+    expect(args).toBe('');
+  });
+});
+
 describe('action baseline write guard', () => {
   it('refuses update-baselines on pull_request without the human override', () => {
     const result = runAction({
