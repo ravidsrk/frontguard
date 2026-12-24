@@ -29,9 +29,13 @@
  * @property {boolean} [productionToo] If true, also run on production context.
  * @property {string} [githubToken]   Token to post results to the PR (optional; prefer env GITHUB_TOKEN).
  * @property {string} [projectId]     Optional project ID (prefer env FRONTGUARD_PROJECT_ID).
+ * @property {string} [teamId]        Optional ID of the team that is billed (prefer env FRONTGUARD_TEAM_ID).
+ * @property {number} [waitMinutes]   How long to wait for the result. Default 10.
  */
 
 const DEFAULT_TRIGGER_TIMEOUT_MS = 30_000;
+/** Most runs take one to five minutes, and Netlify stops a build after 15 by default. */
+export const DEFAULT_WAIT_MINUTES = 10;
 const DEFAULT_POLL_REQUEST_TIMEOUT_MS = 15_000;
 const DEFAULT_GITHUB_TIMEOUT_MS = 15_000;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
@@ -203,6 +207,24 @@ export function parseGitHubRepo(repositoryUrl) {
 }
 
 /**
+ * How long to wait for a run, from `FRONTGUARD_WAIT_MINUTES` or the input `waitMinutes`.
+ *
+ * @param {PluginInputs} [inputs]
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {{ minutes: number, warning?: string }}
+ */
+export function resolveWait(inputs = {}, env = process.env) {
+  const raw = env.FRONTGUARD_WAIT_MINUTES || inputs.waitMinutes;
+  if (raw === undefined || raw === null) return { minutes: DEFAULT_WAIT_MINUTES };
+  const minutes = Number(raw);
+  if (Number.isFinite(minutes) && minutes > 0 && minutes <= 60) return { minutes };
+  return {
+    minutes: DEFAULT_WAIT_MINUTES,
+    warning: `waitMinutes must be a number above 0 and up to 60. Using ${DEFAULT_WAIT_MINUTES}.`,
+  };
+}
+
+/**
  * Triggers a Frontguard run via the Cloud API.
  *
  * @param {Object} opts
@@ -211,6 +233,7 @@ export function parseGitHubRepo(repositoryUrl) {
  * @param {string} opts.previewUrl
  * @param {string[]} [opts.routes]
  * @param {string} [opts.projectId]
+ * @param {string} [opts.teamId]
  * @param {{ repo: string, prNumber?: number, sha?: string, branch?: string }} [opts.github]
  * @param {number} [opts.requestTimeoutMs]
  * @param {typeof fetch} [fetchImpl]
@@ -218,7 +241,8 @@ export function parseGitHubRepo(repositoryUrl) {
  */
 export async function triggerRun(opts, fetchImpl = fetch) {
   const baseUrl = normalizeApiUrl(opts.apiUrl);
-  const res = await fetchImpl(`${baseUrl}/v1/run`, {
+  const team = opts.teamId ? `?teamId=${encodeURIComponent(opts.teamId)}` : '';
+  const res = await fetchImpl(`${baseUrl}/v1/run${team}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -233,7 +257,10 @@ export async function triggerRun(opts, fetchImpl = fetch) {
     signal: AbortSignal.timeout(opts.requestTimeoutMs ?? DEFAULT_TRIGGER_TIMEOUT_MS),
   });
   if (!res.ok) {
-    throw new Error(`Frontguard run request failed: ${res.status}`);
+    const { error } = /** @type {{ error?: unknown }} */ ((await res.json().catch(() => null)) ?? {});
+    // The text goes to the build log, and to the commit status on one line.
+    const reason = typeof error === 'string' ? ` ${error.replace(/\s+/g, ' ').slice(0, 300)}` : '';
+    throw new Error(`Frontguard run request failed: ${res.status}${reason}`);
   }
   return /** @type {Promise<{ id: string, statusUrl?: string }>} */ (res.json());
 }
@@ -342,7 +369,7 @@ export const COMMIT_STATUS_CONTEXT = 'frontguard/netlify';
  * @param {string} opts.owner
  * @param {string} opts.repo
  * @param {string} opts.sha
- * @param {'success' | 'failure' | 'error'} opts.state
+ * @param {'pending' | 'success' | 'failure' | 'error'} opts.state
  * @param {string} opts.description
  * @param {string | null} [opts.targetUrl]
  * @param {typeof fetch} [fetchImpl]
@@ -471,7 +498,8 @@ export function escapeMarkdownInline(value) {
 export function renderSummary(run, previewUrl, apiUrl) {
   // Derive the icon from isFailingRun so a completed-with-regressions run shows
   // ❌, consistent with the commit status.
-  const icon = isFailingRun(run) ? '❌' : '✅';
+  const unfinished = run.status === 'timeout';
+  const icon = unfinished ? '⏳' : isFailingRun(run) ? '❌' : '✅';
   const safePreview = sanitizeMarkdownUrl(previewUrl);
   const safeStatus = escapeMarkdownInline(run.status);
   const safeReport = runPageUrl(run, apiUrl);
@@ -479,7 +507,9 @@ export function renderSummary(run, previewUrl, apiUrl) {
     `## ${icon} Frontguard visual check`,
     '',
     safePreview ? `**Preview:** \`${safePreview}\`` : '**Preview:** _(invalid URL omitted)_',
-    `**Status:** \`${safeStatus}\``,
+    unfinished
+      ? '**Status:** still running when the build stopped waiting. The report below shows the result.'
+      : `**Status:** \`${safeStatus}\``,
   ];
   const counts = summarizeResults(run.results);
   if (counts.total > 0) {

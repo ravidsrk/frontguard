@@ -15,11 +15,11 @@ preview URL is reachable) and:
 1. Resolves the preview URL — `DEPLOY_PRIME_URL`, then `DEPLOY_URL`, then `URL`.
 2. POSTs a run to `${apiUrl}/v1/run` using your Frontguard API key.
 3. Polls `${apiUrl}/v1/runs/:id` until the run reaches a terminal status
-   (`completed` / `failed`), or until the 120s timeout elapses.
+   (`completed` / `failed`), or until `waitMinutes` (10 by default) are over.
 4. Posts a Markdown summary to the GitHub PR (when a token is available).
-5. If `failBuild = true`, sets the commit status `frontguard/netlify` on GitHub, and
+5. If `failBuild = true`, keeps the commit status `frontguard/netlify` on GitHub, and
    fails the plugin when the run has a regression or a page that could not be
-   compared, or did not finish. The deploy itself stays live, see
+   compared, or did not finish in time. The deploy itself stays live, see
    [Holding back a pull request](#holding-back-a-pull-request).
 
 Production deploys are skipped by default; set `productionToo = true` to
@@ -59,6 +59,8 @@ Then add it to `netlify.toml`:
 | `productionToo` | `false`                      | Also run on the `production` deploy context.                               |
 | `githubToken`   | —                            | Token for PR comments and the commit status. **Prefer the env var `GITHUB_TOKEN`.**          |
 | `projectId`     | —                            | Optional Frontguard project ID to scope baseline lookups and runs. **Prefer the env var `FRONTGUARD_PROJECT_ID`.** |
+| `teamId`        | —                            | Frontguard team the run is billed to. Needed only when the owner of the API key belongs to several paid teams. **Prefer the env var `FRONTGUARD_TEAM_ID`.** |
+| `waitMinutes`   | `10`                         | How long to wait for the result, up to 60. The env var `FRONTGUARD_WAIT_MINUTES` takes precedence. |
 
 ### Secrets (Netlify UI → Site settings → Environment variables)
 
@@ -68,6 +70,8 @@ Then add it to `netlify.toml`:
   (`https:`). Takes precedence over `inputs.apiUrl` in `netlify.toml` so
   untrusted deploy-preview branches cannot redirect API requests.
 - `FRONTGUARD_PROJECT_ID` — optional. Frontguard project ID to scope runs and baseline lookups (takes precedence over `inputs.projectId`).
+- `FRONTGUARD_TEAM_ID` — optional. Frontguard team that is billed (takes precedence over `inputs.teamId`).
+- `FRONTGUARD_WAIT_MINUTES` — optional. Takes precedence over `inputs.waitMinutes`.
 - `GITHUB_TOKEN` — optional. Enables PR comments and, with `failBuild`, the commit status. A fine-grained PAT or
   GitHub App token with `pull_requests:write` is enough for comments; the commit status also needs `statuses:write`.
 
@@ -96,7 +100,19 @@ inputs:
   - name: githubToken
   - name: projectId
     required: false
+  - name: teamId
+    required: false
+  - name: waitMinutes
+    default: 10
 ```
+
+## What a run is compared with
+
+With a `projectId`, a run is compared with the approved baselines of that project, and its
+team shares them. Otherwise it is compared with what you approved for the same GitHub
+repository with the same API key. A site that is not on GitHub needs a `projectId`, because
+every deploy preview has a new address. The first run has nothing to compare with: open it
+in the dashboard and save its screenshots as baselines.
 
 ## How it picks the URL
 
@@ -119,7 +135,8 @@ The plugin cannot stop a deploy. It needs the deployed URL, so it runs in `onSuc
 when the deploy is already live, and Netlify does not let a plugin fail the build at
 that point. With `failBuild = true` it does two things instead:
 
-- It sets the commit status `frontguard/netlify` to `success`, `failure` or `error`.
+- It sets the commit status `frontguard/netlify` to `pending` while the run is going on, and
+  then to `success`, `failure` or `error`.
   Require that status in a GitHub branch protection rule or ruleset, and the pull
   request cannot be merged while the check fails. This needs `GITHUB_TOKEN` with
   permission to write commit statuses, and pull requests to write comments.
@@ -127,7 +144,7 @@ that point. With `failBuild = true` it does two things instead:
 
 A run fails when **any** of the following holds:
 
-- top-level `run.status` is `failed`, `error`, or `timeout`
+- top-level `run.status` is `failed` or `error`
 - any `run.results[].status` is `regression` (over the threshold), `error` or `failed`
 
 `changed` (a difference under the threshold), warnings and new baselines do **not** fail
@@ -193,14 +210,15 @@ The PR comment is best-effort and requires three things:
 The plugin logs `Could not post PR comment (non-blocking).` when any of
 these are missing.
 
-### A timed-out run shouldn't be silent
+### The run did not finish in time
 
-When the 120s poll deadline elapses, the run is reported as `status: timeout`
-and is treated as a failure by `isFailingRun`. With `failBuild = true`, the
-commit status is `error`; without it, the plugin logs `Run finished: timeout` and
-continues. If you regularly hit the timeout, your run is genuinely slow —
-reduce the number of routes or contact support to tune your account's
-concurrency.
+When `waitMinutes` are over, the plugin stops waiting and the run goes on. With
+`failBuild = true` the commit status stays `pending` with a link to the run, and the plugin
+fails in the deploy log. Without it, the plugin logs the link and continues. Look at the run,
+then retry the deploy to update the status.
+
+If this happens often, raise `waitMinutes` or test fewer routes. Netlify stops a build after
+15 minutes unless your plan allows more, and the wait counts towards your build minutes.
 
 ## Migrating from `@frontguard/netlify-plugin@0.1.x`
 

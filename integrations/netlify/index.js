@@ -29,6 +29,7 @@ import {
   decideRun,
   resolveApiUrl,
   parseGitHubRepo,
+  resolveWait,
   triggerRun,
   pollRun,
   postPrComment,
@@ -69,13 +70,13 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
   const githubToken = process.env.GITHUB_TOKEN || inputs.githubToken;
 
   /**
-   * The verdict for a branch protection rule. Only with `failBuild`.
+   * Sets the status a branch protection rule can require. Only with `failBuild`.
    *
-   * @param {'success' | 'failure' | 'error'} state
+   * @param {'pending' | 'success' | 'failure' | 'error'} state
    * @param {string} message
    * @param {string | null} [targetUrl]
    */
-  const conclude = async (state, message, targetUrl) => {
+  const setStatus = async (state, message, targetUrl) => {
     if (!inputs.failBuild) return;
     if (githubToken && repo && ctx.COMMIT_REF) {
       const ok = await postCommitStatus({
@@ -85,8 +86,18 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
     } else {
       log('No commit status: it needs GITHUB_TOKEN and a GitHub repository.');
     }
+  };
+  /**
+   * The verdict: the commit status, and the plugin in the deploy log.
+   *
+   * @param {'success' | 'failure' | 'error'} state
+   * @param {string} message
+   * @param {string | null} [targetUrl]
+   */
+  const conclude = async (state, message, targetUrl) => {
+    await setStatus(state, message, targetUrl);
     // The documented way to report a failure that does not touch the deploy.
-    if (state !== 'success') utils.build.failPlugin(message);
+    if (inputs.failBuild && state !== 'success') utils.build.failPlugin(message);
   };
 
   let apiUrl;
@@ -121,6 +132,9 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
       }
     : undefined;
 
+  const wait = resolveWait(inputs, process.env);
+  if (wait.warning) log(wait.warning);
+
   let run;
   try {
     const triggered = await triggerRun({
@@ -129,11 +143,18 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
       previewUrl: decision.previewUrl,
       routes: inputs.routes,
       projectId: process.env.FRONTGUARD_PROJECT_ID || inputs.projectId,
+      teamId: process.env.FRONTGUARD_TEAM_ID || inputs.teamId,
       ...(github ? { github } : {}),
     });
     log(`Run queued: ${triggered.id}`);
-    run = await pollRun({ apiUrl, apiKey, runId: triggered.id });
-    log(`Run finished: ${run.status}`);
+    // Already now, because Netlify can stop the build while the plugin waits.
+    await setStatus('pending', 'Frontguard is comparing screenshots.', runPageUrl(triggered, apiUrl));
+    run = await pollRun({ apiUrl, apiKey, runId: triggered.id, timeoutMs: wait.minutes * 60_000 });
+    log(
+      run.status === 'timeout'
+        ? `The run is not finished after ${wait.minutes} minutes. See ${runPageUrl(run, apiUrl)}`
+        : `Run finished: ${run.status}`,
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     log(`Run error: ${message}`);
@@ -154,7 +175,12 @@ export const onSuccess = async ({ inputs = {}, utils }) => {
   }
 
   const page = runPageUrl(run, apiUrl);
-  if (run.status !== 'completed' && run.status !== 'passed') {
+  if (run.status === 'timeout') {
+    // Not a verdict: the status stays pending and leads to the run.
+    const message = `Not finished after ${wait.minutes} minutes. See the run, then retry the deploy.`;
+    await setStatus('pending', message, page);
+    if (inputs.failBuild) utils.build.failPlugin(message);
+  } else if (run.status !== 'completed' && run.status !== 'passed') {
     await conclude('error', `Frontguard run ended as ${run.status}.`, page);
   } else if (isFailingRun(run)) {
     const { regressions, failed } = summarizeResults(run.results);

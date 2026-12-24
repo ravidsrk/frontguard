@@ -123,7 +123,7 @@ describe('onSuccess — verdict', () => {
     const failBuild = vi.fn();
     await onSuccess({ inputs, utils: { build: { failPlugin, failBuild } } });
     expect(failBuild).not.toHaveBeenCalled();
-    return { failPlugin, status: github.find((c) => c.url.includes('/statuses/')) };
+    return { failPlugin, status: github.findLast((c) => c.url.includes('/statuses/')) };
   }
 
   it('fails the plugin and the commit status, not the deploy that is already live', async () => {
@@ -150,6 +150,44 @@ describe('onSuccess — verdict', () => {
   it('never leaves a required status green or missing when the run did not finish', async () => {
     run = { id: 'run_1', status: 'failed', results: null };
     expect((await deploy({ failBuild: true })).status?.body.state).toBe('error');
+  });
+
+  it('leaves the status pending, with a link, when the time is over', async () => {
+    vi.useFakeTimers();
+    try {
+      run = { id: 'run_1', status: 'running' };
+      const done = deploy({ failBuild: true, waitMinutes: 2 });
+      await vi.advanceTimersByTimeAsync(3 * 60_000);
+      const { failPlugin, status } = await done;
+      expect(status?.body).toMatchObject({
+        state: 'pending',
+        description: expect.stringContaining('Not finished after 2 minutes'),
+        target_url: 'https://api.example.com/dashboard/runs/run_1',
+      });
+      expect(failPlugin).toHaveBeenCalledWith(expect.stringContaining('Not finished'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sets the status to pending as soon as the run has started', async () => {
+    await deploy({ failBuild: true });
+    expect(github.filter((c) => c.url.includes('/statuses/')).map((c) => c.body.state)).toEqual(['pending', 'failure']);
+  });
+
+  it('bills the named team, and logs why the API refused a run', async () => {
+    /** @type {string[]} */
+    const urls = [];
+    vi.stubGlobal('fetch', async (/** @type {string} */ url) => {
+      urls.push(url);
+      return Response.json({ error: 'Paid plan runs require\na team scope' }, { status: 400 });
+    });
+    const logged = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await deploy({ teamId: 'team 1' });
+    process.env.FRONTGUARD_TEAM_ID = 'team_env';
+    await deploy({ teamId: 'team 1' });
+    expect(urls).toEqual(['https://api.example.com/v1/run?teamId=team%201', 'https://api.example.com/v1/run?teamId=team_env']);
+    expect(logged).toHaveBeenCalledWith('[frontguard] Run error: Frontguard run request failed: 400 Paid plan runs require a team scope');
   });
 
   it('only comments without failBuild, with a link a person can open', async () => {

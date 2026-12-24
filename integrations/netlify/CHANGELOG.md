@@ -6,6 +6,12 @@
   fails the plugin and sets the commit status `frontguard/netlify` on GitHub, which a branch protection
   rule can require. `GITHUB_TOKEN` needs permission to write commit statuses.
 - A `changed` result, a difference under the threshold, is a warning and no longer a regression.
+- The plugin waits 10 minutes for a run instead of two. Change it with `waitMinutes` or
+  `FRONTGUARD_WAIT_MINUTES`.
+- The commit status is `pending` while the run is going on, and stays so, with a link to the run, when the
+  time is over. Before, a slow run became an `error`.
+- `teamId` or `FRONTGUARD_TEAM_ID` names the team that is billed, for owners of several paid teams.
+- The build log says why the Cloud API refused a run.
 - Links open the run in the dashboard. The report link of the API needs an API key.
 
 ## 0.3.0

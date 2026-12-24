@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   decideRun,
   normalizeApiUrl,
+  resolveWait,
   resolveApiUrl,
   parseGitHubRepo,
   triggerRun,
@@ -308,9 +309,10 @@ describe('renderSummary', () => {
   });
 
   // FIX N1: a timed-out run shows ❌.
-  it('shows ❌ for a timeout status', () => {
+  it('shows ⏳ and no verdict for a run that is still going on', () => {
     const s = renderSummary({ status: 'timeout', results: null }, 'https://p');
-    expect(s).toContain('❌');
+    expect(s).toContain('⏳');
+    expect(s).toContain('still running');
   });
 
   it('neutralizes Markdown/HTML injection in status, previewUrl, and reportUrl', () => {
@@ -393,5 +395,16 @@ describe('isFailingRun', () => {
   it('does NOT trust a non-array `results.changed` field (old buggy shape)', () => {
     const fakeOldShape = { status: 'completed', results: /** @type {any} */ ({ changed: 5 }) };
     expect(isFailingRun(fakeOldShape)).toBe(false);
+  });
+});
+
+describe('resolveWait', () => {
+  it('takes the environment, then the input, then 10 minutes', () => {
+    expect(resolveWait({ waitMinutes: 5 }, { FRONTGUARD_WAIT_MINUTES: '20' })).toEqual({ minutes: 20 });
+    expect(resolveWait({ waitMinutes: 0.5 }, {})).toEqual({ minutes: 0.5 });
+    expect(resolveWait({}, {})).toEqual({ minutes: 10 });
+  });
+  it.each([0, -1, 61, 'soon'])('says when %s cannot be used', (waitMinutes) => {
+    expect(resolveWait(/** @type {any} */ ({ waitMinutes }), {})).toEqual({ minutes: 10, warning: expect.stringContaining('waitMinutes') });
   });
 });
