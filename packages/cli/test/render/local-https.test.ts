@@ -28,7 +28,7 @@ describe('a dev server on https', () => {
       if (req.url === '/index.json') res.end('{"v":5,"entries":{"a--b":{"id":"a--b"}}}');
       else res.setHeader('content-type', 'text/html').end('<h1>Hello</h1><a href="/about">About</a>');
     });
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    await new Promise<void>((done) => server.listen(0, done));
     baseUrl = `https://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
 
@@ -50,8 +50,14 @@ describe('a dev server on https', () => {
     expect(shot!.buffer.length).toBeGreaterThan(0);
   }, 60_000);
 
+  it('can have a name of its own on this machine', async () => {
+    expect((await fetchStorybookIndex(baseUrl.replace('127.0.0.1', 'shop.localhost')))?.entries).toHaveProperty('a--b');
+  });
+
   it('is the only one whose certificate is not checked', () => {
     expect(certificateOptions('https://localhost:3000/a')).toEqual({ ignoreHTTPSErrors: true });
+    expect(certificateOptions('https://shop.localhost')).toEqual({ ignoreHTTPSErrors: true });
+    expect(certificateOptions('https://notlocalhost')).toEqual({});
     expect(certificateOptions('https://localhost.example.com')).toEqual({});
     expect(certificateOptions('https://staging.example.com')).toEqual({});
   });

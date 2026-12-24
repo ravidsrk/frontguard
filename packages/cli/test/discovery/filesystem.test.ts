@@ -113,8 +113,44 @@ describe('discoverRoutesFromFilesystem', () => {
     ],
     [
       'Next.js pages when every root layout is in a group',
-      { 'next.config.js': '', 'app/(site)/layout.tsx': '', 'app/(site)/news/page.tsx': '', 'src/pages/old.tsx': '' },
+      { 'next.config.js': '', 'app/(site)/layout.tsx': '', 'app/(site)/news/page.tsx': '', 'pages/old.tsx': '' },
       ['/', '/news', '/old'],
+    ],
+    [
+      'Next.js pages only at the top when both places have some',
+      { 'next.config.js': '', 'app/page.tsx': '', 'src/app/lost/page.tsx': '', 'src/pages/old.tsx': '' },
+      ['/'],
+    ],
+    [
+      'no Next.js pages in src when only pages/ is at the top',
+      { 'next.config.js': '', 'pages/index.tsx': '', 'src/app/lost/page.tsx': '' },
+      ['/'],
+    ],
+    [
+      'no Markdown among Next.js pages',
+      { 'next.config.js': '', 'app/page.tsx': '', 'app/notes/page.mdx': '', 'pages/readme.md': '', 'pages/about.jsx': '' },
+      ['/', '/about'],
+    ],
+    [
+      'the Next.js pages that pageExtensions names',
+      {
+        'next.config.mjs': "export default { pageExtensions: ['page.tsx', 'mdx'] };\n",
+        'pages/index.page.tsx': '',
+        'pages/about.page.tsx': '',
+        'pages/helper.tsx': '',
+        'pages/notes.mdx': '',
+      },
+      ['/', '/about', '/notes'],
+    ],
+    [
+      'the pages of Nuxt 4',
+      { 'nuxt.config.ts': 'export default {}', 'app/app.vue': '', 'app/pages/index.vue': '', 'app/pages/about.vue': '' },
+      ['/', '/about'],
+    ],
+    [
+      'the pages of Nuxt in the folder that srcDir names',
+      { 'nuxt.config.ts': "export default { srcDir: 'client/' }", 'client/pages/index.vue': '', 'client/pages/about.vue': '', 'pages/lost.vue': '' },
+      ['/', '/about'],
     ],
     [
       'React Router routes that follow the file names',
@@ -138,6 +174,12 @@ describe('discoverRoutesFromFilesystem', () => {
       'app/routes/home.tsx': '',
       'app/routes/about.tsx': '',
     });
+    expect(discoverRoutesFromFilesystem(tempDir)).toBeNull();
+  });
+
+  it('invents no routes when pageExtensions is made up as the config runs', () => {
+    ({ dir: tempDir, cleanup } = createTempDir());
+    writeFiles(tempDir, { 'next.config.mjs': 'export default { pageExtensions: extensions() };\n', 'pages/index.tsx': '' });
     expect(discoverRoutesFromFilesystem(tempDir)).toBeNull();
   });
 

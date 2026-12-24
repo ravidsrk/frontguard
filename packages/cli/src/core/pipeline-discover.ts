@@ -19,6 +19,7 @@ import {
 } from '../discovery/capture-runner.js';
 import { sharedBaselineFile } from './config.js';
 import { SetupError } from './pipeline-errors.js';
+import { fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
 
@@ -106,6 +107,43 @@ async function discoverStories(runner: CaptureRunnerName, config: FrontguardConf
 const RUNNER_NAMES: Record<CaptureRunnerName, string> = { storybook: 'Storybook', ladle: 'Ladle', histoire: 'Histoire' };
 
 /**
+ * Leaves out pages that the app does not have. A file can be one that this app does not serve, and
+ * a picture of "not found" would become its baseline. A page behind a login can say the same
+ * to somebody who is not signed in, so with `auth` all of them stay.
+ */
+async function withoutMissing(routes: Route[], config: FrontguardConfig): Promise<Route[]> {
+  if (config.auth) return routes;
+  const missing = new Set<Route>();
+  const open = [...routes];
+  const ask = async (): Promise<void> => {
+    for (let route = open.shift(); route; route = open.shift()) {
+      try {
+        const response = await fetchFrom(pageUrl(config.baseUrl, route.path), {
+          signal: AbortSignal.timeout(config.pageTimeout ?? 30_000),
+        });
+        await response.body?.cancel();
+        if (response.status === 404) missing.add(route);
+      } catch {
+        // The capture says what is wrong with it.
+      }
+    }
+  };
+  await Promise.all([ask(), ask(), ask(), ask()]);
+  if (missing.size === 0) return routes;
+  if (missing.size === routes.length) {
+    throw new SetupError(
+      `${config.baseUrl} answers 404 for every page that was found in the project's files.\n` +
+        'Check baseUrl, or list the pages to check under routes.',
+    );
+  }
+  logger.warn(
+    `Left out ${plural(missing.size, 'page')} that the app answers with 404: ${[...missing].map(({ path }) => path).join(', ')}. ` +
+      'To check one anyway, list it under routes.',
+  );
+  return routes.filter((route) => !missing.has(route));
+}
+
+/**
  * Discovers routes using the shared strategy:
  *   1. Explicit routes from config
  *   2. One optional story runner (Storybook, else Ladle, else Histoire)
@@ -168,7 +206,7 @@ export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route
   const fsRoutes = discoverRoutesFromFilesystem(process.cwd());
   if (fsRoutes && fsRoutes.length > 0) {
     logger.info(`Discovered ${fsRoutes.length} route(s) from filesystem`);
-    return fsRoutes;
+    return withoutMissing(fsRoutes, config);
   }
 
   // 5. Fall back: crawl from baseUrl

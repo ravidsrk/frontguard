@@ -13,9 +13,10 @@
  */
 
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { join, relative, parse as parsePath } from 'node:path';
+import { basename, join, relative, parse as parsePath } from 'node:path';
 import type { Route } from '../core/types.js';
-import { routesFollowNames } from '../graph/app.js';
+import { buildConfigs, nuxtFolders, routesFollowNames } from '../graph/app.js';
+import { codeOf } from '../graph/parser.js';
 import { remixRouteParts } from '../graph/route-files.js';
 import { logger } from '../utils/logger.js';
 
@@ -23,9 +24,9 @@ import { logger } from '../utils/logger.js';
 type Framework = 'nextjs-app' | 'nextjs-pages' | 'remix' | 'sveltekit' | 'nuxt';
 
 /** File extensions that represent page/route files */
-const px = new Set([
-  '.tsx', '.jsx', '.ts', '.js', '.vue', '.svelte', '.mdx', '.md',
-]);
+const px = ['tsx', 'jsx', 'ts', 'js', 'vue', 'svelte', 'mdx', 'md'];
+/** For Next.js the last two are pages only when `pageExtensions` names them. */
+const NEXT_EXTENSIONS = ['tsx', 'jsx', 'ts', 'js'];
 
 /**
  * Files that are framework internals, not renderable pages.
@@ -91,6 +92,23 @@ function hasConfigFile(proj: string, baseName: string): boolean {
   return extensions.some((ext) => existsSync(join(proj, baseName + ext)));
 }
 
+interface RouteFolder {
+  framework: Framework;
+  routeDir: string;
+  /** What the names of pages end in, when it is not the usual. */
+  extensions?: string[];
+}
+
+/** The endings of a page in Next.js. Undefined when the config makes them up as it runs. */
+function nextExtensions(proj: string): string[] | undefined {
+  const config = buildConfigs(proj).find((file) => basename(file).startsWith('next.config.'));
+  const code = config ? codeOf(config) : '';
+  if (!/\bpageExtensions\b/.test(code)) return NEXT_EXTENSIONS;
+  const list = /\bpageExtensions['"]?\s*:\s*\[([^\]]*)\]/.exec(code)?.[1];
+  if (list === undefined || !/^(?:\s*(['"`])[\w.]+\1\s*,?)*\s*$/.test(list)) return undefined;
+  return [...list.matchAll(/['"`]([\w.]+)['"`]/g)].map((match) => match[1]!);
+}
+
 /**
  * Detects which framework is being used based on config files and directory structure.
  *
@@ -98,19 +116,26 @@ function hasConfigFile(proj: string, baseName: string): boolean {
  * 1. Next.js — `next.config.*` + `app/` or `pages/`, also below `src/`. An app can use both routers.
  * 2. Remix, or React Router with `flatRoutes()` — `app/routes/`
  * 3. SvelteKit — `svelte.config.*` + `src/routes/`
- * 4. Nuxt — `nuxt.config.*` + `pages/`
+ * 4. Nuxt — `nuxt.config.*` + `pages/`, or `app/pages/` as in Nuxt 4
  *
  * @param proj - Root directory of the project
  * @returns Every folder with routes, and the rules for the names in it
  */
-function detectFramework(proj: string): { framework: Framework; routeDir: string }[] {
+function detectFramework(proj: string): RouteFolder[] {
   if (hasConfigFile(proj, 'next.config')) {
-    const found = (['app', 'pages'] as const).flatMap((name) =>
-      [name, `src/${name}`].filter((dir) => existsSync(join(proj, dir))).map((dir) => {
-        logger.info(`Detected Next.js ${name === 'app' ? 'App' : 'Pages'} Router (${dir}/)`);
-        return { framework: `nextjs-${name}` as const, routeDir: join(proj, dir) };
-      }),
-    );
+    const extensions = nextExtensions(proj);
+    if (!extensions) {
+      logger.info('pageExtensions in the Next.js config is not a plain list, so file names do not tell which files are pages');
+      return [];
+    }
+    // Next.js looks into `src/` only when neither folder is at the top.
+    const parent = ['', 'src'].find((dir) => ['app', 'pages'].some((name) => existsSync(join(proj, dir, name))));
+    const found = parent === undefined ? [] : (['app', 'pages'] as const).flatMap((name) => {
+      const dir = join(parent, name);
+      if (!existsSync(join(proj, dir))) return [];
+      logger.info(`Detected Next.js ${name === 'app' ? 'App' : 'Pages'} Router (${dir}/)`);
+      return [{ framework: `nextjs-${name}` as const, routeDir: join(proj, dir), extensions }];
+    });
     if (found.length > 0) return found;
   }
 
@@ -134,10 +159,10 @@ function detectFramework(proj: string): { framework: Framework; routeDir: string
 
   // Nuxt — nuxt.config.* + pages/
   const hasNuxtConfig = hasConfigFile(proj, 'nuxt.config');
-  const nuxtPagesDir = join(proj, 'pages');
-  if (hasNuxtConfig && existsSync(nuxtPagesDir)) {
-    logger.info('Detected Nuxt (pages/)');
-    return [{ framework: 'nuxt', routeDir: nuxtPagesDir }];
+  const nuxtPages = hasNuxtConfig ? nuxtFolders(proj).map((dir) => join(dir, 'pages')).filter((dir) => existsSync(join(proj, dir))) : [];
+  if (nuxtPages.length > 0) {
+    logger.info(`Detected Nuxt (${nuxtPages.join(', ')})`);
+    return nuxtPages.map((dir) => ({ framework: 'nuxt', routeDir: join(proj, dir) }));
   }
 
   return [];
@@ -152,11 +177,7 @@ function detectFramework(proj: string): { framework: Framework; routeDir: string
  * - SvelteKit: only `+page.svelte` files, also with another layout (`+page@.svelte`)
  * - Nuxt: any `.vue` file except internals
  */
-function isRouteFile(fileName: string, framework: Framework): boolean {
-  const { name: stem, ext } = parsePath(fileName);
-
-  if (!px.has(ext.toLowerCase())) return false;
-
+function isRouteFile(stem: string, ext: string, framework: Framework): boolean {
   switch (framework) {
     case 'nextjs-app':
       return stem === 'page';
@@ -167,7 +188,7 @@ function isRouteFile(fileName: string, framework: Framework): boolean {
     case 'sveltekit':
       return /^\+page(?:@.*)?$/.test(stem);
     case 'nuxt':
-      return ext.toLowerCase() === '.vue' && !SKIP_FILES.has(stem);
+      return ext === '.vue' && !SKIP_FILES.has(stem);
     default:
       return false;
   }
@@ -263,6 +284,7 @@ export { filePathToRoute as fileToRoute };
  * @param framework - Detected framework (determines which files are routes)
  * @param routes - Accumulator for discovered routes
  * @param dynamicWarnings - Set of dynamic segments already warned about
+ * @param extensions - What the names of pages end in
  */
 function scanDirectory(
   dir: string,
@@ -270,6 +292,7 @@ function scanDirectory(
   framework: Framework,
   routes: Route[],
   dw: Set<string>,
+  extensions: readonly string[] = px,
   visitedDirs: Set<string> = new Set(),
 ): void {
   let realDir: string;
@@ -322,9 +345,12 @@ function scanDirectory(
         continue;
       }
 
-      scanDirectory(fullPath, baseDir, framework, routes, dw, visitedDirs);
+      scanDirectory(fullPath, baseDir, framework, routes, dw, extensions, visitedDirs);
     } else if (stat.isFile()) {
-      const { name: stem } = parsePath(entry);
+      // `about.page.tsx` ends in `page.tsx` when the config says so.
+      const ending = extensions.find((one) => entry.toLowerCase().endsWith(`.${one}`));
+      if (!ending) continue;
+      const stem = entry.slice(0, -ending.length - 1);
       if (folderRoute && stem !== 'route') continue;
 
       // Skip dynamic segment files
@@ -340,9 +366,10 @@ function scanDirectory(
       }
 
       // Check if this file is a route entry for the framework
-      if (!folderRoute && !isRouteFile(entry, framework)) continue;
+      if (!folderRoute && !isRouteFile(stem, `.${ending}`, framework)) continue;
 
-      const relativePath = relative(baseDir, fullPath);
+      // The rules for names know one ending, whatever the config calls it.
+      const relativePath = join(relative(baseDir, dir), `${stem}.${ending.split('.').at(-1)}`);
       const rpath = filePathToRoute(relativePath, framework);
       if (rpath === null) continue;
 
@@ -388,7 +415,9 @@ export function discoverRoutesFromFilesystem(proj: string): Route[] | null {
 
   const routes: Route[] = [];
   const dw = new Set<string>();
-  for (const { framework, routeDir } of found) scanDirectory(routeDir, routeDir, framework, routes, dw);
+  for (const { framework, routeDir, extensions } of found) {
+    scanDirectory(routeDir, routeDir, framework, routes, dw, extensions);
+  }
   // A folder called `app` without a page in it is something else.
   if (routes.length === 0 && dw.size === 0) return null;
 
