@@ -12,6 +12,7 @@ import {
   formatHistoryTable,
   createPollingController,
   runPollingLoop,
+  resolveMonitorRoutes,
   resolveMonitorUrls,
   type MonitorConfig,
   type AlertPayload,
@@ -228,6 +229,64 @@ describe('createMonitorPlugin', () => {
     expect(diffs.map((diff) => diff.status)).toEqual(['changed', 'changed', 'regression', 'pass', 'new', 'error']);
     // The note about a small spot explains a failure, and this is none.
     expect(diffs[0]).not.toHaveProperty('windowMax');
+  });
+
+  it('keeps the settings that the config gives a route', () => {
+    const ignore = [{ selector: '#clock', reason: 'It ticks' }];
+    const urls = resolveMonitorRoutes(
+      ['/', { path: '/a', ignore, viewport: [600], modes: ['dark'], threshold: 0.2 }],
+      'https://example.com',
+    );
+    const plugin = createMonitorPlugin({ urls });
+    const context = makeContext();
+    plugin.setup!(context);
+
+    expect(context.metadata.get('monitor:urls')).toEqual(['https://example.com/', 'https://example.com/a']);
+    expect(plugin.afterDiscover!([], context.config)).toEqual([
+      { path: 'https://example.com/', label: 'https://example.com/', discoveredVia: 'monitor' },
+      {
+        path: 'https://example.com/a',
+        label: 'https://example.com/a',
+        discoveredVia: 'monitor',
+        ignore,
+        viewport: [600],
+        modes: ['dark'],
+        threshold: 0.2,
+      },
+    ]);
+  });
+
+  it('goes by the threshold of a route that has its own', () => {
+    const route = { path: 'https://example.com', threshold: 0.2 };
+    const diffs = [
+      makeDiff({ route, diffPercentage: 10, status: 'regression' }),
+      makeDiff({ route, diffPercentage: 30, status: 'regression' }),
+    ];
+    const context = makeContext();
+    createMonitorPlugin({ urls: [route], alertThreshold: 0.05 }).afterCompare!(diffs, context);
+    expect(context.metadata.get('monitor:alerts')).toEqual([
+      { url: route.path, diffPercentage: 30, threshold: 0.2, status: 'warning', error: undefined },
+    ]);
+    applyAlertThreshold(diffs, 0.05);
+    expect(diffs.map((diff) => diff.status)).toEqual(['changed', 'regression']);
+  });
+
+  it('does not count a page without a baseline as passed', async () => {
+    const historyDir = join(tempDir, 'history');
+    const plugin = createMonitorPlugin({ urls: ['https://example.com'], historyDir });
+    const context = makeContext();
+    plugin.setup!(context);
+    const diffs = [makeDiff({ status: 'new', diffPercentage: 0 }), makeDiff({ status: 'pass', diffPercentage: 0 })];
+    plugin.afterCompare!(diffs, context);
+    await plugin.afterRun!(makeRunResult(diffs), context);
+
+    expect(readRecentHistory(historyDir).map((entry) => entry.status).sort()).toEqual(['new', 'pass']);
+    expect(JSON.parse(readFileSync(join(historyDir, 'last-run.json'), 'utf-8'))).toMatchObject({
+      total: 2,
+      passed: 1,
+      alerted: 0,
+      newPages: 1,
+    });
   });
 
   it('treats exact percentage equality as within threshold', () => {

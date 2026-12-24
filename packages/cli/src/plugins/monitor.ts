@@ -11,7 +11,7 @@
 import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, unlinkSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
-import type { DiffResult, RunResult, FrontguardConfig, Route, RouteEntry } from '../core/types.js';
+import type { DiffResult, RunResult, FrontguardConfig, Route, RouteConfig, RouteEntry } from '../core/types.js';
 import { compareDiffToThreshold } from '../diff/threshold.js';
 import { assertHttpUrl, isHttpUrl } from '../discovery/story-url.js';
 import { redactDeep } from '../utils/redact.js';
@@ -21,8 +21,12 @@ import { redactDeep } from '../utils/redact.js';
 // ---------------------------------------------------------------------------
 
 export interface MonitorConfig {
-  /** URLs to monitor (can differ from dev routes). */
-  urls: string[];
+  /**
+   * URLs to monitor (can differ from dev routes). An entry can also be a route
+   * object with the URL as its `path`, to keep its `ignore`, `viewport`,
+   * `actions` and the rest.
+   */
+  urls: RouteEntry[];
   /** Check interval in minutes (for scheduled mode). */
   interval?: number;
   /** Alert channels. */
@@ -59,19 +63,23 @@ export interface AlertPayload {
   tool: 'frontguard-monitor';
   timestamp: string;
   alerts: AlertEntry[];
-  summary: { total: number; passed: number; alerted: number };
+  /** `newPages` is there only when a page had no baseline, so nothing was compared. */
+  summary: { total: number; passed: number; alerted: number; newPages?: number };
 }
 
 export interface HistoryEntry {
   url: string;
   timestamp: string;
   diffPercentage: number;
+  /** `pass`, `alert`, `error`, or `new` for a page without a baseline to compare with. */
   status: string;
 }
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+const pathOf = (entry: RouteEntry): string => (typeof entry === 'string' ? entry : entry.path);
 
 /**
  * Convert a URL to a filesystem-safe slug.
@@ -86,14 +94,19 @@ export function urlToSlug(url: string): string {
 }
 
 /** Resolve config-backed route entries into origin-bound HTTP(S) monitor URLs. */
-export function resolveMonitorUrls(
+export function resolveMonitorUrls(routes: RouteEntry[] | undefined, baseUrl: string): string[] {
+  return resolveMonitorRoutes(routes, baseUrl).map(pathOf);
+}
+
+/** Like {@link resolveMonitorUrls}, but an entry keeps its other settings. */
+export function resolveMonitorRoutes(
   routes: RouteEntry[] | undefined,
   baseUrl: string,
-): string[] {
+): RouteEntry[] {
   const base = assertHttpUrl(baseUrl, 'monitor baseUrl');
   if (!routes || routes.length === 0) return [base.href];
   return routes.map((entry) => {
-    const raw = typeof entry === 'string' ? entry : entry.path;
+    const raw = pathOf(entry);
     if (!raw || raw.startsWith('//') || raw.includes('\\') || /[\u0000-\u001f\u007f]/.test(raw)) {
       throw new Error(`[frontguard-monitor] Route path "${raw}" is not an origin-bound path`);
     }
@@ -108,7 +121,7 @@ export function resolveMonitorUrls(
         `[frontguard-monitor] Route "${raw}" resolves outside baseUrl origin (${base.origin})`,
       );
     }
-    return resolved.href;
+    return typeof entry === 'string' ? resolved.href : { ...entry, path: resolved.href };
   });
 }
 
@@ -200,12 +213,12 @@ function loadHistory(historyDir: string, url: string, count: number): HistoryEnt
 /**
  * `frontguard monitor` goes by its alert threshold alone. Gives every shot the
  * status that follows from it, so that the report never calls a run failed
- * that raised no alert.
+ * that raised no alert. A route can bring its own threshold.
  */
 export function applyAlertThreshold(diffs: DiffResult[], threshold: number): void {
   for (const diff of diffs) {
     if (diff.status === 'new' || diff.status === 'error') continue;
-    if (compareDiffToThreshold(diff.diffPercentage, threshold) > 0) {
+    if (compareDiffToThreshold(diff.diffPercentage, diff.route.threshold ?? threshold) > 0) {
       diff.status = 'regression';
     } else if (diff.status === 'regression') {
       diff.status = 'changed';
@@ -244,7 +257,7 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
         throw new Error('[frontguard-monitor] alertThreshold must be a ratio from 0 to 1');
       }
 
-      for (const url of config.urls) {
+      for (const url of config.urls.map(pathOf)) {
         if (!isHttpUrl(url)) {
           throw new Error(`[frontguard-monitor] Invalid URL: ${url}`);
         }
@@ -258,7 +271,7 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
       }
 
       // Store monitor URLs in shared metadata so other stages can use them
-      ctx.metadata.set('monitor:urls', config.urls);
+      ctx.metadata.set('monitor:urls', config.urls.map(pathOf));
       ctx.metadata.set('monitor:threshold', threshold);
     },
 
@@ -273,11 +286,10 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
 
     // ----- afterDiscover — convert URLs into Route objects -----
     afterDiscover(_routes: Route[], _cfg: FrontguardConfig): Route[] {
-      return config.urls.map((url) => ({
-        path: url,
-        label: url,
-        discoveredVia: 'monitor' as const,
-      }));
+      return config.urls.map((entry) => {
+        const route: RouteConfig = typeof entry === 'string' ? { path: entry } : entry;
+        return { ...route, label: route.label ?? route.path, discoveredVia: 'monitor' as const };
+      });
     },
 
     // ----- afterCompare -----
@@ -288,17 +300,18 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
         const url = diff.route.path;
         const isError = diff.status === 'error' || Boolean(diff.error);
         if (isError) diff.status = 'error';
-        const exceedsThreshold = compareDiffToThreshold(diff.diffPercentage, threshold) > 0;
+        const limit = diff.route.threshold ?? threshold;
+        const exceedsThreshold = compareDiffToThreshold(diff.diffPercentage, limit) > 0;
         const isAlert = isError || exceedsThreshold;
 
         if (isAlert) {
           alerts.push({
             url,
             diffPercentage: diff.diffPercentage,
-            threshold,
+            threshold: limit,
             status: isError
               ? 'error'
-              : compareDiffToThreshold(diff.diffPercentage, threshold * 2) > 0
+              : compareDiffToThreshold(diff.diffPercentage, limit * 2) > 0
                   ? 'regression'
                   : 'warning',
             error: isError ? diff.error : undefined,
@@ -311,12 +324,13 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
             url,
             timestamp: new Date().toISOString(),
             diffPercentage: diff.diffPercentage,
-            status: isError ? 'error' : isAlert ? 'alert' : 'pass',
+            // Without a baseline nothing was compared, so the page did not pass.
+            status: isError ? 'error' : diff.status === 'new' ? 'new' : isAlert ? 'alert' : 'pass',
           };
           saveHistoryEntry(config.historyDir, url, entry, maxHistory);
 
           // Build trend data
-          const history = loadHistory(config.historyDir, url, 10);
+          const history = loadHistory(config.historyDir, url, 10).filter((h) => h.status !== 'new');
           if (history.length >= 2) {
             const recent = history.slice(-5);
             const avgDrift =
@@ -334,7 +348,9 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
     async afterRun(result: RunResult, ctx: PluginContext): Promise<void> {
       const total = result.diffs.length;
       const alerted = alerts.length;
-      const passed = total - alerted;
+      const newPages = result.diffs.filter((diff) => diff.status === 'new').length;
+      const passed = total - alerted - newPages;
+      const counts = { total, passed, alerted, ...(newPages > 0 ? { newPages } : {}) };
 
       // Send webhook if configured and there are alerts
       if (alerted > 0 && config.alerts?.webhook) {
@@ -342,7 +358,7 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
           tool: 'frontguard-monitor',
           timestamp: new Date().toISOString(),
           alerts: [...alerts],
-          summary: { total, passed, alerted },
+          summary: counts,
         };
         await sendWebhookAlert(config.alerts.webhook, payload);
       }
@@ -352,16 +368,14 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
         const summaryPath = join(config.historyDir, 'last-run.json');
         const summary = {
           timestamp: new Date().toISOString(),
-          total,
-          passed,
-          alerted,
+          ...counts,
           alerts: [...alerts],
         };
         writeFileSync(summaryPath, JSON.stringify(redactDeep(summary), null, 2));
       }
 
       // Store summary in metadata for reporters
-      ctx.metadata.set('monitor:summary', { total, passed, alerted });
+      ctx.metadata.set('monitor:summary', counts);
     },
   };
 }

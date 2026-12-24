@@ -52,7 +52,7 @@ import {
   runPollingLoop,
   readRecentHistory,
   formatHistoryTable,
-  resolveMonitorUrls,
+  resolveMonitorRoutes,
 } from '../plugins/monitor.js';
 import type { FrontguardConfig, BrowserEngine } from '../core/types.js';
 import { realpathSync, writeFileSync } from 'node:fs';
@@ -786,7 +786,9 @@ export async function main(argv?: string[]): Promise<number> {
           telemetryConfig = config.telemetry;
           // A config that is passed by name brings its own limit.
           const alertThreshold = parsedThreshold ? parsedThreshold.ratio : (opts.config ? config.threshold : 0.05);
-          const monitorUrls = urls ?? resolveMonitorUrls(config.routes, config.baseUrl);
+          const ownLimits = !parsedThreshold && Boolean(opts.config);
+          const monitorUrls = urls ?? resolveMonitorRoutes(config.routes, config.baseUrl).map((entry) =>
+            typeof entry === 'string' || ownLimits ? entry : { ...entry, threshold: undefined });
 
           const monitorPlugin = createMonitorPlugin({
             urls: monitorUrls,
