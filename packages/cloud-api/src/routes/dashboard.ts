@@ -19,7 +19,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z } from 'zod';
 import type { Bindings } from '../db/factory.js';
 import { getStore } from '../db/factory.js';
-import { currentMonth, type ScreenshotRecord, type Store } from '../db/store.js';
+import type { ScreenshotRecord, Store } from '../db/store.js';
 import type { Monitor } from '../db/monitors.js';
 import type { IgnoreMask } from '../db/masks.js';
 import { can } from '../db/teams.js';
@@ -59,7 +59,8 @@ import {
 } from '../auth/run-access.js';
 import { getScreenshotStore, type R2Bucket } from '../storage/screenshots.js';
 import { ARCHIVO_WOFF2 } from '../dashboard/font.js';
-import { checkLimit, getPlan, hasFeature, highestPlanId } from '../billing/plans.js';
+import { checkLimit, getPlan, hasFeature } from '../billing/plans.js';
+import { usageOfPlan } from '../billing/usage.js';
 import {
   SafeRenderTargetError,
   assertSafeRenderTarget,
@@ -216,22 +217,10 @@ async function flakeMap(store: Store, userId: string): Promise<Record<string, nu
 /** Builds the dashboard's spend-cap chip from the user's plan + usage. */
 async function spendCapFor(store: Store, userId: string): Promise<SpendCap | undefined> {
   const user = await store.getUser(userId);
-  const teams = await store.listTeamsForUser(userId);
-  const bestTeam = teams.reduce<(typeof teams)[number] | undefined>((best, t) => {
-    if (!best) return t;
-    return highestPlanId([best.plan, t.plan]) === t.plan && t.plan !== best.plan ? t : best;
-  }, undefined);
-  const plan = getPlan(highestPlanId([user?.plan, bestTeam?.plan]));
-  const month = currentMonth();
-  const usage = await store.getUsage(userId, month);
-  let runsCount = usage.runsCount;
-  if (bestTeam) {
-    const teamUsage = await store.getTeamUsage(bestTeam.id, month);
-    runsCount = Math.max(runsCount, teamUsage.runsCount);
-  }
+  const { plan, runs } = await usageOfPlan(store, userId);
   const blocked = monitorGate(user?.plan, (await store.listMonitors(userId)).length);
   return {
-    runs: runsCount,
+    runs,
     runsLimit: plan.limits.runsPerMonth,
     planName: plan.name,
     ...(blocked ? { monitorsBlocked: blocked.error } : {}),

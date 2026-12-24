@@ -18,7 +18,6 @@ import type { Bindings } from '../db/factory.js';
 import { getStore, isProduction } from '../db/factory.js';
 import { allocateDemoUserId } from '../auth/demo-user.js';
 import { hashKey } from '../auth/keys.js';
-import { getPlan, highestPlanId } from '../billing/plans.js';
 import { syncUserPlanFromTeams } from '../billing/spend-cap.js';
 import {
   createCheckoutSession,
@@ -28,8 +27,8 @@ import {
   type BillingEvent,
   type StripeConfig,
 } from '../billing/stripe.js';
+import { usageOfPlan } from '../billing/usage.js';
 import type { Store } from '../db/store.js';
-import { currentMonth } from '../db/store.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 
 /** Billing-specific env. */
@@ -269,40 +268,14 @@ billingRoutes.get('/usage', async (c) => {
 
   const store = getStore(c.env);
   const teamId = c.req.query('teamId');
-  const month = currentMonth();
-  // Resolve the plan from the team (if given) else derive highest plan from active teams / user.
-  let planId = 'free';
-  let effectiveTeamId = teamId;
-  if (teamId) {
-    const member = await store.getMember(teamId, userId);
-    if (!member) return c.json({ error: 'Not a member of the requested team' }, 403);
-    const team = await store.getTeam(teamId);
-    if (team) planId = team.plan;
-  } else {
-    const user = await store.getUser(userId);
-    const teams = await store.listTeamsForUser(userId);
-    const bestTeam = teams.reduce<(typeof teams)[number] | undefined>((best, t) => {
-      if (!best) return t;
-      return highestPlanId([best.plan, t.plan]) === t.plan && t.plan !== best.plan ? t : best;
-    }, undefined);
-    planId = highestPlanId([user?.plan, bestTeam?.plan]);
-    if (bestTeam && bestTeam.plan !== 'free') {
-      effectiveTeamId = bestTeam.id;
-    }
+  if (teamId && !(await store.getMember(teamId, userId))) {
+    return c.json({ error: 'Not a member of the requested team' }, 403);
   }
-  const plan = getPlan(planId);
-  const userUsage = await store.getUsage(userId, month);
-  let runsCount = userUsage.runsCount;
-  let screenshotsCount = userUsage.screenshotsCount;
-  if (effectiveTeamId) {
-    const teamUsage = await store.getTeamUsage(effectiveTeamId, month);
-    runsCount = Math.max(runsCount, teamUsage.runsCount);
-    screenshotsCount = Math.max(screenshotsCount, teamUsage.screenshotsCount);
-  }
+  const { plan, runs, screenshots } = await usageOfPlan(store, userId, teamId ? await store.getTeam(teamId) : undefined);
 
   return c.json({
     plan: plan.id,
-    usage: { runs: runsCount, screenshots: screenshotsCount },
+    usage: { runs, screenshots },
     limits: {
       runs: plan.limits.runsPerMonth,
       screenshots: plan.limits.screenshotsPerMonth,

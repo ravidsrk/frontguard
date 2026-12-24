@@ -1,6 +1,7 @@
 /** Who used what of a team's pool, who hears when it runs low, and runs that were cut off. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getPlan } from '../src/billing/plans.js';
+import { hashKey } from '../src/auth/keys.js';
 import { evaluateSpendCap } from '../src/billing/spend-cap.js';
 import { D1Store } from '../src/db/d1-store.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
@@ -96,6 +97,31 @@ describe('GET /v1/usage', () => {
     expect((await get('/v1/usage')).body).toMatchObject(pool);
     expect((await get('/v1/usage?teamId=t')).body).toMatchObject(pool);
     expect((await get('/v1/usage?teamId=other')).status).toBe(403);
+  });
+});
+
+describe.runIf(nodeSqliteAvailable)('what is shown as used after an upgrade', () => {
+  it('is the pool of the paid team, not the runs its owner made before', async () => {
+    const { store, env, visit } = await setupApp();
+    await store.updateTeam('t', { plan: 'pro' });
+    await store.updateUserPlan('ann', 'pro');
+    await store.incrementUsage('ann', month, 50, 200);
+    await store.incrementTeamUsage('t', month, 3, 9);
+    await store.createApiKey({ keyHash: await hashKey('fg_ann'), userId: 'ann', name: 'k', createdAt: at });
+    const production = { ...env, ENVIRONMENT: 'production' };
+    const billing = async (query = '') =>
+      (await app.request(`/v1/billing/usage${query}`, { headers: { Authorization: 'Bearer fg_ann' } }, production)).json();
+    const pool = { plan: 'pro', usage: { runs: 3, screenshots: 9 } };
+    expect(await billing()).toMatchObject(pool);
+    expect(await billing('?teamId=t')).toMatchObject(pool);
+    expect(await (await visit('ann', '/dashboard')).text()).toContain('<strong>3 of 500</strong> runs, Pro');
+
+    // The members of a free team each have their own.
+    await store.updateTeam('t', { plan: 'free' });
+    await store.updateUserPlan('ann', 'free');
+    const own = { plan: 'free', usage: { runs: 50, screenshots: 200 } };
+    expect(await billing()).toMatchObject(own);
+    expect(await billing('?teamId=t')).toMatchObject(own);
   });
 });
 
