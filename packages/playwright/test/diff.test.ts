@@ -164,12 +164,14 @@ describe('compareImages', () => {
     expect(result.passed).toBe(true);
   });
 
-  it('counts a large gray step and ignores a small one', () => {
+  it('counts a gray step also below the tolerance of pixelmatch, and ignores noise', () => {
     const white = createPNG(16, 16, [255, 255, 255, 255]);
     const under = createPNG(16, 16, [230, 230, 230, 255]);
     const over = createPNG(16, 16, [220, 220, 220, 255]);
+    const noise = createPNG(16, 16, [252, 252, 252, 255]);
 
-    expect(compareImages(white, under, 0.1).diffPercentage).toBe(0);
+    expect(compareImages(white, noise, 0.1).diffPercentage).toBe(0);
+    expect(compareImages(white, under, 0.1).diffPercentage).toBeGreaterThan(0.5);
     expect(compareImages(white, over, 0.1).diffPercentage).toBeGreaterThan(0.5);
   });
 

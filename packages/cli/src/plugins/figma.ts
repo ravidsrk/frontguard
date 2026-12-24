@@ -14,6 +14,7 @@ import { logger } from '../utils/logger.js';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 import { readPngSafe } from '../diff/png-safe.js';
+import { markRecolored } from '../diff/recolor.js';
 import { compareDiffToThreshold } from '../diff/threshold.js';
 
 // ---------------------------------------------------------------------------
@@ -334,7 +335,7 @@ export function createFigmaPlugin(config: FigmaConfig): FrontguardPlugin {
 
           // Run pixelmatch
           const diffOutput = new PNG({ width, height });
-          const numDiffPixels = pixelmatch(
+          let numDiffPixels = pixelmatch(
             cp.data,
             figmaPng.data,
             diffOutput.data,
@@ -342,6 +343,7 @@ export function createFigmaPlugin(config: FigmaConfig): FrontguardPlugin {
             height,
             { threshold: 0.1, includeAA: false },
           );
+          numDiffPixels += markRecolored(cp, figmaPng, diffOutput);
 
           const diffPercentage = totalPixels > 0 ? (numDiffPixels / totalPixels) * 100 : 0;
           const status = compareDiffToThreshold(diffPercentage, tolerance) <= 0 ? 'pass' : 'changed';

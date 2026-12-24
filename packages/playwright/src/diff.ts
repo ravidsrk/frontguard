@@ -7,6 +7,7 @@ import {
   type ClusterExtractionOptions,
 } from '../../cli/src/diff/regions.js';
 import { looksUnchanged, lumaSSIM, markHiddenEdits } from '../../cli/src/diff/ssim.js';
+import { markRecolored, redWindowMax } from '../../cli/src/diff/recolor.js';
 import type { CompareResult, PlaywrightDiffCluster } from './types.js';
 
 export type { ClusterExtractionOptions };
@@ -34,6 +35,7 @@ export function extractDiffClusters(
  * Compare two PNG buffers and return diff results reconciled with `@frontguard/cli`:
  * - Byte-identical fast path (unless `FRONTGUARD_DISABLE_BYTE_COMPARE=1`)
  * - `compareDiffToThreshold` float-epsilon parity
+ * - Areas and lines with another color count, also below pixelmatch's color tolerance
  * - 16×16 localized window guard (`windowMax > 64`)
  * - A second look under twice the limit, which passes only when every changed spot looks the same
  * - CLI-parity dilated/capped/non-cubic diff clustering
@@ -85,24 +87,30 @@ export function compareImages(
     height,
     colorOptions,
   );
+  /** Pixels of areas and lines with another color, which pixelmatch did not count. */
+  const recolored = markRecolored(baselinePng, currentPng, diff);
   let hiddenEdit = false;
   /** Only smoothed edges differ, and the shapes look the same. Reported, but never a failure. */
   let onlySmoothing = false;
   if (mismatchCount === 0) {
     mismatchCount = markHiddenEdits(baselinePng, currentPng, diff);
     hiddenEdit = mismatchCount > 0;
-    if (!hiddenEdit) {
+    if (!hiddenEdit && recolored === 0) {
       mismatchCount = markHiddenEdits(baselinePng, currentPng, diff, false);
       onlySmoothing = mismatchCount > 0;
     }
   }
-  const windowMax =
+  let windowMax =
     mismatchCount === 0
       ? 0
       : pixelmatch(baselineData, currentData, null, width, height, {
           ...colorOptions,
           windowSize: 16,
         });
+  if (recolored > 0) {
+    mismatchCount += recolored;
+    windowMax = Math.max(windowMax, redWindowMax(diff));
+  }
 
   const diffPercentage = totalPixels > 0 ? mismatchCount / totalPixels : 0;
   const diffPct100 = diffPercentage * 100;
@@ -134,6 +142,7 @@ export function compareImages(
     const isBorderline =
       !passed &&
       !hiddenEdit &&
+      recolored === 0 &&
       windowMax <= 64 &&
       compareDiffToThreshold(diffPct100, threshold * 2) < 0 &&
       baseline.width === current.width &&

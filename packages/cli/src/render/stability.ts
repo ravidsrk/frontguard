@@ -13,6 +13,7 @@
 import type { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import { readPngSafe } from '../diff/png-safe.js';
+import { markRecolored } from '../diff/recolor.js';
 import { extractDiffClusters, type DiffCluster } from '../diff/regions.js';
 
 export interface StabilityOptions {
@@ -114,7 +115,7 @@ export function compareConsecutiveFrames(
   }
 
   const diffOut = new Uint8Array(totalPixels * 4);
-  const unstablePixels = pixelmatch(
+  let unstablePixels = pixelmatch(
     prevPng.data,
     currPng.data,
     diffOut,
@@ -122,6 +123,8 @@ export function compareConsecutiveFrames(
     height,
     { threshold: pixelThreshold, includeAA: false },
   );
+  // A color that still fades counts in the comparison with the baseline, so it counts here too.
+  unstablePixels += markRecolored(prevPng, currPng, { width, height, data: diffOut });
 
   const unstableRatio = unstablePixels / totalPixels;
   if (unstableRatio <= maxUnstableRatio) {

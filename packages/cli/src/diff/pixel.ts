@@ -23,6 +23,7 @@ import { compareDiffToThreshold } from './threshold.js';
 import type { ScreenshotResult, DiffResult, DiffCluster } from '../core/types.js';
 import { readPngSafe } from './png-safe.js';
 import { lumaSSIM, computeRegionSimilarity, looksUnchanged, markHiddenEdits } from './ssim.js';
+import { markRecolored, redWindowMax } from './recolor.js';
 import { extractDiffClusters, attributeClustersToDom } from './regions.js';
 import { logger } from '../utils/logger.js';
 
@@ -142,6 +143,8 @@ export function compareScreenshot(
   let hiddenEdit = false;
   /** Only smoothed edges differ, and the shapes look the same. Worth a mention, never a failure. */
   let onlySmoothing = false;
+  /** Pixels of areas and lines with another color, which pixelmatch did not count. */
+  let recolored = 0;
   try {
     numDiffPixels = pixelmatch(
       bp.data,
@@ -151,10 +154,11 @@ export function compareScreenshot(
       height,
       PIXELMATCH_OPTIONS,
     );
+    recolored = markRecolored(bp, cp, diffPng);
     if (numDiffPixels === 0) {
       numDiffPixels = markHiddenEdits(bp, cp, diffPng);
       hiddenEdit = numDiffPixels > 0;
-      if (!hiddenEdit) {
+      if (!hiddenEdit && recolored === 0) {
         numDiffPixels = markHiddenEdits(bp, cp, diffPng, false);
         onlySmoothing = numDiffPixels > 0;
       }
@@ -167,6 +171,10 @@ export function compareScreenshot(
         ...PIXELMATCH_OPTIONS,
         windowSize: 16,
       });
+    }
+    if (recolored > 0) {
+      numDiffPixels += recolored;
+      wmax = Math.max(wmax, redWindowMax(diffPng));
     }
   } catch (err) {
     return errorResult(
@@ -270,6 +278,7 @@ export function compareScreenshot(
       ssim > ssimThreshold &&
       wmax <= 64 &&
       !hiddenEdit &&
+      recolored === 0 &&
       looksUnchanged(bp, cp, spots.map((spot) => spot.bbox)) &&
       markHiddenEdits(bp, cp, diffPng) === 0
     ) {

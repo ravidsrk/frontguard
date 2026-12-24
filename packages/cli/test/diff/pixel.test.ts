@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 import { PIXELMATCH_OPTIONS } from '../../src/core/fingerprint.js';
 import { compareScreenshot, createNewPageResult } from '../../src/diff/pixel.js';
@@ -288,16 +289,22 @@ describe('pixelmatch 8 color metric and window gate', () => {
     expect(PIXELMATCH_OPTIONS).toEqual({ threshold: 0.1, includeAA: false });
   });
 
-  it('treats a small OKLab shift as equal and a larger shift as different', () => {
+  it('counts a flat color step also below the tolerance of pixelmatch', () => {
     // No published study evaluates HyAB on UI screenshots. These patches are
     // this repo's check of the v8 color metric. White versus 230 is under the
-    // hardcoded color distance of 0.1. White versus 220 is over it.
+    // hardcoded color distance of 0.1. White versus 220 is over it. In a flat area both
+    // are changes, down to a step of 4. See recolor.ts.
     const white = fillPng(32, 32, 255, 255, 255);
     const under = compareScreenshot(makeScreenshot(PNG.sync.write(fillPng(32, 32, 230, 230, 230))), PNG.sync.write(white), 0.1);
     const over = compareScreenshot(makeScreenshot(PNG.sync.write(fillPng(32, 32, 220, 220, 220))), PNG.sync.write(white), 0.1);
 
-    expect(under.diffPercentage).toBe(0);
-    expect(under.status).toBe('pass');
+    const noise = compareScreenshot(makeScreenshot(PNG.sync.write(fillPng(32, 32, 252, 252, 252))), PNG.sync.write(white), 0.1);
+
+    expect(pixelmatch(white.data, fillPng(32, 32, 230, 230, 230).data, undefined, 32, 32, PIXELMATCH_OPTIONS)).toBe(0);
+    expect(under.diffPercentage).toBeGreaterThan(90);
+    expect(under.status).toBe('regression');
+    expect(noise.diffPercentage).toBe(0);
+    expect(noise.status).toBe('pass');
     expect(over.diffPercentage).toBeGreaterThan(90);
     expect(over.status).toBe('regression');
   });
