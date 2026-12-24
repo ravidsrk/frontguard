@@ -6,11 +6,13 @@ import worker, { type HandlerEnv, type KVNamespace } from '../src/handler.js';
 
 const API = 'https://api.example.com';
 let runs: Array<{ url: string; auth: string }>;
+let requests: Array<{ key: string | null; projectId?: string }>;
 let answer: () => Response;
 let logged: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   runs = [];
+  requests = [];
   answer = () => Response.json({ id: 'run_1' }, { status: 202 });
   logged = vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
@@ -18,6 +20,8 @@ beforeEach(() => {
       return Response.json({ access_token: 'tok', installation_id: 'icfg_1', team_id: 'team_a', user_id: 'usr_1' });
     }
     runs.push({ url, auth: (init.headers as Record<string, string>).Authorization! });
+    const { projectId } = JSON.parse(String(init.body)) as { projectId?: string };
+    requests.push({ key: new Headers(init.headers).get('Idempotency-Key'), projectId });
     return answer();
   });
 });
@@ -73,6 +77,21 @@ describe('API key of an installation', () => {
   });
 });
 
+describe('the project a preview is compared with', () => {
+  const project = (id: string) => ({ project: { id } });
+  it('comes from the credential, for each Vercel project or for all', async () => {
+    const FRONTGUARD_INSTALLATION_KEYS = JSON.stringify({
+      team_a: { apiKey: 'fg', projectId: 'fp-rest', projects: { prj_shop: 'fp-shop', prj_empty: ' ' } },
+    });
+    for (const id of ['prj_shop', 'prj_docs', 'prj_empty', 'constructor']) {
+      await deployed({ FRONTGUARD_INSTALLATION_KEYS }, project(id));
+    }
+    await deployed({ ...pinned, FRONTGUARD_PROJECT_ID: 'fp-one' }, project('prj_shop'));
+    await deployed(pinned, project('prj_shop'));
+    expect(requests.map((r) => r.projectId)).toEqual(['fp-shop', 'fp-rest', 'fp-rest', 'fp-rest', 'fp-one', undefined]);
+  });
+});
+
 it('does not test production, where Vercel really puts the target', async () => {
   expect((await deployed(pinned, { target: 'production' })).body).toMatchObject({ triggered: false, reason: 'Skipping production deployment' });
   expect(runs).toEqual([]);
@@ -87,6 +106,14 @@ describe('deliveries that Vercel repeats', () => {
     expect((await deployed(env, {}, hoursAgo(25))).status).toBe(401);
     // Nothing remembers deliveries without KV.
     expect((await deployed(pinned, {}, hoursAgo(1))).status).toBe(401);
+  });
+
+  it('uses one key per deployment, so that a repeat does not start another run', async () => {
+    answer = () => new Response('', { status: 503 });
+    await deployed(pinned);
+    await deployed(pinned);
+    await deployed(pinned, { deployment: { id: 'dpl_2', url: 'a.vercel.app' } });
+    expect(requests.map((r) => r.key)).toEqual(['vercel-dpl_1', 'vercel-dpl_1', 'vercel-dpl_2']);
   });
 
   it('asks for a repeat only when it can help', async () => {

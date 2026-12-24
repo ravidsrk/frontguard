@@ -74,7 +74,8 @@ Why we can accept arbitrary custom-domain preview URLs:
   `192.168.0.0/16`, `localhost`, `::1`, `fe80::/10`, `fc00::/7`, …) and any
   non-`https:` scheme. `*.vercel.app` is always accepted (Vercel owns the suffix).
 - **Idempotent.** When a delivery `id` is present and KV is bound, the handler
-  records it for 48h and short-circuits duplicates.
+  records it for 48h and short-circuits duplicates. Runs are requested with the deployment id as
+  `Idempotency-Key`, so a repeated delivery never starts a second run, also without KV.
 - **Fresh.** An event may be 24 hours old when KV is bound, so that deliveries Vercel
   repeats still count, and 5 minutes old without KV.
 
@@ -92,6 +93,7 @@ subsequent custom-domain webhooks to be rejected with HTTP 400.
 | `FRONTGUARD_API_KEY`    | one owner         | API key of a deployment that serves one Vercel team or user       |
 | `FRONTGUARD_SINGLE_TENANT_VERCEL_ID` | one owner | The Vercel team, user or configuration id that may use that key |
 | `FRONTGUARD_TEAM_ID`    | optional          | Frontguard team that runs with that key are billed to             |
+| `FRONTGUARD_PROJECT_ID` | optional          | Frontguard project whose baselines runs with that key are compared with |
 | `FRONTGUARD_INSTALLATION_KEYS` | several owners | API keys as JSON, see below                                  |
 | `VERCEL_INTEGRATION_SECRET` | production Cloud API | Same value as on the Cloud API, which refuses installations without it |
 | `FRONTGUARD_ROUTES`     | optional          | Comma-separated routes to test (default `/`)                      |
@@ -112,6 +114,20 @@ team id (or the user id of a personal account), in:
 
 `teamId` is the Frontguard team that is billed. It is needed only when the owner of
 the key belongs to several paid teams.
+
+### Baselines
+
+A preview is compared with the approved baselines of its GitHub repository. Previews that
+were not deployed from GitHub have a new address each time, so nothing connects them with
+an earlier run. For those, or to use the baselines of a team project, name a Frontguard
+project next to the key:
+
+```json
+{ "apiKey": "fg_…", "projects": { "prj_shop": "<Frontguard project id>" }, "projectId": "<for all other Vercel projects>" }
+```
+
+`projects` goes by the Vercel project id. Both fields are optional. With `FRONTGUARD_API_KEY`,
+set `FRONTGUARD_PROJECT_ID`. The owner of the key has to be a member of the project's team.
 
 ## Local development
 

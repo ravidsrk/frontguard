@@ -25,7 +25,7 @@ import {
   WEBHOOK_TIMESTAMP_TOLERANCE_MS,
   type VercelWebhookPayload,
 } from './webhook.js';
-import { resolveCredential, type Credential } from './credentials.js';
+import { frontguardProject, resolveCredential, type Credential } from './credentials.js';
 import {
   buildAuthorizeUrl,
   exchangeCodeForToken,
@@ -78,6 +78,8 @@ export interface HandlerEnv {
   FRONTGUARD_SINGLE_TENANT_VERCEL_ID?: string;
   /** Optional Frontguard team that runs with `FRONTGUARD_API_KEY` are billed to. */
   FRONTGUARD_TEAM_ID?: string;
+  /** Frontguard project whose baselines runs with that key are compared with. */
+  FRONTGUARD_PROJECT_ID?: string;
   /** JSON: `{ "<Vercel id>": "<apiKey>" }` or `{ "...": { "apiKey": "...", "teamId": "..." } }`. */
   FRONTGUARD_INSTALLATION_KEYS?: string;
   /** Shared secret required by Cloud API `POST /v1/integrations/vercel/install`. */
@@ -522,6 +524,8 @@ export function createVercelApp() {
         apiBaseUrl: apiUrl,
         apiKey: credential.apiKey,
         frontguardTeamId: credential.teamId,
+        frontguardProjectId: frontguardProject(credential, decision.projectId),
+        idempotencyKey: decision.deploymentId ? `vercel-${decision.deploymentId}` : undefined,
         previewUrl: decision.previewUrl,
         routes: parseRoutesEnv(c.env?.FRONTGUARD_ROUTES),
         git: decision.git,

@@ -57,6 +57,8 @@ export interface WebhookDecision {
   reason: string;
   /** Fully-qualified preview URL to test (when `trigger` is true). */
   previewUrl?: string;
+  /** The Vercel deployment. */
+  deploymentId?: string;
   /** The Vercel project id this event belongs to (used for authorization lookup). */
   projectId?: string;
   /** The Vercel team id, when the project is team-owned. */
@@ -234,6 +236,7 @@ export function decideFromWebhook(payload: VercelWebhookPayload): WebhookDecisio
     trigger: true,
     reason: 'Preview deployment succeeded',
     previewUrl: /^https?:\/\//i.test(dep.url) ? dep.url : `https://${dep.url}`,
+    deploymentId: dep.id,
     projectId: payload.payload.project?.id,
     teamId: teamId ?? undefined,
     configurationId: configurationId ?? undefined,
@@ -273,6 +276,10 @@ export interface TriggerRunOptions {
   previewUrl: string;
   /** Optional routes; defaults to ['/'] on the API side. */
   routes?: string[];
+  /** Frontguard project whose baselines the preview is compared with. */
+  frontguardProjectId?: string;
+  /** The same key returns the same run, so a repeated delivery does not start another one. */
+  idempotencyKey?: string;
   /** Git metadata forwarded so the API can post a PR comment. */
   git?: WebhookDecision['git'];
 }
@@ -323,9 +330,11 @@ export async function triggerRun(
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${opts.apiKey}`,
+      ...(opts.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}),
     },
     body: JSON.stringify({
       url: opts.previewUrl,
+      ...(opts.frontguardProjectId ? { projectId: opts.frontguardProjectId } : {}),
       routes: opts.routes?.map((path) => ({ path })),
       ...(github ? { github } : {}),
     }),

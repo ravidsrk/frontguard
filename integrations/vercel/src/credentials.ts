@@ -13,6 +13,16 @@ export interface Credential {
   apiKey: string;
   /** Frontguard team. Needed only when the key's owner belongs to several paid teams. */
   teamId?: string;
+  /** Frontguard project of every Vercel project that is not in `projects`. */
+  projectId?: string;
+  /** Frontguard projects by Vercel project id. */
+  projects?: Record<string, string>;
+}
+
+/** The Frontguard project whose baselines the previews of a Vercel project are compared with. */
+export function frontguardProject(credential: Credential, vercelProjectId?: string): string | undefined {
+  const { projects, projectId } = credential;
+  return vercelProjectId && projects && Object.hasOwn(projects, vercelProjectId) ? projects[vercelProjectId] : projectId;
 }
 
 export interface CredentialEnv {
@@ -20,6 +30,7 @@ export interface CredentialEnv {
   FRONTGUARD_INSTALLATION_KEYS?: string;
   FRONTGUARD_API_KEY?: string;
   FRONTGUARD_TEAM_ID?: string;
+  FRONTGUARD_PROJECT_ID?: string;
   FRONTGUARD_SINGLE_TENANT_VERCEL_ID?: string;
 }
 
@@ -30,10 +41,22 @@ export interface VercelOwner {
   userId?: string | null;
 }
 
+const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
+
 function toCredential(value: unknown): Credential | null {
-  const { apiKey, teamId } = (typeof value === 'string' ? { apiKey: value } : (value ?? {})) as Record<string, unknown>;
-  if (typeof apiKey !== 'string' || !apiKey.trim()) return null;
-  return { apiKey: apiKey.trim(), teamId: typeof teamId === 'string' && teamId.trim() ? teamId.trim() : undefined };
+  const record = (typeof value === 'string' ? { apiKey: value } : (value ?? {})) as Record<string, unknown>;
+  const apiKey = text(record.apiKey);
+  if (!apiKey) return null;
+  const projects = Object.entries(record.projects ?? {}).flatMap(([id, project]) => {
+    const name = text(project);
+    return name ? [[id, name]] : [];
+  });
+  return {
+    apiKey,
+    teamId: text(record.teamId),
+    projectId: text(record.projectId),
+    projects: Object.fromEntries(projects) as Record<string, string>,
+  };
 }
 
 /**
@@ -57,5 +80,5 @@ export async function resolveCredential(env: CredentialEnv, owner: VercelOwner):
   }
   const pinned = env.FRONTGUARD_SINGLE_TENANT_VERCEL_ID?.trim();
   if (!pinned || !ids.includes(pinned)) return null;
-  return toCredential({ apiKey: env.FRONTGUARD_API_KEY, teamId: env.FRONTGUARD_TEAM_ID });
+  return toCredential({ apiKey: env.FRONTGUARD_API_KEY, teamId: env.FRONTGUARD_TEAM_ID, projectId: env.FRONTGUARD_PROJECT_ID });
 }
