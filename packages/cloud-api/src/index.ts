@@ -2,7 +2,6 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import type { Run, RunJob } from "./types.js";
-import { NO_COMPARISON_ERROR } from "./processor.js";
 import {
   getStore,
   isProduction,
@@ -22,12 +21,12 @@ import {
   canUserDeleteRun,
   isRunAccessibleByUser,
 } from "./auth/run-access.js";
+import { approveRun } from "./approve-run.js";
 import { authRoutes } from "./routes/auth.js";
 import { keyRoutes } from "./routes/keys.js";
 import { screenshotRoutes } from "./routes/screenshots.js";
 import { casRoutes } from "./routes/cas.js";
 import { getScreenshotStore, type R2Bucket } from "./storage/screenshots.js";
-import { promoteRunCurrentScreenshotsToBaseline } from "./storage/persist-screenshots.js";
 import { monitorRoutes } from "./routes/monitors.js";
 import { dashboardRoutes, sessionDashboardRoutes } from "./routes/dashboard.js";
 import { hasValidSessionSecret } from "./auth/session.js";
@@ -53,11 +52,6 @@ import {
   assertSafeRenderTarget,
   assertSafeRoutePaths,
 } from "./security/render-target.js";
-import {
-  deriveRunPixelmatchStatus,
-  evaluatePromotionGate,
-  reviewEventsForRun,
-} from "./review-policy.js";
 import { OPENAPI_SPEC } from "./openapi-spec.js";
 
 // ---------------------------------------------------------------------------
@@ -816,35 +810,18 @@ app.post("/v1/baselines/:runId/approve", async (c) => {
   if (!parsedOpts.success) {
     return c.json({ error: "Invalid approval options" }, 400);
   }
-  const opts = parsedOpts.data;
-
-  const gate = evaluatePromotionGate({
-    reviews: await reviewEventsForRun(store, id, {
-      reviewerUserId: userId,
-      status: "approved",
-      createdAt: new Date().toISOString(),
-    }),
-    actorKind: opts?.actorKind ?? "human",
-    confirmHumanReview: opts?.confirmHumanReview ?? true,
-    judgeMode: opts?.judgeMode ?? false,
-    axeBlocked: opts?.axeBlocked ?? false,
-    axeViolationSummary: opts?.axeViolationSummary,
-    pixelmatchStatus: deriveRunPixelmatchStatus(run, NO_COMPARISON_ERROR),
-  });
-  if (!gate.allowed) {
+  const result = await approveRun(store, run, userId, parsedOpts.data);
+  if (!result.approved) {
     return c.json(
       {
         approved: false,
         runId: id,
-        error: gate.reason,
-        tally: gate.tally,
+        error: result.reason,
+        tally: result.tally,
       },
       409,
     );
   }
-
-  await store.updateRun(id, { baselinesApproved: true });
-  await promoteRunCurrentScreenshotsToBaseline(store, id);
   return c.json({ approved: true, runId: id });
 });
 

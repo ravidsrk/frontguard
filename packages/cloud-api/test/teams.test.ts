@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { InMemoryStore } from '../src/db/store.js';
 import { can, roleAtLeast } from '../src/db/teams.js';
+import { finishWithScreenshot } from './helpers/finished-run.js';
 import { app } from '../src/index.js';
 import { resetMemoryStore, getMemoryStore } from '../src/db/factory.js';
 import { sendInviteEmail, buildAcceptUrl, buildInviteHtml } from '../src/teams/invite-email.js';
@@ -561,6 +562,7 @@ describe('baseline review workflow', () => {
       method: 'POST', headers: auth('bob'), body: JSON.stringify({ url: 'https://example.com', projectId }),
     });
     const runId = (await runRes.json()).id;
+    await finishWithScreenshot(runId);
     return { teamId, projectId, runId, bobId: demoId('bob') };
   }
 

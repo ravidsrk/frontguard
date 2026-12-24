@@ -18,7 +18,7 @@ import { getCookie } from 'hono/cookie';
 import { z } from 'zod';
 import type { Bindings } from '../db/factory.js';
 import { getStore } from '../db/factory.js';
-import { currentMonth, type Store } from '../db/store.js';
+import { currentMonth, type ScreenshotRecord, type Store } from '../db/store.js';
 import type { Monitor } from '../db/monitors.js';
 import {
   renderDashboard,
@@ -49,7 +49,6 @@ import {
   isRunAccessibleByUser,
 } from '../auth/run-access.js';
 import { getScreenshotStore, type R2Bucket } from '../storage/screenshots.js';
-import { promoteRunCurrentScreenshotsToBaseline } from '../storage/persist-screenshots.js';
 import { checkLimit, getPlan, hasFeature, highestPlanId } from '../billing/plans.js';
 import {
   SafeRenderTargetError,
@@ -65,8 +64,7 @@ import {
   MAX_ROUTES,
 } from '../limits.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
-import { deriveRunPixelmatchStatus, evaluatePromotionGate, reviewEventsForRun } from '../review-policy.js';
-import { NO_COMPARISON_ERROR } from '../processor.js';
+import { approveRun } from '../approve-run.js';
 
 type Variables = { store: Store; userId: string };
 
@@ -632,6 +630,21 @@ sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
   );
 });
 
+/** True when every difference of a run is accepted: in this request, or by its latest decision. */
+async function acceptsEveryDiff(
+  store: Store,
+  runId: string,
+  shots: readonly ScreenshotRecord[],
+  acceptedNow: readonly string[] = [],
+): Promise<boolean> {
+  const latest = new Map<string, string>();
+  for (const { screenshotId, decision } of await store.listScreenshotDecisions(runId)) {
+    if (!latest.has(screenshotId)) latest.set(screenshotId, decision); // newest first
+  }
+  const diffs = shots.filter((s) => s.type === 'diff');
+  return diffs.length > 0 && diffs.every((d) => acceptedNow.includes(d.id) || latest.get(d.id) === 'accepted');
+}
+
 // POST /dashboard/runs/:runId/diffs/:diffId/accept — record a single accept (Task 15.3).
 sessionDashboardRoutes.post('/runs/:runId/diffs/:diffId/accept', async (c) => {
   const session = await resolveDashboardSession(c);
@@ -653,7 +666,15 @@ sessionDashboardRoutes.post('/runs/:runId/diffs/:diffId/accept', async (c) => {
     decision: 'accepted',
     createdAt: new Date().toISOString(),
   });
-  return c.json({ ok: true, accepted: 1 });
+  // Accepting the last open difference approves the run, like accepting all at once.
+  const run = (await acceptsEveryDiff(store, runId, shots)) ? await store.getRun(runId) : null;
+  const result = run && !run.baselinesApproved ? await approveRun(store, run, userId) : undefined;
+  return c.json({
+    ok: true,
+    accepted: 1,
+    promoted: result?.approved ?? false,
+    ...(result && !result.approved ? { reason: result.reason } : {}),
+  });
 });
 
 // POST /dashboard/runs/:runId/diffs/:diffId/reject — record a single reject.
@@ -728,53 +749,31 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   const validDiffIds = new Set(shots.filter((s) => s.type === 'diff').map((s) => s.id));
   const accepted = uniqueDiffIds.filter((id) => validDiffIds.has(id));
 
-  // If every diff is being accepted, evaluate the multi-user review promotion gate
-  // BEFORE persisting screenshot_decisions or flipping baselinesApproved.
+  // When this accepts the last open difference, the run is approved as a whole. If the
+  // review rules do not allow that, nothing is saved.
   let promoted = false;
-  if (validDiffIds.size > 0 && accepted.length === validDiffIds.size) {
+  if (await acceptsEveryDiff(store, runId, shots, accepted)) {
     const run = await store.getRun(runId);
-    const nowIso = new Date().toISOString();
-    const gate = evaluatePromotionGate({
-      reviews: await reviewEventsForRun(store, runId, {
-        reviewerUserId: userId,
-        status: 'approved',
-        createdAt: nowIso,
-      }),
-      actorKind: 'human',
-      confirmHumanReview: true,
-      pixelmatchStatus: run ? deriveRunPixelmatchStatus(run, NO_COMPARISON_ERROR) : 'pass',
-    });
-    if (!gate.allowed) {
+    if (!run) return c.json({ error: 'Run not found' }, 404);
+    const result = await approveRun(store, run, userId);
+    if (!result.approved) {
       if (contentType.includes('application/json')) {
-        return c.json({ ok: false, promoted: false, error: gate.reason, tally: gate.tally }, 409);
+        return c.json({ ok: false, promoted: false, error: result.reason, tally: result.tally }, 409);
       }
-      return c.json({ error: gate.reason }, 409);
+      return c.json({ error: result.reason }, 409);
     }
-    for (const id of accepted) {
-      await store.addScreenshotDecision({
-        id: crypto.randomUUID(),
-        screenshotId: id,
-        runId,
-        userId,
-        decision: 'accepted',
-        createdAt: nowIso,
-      });
-    }
-    await store.updateRun(runId, { baselinesApproved: true });
-    await promoteRunCurrentScreenshotsToBaseline(store, runId);
     promoted = true;
-  } else {
-    const nowIso = new Date().toISOString();
-    for (const id of accepted) {
-      await store.addScreenshotDecision({
-        id: crypto.randomUUID(),
-        screenshotId: id,
-        runId,
-        userId,
-        decision: 'accepted',
-        createdAt: nowIso,
-      });
-    }
+  }
+  const nowIso = new Date().toISOString();
+  for (const id of accepted) {
+    await store.addScreenshotDecision({
+      id: crypto.randomUUID(),
+      screenshotId: id,
+      runId,
+      userId,
+      decision: 'accepted',
+      createdAt: nowIso,
+    });
   }
 
   if (contentType.includes('application/json')) {

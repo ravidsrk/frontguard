@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 const executeInSandbox = vi.fn();
 vi.mock('../src/daytona-runner.js', () => ({ executeInSandbox }));
 
+import { finishWithScreenshot } from './helpers/finished-run.js';
 import { app } from '../src/index.js';
 import { createSqliteD1 } from './helpers/sqlite-d1.js';
 
@@ -350,6 +351,7 @@ describe('POST /v1/baselines/:runId/approve', () => {
       headers: { 'Content-Type': 'application/json' },
     });
     const { id } = await createRes.json();
+    await finishWithScreenshot(id);
 
     const res = await request(`/v1/baselines/${id}/approve`, {
       method: 'POST',

@@ -42,14 +42,8 @@ import {
   purgeProjectRunBlobs,
   purgeTeamRunBlobs,
 } from "../storage/purge-team-blobs.js";
-import { promoteRunCurrentScreenshotsToBaseline } from "../storage/persist-screenshots.js";
 import type { R2Bucket } from "../storage/screenshots.js";
-import {
-  deriveRunPixelmatchStatus,
-  evaluatePromotionGate,
-  reviewEventsForRun,
-} from "../review-policy.js";
-import { NO_COMPARISON_ERROR } from "../processor.js";
+import { approveRun } from "../approve-run.js";
 import { clampLimit } from "../limits.js";
 
 type Variables = { store: Store; userId: string };
@@ -642,73 +636,42 @@ teamRoutes.post(
         400,
       );
 
+    const { status, ...options } = parsed.data;
+    if (status === "approved") {
+      const result = await approveRun(store, run, userId, options);
+      if (!result.approved) {
+        return c.json(
+          {
+            reviewed: false,
+            status,
+            promoted: false,
+            error: result.reason,
+            tally: result.tally,
+          },
+          409,
+        );
+      }
+      return c.json({ reviewed: true, status, approval: result.approval }, 201);
+    }
+
     const approval = {
       id: crypto.randomUUID(),
       runId,
       projectId,
       reviewerUserId: userId,
-      status: parsed.data.status,
-      comment: parsed.data.comment,
+      status,
+      comment: options.comment,
       createdAt: new Date().toISOString(),
     };
-
-    if (parsed.data.status === "approved") {
-      const gate = evaluatePromotionGate({
-        reviews: await reviewEventsForRun(store, runId, approval),
-        actorKind: parsed.data.actorKind ?? "human",
-        confirmHumanReview: parsed.data.confirmHumanReview ?? true,
-        judgeMode: parsed.data.judgeMode ?? false,
-        axeBlocked: parsed.data.axeBlocked ?? false,
-        axeViolationSummary: parsed.data.axeViolationSummary,
-        pixelmatchStatus: deriveRunPixelmatchStatus(run, NO_COMPARISON_ERROR),
-      });
-
-      if (!gate.allowed) {
-        await logActivity(
-          store,
-          teamId,
-          userId,
-          "baseline.approval_blocked",
-          runId,
-          { projectId, reason: gate.reason, tally: gate.tally },
-        );
-        return c.json(
-          {
-            reviewed: false,
-            status: parsed.data.status,
-            promoted: false,
-            error: gate.reason,
-            tally: gate.tally,
-          },
-          409,
-        );
-      }
-
-      await store.addApproval(approval);
-      await store.updateRun(runId, { baselinesApproved: true });
-      await promoteRunCurrentScreenshotsToBaseline(store, runId);
-    } else {
-      await store.addApproval(approval);
-      if (run.baselinesApproved) {
-        await store.updateRun(runId, { baselinesApproved: false });
-      }
+    await store.addApproval(approval);
+    if (run.baselinesApproved) {
+      await store.updateRun(runId, { baselinesApproved: false });
     }
-
-    await logActivity(
-      store,
-      teamId,
-      userId,
-      parsed.data.status === "approved"
-        ? "baseline.approved"
-        : "baseline.rejected",
-      runId,
-      { projectId, comment: parsed.data.comment },
-    );
-
-    return c.json(
-      { reviewed: true, status: parsed.data.status, approval },
-      201,
-    );
+    await logActivity(store, teamId, userId, "baseline.rejected", runId, {
+      projectId,
+      comment: options.comment,
+    });
+    return c.json({ reviewed: true, status, approval }, 201);
   },
 );
 
