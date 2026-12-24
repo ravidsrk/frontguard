@@ -121,6 +121,11 @@ export interface MonitorStore {
    */
   pruneMonitorRuns(userId: string, cutoff: string): Promise<number>;
 
+  /** Status and attempts of the last `perMonitor` runs of each of the user's monitors, by monitor id. */
+  listRecentOutcomes(
+    userId: string,
+    perMonitor: number,
+  ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>>;
   /**
    * The runs a new check can be compared with, newest first and with screenshots:
    * those a reviewer approved, and the latest one that did not end in an error.

@@ -225,10 +225,11 @@ describe('GET /v1/reports/:id', () => {
     await new Promise((r) => setTimeout(r, 100));
 
     const reportRes = await request(`/v1/reports/${id}`);
-    // No Daytona key means the run never compared, so it is not completed.
-    expect(reportRes.status).toBe(202);
+    // No Daytona key means the run never compared. It failed, so there is nothing to wait for.
+    expect(reportRes.status).toBe(410);
     const body = await reportRes.json();
     expect(body.status).toBe('failed');
+    expect(body.error).toContain('comparison');
   });
 });
 

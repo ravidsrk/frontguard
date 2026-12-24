@@ -1338,6 +1338,28 @@ export class D1Store implements Store {
       .all<Record<string, unknown>>();
     return results.map(monitorRunFromRow);
   }
+  async listRecentOutcomes(
+    userId: string,
+    perMonitor: number,
+  ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT monitor_id, status, attempts FROM (
+           SELECT monitor_id, status, attempts,
+             ROW_NUMBER() OVER (PARTITION BY monitor_id ORDER BY created_at DESC) AS position
+           FROM monitor_runs WHERE monitor_id IN (SELECT id FROM monitors WHERE user_id = ?)
+         ) WHERE position <= ?`,
+      )
+      .bind(userId, perMonitor)
+      .all<Record<string, unknown>>();
+    const byMonitor = new Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>();
+    for (const row of results) {
+      const id = String(row.monitor_id);
+      const outcome = { status: String(row.status) as MonitorRun['status'], attempts: Number(row.attempts) };
+      byMonitor.set(id, [...(byMonitor.get(id) ?? []), outcome]);
+    }
+    return byMonitor;
+  }
   async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; latest: MonitorRun | null }> {
     const usable = `monitor_id = ? AND screenshots IS NOT NULL AND screenshots != '[]'`;
     const [approved, latest] = await Promise.all([

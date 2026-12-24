@@ -335,9 +335,14 @@ describe('formatBytes', () => {
 });
 
 describe('screenshotGroupKey', () => {
-  it('slugifies route paths to match storage keys', () => {
-    expect(screenshotGroupKey({ route: '/pricing', viewport: 1440, browser: 'chromium' })).toBe('pricing|1440|chromium');
-    expect(screenshotGroupKey({ route: '/', viewport: 375, browser: 'firefox' })).toBe('root|375|firefox');
+  it('keeps every page, width and browser apart', () => {
+    const shots = ['/', '/a/b', '/a-b', '/a_b', '/a|1440'].flatMap((route) => [
+      { route, viewport: 1440, browser: 'chromium' },
+      { route, viewport: 375, browser: 'chromium' },
+      { route, viewport: 375, browser: 'firefox' },
+    ]);
+    expect(new Set(shots.map(screenshotGroupKey)).size).toBe(shots.length);
+    expect(screenshotGroupKey(shots[0]!)).toBe(screenshotGroupKey({ ...shots[0]! }));
   });
 });
 

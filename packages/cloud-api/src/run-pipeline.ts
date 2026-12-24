@@ -16,7 +16,12 @@ import { recordDeadLetter } from './dead-letter.js';
 import { completeCheckRun } from './github-callback.js';
 import { emitRunTelemetry, runMetricsFromRun, type OtelEnv } from './otel/index.js';
 import { processRun, type ProcessorEnv } from './processor.js';
-import { persistScreenshots, selectApprovedBaselineScreenshots } from './storage/persist-screenshots.js';
+import { linkReportImages } from './report-html.js';
+import {
+  persistScreenshots,
+  selectApprovedBaselineScreenshots,
+  type PendingScreenshot,
+} from './storage/persist-screenshots.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
 import type { Run, RunJob, StoredRun } from './types.js';
 
@@ -50,6 +55,7 @@ export async function executeRun(env: PipelineEnv, runId: string, store: Store =
   const { userId, job } = stored;
   const run = withCheckRun(stored);
 
+  let saved: readonly PendingScreenshot[] = [];
   try {
     const routePaths = run.routes.map((r) => (typeof r === 'string' ? r : r.path));
     const blobs = getScreenshotStore(env.SCREENSHOTS as R2Bucket | undefined);
@@ -58,10 +64,12 @@ export async function executeRun(env: PipelineEnv, runId: string, store: Store =
       env,
       async (shots) => {
         await persistScreenshots(store, blobs, userId, runId, shots, routePaths);
+        saved = shots;
       },
       await resolveBaselines(env, store, run, userId),
       { allowAi: Boolean(run.ai) && job?.allowAi !== false, masks: await masksForRun(store, run, userId) },
     );
+    if (run.reportHtml) run.reportHtml = linkReportImages(run.reportHtml, runId, saved);
   } catch (err) {
     run.status = 'failed';
     run.error = err instanceof Error ? err.message : String(err);

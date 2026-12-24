@@ -1,5 +1,6 @@
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Run, RunJob } from "./types.js";
 import {
@@ -29,6 +30,8 @@ import { casRoutes } from "./routes/cas.js";
 import { getScreenshotStore, type R2Bucket } from "./storage/screenshots.js";
 import { monitorRoutes } from "./routes/monitors.js";
 import { dashboardRoutes, sessionDashboardRoutes } from "./routes/dashboard.js";
+import { renderMessage } from "./dashboard/render.js";
+import { REPORT_CSP } from "./report-html.js";
 import { hasValidSessionSecret } from "./auth/session.js";
 import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
@@ -110,7 +113,11 @@ const runRequestSchema = z.object({
   threshold: z.number().min(0).max(1).optional(),
   ai: z
     .object({
-      provider: z.string().min(1),
+      // Another name would use up AI quota without a key to call it with.
+      provider: z
+        .string()
+        .transform((name) => name.toLowerCase())
+        .pipe(z.enum(["openai", "anthropic"])),
       model: z.string().optional(),
     })
     .nullable()
@@ -129,6 +136,12 @@ const runRequestSchema = z.object({
   checkRunId: z.number().int().optional(),
   installationId: z.number().int().optional(),
 });
+
+/** Headers of a message page. The API's own policy would block its styles. */
+const MESSAGE_PAGE_HEADERS = {
+  "Content-Security-Policy":
+    "default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'",
+};
 
 const approveBaselineOptionsSchema = z
   .object({
@@ -200,6 +213,31 @@ app.use("*", async (c, next) => {
   c.set("store", getStore(c.env));
   await next();
 });
+
+// ---------------------------------------------------------------------------
+// Errors nobody handled: JSON for API clients, a page for people
+// ---------------------------------------------------------------------------
+const isDashboardPage = (c: Context) =>
+  c.req.path.startsWith("/dashboard") &&
+  (c.req.header("accept") ?? "").includes("text/html");
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) return err.getResponse();
+  console.error(`[http] ${c.req.method} ${c.req.path} failed`, err);
+  return isDashboardPage(c)
+    ? c.html(
+        renderMessage("Something went wrong", "Please try again. If it keeps happening, contact whoever runs this service."),
+        500,
+        MESSAGE_PAGE_HEADERS,
+      )
+    : c.json({ error: "Internal server error" }, 500);
+});
+
+app.notFound((c) =>
+  isDashboardPage(c)
+    ? c.html(renderMessage("Page not found", "The address may be wrong or out of date."), 404, MESSAGE_PAGE_HEADERS)
+    : c.json({ error: "Not found" }, 404),
+);
 
 // ---------------------------------------------------------------------------
 // Health check (outside /v1/* — no auth required)
@@ -426,8 +464,16 @@ app.post("/v1/run", async (c) => {
       400,
     );
   }
-  const billingTeamId = queryTeamId ?? projectTeamId;
-  let planId = "free";
+  let billingTeamId = queryTeamId ?? projectTeamId;
+  const user = billingTeamId ? null : await store.getUser(userId);
+  if (user && getPlan(user.plan).id !== "free") {
+    // Integrations often do not know the team. With one paid team there is no doubt.
+    const paidTeams = (await store.listTeamsForUser(userId)).filter(
+      (team) => getPlan(team.plan).id !== "free" && can(team.role, "run_tests"),
+    );
+    if (paidTeams.length === 1) billingTeamId = paidTeams[0]!.id;
+  }
+  let planId = user?.plan ?? "free";
   if (billingTeamId) {
     const member = await store.getMember(billingTeamId, userId);
     if (!member)
@@ -440,9 +486,6 @@ app.post("/v1/run", async (c) => {
     }
     const team = await store.getTeam(billingTeamId);
     if (team) planId = team.plan;
-  } else {
-    const user = await store.getUser(userId);
-    if (user) planId = user.plan;
   }
   const plan = getPlan(planId);
   if (plan.id !== "free" && !billingTeamId) {
@@ -772,14 +815,15 @@ app.get("/v1/reports/:id", async (c) => {
   const run = await store.getRun(id);
   if (!run) return c.json({ error: "Run not found" }, 404);
 
+  // 202 means "ask again". A failed run never gets a report.
+  if (run.status === "failed") {
+    return c.json({ error: run.error ?? "The run failed", status: run.status }, 410);
+  }
   if (run.status !== "completed") {
     return c.json({ error: "Run not yet completed", status: run.status }, 202);
   }
   if (run.reportHtml) {
-    c.header(
-      "Content-Security-Policy",
-      "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
-    );
+    c.header("Content-Security-Policy", REPORT_CSP);
     return c.html(run.reportHtml);
   }
   return c.json({ error: "No report available" }, 404);

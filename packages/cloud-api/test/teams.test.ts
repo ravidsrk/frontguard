@@ -412,7 +412,7 @@ describe('sendInviteEmail', () => {
 
   it('builds an accept URL and HTML containing the token + team name', () => {
     const url = buildAcceptUrl({ PUBLIC_BASE_URL: 'https://app.frontguard.dev' }, 'tok123');
-    expect(url).toBe('https://app.frontguard.dev/dashboard?invite=tok123');
+    expect(url).toBe('https://app.frontguard.dev/dashboard/invite/tok123');
     const html = buildInviteHtml(url, 'Acme Corp', 'member');
     expect(html).toContain('Acme Corp');
     expect(html).toContain(url);

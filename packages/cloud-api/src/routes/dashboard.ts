@@ -15,14 +15,18 @@
 
 import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z } from 'zod';
 import type { Bindings } from '../db/factory.js';
 import { getStore } from '../db/factory.js';
 import { currentMonth, type ScreenshotRecord, type Store } from '../db/store.js';
 import type { Monitor } from '../db/monitors.js';
 import {
+  renderConfirmDelete,
   renderDashboard,
+  renderInvitation,
   renderLogin,
+  renderMessage,
   renderMonitorDetail,
   renderMonitorHistory,
   renderScreenshotComparison,
@@ -30,6 +34,7 @@ import {
   renderMasksSettings,
   renderRunAttachments,
   screenshotGroupKey,
+  type FormProblem,
   type SpendCap,
   type HistoryFilters,
 } from '../dashboard/render.js';
@@ -61,11 +66,15 @@ import {
   MAX_ATTACHMENTS_PER_RUN,
   MAX_ATTACHMENT_BYTES,
   MAX_FAN_OUT,
+  MAX_MASKS_PER_USER,
+  MAX_MONITORS_PER_USER,
   MAX_ROUTES,
   MIN_MONITOR_INTERVAL_MINUTES,
 } from '../limits.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 import { approveRun } from '../approve-run.js';
+import { REPORT_CSP } from '../report-html.js';
+import { acceptInvitation, findInvitation } from '../teams/accept-invitation.js';
 
 type Variables = { store: Store; userId: string };
 
@@ -99,11 +108,44 @@ function buildDashboardCsp(cspNonce?: string): string {
 function renderHtmlWithCsp(
   c: Context,
   html: string,
-  status: 200 | 404 = 200,
+  status: ContentfulStatusCode = 200,
   cspNonce?: string,
 ): Response {
   c.header('Content-Security-Policy', buildDashboardCsp(cspNonce));
   return c.html(html, status);
+}
+
+/** True for requests of a browser page, as opposed to `fetch` or an API client. */
+function wantsHtml(c: Context): boolean {
+  return (c.req.header('accept') ?? '').includes('text/html');
+}
+
+/** Answers a refused request: with a page for a person, with JSON for everything else. */
+async function refuse(
+  c: Context,
+  status: ContentfulStatusCode,
+  body: { error: string } & Record<string, unknown>,
+  page?: () => Response | Promise<Response>,
+): Promise<Response> {
+  if (!wantsHtml(c)) return c.json(body, status);
+  return page ? page() : renderHtmlWithCsp(c, renderMessage('That did not work', body.error), status);
+}
+
+const notFound = (c: Context, what: string): Response =>
+  renderHtmlWithCsp(
+    c,
+    renderMessage(`${what} not found`, 'It may have been deleted, or this account may not have access to it.'),
+    404,
+  );
+
+/** The sign-in page, which leads back to the page that was asked for. */
+const loginPage = (c: Context): Response => renderHtmlWithCsp(c, renderLogin(c.req.path));
+
+/** The text fields of a form, to fill them in again. */
+function typedValues(form: Record<string, unknown>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(form).filter((entry): entry is [string, string] => entry[0] !== CSRF_FIELD && typeof entry[1] === 'string'),
+  );
 }
 
 /** Sanitizes an attachment filename for safe use inside Content-Disposition. */
@@ -147,16 +189,10 @@ dashboardRoutes.get('/', async (c) => {
   return renderHtmlWithCsp(c, renderDashboard(monitors, runs));
 });
 
-/**
- * Computes per-monitor flake scores from each monitor's last 30 runs. Done
- * concurrently across monitors so an account with many monitors still loads
- * the dashboard quickly.
- */
-async function flakeMap(store: Store, monitors: Monitor[]): Promise<Record<string, number>> {
-  const entries = await Promise.all(
-    monitors.map(async (m) => [m.id, flakeScore(await store.listMonitorRuns(m.id, 30))] as const),
-  );
-  return Object.fromEntries(entries);
+/** Stability scores from the last 30 runs of each monitor. */
+async function flakeMap(store: Store, userId: string): Promise<Record<string, number>> {
+  const outcomes = await store.listRecentOutcomes(userId, 30);
+  return Object.fromEntries([...outcomes].map(([id, runs]) => [id, flakeScore(runs)]));
 }
 
 /** Builds the dashboard's spend-cap chip from the user's plan + usage. */
@@ -183,8 +219,15 @@ async function spendCapFor(store: Store, userId: string): Promise<SpendCap | und
 // ---------------------------------------------------------------------------
 export const sessionDashboardRoutes = new Hono<{ Bindings: Bindings }>();
 
+interface SignedIn {
+  userId: string;
+  sessionCookie: string;
+  csrfToken: string;
+  store: Store;
+}
+
 type DashboardSession =
-  | { ok: true; userId: string; sessionCookie: string; csrfToken: string; store: Store }
+  | ({ ok: true } & SignedIn)
   | { ok: false; rateLimited?: Response };
 
 /**
@@ -222,10 +265,10 @@ async function resolveDashboardSession(
 }
 
 /** Checks Fetch Metadata (`Sec-Fetch-Site`) and `Origin` headers against cross-site POSTs. */
-function checkSameOriginHeaders(c: Context<{ Bindings: Bindings }>): Response | null {
+async function checkSameOriginHeaders(c: Context<{ Bindings: Bindings }>): Promise<Response | null> {
   const secFetchSite = c.req.header('sec-fetch-site');
   if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
-    return c.json({ error: 'Cross-site request rejected' }, 403);
+    return refuse(c, 403, { error: 'Cross-site request rejected' });
   }
   const origin = c.req.header('origin');
   if (origin) {
@@ -239,7 +282,7 @@ function checkSameOriginHeaders(c: Context<{ Bindings: Bindings }>): Response | 
       }
     }
     if (origin !== reqOrigin && origin !== apiOrigin) {
-      return c.json({ error: 'Cross-origin request rejected' }, 403);
+      return refuse(c, 403, { error: 'Cross-origin request rejected' });
     }
   }
   return null;
@@ -251,7 +294,7 @@ async function verifyDashboardCsrf(
   sessionCookie: string,
   bodyToken?: unknown,
 ): Promise<Response | null> {
-  const originRejection = checkSameOriginHeaders(c);
+  const originRejection = await checkSameOriginHeaders(c);
   if (originRejection) return originRejection;
 
   let token: string | undefined = c.req.header(CSRF_HEADER);
@@ -270,7 +313,16 @@ async function verifyDashboardCsrf(
     }
   }
   if (!token || !(await verifyCsrfToken(sessionCookie, token, sessionSecret(c.env)))) {
-    return c.json({ error: 'Invalid or missing CSRF token' }, 403);
+    return refuse(c, 403, { error: 'Invalid or missing CSRF token' }, () =>
+      renderHtmlWithCsp(
+        c,
+        renderMessage(
+          'This page is out of date',
+          'You signed in again since it was opened, so nothing was changed. Go back, reload the page and try again.',
+        ),
+        403,
+      ),
+    );
   }
   return null;
 }
@@ -297,28 +349,78 @@ function validateAlertEmails(emails: string[]): string | null {
   return null;
 }
 
-// GET /dashboard — login page or the interactive dashboard.
-sessionDashboardRoutes.get('/', async (c) => {
-  const session = await resolveDashboardSession(c);
-  if (!session.ok) return session.rateLimited ?? renderHtmlWithCsp(c, renderLogin());
-  const { userId, store, csrfToken } = session;
-  const [monitors, runs, spend] = await Promise.all([
+/** The dashboard, with what was wrong with the "create monitor" form if it was refused. */
+async function dashboardPage(
+  c: Context<{ Bindings: Bindings }>,
+  { userId, store, csrfToken }: SignedIn,
+  status: ContentfulStatusCode = 200,
+  problem?: FormProblem,
+): Promise<Response> {
+  const [monitors, runs, spend, flakes] = await Promise.all([
     store.listMonitors(userId),
     store.listRuns(userId, { limit: 10 }),
     spendCapFor(store, userId),
+    flakeMap(store, userId),
   ]);
-  const flakes = await flakeMap(store, monitors);
   return renderHtmlWithCsp(
     c,
-    renderDashboard(monitors, runs, new Date(), true, flakes, spend, { csrfToken }),
+    renderDashboard(monitors, runs, new Date(), true, flakes, spend, { csrfToken }, problem),
+    status,
+  );
+}
+
+// GET /dashboard — login page or the interactive dashboard.
+sessionDashboardRoutes.get('/', async (c) => {
+  // Invitations sent before they had a page of their own link here.
+  const invite = c.req.query('invite');
+  if (invite) return c.redirect(`/dashboard/invite/${encodeURIComponent(invite)}`, 302);
+  const session = await resolveDashboardSession(c);
+  if (!session.ok) return session.rateLimited ?? loginPage(c);
+  return dashboardPage(c, session);
+});
+
+// GET /dashboard/invite/:token — asks an invited person whether to join.
+sessionDashboardRoutes.get('/invite/:token', async (c) => {
+  const session = await resolveDashboardSession(c);
+  if (!session.ok) return session.rateLimited ?? loginPage(c);
+  const token = c.req.param('token');
+  const found = await findInvitation(session.store, session.userId, token);
+  if (!found.ok) return invitationRefused(c, found);
+  return renderHtmlWithCsp(
+    c,
+    renderInvitation({ token, teamName: found.team.name, role: found.invitation.role }, session),
   );
 });
+
+// POST /dashboard/invite/:token — join the team.
+sessionDashboardRoutes.post('/invite/:token', async (c) => {
+  const session = await resolveDashboardSession(c);
+  if (!session.ok) return session.rateLimited ?? c.redirect(c.req.path, 302);
+  const csrfRejection = await verifyDashboardCsrf(c, session.sessionCookie);
+  if (csrfRejection) return csrfRejection;
+  const result = await acceptInvitation(session.store, session.userId, c.req.param('token'));
+  if (!result.ok) return invitationRefused(c, result);
+  return renderHtmlWithCsp(c, renderMessage(`You joined ${result.team.name}`, `Your role is ${result.role}.`));
+});
+
+function invitationRefused(
+  c: Context,
+  { status, error }: { status: ContentfulStatusCode; error: string },
+): Response {
+  const help =
+    status === 403
+      ? 'This invitation is for another person. Sign in with the GitHub account or email address it was sent to.'
+      : status === 404
+        ? 'It has expired or was already used. Ask the person who invited you for a new one.'
+        : error;
+  return renderHtmlWithCsp(c, renderMessage('This invitation cannot be used', help), status);
+}
 
 // POST /dashboard/monitors — create a monitor from form fields.
 sessionDashboardRoutes.post('/monitors', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? c.redirect('/dashboard', 302);
-  const originRejection = checkSameOriginHeaders(c);
+  const originRejection = await checkSameOriginHeaders(c);
   if (originRejection) return originRejection;
 
   const { userId, sessionCookie, store } = session;
@@ -326,63 +428,73 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
   const csrfRejection = await verifyDashboardCsrf(c, sessionCookie, form[CSRF_FIELD]);
   if (csrfRejection) return csrfRejection;
 
+  const sendBack = (
+    status: ContentfulStatusCode,
+    body: { error: string; upgradeUrl?: string } & Record<string, unknown>,
+  ) =>
+    refuse(c, status, body, () =>
+      dashboardPage(c, session, status, {
+        error: body.error,
+        upgradeUrl: body.upgradeUrl,
+        values: typedValues(form),
+      }),
+    );
+
   if (await store.accountWritesClosed(userId)) {
-    return c.json({ error: 'Account erasure is in progress' }, 409);
+    return sendBack(409, { error: 'Account erasure is in progress' });
   }
 
   const name = String(form.name ?? '').trim();
   const url = String(form.url ?? '').trim();
-  if (!name || !url) return c.redirect('/dashboard', 302);
+  if (!name || !url) {
+    return wantsHtml(c)
+      ? sendBack(400, { error: 'Enter a name and a URL for the monitor.' })
+      : c.redirect('/dashboard', 302);
+  }
   if (name.length > 100) {
-    return c.json({ error: 'Monitor name must be 100 characters or fewer' }, 400);
+    return sendBack(400, { error: 'Monitor name must be 100 characters or fewer' });
   }
 
   // Enforce the same plan & quota gates as POST /v1/monitors.
   const user = await store.getUser(userId);
   const plan = getPlan(user?.plan);
   if (!hasFeature(plan, 'productionMonitoring')) {
-    return c.json(
-      {
+    return sendBack(402, {
         error: `Production monitoring is not available on the ${plan.name} plan.`,
         upgradeUrl: 'https://frontguard.dev/pricing',
-      },
-      402,
-    );
+      });
   }
   const existing = await store.listMonitors(userId);
+  if (existing.length >= MAX_MONITORS_PER_USER) {
+    return sendBack(409, { error: `An account can have up to ${MAX_MONITORS_PER_USER} monitors` });
+  }
   const monitorLimit = checkLimit(plan, 'monitors', existing.length, 1);
   if (!monitorLimit.allowed) {
-    return c.json(
-      {
+    return sendBack(402, {
         error: `Monitor limit reached (${monitorLimit.limit} on the ${plan.name} plan).`,
         limit: monitorLimit.limit,
         current: monitorLimit.current,
         upgradeUrl: 'https://frontguard.dev/pricing',
-      },
-      402,
-    );
+      });
   }
 
   const parsedRoutes = parseList(String(form.routes ?? ''));
   const routes = parsedRoutes.length ? parsedRoutes : ['/'];
   if (routes.length > MAX_ROUTES || routes.length > MAX_FAN_OUT) {
-    return c.json({ error: `Monitor routes exceed maximum of ${MAX_ROUTES}` }, 400);
+    return sendBack(400, { error: `Monitor routes exceed maximum of ${MAX_ROUTES}` });
   }
 
   const rawInterval = form.intervalMinutes !== undefined && String(form.intervalMinutes).trim() !== ''
     ? Number(form.intervalMinutes)
     : 60;
   if (!Number.isInteger(rawInterval) || rawInterval < MIN_MONITOR_INTERVAL_MINUTES || rawInterval > 10_080) {
-    return c.json(
-      { error: `Interval must be a whole number of minutes from ${MIN_MONITOR_INTERVAL_MINUTES} to 10080` },
-      400,
-    );
+    return sendBack(400, { error: `Interval must be a whole number of minutes from ${MIN_MONITOR_INTERVAL_MINUTES} to 10080` });
   }
 
   const slack = String(form.slack ?? '').trim();
   const email = parseList(String(form.email ?? ''));
   const emailErr = validateAlertEmails(email);
-  if (emailErr) return c.json({ error: emailErr }, 400);
+  if (emailErr) return sendBack(400, { error: emailErr });
 
   try {
     await assertSafeRenderTarget(url);
@@ -392,9 +504,9 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
     }
   } catch (err) {
     if (err instanceof SafeRenderTargetError) {
-      return c.json({ error: err.message }, 400);
+      return sendBack(400, { error: err.message });
     }
-    return c.json({ error: 'Invalid monitor URL' }, 400);
+    return sendBack(400, { error: 'Invalid monitor URL' });
   }
 
   const requestedThreshold = Number(form.alertThreshold ?? 0.05);
@@ -440,6 +552,26 @@ sessionDashboardRoutes.post('/monitors/:id/toggle', async (c) => {
   return c.redirect('/dashboard', 302);
 });
 
+// GET /dashboard/monitors/:id/delete — ask before deleting.
+sessionDashboardRoutes.get('/monitors/:id/delete', async (c) => {
+  const session = await resolveDashboardSession(c);
+  if (!session.ok) return session.rateLimited ?? loginPage(c);
+  const m = await session.store.getMonitor(c.req.param('id'));
+  if (!m || m.userId !== session.userId) return notFound(c, 'Monitor');
+  return renderHtmlWithCsp(
+    c,
+    renderConfirmDelete(
+      {
+        title: `Delete ${m.name}?`,
+        consequence: `Checks of ${m.url} stop and their history is deleted. This cannot be undone.`,
+        action: c.req.path,
+        cancelHref: '/dashboard',
+      },
+      session,
+    ),
+  );
+});
+
 // POST /dashboard/monitors/:id/delete — delete (owner-scoped).
 sessionDashboardRoutes.post('/monitors/:id/delete', async (c) => {
   const session = await resolveDashboardSession(c);
@@ -454,7 +586,7 @@ sessionDashboardRoutes.post('/monitors/:id/delete', async (c) => {
 sessionDashboardRoutes.post('/monitors/:id/alerts', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? c.redirect('/dashboard', 302);
-  const originRejection = checkSameOriginHeaders(c);
+  const originRejection = await checkSameOriginHeaders(c);
   if (originRejection) return originRejection;
   const form = await c.req.parseBody();
   const csrfRejection = await verifyDashboardCsrf(c, session.sessionCookie, form[CSRF_FIELD]);
@@ -464,18 +596,20 @@ sessionDashboardRoutes.post('/monitors/:id/alerts', async (c) => {
   const id = c.req.param('id');
   const m = await store.getMonitor(id);
   if (m && m.userId === userId) {
+    const sendBack = (error: string) =>
+      refuse(c, 400, { error }, () => monitorPage(c, session, m, 400, { error, values: typedValues(form) }));
     const slack = String(form.slack ?? '').trim();
     const email = parseList(String(form.email ?? ''));
     const emailErr = validateAlertEmails(email);
-    if (emailErr) return c.json({ error: emailErr }, 400);
+    if (emailErr) return sendBack(emailErr);
     if (slack) {
       try {
         await assertSafeSlackWebhookUrl(slack);
       } catch (err) {
         if (err instanceof SafeRenderTargetError) {
-          return c.json({ error: err.message }, 400);
+          return sendBack(err.message);
         }
-        return c.json({ error: 'Invalid Slack webhook URL' }, 400);
+        return sendBack('Invalid Slack webhook URL');
       }
     }
     const threshold = Number(form.alertThreshold);
@@ -501,7 +635,7 @@ sessionDashboardRoutes.post('/monitors/:id/alerts', async (c) => {
 sessionDashboardRoutes.post('/monitors/:id/snooze', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? c.redirect('/dashboard', 302);
-  const originRejection = checkSameOriginHeaders(c);
+  const originRejection = await checkSameOriginHeaders(c);
   if (originRejection) return originRejection;
   const form = await c.req.parseBody();
   const csrfRejection = await verifyDashboardCsrf(c, session.sessionCookie, form[CSRF_FIELD]);
@@ -513,7 +647,8 @@ sessionDashboardRoutes.post('/monitors/:id/snooze', async (c) => {
   if (m && m.userId === userId) {
     const hours = Number(form.hours ?? 24);
     if (!Number.isFinite(hours) || hours < 0 || hours > 720) {
-      return c.json({ error: 'Snooze hours must be between 0 and 720' }, 400);
+      const error = 'Snooze hours must be between 0 and 720';
+      return refuse(c, 400, { error }, () => monitorPage(c, session, m, 400, { error, values: typedValues(form) }));
     }
     const existing = await store.getAlertState(id);
     const snoozedUntil =
@@ -528,29 +663,43 @@ sessionDashboardRoutes.post('/monitors/:id/snooze', async (c) => {
   return c.redirect(`/dashboard/monitors/${encodeURIComponent(id)}`, 302);
 });
 
+async function monitorPage(
+  c: Context<{ Bindings: Bindings }>,
+  { store, csrfToken }: SignedIn,
+  monitor: Monitor,
+  status: ContentfulStatusCode = 200,
+  problem?: FormProblem,
+): Promise<Response> {
+  const [runs, alertState] = await Promise.all([
+    store.listMonitorRuns(monitor.id, 50),
+    store.getAlertState(monitor.id),
+  ]);
+  return renderHtmlWithCsp(
+    c,
+    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem),
+    status,
+  );
+}
+
 // GET /dashboard/monitors/:id — per-monitor detail with run timeline.
 sessionDashboardRoutes.get('/monitors/:id', async (c) => {
   const session = await resolveDashboardSession(c);
-  if (!session.ok) return session.rateLimited ?? renderHtmlWithCsp(c, renderLogin());
-  const { userId, store, csrfToken } = session;
+  if (!session.ok) return session.rateLimited ?? loginPage(c);
+  const { userId, store } = session;
   const id = c.req.param('id');
   const m = await store.getMonitor(id);
-  if (!m || m.userId !== userId) return renderHtmlWithCsp(c, renderLogin(), 404);
-  const [runs, alertState] = await Promise.all([
-    store.listMonitorRuns(id, 50),
-    store.getAlertState(id),
-  ]);
-  return renderHtmlWithCsp(c, renderMonitorDetail(m, runs, new Date(), alertState, { csrfToken }));
+  if (!m || m.userId !== userId) return notFound(c, 'Monitor');
+  return monitorPage(c, session, m);
 });
 
 // GET /dashboard/monitors/:id/history — last 30 runs with filters (Task 15.1).
 sessionDashboardRoutes.get('/monitors/:id/history', async (c) => {
   const session = await resolveDashboardSession(c);
-  if (!session.ok) return session.rateLimited ?? renderHtmlWithCsp(c, renderLogin());
+  if (!session.ok) return session.rateLimited ?? loginPage(c);
   const { userId, store } = session;
   const id = c.req.param('id');
   const m = await store.getMonitor(id);
-  if (!m || m.userId !== userId) return renderHtmlWithCsp(c, renderLogin(), 404);
+  if (!m || m.userId !== userId) return notFound(c, 'Monitor');
   const runs = await store.listMonitorRuns(id, 30);
   const filters: HistoryFilters = {
     status: (c.req.query('status') as HistoryFilters['status']) ?? 'all',
@@ -560,15 +709,14 @@ sessionDashboardRoutes.get('/monitors/:id/history', async (c) => {
   return renderHtmlWithCsp(c, renderMonitorHistory(m, runs, filters));
 });
 
-// GET /dashboard/runs/:runId — screenshot comparison view.
-sessionDashboardRoutes.get('/runs/:runId', async (c) => {
-  const session = await resolveDashboardSession(c);
-  if (!session.ok) return session.rateLimited ?? renderHtmlWithCsp(c, renderLogin());
-  const { userId, store, csrfToken } = session;
-  const runId = c.req.param('runId');
-  if (!(await isRunAccessibleByUser(store, runId, userId))) {
-    return renderHtmlWithCsp(c, renderLogin(), 404);
-  }
+/** The screenshots of a run, with what went wrong if the approval was refused. */
+async function runPage(
+  c: Context<{ Bindings: Bindings }>,
+  { store, csrfToken }: SignedIn,
+  runId: string,
+  status: ContentfulStatusCode = 200,
+  problem?: FormProblem,
+): Promise<Response> {
   const [shots, decisions, attachments, run] = await Promise.all([
     store.listScreenshots(runId),
     store.listScreenshotDecisions(runId),
@@ -585,25 +733,47 @@ sessionDashboardRoutes.get('/runs/:runId', async (c) => {
       run,
       csrfToken,
       cspNonce,
+      problem,
     }),
-    200,
+    status,
     cspNonce,
   );
+}
+
+// GET /dashboard/runs/:runId — screenshot comparison view.
+sessionDashboardRoutes.get('/runs/:runId', async (c) => {
+  const session = await resolveDashboardSession(c);
+  if (!session.ok) return session.rateLimited ?? loginPage(c);
+  const runId = c.req.param('runId');
+  if (!(await isRunAccessibleByUser(session.store, runId, session.userId))) return notFound(c, 'Run');
+  return runPage(c, session, runId);
+});
+
+// GET /dashboard/runs/:runId/report — the report file, with images this session may load.
+sessionDashboardRoutes.get('/runs/:runId/report', async (c) => {
+  const session = await resolveDashboardSession(c);
+  if (!session.ok) return session.rateLimited ?? loginPage(c);
+  const runId = c.req.param('runId');
+  if (!(await isRunAccessibleByUser(session.store, runId, session.userId))) return notFound(c, 'Run');
+  const run = await session.store.getRun(runId);
+  if (!run?.reportHtml) return notFound(c, 'Report');
+  c.header('Content-Security-Policy', REPORT_CSP);
+  return c.html(run.reportHtml);
 });
 
 // GET /dashboard/runs/:runId/diffs/:diffId — full-screen diff viewer (Task 15.3).
 sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
   const session = await resolveDashboardSession(c);
-  if (!session.ok) return session.rateLimited ?? renderHtmlWithCsp(c, renderLogin());
+  if (!session.ok) return session.rateLimited ?? loginPage(c);
   const { userId, store, csrfToken } = session;
   const runId = c.req.param('runId');
   const diffId = c.req.param('diffId');
   if (!(await isRunAccessibleByUser(store, runId, userId))) {
-    return renderHtmlWithCsp(c, renderLogin(), 404);
+    return notFound(c, 'Run');
   }
   const shots = await store.listScreenshots(runId);
   const diff = shots.find((s) => s.id === diffId && s.type === 'diff');
-  if (!diff) return c.json({ error: 'Diff not found' }, 404);
+  if (!diff) return notFound(c, 'Diff');
   const groupKey = screenshotGroupKey(diff);
   const baseline = shots.find((s) => s.type === 'baseline' && screenshotGroupKey(s) === groupKey);
   const current = shots.find((s) => s.type === 'current' && screenshotGroupKey(s) === groupKey);
@@ -710,7 +880,7 @@ sessionDashboardRoutes.post('/runs/:runId/diffs/:diffId/reject', async (c) => {
 sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? c.redirect('/dashboard', 302);
-  const originRejection = checkSameOriginHeaders(c);
+  const originRejection = await checkSameOriginHeaders(c);
   if (originRejection) return originRejection;
 
   const { userId, sessionCookie, store } = session;
@@ -738,8 +908,13 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   const csrfRejection = await verifyDashboardCsrf(c, sessionCookie, bodyCsrf);
   if (csrfRejection) return csrfRejection;
 
-  if (!(await isRunAccessibleByUser(store, runId, userId))) return c.json({ error: 'Run not found' }, 404);
-  if (!(await canUserApproveRun(store, runId, userId))) return c.json({ error: 'Forbidden' }, 403);
+  if (!(await isRunAccessibleByUser(store, runId, userId))) {
+    return refuse(c, 404, { error: 'Run not found' }, () => notFound(c, 'Run'));
+  }
+  if (!(await canUserApproveRun(store, runId, userId))) {
+    const problem = { error: 'Only a reviewer, admin or owner of the team can accept baselines.' };
+    return refuse(c, 403, { error: 'Forbidden' }, () => runPage(c, session, runId, 403, problem));
+  }
 
   // Deduplicate diff IDs so repeating one ID N times can never satisfy
   // `accepted.length === validDiffIds.size`.
@@ -764,7 +939,8 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
       if (contentType.includes('application/json')) {
         return c.json({ ok: false, promoted: false, error: result.reason, tally: result.tally }, 409);
       }
-      return c.json({ error: result.reason }, 409);
+      const error = result.reason;
+      return refuse(c, 409, { error }, () => runPage(c, session, runId, 409, { error }));
     }
     promoted = true;
   }
@@ -790,7 +966,7 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
 sessionDashboardRoutes.post('/masks', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? c.json({ error: 'Unauthorized' }, 401);
-  const originRejection = checkSameOriginHeaders(c);
+  const originRejection = await checkSameOriginHeaders(c);
   if (originRejection) return originRejection;
   const form = await c.req.parseBody();
   const csrfRejection = await verifyDashboardCsrf(c, session.sessionCookie, form[CSRF_FIELD]);
@@ -802,13 +978,15 @@ sessionDashboardRoutes.post('/masks', async (c) => {
   }
   const route = String(form.route ?? '').trim();
   const viewport = Number(form.viewport ?? 0);
-  const x = Math.max(0, Math.round(Number(form.x ?? 0)));
-  const y = Math.max(0, Math.round(Number(form.y ?? 0)));
-  const width = Math.max(1, Math.round(Number(form.width ?? 0)));
-  const height = Math.max(1, Math.round(Number(form.height ?? 0)));
+  const [x, y, width, height] = (['x', 'y', 'width', 'height'] as const).map((name) =>
+    Math.max(name === 'x' || name === 'y' ? 0 : 1, Math.round(Number(form[name] ?? 0))),
+  ) as [number, number, number, number];
   const label = form.label ? String(form.label).trim() : undefined;
-  if (!route || !Number.isFinite(viewport) || viewport <= 0 || !Number.isFinite(width) || !Number.isFinite(height)) {
-    return c.json({ error: 'Invalid mask: route, viewport, width, height required' }, 400);
+  if (!route || viewport <= 0 || ![viewport, x, y, width, height].every(Number.isFinite)) {
+    return c.json({ error: 'Invalid mask: route, viewport, x, y, width and height must be given as numbers' }, 400);
+  }
+  if ((await store.listMasks(userId)).length >= MAX_MASKS_PER_USER) {
+    return c.json({ error: `An account can have up to ${MAX_MASKS_PER_USER} ignored regions` }, 409);
   }
   const mask = {
     id: crypto.randomUUID(),
@@ -829,10 +1007,29 @@ sessionDashboardRoutes.post('/masks', async (c) => {
 // GET /dashboard/settings/masks — list saved masks (Task 15.5).
 sessionDashboardRoutes.get('/settings/masks', async (c) => {
   const session = await resolveDashboardSession(c);
-  if (!session.ok) return session.rateLimited ?? renderHtmlWithCsp(c, renderLogin());
-  const { userId, store, csrfToken } = session;
-  const masks = await store.listMasks(userId);
-  return renderHtmlWithCsp(c, renderMasksSettings(masks, new Date(), { csrfToken }));
+  if (!session.ok) return session.rateLimited ?? loginPage(c);
+  const masks = await session.store.listMasks(session.userId);
+  return renderHtmlWithCsp(c, renderMasksSettings(masks));
+});
+
+// GET /dashboard/settings/masks/:id/delete — ask before deleting.
+sessionDashboardRoutes.get('/settings/masks/:id/delete', async (c) => {
+  const session = await resolveDashboardSession(c);
+  if (!session.ok) return session.rateLimited ?? loginPage(c);
+  const mask = (await session.store.listMasks(session.userId)).find((m) => m.id === c.req.param('id'));
+  if (!mask) return notFound(c, 'Region');
+  return renderHtmlWithCsp(
+    c,
+    renderConfirmDelete(
+      {
+        title: 'Delete this ignored region?',
+        consequence: `Future comparisons of ${mask.route} at ${mask.viewport}px include its ${mask.width}×${mask.height}px again.`,
+        action: c.req.path,
+        cancelHref: '/dashboard/settings/masks',
+      },
+      session,
+    ),
+  );
 });
 
 // POST /dashboard/settings/masks/:id/delete — remove a saved mask.
@@ -848,11 +1045,11 @@ sessionDashboardRoutes.post('/settings/masks/:id/delete', async (c) => {
 // GET /dashboard/runs/:runId/attachments — attachments index (Task 15.6).
 sessionDashboardRoutes.get('/runs/:runId/attachments', async (c) => {
   const session = await resolveDashboardSession(c);
-  if (!session.ok) return session.rateLimited ?? renderHtmlWithCsp(c, renderLogin());
+  if (!session.ok) return session.rateLimited ?? loginPage(c);
   const { userId, store } = session;
   const runId = c.req.param('runId');
   if (!(await isRunAccessibleByUser(store, runId, userId))) {
-    return renderHtmlWithCsp(c, renderLogin(), 404);
+    return notFound(c, 'Run');
   }
   const attachments = await store.listAttachments(runId);
   return renderHtmlWithCsp(c, renderRunAttachments(runId, attachments));
@@ -863,7 +1060,7 @@ sessionDashboardRoutes.get('/runs/:runId/attachments', async (c) => {
 sessionDashboardRoutes.post('/runs/:runId/attachments', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? c.json({ error: 'Unauthorized' }, 401);
-  const originRejection = checkSameOriginHeaders(c);
+  const originRejection = await checkSameOriginHeaders(c);
   if (originRejection) return originRejection;
 
   const { userId, sessionCookie, store } = session;

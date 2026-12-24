@@ -63,7 +63,7 @@ export async function completeCheckRun(
   if (!env.GITHUB_APP_URL || !env.FRONTGUARD_CALLBACK_SECRET || !run.github.commitSha) return false;
 
   const outcome = deriveOutcome(run);
-  const detailsUrl = env.PUBLIC_BASE_URL ? `${env.PUBLIC_BASE_URL}/v1/reports/${run.id}` : undefined;
+  const detailsUrl = env.PUBLIC_BASE_URL ? `${env.PUBLIC_BASE_URL.replace(/\/$/, '')}/dashboard/runs/${run.id}` : undefined;
 
   const res = await fetchImpl(
     `${env.GITHUB_APP_URL.replace(/\/$/, '')}/runs/${run.checkRunId}/complete`,

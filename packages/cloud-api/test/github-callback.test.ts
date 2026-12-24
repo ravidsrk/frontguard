@@ -85,7 +85,7 @@ describe('completeCheckRun', () => {
     expect(body.owner).toBe('acme');
     expect(body.commitSha).toBe('abc123');
     expect(body.installationId).toBe(99);
-    expect(body.detailsUrl).toContain('/v1/reports/run-1');
+    expect(body.detailsUrl).toMatch(/\/dashboard\/runs\/run-1$/);
   });
 
   it('no-ops when linkage is incomplete', async () => {

@@ -21,6 +21,8 @@ export interface PendingScreenshot {
   bytes: Uint8Array;
   /** The page it shows, when the sandbox could tell. Otherwise it is read from the name. */
   route?: string;
+  /** Id of the stored screenshot, once it was saved. */
+  id?: string;
 }
 
 /** Parsed metadata recovered from a reporter image basename. */
@@ -258,6 +260,7 @@ async function persistScreenshotsUnlocked(
         createdAt: now(),
       };
       await store.addScreenshot(record);
+      shot.id = record.id;
       persisted++;
       if (await screenshotWritesBlocked(store, userId)) {
         await blobs.delete(key);

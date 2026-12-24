@@ -1,7 +1,25 @@
 import type { Run } from './types.js';
 import { PACKAGE_VERSION } from './version.js';
 import { compareDiffToThreshold } from './threshold.js';
-import { safeJsonForScript } from './dashboard/render.js';
+import type { PendingScreenshot } from './storage/persist-screenshots.js';
+
+/** A report is a document: it runs no scripts, and shows images of this host only. */
+export const REPORT_CSP =
+  "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+
+/** The CLI's report refers to files next to it. Points them at the stored screenshots. */
+export function linkReportImages(html: string, runId: string, screenshots: readonly PendingScreenshot[]): string {
+  return screenshots.reduce(
+    (linked, { name, id }) =>
+      id
+        ? linked.replaceAll(
+            `"images/${name.replace(/\.png$/, '')}.png"`,
+            `"/dashboard/screenshots/${encodeURIComponent(runId)}/${id}/raw"`,
+          )
+        : linked,
+    html,
+  );
+}
 
 export function generateReportHtml(run: Run): string {
   const resultsRows = (run.results || [])
@@ -99,20 +117,6 @@ export function generateReportHtml(run: Run): string {
     }
     .badge-ok { background: #16a34a22; color: #4ade80; border: 1px solid #16a34a44; }
     .badge-warn { background: #ca8a0422; color: #facc15; border: 1px solid #ca8a0444; }
-    .actions { display: flex; gap: 1rem; margin-bottom: 2rem; }
-    .btn {
-      padding: 0.6rem 1.5rem;
-      border: none;
-      border-radius: 6px;
-      font-size: 0.875rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: opacity 0.15s;
-    }
-    .btn:hover { opacity: 0.85; }
-    .btn-approve { background: #16a34a; color: #fff; }
-    .btn-reject { background: #dc2626; color: #fff; }
-    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .footer { color: #444; font-size: 0.75rem; text-align: center; margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #1a1a2a; }
     @media (max-width: 640px) {
       body { padding: 1rem; }
@@ -189,64 +193,11 @@ export function generateReportHtml(run: Run): string {
       </tbody>
     </table>
 
-    <div class="actions">
-      <button class="btn btn-approve" id="approveBtn" type="button">
-        ✓ Approve Baselines
-      </button>
-      <button class="btn btn-reject" id="rejectBtn" type="button">
-        ✗ Reject
-      </button>
-    </div>
-
-    <div id="actionStatus" style="margin-bottom:1rem;font-size:0.875rem;"></div>
-
     <div class="footer">
       Frontguard v${escapeHtml(PACKAGE_VERSION)} · Visual regression testing for the modern web
     </div>
   </div>
 
-  <script>
-    (function () {
-      const RUN_ID = ${safeJsonForScript(run.id)};
-
-      function setStatus(color, text) {
-        const status = document.getElementById('actionStatus');
-        if (!status) return;
-        status.textContent = '';
-        const span = document.createElement('span');
-        span.style.color = color;
-        span.textContent = text;
-        status.appendChild(span);
-      }
-
-      async function approveBaselines() {
-        const btn = document.getElementById('approveBtn');
-        if (btn) btn.disabled = true;
-        try {
-          const res = await fetch('/v1/baselines/' + encodeURIComponent(RUN_ID) + '/approve', { method: 'POST' });
-          const data = await res.json();
-          if (data && data.approved) {
-            setStatus('#4ade80', '✓ Baselines approved successfully.');
-          } else {
-            setStatus('#f87171', 'Failed to approve baselines.');
-          }
-        } catch (err) {
-          setStatus('#f87171', 'Error: ' + ((err && err.message) || 'Unknown error'));
-        } finally {
-          if (btn) btn.disabled = false;
-        }
-      }
-
-      function rejectBaselines() {
-        setStatus('#facc15', 'Baselines rejected. No changes saved.');
-      }
-
-      const approveBtn = document.getElementById('approveBtn');
-      const rejectBtn = document.getElementById('rejectBtn');
-      if (approveBtn) approveBtn.addEventListener('click', approveBaselines);
-      if (rejectBtn) rejectBtn.addEventListener('click', rejectBaselines);
-    })();
-  </script>
 </body>
 </html>`;
 }
