@@ -405,7 +405,7 @@ async function runCapturedPipeline(
         COMPARE_BATCH_SIZE,
         async (shot, i): Promise<{ diff?: DiffResult; index: number }> => {
           let diff: DiffResult;
-          const gone = goneProblem(shot, baselineManifest, found, origins);
+          const gone = await goneProblem(shot, baselineManifest, found, origins);
           const isRenamed = renamed.has(shot.route.path);
           const answered = shot.httpStatus === undefined ? undefined : statusProblem(shot.route, shot.httpStatus) + (gone.note ?? '');
           const problem = answered ?? (isRenamed ? RENAMED : undefined);

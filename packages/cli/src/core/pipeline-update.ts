@@ -147,7 +147,7 @@ async function captureAndSave(
     const { route, httpStatus } = shot;
     if (captured.some((other) => other.route.path === route.path) || found.leftOut.has(route.path)) continue;
     const hasBaseline = Boolean(before?.routes?.[route.path]);
-    const gone = hasBaseline ? goneProblem(shot, before, found, origins) : {};
+    const gone = hasBaseline ? await goneProblem(shot, before, found, origins) : {};
     found.leftOut.set(route.path, gone.leftOut ?? `the app answered HTTP ${httpStatus}`);
     if (gone.leftOut) logger.warn(`Kept the baseline of ${route.path}, because ${gone.leftOut}.`);
     else logger.warn(`${hasBaseline ? 'Kept the old baseline' : 'Saved no baseline'} of ${route.path}. ${statusProblem(route, httpStatus!)}${gone.note ?? ''}`);

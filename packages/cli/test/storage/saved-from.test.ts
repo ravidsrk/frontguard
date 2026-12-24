@@ -172,9 +172,9 @@ describe('a page that is gone', () => {
     git(repo, 'commit', '-qm', message, '--allow-empty');
     return git(repo, 'rev-parse', 'HEAD');
   };
-  const gone = (from: SavedFrom | undefined, page = '/about'): string => {
+  const gone = async (from: SavedFrom | undefined, page = '/about'): Promise<string> => {
     const manifest = { routes: { [page]: { snapshots: { '400/chromium': { savedFrom: from } } } } } as unknown as BaselineManifest;
-    const result = new Origins(repo).gone(manifest, page);
+    const result = await new Origins(repo).gone(manifest, page);
     return 'leftOut' in result ? 'excused' : result.note;
   };
   const later = (): SavedFrom => ({ ...currentSource(repo)!, addedLater: true });
@@ -191,85 +191,85 @@ describe('a page that is gone', () => {
     git(repo, 'switch', '-q', 'main');
   });
 
-  it('is excused when a branch that is not merged added its file, also when that branch goes on', () => {
-    expect(gone(saved)).toBe('excused');
+  it('is excused when a branch that is not merged added its file, also when that branch goes on', async () => {
+    expect(await gone(saved)).toBe('excused');
     git(repo, 'switch', '-q', 'feat');
     save({ 'more.txt': 'x' });
     git(repo, 'switch', '-q', 'main');
     save({ 'other.txt': 'x' });
-    expect(gone(saved)).toBe('excused');
+    expect(await gone(saved)).toBe('excused');
   });
 
-  it('is not excused when it is in the first set of baselines', () => {
+  it('is not excused when it is in the first set of baselines', async () => {
     const { addedLater: _, ...first } = saved;
-    expect(gone(first)).toContain('nothing proves that the page is new there');
+    expect(await gone(first)).toContain('nothing proves that the page is new there');
   });
 
-  it('is not excused when files were not committed at the save', () => {
+  it('is not excused when files were not committed at the save', async () => {
     git(repo, 'switch', '-q', 'feat');
     write({ 'notes.txt': 'x' });
     const dirty = later();
     expect(dirty.uncommitted).toBe(true);
     git(repo, 'switch', '-q', 'main');
-    expect(gone(dirty)).toContain('nothing proves');
+    expect(await gone(dirty)).toContain('nothing proves');
   });
 
-  it('is not excused when its baseline was saved on main with an untracked file', () => {
+  it('is not excused when its baseline was saved on main with an untracked file', async () => {
     git(repo, 'switch', '-qc', 'work');
     git(repo, 'switch', '-q', 'main');
     write({ 'notes.txt': 'x' });
     const dirty = later();
     save({}, 'unrelated');
     git(repo, 'switch', '-q', 'work');
-    expect(gone(dirty)).not.toBe('excused');
+    expect(await gone(dirty)).not.toBe('excused');
   });
 
-  it('is to be merged when its baseline was saved on main after this branch began', () => {
+  it('is to be merged when its baseline was saved on main after this branch began', async () => {
     git(repo, 'switch', '-qc', 'work');
     git(repo, 'switch', '-q', 'main');
     save(PAGE);
     const onMain = later();
     git(repo, 'switch', '-q', 'work');
-    expect(gone(onMain)).toContain('merge main into this branch');
+    expect(await gone(onMain)).toContain('merge main into this branch');
   });
 
-  it('is not excused after a squash next to lines that main changed', () => {
+  it('is not excused after a squash next to lines that main changed', async () => {
     save({ 'nav.txt': '1\nmain\n3\n4\n5\n' });
     save({ ...PAGE, 'nav.txt': '1\nmain\nabout\n4\n5\n' }, 'feat (#1)');
     git(repo, 'rm', '-qr', 'app/about');
     git(repo, 'commit', '-qm', 'lost');
-    expect(gone(saved)).toContain('can be merged in part');
+    expect(await gone(saved)).toContain('can be merged in part');
   });
 
-  it('is not excused after a squash of a branch that went on', () => {
+  it('is not excused after a squash of a branch that went on', async () => {
     git(repo, 'merge', '-q', '--squash', 'feat');
     git(repo, 'commit', '-qm', 'release');
     git(repo, 'switch', '-q', 'feat');
     save({ 'next.txt': 'x' });
     git(repo, 'switch', '-q', 'main');
-    expect(gone(saved)).toContain('can be merged in part');
+    expect(await gone(saved)).toContain('can be merged in part');
   });
 
-  it('is not excused when the merge of its branch was taken back', () => {
+  it('is not excused when the merge of its branch was taken back', async () => {
     git(repo, 'merge', '-q', '--no-ff', '--no-edit', 'feat');
     git(repo, 'revert', '-m', '1', '--no-edit', 'HEAD');
-    expect(gone(saved)).not.toBe('excused');
+    expect(await gone(saved)).not.toBe('excused');
     git(repo, 'reset', '-q', '--hard', 'HEAD~2');
     git(repo, 'merge', '-q', '--squash', 'feat');
     git(repo, 'commit', '-qm', 'feat (#1)');
     git(repo, 'revert', '--no-edit', 'HEAD');
-    expect(gone(saved)).not.toBe('excused');
+    expect(await gone(saved)).not.toBe('excused');
   });
 
-  it('is not excused after a rebase, or once its branch is deleted', () => {
+  it('is not excused after a rebase, or once its branch is deleted', async () => {
     git(repo, 'switch', '-qc', 'rebased', 'feat');
     git(repo, 'commit', '-q', '--amend', '-m', 'other text');
     git(repo, 'switch', '-q', 'main');
     git(repo, 'merge', '-q', '--ff-only', 'rebased');
-    expect(gone(saved)).not.toBe('excused');
+    expect(await gone(saved)).not.toBe('excused');
     git(repo, 'reset', '-q', '--hard', 'HEAD~1');
     git(repo, 'branch', '-qD', 'feat', 'rebased');
-    expect(gone(saved)).not.toBe('excused');
+    expect(await gone(saved)).not.toBe('excused');
   });
 
   it.each([
@@ -279,22 +279,24 @@ describe('a page that is gone', () => {
     ['a link on main leads to it', { 'app/page.tsx': '<a href="/about">' }, PAGE],
     ['the config of the app can move pages', { 'next.config.js': 'module.exports = { rewrites: () => [] }' }, PAGE],
     ['the app has no known rules for pages', { 'package.json': '{"dependencies":{"express":"4"}}' }, PAGE],
-  ])('is not excused when %s', (_, before, work) => {
+  ])('is not excused when %s', async (_, before, work) => {
     save(before, 'before');
     git(repo, 'switch', '-qc', 'later');
     save(work);
     const from = later();
     git(repo, 'switch', '-q', 'main');
-    expect(gone(from)).toContain('nothing proves');
+    expect(await gone(from)).toContain('nothing proves');
   });
 
-  it('is excused in a folder of HTML files too', () => {
+  it('is excused in a folder of HTML files too', async () => {
     git(repo, 'rm', '-q', 'package.json');
     git(repo, 'commit', '-qm', 'plain');
     git(repo, 'switch', '-qc', 'later');
     save({ 'about.html': 'x' });
     const from = later();
     git(repo, 'switch', '-q', 'main');
-    expect(gone(from)).toBe('excused');
+    expect(await gone(from)).toBe('excused');
+    expect(await gone(from, '/about.html')).toBe('excused');
+    expect(await gone(from, '/other.html')).toContain('nothing proves');
   });
 });

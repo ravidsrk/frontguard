@@ -211,12 +211,12 @@ export function isDeadLink({ httpStatus, route }: ScreenshotResult, hasBaseline:
  * What to do about a page with a baseline that is gone. With `leftOut`, the reason, it is a page of another
  * branch, so nothing is wrong here. A `note` goes to the error, and says what is not known.
  */
-export function goneProblem(
+export async function goneProblem(
   { httpStatus, route }: ScreenshotResult,
   manifest: BaselineManifest | null,
   found: Discovery,
   origins: Origins,
-): { leftOut?: string; note?: string } {
+): Promise<{ leftOut?: string; note?: string }> {
   if (httpStatus === undefined || !isGone(httpStatus) || !wasFound(route) || found.withFile.has(route.path)) return {};
   return origins.gone(manifest, route.path);
 }

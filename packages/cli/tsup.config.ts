@@ -97,6 +97,7 @@ export default defineConfig([
       'plugins/index': 'src/plugins/index.ts',
       'fix-stage': 'src/sandbox/fix-stage.ts',
       'smart-filter': 'src/graph/filter.ts',
+      'added-page': 'src/storage/added-page.ts',
     },
     format: ['esm'],
     target: 'node18',

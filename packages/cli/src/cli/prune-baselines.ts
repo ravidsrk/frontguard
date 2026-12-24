@@ -34,6 +34,7 @@ import {
   type PruneShot,
 } from '../storage/prune-baselines.js';
 import { ProjectFolder } from '../storage/project-folder.js';
+import { addsPage, type FilesByCommit } from '../storage/added-page.js';
 import { elsewhereReason, Origins } from '../storage/saved-from.js';
 
 // `update-baselines --undo` is as rare, so it shares this file outside of the bin.
@@ -268,12 +269,13 @@ export async function runPruneBaselines(options: {
         ? await stillStories(shots, manifest, config, folder)
         : await stillThere(shots, manifest, config, options.cwd, folder, options.confirmGone === true);
   const origins = new Origins(options.cwd);
+  const branchFiles: FilesByCommit = new Map();
   /** All branches share the baselines, so one that this branch does not need can be another's. */
   const keepReason = (shot: PruneShot): string | undefined => {
     const why = declared.kept?.get(shot.route);
     if (why) return why;
     const origin = origins.of(shot.savedFrom);
-    if (origin.at === 'elsewhere' || (origin.at === 'unknown' && origin.branch && origins.addedPage(shot.savedFrom!.commit, shot.route))) {
+    if (origin.at === 'elsewhere' || (origin.at === 'unknown' && origin.branch && addsPage(options.cwd, shot.savedFrom!.commit, shot.route, branchFiles))) {
       return elsewhereReason(origin.branch!);
     }
     if (origin.at === 'here' || !origin.from || options.confirmGone) return undefined;

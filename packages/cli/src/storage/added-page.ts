@@ -7,7 +7,11 @@
  * @module storage/added-page
  */
 
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { readApp } from '../graph/app.js';
 import { routeSegments } from '../graph/route-files.js';
+import { gitIn, lines, touched } from './saved-from.js';
 
 const PAGE_FILE = /\.(?:[jt]sx?|vue|svelte|astro|mdx?|html?)$/;
 /** The folders whose file names are addresses, from the folder of the project. */
@@ -41,6 +45,9 @@ function pageFiles(file: string): PageFile[] {
   return found;
 }
 
+/** `/docs/a.html` is the page that a server without the ending calls `/docs/a`. */
+const segmentsOf = (page: string): string[] => routeSegments(page.replace(/[?#].*$/s, '').replace(/(?:\/index)?\.html?$/, ''));
+
 const isDynamic = (part: string): boolean => part.includes('[') || part.startsWith('$');
 
 /** Whether a file can answer for the page. */
@@ -59,8 +66,8 @@ function canServe({ parts }: PageFile, page: readonly string[]): boolean {
  * @param added - The files that the branch added
  * @param before - All files that were there without the branch, at any time since
  */
-export function isAddedPage(page: string, project: string, added: readonly string[], before: readonly string[]): boolean {
-  const wanted = routeSegments(page);
+function isAddedPage(page: string, project: string, added: readonly string[], before: readonly string[]): boolean {
+  const wanted = segmentsOf(page);
   if (wanted.length === 0) return false;
   const path = wanted.join('/');
   const inProject = (files: readonly string[]): PageFile[] =>
@@ -72,8 +79,43 @@ export function isAddedPage(page: string, project: string, added: readonly strin
 }
 
 /** Matches where code, content or a config names the path of a page. For `git grep -E`. */
-export function mentionOf(page: string): string {
-  const path = `/${routeSegments(page).join('/')}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function mentionOf(page: string): string {
+  const path = `/${segmentsOf(page).join('/')}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const last = path.split('/').at(-1)!;
   return `(^|[^A-Za-z0-9_.-])${path}($|[^A-Za-z0-9_/-])|["'\`]/?${last}/?["'\`]`;
+}
+
+interface BranchFiles {
+  added: string[];
+  before: string[];
+}
+/** What git said about a commit, so that it is asked once. */
+export type FilesByCommit = Map<string, BranchFiles | undefined>;
+
+function filesOf(git: ReturnType<typeof gitIn>, commit: string): BranchFiles | undefined {
+  const bases = lines(git('merge-base', '--all', 'HEAD', commit));
+  // Without one common start there is no list of what the branch added.
+  if (bases.length !== 1) return undefined;
+  const names = (text: string | undefined): string[] | undefined => text?.split('\0').filter(Boolean);
+  const added = names(git('diff', '--diff-filter=A', '--no-renames', '--name-only', '-z', bases[0]!, commit, '--'));
+  const atBase = names(git('ls-tree', '-r', '--name-only', '--full-tree', '-z', bases[0]!));
+  const since = touched(git, bases[0]!, 'HEAD');
+  const now = names(git('ls-files', '--full-name', '--cached', '--others', '--exclude-standard', '-z', ':/'));
+  return added && atBase && since && now && { added, before: [...atBase, ...since, ...now] };
+}
+
+/** Whether the way to `commit` added the file of a page that nothing here ever had, by a rule that cannot be wrong. */
+export function addsPage(cwd: string, commit: string, page: string, known: FilesByCommit): boolean {
+  const git = gitIn(cwd);
+  if (!known.has(commit)) known.set(commit, filesOf(git, commit));
+  const files = known.get(commit);
+  const project = git('rev-parse', '--show-prefix');
+  if (!files || project === undefined || !isAddedPage(page, project, files.added, files.before)) return false;
+  // An app without known rules can have any page. A folder of HTML files has none but its files.
+  const isHtml = files.added.some((file) => /\.html?$/.test(file) && isAddedPage(page, project, [file], []));
+  if ((!isHtml || existsSync(join(cwd, 'package.json'))) && 'unknown' in readApp(cwd)) return false;
+  // `git grep` fails when it finds nothing, and also when it cannot look. The first search tells them apart.
+  if (git('grep', '-qE', '', 'HEAD') === undefined) return false;
+  const base = git('merge-base', 'HEAD', commit)!;
+  return ['HEAD', base].every((tree) => git('grep', '-qIE', mentionOf(page), tree) === undefined);
 }

@@ -8,15 +8,14 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import type { BaselineManifest, SavedFrom } from '../core/types.js';
-import { readApp } from '../graph/app.js';
+import { loadSibling } from '../cli/load-sibling.js';
 import { gitEnv } from '../utils/git.js';
-import { isAddedPage, mentionOf } from './added-page.js';
+import type * as AddedPage from './added-page.js';
+import type { FilesByCommit } from './added-page.js';
 
 /** What git prints, or nothing when it fails. */
-function gitIn(cwd: string): (...args: string[]) => string | undefined {
+export function gitIn(cwd: string): (...args: string[]) => string | undefined {
   return (...args) => {
     try {
       return execFileSync('git', args, {
@@ -65,12 +64,18 @@ export type Origin = { at: 'here' } | { at: 'elsewhere'; branch: string; tips: s
 /** What is known about a page that is gone: it was never here, or this note for the error. */
 export type Gone = { leftOut: string } | { note: string };
 
-const lines = (text = ''): string[] => text.split('\n').filter(Boolean);
+export const lines = (text = ''): string[] => text.split('\n').filter(Boolean);
+
+/** Every file that a commit after `base` changed, also when a later one took it back. */
+export function touched(git: ReturnType<typeof gitIn>, base: string, tip: string): string[] | undefined {
+  const files = git('log', '-m', '--format=', '--name-only', '--no-renames', '-z', `${base}..${tip}`, '--');
+  return files?.split(/[\0\n]/).filter(Boolean);
+}
 
 export class Origins {
   private readonly git: ReturnType<typeof gitIn>;
   private readonly seen = new Map<string, Origin>();
-  private readonly added = new Map<string, { added: string[]; before: string[] } | undefined>();
+  private readonly branchFiles: FilesByCommit = new Map();
 
   constructor(private readonly cwd = process.cwd()) {
     this.git = gitIn(cwd);
@@ -80,7 +85,7 @@ export class Origins {
    * What to say about a page that is gone here. It is only excused with proof that a branch which is not merged
    * added it. Everything else, such as a page that nobody had saved before, could have been lost here.
    */
-  gone(manifest: BaselineManifest | null, page: string): Gone {
+  async gone(manifest: BaselineManifest | null, page: string): Promise<Gone> {
     const all = Object.values(manifest?.routes?.[page]?.snapshots ?? {}).map(({ savedFrom }) => ({ savedFrom, origin: this.of(savedFrom) }));
     // Any baseline that is from here is enough: then the page was here.
     if (all.some(({ origin }) => origin.at === 'here')) return { note: '' };
@@ -89,8 +94,9 @@ export class Origins {
     const { branch, tips } = all[0].origin as Extract<Origin, { at: 'elsewhere' }>;
     const main = tips.map(shortName).find((name) => this.defaultBranches().includes(name));
     if (main) return { note: ` Its baseline was saved on ${main} after this branch began. If the page is new there, merge ${main} into this branch.` };
-    if (all.every(({ savedFrom }) => savedFrom!.addedLater && !savedFrom!.uncommitted && this.addedPage(savedFrom!.commit, page))) {
-      return { leftOut: elsewhereReason(branch) };
+    if (all.every(({ savedFrom }) => savedFrom!.addedLater && !savedFrom!.uncommitted)) {
+      const { addsPage } = await loadSibling<typeof AddedPage>('added-page', 'storage/added-page');
+      if (all.every(({ savedFrom }) => addsPage(this.cwd, savedFrom!.commit, page, this.branchFiles))) return { leftOut: elsewhereReason(branch) };
     }
     return { note: ` Its baseline was saved on branch ${branch}, which is not merged, but nothing proves that the page is new there.` };
   }
@@ -131,8 +137,8 @@ export class Origins {
   /** A squash of a branch has other changes than the branch when somebody changed lines close to them, or when the branch went on. */
   private elsewhere(from: SavedFrom, branch: string, tips: string[]): Origin {
     const base = this.git('merge-base', 'HEAD', tips[0]!);
-    const theirs = base && this.touched(base, tips[0]!);
-    const ours = base && this.touched(base, 'HEAD');
+    const theirs = base && touched(this.git, base, tips[0]!);
+    const ours = base && touched(this.git, base, 'HEAD');
     const here = new Set(ours);
     if (!theirs || !ours || theirs.some((file) => here.has(file))) return { at: 'unknown', from, branch };
     return { at: 'elsewhere', branch, tips };
@@ -142,43 +148,10 @@ export class Origins {
     return this.git('merge-base', '--is-ancestor', commit, tip) !== undefined;
   }
 
-  /** Every file that a commit after `base` changed, also when a later one took it back. */
-  private touched(base: string, tip: string): string[] | undefined {
-    const files = this.git('log', '-m', '--format=', '--name-only', '--no-renames', '-z', `${base}..${tip}`, '--');
-    return files?.split(/[\0\n]/).filter(Boolean);
-  }
-
   /** Names that the main branch of this repository can have. Any of them that exists counts. */
   private defaultBranches(): string[] {
     const remote = this.git('symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD');
     return [remote && shortName(remote), this.git('config', 'init.defaultBranch'), 'main', 'master'].filter((name): name is string => Boolean(name));
-  }
-
-  /** Whether the way to `commit` added the file of a page that nothing here ever had, by a rule that cannot be wrong. */
-  addedPage(commit: string, page: string): boolean {
-    let files = this.added.get(commit);
-    if (!this.added.has(commit)) this.added.set(commit, (files = this.filesOf(commit)));
-    const prefix = this.git('rev-parse', '--show-prefix');
-    if (!files || prefix === undefined || !isAddedPage(page, prefix, files.added, files.before)) return false;
-    // An app without known rules can have any page. A folder of HTML files has none but its files.
-    const byName = files.added.some((file) => /\.html?$/.test(file) && isAddedPage(page, prefix, [file], []));
-    if (!(byName && !existsSync(join(this.cwd, 'package.json'))) && 'unknown' in readApp(this.cwd)) return false;
-    // `git grep` fails when it finds nothing, and also when it cannot look. The second search tells them apart.
-    const base = this.git('merge-base', 'HEAD', commit)!;
-    const canLook = this.git('grep', '-qE', '', 'HEAD') !== undefined;
-    return canLook && ['HEAD', base].every((tree) => this.git('grep', '-qIE', mentionOf(page), tree) === undefined);
-  }
-
-  private filesOf(commit: string): { added: string[]; before: string[] } | undefined {
-    const bases = lines(this.git('merge-base', '--all', 'HEAD', commit));
-    // Without one common start there is no list of what the branch added.
-    if (bases.length !== 1) return undefined;
-    const names = (text: string | undefined): string[] | undefined => text?.split('\0').filter(Boolean);
-    const added = names(this.git('diff', '--diff-filter=A', '--no-renames', '--name-only', '-z', bases[0]!, commit, '--'));
-    const atBase = names(this.git('ls-tree', '-r', '--name-only', '--full-tree', '-z', bases[0]!));
-    const since = this.touched(bases[0]!, 'HEAD');
-    const now = names(this.git('ls-files', '--full-name', '--cached', '--others', '--exclude-standard', '-z', ':/'));
-    return added && atBase && since && now && { added, before: [...atBase, ...since, ...now] };
   }
 
   /** True when HEAD has the changes of a branch, but as other commits: after a rebase, or a squash into one. */

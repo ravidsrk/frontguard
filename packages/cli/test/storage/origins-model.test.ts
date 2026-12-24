@@ -27,7 +27,7 @@ afterAll(() => {
   expect(excused).toBeGreaterThan(0);
 });
 
-function history(seed: number): void {
+async function history(seed: number): Promise<void> {
   const { is, one } = chance(seed);
   const repo = mkdtempSync(join(tmpdir(), 'fg-model-'));
   const git = (...args: string[]): string =>
@@ -118,7 +118,7 @@ function history(seed: number): void {
       git('switch', '-q', branch);
       const origins = new Origins(repo);
       for (const page of PAGES.filter((path) => manifest.routes[path] && !shows('HEAD', path))) {
-        const result = origins.gone(manifest, page);
+        const result = await origins.gone(manifest, page);
         if (!('leftOut' in result)) continue;
         excused++;
         const { savedFrom } = manifest.routes[page]!.snapshots!['400/chromium']!;
@@ -132,6 +132,6 @@ function history(seed: number): void {
   }
 }
 
-it.each(Array.from({ length: last - first + 1 }, (_, i) => first + i))('seed %i', (seed) => {
-  for (let i = 0; i < 4; i++) history(seed * 1000 + i);
+it.each(Array.from({ length: last - first + 1 }, (_, i) => first + i))('seed %i', async (seed) => {
+  for (let i = 0; i < 4; i++) await history(seed * 1000 + i);
 }, 60_000);
