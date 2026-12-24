@@ -132,10 +132,16 @@ export async function buildConfig(
   }
 
   if (opts.routes && typeof opts.routes === 'string') {
+    const listed = config.routes ?? [];
     config.routes = opts.routes
       .split(',')
       .map((r: string) => r.trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      // The settings of a page belong to its baseline, so picking the page keeps them.
+      .flatMap((path) => {
+        const entries = listed.filter((entry) => (typeof entry === 'string' ? entry : entry.path) === path);
+        return entries.length > 0 ? entries : [path];
+      });
   }
 
   if (opts.viewports && typeof opts.viewports === 'string') {
