@@ -188,6 +188,16 @@ describe('sandbox setup', () => {
     const { screenshots } = await executeInSandbox(request);
     expect(screenshots.map((s) => s.route)).toEqual(['/a/b', '/a-b', undefined]);
   });
+
+  it('finds the page of a result whose name the CLI printed without its secret', async () => {
+    const token = (id: string) => `eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkw${id}.dozjgNryP4J3jVmNHl0w5N`;
+    const paths = ['/', `/reset/${token('a')}`, `/reset/${token('b')}`, '/plain'];
+    const printed = '/reset/[REDACTED]';
+    h.exec = (command) =>
+      command.startsWith('frontguard run') ? report(row('/'), row(printed), row(printed), row('/plain'), row('/other')) : { exitCode: 0, result: '' };
+    const { results } = await executeInSandbox({ ...request, routes: paths.map((path) => ({ path })) });
+    expect(results.map((r) => r.route)).toEqual([...paths, '/other']);
+  });
 });
 
 describe('ignored regions', () => {

@@ -1,5 +1,6 @@
 import { Daytona } from '@daytona/sdk';
 import type { SuggestedFix } from './types.js';
+import { redact } from './cli/utils/redact.js';
 import { orphanBaselinePath } from './storage/screenshots.js';
 import { BASELINE_GONE, BASELINE_NOT_RESTORED, NO_IMAGE_STORAGE } from './expected-pages.js';
 import { withRetry } from './retry.js';
@@ -254,11 +255,32 @@ function parseCliJson(text: string): unknown {
 }
 
 /** Which pages the CLI says that it left out. */
-function notCheckedOf(text: string): Pick<RunResult, 'notChecked' | 'notCheckedReasons'> {
+function notCheckedOf(text: string, asked: readonly string[]): Pick<RunResult, 'notChecked' | 'notCheckedReasons'> {
+  const nameOf = (page: string) => (asked.includes(page) ? page : (asked.find((name) => redact(name) === page) ?? page));
   const { notChecked, notCheckedReasons } = (parseCliJson(text) ?? {}) as Record<string, unknown>;
   if (!Array.isArray(notChecked)) return {};
   const reasons = Object.entries(notCheckedReasons ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
-  return { notChecked: notChecked.filter((page) => typeof page === 'string'), notCheckedReasons: Object.fromEntries(reasons) };
+  return {
+    notChecked: notChecked.filter((page) => typeof page === 'string').map(nameOf),
+    notCheckedReasons: Object.fromEntries(reasons.map(([page, reason]) => [nameOf(page), reason])),
+  };
+}
+
+/**
+ * Gives each result the name of the page that was asked for. The CLI hides a secret in its output that the name
+ * still has. When several names look alike then, their results come in the order of the pages.
+ */
+export function namedAsAsked(results: RunResult['results'], names: readonly string[]): RunResult['results'] {
+  const known = new Set(names);
+  const seen = new Map<string, number>();
+  return results.map((row) => {
+    if (known.has(row.route)) return row;
+    const shot = JSON.stringify([row.route, row.viewport, row.browser]);
+    const before = seen.get(shot) ?? 0;
+    seen.set(shot, before + 1);
+    const route = names.filter((name) => name !== row.route && redact(name) === row.route)[before];
+    return route === undefined ? row : { ...row, route };
+  });
 }
 
 /**
@@ -421,6 +443,8 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
       output = commandOutput(execResult);
       results = parseSandboxCliOutput(output);
     }
+    const asked = request.routes.map(({ path }) => path);
+    results = namedAsAsked(results, asked);
     // Exit code 1 with results only means that something changed.
     const exitCode = commandExitCode(execResult);
     if (results.length === 0 && exitCode !== 0) {
@@ -443,7 +467,7 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
       route: routeOfImage(shot.name, results),
     }));
 
-    return { results, reportHtml, duration: Date.now() - startTime, screenshots, notRestored, ...notCheckedOf(output) };
+    return { results, reportHtml, duration: Date.now() - startTime, screenshots, notRestored, ...notCheckedOf(output, asked) };
   } catch (err) {
     throw new SandboxError(err instanceof Error ? err.message : String(err), Date.now() - startTime);
   } finally {
