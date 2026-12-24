@@ -14,7 +14,7 @@ const SNAPSHOT_NAME = 'frontguard-playwright-v1';
  * install step and boot in sub-100ms.
  *
  * Run this once (or on version bumps) via:
- *   npx tsx cloud/api/src/snapshot.ts
+ *   npx tsx packages/cloud-api/src/snapshot.ts
  */
 export async function createFrontguardSnapshot(): Promise<string> {
   const daytona = new Daytona().v0;
@@ -78,4 +78,4 @@ export async function deleteFrontguardSnapshot(): Promise<void> {
   console.log(`✅ Snapshot "${SNAPSHOT_NAME}" deleted.`);
 }
 
-// CLI entrypoint — run via: npx tsx cloud/api/src/snapshot-cli.ts [create|list|delete]
+// CLI entrypoint — run via: npx tsx packages/cloud-api/src/snapshot-cli.ts [create|list|delete]

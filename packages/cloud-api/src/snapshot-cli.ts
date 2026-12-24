@@ -3,9 +3,9 @@
  * CLI for managing Frontguard Daytona snapshots.
  *
  * Usage:
- *   npx tsx cloud/api/src/snapshot-cli.ts create
- *   npx tsx cloud/api/src/snapshot-cli.ts list
- *   npx tsx cloud/api/src/snapshot-cli.ts delete
+ *   npx tsx packages/cloud-api/src/snapshot-cli.ts create
+ *   npx tsx packages/cloud-api/src/snapshot-cli.ts list
+ *   npx tsx packages/cloud-api/src/snapshot-cli.ts delete
  */
 
 import {
@@ -36,6 +36,6 @@ switch (command) {
     });
     break;
   default:
-    console.log('Usage: npx tsx cloud/api/src/snapshot-cli.ts [create|list|delete]');
+    console.log('Usage: npx tsx packages/cloud-api/src/snapshot-cli.ts [create|list|delete]');
     process.exit(command ? 1 : 0);
 }
