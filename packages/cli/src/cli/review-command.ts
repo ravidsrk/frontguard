@@ -1,5 +1,8 @@
 /**
- * Accept failing, new, and missing shots without re-rendering.
+ * Accept failing and new shots without re-rendering.
+ *
+ * It offers what the report shows. A baseline that the run left out is no news:
+ * `--routes`, the smart filter and a shard all check only a part of the pages.
  *
  * `--from` copies CI PNG bytes as they are. A renderer fingerprint that does
  * not match this process exits 2 and writes nothing. The command does not
@@ -39,13 +42,12 @@ import type {
 } from '../core/types.js';
 import { hasPngMagicBytes } from '../diff/png-safe.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
-import { parseSnapshotKey } from '../storage/prune-baselines.js';
 import { approveInCiUrl } from '../utils/approve.js';
 import { gitEnv } from '../utils/git.js';
 import { ProjectFolder } from '../storage/project-folder.js';
 import { logger } from '../utils/logger.js';
 
-const REVIEWABLE = new Set<string>(['regression', 'new', 'error', 'missing']);
+const REVIEWABLE = new Set<string>(['regression', 'new', 'error']);
 /** `update-baselines` saves changes within the limit too, but it cannot save a monitored page. */
 const isReviewable = (shot: ReviewShot): boolean =>
   REVIEWABLE.has(shot.status) || (shot.status === 'changed' && shot.discoveredVia === 'monitor');
@@ -58,7 +60,7 @@ export interface ReviewShot {
   browser: BrowserEngine;
   mode?: string;
   modeConfig?: CaptureModeConfig;
-  status: DiffStatus | 'missing';
+  status: DiffStatus;
   current?: string;
   baseline?: string;
   diff?: string;
@@ -120,7 +122,7 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
   const reader = new GitOrphanStorage(request.cwd, { mode: 'compare', offline: true, ...project });
   await reader.init();
   const existing = (await reader.readManifest()) ?? emptyBaselineManifest();
-  const candidates = reviewableShots(manifest.shots, existing);
+  const candidates = manifest.shots.filter(isReviewable);
   if (candidates.length === 0) {
     return { exitCode: 0, message: 'Nothing to review.', audits: [], written: [] };
   }
@@ -393,38 +395,6 @@ function askOnTerminal(shot: ReviewShot, paths: ShotPaths): Promise<'accept' | '
     if (word === 'quit' || word === 'q') return 'quit';
     return 'skip';
   });
-}
-
-function reviewableShots(
-  shots: readonly ReviewShot[],
-  manifest: ReturnType<typeof emptyBaselineManifest>,
-): ReviewShot[] {
-  const keyOf = (s: Pick<ReviewShot, 'route' | 'viewport' | 'browser' | 'mode'>): string =>
-    `${s.route}\0${s.viewport}\0${isNamedMode(s.mode) ? s.mode.trim() : ''}\0${s.browser}`;
-  const listed = shots.filter(isReviewable);
-  const seen = new Set(shots.map(keyOf));
-  const missing: ReviewShot[] = [];
-  for (const [route, entry] of Object.entries(manifest.routes ?? {})) {
-    for (const key of Object.keys(entry.snapshots ?? {})) {
-      const parsed = parseSnapshotKey(key);
-      if (!parsed) continue;
-      const id = keyOf({
-        route,
-        viewport: parsed.viewport,
-        browser: parsed.browser as BrowserEngine,
-        mode: parsed.mode,
-      });
-      if (seen.has(id)) continue;
-      missing.push({
-        route,
-        viewport: parsed.viewport,
-        browser: parsed.browser as BrowserEngine,
-        ...(parsed.mode ? { mode: parsed.mode } : {}),
-        status: 'missing',
-      });
-    }
-  }
-  return [...listed, ...missing];
 }
 
 function readReviewManifest(

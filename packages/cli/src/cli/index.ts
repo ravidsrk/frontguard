@@ -5,7 +5,7 @@
  *   run               Run visual regression tests (default)
  *   init              Generate a starter config file
  *   update-baselines  Accept current screenshots as new baselines
- *   review            Accept failing, new, and missing shots one at a time
+ *   review            Accept failing and new shots one at a time
  *   prune-baselines   Remove undeclared shots and unreachable baseline history
  *   ignores           List aged ignore rules and the shots they cover
  *   doctor            Diagnose environment readiness

@@ -66,6 +66,9 @@ function shot(route: string, current: string, fingerprint?: RendererFingerprint)
   };
 }
 
+/** A page that could not be captured. */
+const failedShot = (route: string): ReviewShot => ({ route, viewport: 800, browser: 'chromium', status: 'error' });
+
 describe('frontguard review', () => {
   let repoDir: string;
   let reportDir: string;
@@ -402,7 +405,20 @@ describe('frontguard review', () => {
     }
   });
 
-  it('does not let a missing shot cancel an accepted one', async () => {
+  it('has nothing to ask about pages that the run did not check', async () => {
+    for (const route of ['/a', '/b']) {
+      writeManifest([shot(route, place(route.slice(1), pngBytes(route)))]);
+      await runReview({ cwd: repoDir, reportDir, all: true, confirmBaselines: true, config: baseConfig(reportDir) });
+    }
+    // `run --routes /a` after both were saved.
+    writeManifest([{ ...shot('/a', 'images/a.png'), status: 'pass' }]);
+    const ask = vi.fn();
+    const out = await runReview({ cwd: repoDir, reportDir, confirmBaselines: true, config: baseConfig(reportDir), ask });
+    expect(out).toMatchObject({ exitCode: 0, message: 'Nothing to review.' });
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('does not let a shot without an image cancel an accepted one', async () => {
     const keep = pngBytes('keep-png');
     const gone = pngBytes('gone-png');
     const goneSha = sha256(gone);
@@ -426,7 +442,7 @@ describe('frontguard review', () => {
         },
       },
     );
-    writeManifest([shot('/keep', place('keep', keep))]);
+    writeManifest([shot('/keep', place('keep', keep)), failedShot('/gone')]);
     const asked: string[] = [];
     const out = await runReview({
       cwd: repoDir,
@@ -440,7 +456,7 @@ describe('frontguard review', () => {
     });
     expect(out.exitCode).toBe(0);
     expect(out.written).toEqual(['/keep']);
-    expect(asked).toEqual(['/keep:regression', '/gone:missing']);
+    expect(asked).toEqual(['/keep:regression', '/gone:error']);
     expect(await stored('/keep')).toEqual(keep);
     expect(await stored('/gone')).toEqual(gone);
   });
@@ -468,7 +484,7 @@ describe('frontguard review', () => {
         },
       },
     );
-    writeManifest([]);
+    writeManifest([failedShot('/gone')]);
     const out = await runReview({
       cwd: repoDir,
       reportDir,
