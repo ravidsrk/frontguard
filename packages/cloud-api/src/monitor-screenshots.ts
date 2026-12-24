@@ -98,12 +98,6 @@ export function parseMonitorScreenshots(
 /** Screenshot types that may seed the sandbox baseline on the next tick. */
 const BASELINE_SOURCE_TYPES = new Set<MonitorScreenshotRef['type']>(['baseline', 'current']);
 
-/** Extracts the ephemeral process-run id embedded in an R2 object key. */
-export function runIdFromR2Key(key: string): string | null {
-  const parts = key.split('/');
-  return parts.length >= 3 ? parts[1]! : null;
-}
-
 /**
  * Promotes first-run `current` screenshots to `baseline` in monitor-run history
  * so the next tick's restore path accepts them without requiring approval.

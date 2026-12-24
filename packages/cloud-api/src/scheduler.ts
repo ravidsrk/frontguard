@@ -17,15 +17,21 @@
  * @module scheduler
  */
 
-import { getStore, type Bindings } from './db/factory.js';
+import { getStore, type Bindings, type RunQueueMessage } from './db/factory.js';
 import type { Monitor, MonitorRun, MonitorRunStatus } from './db/monitors.js';
 import type { Store } from './db/store.js';
 import { currentMonth } from './db/store.js';
 import { can } from './db/teams.js';
 import { NO_COMPARISON_ERROR, processRun, type ProcessorEnv } from './processor.js';
 import { approvalsToReviewEvents, evaluateMultiUserReviews } from './review-policy.js';
-import { clearAlertsAfterRecovery, dispatchAlertsWithState, type MonitorAlert, type AlertEnv } from './alerts/index.js';
-import { getPlan, hasFeature } from './billing/plans.js';
+import {
+  clearAlertsAfterRecovery,
+  dispatchAlerts,
+  dispatchAlertsWithState,
+  type AlertEnv,
+  type MonitorAlert,
+} from './alerts/index.js';
+import { checkLimit, getPlan, hasFeature } from './billing/plans.js';
 import { plannedScreenshotCount } from './limits.js';
 import { isRegression, isResultError } from './outcome.js';
 import type { Run, RunResult } from './types.js';
@@ -41,7 +47,6 @@ import {
   buildMonitorScreenshotRefs,
   parseMonitorScreenshots,
   promoteRefsForBaselineStorage,
-  runIdFromR2Key,
   type MonitorScreenshotRef,
 } from './monitor-screenshots.js';
 import { recordDeadLetter } from './dead-letter.js';
@@ -72,11 +77,17 @@ export interface MonitorExecution {
 const MAX_ATTEMPTS = 2;
 
 /**
- * Maximum monitors executed per cron tick. Each run can take up to 5 minutes;
+ * Maximum monitors executed per cron tick without a queue. Each run can take up to 5 minutes;
  * the cron fires every 15 minutes, so unbounded sequential execution silently
  * drops late monitors when the Worker is killed (REL-4).
  */
 export const MONITORS_PER_TICK = 3;
+
+/** Monitors handed to the queue per cron tick, when there is one. */
+export const MONITORS_QUEUED_PER_TICK = 200;
+
+/** Lease of a queued monitor: time to wait for its turn, and then to run. */
+const QUEUED_MONITOR_LEASE_TTL_MS = 60 * 60_000;
 
 /** Parallel monitor executions within a single tick. */
 export const MONITOR_CONCURRENCY = 2;
@@ -210,28 +221,18 @@ async function resolveMonitorBaseline(
     }
   }
 
-  const priorRuns = await store.listMonitorRuns(monitor.id, 20);
+  const { approved, latest } = await store.listMonitorBaselines(monitor.id);
 
-  for (const prior of priorRuns) {
+  for (const prior of approved) {
     const refs = parseMonitorScreenshots(prior.screenshots, monitor.routes);
-    const runIds = [...new Set(refs.map((r) => runIdFromR2Key(r.r2Key)).filter((id): id is string => id != null))];
-    for (const runId of runIds) {
-      const approvals = await store.listApprovals(runId);
-      const tally = evaluateMultiUserReviews(approvalsToReviewEvents(approvals));
-      if (tally.approved) {
-        const restore = baselineRestoreFromRefs(refs, bucket);
-        if (restore) return restore;
-      }
-    }
-  }
-
-  for (const prior of priorRuns) {
-    if (prior.status === 'error') continue;
-    const refs = parseMonitorScreenshots(prior.screenshots, monitor.routes);
-    const restore = baselineRestoreFromRefs(refs, bucket);
+    const tally = evaluateMultiUserReviews(approvalsToReviewEvents(await store.listApprovals(prior.runId!)));
+    const restore = tally.approved ? baselineRestoreFromRefs(refs, bucket) : undefined;
     if (restore) return restore;
   }
-  return undefined;
+
+  return latest
+    ? baselineRestoreFromRefs(parseMonitorScreenshots(latest.screenshots, monitor.routes), bucket)
+    : undefined;
 }
 
 /** Executes a single check attempt against a monitor's URL (REL-2 baseline wiring). */
@@ -306,8 +307,21 @@ export async function runMonitor(
       completedAt: new Date().toISOString(),
     };
     await store.addMonitorRun(monitorRun);
-    return { alerts: [], run: monitorRun };
+    // The monitor is off now, so this is the only time its owner can hear about it.
+    const alerts = [buildErrorAlert(monitor, access.reason)];
+    await dispatchAlerts(env, monitor, alerts, fetchImpl);
+    return { alerts, run: monitorRun };
   }
+
+  // Checks count against the plan of the project's team, or else of the owner.
+  const month = currentMonth(now);
+  const team = access.teamId ? await store.getTeam(access.teamId) : null;
+  const meterTeamId = team && getPlan(team.plan).id !== 'free' ? team.id : undefined;
+  const plan = getPlan(meterTeamId ? team!.plan : (await store.getUser(monitor.userId))?.plan);
+  const usage = meterTeamId
+    ? await store.getTeamUsage(meterTeamId, month)
+    : await store.getUsage(monitor.userId, month);
+  const sandboxLimit = checkLimit(plan, 'sandboxMinutesPerMonth', usage.sandboxMinutesUsed ?? 0);
 
   let alerts: MonitorAlert[] = [];
   let status: MonitorRunStatus = 'passed';
@@ -318,7 +332,12 @@ export async function runMonitor(
   let lastRunId: string | undefined;
   let totalDurationMs = 0;
 
-  while (attempts < MAX_ATTEMPTS && !succeeded) {
+  if (!sandboxLimit.allowed) {
+    status = 'error';
+    lastError = `Not checked: the ${plan.name} plan's ${sandboxLimit.limit} sandbox minutes for this month are used up.`;
+  }
+
+  while (sandboxLimit.allowed && attempts < MAX_ATTEMPTS && !succeeded) {
     attempts++;
     try {
       const attempt = await attemptCheck(monitor, now, env, store);
@@ -392,27 +411,15 @@ export async function runMonitor(
 
   // Meter runs, screenshots, and monotonic sandbox minutes against the owning pool
   // unless the user's account has been closed for erasure.
-  if (!(await store.accountWritesClosed(monitor.userId))) {
-    const month = currentMonth(now);
+  if (attempts > 0 && !(await store.accountWritesClosed(monitor.userId))) {
     const screenshotCount = plannedScreenshotCount(monitor.routes, monitor.viewports, ['chromium']);
-    const sandboxMinutes = totalDurationMs > 0 ? Math.max(1, Math.ceil(totalDurationMs / 60_000)) : 0;
-    let meterTeamId: string | undefined;
-    if (access.teamId) {
-      const team = await store.getTeam(access.teamId);
-      if (team && getPlan(team.plan).id !== 'free') {
-        meterTeamId = team.id;
-      }
-    }
+    const sandboxMinutes = Math.ceil(totalDurationMs / 60_000);
     if (meterTeamId) {
       await store.incrementTeamUsage(meterTeamId, month, 1, screenshotCount);
-      if (sandboxMinutes > 0) {
-        await store.addTeamSandboxMinutes(meterTeamId, month, sandboxMinutes);
-      }
+      if (sandboxMinutes > 0) await store.addTeamSandboxMinutes(meterTeamId, month, sandboxMinutes);
     } else {
       await store.incrementUsage(monitor.userId, month, 1, screenshotCount);
-      if (sandboxMinutes > 0) {
-        await store.addSandboxMinutes(monitor.userId, month, sandboxMinutes);
-      }
+      if (sandboxMinutes > 0) await store.addSandboxMinutes(monitor.userId, month, sandboxMinutes);
     }
   }
 
@@ -445,6 +452,49 @@ async function pruneForUser(store: Store, userId: string, now: Date): Promise<nu
   const plan = getPlan(user?.plan);
   const cutoff = new Date(now.getTime() - plan.limits.historyRetentionDays * 86_400_000).toISOString();
   return store.pruneMonitorRuns(userId, cutoff);
+}
+
+/** Runs a claimed monitor. What goes wrong is recorded, so other monitors are not affected. */
+async function checkMonitor(
+  env: SchedulerEnv,
+  store: Store,
+  monitor: Monitor,
+  now: Date,
+  fetchImpl: typeof fetch,
+): Promise<{ alerted: boolean; failed: boolean }> {
+  try {
+    const { alerts, run } = await runMonitor(env, store, monitor, now, fetchImpl);
+    return { alerted: alerts.length > 0, failed: run.status === 'error' };
+  } catch (err) {
+    try {
+      await recordDeadLetter(store, {
+        kind: 'monitor',
+        sourceId: monitor.id,
+        userId: monitor.userId,
+        error: err instanceof Error ? err.message : String(err),
+        attempt: 0,
+        context: { phase: 'runScheduledChecks' },
+      });
+    } catch (dlErr) {
+      console.warn('[scheduler] dead-letter write failed', dlErr);
+    }
+    return { alerted: false, failed: true };
+  }
+}
+
+/** Runs a monitor from the queue, unless its lease ended or it was switched off meanwhile. */
+export async function runQueuedMonitor(
+  env: SchedulerEnv,
+  message: Extract<RunQueueMessage, { monitorId: string }>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const store = getStore(env);
+  const monitor = await store.getMonitor(message.monitorId);
+  if (!monitor?.enabled || monitor.leasedUntil !== message.leasedUntil) return;
+  if (new Date(message.leasedUntil).getTime() < Date.now()) return;
+  const now = new Date(message.at);
+  await checkMonitor(env, store, monitor, now, fetchImpl);
+  await pruneForUser(store, monitor.userId, now).catch(() => 0);
 }
 
 /** Runs `fn` over `items` with at most `concurrency` in flight. */
@@ -509,46 +559,42 @@ export async function runScheduledChecks(
     eligible.push(monitor);
   }
 
+  const queue = env.RUN_QUEUE;
   const ordered = sortMonitorsByDuePriority(eligible);
   const toProcess: Monitor[] = [];
   for (const monitor of ordered) {
-    if (toProcess.length >= MONITORS_PER_TICK) break;
-    const claimed = await store.tryClaimDueMonitor(monitor.id, now, MONITOR_LEASE_TTL_MS);
+    if (toProcess.length >= (queue ? MONITORS_QUEUED_PER_TICK : MONITORS_PER_TICK)) break;
+    const claimed = await store.tryClaimDueMonitor(
+      monitor.id,
+      now,
+      queue ? QUEUED_MONITOR_LEASE_TTL_MS : MONITOR_LEASE_TTL_MS,
+    );
     if (claimed) toProcess.push(claimed);
   }
   const deferred = eligible.length - toProcess.length;
 
-  await mapWithConcurrency(toProcess, MONITOR_CONCURRENCY, async (monitor) => {
-    try {
-      const { alerts, run } = await runMonitor(env, store, monitor, now, fetchImpl);
-      if (alerts.length > 0) alerted++;
-      if (run.status === 'error') errors++;
-    } catch (err) {
-      errors++;
-      const message = err instanceof Error ? err.message : String(err);
+  if (queue) {
+    for (const monitor of toProcess) {
       try {
-        await recordDeadLetter(store, {
-          kind: 'monitor',
-          sourceId: monitor.id,
-          userId: monitor.userId,
-          error: message,
-          attempt: 0,
-          context: { phase: 'runScheduledChecks' },
-        });
-      } catch (dlErr) {
-        console.warn('[scheduler] dead-letter write failed', dlErr);
+        await queue.send({ monitorId: monitor.id, leasedUntil: monitor.leasedUntil!, at: now.toISOString() });
+      } catch (err) {
+        errors++;
+        console.error(`[scheduler] monitor ${monitor.id} was not queued`, err);
+        await store.updateMonitor(monitor.id, { leasedUntil: undefined });
       }
     }
-    // Prune each owner's history at most once per tick.
-    if (!prunedUsers.has(monitor.userId)) {
-      prunedUsers.add(monitor.userId);
-      try {
-        pruned += await pruneForUser(store, monitor.userId, now);
-      } catch {
-        /* non-fatal */
+  } else {
+    await mapWithConcurrency(toProcess, MONITOR_CONCURRENCY, async (monitor) => {
+      const outcome = await checkMonitor(env, store, monitor, now, fetchImpl);
+      if (outcome.alerted) alerted++;
+      if (outcome.failed) errors++;
+      // Prune each owner's history at most once per tick.
+      if (!prunedUsers.has(monitor.userId)) {
+        prunedUsers.add(monitor.userId);
+        pruned += await pruneForUser(store, monitor.userId, now).catch(() => 0);
       }
-    }
-  });
+    });
+  }
 
   return {
     checked: due.length,

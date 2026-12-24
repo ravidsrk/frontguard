@@ -62,6 +62,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   MAX_FAN_OUT,
   MAX_ROUTES,
+  MIN_MONITOR_INTERVAL_MINUTES,
 } from '../limits.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 import { approveRun } from '../approve-run.js';
@@ -371,8 +372,11 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
   const rawInterval = form.intervalMinutes !== undefined && String(form.intervalMinutes).trim() !== ''
     ? Number(form.intervalMinutes)
     : 60;
-  if (!Number.isInteger(rawInterval) || rawInterval < 5 || rawInterval > 10_080) {
-    return c.json({ error: 'Interval must be an integer between 5 and 10080 minutes' }, 400);
+  if (!Number.isInteger(rawInterval) || rawInterval < MIN_MONITOR_INTERVAL_MINUTES || rawInterval > 10_080) {
+    return c.json(
+      { error: `Interval must be a whole number of minutes from ${MIN_MONITOR_INTERVAL_MINUTES} to 10080` },
+      400,
+    );
   }
 
   const slack = String(form.slack ?? '').trim();

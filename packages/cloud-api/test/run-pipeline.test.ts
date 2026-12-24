@@ -6,7 +6,8 @@ import { getMemoryStore, resetMemoryStore, type Bindings } from '../src/db/facto
 import { migrate } from '../src/db/migrate.js';
 import { currentMonth } from '../src/db/store.js';
 import * as processor from '../src/processor.js';
-import { consumeRunQueue, executeRun, failStaleRuns, STALE_RUN_ERROR } from '../src/run-pipeline.js';
+import { consumeRunQueue } from '../src/queue.js';
+import { executeRun, failStaleRuns, STALE_RUN_ERROR } from '../src/run-pipeline.js';
 import type { Run, RunJob } from '../src/types.js';
 import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 

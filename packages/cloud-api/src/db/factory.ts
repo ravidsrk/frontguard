@@ -12,10 +12,11 @@
 import { InMemoryStore, type Store } from './store.js';
 import { D1Store, type D1Database } from './d1-store.js';
 
-/** What the run queue carries. The run itself is in the database. */
-export interface RunQueueMessage {
-  runId: string;
-}
+/**
+ * What the run queue carries: a run, or a due monitor with the lease it was claimed
+ * under and the time of the cron tick. Everything else is in the database.
+ */
+export type RunQueueMessage = { runId: string } | { monitorId: string; leasedUntil: string; at: string };
 
 /** Worker bindings the API expects (all optional for local dev/tests). */
 export interface Bindings {

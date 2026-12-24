@@ -26,7 +26,7 @@ import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import { countResults } from '../outcome.js';
 import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState } from './monitors.js';
-import { isMonitorDue } from './monitors.js';
+import { isMonitorDue, MONITOR_DUE_TOLERANCE_MS } from './monitors.js';
 import type {
   Team,
   TeamMember,
@@ -1292,10 +1292,10 @@ export class D1Store implements Store {
            AND (leased_until IS NULL OR leased_until < ?)
            AND (
              last_run_at IS NULL
-             OR (julianday(?) - julianday(last_run_at)) * 1440 >= interval_minutes
+             OR unixepoch(?) - unixepoch(last_run_at) >= interval_minutes * 60 - ?
            )`,
       )
-      .bind(leasedUntil, id, nowIso, nowIso)
+      .bind(leasedUntil, id, nowIso, nowIso, MONITOR_DUE_TOLERANCE_MS / 1000)
       .run();
     if ((result.meta?.changes ?? 0) === 0) return null;
     return this.getMonitor(id);
@@ -1328,6 +1328,24 @@ export class D1Store implements Store {
       .bind(monitorId, safeLimit)
       .all<Record<string, unknown>>();
     return results.map(monitorRunFromRow);
+  }
+  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; latest: MonitorRun | null }> {
+    const usable = `monitor_id = ? AND screenshots IS NOT NULL AND screenshots != '[]'`;
+    const [approved, latest] = await Promise.all([
+      this.db
+        .prepare(
+          `SELECT * FROM monitor_runs WHERE ${usable}
+             AND EXISTS (SELECT 1 FROM baseline_approvals a WHERE a.run_id = monitor_runs.run_id AND a.status = 'approved')
+           ORDER BY created_at DESC LIMIT 20`,
+        )
+        .bind(monitorId)
+        .all<Record<string, unknown>>(),
+      this.db
+        .prepare(`SELECT * FROM monitor_runs WHERE ${usable} AND status != 'error' ORDER BY created_at DESC LIMIT 1`)
+        .bind(monitorId)
+        .first<Record<string, unknown>>(),
+    ]);
+    return { approved: approved.results.map(monitorRunFromRow), latest: latest ? monitorRunFromRow(latest) : null };
   }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
     const res = await this.db

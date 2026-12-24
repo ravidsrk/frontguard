@@ -1155,6 +1155,16 @@ export class InMemoryStore implements Store {
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, safeLimit);
   }
+  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; latest: MonitorRun | null }> {
+    const usable = this.monitorRuns
+      .filter((r) => r.monitorId === monitorId && r.screenshots?.length)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const approvedRunIds = new Set(this.approvals.filter((a) => a.status === 'approved').map((a) => a.runId));
+    return {
+      approved: usable.filter((r) => r.runId && approvedRunIds.has(r.runId)).slice(0, 20),
+      latest: usable.find((r) => r.status !== 'error') ?? null,
+    };
+  }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
     const cut = new Date(cutoff).getTime();
     const before = this.monitorRuns.length;

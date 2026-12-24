@@ -36,6 +36,7 @@ import {
   MAX_FAN_OUT,
   MAX_ROUTES,
   MAX_VIEWPORTS,
+  MIN_MONITOR_INTERVAL_MINUTES,
   clampLimit,
 } from "../limits.js";
 import { enforceRateLimit, testAlertRateLimiter } from "../rate-limit.js";
@@ -58,7 +59,7 @@ const baseShape = {
   projectId: z.string().min(1).optional(),
   routes: z.array(z.string().min(1)).min(1).max(MAX_ROUTES),
   viewports: z.array(z.number().int().min(320).max(3840)).min(1).max(MAX_VIEWPORTS),
-  intervalMinutes: z.number().int().min(5).max(10_080),
+  intervalMinutes: z.number().int().min(MIN_MONITOR_INTERVAL_MINUTES).max(10_080),
   alertThreshold: z.number().min(0).max(1),
   alerts: z
     .object({

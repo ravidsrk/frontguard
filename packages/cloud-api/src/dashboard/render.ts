@@ -423,7 +423,7 @@ function renderCreateForm(csrfToken?: string): string {
       </div>
       <div class="grid2">
         <div><label for="create-routes">Routes (comma-separated)</label><input id="create-routes" name="routes" placeholder="/, /pricing, /blog"/></div>
-        <div><label for="create-interval">Interval (minutes)</label><input id="create-interval" name="intervalMinutes" type="number" value="60" min="5"/></div>
+        <div><label for="create-interval">Interval (minutes)</label><input id="create-interval" name="intervalMinutes" type="number" value="60" min="15" max="10080"/></div>
       </div>
       <div class="grid2">
         <div><label for="create-threshold">Alert threshold (0–1)</label><input id="create-threshold" name="alertThreshold" type="number" min="0" max="1" step="0.01" value="0.05"/></div>

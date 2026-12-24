@@ -10,7 +10,7 @@
  */
 
 import type { BaselineBucket, BaselineRestore, MaskRegion } from './daytona-runner.js';
-import { getStore, type Bindings, type RunQueueMessage } from './db/factory.js';
+import { getStore, type Bindings } from './db/factory.js';
 import type { Store } from './db/store.js';
 import { recordDeadLetter } from './dead-letter.js';
 import { completeCheckRun } from './github-callback.js';
@@ -97,24 +97,6 @@ export async function failStaleRuns(env: PipelineEnv, now: Date = new Date()): P
     await reportRun(env, run);
   }
   return failed;
-}
-
-/** The part of a Cloudflare queue batch that the consumer uses. */
-export interface RunQueueBatch {
-  messages: ReadonlyArray<{ body: RunQueueMessage; ack(): void; retry(): void }>;
-}
-
-/** Queue consumer. Only a failure to reach the database leads to another try. */
-export async function consumeRunQueue(batch: RunQueueBatch, env: PipelineEnv): Promise<void> {
-  for (const message of batch.messages) {
-    try {
-      await executeRun(env, message.body.runId);
-      message.ack();
-    } catch (err) {
-      console.error(`[runs] run ${message.body.runId} could not be processed`, err);
-      message.retry();
-    }
-  }
 }
 
 function withCheckRun({ run, job }: StoredRun): Run {

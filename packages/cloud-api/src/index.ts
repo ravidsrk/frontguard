@@ -43,7 +43,8 @@ import {
   clampLimit,
   plannedScreenshotCount,
 } from "./limits.js";
-import { consumeRunQueue, executeRun, failStaleRuns, refundRun } from "./run-pipeline.js";
+import { consumeRunQueue } from "./queue.js";
+import { executeRun, failStaleRuns, refundRun } from "./run-pipeline.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { runScheduledChecks } from "./scheduler.js";
 import type { AlertEnv } from "./alerts/index.js";
@@ -1042,7 +1043,7 @@ export default {
   queue: consumeRunQueue,
   /** Cron trigger — fails stale runs and runs due monitors. */
   async scheduled(
-    _event: ScheduledEvent,
+    event: ScheduledEvent,
     env: Bindings & AlertEnv,
     ctx: ExecutionContext,
   ): Promise<void> {
@@ -1051,8 +1052,10 @@ export default {
         if (failed > 0) console.error(`[scheduler] failed ${failed} run(s) that never finished`);
       }),
     );
+    // The planned time, because a tick that starts a moment early or late must not
+    // make a monitor miss its turn.
     ctx.waitUntil(
-      runScheduledChecks(env).then((res) => {
+      runScheduledChecks(env, new Date(event.scheduledTime)).then((res) => {
         console.log(
           `[scheduler] checked=${res.checked} processed=${res.processed} deferred=${res.deferred} alerted=${res.alerted} errors=${res.errors}`,
         );

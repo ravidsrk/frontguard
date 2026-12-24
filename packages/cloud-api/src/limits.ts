@@ -16,6 +16,9 @@ export const MAX_BROWSERS = 3;
 /** Maximum screenshots per run (routes × viewports × browsers). */
 export const MAX_FAN_OUT = 100;
 
+/** The cron trigger runs every 15 minutes, so checks cannot be more frequent. */
+export const MIN_MONITOR_INTERVAL_MINUTES = 15;
+
 /** Maximum email recipients configured per monitor (prevents Resend relay abuse). */
 export const MAX_ALERT_EMAILS = 10;
 
