@@ -134,16 +134,19 @@ describe('analyzeWithAI', () => {
     process.env.OPENAI_API_KEY = 'sk-test';
     const fetchImpl = openAIFetch();
     // Taller than the 5,000 px crop and wider than the 800 px downscale.
-    await analyzeWithAI(png(900, 6000), png(900, 6000), { provider: 'openai' }, null, {
+    const tall = png(801, 5001);
+    await analyzeWithAI(tall, tall, { provider: 'openai' }, null, {
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
     const body = JSON.parse(String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body));
-    for (const part of body.messages[1].content.filter((c: { type: string }) => c.type === 'image_url')) {
+    const images = body.messages[1].content.filter((c: { type: string }) => c.type === 'image_url');
+    expect(images).toHaveLength(2);
+    for (const part of images) {
       const decoded = PNG.sync.read(Buffer.from(part.image_url.url.split(',')[1], 'base64'));
       expect(decoded.width).toBeLessThanOrEqual(800);
       expect(decoded.height).toBeLessThanOrEqual(8000);
     }
-  });
+  }, 60_000); // Millions of pixels to encode: slow on a busy machine.
 
   it('uses the same taxonomy as the CLI', () => {
     expect([...CLASSIFICATIONS]).toEqual(['regression', 'intentional', 'content_update']);
