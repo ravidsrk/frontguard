@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[14:52] Phase 7 of 7: Fix until done
+Done: all fixes for the hosted service from the fifth and sixth audit. New: a page to list, create and revoke API keys. Which picture a monitor compares with is now recorded, and checked with random histories.
+Now: the last 3 findings in the command line are committed; I wait for the agent's report.
+Next: run every check, then go on with the sixth audit: command line, design, docs, and the hosted service again.
+Issues: 435 fixed / 3 open / 3 blocked / 1 on the roadmap / 442 total
+Checks: hosted service and integrations tests pass (1,564); build, command line tests and website browser not rerun yet
+Commit: 1f518d7 Write up the cloud fixes of the sixth audit
+
 [14:11] Phase 7 of 7: Fix until done
 Done: the fifth audit is in: 23 findings (2 high, 6 medium, 15 low or cosmetic). 16 are fixed, in the report, init, late pictures and the docs.
 Now: two agents fix the other 7: 3 in the command line, 4 in the hosted service.
