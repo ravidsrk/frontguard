@@ -132,6 +132,33 @@ describe('with a queue', () => {
     expect(replies.map((r) => r.text)).toEqual(['Frontguard — 1 visual regression(s) on https://example.com']);
   });
 
+  it('waits for the run itself when the queue takes no message', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    run = () => Response.json({ id: 'run_1', status: 'completed', results: [] });
+    const { background } = await command({ ...pinned, RUN_POLL_QUEUE: { send: async () => { throw new Error('queue down'); } } });
+    await Promise.all(background);
+    expect(replies).toHaveLength(1);
+  });
+
+  it('confirms a result that was delivered, so that it is not sent again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const SLACK_TEAMS = {
+      get: async (key: string) => (key === 'run:run_1' ? JSON.stringify({ url: 'https://example.com', responseUrl: HOOK }) : null),
+      put: async () => {},
+      delete: async () => { throw new Error('KV down'); },
+    };
+    const res = await worker.fetch(
+      new Request('https://slack.example.com/slack/runs/run_1/complete', {
+        method: 'POST',
+        headers: { authorization: 'Bearer cb' },
+        body: JSON.stringify({ status: 'completed', results: [] }),
+      }),
+      { ...pinned, SLACK_TEAMS, FRONTGUARD_CALLBACK_SECRET: 'cb', FRONTGUARD_API_URL: API },
+      {} as never,
+    );
+    expect([res.status, replies.length]).toEqual([200, 1]);
+  });
+
   it('answers with a link while Slack still accepts an answer', async () => {
     expect(await consume({ since: Date.now() - 25 * 60_000 })).toEqual(['ack']);
     expect(replies[0]!.text).toMatch(/still running.*\/dashboard\/runs\/run_1/);

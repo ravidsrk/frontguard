@@ -143,6 +143,10 @@ async function isDuplicateEvent(env: SlackAppEnv, eventId: string): Promise<bool
 }
 
 async function markEventProcessed(env: SlackAppEnv, eventId: string): Promise<void> {
+  // KV first: if that fails, Slack sends the event again, and this isolate must not know it yet.
+  if (env.SLACK_TEAMS) {
+    await env.SLACK_TEAMS.put(`event:${eventId}`, '1', { expirationTtl: EVENT_DEDUP_TTL_SEC });
+  }
   const now = Date.now();
   if (seenEvents.size >= MAX_EVENT_DEDUP_ENTRIES) {
     for (const [k, exp] of seenEvents) {
@@ -155,9 +159,6 @@ async function markEventProcessed(env: SlackAppEnv, eventId: string): Promise<vo
     seenEvents.delete(oldest);
   }
   seenEvents.set(eventId, now + EVENT_DEDUP_TTL_MS);
-  if (env.SLACK_TEAMS) {
-    await env.SLACK_TEAMS.put(`event:${eventId}`, '1', { expirationTtl: EVENT_DEDUP_TTL_SEC });
-  }
 }
 
 /** Reads a request body up to `maxBytes`; returns `null` if the limit is exceeded. */
@@ -414,17 +415,15 @@ export function createSlackApp() {
           console.error(`[slack-app] The callback of run ${runId} was not saved`, err);
         }
         if (env.RUN_POLL_QUEUE) {
-          await env.RUN_POLL_QUEUE.send({
-            runId,
-            url,
-            responseUrl: cmd.responseUrl,
-            channelId: cmd.channelId,
-            teamId: cmd.teamId,
-            since: Date.now(),
-          });
-        } else {
-          await deliverRunResult({ apiBaseUrl: apiUrl, apiKey: credential.apiKey, runId, url, maxWaitMs, ...target });
+          try {
+            const { responseUrl, channelId, teamId } = cmd;
+            await env.RUN_POLL_QUEUE.send({ runId, url, responseUrl, channelId, teamId, since: Date.now() });
+            return;
+          } catch (err) {
+            console.error(`[slack-app] Run ${runId} could not be queued and is waited for here`, err);
+          }
         }
+        await deliverRunResult({ apiBaseUrl: apiUrl, apiKey: credential.apiKey, runId, url, maxWaitMs, ...target });
       };
 
       // Bound total ack-path I/O (DoH + submit) strictly under 2s so we always
@@ -503,9 +502,10 @@ export function createSlackApp() {
 
     const followUp = buildFollowUpResponse({ ...runBody, id: runId }, stored.url, env.FRONTGUARD_API_URL);
     await reply({ ...stored, botToken: await resolveBotToken(env, stored.teamId) }, followUp);
-    if (typeof env.SLACK_TEAMS.delete === 'function') {
-      await env.SLACK_TEAMS.delete(`run:${runId}`);
-    }
+    // It is delivered, whatever happens now. The entry also expires by itself.
+    await env.SLACK_TEAMS.delete?.(`run:${runId}`).catch((err: unknown) => {
+      console.error(`[slack-app] The callback of run ${runId} was not removed`, err);
+    });
     return c.json({ delivered: true });
   });
 

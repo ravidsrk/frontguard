@@ -567,23 +567,24 @@ describe('/slack/oauth/callback — install persistence', () => {
     expect(kv.store.has('team:T1')).toBe(false);
   });
 
-  it('answers a mention again when KV failed before it was answered', async () => {
+  it.each(['get', 'put'] as const)('answers a mention again when KV failed on %s before it was answered', async (method) => {
     const kv = memoryKV();
     await kv.put('team:T1', JSON.stringify({ teamId: 'T1', accessToken: 'xoxb', installedAt: '2026-06-15T00:00:00.000Z' }));
-    const get = kv.get;
+    const { get, put } = kv;
     const posted: string[] = [];
     const orig = globalThis.fetch;
     globalThis.fetch = (async (url: string) => (posted.push(url), Response.json({ ok: true }))) as typeof fetch;
     try {
-      const body = JSON.stringify({ type: 'event_callback', event_id: 'Ev_mention', team_id: 'T1', event: { type: 'app_mention', channel: 'C1', text: 'hi' } });
+      const body = JSON.stringify({ type: 'event_callback', event_id: `Ev_mention_${method}`, team_id: 'T1', event: { type: 'app_mention', channel: 'C1', text: 'hi' } });
       const send = async () => {
         const ts = String(Math.floor(Date.now() / 1000));
         const headers = signedHeaders(body, ts, await signSlack(body, ts, SECRET));
         return app.request('/slack/events', { method: 'POST', headers, body }, { SLACK_SIGNING_SECRET: SECRET, SLACK_TEAMS: kv });
       };
-      kv.get = async (key) => { if (key.startsWith('team:')) throw new Error('KV down'); return get(key); };
+      if (method === 'get') kv.get = async (key) => { if (key.startsWith('team:')) throw new Error('KV down'); return get(key); };
+      else kv.put = async () => { throw new Error('KV down'); };
       expect((await send()).status).toBe(500);
-      kv.get = get;
+      Object.assign(kv, { get, put });
       await send();
       await send();
       expect(posted).toHaveLength(1);
