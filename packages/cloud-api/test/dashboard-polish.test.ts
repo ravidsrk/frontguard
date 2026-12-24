@@ -549,6 +549,20 @@ describe('attachments upload + download', () => {
     expect(new Uint8Array(await dl.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4, 5]));
   });
 
+  it.each([
+    ['отчёт (1).txt', 'attachment; filename="_____ (1).txt"; filename*=UTF-8\'\'%D0%BE%D1%82%D1%87%D1%91%D1%82%20%281%29.txt'],
+    [`${'😀'.repeat(201)}.txt`, `attachment; filename="${'_'.repeat(200)}"; filename*=UTF-8''${encodeURIComponent('😀').repeat(200)}`],
+    ['a"b.txt', 'attachment; filename="a_b.txt"'],
+  ])('downloads a file named %s', async (name, disposition) => {
+    const store = getMemoryStore();
+    await store.createRun(makeRunForUser(), 'u1');
+    await getMemoryScreenshotStore().put('k', new Uint8Array([1]));
+    await store.addAttachment({ id: 'a', runId: 'r1', kind: 'other', name, r2Key: 'k', sizeBytes: 1, createdAt: 'now' });
+    const res = await app.request('/dashboard/runs/r1/attachments/a/download', { headers: await sessionHeader('u1') });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Disposition')).toBe(disposition);
+  });
+
   it('rejects download by a non-owner', async () => {
     const store = getMemoryStore();
     await store.createRun(makeRunForUser(), 'u1');

@@ -154,14 +154,23 @@ function typedValues(form: Record<string, unknown>): Record<string, string> {
   );
 }
 
-/** Sanitizes an attachment filename for safe use inside Content-Disposition. */
+/** Removes what would break a file name in a header or in R2, and cuts it to 200 characters. */
 function sanitizeDownloadFilename(raw: string): string {
-  const base = raw
-    .replace(/[\r\n\x00-\x1f\x7f]/g, '')
-    .replace(/["\\/]/g, '_')
-    .trim()
-    .slice(0, 200);
-  return base || 'attachment';
+  const clean = raw.replace(/[\x00-\x1f\x7f]/g, '').replace(/["\\/]/g, '_').trim();
+  // By character, because half an emoji cannot be encoded.
+  return [...clean].slice(0, 200).join('').replace(/\p{Surrogate}/gu, '_') || 'attachment';
+}
+
+/**
+ * Content-Disposition for a download. Headers hold only Latin-1, so other names go into
+ * `filename*` (RFC 5987), next to a plain one for clients that do not know it.
+ */
+function attachmentDisposition(raw: string): string {
+  const name = sanitizeDownloadFilename(raw);
+  const plain = name.replace(/[^\x20-\x7e]/gu, '_');
+  if (plain === name) return `attachment; filename="${name}"`;
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${plain}"; filename*=UTF-8''${encoded}`;
 }
 
 /** Downgrades active web document MIME types to `application/octet-stream` on download. */
@@ -1206,10 +1215,9 @@ sessionDashboardRoutes.get('/runs/:runId/attachments/:id/download', async (c) =>
   const blobs = getScreenshotStore(c.env?.SCREENSHOTS as R2Bucket | undefined);
   const bytes = await blobs.get(att.r2Key);
   if (!bytes) return c.json({ error: 'Attachment bytes not available' }, 404);
-  const safeName = sanitizeDownloadFilename(att.name);
   return c.body(bytes as unknown as ArrayBuffer, 200, {
     'Content-Type': safeDownloadContentType(att.contentType),
-    'Content-Disposition': `attachment; filename="${safeName}"`,
+    'Content-Disposition': attachmentDisposition(att.name),
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'private, max-age=3600',
   });

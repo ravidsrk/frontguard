@@ -12,7 +12,7 @@
  * - `POST   /v1/teams/:id/invitations`     → invite a member (admin+).
  * - `POST   /v1/teams/invitations/accept`  → accept an invite (any auth'd user).
  * - `PATCH  /v1/teams/:id/members/:userId` → change role (admin+).
- * - `DELETE /v1/teams/:id/members/:userId` → remove member (admin+).
+ * - `DELETE /v1/teams/:id/members/:userId` → remove member (admin+), or leave (yourself).
  * - `GET/POST/DELETE /v1/teams/:id/projects` → project management (member+).
  *
  * @module routes/teams
@@ -412,9 +412,14 @@ teamRoutes.delete("/:id/members/:userId", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const actorId = c.get("userId");
-  const guard = await requireCap(store, id, actorId, "manage_members");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
   const targetUserId = c.req.param("userId");
+  const guard = await requireCap(
+    store,
+    id,
+    actorId,
+    targetUserId === actorId ? "view" : "manage_members",
+  );
+  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
   const target = await store.getMember(id, targetUserId);
   if (!target) return c.json({ removed: false });
 

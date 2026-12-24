@@ -1990,7 +1990,7 @@
       "delete": {
         "operationId": "removeTeamMember",
         "tags": ["Teams"],
-        "summary": "Remove a team member",
+        "summary": "Remove a team member, or leave the team yourself",
         "security": [
           {
             "bearerAuth": []

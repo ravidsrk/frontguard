@@ -99,6 +99,18 @@ describe('routes', () => {
     return { store, ids };
   }
 
+  it('lets everyone leave, except the last owner', async () => {
+    const { store, ids } = await team({ m: 'member', v: 'viewer', a: 'admin' });
+    const remove = (who: string, by: string) => call('DELETE', `/v1/teams/t/members/${ids[who]}`, undefined, by);
+    expect((await remove('v', 'm')).status).toBe(403);
+    for (const who of ['m', 'v', 'a']) {
+      expect(await (await remove(who, who)).json(), who).toEqual({ removed: true });
+    }
+    expect((await remove('owner', 'owner')).status).toBe(409);
+    expect((await remove('owner', 'm')).status).toBe(404);
+    expect((await store.listMembers('t')).map((m) => m.role)).toEqual(['owner']);
+  });
+
   it('lets an owner promote, demote and remove another owner, with their plan', async () => {
     const { store, ids } = await team({ bob: 'admin' });
     const role = (value: string) => call('PATCH', `/v1/teams/t/members/${ids.bob}`, JSON.stringify({ role: value }));
