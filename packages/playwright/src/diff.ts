@@ -111,7 +111,7 @@ export function compareImages(
   let diffBuffer: Buffer | null = null;
   let clusters: PlaywrightDiffCluster[] = [];
   let ssim = 1;
-  let ssimOverride: boolean | undefined;
+  let ssimOverride = onlySmoothing && compareDiffToThreshold(diffPct100, threshold) > 0;
 
   if (mismatchCount > 0) {
     diffBuffer = PNG.sync.write(diff);

@@ -181,10 +181,11 @@ export function compareScreenshot(
   // Encode the diff overlay to a PNG buffer
   const diffImage = PNG.sync.write(diffPng);
 
+  const overLimit = compareDiffToThreshold(diffPercentage, threshold) > 0;
   let status: DiffResult['status'];
   if (diffPercentage === 0) {
     status = 'pass';
-  } else if (!onlySmoothing && (wmax > 64 || compareDiffToThreshold(diffPercentage, threshold) > 0)) {
+  } else if (!onlySmoothing && (wmax > 64 || overLimit)) {
     status = 'regression';
   } else {
     status = 'changed';
@@ -207,6 +208,10 @@ export function compareScreenshot(
     ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
   };
   if (wmax > 64) result.windowMax = wmax;
+  if (onlySmoothing) {
+    result.looksSame = true;
+    if (overLimit) result.ssimOverride = true;
+  }
 
   if (noteMsg) {
     result.dimensionNote = noteMsg;
@@ -261,13 +266,15 @@ export function compareScreenshot(
     result.ssim = ssim;
 
     if (
-      status === 'regression' &&
+      !onlySmoothing &&
       ssim > ssimThreshold &&
       wmax <= 64 &&
       !hiddenEdit &&
       looksUnchanged(bp, cp, spots.map((spot) => spot.bbox)) &&
       markHiddenEdits(bp, cp, diffPng) === 0
     ) {
+      result.looksSame = true;
+      if (!overLimit) return result;
       logger.debug(
         `SSIM override: ${current.route.path} @ ${current.viewport}px — ` +
           `pixel diff ${diffPercentage.toFixed(2)}% but SSIM ${ssim.toFixed(4)} and no visible change`,

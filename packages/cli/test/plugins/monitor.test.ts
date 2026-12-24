@@ -220,13 +220,14 @@ describe('createMonitorPlugin', () => {
     const diffs = [
       makeDiff({ status: 'regression', diffPercentage: 3.8, windowMax: 256 }),
       makeDiff({ status: 'changed', diffPercentage: 5 }),
-      makeDiff({ status: 'pass', diffPercentage: 6, ssimOverride: true }),
+      makeDiff({ status: 'changed', diffPercentage: 6 }),
+      makeDiff({ status: 'changed', diffPercentage: 6, looksSame: true }),
       makeDiff({ status: 'pass', diffPercentage: 0 }),
       makeDiff({ status: 'new', diffPercentage: 0 }),
       makeDiff({ status: 'error', diffPercentage: 0, error: 'Nothing answers' }),
     ];
     applyAlertThreshold(diffs, 0.05);
-    expect(diffs.map((diff) => diff.status)).toEqual(['changed', 'changed', 'regression', 'pass', 'new', 'error']);
+    expect(diffs.map((diff) => diff.status)).toEqual(['changed', 'changed', 'regression', 'changed', 'pass', 'new', 'error']);
     // The note about a small spot explains a failure, and this is none.
     expect(diffs[0]).not.toHaveProperty('windowMax');
   });

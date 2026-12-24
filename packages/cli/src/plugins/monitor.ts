@@ -210,15 +210,20 @@ function loadHistory(historyDir: string, url: string, count: number): HistoryEnt
   }).filter((e): e is HistoryEntry => e !== null);
 }
 
+/** A page that looks the same raises no alert, however many pixels differ. A route can bring its own threshold. */
+function isOverAlertThreshold(diff: DiffResult, threshold: number): boolean {
+  return !diff.looksSame && compareDiffToThreshold(diff.diffPercentage, diff.route.threshold ?? threshold) > 0;
+}
+
 /**
  * `frontguard monitor` goes by its alert threshold alone. Gives every shot the
  * status that follows from it, so that the report never calls a run failed
- * that raised no alert. A route can bring its own threshold.
+ * that raised no alert.
  */
 export function applyAlertThreshold(diffs: DiffResult[], threshold: number): void {
   for (const diff of diffs) {
     if (diff.status === 'new' || diff.status === 'error') continue;
-    if (compareDiffToThreshold(diff.diffPercentage, diff.route.threshold ?? threshold) > 0) {
+    if (isOverAlertThreshold(diff, threshold)) {
       diff.status = 'regression';
     } else if (diff.status === 'regression') {
       diff.status = 'changed';
@@ -301,7 +306,7 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
         const isError = diff.status === 'error' || Boolean(diff.error);
         if (isError) diff.status = 'error';
         const limit = diff.route.threshold ?? threshold;
-        const exceedsThreshold = compareDiffToThreshold(diff.diffPercentage, limit) > 0;
+        const exceedsThreshold = isOverAlertThreshold(diff, threshold);
         const isAlert = isError || exceedsThreshold;
 
         if (isAlert) {

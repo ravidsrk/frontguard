@@ -3,8 +3,8 @@
  *
  * Applies a {@link SuggestedFix} in a sandbox, re-renders the affected page,
  * and compares the result against the baseline the way a run does. The fix is
- * `verified` only when the page then passes: a regression can be a tiny spot, so
- * a small percentage proves nothing.
+ * `verified` only when the page then looks the same: a regression can be a tiny spot,
+ * so a small percentage proves nothing.
  *
  * Cleanup of the sandbox is guaranteed via try/finally, even on error.
  *
@@ -128,7 +128,7 @@ export async function verifyFix(
     );
     if (after.status === 'error') throw new Error(after.error);
     const afterDiff = after.diffPercentage;
-    const verified = after.status === 'pass';
+    const verified = after.status === 'pass' || after.looksSame === true;
 
     logger.debug(
       `Fix verification for ${diff.route.path}: after-fix diff ${afterDiff.toFixed(2)}% ` +

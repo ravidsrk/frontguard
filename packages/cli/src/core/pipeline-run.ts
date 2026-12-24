@@ -35,7 +35,6 @@ import {
   compareScreenshot,
   createNewPageResult,
 } from '../diff/pixel.js';
-import { compareDiffToThreshold } from '../diff/threshold.js';
 import { isMonitoring } from '../utils/approve.js';
 import { analyzeWithAI } from '../diff/ai-vision.js';
 import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
@@ -449,14 +448,6 @@ async function runCapturedPipeline(
               });
               if (hasNamedShotMode) {
                 diff = { ...diff, mode: shotMode };
-              }
-
-              // Mark regressions vs changes based on the effective threshold
-              if (
-                diff.status === 'changed' &&
-                compareDiffToThreshold(diff.diffPercentage, effectiveThreshold) > 0
-              ) {
-                diff = { ...diff, status: 'regression' };
               }
             }
           }
