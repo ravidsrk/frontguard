@@ -18,7 +18,7 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import chalk from 'chalk';
 import { CONFIG_FILES, detectFramework, generateDefaultConfig } from '../core/config.js';
 import { browserInstallCommand } from '../core/pipeline-errors.js';
@@ -149,6 +149,21 @@ function resolveCiWorkflowConfig(
   }
 
   return { config: { ...selected, devScript } };
+}
+
+/** What Node looks at to read a `.js` file: `type` in the nearest package.json. */
+function isEsModuleProject(cwd: string): boolean {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    const path = join(dir, 'package.json');
+    if (existsSync(path)) {
+      try {
+        return (JSON.parse(readFileSync(path, 'utf-8')) as { type?: unknown } | null)?.type === 'module';
+      } catch {
+        return false;
+      }
+    }
+    if (dir === dirname(dir)) return false;
+  }
 }
 
 /** Port of the server that a workflow has to wait for, if the config names it in plain text. */
@@ -373,7 +388,7 @@ export function runInit(opts: InitOptions = {}): InitResult {
   }
 
   // --- Generate config ------------------------------------------------------
-  let content = generateDefaultConfig({ framework, format });
+  let content = generateDefaultConfig({ framework, format, esModule: isEsModuleProject(cwd) });
   if (useStorybook) {
     content = injectStorybookBlock(content, format, storybookUrl);
   }

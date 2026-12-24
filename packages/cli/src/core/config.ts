@@ -1071,6 +1071,8 @@ export interface GenerateConfigOptions {
   framework?: string | null;
   /** File format to generate. */
   format?: "ts" | "js" | "json";
+  /** True when Node reads a `.js` file of this project as an ES module. */
+  esModule?: boolean;
 }
 
 /**
@@ -1123,7 +1125,7 @@ export function generateDefaultConfig(
 
   // JS / TS format — keep the scaffold self-contained so the CLI can load it
   // without importing @frontguard/cli (that would cycle back into this module).
-  const exportKeyword = format === "ts" ? "export default" : "module.exports =";
+  const exportKeyword = format === "ts" || options.esModule ? "export default" : "module.exports =";
 
   return `${frameworkComment}${exportKeyword} {
   version: 1,

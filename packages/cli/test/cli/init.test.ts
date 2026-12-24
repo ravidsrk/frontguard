@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -349,5 +351,26 @@ describe('init --ci in a project that is already set up', () => {
     expect(output).toContain('frontguard.config.ts and .github/workflows/frontguard.yml already exist');
     // The command it would suggest is the one that just ran.
     expect(output).not.toContain('init --ci');
+  });
+});
+
+describe('init --format js', () => {
+  it.each([
+    ['module', 'export default {'],
+    ['commonjs', 'module.exports = {'],
+    [undefined, 'module.exports = {'],
+  ])('writes a config that Node can load when the package type is %s', async (type, start) => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-init-js-'));
+    try {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'app', ...(type ? { type } : {}) }));
+      mkdirSync(join(dir, 'web'));
+      expect(runInit({ cwd: join(dir, 'web'), format: 'js', yes: true }).exitCode).toBe(0);
+      const file = join(dir, 'web', 'frontguard.config.js');
+      expect(readFileSync(file, 'utf-8')).toContain(start);
+      const load = `import(${JSON.stringify(pathToFileURL(file).href)}).then((m) => console.log(m.default.baseUrl))`;
+      expect(execFileSync(process.execPath, ['-e', load], { encoding: 'utf8' }).trim()).toBe('http://localhost:3000');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
