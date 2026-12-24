@@ -21,6 +21,7 @@ import { Hono, type Context } from 'hono';
 import {
   verifyGitHubSignature,
   timingSafeEqual,
+  decideLeftCommit,
   decidePullRequest,
   decideInstallation,
   decideRerun,
@@ -40,7 +41,7 @@ import {
   type CommitStatusEvent,
   type DeploymentStatusEvent,
 } from './preview-url.js';
-import { otherPreviewsNote, startPending, startRun, sweepPending } from './run.js';
+import { isWaiting, leaveCommit, otherPreviewsNote, startPending, startRun, sweepPending, type LeftCommit } from './run.js';
 import { recallCheckRunBinding, recallPreviews, rememberPreviewUrlDurable } from './state.js';
 
 export type { GitHubAppEnv, KVNamespace } from './env.js';
@@ -254,9 +255,12 @@ export function createGitHubApp() {
 
     // ── A pull request changed, or somebody asked to run its check again ─────
     let decision: PrDecision;
+    let left: LeftCommit | null = null;
     try {
       if (event === 'pull_request') {
-        decision = decidePullRequest(JSON.parse(raw) as PullRequestEvent, {
+        const payload = JSON.parse(raw) as PullRequestEvent;
+        left = decideLeftCommit(payload);
+        decision = decidePullRequest(payload, {
           allowForkPrs: env.FRONTGUARD_ALLOW_FORK_PRS === 'true',
         });
       } else if (event === 'check_run' || event === 'check_suite') {
@@ -267,10 +271,16 @@ export function createGitHubApp() {
     } catch {
       return c.json({ error: 'Invalid JSON' }, 400);
     }
+    const leave = left && keepAlive(c, leaveCommit(env, left)).work;
     if (!decision.trigger) {
+      await leave;
       return c.json({ handled: true, triggered: false, reason: decision.reason });
     }
+    if (decision.onlyIfWaiting && !(await isWaiting(env, decision.request))) {
+      return c.json({ handled: true, triggered: false, reason: 'No check waits for a preview' });
+    }
     const { status, body } = await keepAlive(c, startRun(env, decision.request)).work;
+    await leave;
     return c.json({ handled: true, ...body }, status);
   });
 

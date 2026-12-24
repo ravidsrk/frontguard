@@ -22,9 +22,15 @@ When a PR opens or its head commit changes, the app:
 A check never stays open without a run. When the preview is not reported within
 30 minutes, the cloud refuses the run, no API key is configured, or the
 configuration cannot be parsed, the check ends as `neutral` with the reason.
+A check that still waits also ends when the pull request is closed or gets a newer
+commit, unless another open pull request has the same commit.
 GitHub lets a required check pass when it is `neutral`.
 
 **Re-run** on the check, and **Re-run all checks**, test the same commit again.
+So does reopening a pull request or marking it as ready. Each time a new check is made,
+and it replaces one of the same commit that still waits for its preview. When the base
+branch of a pull request changes, only a check that still waits starts again, with the
+configuration of the new base branch.
 GitHub does not name the pull request for checks on forks, so those are ignored.
 
 ### Configuration
@@ -46,7 +52,8 @@ On install the app can open a **bootstrap PR** with a `frontguard.config.json` i
 repo that has no config. Its generated workflow is pinned to `ravidsrk/frontguard@v0`,
 but it is only a scaffold: it must be adapted to start the app or provide a reachable
 preview URL before Frontguard can capture screenshots. When an attempt fails half-way, the next
-one goes on with its branch. A bootstrap PR that somebody closed is not opened again.
+one goes on with its branch. A bootstrap PR that somebody closed is not opened again, also when its
+branch was deleted.
 
 ## Install
 
@@ -134,7 +141,7 @@ Configured in [`manifest.yml`](./manifest.yml):
 
 The app subscribes to:
 
-- `pull_request` (opened / synchronize / reopened / ready_for_review) — main trigger.
+- `pull_request` (opened / synchronize / reopened / ready_for_review) — main trigger. `closed` and a changed base branch only matter while a check waits.
 - `check_run`, `check_suite` (rerequested) — test the commit again.
 - `installation`, `installation_repositories` — for the bootstrap PR flow.
 - `status` — Vercel posts a `success` commit status with `context: "Vercel"` and the preview URL in `target_url`.

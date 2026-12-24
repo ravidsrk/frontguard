@@ -90,6 +90,8 @@ export interface PendingRun extends RunRequest {
   config: CloudRunConfig;
   /** Milliseconds since the epoch. */
   since: number;
+  /** Where KV has it, if it was read from there. */
+  key?: string;
 }
 
 /** A Check Run that has to end without a run, because GitHub did not take that yet. */
@@ -147,10 +149,6 @@ function kvPreviewKey(owner: string, repo: string, sha: string): string {
   return `preview:${previewCacheKey(owner, repo, sha)}`;
 }
 
-function kvPendingKey(owner: string, repo: string, sha: string): string {
-  return `pending:${previewCacheKey(owner, repo, sha)}`;
-}
-
 function kvCheckRunKey(checkRunId: number): string {
   return `checkrun:${checkRunId}`;
 }
@@ -171,57 +169,57 @@ async function deleteKvKey(kv: KVNamespace, key: string): Promise<void> {
   }
 }
 
-export async function rememberPending(env: GitHubAppEnv, pending: PendingRun): Promise<void> {
-  const key = previewCacheKey(pending.owner, pending.repo, pending.commitSha);
-  takenCache.delete(key);
-  pendingCache.set(key, pending);
-  await env.KV?.put(kvPendingKey(pending.owner, pending.repo, pending.commitSha), JSON.stringify(pending), {
-    expirationTtl: PENDING_TTL_SEC,
-  });
-}
+/** Every check that waits has an entry of its own: several events, in several workers, can start one for the same commit. */
+const pendingId = (pending: PendingRun): string =>
+  `${previewCacheKey(pending.owner, pending.repo, pending.commitSha)}:${pending.checkRunId ?? `at-${pending.since}`}`;
 
-/** The pending run of a commit, which stays pending. */
-export async function recallPending(env: GitHubAppEnv, owner: string, repo: string, sha: string): Promise<PendingRun | null> {
-  const key = previewCacheKey(owner, repo, sha);
-  if (takenCache.get(key)) return null;
-  return pendingCache.get(key) ?? parseJson<PendingRun>((await env.KV?.get(kvPendingKey(owner, repo, sha))) ?? null);
+const kvPendingKey = (pending: PendingRun): string => pending.key ?? `pending:${pendingId(pending)}`;
+
+export async function rememberPending(env: GitHubAppEnv, pending: PendingRun): Promise<void> {
+  const id = pendingId(pending);
+  takenCache.delete(id);
+  pendingCache.set(id, pending);
+  await env.KV?.put(kvPendingKey(pending), JSON.stringify(pending), { expirationTtl: PENDING_TTL_SEC });
 }
 
 /**
- * Removes and returns the pending run of a commit. Only one caller of this isolate gets it.
- * Another isolate can get it too, which the idempotency key of the run makes harmless.
+ * The runs that wait, the newest first: those of one commit, or all that can be read. Another
+ * worker may have taken one of them a moment ago, because KV is slow to say so.
  */
-export async function takePending(
-  env: GitHubAppEnv,
-  owner: string,
-  repo: string,
-  sha: string,
-): Promise<PendingRun | null> {
-  const key = previewCacheKey(owner, repo, sha);
-  if (takenCache.get(key)) return null;
-  takenCache.set(key, true);
-  let pending = pendingCache.get(key);
-  try {
-    if (env.KV) {
-      const kvKey = kvPendingKey(owner, repo, sha);
-      pending ??= parseJson<PendingRun>(await env.KV.get(kvKey));
-      if (pending) await deleteKvKey(env.KV, kvKey);
-    }
-  } catch (err) {
-    // Nobody has it yet, so the next webhook or the schedule may take it.
-    takenCache.delete(key);
-    throw err;
-  }
-  pendingCache.delete(key);
-  if (!pending) takenCache.delete(key);
-  return pending;
+export async function listPending(env: GitHubAppEnv, commit?: Pick<RunRequest, 'owner' | 'repo' | 'commitSha'>): Promise<PendingRun[]> {
+  const of = commit ? previewCacheKey(commit.owner, commit.repo, commit.commitSha) : '';
+  const kept = await readEntries<PendingRun>(env, `pending:${of}`, commit ? 'throw' : 'skip');
+  const found = new Map<string, PendingRun>(kept.map(([key, pending]) => [pendingId(pending), { ...pending, key }]));
+  for (const pending of pendingCache.values()) if (pendingId(pending).startsWith(of)) found.set(pendingId(pending), pending);
+  return [...found].filter(([id]) => !takenCache.get(id)).map(([, pending]) => pending).sort((a, b) => (isOlder(a, b) ? 1 : -1));
 }
 
-/** Every pending run this worker knows of. */
-export const listPending = (env: GitHubAppEnv): Promise<PendingRun[]> => listEntries(env, 'pending:', pendingCache);
+/** Checks get rising numbers. */
+export const isOlder = (a: Pick<PendingRun, 'checkRunId' | 'since'>, b: Pick<PendingRun, 'checkRunId' | 'since'>): boolean =>
+  a.checkRunId != null && b.checkRunId != null ? a.checkRunId < b.checkRunId : a.since < b.since;
+
+/**
+ * Removes a pending run. Only one caller of this isolate gets it, and the others get false.
+ * Another isolate can get it too, which the idempotency key of the run makes harmless.
+ */
+export async function takePending(env: GitHubAppEnv, pending: PendingRun): Promise<boolean> {
+  const id = pendingId(pending);
+  if (takenCache.get(id)) return false;
+  takenCache.set(id, true);
+  try {
+    if (env.KV) await deleteKvKey(env.KV, kvPendingKey(pending));
+  } catch (err) {
+    // Nobody has it yet, so the next webhook or the schedule may take it.
+    takenCache.delete(id);
+    throw err;
+  }
+  pendingCache.delete(id);
+  return true;
+}
 
 /** Every check that still has to end. */
-export const listEndings = (env: GitHubAppEnv): Promise<EndingCheck[]> => listEntries(env, 'ending:', endingCache);
+export const listEndings = async (env: GitHubAppEnv): Promise<EndingCheck[]> =>
+  env.KV?.list ? (await readEntries<EndingCheck>(env, 'ending:', 'skip')).map(([, ending]) => ending) : endingCache.values();
 
 export async function rememberEnding(env: GitHubAppEnv, ending: EndingCheck): Promise<void> {
   endingCache.set(String(ending.checkRunId), ending);
@@ -233,14 +231,15 @@ export async function forgetEnding(env: GitHubAppEnv, checkRunId: number): Promi
   if (env.KV) await deleteKvKey(env.KV, `ending:${checkRunId}`);
 }
 
-async function listEntries<V>(env: GitHubAppEnv, prefix: string, cache: BoundedTtlMap<V>): Promise<V[]> {
-  if (!env.KV?.list) return cache.values();
-  const found: V[] = [];
+async function readEntries<V>(env: GitHubAppEnv, prefix: string, onError: 'throw' | 'skip'): Promise<[key: string, entry: V][]> {
+  const found: [string, V][] = [];
+  if (!env.KV?.list) return found;
   for (const name of await listKeys(env.KV, prefix)) {
     try {
       const entry = parseJson<V>(await env.KV.get(name));
-      if (entry) found.push(entry);
+      if (entry) found.push([name, entry]);
     } catch (err) {
+      if (onError === 'throw') throw err;
       console.error(`[github-app] ${name} could not be read and is left for the next time`, err);
     }
   }

@@ -11,12 +11,17 @@
  * @module webhook
  */
 
+import type { LeftCommit } from './run.js';
 import type { RunRequest } from './state.js';
 
 /** Subset of a GitHub `pull_request` webhook payload we consume. */
 export interface PullRequestEvent {
   action: string;
   number: number;
+  /** The head before a push (`synchronize`). */
+  before?: string;
+  /** What an `edited` pull request was before. */
+  changes?: { base?: unknown };
   pull_request: {
     head: {
       sha: string;
@@ -59,7 +64,9 @@ export interface RerunEvent {
 }
 
 /** A decision about an event that may start a run. */
-export type PrDecision = { trigger: false; reason: string } | { trigger: true; reason: string; request: RunRequest };
+export type PrDecision =
+  | { trigger: false; reason: string }
+  | { trigger: true; reason: string; request: RunRequest; /** Start only in the place of a check that waits. */ onlyIfWaiting?: boolean };
 
 /**
  * Verifies a GitHub webhook signature (`x-hub-signature-256: sha256=<hmac>`).
@@ -132,7 +139,9 @@ export function decidePullRequest(
   event: PullRequestEvent,
   options: DecidePullRequestOptions = {},
 ): PrDecision {
-  if (!TRIGGER_ACTIONS.includes(event.action)) {
+  // Its configuration is on the base branch.
+  const newBase = event.action === 'edited' && event.changes?.base !== undefined;
+  if (!TRIGGER_ACTIONS.includes(event.action) && !newBase) {
     return { trigger: false, reason: `Ignored PR action: ${event.action}` };
   }
   const pr = event.pull_request;
@@ -145,6 +154,7 @@ export function decidePullRequest(
   return {
     trigger: true,
     reason: `PR #${event.number} ${event.action}`,
+    ...(newBase ? { onlyIfWaiting: true } : {}),
     request: {
       commitSha: pr.head.sha,
       branch: pr.head.ref,
@@ -155,6 +165,19 @@ export function decidePullRequest(
       installationId: event.installation?.id,
     },
   };
+}
+
+/** The commit that a pull request leaves behind when it is closed or gets a new one. */
+export function decideLeftCommit(event: PullRequestEvent): LeftCommit | null {
+  const head = event.pull_request?.head?.sha;
+  const [commitSha, reason] =
+    event.action === 'closed'
+      ? [head, 'The pull request was closed before a preview of this commit was deployed.']
+      : event.action === 'synchronize' && event.before !== head
+        ? [event.before, 'A newer commit came before a preview of this one was deployed.']
+        : [];
+  if (!commitSha || !reason) return null;
+  return { owner: event.repository.owner.login, repo: event.repository.name, commitSha, prNumber: event.number, reason };
 }
 
 /** Decides whether somebody pressed "Re-run" on a check of a pull request. */

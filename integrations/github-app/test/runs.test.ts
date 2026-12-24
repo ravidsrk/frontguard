@@ -72,6 +72,7 @@ beforeEach(() => {
       return file === undefined ? json({}, 404) : json({ sha: 'x', encoding: 'base64', content: Buffer.from(file).toString('base64') });
     }
     if (url.pathname.endsWith('/pulls')) {
+      if (method === 'GET') return json([]);
       bootstrapped.push(url.pathname.split('/')[3]!);
       return json({ number: 1, html_url: 'x' }, 201);
     }
@@ -419,8 +420,8 @@ describe('when KV or GitHub fails for a moment', () => {
   });
   /** Puts back what an earlier round of the test has taken. */
   async function rememberAgain(KV: KVNamespace, sha: string) {
-    const first = JSON.parse((await KV.get(`pending:acme/web@${SHA}`))!);
-    await KV.put(`pending:acme/web@${sha}`, JSON.stringify({ ...first, commitSha: sha, checkRunId: 2 }));
+    const first = JSON.parse((await KV.get(`pending:acme/web@${SHA}:1`))!);
+    await KV.put(`pending:acme/web@${sha}:2`, JSON.stringify({ ...first, commitSha: sha, checkRunId: 2 }));
   }
 
   it.each(['the pending pull request cannot be kept', 'its key cannot be read'])('ends the check when %s', async (what) => {
@@ -458,6 +459,22 @@ describe('when KV or GitHub fails for a moment', () => {
     checks[0]!.status = 'told once';
     await sweepPending(bindings);
     expect(checks[0]!.status).toBe('told once');
+  });
+
+  it('leaves a result alone that came before the check could be ended', async () => {
+    const bindings = { ...withTemplate, KV: memoryKv() };
+    const answer = globalThis.fetch;
+    let down = true;
+    answerRun = () => {
+      throw new Error('timed out'); // but the cloud has started the run
+    };
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+      down && init?.method === 'PATCH' ? Promise.resolve(json({}, 502)) : answer(url, init));
+    await send('pull_request', pullRequest, bindings);
+    down = false;
+    expect((await complete(bindings)).status).toBe(200);
+    await sweepPending(bindings);
+    expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'success' });
   });
 
   const complete = (bindings: object, body: object = {}) =>
