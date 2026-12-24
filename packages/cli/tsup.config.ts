@@ -109,4 +109,13 @@ export default defineConfig([
       options.minifySyntax = true;
     },
   },
+  // The same types for CommonJS projects, which is what `npm init -y` makes. They load the library
+  // entries above with require(), which Node.js supports for ES modules.
+  {
+    entry: { index: 'src/core/pipeline.ts', 'plugins/index': 'src/plugins/index.ts' },
+    format: ['cjs'],
+    dts: { only: true },
+    clean: false,
+    external: EXTERNAL,
+  },
 ]);
