@@ -12,6 +12,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { parse } from 'yaml';
+import { generateGitHubActionsWorkflow } from '../../../packages/cli/src/templates/github-actions.js';
 import { DEFAULT_CONFIG_JSON, DEFAULT_WORKFLOW_YML, ACTION_REF } from '../src/github-api.js';
 import { readRepoConfig } from '../src/repo-config.js';
 
@@ -180,7 +182,6 @@ describe('DEFAULT_WORKFLOW_YML', () => {
   });
 
   it('fetches the orphan baseline ref that default checkout omits', () => {
-    expect(DEFAULT_WORKFLOW_YML).toContain('fetch-depth: 1');
     expect(DEFAULT_WORKFLOW_YML).toContain(
       'git fetch --no-tags origin +refs/heads/frontguard-baselines:refs/remotes/origin/frontguard-baselines',
     );
@@ -191,5 +192,42 @@ describe('DEFAULT_WORKFLOW_YML', () => {
     expect(DEFAULT_WORKFLOW_YML.indexOf('Fetch Frontguard baselines')).toBeLessThan(
       DEFAULT_WORKFLOW_YML.indexOf(`uses: ${ACTION_REF}`),
     );
+  });
+
+  describe('says the same as the workflow of `frontguard init --ci` and the one in the docs', () => {
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const read = (yml: string): any => parse(yml);
+    const docs = readFileSync(fileURLToPath(new URL('../../../apps/web/src/lib/docs-content.ts', import.meta.url)), 'utf8');
+    // The page builds its fetch step from a variable, which is not YAML.
+    const inDocs = /'\.github\/workflows\/frontguard\.yml',\s*`([^`]*)`/.exec(docs)![1]!.replace(/^\$\{npmFetch.*?\)\}/m, '');
+    const planted = read(DEFAULT_WORKFLOW_YML);
+    const init = read(generateGitHubActionsWorkflow());
+    const job = (workflow: any) => workflow.jobs['visual-regression'];
+    const step = (workflow: any, uses: string) => job(workflow).steps.find((s: any) => s.uses?.startsWith(uses) || s.name === uses);
+    const action = read(readFileSync(ROOT_ACTION_YML, 'utf8'));
+
+    it.each([['init', init], ['the docs', read(inDocs)]])('%s: permissions and checkout', (_name, other) => {
+      expect(planted.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' });
+      expect(planted.permissions).toEqual(other.permissions);
+      expect(Object.keys(planted.on)).toEqual(Object.keys(other.on));
+      expect(step(planted, 'actions/checkout').uses).toBe(step(other, 'actions/checkout').uses);
+      expect(step(planted, 'actions/checkout').with).toEqual(step(other, 'actions/checkout').with);
+      expect(job(planted)['runs-on']).toBe(job(other)['runs-on']);
+    });
+
+    it('init: one run per pull request, its time limit, and the baselines it fetches', () => {
+      expect(planted.concurrency).toEqual(init.concurrency);
+      expect(job(planted)['timeout-minutes']).toBe(job(init)['timeout-minutes']);
+      const fetchOf = (workflow: any) => step(workflow, 'Fetch Frontguard baselines').run.replace(/echo ".*"/g, 'echo');
+      expect(fetchOf(planted)).toBe(fetchOf(init));
+    });
+
+    it('the action does the rest: it comments and uploads the report', () => {
+      const steps: any[] = action.runs.steps;
+      expect(action.inputs['github-token'].default).toBe('${{ github.token }}');
+      for (const [other, name] of [[init, 'Upload Frontguard report'], [read(inDocs), 'actions/upload-artifact']] as const) {
+        expect(steps.some((s) => s.uses === step(other, name).uses)).toBe(true);
+      }
+    });
   });
 });

@@ -518,8 +518,8 @@ export const ACTION_REF = 'ravidsrk/frontguard@v0';
  * Default `.github/workflows/frontguard.yml` planted alongside the config.
  *
  * Pins to the tagged action ref rather than `@main` so a green install today
- * stays green next week. The workflow auto-detects Vercel and Netlify preview
- * URLs via the composite action; users can still drive runs through the
+ * stays green next week. Somebody has to add the address to test, or a step
+ * that starts the app; users can still drive runs through the
  * hosted GitHub App + Cloud API path, in which case this file is harmless and
  * can be deleted.
  */
@@ -530,13 +530,22 @@ name: Frontguard
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+# It reads baselines and comments on pull requests. It never updates baselines.
+permissions:
+  contents: read
+  pull-requests: write
+concurrency:
+  group: frontguard-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   visual-regression:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          # The history says which baselines belong to this branch, and what it changed.
+          fetch-depth: 0
       - name: Fetch Frontguard baselines
         run: |
           set -euo pipefail
@@ -555,8 +564,9 @@ jobs:
       - name: Frontguard
         uses: ${ACTION_REF}
         with:
-          # The action auto-detects Vercel and Netlify preview URLs;
-          # set \`url\` explicitly if your platform isn't auto-detected.
+          # The address to test. Set \`url\` to the preview of the pull request, or start your
+          # app in a step before this one. Without \`url\` it is \`baseUrl\` of the config.
+          # The action comments on the pull request and uploads the report.
           config: ./frontguard.config.json
 `;
 
@@ -610,7 +620,8 @@ export async function bootstrapConfigPr(
         'Frontguard can run visual regression checks on your pull requests.\n\n' +
         'The workflow pins to a tagged release of the action ' +
         `(\`${ACTION_REF}\`) so it stays stable as the action evolves.\n\n` +
-        '`baseUrl` is replaced by the preview deployment of each pull request. ' +
+        'For the checks of the GitHub App, `baseUrl` is replaced by the preview deployment of each pull request. ' +
+        'The workflow needs a `url`, or a step that starts your app, before it can take pictures. ' +
         'Tweak the `routes`, `viewports`, and `threshold` to fit your app, then merge. ✅',
     },
     fetchImpl,
