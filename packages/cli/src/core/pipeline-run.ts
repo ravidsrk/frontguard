@@ -28,7 +28,8 @@ import {
   noteComparedFingerprint,
   rendererBypassReason,
 } from './fingerprint.js';
-import { smartFilter } from '../graph/filter.js';
+import { loadSibling } from '../cli/load-sibling.js';
+import type * as SmartFilter from '../graph/filter.js';
 import { failedCaptures, renderPages } from '../render/playwright.js';
 import { overflowReports } from '../render/horizontal-overflow.js';
 import {
@@ -215,9 +216,10 @@ async function runCapturedPipeline(
 
   rp.onStageStart('filter', 'Analyzing dependency graph…');
   try {
-    const [filterResult, filterDuration] = await timed(async () =>
-      smartFilter(routes, config, bypassReason ? { bypassReason } : undefined),
-    );
+    const [filterResult, filterDuration] = await timed(async () => {
+      const { smartFilter } = await loadSibling<typeof SmartFilter>('smart-filter', 'graph/filter');
+      return smartFilter(routes, config, bypassReason ? { bypassReason } : undefined);
+    });
 
     fr = filterResult.filtered;
     logger.info(`Smart filter: ${filterResult.reason} (${filterDuration}ms)`);

@@ -96,6 +96,7 @@ export default defineConfig([
       'index': 'src/core/pipeline.ts',
       'plugins/index': 'src/plugins/index.ts',
       'fix-stage': 'src/sandbox/fix-stage.ts',
+      'smart-filter': 'src/graph/filter.ts',
     },
     format: ['esm'],
     target: 'node18',

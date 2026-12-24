@@ -16,44 +16,53 @@ const LOG_LEVEL_PRIORITY: Record<LogLevel, number> = {
   error: 3,
 };
 
-/** Global logger configuration */
-let currentLevel: LogLevel = 'info';
+interface LoggerState {
+  level: LogLevel;
+  /** `--verbose` keeps info lines between the live stages. */
+  verbose: boolean;
+  /**
+   * The console reporter sets this while it shows a stage live. Info lines from
+   * that stage mostly repeat it, so they wait for `--verbose`.
+   */
+  stageShown: boolean;
+}
+
+/** Global logger configuration. Parts of the CLI load from bundles of their own, and all of them share it. */
+const SHARED = Symbol.for('frontguard.logger');
+const state: LoggerState = ((globalThis as { [SHARED]?: LoggerState })[SHARED] ??= {
+  level: 'info',
+  verbose: false,
+  stageShown: false,
+});
 
 /**
  * Sets the global log level.
  * @param level - Minimum log level to display
  */
 export function setLogLevel(level: LogLevel): void {
-  currentLevel = level;
+  state.level = level;
 }
 
 /**
  * Gets the current log level.
  */
 export function getLogLevel(): LogLevel {
-  return currentLevel;
+  return state.level;
 }
 
-/** `--verbose` keeps info lines between the live stages. */
-let verbose = false;
 export function setVerbose(on: boolean): void {
-  verbose = on;
+  state.verbose = on;
 }
 
-/**
- * The console reporter sets this while it shows a stage live. Info lines from
- * that stage mostly repeat it, so they wait for `--verbose`.
- */
-let stageShown = false;
 export function setStageShown(shown: boolean): void {
-  stageShown = shown;
+  state.stageShown = shown;
 }
 
 /**
  * Checks if a given level would produce output at the current setting.
  */
 function shouldLog(level: LogLevel): boolean {
-  return LOG_LEVEL_PRIORITY[level] >= LOG_LEVEL_PRIORITY[currentLevel];
+  return LOG_LEVEL_PRIORITY[level] >= LOG_LEVEL_PRIORITY[state.level];
 }
 
 /**
@@ -93,7 +102,7 @@ export const logger = {
    */
   info(...args: unknown[]): void {
     if (!shouldLog('info')) return;
-    if (stageShown && !verbose && !shouldLog('debug')) return;
+    if (state.stageShown && !state.verbose && !shouldLog('debug')) return;
     const msg = formatMessage(args);
     console.error(chalk.blue(`  ℹ ${msg}`));
   },
