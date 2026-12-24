@@ -35,6 +35,15 @@ export function isResultError(result: Pick<RunResult, 'status'>): boolean {
 /** Why a page was not compared, in one line: the browser adds a log that nobody needs here. */
 export const errorReason = (result: Pick<RunResult, 'error'>): string => (result.error ?? '').trim().split('\n')[0]!.slice(0, 200);
 
+/** Statuses that mean a page was compared with a baseline. `new` / `new_baseline` are no comparison. */
+const COMPARISON_STATUSES = new Set(['pass', 'changed', 'regression', 'unchanged', 'warning', 'flaky']);
+
+/** Whether the page was compared with a baseline. It was not when it is a first picture or an error. */
+export function isBaselineComparison(result: { status?: string; comparisonMethod?: string }): boolean {
+  if (result.comparisonMethod === 'pixelmatch' || result.comparisonMethod === 'byte-identical') return true;
+  return result.status != null && COMPARISON_STATUSES.has(result.status);
+}
+
 export function countResults(results: ReadonlyArray<Pick<RunResult, 'status'>> | null | undefined): ResultCounts {
   const rows = results ?? [];
   return {

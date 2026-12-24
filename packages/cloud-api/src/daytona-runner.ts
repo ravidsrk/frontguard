@@ -1,6 +1,8 @@
 import { Daytona } from '@daytona/sdk';
 import type { SuggestedFix } from './types.js';
 import { orphanBaselinePath } from './storage/screenshots.js';
+import { BASELINE_GONE, BASELINE_NOT_RESTORED, NO_IMAGE_STORAGE } from './expected-pages.js';
+import { withRetry } from './retry.js';
 import { SandboxError } from './sandbox-error.js';
 import { MASK_SCRIPT } from './mask-script.js';
 import { assertSafeRoutePaths } from './security/render-target.js';
@@ -36,8 +38,19 @@ export interface BaselineToRestore {
  * R2 key slug — and hands them here with the R2 bucket to read the bytes from.
  */
 export interface BaselineRestore {
-  bucket: BaselineBucket;
+  /** Without one, there are no `baselines`. */
+  bucket?: BaselineBucket;
   baselines: BaselineToRestore[];
+  /** Pages that should have a baseline, but there is none to restore. */
+  missing?: MissingBaseline[];
+}
+
+/** A page that is not compared because its baseline is not there, and why. */
+export interface MissingBaseline {
+  route: string;
+  viewport: number;
+  browser: string;
+  reason: string;
 }
 
 export interface RunRequest {
@@ -107,6 +120,8 @@ export interface RunResult {
   duration: number;
   /** Screenshot PNGs downloaded from `{outputDir}/images/` (may be empty). */
   screenshots: SandboxScreenshot[];
+  /** Baselines that did not get into the sandbox. */
+  notRestored?: MissingBaseline[];
 }
 
 // ---------------------------------------------------------------------------
@@ -346,11 +361,11 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
       ...(request.ai ? { ai: request.ai } : {}),
     };
 
-    // Put prior baselines where the CLI reads them (cloud-1). An image that cannot
-    // be fetched is skipped and its page reported as new. A failing command stops
-    // the run: without baselines it would only look as if there were none.
+    // Put prior baselines where the CLI reads them (cloud-1). The page of one that did not get
+    // there counts as not compared. A failing command stops the run: without baselines it would
+    // only look as if there were none.
     await initRepository(sandbox, homeDir);
-    const restored = await restoreBaselines(sandbox, request.baselineRestore, homeDir);
+    const { restored, notRestored } = await restoreBaselines(sandbox, request.baselineRestore, homeDir);
     if (restored.length > 0) {
       await maskBaselines(sandbox, restored, request.masks ?? [], homeDir);
       await seedBaselineOrphanBranch(sandbox, homeDir);
@@ -407,7 +422,7 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
       route: routeOfImage(shot.name, results),
     }));
 
-    return { results, reportHtml, duration: Date.now() - startTime, screenshots };
+    return { results, reportHtml, duration: Date.now() - startTime, screenshots, notRestored };
   } catch (err) {
     throw new SandboxError(err instanceof Error ? err.message : String(err), Date.now() - startTime);
   } finally {
@@ -444,29 +459,41 @@ interface BaselineExecSandbox {
 /**
  * Download each prior baseline PNG from R2 and upload it into the sandbox at
  * the CLI's git-orphan baseline path (`baselines/<route>/<viewport>/<browser>.png`).
- * Exported for testing. Best-effort: a missing bucket or empty list yields zero
- * uploads and never throws. Returns the baselines staged.
+ * Exported for testing. One that is not there or cannot be copied does not stop the
+ * others: it is in `notRestored` with the reason, so that its page counts as not compared.
  */
 export async function restoreBaselines(
   sandbox: BaselineUploadSandbox,
   restore: BaselineRestore | undefined,
   workDir: string,
-): Promise<BaselineRestore['baselines']> {
-  if (!restore || !restore.bucket || restore.baselines.length === 0) return [];
-  const restored: BaselineRestore['baselines'] = [];
-  for (const b of restore.baselines) {
+): Promise<{ restored: BaselineToRestore[]; notRestored: MissingBaseline[] }> {
+  const restored: BaselineToRestore[] = [];
+  const notRestored: MissingBaseline[] = [];
+  const { bucket, baselines = [] } = restore ?? {};
+  for (const b of baselines) {
+    const failed = (reason: string) => notRestored.push({ route: b.route, viewport: b.viewport, browser: b.browser, reason });
+    if (!bucket) {
+      failed(NO_IMAGE_STORAGE);
+      continue;
+    }
     try {
-      const obj = await restore.bucket.get(b.r2Key);
-      if (!obj) continue;
-      const bytes = Buffer.from(await obj.arrayBuffer());
+      const bytes = await withRetry(async () => {
+        const obj = await bucket.get(b.r2Key);
+        return obj && Buffer.from(await obj.arrayBuffer());
+      });
+      if (!bytes) {
+        failed(BASELINE_GONE);
+        continue;
+      }
       const remotePath = `${workDir}/${orphanBaselinePath(b.route, b.viewport, b.browser)}`;
-      await sandbox.fs.uploadFile(bytes, remotePath);
+      await withRetry(() => sandbox.fs.uploadFile(bytes, remotePath));
       restored.push(b);
-    } catch {
-      // Skip a baseline we couldn't fetch or upload — the run still proceeds.
+    } catch (err) {
+      console.error(`[runs] baseline ${b.r2Key} was not restored`, err);
+      failed(`${BASELINE_NOT_RESTORED} (${err instanceof Error ? err.message : String(err)})`);
     }
   }
-  return restored;
+  return { restored, notRestored };
 }
 
 /** Runs git in {@link workDir}. Identity is set inline, so a sandbox with no git config can still commit. */
@@ -576,7 +603,8 @@ function routeOfImage(name: string, results: RunResult['results']): string | und
 
 /**
  * Downloads every `*.png` written by the HTML reporter under `imagesDir`.
- * Exported for testing. Best-effort: returns `[]` if the directory is missing.
+ * Exported for testing. Returns `[]` if the directory is missing. One that cannot be read is
+ * left out, and `judgeResults` lets no first picture pass that was not stored.
  */
 export async function downloadScreenshots(
   sandbox: SandboxFs,
@@ -595,10 +623,10 @@ export async function downloadScreenshots(
     const type = screenshotTypeFromName(base);
     if (!type) continue;
     try {
-      const buf = await sandbox.fs.downloadFile(`${imagesDir}/${entry.name}`);
+      const buf = await withRetry(() => sandbox.fs.downloadFile(`${imagesDir}/${entry.name}`));
       out.push({ name: base, type, bytes: new Uint8Array(buf) });
-    } catch {
-      // Skip unreadable files.
+    } catch (err) {
+      console.error(`[runs] image ${entry.name} was not read from the sandbox`, err);
     }
   }
   return out;

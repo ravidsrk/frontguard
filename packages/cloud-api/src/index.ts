@@ -54,7 +54,7 @@ import { consumeRunQueue } from "./queue.js";
 import { runVerdict } from "./outcome.js";
 import { pagesOfRun } from "./run-identity.js";
 import { executeRun, failStaleRuns, giveUpRun, tellWaitingChecks } from "./run-pipeline.js";
-import { assertSeparateBaselines, distinct } from "./page-selection.js";
+import { assertComparable, distinct } from "./page-selection.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { deleteLeftoverMonitorRuns } from "./monitor-cleanup.js";
 import { runScheduledChecks } from "./scheduler.js";
@@ -417,7 +417,7 @@ app.post("/v1/run", async (c) => {
     assertSafeRoutePaths(data.url, data.routes ?? []);
     ({ url, routes, opens } = pagesOfRun(asked, data.routes));
     assertSafeRoutePaths(url, routes);
-    assertSeparateBaselines(routes.map((route) => route.path));
+    assertComparable(routes.map((route) => route.path));
   } catch (err) {
     if (err instanceof SafeRenderTargetError) {
       return c.json({ error: err.message }, 400);

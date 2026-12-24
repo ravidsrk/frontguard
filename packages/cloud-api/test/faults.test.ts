@@ -1,0 +1,214 @@
+/**
+ * Every call of a run and of a monitor check to the database, the image storage and the sandbox fails in turn, once
+ * or for good, while a page is broken. However it ends, nobody may be told that the page is fine, and the broken
+ * picture may not become the baseline (R-353).
+ */
+import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 'vitest';
+import type { D1Database, D1PreparedStatement } from '../src/db/d1-store.js';
+import { approveRun } from '../src/approve-run.js';
+import { runVerdict } from '../src/outcome.js';
+import { consumeRunQueue } from '../src/queue.js';
+import { failStaleRuns } from '../src/run-pipeline.js';
+import { runScheduledChecks } from '../src/scheduler.js';
+import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
+import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
+
+/** Fails the call with this number, and with `forGood` every later one like it. */
+const fault = vi.hoisted(() => ({ at: 0, calls: 0, forGood: false, same: '', log: [] as string[] }));
+const mayFail = vi.hoisted(() => (what: string) => {
+  fault.calls++;
+  fault.log.push(what);
+  if (fault.calls === fault.at) fault.same = what;
+  if (fault.calls === fault.at || (fault.forGood && fault.same === what)) throw new Error(`${what} failed`);
+});
+
+/** What the site looks like: one byte for each page. */
+const site = vi.hoisted(() => new Map<string, number>());
+
+/** A sandbox whose CLI compares that byte with the baseline it finds, like the real one. */
+vi.mock('@daytona/sdk', () => {
+  const createSandbox = () => {
+    const files = new Map<string, Buffer>();
+    const run = () => {
+      const { routes, viewports } = JSON.parse(files.get('/h/frontguard.config.json')!.toString()) as { routes: { path: string }[]; viewports: number[] };
+      const diffs = routes.flatMap(({ path }, i) =>
+        viewports.map((viewport) => {
+          const name = path.slice(1) || '_root';
+          const before = files.get(`/h/baselines/${name}/${viewport}/chromium.png`)?.[0];
+          const now = site.get(path)!;
+          const save = (type: string, byte: number) => files.set(`/h/output/images/${i}_${name}_${viewport}_chromium_0_${type}.png`, Buffer.from([byte]));
+          if (before !== now) save('current', now);
+          if (before !== undefined && before !== now) [save('baseline', before), save('diff', 99)];
+          const status = before === undefined ? 'new' : before === now ? 'pass' : 'regression';
+          return { route: path, viewport, browser: 'chromium', status, diffPercentage: status === 'regression' ? 50 : 0 };
+        }),
+      );
+      files.set('/h/output/report.html', Buffer.from('<p>report</p>'));
+      return JSON.stringify({ diffs });
+    };
+    return {
+      getUserHomeDir: async () => (mayFail('sandbox home'), '/h'),
+      fs: {
+        uploadFile: async (bytes: Uint8Array, path: string) => (mayFail(`sandbox upload ${path}`), void files.set(path, Buffer.from(bytes))),
+        downloadFile: async (path: string) => {
+          mayFail(`sandbox download ${path}`);
+          if (!files.has(path)) throw new Error('not found');
+          return files.get(path)!;
+        },
+        listFiles: async (path: string) => (mayFail(`sandbox list ${path}`), [...files.keys()].filter((f) => f.startsWith(path)).map((f) => ({ name: f.slice(path.length + 1) }))),
+      },
+      process: {
+        executeCommand: async (command: string) => (mayFail(`sandbox command ${command.slice(0, 40)}`), { exitCode: 0, result: command.startsWith('frontguard run') ? run() : '' }),
+      },
+    };
+  };
+  return {
+    Daytona: class {
+      v0 = { create: async () => (mayFail('sandbox create'), createSandbox()), delete: async () => mayFail('sandbox delete') };
+    },
+  };
+});
+
+/** The database, with statements that can fail. */
+function faultyD1(db: D1Database): D1Database {
+  const originals = new WeakMap<object, D1PreparedStatement>();
+  const wrap = (stmt: D1PreparedStatement, what: string): D1PreparedStatement => {
+    const faulty = {
+      bind: (...values: unknown[]) => wrap(stmt.bind(...values), what),
+      first: async () => (mayFail(what), stmt.first()),
+      all: async () => (mayFail(what), stmt.all()),
+      run: async () => (mayFail(what), stmt.run()),
+    } as D1PreparedStatement;
+    originals.set(faulty, stmt);
+    return faulty;
+  };
+  return {
+    ...db,
+    prepare: (sql: string) => wrap(db.prepare(sql), `D1 ${sql.replace(/\s+/g, ' ')}`),
+    batch: async (statements: D1PreparedStatement[]) => (mayFail(`D1 batch of ${statements.length}`), db.batch(statements.map((s) => originals.get(s)!))),
+  } as D1Database;
+}
+
+const describe = nodeSqliteAvailable ? describeBase : describeBase.skip;
+let ctx: Awaited<ReturnType<typeof setupApp>>;
+let sent: string[];
+
+async function boot() {
+  Object.assign(fault, { at: 0, calls: 0, forGood: false, same: '', log: [] });
+  site.clear();
+  site.set('/', 1).set('/x', 1);
+  ctx = await setupApp();
+  const { bucket } = ctx;
+  const env = ctx.env as { DB: D1Database; SCREENSHOTS: unknown };
+  env.DB = faultyD1(ctx.db);
+  env.SCREENSHOTS = new Proxy(bucket, {
+    get: (target, method: 'get') =>
+      typeof target[method] === 'function'
+        ? async (...args: [string]) => (mayFail(`R2 ${method} ${String(args[0])}`), target[method](...args))
+        : target[method],
+  });
+  sent = [];
+}
+
+beforeEach(() => {
+  for (const method of ['error', 'warn'] as const) vi.spyOn(console, method).mockImplementation(() => {});
+  // The pauses between two tries.
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((work: () => void) => queueMicrotask(work)) as never);
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (String(url).includes('/dns-query')) return Response.json({ Status: 0, Answer: String(url).includes('type=28') ? [] : [{ type: 1, data: '93.184.216.34' }] });
+    if (!String(url).startsWith('https://hooks.slack.com/')) throw new Error(`No request to ${url} was expected`);
+    sent.push(String(init?.body));
+    return new Response('ok');
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+/** Fails each call in turn. `scene` gets the faults going with the function it is given. */
+async function forEachFault(scene: (withFault: <T>(work: () => Promise<T>) => Promise<T>) => Promise<void>) {
+  for (const forGood of [false, true]) {
+    let what: string | undefined = '';
+    for (let at = 1; what !== undefined; at++) {
+      await boot();
+      const withFault = async <T>(work: () => Promise<T>): Promise<T> => {
+        Object.assign(fault, { at, forGood, calls: 0, same: '', log: [] });
+        try {
+          return await work();
+        } finally {
+          what = fault.log[at - 1];
+          Object.assign(fault, { at: 0, forGood: false, same: '' });
+        }
+      };
+      try {
+        await scene(withFault);
+      } catch (err) {
+        throw new Error(`When this fails ${forGood ? 'for good' : 'once'}: ${what}\n${(err as Error).message}`, { cause: err });
+      }
+    }
+  }
+}
+
+describe('while one call fails', () => {
+  /** A run as the queue does it: with a second and a third try, and given up on in the end. */
+  async function run(id: string) {
+    await ctx.store.createRun(makeRun(id, { projectId: 'p', routes: [{ path: '/' }, { path: '/x' }], createdAt: new Date().toISOString() }), 'ann');
+    return async () => {
+      let again = true;
+      for (let tries = 0; again && tries < 3; tries++) {
+        again = false;
+        await consumeRunQueue({ messages: [{ body: { runId: id }, ack() {}, retry: () => void (again = true) }] }, ctx.env);
+      }
+    };
+  }
+  const outcome = async (id: string) => {
+    await failStaleRuns(ctx.env, new Date(Date.now() + 2 * 3_600_000));
+    return runVerdict((await ctx.store.getRun(id))!);
+  };
+  const statusOf = async (id: string, route: string) => (await ctx.store.getRun(id))!.results?.find((r) => r.route === route)?.status;
+
+  it('a run never says that a broken page is fine, and the next run finds it', { timeout: 120_000 }, async () => {
+    await forEachFault(async (withFault) => {
+      await (await run('good'))();
+      expect(await approveRun(ctx.store, (await ctx.store.getRun('good'))!, 'ann')).toMatchObject({ approved: true });
+      site.set('/x', 2);
+      const broken = await run('broken');
+      await withFault(broken);
+      const { conclusion, firstRun } = await outcome('broken');
+      expect([conclusion, firstRun]).not.toEqual(['success', false]);
+      expect(firstRun).toBe(false);
+      await (await run('next'))();
+      expect(await outcome('next')).toMatchObject({ conclusion: 'failure', regressions: 1, errors: 0 });
+    });
+  });
+
+  it('a first run has a stored picture of every page that it calls new', { timeout: 120_000 }, async () => {
+    await forEachFault(async (withFault) => {
+      const first = await run('first');
+      await withFault(first);
+      await outcome('first');
+      const stored = new Set((await ctx.store.listScreenshots('first')).filter((s) => ctx.bucket.images.has(s.r2Key)).map((s) => s.route));
+      for (const route of ['/', '/x']) if ((await statusOf('first', route)) === 'new') expect([...stored]).toContain(route);
+    });
+  });
+
+  it('a monitor never says that a broken page is fine, and it alerts', { timeout: 120_000 }, async () => {
+    const at = (hour: number) => new Date(Date.UTC(2026, 4, 1, hour));
+    const tick = (hour: number) => runScheduledChecks(ctx.env, at(hour));
+    await forEachFault(async (withFault) => {
+      await ctx.store.createMonitor(makeMonitor({ routes: ['/', '/x'], alerts: { slack: 'https://hooks.slack.com/services/T/B/x' } }));
+      await tick(1);
+      expect(await ctx.store.getMonitor('m')).toMatchObject({ lastStatus: 'passed' });
+      site.set('/x', 2);
+      await withFault(() => tick(3).catch(() => undefined));
+      const during = (await ctx.store.listMonitorRuns('m')).filter((check) => check.createdAt === at(3).toISOString());
+      expect(during.map((check) => check.status)).not.toContain('passed');
+      await tick(5);
+      const [last] = await ctx.store.listMonitorRuns('m');
+      expect(last).toMatchObject({ status: 'regression', regressionsCount: 1, createdAt: at(5).toISOString() });
+      expect(sent.join()).toContain('/x');
+    });
+  });
+});
+

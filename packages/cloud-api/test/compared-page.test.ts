@@ -27,6 +27,7 @@ const github = { owner: 'a', repo: 'web' };
 /** Saves one picture as the baseline of a page, like a run that was approved. */
 async function approved(id: string, route: string, over: Parameters<typeof makeRun>[1], store: Store = ctx.store) {
   await store.createRun(makeRun(id, { url: site, routes: [{ path: route }], baselinesApproved: true, ...over }), 'ann');
+  await ctx.bucket.put(`picture of ${id}`, new Uint8Array([1]));
   await store.addScreenshot({ id, runId: id, route, viewport: 1440, browser: 'chromium', type: 'current', r2Key: `picture of ${id}`, createdAt: 'now' });
 }
 const post = (body: object, headers = {}) =>

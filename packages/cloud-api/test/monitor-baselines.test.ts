@@ -168,7 +168,7 @@ describe('an answer about one small change on the dashboard', () => {
     ]);
     await say('accept', runId);
     const wide = async (day: number, now: number) =>
-      (await check(day, ...compared('changed', 2, now))).comparedWith.map(([, byte]) => byte);
+      (await check(day, [result('/', 'changed'), result('/', 'pass', 375)], compared('changed', 2, now)[1])).comparedWith.map(([, byte]) => byte);
     expect(await wide(5, 3)).toContain(2);
     expect(await wide(6, 4)).toContain(3);
   });
@@ -293,12 +293,18 @@ describe('a monitor keeps a baseline of every page', () => {
     expect(await check(3, [result('/', 'pass')], [])).toMatchObject({ comparedWith: [['/', 2]] });
   });
 
-  it('starts again when the image is gone from the store', async () => {
+  it('does not start again by itself when the image is gone from the store', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     await ctx.store.createMonitor(makeMonitor());
     await check(1, ...captured(1));
     ctx.bucket.images.clear();
-    expect(await check(2, ...captured(2))).toMatchObject({ status: 'passed', alerts: 0, comparedWith: [] });
+    // The page can be broken by now, so its new picture is not used until somebody saves it.
+    await check(2, ...captured(9));
+    const again = await check(2, ...captured(2));
+    expect(again).toMatchObject({ status: 'error', alerts: 1, comparedWith: [] });
+    const [{ error }] = await ctx.store.listMonitorRuns('m');
+    expect(error).toContain('The saved baseline of this page is gone from the image storage. Save the new screenshot as its baseline.');
+    await approve(again.runId);
     expect(await check(3, [result('/', 'pass')], [])).toMatchObject({ comparedWith: [['/', 2]] });
   });
 });
@@ -365,7 +371,7 @@ describe('taking an approval back', () => {
     at(5);
     await reject('r2');
     at(6);
-    const small = compared('changed', 1, 5);
+    const small: [RunResult[], Images] = [[result('/', 'changed'), result('/x', 'pass')], compared('changed', 1, 5)[1]];
     expect((await check(6, ...small)).comparedWith).toEqual(expect.arrayContaining([['/', 1], ['/x', 8]]));
     at(7);
     expect((await check(7, [result('/', 'pass')], [])).comparedWith).toEqual(expect.arrayContaining([['/', 1], ['/x', 8]]));

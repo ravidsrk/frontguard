@@ -11,6 +11,7 @@
 
 import type { Store, ScreenshotRecord } from '../db/store.js';
 import { withUserMutation } from '../db/account-writes.js';
+import { withRetry } from '../retry.js';
 import { type ScreenshotStore, screenshotKey } from './screenshots.js';
 
 /** A screenshot produced by a run, before persistence. */
@@ -195,6 +196,15 @@ export async function promoteRunCurrentScreenshotsToBaseline(
   }
 }
 
+/** The page, size and browser that an image of the sandbox shows. */
+export function shotOfImage(
+  image: Pick<PendingScreenshot, 'name' | 'route'>,
+  knownRoutes?: readonly string[],
+): ParsedScreenshotName | null {
+  const fromName = parseScreenshotName(image.name, knownRoutes);
+  return fromName && { ...fromName, route: image.route ?? fromName.route };
+}
+
 /** True while erasure has closed writes for this account. The lock stays after a successful erase. */
 async function screenshotWritesBlocked(store: Store, userId: string): Promise<boolean> {
   return store.accountWritesClosed(userId);
@@ -202,7 +212,8 @@ async function screenshotWritesBlocked(store: Store, userId: string): Promise<bo
 
 /**
  * Persists a run's screenshots to blob storage + metadata store.
- * Best-effort per screenshot: a single failure does not abort the rest.
+ * A single failure does not abort the rest. Only a stored screenshot gets an `id`, and `judgeResults`
+ * lets no first picture pass without one.
  * Returns the number of screenshots successfully persisted.
  *
  * Waits for an in-process erasure of the same account, and refuses the put
@@ -239,12 +250,14 @@ async function persistScreenshotsUnlocked(
   const stored = new Set<string>();
   for (const shot of screenshots) {
     if (await screenshotWritesBlocked(store, userId)) break;
-    const fromName = parseScreenshotName(shot.name, routes);
-    if (!fromName) continue;
-    const parsed = { ...fromName, route: shot.route ?? fromName.route };
+    const parsed = shotOfImage(shot, routes);
+    if (!parsed) {
+      console.error(`[storage] image ${shot.name} of run ${runId} shows no known page`);
+      continue;
+    }
     const key = screenshotKey(userId, runId, parsed.type, parsed.route, parsed.viewport, parsed.browser);
     try {
-      await blobs.put(key, shot.bytes);
+      await withRetry(() => blobs.put(key, shot.bytes));
       if (await screenshotWritesBlocked(store, userId)) {
         await blobs.delete(key);
         continue;
@@ -274,7 +287,6 @@ async function persistScreenshotsUnlocked(
         await blobs.delete(key);
       }
     } catch (err) {
-      // Skip this screenshot; continue with the rest.
       console.error(`[storage] image ${key} was not stored`, err);
     }
   }

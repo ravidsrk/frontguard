@@ -1,0 +1,109 @@
+/**
+ * The check that every run and every monitor check goes through once the sandbox has answered.
+ *
+ * A page is fine only when it was opened and compared with the baseline we expected. So what came back
+ * is held against what was asked for, and whatever is not as expected counts as not compared, with
+ * the reason. Nothing before this has to be trusted to have reported its own failures.
+ *
+ * @module expected-pages
+ */
+
+import { withoutSecretParams } from './cli/utils/redact.js';
+import type { BaselineRestore, MissingBaseline } from './daytona-runner.js';
+import { isBaselineComparison, isRegression, isResultError } from './outcome.js';
+import type { Opens, Run, RunResult } from './types.js';
+
+/** One picture: a page at one size in one browser. */
+export interface Shot {
+  route: string;
+  viewport: number;
+  browser: string;
+}
+
+/** What tells one picture from another. */
+export const shotKey = ({ route, viewport, browser }: Shot): string =>
+  `${viewport} ${browser} ${route.startsWith('/') ? route : `/${route}`}`;
+
+/** Every picture that a run has to take. */
+export const shotsOfRun = (run: Pick<Run, 'routes' | 'viewports' | 'browsers'>): Shot[] =>
+  run.routes.flatMap((route) =>
+    run.viewports.flatMap((viewport) =>
+      run.browsers.map((browser) => ({ route: typeof route === 'string' ? route : route.path, viewport, browser })),
+    ),
+  );
+
+const SAVE_NEW = 'Save the new screenshot as its baseline.';
+
+export const BASELINE_GONE = `The saved baseline of this page is gone from the image storage. ${SAVE_NEW}`;
+export const BASELINE_NOT_RESTORED = 'The saved baseline of this page could not be read, so there was nothing to compare with';
+export const NO_IMAGE_STORAGE = 'The saved baseline of this page could not be read, because this server has no image storage (SCREENSHOTS)';
+const BASELINE_RENAMED = `Only a secret in its address tells this page from another one, and that secret has changed, so its baseline was not found. ${SAVE_NEW}`;
+const NO_RESULT = 'The sandbox sent no result for this page';
+const NOT_STORED = 'The first screenshot of this page could not be stored, so there is nothing to save as its baseline';
+
+/** The name of a page that only a secret tells from another one, without the hash of that secret (see `nameRoutes`). */
+const nameWithoutHash = (route: string): string | undefined => /^(.+)[#-][0-9a-f]{8}$/.exec(route)?.[1];
+
+/**
+ * The pages without a baseline whose name holds the hash of a secret, while the same page has a baseline under
+ * the hash of another secret that nobody uses any more. Their secret was replaced.
+ */
+export function renamedPages(shots: readonly Shot[], opens: Opens | undefined, found: ReadonlySet<string>, saved: readonly Shot[]): MissingBaseline[] {
+  if (!opens) return [];
+  const asked = new Set(shots.map(shotKey));
+  const hasSecret = [opens.url, ...opens.paths].some((path) => withoutSecretParams(path) !== path);
+  const lost = new Set(
+    saved.filter((shot) => !asked.has(shotKey(shot))).flatMap((shot) => {
+      const route = nameWithoutHash(shot.route);
+      return route ? [shotKey({ ...shot, route })] : [];
+    }),
+  );
+  return shots.flatMap((shot) => {
+    const route = nameWithoutHash(shot.route);
+    const isRenamed = hasSecret && route !== undefined && !found.has(shotKey(shot)) && lost.has(shotKey({ ...shot, route }));
+    return isRenamed ? [{ ...shot, reason: BASELINE_RENAMED }] : [];
+  });
+}
+
+/** What the sandbox says about a page. */
+type Row = RunResult & { comparisonMethod?: string };
+
+const isNew = (row: Row): boolean => row.status === 'new' || row.status === 'new_baseline';
+
+/**
+ * The results of a run, in which each picture that was asked for is there. One that is not as it has to be
+ * is an `error` with the reason: it is missing, it was not compared although it has a baseline, or it is
+ * a first picture that was not stored. `stored` has the pictures that were stored, if the caller stores any.
+ */
+export function judgeResults<T extends Row>(
+  run: Pick<Run, 'routes' | 'viewports' | 'browsers'>,
+  answered: readonly T[],
+  restore: Pick<BaselineRestore, 'baselines' | 'missing'> | undefined,
+  notRestored: readonly MissingBaseline[] = [],
+  stored?: ReadonlySet<string>,
+): Array<T | Row> {
+  const keyOf = (row: Row) => shotKey({ route: row.route, viewport: row.viewport, browser: row.browser ?? run.browsers[0]! });
+  const expected = new Set(restore?.baselines.map(shotKey));
+  const missing = new Map([...(restore?.missing ?? []), ...notRestored].map((baseline) => [shotKey(baseline), baseline.reason]));
+
+  /** Why this row does not say that the page is fine or not. */
+  const problemOf = (row: Row): string | undefined => {
+    if (isResultError(row) || isRegression(row)) return undefined;
+    const key = keyOf(row);
+    if (missing.has(key)) return missing.get(key);
+    if (isBaselineComparison(row)) return undefined;
+    if (expected.has(key)) return BASELINE_NOT_RESTORED;
+    if (!isNew(row)) return `The sandbox sent a result that is not known: ${row.status}`;
+    return stored && !stored.has(key) ? NOT_STORED : undefined;
+  };
+
+  const judged = answered.map((row): T | Row => {
+    const error = problemOf(row);
+    return error === undefined ? row : { ...row, status: 'error', comparisonMethod: undefined, error };
+  });
+  const there = new Set(answered.map(keyOf));
+  const absent = shotsOfRun(run)
+    .filter((shot) => !there.has(shotKey(shot)))
+    .map((shot): Row => ({ ...shot, status: 'error', diffPercentage: 0, timestamp: new Date().toISOString(), error: NO_RESULT }));
+  return [...judged, ...absent];
+}

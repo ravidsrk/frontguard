@@ -9,21 +9,23 @@
  * @module run-pipeline
  */
 
-import type { BaselineBucket, BaselineRestore, MaskRegion } from './daytona-runner.js';
+import type { BaselineRestore, MaskRegion } from './daytona-runner.js';
 import { getStore, type Bindings } from './db/factory.js';
 import type { IgnoreMask } from './db/masks.js';
 import type { Store } from './db/store.js';
 import { recordDeadLetter } from './dead-letter.js';
+import { BASELINE_GONE, NO_IMAGE_STORAGE, renamedPages, shotKey, shotsOfRun } from './expected-pages.js';
 import { completeCheckRun } from './github-callback.js';
 import { emitRunTelemetry, runMetricsFromRun, type OtelEnv } from './otel/index.js';
 import { processRun, type ProcessorEnv } from './processor.js';
 import { byteLength, MAX_VALUE_BYTES } from './limits.js';
 import { generateReportHtml, linkReportImages } from './report-html.js';
+import { withRetry } from './retry.js';
 import { redact } from './cli/utils/redact.js';
 import { pagePath, runIdentity } from './run-identity.js';
 import { persistScreenshots, type PendingScreenshot } from './storage/persist-screenshots.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
-import type { Run, RunJob, StoredRun } from './types.js';
+import type { Opens, Run, RunJob, StoredRun } from './types.js';
 
 /** A run waits this long in the queue at most, behind other runs and retries. */
 const MAX_QUEUED_MS = 60 * 60_000;
@@ -52,7 +54,7 @@ export async function executeRun(env: PipelineEnv, runId: string, store: Store =
   if (stored?.run.status !== 'queued') return;
   const { userId, job } = stored;
   const run = withCheckRun(stored);
-  const [baselines, masks] = [await resolveBaselines(env, store, run, userId), await masksForRun(store, run, userId)];
+  const [baselines, masks] = [await resolveBaselines(env, store, run, userId, job?.opens), await masksForRun(store, run, userId)];
   if (!(await store.startRun(runId, new Date().toISOString()))) return;
 
   let saved: readonly PendingScreenshot[] = [];
@@ -193,20 +195,23 @@ async function reportRun(env: PipelineEnv, store: Store, run: Run): Promise<void
 
 /**
  * The approved baselines of the pages in this run, so that the sandbox has something to
- * compare with (cloud-1). Routes come from the database, because object keys shorten them.
+ * compare with (cloud-1), and the pages whose baseline is not there any more. Routes come from the
+ * database, because object keys shorten them.
  */
 async function resolveBaselines(
   env: PipelineEnv,
   store: Store,
   run: Run,
   userId: string,
+  opens: Opens | undefined,
 ): Promise<BaselineRestore | undefined> {
-  const bucket = env.SCREENSHOTS as BaselineBucket | undefined;
+  const bucket = env.SCREENSHOTS as R2Bucket | undefined;
   const identity = runIdentity(run);
-  if (!bucket || !identity) return undefined;
+  if (!identity) return undefined;
   const withSlash = (route: string) => (route.startsWith('/') ? route : `/${route}`);
   const routes = new Set(run.routes.map((r) => withSlash(typeof r === 'string' ? r : r.path)));
-  const baselines = (await store.listProjectBaselineScreenshots(identity, userId))
+  const saved = await store.listProjectBaselineScreenshots(identity, userId);
+  const expected = saved
     .filter(
       (shot) =>
         routes.has(withSlash(shot.route)) &&
@@ -214,7 +219,23 @@ async function resolveBaselines(
         run.browsers.includes(shot.browser),
     )
     .map(({ route, viewport, browser, r2Key }) => ({ route, viewport, browser, r2Key }));
-  return baselines.length > 0 ? { bucket, baselines } : undefined;
+  const baselines: BaselineRestore['baselines'] = [];
+  const missing = renamedPages(shotsOfRun(run), opens, new Set(expected.map(shotKey)), saved);
+  for (const baseline of expected) {
+    const reason = await whyNoImage(bucket, baseline.r2Key);
+    if (reason) missing.push({ route: baseline.route, viewport: baseline.viewport, browser: baseline.browser, reason });
+    else baselines.push(baseline);
+  }
+  return baselines.length + missing.length > 0 ? { bucket, baselines, missing } : undefined;
+}
+
+/** Why a stored image cannot be compared with, if that is so. */
+export async function whyNoImage(bucket: R2Bucket | undefined, r2Key: string): Promise<string | undefined> {
+  if (!bucket) return NO_IMAGE_STORAGE;
+  const { head } = bucket;
+  if (!head || (await withRetry(() => head.call(bucket, r2Key)))) return undefined;
+  console.warn(`[storage] baseline ${r2Key} is gone from the bucket`);
+  return BASELINE_GONE;
 }
 
 /** The saved regions of one page of a run. One without a scope is older, and names the route as the run did. */

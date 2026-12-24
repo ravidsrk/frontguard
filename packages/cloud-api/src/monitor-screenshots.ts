@@ -152,7 +152,7 @@ export function promoteRefsForBaselineStorage(refs: MonitorScreenshotRef[]): Mon
 /** Resolves a {@link BaselineRestore} from prior monitor-run screenshot refs. */
 export function baselineRestoreFromRefs(
   refs: MonitorScreenshotRef[],
-  bucket: R2Bucket,
+  bucket: R2Bucket | undefined,
 ): BaselineRestore | undefined {
   const baselines = imagePerPage(refs).map(({ route, viewport, browser, r2Key }) => ({ route, viewport, browser, r2Key }));
   return baselines.length > 0 ? { bucket, baselines } : undefined;
