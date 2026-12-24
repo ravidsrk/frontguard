@@ -496,9 +496,9 @@ Paths without a package are under packages/cli/src.
 | R-250 | integrations/slack-app/handler.ts | A Slack mention can still go unanswered when the store fails | reviewer ran it | low | Fixed |
 | R-251 | cli/render, docs | Frames from another site are blank below the first screen, and nothing says so | agent said it, I confirmed it | low | Fixed |
 | R-252 | cloud-api/routes/dashboard.ts | "No, it's a bug" on a small change in a monitor check does nothing, and the rejected picture becomes the baseline | reviewer ran it | medium | Open |
-| R-253 | cloud-api/index.ts, storage/persist-screenshots.ts | Deleting a run in progress leaves its images in storage | reviewer ran it | low | Open |
-| R-254 | cloud-api/routes/teams.ts | A failed team deletion says nothing was deleted, but the subscription is already cancelled | reviewer ran it | low | Open |
-| R-255 | cloud-api/scheduler.ts | One brief database error after a check holds back its alert | reviewer ran it | low | Open |
+| R-253 | cloud-api/index.ts, storage/persist-screenshots.ts | Deleting a run in progress leaves its images in storage | reviewer ran it | low | Fixed |
+| R-254 | cloud-api/routes/teams.ts | A failed team deletion says nothing was deleted, but the subscription is already cancelled | reviewer ran it | low | Fixed |
+| R-255 | cloud-api/scheduler.ts | One brief database error after a check holds back its alert | reviewer ran it | low | Fixed |
 | R-256 | cli/init.ts | `init --ci` with a deployed Storybook address writes a workflow that never tests the pull request | reviewer ran it | high | Open |
 | R-257 | cli/init.ts | `init --ci` drops the port and path of a baseUrl with an environment variable or a constant | reviewer ran it | medium | Open |
 | R-258 | cli/init.ts | `init --ci` starts the wrong server for routes plus Storybook, and for Ladle and Histoire | reviewer ran it | medium | Open |
@@ -516,8 +516,8 @@ Paths without a package are under packages/cli/src.
 | R-270 | cli/render/page-scripts.ts | A lazy frame that keeps a request open makes each shot wait the full 10 s | reviewer measured it | low | Open |
 | R-271 | cli/graph | Imports with a dot in the name or TypeScript written as ./A.js do not resolve, so every page is always checked and the message blames something else | reviewer ran it | low | Open |
 | R-272 | report.css, apps/web/styles.css | On a touch screen wider than 900 px, targets are below 44 px (report, docs sidebar) | reviewer measured it | low | Fixed |
-| R-273 | cloud-api/dashboard | After a refused form the message can be below the edge of the window | reviewer measured it | low | Open |
-| R-274 | cloud-api/dashboard/render.ts | On a very small phone "Copied" appears below the window after copying a new key | reviewer measured it | low | Open |
+| R-273 | cloud-api/dashboard | After a refused form the message can be below the edge of the window | reviewer measured it | low | Fixed |
+| R-274 | cloud-api/dashboard/render.ts | On a very small phone "Copied" appears below the window after copying a new key | reviewer measured it | low | Fixed |
 | R-275 | docs-content.ts | The Cloud API page describes the old way of deleting a run, and an example key of another form | reviewer read it | low | Fixed |
 | R-276 | cli/report | The header of an empty report on a phone collapsed to 28 px | reviewer measured it | cosmetic | Fixed |
 | R-277 | cli/report | A printed report still shows the Copy fix button | reviewer saw it | cosmetic | Fixed |

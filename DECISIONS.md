@@ -206,9 +206,12 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   counts on a team the owner merely belongs to: that team did not ask for it, and the monitor would stop when their pool is empty.
 - **Which picture is a monitor's baseline is recorded, not derived.** Working it out from reviews gave a new bug in three
   audits in a row, because reviews disappear with runs and reviewers. Each picture stores what it was compared with and
-  whether it was rejected. A randomized test compares both stores with a simple model.
+  the last answer about it. A picture is out while its answer is no, or while it has none and the one it was compared with
+  is out, so an answer can be changed. A randomized test compares both stores with a simple model.
 - **The step that can fail comes first.** Images go before rows, an alert before its usage is counted, and a reservation is
   undone on failure. The price is that a deletion can answer 503 and has to be repeated.
+- **A deletion goes: images, subscription, records.** If Stripe fails, the images are gone, the team stays, and the request
+  can be sent again.
 - **An unknown `projectId` is refused.** Guessing would hide a typo.
 - **Only people who may review a run now can block it.** Someone who left the team could otherwise block it for good.
 - **Monitor runs are deleted after the shortest retention of any plan**, once the history no longer lists them.

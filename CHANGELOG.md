@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `DELETE /v1/account` answers 503 when images could not be deleted. Send the request again.
 - `POST /v1/run` answers 404 for a `projectId` that is neither a registered project nor the repository in `github`. A typo made every run a first run.
 - Deleting a run, project or team answers 503 and keeps the records when its images cannot be deleted. Send the request again.
 - A flat area that got another color now counts as changed, such as blue to indigo, and in a large area also a small step, such as white to `#fafafa`. Runs that passed before can fail. Look at them once and save the ones that are right. A new color on icons, outlines, small dots and links, and a slightly different shadow, are listed as changed and do not fail the run.
@@ -40,6 +41,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- "No, it's a bug" on a small change stops the monitor from comparing with that page. Changing the answer to yes brings it back.
+- Deleting a run, project, team or account while a run is in progress leaves no images behind.
+- A team's subscription is only cancelled once its images are deleted, and the messages say what is already gone.
+- A monitor's alert is sent even if saving something after the check fails.
+- Rejecting the baseline of a monitor with many pages works on D1, and so does a run with a very long report.
+- The message about a refused field is visible in small windows, and the copy button says "Copied".
 - The report and the lists of the docs have targets of 44 px on every touch screen, also on a wide tablet.
 - The report no longer says that a change is within the limit when it is over it and passes for another reason.
 - The guide of the Playwright plugin says that each operating system has its own baselines, and how to make the ones for CI.
