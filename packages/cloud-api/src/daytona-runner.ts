@@ -350,8 +350,8 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
     // the run: without baselines it would only look as if there were none.
     await initRepository(sandbox, homeDir);
     const restored = await restoreBaselines(sandbox, request.baselineRestore, homeDir);
-    if (restored > 0) {
-      await maskBaselines(sandbox, request, homeDir);
+    if (restored.length > 0) {
+      await maskBaselines(sandbox, restored, request.masks ?? [], homeDir);
       await seedBaselineOrphanBranch(sandbox, homeDir);
     }
 
@@ -444,15 +444,15 @@ interface BaselineExecSandbox {
  * Download each prior baseline PNG from R2 and upload it into the sandbox at
  * the CLI's git-orphan baseline path (`baselines/<route>/<viewport>/<browser>.png`).
  * Exported for testing. Best-effort: a missing bucket or empty list yields zero
- * uploads and never throws. Returns the number of baselines staged.
+ * uploads and never throws. Returns the baselines staged.
  */
 export async function restoreBaselines(
   sandbox: BaselineUploadSandbox,
   restore: BaselineRestore | undefined,
   workDir: string,
-): Promise<number> {
-  if (!restore || !restore.bucket || restore.baselines.length === 0) return 0;
-  let count = 0;
+): Promise<BaselineRestore['baselines']> {
+  if (!restore || !restore.bucket || restore.baselines.length === 0) return [];
+  const restored: BaselineRestore['baselines'] = [];
   for (const b of restore.baselines) {
     try {
       const obj = await restore.bucket.get(b.r2Key);
@@ -460,12 +460,12 @@ export async function restoreBaselines(
       const bytes = Buffer.from(await obj.arrayBuffer());
       const remotePath = `${workDir}/${orphanBaselinePath(b.route, b.viewport, b.browser)}`;
       await sandbox.fs.uploadFile(bytes, remotePath);
-      count++;
+      restored.push(b);
     } catch {
       // Skip a baseline we couldn't fetch or upload — the run still proceeds.
     }
   }
-  return count;
+  return restored;
 }
 
 /** Runs git in {@link workDir}. Identity is set inline, so a sandbox with no git config can still commit. */
@@ -517,13 +517,14 @@ export function routesWithMasks(
 
 async function maskBaselines(
   sandbox: BaselineUploadSandbox & BaselineExecSandbox,
-  request: RunRequest,
+  baselines: BaselineRestore['baselines'],
+  masks: MaskRegion[],
   workDir: string,
 ): Promise<void> {
-  const masked = (request.baselineRestore?.baselines ?? [])
+  const masked = baselines
     .map((b) => ({
       file: orphanBaselinePath(b.route, b.viewport, b.browser),
-      rects: (request.masks ?? []).filter((m) => m.route === b.route && m.viewport === b.viewport).map(maskRect),
+      rects: masks.filter((m) => m.route === b.route && m.viewport === b.viewport).map(maskRect),
     }))
     .filter((entry) => entry.rects.length > 0);
   if (masked.length === 0) return;

@@ -92,9 +92,9 @@ describe('restoreBaselines (cloud-1)', () => {
       ],
     };
 
-    const count = await restoreBaselines(sandbox, restore, '/home/daytona');
+    const restored = await restoreBaselines(sandbox, restore, '/home/daytona');
 
-    expect(count).toBe(2);
+    expect(restored).toEqual(restore.baselines);
     expect(uploads).toEqual([
       '/home/daytona/baselines/_root/1440/chromium.png',
       '/home/daytona/baselines/_root/1440/firefox.png',
@@ -105,10 +105,10 @@ describe('restoreBaselines (cloud-1)', () => {
     const uploads: string[] = [];
     const sandbox = { fs: { uploadFile: async (_b: Buffer | Uint8Array, p: string) => void uploads.push(p) } };
 
-    expect(await restoreBaselines(sandbox, undefined, '/home/daytona')).toBe(0);
+    expect(await restoreBaselines(sandbox, undefined, '/home/daytona')).toEqual([]);
     expect(
       await restoreBaselines(sandbox, { bucket: fakeBucket({}), baselines: [] }, '/home/daytona'),
-    ).toBe(0);
+    ).toEqual([]);
     expect(uploads).toEqual([]);
   });
 
@@ -122,7 +122,7 @@ describe('restoreBaselines (cloud-1)', () => {
         { route: '/about', viewport: 1440, browser: 'chromium', r2Key: 'missing.png' },
       ],
     };
-    expect(await restoreBaselines(sandbox, restore, '/w')).toBe(1);
+    expect(await restoreBaselines(sandbox, restore, '/w')).toEqual([restore.baselines[0]]);
     expect(uploads).toEqual(['/w/baselines/_root/1440/chromium.png']);
   });
 });
@@ -178,6 +178,24 @@ describe('executeInSandbox — restore happens before the run (cloud-1)', () => 
       outputDir?: string;
     };
     expect(config.outputDir).toBe('/home/daytona/output');
+  });
+
+  it('masks only the baselines that could be fetched', async () => {
+    h.uploads.clear();
+    const page = (route: string) => ({ route, viewport: 1440, browser: 'chromium', r2Key: `${route}.png` });
+    await executeInSandbox({
+      url: 'https://shop.example.com',
+      routes: [{ path: '/' }, { path: '/about' }],
+      viewports: [1440],
+      browsers: ['chromium'],
+      threshold: 0.01,
+      baselineRestore: { bucket: fakeBucket({ '/.png': PNG }), baselines: [page('/'), page('/about')] },
+      masks: ['/', '/about'].map((route) => ({ route, viewport: 1440, x: 1, y: 2, width: 3, height: 4 })),
+    });
+    // The script stops at a file that is not there, and with it the whole run.
+    expect(JSON.parse(h.uploads.get('/home/daytona/masks.json')!)).toEqual([
+      { file: 'baselines/_root/1440/chromium.png', rects: [{ x: 1, y: 2, width: 3, height: 4 }] },
+    ]);
   });
 
   it('parses CLI json diffs from stdout when results.json is absent', async () => {
