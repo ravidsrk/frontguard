@@ -86,7 +86,7 @@ import { wantsHtml } from '../message-page.js';
 import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter } from '../rate-limit.js';
 import { acceptDifferences, approveRun, rejectDifference, rejectRun } from '../approve-run.js';
 import type { PromotionGateResult } from '../review-policy.js';
-import { findRunToSave, listPagesNotCompared } from '../scheduler.js';
+import { findRunToSave, listPagesNotCompared, whyNotChecked } from '../scheduler.js';
 import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
 import { REPORT_CSP } from '../report-html.js';
 import { acceptInvitation, findInvitation } from '../teams/accept-invitation.js';
@@ -210,8 +210,11 @@ dashboardRoutes.get('/', async (c) => {
     store.listMonitors(userId),
     recentRuns(store, userId),
   ]);
-  const notCompared = await countNotCompared(store, monitors, c.env?.SCREENSHOTS as R2Bucket | undefined);
-  return renderHtmlWithCsp(c, renderDashboard(monitors, runs, new Date(), false, {}, undefined, undefined, undefined, notCompared));
+  const [notCompared, notChecked] = await Promise.all([
+    countNotCompared(store, monitors, c.env?.SCREENSHOTS as R2Bucket | undefined),
+    whyNotChecked(store, monitors),
+  ]);
+  return renderHtmlWithCsp(c, renderDashboard(monitors, runs, new Date(), false, {}, undefined, undefined, undefined, notCompared, notChecked));
 });
 
 /** How many pages of each monitor are not compared. */
@@ -461,10 +464,13 @@ async function dashboardPage(
     spendCapFor(store, userId),
     flakeMap(store, userId),
   ]);
-  const notCompared = await countNotCompared(store, monitors, c.env?.SCREENSHOTS as R2Bucket | undefined);
+  const [notCompared, notChecked] = await Promise.all([
+    countNotCompared(store, monitors, c.env?.SCREENSHOTS as R2Bucket | undefined),
+    whyNotChecked(store, monitors),
+  ]);
   return renderHtmlWithCsp(
     c,
-    renderDashboard(monitors, runs, new Date(), true, flakes, spend, { csrfToken }, problem, notCompared),
+    renderDashboard(monitors, runs, new Date(), true, flakes, spend, { csrfToken }, problem, notCompared, notChecked),
     status,
   );
 }
@@ -747,18 +753,16 @@ async function monitorPage(
   status: ContentfulStatusCode = 200,
   problem?: FormProblem,
 ): Promise<Response> {
-  const [runs, alertState, owner, notCompared] = await Promise.all([
+  const [runs, alertState, notChecked, notCompared] = await Promise.all([
     store.listMonitorRuns(monitor.id, 50),
     store.getAlertState(monitor.id),
-    store.getUser(monitor.userId),
+    whyNotChecked(store, [monitor]),
     listPagesNotCompared(store, monitor, c.env?.SCREENSHOTS as R2Bucket | undefined),
   ]);
   const toSave = await findRunToSave(store, monitor, notCompared);
-  // The scheduler passes over the monitors of an owner whose plan has none.
-  const blocked = await monitorGate(store, monitor.userId, owner?.plan, 0);
   return renderHtmlWithCsp(
     c,
-    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, c.req.query('saved') === 'alerts', blocked?.error, notCompared, toSave),
+    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, c.req.query('saved') === 'alerts', notChecked[monitor.id], notCompared, toSave),
     status,
   );
 }

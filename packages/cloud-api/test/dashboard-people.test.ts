@@ -410,6 +410,39 @@ describe('a monitor that is not checked', () => {
     expect(doc.body.textContent).not.toContain('within 15 minutes');
   });
 
+  it('is not called right on the dashboard after a downgrade', async () => {
+    const store = getMemoryStore();
+    await store.createMonitor(monitor({ lastStatus: 'passed' }));
+    const { doc } = await visit('/dashboard');
+    expect(doc.querySelector('h1')?.textContent).toBe('Your site looks right');
+
+    await store.updateUserPlan('ann', 'pro');
+    const page = (await visit('/dashboard')).doc;
+    expect(page.querySelector('h1')?.textContent).toBe('The checks of your site have stopped');
+    expect(page.querySelector('.notice')?.textContent).toContain('Production monitoring is not available on the Pro plan.');
+    expect(page.querySelectorAll('.notice')).toHaveLength(1);
+    const row = page.querySelector('tbody tr')?.textContent;
+    expect(row).toContain('Not checked');
+    expect(row).not.toMatch(/Passed|every/i);
+    expect((await visit('/dashboard/monitors/m1')).doc.querySelector('.facts')?.textContent).toMatch(/Not checked[^]*Stopped/);
+  });
+
+  it('is told apart from those that are, when only one team has used up its minutes', async () => {
+    const store = getMemoryStore();
+    for (const id of ['a', 'b']) {
+      await store.createTeam({ id, name: id, plan: 'business', createdAt: '2026-01-01T00:00:00Z' }, 'ann');
+      await store.createProject({ id: `p${id}`, teamId: id, name: id, createdAt: '2026-01-01T00:00:00Z' });
+      await store.createMonitor(monitor({ id: `m${id}`, name: `Shop ${id}`, projectId: `p${id}`, lastStatus: 'passed' }));
+    }
+    await store.addTeamSandboxMinutes('b', new Date().toISOString().slice(0, 7), 3000);
+    const { doc } = await visit('/dashboard');
+    expect(doc.querySelector('h1')?.textContent).toBe('1 of 2 sites is not checked');
+    expect(doc.querySelector('.notice')?.textContent).toContain("Not checked. The Business plan's 3000 sandbox minutes for this month are used up.");
+    const rows = [...doc.querySelectorAll('tbody tr')].map((tr) => tr.textContent!);
+    expect(rows.find((text) => text.includes('Shop a'))).toContain('every');
+    expect(rows.find((text) => text.includes('Shop b'))).toContain('Not checked');
+  });
+
   it('does not promise another check on the page of a failed run', () => {
     const failed = run({ status: 'failed', error: 'The site did not answer' });
     const html = (enabled: boolean) => renderScreenshotComparison('r', [], { run: failed, monitor: { id: 'm1', name: 'Shop', enabled } });

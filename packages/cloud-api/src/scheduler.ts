@@ -32,7 +32,7 @@ import {
   type MonitorAlert,
 } from './alerts/index.js';
 import { checkLimit, getPlan, hasFeature } from './billing/plans.js';
-import { ownPaidTeam, usageOfPlan } from './billing/usage.js';
+import { ownPaidTeam, usageOfPlan, whoCanMonitor } from './billing/usage.js';
 import { plannedScreenshotCount } from './limits.js';
 import { errorReason, isRegression, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
 import type { Run, RunResult } from './types.js';
@@ -358,6 +358,51 @@ async function countCheck(
 }
 
 /**
+ * Who pays for the checks of a monitor, and why nothing is left for them this month, if that is so. They
+ * count against the team of the project, or else a team the owner of the monitor owns, or else the owner.
+ */
+async function allowanceOf(
+  store: Store,
+  userId: string,
+  projectTeamId: string | undefined,
+  month: string,
+): Promise<{ teamId?: string; usedUp?: string }> {
+  const team = projectTeamId ? await store.getTeam(projectTeamId) : null;
+  const paying = team && getPlan(team.plan).id !== 'free' ? team : await ownPaidTeam(store, await store.getUser(userId));
+  const { plan, teamId } = await usageOfPlan(store, userId, paying);
+  const usage = teamId ? await store.getTeamUsage(teamId, month) : await store.getUsage(userId, month);
+  const { allowed, limit } = checkLimit(plan, 'sandboxMinutesPerMonth', usage.sandboxMinutesUsed ?? 0);
+  return { teamId, ...(allowed ? {} : { usedUp: `the ${plan.name} plan's ${limit} sandbox minutes for this month are used up.` }) };
+}
+
+/** The checks of a monitor belong to the plan of its owner. */
+const planMonitors = (planId: string | undefined): boolean => hasFeature(getPlan(planId), 'productionMonitoring');
+
+/** Why the scheduler does not check these monitors of one owner although they are on: by monitor id. */
+export async function whyNotChecked(store: Store, monitors: Monitor[], now = new Date()): Promise<Record<string, string>> {
+  const owner = monitors[0] && (await store.getUser(monitors[0].userId));
+  if (!owner) return {};
+  if (!planMonitors(owner.plan)) {
+    const help = await whoCanMonitor(store, owner.id);
+    const reason = `Production monitoring is not available on the ${getPlan(owner.plan).name} plan.${help}`;
+    return Object.fromEntries(monitors.map((m) => [m.id, reason]));
+  }
+  const byProject = new Map<string | undefined, Promise<string | undefined>>();
+  const reasonFor = async (projectId: string | undefined) => {
+    const project = projectId ? await store.getProjectById(projectId) : null;
+    const { usedUp } = await allowanceOf(store, owner.id, project?.teamId, currentMonth(now));
+    return usedUp && usedUp.charAt(0).toUpperCase() + usedUp.slice(1);
+  };
+  const reasons = await Promise.all(
+    monitors.map(async ({ id, projectId }) => {
+      if (!byProject.has(projectId)) byProject.set(projectId, reasonFor(projectId));
+      return [id, await byProject.get(projectId)] as const;
+    }),
+  );
+  return Object.fromEntries(reasons.flatMap(([id, reason]) => (reason ? [[id, reason]] : [])));
+}
+
+/**
  * Runs one monitor: executes a check (retrying once on failure), records a
  * history entry, meters usage, updates status, and fires alerts.
  */
@@ -389,16 +434,8 @@ export async function runMonitor(
     return { alerts, run: monitorRun };
   }
 
-  // Checks count against the team of the project, or else a team the owner of the monitor owns, or else the owner.
   const month = currentMonth(now);
-  const team = access.teamId ? await store.getTeam(access.teamId) : null;
-  const paying =
-    team && getPlan(team.plan).id !== 'free' ? team : await ownPaidTeam(store, await store.getUser(monitor.userId));
-  const { plan, teamId: meterTeamId } = await usageOfPlan(store, monitor.userId, paying);
-  const usage = meterTeamId
-    ? await store.getTeamUsage(meterTeamId, month)
-    : await store.getUsage(monitor.userId, month);
-  const sandboxLimit = checkLimit(plan, 'sandboxMinutesPerMonth', usage.sandboxMinutesUsed ?? 0);
+  const { teamId: meterTeamId, usedUp } = await allowanceOf(store, monitor.userId, access.teamId, month);
 
   let alerts: MonitorAlert[] = [];
   let status: MonitorRunStatus = 'passed';
@@ -409,12 +446,12 @@ export async function runMonitor(
   let lastRunId: string | undefined;
   let totalDurationMs = 0;
 
-  if (!sandboxLimit.allowed) {
+  if (usedUp) {
     status = 'error';
-    lastError = `Not checked: the ${plan.name} plan's ${sandboxLimit.limit} sandbox minutes for this month are used up.`;
+    lastError = `Not checked: ${usedUp}`;
   }
 
-  while (sandboxLimit.allowed && attempts < MAX_ATTEMPTS && !succeeded) {
+  while (!usedUp && attempts < MAX_ATTEMPTS && !succeeded) {
     attempts++;
     try {
       const attempt = await attemptCheck(monitor, now, env, store);
@@ -609,7 +646,7 @@ export async function runScheduledChecks(
       return false;
     }
     const user = await store.getUser(userId);
-    const allowed = Boolean(user) && hasFeature(getPlan(user?.plan), 'productionMonitoring');
+    const allowed = Boolean(user) && planMonitors(user?.plan);
     monitoringAllowed.set(userId, allowed);
     return allowed;
   }

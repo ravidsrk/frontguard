@@ -212,6 +212,8 @@ function monitorResult(monitor: Monitor, notCompared: number): string {
   return warning && !isFailing(monitor) ? warning : [statusBadge(monitor.lastStatus), warning].filter(Boolean).join(' ');
 }
 
+const NOT_CHECKED = '<span class="badge idle">Not checked</span>';
+
 const isFailing = (monitor: Monitor): boolean => monitor.lastStatus === 'regression' || monitor.lastStatus === 'error';
 
 /** The last runs of a monitor, newest first, each a link to its pictures if it has any. */
@@ -269,6 +271,7 @@ export function renderSpendChip(cap?: SpendCap): string {
  * @param spend       - Optional spend-cap info for the header bar.
  * @param problem     - Why the "create monitor" form was not accepted.
  * @param notCompared - How many pages of each monitor wait until somebody saves a picture of them.
+ * @param notChecked - Why the scheduler does not check a monitor, for each where that is so.
  */
 export function renderDashboard(
   monitors: Monitor[],
@@ -280,9 +283,13 @@ export function renderDashboard(
   security?: RenderSecurityOptions,
   problem?: FormProblem,
   notCompared: Record<string, number> = {},
+  notChecked: Record<string, string> = {},
 ): string {
-  const failing = monitors.filter((m) => isFailing(m) || (notCompared[m.id] ?? 0) > 0).length;
-  const waiting = monitors.filter((m) => !m.lastStatus).length;
+  // What an earlier check found says nothing about a site that nobody looks at any more.
+  const stopped = monitors.filter((m) => m.enabled && notChecked[m.id]);
+  const checked = monitors.filter((m) => !stopped.includes(m));
+  const failing = checked.filter((m) => isFailing(m) || (notCompared[m.id] ?? 0) > 0).length;
+  const waiting = checked.filter((m) => !m.lastStatus).length;
   const paused = monitors.filter((m) => !m.enabled).length;
   const sites = count(monitors.length, 'site');
   const verdict =
@@ -290,6 +297,10 @@ export function renderDashboard(
       ? 'No monitors yet'
       : failing > 0
         ? `${failing} of ${sites} ${failing === 1 ? 'needs' : 'need'} a look`
+        : stopped.length > 0
+          ? stopped.length === monitors.length
+            ? `The checks of your ${stopped.length === 1 ? 'site' : sites} have stopped`
+            : `${stopped.length} of ${sites} ${stopped.length === 1 ? 'is' : 'are'} not checked`
         : waiting === monitors.length
           ? `${sites}, not checked yet`
           : waiting > 0
@@ -300,7 +311,9 @@ export function renderDashboard(
   const notes = [
     ...(waiting > 0 && waiting < monitors.length ? [`${waiting} not checked yet`] : []),
     ...(paused > 0 ? [`${paused} paused`] : []),
+    ...(stopped.length > 0 && failing > 0 ? [`${stopped.length} not checked`] : []),
   ];
+  const reasons = [...new Set(stopped.map((m) => notChecked[m.id]))];
   const lead =
     monitors.length === 0
       ? `A monitor takes screenshots of a live site on a schedule and tells you when it looks different.${sessioned ? '' : ' Create one with <code>POST /v1/monitors</code>.'}`
@@ -321,9 +334,9 @@ export function renderDashboard(
           'Site',
           `${sessioned ? `<a href="/dashboard/monitors/${mid}" class="mname">${name}</a>` : `<span class="mname">${name}</span>`}<br/><span class="mono mute">${escapeHtml(m.url)}</span>`,
         )}
-        ${cell('Result', `${monitorResult(m, notCompared[m.id] ?? 0)}${m.enabled ? '' : ' <span class="mute">paused</span>'}`)}
+        ${cell('Result', `${stopped.includes(m) ? NOT_CHECKED : monitorResult(m, notCompared[m.id] ?? 0)}${m.enabled ? '' : ' <span class="mute">paused</span>'}`)}
         ${cell('Stability', flakeByMonitor[m.id] === undefined ? '<span class="mute">Not known yet</span>' : renderFlakeBadge(flakeByMonitor[m.id]))}
-        ${cell('Checks', `${count(m.routes.length, 'page')}, every ${interval(m.intervalMinutes)}`)}
+        ${cell('Checks', `${count(m.routes.length, 'page')}, ${stopped.includes(m) ? 'stopped' : `every ${interval(m.intervalMinutes)}`}`)}
         ${cell('Last run', relativeTime(m.lastRunAt, now))}
         ${actions}
       </tr>`;
@@ -343,6 +356,8 @@ export function renderDashboard(
 
   const add = !sessioned
     ? ''
+    : spend?.monitorsBlocked && reasons.includes(spend.monitorsBlocked)
+      ? ''
     : spend?.monitorsBlocked
       ? `<p class="notice">${escapeHtml(spend.monitorsBlocked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>`
       : `<details class="add section"${monitors.length === 0 || problem ? ' open' : ''}><summary>Add a monitor</summary>${renderCreateForm(security?.csrfToken, problem)}</details>`;
@@ -352,6 +367,7 @@ export function renderDashboard(
     `<main class="wrap" id="main-content">
   ${renderProblem(problem)}
   <div class="head"><div><h1 id="title" tabindex="-1">${verdict}</h1><p>${lead}</p></div></div>
+  ${reasons.map((reason) => `<p class="notice">Not checked. ${escapeHtml(reason)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>`).join('')}
   ${list}
   ${add}
   <section class="section"><h2>Recent runs</h2>
@@ -497,10 +513,10 @@ export function renderMonitorDetail(
     ${latest ? `<a class="btn primary" href="/dashboard/runs/${encodePathSegment(latest.runId!)}">See the latest run</a>` : ''}
   </div>
   <dl class="facts">
-    <div><dt>Result</dt><dd>${monitorResult(monitor, notCompared.length)}</dd></div>
+    <div><dt>Result</dt><dd>${notChecked && monitor.enabled ? NOT_CHECKED : monitorResult(monitor, notCompared.length)}</dd></div>
     <div><dt>Stability</dt><dd>${runs.length ? renderFlakeBadge(flakeScore(runs)) : 'No runs yet'}</dd></div>
     <div><dt>Pages</dt><dd class="mono">${monitor.routes.map(escapeHtml).join(', ')}</dd></div>
-    <div><dt>Checks</dt><dd>${monitor.enabled ? `Every ${interval(monitor.intervalMinutes)}` : 'Paused'}</dd></div>
+    <div><dt>Checks</dt><dd>${!monitor.enabled ? 'Paused' : notChecked ? 'Stopped' : `Every ${interval(monitor.intervalMinutes)}`}</dd></div>
   </dl>
   ${renderStrip(runs, nowDate)}
 
