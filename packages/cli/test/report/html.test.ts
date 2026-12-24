@@ -238,10 +238,10 @@ describe('HTMLReporter', () => {
 
   it('is one file: styles and script are inline and nothing loads from the network', () => {
     const html = new HTMLReporter().generateReport(makeRunResult([makeDiff()]));
-    expect(html).toMatch(/<style>[\s\S]*--amber: #e8862e/);
+    expect(html).toMatch(/<style>@font-face[\s\S]*--film: light-dark\(#15181b/);
     expect(html).toMatch(/<script>[\s\S]*frontguard-review:/);
     expect(html).not.toMatch(/<(?:script|img|link|iframe)[^>]+(?:src|href)="(?:https?:)?\/\//);
-    expect(html).not.toMatch(/@import|url\(/);
+    expect(html).not.toMatch(/@import|url\((?!data:)/);
   });
 
   it('report includes empty filter state element', () => {
@@ -250,7 +250,7 @@ describe('HTMLReporter', () => {
     const html = reporter.generateReport(result);
 
     expect(html).toContain('empty-filter-state');
-    expect(html).toContain('No routes match this filter');
+    expect(html).toContain('No pages match');
   });
 
   it('report renders image data URIs when buffers provided', () => {
@@ -432,11 +432,15 @@ describe('HTMLReporter', () => {
             },
           ],
           withDesignReference: true,
+          mode: 'dark',
+          cropped: { shownHeight: 6000, pageHeight: 9200 },
         },
       ],
     });
     const html = reporter.generateReport(result);
 
+    expect(html).toContain('at 375 px, chromium, dark');
+    expect(html).toContain('The model saw the top 6,000 px of 9,200 px.');
     expect(html).toContain('id="judgements-section"');
     expect(html).toContain('Judge verdicts');
     expect(html).toContain('/pricing');
@@ -469,7 +473,7 @@ describe('HTMLReporter', () => {
     expect(long).toContain('id="route-search"');
     expect(long).toContain('aria-label="Search routes"');
     expect(long).toContain('data-route="/checkout"');
-    expect(long).toContain('<kbd>j</kbd>/<kbd>k</kbd>');
+    expect(long).toContain('<kbd>j</kbd> <kbd>k</kbd>');
   });
 
   it('renders 4-mode interactive comparison switcher with swipe and onion sliders when baseline and current images exist', () => {

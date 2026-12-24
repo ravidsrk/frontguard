@@ -16,6 +16,7 @@ import {
   safeCssToken,
   statusIcon,
 } from './html-util.js';
+import { findShift, type Shift } from './shift.js';
 import { errorText } from '../utils/text.js';
 
 /** Resolves an image buffer to a `src` value. `name` is a unique filename stem. */
@@ -81,6 +82,7 @@ export function renderShot(
   const diffImg = image(diff.diffImage, `${id}_diff`, `Changed pixels of ${diff.route.path} at ${name}`, resolveImage);
   const canCompare = Boolean(baseline && current);
   const clusters = diff.clusters ?? [];
+  const shift = diff.status === 'regression' || diff.status === 'changed' ? findShift(diff.baselineImage, diff.currentImage) : null;
   const details = renderDetails(shot, result);
   // A model's explanation or a suggested fix is worth showing without a click.
   const openDetails = Boolean(diff.aiAnalysis ?? diff.suggestedFix ?? diff.aiError) || diff.stability?.settled === false;
@@ -91,20 +93,20 @@ export function renderShot(
         .join('')}</div>`
     : `<div class="sizes"><span>${escapeHtml(name)}</span></div>`;
 
-  return `<article class="shot${openDetails ? ' show-details' : ''}" id="${id}" data-status="${safeCssToken(diff.status)}" data-route="${path}" data-label="${label}" data-summary="${escapeHtml(shotSummary(diff, result))}" data-view-mode="side-by-side" aria-labelledby="${id}-title">
+  return `<article class="shot${openDetails ? ' show-details' : ''}" id="${id}" data-status="${safeCssToken(diff.status)}" data-route="${path}" data-label="${label}" data-summary="${escapeHtml(shotSummary(diff, result))}" data-change="${escapeHtml(changeKey(diff))}" data-view-mode="side-by-side" aria-labelledby="${id}-title">
   <header class="shot-head">
     <div class="shot-title">
       <h2 id="${id}-title">${path}</h2>
       ${sizes}
     </div>
-    <p class="finding">${statusIcon(diff.status)} <span class="sr-only">${STATUS_WORD[diff.status] ?? ''}.</span> ${renderFinding(diff, result)}</p>
+    <p class="finding">${statusIcon(diff.status)} <span class="sr-only">${STATUS_WORD[diff.status] ?? ''}.</span> ${renderFinding(diff, result)}${shift ? ` ${renderShift(shift)}` : ''}</p>
     ${renderToolbar({ canCompare, hasDiff: Boolean(diffImg), hasImage: Boolean(current), areas: clusters.length, details: details !== '', openDetails })}
   </header>
   <div class="shot-body">
     <div class="stage" tabindex="0" role="region" aria-label="Screenshots of ${label}">
       ${current || baseline ? `<div class="panes">
-        ${baseline ? pane('baseline', 'Baseline', baseline, areaLayer(diff, diff.baselineImage)) : ''}
-        ${current ? pane('current', canCompare ? 'Current' : 'This run', current, areaLayer(diff, diff.currentImage) + (canCompare ? `<div class="seam" aria-hidden="true">${MARK_SVG}</div>` : '')) : ''}
+        ${baseline ? pane('baseline', 'Baseline', baseline, areaLayer(diff, diff.baselineImage, shift && shift.by < 0 ? shift : null)) : ''}
+        ${current ? pane('current', canCompare ? 'Current' : 'This run', current, areaLayer(diff, diff.currentImage, shift && shift.by > 0 ? shift : null) + (canCompare ? `<div class="seam" aria-hidden="true">${MARK_SVG}</div>` : '')) : ''}
         ${diffImg ? pane('diff', 'Changed pixels', diffImg, areaLayer(diff, diff.diffImage)) : ''}
       </div>` : renderBlank(diff)}
     </div>
@@ -147,6 +149,19 @@ function renderFinding(diff: DiffResult, result: RunResult): string {
   }
 }
 
+function renderShift({ at, by }: Shift): string {
+  return `Everything below ${at.toLocaleString('en-US')} px moved ${by > 0 ? 'down' : 'up'} by ${Math.abs(by)} px.`;
+}
+
+/** The same for shots in which the same elements changed, so that one answer can do for all of them. */
+function changeKey(diff: DiffResult): string {
+  const clusters = diff.clusters ?? [];
+  const names = clusters.map((c) => c.targetSelector);
+  return diff.status === 'regression' && names.length > 0 && names.every(Boolean)
+    ? [...new Set(names)].sort().join(' | ')
+    : '';
+}
+
 function renderAreaNames(clusters: readonly DiffCluster[]): string {
   if (clusters.length === 0) return '';
   const names = [...new Set(clusters.flatMap((c) => (c.targetSelector ? [c.targetSelector] : [])))];
@@ -168,10 +183,11 @@ function renderToolbar(has: {
     `<button type="button" class="view-mode-btn" data-view-mode="${value}" aria-pressed="${value === 'side-by-side'}">${text}</button>`;
   const modes = has.canCompare
     ? `<div class="seg" role="group" aria-label="How to compare">
-        ${mode('side-by-side', 'Side by side')}${mode('swipe', 'Swipe')}${mode('onion', 'Fade')}${has.hasDiff ? mode('diff', 'Changed pixels') : ''}
+        ${mode('side-by-side', 'Side by side')}${mode('swipe', 'Swipe')}${mode('flip', 'Flip')}${mode('onion', 'Fade')}${has.hasDiff ? mode('diff', '<span class="long">Changed pixels</span><span class="short">Pixels</span>') : ''}
       </div>
-      <label class="slider slider-swipe">Baseline <input type="range" class="swipe-slider" min="0" max="100" step="0.5" value="50" aria-label="Where baseline ends and current begins"> Current</label>
-      <label class="slider slider-onion">Baseline <input type="range" class="onion-slider" min="0" max="100" value="50" aria-label="How much of the current screenshot shows"> Current</label>`
+      <label class="slider slider-swipe"><input type="range" class="swipe-slider" min="0" max="100" step="0.5" value="50" aria-label="Where baseline ends and current begins"></label>
+      <label class="slider slider-onion"><input type="range" class="onion-slider" min="0" max="100" value="50" aria-label="How much of the current screenshot shows"></label>
+      <button type="button" class="tool flip-btn" data-action="flip">Show baseline</button>`
     : '';
   const jump = has.areas > 0 && has.hasImage
     ? `<div class="jump${has.areas > 1 ? '' : ' jump-one'} push" role="group" aria-label="Changes on this page">${
@@ -209,7 +225,7 @@ function pane(kind: string, caption: string, img: string, layers: string): strin
 }
 
 /** Outlines sit just outside each change and never tint it, so the colors stay judgeable. */
-function areaLayer(diff: DiffResult, buffer: Buffer | undefined): string {
+function areaLayer(diff: DiffResult, buffer: Buffer | undefined, shift: Shift | null = null): string {
   const clusters = diff.clusters ?? [];
   const size = pngSize(buffer);
   if (clusters.length === 0 || !size) return '';
@@ -219,6 +235,10 @@ function areaLayer(diff: DiffResult, buffer: Buffer | undefined): string {
     const text = c.targetSelector ?? `Change ${i + 1}`;
     return `<div class="area${y < 24 ? ' at-top' : ''}${i === 0 ? ' is-current' : ''}" data-area="${c.id}" data-selector="${escapeHtml(c.targetSelector ?? '')}" data-size="${width}×${height}" data-at="${x},${y}" style="left:${pct(x, size.width)};top:${pct(y, size.height)};width:${pct(width, size.width)};height:${pct(height, size.height)}"><b>${escapeHtml(text)}</b></div>`;
   });
+  if (shift) {
+    const room = Math.abs(shift.by);
+    boxes.push(`<i class="shift" style="top:${pct(shift.at, size.height)};height:${pct(room, size.height)}"><b>${room} px ${shift.by > 0 ? 'added' : 'taken away'}</b></i>`);
+  }
   return `<div class="areas-layer" aria-hidden="true">${boxes.join('')}</div>`;
 }
 

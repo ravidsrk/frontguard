@@ -143,7 +143,7 @@ export function WhereItRuns() {
   }
 
   return (
-    <section className="fg-section">
+    <section className="fg-section fg-section-sheet">
       <div className="fg-shell">
         <h2>Run it where you already work</h2>
         <div className="fg-tabs" role="tablist" aria-label="Where to run Frontguard" onKeyDown={onKeyDown}>

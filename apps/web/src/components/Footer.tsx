@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { REPO_URL } from '../lib/site'
 import { Shield } from './Shield'
+import { ThemeSwitch } from './ThemeSwitch'
 
 type FooterLink = { label: string; to: string } | { label: string; href: string }
 
@@ -53,6 +54,7 @@ export function Footer() {
           </Link>
           <p>Visual regression testing that runs on your machine and in your CI.</p>
           <p className="fg-small">© 2026 Frontguard · MIT License</p>
+          <ThemeSwitch />
         </div>
         {COLUMNS.map((column) => (
           <div key={column.head}>

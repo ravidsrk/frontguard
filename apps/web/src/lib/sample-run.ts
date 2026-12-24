@@ -49,7 +49,7 @@ export const SAMPLE_RUN: ReadonlyArray<ReadonlyArray<TerminalPiece>> = [
   [],
   [['  '], ['2 regressions', 'red'], [' · ', 'dim'], ['4 passed', 'green'], [' · ', 'dim'], ['2 new', 'blue']],
   [['  Report: ./frontguard-report/report.html']],
-  [['  Done in 2.5s (render 1.9s, compare 0.6s)', 'dim']],
+  [['  Done in 2.9s (render 2.2s, compare 0.6s)', 'dim']],
   [],
   [['  Next: open the report to compare each one.']],
   [['  If a change is right, save it as the baseline:']],
@@ -63,3 +63,106 @@ export const SAMPLE_CHANGE = {
   percent: '3.86',
   limit: '10',
 } as const
+
+export type SampleShot = {
+  route: string
+  /** What its pictures are called. */
+  name: string
+  viewport: number
+  /** Height of the screenshot in pixels. */
+  height: number
+  /** The screenshot this run took. */
+  image: string
+  status: 'pass' | 'regression' | 'new'
+  percent?: string
+  selector?: string
+  area?: { x: number; y: number; width: number; height: number }
+  /** Where its frame on the film strip starts, in pixels from the top of the page. */
+  from?: number
+}
+
+/** Every shot of the run, in the order of the config. */
+export const SAMPLE_SHOTS: readonly SampleShot[] = [
+  {
+    "route": "/",
+    "viewport": 390,
+    "status": "pass",
+    "name": "home",
+    "height": 1189,
+    "image": "/sample-report/images/0__root_390_chromium_0_current.png"
+  },
+  {
+    "route": "/",
+    "viewport": 1280,
+    "status": "pass",
+    "name": "home",
+    "height": 1255,
+    "image": "/sample-report/images/0__root_1280_chromium_1_current.png"
+  },
+  {
+    "route": "/checkout",
+    "viewport": 390,
+    "status": "regression",
+    "percent": "3.86",
+    "selector": "button.pay",
+    "area": {
+      "x": 38,
+      "y": 851,
+      "width": 314,
+      "height": 55
+    },
+    "name": "checkout",
+    "height": 1092,
+    "image": "/sample-report/images/1_checkout_390_chromium_0_current.png",
+    "from": 316
+  },
+  {
+    "route": "/checkout",
+    "viewport": 1280,
+    "status": "regression",
+    "percent": "1.51",
+    "selector": "button.pay",
+    "area": {
+      "x": 804,
+      "y": 399,
+      "width": 316,
+      "height": 56
+    },
+    "name": "checkout",
+    "height": 873,
+    "image": "/sample-report/images/1_checkout_1280_chromium_1_current.png",
+    "from": 0
+  },
+  {
+    "route": "/delivery",
+    "viewport": 390,
+    "status": "pass",
+    "name": "delivery",
+    "height": 720,
+    "image": "/sample-report/images/2_delivery_390_chromium_0_current.png"
+  },
+  {
+    "route": "/delivery",
+    "viewport": 1280,
+    "status": "pass",
+    "name": "delivery",
+    "height": 720,
+    "image": "/sample-report/images/2_delivery_1280_chromium_1_current.png"
+  },
+  {
+    "route": "/gift-cards",
+    "viewport": 390,
+    "status": "new",
+    "name": "gift-cards",
+    "height": 904,
+    "image": "/sample-report/images/3_gift_cards_390_chromium_0_current.png"
+  },
+  {
+    "route": "/gift-cards",
+    "viewport": 1280,
+    "status": "new",
+    "name": "gift-cards",
+    "height": 720,
+    "image": "/sample-report/images/3_gift_cards_1280_chromium_1_current.png"
+  }
+]

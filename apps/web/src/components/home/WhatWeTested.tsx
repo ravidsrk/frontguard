@@ -14,7 +14,7 @@ const runDate = new Date(VALIDATION.runDate).toLocaleDateString('en-US', {
 
 export function WhatWeTested() {
   return (
-    <section className="fg-section fg-section-panel">
+    <section className="fg-section">
       <div className="fg-shell">
         <h2>What we tested, and what we haven’t</h2>
         <p className="fg-lead">

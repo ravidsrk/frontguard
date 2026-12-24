@@ -169,8 +169,8 @@ function judgements(result: RunResult): CheckPage | null {
           : `<ul>${j.issues
               .map((i) => `<li>${badge(i.severity)} <strong>${escapeHtml(i.category)}</strong> ${escapeHtml(i.description)}${i.suggestion ? `<br>${escapeHtml(i.suggestion)}` : ''}</li>`)
               .join('')}</ul>`;
-      return `<h3>${statusIcon(status)} <code>${escapeHtml(j.route.path)}</code> at ${j.viewport} px, ${escapeHtml(j.browser)}</h3>
-        <p>${verdict}, ${Math.round(j.confidence * 100)}% confident.</p>${issues}`;
+      return `<h3>${statusIcon(status)} <code>${escapeHtml(j.route.path)}</code> at ${j.viewport} px, ${escapeHtml(j.browser)}${j.mode ? `, ${escapeHtml(j.mode)}` : ''}</h3>
+        <p>${verdict}, ${Math.round(j.confidence * 100)}% confident.${j.cropped ? ` The model saw the top ${j.cropped.shownHeight.toLocaleString('en-US')} px of ${j.cropped.pageHeight.toLocaleString('en-US')} px.` : ''}</p>${issues}`;
     })
     .join('\n');
   return page('judgements-section', 'Judge verdicts', rows.length, 'A model’s opinion of each page. Read it as advice.', body);

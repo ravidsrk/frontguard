@@ -15,7 +15,7 @@ export function Shield({ w = 22, h = 26, line = 1.5 }: { w?: number; h?: number;
         flex: 'none',
         width: w,
         height: h,
-        background: '#e8862e',
+        background: 'var(--amber)',
         clipPath: SHIELD_CLIP,
         WebkitMaskImage: split,
         maskImage: split,

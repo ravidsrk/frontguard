@@ -45,26 +45,27 @@ const DOWNLOADS = [
 
 const COLORS = [
   {
-    use: 'Amber is for one thing at a time: the main action, a link, or the seam.',
+    use: 'Amber is the logo, and the seam between two versions. It is not a button color.',
     swatches: [{ name: 'Amber', hex: '#e8862e' }],
   },
   {
-    use: 'Warm, nearly black surfaces with light text on them.',
+    use: 'Everything around a screenshot is a neutral grey, so nothing changes how you see its colors.',
     swatches: [
-      { name: 'Background', hex: '#0d0c0b' },
-      { name: 'Panel', hex: '#131210' },
-      { name: 'Stage', hex: '#24211d' },
-      { name: 'Line', hex: '#2a2622' },
-      { name: 'Text', hex: '#c8c0b6' },
-      { name: 'Headings', hex: '#f5f1ea' },
+      { name: 'Booth', hex: '#e3e5e6' },
+      { name: 'Paper', hex: '#ffffff' },
+      { name: 'Film', hex: '#15181b' },
+      { name: 'Text', hex: '#3d4349' },
+      { name: 'Notes', hex: '#596067' },
+      { name: 'Booth, dark', hex: '#26292c' },
     ],
   },
   {
-    use: 'These three only ever show a result.',
+    use: 'These three only ever show a result, and the pencil only ever rings a change.',
     swatches: [
-      { name: 'Pass', hex: '#4fb477' },
-      { name: 'Regression', hex: '#e5484d' },
-      { name: 'New', hex: '#7ea6f5' },
+      { name: 'Pass', hex: '#146c43' },
+      { name: 'Regression', hex: '#b81d27' },
+      { name: 'New', hex: '#1f55c4' },
+      { name: 'Pencil', hex: '#d9261c' },
     ],
   },
 ]
@@ -81,7 +82,7 @@ function Brand() {
 
       <div className="fg-shell">
         <div className="fg-lockups">
-          <div>
+          <div className="film">
             <img src="/logo/frontguard-logo.svg" alt="Frontguard logo: an amber shield and white text" width="1019" height="192" />
           </div>
           <div className="fg-lockup-light">
@@ -151,13 +152,13 @@ function Brand() {
           <p className="fg-specimen">Catch the regression, not the noise.</p>
           <p>
             <a
-              href="https://fonts.google.com/specimen/IBM+Plex+Sans"
+              href="https://fonts.google.com/specimen/Archivo"
               target="_blank"
               rel="noopener noreferrer"
             >
-              IBM Plex Sans
+              Archivo
             </a>{' '}
-            for everything you read. Headings are semibold.
+            for everything you read. Headings are bold and a little narrow.
           </p>
           <div className="fg-specimen-mono">
             <Command>npx -p @frontguard/cli frontguard run</Command>

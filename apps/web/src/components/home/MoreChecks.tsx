@@ -14,7 +14,7 @@ const MORE = [
 
 export function MoreChecks() {
   return (
-    <section className="fg-section fg-section-ruled">
+    <section className="fg-section">
       <div className="fg-shell">
         <h2>More it can do</h2>
         <ul className="fg-more fg-plain-list">

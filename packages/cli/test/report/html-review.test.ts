@@ -5,6 +5,7 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AxeBuilder } from '@axe-core/playwright';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { HTMLReporter } from '../../src/report/html.js';
 import type { DiffResult, FrontguardConfig, RunResult } from '../../src/core/types.js';
@@ -123,6 +124,83 @@ describe('HTML report in a browser', () => {
     expect(Number(await page.locator('.shot.is-active .swipe-slider').inputValue())).toBeCloseTo(80, 0);
   });
 
+  /** Two named changes, so that the report can tell when it is the same change. */
+  const named = (path: string, viewport: number, selector = 'nav.top'): DiffResult => {
+    const base = shot(path, viewport);
+    return { ...base, clusters: base.clusters!.map((c) => ({ ...c, targetSelector: selector })) };
+  };
+
+  it('gives one answer to the same change on other shots, and takes it back as one', async () => {
+    await open([named('/', 390), named('/', 1280), named('/about', 390), named('/pay', 390, 'button.pay'), shot('/odd', 390)]);
+    const progress = page.locator('#progress span');
+    expect(await page.locator('.dock-same').textContent()).toBe('Same answer for 2 other shots with this change');
+    await page.locator('#dock-same').check();
+    // The letters keep working while the checkbox has the focus.
+    await page.keyboard.press('a');
+    expect(await progress.textContent()).toBe('3 of 5 decided');
+    expect(await page.locator('#undo span').textContent()).toBe('Keep: 3 shots');
+    expect(await active()).toBe('/pay at 390 px');
+    expect(await page.locator('.dock-same').isVisible()).toBe(false);
+
+    await page.keyboard.press('u');
+    expect(await progress.textContent()).toBe('0 of 5 decided');
+    expect(await active()).toBe('/ at 390 px');
+    expect(await page.locator('#undo').isVisible()).toBe(false);
+    // A change without a name is never taken for another one.
+    await page.goto(`${page.url().split('#')[0]}#${await page.locator('.shot[data-route="/odd"]').getAttribute('id')}`);
+    expect(await page.locator('.dock-same').isVisible()).toBe(false);
+  });
+
+  it('flips between the two versions in the same place', async () => {
+    await open([shot('/checkout', 390)]);
+    const versions = (): Promise<string[]> => page.locator('.shot.is-active .pane:visible figcaption').allTextContents();
+    await page.keyboard.press('f');
+    expect(await versions()).toEqual(['Baseline']);
+    const top = await page.locator('.shot.is-active .stage').evaluate((el) => el.scrollTop);
+    expect(top).toBeGreaterThan(0);
+    await page.keyboard.press('f');
+    expect(await versions()).toEqual(['Current']);
+    expect(await page.locator('.shot.is-active .stage').evaluate((el) => el.scrollTop)).toBe(top);
+    await page.locator('.flip-btn:visible').click();
+    expect(await versions()).toEqual(['Baseline']);
+    await page.locator('.shot.is-active .pane-baseline .frame').click();
+    expect(await versions()).toEqual(['Current']);
+  });
+
+  it('lists what is still to decide', async () => {
+    await open([...Array.from({ length: 9 }, (_, i) => shot(`/p${i}`, 390)), passed('/ok')]);
+    await page.getByRole('button', { name: 'Still to decide' }).click();
+    expect(await page.locator('.shot-link:visible').count()).toBe(9);
+    await page.keyboard.press('x');
+    expect(await page.locator('.shot-link:visible').count()).toBe(8);
+    for (let i = 0; i < 8; i++) await page.keyboard.press('x');
+    expect(await page.locator('#empty-filter-state').textContent()).toBe('You have decided on every shot.');
+    await page.getByRole('button', { name: 'All', exact: true }).click();
+    expect(await page.locator('.rail-shots[data-route="/p0"]').isVisible()).toBe(true);
+  });
+
+  it('lists the keys on ?, and leaves the shot alone while the list is open', async () => {
+    await open([shot('/a', 390), shot('/b', 390)]);
+    await page.keyboard.press('?');
+    expect(await page.locator('#keys').isVisible()).toBe(true);
+    await page.keyboard.press('j');
+    expect(await active()).toBe('/a at 390 px');
+    await page.keyboard.press('Escape');
+    expect(await page.locator('#keys').isVisible()).toBe(false);
+  });
+
+  it('has no accessibility faults, in light and dark, on a phone and a desktop', async () => {
+    for (const width of [390, 1280]) {
+      await open([shot('/checkout', 390), newPage('/new', 390), passed('/')], width);
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        const { violations } = await new AxeBuilder({ page }).analyze();
+        expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+      }
+      await context.close();
+    }
+  }, 30_000);
+
   it('turns decisions into commands and remembers them after a reload', async () => {
     await open([
       shot('/checkout', 390),
@@ -146,7 +224,8 @@ describe('HTML report in a browser', () => {
     expect(bug).toContain('- /checkout at 1280 px: button.pay (120×40 px at 30,1400); unnamed area (40×40 px at 10,100)');
 
     await page.reload();
-    expect(await page.locator('#next-steps-link').textContent()).toBe('Next steps (4 of 4 reviewed)');
+    expect(await page.locator('#next-steps-link').textContent()).toBe('Next steps');
+    expect(await page.locator('#progress span').textContent()).toBe('4 of 4 decided');
     expect(await nextSteps()).toHaveLength(4);
   });
 

@@ -15,7 +15,7 @@ export const Route = createFileRoute('/status')({
 
 function State({ level, children }: { level: 'full' | 'half' | 'none'; children: string }) {
   return (
-    <p className="fg-mark">
+    <p className="fg-mark" data-level={level}>
       <Mark level={level} />
       {children}
     </p>

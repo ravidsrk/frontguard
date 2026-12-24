@@ -355,15 +355,19 @@ $ npx -p @frontguard/cli frontguard update-baselines --confirm-baselines`,
       '<strong>It is a mistake.</strong> Fix it and run again.',
       `<strong>It is right.</strong> Mark it “Yes, keep it” and the report gives you the exact command that saves it. To save everything after looking, run ${ic('npx -p @frontguard/cli frontguard review --all --confirm-baselines')}.`,
       `<strong>It changes every time</strong>, like a clock or an ad. Hide it, freeze it or block it with ${a('/docs/cli/configuration#keep-pages-still', 'one line in your config')}.`,
-    ])}${p('The report works from the keyboard too:')}${table(
+    ])}${p(
+      'When the same element changed on other pages or sizes, tick “Same answer” to decide on all of them at once. If you change your mind, press Undo. When a page only moved because something above it grew or went away, the report says where and by how much.',
+    )}${p('The report works from the keyboard too:')}${table(
       ['Key', 'What it does'],
       [
         ['j, k', 'Next or previous page'],
         ['n, p', 'Next or previous change on the page'],
-        ['1 to 4', 'Side by side, swipe, fade, or only the changed pixels'],
-        ['a, x', 'Keep it, or mark it as a bug'],
+        ['f', 'Flip between the baseline and the current page'],
+        ['1 to 5', 'Side by side, swipe, flip, fade, or only the changed pixels'],
+        ['a, x, u', 'Keep it, mark it as a bug, or undo'],
         ['b, d', 'Show or hide the outlines, or the details'],
-        ['/', 'Filter the list of pages'],
+        ['/', 'Find a page, in a long list'],
+        ['?', 'Show this list'],
       ],
     )}${p(
       `Keep the ${ic('images')} folder next to ${ic('report.html')} if you move or share the report. The page loads its pictures from there.`,
@@ -2206,7 +2210,7 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       ['', 'Frontguard', 'Argos'],
       [
         ['Where you review', 'In an HTML report on your machine', 'In a web app, with checks on GitHub and GitLab'],
-        ['Account', 'None', 'Needed, or a server you host yourself'],
+        ['Account', 'None', 'Needed. You can host it yourself, but that is not officially supported'],
         ['Baselines', 'On a branch of your repository', 'In Argos'],
         ['Unsteady pages', 'Freeze, block or hide what moves', 'Stabilizes pages before the screenshot'],
         ['AI review', 'Optional, with your own key', 'Not built in'],
