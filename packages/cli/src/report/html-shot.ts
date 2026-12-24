@@ -31,7 +31,7 @@ export interface Shot {
 
 const STATUS_WORD: Record<string, string> = {
   pass: 'Passed',
-  changed: 'Small change',
+  changed: 'Changed, but not enough to fail',
   regression: 'Regression',
   new: 'New page',
   error: 'Error',

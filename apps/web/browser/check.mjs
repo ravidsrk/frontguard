@@ -104,6 +104,15 @@ const JOURNEYS = {
     await page.goto(base);
     const looks = await page.getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => getComputedStyle(tab).backgroundColor));
     assert.equal(new Set(looks).size, 2);
+    await page.goto(`${base}/docs/quick-start`);
+    for (const link of await page.locator('.fg-drawer li a[aria-current]:visible').all()) {
+      const [color, system] = await link.evaluate((el) => {
+        const probe = document.body.appendChild(document.createElement('i'));
+        probe.style.cssText = 'forced-color-adjust: none; color: HighlightText';
+        return [getComputedStyle(el).color, getComputedStyle(probe).color];
+      });
+      assert.equal(color, system);
+    }
   },
   'everything can be read without a script': async (browser, base) => {
     // Its own list of faults, because scripts that do not load are the point here.

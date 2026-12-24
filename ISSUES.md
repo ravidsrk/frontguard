@@ -539,3 +539,20 @@ Paths without a package are under packages/cli/src.
 | R-293 | cli/init.ts | `init --ci` with a built folder of Histoire or Ladle writes a workflow that cannot pass | reviewer ran it | low | Open |
 | R-294 | cli/graph, cli/discovery | The default layout of Nuxt 4 (app/pages) is not known | reviewer ran it | low | Open |
 | R-295 | docs-content.ts, llms-full.txt, CHANGELOG | The new message field is missing in the API page, and three texts still say "a little over the limit" | reviewer read it | cosmetic | Fixed |
+| R-296 | apps/web/styles.css | In a contrast theme the current article cannot be read in the docs sidebar (1.6:1) | reviewer measured it | medium | Fixed |
+| R-297 | cloud-api/dashboard/render.ts | The overview shows a monitor as healthy although some of its pages are not compared | reviewer saw it | medium | Open |
+| R-298 | cloud-api/dashboard/render.ts | The notice about pages that are not compared names a step that is sometimes impossible | reviewer saw it | low | Open |
+| R-299 | cli/report | A change of 33% that passes is called "Small change" | reviewer saw it | low | Fixed |
+| R-300 | cli/report.css | The notice about a different setup is only 23 px high on touch screens | reviewer measured it | low | Fixed |
+| R-301 | cli/report.css | In a printed report the first shot is torn apart | reviewer printed it | low | Fixed |
+| R-302 | cloud-api/dashboard | No space between the note and the first shot on a run page | reviewer measured it | cosmetic | Open |
+| R-303 | cloud-api/dashboard | The facts of a run do not line up on a phone | reviewer measured it | cosmetic | Open |
+| R-304 | cloud-api/dashboard/report-html.ts | The hosted report does not say why a page was not compared | reviewer saw it | low | Open |
+| R-305 | cli/graph/resolver.ts | On the default branch the smart filter compares with the last commit only, so a page broken one commit earlier is skipped | reviewer ran it with the real CLI | high | Open |
+| R-306 | cli/graph/shared-files.ts | With Tailwind a page can lose its color because another page dropped the class, and it is skipped | reviewer ran it with real Next | high | Open |
+| R-307 | cli/discovery/filesystem.ts | With app/ at the root, Next pages are also looked for in src/pages, and 404 pages become baselines | reviewer ran it with real Next | medium | Open |
+| R-308 | cli/graph/harmless.ts | An API route in a folder called coverage counts as test output | reviewer ran it | medium | Open |
+| R-309 | cli/graph/harmless.ts | Docs pages called claude, agents or readme count as harmless in every folder | reviewer ran it | medium | Open |
+| R-310 | cli/graph/shared-files.ts | The default import of next/router is not followed | reviewer ran it | low | Open |
+| R-311 | cli/init.ts | `init --ci` cuts off the reason when the config is invalid and gives the wrong advice | reviewer ran it | low | Open |
+| R-312 | cli/init.ts | `init --ci` starts dev for a config that compares another server, without a word | reviewer read the file it made | low | Open |

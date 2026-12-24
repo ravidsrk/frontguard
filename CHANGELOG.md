@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A printed report keeps the heading and the pictures of the first shot together. In a contrast theme, the current article can be read in the docs.
 - A run without differences no longer says that its screenshots are missing.
 - Preview addresses made from a template fit the limit of 63 characters for a part of a host name. One that is not valid ends the check at once with the reason.
 - The GitHub App accepts a private key with `\n` in place of line breaks, reads `target_url` when `environment_url` is empty, and finishes a setup pull request that failed half way.

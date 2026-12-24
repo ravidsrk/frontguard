@@ -393,12 +393,20 @@ describe('HTML report in a browser', () => {
   });
 
   it('is large enough for a finger on a wide tablet', async () => {
-    await open([shot('/a', 390), shot('/b', 390), passed('/c')], 1180, 820, {}, { hasTouch: true, isMobile: true });
-    const small = await page.locator('button:visible, a:visible, input:visible:not([type="range"]), label:visible').evaluateAll((all) =>
+    await open([shot('/a', 390), shot('/b', 390), passed('/c')], 1180, 820, { fingerprintCheck: { fields: ['os'], lines: ['os: baseline linux, current darwin'], missing: false, strictFailure: false } }, { hasTouch: true, isMobile: true });
+    const small = await page.locator('button:visible, a:visible, summary:visible, input:visible:not([type="range"]), label:visible').evaluateAll((all) =>
       all.filter((el) => el.closest('label') === null || el.tagName === 'LABEL')
         .filter((el) => el.getBoundingClientRect().height < 44)
         .map((el) => `${el.className} ${el.textContent!.trim().slice(0, 30)} ${el.getBoundingClientRect().height}`));
     expect(small).toEqual([]);
+  });
+
+  it('prints the heading and the pictures of the first shot on one sheet', async () => {
+    await open([shot('/a', 390), shot('/b', 390)], 1280, 800, { accessibilityFailure: '1 violation: color-contrast' });
+    await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 718, height: 1047 });
+    const picture = (await page.locator('.shot.is-active .frame img').first().boundingBox())!;
+    expect(picture.y + picture.height).toBeLessThan(1047);
   });
 
   it('keeps the height of the header on a phone when there is nothing to open in it', async () => {

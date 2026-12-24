@@ -229,7 +229,7 @@ const GROUPS: Array<{ status: DiffResult['status']; title: string; reviewable: b
   { status: 'error', title: 'Errors', reviewable: true },
   { status: 'new', title: 'New pages', reviewable: true },
   { status: 'flaky', title: 'Flaky', reviewable: false },
-  { status: 'changed', title: 'Small changes', reviewable: false },
+  { status: 'changed', title: 'Changed, but passed', reviewable: false },
   { status: 'pass', title: 'Passed', reviewable: false },
 ];
 

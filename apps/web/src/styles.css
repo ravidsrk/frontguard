@@ -976,7 +976,7 @@ h1:focus { outline: none; }
 
 /* A contrast theme replaces colors, so what is selected takes the color the system uses for that. */
 @media (forced-colors: active) {
-  .fg-theme label:has(:checked), .fg-tabs button[aria-selected='true'], .fg-docs-nav a[aria-current] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .fg-theme label:has(:checked), .fg-tabs button[aria-selected='true'], .fg-drawer li a[aria-current] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .fg-nav-links a:not([aria-current]) { border-color: Canvas; }
   .fg-frame-shot::before { border-color: Canvas; }
   .fg-frame[aria-pressed='true'] .fg-frame-shot::before { border-color: Highlight; }
