@@ -50,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An address such as `https://example.com/#/pricing` tests that page, in runs of the service, in Slack and in monitors. Before, the first page was tested. A monitor with such an address takes a new first picture at its next check.
+- The workflow that the GitHub App proposes can comment on pull requests, and stops an older run when a new commit arrives.
+- A run of the service goes on when the database could not be reached for a moment before the run started.
 - A run of an address with a path is compared with the baseline of that page, not with the one of the home page.
 - Slack, GitHub and Netlify name the pages that did not load, instead of calling the run a first run.
 - When a plan has no monitoring any more, or the sandbox minutes run out, the dashboard says that checks have stopped and why.

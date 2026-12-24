@@ -227,8 +227,13 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **Without a project or repository, a page is its whole path.** With one, the folder is part of the address, because
   previews live in folders that change, such as `/pr-7/`.
 - **The API says how a run ended, and the integrations show it.** Each of them used to work it out, and they disagreed.
-- **A subscription that arrives after its team is gone is cancelled only if this installation started it.** Another one may
-  use the same Stripe account. Refunds are made by hand.
+- **A subscription that arrives after its team is gone is cancelled only if this installation started it.** A random id in
+  the database says so, and it stays when the address changes. Another installation may use the same Stripe account.
+  Refunds are made by hand.
+- **A hash that starts with `#/` or `#!/` is part of the page.** Any other hash is a place in the page and is dropped.
+  Older baselines stay with the page they show.
+- **A run counts as started only when everything it needs has been read.** Before that a retry is safe. After it, the
+  clean-up fails and refunds the run, because a second try would pay for the sandbox twice.
 - **A deletion goes: images, subscription, records.** If Stripe fails, the images are gone, the team stays, and the request
   can be sent again.
 - **An unknown `projectId` is refused.** Guessing would hide a typo.

@@ -583,3 +583,8 @@ Paths without a package are under packages/cli/src.
 | R-337 | cloud-api/billing | Someone who pays after the team was deleted pays for nothing | suspicion of audit 8, confirmed with a stand-in for Stripe | medium | Fixed |
 | R-338 | cloud-api/cas.ts | Two uploads of one new image at once count twice | suspicion of audit 8, confirmed | low | Fixed |
 | R-339 | cloud-api/d1-store.ts | Erasing an account can delete the attachment rows of another one, because `_` in an id is a wildcard | suspicion of audit 8, confirmed | high | Fixed |
+| R-340 | cloud-api/run-identity.ts | An address with a `#/…` route tests the first page instead, and names the other one as checked | audit 9 ran it | medium | Fixed |
+| R-341 | github-app/github-api.ts | The workflow of the setup pull request cannot comment where the token of GitHub is read-only | audit 9 read the file it makes | low | Fixed |
+| R-342 | cloud-api/queue | When the database fails right after a run starts, the retry does nothing and the run waits for the clean-up | audit 9 saw it | low | Fixed |
+| R-343 | cli/story-url.ts | `frontguard run --url https://a.com/#/x` tests the first page instead | found while fixing R-340 | medium | Open |
+| R-344 | cloud-api/monitors | A monitor of an address with a query, such as `/pricing?plan=pro`, tests the page without it | found while fixing R-340 | medium | Open |
