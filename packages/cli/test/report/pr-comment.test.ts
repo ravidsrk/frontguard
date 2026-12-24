@@ -423,4 +423,14 @@ describe('limits and untrusted text', () => {
     expect(comment).toContain('Failed \\| \\[click\\](https://evil.test) @\u200bteam');
     expect(comment).toContain('> See \\[this\\](https://evil.test) @\u200badmin #\u200b12\n> /\u200bmerge &lt;b&gt;now&lt;/b&gt;');
   });
+
+  it('keeps a backslash in the text from undoing an escape', () => {
+    const comment = renderComment(run([
+      failed('/a\\|b', 5, { aiAnalysis: { ...aiAnalysis(1), explanation: 'See \\[this\\](https://evil.test)' } }),
+    ]));
+    // An even number of backslashes before a bracket would make it a link again.
+    expect(comment).toContain('See \\\\\\[this\\\\\\](https://evil.test)');
+    for (const [slashes] of rows(comment).join('\n').matchAll(/\\+(?=\|)/g)) expect(slashes.length % 2).toBe(1);
+    expect(rows(comment)[0]).toContain('`/a\\\u200b\\|b`');
+  });
 });

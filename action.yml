@@ -56,6 +56,9 @@ inputs:
     description: 'GitHub token for PR comments (defaults to github.token)'
     required: false
     default: ${{ github.token }}
+  comment-key:
+    description: 'Name for this job, needed when several jobs run Frontguard on one pull request (a matrix, or two apps). Each name gets its own comment and its own report artifact. Letters, digits, dots and dashes. Without it all jobs share one comment.'
+    required: false
 
 outputs:
   result:
@@ -197,6 +200,7 @@ runs:
         FRONTGUARD_OPENAI_BASE_URL: ${{ env.FRONTGUARD_OPENAI_BASE_URL }}
         FRONTGUARD_ANTHROPIC_BASE_URL: ${{ env.FRONTGUARD_ANTHROPIC_BASE_URL }}
         FRONTGUARD_GEMINI_BASE_URL: ${{ env.FRONTGUARD_GEMINI_BASE_URL }}
+        FRONTGUARD_COMMENT_KEY: ${{ inputs.comment-key || env.FRONTGUARD_COMMENT_KEY }}
         IN_URL: ${{ steps.preview-url.outputs.url }}
         IN_ROUTES: ${{ inputs.routes }}
         IN_VIEWPORTS: ${{ inputs.viewports }}
@@ -214,6 +218,6 @@ runs:
       if: always() && steps.frontguard.outputs.report-path != '' && github.server_url == 'https://github.com'
       uses: actions/upload-artifact@v7
       with:
-        name: frontguard-report
+        name: frontguard-report${{ inputs.comment-key && format('-{0}', inputs.comment-key) }}
         path: ${{ steps.frontguard.outputs.report-path }}
         if-no-files-found: error

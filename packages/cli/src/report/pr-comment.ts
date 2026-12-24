@@ -19,7 +19,20 @@ import { captureName, captureVariant } from './html-shot.js';
 import { formatPercent, formatSeconds } from './html-util.js';
 import { runFailed, sharedError, verdict, verdictNote } from './verdict.js';
 
-export const COMMENT_MARKER = '<!-- frontguard-report -->';
+/** A key as it is shown and stored: letters, digits, dots, and single dashes. */
+export function cleanCommentKey(key: string | undefined): string {
+  return (key ?? '').replace(/[^a-zA-Z0-9._]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+}
+
+/**
+ * The hidden line that finds the comment again on the next run. Two jobs on one
+ * pull request need different keys, or the second one replaces the first
+ * one's comment.
+ */
+export function commentMarker(key: string | undefined): string {
+  const name = cleanCommentKey(key);
+  return name ? `<!-- frontguard-report:${name} -->` : '<!-- frontguard-report -->';
+}
 
 /** GitHub stops at 65,536 characters. */
 const MAX_COMMENT_SIZE = 60_000;
@@ -46,7 +59,7 @@ function words(text: string): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/([[\]|])/g, '\\$1')
+    .replace(/([\\[\]|])/g, '\\$1')
     .replace(/@(?=[a-zA-Z0-9-])/g, '@\u200b')
     .replace(/(^|\W)#(?=\d)/g, '$1#\u200b');
 }
@@ -63,7 +76,10 @@ const longestRun = (text: string): number => Math.max(0, ...(text.match(/`+/g) ?
 
 /** Inline code. A longer fence keeps backticks inside it literal. */
 function code(raw: string): string {
-  const text = redact(raw).replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|');
+  const text = redact(raw).replace(/[\r\n]+/g, ' ')
+    // In a table a bar needs a backslash, and a backslash before it would undo that.
+    .replace(/\\(?=\|)/g, '\\\u200b')
+    .replace(/\|/g, '\\|');
   const fence = '`'.repeat(longestRun(text) + 1);
   const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
   return `${fence}${pad}${text}${pad}${fence}`;
@@ -447,12 +463,13 @@ function footer(result: RunResult, started: boolean, linked: boolean): string {
   return `<sub>${took}${linked ? '' : ` ${where}`}</sub>`;
 }
 
-export function renderComment(result: RunResult): string {
+export function renderComment(result: RunResult, commentKey?: string): string {
+  const key = cleanCommentKey(commentKey);
   const title = verdict(result);
   const reason = sharedError(result);
   const head = [
-    COMMENT_MARKER,
-    `### ${runFailed(result) ? '❌' : '✅'} Frontguard: ${title.charAt(0).toLowerCase()}${title.slice(1)}`,
+    commentMarker(key),
+    `### ${runFailed(result) ? '❌' : '✅'} Frontguard${key ? ` (${words(key)})` : ''}: ${title.charAt(0).toLowerCase()}${title.slice(1)}`,
     introduction(result, reason),
   ];
   const list = reason ? '' : changes(result);
