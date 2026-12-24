@@ -151,7 +151,8 @@ describe('alert settings', () => {
 describe('many requests at once', () => {
   it('of images do not count as page views', async () => {
     await getMemoryStore().createRun(run(), 'ann');
-    for (let i = 0; i < 150; i++) expect((await visit('/dashboard/screenshots/r1/none/raw')).status).toBe(404);
+    const headers = { Accept: 'image/avif,image/webp,*/*;q=0.8', Cookie: `${SESSION_COOKIE}=${cookie}` };
+    for (let i = 0; i < 150; i++) expect((await app.request('/dashboard/screenshots/r1/none/raw', { headers })).status).toBe(404);
     expect((await visit('/dashboard/runs/r1')).status).toBe(200);
   });
 
