@@ -9,6 +9,7 @@ import * as processor from '../src/processor.js';
 import { consumeRunQueue } from '../src/queue.js';
 import { executeRun, failStaleRuns, STALE_RUN_ERROR, tellWaitingChecks } from '../src/run-pipeline.js';
 import type { Run, RunJob } from '../src/types.js';
+import { MemoryBucket } from './helpers/d1-app.js';
 import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 const month = currentMonth();
@@ -101,6 +102,17 @@ describe('submitting a run', () => {
     expect((await getMemoryStore().getRun(id))?.status).toBe('failed');
   });
 
+  it('gives a run up at once when it cannot be read and there is no queue to try it again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store = getMemoryStore();
+    vi.spyOn(store, 'getStoredRun').mockRejectedValueOnce(new Error('D1 down'));
+    const pending: Promise<unknown>[] = [];
+    const { id } = (await (await submit({}, (p) => pending.push(p))).json()) as { id: string };
+    await Promise.all(pending);
+    expect(await store.getRun(id)).toMatchObject({ status: 'failed', error: STALE_RUN_ERROR });
+    expect(await store.getUsage((await store.getRunOwner(id))!, month)).toMatchObject({ runsCount: 0, screenshotsCount: 0 });
+  });
+
   it('gives the quota back when the run cannot be saved', async () => {
     const store = getMemoryStore();
     vi.spyOn(store, 'createRun').mockRejectedValue(new Error('D1 down'));
@@ -180,6 +192,30 @@ describe.each([
     expect(await store.getUsage('u1', month)).toMatchObject({ runsCount: 0, screenshotsCount: 0, aiCallsUsed: 0 });
     expect(bodies).toEqual([expect.objectContaining({ runId: 'run-1', conclusion: 'neutral' })]);
     expect(await store.listBackgroundFailures()).toHaveLength(2);
+  });
+
+  it('goes on with a run when the database failed before the sandbox was started', async () => {
+    const { env, store } = await setup();
+    env.SCREENSHOTS = new MemoryBucket();
+    callbacks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await store.createRun(storedRun(), 'u1', job);
+    const process = vi.spyOn(processor, 'processRun').mockImplementation(async (run) => {
+      Object.assign(run, { status: 'completed', results: [], duration: 60_000 });
+    });
+    const message = { body: { runId: 'run-1' }, ack: vi.fn(), retry: vi.fn() };
+    const kindOfStore = env.DB ? D1Store.prototype : getMemoryStore();
+    for (const read of ['getStoredRun', 'listProjectBaselineScreenshots', 'listMasksForTarget', 'startRun'] as const) {
+      vi.spyOn(kindOfStore, read).mockRejectedValueOnce(new Error('D1 down'));
+      await consumeRunQueue({ messages: [message] }, env);
+      expect((await store.getRun('run-1'))?.status, read).toBe('queued');
+    }
+    expect([message.retry.mock.calls.length, message.ack.mock.calls.length, process.mock.calls.length]).toEqual([4, 0, 0]);
+    // Two deliveries at the same time read the same, and one of them does the work.
+    await Promise.all([1, 2].map(() => consumeRunQueue({ messages: [message] }, env)));
+    expect(process).toHaveBeenCalledOnce();
+    expect((await store.getRun('run-1'))?.status).toBe('completed');
+    expect(await store.getUsage('u1', month)).toMatchObject({ runsCount: 1, screenshotsCount: 2, sandboxMinutesUsed: 1 });
   });
 
   it('does not let a run that was given up overwrite its status', async () => {
@@ -292,6 +328,7 @@ describe.each(nodeSqliteAvailable ? ['memory', 'D1'] : ['memory'])('a GitHub che
 describe('failures around a run', () => {
   it('asks the queue to try again only when the database cannot be reached', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    await getMemoryStore().createRun(storedRun({ id: 'x' }), 'u1', job);
     vi.spyOn(getMemoryStore(), 'startRun').mockRejectedValueOnce(new Error('D1 down'));
     const message = { body: { runId: 'x' }, ack: vi.fn(), retry: vi.fn() };
     await consumeRunQueue({ messages: [message] }, {});

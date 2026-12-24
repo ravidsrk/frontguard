@@ -41,13 +41,18 @@ export const STALE_RUN_ERROR = 'The run was interrupted before it finished. It d
 
 type PipelineEnv = Bindings & OtelEnv & ProcessorEnv;
 
-/** Does a queued run. Returns without doing anything when it was already started. */
+/**
+ * Does a queued run. Returns without doing anything when it was already started. Everything the sandbox
+ * needs is read before the run starts, so that after a failure of the database the run is still
+ * queued and the next try can do it. Of two tries at the same time, only one starts it.
+ */
 export async function executeRun(env: PipelineEnv, runId: string, store: Store = getStore(env)): Promise<void> {
-  if (!(await store.startRun(runId, new Date().toISOString()))) return;
   const stored = await store.getStoredRun(runId);
-  if (!stored) return;
+  if (stored?.run.status !== 'queued') return;
   const { userId, job } = stored;
   const run = withCheckRun(stored);
+  const [baselines, masks] = [await resolveBaselines(env, store, run, userId), await masksForRun(store, run, userId)];
+  if (!(await store.startRun(runId, new Date().toISOString()))) return;
 
   let saved: readonly PendingScreenshot[] = [];
   try {
@@ -60,8 +65,8 @@ export async function executeRun(env: PipelineEnv, runId: string, store: Store =
         await persistScreenshots(store, blobs, userId, runId, shots, routePaths);
         saved = shots;
       },
-      await resolveBaselines(env, store, run, userId),
-      { allowAi: Boolean(run.ai) && job?.allowAi !== false, masks: await masksForRun(store, run, userId) },
+      baselines,
+      { allowAi: Boolean(run.ai) && job?.allowAi !== false, masks },
     );
     if (run.reportHtml) run.reportHtml = linkReportImages(run.reportHtml, runId, saved);
     // As JSON, because that is how a run waits while its account is closed for erasure.
@@ -94,20 +99,26 @@ export async function failStaleRuns(env: PipelineEnv, now: Date = new Date()): P
   const ids = await store.listStaleRuns(before(MAX_QUEUED_MS), before(MAX_RUNNING_MS), STALE_BATCH);
   let failed = 0;
   for (const id of ids) {
-    // One run that cannot be cleaned up must not hold up the others, nor its own check run.
-    const attempt = (what: string, work: Promise<unknown>) =>
-      work.catch((err: unknown) => console.error(`[runs] stale run ${id}: ${what} failed`, err));
-    try {
-      if (!(await store.failUnfinishedRun(id, STALE_RUN_ERROR))) continue;
-      failed++;
-      const stored = await store.getStoredRun(id);
-      if (!stored) continue;
-      const run = withCheckRun(stored);
-      await attempt('recording the failure', recordFailure(store, run, stored.userId));
-      await reportRun(env, store, run);
-    } catch (err) {
-      console.error(`[runs] stale run ${id} could not be failed`, err);
-    }
+    // One run that cannot be cleaned up must not hold up the others.
+    if (await giveUpRun(env, store, id)) failed++;
+  }
+  return failed;
+}
+
+/** Fails a run that did not finish, refunds it and tells its check run. False when it had finished, or cannot be failed now. */
+export async function giveUpRun(env: PipelineEnv, store: Store, id: string): Promise<boolean> {
+  let failed = false;
+  try {
+    failed = await store.failUnfinishedRun(id, STALE_RUN_ERROR);
+    const stored = failed ? await store.getStoredRun(id) : null;
+    if (!stored) return failed;
+    const run = withCheckRun(stored);
+    await recordFailure(store, run, stored.userId).catch((err: unknown) =>
+      console.error(`[runs] stale run ${id}: recording the failure failed`, err),
+    );
+    await reportRun(env, store, run);
+  } catch (err) {
+    console.error(`[runs] stale run ${id} could not be failed`, err);
   }
   return failed;
 }

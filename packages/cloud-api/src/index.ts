@@ -53,7 +53,7 @@ import {
 import { consumeRunQueue } from "./queue.js";
 import { runVerdict } from "./outcome.js";
 import { pagesOfRun } from "./run-identity.js";
-import { executeRun, failStaleRuns, tellWaitingChecks } from "./run-pipeline.js";
+import { executeRun, failStaleRuns, giveUpRun, tellWaitingChecks } from "./run-pipeline.js";
 import { assertSeparateBaselines, distinct } from "./page-selection.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { deleteLeftoverMonitorRuns } from "./monitor-cleanup.js";
@@ -763,6 +763,8 @@ app.post("/v1/run", async (c) => {
   if (!(await enqueueRun(env, runId))) {
     const processing = executeRun(env, runId, store).catch((err: unknown) => {
       console.error(`[runs] run ${runId} could not be processed`, err);
+      // Nobody tries it again without a queue.
+      return giveUpRun(env, store, runId);
     });
     try {
       c.executionCtx.waitUntil(processing);
