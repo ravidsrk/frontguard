@@ -705,6 +705,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ['--filter', ic('review'), 'Saves only these pages, without asking.'],
         ['--all', ic('review'), 'Saves everything in the report, without asking.'],
         ['--from', ic('review'), 'Uses a report from CI. Your system and browser have to be the same as there.'],
+        ['--url', ic('prune-baselines'), 'Address of your app. Without routes in the config, it is asked which pages are gone.'],
         ['--apply', ic('prune-baselines'), 'Removes what the plan lists. Without it nothing changes.'],
       ],
     )}${p(
@@ -863,7 +864,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
         ['storybook', 'off', `Checks your stories. ${a('/docs/integrations/storybook', 'Storybook')}`],
         ['ladle, histoire', 'off', `The same for Ladle and Histoire, with ${ic('url')} or ${ic('dir')}.`],
-        ['auth', 'off', `${ic('storageState')} is the path of a saved session.`],
+        ['auth', 'off', `${ic('storageState')} is the path of a saved session. A protected preview needs one with its bypass cookie, because only the page of the given address gets the query of that address.`],
       ],
     )}${h3('One page')}${p(
       `An object in ${ic('routes')} takes these. Only ${ic('path')} is required. The others replace the setting with the same name for that page.`,
@@ -872,6 +873,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       [
         ['path', 'required', `The page, starting with ${ic('/')}.`],
         ['label', 'the path', 'A name for the page in the JSON result.'],
+        ['status', 'none', 'The HTTP status this page answers with on purpose, such as 404 for your “not found” page. Without it, an answer of 400 or more is an error.'],
         ['viewport', 'viewports', 'A list of widths.'],
         ['threshold', 'threshold', 'How much of this page may change.'],
         ['ignore', 'none', `Added to the ${ic('ignore')} of the whole config.`],
@@ -1269,7 +1271,7 @@ $ git push origin frontguard-baselines`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard run --output json &gt; result.json`)}${p(
       'If your app does not answer, the result lists every page as an error, with the reason. If your config has a mistake, there is only a message and exit code 2.',
     )}${p(
-      `Some fields are only there when they matter: ${ic('fingerprintCheck')} says that the browser or system differs from the one of the baselines, ${ic('accessibilityIncomplete')} lists pages the accessibility check could not finish, ${ic('perfBudgetFailed')} says that a performance budget failed the run, and ${ic('notChecked')} names the pages that ${ic('onlyChanged')} left out.`,
+      `Some fields are only there when they matter: ${ic('fingerprintCheck')} says that the browser or system differs from the one of the baselines, ${ic('accessibilityIncomplete')} lists pages the accessibility check could not finish, ${ic('perfBudgetFailed')} says that a performance budget failed the run, and ${ic('notChecked')} names the pages that were not checked. ${ic('notCheckedReasons')} says why, for pages that ${ic('onlyChanged')} did not leave out.`,
     )}${h2(
       'Laptop and CI differ',
     )}${p(

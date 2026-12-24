@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A page with a baseline is checked until you prune it.** Before, a page that broke, answered 404 or lost its link could drop out of a run, which then passed. Now it is an error that names the status. If the page is gone on purpose, run `frontguard prune-baselines --apply`.
+- **A run no longer saves pictures of error pages as baselines.** For a page that answers 404 on purpose, set `status: 404` on its route.
+- `prune-baselines` also works without `routes`: it asks your app, and lists pages that answer 404 or 410. New option `--url`.
+- The report, the JSON result, the comment and MCP name every page that was not checked, and why. `update-baselines` says how many baselines were saved, replaced and unchanged.
+- `init` no longer writes pages that it guessed, such as `/about`.
 - **`/` opens exactly the address you give**, with its file name, its query and its `#/` route. Before, `https://example.com/about.html` or `/#/pricing` tested the first page. Such a page has a baseline name of its own (`/about.html`, `/?plan=pro`, `/#/pricing`), so save its baseline once more.
 - Runs are faster: a slow page no longer holds up the others, and a screenshot is unpacked only when it is too tall. In our tests 150 shots took 20 to 45% less time.
 - Without `workers` in the config, Frontguard opens 4 to 8 pages at a time, depending on cores and free memory. `init` no longer writes `workers: 4`. Delete that line to get the new default.
@@ -16,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MCP: regressions, changes under the limit and errors are counted apart, and pages that were not checked are named.
 - The Netlify plugin skips local builds.
 - **Every run checks every page.** Before, `smartRender: true`, which `init` wrote into every config, also skipped pages that a change did not seem to reach, and that could miss a real change. Runs of large sites take longer. To skip pages again, set `onlyChanged: true` or pass `--only-changed`. The report then names the pages that were not checked. `smartRender` still freezes animations and waits for fonts.
-- Pages found in the files of your project that answer 404 are left out, with a warning. Pages of Next.js in `src/` are ignored when `app/` or `pages/` is at the top, as Next.js does.
+- A page without a baseline that answers 404 is left out, with a warning. Pages of Next.js in `src/` are ignored when `app/` or `pages/` is at the top, as Next.js does.
 - The Action uses a preview address that it detected only for the app. Stories keep the address in your config unless you set `url`.
 - A yes is not saved while another reviewer's no stands.
 - After a no or a take-back, a page without any other baseline is not compared until somebody saves a picture of it. The dashboard says so.
@@ -55,6 +60,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `prune-baselines` could remove baselines in use when the name of a page differs from its path in the config.
+- A preview address that the Action finds keeps the path of `baseUrl`, such as `/shop`.
+- Ctrl+C or a cancelled job ends a run at once, without a report or an alert.
+- `init` expects Remix with Vite on port 5173.
+- Errors no longer include the logs of the browser. `--debug` shows them.
 - Tokens and signatures in an address are used to open the page, and are left out of names, baselines, reports, comments, messages and logs.
 - Apps of Next.js, Nuxt and SvelteKit without a config file are found by their package.
 - Runs of the service, Slack and monitors open exactly the address you give, with its file name, query and `#/` route, like the command line. Before, they tested the first page. Monitors of such pages take a new first picture.

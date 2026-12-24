@@ -1094,9 +1094,9 @@ export function generateDefaultConfig(
   // Build framework-specific hints.
   const frameworkComment = framework ? `// Detected: ${info.note}\n` : "";
   const routesArrayLiteral = `[${info.typicalRoutes.map((r) => `'${r}'`).join(", ")}]`;
-  // For file-system-routed frameworks, suggest discover instead of explicit routes.
+  // A guess such as /about may not exist, and then the first save would stop there.
   const routeHint = info.fileSystemRouting
-    ? `// routes: ${routesArrayLiteral},  // or use discover for auto-crawl`
+    ? `// routes: ['/', '/about'],  // Without this, your route files say which pages there are`
     : `routes: ${routesArrayLiteral},`;
 
   // JSON format
@@ -1104,7 +1104,7 @@ export function generateDefaultConfig(
     const config = {
       version: 1,
       baseUrl,
-      routes: info.typicalRoutes,
+      ...(info.fileSystemRouting ? {} : { routes: info.typicalRoutes }),
       viewports: [375, 768, 1440],
       browsers: ["chromium"],
       threshold: 0.1,

@@ -20,6 +20,7 @@ adds a commit and removes none, so nothing is lost. Only the last save of the sa
 `frontguard prune-baselines` prints a plan and writes nothing unless `--apply` is passed. It leaves the baselines of `frontguard monitor`, of other projects and of configs in other folders alone.
 
 - Stale shots are tip entries whose route, viewport, and browser are not in the configured routes, effective viewports, and browsers. Two entries for one path union their viewport widths. The command does not consult the git diff.
+- Without `routes` in the config the command asks your app, so start it first or pass `--url`. It removes only pages that answer 404 or 410, or that `discover.exclude` names. A page that fails to load keeps its baseline, and nothing is removed when every page answers 404.
 - `--routes`, `--shard`, and `FRONTGUARD_SHARD` exit 2 and write nothing. A filtered or sharded run does not see every baseline, so absence is not deletion.
 - The command refuses when `frontguard-baselines` is checked out in any worktree, when that branch moved after the plan was read, and when the branch exists only as `origin/frontguard-baselines`. A missing branch is nothing to prune.
 - A stale route whose sanitized path is the same file as a route that stays is removed from the manifest only. The PNG stays.

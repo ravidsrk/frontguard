@@ -232,6 +232,10 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   Refunds are made by hand.
 - **A hash that starts with `#/` or `#!/` is part of the page.** Any other hash is a place in the page and is dropped.
   Older baselines stay with the page they show.
+- **A page with a baseline is checked until someone prunes it.** Discovery can add pages and never remove them. Only
+  `discover.exclude` and `prune-baselines` can. A page that vanished used to make a run pass.
+- **An error page becomes a baseline only by an explicit `status` on its route.** Pruning trusts a 404 or 410, never a
+  failure to load, and removes nothing when every page answers 404.
 - **`/` stands for the address that was given**, with its file name, its query and a page behind the hash. Its baseline is
   named after what the address has below its folder, so two addresses never share one. Other paths are used as they are
   written. The command line and the service follow one table of cases (`page-addresses.json`). A path that is too long

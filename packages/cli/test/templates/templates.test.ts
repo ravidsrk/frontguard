@@ -70,11 +70,17 @@ describe('generateDefaultConfig with framework metadata', () => {
     expect(config).toContain('threshold: 0.1, // Changed-pixel ratio: 0.1 = 10%');
   });
 
-  it('JSON format uses typical routes', () => {
+  it('names no page that may not exist', () => {
+    const routes = (framework: string | null) => (JSON.parse(generateDefaultConfig({ framework, format: 'json' })) as { routes?: string[] }).routes;
+    expect(routes('Next.js')).toBeUndefined();
+    expect(routes('Vite')).toEqual(['/']);
+    expect(routes(null)).toEqual(['/']);
+  });
+
+  it('JSON format uses the address of the framework', () => {
     const config = generateDefaultConfig({ framework: 'Next.js', format: 'json' });
     const parsed = JSON.parse(config);
     expect(parsed.baseUrl).toBe('http://localhost:3000');
-    expect(parsed.routes).toEqual(['/', '/about']);
   });
 
   it('explicit baseUrl overrides framework default', () => {

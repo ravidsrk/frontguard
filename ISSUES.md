@@ -589,10 +589,13 @@ Paths without a package are under packages/cli/src.
 | R-343 | cli/story-url.ts | `frontguard run --url https://a.com/#/x` tests the first page instead | found while fixing R-340 | medium | Fixed |
 | R-344 | cloud-api/monitors | A monitor of an address with a query, such as `/pricing?plan=pro`, tests the page without it | found while fixing R-340 | medium | Fixed |
 | R-345 | cli/story-url.ts, cloud-api | An address of a file at the top of a site, such as `https://a.com/about.html`, tests `/`; and with a list of routes `/` drops the query of the address | found while fixing R-344 | medium | Fixed |
-| R-346 | cli/pipeline-discover.ts, crawler.ts | A page that answers 404 or 500, or never loads, is left out of the run, and the run passes with "All pages match" | audit 9 ran it: page with a baseline, exit 0 | critical | Open |
-| R-347 | cli/prune-baselines.ts | `prune-baselines --apply` deletes baselines in use when `/` is an exact address | audit 9 ran it | high | Open |
-| R-348 | cli/index.ts | A preview that the Action detects drops the path of `baseUrl` | audit 9 ran it | medium | Open |
-| R-349 | cli/templates | `init` uses port 3000 for Remix with Vite, which answers on 5173 | audit 9 ran init | low | Open |
-| R-350 | cli/render | Ctrl+C counts as failed pages and overwrites the last report | audit 9 ran it | low | Open |
-| R-351 | cli/render, crawler.ts | Errors of the browser fill the terminal with switches and escape codes | audit 9 ran it | low | Open |
-| R-352 | cli/console.ts | `update-baselines` calls pages new that already had a baseline | audit 9 ran it | cosmetic | Open |
+| R-346 | cli/pipeline-discover.ts, crawler.ts | A page that answers 404 or 500, or never loads, is left out of the run, and the run passes with "All pages match" | audit 9 ran it: page with a baseline, exit 0 | critical | Fixed |
+| R-347 | cli/prune-baselines.ts | `prune-baselines --apply` deletes baselines in use when `/` is an exact address | audit 9 ran it | high | Fixed |
+| R-348 | cli/index.ts | A preview that the Action detects drops the path of `baseUrl` | audit 9 ran it | medium | Fixed |
+| R-349 | cli/templates | `init` uses port 3000 for Remix with Vite, which answers on 5173 | audit 9 ran init | low | Fixed |
+| R-350 | cli/render | Ctrl+C counts as failed pages and overwrites the last report | audit 9 ran it | low | Fixed |
+| R-351 | cli/render, crawler.ts | Errors of the browser fill the terminal with switches and escape codes | audit 9 ran it | low | Fixed |
+| R-352 | cli/console.ts | `update-baselines` calls pages new that already had a baseline | audit 9 ran it | cosmetic | Fixed |
+| R-353 | cloud-api/daytona-runner.ts | When a baseline image cannot be read once, a broken page counts as new and passes, and a monitor keeps the broken picture | audit 10 ran it with the real CLI | high | Open |
+| R-354 | netlify/lib/core.js | Two Netlify sites of one repository overwrite each other's required commit status | audit 10 ran it | medium | Open |
+| R-355 | cloud-api/index.ts | `POST /v1/run` accepts a path too long to be compared | audit 10 ran it | low | Open |

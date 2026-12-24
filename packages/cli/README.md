@@ -41,7 +41,7 @@ npx -p @frontguard/cli frontguard doctor
 git add frontguard.config.ts .gitignore && git commit -m "Add Frontguard"
 ```
 
-Check the `routes` in `frontguard.config.ts` before you go on. Without a framework it knows, `init` guesses `/`, `/about` and `/contact`, and a route that does not exist gives a warning, but its 404 page is still saved as the baseline.
+Check the `routes` in `frontguard.config.ts` before you go on. Without a framework it knows, `init` writes only `/`, so add the pages that matter. A page that answers with an error is never saved as a baseline: `update-baselines` stops and names it.
 
 `--ci` is optional. `frontguard init --ci` also writes a GitHub workflow that checks every pull request, now or later. It needs a `package.json` with a start script, and one lockfile. With more than one, set `packageManager` in `package.json`. For an app in a folder of the repository, run it in that folder. Each app gets a workflow of its own.
 
@@ -129,7 +129,7 @@ A pixel counts as changed when its color moved by more than `0.1` on a scale whe
 | `frontguard update-baselines --confirm-baselines` | Accept current screenshots as new baselines. Refuses, exit 2, without the flag. |
 | `frontguard update-baselines --undo --confirm-baselines` | Take back the last save. It adds a commit; run it again to go one save further back. |
 | `frontguard review --confirm-baselines` | Accept failing, new, and missing shots one at a time (`--from` imports a CI report, on the same system and browser as CI) |
-| `frontguard prune-baselines`         | List baselines your config no longer uses; add `--apply` to remove them                 |
+| `frontguard prune-baselines`         | List baselines your config no longer uses, or whose pages are gone; add `--apply` to remove them                 |
 | `frontguard ignores`                 | Audit configured ignore rules and flag stale entries past `--older-than <days>`          |
 | `frontguard monitor`                 | Monitor live production URLs for visual regressions                                     |
 | `frontguard accept-fix <id>`         | Mark a suggested fix as accepted (improves future suggestions)                          |
