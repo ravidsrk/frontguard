@@ -162,6 +162,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 /* ---- Notices ----------------------------------------------------------- */
 .notice { padding: var(--s3) var(--gap); border-bottom: 1px solid var(--line-strong); background: var(--warn-tint); color: var(--ink); }
 .notice ul { margin-top: var(--s2); padding-left: var(--s4); }
+.notice .names { columns: 20rem; overflow-wrap: anywhere; }
 .notice-fail { background: var(--fail-tint); }
 .error-stack { max-height: 140px; margin-top: var(--s2); overflow: auto; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -384,6 +385,9 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .btn, .tool, .sizes a, .seg button, .shot-link, .is-compact .shot-link, .text-btn, .dock-same, .rail-filter input { min-height: 44px; }
   .tool { min-width: 44px; }
   .dock-actions { gap: var(--s2); }
+  .notice > summary { padding-block: var(--s3); }
+  .notice:has(> summary) { padding-block: 0; }
+  .notice[open] { padding-bottom: var(--s3); }
 }
 @media (max-width: 1007px) { .wide-only { display: none; } }
 @media (min-width: 901px) { .rail-toggle { display: none; } }
@@ -459,8 +463,10 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   :root { color-scheme: light; }
   .js, .js body, .js .shot.is-active, .js .page.is-active { height: auto; overflow: visible; }
   .js body, .js .layout, .js .main { display: block; }
-  .rail-list, .rail-filter, .rail-foot, .progress, .toolbar, .copy-fix-btn, .js .dock.is-open, .undo, .rail-toggle { display: none; }
+  .rail-list, .rail-filter, .rail-foot, .progress, .toolbar, .copy-fix-btn, .page .btn, .js .dock.is-open, .undo, .rail-toggle { display: none; }
   .rail { border: 0; }
+  .js .notice { max-height: none; }
+  .notice::details-content { display: block; content-visibility: visible; }
   .js .shot:not([data-status="pass"]) { display: block; }
   .shift, .shift b { print-color-adjust: exact; }
   .area.is-lit { animation: none; }
@@ -470,7 +476,10 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js .shot .shot-body { display: block; }
   .js .shot .stage { display: block; overflow: visible; }
   .js .shot:not(.is-active) .area.is-current { outline: 2px solid var(--pencil); }
-  .frame img { max-height: 200mm; width: auto; }
+  /* The heading, the pictures and a few lines about them fit on one sheet of A4 or Letter. */
+  .frame img { max-height: 160mm; width: auto; }
+  .shot-head, .pane figcaption { break-after: avoid; }
+  .pane { break-inside: avoid; }
 }
 </style>
 </head>
@@ -526,7 +535,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 3.5s. Discovery 0.0s, Render 2.5s, Compare 0.9s.</p>
+      <p class="timing">Completed in 2.1s. Discovery 0.0s, Render 1.4s, Compare 0.7s.</p>
     </div>
   </nav>
   <main class="main" id="main">

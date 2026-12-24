@@ -67,8 +67,9 @@
     if (group) group.open = true;
     // On a small screen the page scrolls instead, and it must stay at the picture.
     if (active && rail.scrollHeight > rail.clientHeight) $('.shot-link[aria-current]')?.scrollIntoView({ block: 'nearest' });
-    history.replaceState(null, '', `#${target.id}`);
     const opening = !active;
+    // An address with a hash makes the browser scroll there once the page has loaded, past the verdict and the warnings.
+    if (!opening) history.replaceState(null, '', `#${target.id}`);
     active = target;
     areaIndex = 0;
     $('#dock-same').checked = false;
