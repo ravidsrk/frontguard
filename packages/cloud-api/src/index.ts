@@ -200,10 +200,10 @@ app.use("*", async (c, next) => {
 // ---------------------------------------------------------------------------
 app.use("*", async (c, next) => {
   if (isProductionMisconfigured(c.env)) {
-    return c.text(
-      "Service misconfigured (DB binding missing in production)",
-      503,
-    );
+    const problem = "Service misconfigured (DB binding missing in production)";
+    return wantsHtml(c)
+      ? messagePage(c, "This server is not set up", "Whoever runs it has to connect a database (binding DB).", 503)
+      : c.text(problem, 503);
   }
   await next();
 });
@@ -219,18 +219,18 @@ app.use("*", async (c, next) => {
 // ---------------------------------------------------------------------------
 // Errors nobody handled: JSON for API clients, a page for people
 // ---------------------------------------------------------------------------
-const isDashboardPage = (c: Context) => c.req.path.startsWith("/dashboard") && wantsHtml(c);
+const isPage = (c: Context) => wantsHtml(c) && !c.req.path.startsWith("/v1/");
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) return err.getResponse();
   console.error(`[http] ${c.req.method} ${c.req.path} failed`, err);
-  return isDashboardPage(c)
+  return isPage(c)
     ? messagePage(c, "Something went wrong", "Please try again. If it keeps happening, contact whoever runs this service.", 500)
     : c.json({ error: "Internal server error" }, 500);
 });
 
 app.notFound((c) =>
-  isDashboardPage(c)
+  isPage(c)
     ? messagePage(c, "Page not found", "The address may be wrong or out of date.", 404)
     : c.json({ error: "Not found" }, 404),
 );
@@ -239,6 +239,9 @@ app.notFound((c) =>
 // Health check (outside /v1/* — no auth required)
 // ---------------------------------------------------------------------------
 app.get("/health", (c) => c.json({ status: "ok", version: PACKAGE_VERSION }));
+
+// The address of the server itself is what people type.
+app.get("/", (c) => (wantsHtml(c) ? c.redirect("/dashboard") : c.notFound()));
 
 // Public OpenAPI contract (mirrors apps/web/public/openapi.json)
 app.get("/openapi.json", (c) => {
@@ -266,10 +269,9 @@ const requireDashboardSecret: MiddlewareHandler<{
   Variables: Variables;
 }> = async (c, next) => {
   if (isProduction(c.env) && !hasValidSessionSecret(c.env)) {
-    return c.text(
-      "Dashboard not configured (DASHBOARD_SESSION_SECRET missing)",
-      503,
-    );
+    return wantsHtml(c)
+      ? messagePage(c, "The dashboard is not set up", "Whoever runs this server has to set DASHBOARD_SESSION_SECRET to at least 32 characters.", 503)
+      : c.text("Dashboard not configured (DASHBOARD_SESSION_SECRET missing)", 503);
   }
   await next();
 };

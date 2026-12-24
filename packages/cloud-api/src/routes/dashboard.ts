@@ -145,6 +145,11 @@ const notFound = (c: Context, what: string): Response =>
 /** The sign-in page, which leads back to the page that was asked for. */
 const loginPage = (c: Context): Response => renderHtmlWithCsp(c, renderLogin(c.req.path));
 
+/** Files are opened by people too, not only by the pages that show them. */
+const missing = (c: Context, what: string) => refuse(c, 404, { error: `${what} not found` }, () => notFound(c, what));
+const signInFirst = (c: Context) =>
+  refuse(c, 401, { error: 'Unauthorized' }, () => renderHtmlWithCsp(c, renderLogin(c.req.path), 401));
+
 /** The text fields of a form, to fill them in again. */
 function typedValues(form: Record<string, unknown>): Record<string, string> {
   return Object.fromEntries(
@@ -1220,15 +1225,15 @@ sessionDashboardRoutes.post('/runs/:runId/attachments', async (c) => {
 // GET /dashboard/runs/:runId/attachments/:id/download — stream R2 bytes back.
 sessionDashboardRoutes.get('/runs/:runId/attachments/:id/download', async (c) => {
   const session = await resolveDashboardSession(c);
-  if (!session.ok) return session.rateLimited ?? c.json({ error: 'Unauthorized' }, 401);
+  if (!session.ok) return session.rateLimited ?? signInFirst(c);
   const { userId, store } = session;
   const runId = c.req.param('runId');
-  if (!(await isRunAccessibleByUser(store, runId, userId))) return c.json({ error: 'Run not found' }, 404);
+  if (!(await isRunAccessibleByUser(store, runId, userId))) return missing(c, 'Run');
   const att = await store.getAttachment(c.req.param('id'));
-  if (!att || att.runId !== runId) return c.json({ error: 'Attachment not found' }, 404);
+  if (!att || att.runId !== runId) return missing(c, 'Attachment');
   const blobs = getScreenshotStore(c.env?.SCREENSHOTS as R2Bucket | undefined);
   const bytes = await blobs.get(att.r2Key);
-  if (!bytes) return c.json({ error: 'Attachment bytes not available' }, 404);
+  if (!bytes) return missing(c, 'Attachment');
   return c.body(bytes as unknown as ArrayBuffer, 200, {
     'Content-Type': safeDownloadContentType(att.contentType),
     'Content-Disposition': attachmentDisposition(att.name),
@@ -1240,20 +1245,20 @@ sessionDashboardRoutes.get('/runs/:runId/attachments/:id/download', async (c) =>
 // GET /dashboard/screenshots/:runId/:id/raw — session-authed raw image bytes.
 sessionDashboardRoutes.get('/screenshots/:runId/:id/raw', async (c) => {
   const session = await resolveDashboardSession(c, imageRateLimiter);
-  if (!session.ok) return session.rateLimited ?? c.json({ error: 'Unauthorized' }, 401);
+  if (!session.ok) return session.rateLimited ?? signInFirst(c);
   const { userId, store } = session;
   const runId = c.req.param('runId');
   const id = c.req.param('id');
   if (!(await isRunAccessibleByUser(store, runId, userId))) {
-    return c.json({ error: 'Run not found' }, 404);
+    return missing(c, 'Run');
   }
   const shots = await store.listScreenshots(runId);
   const meta = shots.find((s) => s.id === id);
-  if (!meta) return c.json({ error: 'Screenshot not found' }, 404);
+  if (!meta) return missing(c, 'Screenshot');
 
   const blobs = getScreenshotStore(c.env?.SCREENSHOTS as R2Bucket | undefined);
   const bytes = await blobs.get(meta.r2Key);
-  if (!bytes) return c.json({ error: 'Image data not available' }, 404);
+  if (!bytes) return missing(c, 'Screenshot');
 
   return c.body(bytes as unknown as ArrayBuffer, 200, {
     'Content-Type': 'image/png',

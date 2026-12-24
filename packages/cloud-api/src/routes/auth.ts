@@ -11,7 +11,8 @@
  * @module routes/auth
  */
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { Bindings } from '../db/factory.js';
 import { getStore, isProduction } from '../db/factory.js';
 import type { Store } from '../db/store.js';
@@ -33,6 +34,8 @@ import {
   verifyCsrfToken,
   verifySessionCookie,
 } from '../auth/session.js';
+import { escapeHtml, messagePage, noticePage, wantsHtml } from '../message-page.js';
+import { signInHref } from '../dashboard/render.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 
 type Variables = { store: Store };
@@ -70,10 +73,23 @@ const REDIRECT_COOKIE = 'fg_oauth_redirect';
 /** Short-lived cookie holding the OAuth `state` for CSRF verification. */
 const STATE_COOKIE = 'fg_oauth_state';
 
+/** Says why nobody was signed in, and leads a person to another try for the page they wanted. */
+function signInFailed(c: Context, status: ContentfulStatusCode, error: string, message: string): Response {
+  if (!wantsHtml(c)) return c.json({ error }, status);
+  const wanted = getCookie(c, REDIRECT_COOKIE);
+  const back = { href: signInHref(isSafeDashboardRedirect(wanted) ? wanted : '/dashboard'), label: 'Sign in with GitHub' };
+  return messagePage(c, 'You are not signed in', message, status, back);
+}
+
+const notConfigured = (c: Context): Response =>
+  wantsHtml(c)
+    ? messagePage(c, 'Sign-in is not set up', 'Whoever runs this server has to set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET.', 501)
+    : c.json({ error: 'GitHub OAuth is not configured' }, 501);
+
 // GET /auth/github — kick off the OAuth flow.
 authRoutes.get('/github', (c) => {
   const config = oauthConfig(c.env);
-  if (!config) return c.json({ error: 'GitHub OAuth is not configured' }, 501);
+  if (!config) return notConfigured(c);
   // A random state mitigates CSRF. We persist it in an httpOnly cookie and
   // require an exact match on the callback to reject forged/replayed logins.
   const state = crypto.randomUUID();
@@ -101,17 +117,25 @@ authRoutes.get('/github', (c) => {
 // GET /auth/github/callback — complete the flow and mint a key.
 authRoutes.get('/github/callback', async (c) => {
   const config = oauthConfig(c.env);
-  if (!config) return c.json({ error: 'GitHub OAuth is not configured' }, 501);
+  if (!config) return notConfigured(c);
 
   const code = c.req.query('code');
-  if (!code) return c.json({ error: 'Missing code parameter' }, 400);
+  if (!code) {
+    const refused = c.req.query('error');
+    return signInFailed(
+      c,
+      400,
+      refused ? `GitHub refused the sign-in: ${refused}` : 'Missing code parameter',
+      refused === 'access_denied' ? 'The sign-in was cancelled on GitHub.' : 'GitHub did not confirm the sign-in. Please try again.',
+    );
+  }
 
   // CSRF: the returned state must match the cookie we set in GET /auth/github.
   const returnedState = c.req.query('state');
   const expectedState = getCookie(c, STATE_COOKIE);
   deleteCookie(c, STATE_COOKIE, { path: '/' });
   if (!expectedState || !returnedState || returnedState !== expectedState) {
-    return c.json({ error: 'Invalid OAuth state' }, 403);
+    return signInFailed(c, 403, 'Invalid OAuth state', 'This sign-in took too long or was started in another browser. Please try again.');
   }
 
   let token: string;
@@ -120,7 +144,12 @@ authRoutes.get('/github/callback', async (c) => {
     token = await exchangeCodeForToken(config, code);
     ghUser = await fetchGitHubUser(token);
   } catch (err) {
-    return c.json({ error: err instanceof Error ? err.message : 'OAuth failed' }, 502);
+    return signInFailed(
+      c,
+      502,
+      err instanceof Error ? err.message : 'OAuth failed',
+      'GitHub did not answer as expected. Please try again in a minute.',
+    );
   }
 
   const store = getStore(c.env);
@@ -179,6 +208,7 @@ authRoutes.get('/github/callback', async (c) => {
     });
   }
 
+  if (wantsHtml(c)) return keyPage(c, ghUser.login, apiKey);
   return c.json({
     user: { id: user.id, login: ghUser.login, email: user.email },
     ...(apiKey
@@ -193,11 +223,28 @@ authRoutes.get('/github/callback', async (c) => {
   });
 });
 
+/** For a person who came for an API key: the new one, once. */
+const keyPage = (c: Context, login: string, apiKey?: string): Response =>
+  noticePage(c, {
+    title: apiKey ? 'Your API key' : 'You already have an API key',
+    message: apiKey
+      ? `You are ${login} on GitHub. Copy this key now, it is not shown again.`
+      : `You are ${login} on GitHub. Use the key you have, or create another one with it: POST /v1/keys.`,
+    action: apiKey ? `<p><code>${escapeHtml(apiKey)}</code></p>` : '',
+    home: '/dashboard',
+  });
+
+/** A sign-out that did not come from a page of this site, or from one that is out of date. */
+const signOutRefused = (c: Context, error: string): Response =>
+  wantsHtml(c)
+    ? messagePage(c, 'You are still signed in', 'This request did not come from a current page of the dashboard. Open the dashboard and sign out there.', 403)
+    : c.json({ error }, 403);
+
 // POST /auth/logout — clear the browser session cookie (CSRF-protected).
 authRoutes.post('/logout', async (c) => {
   const secFetchSite = c.req.header('sec-fetch-site');
   if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
-    return c.json({ error: 'Cross-site logout request rejected' }, 403);
+    return signOutRefused(c, 'Cross-site logout request rejected');
   }
   const origin = c.req.header('origin');
   if (origin) {
@@ -211,7 +258,7 @@ authRoutes.post('/logout', async (c) => {
       }
     }
     if (origin !== reqOrigin && origin !== apiOrigin) {
-      return c.json({ error: 'Cross-origin logout request rejected' }, 403);
+      return signOutRefused(c, 'Cross-origin logout request rejected');
     }
   }
 
@@ -233,7 +280,7 @@ authRoutes.post('/logout', async (c) => {
         }
       }
       if (!csrfToken || !(await verifyCsrfToken(sessionCookie, csrfToken, secret))) {
-        return c.json({ error: 'Invalid or missing CSRF token' }, 403);
+        return signOutRefused(c, 'Invalid or missing CSRF token');
       }
     }
   }

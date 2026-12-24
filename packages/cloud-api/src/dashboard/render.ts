@@ -341,12 +341,15 @@ function renderCreateForm(csrfToken?: string, values: Record<string, string> = {
     </form>`;
 }
 
+/** Where signing in starts, for a person who wants the page `next`. */
+export const signInHref = (next: string): string => `/auth/github?redirect=${encodeURIComponent(next).replace(/%2F/g, '/')}`;
+
 /** Renders the login page. Signing in leads to `next`, the page the person wanted. */
 export function renderLogin(next = '/dashboard'): string {
   return page('Sign in', `<main class="wrap ask" id="main-content">
   <h1>See what changed on your live sites</h1>
   <p>Sign in to look at your monitors and the runs of your team.</p>
-  <a class="btn primary" href="/auth/github?redirect=${escapeHtml(encodeURIComponent(next).replace(/%2F/g, '/'))}">Sign in with GitHub</a>
+  ${actionLink(signInHref(next), 'Sign in with GitHub')}
 </main>`);
 }
 
