@@ -165,11 +165,11 @@ describe('a message that could not be sent', () => {
     executeInSandbox.mockResolvedValue(sandboxAnswer([result('/', 'regression')], [image('/', 'current', 1)]));
     await ctx.store.createMonitor(makeMonitor({ alerts: { slack: 'https://hooks.slack.com/services/T/B/x' } }));
     vi.spyOn(ctx.store, 'incrementTeamUsage').mockRejectedValueOnce(new Error('D1 down'));
-    const { run } = await runMonitor(ctx.env, ctx.store, (await ctx.store.getMonitor('m'))!, new Date(), async (to) => {
+    const check = runMonitor(ctx.env, ctx.store, (await ctx.store.getMonitor('m'))!, new Date(), async (to) => {
       posted.push(String(to));
       return new Response('ok');
     });
-    expect(run.status).toBe('regression');
+    await expect(check).rejects.toThrow('D1 down'); // so that it is recorded as failed background work
     expect(posted).toContain('https://hooks.slack.com/services/T/B/x');
   });
 });
