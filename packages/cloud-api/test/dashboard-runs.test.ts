@@ -155,11 +155,11 @@ it.runIf(nodeSqliteAvailable)('does not promise a new picture while the monitor 
   await ctx.visit('ann', `${page}/take-back`, {});
   // Another run of the project shows the same line without the button.
   await ctx.store.updateRun(run.runId!, { status: 'failed', error: 'stopped' });
-  expect(await (await ctx.visit('ann', page)).text()).toContain('The next check takes a new one.');
+  expect(await (await ctx.visit('ann', page)).text()).toContain('The next check takes a new picture.');
   await ctx.store.updateMonitor('m', { enabled: false });
   for (const user of ['ann', 'bob']) {
     const html = await (await ctx.visit(user, page)).text();
-    expect(html, user).not.toContain('The next check takes a new one.');
-    expect(html, user).toContain('The monitor is paused, so resume it to take a new one.');
+    expect(html, user).not.toContain('The next check takes a new picture.');
+    expect(html, user).toContain('Resume the monitor to take a new picture.');
   }
 });

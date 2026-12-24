@@ -85,7 +85,7 @@ import { wantsHtml } from '../message-page.js';
 import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter } from '../rate-limit.js';
 import { acceptDifferences, approveRun, rejectDifference, rejectRun } from '../approve-run.js';
 import type { PromotionGateResult } from '../review-policy.js';
-import { countPagesNotCompared } from '../scheduler.js';
+import { findRunToSave, listPagesNotCompared } from '../scheduler.js';
 import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
 import { REPORT_CSP } from '../report-html.js';
 import { acceptInvitation, findInvitation } from '../teams/accept-invitation.js';
@@ -209,8 +209,16 @@ dashboardRoutes.get('/', async (c) => {
     store.listMonitors(userId),
     recentRuns(store, userId),
   ]);
-  return renderHtmlWithCsp(c, renderDashboard(monitors, runs));
+  const notCompared = await countNotCompared(store, monitors, c.env?.SCREENSHOTS as R2Bucket | undefined);
+  return renderHtmlWithCsp(c, renderDashboard(monitors, runs, new Date(), false, {}, undefined, undefined, undefined, notCompared));
 });
+
+/** How many pages of each monitor are not compared. */
+async function countNotCompared(store: Store, monitors: Monitor[], bucket: R2Bucket | undefined): Promise<Record<string, number>> {
+  return Object.fromEntries(
+    await Promise.all(monitors.map(async (m) => [m.id, (await listPagesNotCompared(store, m, bucket)).length] as const)),
+  );
+}
 
 /** The newest runs of the user and of the projects of their teams. */
 async function recentRuns(store: Store, userId: string): Promise<Run[]> {
@@ -452,9 +460,10 @@ async function dashboardPage(
     spendCapFor(store, userId),
     flakeMap(store, userId),
   ]);
+  const notCompared = await countNotCompared(store, monitors, c.env?.SCREENSHOTS as R2Bucket | undefined);
   return renderHtmlWithCsp(
     c,
-    renderDashboard(monitors, runs, new Date(), true, flakes, spend, { csrfToken }, problem),
+    renderDashboard(monitors, runs, new Date(), true, flakes, spend, { csrfToken }, problem, notCompared),
     status,
   );
 }
@@ -741,13 +750,14 @@ async function monitorPage(
     store.listMonitorRuns(monitor.id, 50),
     store.getAlertState(monitor.id),
     store.getUser(monitor.userId),
-    countPagesNotCompared(store, monitor, c.env?.SCREENSHOTS as R2Bucket | undefined),
+    listPagesNotCompared(store, monitor, c.env?.SCREENSHOTS as R2Bucket | undefined),
   ]);
+  const toSave = await findRunToSave(store, monitor, notCompared);
   // The scheduler passes over the monitors of an owner whose plan has none.
   const blocked = await monitorGate(store, monitor.userId, owner?.plan, 0);
   return renderHtmlWithCsp(
     c,
-    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, c.req.query('saved') === 'alerts', blocked?.error, notCompared),
+    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, c.req.query('saved') === 'alerts', blocked?.error, notCompared, toSave),
     status,
   );
 }
@@ -796,12 +806,15 @@ async function runPage(
     store.getRunMonitor(runId),
   ]);
   const monitor = monitorId ? await store.getMonitor(monitorId) : null;
-  const notCompared = monitor ? await countPagesNotCompared(store, monitor, c.env?.SCREENSHOTS as R2Bucket | undefined) : 0;
+  const notCompared = monitor ? await listPagesNotCompared(store, monitor, c.env?.SCREENSHOTS as R2Bucket | undefined) : [];
+  const newest = monitor ? await findRunToSave(store, monitor, notCompared) : undefined;
+  const toSave = newest && (await isRunAccessibleByUser(store, newest, userId)) ? newest : undefined;
   const cspNonce = generateCspNonce();
   return renderHtmlWithCsp(
     c,
     renderScreenshotComparison(runId, shots, {
       notCompared,
+      toSave,
       paused: monitor?.enabled === false,
       sessioned: true,
       decisions,

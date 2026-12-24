@@ -1,8 +1,8 @@
 import type { Run } from './types.js';
 import { REPORT_STYLES } from './dashboard/styles.js';
 import { PACKAGE_VERSION } from './version.js';
-import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, table } from './dashboard/format.js';
-import { countResults } from './outcome.js';
+import { cell, dateTime, describeResult, escapeHtml, isNewPage, table } from './dashboard/format.js';
+import { countResults, errorReason, isResultError } from './outcome.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 
 /** A report is a document: it runs no scripts, and shows images of this host only. */
@@ -32,7 +32,7 @@ export function generateReportHtml(run: Run): string {
     ...(regressions ? [`${regressions} of ${results.length} screenshots changed`] : []),
     ...(errors ? [`${errors} not compared`] : []),
     ...(added ? [`${added} new`] : []),
-    ...(warnings && !regressions ? [count(warnings, 'small change')] : []),
+    ...(warnings && !regressions ? [`${warnings} changed, but not enough to fail`] : []),
   ];
   const title =
     run.status !== 'completed'
@@ -53,7 +53,7 @@ export function generateReportHtml(run: Run): string {
     const { badge, differs } = describeResult(r);
     return `<tr role="row">
         ${cell('Page', `<span class="mono">${escapeHtml(r.route)}</span>`)}
-        ${cell('Result', badge)}
+        ${cell('Result', isResultError(r) && errorReason(r) ? `${badge}<br/><span class="mute">${escapeHtml(errorReason(r))}</span>` : badge)}
         ${cell('Width', `${r.viewport}px`)}
         ${cell('Differs', differs ?? '<span class="mute">Nothing to compare</span>')}
         ${cell('AI answer', escapeHtml(r.classification ?? 'None'))}

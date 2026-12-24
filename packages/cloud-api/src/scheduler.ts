@@ -45,6 +45,7 @@ import {
   pageOf,
   parseMonitorScreenshots,
   promoteRefsForBaselineStorage,
+  type MonitorPage,
   type MonitorScreenshotRef,
 } from './monitor-screenshots.js';
 import { dropRejectedMeanwhile, holdBack } from './monitor-baselines.js';
@@ -259,17 +260,28 @@ async function resolveMonitorBaseline(
 }
 
 /**
- * How many pages of a monitor are not watched: somebody said no to them, and there is no other
+ * The pages of a monitor that are not watched: somebody said no to them, and there is no other
  * picture to compare them with, so they wait until somebody saves one.
  */
-export async function countPagesNotCompared(store: Store, monitor: Monitor, bucket: R2Bucket | undefined): Promise<number> {
+export async function listPagesNotCompared(store: Store, monitor: Monitor, bucket: R2Bucket | undefined): Promise<MonitorPage[]> {
   const awaiting = await store.listPagesAwaitingYes(monitor.id);
   const pages = monitor.routes
-    .flatMap((route) => monitor.viewports.map((viewport) => pageOf({ route, viewport })))
-    .filter((page) => awaiting.has(page));
-  if (pages.length === 0) return 0;
+    .flatMap((route) => monitor.viewports.map((viewport) => ({ route, viewport })))
+    .filter((page) => awaiting.has(pageOf(page)));
+  if (pages.length === 0) return [];
   const baseline = await resolveMonitorBaseline(store, monitor, bucket);
-  return pages.filter((page) => !baseline?.runOf.has(page)).length;
+  return pages.filter((page) => !baseline?.runOf.has(pageOf(page)));
+}
+
+/** The newest run of a monitor with a picture of one of these pages that nobody said no to. */
+export async function findRunToSave(store: Store, monitor: Monitor, pages: MonitorPage[]): Promise<string | undefined> {
+  if (pages.length === 0) return undefined;
+  const wanted = new Set(pages.map(pageOf));
+  const checks = await store.listMonitorRuns(monitor.id, 50); // newest first
+  return checks.find(
+    (check) => check.runId && parseMonitorScreenshots(check.screenshots, monitor.routes)
+      .some((shot) => shot.type === 'current' && shot.answer !== 'no' && wanted.has(pageOf(shot))),
+  )?.runId;
 }
 
 /** Executes a single check attempt against a monitor's URL (REL-2 baseline wiring). */

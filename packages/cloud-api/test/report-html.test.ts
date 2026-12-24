@@ -56,9 +56,9 @@ describe('generateReportHtml (SEC-7)', () => {
       ], 0.29),
     );
 
-    expect(html).toContain('<span class="badge warn">Small change</span>');
+    expect(html).toContain('<span class="badge warn">Changed, passes</span>');
     expect(html).toContain('29.00%');
-    expect(html).toContain('<h1>1 small change</h1>');
+    expect(html).toContain('<h1>1 changed, but not enough to fail</h1>');
   });
 
   const result = (status: string, diffPercentage = 0) => ({ route: '/', viewport: 390, status, diffPercentage, timestamp: '' });
@@ -70,6 +70,12 @@ describe('generateReportHtml (SEC-7)', () => {
     }
     expect(html.match(/0\.00%/g)).toHaveLength(1); // only the page that matches
     expect(generateReportHtml(makeRun([result('pass')]))).toContain('<h1>No visual changes</h1>');
+  });
+
+  it('says why a page was not compared', () => {
+    const html = generateReportHtml(makeRun([{ ...result('error'), error: 'page.goto: <Timeout>\nCall log: x' }]));
+    expect(html).toContain('Not compared</span><br/><span class="mute">page.goto: &lt;Timeout&gt;</span>');
+    expect(html).not.toContain('Call log');
   });
 
   it('writes times for people, and leads back to the run', () => {

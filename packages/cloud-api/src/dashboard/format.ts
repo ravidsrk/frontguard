@@ -37,7 +37,7 @@ export function describeResult(result: RunResult): { badge: string; differs?: st
   if (isNewPage(result)) return { badge: badge('new', 'New') };
   const differs = `${result.diffPercentage.toFixed(2)}%`;
   if (isRegression(result)) return { badge: badge('err', 'Regression'), differs };
-  if (result.status === 'changed' || result.status === 'warning') return { badge: badge('warn', 'Small change'), differs };
+  if (result.status === 'changed' || result.status === 'warning') return { badge: badge('warn', 'Changed, passes'), differs };
   if (result.status === 'pass' || result.status === 'passed') return { badge: badge('ok', 'Match'), differs };
   return { badge: badge('idle', result.status), differs };
 }

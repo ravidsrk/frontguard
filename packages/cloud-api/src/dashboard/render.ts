@@ -12,6 +12,7 @@ import type { RunAttachment } from '../db/attachments.js';
 import { attachmentLabel } from '../db/attachments.js';
 import { keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
+import type { MonitorPage } from '../monitor-screenshots.js';
 import { countResults, errorReason, isResultError } from '../outcome.js';
 import type { Run } from '../types.js';
 import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, table } from './format.js';
@@ -191,8 +192,28 @@ function checkCell(check: MonitorRun): string {
 }
 
 /** What to say when a monitor has pages that it cannot compare until somebody saves a picture. */
-const pagesNotCompared = (n: number): string =>
-  `${count(n, 'page')} ${n === 1 ? 'is' : 'are'} not compared until you save a picture of ${n === 1 ? 'it' : 'them'}.`;
+function pagesNotCompared(pages: MonitorPage[]): string {
+  const [are, them] = pages.length === 1 ? ['is', 'it'] : ['are', 'them'];
+  const named = pages.slice(0, 3).map((p) => `<span class="mono">${escapeHtml(p.route)}</span> at ${p.viewport}px`).join(', ');
+  const more = pages.length > 3 ? ` and ${pages.length - 3} more` : '';
+  return `${count(pages.length, 'page')} ${are} not compared until you save a picture of ${them}: ${named}${more}.`;
+}
+
+/** How such a page gets a picture: from a run that has one, or from the next check. */
+const howToSave = (toSave: string | undefined, paused: boolean): string =>
+  toSave
+    ? `<a href="/dashboard/runs/${encodePathSegment(toSave)}">Look at the new pictures</a>`
+    : paused
+      ? 'Resume the monitor to take a new picture.'
+      : 'The next check takes a new picture.';
+
+/** The result of the last check. A check can pass although some pages were not compared. */
+function monitorResult(monitor: Monitor, notCompared: number): string {
+  const warning = notCompared > 0 ? `<span class="badge warn">${count(notCompared, 'page')} not compared</span>` : '';
+  return warning && !isFailing(monitor) ? warning : [statusBadge(monitor.lastStatus), warning].filter(Boolean).join(' ');
+}
+
+const isFailing = (monitor: Monitor): boolean => monitor.lastStatus === 'regression' || monitor.lastStatus === 'error';
 
 /** The last runs of a monitor, newest first, each a link to its pictures if it has any. */
 function renderStrip(runs: MonitorRun[], now: Date): string {
@@ -248,6 +269,7 @@ export function renderSpendChip(cap?: SpendCap): string {
  * @param flakeByMonitor - Optional per-monitor stability score (0–100).
  * @param spend       - Optional spend-cap info for the header bar.
  * @param problem     - Why the "create monitor" form was not accepted.
+ * @param notCompared - How many pages of each monitor wait until somebody saves a picture of them.
  */
 export function renderDashboard(
   monitors: Monitor[],
@@ -258,8 +280,9 @@ export function renderDashboard(
   spend?: SpendCap,
   security?: RenderSecurityOptions,
   problem?: FormProblem,
+  notCompared: Record<string, number> = {},
 ): string {
-  const failing = monitors.filter((m) => m.lastStatus === 'regression' || m.lastStatus === 'error').length;
+  const failing = monitors.filter((m) => isFailing(m) || (notCompared[m.id] ?? 0) > 0).length;
   const waiting = monitors.filter((m) => !m.lastStatus).length;
   const paused = monitors.filter((m) => !m.enabled).length;
   const sites = count(monitors.length, 'site');
@@ -299,7 +322,7 @@ export function renderDashboard(
           'Site',
           `${sessioned ? `<a href="/dashboard/monitors/${mid}" class="mname">${name}</a>` : `<span class="mname">${name}</span>`}<br/><span class="mono mute">${escapeHtml(m.url)}</span>`,
         )}
-        ${cell('Result', m.enabled ? statusBadge(m.lastStatus) : `${statusBadge(m.lastStatus)} <span class="mute">paused</span>`)}
+        ${cell('Result', `${monitorResult(m, notCompared[m.id] ?? 0)}${m.enabled ? '' : ' <span class="mute">paused</span>'}`)}
         ${cell('Stability', flakeByMonitor[m.id] === undefined ? '<span class="mute">Not known yet</span>' : renderFlakeBadge(flakeByMonitor[m.id]))}
         ${cell('Checks', `${count(m.routes.length, 'page')}, every ${interval(m.intervalMinutes)}`)}
         ${cell('Last run', relativeTime(m.lastRunAt, now))}
@@ -413,7 +436,8 @@ function runOutcomeBadge(run: Run): string {
  * @param alertState - Optional alert state for active snooze banner.
  * @param alertsSaved - Whether the alert settings were saved just now.
  * @param notChecked - Why the scheduler passes over this monitor, if it does.
- * @param notCompared - How many pages wait until somebody saves a picture of them.
+ * @param notCompared - The pages that wait until somebody saves a picture of them.
+ * @param toSave     - The run that has such pictures.
  */
 export function renderMonitorDetail(
   monitor: Monitor,
@@ -424,7 +448,8 @@ export function renderMonitorDetail(
   problem?: FormProblem,
   alertsSaved = false,
   notChecked?: string,
-  notCompared = 0,
+  notCompared: MonitorPage[] = [],
+  toSave?: string,
 ): string {
   const nowDate = typeof now === 'number' ? new Date(now) : now;
   const id = encodePathSegment(monitor.id);
@@ -465,7 +490,7 @@ export function renderMonitorDetail(
   <a class="back" href="/dashboard">All monitors</a>
   ${renderProblem(problem)}
   ${notChecked ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>` : ''}
-  ${notCompared ? `<p class="notice">${pagesNotCompared(notCompared)} Open the latest run that looks right and save its screenshots.</p>` : ''}
+  ${notCompared.length ? `<p class="notice">${pagesNotCompared(notCompared)} ${howToSave(toSave, !monitor.enabled)}</p>` : ''}
   ${snoozeBanner}
   <div class="head">
     <div><h1>${escapeHtml(monitor.name)}</h1><p><a class="mono" href="${escapeHtml(monitor.url)}" rel="noreferrer">${escapeHtml(monitor.url)}</a></p></div>
@@ -473,7 +498,7 @@ export function renderMonitorDetail(
     ${latest ? `<a class="btn primary" href="/dashboard/runs/${encodePathSegment(latest.runId!)}">See the latest run</a>` : ''}
   </div>
   <dl class="facts">
-    <div><dt>Result</dt><dd>${statusBadge(monitor.lastStatus)}</dd></div>
+    <div><dt>Result</dt><dd>${monitorResult(monitor, notCompared.length)}</dd></div>
     <div><dt>Stability</dt><dd>${runs.length ? renderFlakeBadge(flakeScore(runs)) : 'No runs yet'}</dd></div>
     <div><dt>Pages</dt><dd class="mono">${monitor.routes.map(escapeHtml).join(', ')}</dd></div>
     <div><dt>Checks</dt><dd>${monitor.enabled ? `Every ${interval(monitor.intervalMinutes)}` : 'Paused'}</dd></div>
@@ -540,8 +565,10 @@ export function renderScreenshotComparison(
     problem?: FormProblem;
     /** The monitor that made the run. */
     monitor?: Pick<Monitor, 'id' | 'name' | 'enabled'>;
-    /** How many pages of that monitor wait until somebody saves a picture of them. */
-    notCompared?: number;
+    /** The pages of that monitor that wait until somebody saves a picture of them. */
+    notCompared?: MonitorPage[];
+    /** The run that has such pictures, if this person can open it. */
+    toSave?: string;
     /** Whether that monitor is paused. */
     paused?: boolean;
   } = {},
@@ -680,12 +707,14 @@ export function renderScreenshotComparison(
         : missing
           ? ['<p>No screenshots of this run are stored. Start a new run to see the pages as they are now.</p>']
           : []),
-    ...(opts.notCompared ? [`<p class="notice">${pagesNotCompared(opts.notCompared)}${firstRun ? '' : opts.paused ? ' The monitor is paused, so resume it to take a new one.' : ' The next check takes a new one.'}</p>`] : []),
+    ...(opts.notCompared?.length
+      ? [`<p class="notice">${pagesNotCompared(opts.notCompared)}${firstRun ? '' : ` ${opts.toSave === runId ? 'Accept every change below to save the pictures of this run.' : howToSave(opts.toSave, !!opts.paused)}`}</p>`]
+      : []),
     ...(errors.length
       ? [`<p class="notice">Not compared: ${errors.map((r) => `<span class="mono">${escapeHtml(r.route)}</span> at ${r.viewport}px${errorReason(r) ? ` (${escapeHtml(errorReason(r))})` : ''}`).join(', ')}.</p>`]
       : []),
     ...(alike > 0 && !missing
-      ? [`<p>${alike < results.length ? `${count(alike, 'page')} look${alike === 1 ? 's' : ''} the same. ` : ''}Pages without a difference keep no screenshots.</p>`]
+      ? [`<p class="same">${alike < results.length ? `${count(alike, 'page')} look${alike === 1 ? 's' : ''} the same. ` : ''}Pages without a difference keep no screenshots.</p>`]
       : []),
   ];
   const links = [

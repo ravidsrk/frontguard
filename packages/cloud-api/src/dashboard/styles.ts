@@ -167,6 +167,10 @@ export const DASHBOARD_STYLES = `${TOKENS}${BASE}
 .facts { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s6); margin-bottom: var(--s6); padding: var(--s4) 0; border-block: 1px solid var(--line-strong); }
 .facts dt { color: var(--mute); font-size: var(--t-xs); }
 .facts dd { color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .badge { white-space: normal; }
+}
 
 /* ---- Buttons and fields ------------------------------------------------ */
 button { font: inherit; cursor: pointer; }
@@ -237,7 +241,7 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 .filters a[aria-current] { font-weight: 650; box-shadow: inset 0 -3px 0 var(--amber); }
 
 /* ---- One run ----------------------------------------------------------- */
-.group { margin-bottom: var(--s6); }
+.group, .same { margin-bottom: var(--s6); }
 .group-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: var(--target); margin-bottom: var(--s2); }
 .group-head h2 { font: 700 var(--t-md)/1.3 var(--mono); letter-spacing: -0.03em; }
 .group-head .btn { margin-left: auto; }

@@ -37,8 +37,10 @@ export interface MonitorScreenshotRef {
 /** What monitors take their pictures with. */
 export const MONITOR_BROWSER = 'chromium';
 
-/** Names a page of a monitor, which always uses the same browser. */
-export const pageOf = ({ route, viewport }: Pick<MonitorScreenshotRef, 'route' | 'viewport'>): string => `${viewport} ${route}`;
+/** A page of a monitor, which always uses the same browser. */
+export type MonitorPage = Pick<MonitorScreenshotRef, 'route' | 'viewport'>;
+
+export const pageOf = ({ route, viewport }: MonitorPage): string => `${viewport} ${route}`;
 
 /** Extracts the route slug embedded in an R2 object key filename. */
 export function slugFromR2Key(key: string): string | null {
