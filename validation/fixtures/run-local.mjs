@@ -578,6 +578,8 @@ async function measureSelection(bin, outDir) {
       });
       return runCli(bin, ['run', '--config', configPath, '--output', 'json'], root, childEnv({
         FRONTGUARD_DISABLE_BYTE_COMPARE: '1',
+        // The fixture is all on `main`, where nothing is left out without a base to compare with.
+        FRONTGUARD_DIFF_BASE: cleanSha,
       }));
     });
     const full = await runMode(false);
