@@ -43,6 +43,7 @@ import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, fromAnotherSystem, isCi } from '../utils/approve.js';
 import { CLI_COMMAND, plural } from '../utils/text.js';
+import { undoLastBaselines } from '../storage/undo-baselines.js';
 import { FixPatternDB } from '../storage/fix-patterns.js';
 import {
   applyAlertThreshold,
@@ -261,6 +262,19 @@ export async function buildConfig(
 // ---------------------------------------------------------------------------
 // Error Handling
 // ---------------------------------------------------------------------------
+
+async function undoBaselines(): Promise<void> {
+  const undone = await undoLastBaselines(process.cwd());
+  if (!undone) {
+    logger.info('There is no saved baseline to take back.');
+    return;
+  }
+  const shown = undone.files.filter((file) => file.endsWith('.png'));
+  logger.info(`Took back “${undone.subject}” of ${undone.date}. ${plural(shown.length, 'screenshot')} changed back:`);
+  for (const file of shown.slice(0, 10)) logger.info(`  ${file}`);
+  if (shown.length > 10) logger.info(`  and ${shown.length - 10} more`);
+  logger.info('If you had shared them, share this too: git push origin frontguard-baselines');
+}
 
 function formatFatalError(err: unknown): string {
   const error = err instanceof Error ? err : new Error(String(err));
@@ -563,6 +577,7 @@ export async function main(argv?: string[]): Promise<number> {
       '--confirm-baselines',
       'Human confirmation required before writing baselines. Judge mode and an advisory caption cannot set this. An agent setting confirm_reviewed: true is not a human review.',
     )
+    .option('--undo', 'Take back the last save. Run it again to go one save further back.')
     .option('--mode <mode>', 'Run mode. judge cannot be combined with a baseline write.')
     .option('-u, --url <url>', 'Base URL to test')
     .option('-r, --routes <routes>', 'Comma-separated routes')
@@ -596,6 +611,12 @@ export async function main(argv?: string[]): Promise<number> {
           setLogLevel('debug');
         } else if (opts.verbose) {
           setVerbose(true);
+        }
+
+        if (opts.undo) {
+          await undoBaselines();
+          exitCode = 0;
+          return;
         }
 
         const config = await buildConfig(opts);
@@ -783,8 +804,8 @@ export async function main(argv?: string[]): Promise<number> {
           // `review` reads the report, and is how a monitored page gets its first baseline.
           const rp = new HTMLReporter(new ConsoleReporter());
           logger.info(`Monitoring ${plural(monitorUrls.length, 'URL')}…`);
-          const { summary, fingerprintCheck } = await runPipeline(config, rp);
-          const monitorExit = runExitCode(summary, fingerprintCheck);
+          const { summary, fingerprintCheck, perfBudgetFailed } = await runPipeline(config, rp);
+          const monitorExit = runExitCode(summary, fingerprintCheck, summary.regressions, perfBudgetFailed === true);
           if (monitorExit === 2) {
             logger.error('Monitoring comparison could not complete');
           } else if (monitorExit === 0 && summary.warnings > 0) {

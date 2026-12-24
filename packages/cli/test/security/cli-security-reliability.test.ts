@@ -740,6 +740,8 @@ describe('#409: CSS sanitizer, PR comment authorship & escaping, console ANSI st
       'html { scroll-behavior: auto; transition-behavior: normal; }',
       '.data:hover { color: red; }',
       '.behavior:focus { color: red; }',
+      '.a { color: red; &:hover { color: blue; } padding: 4px }',
+      '@layer fixes { @media (min-width: 40em) { .a { gap: 4px; } } }',
     ]) {
       expect(validateCssPatch(fine), fine).toEqual({ safe: true });
     }
@@ -761,6 +763,10 @@ describe('#409: CSS sanitizer, PR comment authorship & escaping, console ANSI st
       '.a { font-size: 0px; }',
       '.a { transform: scale(0); }',
       '.a { color: red; ',
+      '.a { .b { color: red } display: none; }',
+      '.a { display: none; .b { color: red } }',
+      '@media (min-width: 1px) { .a { .b { color: red } opacity: 0 } }',
+      '.a { color: \\"; display: none; x: \\" }',
     ]) {
       expect(validateCssPatch(bad).safe, `expected unsafe: ${bad}`).toBe(false);
       expect(() => assertSafeCssPatch(bad)).toThrow(/Unsafe CSS patch rejected/);

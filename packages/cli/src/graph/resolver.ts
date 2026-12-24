@@ -381,6 +381,7 @@ function untrackedMatters(relPath: string): boolean {
   const extension = extname(relPath).toLowerCase();
   return SOURCE_EXTENSIONS.has(extension)
     || UNTRACED_STYLE_EXTENSIONS.has(extension)
+    || (CONTENT_EXTENSIONS.has(extension) && !NOT_CONTENT.test(relPath))
     || isPublicOrStaticAsset(relPath);
 }
 
@@ -403,6 +404,13 @@ const SOURCE_EXTENSIONS = new Set([
 
 /** Style languages whose own imports the graph does not follow. */
 const UNTRACED_STYLE_EXTENSIONS = new Set(['.scss', '.sass', '.less', '.styl', '.pcss', '.postcss']);
+
+/** Text and data that a page can read while it is built or served, which no import shows. */
+const CONTENT_EXTENSIONS = new Set(['.md', '.mdx', '.markdown', '.json', '.json5', '.yml', '.yaml', '.toml', '.csv', '.html', '.graphql', '.gql']);
+
+/** Of those, the ones that are about the project and not in it: READMEs, licences, tool settings. */
+const NOT_CONTENT =
+  /(?:^|\/)(?:readme|changelog|contributing|license|licence|security|code_of_conduct|agents|claude)(?:\.[^/]*)?$|(?:^|\/)(?:package|tsconfig[^/]*|turbo|nx|vercel|netlify|renovate|biome|components|lerna|pnpm-workspace|docker-compose[^/]*)\.[a-z]+$/i;
 
 /** Files that no page draws, so their absence from the graph says nothing. */
 const NOT_PAGE_CODE =
@@ -446,7 +454,8 @@ function graphImports(graph: Map<string, Set<string>>, filePath: string): boolea
  * - A walk that hit the file cap is not a complete graph.
  * - A changed style or source file that the graph never met may be loaded in a way
  *   it cannot see: a Sass `@use`, a glob, a framework's automatic imports, a
- *   workspace package.
+ *   workspace package. The same goes for text and data, such as a blog post in
+ *   Markdown, that a page reads as a file.
  */
 export function incompleteAnalysisReason(input: {
   changedFiles: string[];
@@ -483,8 +492,9 @@ export function incompleteAnalysisReason(input: {
     for (const deps of input.graph.values()) for (const dep of deps) known.add(dep);
     for (const file of input.changedFiles) {
       const extension = extname(file).toLowerCase();
-      if (!SOURCE_EXTENSIONS.has(extension) && !UNTRACED_STYLE_EXTENSIONS.has(extension)) continue;
       const relative = toProjectRelative(file, input.projectDir);
+      const isContent = CONTENT_EXTENSIONS.has(extension) && !NOT_CONTENT.test(relative);
+      if (!isContent && !SOURCE_EXTENSIONS.has(extension) && !UNTRACED_STYLE_EXTENSIONS.has(extension)) continue;
       if (known.has(resolve(file)) || NOT_PAGE_CODE.test(relative)) continue;
       if (isGlobalImpactFile(file, input.projectDir)) continue;
       return `no page is known to use ${relative}, which changed — rendering all routes`;

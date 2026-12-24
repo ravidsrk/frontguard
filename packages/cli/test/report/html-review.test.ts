@@ -185,6 +185,7 @@ describe('HTML report in a browser', () => {
     await open([shot('/a', 390), shot('/b', 390)]);
     await page.keyboard.press('?');
     expect(await page.locator('#keys').isVisible()).toBe(true);
+    expect(await page.locator('#keys dt').first().textContent()).toBe('j k');
     await page.keyboard.press('j');
     expect(await active()).toBe('/a at 390 px');
     await page.keyboard.press('Escape');

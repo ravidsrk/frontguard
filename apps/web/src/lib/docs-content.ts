@@ -597,6 +597,11 @@ $ npx -p @frontguard/cli playwright install chromium`,
       ['Command', 'What it does', 'Example'],
       [
         [
+          ic('frontguard update-baselines --undo'),
+          `Takes back the last save, whether it came from ${ic('review')} or ${ic('update-baselines')}. Run it again to go one save further back. The history is kept, so a normal push shares it.`,
+          ic('frontguard update-baselines --undo --confirm-baselines'),
+        ],
+        [
           ic('frontguard init'),
           `Writes a config for your framework. ${ic('--ci')} adds a GitHub Actions workflow, also when you have a config already.`,
           ic('frontguard init --ci'),

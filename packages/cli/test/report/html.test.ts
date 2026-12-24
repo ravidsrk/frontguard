@@ -464,7 +464,7 @@ describe('HTMLReporter', () => {
     const passing = (count: number) => Array.from({ length: count }, (_, i) => makeDiff({ route: { path: `/page-${i}` } }));
     const short = new HTMLReporter().generateReport(makeRunResult(passing(8)));
     expect(short).not.toContain('id="route-search"');
-    expect(short).not.toContain('<kbd>');
+    expect(short).not.toContain('data-action="keys"');
 
     const long = new HTMLReporter().generateReport(makeRunResult([
       ...passing(8),
@@ -473,7 +473,7 @@ describe('HTMLReporter', () => {
     expect(long).toContain('id="route-search"');
     expect(long).toContain('aria-label="Search routes"');
     expect(long).toContain('data-route="/checkout"');
-    expect(long).toContain('<kbd>j</kbd> <kbd>k</kbd>');
+    expect(long).toContain('data-action="keys"');
   });
 
   it('renders 4-mode interactive comparison switcher with swipe and onion sliders when baseline and current images exist', () => {

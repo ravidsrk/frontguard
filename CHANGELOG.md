@@ -18,8 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In CI, a run without any baselines stops before it takes screenshots and says how to make them. The pull request gets that as its comment. The exit code is still 2.
 - Some exit codes are different. `frontguard monitor` in CI without any baselines exits 1 instead of 2, because its first pictures are new, not an error. `frontguard review` and `frontguard update-baselines` exit 2 instead of 0 when your baselines have diverged from the ones on origin. `frontguard init` exits 1 instead of 0 when there is a config in another format, because it no longer writes a second one.
 
+### Added
+
+- `frontguard update-baselines --undo --confirm-baselines` takes back the last save of baselines. It adds a commit, so nothing is lost and a normal push is enough. Run it again to go one save further back.
+- In the GitHub Action, the jobs of a matrix get their number as `comment-key` when you set none, so each has its own comment and report. They used to fail on the name of the artifact.
+
 ### Fixed
 
+- `frontguard monitor` exits 1 when a page is over a performance budget that fails the run. It used to exit 0.
+- A change to a text or data file that a page may read, such as a Markdown post, makes the smart filter check every page. It used to skip them. READMEs, licences and tool settings do not count.
+- A suggested CSS fix is checked in full. Declarations after a nested rule used to be skipped.
+- The pull request comment names the right report artifact when a job has a `comment-key`.
 - Routes that end in a slash (`/about/`) or contain a double slash find the baseline they saved. They used to be reported as new on every run, however often they were approved.
 - `frontguard monitor` writes the HTML report, so a monitored page can be looked at and approved with `frontguard review`, in CI and without a config too. It had no way to get a first baseline, so it always failed. The report goes by the alert limit of `monitor`.
 - A missing browser, or an app that is not running, stops `run` and `update-baselines` with one message and the command to run. It used to print the same browser error for every page and width. The suggested install command now fetches the browser version Frontguard uses; plain `npx playwright install` could fetch another. Scripts, pull request comments and alerts still get a full result, with that message on every page. With `--output json` this now also works for a config without routes, where nothing was printed before.

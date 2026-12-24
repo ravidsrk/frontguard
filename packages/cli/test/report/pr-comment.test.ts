@@ -315,6 +315,11 @@ describe('what to do', () => {
     ].join('\n'));
   });
 
+  it('names the artifact of this job', () => {
+    environment(GITHUB);
+    expect(steps(renderComment(run([failed('/')]), 'admin'))).toContain('Download `frontguard-report-admin` from');
+  });
+
   it('does not name an artifact where none is kept', () => {
     environment({ ...GITHUB, GITHUB_SERVER_URL: 'https://github.acme.dev' });
     expect(steps(renderComment(run([failed('/')])))).toContain('Open `report.html` in `frontguard-report` of [this run](https://github.acme.dev/acme/shop/actions/runs/4711).');

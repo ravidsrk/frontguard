@@ -134,7 +134,6 @@ ${renderNotices(result, this.errors)}
   </main>
 </div>
 <p class="sr-only" id="live" aria-live="polite"></p>
-${canReview ? KEYS : ''}
 <script>${readAsset('report.client.js')}</script>
 </body>
 </html>`;
@@ -303,23 +302,6 @@ function renderCheckLinks(checks: readonly CheckPage[]): string {
           .join('')}</div>
       </details>`;
 }
-
-const KEYS = `<dialog class="keys" id="keys" aria-labelledby="keys-title">
-  <h2 id="keys-title">Keyboard shortcuts</h2>
-  <dl>
-    <dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Next, previous shot</dd>
-    <dt><kbd>n</kbd> <kbd>p</kbd></dt><dd>Next, previous change on the page</dd>
-    <dt><kbd>f</kbd></dt><dd>Flip between baseline and current</dd>
-    <dt><kbd>1</kbd> to <kbd>5</kbd></dt><dd>Ways to compare, in the order of the buttons</dd>
-    <dt><kbd>a</kbd></dt><dd>Yes, keep it</dd>
-    <dt><kbd>x</kbd></dt><dd>No, it’s a bug</dd>
-    <dt><kbd>u</kbd></dt><dd>Undo the last decision</dd>
-    <dt><kbd>b</kbd> <kbd>d</kbd></dt><dd>Outlines, details</dd>
-    <dt><kbd>/</kbd></dt><dd>Find a page, in a long list</dd>
-    <dt><kbd>?</kbd></dt><dd>This list</dd>
-  </dl>
-  <form method="dialog"><button class="btn btn-main">Close</button></form>
-</dialog>`;
 
 /** Hidden until the script fills it in. Without the script there is nothing to record. */
 function renderDock(): string {

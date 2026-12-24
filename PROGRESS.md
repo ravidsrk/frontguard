@@ -2,6 +2,17 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+## 2026-12-24 09:38
+
+Phase 6 of 7: Redesign
+Done: website and HTML report rebuilt in the new design, light and dark. Report: flip mode, undo, one answer for the same change on many pages, notes on moved content
+Now: remaining command-line issues
+Next: cloud dashboard in the new design, once the cloud work (branch wt/cloud) is merged
+Issues: 121 fixed / 69 open / 2 blocked / 192 total
+Checks: build, types, lint, tests pass (full run due again after 8f4eaa9); browser pass (96 page views, 5 journeys)
+Decisions or problems: the production build rewrote light-dark() and left dark text on dark; fixed, CI checks it now. Lighthouse 97+ on 6 key pages
+Commit: 8f4eaa9
+
 ## 2026-12-24 09:01
 
 [09:01] Phase 3 of 7: Upgrade the stack (finished), phase 4 under way

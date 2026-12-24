@@ -121,10 +121,10 @@ function runPage(): string | undefined {
 }
 
 /** How to get to the report. The workflow and the Action keep it as an artifact, on github.com only. */
-function openReport(result: RunResult): string {
+function openReport(result: RunResult, key: string): string {
   const run = runPage();
   if (run?.startsWith('https://github.com/')) {
-    return `download \`frontguard-report\` from [this run](${run}#artifacts) and open \`report.html\`.`;
+    return `download \`frontguard-report${key && `-${key}`}\` from [this run](${run}#artifacts) and open \`report.html\`.`;
   }
   return `open \`report.html\` in ${code(result.config.outputDir)}${run ? ` of [this run](${run})` : ''}.`;
 }
@@ -309,13 +309,13 @@ function shots(result: RunResult): string {
 // What to do
 // ---------------------------------------------------------------------------
 
-function nextSteps(result: RunResult): string {
+function nextSteps(result: RunResult, key: string): string {
   if (!runFailed(result) || result.baselineRefusal) return '';
   const { regressions, newPages, total } = result.summary;
   if (regressions + newPages === 0) return '';
 
   const picturesAbove = result.diffs.some((d) => pictures(d, result) !== '');
-  const look = picturesAbove ? `They are above. For a closer look, ${openReport(result)}` : capital(openReport(result));
+  const look = picturesAbove ? `They are above. For a closer look, ${openReport(result, key)}` : capital(openReport(result, key));
   const steps = newPages === total
     ? [
         `**Look at the screenshots.** ${look}`,
@@ -474,7 +474,7 @@ export function renderComment(result: RunResult, commentKey?: string): string {
   ];
   const list = reason ? '' : changes(result);
   const details = shots(result);
-  const steps = nextSteps(result);
+  const steps = nextSteps(result, key);
   const other = [
     judgements(result),
     performance(result),

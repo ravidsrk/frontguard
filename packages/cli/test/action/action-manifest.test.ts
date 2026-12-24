@@ -80,11 +80,14 @@ describe('COU-1: root shim stays synced with canonical action manifest', () => {
 });
 
 describe('several jobs on one pull request', () => {
-  it('gives each comment-key its own comment and its own report artifact', () => {
+  it('gives each comment-key, and each job of a matrix, its own comment and its own report artifact', () => {
     for (const path of [rootAction, cliAction]) {
       const yml = readAction(path);
-      expect(yml).toContain('FRONTGUARD_COMMENT_KEY: ${{ inputs.comment-key || env.FRONTGUARD_COMMENT_KEY }}');
-      expect(yml).toContain("name: frontguard-report${{ inputs.comment-key && format('-{0}', inputs.comment-key) }}");
+      const key = "inputs.comment-key || env.FRONTGUARD_COMMENT_KEY || (strategy.job-total > 1 && format('{0}', strategy.job-index)) || ''";
+      expect(yml).toContain(`FRONTGUARD_COMMENT_KEY: \${{ ${key} }}`);
+      expect(yml).toContain(
+        `name: frontguard-report\${{ (inputs.comment-key || env.FRONTGUARD_COMMENT_KEY || strategy.job-total > 1) && '-' || '' }}\${{ ${key} }}`,
+      );
     }
   });
 });

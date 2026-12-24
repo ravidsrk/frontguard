@@ -289,6 +289,19 @@ describe('incompleteAnalysisReason', () => {
     })).toContain('public/brand.svg');
   });
 
+  it('checks every page for text and data that a page can read as a file', () => {
+    const graph = new Map<string, Set<string>>([['/project/app/page.tsx', new Set(['/project/lib/prices.json'])]]);
+    const about = (file: string): string | null =>
+      incompleteAnalysisReason({ ...empty, graph, changedFiles: [`/project/${file}`] });
+    for (const file of ['content/posts/hello.mdx', 'data/team.yml', 'docs/setup.md', 'src/locales/de.json']) {
+      expect(about(file), file).toContain(file);
+    }
+    // One is imported, so the graph knows who uses it. The others are not in any page.
+    for (const file of ['lib/prices.json', 'README.md', 'packages/ui/CHANGELOG.md', 'LICENSE', '.github/workflows/ci.yml', 'turbo.json', 'e2e/users.json']) {
+      expect(about(file), file).toBeNull();
+    }
+  });
+
   it('names a truncated walk', () => {
     const graph = new DependencyGraph();
     graph.truncated = true;

@@ -57,7 +57,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   comment-key:
-    description: 'Name for this job, needed when several jobs run Frontguard on one pull request (a matrix, or two apps). Each name gets its own comment and its own report artifact. Letters, digits, dots and dashes. Without it all jobs share one comment.'
+    description: 'Name for this job, needed when several jobs run Frontguard on one pull request, for example for two apps. Each name gets its own comment and its own report artifact. Letters, digits, dots and dashes. The jobs of a matrix are numbered when you leave it out.'
     required: false
 
 outputs:
@@ -200,7 +200,7 @@ runs:
         FRONTGUARD_OPENAI_BASE_URL: ${{ env.FRONTGUARD_OPENAI_BASE_URL }}
         FRONTGUARD_ANTHROPIC_BASE_URL: ${{ env.FRONTGUARD_ANTHROPIC_BASE_URL }}
         FRONTGUARD_GEMINI_BASE_URL: ${{ env.FRONTGUARD_GEMINI_BASE_URL }}
-        FRONTGUARD_COMMENT_KEY: ${{ inputs.comment-key || env.FRONTGUARD_COMMENT_KEY }}
+        FRONTGUARD_COMMENT_KEY: ${{ inputs.comment-key || env.FRONTGUARD_COMMENT_KEY || (strategy.job-total > 1 && format('{0}', strategy.job-index)) || '' }}
         IN_URL: ${{ steps.preview-url.outputs.url }}
         IN_ROUTES: ${{ inputs.routes }}
         IN_VIEWPORTS: ${{ inputs.viewports }}
@@ -218,6 +218,7 @@ runs:
       if: always() && steps.frontguard.outputs.report-path != '' && github.server_url == 'https://github.com'
       uses: actions/upload-artifact@v7
       with:
-        name: frontguard-report${{ inputs.comment-key && format('-{0}', inputs.comment-key) }}
+        # Artifact names have to differ within a run. The jobs of a matrix get their number.
+        name: frontguard-report${{ (inputs.comment-key || env.FRONTGUARD_COMMENT_KEY || strategy.job-total > 1) && '-' || '' }}${{ inputs.comment-key || env.FRONTGUARD_COMMENT_KEY || (strategy.job-total > 1 && format('{0}', strategy.job-index)) || '' }}
         path: ${{ steps.frontguard.outputs.report-path }}
         if-no-files-found: error

@@ -140,6 +140,13 @@ describe('built CLI baseline lifecycle', () => {
     await save();
     expect((await check()).stdout).toContain('All pages match baselines');
 
+    const refused = await runCli(['update-baselines', '--undo'], repoDir);
+    expect(refused.exitCode, refused.stderr).toBe(2);
+    const undone = await runCli(['update-baselines', '--undo', '--confirm-baselines'], repoDir);
+    expect(undone.exitCode, undone.stderr).toBe(0);
+    expect(undone.stderr).toContain('3 screenshots changed back');
+    expect((await check()).stdout).toContain('3 warnings');
+
     changed = true;
     const big = await check();
     expect(big.exitCode, big.stderr).toBe(1);
@@ -150,6 +157,15 @@ describe('built CLI baseline lifecycle', () => {
     const own = await runCli(['monitor', '--url', serverUrl, '--config', 'live.config.mjs', '--once'], repoDir);
     expect(own.exitCode, own.stderr).toBe(0);
     expect(own.stdout).toContain('(limit 100%)');
+
+    // A page that got too slow is an alert as well.
+    writeFileSync(join(repoDir, 'slow.config.mjs'), [
+      `import { createPerfBudgetPlugin } from ${JSON.stringify(join(cliDir, 'dist/plugins/index.js'))};`,
+      'const plugins = [createPerfBudgetPlugin({ budgets: { ttfb: 0 }, failOnBudgetExceeded: true })];',
+      `export default { version: 1, baseUrl: '${serverUrl}', threshold: 1, plugins };\n`,
+    ].join('\n'));
+    const slow = await runCli(['monitor', '--url', serverUrl, '--config', 'slow.config.mjs', '--once'], repoDir);
+    expect(slow.exitCode, slow.stderr).toBe(1);
   });
 
   it('seeds, passes unchanged, and reports a changed page with image evidence', async () => {

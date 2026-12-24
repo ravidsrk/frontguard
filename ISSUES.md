@@ -209,10 +209,10 @@ Paths without a package are under packages/cli/src.
 | K-40 | storage/fix-patterns.ts | importAll turns pending patterns into rejected ones; hash ignores mode | CLI audit item 40 | low | Fixed |
 | K-41 | cli report/json.ts, sandbox/local.ts, storage/s3-baseline-layout.ts | Dead branches, unused field, unused modules; tests leave temp folders | CLI audit item 41 | cosmetic | Fixed |
 | K-42 | playwright/src | Own copies of cluster and SSIM loops, no PNG size limits, any types | CLI audit item 42 | low | Fixed |
-| K-43 | cli/index.ts monitor | `monitor` ignores a failed performance budget: exit code 0 | runExitCode called without it | medium | Open |
-| K-44 | graph/resolver.ts | A change to a content file (.md, .mdx, .json, .yml) that is read at runtime does not make the smart filter check every page | agent review | medium | Open |
-| K-45 | ai fix sanitizer | Declarations after a nested block are not checked against the deny list | agent review | medium | Open |
-| K-46 | action.template.yml | Two jobs without `comment-key` upload the report under the same name, and the second fails | upload-artifact rules | medium | Open |
+| K-43 | cli/index.ts monitor | `monitor` ignores a failed performance budget: exit code 0 | runExitCode called without it | medium | Fixed |
+| K-44 | graph/resolver.ts | A change to a content file (.md, .mdx, .json, .yml) that is read at runtime does not make the smart filter check every page | agent review | medium | Fixed |
+| K-45 | ai fix sanitizer | Declarations after a nested block are not checked against the deny list | agent review | medium | Fixed |
+| K-46 | action.template.yml | Two jobs without `comment-key` upload the report under the same name, and the second fails | upload-artifact rules | medium | Fixed |
 | K-47 | mcp tools/promote-baseline.ts | The tool called `screenshotsPromoted` a result, but did not say what it means | docs audit | low | Fixed |
 
 ## Stack, tooling and tests
@@ -238,4 +238,4 @@ Paths without a package are under packages/cli/src.
 | F-03 | report | Moved content looks the same as changed content | competitor comparison | high | Fixed |
 | F-04 | report | No filter by status next to the search | competitor comparison | low | Fixed |
 | F-05 | storage/baseline-selection.ts | Approvals per pull request (#306) written and tested but not used by a run | 0 imports | medium | Open |
-| F-06 | cli update-baselines | Approving a change by mistake can only be undone with git commands on the baselines branch | no undo command in `frontguard --help` | medium | Open |
+| F-06 | cli update-baselines | Approving a change by mistake can only be undone with git commands on the baselines branch | no undo command in `frontguard --help` | medium | Fixed |

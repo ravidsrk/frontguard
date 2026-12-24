@@ -430,6 +430,33 @@
     empty.hidden = visible > 0 || (query === '' && !onlyOpen);
   }
 
+  const KEYS = [
+    ['j k', 'Next, previous shot'],
+    ['n p', 'Next, previous change on the page'],
+    ['f', 'Flip between baseline and current'],
+    ['1 to 5', 'Ways to compare, in the order of the buttons'],
+    ['a', 'Yes, keep it'],
+    ['x', 'No, it’s a bug'],
+    ['u', 'Undo the last decision'],
+    ['b d', 'Outlines, details'],
+    ['/', 'Find a page, in a long list'],
+    ['?', 'This list'],
+  ];
+
+  function showKeys() {
+    if (queue.length === 0) return;
+    let dialog = $('#keys');
+    if (!dialog) {
+      const rows = KEYS.map(([keys, what]) =>
+        `<dt>${keys.split(' ').map((key) => (key === 'to' ? key : `<kbd>${key}</kbd>`)).join(' ')}</dt><dd>${what}</dd>`);
+      document.body.insertAdjacentHTML('beforeend', `<dialog class="keys" id="keys" aria-labelledby="keys-title">
+        <h2 id="keys-title">Keyboard shortcuts</h2><dl>${rows.join('')}</dl>
+        <form method="dialog"><button class="btn btn-main">Close</button></form></dialog>`);
+      dialog = $('#keys');
+    }
+    dialog.showModal();
+  }
+
   const actions = {
     details: () => {
       const open = active.classList.toggle('show-details');
@@ -450,7 +477,7 @@
     },
     flip: () => flip(),
     undo,
-    keys: () => $('#keys')?.showModal(),
+    keys: showKeys,
     next: () => goToArea(areaIndex + 1),
     prev: () => goToArea(areaIndex - 1),
   };
