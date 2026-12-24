@@ -137,6 +137,7 @@ describe('/slack/commands — status subcommand', () => {
           SLACK_SIGNING_SECRET: SECRET,
           FRONTGUARD_API_URL: args.apiUrl,
           FRONTGUARD_API_KEY: args.apiKey,
+          FRONTGUARD_SINGLE_TENANT_SLACK_TEAM_ID: 'T1',
         },
       );
     } finally {

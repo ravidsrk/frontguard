@@ -7,17 +7,15 @@ import {
 } from '../src/slack-api.js';
 
 describe('escapeSlackMrkdwn', () => {
-  it('escapes all mrkdwn special chars and neutralizes broadcast mentions', () => {
+  it('escapes the three characters Slack decodes and neutralizes broadcast mentions', () => {
     const out = escapeSlackMrkdwn('<!channel> <!here> <!everyone> *b* _i_ ~s~ `c` & <x>');
     expect(out).not.toContain('<!channel>');
     expect(out).not.toContain('<!here>');
     expect(out).not.toContain('<!everyone>');
-    expect(out).not.toContain('*');
-    expect(out).not.toContain('_');
-    expect(out).not.toContain('~');
-    expect(out).not.toContain('`');
     expect(out).toContain('&amp;');
     expect(out).toContain('&lt;!channel&gt;');
+    // Slack shows any other entity as text, so /my_page would read /my&#95;page.
+    expect(escapeSlackMrkdwn('https://x.com/my_page~a*b')).toBe('https://x.com/my_page~a*b');
   });
 });
 
