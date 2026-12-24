@@ -699,7 +699,7 @@ export async function main(argv?: string[]): Promise<number> {
     .description('Monitor live production URLs for visual regressions')
     .option('-u, --url <urls>', 'Comma-separated URLs to monitor (overrides config)')
     .option('-c, --config <path>', 'Config file path')
-    .option('-t, --threshold <ratio>', 'Alert threshold ratio from 0 to 1 (default: 0.05)')
+    .option('-t, --threshold <ratio>', 'Alert threshold ratio from 0 to 1 (default: 0.05, or the threshold of the --config file)')
     .option('--webhook <url>', 'Address that receives alerts as JSON. Slack needs an adapter')
     .option('--history-dir <dir>', 'Directory to store run history', '.frontguard/monitor-history')
     .option('--interval <minutes>', 'Run repeatedly every N minutes (daemon mode)')
@@ -745,6 +745,7 @@ export async function main(argv?: string[]): Promise<number> {
         const runOnce = async (): Promise<number> => {
           const config = await buildConfig({ ...opts, url: urls?.[0] ?? opts.url });
           telemetryConfig = config.telemetry;
+          // A config that is passed by name brings its own limit.
           const alertThreshold = parsedThreshold ? parsedThreshold.ratio : (opts.config ? config.threshold : 0.05);
           const monitorUrls = urls ?? resolveMonitorUrls(config.routes, config.baseUrl);
 
