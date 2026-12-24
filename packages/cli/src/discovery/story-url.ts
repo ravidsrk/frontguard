@@ -70,7 +70,7 @@ export function isOriginBoundPath(
  * Resolve a story preview against a hosted base without dropping the base directory.
  *
  * `new URL('/?story=a', 'https://example.com/components')` opens the site root.
- * Story paths from Ladle and Histoire are root-shaped (`/?story=`, `/__sandbox.html`).
+ * Story paths are root-shaped (`/iframe.html?id=`, `/?story=`, `/__sandbox.html`).
  * Strip that leading slash and join onto a directory URL so `/components/` stays.
  */
 export function joinStoryUrl(base: string, previewPath: string): string {
@@ -92,8 +92,8 @@ export function joinStoryUrl(base: string, previewPath: string): string {
 /**
  * Open the URL capture opens.
  *
- * Ladle and Histoire previews are root-shaped, so a hosted directory stays
- * only when {@link joinStoryUrl} builds the URL. Every other route keeps
+ * Story previews are root-shaped, so a hosted directory (a Storybook on GitHub
+ * Pages is one) stays only when {@link joinStoryUrl} builds the URL. Every other route keeps
  * `new URL`, which replaces that directory, and enforces origin-bound paths.
  */
 export function pageUrl(base: string, path: string, discoveredVia?: string): string {
@@ -101,7 +101,7 @@ export function pageUrl(base: string, path: string, discoveredVia?: string): str
     return assertHttpUrl(path, 'monitor URL').href;
   }
   const baseObj = assertHttpUrl(base, 'baseUrl');
-  if (discoveredVia === 'ladle' || discoveredVia === 'histoire') {
+  if (discoveredVia === 'storybook' || discoveredVia === 'ladle' || discoveredVia === 'histoire') {
     return joinStoryUrl(base, path);
   }
   if (!isOriginBoundPath(path, baseObj.href)) {

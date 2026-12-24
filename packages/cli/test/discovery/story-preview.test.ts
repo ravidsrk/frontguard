@@ -30,7 +30,7 @@ function pageFor(url: URL): string | null {
 describe('pageUrl', () => {
   const base = 'https://example.com/components';
 
-  it('keeps a hosted Ladle or Histoire directory and leaves other routes on new URL', () => {
+  it('keeps the directory of a hosted Storybook, Ladle or Histoire, and leaves other routes on new URL', () => {
     expect(pageUrl(base, '/?story=control--first&mode=preview', 'ladle')).toBe(
       `${base}/?story=control--first&mode=preview`,
     );
@@ -39,7 +39,7 @@ describe('pageUrl', () => {
     );
     expect(pageUrl(base, '/pricing', 'config')).toBe('https://example.com/pricing');
     expect(pageUrl(base, '/iframe.html?id=button--primary', 'storybook')).toBe(
-      'https://example.com/iframe.html?id=button--primary',
+      `${base}/iframe.html?id=button--primary`,
     );
   });
 });

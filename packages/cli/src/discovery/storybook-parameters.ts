@@ -34,9 +34,14 @@ function storyIframePath(storyId: string): string {
 interface AstNode {
   type: string;
   value?: unknown;
-  properties?: Array<{ type?: string; key?: AstNode; value?: AstNode }>;
+  properties?: Array<{ type?: string; key?: AstNode; value?: AstNode; argument?: AstNode }>;
   elements?: Array<AstNode | null>;
   name?: string;
+  init?: AstNode | null;
+  expression?: AstNode;
+  callee?: AstNode;
+  object?: AstNode;
+  property?: AstNode;
 }
 
 function extractStaticValue(node: AstNode | undefined | null): unknown {
@@ -98,7 +103,8 @@ export function normalizeFrontguardParams(raw: unknown): StoryFrontguardParamete
     );
     if (ignore.length > 0) next.ignore = ignore;
   }
-  if (src.skip === true) next.skip = true;
+  // `false` counts too: a story can undo the `skip` of its component.
+  if (typeof src.skip === 'boolean') next.skip = src.skip;
   if (typeof src.label === 'string' && src.label.trim()) next.label = src.label.trim();
 
   return Object.keys(next).length > 0 ? next : undefined;
@@ -144,7 +150,27 @@ function isParametersNodeStaticallyResolved(node: AstNode | undefined | null): b
   return true;
 }
 
-async function parseFrontguardFromCsfFile(filePath: string): Promise<{
+/** True when an annotation object takes settings from something that `isKnown` does not cover. */
+function mayInherit(node: AstNode | undefined | null, isKnown: (source?: AstNode) => boolean): boolean {
+  switch (node?.type) {
+    case 'VariableDeclarator':
+      return mayInherit(node.init, isKnown);
+    case 'TSAsExpression':
+    case 'TSSatisfiesExpression':
+      return mayInherit(node.expression, isKnown);
+    case 'ObjectExpression':
+      return (node.properties ?? []).some((prop) => prop.type === 'SpreadElement' && !isKnown(prop.argument));
+    case 'Identifier':
+      return !isKnown(node);
+    case 'CallExpression':
+      return node.callee?.property?.name === 'extend' && !isKnown(node.callee.object);
+    default:
+      return false;
+  }
+}
+
+/** @param title - The story file's title in the index. Storybook makes one from the path when the file has none. */
+async function parseFrontguardFromCsfFile(filePath: string, title: string): Promise<{
   params: Map<string, StoryFrontguardParameters>;
   staticallyCompleteIds: Set<string>;
 }> {
@@ -152,13 +178,17 @@ async function parseFrontguardFromCsfFile(filePath: string): Promise<{
   const staticallyCompleteIds = new Set<string>();
   const code = readFileSync(filePath, 'utf-8');
   const { loadCsf } = await import('storybook/internal/csf-tools');
-  const csf: CsfFile = loadCsf(code, { makeTitle: (userTitle) => userTitle || '' });
+  const csf: CsfFile = loadCsf(code, { makeTitle: (userTitle) => userTitle || title });
   csf.parse();
 
-  const metaAnnotations = (csf as unknown as { _metaAnnotations?: { parameters?: AstNode } })
-    ._metaAnnotations;
+  const { _metaAnnotations: metaAnnotations, _metaNode: metaNode, _storyExports: storyExports } = csf as unknown as {
+    _metaAnnotations?: { parameters?: AstNode };
+    _metaNode?: AstNode;
+    _storyExports: Record<string, AstNode>;
+  };
   const metaParamsAst = metaAnnotations?.parameters;
-  const metaResolved = isParametersNodeStaticallyResolved(metaParamsAst);
+  const metaResolved =
+    isParametersNodeStaticallyResolved(metaParamsAst) && !mayInherit(metaNode, () => false);
   const metaParameters = metaParamsAst
     ? (extractStaticValue(metaParamsAst) as Record<string, unknown> | undefined)
     : undefined;
@@ -170,11 +200,18 @@ async function parseFrontguardFromCsfFile(filePath: string): Promise<{
   >;
   const annotations = csf._storyAnnotations as Record<string, { parameters?: AstNode }>;
 
+  // `{ ...Primary }` copies the settings of Primary. There are none if the file never names them.
+  const settled = new Set<string>();
+  const isSettledStory = (source?: AstNode): boolean =>
+    source?.type === 'Identifier' && settled.has(source.name!) && !code.includes('frontguard');
+
   for (const [exportName, story] of Object.entries(stories)) {
     const storyId = story.id ?? exportName;
     const annotation = annotations[exportName];
     const parametersAst = annotation?.parameters;
-    const storyResolved = isParametersNodeStaticallyResolved(parametersAst);
+    const storyResolved =
+      isParametersNodeStaticallyResolved(parametersAst) && !mayInherit(storyExports[exportName], isSettledStory);
+    if (storyResolved) settled.add(exportName);
     const parameters = parametersAst
       ? (extractStaticValue(parametersAst) as Record<string, unknown> | undefined)
       : undefined;
@@ -262,12 +299,47 @@ function resolveStoryFile(importPath: string, searchRoots: string[]): string | n
 // Preview enrichment (Storybook 8 — parameters only exist at runtime)
 // ---------------------------------------------------------------------------
 
+interface PreviewWindow {
+  __STORYBOOK_PREVIEW__?: {
+    ready?: () => Promise<unknown>;
+    loadStory?: (args: { storyId: string }) => Promise<{ parameters?: Record<string, unknown> }>;
+    currentRender?: { story?: { parameters?: Record<string, unknown> } };
+  };
+}
+
+/** Runs in the preview. One open page can load every story, so the first page usually answers for all. */
+async function readParametersInPage([ids, timeoutMs]: [string[], number]): Promise<{
+  answers: Array<{ id: string; frontguard?: unknown; error?: string }>;
+}> {
+  const preview = (window as unknown as PreviewWindow).__STORYBOOK_PREVIEW__;
+  if (typeof preview?.loadStory !== 'function') {
+    const story = preview?.currentRender?.story;
+    const id = ids[0]!;
+    return { answers: [story ? { id, frontguard: story.parameters?.frontguard } : { id, error: 'the page shows no story' }] };
+  }
+  await preview.ready?.();
+  const answers = [];
+  for (const id of ids) {
+    try {
+      const late = new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('it did not load in time')), timeoutMs);
+      });
+      const story = await Promise.race([preview.loadStory({ storyId: id }), late]);
+      answers.push({ id, frontguard: story?.parameters?.frontguard });
+    } catch (err) {
+      answers.push({ id, error: (err as Error).message });
+    }
+  }
+  return { answers };
+}
+
+/** The settings of each story that the preview could load, or `undefined` for one that has none. */
 async function enrichFromPreview(
   baseUrl: string,
   storyIds: string[],
   timeoutMs: number,
-): Promise<Map<string, StoryFrontguardParameters>> {
-  const map = new Map<string, StoryFrontguardParameters>();
+): Promise<Map<string, StoryFrontguardParameters | undefined>> {
+  const map = new Map<string, StoryFrontguardParameters | undefined>();
   if (storyIds.length === 0) return map;
 
   let browser;
@@ -288,33 +360,26 @@ async function enrichFromPreview(
     const context = await browser.newContext();
     const page = await context.newPage();
 
-    for (const storyId of storyIds) {
-      const url = `${baseUrl.replace(/\/$/, '')}${storyIframePath(storyId)}`;
+    for (let left = storyIds; left.length > 0; ) {
+      const storyId = left[0]!;
+      let answered = 1;
       try {
-        await page.goto(url, { waitUntil: 'networkidle', timeout: timeoutMs });
-        const frontguard = await page.evaluate(async (id) => {
-          const preview = (window as unknown as {
-            __STORYBOOK_PREVIEW__?: {
-              loadStory?: (args: { storyId: string }) => Promise<{ parameters?: Record<string, unknown> }>;
-              currentRender?: { story?: { parameters?: Record<string, unknown> } };
-            };
-          }).__STORYBOOK_PREVIEW__;
-          if (!preview) return undefined;
-
-          if (typeof preview.loadStory === 'function') {
-            const ctx = await preview.loadStory({ storyId: id });
-            return ctx?.parameters?.frontguard;
-          }
-          return preview.currentRender?.story?.parameters?.frontguard;
-        }, storyId);
-
-        const normalized = normalizeFrontguardParams(frontguard);
-        if (normalized) map.set(storyId, normalized);
+        await page.goto(`${baseUrl.replace(/\/$/, '')}${storyIframePath(storyId)}`, {
+          waitUntil: 'networkidle',
+          timeout: timeoutMs,
+        });
+        const { answers } = await page.evaluate(readParametersInPage, [left, timeoutMs] as [string[], number]);
+        answered = answers.length;
+        for (const { id, frontguard, error } of answers) {
+          if (error === undefined) map.set(id, normalizeFrontguardParams(frontguard));
+          else logger.debug(`Storybook preview parameter fetch failed for ${id}: ${error}`);
+        }
       } catch (err) {
         logger.debug(
           `Storybook preview parameter fetch failed for ${storyId}: ${(err as Error).message}`,
         );
       }
+      left = left.slice(answered);
     }
 
     await context.close();
@@ -331,6 +396,7 @@ async function enrichFromPreview(
 
 export interface StorybookEntryRef {
   id: string;
+  title?: string;
   importPath?: string;
   parameters?: {
     frontguard?: StoryFrontguardParameters;
@@ -370,16 +436,17 @@ export async function resolveStoryFrontguardParameters(
   if (needsEnrichment.length === 0) return resolved;
 
   const searchRoots = collectStorybookSearchRoots(options.projectRoot);
-  const byFile = new Map<string, string[]>();
+  /** Story file, and its title in the index. */
+  const byFile = new Map<string, string>();
   const staticallyInspectedIds = new Set<string>();
+  /** What a file says when it does not say everything. Used if the preview has no answer. */
+  const partial = new Map<string, StoryFrontguardParameters>();
 
   for (const entry of entries) {
     if (resolved.has(entry.id) || !entry.importPath) continue;
     const filePath = resolveStoryFile(entry.importPath, searchRoots);
     if (!filePath) continue;
-    const ids = byFile.get(filePath) ?? [];
-    ids.push(entry.id);
-    byFile.set(filePath, ids);
+    if (!byFile.has(filePath)) byFile.set(filePath, entry.title ?? '');
   }
 
   const previewCandidates = [
@@ -401,16 +468,14 @@ export async function resolveStoryFrontguardParameters(
     }),
   );
 
-  for (const [filePath] of byFile) {
+  for (const [filePath, title] of byFile) {
     try {
-      const fromCsf = await parseFrontguardFromCsfFile(filePath);
+      const fromCsf = await parseFrontguardFromCsfFile(filePath, title);
+      // The settings of .storybook/preview are merged into every story when it runs.
+      const completeIds = hasGlobalPreviewFrontguard ? new Set<string>() : fromCsf.staticallyCompleteIds;
+      for (const id of completeIds) staticallyInspectedIds.add(id);
       for (const [storyId, params] of fromCsf.params) {
-        if (!resolved.has(storyId)) resolved.set(storyId, params);
-      }
-      if (!hasGlobalPreviewFrontguard) {
-        for (const id of fromCsf.staticallyCompleteIds) {
-          staticallyInspectedIds.add(id);
-        }
+        if (!resolved.has(storyId)) (completeIds.has(storyId) ? resolved : partial).set(storyId, params);
       }
     } catch (err) {
       logger.debug(`CSF parameter parse failed for ${filePath}: ${(err as Error).message}`);
@@ -432,9 +497,16 @@ export async function resolveStoryFrontguardParameters(
       options.fetchTimeoutMs ?? 15_000,
     );
     for (const [storyId, params] of fromPreview) {
-      resolved.set(storyId, params);
+      partial.delete(storyId);
+      if (params) resolved.set(storyId, params);
+    }
+    if (partial.size > 0) {
+      logger.warn(
+        `Storybook could not load ${[...partial.keys()].join(', ')}, so only the part of parameters.frontguard that is written out in the story file counts.`,
+      );
     }
   }
+  for (const [storyId, params] of partial) resolved.set(storyId, params);
 
   return resolved;
 }
