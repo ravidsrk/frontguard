@@ -251,7 +251,7 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   // Screenshot decisions (bulk approve/reject, Task 15.4) -------------------
   /** Records a per-screenshot accept/reject decision. */
   addScreenshotDecision(d: ScreenshotDecision): Promise<void>;
-  /** Lists decisions for a run, newest first. */
+  /** Lists decisions for a run, newest first, also within one millisecond. */
   listScreenshotDecisions(runId: string): Promise<ScreenshotDecision[]>;
 }
 
@@ -1024,6 +1024,7 @@ export class InMemoryStore implements Store {
   async listScreenshotDecisions(runId: string): Promise<ScreenshotDecision[]> {
     return this.decisions
       .filter((d) => d.runId === runId)
+      .reverse()
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
@@ -1341,6 +1342,7 @@ export class InMemoryStore implements Store {
   async listApprovals(runId: string): Promise<BaselineApproval[]> {
     return this.approvals
       .filter((a) => a.runId === runId)
+      .reverse()
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 

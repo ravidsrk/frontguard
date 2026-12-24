@@ -1066,7 +1066,7 @@ export class D1Store implements Store {
   }
   async listScreenshotDecisions(runId: string): Promise<ScreenshotDecision[]> {
     const { results } = await this.db
-      .prepare(`SELECT * FROM screenshot_decisions WHERE run_id = ? ORDER BY created_at DESC`)
+      .prepare(`SELECT * FROM screenshot_decisions WHERE run_id = ? ORDER BY created_at DESC, rowid DESC`)
       .bind(runId)
       .all<Record<string, unknown>>();
     return results.map(decisionFromRow);
@@ -1611,7 +1611,7 @@ export class D1Store implements Store {
   }
   async listApprovals(runId: string): Promise<BaselineApproval[]> {
     const { results } = await this.db
-      .prepare(`SELECT * FROM baseline_approvals WHERE run_id = ? ORDER BY created_at DESC`)
+      .prepare(`SELECT * FROM baseline_approvals WHERE run_id = ? ORDER BY created_at DESC, rowid DESC`)
       .bind(runId)
       .all<Record<string, unknown>>();
     return results.map(approvalFromRow);

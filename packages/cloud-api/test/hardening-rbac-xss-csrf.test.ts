@@ -530,13 +530,16 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
       createdAt: `2026-01-02T10:0${minute}:00.000Z`,
     });
 
-    it('works once they accept the diff they had rejected', async () => {
-      const result = await approveAsOwnerAfter(async (store, reviewerId) => {
-        await store.addScreenshotDecision(decision('d1', reviewerId, 'rejected', 1));
-        await store.addScreenshotDecision(decision('d1', reviewerId, 'accepted', 2));
-      });
-      expect(result).toEqual({ status: 200, promoted: true });
-    });
+    it.each([['a minute later', 2], ['in the same millisecond', 1]])(
+      'works once they accept the diff they had rejected (%s)',
+      async (_when, minute) => {
+        const result = await approveAsOwnerAfter(async (store, reviewerId) => {
+          await store.addScreenshotDecision(decision('d1', reviewerId, 'rejected', 1));
+          await store.addScreenshotDecision(decision('d1', reviewerId, 'accepted', minute));
+        });
+        expect(result).toEqual({ status: 200, promoted: true });
+      },
+    );
 
     it('stays blocked while another diff of theirs is rejected', async () => {
       const result = await approveAsOwnerAfter(async (store, reviewerId) => {

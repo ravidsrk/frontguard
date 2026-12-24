@@ -160,6 +160,7 @@ export interface TeamStore {
 
   // Baseline approvals / review workflow
   addApproval(approval: BaselineApproval): Promise<void>;
+  /** Newest first, also within one millisecond. */
   listApprovals(runId: string): Promise<BaselineApproval[]>;
 
   // Activity feed
