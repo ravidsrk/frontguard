@@ -16,6 +16,7 @@ import {
   planBaselinePrune,
   readBaselineCommits,
 } from '../storage/prune-baselines.js';
+import { ProjectFolder } from '../storage/project-folder.js';
 
 function discoveryIncomplete(config: FrontguardConfig): boolean {
   return Boolean(
@@ -72,13 +73,14 @@ export async function runPruneBaselines(options: {
     return 2;
   }
 
-  const commits = readBaselineCommits(options.cwd);
+  const commits = readBaselineCommits(options.cwd, undefined, config.project);
   const declared = declaredTargetKeys({
     routes: config.routes,
     viewports: config.viewports,
     browsers: config.browsers,
     modes: config.modes,
   });
+  const folder = ProjectFolder.of(config, options.cwd);
   const mergeBase = commits.length > 0 ? mergeBaseCommit(options.cwd) : '';
   const plan = planBaselinePrune({
     commitsNewestFirst: commits,
@@ -87,11 +89,12 @@ export async function runPruneBaselines(options: {
     discoveryIncomplete: discoveryIncomplete(config),
     isMergeBaseAncestor: (source) =>
       mergeBase.length > 0 ? isMergeBaseAncestor(options.cwd, source, mergeBase) : 'unknown',
+    isElsewhere: (shot) => folder?.isElsewhere(shot.folder) === true,
     filtered: false,
     sharded: false,
   });
   write(formatPrunePlan(plan, options.apply));
   if (plan.blockedReason || plan.unreachableApprovalHashes.length > 0) return 2;
-  if (options.apply) applyBaselinePrune(options.cwd, plan);
+  if (options.apply) applyBaselinePrune(options.cwd, plan, undefined, config.project);
   return 0;
 }

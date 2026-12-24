@@ -99,7 +99,10 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
       }
       let storage: GitOrphanStorage | null = null;
       if (!batchWrites) {
-        storage = new GitOrphanStorage(process.cwd(), { mode: writing ? 'update' : 'compare' });
+        storage = new GitOrphanStorage(process.cwd(), {
+          mode: writing ? 'update' : 'compare',
+          ...(ctx.config.project ? { project: ctx.config.project } : {}),
+        });
         await storage.init();
       }
       const pending: Array<{

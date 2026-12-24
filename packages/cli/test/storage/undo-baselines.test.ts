@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GitOrphanStorage } from '../../src/storage/git-orphan.js';
 import { undoLastBaselines } from '../../src/storage/undo-baselines.js';
+import { applyBaselinePrune } from '../../src/storage/prune-baselines.js';
 
 describe('undoLastBaselines', () => {
   let dir: string;
@@ -54,6 +55,29 @@ describe('undoLastBaselines', () => {
     await undoLastBaselines(dir);
     expect(await saved()).toBeUndefined();
     expect(await undoLastBaselines(dir)).toBeNull();
+  });
+
+  it('goes further back after pruning gave the commits new names, in a fresh clone', async () => {
+    for (const body of ['zero', 'one', 'two', 'three']) await save(body);
+    await undoLastBaselines(dir);
+    // What `prune-baselines --apply` does when the oldest commit goes.
+    const ids = git('rev-list', '--reverse', 'frontguard-baselines').split('\n');
+    applyBaselinePrune(dir, {
+      tipId: ids.at(-1)!,
+      staleShots: [],
+      dropCommitIds: [ids[0]!],
+      keepCommitIdsOldestFirst: ids.slice(1),
+      keptForApproval: [],
+      unreachableImageHashes: [],
+      unreachableApprovalHashes: [],
+    });
+    const clone = join(dir, 'clone');
+    git('clone', '-q', `file://${dir}`, clone);
+
+    expect(await undoLastBaselines(clone)).not.toBeNull();
+    const storage = new GitOrphanStorage(clone);
+    await storage.init();
+    expect((await storage.readBaseline('/checkout', 390, 'chromium'))?.toString()).toBe('one');
   });
 
   it('leaves the files in the project alone', async () => {

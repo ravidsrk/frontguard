@@ -118,6 +118,7 @@ interface SerializedRunResult {
   /** Model-call accounting: one record per call, totals, and budget skips. */
   aiUsage?: RunResult['aiUsage'];
   config: {
+    project?: string;
     baseUrl: string;
     viewports: number[];
     browsers: string[];
@@ -149,6 +150,7 @@ function serializeRunResult(result: RunResult): SerializedRunResult {
     thirdPartyScripts: result.thirdPartyScripts,
     ...(result.aiUsage ? { aiUsage: result.aiUsage } : {}),
     config: {
+      ...(result.config.project ? { project: result.config.project } : {}),
       baseUrl: result.config.baseUrl,
       viewports: result.config.viewports,
       browsers: [...result.config.browsers],

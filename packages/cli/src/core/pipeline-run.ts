@@ -41,6 +41,7 @@ import { analyzeWithAI } from '../diff/ai-vision.js';
 import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
 import { loadFixStage } from '../sandbox/load-fix-stage.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
+import { ProjectFolder } from '../storage/project-folder.js';
 import { uploadImages } from '../storage/upload-stage.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
@@ -179,7 +180,7 @@ async function runCapturedPipeline(
   let manifestReadable = false;
   let manifestReadAttempted = false;
   try {
-    cs = new GitOrphanStorage(process.cwd(), { mayBeEmpty: isMonitoring(config) });
+    cs = new GitOrphanStorage(process.cwd(), { mayBeEmpty: isMonitoring(config), ...(config.project ? { project: config.project } : {}) });
     await cs.init();
     comparisonStorageReady = true;
   } catch (err) {
@@ -320,7 +321,7 @@ async function runCapturedPipeline(
   const compareSpan = trace.start('frontguard.compare');
   rp.onStageStart('compare', 'Comparing against baselines…');
   if (!cs) {
-    cs = new GitOrphanStorage(process.cwd(), { mayBeEmpty: isMonitoring(config) });
+    cs = new GitOrphanStorage(process.cwd(), { mayBeEmpty: isMonitoring(config), ...(config.project ? { project: config.project } : {}) });
   }
   const storage = cs;
   if (!comparisonStorageReady && !cannotCompare) {
@@ -347,6 +348,9 @@ async function runCapturedPipeline(
       );
     }
   }
+
+  const elsewhere = ProjectFolder.of(config)?.conflict(baselineManifest, shots.map((shot) => shot.route.path));
+  if (elsewhere) logger.warn(elsewhere);
 
   const fingerprintAccum = createFingerprintAccum();
   const schemeNotes: string[] = [];

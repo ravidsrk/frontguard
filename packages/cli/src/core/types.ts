@@ -401,6 +401,13 @@ export interface FrontguardConfig {
   includeAllRoutes?: boolean;
   /** True when `baseUrl` was passed explicitly via CLI `--url` (prevents preview-URL env overrides). */
   explicitBaseUrl?: boolean;
+  /** Folder of the file passed with `--config`. Set by the loader, not by people. */
+  configDir?: string;
+  /**
+   * Gives this app baselines of its own. Set it when two apps in one repository have the
+   * same pages. Lowercase letters, digits, dots, dashes and underscores.
+   */
+  project?: string;
   /** Number of parallel browser workers (default `4`). */
   workers: number;
   /** Page navigation timeout in milliseconds (default `30 000`). */
@@ -1189,6 +1196,8 @@ export interface BaselineRouteInfo {
   lastUpdated: string;
   /** Content-addressable SHA-256 hex digest of the latest baseline PNG buffer. */
   sha256?: string;
+  /** Folder the baselines were saved from, relative to the top of the repository (`.` is the top). */
+  folder?: string;
   /** Per-combination (`<viewport>/<browser>`) SHA-256, timestamp, and renderer fingerprint. */
   snapshots?: Record<string, BaselineSnapshot>;
 }

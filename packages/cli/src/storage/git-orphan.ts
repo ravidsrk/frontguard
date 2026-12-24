@@ -19,7 +19,7 @@ export { isNamedMode };
 import { isCi } from '../utils/approve.js';
 import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
-import { baselineStoragePath, sanitizeRoutePath } from './baseline-path.js';
+import { baselineStoragePath, projectPrefix, sanitizeRoutePath } from './baseline-path.js';
 
 const NULL_OID = '0000000000000000000000000000000000000000';
 
@@ -85,6 +85,8 @@ export interface GitOrphanStorageOptions {
    * pictures that way.
    */
   mayBeEmpty?: boolean;
+  /** `project` of the config. These baselines get a folder and a manifest of their own. */
+  project?: string;
 }
 
 function gitErrorOutput(err: unknown): string {
@@ -118,6 +120,7 @@ export class GitOrphanStorage implements BaselineStorage {
   private readonly mode: GitOrphanStorageMode;
   private readonly offline: boolean;
   private readonly mayBeEmpty: boolean;
+  private readonly prefix: string;
   private readRef: string | null;
   private initialized = false;
   private couldNotRefresh = false;
@@ -131,6 +134,7 @@ export class GitOrphanStorage implements BaselineStorage {
     this.mode = options.mode ?? 'compare';
     this.offline = options.offline === true;
     this.mayBeEmpty = options.mayBeEmpty === true;
+    this.prefix = projectPrefix(options.project);
     this.readRef = null;
   }
 
@@ -324,7 +328,7 @@ export class GitOrphanStorage implements BaselineStorage {
     mode?: string,
   ): Promise<Buffer | null> {
     this.ensureInitialized();
-    const path = baselineStoragePath(route, viewport, browser, mode);
+    const path = this.prefix + baselineStoragePath(route, viewport, browser, mode);
     if (this.readRef === null) return null;
 
     try {
@@ -354,7 +358,7 @@ export class GitOrphanStorage implements BaselineStorage {
   ): Promise<string | null> {
     this.ensureInitialized();
     if (!/^\.(aria\.txt|json|md)$/.test(suffix)) throw new Error('Unknown text snapshot');
-    const path = baselineStoragePath(route, viewport, browser, mode).replace(/\.png$/, suffix);
+    const path = this.prefix + baselineStoragePath(route, viewport, browser, mode).replace(/\.png$/, suffix);
     if (body === undefined) {
       if (this.readRef === null) return null;
       try {
@@ -390,7 +394,7 @@ export class GitOrphanStorage implements BaselineStorage {
   ): Promise<void> {
     this.ensureInitialized();
     this.ensureWritable();
-    const path = baselineStoragePath(route, viewport, browser, mode);
+    const path = this.prefix + baselineStoragePath(route, viewport, browser, mode);
 
     await this.writeToOrphanBranch(
       (wt) => {
@@ -451,7 +455,7 @@ export class GitOrphanStorage implements BaselineStorage {
       (wt) => {
         for (const entry of entries) {
           const browser = entry.browser ?? 'chromium';
-          const path = baselineStoragePath(entry.route, entry.viewport, browser, entry.mode);
+          const path = this.prefix + baselineStoragePath(entry.route, entry.viewport, browser, entry.mode);
           const fullPath = join(wt, path);
           if (existsSync(fullPath)) {
             try {
@@ -467,13 +471,14 @@ export class GitOrphanStorage implements BaselineStorage {
         }
         for (const item of texts) {
           const browser = item.browser ?? 'chromium';
-          const path = baselineStoragePath(item.route, item.viewport, browser, item.mode).replace(/\.png$/, item.suffix);
+          const path = this.prefix + baselineStoragePath(item.route, item.viewport, browser, item.mode).replace(/\.png$/, item.suffix);
           const fullPath = join(wt, path);
           mkdirSync(dirname(fullPath), { recursive: true });
           writeFileSync(fullPath, item.body);
         }
         if (manifest) {
-          const manifestPath = join(wt, 'manifest.json');
+          const manifestPath = join(wt, this.prefix, 'manifest.json');
+          mkdirSync(dirname(manifestPath), { recursive: true });
           const next = typeof manifest === 'function' ? manifest(manifestOnDisk(manifestPath)) : manifest;
           writeFileSync(manifestPath, JSON.stringify(next, null, 2) + '\n');
         }
@@ -493,7 +498,7 @@ export class GitOrphanStorage implements BaselineStorage {
     if (this.readRef === null) return null;
 
     try {
-      const raw = this.git('show', `${this.readRef}:manifest.json`);
+      const raw = this.git('show', `${this.readRef}:${this.prefix}manifest.json`);
       return parseBaselineManifest(raw);
     } catch {
       return null;
@@ -509,7 +514,8 @@ export class GitOrphanStorage implements BaselineStorage {
 
     await this.writeToOrphanBranch(
       (wt) => {
-        const manifestPath = join(wt, 'manifest.json');
+        const manifestPath = join(wt, this.prefix, 'manifest.json');
+        mkdirSync(dirname(manifestPath), { recursive: true });
         writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
       },
       'Update baseline manifest'
@@ -525,8 +531,8 @@ export class GitOrphanStorage implements BaselineStorage {
 
     try {
       // Check if the branch has any baselines/ entries
-      const tree = this.git('ls-tree', '--name-only', this.readRef);
-      return tree.includes('baselines');
+      // Without `--full-tree`, git lists only the part of the current folder.
+      return this.git('ls-tree', '--full-tree', '--name-only', this.readRef, `${this.prefix}baselines`) !== '';
     } catch {
       return false;
     }
@@ -892,6 +898,7 @@ export class GitOrphanStorage implements BaselineStorage {
         logger.debug(`Committed to ${this.branch}: ${commitMessage}`);
         return;
       } catch (err) {
+        if (err instanceof SetupError) throw err;
         const msg = err instanceof Error ? err.message : String(err);
 
         // Detect concurrent update / CAS conflicts

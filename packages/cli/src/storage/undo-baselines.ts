@@ -25,40 +25,82 @@ const UNDID = /^Undid-Commit: ([0-9a-f]{40,64})$/m;
 export async function undoLastBaselines(
   repoDir: string,
   branch = 'frontguard-baselines',
+  project?: string,
 ): Promise<UndoneBaselines | null> {
   // Gets what others have pushed first, and refuses when the two histories went separate ways.
   await new GitOrphanStorage(repoDir, { branch, mode: 'update' }).init({ create: false });
 
-  const git = (...args: string[]): string =>
+  const run = (args: string[], input?: string): string =>
     execFileSync('git', [...BASELINE_GIT_ARGS, ...args], {
       cwd: repoDir,
       encoding: 'utf8',
+      input: input ?? '',
       stdio: ['pipe', 'pipe', 'pipe'],
       env: gitEnv(),
       maxBuffer: 64 * 1024 * 1024,
     }).trim();
+  const git = (...args: string[]): string => run(args);
   const find = (ref: string): string | null => {
     try {
-      return git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+      return git('rev-parse', '--verify', '--quiet', ref);
     } catch {
       return null;
     }
   };
 
-  const tip = find(`refs/heads/${branch}`);
-  let save = tip;
+  // Apps with a `project` share the branch. Only what this one saved is taken back.
+  const own = project ? [`:(top)projects/${project}`] : [':(top)', ':(top,exclude)projects'];
+  const lastSave = (from: string | null): string | null =>
+    (from && git('rev-list', '-1', from, '--', ...own)) || null;
+  const sameFiles = (a: string, b: string): boolean => {
+    try {
+      git('diff', '--quiet', a, b, '--', ...own);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  /** The state that an undo brought back. Pruning gives commits new names, so then the files tell. */
+  const broughtBack = (undo: string, undid: string): string | null =>
+    find(`${undid}^{commit}`)
+      ? find(`${undid}^`)
+      : (git('rev-list', `${undo}^`).split('\n').find((commit) => commit && sameFiles(commit, undo)) ?? null);
+
+  const tip = find(`refs/heads/${branch}^{commit}`);
+  let save = lastSave(tip);
   // What was already undone, and the undoing itself, do not count.
-  for (let undid; save && (undid = UNDID.exec(git('log', '-1', '--format=%B', save))); ) save = find(`${undid[1]}^`);
+  for (let undid; save && (undid = UNDID.exec(git('log', '-1', '--format=%B', save))); ) {
+    save = lastSave(broughtBack(save, undid[1]!));
+  }
   const before = save && find(`${save}^`);
   if (!tip || !save || !before) return null;
 
+  /** `tree` with the entry `name` as it is in `source`, or without it. */
+  const withEntry = (tree: string | null, name: string, source: string | null): string => {
+    const list = (from: string | null): string[] =>
+      from ? git('ls-tree', '--full-tree', from).split('\n').filter(Boolean) : [];
+    const isIt = (line: string): boolean => line.endsWith(`\t${name}`);
+    const entries = [...list(tree).filter((line) => !isIt(line)), ...list(source).filter(isIt)];
+    return run(['mktree'], entries.map((line) => `${line}\n`).join(''));
+  };
+  const others = (commit: string): string | null => find(`${commit}:projects`);
+  let tree: string;
+  if (project) {
+    const projects = withEntry(others(tip), project, others(before));
+    const entry = git('ls-tree', '--full-tree', projects) ? `040000 tree ${projects}\tprojects\n` : '';
+    const rest = git('ls-tree', '--full-tree', tip).split('\n').filter((line) => line && !line.endsWith('\tprojects'));
+    tree = run(['mktree'], rest.map((line) => `${line}\n`).join('') + entry);
+  } else {
+    tree = withEntry(before, 'projects', tip);
+  }
+
   const [subject, date] = git('log', '-1', '--format=%s%n%cs', save).split('\n');
-  const files = git('diff', '--name-only', '--no-renames', '-z', before, tip).split('\0').filter(Boolean);
+  const files = git('diff', '--name-only', '--no-renames', '-z', tip, tree).split('\0').filter(Boolean);
   const commit = git(
     '-c', 'user.name=Frontguard', '-c', 'user.email=frontguard@local', '-c', 'commit.gpgsign=false',
-    'commit-tree', `${before}^{tree}`, '-p', tip, '-m', `Undo: ${subject}`, '-m', `Undid-Commit: ${save}`,
+    'commit-tree', tree, '-p', tip, '-m', `Undo: ${subject}`, '-m', `Undid-Commit: ${save}`,
   );
   // The old value makes this fail when another update got in between.
   git('update-ref', `refs/heads/${branch}`, commit, tip);
-  return { subject, date, files };
+  return { subject: subject!, date: date!, files };
 }

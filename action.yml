@@ -57,7 +57,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   comment-key:
-    description: 'Name for this job, needed when several jobs run Frontguard on one pull request, for example for two apps. Each name gets its own comment and its own report artifact. Letters, digits, dots and dashes. The jobs of a matrix are numbered when you leave it out.'
+    description: 'Name for this job, needed when several jobs run Frontguard on one pull request, for example for two apps. Each name gets its own comment and its own report artifact. Two apps also need a different `project` in their configs, for baselines of their own. Letters, digits, dots and dashes. The jobs of a matrix are numbered when you leave it out.'
     required: false
 
 outputs:

@@ -42,6 +42,7 @@ import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { parseSnapshotKey } from '../storage/prune-baselines.js';
 import { approveInCiUrl } from '../utils/approve.js';
 import { gitEnv } from '../utils/git.js';
+import { ProjectFolder } from '../storage/project-folder.js';
 import { logger } from '../utils/logger.js';
 
 const REVIEWABLE = new Set<string>(['regression', 'new', 'error', 'missing']);
@@ -113,9 +114,10 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
 
   // A fresh clone has no baselines branch yet. Get it from origin's, so that the
   // push after this command works even when there was nothing to save.
-  const storage = new GitOrphanStorage(request.cwd, { mode: 'update', offline: true });
+  const project = request.config.project ? { project: request.config.project } : {};
+  const storage = new GitOrphanStorage(request.cwd, { mode: 'update', offline: true, ...project });
   await storage.init({ create: false });
-  const reader = new GitOrphanStorage(request.cwd, { mode: 'compare', offline: true });
+  const reader = new GitOrphanStorage(request.cwd, { mode: 'compare', offline: true, ...project });
   await reader.init();
   const existing = (await reader.readManifest()) ?? emptyBaselineManifest();
   const candidates = reviewableShots(manifest.shots, existing);
@@ -147,6 +149,10 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
     if (mismatch) return { exitCode: 2, message: mismatch, audits: [], written: [] };
   }
 
+  const paths = prepared.ready.map((row) => row.shot.route);
+  const folder = ProjectFolder.of(request.config, request.cwd);
+  folder?.assertMine(existing, paths);
+
   await storage.init();
   await storage.writeBaselines(
     prepared.ready.map((row) => ({
@@ -156,12 +162,15 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
       ...(isNamedMode(row.shot.mode) ? { mode: row.shot.mode } : {}),
       buffer: row.bytes,
     })),
-    (current) =>
-      stampBaselineManifest(
+    (current) => {
+      folder?.assertMine(current, paths);
+      const next = stampBaselineManifest(
         current,
         prepared.ready.map((row) => row.screenshot),
         request.config.colorScheme,
-      ),
+      );
+      return folder?.stamp(next, paths) ?? next;
+    },
   );
 
   const user = gitUser(request.cwd);

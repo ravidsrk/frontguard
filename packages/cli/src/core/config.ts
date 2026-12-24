@@ -23,7 +23,7 @@ import { logger } from "../utils/logger.js";
 import { containsSecret } from "../utils/redact.js";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { resolve, join } from "node:path";
+import { dirname, resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tsImport } from "tsx/esm/api";
 import type { CaptureModeConfig, FrontguardConfig } from "./types.js";
@@ -497,6 +497,9 @@ export function sharedBaselineFile(
 // Main Config Schema
 // ---------------------------------------------------------------------------
 
+/** Part of a path on the baselines branch. One case only: macOS and Windows see `Shop` and `shop` as one folder. */
+const PROJECT_NAME_RE = /^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$/;
+
 /**
  * Zod schema for the complete Frontguard configuration.
  *
@@ -579,6 +582,17 @@ export const configSchema = z.object({
 
   includeAllRoutes: z.boolean().optional(),
   explicitBaseUrl: z.boolean().optional(),
+  configDir: z.string().optional(),
+
+  /** Gives this app baselines of its own. Needed when two apps in one repository have the same pages. */
+  project: z
+    .string()
+    .regex(
+      PROJECT_NAME_RE,
+      "Config error at `project`: use 1 to 64 lowercase letters, digits, dots, dashes or underscores, and start and end with a letter or digit",
+    )
+    .refine((name) => !name.includes(".."), "Config error at `project`: two dots in a row are not allowed")
+    .optional(),
 
   workers: z
     .number({
@@ -983,6 +997,7 @@ export async function loadConfig(
   warnAboutUnknownKeys(rawConfig);
 
   const config = result.data as FrontguardConfig;
+  if (configPath) config.configDir = dirname(resolve(cwd, configPath));
   config.baseUrl = reachableUrl(config.baseUrl);
   for (const runner of [config.storybook, config.ladle, config.histoire]) {
     if (runner?.url) runner.url = reachableUrl(runner.url);

@@ -263,8 +263,13 @@ export async function buildConfig(
 // Error Handling
 // ---------------------------------------------------------------------------
 
-async function undoBaselines(): Promise<void> {
-  const undone = await undoLastBaselines(process.cwd());
+async function undoBaselines(configPath?: string): Promise<void> {
+  const config = await loadConfig(configPath).catch((err: unknown) => {
+    // Without a config there is no `project` either.
+    if (!configPath && err instanceof Error && err.message.startsWith('No Frontguard config found.')) return undefined;
+    throw err;
+  });
+  const undone = await undoLastBaselines(process.cwd(), undefined, config?.project);
   if (!undone) {
     logger.info('There is no saved baseline to take back.');
     return;
@@ -614,7 +619,7 @@ export async function main(argv?: string[]): Promise<number> {
         }
 
         if (opts.undo) {
-          await undoBaselines();
+          await undoBaselines(opts.config);
           exitCode = 0;
           return;
         }

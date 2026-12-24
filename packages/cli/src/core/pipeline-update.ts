@@ -19,6 +19,7 @@ import { renderPages } from '../render/playwright.js';
 import { overflowReports } from '../render/horizontal-overflow.js';
 import { createNewPageResult } from '../diff/pixel.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
+import { ProjectFolder } from '../storage/project-folder.js';
 import type { PendingTextSnapshot } from '../plugins/text-snapshot.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
@@ -75,7 +76,10 @@ async function captureAndSave(
     ai: 0,
     total: 0,
   };
-  const storage = new GitOrphanStorage(process.cwd(), { mode: 'update' });
+  const storage = new GitOrphanStorage(process.cwd(), {
+    mode: 'update',
+    ...(plugins.config.project ? { project: plugins.config.project } : {}),
+  });
   await storage.init({ create: false });
   await plugins.start();
   let config = plugins.config;
@@ -101,6 +105,9 @@ async function captureAndSave(
   config = plugins.config;
   const clash = baselineClash(routes, config);
   if (clash) throw clash;
+  const folder = ProjectFolder.of(config);
+  // Before the screenshots, so that nobody waits for a save that is refused.
+  folder?.assertMine(await savedManifest(storage), routes.map((route) => route.path));
 
   rp.onStageStart('render', `Capturing ${plural(routes.length, 'route')}…`);
   logger.info(`Capturing ${plural(routes.length, 'route')} for new baselines…`);
@@ -169,8 +176,13 @@ async function captureAndSave(
       (isMockFn(storage.writeBaselines) || !isMockFn(storage.writeBaseline));
 
     if (useBatchWrite) {
-      const manifest = (current: BaselineManifest): BaselineManifest =>
-        stampBaselineManifest(current, shots, config.colorScheme);
+      const manifest = (current: BaselineManifest): BaselineManifest => {
+        const paths = shots.map((shot) => shot.route.path);
+        // Again, because another app can have saved since.
+        folder?.assertMine(current, paths);
+        const next = stampBaselineManifest(current, shots, config.colorScheme);
+        return folder?.stamp(next, paths) ?? next;
+      };
       const entries = shots.map((shot) => {
         const rawShotMode = shot.mode ?? shot.route.mode;
         const shotMode = typeof rawShotMode === 'string' ? rawShotMode.trim() : '';
@@ -201,6 +213,7 @@ async function captureAndSave(
           );
         }
       } catch (err) {
+        if (err instanceof SetupError) throw err;
         writeFailures = shots.length;
         logger.error(
           `Failed to write baselines: ${err instanceof Error ? err.message : String(err)}`,
@@ -296,4 +309,13 @@ async function captureAndSave(
   rp.onStageComplete('report', 'Done');
   if (baselineBlock) throw new Error(baselineBlock);
   return result;
+}
+
+/** The manifest before this save. Nothing to read yet means that nothing can be replaced. */
+async function savedManifest(storage: GitOrphanStorage): Promise<BaselineManifest | null> {
+  try {
+    return await storage.readManifest();
+  } catch {
+    return null;
+  }
 }

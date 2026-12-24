@@ -8,6 +8,11 @@ import type { BrowserEngine } from '../core/types.js';
 
 const VALID_BROWSERS = new Set<string>(['chromium', 'firefox', 'webkit']);
 
+/** What the paths of an app with its own `project` start with. Without one, baselines are at the top. */
+export function projectPrefix(project: string | undefined): string {
+  return project ? `projects/${project}/` : '';
+}
+
 /**
  * Converts a route path to a safe filesystem path for baseline storage.
  *

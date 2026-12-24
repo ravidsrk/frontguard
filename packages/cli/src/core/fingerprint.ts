@@ -302,6 +302,7 @@ export function stampBaselineManifest(
         modeSettings.colorScheme ?? shot.route.colorScheme ?? globalColorScheme ?? 'light',
     };
     routes[shot.route.path] = {
+      ...(existing?.folder ? { folder: existing.folder } : {}),
       viewports: [...new Set([...(existing?.viewports ?? []), shot.viewport])],
       browsers: [...new Set([...(existing?.browsers ?? []), shot.browser])],
       lastUpdated: now,

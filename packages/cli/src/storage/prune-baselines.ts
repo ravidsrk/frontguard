@@ -17,7 +17,7 @@ import { isNamedMode, parseBaselineManifest } from '../core/fingerprint.js';
 import type { BaselineManifest, CaptureModeConfig, RouteEntry } from '../core/types.js';
 import { isHttpUrl } from '../discovery/story-url.js';
 import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
-import { baselineStoragePath } from './baseline-path.js';
+import { baselineStoragePath, projectPrefix } from './baseline-path.js';
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 const BRANCH = 'frontguard-baselines';
@@ -30,6 +30,8 @@ export interface PruneShot {
   browser: string;
   mode?: string;
   sha256: string;
+  /** The folder it was saved from, when the manifest says so. */
+  folder?: string;
 }
 
 export interface ApprovalByteRecord {
@@ -54,6 +56,8 @@ export interface PrunePlan {
   staleShots: PruneShot[];
   /** Shots of whole URLs. `frontguard monitor` saves those, and the config does not declare them. */
   monitoredShots?: PruneShot[];
+  /** Shots that another app in this repository saved. Its own config declares them. */
+  elsewhereShots?: PruneShot[];
   dropCommitIds: string[];
   keepCommitIdsOldestFirst: string[];
   keptForApproval: string[];
@@ -151,6 +155,7 @@ export function shotsFromManifest(manifest: BaselineManifest | null): PruneShot[
   if (!manifest?.routes) return [];
   const shots: PruneShot[] = [];
   for (const [route, info] of Object.entries(manifest.routes)) {
+    const folder = info?.folder ? { folder: info.folder } : {};
     const snapshots = info?.snapshots;
     if (snapshots && Object.keys(snapshots).length > 0) {
       for (const [key, snapshot] of Object.entries(snapshots)) {
@@ -162,6 +167,7 @@ export function shotsFromManifest(manifest: BaselineManifest | null): PruneShot[
           browser: parsed.browser,
           ...(parsed.mode ? { mode: parsed.mode } : {}),
           sha256: snapshot.sha256,
+          ...folder,
         });
       }
       continue;
@@ -172,7 +178,7 @@ export function shotsFromManifest(manifest: BaselineManifest | null): PruneShot[
     for (const viewport of info?.viewports ?? []) {
       if (!Number.isInteger(viewport) || viewport <= 0) continue;
       for (const browser of browsers) {
-        shots.push({ route, viewport, browser, sha256: info?.sha256 ?? '' });
+        shots.push({ route, viewport, browser, sha256: info?.sha256 ?? '', ...folder });
       }
     }
   }
@@ -254,6 +260,7 @@ export function planBaselinePrune(input: {
   declaredComplete: boolean;
   discoveryIncomplete: boolean;
   isMergeBaseAncestor: (sourceCommitSha: string) => boolean | 'unknown';
+  isElsewhere?: (shot: PruneShot) => boolean;
   filtered: boolean;
   sharded: boolean;
 }): PrunePlan {
@@ -367,6 +374,7 @@ export function planBaselinePrune(input: {
   let staleSkippedReason: string | undefined;
   let staleShots: PruneShot[] = [];
   let monitoredShots: PruneShot[] = [];
+  let elsewhereShots: PruneShot[] = [];
   if (input.discoveryIncomplete) {
     staleSkippedReason =
       'Stale-shot removal skipped: route discovery is configured, so this command cannot see every declared target.';
@@ -375,7 +383,8 @@ export function planBaselinePrune(input: {
       'Stale-shot removal skipped: the config has no complete route and viewport list, so missing entries are not treated as deleted.';
   } else {
     const undeclared = tip.shots.filter((shot) => !input.declared.has(targetKey(shot)));
-    staleShots = undeclared.filter((shot) => !isHttpUrl(shot.route));
+    elsewhereShots = undeclared.filter((shot) => input.isElsewhere?.(shot) === true);
+    staleShots = undeclared.filter((shot) => !isHttpUrl(shot.route) && !elsewhereShots.includes(shot));
     monitoredShots = undeclared.filter((shot) => isHttpUrl(shot.route));
   }
 
@@ -394,6 +403,7 @@ export function planBaselinePrune(input: {
     tipId: blockedReason ? undefined : tip.id,
     staleShots: blockedReason ? [] : staleShots,
     monitoredShots: blockedReason ? [] : monitoredShots,
+    elsewhereShots: blockedReason ? [] : elsewhereShots,
     dropCommitIds: blockedReason ? [] : dropCommitIds,
     keepCommitIdsOldestFirst: blockedReason ? [] : keepCommitIdsOldestFirst,
     keptForApproval,
@@ -425,6 +435,11 @@ export function formatPrunePlan(plan: PrunePlan, apply: boolean): string {
   if (plan.monitoredShots?.length) {
     const pages = [...new Set(plan.monitoredShots.map((shot) => shot.route))];
     lines.push('Kept, because frontguard monitor compares with them:', ...pages.map((page) => `  ${page}`));
+  }
+
+  if (plan.elsewhereShots?.length) {
+    const pages = new Set(plan.elsewhereShots.map((shot) => `  ${shot.route} (${shot.folder})`));
+    lines.push('Kept, because another folder saved them:', ...pages);
   }
 
   if (plan.dropCommitIds.length === 0) {
@@ -538,7 +553,11 @@ function showOptional(repoDir: string, spec: string): string | null {
   }
 }
 
-export function readBaselineCommits(repoDir: string, branch = BRANCH): BaselineHistoryCommit[] {
+export function readBaselineCommits(
+  repoDir: string,
+  branch = BRANCH,
+  project?: string,
+): BaselineHistoryCommit[] {
   if (!refExists(repoDir, `refs/heads/${branch}`)) return [];
   let listed: string;
   try {
@@ -555,17 +574,18 @@ export function readBaselineCommits(repoDir: string, branch = BRANCH): BaselineH
   for (const line of newestFirst) {
     const [id, ...parents] = line.split(/\s+/);
     if (!id) continue;
-    const manifestRaw = showOptional(repoDir, `${id}:manifest.json`);
+    const manifestRaw = showOptional(repoDir, `${id}:${projectPrefix(project)}manifest.json`);
     const manifest = manifestRaw === null ? null : parseBaselineManifest(manifestRaw);
     const shots = shotsFromManifest(manifest);
     const hashes = new Set<string>();
-    const tree = gitText(repoDir, ['ls-tree', '-r', id]);
+    const tree = gitText(repoDir, ['ls-tree', '-r', '--full-tree', id]);
     for (const entry of tree.split('\n')) {
       if (entry.length === 0) continue;
       const tab = entry.indexOf('\t');
       if (tab < 0) continue;
       const file = entry.slice(tab + 1);
-      if (!file.startsWith('baselines/') || !file.endsWith('.png')) continue;
+      // Every app's images: they all share this history.
+      if (!/^(projects\/[^/]+\/)?baselines\/.+\.png$/.test(file)) continue;
       const oid = entry.slice(0, tab).split(/\s+/)[2];
       if (!oid) continue;
       let digest = blobDigest.get(oid);
@@ -713,14 +733,16 @@ function removeStaleShots(
   branch: string,
   stale: readonly PruneShot[],
   expectedTip: string,
+  project?: string,
 ): void {
   if (stale.length === 0) return;
+  const prefix = projectPrefix(project);
   const scratch = mkdtempSync(join(tmpdir(), 'frontguard-prune-'));
   chmodSync(scratch, 0o700);
   const worktree = join(scratch, 'wt');
   gitText(repoDir, ['worktree', 'add', '--detach', worktree, expectedTip]);
   try {
-    const manifestRaw = showOptional(worktree, 'HEAD:manifest.json');
+    const manifestRaw = showOptional(worktree, `HEAD:${prefix}manifest.json`);
     const manifest = manifestRaw === null ? null : parseBaselineManifest(manifestRaw);
     if (!manifest) {
       throw new Error('The baseline tip has no manifest.json. Refusing to delete shots.');
@@ -728,7 +750,7 @@ function removeStaleShots(
     const tipShots = shotsFromManifest(manifest);
     const staleKeys = new Set(stale.map((shot) => targetKey(shot)));
     const retained = tipShots.filter((shot) => !staleKeys.has(targetKey(shot)));
-    const baselinesRoot = resolve(worktree, 'baselines');
+    const baselinesRoot = resolve(worktree, prefix, 'baselines');
     const assertUnderBaselines = (relPath: string): void => {
       const full = resolve(worktree, relPath);
       const rel = relative(baselinesRoot, full);
@@ -737,7 +759,7 @@ function removeStaleShots(
       }
     };
     for (const shot of staleFilesToDelete(stale, retained)) {
-      const png = storagePath(shot);
+      const png = prefix + storagePath(shot);
       assertUnderBaselines(png);
       gitText(worktree, ['rm', '-f', '--ignore-unmatch', '--', png]);
       for (const suffix of ['.aria.txt', '.json', '.md']) {
@@ -747,7 +769,7 @@ function removeStaleShots(
       }
     }
     const next = manifestWithoutStaleShots(manifest, stale);
-    writeFileSync(join(worktree, 'manifest.json'), `${JSON.stringify(next, null, 2)}\n`);
+    writeFileSync(join(worktree, prefix, 'manifest.json'), `${JSON.stringify(next, null, 2)}\n`);
     gitText(worktree, ['add', '-A']);
     let clean = true;
     try {
@@ -799,6 +821,7 @@ export function applyBaselinePrune(
   repoDir: string,
   plan: PrunePlan,
   branch = BRANCH,
+  project?: string,
 ): void {
   if (plan.blockedReason || plan.unreachableApprovalHashes.length > 0) {
     throw new Error(plan.blockedReason ?? 'Refusing to prune approved image bytes.');
@@ -820,5 +843,5 @@ export function applyBaselinePrune(
   if (plan.dropCommitIds.length > 0) {
     expected = rewriteKeptCommits(repoDir, branch, plan.keepCommitIdsOldestFirst, expected);
   }
-  removeStaleShots(repoDir, branch, plan.staleShots, expected);
+  removeStaleShots(repoDir, branch, plan.staleShots, expected, project);
 }
