@@ -9,11 +9,15 @@ import { signSlack, stubPublicDnsFetch } from './helpers.js';
 const API = 'https://api.example.com';
 const HOOK = 'https://hooks.slack.com/r/X';
 let submitted: Array<{ url: string; auth: string }>;
+let keys: string[];
+let answer: (attempt: number) => Response | Promise<Response>;
 let replies: Array<{ text: string; blocks?: unknown[] }>;
 let run: () => Response;
 
 beforeEach(() => {
   submitted = [];
+  keys = [];
+  answer = () => Response.json({ id: 'run_1', status: 'queued' }, { status: 202 });
   replies = [];
   run = () => Response.json({ id: 'run_1', status: 'running' });
   vi.stubGlobal('fetch', stubPublicDnsFetch(async (input, init) => {
@@ -24,7 +28,8 @@ beforeEach(() => {
     }
     if (url.includes('/v1/runs/')) return run();
     submitted.push({ url, auth: (init!.headers as Record<string, string>).Authorization! });
-    return Response.json({ id: 'run_1', status: 'queued' }, { status: 202 });
+    keys.push(new Headers(init!.headers).get('Idempotency-Key')!);
+    return answer(submitted.length);
   }));
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -147,4 +152,42 @@ it('asks for the scope that the app_mention event needs, everywhere', async () =
     SLACK_CLIENT_ID: 'id', SLACK_CLIENT_SECRET: 'x', SLACK_REDIRECT_URI: 'https://slack.example.com/slack/oauth/callback',
   });
   expect(new URL(res.headers.get('location')!).searchParams.get('scope')).toContain('app_mentions:read');
+});
+
+describe('a Cloud API that does not answer in time', () => {
+  const timeout = () => Promise.reject(new DOMException('The operation timed out', 'TimeoutError'));
+
+  it('is asked again with the same key, and the result still arrives', async () => {
+    answer = (attempt) => (attempt === 1 ? timeout() : Response.json({ id: 'run_1' }, { status: 202 }));
+    run = () => Response.json({ id: 'run_1', status: 'completed', results: [{ status: 'passed' }] });
+    const { text, background } = await command(pinned);
+    expect(text).toContain('takes a moment to start');
+    await Promise.all(background);
+    expect(submitted).toHaveLength(2);
+    expect(keys[0]).toMatch(/^slack-.+/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.text).toContain('https://example.com');
+  });
+
+  it('is reported when it fails again', async () => {
+    answer = () => new Response('down', { status: 503 });
+    const { background } = await command(queued);
+    await Promise.all(background);
+    expect(replies.map((r) => r.text)).toEqual([expect.stringContaining('HTTP 503')]);
+  });
+
+  it('is not asked again when it refused the run', async () => {
+    answer = () => Response.json({ error: 'Monthly run limit reached' }, { status: 402 });
+    const { text, background } = await command(queued);
+    expect(text).toContain('Monthly run limit reached');
+    expect(background).toEqual([]);
+    expect(submitted).toHaveLength(1);
+  });
+
+  it('uses another key for every command', async () => {
+    await command(queued);
+    await command(queued);
+    expect(new Set(keys).size).toBe(2);
+  });
 });

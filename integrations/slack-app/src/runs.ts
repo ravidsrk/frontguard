@@ -32,6 +32,10 @@ const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 
 /** Default ack-path timeout for submitting a run (keeps total ack < 2s). */
 export const DEFAULT_SUBMIT_TIMEOUT_MS = 1_500;
+/** Timeout of the second try, after the command was answered. */
+export const RETRY_SUBMIT_TIMEOUT_MS = 10_000;
+/** Poll budget after a second try. Both together stay below the 30 s a Worker may take. */
+export const RETRY_POLL_MAX_WAIT_MS = 15_000;
 /** Default ack-path timeout for DoH resolution. */
 export const DEFAULT_DNS_TIMEOUT_MS = 800;
 /** Default Workers-safe poll wall-clock budget (20s < 30s Workers limit). */
@@ -218,13 +222,16 @@ export interface SubmitRunOptions {
   url: string;
   /** Frontguard team the run is billed to. Needed only with several paid teams. */
   frontguardTeamId?: string;
+  /** The same key returns the same run, so a request without an answer can be sent again. */
+  idempotencyKey?: string;
   /** Request timeout in ms. Default 1500ms to stay well inside Slack's 3s ack deadline. */
   timeoutMs?: number;
 }
 
 /**
  * Submits a visual-regression run to the Frontguard Cloud API. Throws on a
- * non-2xx response so the caller can surface a Slack-side error.
+ * non-2xx response so the caller can surface a Slack-side error: a
+ * {@link PermanentApiError} when the API refused the run.
  */
 export async function submitCloudRun(
   opts: SubmitRunOptions,
@@ -236,6 +243,7 @@ export async function submitCloudRun(
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${opts.apiKey}`,
+      ...(opts.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}),
     },
     body: JSON.stringify({ url: opts.url }),
     signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_SUBMIT_TIMEOUT_MS),
@@ -247,7 +255,8 @@ export async function submitCloudRun(
     } catch {
       /* ignore */
     }
-    throw new Error(`Cloud API run submission failed: HTTP ${res.status} ${detail}`);
+    const message = `Cloud API run submission failed: HTTP ${res.status} ${detail}`;
+    throw res.status >= 500 || res.status === 408 ? new Error(message) : new PermanentApiError(message);
   }
   const data = (await res.json()) as CloudRunResponse;
   if (!data.id) throw new Error('Cloud API run submission returned no run id');
@@ -460,7 +469,7 @@ export async function reply(target: ReplyTarget, message: FollowUp): Promise<voi
   if (!result.ok) console.error(`[slack-app] A run's result was not delivered: ${result.error}`);
 }
 
-function buildErrorResponse(url: string, err: unknown): FollowUp {
+export function buildErrorResponse(url: string, err: unknown): FollowUp {
   const message = escapeSlackMrkdwn(err instanceof Error ? err.message : String(err));
   return {
     response_type: 'ephemeral',

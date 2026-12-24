@@ -60,6 +60,8 @@ export interface SlackCommand {
   channelId: string;
   responseUrl: string;
   teamId: string;
+  /** Different for every command. */
+  triggerId?: string;
 }
 
 /** Parses a slash-command form body. */
@@ -71,6 +73,7 @@ export function parseSlashCommand(form: URLSearchParams): SlackCommand {
     channelId: form.get('channel_id') ?? '',
     responseUrl: form.get('response_url') ?? '',
     teamId: form.get('team_id') ?? '',
+    triggerId: form.get('trigger_id') || undefined,
   };
 }
 

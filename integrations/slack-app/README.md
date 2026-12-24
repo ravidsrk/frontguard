@@ -11,6 +11,11 @@ asked.
   optional `RUN_POLL_QUEUE` queue the result is posted back to the same channel via
   the slash command's `response_url`, for up to 24 minutes. Without the queue the
   worker can only wait 20 seconds, which most runs exceed, so the reply is a link.
+- A site is compared with the baselines you approved for the same origin, such as
+  `https://example.com`, with the same API key. The first run of a site has nothing to compare
+  with: open its link and save the screenshots as baselines.
+- When the Cloud API does not answer in time, the app asks again in the background with the same
+  `Idempotency-Key`, so one command never starts two runs.
 - One Frontguard API key per workspace. The app never lends one workspace's key to
   another, see [API keys](#api-keys).
 - **SSRF guard (defense-in-depth).** Before any Cloud API call, the worker

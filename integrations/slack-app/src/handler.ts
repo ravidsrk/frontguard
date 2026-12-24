@@ -38,12 +38,16 @@ import {
   submitCloudRun,
   deliverRunResult,
   assertSafeRunUrl,
+  buildErrorResponse,
   buildFollowUpResponse,
   reply,
   runPageUrl,
   DEFAULT_DNS_TIMEOUT_MS,
   DEFAULT_POLL_MAX_WAIT_MS,
   DEFAULT_SUBMIT_TIMEOUT_MS,
+  PermanentApiError,
+  RETRY_POLL_MAX_WAIT_MS,
+  RETRY_SUBMIT_TIMEOUT_MS,
   type CloudRunStatus,
 } from './runs.js';
 import {
@@ -351,67 +355,61 @@ export function createSlackApp() {
         });
       }
 
-      // Bound total ack-path I/O (DoH + submit) strictly under 2s so we always
-      // meet Slack's 3-second response deadline.
+      let ctx: ExecutionContextLike | undefined;
       try {
-        const startedAt = Date.now();
-        await assertSafeRunUrl(decision.url, { dnsTimeoutMs: DEFAULT_DNS_TIMEOUT_MS });
-        const elapsed = Date.now() - startedAt;
-        const submitBudget = Math.max(300, Math.min(DEFAULT_SUBMIT_TIMEOUT_MS, 1_800 - elapsed));
-        const run = await submitCloudRun({
-          apiBaseUrl: apiUrl,
-          apiKey: credential.apiKey,
-          frontguardTeamId: credential.teamId,
-          url: decision.url,
-          timeoutMs: submitBudget,
-        });
+        ctx = c.executionCtx as ExecutionContextLike | undefined;
+      } catch {
+        ctx = undefined;
+      }
+      const inBackground = (work: Promise<unknown>) => {
+        if (ctx?.waitUntil) ctx.waitUntil(work);
+        else void work.catch(() => undefined);
+      };
+      const { url } = decision;
+      const target = { responseUrl: cmd.responseUrl, botToken, channelId: cmd.channelId };
+      const submission = {
+        apiBaseUrl: apiUrl,
+        apiKey: credential.apiKey,
+        frontguardTeamId: credential.teamId,
+        url,
+        idempotencyKey: `slack-${cmd.triggerId || crypto.randomUUID()}`,
+      };
 
-        // Persist delivery target in KV when available so an event-driven
-        // callback (`/slack/runs/:runId/complete`) can deliver late results.
-        if (env.SLACK_TEAMS) {
-          await env.SLACK_TEAMS.put(
-            `run:${run.id}`,
-            JSON.stringify({
-              url: decision.url,
-              responseUrl: cmd.responseUrl,
-              channelId: cmd.channelId,
-              teamId: cmd.teamId,
-            }),
+      /** Keeps where the answer goes, then waits for the result. */
+      const follow = async (runId: string, maxWaitMs = DEFAULT_POLL_MAX_WAIT_MS) => {
+        // An event-driven callback (`/slack/runs/:runId/complete`) can deliver late results.
+        try {
+          await env.SLACK_TEAMS?.put(
+            `run:${runId}`,
+            JSON.stringify({ url, responseUrl: cmd.responseUrl, channelId: cmd.channelId, teamId: cmd.teamId }),
             { expirationTtl: PENDING_RUN_TTL_SEC },
           );
+        } catch (err) {
+          console.error(`[slack-app] The callback of run ${runId} was not saved`, err);
         }
-
-        let ctx: ExecutionContextLike | undefined;
-        try {
-          ctx = c.executionCtx as ExecutionContextLike | undefined;
-        } catch {
-          ctx = undefined;
-        }
-
         if (env.RUN_POLL_QUEUE) {
-          const enqueue = env.RUN_POLL_QUEUE.send({
-            runId: run.id,
-            url: decision.url,
+          await env.RUN_POLL_QUEUE.send({
+            runId,
+            url,
             responseUrl: cmd.responseUrl,
             channelId: cmd.channelId,
             teamId: cmd.teamId,
             since: Date.now(),
           });
-          if (ctx?.waitUntil) ctx.waitUntil(enqueue);
-          else void enqueue.catch(() => undefined);
         } else {
-          const work = deliverRunResult({
-            apiBaseUrl: apiUrl,
-            apiKey: credential.apiKey,
-            runId: run.id,
-            url: decision.url,
-            responseUrl: cmd.responseUrl,
-            botToken,
-            channelId: cmd.channelId,
-          });
-          if (ctx?.waitUntil) ctx.waitUntil(work);
-          else void work.catch(() => undefined);
+          await deliverRunResult({ apiBaseUrl: apiUrl, apiKey: credential.apiKey, runId, url, maxWaitMs, ...target });
         }
+      };
+
+      // Bound total ack-path I/O (DoH + submit) strictly under 2s so we always
+      // meet Slack's 3-second response deadline.
+      try {
+        const startedAt = Date.now();
+        await assertSafeRunUrl(url, { dnsTimeoutMs: DEFAULT_DNS_TIMEOUT_MS });
+        const elapsed = Date.now() - startedAt;
+        const timeoutMs = Math.max(300, Math.min(DEFAULT_SUBMIT_TIMEOUT_MS, 1_800 - elapsed));
+        const run = await submitCloudRun({ ...submission, timeoutMs });
+        inBackground(follow(run.id));
 
         const page = escapeSlackMrkdwn(runPageUrl(apiUrl, run.id));
         const promise = env.RUN_POLL_QUEUE
@@ -419,18 +417,25 @@ export function createSlackApp() {
           : `If it finishes within ${DEFAULT_POLL_MAX_WAIT_MS / 1000} seconds, I'll post the result here. Otherwise see ${page}`;
         return c.json({
           response_type: 'ephemeral',
-          text: `🔍 Queued visual check \`${escapeSlackCodeSpan(run.id)}\` for \`${escapeSlackCodeSpan(decision.url)}\`. ${promise}`,
+          text: `🔍 Queued visual check \`${escapeSlackCodeSpan(run.id)}\` for \`${escapeSlackCodeSpan(url)}\`. ${promise}`,
         });
       } catch (err) {
-        const message =
-          err instanceof SafeRenderTargetError
-            ? err.message
-            : err instanceof Error
-              ? err.message
-              : String(err);
+        if (err instanceof SafeRenderTargetError || err instanceof PermanentApiError) {
+          return c.json({
+            response_type: 'ephemeral',
+            text: `:warning: Could not submit the run: ${escapeSlackMrkdwn(err.message)}`,
+          });
+        }
+        // No answer in time. The API may have the run already, so ask again with the same key.
+        inBackground(
+          submitCloudRun({ ...submission, timeoutMs: RETRY_SUBMIT_TIMEOUT_MS }).then(
+            (run) => follow(run.id, RETRY_POLL_MAX_WAIT_MS),
+            (reason) => reply(target, buildErrorResponse(url, reason)),
+          ),
+        );
         return c.json({
           response_type: 'ephemeral',
-          text: `:warning: Could not submit the run: ${escapeSlackMrkdwn(message)}`,
+          text: `🔍 The visual check for \`${escapeSlackCodeSpan(url)}\` takes a moment to start. I'll post here how it goes, so there is no need to send the command again.`,
         });
       }
     }
