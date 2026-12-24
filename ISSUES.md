@@ -1,0 +1,183 @@
+# Issues
+
+Every issue found in the December 2026 audit. Evidence was collected at commit 1d02ba5. The cloud API
+and the GitHub App, Slack and Vercel integrations are not deployed, so their severity means "if
+deployed as it is".
+
+Status is **Open**, **Fixed** or **Blocked** (with the step needed).
+
+## Visuals and UX
+
+| ID | Where | Problem | Evidence | Severity | Status |
+| --- | --- | --- | --- | --- | --- |
+| V-01 | apps/web/src/styles.css :root; packages/cli/src/report/assets/report.css | Near-black with one amber accent on every screen. The generic look the brief rules out | before screenshots, all 49 routes | high | Open |
+| V-02 | all pages | Sections share one rhythm: heading left, thin rules, much empty space. Nothing marks the most important thing on a page | home, pricing, comparisons at 1440 | high | Open |
+| V-03 | home | The page never shows a whole run. Eight real screenshots exist and one is used | home at 1440 | medium | Open |
+| V-04 | home hero | No install command near the main action; it is one screen down | home at 375 and 1440 | medium | Open |
+| V-05 | home at 375 | About 13,200 px tall | home at 375 | medium | Open |
+| V-06 | all pages | One theme only. A light system theme is ignored | __root.tsx theme-color, color-scheme: dark | medium | Open |
+| V-07 | Nav.tsx, CopyButton.tsx, .fg-link, summary, docs lists, report controls | Touch targets under 44 px on phones: 24, 32, 34, 36, 38 and 40 px | touch-target scan at 375, 48 routes | medium | Open |
+| V-08 | home steps, dashboard bulk bar | Decorative step numbers and right-hand panels that differ in height, leaving holes beside step 3 | home at 1440 | low | Open |
+| V-09 | comparisons | Yes/partly/no shown only as a full, half or empty shield; hard to scan and not explained until after the table | comparisons at 1440 | medium | Open |
+| V-10 | report at 375 | Title, reason, modes and a slider take half of the first screen before the picture | sample report at 375 | medium | Open |
+| V-11 | report rail | Shortcuts hidden in a closed details in the footer; no `?` key, no undo, no count of decided shots | report.js | medium | Open |
+| V-12 | report .areas-layer b | Label contrast below 4.5:1 | axe on /sample-report | medium | Open |
+| V-13 | report .notice (sample banner) | Content outside a landmark | axe on /sample-report | low | Open |
+| V-14 | cloud-api/src/dashboard/render.ts | Shield emoji as logo, emoji and arrows as icons, inline styles, all-caps labels, different fonts from the site | dashboard source | medium | Open |
+| V-15 | cloud-api/src/report-html.ts | A third visual style: blue-black, uppercase labels, emoji | report-html source | medium | Open |
+| V-16 | cloud-api/src/dashboard/render.ts renderDiffViewer | Ignore regions can be painted only with a mouse: no touch, no keyboard | mousedown/mousemove handlers | medium | Open |
+| V-17 | cloud-api/src/dashboard/render.ts | Delete monitor and delete mask act at once, without a question | form posts to /delete | medium | Open |
+| V-18 | cloud-api/src/routes/dashboard.ts | Form errors are shown to people as raw JSON | c.json in form handlers | high | Open |
+| V-19 | cloud-api/src/dashboard/render.ts | The create form is offered on plans that cannot create monitors; sending it answers 402 JSON | plan gate in POST /monitors | medium | Open |
+| V-20 | web, report, dashboard | Tokens are copied by hand in three places and have drifted (muted text #a89f94, #8c847a) | three :root blocks | medium | Open |
+| V-21 | apps/demo | Fixture app has its own unrelated look; check it is readable and has no console errors | apps/demo | low | Open |
+
+## Website and SEO
+
+| ID | Where | Problem | Evidence | Severity | Status |
+| --- | --- | --- | --- | --- | --- |
+| W-01 | apps/web/src/routes/docs.tsx:53, docs/$.tsx:55 | Two canonical URLs and duplicate JSON-LD on all 37 docs pages | rendered HTML | high | Open |
+| W-02 | apps/web/package.json preview | `npm run preview` answers 500 on every page: the Cloudflare plugin loads only for build | curl of vite preview | medium | Open |
+| W-03 | __root.tsx | Fonts come from Google: a request to a third party on each visit, render-blocking, and a wider CSP | link tags, CSP | medium | Open |
+| W-04 | generate-sitemap.mjs | Lists a redirect (/docs), omits /privacy /terms /status, one hardcoded date, fixed count of 37 | sitemap.xml | medium | Open |
+| W-05 | /docs/ | Two 307 redirects in a row | curl | low | Open |
+| W-06 | docs titles and descriptions | 11 descriptions over 160 characters, 5 thin, 'Overview' title says nothing | rendered HTML | low | Open |
+| W-07 | lib/seo.ts | No alt text for the social image | source | low | Open |
+| W-08 | apps/web/public/images/docs | 15 unused pictures, 12.9 MB, deployed; the reason in CONTRIBUTING.md is wrong | 0 references in the repo and in all published READMEs | medium | Open |
+| W-09 | apps/web/public/logo-*.webp and others | Unused small files, 7.9 KB | 0 references | low | Open |
+| W-10 | comparisons/-data.ts | 12 cells out of date (MCP at Argos, Percy, Chromatic; Argos $0.003; Percy $0.036; pictures in pull requests; BackstopJS --docker) | vendor pages, 24 Dec 2026 | high | Open |
+| W-11 | README.md, llms-full.txt, docs/research.md | The same outdated competitor claims | vendor pages | medium | Open |
+| W-12 | wrangler.jsonc | compatibility_date is June 2026 | file | low | Open |
+
+## Docs and copy
+
+| ID | Where | Problem | Evidence | Severity | Status |
+| --- | --- | --- | --- | --- | --- |
+| D-01 | agents.md, llms-full.txt, skills/mcp.md, docs-content.ts:1355,2235, mcp/README.md | Say cloud approval does not promote screenshots. It does | index.ts approve route | high | Open |
+| D-02 | llms-full.txt:112,176,201 | CI recipe uploads a hidden folder, so the artifact is empty | upload-artifact README | high | Open |
+| D-03 | docs-content.ts:1600-1605; perf-budgets.ts | `tbt` is a guess from domContentLoaded; lcp and cls are called estimates but are measured; `fid` is never checked | plugin source | high | Open |
+| D-04 | docs-content.ts:1370, mcp/README.md:11 | Say the server is in the MCP Registry. It is not | registry search: 0 results | high | Open |
+| D-05 | README.md:415, docs/telemetry.md | The default telemetry host does not exist | NXDOMAIN | medium | Open |
+| D-06 | .env.example | Claims to be complete; 20+ variables missing; says to copy to .env, which nothing loads | env reads in source | medium | Open |
+| D-07 | docs-content.ts:457 | `review` without --confirm-baselines does not ask, it exits 2 | review-command.ts | medium | Open |
+| D-08 | docs-content.ts playwright/api, playwright/README.md | `expectVisual` is documented nowhere | src/index.ts:1 | medium | Open |
+| D-09 | playwright/README.md:10 | Installs 0.2.2 and documents 0.3.0 | 0.2.2 index.d.ts | medium | Open |
+| D-10 | docs-content.ts:847,894,895,917,952,968,995 | Text that goes stale at release is not behind NPM_IS_BEHIND | source | medium | Open |
+| D-11 | docs | FRONTGUARD_AI_MAX_CALLS, FIGMA_ACCESS_TOKEN and the other variables have no page | source | medium | Open |
+| D-12 | docs-content.ts:563+ | Per-page settings and four global settings are missing | core/config.ts:258-277 | medium | Open |
+| D-13 | docs | Figma and text snapshot plugins have no page | plugins/index | medium | Open |
+| D-14 | docs-content.ts:1019,1078,1090,1101 | `init --ci` requirements and branches are described wrongly | templates/ | medium | Open |
+| D-15 | playwright/README.md:213, cli/README.md:248 | Selector choice described wrongly | visual-test.ts:710 | low | Open |
+| D-16 | playwright/package.json:4 | Description claims AI decides | file | low | Open |
+| D-17 | SECURITY.md | No 0.3.x row; puts an API in scope that is not deployed | file | medium | Open |
+| D-18 | README.md:329,362, cli --help, skills/ci.md | `smartFilter` is not a setting; `smartRender` is | config.ts | medium | Open |
+| D-19 | llms.txt, llms-full.txt | Drift from the docs in 7 places; nothing keeps them in step | file | medium | Open |
+| D-20 | skills/frontguard, guide.ts | Options and deny list are behind the code | css-parser.ts:870 | low | Open |
+| D-21 | docs/ROADMAP.md, README.md:327 | Contradict themselves about #293 and #306 | files | low | Open |
+| D-22 | docs/telemetry.md:14,100, cli/README.md:269 | Trace list and version are old | pipeline-run.ts:636,774 | low | Open |
+| D-23 | integrations/*/README.md | Say listings are in review; there are none | ROADMAP:265 | low | Open |
+| D-24 | CHANGELOG.md:47 | Dates 0.3.0 and lists it as published; npm has 0.2.2 | npm view | medium | Open |
+| D-25 | accessibility docs, cli/README.md:226 | Do not say that a violation also blocks review and update-baselines | README:311 | low | Open |
+| D-26 | docs-content.ts:509-550 | Flags missing from the commands page | cli/index.ts | low | Open |
+| D-27 | docs-content.ts:658 | 30 s cap of `wait` is not mentioned | route-actions.ts:44 | low | Open |
+| D-28 | docs-content.ts:2092 | Which API endpoints are open is described wrongly | index.ts | low | Open |
+| D-29 | .well-known/mcp.json, mcp/server.json | Example uses cloud placeholders; FRONTGUARD_MCP_WRITES missing | files | low | Open |
+| D-30 | README.md:366 | Calls MCP pre-release and a main way to use the product | README:22 | low | Open |
+| D-31 | docs examples | Action versions differ between pages and the generated workflow | files | low | Open |
+| D-32 | docs/launch-readiness.md, launch-announcement.md:57 | Superseded file outside the archive; 'A 8-tweet' | files | low | Open |
+
+## Cloud API and integrations
+
+| ID | Where | Problem | Evidence | Severity | Status |
+| --- | --- | --- | --- | --- | --- |
+| C-01 | cloud-api/src/index.ts:716 | Runs execute in waitUntil, which ends after 30 s; runs stay queued for good | Cloudflare docs | high | Open |
+| C-02 | alerts/index.ts:224 | Every Slack alert fails on Workers: redirect 'error' is not valid there | workerd test | high | Open |
+| C-03 | scheduler.ts, alerts/index.ts | Alert de-duplication is never reset, so a second outage is silent | test: 1, 0, 0 alerts | high | Open |
+| C-04 | github-callback.ts:30, scheduler.ts | Routes that errored count as success | test: 9 errors gives success | high | Open |
+| C-05 | vercel/src/webhook.ts | Production deployments are tested: reads the wrong field | test and Vercel docs | high | Open |
+| C-06 | integrations github, slack, vercel | Paid users cannot run: no team id is sent | test: 400 | high | Open |
+| C-07 | github-app/src/handler.ts | Check stays in progress for ever when no run starts | code path | high | Open |
+| C-08 | github-app, index.ts | Repository config is fetched, sent and dropped | test | high | Open |
+| C-09 | netlify/index.js:66 | failBuild in onSuccess cannot fail a build; README says it does | netlify/build source | high | Open |
+| C-10 | db/d1-store.ts applyStripeEvent, routes/billing.ts:190, routes/teams.ts:199 | Subscription identity ignored: wrong plan, double billing, charges after deletion | test | high | Open |
+| C-11 | db/d1-store.ts:1223 | Float error skips due monitors | test: 6666 of 10000 | medium | Open |
+| C-12 | scheduler.ts resolveMonitorBaseline | Baseline lost after 20 errors; a broken page becomes the baseline | test | medium | Open |
+| C-13 | review-policy.ts:248 | A run can be approved before it finishes | test: 200 | medium | Open |
+| C-14 | routes/dashboard.ts:636 | Accepting every diff one by one never promotes the baseline | code path | medium | Open |
+| C-15 | teams/invite-email.ts:27 | Emailed invites cannot be accepted from the link | code path | medium | Open |
+| C-16 | db/masks.ts | Ignore regions are stored and never applied | code path | medium | Open |
+| C-17 | slack-app/src/handler.ts | Runs over 20 s never get their result posted | code path | medium | Open |
+| C-18 | slack-app, vercel | All tenants spend the operator's API key | code path | medium | Open |
+| C-19 | slack-app/manifest.yml | Missing scope app_mentions:read | Slack docs | medium | Open |
+| C-20 | alerts/index.ts | PagerDuty and Slack size limits exceeded; errors titled as regressions; no resolve event | test: 1983 of 255 characters | medium | Open |
+| C-21 | storage/screenshots.ts:55 | /a-b and /a/b share a key and overwrite each other | test | medium | Open |
+| C-22 | github-callback.ts, report-html.ts | Report links need a bearer header; report pictures 404; Approve and Reject cannot run, and Reject only pretends | code path | medium | Open |
+| C-23 | routes/teams.ts | Plan of a new owner is not synced; an owner cannot be removed | test | medium | Open |
+| C-24 | index.ts /v1/reports/:id | A failed run answers 202 for ever | test | medium | Open |
+| C-25 | routes/keys, teams, vercel, billing | Malformed JSON gives a 500; no app.onError | test | medium | Open |
+| C-26 | docker-entrypoint.sh, db/migrate.ts | Upgrading a self-hosted image never migrates; monitors never run there | code path | medium | Open |
+| C-27 | daytona-runner.ts:7 | Installs a CLI version that is not on npm; install exit code ignored | npm view | medium | Open |
+| C-28 | processor.ts | Runs that time out are not metered | code path | medium | Open |
+| C-29 | index.ts approve, routes/dashboard.ts | Approvals outside the team route leave no audit trail | code path | medium | Open |
+| C-30 | dashboard/render.ts | Failed and queued runs shown as 'clean'; Failing ignores errors | test | medium | Open |
+| C-31 | vercel/vercel.json | Deployment config cannot serve the handler | file layout | medium | Open |
+| C-32 | slack-app/src/slack-api.ts | Escapes that Slack does not decode | Slack docs | low | Open |
+| C-33 | db/schema.sql | Indexes missing on 9 looked-up columns | EXPLAIN: SCAN | low | Open |
+| C-34 | db/d1-store.ts:1614 | Project baseline loads all runs without a limit | code path | low | Open |
+| C-35 | openapi.json | 7 routes are missing | route list | low | Open |
+| C-36 | routes/keys.ts | Any prefix of a key id revokes the first match | code path | low | Open |
+| C-37 | github-app, vercel | Failed callbacks are swallowed without a log | code path | low | Open |
+| C-38 | run request schema | ai.provider takes any string | schema | low | Open |
+| C-39 | index.ts | Quota is not given back when createRun throws | code path | low | Open |
+| C-40 | routes/teams.ts | Accepting an invite is not atomic and skips the member limit | code path | low | Open |
+| C-41 | scheduler.ts | Three monitors per tick for the whole platform; disabled monitors are not announced | code path | low | Open |
+| C-42 | stores | Unbounded lists and N+1 queries | code path | low | Open |
+| C-43 | github-app manifest | 'Re-run' on GitHub does nothing | handler | low | Open |
+| C-44 | github-app bootstrap | Scans every repository, first 100 only, inside the webhook request | code path | low | Open |
+| C-45 | github-app/src/handler.ts | 55 duplicated lines; two events can start two runs | source | low | Open |
+| C-46 | vercel/src/webhook.ts | Retries after 5 minutes are refused | source | low | Open |
+| C-47 | daytona-runner.ts | Browser may not match the CLI; firefox and webkit accepted but not installed | source | low | Open |
+| C-48 | daytona-runner.ts seedBaselineOrphanBranch | git add -A in the home folder, errors swallowed | source | low | Open |
+| C-49 | eraseAccount | A failed batch can leave the account locked | source | low | Open |
+| C-50 | billing/stripe.ts | No Stripe-Version, no Idempotency-Key on checkout | source | low | Open |
+| C-51 | cloud-api/{dashboard,pricing,cloud-landing} | 1851 lines of pages that nothing serves | 0 references | low | Open |
+| C-52 | routes/dashboard.ts, render.ts viewer | Missing run shows the login page; the viewer moves on even if accept or reject failed | source | medium | Open |
+| C-53 | scheduler, otel, github-callback | Regressions counted in three ways | source | low | Open |
+| C-54 | dashboard header | 'Account' only restarts the GitHub login | source | low | Open |
+
+## AI and agents
+
+| ID | Where | Problem | Evidence | Severity | Status |
+| --- | --- | --- | --- | --- | --- |
+| A-01 | packages/mcp/src/index.ts | Claims MCP 2026-07-28, but a client that requires it cannot connect | ERA_NEGOTIATION_FAILED | high | Open |
+| A-02 | packages/mcp | SDK v1 is supported only until about 27 January 2027 | SDK README | high | Open |
+| A-03 | ai-provider.ts | schema_enforcement_failed is not handled | Anthropic docs | medium | Open |
+| A-04 | ai-provider.ts | Reasoning effort is left to each vendor's default, which changes between models | vendor docs | medium | Open |
+| A-05 | ai-provider.ts | New Gemini projects store requests, so screenshots, unless told not to | Gemini changelog 26 Oct 2026 | high | Open |
+| A-06 | ai-provider.ts maxImage* | Tall phone screenshots are sent at about half size and lose detail; what is cropped off is never looked at | vendor image limits | medium | Open |
+| A-07 | ai-provider.ts DEFAULT_AI_MODELS | claude-sonnet-5-5 is superseded at the same price | Anthropic models page | low | Open |
+| A-08 | ai-provider.ts | Gemini schema field is the older form | v1beta discovery document | low | Open |
+| A-09 | AGENT_PLATFORM.md | No record of why there is no agent framework | missing | low | Open |
+
+## Stack, tooling and tests
+
+| ID | Where | Problem | Evidence | Severity | Status |
+| --- | --- | --- | --- | --- | --- |
+| S-01 | all package.json | 38 packages behind; six behind a major version | npm view | medium | Open |
+| S-02 | CI, Dockerfiles, cloud-api/Dockerfile | Node 26 LTS is not tested or used | ci.yml matrix 22, 24 | medium | Open |
+| S-03 | action pins | setup-node 7.2.0 and wrangler-action 4 are out | git ls-remote | low | Open |
+| S-04 | @storybook/csf-tools | Ends at 8.6; moved into the storybook package | npm view | medium | Open |
+| S-05 | package.json overrides | 27 overrides, many probably no longer needed | file | low | Open |
+| S-06 | packages/playwright/test/ai.test.ts | Test of tall screenshots runs into its 5 s limit on a busy machine | baseline rerun | low | Open |
+| S-07 | packages/playwright/test/visual-test.test.ts | Test of an unreadable file cannot pass as root | baseline rerun | low | Open |
+| S-08 | CI | No browser test of the website: no axe, no console check, no Lighthouse | ci.yml | medium | Open |
+
+## Product gaps
+
+| ID | Where | Problem | Evidence | Severity | Status |
+| --- | --- | --- | --- | --- | --- |
+| F-01 | report | The same change on many pages and widths must be decided one by one | competitor comparison | high | Open |
+| F-02 | report | No quick way to flip between the two versions | competitor comparison | medium | Open |
+| F-03 | report | Moved content looks the same as changed content | competitor comparison | high | Open |
+| F-04 | report | No filter by status next to the search | competitor comparison | low | Open |
+| F-05 | storage/baseline-selection.ts | Approvals per pull request (#306) written and tested but not used by a run | 0 imports | medium | Open |
