@@ -84,8 +84,11 @@ export const MONITORS_PER_TICK = 3;
 /** Monitors handed to the queue per cron tick, when there is one. */
 export const MONITORS_QUEUED_PER_TICK = 200;
 
-/** Lease of a queued monitor: time to wait for its turn, and then to run. */
+/** Lease of a queued monitor: time to wait for its turn. */
 const QUEUED_MONITOR_LEASE_TTL_MS = 60 * 60_000;
+
+/** Lease once its turn came. Cloudflare stops a queue consumer after 15 minutes. */
+const CONSUMER_LEASE_TTL_MS = 15 * 60_000;
 
 /** Parallel monitor executions within a single tick. */
 export const MONITOR_CONCURRENCY = 2;
@@ -492,16 +495,15 @@ async function checkMonitor(
   }
 }
 
-/** Runs a monitor from the queue, unless its lease ended or it was switched off meanwhile. */
+/** Runs a monitor from the queue once, unless its lease ended or it was switched off meanwhile. */
 export async function runQueuedMonitor(
   env: SchedulerEnv,
   message: Extract<RunQueueMessage, { monitorId: string }>,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   const store = getStore(env);
-  const monitor = await store.getMonitor(message.monitorId);
-  if (!monitor?.enabled || monitor.leasedUntil !== message.leasedUntil) return;
-  if (new Date(message.leasedUntil).getTime() < Date.now()) return;
+  const monitor = await store.startQueuedMonitor(message.monitorId, message.leasedUntil, new Date(), CONSUMER_LEASE_TTL_MS);
+  if (!monitor) return;
   const now = new Date(message.at);
   await checkMonitor(env, store, monitor, now, fetchImpl);
   await pruneForUser(store, monitor.userId, now);

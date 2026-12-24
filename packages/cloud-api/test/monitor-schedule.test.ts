@@ -67,6 +67,19 @@ describe.each(stores)('%s store', (_kind, create) => {
     expect(await store.listDueMonitors(minutes(13))).toEqual([]);
   });
 
+  it('lets one delivery of a queued monitor start, as long as its lease lasts', async () => {
+    const store = await create();
+    await store.createUser({ id: 'u1', plan: 'business', createdAt: '2026-01-01T00:00:00Z' });
+    await store.createMonitor(makeMonitor());
+    const lease = (await store.tryClaimDueMonitor('m1', noon, 60 * 60_000))!.leasedUntil!;
+    expect(await store.startQueuedMonitor('m1', lease, minutes(61), 1000)).toBeNull();
+    const starts = await Promise.all([1, 2].map(() => store.startQueuedMonitor('m1', lease, minutes(5), 15 * 60_000)));
+    expect(starts.filter(Boolean)).toHaveLength(1);
+    expect((await store.getMonitor('m1'))?.leasedUntil).toBe(minutes(20).toISOString());
+    await store.updateMonitor('m1', { enabled: false });
+    expect(await store.startQueuedMonitor('m1', minutes(20).toISOString(), minutes(6), 1000)).toBeNull();
+  });
+
   it('finds what to compare with behind any number of failed checks', async () => {
     const store = await create();
     await store.createUser({ id: 'u1', plan: 'business', createdAt: '2026-01-01T00:00:00Z' });
@@ -184,9 +197,9 @@ describe('with a queue', () => {
     expect(sent).toHaveLength(count);
 
     const message = { body: sent[0]!, ack: vi.fn(), retry: vi.fn() };
-    // Queues can deliver a message twice.
-    await consumeRunQueue({ messages: [message, message] }, {} as never);
-    expect(message.ack).toHaveBeenCalledTimes(2);
+    // Queues can deliver a message twice, also at the same time.
+    await Promise.all([1, 2].map(() => consumeRunQueue({ messages: [message, message] }, {} as never)));
+    expect(message.ack).toHaveBeenCalledTimes(4);
     expect(await store.listMonitorRuns('m0')).toHaveLength(1);
     expect((await store.getMonitor('m0'))?.leasedUntil).toBeUndefined();
   });

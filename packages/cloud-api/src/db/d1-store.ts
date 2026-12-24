@@ -1422,6 +1422,17 @@ export class D1Store implements Store {
     if ((result.meta?.changes ?? 0) === 0) return null;
     return this.getMonitor(id);
   }
+  async startQueuedMonitor(id: string, lease: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
+    const result = await this.db
+      .prepare(
+        `UPDATE monitors SET leased_until = ?, version = version + 1
+         WHERE id = ? AND enabled = 1 AND leased_until = ? AND leased_until >= ?`,
+      )
+      .bind(new Date(now.getTime() + leaseTtlMs).toISOString(), id, lease, now.toISOString())
+      .run();
+    if ((result.meta?.changes ?? 0) === 0) return null;
+    return this.getMonitor(id);
+  }
   async addMonitorRun(run: MonitorRun): Promise<void> {
     await this.db
       .prepare(

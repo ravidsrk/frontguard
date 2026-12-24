@@ -118,6 +118,12 @@ export interface MonitorStore {
    */
   tryClaimDueMonitor(id: string, now: Date, leaseTtlMs: number): Promise<Monitor | null>;
 
+  /**
+   * Atomically replaces the lease of a queued monitor when its turn comes. Null when the lease
+   * is not `lease` any more: it ended, or another delivery of the same message was first.
+   */
+  startQueuedMonitor(id: string, lease: string, now: Date, leaseTtlMs: number): Promise<Monitor | null>;
+
   // Monitor run history (Task 6.1) ------------------------------------------
   /** Records a completed monitor execution. */
   addMonitorRun(run: MonitorRun): Promise<void>;

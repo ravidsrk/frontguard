@@ -1197,6 +1197,15 @@ export class InMemoryStore implements Store {
       return { ...m };
     });
   }
+  async startQueuedMonitor(id: string, lease: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
+    return this.withMonitorClaimLock(id, async () => {
+      const m = this.monitors.get(id);
+      if (!m?.enabled || m.leasedUntil !== lease || lease < now.toISOString()) return null;
+      m.leasedUntil = new Date(now.getTime() + leaseTtlMs).toISOString();
+      this.monitorVersions.set(id, (this.monitorVersions.get(id) ?? 0) + 1);
+      return { ...m };
+    });
+  }
   async addMonitorRun(run: MonitorRun): Promise<void> {
     this.monitorRuns.push({ ...run });
   }
