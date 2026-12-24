@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - A cloud run that fails as a whole blocks a pull request as soon as one of its pages has a baseline. It says that nothing was compared, why, and how to run it again. Without a baseline it stays `neutral`.
-- The GitHub App also blocks when it could not start a run because the quota is used up, the Cloud API does not answer or the config is invalid.
+- The GitHub check blocks (`action_required`) and says what to do when no run could start: the limit is used up, the API key is refused, the configuration is not valid, or the Cloud API does not answer. Without an API key or a preview it stays `neutral`.
 - A monitor fails, and alerts once, while a page that somebody rejected has no approved picture. Before, such a check passed.
 - Hosted reports, the page of a run and `GET /v1/runs/{id}` name the pages that were not checked, and why.
 - **A page with a baseline is checked until you prune it.** Before, a page that broke, answered 404 or lost its link could drop out of a run, which then passed. Now it is an error that names the status. If the page is gone on purpose, run `frontguard prune-baselines --apply`.
