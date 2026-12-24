@@ -82,6 +82,9 @@ export interface Credential {
   teamId?: string;
 }
 
+/** Instead of a credential: there is an entry, but no key can be read from it. */
+export const UNREADABLE = 'unreadable';
+
 function toCredential(value: unknown): Credential | null {
   const { apiKey, teamId } = (value ?? {}) as { apiKey?: unknown; teamId?: unknown };
   if (typeof apiKey !== 'string' || !apiKey.trim()) return null;
@@ -92,16 +95,17 @@ function toCredential(value: unknown): Credential | null {
  * Resolves the Frontguard Cloud API credential for a specific GitHub App
  * installation. Never shares a global `FRONTGUARD_API_KEY` across arbitrary
  * installations unless `FRONTGUARD_SINGLE_TENANT_INSTALLATION_ID` explicitly
- * pins the deployment to that single installation.
+ * pins the deployment to that single installation. `null` means that no key is set up.
  */
 export async function resolveInstallationCredential(
   env: GitHubAppEnv,
   installationId: number | undefined,
-): Promise<Credential | null> {
+): Promise<Credential | typeof UNREADABLE | null> {
   if (installationId == null || !Number.isSafeInteger(installationId) || installationId <= 0) {
     return null;
   }
   const idKey = String(installationId);
+  let isDamaged = false;
 
   if (env.KV) {
     const raw = await env.KV.get(`installation:${idKey}:credentials`);
@@ -109,9 +113,10 @@ export async function resolveInstallationCredential(
       try {
         const credential = toCredential(JSON.parse(raw));
         if (credential) return credential;
+        isDamaged = true;
       } catch {
         // Fail closed on corrupt credential record.
-        return null;
+        return UNREADABLE;
       }
     }
   }
@@ -123,9 +128,10 @@ export async function resolveInstallationCredential(
         const candidate = map[idKey];
         const credential = toCredential(typeof candidate === 'string' ? { apiKey: candidate } : candidate);
         if (credential) return credential;
+        isDamaged ||= candidate !== undefined;
       }
     } catch {
-      return null;
+      return UNREADABLE;
     }
   }
 
@@ -137,7 +143,7 @@ export async function resolveInstallationCredential(
     return { apiKey: env.FRONTGUARD_API_KEY, teamId: env.FRONTGUARD_TEAM_ID?.trim() || undefined };
   }
 
-  return null;
+  return isDamaged ? UNREADABLE : null;
 }
 
 /** Mints an installation token from app credentials. Throws if not configured. */

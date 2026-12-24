@@ -67,6 +67,16 @@ describe('API key of an installation', () => {
     expect(runs).toEqual([]);
   });
 
+  it('says that a stored key is damaged, instead of that there is none', async () => {
+    const damaged = [{ KV: memoryKv({ 'credentials:team_a': { apiKey: '' } }) }, { FRONTGUARD_INSTALLATION_KEYS: '{oops' }];
+    for (const env of damaged) {
+      expect((await deployed({ ...pinned, ...env })).body).toEqual({
+        triggered: false, reason: 'The stored API key of this installation cannot be read. Save it again.',
+      });
+    }
+    expect(runs).toEqual([]);
+  });
+
   it('takes it from the pin, the map or KV, with an optional team', async () => {
     const personal = { team: null };
     await deployed({ ...pinned, FRONTGUARD_TEAM_ID: 'fg team' });

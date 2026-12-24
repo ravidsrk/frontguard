@@ -56,7 +56,7 @@ import {
   escapeSlackMrkdwn,
   escapeSlackCodeSpan,
 } from './slack-api.js';
-import { resolveCredential } from './credentials.js';
+import { resolveCredential, UNREADABLE } from './credentials.js';
 import { withoutSecretParams } from '@frontguard/cloud-api/redact';
 import { SafeRenderTargetError } from '@frontguard/cloud-api/render-target';
 import { actionLink, noticePage, wantsHtml } from '@frontguard/cloud-api/message-page';
@@ -250,7 +250,9 @@ async function verified(
 /** What a workspace still needs before `/frontguard status` works, if anything. */
 async function missingForRuns(env: SlackAppEnv, teamId: string): Promise<string | null> {
   if (!env.FRONTGUARD_API_URL) return 'the setting FRONTGUARD_API_URL';
-  return (await resolveCredential(env, teamId)) ? null : `a Frontguard API key for this workspace, ${teamId}`;
+  const credential = await resolveCredential(env, teamId);
+  if (credential === UNREADABLE) return `a readable Frontguard API key for this workspace, ${teamId}. The stored one is damaged`;
+  return credential ? null : `a Frontguard API key for this workspace, ${teamId}`;
 }
 
 const OAUTH_PATH = '/slack/oauth/callback';
@@ -380,6 +382,12 @@ export function createSlackApp() {
         return c.json({
           response_type: 'ephemeral',
           text: `:warning: Slack app is missing ${missing} — ask an admin to finish setup.`,
+        });
+      }
+      if (credential === UNREADABLE) {
+        return c.json({
+          response_type: 'ephemeral',
+          text: ':warning: The stored Frontguard API key of this workspace cannot be read. Ask an admin to save it again.',
         });
       }
 

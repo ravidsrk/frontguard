@@ -28,7 +28,7 @@ import {
   WEBHOOK_TIMESTAMP_TOLERANCE_MS,
   type VercelWebhookPayload,
 } from './webhook.js';
-import { frontguardProject, resolveCredential, type Credential } from './credentials.js';
+import { frontguardProject, resolveCredential, UNREADABLE, type Credential } from './credentials.js';
 import {
   buildInstallUrl,
   exchangeCodeForToken,
@@ -307,6 +307,8 @@ async function finishInstall(c: InstallContext, config: VercelOAuthConfig, code:
     problem = untested(
       `No Frontguard API key is configured for this installation yet. Whoever runs this server has to add a Frontguard API key${owner ? ` for ${owner}` : ''}.`,
     );
+  } else if (credential === UNREADABLE) {
+    problem = untested('The stored API key of this installation cannot be read. Whoever runs this server has to save it again.');
   } else if (!c.env.FRONTGUARD_API_URL) {
     problem = untested('Whoever runs this server has to set FRONTGUARD_API_URL.');
   } else {
@@ -585,6 +587,9 @@ export function createVercelApp() {
     const credential = await resolveCredential(c.env, decision);
     if (!credential) {
       return c.json({ triggered: false, reason: 'No Frontguard API key is configured for this installation' }, 200);
+    }
+    if (credential === UNREADABLE) {
+      return c.json({ triggered: false, reason: 'The stored API key of this installation cannot be read. Save it again.' }, 200);
     }
 
     try {

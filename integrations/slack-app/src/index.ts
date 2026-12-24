@@ -56,7 +56,7 @@ export {
   type SubmitRunOptions,
 } from './runs.js';
 
-export { resolveCredential, type Credential } from './credentials.js';
+export { resolveCredential, UNREADABLE, type Credential } from './credentials.js';
 export { consumeRunPolls, type RunPollMessage } from './queue.js';
 
 import { createSlackApp } from './handler.js';

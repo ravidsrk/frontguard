@@ -86,8 +86,11 @@ describe('API key of a workspace', () => {
   });
 
   it('does not run with a broken record', async () => {
-    const { text } = await command({ ...queued, FRONTGUARD_WORKSPACE_KEYS: '{oops' });
-    expect(text).toMatch(/missing a Frontguard API key/);
+    for (const FRONTGUARD_WORKSPACE_KEYS of ['{oops', '{"T1":{"apiKey":""}}']) {
+      const { text } = await command({ ...queued, FRONTGUARD_WORKSPACE_KEYS });
+      expect(text).toBe(':warning: The stored Frontguard API key of this workspace cannot be read. Ask an admin to save it again.');
+    }
+    expect(submitted).toEqual([]);
   });
 });
 

@@ -304,6 +304,7 @@ describe('/slack/oauth/callback — install persistence', () => {
       expect(lost).not.toContain('Frontguard is in');
       for (const [env, missing] of [
         [{ ...ready, FRONTGUARD_WORKSPACE_KEYS: undefined }, 'a Frontguard API key for this workspace, T1'],
+        [{ ...ready, FRONTGUARD_WORKSPACE_KEYS: '{oops' }, 'a readable Frontguard API key for this workspace, T1. The stored one is damaged'],
         [{ ...ready, FRONTGUARD_API_URL: undefined }, 'FRONTGUARD_API_URL'],
       ] as const) {
         started = await startSlackOAuth();

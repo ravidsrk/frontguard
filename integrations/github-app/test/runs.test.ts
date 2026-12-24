@@ -150,6 +150,24 @@ describe('a check always ends', () => {
     expect(checks[0]!.output!.summary).toMatch(reason);
   });
 
+  it.each([
+    ['not JSON', '{oops'],
+    ['without a key', '{"apiKey":""}'],
+  ])('blocks when the stored API key is damaged: %s', async (_what, stored) => {
+    const KV = memoryKv();
+    await KV.put('installation:123:credentials', stored);
+    const kv = { ...withTemplate, KV, FRONTGUARD_INSTALLATION_KEYS: undefined };
+    const map = { ...withTemplate, FRONTGUARD_INSTALLATION_KEYS: stored === '{oops' ? stored : `{"123":${stored}}` };
+    for (const bindings of [kv, map]) {
+      expect((await send('pull_request', pullRequest, bindings)).body.triggered).toBe(false);
+      expect(checks.at(-1)).toMatchObject({
+        status: 'completed', conclusion: 'action_required',
+        output: { summary: 'The stored API key of this installation cannot be read. Save it again, then re-run this check.' },
+      });
+    }
+    expect(runs).toEqual([]);
+  });
+
   it('blocks and says what to do when the cloud refuses the run, or cannot be reached', async () => {
     vi.spyOn(globalThis, 'setTimeout').mockImplementation(((work: () => void) => queueMicrotask(work)) as never);
     answerRun = () => json({ error: 'Monthly run limit reached' }, 402);

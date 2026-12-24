@@ -13,7 +13,7 @@
 
 import { withoutSecretParams } from '@frontguard/cloud-api/redact';
 import { readRefusal, refusalForUsers, teamToSet, type Refusal } from '@frontguard/cloud-api/refusal';
-import { installationToken, resolveInstallationCredential, type Credential, type GitHubAppEnv } from './env.js';
+import { installationToken, resolveInstallationCredential, UNREADABLE, type Credential, type GitHubAppEnv } from './env.js';
 import { createCheckRun, getCheckRun, getOpenPullRequests, getRepoConfig, updateCheckRun, type RepoConfig } from './github-api.js';
 import {
   assertSafePreviewUrl,
@@ -372,6 +372,12 @@ async function launch(
       ? 'Nothing was tested, because no Frontguard API key is set for this installation of the GitHub App. Add one as its README describes, then re-run this check.'
       : 'Nothing was tested, because the GitHub App does not know its Cloud API. Set FRONTGUARD_API_URL, then re-run this check.';
     await endWithoutRun(env, target, { reason });
+    return { status: 200, body: { triggered: false, reason, checkRunId } };
+  }
+  if (credential === UNREADABLE) {
+    const reason = 'The stored API key of this installation cannot be read. Save it again, then re-run this check.';
+    console.error(`[github-app] Installation ${target.installationId}: ${reason}`);
+    await endWithoutRun(env, target, mustAct(reason));
     return { status: 200, body: { triggered: false, reason, checkRunId } };
   }
   const result = await triggerCloudRun(env, credential, { ...target, preview });

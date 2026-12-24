@@ -5,7 +5,7 @@
  * @module queue
  */
 
-import { resolveCredential } from './credentials.js';
+import { resolveCredential, UNREADABLE } from './credentials.js';
 import { resolveBotToken, type SlackAppEnv } from './handler.js';
 import { deliverIfFinished } from './runs.js';
 
@@ -51,8 +51,9 @@ export async function consumeRunPolls(
 async function answerPoll(poll: RunPollMessage, env: SlackAppEnv, now: number): Promise<boolean> {
   const { runId, url, responseUrl, channelId, teamId, since } = poll;
   const credential = await resolveCredential(env, teamId);
-  if (!credential || !env.FRONTGUARD_API_URL) {
-    console.error(`[slack-app] Run ${runId} has no API credentials any more`);
+  if (!credential || credential === UNREADABLE || !env.FRONTGUARD_API_URL) {
+    const why = credential === UNREADABLE ? 'has a stored API key that cannot be read' : 'has no API credentials any more';
+    console.error(`[slack-app] Run ${runId} ${why}`);
     return true;
   }
   return deliverIfFinished({
