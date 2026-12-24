@@ -1,5 +1,5 @@
 /**
- * Loads the bundle of the optional stages (AI fixes, image upload, judge mode, Storybook) from a sibling
+ * Loads the bundle of the optional stages (AI analysis and fixes, image upload, judge mode, Storybook) from a sibling
  * file so `dist/index.js` stays lean when they are off.
  */
 import type * as FixStage from './fix-stage.js';

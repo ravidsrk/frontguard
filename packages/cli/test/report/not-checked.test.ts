@@ -37,6 +37,13 @@ it('keeps the marks of light and dark under their sizes for a long page name', a
   expect(Math.abs(rows[0]!.search(/[✓✔]/) - header.indexOf('390px') - 2)).toBeLessThanOrEqual(2);
 });
 
+it('says what a save did to the baselines', async () => {
+  const saved = { ...run(undefined, 'new'), baselineUpdate: true, savedBaselines: { saved: 1, replaced: 2, unchanged: 3 } };
+  saved.summary = { ...saved.summary, total: 6, newPages: 6 };
+  expect(await printed(saved)).toMatch(/1 saved.*2 replaced.*3 unchanged/);
+  expect(verdict(saved)).toBe('6 baselines saved, 3 of them unchanged');
+});
+
 describe('a run that left pages out', () => {
   it('does not say that everything matches', async () => {
     const result = run(['/', '/shop']);
@@ -73,6 +80,18 @@ describe('a run that left pages out', () => {
     };
     expect((await written(run(['/']))).notChecked).toEqual(['/']);
     expect(await written(run())).not.toHaveProperty('notChecked');
+  });
+
+  it('says why, when your changes are not the reason', async () => {
+    const result = { ...run(['/shop', '/gone', '/old']), notCheckedReasons: { '/gone': 'the app answered HTTP 404', '/old': 'the app answered HTTP 404' } };
+    expect(notCheckedNote(result).split('\n')).toEqual([
+      '1 page not checked, because your changes do not seem to reach it: /shop. --all-routes checks every page.',
+      '2 pages not checked, because the app answered HTTP 404: /gone, /old.',
+    ]);
+    expect(renderComment(result)).toContain('<summary>2 pages not checked, because the app answered HTTP 404</summary>');
+    const html = new HTMLReporter().generateReport(result);
+    expect(html).toContain('<strong>2 pages not checked.</strong> The app answered HTTP 404.</summary>');
+    expect(await printed(result)).toContain('3 pages not checked');
   });
 
   it('changes nothing for a run of every page', async () => {

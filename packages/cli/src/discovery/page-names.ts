@@ -1,22 +1,28 @@
 /**
- * The names of pages whose addresses hold a secret, such as `/invite?token=…`.
+ * What a page is called: the name of its baseline, in reports and in comments. Every command that
+ * compares a page of the config with a saved baseline has to take the name from here.
  *
  * @module discovery/page-names
  */
 
 import { createHash } from 'node:crypto';
-import type { Route } from '../core/types.js';
+import type { Route, RouteEntry } from '../core/types.js';
 import { withoutSecretParams } from '../utils/redact.js';
-import { isHttpUrl, pageUrl } from './story-url.js';
+import { isHttpUrl, pageUrl, startPage } from './story-url.js';
 
 /**
- * Leaves secret parameters out of the path of a route, because the path becomes the name of its baseline
- * and goes into git, reports and comments. The page is still opened with them, at `address`.
- * Of pages that only a secret tells apart, the later ones get a short hash, so that each keeps its baseline.
+ * Names the pages, in the same order. `/` gets a name of its own when `baseUrl` leads to more than a folder.
+ *
+ * A path of another page can hold a secret, such as `/invite?token=…`. It is left out, because the name goes
+ * into git, reports and comments. The page is still opened with it, at `address`. Of pages that only
+ * a secret tells apart, the later ones get a short hash, so that each keeps its baseline.
  */
 export function nameRoutes(routes: Route[], baseUrl: string): Route[] {
+  const start = baseUrl ? startPage(baseUrl) : '/';
   const taken = new Map(routes.filter(({ path }) => withoutSecretParams(path) === path).map(({ path }) => [path, path]));
   return routes.map((route) => {
+    // The crawler has read the whole path from the address.
+    if (route.path === '/' && start !== '/' && route.discoveredVia !== 'crawl') return { ...route, path: start };
     let name = withoutSecretParams(route.path);
     if (name === route.path) return route;
     if ((taken.get(name) ?? route.path) !== route.path) {
@@ -31,4 +37,18 @@ export function nameRoutes(routes: Route[], baseUrl: string): Route[] {
       address: isHttpUrl(route.path) ? route.path : pageUrl(baseUrl, route.path, route.discoveredVia),
     };
   });
+}
+
+/** The names of the pages that a config lists, in the same order. */
+export function routeNames(entries: readonly RouteEntry[], baseUrl: string): string[] {
+  const routes = entries.map((entry): Route => ({ path: typeof entry === 'string' ? entry : entry.path, discoveredVia: 'config' }));
+  return nameRoutes(routes, baseUrl).map(({ path }) => path);
+}
+
+/** The entries of a config that `page` means, by the path in the config or by the name in a report, and their names. */
+export function entriesNamed(entries: readonly RouteEntry[], page: string, baseUrl: string): { entry: RouteEntry; name: string }[] {
+  const names = routeNames(entries, baseUrl);
+  return entries
+    .map((entry, i) => ({ entry, name: names[i]! }))
+    .filter(({ entry, name }) => page === name || page === (typeof entry === 'string' ? entry : entry.path));
 }

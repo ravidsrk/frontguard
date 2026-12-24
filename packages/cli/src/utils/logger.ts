@@ -5,6 +5,7 @@
 
 import chalk from 'chalk';
 import { redact } from './redact.js';
+import { withoutColors, withoutLogs } from './text.js';
 
 /** Log levels in order of verbosity */
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
@@ -84,6 +85,12 @@ function formatMessage(parts: unknown[]): string {
   );
 }
 
+/** `--debug` and FRONTGUARD_DEBUG keep everything that Playwright has to say about an error. */
+function forPeople(message: string): string {
+  const all = shouldLog('debug') || process.env.FRONTGUARD_DEBUG === '1' || Boolean(process.env.DEBUG);
+  return withoutColors(all ? message : withoutLogs(message));
+}
+
 /** Logger instance with level-based methods */
 export const logger = {
   /**
@@ -113,7 +120,7 @@ export const logger = {
    */
   warn(...args: unknown[]): void {
     if (!shouldLog('warn')) return;
-    const msg = formatMessage(args);
+    const msg = forPeople(formatMessage(args));
     console.error(chalk.yellow(`  ⚠ ${msg}`));
   },
 
@@ -123,7 +130,7 @@ export const logger = {
    */
   error(...args: unknown[]): void {
     if (!shouldLog('error')) return;
-    const msg = formatMessage(args);
+    const msg = forPeople(formatMessage(args));
     console.error(chalk.red(`  ✘ ${msg}`));
   },
 

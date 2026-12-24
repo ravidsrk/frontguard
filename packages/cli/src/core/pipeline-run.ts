@@ -37,7 +37,6 @@ import {
   createNewPageResult,
 } from '../diff/pixel.js';
 import { isMonitoring } from '../utils/approve.js';
-import { analyzeWithAI } from '../diff/ai-vision.js';
 import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
 import { loadFixStage } from '../sandbox/load-fix-stage.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
@@ -64,6 +63,15 @@ import {
   isUnreachableHostError,
 } from './pipeline-errors.js';
 import { baselineClash, discoverAllRoutes, resolveThreshold } from './pipeline-discover.js';
+import {
+  Discovery,
+  isDeadLink,
+  lostPages,
+  mayPassWithStatus,
+  noteNotChecked,
+  statusProblem,
+  withoutDoubles,
+} from './pipeline-pages.js';
 import { buildResult } from './pipeline-result.js';
 
 /**
@@ -113,6 +121,7 @@ async function runCapturedPipeline(
   const needsResult = rp.needsResult || plugins.has('afterRun');
 
   let tempDir: string | undefined;
+  let removeTempDir = (): void => {};
   const diffs: DiffResult[] = [];
 
   try {
@@ -123,10 +132,11 @@ async function runCapturedPipeline(
   // Stage 1: DISCOVER
   // -----------------------------------------------------------------------
   let routes: Route[] = [];
+  let found = new Discovery();
 
   rp.onStageStart('discover', 'Determining routes to test…');
   try {
-    const [discovered, duration] = await timed(() => discoverAllRoutes(config));
+    const [discovered, duration] = await timed(() => discoverAllRoutes(config, found));
 
     routes = discovered;
     timing.discovery = duration;
@@ -143,9 +153,11 @@ async function runCapturedPipeline(
         `Failed — ${config.baseUrl} is unreachable`,
       );
       if (!needsResult) throw new UnreachableBaseUrlError(config.baseUrl, err);
+      found = new Discovery();
     } else if (err instanceof SetupError) {
       rp.onStageComplete('discover', 'Failed');
       if (!needsResult) throw err;
+      found = new Discovery();
     } else {
       logger.error(`Discovery failed: ${msg}`);
       rp.onStageComplete('discover', `Failed — falling back to /`);
@@ -160,19 +172,10 @@ async function runCapturedPipeline(
     logger.warn('No routes discovered — testing base URL only');
   }
 
-  // Plugin hook: afterDiscover — can add, remove, or modify routes
-  routes = await plugins.afterDiscover(routes);
-  let cannotCompare = baselineClash(routes, config);
-  if (cannotCompare && !needsResult) throw cannotCompare;
-
-  // -----------------------------------------------------------------------
-  // Stage 2: FILTER (dependency graph analysis)
-  // -----------------------------------------------------------------------
-  let fr: Route[] = routes;
-
-  // Read the baseline manifest before filtering. A browser-build or pixelmatch
-  // change has to render every route. A missing or unreadable manifest must
-  // not crash this stage and must not force that bypass.
+  // Read the baseline manifest first. It names the pages that are checked although nothing leads to
+  // them anymore, and a browser-build or pixelmatch change has to render every route. A missing or
+  // unreadable manifest must not crash this stage and must not force that bypass.
+  let cannotCompare: SetupError | undefined;
   let cs: GitOrphanStorage | undefined;
   let comparisonStorageReady = false;
   let baselineManifest: BaselineManifest | null = null;
@@ -207,6 +210,17 @@ async function runCapturedPipeline(
       );
     }
   }
+
+  // Plugin hook: afterDiscover — can add, remove, or modify routes
+  const lost = lostPages(routes, baselineManifest, config, found, () => ProjectFolder.of(config));
+  routes = withoutDoubles(await plugins.afterDiscover([...routes, ...lost]), lost);
+  cannotCompare = baselineClash(routes, config) ?? cannotCompare;
+  if (cannotCompare && !needsResult) throw cannotCompare;
+
+  // -----------------------------------------------------------------------
+  // Stage 2: FILTER (dependency graph analysis)
+  // -----------------------------------------------------------------------
+  let fr: Route[] = routes;
   const notChecked: string[] = [];
   if (config.onlyChanged && !config.includeAllRoutes) {
     const bypassReason = manifestReadable
@@ -263,7 +277,7 @@ async function runCapturedPipeline(
   let shots: ScreenshotResult[] = [];
 
   // Plugin hook: beforeRender — can modify routes or config per-render
-  fr = await plugins.beforeRender(fr);
+  fr = withoutDoubles(await plugins.beforeRender(fr), lost);
   config = plugins.config;
   cannotCompare ??= baselineClash(fr, config);
   if (cannotCompare && !needsResult) throw cannotCompare;
@@ -307,6 +321,7 @@ async function runCapturedPipeline(
   if (shots.length === 0) {
     logger.error('No screenshots were captured — cannot proceed with comparison');
     const emptyResult = buildResult([], timing, totalStart, config);
+    noteNotChecked(emptyResult, notChecked, found.leftOut);
     // Nothing was checked: that is when an alert matters most.
     await plugins.finish(emptyResult);
     await rp.onComplete(emptyResult);
@@ -318,8 +333,11 @@ async function runCapturedPipeline(
   // -----------------------------------------------------------------------
   // Create a temp directory for persisting images of changed pages
   // so we can free memory during comparison and restore lazily for reports.
-  tempDir = mkdtempSync(join(tmpdir(), 'frontguard-compare-'));
-  const compareTempDir: string = tempDir;
+  const compareTempDir = mkdtempSync(join(tmpdir(), 'frontguard-compare-'));
+  tempDir = compareTempDir;
+  // A signal ends the process without the `finally` below.
+  removeTempDir = () => rmSync(compareTempDir, { recursive: true, force: true });
+  process.once('exit', removeTempDir);
 
   // Track temp file paths for changed diffs so we can restore buffers for reporting
   const tempPaths = new Map<number, { baseline: string; current: string; diff: string }>();
@@ -368,8 +386,9 @@ async function runCapturedPipeline(
       const batchResults = await processBatched(
         shots,
         COMPARE_BATCH_SIZE,
-        async (shot, i) => {
+        async (shot, i): Promise<{ diff?: DiffResult; index: number }> => {
           let diff: DiffResult;
+          const problem = shot.httpStatus === undefined ? undefined : statusProblem(shot.route, shot.httpStatus);
 
           // Resolve the effective threshold: per-route override wins over global.
           const effectiveThreshold = resolveThreshold(shot.route, config.threshold);
@@ -408,7 +427,23 @@ async function runCapturedPipeline(
                   shot.browser,
                 );
 
-            if (!baseline) {
+            // A picture of an error page is not a picture of the page, so nobody can save it by mistake.
+            const isBroken = {
+              route: shot.route,
+              viewport: shot.viewport,
+              browser: shot.browser,
+              ...(hasNamedShotMode ? { mode: shotMode } : {}),
+              status: 'error' as const,
+              diffPercentage: 0,
+              error: problem,
+            };
+            if (isDeadLink(shot, Boolean(baseline ?? baselineManifest?.routes?.[shot.route.path]))) {
+              found.leftOut.set(shot.route.path, `the app answered HTTP ${shot.httpStatus}`);
+              return { index: i };
+            }
+            if (problem && (!baseline || !mayPassWithStatus(shot.route))) {
+              diff = isBroken;
+            } else if (!baseline) {
               // No baseline exists — this is a new page
               diff = createNewPageResult(shot);
               logger.debug(`New page: ${shot.route.path} @ ${shot.viewport}px [${shot.browser}]`);
@@ -452,6 +487,8 @@ async function runCapturedPipeline(
               if (hasNamedShotMode) {
                 diff = { ...diff, mode: shotMode };
               }
+              if (problem && diff.status === 'regression') diff = isBroken;
+              else if (problem) logger.warn(`${shot.route.path} looks like its baseline, but it answered HTTP ${shot.httpStatus}`);
             }
           }
 
@@ -473,8 +510,7 @@ async function runCapturedPipeline(
       // Collect results
       for (const [i, outcome] of batchResults.entries()) {
         if (outcome.status === 'fulfilled') {
-          const { diff } = outcome.value;
-          diffs.push(diff);
+          if (outcome.value.diff) diffs.push(outcome.value.diff);
         } else {
           const msg = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
           const { route, viewport, browser, mode } = shots[i]!;
@@ -598,6 +634,7 @@ async function runCapturedPipeline(
       }
 
       try {
+        const { analyzeWithAI } = await loadFixStage();
         const [analysisOutcomes, duration] = await timed(async () => {
           return processBatched(
             aiDiffs,
@@ -827,7 +864,7 @@ async function runCapturedPipeline(
 
   timing.total = Math.round(performance.now() - totalStart);
   const result = buildResult(diffs, timing, totalStart, config);
-  if (notChecked.length > 0) result.notChecked = notChecked;
+  noteNotChecked(result, notChecked, found.leftOut);
   if (fingerprintCheck) result.fingerprintCheck = fingerprintCheck;
   if (aiUsage) {
     result.aiUsage = aiUsage.summary();
@@ -883,7 +920,8 @@ async function runCapturedPipeline(
     }
     if (tempDir) {
       try {
-        rmSync(tempDir, { recursive: true, force: true });
+        process.removeListener('exit', removeTempDir);
+        removeTempDir();
       } catch {
         logger.debug(`Could not clean up temp directory: ${tempDir}`);
       }

@@ -6,7 +6,7 @@
 
 import type { DiffResult, FrontguardConfig, Route, RunResult, ScreenshotResult } from './types.js';
 import { PluginManager, type FrontguardPlugin, type PluginContext } from './plugins.js';
-import { baseFolder, startPage, startUrl } from '../discovery/story-url.js';
+import { baseFolder, isHttpUrl, startPage, startUrl } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
 import { comparedRunner } from '../discovery/capture-runner.js';
 import { detectPreviewUrl, waitForUrl } from '../utils/preview-url.js';
@@ -106,6 +106,20 @@ export class PipelinePlugins {
   }
 }
 
+/**
+ * Where the app of `baseUrl` is in a preview deployment. An app under `/shop` is there in the preview too, and
+ * so is the page that `baseUrl` leads to. An address of a preview that names a place of its own stays.
+ */
+export function inPreview(preview: string, baseUrl: string | undefined): string {
+  if (!isHttpUrl(preview) || !baseUrl || !isHttpUrl(baseUrl)) return preview;
+  const isBare = (url: string): boolean => new URL(startUrl(url)).pathname === '/' && startPage(url) === '/';
+  if (baseFolder(preview) || isBare(baseUrl) || !(baseFolder(baseUrl) || isBare(preview))) return preview;
+  const { pathname, search, hash } = new URL(startUrl(baseUrl));
+  // A token of the preview, such as `?x-vercel-protection-bypass=`, has to stay.
+  const own = new URL(preview).search;
+  return new URL(pathname + (search && own ? `${search}&${own.slice(1)}` : search || own) + hash, preview).href;
+}
+
 /** The config with the address of the preview deployment, when it names no address of its own. */
 export async function withPreviewUrl(config: FrontguardConfig): Promise<FrontguardConfig> {
   const isDefaultUrl =
@@ -116,13 +130,7 @@ export async function withPreviewUrl(config: FrontguardConfig): Promise<Frontgua
 
   // The preview is of the app. Only a person can say that it is of the stories.
   const detected = detectPreviewUrl(comparedRunner(config) !== null);
-  // An app under `/shop` is there in the preview too, and so is the page that baseUrl leads to.
-  const isBare = (url: string): boolean => new URL(startUrl(url)).pathname === '/' && startPage(url) === '/';
-  const { pathname = '/', search = '', hash = '' } = config.baseUrl ? new URL(startUrl(config.baseUrl)) : {};
-  const previewUrl =
-    detected && config.baseUrl && !baseFolder(detected) && !isBare(config.baseUrl) && (baseFolder(config.baseUrl) || isBare(detected))
-      ? new URL(pathname + search + hash, detected).href
-      : detected;
+  const previewUrl = detected && inPreview(detected, config.baseUrl);
   if (!previewUrl) {
     logger.debug('No preview URL detected — using configured baseUrl');
     return config;

@@ -13,6 +13,7 @@ import type { FrontguardConfig, Route } from '../core/types.js';
 import { isMissingBrowserError, MissingBrowserError } from '../core/pipeline-errors.js';
 import { certificateOptions, fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
+import { withoutSecretParams } from '../utils/redact.js';
 import { nameRoutes } from './page-names.js';
 import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl } from './story-url.js';
 import { plural } from '../utils/text.js';
@@ -171,10 +172,11 @@ export function isExcluded(url: string, excludePatterns: string[]): boolean {
  * - Clear error messages for unreachable base URLs and zero-route results
  *
  * @param config - Frontguard configuration with discover options
+ * @param leftOut - Gets the linked pages that are not checked, and why
  * @returns Array of discovered routes with `discoveredVia: 'crawl'`
  * @throws Error if the base URL is unreachable or zero routes are found
  */
-export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]> {
+export async function discoverRoutes(config: FrontguardConfig, leftOut = new Map<string, string>()): Promise<Route[]> {
   if (!config.discover) {
     logger.warn('No discover options configured, returning empty routes');
     return [];
@@ -282,8 +284,8 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
 
   let startPath = new URL(resolvedStartUrl).pathname;
 
-  // Discovery timeout per page (10s — faster than full render)
-  const discoveryTimeout = 10_000;
+  // Discovery timeout per page (10s — faster than full render, and never longer than that)
+  const discoveryTimeout = Math.min(config.pageTimeout ?? 10_000, 10_000);
 
   try {
     // Verify the base URL is reachable before starting the crawl
@@ -320,6 +322,12 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
     }
     await testPage.close();
 
+    /** What a page is called that did not get as far as an address of its own. */
+    const nameOf = (url: string): string => {
+      const { pathname, search } = new URL(url);
+      return withoutSecretParams(pathname + search + hashRoute(url));
+    };
+
     // Hard cap on total visited URLs even when responses are non-HTML
     const maxVisited = Math.max(maxRoutes * 4, 100);
     let visitedAttempts = 0;
@@ -334,8 +342,13 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
       logger.debug(`Crawling: ${currentUrl} (depth: ${depth}, routes: ${routes.length})`);
 
       let page;
+      let isRead = false;
+      let opened = currentUrl;
       try {
         page = await context.newPage();
+        page.on?.('request', (request) => {
+          if (request.isNavigationRequest() && !request.frame().parentFrame()) opened = request.url();
+        });
 
         const response = await page.goto(currentUrl, {
           waitUntil: 'domcontentloaded',
@@ -350,11 +363,16 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
           continue;
         }
 
-        // A link to a missing page is not a page to check. The start page stays:
-        // its links are still worth following.
+        // A server that fails is an error of the app. The capture opens the page again and says so.
         const status = response?.status() ?? 200;
+        if (status >= 500) throw new Error(`it answered HTTP ${status}`);
+
+        // A link to a missing page is not a page to check. The links of the start page are still worth following.
+        if (status >= 400) {
+          leftOut.set(nameOf(currentUrl), `the app answered HTTP ${status}`);
+          logger.warn(`Skipping ${nameOf(currentUrl)}: it answered HTTP ${status}`);
+        }
         if (status >= 400 && depth > 0) {
-          logger.warn(`Skipping ${new URL(currentUrl).pathname}: it answered HTTP ${status}`);
           await page.close();
           continue;
         }
@@ -374,7 +392,8 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
         visited.add(canonicalize(finalUrl));
 
         // Add to discovered routes (deduplicate by path)
-        if (!routes.some((r) => r.path === rpath)) {
+        isRead = true;
+        if (status < 400 && !routes.some((r) => r.path === rpath)) {
           const title = await page.title().catch(() => '');
           routes.push({
             path: rpath,
@@ -407,7 +426,7 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
 
         for (const link of links) {
           // Infinite loop protection
-          if (routes.length >= maxRoutes || visited.size >= maxVisited) break;
+          if (visited.size >= maxVisited) break;
 
           const canonical = canonicalize(link);
 
@@ -448,15 +467,24 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
           queue.push([canonical, depth + 1]);
         }
       } catch (err) {
-        logger.warn(
-          `Failed to crawl ${currentUrl}: ${err instanceof Error ? err.message : err}`
-        );
+        const reason = err instanceof Error ? err.message : String(err);
+        // A link can start a download, or lead to another host that does not answer. Neither is a page of this app.
+        const isPage = new URL(opened).origin === baseOrigin && !/Download is starting|net::ERR_ABORTED/.test(reason);
+        if (!isRead && !isPage) {
+          logger.debug(`Skipping ${currentUrl}: ${reason}`);
+          continue;
+        }
+        logger.warn(`Failed to crawl ${currentUrl}: ${reason}`);
+        const name = nameOf(currentUrl);
+        if (!isRead && !routes.some(({ path }) => path === name)) routes.push({ path: name, label: name, discoveredVia: 'crawl' });
       } finally {
         if (page && !page.isClosed()) {
           await page.close();
         }
       }
     }
+    const limit = routes.length >= maxRoutes ? `discover.maxRoutes is ${maxRoutes}` : `the crawl stops after ${maxVisited} addresses`;
+    for (const [url] of queue) leftOut.set(nameOf(url), limit);
   } finally {
     await context.close();
     await browser.close();
@@ -478,10 +506,12 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
         '  2. All links are to external domains\n' +
         '  3. The page relies entirely on JavaScript navigation (try increasing pageTimeout)\n' +
         '  4. All discovered URLs matched exclude patterns\n' +
+        '  5. The start page answered with an error, such as HTTP 401 or 404\n' +
         'Try adding routes manually in your frontguard config.'
     );
   }
 
+  for (const { path } of routes) leftOut.delete(path);
   if (routes.length >= maxRoutes) {
     logger.warn(
       `Route discovery hit the ${maxRoutes} route cap. ` +

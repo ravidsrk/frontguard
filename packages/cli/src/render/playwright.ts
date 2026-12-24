@@ -609,9 +609,10 @@ export async function executeTask(
       waitUntil: 'networkidle',
       timeout: config.pageTimeout ?? 30_000,
     });
-    if (response && response.status() >= 400) {
-      logger.warn(`Route ${task.route.path} returned HTTP ${response.status()}`);
-    }
+    const status = response?.status() ?? 200;
+    const expected = task.route.status;
+    const httpStatus = (expected === undefined ? status >= 400 : status !== expected) ? status : undefined;
+    if (httpStatus !== undefined) logger.warn(`Route ${task.route.path} returned HTTP ${httpStatus}`);
 
     // --- Smart render: freeze animations, wait for fonts -----------------------
     if (config.smartRender !== false) {
@@ -835,6 +836,7 @@ export async function executeTask(
       ...(domElements.length > 0 ? { domElements } : {}),
       ...(hx ? { horizontalOverflow: hx } : {}),
       ...(perfMetrics ? { perfMetrics } : {}),
+      ...(httpStatus !== undefined ? { httpStatus } : {}),
       ...(blockUrls.length > 0 || blockedRequestsCount > 0 ? { blockedRequestsCount } : {}),
     };
   } catch (err) {
@@ -865,7 +867,9 @@ async function executeTaskWithRetry(
   const renderRetries = config.renderRetries ?? 0;
   for (let attempt = 0; attempt <= renderRetries; attempt++) {
     try {
-      return await executeTask(task, config, browserMap);
+      const shot = await executeTask(task, config, browserMap);
+      if ((shot.httpStatus ?? 0) < 500 || attempt === renderRetries) return shot;
+      logger.warn(`Render retry ${attempt + 1}/${renderRetries} for ${task.route.path}: it answered HTTP ${shot.httpStatus}`);
     } catch (err) {
       if (err instanceof CaptureEnvironmentMismatchError || attempt === renderRetries) throw err;
       const message = err instanceof Error ? err.message : String(err);

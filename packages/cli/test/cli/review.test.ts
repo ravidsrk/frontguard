@@ -196,6 +196,18 @@ describe('frontguard review', () => {
     expect(await stored('/a')).toBeNull();
   });
 
+  it('a filter knows a page by its path in the config, which can hold a token, too', async () => {
+    writeManifest([shot('/b', place('b', pngBytes('png-b')))]);
+    const out = await runReview({
+      cwd: repoDir,
+      reportDir,
+      confirmBaselines: true,
+      filter: '/b?token=abc',
+      config: { ...baseConfig(reportDir), routes: ['/', '/b?token=abc'] },
+    });
+    expect(out.written).toEqual(['/b']);
+  });
+
   it('copies a CI png byte for byte and refuses a fingerprint mismatch', async () => {
     const png = pngBytes('ci-png-bytes');
     await writeCiReport(reportDir, '/pricing', png);

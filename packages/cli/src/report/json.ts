@@ -123,8 +123,11 @@ interface SerializedRunResult {
   thirdPartyScripts?: RunResult['thirdPartyScripts'];
   /** Model-call accounting: one record per call, totals, and budget skips. */
   aiUsage?: RunResult['aiUsage'];
-  /** Pages that were left out, because `onlyChanged` is on. */
+  /** Pages that were not checked. Without a reason in `notCheckedReasons`, `onlyChanged` left them out. */
   notChecked?: string[];
+  notCheckedReasons?: Record<string, string>;
+  /** What a baseline update did: shots without a baseline before, with another picture now, and as before. */
+  savedBaselines?: RunResult['savedBaselines'];
   config: {
     project?: string;
     baseUrl: string;
@@ -160,6 +163,8 @@ function serializeRunResult(result: RunResult): SerializedRunResult {
     thirdPartyScripts: result.thirdPartyScripts,
     ...(result.aiUsage ? { aiUsage: result.aiUsage } : {}),
     ...(result.notChecked ? { notChecked: result.notChecked } : {}),
+    ...(result.notCheckedReasons ? { notCheckedReasons: result.notCheckedReasons } : {}),
+    ...(result.savedBaselines ? { savedBaselines: result.savedBaselines } : {}),
     config: {
       ...(result.config.project ? { project: result.config.project } : {}),
       baseUrl: result.config.baseUrl,

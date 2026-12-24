@@ -17,7 +17,7 @@ import { approveInCiUrl, setupNote } from '../utils/approve.js';
 import { formatDeltaPct, formatPerfValue, oneLineError, plural } from '../utils/text.js';
 import { captureName, captureVariant } from './html-shot.js';
 import { formatPercent, formatSeconds } from './html-util.js';
-import { cutPagesNote, notCheckedCount, runFailed, sharedError, verdict, verdictNote } from './verdict.js';
+import { cutPagesNote, notCheckedGroups, runFailed, sharedError, verdict, verdictNote } from './verdict.js';
 
 /** A key as it is shown and stored: letters, digits, dots, and single dashes. */
 export function cleanCommentKey(key: string | undefined): string {
@@ -231,9 +231,9 @@ function changes(result: RunResult): string {
 }
 
 function notChecked(result: RunResult): string {
-  const pages = result.notChecked ?? [];
-  if (pages.length === 0) return '';
-  return fold(notCheckedCount(result), `${names(pages, 100)}. \`--all-routes\` checks every page.`);
+  return notCheckedGroups(result)
+    .map(({ count, pages, hint }) => fold(count, `${names(pages, 100)}.${hint && ` ${hint.replace('--all-routes', '`--all-routes`')}`}`))
+    .join('\n\n');
 }
 
 function matchingPages(result: RunResult): string {

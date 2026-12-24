@@ -31,7 +31,7 @@ import {
   safeCssToken,
   statusIcon,
 } from './html-util.js';
-import { cutPagesNote, runFailed, verdict, verdictNote } from './verdict.js';
+import { cutPagesNote, notCheckedGroups, runFailed, verdict, verdictNote } from './verdict.js';
 
 // ---------------------------------------------------------------------------
 // HTML Reporter
@@ -346,8 +346,10 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
   if (result.accessibilityFailure) {
     notices.push(`<div class="notice notice-fail"><strong>The accessibility check failed.</strong> ${escapeHtml(result.accessibilityFailure)}</div>`);
   }
-  if (result.notChecked?.length) {
-    notices.push(`<details class="notice"><summary><strong>${plural(result.notChecked.length, 'page')} not checked.</strong> Your changes do not seem to reach ${result.notChecked.length === 1 ? 'it' : 'them'}. <code>--all-routes</code> checks every page.</summary><ul class="names">${result.notChecked
+  for (const { count, pages, hint } of notCheckedGroups(result)) {
+    const [what, why = ''] = count.split(', because ');
+    const reason = why.charAt(0).toUpperCase() + why.slice(1);
+    notices.push(`<details class="notice"><summary><strong>${what}.</strong> ${escapeHtml(reason)}.${hint && ' <code>--all-routes</code> checks every page.'}</summary><ul class="names">${pages
       .map((path) => `<li><code>${escapeHtml(path)}</code></li>`)
       .join('')}</ul></details>`);
   }

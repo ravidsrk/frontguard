@@ -350,6 +350,8 @@ export interface RouteConfig {
   modes?: string[] | false | Record<string, CaptureModeConfig>;
   /** Single named capture mode for this route entry. */
   mode?: string;
+  /** The HTTP status that this page answers with on purpose, such as `404` for your "not found" page. */
+  status?: number;
 }
 
 /**
@@ -627,6 +629,8 @@ export interface Route {
   modes?: string[] | false | Record<string, CaptureModeConfig>;
   /** Single named capture mode for this route entry. */
   mode?: string;
+  /** The HTTP status that this page answers with on purpose, such as `404` for your "not found" page. */
+  status?: number;
   /** Resolved capture mode settings for this route. */
   modeConfig?: CaptureModeConfig;
 }
@@ -681,6 +685,8 @@ export interface ScreenshotResult {
   mode?: string;
   /** Resolved capture mode settings used for this screenshot. */
   modeConfig?: CaptureModeConfig;
+  /** Set when the page answered with a status that it should not have. The picture is not of the page then. */
+  httpStatus?: number;
   /** Performance metrics collected directly from `page.evaluate`, immune to DOM spoofing. */
   perfMetrics?: {
     resources: number;
@@ -1056,8 +1062,12 @@ export interface RunResult {
   timing: RunTiming;
   /** Configuration used for this run. */
   config: FrontguardConfig;
-  /** Pages that this run left out, because `onlyChanged` is on and no change seemed to reach them. */
+  /** Pages that this run did not check: with `onlyChanged`, the ones that no change seemed to reach. */
   notChecked?: string[];
+  /** Why a page in `notChecked` was not checked, when `onlyChanged` is not the reason. */
+  notCheckedReasons?: Record<string, string>;
+  /** What an update did to the shots: `saved` had no baseline before, `replaced` looks different now. */
+  savedBaselines?: { saved: number; replaced: number; unchanged: number };
   /**
    * Renderer fingerprint check against the baseline.
    * `strictFailure` means the comparison is untrusted (exit 2), not that pixels failed.

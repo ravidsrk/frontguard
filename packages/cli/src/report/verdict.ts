@@ -41,7 +41,10 @@ export function verdict(result: RunResult): string {
   }
   if (total === 0) return 'Nothing was compared';
   if (result.baselineRefusal) return 'Baselines were not saved';
-  if (result.baselineUpdate) return `${plural(newPages, 'baseline')} saved`;
+  if (result.baselineUpdate) {
+    const kept = result.savedBaselines?.unchanged ?? 0;
+    return `${plural(newPages, 'baseline')} saved${kept > 0 ? `, ${kept === newPages ? 'none of them changed' : `${kept} of them unchanged`}` : ''}`;
+  }
   if (result.fingerprintCheck?.strictFailure) return 'The baselines came from a different setup';
 
   const parts: string[] = [];
@@ -57,17 +60,28 @@ export function verdict(result: RunResult): string {
   return warnings > 0 ? 'Nothing failed' : 'Everything matches';
 }
 
-/** Which pages a run with `onlyChanged` left out. */
-export function notCheckedNote(result: RunResult): string {
-  const { notChecked = [] } = result;
-  if (notChecked.length === 0) return '';
-  const more = notChecked.length > 20 ? ` and ${notChecked.length - 20} more` : '';
-  return `${notCheckedCount(result)}: ${notChecked.slice(0, 20).join(', ')}${more}. --all-routes checks every page.`;
+/** The pages that were not checked, by reason. Each reason is a sentence that follows "2 pages not checked". */
+export function notCheckedGroups({ notChecked = [], notCheckedReasons = {} }: RunResult): { count: string; pages: string[]; hint: string }[] {
+  const groups = new Map<string, string[]>();
+  for (const page of notChecked) {
+    const reason = notCheckedReasons[page] ?? '';
+    groups.set(reason, [...(groups.get(reason) ?? []), page]);
+  }
+  return [...groups].map(([reason, pages]) => ({
+    count: `${plural(pages.length, 'page')} not checked, because ${reason || `your changes do not seem to reach ${pages.length === 1 ? 'it' : 'them'}`}`,
+    pages,
+    hint: reason ? '' : '--all-routes checks every page.',
+  }));
 }
 
-/** Without the names, for places that fold the list away. */
-export function notCheckedCount({ notChecked = [] }: RunResult): string {
-  return `${plural(notChecked.length, 'page')} not checked, because your changes do not seem to reach ${notChecked.length === 1 ? 'it' : 'them'}`;
+/** Which pages a run left out. */
+export function notCheckedNote(result: RunResult): string {
+  return notCheckedGroups(result)
+    .map(({ count, pages, hint }) => {
+      const more = pages.length > 20 ? ` and ${pages.length - 20} more` : '';
+      return `${count}: ${pages.slice(0, 20).join(', ')}${more}.${hint && ` ${hint}`}`;
+    })
+    .join('\n');
 }
 
 /** How much matches. Empty when the verdict has said it all. */

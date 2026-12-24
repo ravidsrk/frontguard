@@ -8,6 +8,8 @@ export function withoutColors(message: string): string {
   return message.replace(/\u001b\[[0-9;]*m/g, '');
 }
 
+const PLAYWRIGHT_LOG = /\s*(?:Browser logs|Call log):\s*/;
+
 /**
  * What went wrong, for people. Playwright adds a call log on new lines, and
  * its first entry says what it was waiting for.
@@ -15,9 +17,16 @@ export function withoutColors(message: string): string {
 export function errorText(message: string): string {
   // "Render error:" is how the renderer marks its own errors.
   const plain = withoutColors(message).replace(/^Render error:\s*/, '').trim();
-  const [error, log = ''] = plain.split(/\s*Call log:\s*/);
-  const waitingFor = log.split('\n')[0].replace(/^[-\s]+/, '').trim();
+  const [error] = plain.split(PLAYWRIGHT_LOG);
+  const [, log = ''] = plain.split(/\s*Call log:\s*/);
+  // What a browser printed while it started is of no use either.
+  const waitingFor = plain.includes('Browser logs:') ? '' : log.split('\n')[0].replace(/^[-\s]+/, '').trim();
   return waitingFor ? `${error.replace(/\.$/, '')} (${waitingFor})` : error;
+}
+
+/** A printed message without the logs of Playwright. Every line that people see goes through here. */
+export function withoutLogs(message: string): string {
+  return PLAYWRIGHT_LOG.test(message) ? errorText(message) : message;
 }
 
 export function oneLineError(message: string): string {

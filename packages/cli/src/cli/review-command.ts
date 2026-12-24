@@ -40,6 +40,7 @@ import type {
   RunResult,
   ScreenshotResult,
 } from '../core/types.js';
+import { entriesNamed, routeNames } from '../discovery/page-names.js';
 import { hasPngMagicBytes } from '../diff/png-safe.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { approveInCiUrl } from '../utils/approve.js';
@@ -290,10 +291,9 @@ async function accessibilityRefusal(
   }
   const ctx = { config, logger, metadata };
   const routeOpts = new Map<string, Exclude<NonNullable<FrontguardConfig['routes']>[number], string>>();
-  for (const entry of config.routes ?? []) {
-    if (typeof entry !== 'string' && !routeOpts.has(entry.path)) {
-      routeOpts.set(entry.path, entry);
-    }
+  const names = routeNames(config.routes ?? [], config.baseUrl);
+  for (const [i, entry] of (config.routes ?? []).entries()) {
+    if (typeof entry !== 'string' && !routeOpts.has(names[i]!)) routeOpts.set(names[i]!, entry);
   }
   const screenshots: ScreenshotResult[] = shots.map((shot) => {
     const cfgRoute = routeOpts.get(shot.route);
@@ -340,7 +340,12 @@ async function selectShots(
   candidates: readonly ReviewShot[],
 ): Promise<{ exitCode?: 2; message?: string; audits?: string[]; accepted: ReviewShot[] }> {
   if (request.filter) {
-    const wanted = new Set(request.filter.split(',').map((part) => part.trim()).filter(Boolean));
+    const listed = request.config.routes ?? [];
+    const parts = request.filter.split(',').map((part) => part.trim()).filter(Boolean);
+    // A page can be asked for by its path in the config too, which can differ from the name in the report.
+    const wanted = new Set(
+      parts.flatMap((part) => [part, ...entriesNamed(listed, part, request.config.baseUrl).map(({ name }) => name)]),
+    );
     const matched = candidates.filter((shot) => wanted.has(shot.route));
     if (matched.length === 0) {
       return { exitCode: 2, message: 'Filter matched no reviewable shots. Nothing was written.', accepted: [] };

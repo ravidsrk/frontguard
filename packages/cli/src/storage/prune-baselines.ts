@@ -259,6 +259,8 @@ export function planBaselinePrune(input: {
   declared: ReadonlySet<string>;
   declaredComplete: boolean;
   discoveryIncomplete: boolean;
+  /** Why it is not known which pages are gone. */
+  staleUnknownReason?: string;
   isMergeBaseAncestor: (sourceCommitSha: string) => boolean | 'unknown';
   isElsewhere?: (shot: PruneShot) => boolean;
   filtered: boolean;
@@ -380,7 +382,7 @@ export function planBaselinePrune(input: {
       'Stale-shot removal skipped: route discovery or a plugin can add pages, so this command cannot see every declared target.';
   } else if (!input.declaredComplete) {
     staleSkippedReason =
-      'Stale-shot removal skipped: the config has no complete route and viewport list, so missing entries are not treated as deleted.';
+      input.staleUnknownReason ?? 'Stale-shot removal skipped: the config has no complete route and viewport list, so missing entries are not treated as deleted.';
   } else {
     const undeclared = tip.shots.filter((shot) => !input.declared.has(targetKey(shot)));
     elsewhereShots = undeclared.filter((shot) => input.isElsewhere?.(shot) === true);
@@ -551,6 +553,11 @@ function showOptional(repoDir: string, spec: string): string | null {
     if (pathMissing(err)) return null;
     throw err;
   }
+}
+
+export function tipManifest(repoDir: string, project?: string, branch = BRANCH): BaselineManifest | null {
+  const raw = showOptional(repoDir, `${branch}:${projectPrefix(project)}manifest.json`);
+  return raw === null ? null : parseBaselineManifest(raw);
 }
 
 export function readBaselineCommits(

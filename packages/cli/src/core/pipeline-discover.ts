@@ -20,6 +20,7 @@ import {
 } from '../discovery/capture-runner.js';
 import { sharedBaselineFile } from './config.js';
 import { SetupError } from './pipeline-errors.js';
+import { Discovery } from './pipeline-pages.js';
 import { fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
@@ -55,6 +56,7 @@ export function toRouteObjects(entries: RouteEntry[]): Route[] {
       seedRandom: entry.seedRandom,
       blockUrls: entry.blockUrls,
       mode: entry.mode,
+      status: entry.status,
       modes: entry.modes,
     };
   });
@@ -87,14 +89,12 @@ export function baselineClash(routes: Route[], config: FrontguardConfig, saving 
   );
 }
 
-/** Gives the page that `/` opens its own name when `baseUrl` leads to more than a folder. */
-function withStartPage(routes: Route[], config: FrontguardConfig): Route[] {
-  if (!routes.some(({ path }) => path === '/')) return routes;
+/** The pages under the names of their baselines. A page that is there as `/` and by its own name is one page. */
+function named(routes: Route[], config: FrontguardConfig): Route[] {
   const start = startPage(config.baseUrl);
-  if (start === '/') return routes;
-  logger.info(`/ is ${start}, because baseUrl leads there`);
-  if (routes.some(({ path }) => path === start)) return routes.filter(({ path }) => path !== '/');
-  return routes.map((route) => (route.path === '/' ? { ...route, path: start } : route));
+  const isDouble = start !== '/' && routes.some(({ path }) => path === start);
+  if (start !== '/' && routes.some(({ path }) => path === '/')) logger.info(`/ is ${start}, because baseUrl leads there`);
+  return nameRoutes(isDouble ? routes.filter(({ path }) => path !== '/') : routes, config.baseUrl);
 }
 
 /** The stories of a runner. Its server, when there is one, becomes `baseUrl`, because story paths belong to it. */
@@ -122,7 +122,7 @@ const RUNNER_NAMES: Record<CaptureRunnerName, string> = { storybook: 'Storybook'
  * a picture of "not found" would become its baseline. A page behind a login can say the same
  * to somebody who is not signed in, so with `auth` all of them stay.
  */
-async function withoutMissing(routes: Route[], config: FrontguardConfig): Promise<Route[]> {
+async function withoutMissing(routes: Route[], config: FrontguardConfig, found: Discovery): Promise<Route[]> {
   if (config.auth) return routes;
   const missing = new Set<Route>();
   const open = [...routes];
@@ -147,6 +147,7 @@ async function withoutMissing(routes: Route[], config: FrontguardConfig): Promis
         'Check baseUrl, or list the pages to check under routes.',
     );
   }
+  for (const { path } of missing) found.leftOut.set(path, 'the app answered HTTP 404');
   logger.warn(
     `Left out ${plural(missing.size, 'page')} that the app answers with 404: ${[...missing].map(({ path }) => path).join(', ')}. ` +
       'To check one anyway, list it under routes.',
@@ -163,7 +164,7 @@ async function withoutMissing(routes: Route[], config: FrontguardConfig): Promis
  *
  * Used by both `runPipeline` and `updateBaselines` to avoid duplication.
  */
-export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route[]> {
+export async function discoverAllRoutes(config: FrontguardConfig, found = new Discovery()): Promise<Route[]> {
   const runner = selectedCaptureRunner(config);
 
   // 1. Explicit routes from config
@@ -186,7 +187,7 @@ export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route
       config.baseUrl = appUrl;
     }
     logger.info(`Using ${plural(picked.length, 'configured route')}`);
-    return nameRoutes(withStartPage(toRouteObjects(picked), config), config.baseUrl);
+    return named(toRouteObjects(picked), config);
   }
 
   // 2. One optional story runner. Explicit routes above still win. An unset
@@ -209,7 +210,8 @@ export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route
   if (config.discover) {
     const start = config.discover.startUrl ?? '/';
     logger.info(`Crawling from ${start.startsWith('/') ? pageUrl(config.baseUrl, start) : start}…`);
-    return discoverRoutes(config);
+    found.via = 'crawl';
+    return discoverRoutes(config, found.leftOut);
   }
 
   // 4. Try filesystem, fall back to crawl from '/'
@@ -217,7 +219,8 @@ export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route
   const fsRoutes = discoverRoutesFromFilesystem(process.cwd());
   if (fsRoutes && fsRoutes.length > 0) {
     logger.info(`Discovered ${fsRoutes.length} route(s) from filesystem`);
-    return withStartPage(await withoutMissing(fsRoutes, config), config);
+    found.via = 'filesystem';
+    return named(await withoutMissing(fsRoutes, config, found), config);
   }
 
   // 5. Fall back: crawl from baseUrl
@@ -231,5 +234,6 @@ export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route
       exclude: [],
     },
   };
-  return discoverRoutes(crawlConfig);
+  found.via = 'crawl';
+  return discoverRoutes(crawlConfig, found.leftOut);
 }

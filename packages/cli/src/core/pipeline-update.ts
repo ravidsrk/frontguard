@@ -9,9 +9,11 @@ import type {
   RunTiming,
   Reporter,
 } from './types.js';
+import { createHash } from 'node:crypto';
 import { withCliTrace, type CliTrace } from '../utils/otel.js';
 import { PipelinePlugins } from './pipeline-plugins.js';
 import {
+  baselineSnapshotKey,
   emptyBaselineManifest,
   stampBaselineManifest,
 } from './fingerprint.js';
@@ -26,6 +28,14 @@ import { plural } from '../utils/text.js';
 import { captureSummary, reportCaptures, timed } from './pipeline-batch.js';
 import { baselineClash, discoverAllRoutes } from './pipeline-discover.js';
 import { SetupError, UnreachableBaseUrlError, isUnreachableHostError } from './pipeline-errors.js';
+import {
+  Discovery,
+  isDeadLink,
+  lostPages,
+  noteNotChecked,
+  statusProblem,
+  withoutDoubles,
+} from './pipeline-pages.js';
 import { buildResult } from './pipeline-result.js';
 
 /**
@@ -87,8 +97,9 @@ async function captureAndSave(
 
   // Discover routes (shared logic with runPipeline)
   let routes: Route[];
+  const found = new Discovery();
   try {
-    routes = await discoverAllRoutes(config);
+    routes = await discoverAllRoutes(config, found);
     rp.onStageComplete('discover', `Found ${plural(routes.length, 'route')}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -101,19 +112,22 @@ async function captureAndSave(
     throw new Error(`Cannot update baselines: the pages could not be found. ${msg}`, { cause: err });
   }
 
-  routes = await plugins.beforeRender(await plugins.afterDiscover(routes));
+  const before = await savedManifest(storage);
+  const lost = lostPages(routes, before, config, found, () => ProjectFolder.of(config));
+  routes = withoutDoubles(await plugins.afterDiscover([...routes, ...lost]), lost);
+  routes = withoutDoubles(await plugins.beforeRender(routes), lost);
   config = plugins.config;
   const clash = baselineClash(routes, config, true);
   if (clash) throw clash;
   const folder = ProjectFolder.of(config);
   // Before the screenshots, so that nobody waits for a save that is refused.
-  folder?.assertMine(await savedManifest(storage), routes.map((route) => route.path));
+  folder?.assertMine(before, routes.map((route) => route.path));
 
   rp.onStageStart('render', `Capturing ${plural(routes.length, 'route')}…`);
   logger.info(`Capturing ${plural(routes.length, 'route')} for new baselines…`);
 
   const captureSpan = trace.start('frontguard.capture');
-  const [captured, renderDuration] = await timed(() =>
+  const [all, renderDuration] = await timed(() =>
     renderPages(routes, config, reportCaptures(rp)),
   ).catch((err: unknown) => {
     captureSpan.end('error', { 'frontguard.shots': 0 });
@@ -121,25 +135,40 @@ async function captureAndSave(
     throw err;
   });
   timing.render = renderDuration;
-  const captureFailed =
-    captured.length === 0 ||
-    captured.some((shot) => !Buffer.isBuffer(shot.buffer) || shot.buffer.length === 0);
+  // A page that was found, but is not there, is no reason to save nothing. Its old baseline stays until a prune.
+  const captured = all.filter((shot) => !isDeadLink(shot, false));
+  for (const { route, httpStatus } of all) {
+    if (captured.some((shot) => shot.route.path === route.path) || found.leftOut.has(route.path)) continue;
+    found.leftOut.set(route.path, `the app answered HTTP ${httpStatus}`);
+    const why = before?.routes?.[route.path] ? 'Kept the old baseline' : 'Saved no baseline';
+    logger.warn(`${why} of ${route.path}. ${statusProblem(route, httpStatus!)}`);
+  }
+  const isFailed = (shot: ScreenshotResult): boolean =>
+    !Buffer.isBuffer(shot.buffer) || shot.buffer.length === 0 || shot.httpStatus !== undefined;
+  const captureFailed = captured.length === 0 || captured.some(isFailed);
   captureSpan.end(captureFailed ? 'error' : 'ok', { 'frontguard.shots': captured.length });
   if (captured.length === 0) {
     rp.onStageComplete('render', 'Failed: no screenshots were captured');
     throw new Error('Cannot update baselines: no screenshots were captured');
   }
-  const failedCaptures = captured.filter(
-    (shot) => !Buffer.isBuffer(shot.buffer) || shot.buffer.length === 0,
-  );
+  const failedCaptures = captured.filter(isFailed);
   if (failedCaptures.length > 0) {
     const failureCount = failedCaptures.length;
     rp.onStageComplete(
       'render',
       `Failed: ${failureCount} capture${failureCount === 1 ? '' : 's'} produced no screenshot`,
     );
-    throw new Error(
-      `Cannot update baselines: ${failureCount} capture${failureCount === 1 ? '' : 's'} failed`,
+    const answers = new Set(
+      failedCaptures.flatMap(({ route, httpStatus }) =>
+        httpStatus === undefined ? [] : [`${route.path}: ${statusProblem(route, httpStatus)}`],
+      ),
+    );
+    throw new (answers.size > 0 ? SetupError : Error)(
+      [
+        `Cannot update baselines: ${failureCount} capture${failureCount === 1 ? '' : 's'} failed`,
+        ...[...answers].slice(0, 10),
+        ...(answers.size > 10 ? [`and ${answers.size - 10} more`] : []),
+      ].join('\n'),
     );
   }
   rp.onStageComplete('render', captureSummary(captured, renderDuration));
@@ -298,6 +327,8 @@ async function captureAndSave(
     ...(baselineBlock ? { baselineRefusal: baselineBlock } : { baselineUpdate: true }),
     ...(hx.length > 0 ? { horizontalOverflow: hx } : {}),
   };
+  noteNotChecked(result, [], found.leftOut);
+  if (!baselineBlock) result.savedBaselines = savedBaselines(shots, before);
   await plugins.finish(result);
   rp.onStageStart('report', 'Generating baseline update report…');
   await rp.onComplete(result);
@@ -313,4 +344,19 @@ async function savedManifest(storage: GitOrphanStorage): Promise<BaselineManifes
   } catch {
     return null;
   }
+}
+
+/** How many of the shots had no baseline, got another one, or look exactly as before. */
+function savedBaselines(shots: readonly ScreenshotResult[], before: BaselineManifest | null): NonNullable<RunResult['savedBaselines']> {
+  const counts = { saved: 0, replaced: 0, unchanged: 0 };
+  for (const shot of shots) {
+    const entry = before?.routes?.[shot.route.path];
+    // Baselines of an old version have one hash for the whole page.
+    const old = entry?.snapshots
+      ? entry.snapshots[baselineSnapshotKey(shot.viewport, shot.browser, shot.mode ?? shot.route.mode)]?.sha256
+      : entry?.viewports?.includes(shot.viewport) ? entry.sha256 ?? '' : undefined;
+    const now = createHash('sha256').update(shot.buffer).digest('hex');
+    counts[old === undefined ? 'saved' : old === now ? 'unchanged' : 'replaced']++;
+  }
+  return counts;
 }

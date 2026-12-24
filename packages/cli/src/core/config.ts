@@ -278,6 +278,7 @@ const routeConfigSchema = z.object({
   seedRandom: z.union([z.boolean(), z.number()]).optional(),
   blockUrls: z.array(z.string().min(1)).optional(),
   mode: modeNameSchema.optional(),
+  status: z.number().int().min(100).max(599).optional(),
   modes: z
     .union([
       z.literal(false),

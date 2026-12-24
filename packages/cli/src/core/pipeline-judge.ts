@@ -31,6 +31,7 @@ import {
 } from './pipeline-errors.js';
 import { discoverAllRoutes } from './pipeline-discover.js';
 import { withPreviewUrl } from './pipeline-plugins.js';
+import { statusProblem } from './pipeline-pages.js';
 import { buildJudgeResult } from './pipeline-result.js';
 
 /**
@@ -155,6 +156,7 @@ async function judgeCapturedPages(
 
   const [judgeOutcomes, judgeDuration] = await timed(async () => {
     return processBatched(shots, AI_BATCH_SIZE, async (shot, index) => {
+      if (shot.httpStatus !== undefined) throw new Error(statusProblem(shot.route, shot.httpStatus));
       if (!aiUsage.tryReserve()) {
         judgements.push({
           route: shot.route,

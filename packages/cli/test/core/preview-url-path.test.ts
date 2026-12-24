@@ -24,6 +24,8 @@ it.each([
   ['http://localhost:3000/shop/?plan=pro#top', '', '/shop/?plan=pro'],
   ['http://localhost:3000/about.html', '', '/about.html'],
   ['http://localhost:3000/#/pricing', '/#/other', '/#/other'],
+  ['http://localhost:3000/shop', '/?x-vercel-protection-bypass=s', '/shop?x-vercel-protection-bypass=s'],
+  ['http://localhost:3000/shop/?plan=pro', '/?x-vercel-protection-bypass=s', '/shop/?plan=pro&x-vercel-protection-bypass=s'],
 ])('opens the app of %s in the preview deployment "%s" at "%s"', async (baseUrl, previewPath, path) => {
   vi.stubEnv('FRONTGUARD_URL', preview + previewPath);
   const config = await withPreviewUrl({ baseUrl } as FrontguardConfig);

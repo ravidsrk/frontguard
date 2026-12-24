@@ -14,7 +14,7 @@ import type { DiffResult, Reporter, PipelineStage, RunResult } from '../core/typ
 import { setStageShown } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
-import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError, plural, shortId } from '../utils/text.js';
+import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError, plural, shortId, withoutLogs } from '../utils/text.js';
 import { captureVariant } from './html-shot.js';
 import { cutPagesNote, notCheckedNote, sharedError } from './verdict.js';
 
@@ -24,7 +24,7 @@ const TERMINAL_ESCAPE_RE =
 
 /** Strips terminal escape sequences and redacts secrets from untrusted console strings. */
 export function sanitizeConsoleText(text: string): string {
-  return redact(text).replace(TERMINAL_ESCAPE_RE, '');
+  return withoutLogs(redact(text)).replace(TERMINAL_ESCAPE_RE, '');
 }
 
 /** `/home @ 1440px`, plus the browser, if the run used several, and the mode. */
@@ -628,7 +628,12 @@ export class ConsoleReporter implements Reporter {
     if (summary.passed > 0) {
       parts.push(chalk.green(`${summary.passed} passed`));
     }
-    if (summary.newPages > 0) {
+    if (result.savedBaselines) {
+      const { saved, replaced, unchanged } = result.savedBaselines;
+      if (saved > 0) parts.push(chalk.blue(`${saved} saved`));
+      if (replaced > 0) parts.push(chalk.blue(`${replaced} replaced`));
+      if (unchanged > 0) parts.push(`${unchanged} unchanged`);
+    } else if (summary.newPages > 0) {
       parts.push(chalk.blue(`${summary.newPages} new`));
     }
     if (summary.errors > 0) {
@@ -638,7 +643,7 @@ export class ConsoleReporter implements Reporter {
     console.log(`  ${parts.join(chalk.dim(' · '))}`);
 
     const left = notCheckedNote(result);
-    if (left) console.log(chalk.yellow(`  ${sanitizeConsoleText(left)}`));
+    for (const line of left ? left.split('\n') : []) console.log(chalk.yellow(`  ${sanitizeConsoleText(line)}`));
 
     const cut = cutPagesNote(result);
     if (cut) console.log(chalk.yellow(`  ${sanitizeConsoleText(cut)}`));
