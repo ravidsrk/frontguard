@@ -34,6 +34,7 @@ import {
   pollRun,
   postPrComment,
   postCommitStatus,
+  resolveStatusContext,
   runPageUrl,
   renderSummary,
   isFailingRun,
@@ -72,6 +73,7 @@ export const onSuccess = async ({ inputs = {}, utils, constants }) => {
 
   const repo = parseGitHubRepo(ctx.REPOSITORY_URL);
   const githubToken = process.env.GITHUB_TOKEN || inputs.githubToken;
+  const context = resolveStatusContext(inputs, process.env);
 
   /**
    * Sets the status a branch protection rule can require. Only with `failBuild`.
@@ -84,9 +86,9 @@ export const onSuccess = async ({ inputs = {}, utils, constants }) => {
     if (!inputs.failBuild) return;
     if (githubToken && repo && ctx.COMMIT_REF) {
       const ok = await postCommitStatus({
-        token: githubToken, ...repo, sha: ctx.COMMIT_REF, state, description: message, targetUrl,
+        token: githubToken, ...repo, sha: ctx.COMMIT_REF, context, state, description: message, targetUrl,
       });
-      log(ok ? `Set the commit status to ${state}.` : 'Could not set the commit status on GitHub.');
+      log(ok ? `Set the commit status ${context} to ${state}.` : `Could not set the commit status ${context} on GitHub.`);
     } else {
       log('No commit status: it needs GITHUB_TOKEN and a GitHub repository.');
     }

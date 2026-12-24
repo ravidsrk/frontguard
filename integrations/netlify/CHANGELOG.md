@@ -3,8 +3,9 @@
 ## Unreleased
 
 - `failBuild` never stopped a deploy, because the plugin runs when the deploy is already live. It now
-  fails the plugin and sets the commit status `frontguard/netlify` on GitHub, which a branch protection
-  rule can require. `GITHUB_TOKEN` needs permission to write commit statuses.
+  fails the plugin and sets the commit status `frontguard/netlify/<site name>` on GitHub, which a branch
+  protection rule can require. Several sites of one repository each have their own, and `statusContext`
+  gives it another name. `GITHUB_TOKEN` needs permission to write commit statuses.
 - A `changed` result, a difference under the threshold, is a warning and no longer a regression.
 - The plugin waits 10 minutes for a run instead of two. Change it with `waitMinutes` or
   `FRONTGUARD_WAIT_MINUTES`.

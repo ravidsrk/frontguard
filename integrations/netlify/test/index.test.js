@@ -102,7 +102,7 @@ describe('onSuccess — verdict', () => {
     github = [];
     run = { id: 'run_1', status: 'completed', results: [{ status: 'regression' }, { status: 'error' }], reportUrl: '/v1/reports/run_1' };
     Object.assign(process.env, {
-      CONTEXT: 'deploy-preview', DEPLOY_PRIME_URL: 'https://p.netlify.app', REVIEW_ID: '7', COMMIT_REF: SHA,
+      CONTEXT: 'deploy-preview', DEPLOY_PRIME_URL: 'https://p.netlify.app', SITE_NAME: 'shop', REVIEW_ID: '7', COMMIT_REF: SHA,
       REPOSITORY_URL: 'https://github.com/acme/web', GITHUB_TOKEN: 'ghs', FRONTGUARD_API_KEY: 'fg', FRONTGUARD_API_URL: 'https://api.example.com',
     });
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -133,11 +133,25 @@ describe('onSuccess — verdict', () => {
       url: `https://api.github.com/repos/acme/web/statuses/${SHA}`,
       body: {
         state: 'failure',
-        context: 'frontguard/netlify',
+        context: 'frontguard/netlify/shop',
         description: '1 visual regression, 1 screenshot not compared.',
         target_url: 'https://api.example.com/dashboard/runs/run_1',
       },
     });
+  });
+
+  it('does not replace the failure of another site of the same repository (R-354)', async () => {
+    await deploy({ failBuild: true });
+    process.env.SITE_NAME = 'docs';
+    run.results = [{ status: 'pass' }];
+    await deploy({ failBuild: true });
+    const last = new Map(github.filter((c) => c.url.includes('/statuses/')).map((c) => [c.body.context, c.body.state]));
+    expect([...last]).toEqual([['frontguard/netlify/shop', 'failure'], ['frontguard/netlify/docs', 'success']]);
+  });
+
+  it('sets the commit status under a name of your choice', async () => {
+    const { status } = await deploy({ failBuild: true, statusContext: ' visual/shop ' });
+    expect(status?.body.context).toBe('visual/shop');
   });
 
   it('passes on changes under the threshold', async () => {

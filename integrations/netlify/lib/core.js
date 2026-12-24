@@ -46,6 +46,7 @@ import { randomUUID } from 'node:crypto';
  * @property {string} [githubToken]   Token to post results to the PR (optional; prefer env GITHUB_TOKEN).
  * @property {string} [projectId]     Optional project ID (prefer env FRONTGUARD_PROJECT_ID).
  * @property {string} [teamId]        Optional ID of the team that is billed (prefer env FRONTGUARD_TEAM_ID).
+ * @property {string} [statusContext] Name of the commit status. Default `frontguard/netlify/<site name>`.
  * @property {number} [waitMinutes]   How long to wait for the result. Default 10.
  */
 
@@ -392,8 +393,20 @@ export async function postPrComment(opts, fetchImpl = fetch) {
   }
 }
 
-/** The context to require in a GitHub branch protection rule. */
-export const COMMIT_STATUS_CONTEXT = 'frontguard/netlify';
+/**
+ * The name of the commit status, to require in a GitHub branch protection rule. It has the name of the site in
+ * it, because several sites can be built from one commit, and GitHub keeps only the last status of each name:
+ * a site without a problem would replace the failure of another.
+ *
+ * @param {PluginInputs} [inputs]
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {string}
+ */
+export function resolveStatusContext(inputs = {}, env = process.env) {
+  const chosen = typeof inputs.statusContext === 'string' ? inputs.statusContext.trim() : '';
+  const site = env.SITE_NAME || env.SITE_ID;
+  return chosen || (site ? `frontguard/netlify/${site}` : 'frontguard/netlify');
+}
 
 /**
  * Sets a status on the deployed commit. Returns false on any failure.
@@ -403,6 +416,7 @@ export const COMMIT_STATUS_CONTEXT = 'frontguard/netlify';
  * @param {string} opts.owner
  * @param {string} opts.repo
  * @param {string} opts.sha
+ * @param {string} opts.context  See {@link resolveStatusContext}.
  * @param {'pending' | 'success' | 'failure' | 'error'} opts.state
  * @param {string} opts.description
  * @param {string | null} [opts.targetUrl]
@@ -424,7 +438,7 @@ export async function postCommitStatus(opts, fetchImpl = fetch) {
         },
         body: JSON.stringify({
           state: opts.state,
-          context: COMMIT_STATUS_CONTEXT,
+          context: opts.context,
           // GitHub refuses a longer one.
           description: opts.description.length > 140 ? `${opts.description.slice(0, 139)}…` : opts.description,
           ...(opts.targetUrl ? { target_url: opts.targetUrl } : {}),

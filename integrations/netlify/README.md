@@ -17,7 +17,7 @@ preview URL is reachable) and:
 3. Polls `${apiUrl}/v1/runs/:id` until the run reaches a terminal status
    (`completed` / `failed`), or until `waitMinutes` (10 by default) are over.
 4. Posts a Markdown summary to the GitHub PR (when a token is available).
-5. If `failBuild = true`, keeps the commit status `frontguard/netlify` on GitHub, and
+5. If `failBuild = true`, keeps the commit status `frontguard/netlify/<site name>` on GitHub, and
    fails the plugin when the run has a regression or a page that could not be
    compared, or did not finish in time. The deploy itself stays live, see
    [Holding back a pull request](#holding-back-a-pull-request).
@@ -58,6 +58,7 @@ Then add it to `netlify.toml`:
 | `githubToken`   | —                            | Token for PR comments and the commit status. **Prefer the env var `GITHUB_TOKEN`.**          |
 | `projectId`     | —                            | Optional Frontguard project ID to scope baseline lookups and runs. **Prefer the env var `FRONTGUARD_PROJECT_ID`.** |
 | `teamId`        | —                            | Frontguard team the run is billed to. Needed when the owner of the API key belongs to several paid teams, or uses the paid team of somebody else. **Prefer the env var `FRONTGUARD_TEAM_ID`.** |
+| `statusContext` | `frontguard/netlify/<site name>` | Name of the commit status. If you set it and several sites are built from one repository, give each site another name. |
 | `waitMinutes`   | `10`                         | How long to wait for the result, up to 60. The env var `FRONTGUARD_WAIT_MINUTES` takes precedence. |
 
 ### Secrets (Netlify UI → Site settings → Environment variables)
@@ -100,6 +101,8 @@ inputs:
     required: false
   - name: teamId
     required: false
+  - name: statusContext
+    required: false
   - name: waitMinutes
     default: 10
 ```
@@ -133,11 +136,16 @@ The plugin cannot stop a deploy. It needs the deployed URL, so it runs in `onSuc
 when the deploy is already live, and Netlify does not let a plugin fail the build at
 that point. With `failBuild = true` it does two things instead:
 
-- It sets the commit status `frontguard/netlify` to `pending` while the run is going on, and
+- It sets the commit status `frontguard/netlify/<site name>`, for example
+  `frontguard/netlify/acme-shop`, to `pending` while the run is going on, and
   then to `success`, `failure` or `error`.
   Require that status in a GitHub branch protection rule or ruleset, and the pull
   request cannot be merged while the check fails. This needs `GITHUB_TOKEN` with
   permission to write commit statuses, and pull requests to write comments.
+  When several sites are built from one repository, each has a status of its own, so
+  require all of them. The deploy log shows the name. It changes when you rename the site,
+  unless you set `statusContext`. When Netlify deploys the same commit of a site twice, for
+  example for a branch and for its pull request, the check that ends last counts.
 - It fails the plugin, which the Netlify deploy log and deploy summary show.
 
 A run fails when **any** of the following holds:
