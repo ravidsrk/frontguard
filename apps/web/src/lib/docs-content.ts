@@ -847,7 +847,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       ['Setting', 'Default', 'What it does'],
       [
         ['version', '1', 'The format of this file. Always 1 for now.'],
-        ['baseUrl', 'required', 'The address your app runs at.'],
+        ['baseUrl', 'required', `The address your app runs at. With a path, such as ${ic('http://localhost:3000/shop')}, routes are below it.`],
         ['routes', 'found for you', 'The pages to check: paths, or objects with settings of their own.'],
         ['project', 'none', 'A name for this app, when several apps in one repository each need baselines of their own. Lowercase letters, digits, dots, dashes and underscores.'],
         [
@@ -885,7 +885,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       [
         ['viewports', '375, 768, 1440', 'Widths in pixels.'],
         ['viewportHeight', '720', 'Height of the browser window.'],
-        ['maxHeight', '5000', 'Longer pages are cut off here. The rest is not checked, and the run says which pages that is.'],
+        ['maxHeight', '5000', 'Longer pages are cut off here. The rest is not checked, and the run says which pages that is. Lazy images are loaded down to here. Images that a script loads on scroll are not: scroll to them with an action.'],
         ['browsers', 'chromium', `Also ${ic('firefox')} and ${ic('webkit')}. Install the ones you add.`],
         ['colorScheme', 'light', `${ic('light')} or ${ic('dark')}. Both use the same baselines.`],
         ['modes', 'off', 'Named looks, each with baselines of its own.'],

@@ -239,3 +239,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **A failed accessibility check finishes the run**, because one broken label should not hide every visual change.
 - **A page that is cut at `maxHeight` is named, and does not fail the run.** Failing would break projects that set the limit
   on purpose.
+- **A color step in a flat area is a change.** The tolerance of pixelmatch is for smoothed edges, and flat areas have none.
+  Limits: 4 levels, and 16 flat pixels or a line of 64 px. Four Chromium builds drew the same page with identical bytes,
+  and text moved by up to 0.3 px gave no recolored pixel.
+- **A path in `baseUrl` is where the app lives.** A route is joined to it, and one that already starts with it stays.
+- **Lazy images load through `loading="eager"`, not a scroll,** because a scroll starts things on the page.

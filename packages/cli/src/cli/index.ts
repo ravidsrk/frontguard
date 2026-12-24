@@ -475,7 +475,7 @@ export async function main(argv?: string[]): Promise<number> {
         }
 
         // Run the pipeline
-        logger.info(`Running Frontguard against ${config.baseUrl}`);
+        logger.info(`Running Frontguard against ${(config.storybook ?? config.ladle ?? config.histoire)?.url ?? config.baseUrl}`);
         const result = await runPipeline(config, new HTMLReporter(rp));
 
         const { summary } = result;

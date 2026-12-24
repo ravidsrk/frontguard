@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A flat area or a line that got another color now counts as changed, also when the step is small, such as white to `#fafafa` or blue to indigo. Runs that passed before can fail. Look at them once and save the ones that are right.
+- Images and frames with `loading="lazy"` are loaded before the screenshot, down to `maxHeight`. Pages that had empty boxes show a change once.
+- With a path in `baseUrl`, such as `https://example.com/shop/`, routes open below it, and the crawl starts and stays there. Routes that already contain the path work as before.
 - Usage events go only to a collector you name in `FRONTGUARD_TELEMETRY_ENDPOINT`. There is no default address any more, so opting in alone sends nothing.
 - The HTML report is now a review tool. It opens on the first shot that needs a decision, names the element that changed, and shows baseline and current side by side, as a draggable split, overlaid, or as a pixel diff. Mark each shot as right, a bug, or noise; the last page turns those choices into the exact `frontguard review` command. It works on a phone and by keyboard, and still shows every screenshot with JavaScript off. The report loads nothing from the internet. Its screenshots are in the `images` folder beside it, so share the whole folder.
 - The report has light and dark themes, a flip mode that swaps the two versions in place (`f`), one answer for the same change on many shots, undo (`u`), a count of what is decided, a list of only the open shots, and a list of its keys (`?`). When content only moved, it says from where and by how much. Its compare modes are now `1` to `5`; fade moved from `3` to `4` and changed pixels from `4` to `5`.
@@ -34,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The smart filter works in a folder of a monorepo, follows Astro pages and layouts, and no longer skips pages for files such as `content/security.md`.
+- Baselines are saved also when a `.gitignore` covers their name.
+- A story that Storybook cannot show gives a warning. One misspelled story in `--routes` no longer opens the others in the app.
+- `--docker` finds the baselines of a git submodule.
 - Saving baselines from a git hook no longer writes into the commit that is being made. It could remove your files from that commit.
 - A small text change, such as $46 to $48, no longer passes because the rest of the page looks the same or because it was taken for smoothed edges. A page that looks the same still does not fail when it is a little over the limit, but the difference is always listed (status `changed` in the JSON output, before it was `pass`).
 - The list of shots in the report stays usable in a low window and follows the shot you are on. On a phone, the size you are looking at stays in view, and choosing how to compare closes the details.

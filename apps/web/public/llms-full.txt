@@ -189,7 +189,7 @@ The report goes to `./frontguard-report` unless `outputDir` names another folder
 Only `baseUrl` is required. Details: https://frontguard.dev/docs/cli/configuration
 
 - Pages: `version` (always 1), `baseUrl`, `project` (a name for this app when several apps in one repository need baselines of their own), `routes` (paths, or objects with `path`, `label`, `viewport`, `threshold`, `ignore`, `blockUrls`, `waitForSelector`, `actions`, `freezeTime`, `seedRandom`, `colorScheme`, `modes`), `discover`, `storybook`, `ladle`, `histoire`, `auth.storageState`
-- Screenshots: `viewports` (375, 768, 1440), `viewportHeight` (720), `maxHeight` (5000), `browsers` (chromium), `colorScheme`, `modes`, `redactSensitive`
+- Screenshots: `viewports` (375, 768, 1440), `viewportHeight` (720), `maxHeight` (5000; images with `loading="lazy"` are loaded down to it, images that a script loads on scroll are not), `browsers` (chromium), `colorScheme`, `modes`, `redactSensitive`
 - Comparing: `threshold` (0.1, which is 10% of the pixels), `ssimFallback` (true), `ssimThreshold` (0.98), `ignore`, `fingerprint` (`warn` or `strict`)
 - Keeping pages still: `freezeTime`, `seedRandom`, `blockUrls`, `waitForStability`, `antiFlakeRenders`
 - Speed and output: `smartRender` (true: skips pages a change cannot affect), `workers` (4), `pageTimeout` (30000), `renderRetries` (0), `outputDir`, `imageUpload`
