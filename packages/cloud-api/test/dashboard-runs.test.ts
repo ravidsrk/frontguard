@@ -115,7 +115,7 @@ describe('a run without screenshots', () => {
     executeInSandbox.mockResolvedValueOnce({ ...sandboxAnswer([result('/', 'regression')], pictures), reportHtml: '' });
     await ctx.store.createRun(makeRun('r', { projectId: 'p' }), 'ann');
     await executeRun(ctx.env, 'r', ctx.store);
-    expect(await (await ctx.visit('ann', '/dashboard/runs/r/report')).text()).toContain('<h1>1 of 1 screenshots changed</h1>');
+    expect(await (await ctx.visit('ann', '/dashboard/runs/r/report')).text()).toContain('<h1>1 of 1 screenshot changed</h1>');
   });
 });
 
