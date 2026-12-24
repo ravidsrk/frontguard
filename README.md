@@ -286,7 +286,7 @@ Two more, `promote_baseline` and `accept_baseline`, are registered only when `FR
 
 ### 6. Check accessibility, speed and third-party scripts
 
-Frontguard ships a 9-hook plugin pipeline (`setup`, `beforeDiscover`, `afterDiscover`, `beforeRender`, `afterRender`, `afterCompare`, `afterRun`, `onError`, `teardown`) and built-in plugins for accessibility, performance budgets and third-party scripts. The accessibility plugin audits route/viewport pairs after screenshot capture. Its Chromium page uses the same storage state, color scheme, viewport height, wait, and route actions as the capture:
+Frontguard ships a 9-hook plugin pipeline (`setup`, `beforeDiscover`, `afterDiscover`, `beforeRender`, `afterRender`, `afterCompare`, `afterRun`, `onError`, `teardown`) and built-in plugins for accessibility, performance budgets and third-party scripts. Your config imports them, so add the CLI to your project first with `npm install -D @frontguard/cli`. The accessibility plugin audits route/viewport pairs after screenshot capture. Its Chromium page uses the same storage state, color scheme, viewport height, wait, and route actions as the capture:
 
 ```typescript
 // frontguard.config.ts

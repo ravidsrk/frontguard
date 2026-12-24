@@ -18,6 +18,8 @@ npx -p @frontguard/cli frontguard run --url http://localhost:3000
 
 ## Full Configuration Schema (`frontguard.config.ts`)
 
+A config that imports `@frontguard/cli` needs it in the project: `npm install -D @frontguard/cli`. Without the import, a plain `export default { ... }` works with `npx` alone.
+
 ```ts
 import { defineConfig } from '@frontguard/cli';
 

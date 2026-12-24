@@ -48,7 +48,7 @@ npx -p @frontguard/cli frontguard run --url http://localhost:3000 --color-scheme
 ```
 
 ### 3. Pre-Capture Route Actions & Sensitive Input Redaction
-Configure `frontguard.config.ts` to open menus, modals, or drawers before capture and automatically mask sensitive inputs:
+Configure `frontguard.config.ts` to open menus, modals, or drawers before capture and automatically mask sensitive inputs. A config that imports `@frontguard/cli` needs it in the project: `npm install -D @frontguard/cli`.
 ```ts
 import { defineConfig } from '@frontguard/cli';
 
