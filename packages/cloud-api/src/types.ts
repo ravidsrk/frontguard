@@ -44,6 +44,12 @@ export interface RunJob {
   installationId?: number;
 }
 
+/** Where a run came from, stored beside it. Never returned by the API. */
+export interface RunOrigin {
+  /** The monitor that made it. Such runs are deleted with their monitor. */
+  monitorId?: string;
+}
+
 /** A stored run with its owner and job. */
 export interface StoredRun {
   run: Run;

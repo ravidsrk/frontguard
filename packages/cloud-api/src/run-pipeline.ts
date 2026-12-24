@@ -17,11 +17,8 @@ import { completeCheckRun } from './github-callback.js';
 import { emitRunTelemetry, runMetricsFromRun, type OtelEnv } from './otel/index.js';
 import { processRun, type ProcessorEnv } from './processor.js';
 import { linkReportImages } from './report-html.js';
-import {
-  persistScreenshots,
-  selectApprovedBaselineScreenshots,
-  type PendingScreenshot,
-} from './storage/persist-screenshots.js';
+import { runIdentity } from './run-identity.js';
+import { persistScreenshots, type PendingScreenshot } from './storage/persist-screenshots.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
 import type { Run, RunJob, StoredRun } from './types.js';
 
@@ -148,15 +145,9 @@ async function reportRun(env: PipelineEnv, run: Run): Promise<void> {
   }
 }
 
-/** The name under which a run's baselines are looked up: its project, or its repository. */
-function baselineProjectId(run: Run): string | undefined {
-  if (run.projectId) return run.projectId;
-  return run.github?.owner && run.github.repo ? `${run.github.owner}/${run.github.repo}` : undefined;
-}
-
 /**
- * The project's approved baselines, so that the sandbox has something to compare
- * with (cloud-1). Routes come from the database, because object keys shorten them.
+ * The approved baselines of the pages in this run, so that the sandbox has something to
+ * compare with (cloud-1). Routes come from the database, because object keys shorten them.
  */
 async function resolveBaselines(
   env: PipelineEnv,
@@ -165,13 +156,18 @@ async function resolveBaselines(
   userId: string,
 ): Promise<BaselineRestore | undefined> {
   const bucket = env.SCREENSHOTS as BaselineBucket | undefined;
-  const projectId = baselineProjectId(run);
-  if (!bucket || !projectId) return undefined;
-  const approved = await store.getProjectBaseline(projectId, userId);
-  if (!approved) return undefined;
-  const baselines = selectApprovedBaselineScreenshots(await store.listScreenshots(approved.id)).map(
-    ({ route, viewport, browser, r2Key }) => ({ route, viewport, browser, r2Key }),
-  );
+  const identity = runIdentity(run);
+  if (!bucket || !identity) return undefined;
+  const withSlash = (route: string) => (route.startsWith('/') ? route : `/${route}`);
+  const routes = new Set(run.routes.map((r) => withSlash(typeof r === 'string' ? r : r.path)));
+  const baselines = (await store.listProjectBaselineScreenshots(identity, userId))
+    .filter(
+      (shot) =>
+        routes.has(withSlash(shot.route)) &&
+        run.viewports.includes(shot.viewport) &&
+        run.browsers.includes(shot.browser),
+    )
+    .map(({ route, viewport, browser, r2Key }) => ({ route, viewport, browser, r2Key }));
   return baselines.length > 0 ? { bucket, baselines } : undefined;
 }
 

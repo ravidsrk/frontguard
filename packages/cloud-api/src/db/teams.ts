@@ -11,6 +11,7 @@
  */
 
 import type { Run } from '../types.js';
+import type { ScreenshotRecord } from './store.js';
 
 /** Team roles, highest privilege first. */
 export type TeamRole = 'owner' | 'admin' | 'member' | 'viewer';
@@ -166,7 +167,10 @@ export interface TeamStore {
 
   // Project-scoped runs & baselines
   listProjectRuns(projectId: string, limit?: number, offset?: number, userId?: string): Promise<Run[]>;
+  /** The newest approved run. It need not cover every page of the project. */
   getProjectBaseline(projectId: string, userId?: string): Promise<Run | null>;
+  /** The newest approved image of each route, viewport and browser, from all approved runs. */
+  listProjectBaselineScreenshots(projectId: string, userId?: string): Promise<ScreenshotRecord[]>;
 
   // Baseline approvals / review workflow
   addApproval(approval: BaselineApproval): Promise<void>;

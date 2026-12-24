@@ -12,11 +12,13 @@
  */
 
 import type { BillingEvent } from '../billing/stripe.js';
-import type { Run, RunJob, RunResult, StoredRun } from '../types.js';
+import type { Run, RunJob, RunOrigin, RunResult, StoredRun } from '../types.js';
 import { erasureBlockedBySoleOwnership } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
+import { runIdentity } from '../run-identity.js';
+import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
 import type { Monitor, MonitorRun, MonitorAlertState, MonitorStore } from './monitors.js';
 import { isMonitorDue } from './monitors.js';
 import { roleAtLeast } from './teams.js';
@@ -186,7 +188,7 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   touchApiKey(keyHash: string, at: string): Promise<void>;
 
   // Runs
-  createRun(run: Run, userId: string, job?: RunJob): Promise<void>;
+  createRun(run: Run, userId: string, job?: RunJob, origin?: RunOrigin): Promise<void>;
   /** A run together with its owner and job, for background work. */
   getStoredRun(id: string): Promise<StoredRun | null>;
   /** Moves a queued run to `running`. False when it was already started, so work is done once. */
@@ -297,7 +299,7 @@ export class InMemoryStore implements Store {
   /** Finished runs waiting for an erasure lock to reopen. */
   private pendingRunUpdates = new Map<string, { userId: string; run: Run }>();
   private apiKeys = new Map<string, ApiKeyRecord>();
-  private runs = new Map<string, StoredRun & { startedAt?: string }>();
+  private runs = new Map<string, StoredRun & { startedAt?: string; origin?: RunOrigin }>();
   private runVersions = new Map<string, number>();
   private monitorVersions = new Map<string, number>();
   private teamVersions = new Map<string, number>();
@@ -628,8 +630,8 @@ export class InMemoryStore implements Store {
     if (k) k.lastUsedAt = at;
   }
 
-  async createRun(run: Run, userId: string, job?: RunJob): Promise<void> {
-    this.runs.set(run.id, { run: { ...run }, userId, job });
+  async createRun(run: Run, userId: string, job?: RunJob, origin?: RunOrigin): Promise<void> {
+    this.runs.set(run.id, { run: { ...run }, userId, job, origin });
     this.runVersions.set(run.id, 0);
   }
   async getStoredRun(id: string): Promise<StoredRun | null> {
@@ -1400,51 +1402,36 @@ export class InMemoryStore implements Store {
   async listProjectRuns(projectId: string, limit = 50, offset = 0, userId?: string): Promise<Run[]> {
     const safeLimit = clampLimit(limit, 50, 500);
     const safeOffset = Math.max(0, Math.floor(offset));
-    const isRegisteredProject = (await this.getProjectById(projectId)) !== null;
-    return [...this.runs.values()]
-      .filter((entry) => {
-        const r = entry.run;
-        if (r.projectId === projectId && (isRegisteredProject || !userId || entry.userId === userId)) {
-          return true;
-        }
-        return Boolean(
-          userId &&
-            entry.userId === userId &&
-            r.github?.owner &&
-            r.github?.repo &&
-            `${r.github.owner}/${r.github.repo}` === projectId,
-        );
-      })
-      .map((entry) => {
-        const { reportHtml: _omit, ...summary } = entry.run;
-        return summary;
-      })
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .slice(safeOffset, safeOffset + safeLimit);
+    return this.projectRuns(projectId, userId).slice(safeOffset, safeOffset + safeLimit);
   }
   async getProjectBaseline(projectId: string, userId?: string): Promise<Run | null> {
-    const isRegisteredProject = (await this.getProjectById(projectId)) !== null;
-    const approved = [...this.runs.values()]
-      .filter((entry) => {
-        const r = entry.run;
-        if (!r.baselinesApproved) return false;
-        if (r.projectId === projectId && (isRegisteredProject || !userId || entry.userId === userId)) {
-          return true;
-        }
-        return Boolean(
-          userId &&
-            entry.userId === userId &&
-            r.github?.owner &&
-            r.github?.repo &&
-            `${r.github.owner}/${r.github.repo}` === projectId,
-        );
-      })
-      .map((entry) => {
-        const { reportHtml: _omit, ...summary } = entry.run;
-        return summary;
-      })
+    return this.projectRuns(projectId, userId).find((run) => run.baselinesApproved) ?? null;
+  }
+  async listProjectBaselineScreenshots(projectId: string, userId?: string): Promise<ScreenshotRecord[]> {
+    const newest = new Map<string, ScreenshotRecord>();
+    for (const run of this.projectRuns(projectId, userId)) {
+      if (!run.baselinesApproved) continue;
+      for (const shot of selectApprovedBaselineScreenshots(this.screenshots.get(run.id) ?? [])) {
+        const page = `${shot.route}\0${shot.viewport}\0${shot.browser}`;
+        if (!newest.has(page)) newest.set(page, shot);
+      }
+    }
+    return [...newest.values()];
+  }
+  /** Newest first. A registered project's runs belong to its team, any other name to one user. */
+  private projectRuns(projectId: string, userId?: string): Run[] {
+    const shared = !userId || this.projects.has(projectId);
+    return [...this.runs.values()]
+      .filter(({ run, userId: owner, origin }) =>
+        shared
+          ? run.projectId === projectId
+          : owner === userId &&
+            !origin?.monitorId &&
+            !(run.projectId && this.projects.has(run.projectId)) &&
+            runIdentity(run) === projectId,
+      )
+      .map(({ run: { reportHtml: _omit, ...summary } }) => summary)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    return approved[0] ?? null;
   }
 
   async addApproval(approval: BaselineApproval): Promise<void> {

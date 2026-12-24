@@ -25,6 +25,7 @@ import { withUserMutation } from './account-writes.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import { countResults } from '../outcome.js';
+import { runIdentity } from '../run-identity.js';
 import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState } from './monitors.js';
 import { isMonitorDue, MONITOR_DUE_TOLERANCE_MS } from './monitors.js';
 import type {
@@ -40,7 +41,7 @@ import type {
 import type { IgnoreMask } from './masks.js';
 import type { RunAttachment, AttachmentKind } from './attachments.js';
 import type { BillingEvent } from '../billing/stripe.js';
-import type { Run, RunJob, StoredRun } from '../types.js';
+import type { Run, RunJob, RunOrigin, StoredRun } from '../types.js';
 import type {
   BackgroundFailure,
   ListBackgroundFailuresOptions,
@@ -75,6 +76,7 @@ interface RunRow {
   created_at: string;
   completed_at: string | null;
   version?: number;
+  monitor_id?: string | null;
 }
 
 const OPTIMISTIC_MAX_RETRIES = 5;
@@ -115,10 +117,12 @@ function runConfig(run: Run): string {
   });
 }
 
-/** The indexed name that finds the runs of a repository or another unregistered project. */
-function projectSlug(run: Run, isRegisteredProject: boolean): string | null {
-  if (run.projectId && !isRegisteredProject) return run.projectId;
-  return run.github?.owner && run.github.repo ? `${run.github.owner}/${run.github.repo}` : null;
+/**
+ * The indexed name that finds the runs of a site or repository without a registered project.
+ * Checks of a monitor have none: they are compared within the monitor.
+ */
+function projectSlug(run: Run, isRegisteredProject: boolean, monitorId?: string | null): string | null {
+  return isRegisteredProject || monitorId ? null : (runIdentity(run) ?? null);
 }
 
 /** Reconstructs a Run from a D1 row. */
@@ -609,12 +613,12 @@ export class D1Store implements Store {
     await this.db.prepare(`UPDATE api_keys SET last_used_at = ? WHERE key_hash = ?`).bind(at, keyHash).run();
   }
 
-  async createRun(run: Run, userId: string, job?: RunJob): Promise<void> {
+  async createRun(run: Run, userId: string, job?: RunJob, origin: RunOrigin = {}): Promise<void> {
     const storedProject = run.projectId ? await this.getProjectById(run.projectId) : null;
     await this.db
       .prepare(
-        `INSERT INTO runs (id, user_id, project_id, status, config, results, report_html, routes_count, regressions_count, baselines_approved, error, created_at, completed_at, project_slug, job)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO runs (id, user_id, project_id, status, config, results, report_html, routes_count, regressions_count, baselines_approved, error, created_at, completed_at, project_slug, job, monitor_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         run.id,
@@ -630,8 +634,9 @@ export class D1Store implements Store {
         run.error ?? null,
         run.createdAt,
         run.completedAt ?? null,
-        projectSlug(run, storedProject !== null),
+        projectSlug(run, storedProject !== null, origin.monitorId),
         job ? JSON.stringify(job) : null,
+        origin.monitorId ?? null,
       )
       .run();
   }
@@ -764,7 +769,7 @@ export class D1Store implements Store {
           merged.baselinesApproved ? 1 : 0,
           merged.error ?? null,
           merged.completedAt ?? null,
-          projectSlug(merged, storedProject !== null),
+          projectSlug(merged, storedProject !== null, row.monitor_id),
           id,
           version,
         )
@@ -1728,13 +1733,30 @@ export class D1Store implements Store {
       .first<RunRow>();
     return row ? rowToRun(row) : null;
   }
+  async listProjectBaselineScreenshots(projectId: string, userId?: string): Promise<ScreenshotRecord[]> {
+    const { where, binds } = await this.projectRunsFilter(projectId, userId);
+    const { results } = await this.db
+      .prepare(
+        `SELECT * FROM (
+           SELECT s.*, ROW_NUMBER() OVER (
+             PARTITION BY s.route, s.viewport, s.browser
+             ORDER BY r.created_at DESC, r.id, s.type = 'current' DESC, s.created_at
+           ) AS position
+           FROM (SELECT id, created_at FROM runs WHERE ${where} AND baselines_approved = 1) r
+           JOIN screenshots s ON s.run_id = r.id AND s.type IN ('current', 'baseline')
+         ) WHERE position = 1`,
+      )
+      .bind(...binds)
+      .all<Record<string, unknown>>();
+    return results.map(screenshotFromRow);
+  }
   /** A registered project's runs belong to its team. Any other id is a name private to one user. */
   private async projectRunsFilter(
     projectId: string,
     userId: string | undefined,
   ): Promise<{ where: string; binds: string[] }> {
     if (!userId || (await this.getProjectById(projectId))) return { where: 'project_id = ?', binds: [projectId] };
-    return { where: 'user_id = ? AND project_slug = ?', binds: [userId, projectId] };
+    return { where: 'user_id = ? AND project_slug = ? AND project_id IS NULL', binds: [userId, projectId] };
   }
 
   async addApproval(approval: BaselineApproval): Promise<void> {
