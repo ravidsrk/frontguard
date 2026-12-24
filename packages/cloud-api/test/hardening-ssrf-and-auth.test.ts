@@ -19,7 +19,7 @@ import {
   SafeRenderTargetError,
 } from '../src/security/render-target.js';
 import { completeCheckRun } from '../src/github-callback.js';
-import { FRONTGUARD_CLI_VERSION } from '../src/daytona-runner.js';
+import { FRONTGUARD_CLI_VERSION, INSTALL_CLI_COMMAND, SANDBOX_IMAGE } from '../src/daytona-runner.js';
 import type { Run } from '../src/types.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -328,8 +328,9 @@ describe('#406 / #413 — self-host Dockerfile, docker-compose, entrypoint, and 
   it('pins @frontguard/cli version in snapshot.ts instead of @latest', () => {
     const snapshotSrc = readFileSync(join(pkgRoot, 'src/snapshot.ts'), 'utf-8');
     expect(snapshotSrc).not.toContain('@frontguard/cli@latest');
-    expect(snapshotSrc).toContain('FRONTGUARD_CLI_VERSION');
-    expect(snapshotSrc).toContain('node:22-bookworm');
+    expect(snapshotSrc).toContain('INSTALL_CLI_COMMAND');
+    expect(INSTALL_CLI_COMMAND).toContain(`@frontguard/cli@${FRONTGUARD_CLI_VERSION}`);
+    expect(SANDBOX_IMAGE).toBe('node:26-bookworm');
     expect(FRONTGUARD_CLI_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
   });
 });

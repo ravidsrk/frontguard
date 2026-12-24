@@ -1,7 +1,8 @@
 import type { Run, RunResult } from './types.js';
 import { generateReportHtml } from './report-html.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
-import type { BaselineRestore } from './daytona-runner.js';
+import type { BaselineRestore, MaskRegion } from './daytona-runner.js';
+import { SandboxError } from './sandbox-error.js';
 
 /**
  * Optional hook invoked with the screenshots a run produced, so the caller can
@@ -57,6 +58,8 @@ export interface ProcessRunOptions {
    * continue to work; HTTP handlers pass the plan's actual entitlement.
    */
   allowAi?: boolean;
+  /** Regions the run's owner chose to ignore. */
+  masks?: MaskRegion[];
 }
 
 export async function processRun(
@@ -95,6 +98,7 @@ export async function processRun(
         ...(anthropicKey ? { anthropicKey } : {}),
         daytonaApiKey: env.DAYTONA_API_KEY,
         baselineRestore,
+        ...(options?.masks?.length ? { masks: options.masks } : {}),
       });
 
       if (typeof sandboxResult.duration === 'number' && Number.isFinite(sandboxResult.duration) && sandboxResult.duration >= 0) {
@@ -172,5 +176,7 @@ export async function processRun(
   } catch (err) {
     run.status = 'failed';
     run.error = err instanceof Error ? err.message : String(err);
+    // The sandbox was used, so its time counts even though the run failed.
+    if (err instanceof SandboxError) run.duration = err.durationMs;
   }
 }

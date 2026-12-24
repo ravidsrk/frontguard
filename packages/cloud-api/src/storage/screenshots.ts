@@ -46,6 +46,24 @@ export function runPrefix(userId: string, runId: string): string {
   return `${userId}/${runId}/`;
 }
 
+/** Route in the form it has in an object key, without what tells similar routes apart. */
+export function routeToSlug(route: string): string {
+  return route.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'root';
+}
+
+/**
+ * Route in the form it has in an object key. A route that cannot be read back from
+ * its slug gets a hash, because `/a/b`, `/a-b` and `/a_b` are different pages.
+ */
+export function routeSlug(route: string): string {
+  const slug = routeToSlug(route);
+  const readBack = slug === 'root' ? '/' : `/${slug}`;
+  if (route === readBack) return slug;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < route.length; i++) hash = Math.imul(hash ^ route.charCodeAt(i), 0x01000193) >>> 0;
+  return `${slug}_${hash.toString(16).padStart(8, '0')}`;
+}
+
 /**
  * Builds a deterministic, collision-safe object key for a screenshot.
  * The route path is sanitised into a filename-safe slug. Keys are namespaced
@@ -60,7 +78,7 @@ export function screenshotKey(
   viewport: number,
   browser: string,
 ): string {
-  const slug = route.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'root';
+  const slug = routeSlug(route);
   return `${runPrefix(userId, runId)}${slug}-${viewport}-${browser}-${type}.png`;
 }
 

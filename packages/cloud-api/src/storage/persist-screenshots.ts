@@ -19,6 +19,8 @@ export interface PendingScreenshot {
   name: string;
   type: 'baseline' | 'current' | 'diff';
   bytes: Uint8Array;
+  /** The page it shows, when the sandbox could tell. Otherwise it is read from the name. */
+  route?: string;
 }
 
 /** Parsed metadata recovered from a reporter image basename. */
@@ -234,8 +236,9 @@ async function persistScreenshotsUnlocked(
   let persisted = 0;
   for (const shot of screenshots) {
     if (await screenshotWritesBlocked(store, userId)) break;
-    const parsed = parseScreenshotName(shot.name, routes);
-    if (!parsed) continue;
+    const fromName = parseScreenshotName(shot.name, routes);
+    if (!fromName) continue;
+    const parsed = { ...fromName, route: shot.route ?? fromName.route };
     const key = screenshotKey(userId, runId, parsed.type, parsed.route, parsed.viewport, parsed.browser);
     try {
       await blobs.put(key, shot.bytes);

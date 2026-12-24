@@ -12,7 +12,7 @@ import * as alerts from '../src/alerts/index.js';
 import { currentMonth } from '../src/db/store.js';
 import { screenshotKey } from '../src/storage/screenshots.js';
 import { resetMemoryScreenshotStore } from '../src/storage/screenshots.js';
-import { routeToSlug } from '../src/monitor-screenshots.js';
+import { routeToSlug } from '../src/storage/screenshots.js';
 
 function makeMonitor(over: Partial<Monitor> = {}): Monitor {
   return {

@@ -1,15 +1,18 @@
 import { Daytona } from '@daytona/sdk';
 import { Image } from '@daytona/sdk/v0';
-import { FRONTGUARD_CLI_VERSION } from './daytona-runner.js';
+import {
+  FRONTGUARD_SNAPSHOT as SNAPSHOT_NAME,
+  INSTALL_CLI_COMMAND,
+  SANDBOX_IMAGE,
+  installBrowsersCommand,
+} from './daytona-runner.js';
 
 // ---------------------------------------------------------------------------
 // Snapshot management — pre-bake a sandbox with Playwright + Frontguard
 // ---------------------------------------------------------------------------
 
-const SNAPSHOT_NAME = 'frontguard-playwright-v1';
-
 /**
- * Creates a Daytona snapshot with Playwright + Chromium + Frontguard
+ * Creates a Daytona snapshot with Playwright, its browsers and Frontguard
  * pre-installed. Sandboxes created from this snapshot skip the ~60s
  * install step and boot in sub-100ms.
  *
@@ -22,10 +25,10 @@ export async function createFrontguardSnapshot(): Promise<string> {
   console.log('Creating Frontguard snapshot...');
 
   // Build a custom image with Playwright baked in
-  const image = Image.base('node:22-bookworm')
+  const image = Image.base(SANDBOX_IMAGE)
     .runCommands(
-      `npm install -g @frontguard/cli@${FRONTGUARD_CLI_VERSION}`,
-      'npx playwright install --with-deps chromium',
+      INSTALL_CLI_COMMAND,
+      installBrowsersCommand(['chromium', 'firefox', 'webkit']),
       'mkdir -p /home/daytona/output',
     );
 
