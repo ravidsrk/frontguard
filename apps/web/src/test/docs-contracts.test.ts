@@ -125,8 +125,9 @@ describe('copyable documentation contracts', () => {
     expect(rows).toHaveLength(Object.keys(schemas).length);
     for (const row of rows) {
       const [name, inputs] = [...row.querySelectorAll('td')].map((cell) => cell.textContent ?? '');
-      const schema = schemas[name as keyof typeof schemas];
-      expect(schema, name).toBeDefined();
+      const inputSchema = schemas[name as keyof typeof schemas];
+      expect(inputSchema, name).toBeDefined();
+      const schema: Record<string, { isOptional(): boolean }> = inputSchema.shape;
       const requiredText = inputs.startsWith('optional ') ? '' : inputs.split(';')[0];
       const required = requiredText.match(/\b[a-z_]+\b/g)?.filter((key) => key !== 'true') ?? [];
       expect(required.sort(), name).toEqual(

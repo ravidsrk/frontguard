@@ -12,7 +12,7 @@ typecheck 18 s, lint 6 s, tests 67 s.
 - `npm run verify` runs `npm run build`, then `npm run verify:static`, then `npm test`.
 - `npm run verify:static` checks version sync, OpenAPI sync, lint, typecheck and doc links.
   CI's `lint` job runs exactly this.
-- CI also runs tests on Node 22 and 24, the CLI e2e suite, bundle-size budgets and `npm audit`.
+- CI also runs tests on Node 22, 24 and 26, the CLI e2e suite, bundle-size budgets and `npm audit`.
   See `.github/workflows/ci.yml`.
 - CLI tests launch Chromium. Install it once with `npx playwright install --with-deps chromium`.
 
