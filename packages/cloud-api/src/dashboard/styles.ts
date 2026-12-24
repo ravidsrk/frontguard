@@ -301,6 +301,8 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 
 @media (max-width: 900px) {
   td .actions { justify-content: flex-start; }
+  /* The numbers say the same, and with it the bar wraps. */
+  .spend progress { display: none; }
 }
 @media (max-width: 760px) {
   .wrap { padding: var(--s6) var(--s4) var(--s7); }
@@ -310,7 +312,6 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .bar-end form { order: 1; margin-left: auto; }
   .bar nav { order: 2; gap: var(--s4); }
   .spend { order: 3; margin-left: auto; }
-  .spend progress { display: none; }
   .head > .btn, .head > form, .head > form button { width: 100%; }
   .viewer { padding: 0; }
   .viewer-head { padding: var(--s5) var(--s4) 0; }

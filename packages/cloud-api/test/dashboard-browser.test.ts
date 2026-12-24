@@ -11,6 +11,7 @@ import { PNG } from 'pngjs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createSessionCookie, sessionSecret, SESSION_COOKIE } from '../src/auth/session.js';
 import { MAX_KEYS_PER_USER } from '../src/auth/keys.js';
+import { renderSpendChip } from '../src/dashboard/render.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import type { Monitor, MonitorRun } from '../src/db/monitors.js';
 import type { ScreenshotRecord } from '../src/db/store.js';
@@ -255,6 +256,23 @@ describe('a person with a browser', () => {
     const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Refused', exact: true }) });
     expect((await row.getByRole('cell').nth(1).innerText()).trim()).toBe('2 pages not compared');
     expect(await page.locator('h1').innerText()).toBe('2 of 5 sites need a look');
+    await page.context().close();
+  });
+
+  it.each([761, 768, 780, 820, 850, 900, 1280])('keeps the bar in one row when every run of the month is used, at %i px', async (width) => {
+    // The bold link is the widest, and "Ignored regions" is the longest one.
+    const { page } = await open('/dashboard/settings/masks', { width, scheme: 'light' });
+    const found = await page.evaluate((spend) => {
+      document.querySelector('.bar-end .spend')?.remove();
+      document.querySelector('.bar-end')!.insertAdjacentHTML('afterbegin', spend);
+      const bar = document.querySelector('.bar')!;
+      const boxes = [...bar.querySelectorAll('.brand, nav a, .spend, button')].map((el) => el.getBoundingClientRect());
+      const middles = boxes.map((box) => box.top + box.height / 2);
+      return { height: bar.getBoundingClientRect().height, spread: Math.max(...middles) - Math.min(...middles), sideways: document.documentElement.scrollWidth - innerWidth };
+    }, renderSpendChip({ planName: 'Business', runs: 500, runsLimit: 500 } as Parameters<typeof renderSpendChip>[0]));
+    expect(found.spread).toBeLessThan(3);
+    expect(found.height).toBeLessThanOrEqual(65);
+    expect(found.sideways).toBeLessThanOrEqual(0);
     await page.context().close();
   });
 
