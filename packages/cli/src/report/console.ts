@@ -382,6 +382,10 @@ export class ConsoleReporter implements Reporter {
       );
     }
 
+    if (diff.ssimOverride) {
+      console.log(chalk.dim('    Over the limit, but the shapes are the same and no color changed clearly, so it does not fail the run'));
+    }
+
     const clusters = diff.clusters ?? [];
     for (const { bbox, targetSelector } of clusters.slice(0, MAX_AREAS)) {
       const place = `${bbox.width}×${bbox.height}px at (${bbox.x}, ${bbox.y})`;

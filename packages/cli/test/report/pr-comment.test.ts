@@ -168,6 +168,13 @@ describe('what changed', () => {
     expect(comment).toContain('2 of 6 shots match their baselines, 1 changed, but not enough to fail.');
   });
 
+  it('explains a large change that passes, and does not blame its size for a smaller one that fails', () => {
+    const comment = renderComment(run([failed('/a', 12), shot('/b', { status: 'changed', diffPercentage: 29.91, ssimOverride: true })]));
+    expect(comment).toContain('A change over the limit still passes when the shapes are the same and no color changed clearly.');
+    expect(comment).not.toContain('packed into one spot');
+    expect(renderComment(run([shot('/b', { status: 'changed', diffPercentage: 1 })]))).not.toContain('still passes');
+  });
+
   it('gives each browser and mode its own row, so none hides another', () => {
     const comment = renderComment(run([
       shot('/dashboard'),

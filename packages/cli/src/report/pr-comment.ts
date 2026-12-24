@@ -210,11 +210,18 @@ function changes(result: RunResult): string {
       ...(hasDetails ? [details[i]!] : []),
     ]),
   );
-  // Without this, "✘ 0.4%" near "⚠ 5.2%" looks like a mistake.
-  const sizes = (status: DiffStatus): number[] => result.diffs.filter((d) => d.status === status).map((d) => d.diffPercentage);
-  return Math.min(...sizes('regression')) < Math.max(...sizes('changed'))
-    ? `${list}\n\nA smaller change can still fail, when its pixels are packed into one spot.`
-    : list;
+  // Without these, "✘ 0.4%" near "⚠ 5.2%" looks like a mistake.
+  const sizes = (status: DiffStatus): number[] =>
+    result.diffs.filter((d) => d.status === status && !d.ssimOverride).map((d) => d.diffPercentage);
+  const notes = [
+    ...(Math.min(...sizes('regression')) < Math.max(...sizes('changed'))
+      ? ['A smaller change can still fail, when its pixels are packed into one spot.']
+      : []),
+    ...(result.diffs.some((d) => d.status === 'changed' && d.ssimOverride)
+      ? ['A change over the limit still passes when the shapes are the same and no color changed clearly.']
+      : []),
+  ];
+  return [list, notes.join(' ')].filter(Boolean).join('\n\n');
 }
 
 function matchingPages(result: RunResult): string {

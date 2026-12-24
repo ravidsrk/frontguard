@@ -597,6 +597,15 @@ describe('ConsoleReporter', () => {
     expect(output).toContain('and 2 more areas');
   });
 
+  it('explains a page over the limit that passes', () => {
+    new ConsoleReporter().onComplete(makeRunResult([
+      makeDiff({ status: 'changed', diffPercentage: 29.91, ssimOverride: true }),
+    ]));
+    const output = collectOutput(logSpy);
+    expect(output).toContain('29.91% of pixels changed (limit 10%)');
+    expect(output).toContain('Over the limit, but the shapes are the same and no color changed clearly, so it does not fail the run');
+  });
+
   it('prints cluster metrics and unsettled frame warning for regressions and warnings', () => {
     const reporter = new ConsoleReporter();
     const result = makeRunResult([
