@@ -12,7 +12,7 @@ import type {
 import { withCliTrace, type CliTrace } from '../utils/otel.js';
 import { failedCaptures, renderPages } from '../render/playwright.js';
 import { overflowReports } from '../render/horizontal-overflow.js';
-import { judgeScreenshot } from '../diff/model-judge.js';
+import { loadFixStage } from '../sandbox/load-fix-stage.js';
 import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
 import { fetchDesignReference } from '../plugins/figma.js';
 import { logger } from '../utils/logger.js';
@@ -131,6 +131,7 @@ async function judgeCapturedPages(
   const judgeConfig = config.judge;
   const aiUsage = new AIUsageTracker(config.ai.maxCalls);
   const judgeSpan = trace.start('frontguard.analyze');
+  const { judgeScreenshot } = await loadFixStage();
 
   // Cache Figma references per route (share in-flight promise across concurrent viewports).
   const referenceCache = new Map<string, Promise<Buffer | null>>();
