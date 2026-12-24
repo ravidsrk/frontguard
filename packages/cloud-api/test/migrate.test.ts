@@ -288,6 +288,10 @@ describe('migrate (DM-1)', () => {
         ('monitored', 'u1', 'completed', '{"url":"https://example.com"}', NULL, '2026-01-01T00:00:00Z');
       INSERT INTO monitor_runs (id, monitor_id, user_id, run_id, status, created_at)
         VALUES ('mr1', 'm1', 'u1', 'monitored', 'passed', '2026-01-01T00:00:00Z');
+      INSERT INTO monitor_runs (id, monitor_id, user_id, run_id, status, screenshots, created_at) VALUES
+        ('kept', 'm1', 'u1', 'monitored', 'passed', '["u1/monitored/a.png"]', '2026-01-02T00:00:00Z'),
+        ('unlinked', 'm1', 'u1', NULL, 'passed', '["u1/x/a.png"]', '2026-01-02T00:00:00Z'),
+        ('deleted', 'm1', 'u1', 'deleted-with-its-project', 'passed', '["u1/y/a.png"]', '2026-01-02T00:00:00Z');
     `);
     const rows = () => raw.prepare('SELECT id, project_slug, monitor_id FROM runs ORDER BY id').all();
     const expected = [
@@ -304,6 +308,10 @@ describe('migrate (DM-1)', () => {
     ];
     await migrate(db);
     expect(rows()).toEqual(expected);
+    // The images went with the run, so later checks must not look for them.
+    expect(raw.prepare('SELECT id FROM monitor_runs WHERE screenshots IS NOT NULL ORDER BY id').all()).toEqual([
+      { id: 'kept' }, { id: 'unlinked' },
+    ]);
     const upSchema = describeSchema(raw);
 
     expect(await rollbackLatest(db)).toBe('011');

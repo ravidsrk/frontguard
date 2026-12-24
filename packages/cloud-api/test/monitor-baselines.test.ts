@@ -48,6 +48,13 @@ const compared = (status: string, before: number, now: number): [RunResult[], Im
 const approve = async (runId: string) =>
   expect(await approveRun(ctx.store, (await ctx.store.getRun(runId))!, 'ann')).toMatchObject({ approved: true });
 
+/** Deletes something with an API key of `user`. */
+async function remove(user: string, path: string): Promise<number> {
+  await ctx.store.createApiKey({ keyHash: await hashKey(`fg_${user}`), userId: user, name: 'k', createdAt: '2026-01-01T00:00:00Z' });
+  const headers = { Authorization: `Bearer fg_${user}` };
+  return (await app.request(path, { method: 'DELETE', headers }, { ...ctx.env, ENVIRONMENT: 'production' } as never)).status;
+}
+
 describe('what a monitor compares with', () => {
   it('keeps comparing with the last good check while the page is broken', async () => {
     await ctx.store.createMonitor(makeMonitor());
@@ -123,13 +130,35 @@ describe('a monitor keeps a baseline of every page', () => {
   it('starts again when the run with its baseline is deleted', async () => {
     await ctx.store.createMonitor(makeMonitor());
     const { runId } = await check(1, ...captured(1));
-    await ctx.store.createApiKey({ keyHash: await hashKey('fg_ann'), userId: 'ann', name: 'k', createdAt: '2026-01-01T00:00:00Z' });
-    const res = await app.request(
-      `/v1/runs/${runId}`,
-      { method: 'DELETE', headers: { Authorization: 'Bearer fg_ann' } },
-      { ...ctx.env, ENVIRONMENT: 'production' } as never,
-    );
-    expect(await res.json()).toEqual({ deleted: true });
+    expect(await remove('ann', `/v1/runs/${runId}`)).toBe(200);
+    expect(await ctx.store.getRun(runId)).toBeNull();
+    expect(await check(2, ...captured(2))).toMatchObject({ status: 'passed', alerts: 0, comparedWith: [] });
+    expect(await check(3, [result('/', 'pass')], [])).toMatchObject({ comparedWith: [['/', 2]] });
+  });
+
+  it.each([
+    ['project', () => remove('bob', '/v1/teams/t/projects/p')],
+    ['team', () => remove('ann', '/v1/teams/t')],
+    ['account of the last team member', async () => {
+      await ctx.store.removeMember('t', 'bob');
+      return remove('ann', '/v1/account');
+    }],
+  ])('starts again when its %s is deleted', async (_what, deleteIt) => {
+    await ctx.store.createMonitor(makeMonitor({ userId: 'bob', projectId: 'p' }));
+    await check(1, ...captured(1));
+    await ctx.store.updateMonitor('m', { projectId: undefined });
+    expect(await deleteIt()).toBe(200);
+    expect(ctx.bucket.images.size).toBe(0);
+    expect((await ctx.store.listMonitorBaselines('m')).passed).toEqual([]);
+    expect(await check(2, ...captured(2))).toMatchObject({ status: 'passed', alerts: 0, comparedWith: [] });
+    expect(await check(3, [result('/', 'pass')], [])).toMatchObject({ comparedWith: [['/', 2]] });
+  });
+
+  it('starts again when the image is gone from the store', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await ctx.store.createMonitor(makeMonitor());
+    await check(1, ...captured(1));
+    ctx.bucket.images.clear();
     expect(await check(2, ...captured(2))).toMatchObject({ status: 'passed', alerts: 0, comparedWith: [] });
     expect(await check(3, [result('/', 'pass')], [])).toMatchObject({ comparedWith: [['/', 2]] });
   });

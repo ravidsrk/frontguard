@@ -23,6 +23,9 @@ export class MemoryBucket implements R2Bucket {
     const bytes = this.images.get(key);
     return bytes ? { arrayBuffer: async () => Uint8Array.from(bytes).buffer } : null;
   }
+  async head(key: string) {
+    return this.images.has(key) ? { key } : null;
+  }
   async delete(keys: string | string[]): Promise<void> {
     for (const key of [keys].flat()) this.images.delete(key);
   }

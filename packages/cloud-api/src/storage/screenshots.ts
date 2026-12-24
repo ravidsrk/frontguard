@@ -16,6 +16,8 @@
 export interface R2Bucket {
   put(key: string, value: ArrayBuffer | ArrayBufferView | string): Promise<unknown>;
   get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
+  /** Tells whether an object exists, without its bytes. */
+  head?(key: string): Promise<unknown | null>;
   delete(key: string | string[]): Promise<void>;
   list(options?: { prefix?: string; cursor?: string }): Promise<{
     objects: Array<{ key: string }>;

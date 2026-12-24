@@ -9,6 +9,8 @@
  *   none and still apply to every site of their owner.
  * - `team_usage.alert_tier` and `team_member_usage`: one usage warning per team, and
  *   what each member used of the team's pool.
+ * - `monitor_runs.screenshots`: emptied where the run and so its images were deleted, which
+ *   until now left a monitor looking for them at every check.
  *
  * @module db/migrations/011-run-identity-and-team-usage
  */
@@ -43,6 +45,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_idempotency ON runs(user_id, idempote
 CREATE INDEX IF NOT EXISTS idx_masks_scope ON masks(scope, route, viewport);
 UPDATE runs SET monitor_id = (SELECT monitor_id FROM monitor_runs WHERE run_id = runs.id LIMIT 1)
   WHERE monitor_id IS NULL AND id IN (SELECT run_id FROM monitor_runs WHERE run_id IS NOT NULL);
+UPDATE monitor_runs SET screenshots = NULL
+  WHERE run_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.id = monitor_runs.run_id);
 UPDATE runs SET project_slug = lower(
     substr(json_extract(config, '$.url'), 1, instr(json_extract(config, '$.url'), '://') + 2)
     || ${HOST})

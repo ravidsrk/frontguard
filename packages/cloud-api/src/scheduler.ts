@@ -194,6 +194,8 @@ function alertsFromResults(monitor: Monitor, results: RunResult[]): MonitorAlert
  *      owner is still an active team member with `run_tests` permission.
  *   2. The newest run of this monitor that a person approved.
  *   3. The last run of this monitor that passed with a picture of the page.
+ * A picture that is gone from the bucket counts as none. Without this, every later check of
+ * the page would fail for want of a comparison.
  */
 async function resolveMonitorBaseline(
   store: Store,
@@ -204,12 +206,17 @@ async function resolveMonitorBaseline(
 
   const found = new Map<string, BaselineRestore['baselines'][number]>();
   const complete = () => found.size >= monitor.routes.length * monitor.viewports.length;
-  const add = (refs: MonitorScreenshotRef[]) => {
+  const add = async (refs: MonitorScreenshotRef[]): Promise<void> => {
     for (const baseline of baselineRestoreFromRefs(refs, bucket)?.baselines ?? []) {
       const { route, viewport, browser } = baseline;
       const checked = monitor.routes.includes(route) && monitor.viewports.includes(viewport) && browser === MONITOR_BROWSER;
       const page = `${viewport} ${route}`;
-      if (checked && !found.has(page)) found.set(page, baseline);
+      if (!checked || found.has(page)) continue;
+      if (bucket.head && !(await bucket.head(baseline.r2Key))) {
+        console.warn(`[scheduler] monitor ${monitor.id}: baseline ${baseline.r2Key} is gone from the bucket`);
+        continue;
+      }
+      found.set(page, baseline);
     }
   };
 
@@ -218,7 +225,7 @@ async function resolveMonitorBaseline(
     if (!project) return undefined;
     const member = await store.getMember(project.teamId, monitor.userId);
     if (!member || !can(member.role, 'run_tests')) return undefined;
-    add(
+    await add(
       buildMonitorScreenshotRefs(
         monitor.routes,
         await store.listProjectBaselineScreenshots(monitor.projectId, monitor.userId),
@@ -230,9 +237,9 @@ async function resolveMonitorBaseline(
     const { approved, passed } = await store.listMonitorBaselines(monitor.id);
     for (const prior of approved) {
       if (complete()) break;
-      if ((await store.getRun(prior.runId!))?.baselinesApproved) add(parseMonitorScreenshots(prior.screenshots, monitor.routes));
+      if ((await store.getRun(prior.runId!))?.baselinesApproved) await add(parseMonitorScreenshots(prior.screenshots, monitor.routes));
     }
-    for (const prior of passed) add(parseMonitorScreenshots(prior.screenshots, monitor.routes));
+    for (const prior of passed) await add(parseMonitorScreenshots(prior.screenshots, monitor.routes));
   }
 
   return found.size > 0 ? { bucket, baselines: [...found.values()] } : undefined;
