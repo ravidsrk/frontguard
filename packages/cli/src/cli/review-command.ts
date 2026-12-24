@@ -41,6 +41,7 @@ import { hasPngMagicBytes } from '../diff/png-safe.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { parseSnapshotKey } from '../storage/prune-baselines.js';
 import { approveInCiUrl } from '../utils/approve.js';
+import { gitEnv } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
 
 const REVIEWABLE = new Set<string>(['regression', 'new', 'error', 'missing']);
@@ -531,6 +532,7 @@ function gitUser(cwd: string): string {
       cwd,
       encoding: 'utf8',
       stdio: ['pipe', 'pipe', 'pipe'],
+      env: gitEnv(),
     }).trim();
     if (name) return name;
   } catch {

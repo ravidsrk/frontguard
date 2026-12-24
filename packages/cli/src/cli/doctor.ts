@@ -22,6 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { loadConfig } from '../core/config.js';
 import { browserInstallCommand } from '../core/pipeline-errors.js';
+import { gitEnv } from '../utils/git.js';
 import { PROVIDER_ENV, type AIProviderName } from '../diff/ai-provider.js';
 import type { BrowserEngine, FrontguardConfig } from '../core/types.js';
 
@@ -279,6 +280,7 @@ function git(cwd: string, args: string[]): string | null {
       cwd,
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      env: gitEnv(),
     }).trim();
   } catch {
     return null;

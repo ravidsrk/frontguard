@@ -8,9 +8,35 @@
 export const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null'] as const;
 
 /**
- * Makes git answer in English whatever language the machine is set to. Some
- * answers, such as "this file is not in that commit", are only told apart by text.
+ * Git sets these for the hooks it runs, to say which repository, index and objects
+ * the person's own command works with. Our commands would inherit them and write
+ * baselines into the commit that is being made. The list is what
+ * `git rev-parse --local-env-vars` prints, without the ones that carry settings
+ * (`GIT_CONFIG_*`): CI uses those to sign in.
+ */
+const REPOSITORY_VARIABLES = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_IMPLICIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_PREFIX',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_SHALLOW_FILE',
+  'GIT_GRAFT_FILE',
+  'GIT_REPLACE_REF_BASE',
+  'GIT_NO_REPLACE_OBJECTS',
+];
+
+/**
+ * The environment for our git commands. Git finds the repository from the folder,
+ * also inside a hook, and answers in English whatever language the machine is set
+ * to: some answers, such as "this file is not in that commit", are only told apart
+ * by text.
  */
 export function gitEnv(): NodeJS.ProcessEnv {
-  return { ...process.env, LC_ALL: 'C' };
+  const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C' };
+  for (const name of REPOSITORY_VARIABLES) delete env[name];
+  return env;
 }

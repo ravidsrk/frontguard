@@ -714,6 +714,50 @@ describe('GitOrphanStorage in a repository without commits', () => {
     expect(await storage.readBaseline('/', 1440, 'chromium')).toEqual(Buffer.from('png'));
   });
 
+  it.each(['the main checkout', 'a linked worktree'])(
+    "keeps out of the person's commit when a git hook in %s saves the baselines",
+    async (where) => {
+      const git = (cwd: string, ...args: string[]): string =>
+        execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.test', ...args], {
+          cwd,
+          encoding: 'utf8',
+          stdio: ['pipe', 'pipe', 'pipe'],
+        }).trim();
+      writeFileSync(join(repoDir, 'a.txt'), 'a\n');
+      git(repoDir, 'add', 'a.txt');
+      git(repoDir, 'commit', '--quiet', '-m', 'first');
+      let project = repoDir;
+      if (where === 'a linked worktree') {
+        project = join(repoDir, 'linked');
+        git(repoDir, 'worktree', 'add', '--quiet', project);
+      }
+      writeFileSync(join(project, 'b.txt'), 'b\n');
+      git(project, 'add', 'b.txt');
+      const gitDir = git(project, 'rev-parse', '--absolute-git-dir');
+
+      // What git sets for a pre-commit hook.
+      vi.stubEnv('GIT_DIR', gitDir);
+      vi.stubEnv('GIT_INDEX_FILE', join(gitDir, 'index'));
+      vi.stubEnv('GIT_PREFIX', '');
+      try {
+        const storage = new GitOrphanStorage(project, { mode: 'update' });
+        await storage.init();
+        await storage.writeBaseline('/', 1440, 'chromium', Buffer.from('png'));
+        await storage.writeBaseline('/', 1440, 'chromium', Buffer.from('newer png'));
+        expect(await storage.readBaseline('/', 1440, 'chromium')).toEqual(Buffer.from('newer png'));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+
+      expect(git(project, 'ls-files').split('\n')).toEqual(['a.txt', 'b.txt']);
+      expect(git(project, 'ls-tree', '-r', '--name-only', 'frontguard-baselines').split('\n')).toEqual([
+        'baselines/_root/1440/chromium.png',
+        'manifest.json',
+      ]);
+      expect(git(project, 'log', '-1', '--format=%s', 'HEAD')).toBe('first');
+    },
+  );
+
   it('knows a missing baseline when git speaks another language', async () => {
     const writer = new GitOrphanStorage(repoDir, { mode: 'update' });
     await writer.init();
