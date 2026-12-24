@@ -5,7 +5,8 @@
  */
 
 import { isRegression, isResultError } from '../outcome.js';
-import type { RunResult } from '../types.js';
+import { count } from '../count.js';
+import type { Run, RunResult } from '../types.js';
 
 export function escapeHtml(s: string): string {
   return s
@@ -16,7 +17,7 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;');
 }
 
-export { count } from '../count.js';
+export { count };
 
 /** "2 Jan 2026, 00:00 UTC". */
 export function dateTime(iso: string): string {
@@ -28,6 +29,22 @@ export function dateTime(iso: string): string {
 /** Captured for the first time, so there was nothing to compare it with. */
 export const isNewPage = (result: Pick<RunResult, 'status'>): boolean =>
   result.status === 'new' || result.status === 'new_baseline';
+
+/** How many of the pages that were not checked are named for each reason. */
+const MAX_NAMED = 20;
+
+/** The pages that the CLI did not check, one sentence of HTML for each reason, in the words of the local report. */
+export function pagesNotChecked({ notChecked = [], notCheckedReasons = {} }: Pick<Run, 'notChecked' | 'notCheckedReasons'>): string[] {
+  const groups = new Map<string, string[]>();
+  for (const page of notChecked) {
+    const reason = (Object.hasOwn(notCheckedReasons, page) && notCheckedReasons[page]) || 'the CLI left it out';
+    groups.set(reason, [...(groups.get(reason) ?? []), page]);
+  }
+  return [...groups].map(([reason, pages]) => {
+    const named = pages.slice(0, MAX_NAMED).map((page) => `<span class="mono">${escapeHtml(page)}</span>`).join(', ');
+    return `${count(pages.length, 'page')} not checked, because ${escapeHtml(reason)}: ${named}${pages.length > MAX_NAMED ? ` and ${pages.length - MAX_NAMED} more` : ''}.`;
+  });
+}
 
 /** The badge of one screenshot, and how much of it differs if it was compared. */
 export function describeResult(result: RunResult): { badge: string; differs?: string } {

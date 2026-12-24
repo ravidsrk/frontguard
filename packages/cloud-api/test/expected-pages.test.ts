@@ -40,6 +40,11 @@ describe('what a sandbox answered', () => {
     });
   });
 
+  it('says why the CLI left a page out, when it says so', () => {
+    const rows = judgeResults(run, all.slice(0, 2), undefined, [], undefined, { '/': 'the app answered HTTP 404' });
+    expect(rows.slice(2).map((r) => r.error)).toEqual(Array(2).fill('This page was not checked, because the app answered HTTP 404'));
+  });
+
   it.each(['new', 'new_baseline', 'odd'])('is no answer when a page with a baseline is %s', (status) => {
     const answer = [...all.slice(0, 3), row(375, 'webkit', status)];
     expect(judgeResults(run, answer, { baselines: [baseline] }).at(-1)).toMatchObject({ status: 'error', error: BASELINE_NOT_RESTORED });

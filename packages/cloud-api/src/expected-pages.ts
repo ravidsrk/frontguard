@@ -75,7 +75,8 @@ const isNew = (row: Row): boolean => row.status === 'new' || row.status === 'new
 /**
  * The results of a run, in which each picture that was asked for is there. One that is not as it has to be
  * is an `error` with the reason: it is missing, it was not compared although it has a baseline, or it is
- * a first picture that was not stored. `stored` has the pictures that were stored, if the caller stores any.
+ * a first picture that was not stored. `stored` has the pictures that were stored, if the caller stores any,
+ * and `leftOut` says why the CLI did not check a page.
  */
 export function judgeResults<T extends Row>(
   run: Pick<Run, 'routes' | 'viewports' | 'browsers'>,
@@ -83,6 +84,7 @@ export function judgeResults<T extends Row>(
   restore: Pick<BaselineRestore, 'baselines' | 'missing'> | undefined,
   notRestored: readonly MissingBaseline[] = [],
   stored?: ReadonlySet<string>,
+  leftOut: Readonly<Record<string, string>> = {},
 ): Array<T | Row> {
   const keyOf = (row: Row) => shotKey({ route: row.route, viewport: row.viewport, browser: row.browser ?? run.browsers[0]! });
   const expected = new Set(restore?.baselines.map(shotKey));
@@ -104,8 +106,9 @@ export function judgeResults<T extends Row>(
     return error === undefined ? row : { ...row, status: 'error', comparisonMethod: undefined, error };
   });
   const there = new Set(answered.map(keyOf));
+  const whyAbsent = (route: string) => (Object.hasOwn(leftOut, route) ? `This page was not checked, because ${leftOut[route]}` : NO_RESULT);
   const absent = shotsOfRun(run)
     .filter((shot) => !there.has(shotKey(shot)))
-    .map((shot): Row => ({ ...shot, status: 'error', diffPercentage: 0, timestamp: new Date().toISOString(), error: NO_RESULT }));
+    .map((shot): Row => ({ ...shot, status: 'error', diffPercentage: 0, timestamp: new Date().toISOString(), error: whyAbsent(shot.route) }));
   return [...judged, ...absent];
 }

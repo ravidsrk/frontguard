@@ -133,6 +133,15 @@ describe('sandbox setup', () => {
     await expect(executeInSandbox(request)).rejects.toThrow('frontguard run failed (exit code 2): Invalid config');
   });
 
+  it('passes on which pages the CLI did not check, and why', async () => {
+    const left = { notChecked: ['/old', '/x'], notCheckedReasons: { '/old': 'the app answered HTTP 404' } };
+    h.exec = (command) =>
+      command.startsWith('frontguard run') ? { exitCode: 0, result: JSON.stringify({ diffs: [row('/')], ...left }) } : { exitCode: 0, result: '' };
+    expect(await executeInSandbox(request)).toMatchObject(left);
+    h.exec = answer();
+    expect(await executeInSandbox(request)).not.toHaveProperty('notChecked');
+  });
+
   it('keeps the results when the exit code only says that something changed', async () => {
     h.exec = (command) =>
       command.startsWith('frontguard run') ? { ...report(row('/')), exitCode: 1 } : { exitCode: 0, result: '' };

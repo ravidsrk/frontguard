@@ -119,6 +119,34 @@ describe('a run without screenshots', () => {
   });
 });
 
+describe('pages that the CLI did not check', () => {
+  const left = { notChecked: ['/old', '/gone?token=abc', '/<b>'], notCheckedReasons: { '/old': 'the app answered HTTP 404', '/gone?token=abc': 'the app answered HTTP 404', '/<b>': 'a plugin took it out' } };
+
+  it('are in the report, on the run page and in the API, each with the reason', async () => {
+    executeInSandbox.mockResolvedValueOnce({ ...sandboxAnswer([result('/', 'new')], [image('/', 'current', 1)]), reportHtml: '' });
+    await ctx.store.createRun(makeRun('before', { projectId: 'p' }), 'ann');
+    await executeRun(ctx.env, 'before', ctx.store);
+    await approveRun(ctx.store, (await ctx.store.getRun('before'))!, 'ann');
+    executeInSandbox.mockResolvedValueOnce({ ...sandboxAnswer([result('/', 'pass')], []), reportHtml: '', ...left });
+    await ctx.store.createRun(makeRun('r', { projectId: 'p' }), 'ann');
+    await executeRun(ctx.env, 'r', ctx.store);
+
+    const report = await (await ctx.visit('ann', '/dashboard/runs/r/report')).text();
+    const page = await (await ctx.visit('ann', '/dashboard/runs/r')).text();
+    for (const html of [report, page]) {
+      expect(html).toContain('2 pages not checked, because the app answered HTTP 404: <span class="mono">/old</span>, <span class="mono">/gone');
+      expect(html).toContain('1 page not checked, because a plugin took it out: <span class="mono">/&lt;b&gt;</span>.');
+      expect(html).not.toContain('abc');
+    }
+    expect(report).toContain('<h1>Nothing failed, 3 pages not checked</h1>');
+    expect(page).toContain('Nothing failed, 3 pages not checked');
+    const run = (await ctx.store.getRun('r'))!;
+    expect(run.notChecked).toHaveLength(3);
+    expect(run.notCheckedReasons).toMatchObject({ '/old': 'the app answered HTTP 404' });
+    expect(JSON.stringify(run)).not.toContain('abc');
+  });
+});
+
 describe('results on the run page', () => {
   it('stars a new page without a percentage, and names the pages that were not compared', async () => {
     await finishedRun('r1', 'new', [image('/', 'current', 1)]);

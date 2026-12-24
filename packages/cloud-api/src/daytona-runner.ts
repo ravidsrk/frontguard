@@ -122,6 +122,9 @@ export interface RunResult {
   screenshots: SandboxScreenshot[];
   /** Baselines that did not get into the sandbox. */
   notRestored?: MissingBaseline[];
+  /** Pages that the CLI left out, and why. */
+  notChecked?: string[];
+  notCheckedReasons?: Record<string, string>;
 }
 
 // ---------------------------------------------------------------------------
@@ -238,21 +241,33 @@ function resultFromRecord(row: Record<string, unknown>): RunResult['results'][nu
   };
 }
 
+/** What the CLI printed as JSON, after anything else it printed. */
+function parseCliJson(text: string): unknown {
+  const trimmed = text.trim();
+  const start = trimmed.search(/[[{]/);
+  if (start === -1) return undefined;
+  try {
+    return JSON.parse(trimmed.slice(start));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Which pages the CLI says that it left out. */
+function notCheckedOf(text: string): Pick<RunResult, 'notChecked' | 'notCheckedReasons'> {
+  const { notChecked, notCheckedReasons } = (parseCliJson(text) ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(notChecked)) return {};
+  const reasons = Object.entries(notCheckedReasons ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
+  return { notChecked: notChecked.filter((page) => typeof page === 'string'), notCheckedReasons: Object.fromEntries(reasons) };
+}
+
 /**
  * Parses either a legacy JSON array of result rows or the CLI `--output json`
  * document (`{ diffs: [...] }`). Returns an empty list when the text is not a
  * run payload — callers must not treat that as a successful comparison.
  */
 export function parseSandboxCliOutput(text: string): RunResult['results'] {
-  const trimmed = text.trim();
-  const start = trimmed.search(/[[{]/);
-  if (start === -1) return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed.slice(start));
-  } catch {
-    return [];
-  }
+  const parsed = parseCliJson(text);
   const rows = Array.isArray(parsed)
     ? parsed
     : parsed && typeof parsed === 'object' && Array.isArray((parsed as { diffs?: unknown }).diffs)
@@ -394,16 +409,17 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
     // Prefer a results file when one exists. The current CLI writes the run
     // document to stdout (`--output json`) and does not create results.json;
     // an empty file must not hide that stdout payload.
+    let output = '';
     let results: RunResult['results'] = [];
     try {
-      const jsonBuffer = await sandbox.fs.downloadFile(`${outputDir}/results.json`);
-      results = parseSandboxCliOutput(jsonBuffer.toString());
+      output = (await sandbox.fs.downloadFile(`${outputDir}/results.json`)).toString();
+      results = parseSandboxCliOutput(output);
     } catch {
       results = [];
     }
     if (results.length === 0) {
-      const fromStdout = parseSandboxCliOutput(commandOutput(execResult));
-      if (fromStdout.length > 0) results = fromStdout;
+      output = commandOutput(execResult);
+      results = parseSandboxCliOutput(output);
     }
     // Exit code 1 with results only means that something changed.
     const exitCode = commandExitCode(execResult);
@@ -427,7 +443,7 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
       route: routeOfImage(shot.name, results),
     }));
 
-    return { results, reportHtml, duration: Date.now() - startTime, screenshots, notRestored };
+    return { results, reportHtml, duration: Date.now() - startTime, screenshots, notRestored, ...notCheckedOf(output) };
   } catch (err) {
     throw new SandboxError(err instanceof Error ? err.message : String(err), Date.now() - startTime);
   } finally {

@@ -14,7 +14,7 @@ import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
 import type { MonitorPage } from '../monitor-screenshots.js';
 import { countResults, errorReason, isResultError, NO_COMPARISON_ERROR } from '../outcome.js';
 import type { Run } from '../types.js';
-import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, table } from './format.js';
+import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, pagesNotChecked, table } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
 import { actionLink, renderDocument, renderNotice } from './page.js';
 
@@ -733,9 +733,11 @@ export function renderScreenshotComparison(
                   ? 'Nothing to compare with yet'
                   : added > 0
                     ? `${count(added, 'new page')} to look at`
-                    : opts.run
-                      ? 'Everything looks the same'
-                      : count(groups.size, 'page');
+                    : opts.run?.notChecked?.length
+                      ? `Nothing failed, ${count(opts.run.notChecked.length, 'page')} not checked`
+                      : opts.run
+                        ? 'Everything looks the same'
+                        : count(groups.size, 'page');
   // What happened, when the pictures do not say it, and how to go on.
   let again = 'Then start the run again.';
   if (opts.monitor) again = opts.monitor.enabled ? 'The monitor tries again at its next check.' : 'The monitor is paused, so resume it to try again.';
@@ -757,6 +759,7 @@ export function renderScreenshotComparison(
     ...(errors.length
       ? [`<p class="notice">Not compared: ${errors.map((r) => `<span class="mono">${escapeHtml(r.route)}</span> at ${r.viewport}px${errorReason(r) ? ` (${escapeHtml(errorReason(r))})` : ''}`).join(', ')}.</p>`]
       : []),
+    ...pagesNotChecked(opts.run ?? {}).map((note) => `<p class="notice">${note}</p>`),
     ...(alike > 0 && !missing
       ? [`<p class="same">${alike < results.length ? `${count(alike, 'page')} look${alike === 1 ? 's' : ''} the same. ` : ''}Pages without a difference keep no screenshots.</p>`]
       : []),

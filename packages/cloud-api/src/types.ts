@@ -20,6 +20,9 @@ export interface Run {
   error?: string;
   /** Set when there was a baseline for a page of this run, also if it could not be read. Without one it is a first run. */
   hasBaseline?: boolean;
+  /** Pages that the CLI did not check, by their names, and why. */
+  notChecked?: string[];
+  notCheckedReasons?: Record<string, string>;
   /** CI linkage forwarded by the GitHub/Vercel integrations (Tasks 7.1/7.2). */
   github?: {
     owner: string;

@@ -3422,6 +3422,20 @@
             "type": "boolean",
             "description": "True when there was a baseline for a page of this run, also if it could not be read."
           },
+          "notChecked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Pages that the CLI left out. Not in `results`."
+          },
+          "notCheckedReasons": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Why each page in `notChecked` was left out."
+          },
           "outcome": {
             "$ref": "#/components/schemas/RunOutcome"
           }

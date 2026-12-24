@@ -1,7 +1,7 @@
 import type { Run } from './types.js';
 import { REPORT_STYLES } from './dashboard/styles.js';
 import { PACKAGE_VERSION } from './version.js';
-import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, table } from './dashboard/format.js';
+import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, pagesNotChecked, table } from './dashboard/format.js';
 import { countResults, errorReason, isResultError } from './outcome.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 
@@ -39,7 +39,7 @@ export function generateReportHtml(run: Run): string {
       ? `This run is ${run.status}`
       : results.length === 0
         ? 'No results yet'
-        : found.join(', ') || 'No visual changes';
+        : found.join(', ') || (run.notChecked?.length ? `Nothing failed, ${count(run.notChecked.length, 'page')} not checked` : 'No visual changes');
   const facts: [string, string][] = [
     ['Site', run.url],
     ['Started', dateTime(run.createdAt)],
@@ -71,6 +71,7 @@ export function generateReportHtml(run: Run): string {
 .facts { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s5); margin: var(--s6) 0; overflow-wrap: anywhere; }
 .facts dt { color: var(--mute); }
 .facts dd { color: var(--ink); }
+.note { margin-bottom: var(--s5); padding: var(--s3) var(--s4); border-left: 4px solid var(--warn); background: var(--warn-tint); color: var(--ink); overflow-wrap: anywhere; }
 footer { margin-top: var(--s6); color: var(--mute); font-size: var(--t-xs); }
   </style>
 </head>
@@ -79,6 +80,7 @@ footer { margin-top: var(--s6); color: var(--mute); font-size: var(--t-xs); }
     <a class="back" href="/dashboard/runs/${escapeHtml(encodeURIComponent(run.id))}">Back to the run</a>
     <h1>${escapeHtml(title)}</h1>
     <dl class="facts">${facts.map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl>
+    ${pagesNotChecked(run).map((note) => `<p class="note">${note}</p>`).join('')}
     ${rows.length ? table(['Page', 'Result', 'Width', 'Differs', 'AI answer'], rows) : ''}
     <footer>Run <code>${escapeHtml(run.id)}</code>, Frontguard ${escapeHtml(PACKAGE_VERSION)}</footer>
   </main>

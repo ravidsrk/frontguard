@@ -117,6 +117,7 @@ function runConfig(run: Run): string {
     // here is what left them returning empty in production (mcp-1).
     github: run.github,
     ...(run.hasBaseline ? { hasBaseline: true } : {}),
+    ...(run.notChecked?.length ? { notChecked: run.notChecked, notCheckedReasons: run.notCheckedReasons } : {}),
   });
 }
 
@@ -155,6 +156,7 @@ function rowToRun(row: RunRow): Run {
     error: row.error ?? undefined,
     github: cfg.github ?? undefined,
     ...(cfg.hasBaseline ? { hasBaseline: true } : {}),
+    ...(cfg.notChecked?.length ? { notChecked: cfg.notChecked, notCheckedReasons: cfg.notCheckedReasons } : {}),
   };
 }
 

@@ -1,9 +1,9 @@
-import { redact } from './cli/utils/redact.js';
+import { redact, withoutSecretParams } from './cli/utils/redact.js';
 import { judgeResults, shotKey } from './expected-pages.js';
 import type { Opens, Run, RunResult } from './types.js';
 import { generateReportHtml } from './report-html.js';
 import { shotOfImage, type PendingScreenshot } from './storage/persist-screenshots.js';
-import type { BaselineRestore, MaskRegion } from './daytona-runner.js';
+import type { BaselineRestore, MaskRegion, RunResult as SandboxResult } from './daytona-runner.js';
 import { isBaselineComparison, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
 import { SandboxError } from './sandbox-error.js';
 
@@ -66,6 +66,16 @@ function storedShots(run: Run, screenshots: readonly PendingScreenshot[]): Set<s
   return new Set(shots.flatMap((shot) => (shot ? [shotKey(shot)] : [])));
 }
 
+/** Puts the pages that the CLI left out on the run. One that was asked for has a result, which says why. */
+function noteNotChecked(run: Run, { notChecked = [], notCheckedReasons = {} }: Pick<SandboxResult, 'notChecked' | 'notCheckedReasons'>): void {
+  const asked = new Set(run.routes.map((r) => (typeof r === 'string' ? r : r.path)));
+  const pages = notChecked.filter((page) => !asked.has(page));
+  if (pages.length === 0) return;
+  const reasonOf = (page: string) => (Object.hasOwn(notCheckedReasons, page) ? [[withoutSecretParams(page), redact(notCheckedReasons[page]!)]] : []);
+  run.notChecked = pages.map(withoutSecretParams);
+  run.notCheckedReasons = Object.fromEntries(pages.flatMap(reasonOf));
+}
+
 export async function processRun(
   run: Run,
   env: ProcessorEnv,
@@ -118,7 +128,8 @@ export async function processRun(
         }
       }
       const stored = onScreenshots && storedShots(run, sandboxResult.screenshots ?? []);
-      const results = judgeResults(run, sandboxResult.results, baselineRestore, sandboxResult.notRestored, stored);
+      const results = judgeResults(run, sandboxResult.results, baselineRestore, sandboxResult.notRestored, stored, sandboxResult.notCheckedReasons);
+      noteNotChecked(run, sandboxResult);
 
       run.results = results.map((r) => ({
         route: r.route,
