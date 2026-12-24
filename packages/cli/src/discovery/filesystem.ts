@@ -15,6 +15,7 @@
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, relative, parse as parsePath } from 'node:path';
 import type { Route } from '../core/types.js';
+import { remixRouteParts } from '../graph/route-files.js';
 import { logger } from '../utils/logger.js';
 
 /** Supported framework identifiers */
@@ -36,7 +37,8 @@ const SKIP_FILES = new Set([
 ]);
 
 /**
- * Directories to skip during recursive scanning.
+ * Directories to skip where every file is a page (Next.js Pages Router, Remix,
+ * Nuxt), because they usually hold code that pages share.
  */
 const SKIP_DIRS = new Set([
   'node_modules', '.git', '.next', '.nuxt', '.svelte-kit',
@@ -45,15 +47,31 @@ const SKIP_DIRS = new Set([
 ]);
 
 /**
+ * Whether a folder holds no pages. In the App Router and in SvelteKit only
+ * `page` and `+page` files are pages, so `docs/api` and `docs/hooks` are normal
+ * parts of an address there.
+ */
+function isSkippedDir(name: string, framework: Framework, atRoot: boolean): boolean {
+  if (framework === 'nextjs-app') return name.startsWith('_') || name === 'node_modules';
+  if (framework === 'sveltekit') return name === 'node_modules' || name.startsWith('__');
+  // Only `pages/api` is an API folder. `pages/docs/api` has pages.
+  if (framework === 'nextjs-pages' && name === 'api') return atRoot;
+  return SKIP_DIRS.has(name);
+}
+
+/**
  * Checks if a filename or directory name contains a dynamic segment.
  *
  * Matches patterns used by common frameworks:
  * - Next.js / Nuxt: `[id]`, `[...slug]`, `[[...slug]]`
- * - Remix: `$param`, `($param)`
+ * - Remix: `$param`, `($param)`, `concerts.$id`
  * - SvelteKit: `[slug]`, `[...rest]`
  */
-function isDynamicSegment(name: string): boolean {
+function isDynamicSegment(name: string, framework: Framework): boolean {
+  // `+page@[id].svelte` names the layout it uses.
+  if (framework === 'sveltekit' && name.startsWith('+page')) return false;
   return (
+    (framework === 'remix' && /(^|\.)\$/.test(name)) ||
     name.includes('[') ||    // Next.js, Nuxt, SvelteKit: [slug], [...slug]
     name.startsWith('$') ||  // Remix: $slug
     name.includes('($')      // Remix optional: ($param)
@@ -154,7 +172,7 @@ function detectFramework(
  * - Next.js App Router: only `page.{tsx,jsx,ts,js}` files
  * - Next.js Pages Router: any page-extension file except internals
  * - Remix: any page-extension file except internals
- * - SvelteKit: only `+page.svelte` files
+ * - SvelteKit: only `+page.svelte` files, also with another layout (`+page@.svelte`)
  * - Nuxt: any `.vue` file except internals
  */
 function isRouteFile(fileName: string, framework: Framework): boolean {
@@ -170,7 +188,7 @@ function isRouteFile(fileName: string, framework: Framework): boolean {
     case 'remix':
       return !SKIP_FILES.has(stem);
     case 'sveltekit':
-      return stem === '+page';
+      return /^\+page(?:@.*)?$/.test(stem);
     case 'nuxt':
       return ext.toLowerCase() === '.vue' && !SKIP_FILES.has(stem);
     default:
@@ -220,7 +238,8 @@ export function filePathToRoute(relativePath: string, framework: Framework): str
       // Remix uses `.` as path separator in flat routes
       // e.g., `about.tsx` → `/about`, `checkout.step-1.tsx` → `/checkout/step-1`
       // `_index.tsx` → `/`, `dashboard._index.tsx` → `/dashboard`, `_auth.login.tsx` → `/login`
-      const rawSegments = rpath.split(/[./]/).filter(Boolean);
+      // `about/route.tsx` → `/about`, `concerts_.mine.tsx` → `/concerts/mine`
+      const rawSegments = remixRouteParts(rpath + ext).map((seg) => seg.replace(/_$/, ''));
       const hasIndex = rawSegments.some((seg) => seg === 'index' || seg === '_index');
       const filtered = rawSegments.filter(
         (seg) => seg !== 'index' && seg !== '_index' && !seg.startsWith('_'),
@@ -234,8 +253,7 @@ export function filePathToRoute(relativePath: string, framework: Framework): str
 
     case 'sveltekit':
       // src/routes/checkout/+page.svelte → /checkout
-      rpath = rpath.replace(/(?:\/|^)\+page$/, '');
-      if (rpath === '+page') rpath = '';
+      rpath = rpath.replace(/(?:\/|^)\+page(?:@.*)?$/, '');
       break;
 
     case 'nuxt':
@@ -293,6 +311,12 @@ function scanDirectory(
     return;
   }
 
+  // In a Remix folder route only `route` is the page. The rest are its helpers.
+  const folderRoute =
+    framework === 'remix' &&
+    dir !== baseDir &&
+    entries.some((entry) => /^route\.[jt]sx?$/.test(entry));
+
   for (const entry of entries) {
     // Skip hidden files/dirs
     if (entry.startsWith('.')) continue;
@@ -307,10 +331,10 @@ function scanDirectory(
 
     if (stat.isDirectory()) {
       // Skip known non-route directories
-      if (SKIP_DIRS.has(entry)) continue;
+      if (folderRoute || isSkippedDir(entry, framework, dir === baseDir)) continue;
 
       // Skip dynamic segment directories with a warning
-      if (isDynamicSegment(entry)) {
+      if (isDynamicSegment(entry, framework)) {
         if (!dw.has(entry)) {
           dw.add(entry);
           logger.warn(
@@ -324,9 +348,10 @@ function scanDirectory(
       scanDirectory(fullPath, baseDir, framework, routes, dw, visitedDirs);
     } else if (stat.isFile()) {
       const { name: stem } = parsePath(entry);
+      if (folderRoute && stem !== 'route') continue;
 
       // Skip dynamic segment files
-      if (isDynamicSegment(stem) || isDynamicSegment(entry)) {
+      if (isDynamicSegment(stem, framework)) {
         if (!dw.has(entry)) {
           dw.add(entry);
           logger.warn(
@@ -338,7 +363,7 @@ function scanDirectory(
       }
 
       // Check if this file is a route entry for the framework
-      if (!isRouteFile(entry, framework)) continue;
+      if (!folderRoute && !isRouteFile(entry, framework)) continue;
 
       const relativePath = relative(baseDir, fullPath);
       const rpath = filePathToRoute(relativePath, framework);

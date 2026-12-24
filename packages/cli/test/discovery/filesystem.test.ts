@@ -52,6 +52,58 @@ describe('discoverRoutesFromFilesystem', () => {
     expect(paths).toContain('/');
   });
 
+  it.each([
+    [
+      'Next.js App Router folders with a common code name',
+      {
+        'next.config.js': '',
+        'app/page.tsx': '',
+        'app/docs/api/page.tsx': '',
+        'app/docs/hooks/page.tsx': '',
+        'app/components/page.tsx': '',
+        'app/components/Button.tsx': '',
+        'app/_lib/page.tsx': '',
+        'app/api/users/route.ts': '',
+      },
+      ['/', '/components', '/docs/api', '/docs/hooks'],
+    ],
+    [
+      'Next.js pages below docs/api, but not the API itself',
+      { 'next.config.js': '', 'pages/index.tsx': '', 'pages/api/users.ts': '', 'pages/docs/api/index.tsx': '' },
+      ['/', '/docs/api'],
+    ],
+    [
+      'Remix folder routes, their helpers and a trailing underscore',
+      {
+        'app/routes/_index.tsx': '',
+        'app/routes/about/route.tsx': '',
+        'app/routes/about/helpers.tsx': '',
+        'app/routes/about/parts/logo.tsx': '',
+        'app/routes/app.projects/route.tsx': '',
+        'app/routes/concerts_.mine.tsx': '',
+        'app/routes/concerts.$id.tsx': '',
+        'app/routes/blog/new.tsx': '',
+      },
+      ['/', '/about', '/app/projects', '/blog/new', '/concerts/mine'],
+    ],
+    [
+      'SvelteKit pages with another layout',
+      {
+        'svelte.config.js': '',
+        'src/routes/+page.svelte': '',
+        'src/routes/login/+page@.svelte': '',
+        'src/routes/(app)/admin/+page@(app).svelte': '',
+        'src/routes/docs/lib/+page.svelte': '',
+        'src/routes/api/users/+server.ts': '',
+      },
+      ['/', '/admin', '/docs/lib', '/login'],
+    ],
+  ])('finds %s', (_name, files, expected) => {
+    ({ dir: tempDir, cleanup } = createTempDir());
+    writeFiles(tempDir, files as unknown as Record<string, string>);
+    expect(discoverRoutesFromFilesystem(tempDir)!.map((r) => r.path).sort()).toEqual(expected);
+  });
+
   it('returns null when no framework is detected', () => {
     ({ dir: tempDir, cleanup } = createTempDir());
     writeFiles(tempDir, {
