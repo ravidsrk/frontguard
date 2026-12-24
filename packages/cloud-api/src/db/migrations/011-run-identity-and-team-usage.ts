@@ -2,7 +2,7 @@
  * v11 migration: what keeps runs, regions and usage apart.
  *
  * - `runs.project_slug`: a run with only a URL is now found by the origin of that URL,
- *   which leaves out the usual port.
+ *   which leaves out a user name, a password and the usual port.
  * - `runs.monitor_id`: the monitor that made a run, so that its runs can go with it.
  * - `runs.idempotency_key`: a repeated submission finds the run of the first one.
  * - `masks.scope`: the project or site an ignored region belongs to. Older regions have
@@ -16,6 +16,9 @@
 import type { Migration } from './types.js';
 
 const REST = `substr(json_extract(config, '$.url'), instr(json_extract(config, '$.url'), '://') + 3)`;
+/** What stands before the path, and in it only what follows the last `@`: no user name and no password. */
+const AUTHORITY = `substr(${REST}, 1, instr(replace(replace(${REST}, '?', '/'), '#', '/') || '/', '/') - 1)`;
+const HOST = `substr(${AUTHORITY}, length(rtrim(${AUTHORITY}, replace(${AUTHORITY}, '@', ''))) + 1)`;
 
 export const migration011RunIdentityAndTeamUsage: Migration = {
   version: '011',
@@ -42,9 +45,9 @@ UPDATE runs SET monitor_id = (SELECT monitor_id FROM monitor_runs WHERE run_id =
   WHERE monitor_id IS NULL AND id IN (SELECT run_id FROM monitor_runs WHERE run_id IS NOT NULL);
 UPDATE runs SET project_slug = lower(
     substr(json_extract(config, '$.url'), 1, instr(json_extract(config, '$.url'), '://') + 2)
-    || substr(${REST}, 1, instr(replace(replace(${REST}, '?', '/'), '#', '/') || '/', '/') - 1))
+    || ${HOST})
   WHERE project_id IS NULL AND project_slug IS NULL AND monitor_id IS NULL
-    AND instr(json_extract(config, '$.url'), '://') > 0;
+    AND (json_extract(config, '$.url') LIKE 'http://%' OR json_extract(config, '$.url') LIKE 'https://%');
 UPDATE runs SET project_slug = substr(project_slug, 1, length(project_slug) - 4) WHERE project_slug LIKE 'https://%:443';
 UPDATE runs SET project_slug = substr(project_slug, 1, length(project_slug) - 3) WHERE project_slug LIKE 'http://%:80';
 `,

@@ -276,6 +276,9 @@ describe('migrate (DM-1)', () => {
       INSERT INTO monitors (id, user_id, name, url, routes, viewports, created_at)
         VALUES ('m1', 'u1', 'Home', 'https://example.com', '["/"]', '[1440]', '2026-01-01T00:00:00Z');
       INSERT INTO runs (id, user_id, status, config, project_slug, created_at) VALUES
+        ('secret', 'u1', 'completed', '{"url":"https://ann:p@ss@example.com:443/@a"}', NULL, '2026-01-01T00:00:00Z'),
+        ('secret2', 'u1', 'completed', '{"url":"http://ann@example.com:81?to=me@x.com"}', NULL, '2026-01-01T00:00:00Z'),
+        ('secret3', 'u1', 'completed', '{"url":"https:ann:pw@example.com/?to=https://x.com"}', NULL, '2026-01-01T00:00:00Z'),
         ('port', 'u1', 'completed', '{"url":"https://example.com:443/a"}', NULL, '2026-01-01T00:00:00Z'),
         ('port80', 'u1', 'completed', '{"url":"http://example.com:80"}', NULL, '2026-01-01T00:00:00Z'),
         ('port8443', 'u1', 'completed', '{"url":"https://example.com:8443/"}', NULL, '2026-01-01T00:00:00Z'),
@@ -295,6 +298,9 @@ describe('migrate (DM-1)', () => {
       { id: 'port80', project_slug: 'http://example.com', monitor_id: null },
       { id: 'port8443', project_slug: 'https://example.com:8443', monitor_id: null },
       { id: 'query', project_slug: 'http://example.com:81', monitor_id: null },
+      { id: 'secret', project_slug: 'https://example.com', monitor_id: null },
+      { id: 'secret2', project_slug: 'http://example.com:81', monitor_id: null },
+      { id: 'secret3', project_slug: null, monitor_id: null },
     ];
     await migrate(db);
     expect(rows()).toEqual(expected);
