@@ -49,6 +49,15 @@ function createPNGWithRegion(
 }
 
 describe('compareImages', () => {
+  it('refuses an image whose header claims a size that would use up the memory', () => {
+    const img = createPNG(10, 10);
+    const bomb = Buffer.from(img);
+    bomb.writeUInt32BE(60_000, 16);
+    bomb.writeUInt32BE(60_000, 20);
+    expect(() => compareImages(img, bomb, 0.01)).toThrow(/exceed safe limits/);
+    expect(() => compareImages(bomb, img, 0.01)).toThrow(/exceed safe limits/);
+  });
+
   it('identical images → passed=true, diff=0', () => {
     const img = createPNG(100, 100, [128, 128, 128, 255]);
     const result = compareImages(img, img, 0.01);

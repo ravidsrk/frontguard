@@ -22,7 +22,7 @@ import { PIXELMATCH_OPTIONS } from '../core/fingerprint.js';
 import { compareDiffToThreshold } from './threshold.js';
 import type { ScreenshotResult, DiffResult, DiffCluster } from '../core/types.js';
 import { readPngSafe } from './png-safe.js';
-import { computeSSIM, computeRegionSimilarity } from './ssim.js';
+import { lumaSSIM, computeRegionSimilarity } from './ssim.js';
 import { extractDiffClusters, attributeClustersToDom } from './regions.js';
 import { logger } from '../utils/logger.js';
 
@@ -236,15 +236,8 @@ export function compareScreenshot(
     diffPercentage > 0 &&
     compareDiffToThreshold(diffPercentage, threshold * 2) < 0 // borderline zone (< 2x threshold)
   ) {
-    let ssim: number | undefined;
-    try {
-      ssim = computeSSIM(baseline, current.buffer);
-    } catch (err) {
-      logger.debug(
-        `SSIM computation failed for ${current.route.path} @ ${current.viewport}px — ` +
-          `falling back to pixel-only result: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
+    // Uses the decoded images from above. Shots of different sizes score 0.
+    const ssim = noteMsg ? 0 : (lumaSSIM(bp.data, cp.data, width, height) ?? 0);
 
     // Localized cluster anti-dilution guard:
     // Never allow SSIM to flip a confirmed localized regression (wmax > 64),
@@ -261,7 +254,6 @@ export function compareScreenshot(
     );
 
     if (
-      ssim !== undefined &&
       ssim > ssimThreshold &&
       wmax <= 64 &&
       !hasSkippedChromaCluster &&
@@ -273,9 +265,7 @@ export function compareScreenshot(
       );
       return { ...result, status: 'pass', ssim, ssimOverride: true };
     }
-    if (ssim !== undefined) {
-      result.ssim = ssim;
-    }
+    result.ssim = ssim;
   }
 
   return result;

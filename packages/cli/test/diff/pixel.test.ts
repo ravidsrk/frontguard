@@ -1,8 +1,9 @@
 import { createRequire } from 'node:module';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { PNG } from 'pngjs';
 import { PIXELMATCH_OPTIONS } from '../../src/core/fingerprint.js';
 import { compareScreenshot, createNewPageResult } from '../../src/diff/pixel.js';
+import { computeSSIM } from '../../src/diff/ssim.js';
 import { createTestPng } from '../fixtures/helpers.js';
 import type { ScreenshotResult } from '../../src/core/types.js';
 
@@ -429,5 +430,33 @@ describe('pixelmatch 8 color metric and window gate', () => {
     expect(rows[2].ssimOverride).toBeUndefined();
     expect(rows[3].status).toBe('regression');
     expect(rows[3].ssimOverride).toBeUndefined();
+  });
+
+  it('decodes each shot once, and scores it as computeSSIM does', () => {
+    const base = fillPng(200, 150, 240, 240, 240);
+    const changed = fillPng(200, 150, 240, 240, 240);
+    for (let i = 0; i < 40; i++) putPx(changed, i * 5, (i * 3) % 150, 0, 0, 0);
+    const before = PNG.sync.write(base);
+    const after = PNG.sync.write(changed);
+    const score = computeSSIM(before, after);
+
+    const read = vi.spyOn(PNG.sync, 'read');
+    try {
+      const result = compareScreenshot(makeScreenshot(after), before, 0.1);
+      expect(result.ssim).toBe(score);
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('scores shots of different sizes 0', () => {
+    const result = compareScreenshot(
+      makeScreenshot(createTestPng(100, 101, 255, 0, 0)),
+      createTestPng(100, 100, 255, 0, 0),
+      0.1,
+    );
+    expect(result.ssim).toBe(0);
+    expect(result.ssimOverride).toBeUndefined();
   });
 });
