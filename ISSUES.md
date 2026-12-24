@@ -521,8 +521,8 @@ Paths without a package are under packages/cli/src.
 | R-275 | docs-content.ts | The Cloud API page describes the old way of deleting a run, and an example key of another form | reviewer read it | low | Fixed |
 | R-276 | cli/report | The header of an empty report on a phone collapsed to 28 px | reviewer measured it | cosmetic | Fixed |
 | R-277 | cli/report | A printed report still shows the Copy fix button | reviewer saw it | cosmetic | Fixed |
-| R-278 | cloud-api/dashboard/render.ts | The page of a run in which everything matches says that its screenshots are gone | reviewer ran it | medium | Open |
-| R-279 | integrations/github-app/handler.ts | With two projects in one repository the GitHub App tests whichever deploys first | reviewer ran it | medium | Open |
-| R-280 | cloud-api/routes/dashboard.ts | A yes counts for the monitor although another reviewer's no blocks it | reviewer ran it | low | Open |
-| R-281 | cloud-api/monitor-baselines.ts | After a no, a page without any baseline takes the refused picture again | reviewer ran it | low | Open |
-| R-282 | integrations/github-app/preview-url.ts | A preview address template gives no preview for long branch names, and the reason is wrong | reviewer ran it | low | Open |
+| R-278 | cloud-api/dashboard/render.ts | The page of a run in which everything matches says that its screenshots are gone | reviewer ran it | medium | Fixed |
+| R-279 | integrations/github-app/handler.ts | With two projects in one repository the GitHub App tests whichever deploys first | reviewer ran it | medium | Fixed |
+| R-280 | cloud-api/routes/dashboard.ts | A yes counts for the monitor although another reviewer's no blocks it | reviewer ran it | low | Fixed |
+| R-281 | cloud-api/monitor-baselines.ts | After a no, a page without any baseline takes the refused picture again | reviewer ran it | low | Fixed |
+| R-282 | integrations/github-app/preview-url.ts | A preview address template gives no preview for long branch names, and the reason is wrong | reviewer ran it | low | Fixed |

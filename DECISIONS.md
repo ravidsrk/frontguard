@@ -214,6 +214,11 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   passes under the limit and would become the baseline by itself, so the no lasted one interval. Alert limits do not
   change. Taking an approval back counts as a no. These pages have a table of their own, because a check without a
   difference leaves no picture, and history can be deleted.
+- **A refused page without another baseline is not compared until somebody saves a picture,** and the dashboard says so.
+  Taking one by itself would make the refused picture the baseline.
+- **The review gate comes before an answer is saved,** so a yes that cannot count is never stored.
+- **With several previews for one commit, the first is tested and the check names the setting.** Guessing the right project
+  would be wrong without a word.
 - **A deletion goes: images, subscription, records.** If Stripe fails, the images are gone, the team stays, and the request
   can be sent again.
 - **An unknown `projectId` is refused.** Guessing would hide a typo.

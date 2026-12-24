@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A yes is not saved while another reviewer's no stands.
+- After a no or a take-back, a page without any other baseline is not compared until somebody saves a picture of it. The dashboard says so.
 - The smart filter skips a page only when it can prove that no change reaches it. Apps whose routes are written in code, frameworks it does not know and localized routes are always checked in full.
 - `--url` replaces the address of the Storybook, Ladle or Histoire when the config compares stories.
 - `DELETE /v1/account` answers 503 when images could not be deleted. Send the request again.
@@ -28,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- GitHub App: `previewMatch` in the repo config, or `FRONTGUARD_PREVIEW_MATCH`, names the preview to test when several projects deploy the same commit. Without it, the check says when another project deployed the commit too.
 - An API keys page in the dashboard, to list, create and revoke keys, also when you lost your only one.
 - Cloud API: a redesigned dashboard with light and dark themes that works on a phone, asks before it deletes, and can approve a first run as a whole. The hosted report looks like it. Runs go through a queue when one is bound.
 - Cloud API: `Idempotency-Key` on `POST /v1/run`, so that a retry does not start a second run, and `teamId` on `GET /v1/usage`.
@@ -43,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A run without differences no longer says that its screenshots are missing.
+- Preview addresses made from a template fit the limit of 63 characters for a part of a host name. One that is not valid ends the check at once with the reason.
+- The GitHub App accepts a private key with `\n` in place of line breaks, reads `target_url` when `environment_url` is empty, and finishes a setup pull request that failed half way.
 - Changes to `.env` files, patches, submodules, `.mts` and `.cts` files and the entry of an app no longer skip pages.
 - A Next.js project with both `app/` and `pages/` gets all its pages. Routes listed in `app/routes.ts` of React Router are found by a crawl, not made up from file names.
 - `init --ci` writes a workflow that starts the server your config compares, with its port and path.

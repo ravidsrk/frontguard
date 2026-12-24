@@ -2508,7 +2508,7 @@ createServer(async (req, res) =&gt; {
       'What to know first',
     )}${list([
       'It needs a Cloud API, and we do not run one.',
-      `It reads ${ic('.github/frontguard.yml')} or ${ic('frontguard.config.json')}. It never runs a config written in TypeScript or JavaScript. A ${ic('projectId')} there keeps two apps in one repository apart. One that does not exist is refused.`,
+      `It reads ${ic('.github/frontguard.yml')} or ${ic('frontguard.config.json')}. It never runs a config written in TypeScript or JavaScript. A ${ic('projectId')} there keeps two apps in one repository apart. One that does not exist is refused. When several projects deploy the same commit, ${ic('previewMatch')} names the environment or the host to test, for example ${ic('*web*')}.`,
       'Approving a run changes the baselines in the Cloud API, not the ones in git.',
     ])}${p(`The source is in ${ic('integrations/github-app')}.`)}`,
   ),
