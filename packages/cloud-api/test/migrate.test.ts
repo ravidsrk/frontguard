@@ -276,6 +276,9 @@ describe('migrate (DM-1)', () => {
       INSERT INTO monitors (id, user_id, name, url, routes, viewports, created_at)
         VALUES ('m1', 'u1', 'Home', 'https://example.com', '["/"]', '[1440]', '2026-01-01T00:00:00Z');
       INSERT INTO runs (id, user_id, status, config, project_slug, created_at) VALUES
+        ('port', 'u1', 'completed', '{"url":"https://example.com:443/a"}', NULL, '2026-01-01T00:00:00Z'),
+        ('port80', 'u1', 'completed', '{"url":"http://example.com:80"}', NULL, '2026-01-01T00:00:00Z'),
+        ('port8443', 'u1', 'completed', '{"url":"https://example.com:8443/"}', NULL, '2026-01-01T00:00:00Z'),
         ('path', 'u1', 'completed', '{"url":"https://Example.com/a?b=1"}', NULL, '2026-01-01T00:00:00Z'),
         ('query', 'u1', 'completed', '{"url":"http://example.com:81?b=/x"}', NULL, '2026-01-01T00:00:00Z'),
         ('ci', 'u1', 'completed', '{"url":"https://example.com"}', 'acme/site', '2026-01-01T00:00:00Z'),
@@ -288,6 +291,9 @@ describe('migrate (DM-1)', () => {
       { id: 'ci', project_slug: 'acme/site', monitor_id: null },
       { id: 'monitored', project_slug: null, monitor_id: 'm1' },
       { id: 'path', project_slug: 'https://example.com', monitor_id: null },
+      { id: 'port', project_slug: 'https://example.com', monitor_id: null },
+      { id: 'port80', project_slug: 'http://example.com', monitor_id: null },
+      { id: 'port8443', project_slug: 'https://example.com:8443', monitor_id: null },
       { id: 'query', project_slug: 'http://example.com:81', monitor_id: null },
     ];
     await migrate(db);

@@ -1,7 +1,8 @@
 /**
  * v11 migration: what keeps runs, regions and usage apart.
  *
- * - `runs.project_slug`: a run with only a URL is now found by the origin of that URL.
+ * - `runs.project_slug`: a run with only a URL is now found by the origin of that URL,
+ *   which leaves out the usual port.
  * - `runs.monitor_id`: the monitor that made a run, so that its runs can go with it.
  * - `runs.idempotency_key`: a repeated submission finds the run of the first one.
  * - `masks.scope`: the project or site an ignored region belongs to. Older regions have
@@ -44,6 +45,8 @@ UPDATE runs SET project_slug = lower(
     || substr(${REST}, 1, instr(replace(replace(${REST}, '?', '/'), '#', '/') || '/', '/') - 1))
   WHERE project_id IS NULL AND project_slug IS NULL AND monitor_id IS NULL
     AND instr(json_extract(config, '$.url'), '://') > 0;
+UPDATE runs SET project_slug = substr(project_slug, 1, length(project_slug) - 4) WHERE project_slug LIKE 'https://%:443';
+UPDATE runs SET project_slug = substr(project_slug, 1, length(project_slug) - 3) WHERE project_slug LIKE 'http://%:80';
 `,
   down: `
 UPDATE runs SET project_slug = NULL WHERE project_slug LIKE 'http%://%';
