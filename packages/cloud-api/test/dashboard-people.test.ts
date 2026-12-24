@@ -365,11 +365,39 @@ describe('diff viewer', () => {
     expect(v.sent).toEqual([]);
   });
 
+  it('sends one answer, however often a button is pressed, and says that it is busy', async () => {
+    const v = open(() => ({ status: 200, json: { ok: true, reason: 'one more reviewer is needed' } }));
+    v.get('approve').focus();
+    v.get('approve').click();
+    v.get('approve').click();
+    v.get('reject').click();
+    v.key(v.document.body, 'a');
+    expect(v.sent).toHaveLength(1);
+    expect(v.get('approve').getAttribute('aria-busy')).toBe('true');
+    expect(v.status()).toBe('Saving');
+    await vi.waitFor(() => expect(v.status()).toContain('one more reviewer'));
+    expect(v.get('approve').getAttribute('aria-busy')).toBe('false');
+    expect(v.document.activeElement).toBe(v.get('approve'));
+  });
+
+  it('lets a person switch the letter keys off, and remembers it', () => {
+    const v = open(saved);
+    v.get<HTMLInputElement>('keys-on').click();
+    for (const letter of ['a', 'r', 'i']) v.key(v.document.body, letter);
+    expect(v.sent).toEqual([]);
+    expect(v.get('region-form').hidden).toBe(true);
+    expect(v.dom.window.localStorage.getItem('frontguard-keys')).toBe('off');
+    v.get<HTMLInputElement>('keys-on').click();
+    v.key(v.document.body, 'i');
+    expect(v.get('region-form').hidden).toBe(false);
+  });
+
   it('stays on the page and says why when a decision or region is not saved', async () => {
     const v = open(() => ({ status: 403, json: { error: 'Forbidden' } }));
     v.get('approve').click();
     await vi.waitFor(() => expect(v.status()).toBe('Not saved: Forbidden'));
     v.get('reject').click();
+    await vi.waitFor(() => expect(v.status()).toBe('Not saved: Forbidden'));
     expect(v.dom.window.location.pathname).toBe('/dashboard/runs/r1/diffs/d1');
     v.get('paint').click();
     v.document.querySelector<HTMLButtonElement>('#region-form [type=submit]')!.click();

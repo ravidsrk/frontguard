@@ -56,7 +56,26 @@ describe('generateReportHtml (SEC-7)', () => {
       ], 0.29),
     );
 
-    expect(html).toContain('<span class="badge ok">29.00%</span>');
-    expect(html).toContain('No visual changes');
+    expect(html).toContain('<span class="badge warn">Small change</span>');
+    expect(html).toContain('29.00%');
+    expect(html).toContain('<h1>1 small change</h1>');
+  });
+
+  const result = (status: string, diffPercentage = 0) => ({ route: '/', viewport: 390, status, diffPercentage, timestamp: '' });
+  it('says what was found: regressions under the limit in percent, errors and new pages', () => {
+    const html = generateReportHtml(makeRun([result('regression', 3.86), result('error'), result('new'), result('pass')], 0.1));
+    expect(html).toContain('<h1>1 of 4 screenshots changed, 1 not compared, 1 new</h1>');
+    for (const badge of ['err">Regression', 'err">Not compared', 'new">New', 'ok">Match']) {
+      expect(html).toContain(`<span class="badge ${badge}</span>`);
+    }
+    expect(html.match(/0\.00%/g)).toHaveLength(1); // only the page that matches
+    expect(generateReportHtml(makeRun([result('pass')]))).toContain('<h1>No visual changes</h1>');
+  });
+
+  it('writes times for people, and leads back to the run', () => {
+    const html = generateReportHtml(makeRun([result('pass')]));
+    expect(html).toContain('1 Jan 2026, 00:01 UTC');
+    expect(html).not.toContain('2026-01-01T');
+    expect(html).toContain('href="/dashboard/runs/run-sec7"');
   });
 });

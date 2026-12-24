@@ -11,10 +11,13 @@ import type { IgnoreMask } from '../db/masks.js';
 import type { RunAttachment } from '../db/attachments.js';
 import { attachmentLabel } from '../db/attachments.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
-import { countResults, isRegression, isResultError } from '../outcome.js';
+import { countResults, isResultError } from '../outcome.js';
 import type { Run } from '../types.js';
+import { count, dateTime, describeResult, escapeHtml, isNewPage } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
 import { DASHBOARD_STYLES } from './styles.js';
+
+export { escapeHtml };
 
 /** Optional per-request security context for rendered dashboard HTML pages. */
 export interface RenderSecurityOptions {
@@ -105,15 +108,6 @@ export interface SpendCap {
   monitorsBlocked?: string;
 }
 
-export function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 /**
  * Serialises a JS value safely for embedding inside an inline `<script>` tag.
  * Escapes `<`, `>`, `&`, and Unicode line/paragraph separators so attacker-
@@ -179,9 +173,6 @@ ${main}
 </html>`;
 }
 
-/** "1 page", "3 pages". */
-const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
-
 /** A cell knows its heading, which stands next to it on a phone. */
 const cell = (heading: string, html: string): string => `<td role="cell" data-label="${heading}">${html}</td>`;
 
@@ -192,14 +183,14 @@ function table(headings: string[], rows: string[]): string {
 <tbody role="rowgroup">${rows.join('\n')}</tbody></table>`;
 }
 
-const RESULTS: Record<string, [tone: 'ok' | 'err' | 'warn' | 'idle', label: string, sign: string]> = {
+const RESULTS: Record<string, [tone: 'ok' | 'err' | 'idle', label: string, sign: string]> = {
   passed: ['ok', 'Passed', '✓'],
   completed: ['ok', 'Completed', '✓'],
-  regression: ['err', 'Regression', '✕'],
-  failed: ['err', 'Failed', '✕'],
-  running: ['idle', 'Running', '·'],
-  queued: ['idle', 'Queued', '·'],
-  error: ['warn', 'Error', '!'],
+  regression: ['err', 'Regression', '✘'],
+  failed: ['err', 'Failed', '✘'],
+  running: ['idle', 'Running', ''],
+  queued: ['idle', 'Queued', ''],
+  error: ['err', 'Error', '✘'],
 };
 
 function statusBadge(status?: string): string {
@@ -301,7 +292,7 @@ export function renderDashboard(
     const name = escapeHtml(m.name);
     const actions = sessioned
       ? `<td role="cell"><div class="actions">
-          <form class="inline" method="post" action="/dashboard/monitors/${mid}/toggle">${hiddenCsrf}<button type="submit" aria-label="${m.enabled ? 'Pause' : 'Resume'} ${name}">${m.enabled ? 'Pause' : 'Resume'}</button></form>
+          <form class="inline" method="post" action="/dashboard/monitors/${mid}/toggle">${hiddenCsrf}<button type="submit" id="toggle-${mid}" aria-label="${m.enabled ? 'Pause' : 'Resume'} ${name}">${m.enabled ? 'Pause' : 'Resume'}</button></form>
           <a class="btn" href="/dashboard/monitors/${mid}/delete" aria-label="Delete ${name}">Delete</a>
         </div></td>`
       : '';
@@ -340,7 +331,7 @@ export function renderDashboard(
     problemTitle(problem, 'Monitors'),
     `<main class="wrap" id="main-content">
   ${renderProblem(problem)}
-  <div class="head"><div><h1>${verdict}</h1><p>${lead}</p></div></div>
+  <div class="head"><div><h1 id="title" tabindex="-1">${verdict}</h1><p>${lead}</p></div></div>
   ${list}
   ${add}
   <section class="section"><h2>Recent runs</h2>
@@ -393,6 +384,7 @@ export function renderLogin(next = '/dashboard'): string {
 
 /** Badge for a run: how it ended, or what a completed run found. */
 function runOutcomeBadge(run: Run): string {
+  if (run.error === NO_COMPARISON_ERROR) return '<span class="badge new">First run</span>';
   if (run.status !== 'completed') return statusBadge(run.status);
   const { regressions, errors } = countResults(run.results);
   if (regressions > 0) return `<span class="badge err">${count(regressions, 'regression')}</span>`;
@@ -431,7 +423,7 @@ export function renderMonitorDetail(
   const isSnoozed =
     alertState?.snoozedUntil && new Date(alertState.snoozedUntil).getTime() > nowDate.getTime();
   const snoozeBanner = isSnoozed
-    ? `<div class="notice snooze-banner">Alerts snoozed until <time datetime="${escapeHtml(alertState!.snoozedUntil!)}">${dateTime(alertState!.snoozedUntil!)}</time></div>`
+    ? `<div class="notice snooze-banner">Alerts snoozed until <time datetime="${escapeHtml(alertState!.snoozedUntil!)}">${escapeHtml(dateTime(alertState!.snoozedUntil!))}</time></div>`
     : '';
 
   const timeline = runs.map(
@@ -470,7 +462,7 @@ export function renderMonitorDetail(
     <form class="sheet" method="post" action="/dashboard/monitors/${id}/alerts">
       ${hiddenCsrf}
       <div class="fields">${alertFields('alert', value)}</div>
-      <div class="actions"><button type="submit">Save alerts</button></div>
+      <div class="actions"><button type="submit" id="save-alerts">Save alerts</button></div>
     </form>
   </section>
 
@@ -480,20 +472,13 @@ export function renderMonitorDetail(
       ${hiddenCsrf}
       <label for="snooze-hours">Hours</label>
       <input id="snooze-hours" name="hours" type="number" value="${escapeHtml(typed.hours ?? '24')}" min="0" max="720" style="width:7rem" aria-describedby="snooze-hint"/>
-      <button type="submit">Snooze alerts</button>
+      <button type="submit" id="snooze">Snooze alerts</button>
       <span class="hint" id="snooze-hint">0 turns alerts back on.</span>
     </form>
   </section>
 </main>`,
     { current: 'monitors', csrfToken: security?.csrfToken },
   );
-}
-
-/** "2 Jan 2026, 00:00 UTC". */
-function dateTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return escapeHtml(iso);
-  return `${date.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC`;
 }
 
 const SHOT_TYPES = [
@@ -527,6 +512,8 @@ export function renderScreenshotComparison(
     csrfToken?: string;
     cspNonce?: string;
     problem?: FormProblem;
+    /** The monitor that made the run. */
+    monitor?: Pick<Monitor, 'id' | 'name'>;
   } = {},
 ): string {
   const rid = escapeHtml(runId);
@@ -555,6 +542,7 @@ export function renderScreenshotComparison(
     const decision = diffShot ? decisionByShot.get(diffShot.id) : undefined;
     const sameSize = opts.run?.results?.filter((r) => r.route === route && r.viewport === viewport) ?? [];
     const result = sameSize.find((r) => !r.browser || !browser || r.browser === browser) ?? sameSize[0];
+    const outcome = result && describeResult(result);
     const viewer = sessioned && diffShot ? `/dashboard/runs/${ridPath}/diffs/${encodePathSegment(diffShot.id)}` : '';
     const name = `${escapeHtml(route)} @ ${viewport}px`;
 
@@ -570,7 +558,8 @@ export function renderScreenshotComparison(
           ${viewer ? `<label class="pick"><input type="checkbox" class="diff-select" name="diff_ids" value="${escapeHtml(diffShot!.id)}" form="bulk-approve-form" aria-label="Select ${name}"/></label>` : ''}
           <h2>${name}</h2>
           ${browser ? `<span class="mute">${escapeHtml(browser)}</span>` : ''}
-          ${result ? `<span class="badge ${isRegression(result) || isResultError(result) ? 'err' : 'ok'}">${escapeHtml(result.classification ?? result.status)}</span> <span class="nums">${result.diffPercentage.toFixed(2)}%</span>` : ''}
+          ${outcome ? `${outcome.badge}${outcome.differs ? ` <span class="nums">${outcome.differs}</span>` : ''}` : ''}
+          ${result?.classification ? `<span class="mute">AI answer: ${escapeHtml(result.classification)}</span>` : ''}
           ${decision ? `<span class="group-decision ${escapeHtml(decision.decision)}">${escapeHtml(decision.decision)}</span>` : ''}
           ${viewer ? `<a class="btn" href="${viewer}">Look closer</a>` : ''}
         </div>
@@ -582,8 +571,14 @@ export function renderScreenshotComparison(
   const open = diffShots.filter((s) => !decisionByShot.has(s.id)).length;
   const approved = !!opts.run?.baselinesApproved;
   // A first run is stored as failed, because there was nothing to compare with.
-  const finished = opts.run?.status === 'completed' || opts.run?.error === NO_COMPARISON_ERROR;
-  const firstRun = screenshots.length > 0 && diffShots.length === 0 && !approved && finished;
+  const results = opts.run?.results ?? [];
+  const nothingCompared = opts.run?.error === NO_COMPARISON_ERROR;
+  const added = results.filter(isNewPage).length;
+  const errors = results.filter(isResultError);
+  const failed = opts.run?.status === 'failed' && !nothingCompared;
+  const firstRun =
+    screenshots.length > 0 && diffShots.length === 0 && !approved &&
+    (nothingCompared || (opts.run?.status === 'completed' && (added > 0 || results.length === 0)));
   const dock = !sessioned
     ? ''
     : diffShots.length
@@ -605,17 +600,48 @@ export function renderScreenshotComparison(
   </form>`
         : '';
 
-  const verdict = !screenshots.length
-    ? 'No screenshots'
-    : approved
-      ? 'Accepted as the new baselines'
-      : diffShots.length
-        ? open > 0
-          ? `${count(open, 'change')} to look at`
-          : 'Every change has an answer'
-        : opts.run
-          ? 'Nothing to compare with yet'
-          : count(groups.size, 'page');
+  const busy = opts.run?.status === 'queued' || opts.run?.status === 'running';
+  const verdict = opts.run?.status === 'queued'
+    ? 'Waiting to start'
+    : busy
+      ? 'Taking screenshots'
+      : failed
+        ? 'This run failed'
+        : !screenshots.length
+          ? 'No screenshots'
+          : approved
+            ? 'Accepted as the new baselines'
+            : diffShots.length
+              ? open > 0
+                ? `${count(open, 'change')} to look at`
+                : 'Every change has an answer'
+              : nothingCompared
+                ? 'Nothing to compare with yet'
+                : added > 0
+                  ? `${count(added, 'new page')} to look at`
+                  : errors.length > 0
+                    ? `${errors.length} not compared`
+                    : opts.run
+                      ? 'Everything looks the same'
+                      : count(groups.size, 'page');
+  // What happened, when the pictures do not say it, and how to go on.
+  const again = opts.monitor ? 'The monitor tries again at its next check.' : 'Then start the run again.';
+  const site = opts.run ? `<span class="mono">${escapeHtml(opts.run.url)}</span>` : 'the site';
+  const notes = [
+    ...(busy
+      ? [`<p>Most runs take one to five minutes. <a href="/dashboard/runs/${ridPath}">Look again</a></p>`]
+      : failed
+        ? [
+            `<p class="form-error">${escapeHtml(opts.run?.error ?? 'It stopped without a reason.')}</p>`,
+            `<p>Check that ${site} opens in a browser. ${again}</p>`,
+          ]
+        : !screenshots.length
+          ? ['<p>No screenshots of this run are stored. Start a new run to see the pages as they are now.</p>']
+          : []),
+    ...(errors.length
+      ? [`<p class="notice">Not compared: ${errors.map((r) => `<span class="mono">${escapeHtml(r.route)}</span> at ${r.viewport}px`).join(', ')}.</p>`]
+      : []),
+  ];
   const links = [
     ...(sessioned && opts.run?.reportHtml ? [`<a class="btn" href="/dashboard/runs/${ridPath}/report">Open the full report</a>`] : []),
     ...(sessioned && opts.attachments?.length
@@ -625,8 +651,8 @@ export function renderScreenshotComparison(
   const facts = opts.run
     ? `<dl class="facts">
     <div><dt>Site</dt><dd class="mono">${escapeHtml(opts.run.url)}</dd></div>
-    <div><dt>Run</dt><dd>${statusBadge(opts.run.status)}</dd></div>
-    <div><dt>Started</dt><dd><time datetime="${escapeHtml(opts.run.createdAt)}">${dateTime(opts.run.createdAt)}</time></dd></div>
+    <div><dt>Run</dt><dd>${nothingCompared ? runOutcomeBadge(opts.run) : statusBadge(opts.run.status)}</dd></div>
+    <div><dt>Started</dt><dd><time datetime="${escapeHtml(opts.run.createdAt)}">${escapeHtml(dateTime(opts.run.createdAt))}</time></dd></div>
     <div><dt>Name</dt><dd class="mono">${rid}</dd></div>
   </dl>`
     : '';
@@ -656,6 +682,14 @@ export function renderScreenshotComparison(
     e.preventDefault();
     document.getElementById('bulk-count').textContent = 'Select a change first';
   });
+  // One press sends one answer.
+  var dock = document.querySelector('form.dock');
+  if (dock) dock.addEventListener('submit', function(e){
+    if (e.defaultPrevented) return;
+    if (dock.classList.contains('busy')) e.preventDefault();
+    dock.classList.add('busy');
+  });
+  window.addEventListener('pageshow', function(e){ if (e.persisted && dock) dock.classList.remove('busy'); });
 })();
 </script>`
     : '';
@@ -663,11 +697,12 @@ export function renderScreenshotComparison(
   return page(
     problemTitle(opts.problem, 'Screenshots of a run'),
     `<main class="wrap" id="main-content">
-  <a class="back" href="/dashboard">All monitors</a>
+  ${opts.monitor ? `<a class="back" href="/dashboard/monitors/${encodePathSegment(opts.monitor.id)}">${escapeHtml(opts.monitor.name)}</a>` : '<a class="back" href="/dashboard">All monitors</a>'}
   ${renderProblem(opts.problem)}
-  <div class="head"><div><h1>${verdict}</h1></div>${links.length ? `<div class="actions" style="flex:none">${links.join('')}</div>` : ''}</div>
+  <div class="head"><div><h1 id="title" tabindex="-1">${verdict}</h1></div>${links.length ? `<div class="actions" style="flex:0 1 auto">${links.join('')}</div>` : ''}</div>
   ${facts || `<p class="mute">Run <code>${rid}</code></p>`}
-  ${groupsHtml.length ? groupsHtml.join('\n') : '<p class="empty">No screenshots were taken in this run.</p>'}
+  ${notes.join('\n')}
+  ${groupsHtml.join('\n')}
   ${dock}
   ${bulkScript}
 </main>`,
@@ -699,6 +734,7 @@ export function renderMonitorHistory(
   runs: MonitorRun[],
   filters: HistoryFilters = {},
   now = new Date(),
+  security?: RenderSecurityOptions,
 ): string {
   const status = filters.status ?? 'all';
   const attempts = filters.attempts ?? 'all';
@@ -755,7 +791,7 @@ export function renderMonitorHistory(
   </div>
   ${rows.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], rows) : `<p class="empty">${runs.length ? 'No runs match these filters.' : 'Nothing has run yet.'}</p>`}
 </main>`,
-    { current: 'monitors' },
+    { current: 'monitors', csrfToken: security?.csrfToken },
   );
 }
 
@@ -786,7 +822,7 @@ export interface DiffViewerData {
 /**
  * Renders the full-screen diff viewer with overlay/heatmap/swipe toggle,
  * opacity/swipe slider, ignore regions (drawn with mouse, pen or finger, or typed
- * as numbers), and keyboard shortcuts (A/R/I/←/→). All routes are POSTed by the inline script using fetch so
+ * as numbers), and keyboard shortcuts (A/R/I/←/→; the letters can be switched off). All routes are POSTed by the inline script using fetch so
  * the page doesn't full-reload between actions.
  */
 export function renderDiffViewer(data: DiffViewerData): string {
@@ -819,7 +855,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
   const main = `<main class="wrap viewer" id="main-content">
   <div class="viewer-head">
     <a class="back" href="/dashboard/runs/${ridPath}">Back to the run</a>
-    <div class="viewer-title"><h1>${route}</h1><span class="mute">${viewport}px, ${browser}</span>
+    <div class="viewer-title"><h1 id="title" tabindex="-1">${route}</h1><span class="mute">${viewport}px, ${browser}</span>
     <nav class="nav-arrows" aria-label="Changes in this run">${prevLink}${nextLink}</nav></div>
   </div>
   <div class="viewer-toolbar">
@@ -830,6 +866,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
     </fieldset>
     <label class="slide"><span id="slider-name">Strength</span><input type="range" id="stage-slider" min="0" max="100" value="50"/></label>
     <button type="button" id="paint" aria-expanded="false" aria-controls="region-form">Ignore a region <kbd>I</kbd></button>
+    <label class="switch"><input type="checkbox" id="keys-on" checked/>Letter keys</label>
   </div>
 
   <form id="region-form" class="sheet" hidden>
@@ -1045,19 +1082,31 @@ ${scriptOpen(data.cspNonce)}
     maskLayer.addEventListener(type, function(){ dragStart = null; });
   });
 
+  // One request at a time. The buttons keep the focus, so they are not disabled.
+  var busy = false;
+  var senders = [document.getElementById('approve'), document.getElementById('reject'), regionForm.querySelector('[type=submit]')];
+  function setBusy(on){
+    busy = on;
+    senders.forEach(function(b){ b.setAttribute('aria-busy', String(on)); b.setAttribute('aria-disabled', String(on)); });
+  }
+  window.addEventListener('pageshow', function(e){ if (e.persisted) { setBusy(false); setStatus(''); } });
+
   function setStatus(text){ document.getElementById('viewer-status').textContent = text; }
 
   // Answers with the JSON of a successful request. Says what went wrong otherwise.
   function send(path, body){
-    setStatus('');
+    if (busy) return Promise.resolve(null);
+    setBusy(true);
+    setStatus('Saving');
     return fetch(path, { method: 'POST', headers: csrfHeaders(), credentials: 'same-origin', body: body })
       .then(function(r){
         return r.json().catch(function(){ return {}; }).then(function(j){
-          if (r.ok) return j;
+          if (r.ok) { setBusy(false); setStatus(''); return j; }
           throw new Error(j.error || 'HTTP ' + r.status);
         });
       })
       .catch(function(err){
+        setBusy(false);
         setStatus('Not saved: ' + err.message);
         return null;
       });
@@ -1067,7 +1116,11 @@ ${scriptOpen(data.cspNonce)}
       .then(function(j){
         if (!j) return;
         if (j.reason) setStatus('Accepted, but the run is not approved yet: ' + j.reason);
-        else location.href = nextHref || '/dashboard/runs/' + encodeURIComponent(runId);
+        else {
+          setBusy(true);
+          setStatus('Saved');
+          location.href = (nextHref || '/dashboard/runs/' + encodeURIComponent(runId)) + '#title';
+        }
       });
   }
   function approve(){ decide('accept'); }
@@ -1075,13 +1128,26 @@ ${scriptOpen(data.cspNonce)}
   document.getElementById('approve').addEventListener('click', approve);
   document.getElementById('reject').addEventListener('click', reject);
 
+  // Speech input and a hand that slips can both press single letters, so they can be switched off.
+  var keysSwitch = document.getElementById('keys-on');
+  function useKeys(on){
+    keysSwitch.checked = on;
+    document.getElementById('main-content').classList.toggle('no-keys', !on);
+  }
+  try { useKeys(localStorage.getItem('frontguard-keys') !== 'off'); } catch (e) { useKeys(true); }
+  keysSwitch.addEventListener('change', function(){
+    useKeys(keysSwitch.checked);
+    try { localStorage.setItem('frontguard-keys', keysSwitch.checked ? 'on' : 'off'); } catch (e) { /* It counts for this page only. */ }
+  });
+
   document.addEventListener('keydown', function(e){
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
-    if (e.key === 'a' || e.key === 'A') approve();
-    else if (e.key === 'r' || e.key === 'R') reject();
-    else if (e.key === 'i' || e.key === 'I') { e.preventDefault(); setPaintMode(!painting); }
-    else if (e.key === 'ArrowLeft' && prevHref) location.href = prevHref;
+    if (keysSwitch.checked && /^[ari]$/i.test(e.key)) {
+      if (e.key === 'a' || e.key === 'A') approve();
+      else if (e.key === 'r' || e.key === 'R') reject();
+      else { e.preventDefault(); setPaintMode(!painting); }
+    } else if (e.key === 'ArrowLeft' && prevHref) location.href = prevHref;
     else if (e.key === 'ArrowRight' && nextHref) location.href = nextHref;
     else if (e.key === 'Escape' && painting) setPaintMode(false);
   });
@@ -1118,7 +1184,7 @@ export function renderMasksSettings(
       </li>`;
   });
   return page('Ignored regions', `<main class="wrap" id="main-content">
-  <div class="head"><div><h1>Ignored regions</h1><p>Comparisons skip these parts of a page, such as a clock or an ad. To add one, open a change and choose “Ignore a region”.</p></div></div>
+  <div class="head"><div><h1 id="title" tabindex="-1">Ignored regions</h1><p>Comparisons skip these parts of a page, such as a clock or an ad. To add one, open a change and choose “Ignore a region”.</p></div></div>
   ${rows.length ? `<ul class="lines">${rows.join('\n')}</ul>` : '<p class="empty">No ignored regions yet.</p>'}
 </main>`, { current: 'regions', csrfToken: security?.csrfToken });
 }

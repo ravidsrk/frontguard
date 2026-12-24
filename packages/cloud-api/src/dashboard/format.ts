@@ -1,0 +1,43 @@
+/**
+ * Words and dates that the dashboard and the hosted report share.
+ *
+ * @module dashboard/format
+ */
+
+import { isRegression, isResultError } from '../outcome.js';
+import type { RunResult } from '../types.js';
+
+export function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** "1 page", "3 pages". */
+export const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** "2 Jan 2026, 00:00 UTC". */
+export function dateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return `${date.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC`;
+}
+
+/** Captured for the first time, so there was nothing to compare it with. */
+export const isNewPage = (result: Pick<RunResult, 'status'>): boolean =>
+  result.status === 'new' || result.status === 'new_baseline';
+
+/** The badge of one screenshot, and how much of it differs if it was compared. */
+export function describeResult(result: RunResult): { badge: string; differs?: string } {
+  const badge = (tone: string, label: string) => `<span class="badge ${tone}">${escapeHtml(label)}</span>`;
+  if (isResultError(result)) return { badge: badge('err', 'Not compared') };
+  if (isNewPage(result)) return { badge: badge('new', 'New') };
+  const differs = `${result.diffPercentage.toFixed(2)}%`;
+  if (isRegression(result)) return { badge: badge('err', 'Regression'), differs };
+  if (result.status === 'changed' || result.status === 'warning') return { badge: badge('warn', 'Small change'), differs };
+  if (result.status === 'pass' || result.status === 'passed') return { badge: badge('ok', 'Match'), differs };
+  return { badge: badge('idle', result.status), differs };
+}

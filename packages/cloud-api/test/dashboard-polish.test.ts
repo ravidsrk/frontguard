@@ -74,6 +74,7 @@ describe('renderMonitorHistory', () => {
   it('renders all rows by default + a stability score header', () => {
     const html = renderMonitorHistory(m, runs);
     expect(html).toContain('history');
+    expect(renderMonitorHistory(m, runs, {}, new Date(), { csrfToken: 'token' })).toContain('Sign out');
     expect(html).toContain('Stability across last 3 runs');
     expect(html).toContain('flake-');
     expect(html).toContain('/dashboard/runs/r1');

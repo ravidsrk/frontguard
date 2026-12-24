@@ -201,6 +201,8 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   failUnfinishedRun(id: string, error: string): Promise<boolean>;
   getRun(id: string): Promise<Run | null>;
   getRunOwner(id: string): Promise<string | null>;
+  /** The monitor that made a run, or null. */
+  getRunMonitor(id: string): Promise<string | null>;
   listRuns(userId: string, opts?: ListRunsOptions): Promise<Run[]>;
   updateRun(id: string, patch: Partial<Run>): Promise<void>;
   deleteRun(id: string, userId: string): Promise<boolean>;
@@ -676,6 +678,9 @@ export class InMemoryStore implements Store {
   }
   async getRunOwner(id: string): Promise<string | null> {
     return this.runs.get(id)?.userId ?? null;
+  }
+  async getRunMonitor(id: string): Promise<string | null> {
+    return this.runs.get(id)?.origin?.monitorId ?? null;
   }
   async listRuns(userId: string, opts: ListRunsOptions = {}): Promise<Run[]> {
     const { limit = 50, teamIds = [], includeOwn = true } = opts;

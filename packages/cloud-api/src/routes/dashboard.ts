@@ -565,7 +565,7 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
     createdAt: new Date().toISOString(),
   };
   await store.createMonitor(monitor);
-  return c.redirect('/dashboard', 302);
+  return c.redirect('/dashboard#title', 302);
 });
 
 // POST /dashboard/monitors/:id/toggle — enable/disable.
@@ -580,7 +580,7 @@ sessionDashboardRoutes.post('/monitors/:id/toggle', async (c) => {
   if (m && m.userId === userId) {
     await store.updateMonitor(id, { enabled: !m.enabled });
   }
-  return c.redirect('/dashboard', 302);
+  return c.redirect(`/dashboard#toggle-${encodeURIComponent(id)}`, 302);
 });
 
 // GET /dashboard/monitors/:id/delete — ask before deleting.
@@ -610,7 +610,7 @@ sessionDashboardRoutes.post('/monitors/:id/delete', async (c) => {
   const csrfRejection = await verifyDashboardCsrf(c, session.sessionCookie);
   if (csrfRejection) return csrfRejection;
   await deleteMonitorAndRuns(c.env, session.store, c.req.param('id'), session.userId);
-  return c.redirect('/dashboard', 302);
+  return c.redirect('/dashboard#title', 302);
 });
 
 // POST /dashboard/monitors/:id/alerts — update alert config.
@@ -659,7 +659,7 @@ sessionDashboardRoutes.post('/monitors/:id/alerts', async (c) => {
     }
     await store.updateMonitor(id, patch);
   }
-  return c.redirect(`/dashboard/monitors/${encodeURIComponent(id)}`, 302);
+  return c.redirect(`/dashboard/monitors/${encodeURIComponent(id)}#save-alerts`, 302);
 });
 
 // POST /dashboard/monitors/:id/snooze — suppress alerts for N hours.
@@ -691,7 +691,7 @@ sessionDashboardRoutes.post('/monitors/:id/snooze', async (c) => {
       snoozedUntil,
     });
   }
-  return c.redirect(`/dashboard/monitors/${encodeURIComponent(id)}`, 302);
+  return c.redirect(`/dashboard/monitors/${encodeURIComponent(id)}#snooze`, 302);
 });
 
 async function monitorPage(
@@ -737,23 +737,25 @@ sessionDashboardRoutes.get('/monitors/:id/history', async (c) => {
     attempts: (c.req.query('attempts') as HistoryFilters['attempts']) ?? 'all',
     sort: (c.req.query('sort') as HistoryFilters['sort']) ?? 'newest',
   };
-  return renderHtmlWithCsp(c, renderMonitorHistory(m, runs, filters));
+  return renderHtmlWithCsp(c, renderMonitorHistory(m, runs, filters, new Date(), session));
 });
 
 /** The screenshots of a run, with what went wrong if the approval was refused. */
 async function runPage(
   c: Context<{ Bindings: Bindings }>,
-  { store, csrfToken }: SignedIn,
+  { store, csrfToken, userId }: SignedIn,
   runId: string,
   status: ContentfulStatusCode = 200,
   problem?: FormProblem,
 ): Promise<Response> {
-  const [shots, decisions, attachments, run] = await Promise.all([
+  const [shots, decisions, attachments, run, monitorId] = await Promise.all([
     store.listScreenshots(runId),
     store.listScreenshotDecisions(runId),
     store.listAttachments(runId),
     store.getRun(runId),
+    store.getRunMonitor(runId),
   ]);
+  const monitor = monitorId ? await store.getMonitor(monitorId) : null;
   const cspNonce = generateCspNonce();
   return renderHtmlWithCsp(
     c,
@@ -765,6 +767,7 @@ async function runPage(
       csrfToken,
       cspNonce,
       problem,
+      monitor: monitor?.userId === userId ? monitor : undefined,
     }),
     status,
     cspNonce,
@@ -963,7 +966,7 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   const uniqueDiffIds = [...new Set(diffIds)];
   if (uniqueDiffIds.length === 0 && !wholeRun) {
     if (contentType.includes('application/json')) return c.json({ error: 'No diff_ids supplied' }, 400);
-    return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}`, 302);
+    return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}#title`, 302);
   }
 
   const shots = await store.listScreenshots(runId);
@@ -1002,7 +1005,7 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   if (contentType.includes('application/json')) {
     return c.json({ ok: true, accepted: accepted.length, ids: accepted, promoted });
   }
-  return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}`, 302);
+  return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}#title`, 302);
 });
 
 // POST /dashboard/masks — create an ignore-region mask (Task 15.5).
@@ -1104,7 +1107,7 @@ sessionDashboardRoutes.post('/settings/masks/:id/delete', async (c) => {
   if (csrfRejection) return csrfRejection;
   const mask = await deletableMask(session.store, session.userId, c.req.param('id'));
   if (mask) await session.store.deleteMask(mask.id, mask.userId);
-  return c.redirect('/dashboard/settings/masks', 302);
+  return c.redirect('/dashboard/settings/masks#title', 302);
 });
 
 // GET /dashboard/runs/:runId/attachments — attachments index (Task 15.6).

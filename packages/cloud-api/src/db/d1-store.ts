@@ -693,6 +693,10 @@ export class D1Store implements Store {
     const row = await this.db.prepare(`SELECT user_id FROM runs WHERE id = ?`).bind(id).first<{ user_id: string }>();
     return row?.user_id ?? null;
   }
+  async getRunMonitor(id: string): Promise<string | null> {
+    const row = await this.db.prepare(`SELECT monitor_id FROM runs WHERE id = ?`).bind(id).first<{ monitor_id: string | null }>();
+    return row?.monitor_id ?? null;
+  }
   async listRuns(userId: string, opts: ListRunsOptions = {}): Promise<Run[]> {
     const { limit = 50, teamIds = [], includeOwn = true } = opts;
     const safeLimit = clampLimit(limit, 50, 200);

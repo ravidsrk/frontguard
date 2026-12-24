@@ -1,7 +1,8 @@
 import type { Run } from './types.js';
 import { REPORT_STYLES } from './dashboard/styles.js';
 import { PACKAGE_VERSION } from './version.js';
-import { compareDiffToThreshold } from './threshold.js';
+import { count, dateTime, describeResult, escapeHtml, isNewPage } from './dashboard/format.js';
+import { countResults } from './outcome.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 
 /** A report is a document: it runs no scripts, and shows images of this host only. */
@@ -25,31 +26,36 @@ export function linkReportImages(html: string, runId: string, screenshots: reado
 /** The report of a run whose CLI sent none: the numbers, without pictures. */
 export function generateReportHtml(run: Run): string {
   const results = run.results ?? [];
-  const over = results.filter((r) => compareDiffToThreshold(r.diffPercentage, run.threshold) > 0).length;
+  const { regressions, warnings, errors } = countResults(results);
+  const added = results.filter(isNewPage).length;
+  const found = [
+    ...(regressions ? [`${regressions} of ${results.length} screenshots changed`] : []),
+    ...(errors ? [`${errors} not compared`] : []),
+    ...(added ? [`${added} new`] : []),
+    ...(warnings && !regressions ? [count(warnings, 'small change')] : []),
+  ];
   const title =
     run.status !== 'completed'
       ? `This run is ${run.status}`
-      : over > 0
-        ? `${over} of ${results.length} screenshots changed`
-        : results.length > 0
-          ? 'No visual changes'
-          : 'No results yet';
+      : results.length === 0
+        ? 'No results yet'
+        : found.join(', ') || 'No visual changes';
   const facts: [string, string][] = [
     ['Site', run.url],
-    ['Started', run.createdAt],
-    ['Finished', run.completedAt ?? 'Not yet'],
+    ['Started', dateTime(run.createdAt)],
+    ['Finished', run.completedAt ? dateTime(run.completedAt) : 'Not yet'],
     ['Limit', `${(run.threshold * 100).toFixed(1)}%`],
     ['Browsers', run.browsers.join(', ')],
     ['Pages', String(run.routes.length)],
     ['Widths', run.viewports.map((width) => `${width}px`).join(', ')],
   ];
   const rows = results.map((r) => {
-    const changed = compareDiffToThreshold(r.diffPercentage, run.threshold) > 0;
+    const { badge, differs } = describeResult(r);
     return `<tr>
         <td class="mono">${escapeHtml(r.route)}</td>
+        <td>${badge}</td>
         <td>${r.viewport}px</td>
-        <td><span class="badge ${changed ? 'err' : 'ok'}">${r.diffPercentage.toFixed(2)}%</span></td>
-        <td>${escapeHtml(r.status)}</td>
+        <td>${differs ?? '<span class="mute">Nothing to compare</span>'}</td>
         <td>${escapeHtml(r.classification ?? 'None')}</td>
       </tr>`;
   });
@@ -61,6 +67,7 @@ export function generateReportHtml(run: Run): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(title)} · Frontguard</title>
   <style>${REPORT_STYLES}
+.back { display: inline-flex; align-items: center; min-height: var(--target); }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s5); margin: var(--s6) 0; overflow-wrap: anywhere; }
 .facts dt { color: var(--mute); }
 .facts dd { color: var(--ink); }
@@ -71,12 +78,13 @@ footer { margin-top: var(--s6); color: var(--mute); font-size: var(--t-xs); }
 </head>
 <body>
   <main class="wrap">
+    <a class="back" href="/dashboard/runs/${escapeHtml(encodeURIComponent(run.id))}">Back to the run</a>
     <h1>${escapeHtml(title)}</h1>
     <dl class="facts">${facts.map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl>
     ${
       rows.length
         ? `<div class="scroll" tabindex="0" role="region" aria-label="Results"><table>
-      <thead><tr><th scope="col">Page</th><th scope="col">Width</th><th scope="col">Differs</th><th scope="col">Status</th><th scope="col">AI answer</th></tr></thead>
+      <thead><tr><th scope="col">Page</th><th scope="col">Result</th><th scope="col">Width</th><th scope="col">Differs</th><th scope="col">AI answer</th></tr></thead>
       <tbody>${rows.join('\n')}</tbody>
     </table></div>`
         : ''
@@ -85,13 +93,4 @@ footer { margin-top: var(--s6); color: var(--mute); font-size: var(--t-xs); }
   </main>
 </body>
 </html>`;
-}
-
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }

@@ -80,6 +80,7 @@ const BASE = `
 body { background: var(--bg); color: var(--body); font: 400 var(--t-sm)/1.5 var(--sans); }
 h1, h2, h3 { color: var(--ink); text-wrap: balance; overflow-wrap: anywhere; }
 h1 { font-size: var(--t-2xl); font-weight: 700; font-stretch: 80%; line-height: 1; letter-spacing: -0.015em; }
+h1:focus { outline: none; }
 h2 { font-size: var(--t-lg); font-weight: 650; line-height: 1.25; }
 a { color: var(--ink); text-decoration-color: var(--line-strong); text-underline-offset: 0.2em; }
 a:hover { text-decoration-color: currentColor; }
@@ -102,9 +103,10 @@ th { color: var(--mute); font-size: var(--t-xs); font-weight: 500; }
 .badge { display: inline-flex; align-items: center; gap: var(--s2); color: var(--ink); font-weight: 550; white-space: nowrap; }
 .badge::before { flex: none; width: 1.1em; font-weight: 700; text-align: center; }
 .badge.ok::before { content: "✓" / ""; color: var(--pass); }
-.badge.err::before { content: "✕" / ""; color: var(--fail); }
-.badge.warn::before { content: "!" / ""; color: var(--warn); }
-.badge.idle::before { content: "·" / ""; color: var(--mute); }
+.badge.err::before { content: "✘" / ""; color: var(--fail); }
+.badge.warn::before { content: "⚠" / ""; color: var(--warn); }
+.badge.new::before { content: "★" / ""; color: var(--new); }
+.badge.idle::before { content: none; }
 `;
 
 /** The document that a stored run links to when the CLI sent no report of its own. */
@@ -158,6 +160,7 @@ button, .btn { display: inline-flex; align-items: center; justify-content: cente
 :is(button, .btn).primary:hover { border-color: var(--body); background: var(--body); }
 :is(button, .btn).danger { border-color: var(--fail); color: var(--fail); }
 button.danger.solid { background: var(--fail); color: var(--on-ink); }
+:is([aria-busy=true], .busy button) { opacity: 0.55; cursor: progress; }
 button:disabled { opacity: 0.55; cursor: not-allowed; }
 kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px solid var(--line-strong); border-radius: var(--radius); font-weight: 500; line-height: 20px; text-align: center; }
 form.inline { display: inline; }
@@ -197,7 +200,6 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 .strip a:hover { border-color: var(--ink); }
 .strip .ok { color: var(--pass); }
 .strip .err { border-color: var(--pencil); color: var(--fail); }
-.strip .warn { color: var(--warn); }
 
 .filters { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s6); margin: var(--s6) 0 var(--s4); }
 .filters > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); }
@@ -242,6 +244,8 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 .seg input { position: absolute; opacity: 0; }
 .slide { display: flex; align-items: center; gap: var(--s3); margin: 0; }
 .slide input { width: 160px; height: var(--target); accent-color: var(--ink); }
+label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--target); margin: 0; color: var(--body); font-weight: 400; cursor: pointer; }
+.no-keys kbd { display: none; }
 #region-form { margin: var(--s4) var(--s5) 0; }
 .viewer-stage { padding: var(--s5); }
 .stage-inner { color-scheme: light; position: relative; display: block; width: fit-content; max-width: 100%; margin: 0 auto; background: var(--sheet); }
@@ -288,6 +292,23 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
   .dock .actions { width: 100%; margin: 0; }
   .dock .actions button { flex: 1; }
   kbd { display: none; }
+}
+/* A laptop at 200% zoom: narrow like a phone, but low. The question takes one line, and so does a short bar. */
+@media (min-width: 560px) and (max-width: 760px) {
+  .bar-end form:first-child { order: 3; }
+  .dock .actions { width: auto; margin-left: auto; }
+  .dock .actions button { flex: none; }
+}
+/* A contrast theme replaces colors, so what is selected takes the color the system uses for that. */
+@media (forced-colors: active) {
+  :is(.bar nav, .filters) a[aria-current], .seg label:has(:checked) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .bar nav a:not([aria-current]) { border-color: Canvas; }
+  :is(.primary, .add > summary) { border-width: 3px; }
+  .brand svg, .viewer-stage .mask { forced-color-adjust: none; }
+  .spend progress { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; }
+  .spend ::-webkit-progress-bar { background: Canvas; }
+  .spend[class] ::-webkit-progress-value { background: Highlight; }
+  .spend[class] ::-moz-progress-bar { background: Highlight; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `;

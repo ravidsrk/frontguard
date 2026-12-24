@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 'vitest';
 import { approveRun } from '../src/approve-run.js';
 import { executeRun } from '../src/run-pipeline.js';
-import { image, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
+import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 const executeInSandbox = vi.hoisted(() => vi.fn());
@@ -82,4 +82,42 @@ it.runIf(nodeSqliteAvailable)('can be accepted again when saving the baselines f
   expect((await ctx.store.getRun('r1'))?.baselinesApproved).toBe(false);
   expect(await ctx.store.listApprovals('r1')).toEqual([]);
   expect(await approveRun(ctx.store, run, 'ann')).toMatchObject({ approved: true });
+});
+
+describe('a run without screenshots', () => {
+  const read = async (id: string) => (await ctx.visit('ann', `/dashboard/runs/${id}`)).text();
+  it('says how far it is, or why it failed and how to go on', async () => {
+    await ctx.store.createMonitor(makeMonitor({ name: 'Shop' }));
+    await ctx.store.createRun(makeRun('q', { status: 'queued' }), 'ann');
+    await ctx.store.createRun(makeRun('w', { status: 'running' }), 'ann');
+    await ctx.store.createRun(makeRun('f', { status: 'failed', error: 'The site <did> not answer' }), 'ann', undefined, { monitorId: 'm' });
+    expect(await read('q')).toContain('Waiting to start');
+    expect(await read('w')).toContain('Taking screenshots');
+    const failed = await read('f');
+    expect(failed).toContain('This run failed');
+    expect(failed).toContain('The site &lt;did&gt; not answer');
+    expect(failed).toContain('The monitor tries again at its next check.');
+    expect(failed).toContain('<a class="back" href="/dashboard/monitors/m">Shop</a>');
+  });
+
+  it('has a report whose title is the result', async () => {
+    executeInSandbox.mockResolvedValueOnce({ ...sandboxAnswer([result('/', 'regression')], pictures), reportHtml: '' });
+    await ctx.store.createRun(makeRun('r', { projectId: 'p' }), 'ann');
+    await executeRun(ctx.env, 'r', ctx.store);
+    expect(await (await ctx.visit('ann', '/dashboard/runs/r/report')).text()).toContain('<h1>1 of 1 screenshots changed</h1>');
+  });
+});
+
+describe('results on the run page', () => {
+  it('stars a new page without a percentage, and names the pages that were not compared', async () => {
+    await finishedRun('r1', 'new', [image('/', 'current', 1)]);
+    const html = await (await ctx.visit('ann', '/dashboard/runs/r1')).text();
+    expect(html).toContain('<span class="badge new">New</span>');
+    expect(html).not.toContain('0.00%');
+    await ctx.store.updateRun('r1', { status: 'completed', error: undefined, results: [result('/', 'pass'), result('/broken', 'error')] });
+    const second = await (await ctx.visit('ann', '/dashboard/runs/r1')).text();
+    expect(second).toContain('1 not compared');
+    expect(second).toContain('<span class="mono">/broken</span>');
+    expect(second).not.toContain('Save as baselines');
+  });
 });

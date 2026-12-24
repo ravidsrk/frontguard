@@ -86,9 +86,10 @@ beforeAll(async () => {
     await store.addMonitorRun(entry);
   }
   await store.addMonitorRun({ id: 'd0', monitorId: 'docs', userId: 'ann', status: 'passed', regressionsCount: 0, attempts: 1, createdAt: ago(30) });
-  await store.createRun(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/', 'pass', 0)], reportHtml: generateReportHtml(run('r1', { results: [result('/checkout', 'regression', 4.21)] })) }), 'ann');
+  await store.createRun(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/', 'pass', 0), result('/broken', 'error', 0)], reportHtml: generateReportHtml(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/a-long-route/that-somebody/did-not-shorten', 'error', 0), result('/new', 'new', 0)] })) }), 'ann');
   await store.createRun(run('first', { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)] }), 'ann');
-  await store.createRun(run('failed', { status: 'failed', results: null }), 'ann');
+  await store.createRun(run('failed', { status: 'failed', results: null, error: 'net::ERR_NAME_NOT_RESOLVED at https://shop.example/a-long-path-that-does-not-wrap-by-itself' }), 'ann', undefined, { monitorId: 'shop' });
+  await store.createRun(run('queued', { status: 'queued', results: null }), 'ann');
   const shot = (runId: string, route: string, type: ScreenshotRecord['type']): ScreenshotRecord => ({
     id: `${runId}${route.replace('/', '-')}-${type}`, runId, route, viewport: 1440, browser: 'chromium', type, r2Key: type, createdAt: ago(28),
   });
@@ -105,9 +106,10 @@ afterAll(async () => {
   server.close();
 });
 
-async function open(path: string, options: { user?: string | null; width: number; scheme: 'light' | 'dark' }): Promise<{ page: Page; problems: string[] }> {
+async function open(path: string, options: { user?: string | null; width: number; height?: number; scheme: 'light' | 'dark'; forced?: boolean }): Promise<{ page: Page; problems: string[] }> {
   const context = await browser.newContext({
-    viewport: { width: options.width, height: options.width < 600 ? 844 : 900 },
+    viewport: { width: options.width, height: options.height ?? (options.width < 600 ? 844 : 900) },
+    forcedColors: options.forced ? 'active' : 'none',
     colorScheme: options.scheme,
     deviceScaleFactor: shots ? 2 : 1,
   });
@@ -131,6 +133,7 @@ const PAGES: [name: string, path: string, user?: string | null][] = [
   ['run', '/dashboard/runs/r1'],
   ['first-run', '/dashboard/runs/first'],
   ['failed-run', '/dashboard/runs/failed'],
+  ['queued-run', '/dashboard/runs/queued'],
   ['report', '/dashboard/runs/r1/report'],
   ['change', '/dashboard/runs/r1/diffs/r1-checkout-diff'],
   ['regions', '/dashboard/settings/masks'],
@@ -140,8 +143,9 @@ const PAGES: [name: string, path: string, user?: string | null][] = [
 vi.setConfig({ testTimeout: 20_000 });
 
 describe.each(PAGES)('%s', (name, path, user) => {
-  it.each([[390, 'light'], [390, 'dark'], [1280, 'light'], [1280, 'dark']] as const)('at %ipx, %s', async (width, scheme) => {
-    const { page, problems } = await open(path, { user, width, scheme });
+  // 320 px is the narrowest phone, and 640 by 400 a laptop at 200% zoom.
+  it.each([[320, 568, 'light'], [390, 844, 'light'], [390, 844, 'dark'], [640, 400, 'light'], [1280, 900, 'light'], [1280, 900, 'dark']] as const)('at %i by %ipx, %s', async (width, height, scheme) => {
+    const { page, problems } = await open(path, { user, width, height, scheme });
     try {
       if (shots) await page.screenshot({ path: join(shots, `${name}-${width}-${scheme}.png`), fullPage: true });
       const found = await page.evaluate(async (source) => {
@@ -181,6 +185,41 @@ describe('a person with a browser', () => {
     await page.getByText('Swipe').click();
     expect(await page.locator('#swipe-base-img').isVisible()).toBe(true);
     expect(await page.locator('#base-img').evaluate((el) => (el as HTMLElement).style.clipPath)).toBe('inset(0px 0px 0px 50%)');
+    await page.context().close();
+  });
+
+  it('sees the picture and the question at 200% zoom', async () => {
+    const { page } = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width: 640, height: 400, scheme: 'light' });
+    await page.locator('#base-img').scrollIntoViewIfNeeded();
+    const dock = await page.locator('.dock').boundingBox();
+    expect(dock!.height).toBeLessThan(400 / 5);
+    await page.context().close();
+  });
+
+  it('sees what is selected in a contrast theme', async () => {
+    const colors = (page: Page, selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    const history = await open('/dashboard/monitors/shop/history?status=passed', { width: 1280, scheme: 'light', forced: true });
+    for (const list of ['.bar nav', '.filters']) {
+      expect(await colors(history.page, `${list} a[aria-current]`), list).not.toBe(await colors(history.page, `${list} a:not([aria-current])`));
+    }
+    if (shots) await history.page.screenshot({ path: join(shots, 'history-forced.png') });
+    await history.page.context().close();
+    const viewer = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width: 1280, scheme: 'light', forced: true });
+    expect(await colors(viewer.page, '.seg label:has(:checked)')).not.toBe(await colors(viewer.page, '.seg label:not(:has(:checked))'));
+    if (shots) await viewer.page.screenshot({ path: join(shots, 'viewer-forced.png') });
+    await viewer.page.context().close();
+  });
+
+  it('keeps the focus where it was after an action', async () => {
+    const { page } = await open('/dashboard', { width: 1280, scheme: 'light' });
+    const focused = () => page.evaluate(() => document.activeElement?.textContent);
+    await page.getByRole('button', { name: 'Pause Documentation' }).press('Enter');
+    await page.getByRole('button', { name: 'Resume Documentation' }).waitFor();
+    await expect.poll(focused).toBe('Resume');
+    await page.goto(`${origin}/dashboard/monitors/docs`);
+    await page.getByRole('button', { name: 'Snooze alerts' }).press('Enter');
+    await page.getByText('Alerts snoozed until').waitFor();
+    await expect.poll(focused).toBe('Snooze alerts');
     await page.context().close();
   });
 

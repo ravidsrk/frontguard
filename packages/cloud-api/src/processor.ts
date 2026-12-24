@@ -148,7 +148,7 @@ export async function processRun(
       if (sandboxResult.reportHtml && sandboxResult.reportHtml !== '<p>No report generated</p>') {
         run.reportHtml = sandboxResult.reportHtml;
       } else {
-        run.reportHtml = generateReportHtml(run);
+        run.reportHtml = generateReportHtml({ ...run, status: 'completed' });
       }
     } else {
       // No sandbox, so nothing was diffed against a baseline. Record the
