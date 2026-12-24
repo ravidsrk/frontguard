@@ -179,7 +179,7 @@ const SECRET_PATTERNS: readonly RegExp[] = [
 const KV_SECRET_RE =
   /((?:x-api-key|x-goog-api-key|authorization|api[_-]?key|token|secret|password)["']?\s*[:=]\s*["']?)[a-zA-Z0-9_\-/.+=]{12,}(["']?)/gi;
 
-const URL_USERINFO_RE = /(https?:\/\/)([^/\s@]+@)/gi;
+const URL_USERINFO_RE = /(https?:\/\/)(?:[^/\s?#"'<>,]+|[^/\s@]+)@/gi;
 const URL_QUERY_SECRET_RE = /([?&](?:key|api_key|apikey|token|access_token|secret)=)[^&\s"'<>]+/gi;
 
 /** Redact tokens, API keys, URL userinfo, and an optional literal secret from text. */

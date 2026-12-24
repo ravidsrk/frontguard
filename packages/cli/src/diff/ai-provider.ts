@@ -147,7 +147,7 @@ const SECRET_TOKEN_RE =
   /(?<![a-zA-Z0-9])(?:(?:Bearer|Basic)\s+[a-zA-Z0-9_\-/.+=]{12,}|(?:sk-proj-|sk-ant-|sk-|anthropic-|glpat-|xai-)[a-zA-Z0-9_-]{20,}|sk_(?:live|test)_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|fg_[a-zA-Z0-9_-]{8,}|figd_[a-zA-Z0-9_-]{16,}|github_pat_[a-zA-Z0-9_]{22,}|gh[pousr]_[a-zA-Z0-9]{36,}|A(?:KIA|SIA)[0-9A-Z]{16}|xox[bpors]-[a-zA-Z0-9-]{10,}|vercel_[a-zA-Z0-9_-]{24,})/gi;
 const KV_SECRET_RE =
   /((?:x-api-key|x-goog-api-key|authorization|api[_-]?key|token|secret|password)["']?\s*[:=]\s*["']?)[a-zA-Z0-9_\-/.+=]{12,}(["']?)/gi;
-const URL_USERINFO_RE = /(https?:\/\/)([^/\s@]+@)/gi;
+const URL_USERINFO_RE = /(https?:\/\/)(?:[^/\s?#"'<>,]+|[^/\s@]+)@/gi;
 const URL_QUERY_SECRET_RE = /([?&](?:key|api_key|apikey|token|access_token|secret)=)[^&\s"'<>]+/gi;
 
 /** Redacts API keys, tokens, credentials in URLs, and an optional literal secret. */
