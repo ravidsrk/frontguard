@@ -476,7 +476,8 @@ export function incompleteAnalysisReason(input: {
   }
 
   const sources = new Set<string>();
-  for (const file of [...input.entryFiles, ...input.graph.keys()]) {
+  const changed = input.changedFiles.filter((file) => !isHarmless(file, input.projectDir));
+  for (const file of [...input.entryFiles, ...changed, ...input.graph.keys()]) {
     if (!SOURCE_EXTENSIONS.has(extname(file).toLowerCase()) && !MARKDOWN_RE.test(file) && !PREPROCESSED_STYLE_RE.test(file)) continue;
     if (!existsSync(file)) continue;
     sources.add(resolve(file));

@@ -60,6 +60,8 @@ vi.mock('../../src/graph/resolver.js', () => ({
   filterAffectedRoutes: graph.filterAffectedRoutes,
 }));
 
+vi.mock('../../src/graph/app.js', () => ({ readApp: vi.fn(() => ({ framework: 'next' })), routesFollowNames: vi.fn() }));
+vi.mock('../../src/graph/shared-files.js', () => ({ completeGraph: vi.fn(), sharedCodeReason: vi.fn(() => null) }));
 vi.mock('../../src/graph/parser.js', () => ({
   buildDependencyGraph: graph.buildDependencyGraph,
 }));
