@@ -1,7 +1,7 @@
 import type { Run } from './types.js';
 import { REPORT_STYLES } from './dashboard/styles.js';
 import { PACKAGE_VERSION } from './version.js';
-import { count, dateTime, describeResult, escapeHtml, isNewPage } from './dashboard/format.js';
+import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, table } from './dashboard/format.js';
 import { countResults } from './outcome.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 
@@ -51,12 +51,12 @@ export function generateReportHtml(run: Run): string {
   ];
   const rows = results.map((r) => {
     const { badge, differs } = describeResult(r);
-    return `<tr>
-        <td class="mono">${escapeHtml(r.route)}</td>
-        <td>${badge}</td>
-        <td>${r.viewport}px</td>
-        <td>${differs ?? '<span class="mute">Nothing to compare</span>'}</td>
-        <td>${escapeHtml(r.classification ?? 'None')}</td>
+    return `<tr role="row">
+        ${cell('Page', `<span class="mono">${escapeHtml(r.route)}</span>`)}
+        ${cell('Result', badge)}
+        ${cell('Width', `${r.viewport}px`)}
+        ${cell('Differs', differs ?? '<span class="mute">Nothing to compare</span>')}
+        ${cell('AI answer', escapeHtml(r.classification ?? 'None'))}
       </tr>`;
   });
 
@@ -71,8 +71,6 @@ export function generateReportHtml(run: Run): string {
 .facts { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s5); margin: var(--s6) 0; overflow-wrap: anywhere; }
 .facts dt { color: var(--mute); }
 .facts dd { color: var(--ink); }
-.scroll { overflow-x: auto; }
-.scroll .mono { min-width: 9rem; }
 footer { margin-top: var(--s6); color: var(--mute); font-size: var(--t-xs); }
   </style>
 </head>
@@ -81,14 +79,7 @@ footer { margin-top: var(--s6); color: var(--mute); font-size: var(--t-xs); }
     <a class="back" href="/dashboard/runs/${escapeHtml(encodeURIComponent(run.id))}">Back to the run</a>
     <h1>${escapeHtml(title)}</h1>
     <dl class="facts">${facts.map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl>
-    ${
-      rows.length
-        ? `<div class="scroll" tabindex="0" role="region" aria-label="Results"><table>
-      <thead><tr><th scope="col">Page</th><th scope="col">Result</th><th scope="col">Width</th><th scope="col">Differs</th><th scope="col">AI answer</th></tr></thead>
-      <tbody>${rows.join('\n')}</tbody>
-    </table></div>`
-        : ''
-    }
+    ${rows.length ? table(['Page', 'Result', 'Width', 'Differs', 'AI answer'], rows) : ''}
     <footer>Run <code>${escapeHtml(run.id)}</code>, Frontguard ${escapeHtml(PACKAGE_VERSION)}</footer>
   </main>
 </body>

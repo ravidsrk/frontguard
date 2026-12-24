@@ -77,7 +77,8 @@ import {
   MIN_MONITOR_INTERVAL_MINUTES,
 } from '../limits.js';
 import { assertSeparateBaselines, distinct } from '../page-selection.js';
-import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
+import { wantsHtml } from '../message-page.js';
+import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter } from '../rate-limit.js';
 import { approveRun, rejectRun } from '../approve-run.js';
 import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
 import { REPORT_CSP } from '../report-html.js';
@@ -120,11 +121,6 @@ function renderHtmlWithCsp(
 ): Response {
   c.header('Content-Security-Policy', buildDashboardCsp(cspNonce));
   return c.html(html, status);
-}
-
-/** True for requests of a browser page, as opposed to `fetch` or an API client. */
-function wantsHtml(c: Context): boolean {
-  return (c.req.header('accept') ?? '').includes('text/html');
 }
 
 /** Answers a refused request: with a page for a person, with JSON for everything else. */
@@ -277,6 +273,7 @@ type DashboardSession =
  */
 async function resolveDashboardSession(
   c: Context<{ Bindings: Bindings }>,
+  limiter = apiRateLimiter,
 ): Promise<DashboardSession> {
   const clientIp = clientIpFromHeaders((name) => c.req.header(name));
   const sessionCookie = getCookie(c, SESSION_COOKIE);
@@ -295,7 +292,7 @@ async function resolveDashboardSession(
     return { ok: false, rateLimited: blocked ?? undefined };
   }
 
-  const blocked = enforceRateLimit(c, `user:${userId}`);
+  const blocked = enforceRateLimit(c, `user:${userId}`, limiter);
   if (blocked) {
     return { ok: false, rateLimited: blocked };
   }
@@ -374,6 +371,15 @@ function parseList(raw: string | undefined): string[] {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+const ALERT_THRESHOLD_ERROR = 'Alert from must be a number from 0 to 1';
+
+/** The "Alert from" field of a monitor form, or `null` when it is empty or not a share. */
+function parseAlertThreshold(typed: unknown): number | null {
+  const raw = String(typed ?? '').trim();
+  const share = Number(raw);
+  return raw !== '' && share >= 0 && share <= 1 ? share : null;
 }
 
 /** Validates an email list for dashboard monitor forms. */
@@ -495,11 +501,11 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
   const url = String(form.url ?? '').trim();
   if (!name || !url) {
     return wantsHtml(c)
-      ? sendBack(400, { error: 'Enter a name and a URL for the monitor.' })
+      ? sendBack(400, { error: 'Enter a name and an address for the monitor.' })
       : c.redirect('/dashboard', 302);
   }
   if (name.length > 100) {
-    return sendBack(400, { error: 'Monitor name must be 100 characters or fewer' });
+    return sendBack(400, { error: 'Name must be 100 characters or fewer' });
   }
 
   const user = await store.getUser(userId);
@@ -513,14 +519,14 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
   const parsedRoutes = distinct(parseList(String(form.routes ?? '')));
   const routes = parsedRoutes.length ? parsedRoutes : ['/'];
   if (routes.length > MAX_ROUTES || routes.length > MAX_FAN_OUT) {
-    return sendBack(400, { error: `Monitor routes exceed maximum of ${MAX_ROUTES}` });
+    return sendBack(400, { error: `Pages can have up to ${Math.min(MAX_ROUTES, MAX_FAN_OUT)} paths` });
   }
 
   const rawInterval = form.intervalMinutes !== undefined && String(form.intervalMinutes).trim() !== ''
     ? Number(form.intervalMinutes)
     : 60;
   if (!Number.isInteger(rawInterval) || rawInterval < MIN_MONITOR_INTERVAL_MINUTES || rawInterval > 10_080) {
-    return sendBack(400, { error: `Interval must be a whole number of minutes from ${MIN_MONITOR_INTERVAL_MINUTES} to 10080` });
+    return sendBack(400, { error: `Minutes between checks must be a whole number from ${MIN_MONITOR_INTERVAL_MINUTES} to 10080` });
   }
 
   const slack = String(form.slack ?? '').trim();
@@ -539,14 +545,11 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
     if (err instanceof SafeRenderTargetError) {
       return sendBack(400, { error: err.message });
     }
-    return sendBack(400, { error: 'Invalid monitor URL' });
+    return sendBack(400, { error: 'This address could not be checked. Try again.' });
   }
 
-  const typedThreshold = String(form.alertThreshold ?? '').trim();
-  const alertThreshold = typedThreshold === '' ? 0.05 : Number(typedThreshold);
-  if (!(alertThreshold >= 0 && alertThreshold <= 1)) {
-    return sendBack(400, { error: 'Alert threshold must be a number from 0 to 1' });
-  }
+  const alertThreshold = parseAlertThreshold(form.alertThreshold ?? '0.05');
+  if (alertThreshold === null) return sendBack(400, { error: ALERT_THRESHOLD_ERROR });
 
   const alerts =
     slack || email.length
@@ -645,7 +648,8 @@ sessionDashboardRoutes.post('/monitors/:id/alerts', async (c) => {
         return sendBack('Invalid Slack webhook URL');
       }
     }
-    const threshold = Number(form.alertThreshold);
+    const alertThreshold = parseAlertThreshold(form.alertThreshold);
+    if (alertThreshold === null) return sendBack(ALERT_THRESHOLD_ERROR);
     const existingPagerDuty = m.alerts?.pagerduty;
     const alerts =
       slack || email.length || existingPagerDuty
@@ -655,13 +659,9 @@ sessionDashboardRoutes.post('/monitors/:id/alerts', async (c) => {
             ...(existingPagerDuty ? { pagerduty: existingPagerDuty } : {}),
           }
         : undefined;
-    const patch: Partial<Monitor> = { alerts };
-    if (Number.isFinite(threshold) && threshold >= 0 && threshold <= 1) {
-      patch.alertThreshold = threshold;
-    }
-    await store.updateMonitor(id, patch);
+    await store.updateMonitor(id, { alerts, alertThreshold });
   }
-  return c.redirect(`/dashboard/monitors/${encodeURIComponent(id)}#save-alerts`, 302);
+  return c.redirect(`/dashboard/monitors/${encodeURIComponent(id)}?saved=alerts#save-alerts`, 302);
 });
 
 // POST /dashboard/monitors/:id/snooze — suppress alerts for N hours.
@@ -680,7 +680,7 @@ sessionDashboardRoutes.post('/monitors/:id/snooze', async (c) => {
   if (m && m.userId === userId) {
     const hours = Number(form.hours ?? 24);
     if (!Number.isFinite(hours) || hours < 0 || hours > 720) {
-      const error = 'Snooze hours must be between 0 and 720';
+      const error = 'Hours must be between 0 and 720';
       return refuse(c, 400, { error }, () => monitorPage(c, session, m, 400, { error, values: typedValues(form) }));
     }
     const existing = await store.getAlertState(id);
@@ -709,7 +709,7 @@ async function monitorPage(
   ]);
   return renderHtmlWithCsp(
     c,
-    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem),
+    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, c.req.query('saved') === 'alerts'),
     status,
   );
 }
@@ -1010,6 +1010,26 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}#title`, 302);
 });
 
+// POST /dashboard/runs/:runId/take-back — the screenshots of an approved run are no baselines any more.
+sessionDashboardRoutes.post('/runs/:runId/take-back', async (c) => {
+  const session = await resolveDashboardSession(c);
+  if (!session.ok) return session.rateLimited ?? c.redirect('/dashboard', 302);
+  const csrfRejection = await verifyDashboardCsrf(c, session.sessionCookie);
+  if (csrfRejection) return csrfRejection;
+  const { userId, store } = session;
+  const runId = c.req.param('runId');
+  if (!(await isRunAccessibleByUser(store, runId, userId))) {
+    return refuse(c, 404, { error: 'Run not found' }, () => notFound(c, 'Run'));
+  }
+  if (!(await canUserApproveRun(store, runId, userId))) {
+    const problem = { error: 'Only a reviewer, admin or owner of the team can take baselines back.' };
+    return refuse(c, 403, { error: 'Forbidden' }, () => runPage(c, session, runId, 403, problem));
+  }
+  const run = await store.getRun(runId);
+  if (run?.baselinesApproved) await rejectRun(store, run, userId);
+  return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}#title`, 302);
+});
+
 // POST /dashboard/masks — create an ignore-region mask (Task 15.5).
 sessionDashboardRoutes.post('/masks', async (c) => {
   const session = await resolveDashboardSession(c);
@@ -1230,7 +1250,7 @@ sessionDashboardRoutes.get('/runs/:runId/attachments/:id/download', async (c) =>
 
 // GET /dashboard/screenshots/:runId/:id/raw — session-authed raw image bytes.
 sessionDashboardRoutes.get('/screenshots/:runId/:id/raw', async (c) => {
-  const session = await resolveDashboardSession(c);
+  const session = await resolveDashboardSession(c, imageRateLimiter);
   if (!session.ok) return session.rateLimited ?? c.json({ error: 'Unauthorized' }, 401);
   const { userId, store } = session;
   const runId = c.req.param('runId');

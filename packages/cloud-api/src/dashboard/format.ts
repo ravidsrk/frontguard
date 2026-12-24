@@ -1,5 +1,5 @@
 /**
- * Words and dates that the dashboard and the hosted report share.
+ * Words, dates and tables that the dashboard and the hosted report share.
  *
  * @module dashboard/format
  */
@@ -40,4 +40,14 @@ export function describeResult(result: RunResult): { badge: string; differs?: st
   if (result.status === 'changed' || result.status === 'warning') return { badge: badge('warn', 'Small change'), differs };
   if (result.status === 'pass' || result.status === 'passed') return { badge: badge('ok', 'Match'), differs };
   return { badge: badge('idle', result.status), differs };
+}
+
+/** A cell knows its heading, which stands next to it on a phone. */
+export const cell = (heading: string, html: string): string => `<td role="cell" data-label="${heading}">${html}</td>`;
+
+/** A table that a phone shows as rows. The roles keep it a table for screen readers there. */
+export function table(headings: string[], rows: string[]): string {
+  const head = headings.map((heading) => `<th role="columnheader" scope="col">${heading}</th>`).join('');
+  return `<table role="table"><thead role="rowgroup"><tr role="row">${head}</tr></thead>
+<tbody role="rowgroup">${rows.join('\n')}</tbody></table>`;
 }

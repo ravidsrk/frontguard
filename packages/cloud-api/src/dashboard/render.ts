@@ -13,7 +13,7 @@ import { attachmentLabel } from '../db/attachments.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
 import { countResults, isResultError } from '../outcome.js';
 import type { Run } from '../types.js';
-import { count, dateTime, describeResult, escapeHtml, isNewPage } from './format.js';
+import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, table } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
 import { DASHBOARD_STYLES } from './styles.js';
 
@@ -173,16 +173,6 @@ ${main}
 </html>`;
 }
 
-/** A cell knows its heading, which stands next to it on a phone. */
-const cell = (heading: string, html: string): string => `<td role="cell" data-label="${heading}">${html}</td>`;
-
-/** A table that a phone shows as rows. The roles keep it a table for screen readers there. */
-function table(headings: string[], rows: string[]): string {
-  const head = headings.map((heading) => `<th role="columnheader" scope="col">${heading}</th>`).join('');
-  return `<table role="table"><thead role="rowgroup"><tr role="row">${head}</tr></thead>
-<tbody role="rowgroup">${rows.join('\n')}</tbody></table>`;
-}
-
 const RESULTS: Record<string, [tone: 'ok' | 'err' | 'idle', label: string, sign: string]> = {
   passed: ['ok', 'Passed', '✓'],
   completed: ['ok', 'Completed', '✓'],
@@ -198,18 +188,18 @@ function statusBadge(status?: string): string {
   return `<span class="badge ${tone}">${label}</span>`;
 }
 
-/** The last runs of a monitor, oldest first, each a link to its pictures. */
+/** The last runs of a monitor, newest first, each a link to its pictures. */
 function renderStrip(runs: MonitorRun[], now: Date): string {
   if (runs.length === 0) return '';
   const frames = runs
     .slice()
-    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
     .map((r) => {
       const [tone, label, sign] = RESULTS[r.status] ?? RESULTS.error;
       const name = `${label}, ${relativeTime(r.createdAt, now)}`;
       return `<li><a class="${tone}" href="/dashboard/runs/${encodePathSegment(r.runId ?? r.id)}" title="${name}" aria-label="${name}">${sign}</a></li>`;
     });
-  return `<ol class="film strip" aria-label="Last runs, oldest first">${frames.join('')}</ol>`;
+  return `<ol class="film strip" aria-label="Last runs, newest first">${frames.join('')}</ol>`;
 }
 
 /** Human-friendly relative time (e.g. "5m ago"). */
@@ -351,7 +341,7 @@ export function interval(minutes: number): string {
 
 /** Where alerts go, and how large a change has to be. Used by a new monitor and an existing one. */
 function alertFields(prefix: string, value: (name: string, initial?: string) => string): string {
-  return `<div><label for="${prefix}-threshold">Alert from</label><input id="${prefix}-threshold" name="alertThreshold" type="number" min="0" max="1" step="0.01" ${value('alertThreshold', '0.05')} aria-describedby="${prefix}-threshold-hint"/><p class="hint" id="${prefix}-threshold-hint">Share of the page that differs, from 0 to 1. 0.05 is 5%.</p></div>
+  return `<div><label for="${prefix}-threshold">Alert from</label><input id="${prefix}-threshold" name="alertThreshold" type="number" min="0" max="1" step="any" required ${value('alertThreshold', '0.05')} aria-describedby="${prefix}-threshold-hint"/><p class="hint" id="${prefix}-threshold-hint">Share of the page that differs, from 0 to 1. 0.05 is 5%.</p></div>
         <div><label for="${prefix}-email">Alert emails</label><input id="${prefix}-email" name="email" ${value('email')} placeholder="you@example.com, team@example.com" aria-describedby="${prefix}-email-hint"/><p class="hint" id="${prefix}-email-hint">Optional. Separate addresses with commas.</p></div>
         <div><label for="${prefix}-slack">Slack webhook</label><input id="${prefix}-slack" name="slack" type="url" ${value('slack')} placeholder="https://hooks.slack.com/…" aria-describedby="${prefix}-slack-hint"/><p class="hint" id="${prefix}-slack-hint">Optional. Slack calls it an incoming webhook.</p></div>`;
 }
@@ -400,6 +390,7 @@ function runOutcomeBadge(run: Run): string {
  * @param runs       - Recent monitor runs (already newest-first).
  * @param now        - Current time (injectable for tests).
  * @param alertState - Optional alert state for active snooze banner.
+ * @param alertsSaved - Whether the alert settings were saved just now.
  */
 export function renderMonitorDetail(
   monitor: Monitor,
@@ -408,6 +399,7 @@ export function renderMonitorDetail(
   alertState?: MonitorAlertState | null,
   security?: RenderSecurityOptions,
   problem?: FormProblem,
+  alertsSaved = false,
 ): string {
   const nowDate = typeof now === 'number' ? new Date(now) : now;
   const id = encodePathSegment(monitor.id);
@@ -462,7 +454,7 @@ export function renderMonitorDetail(
     <form class="sheet" method="post" action="/dashboard/monitors/${id}/alerts">
       ${hiddenCsrf}
       <div class="fields">${alertFields('alert', value)}</div>
-      <div class="actions"><button type="submit" id="save-alerts">Save alerts</button></div>
+      <div class="actions"><button type="submit" id="save-alerts"${alertsSaved ? ' aria-describedby="alerts-saved"' : ''}>Save alerts</button>${alertsSaved ? '<span id="alerts-saved" class="badge ok" role="status">Saved</span>' : ''}</div>
     </form>
   </section>
 
@@ -598,7 +590,13 @@ export function renderScreenshotComparison(
     <span>Later runs are compared with these screenshots.</span>
     <div class="actions"><button type="submit" class="primary">Save as baselines</button></div>
   </form>`
-        : '';
+        : approved
+          ? `<form class="film dock" method="post" action="/dashboard/runs/${ridPath}/take-back">
+    ${csrfInput(opts.csrfToken)}
+    <span>Later runs are compared with these screenshots.</span>
+    <div class="actions"><button type="submit">Take back</button></div>
+  </form>`
+          : '';
 
   const busy = opts.run?.status === 'queued' || opts.run?.status === 'running';
   const verdict = opts.run?.status === 'queued'

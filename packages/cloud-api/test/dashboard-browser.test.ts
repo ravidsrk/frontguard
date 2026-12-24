@@ -89,12 +89,13 @@ beforeAll(async () => {
   await store.createRun(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/', 'pass', 0), result('/broken', 'error', 0)], reportHtml: generateReportHtml(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/a-long-route/that-somebody/did-not-shorten', 'error', 0), result('/new', 'new', 0)] })) }), 'ann');
   await store.createRun(run('first', { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)] }), 'ann');
   await store.createRun(run('failed', { status: 'failed', results: null, error: 'net::ERR_NAME_NOT_RESOLVED at https://shop.example/a-long-path-that-does-not-wrap-by-itself' }), 'ann', undefined, { monitorId: 'shop' });
+  await store.createRun(run('accepted', { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)], baselinesApproved: true }), 'ann');
   await store.createRun(run('queued', { status: 'queued', results: null }), 'ann');
   const shot = (runId: string, route: string, type: ScreenshotRecord['type']): ScreenshotRecord => ({
     id: `${runId}${route.replace('/', '-')}-${type}`, runId, route, viewport: 1440, browser: 'chromium', type, r2Key: type, createdAt: ago(28),
   });
   for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot('r1', '/checkout', type));
-  await store.addScreenshot(shot('first', '/', 'current'));
+  for (const id of ['first', 'accepted']) await store.addScreenshot(shot(id, '/', 'current'));
   await store.createMask({ id: 'mask', userId: 'ann', route: '/checkout', viewport: 1440, x: 900, y: 40, width: 300, height: 120, label: 'live clock', createdAt: ago(600) });
   await store.addAttachment({ id: 'trace', runId: 'r1', name: 'trace.zip', kind: 'trace', r2Key: 'x', sizeBytes: 204800, createdAt: ago(28) });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
@@ -128,10 +129,12 @@ const PAGES: [name: string, path: string, user?: string | null][] = [
   ['monitors', '/dashboard'],
   ['no-monitors', '/dashboard', 'new'],
   ['monitor', '/dashboard/monitors/shop'],
+  ['alerts-saved', '/dashboard/monitors/shop?saved=alerts#save-alerts'],
   ['history', '/dashboard/monitors/shop/history?status=passed'],
   ['delete', '/dashboard/monitors/shop/delete'],
   ['run', '/dashboard/runs/r1'],
   ['first-run', '/dashboard/runs/first'],
+  ['accepted-run', '/dashboard/runs/accepted'],
   ['failed-run', '/dashboard/runs/failed'],
   ['queued-run', '/dashboard/runs/queued'],
   ['report', '/dashboard/runs/r1/report'],
@@ -220,6 +223,24 @@ describe('a person with a browser', () => {
     await page.getByRole('button', { name: 'Snooze alerts' }).press('Enter');
     await page.getByText('Alerts snoozed until').waitFor();
     await expect.poll(focused).toBe('Snooze alerts');
+    await page.context().close();
+  });
+
+  it('sees the newest runs of a monitor first', async () => {
+    const { page } = await open('/dashboard/monitors/shop', { width: 320, scheme: 'light' });
+    const strip = page.getByRole('list', { name: 'Last runs, newest first' });
+    expect(await strip.getByRole('link').first().getAttribute('aria-label')).toMatch(/^Regression/);
+    await page.context().close();
+  });
+
+  it('reads every column of the report on a phone, in the typeface of the dashboard', async () => {
+    const { page } = await open('/dashboard/runs/r1/report', { width: 390, scheme: 'light' });
+    for (const cell of await page.getByRole('row').nth(1).getByRole('cell').all()) {
+      const box = (await cell.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }
+    expect(await page.locator('td[data-label="AI answer"]').first().isVisible()).toBe(true);
+    expect(await page.evaluate(async () => (await document.fonts.load('16px Archivo')).length)).toBe(1);
     await page.context().close();
   });
 

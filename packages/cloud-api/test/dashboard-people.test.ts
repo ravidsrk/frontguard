@@ -10,7 +10,8 @@ import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import { migrate } from '../src/db/migrate.js';
 import type { Monitor } from '../src/db/monitors.js';
 import { InMemoryStore, type ScreenshotRecord, type Store } from '../src/db/store.js';
-import { app } from '../src/index.js';
+import { app, apiRateLimiter } from '../src/index.js';
+import { NO_COMPARISON_ERROR } from '../src/processor.js';
 import { linkReportImages } from '../src/report-html.js';
 import type { Run } from '../src/types.js';
 import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
@@ -43,6 +44,7 @@ const alertOf = (doc: Document) => doc.querySelector('[role=alert]')?.textConten
 
 beforeEach(async () => {
   resetMemoryStore();
+  apiRateLimiter.reset();
   cookie = await createSessionCookie('ann', sessionSecret({}));
   await getMemoryStore().createUser({ id: 'ann', plan: 'business', email: 'ann@example.com', githubLogin: 'ann', createdAt: at });
 });
@@ -87,6 +89,27 @@ describe('forms that are refused', () => {
     expect(snooze.doc.querySelector<HTMLInputElement>('[name=hours]')?.value).toBe('9000');
   });
 
+  it('call every field by its label', async () => {
+    const typed = { name: 'Shop', url: 'https://shop.test' };
+    vi.stubGlobal('fetch', async () => Response.json({ Status: 0, Answer: [{ type: 1, data: '93.184.216.34' }] }));
+    for (const [wrong, label] of [
+      [{ url: '' }, 'address'], [{ intervalMinutes: '5' }, 'Minutes between checks'], [{ alertThreshold: '2' }, 'Alert from'],
+    ] as const) {
+      const { status, doc } = await visit('/dashboard/monitors', { ...typed, ...wrong });
+      expect(status).toBe(400);
+      expect(alertOf(doc)).toContain(label);
+    }
+  });
+
+  it.each(['', '5', 'abc'])('refuse the alert limit "%s" of a monitor', async (alertThreshold) => {
+    await getMemoryStore().createMonitor(monitor());
+    const { status, doc } = await visit('/dashboard/monitors/m1/alerts', { alertThreshold, email: 'ops@example.com' });
+    expect(status).toBe(400);
+    expect(alertOf(doc)).toBe('Alert from must be a number from 0 to 1');
+    expect(doc.querySelector('[name=alertThreshold]')?.getAttribute('value')).toBe(alertThreshold);
+    expect(await getMemoryStore().getMonitor('m1')).toEqual(monitor());
+  });
+
   it('explain an approval the review rules do not allow', async () => {
     const store = getMemoryStore();
     await store.createRun(run({ status: 'running' }), 'ann');
@@ -108,6 +131,73 @@ describe('forms that are refused', () => {
       method: 'POST', headers: { Cookie: `${SESSION_COOKIE}=${cookie}` }, body: new URLSearchParams({ _csrf: 'old' }),
     });
     expect(await res.json()).toEqual({ error: 'Invalid or missing CSRF token' });
+  });
+});
+
+describe('alert settings', () => {
+  it('take any limit from 0 to 1, and say that they are saved', async () => {
+    await getMemoryStore().createMonitor(monitor());
+    const before = await visit('/dashboard/monitors/m1');
+    expect(before.doc.querySelector('#save-alerts ~ [role=status]')).toBeNull();
+    expect(before.doc.querySelector('[name=alertThreshold]')?.getAttribute('step')).toBe('any');
+    const { status, res } = await visit('/dashboard/monitors/m1/alerts', { alertThreshold: '0.005' });
+    expect(status).toBe(302);
+    const { doc } = await visit(res.headers.get('location')!);
+    expect(doc.querySelector('#save-alerts ~ [role=status]')?.textContent).toBe('Saved');
+    expect((await getMemoryStore().getMonitor('m1'))?.alertThreshold).toBe(0.005);
+  });
+});
+
+describe('many requests at once', () => {
+  it('of images do not count as page views', async () => {
+    await getMemoryStore().createRun(run(), 'ann');
+    for (let i = 0; i < 150; i++) expect((await visit('/dashboard/screenshots/r1/none/raw')).status).toBe(404);
+    expect((await visit('/dashboard/runs/r1')).status).toBe(200);
+  });
+
+  it('are refused with a page that says how to go on', async () => {
+    let answer = await visit('/dashboard');
+    for (let i = 0; i < 100; i++) answer = await visit('/dashboard');
+    expect(answer.status).toBe(429);
+    expect(answer.doc.querySelector('h1')?.textContent).toBe('Too many requests');
+    expect(answer.res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    const seconds = Number(answer.res.headers.get('retry-after'));
+    expect(seconds).toBeGreaterThan(0);
+    expect(seconds).toBeLessThanOrEqual(60);
+    const api = await app.request('/dashboard', { headers: { Cookie: `${SESSION_COOKIE}=${cookie}` } });
+    expect(await api.json()).toMatchObject({ retryAfter: expect.any(Number) });
+    expect(api.headers.get('retry-after')).not.toBeNull();
+  });
+});
+
+describe('the baselines of a first run', () => {
+  it('can be taken back and saved again', async () => {
+    const store = getMemoryStore();
+    await store.createRun(run({ status: 'failed', error: NO_COMPARISON_ERROR }), 'ann');
+    await store.addScreenshot(shot('current', 'current'));
+    const press = async (label: string) => {
+      const { doc } = await visit('/dashboard/runs/r1');
+      const form = [...doc.querySelectorAll('form')].find((f) => f.textContent?.includes(label));
+      const fields = [...form!.querySelectorAll('input')].map((input) => [input.name, input.value]);
+      expect((await visit(form!.getAttribute('action')!, Object.fromEntries(fields))).status).toBe(302);
+      return (await store.getRun('r1'))?.baselinesApproved;
+    };
+    expect(await press('Save as baselines')).toBe(true);
+    expect(await press('Take back')).toBe(false);
+    expect((await store.listApprovals('r1')).map((a) => a.status)).toEqual(['rejected', 'approved']);
+    expect(await press('Save as baselines')).toBe(true);
+  });
+
+  it('can be taken back only by those who may approve', async () => {
+    const store = getMemoryStore();
+    await store.createUser({ id: 'bob', plan: 'pro', createdAt: at });
+    await store.createTeam({ id: 't1', name: 'Acme', plan: 'pro', createdAt: at }, 'bob');
+    await store.addMember({ teamId: 't1', userId: 'ann', role: 'member', createdAt: at });
+    await store.createProject({ id: 'p1', teamId: 't1', name: 'Web', createdAt: at });
+    await store.createRun(run({ projectId: 'p1', baselinesApproved: true }), 'bob');
+    expect((await visit('/dashboard/runs/r1/take-back', {})).status).toBe(403);
+    expect((await store.getRun('r1'))?.baselinesApproved).toBe(true);
+    expect((await visit('/dashboard/runs/none/take-back', {})).status).toBe(404);
   });
 });
 

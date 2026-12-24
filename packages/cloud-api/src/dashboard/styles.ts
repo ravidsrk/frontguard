@@ -75,6 +75,7 @@ const TOKENS = `
 `;
 
 const BASE = `
+@font-face { font-family: 'Archivo'; src: url('/dashboard/archivo.woff2') format('woff2'); font-weight: 400 750; font-stretch: 78% 100%; font-display: swap; }
 *, *::before, *::after { box-sizing: border-box; }
 * { margin: 0; padding: 0; }
 body { background: var(--bg); color: var(--body); font: 400 var(--t-sm)/1.5 var(--sans); }
@@ -107,15 +108,23 @@ th { color: var(--mute); font-size: var(--t-xs); font-weight: 500; }
 .badge.warn::before { content: "⚠" / ""; color: var(--warn); }
 .badge.new::before { content: "★" / ""; color: var(--new); }
 .badge.idle::before { content: none; }
+
+/* A phone gets rows of its own, not a table to scroll sideways. */
+@media (max-width: 760px) {
+  thead { display: none; }
+  table, tbody { display: block; }
+  tr { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--line-strong); }
+  td { display: block; min-width: 0; padding: 0; border: 0; }
+  td:first-child, td:last-child:not([data-label]) { grid-column: 1 / -1; }
+  td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; color: var(--mute); font-size: var(--t-xs); }
+}
 `;
 
 /** The document that a stored run links to when the CLI sent no report of its own. */
 export const REPORT_STYLES = TOKENS + BASE;
 
 /** Everything on the dashboard. */
-export const DASHBOARD_STYLES = `
-@font-face { font-family: 'Archivo'; src: url('/dashboard/archivo.woff2') format('woff2'); font-weight: 400 750; font-stretch: 78% 100%; font-display: swap; }
-${TOKENS}${BASE}
+export const DASHBOARD_STYLES = `${TOKENS}${BASE}
 .skip-link { position: absolute; top: var(--s2); left: -9999px; z-index: 100; padding: var(--s3) var(--s4); background: var(--ink); color: var(--on-ink); }
 .skip-link:focus { left: var(--s4); }
 
@@ -194,7 +203,7 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 .swatch { position: relative; flex: none; width: 72px; height: 48px; border: 1px solid var(--line-strong); background: var(--sheet); }
 .swatch i { position: absolute; border: 1px dashed var(--ink); background: repeating-linear-gradient(135deg, transparent 0 3px, var(--line-strong) 3px 4px); }
 
-/* The last runs as frames on a strip, oldest first. */
+/* The last runs as frames on a strip, newest first. */
 .strip { display: flex; gap: var(--s1); padding: var(--s4) var(--s3); overflow-x: auto; background: repeating-linear-gradient(90deg, var(--film-line) 0 6px, transparent 6px 14px) 4px 5px / 100% 5px no-repeat, repeating-linear-gradient(90deg, var(--film-line) 0 6px, transparent 6px 14px) 4px calc(100% - 5px) / 100% 5px no-repeat, var(--film); }
 .strip a { display: grid; place-items: center; width: var(--target); height: 56px; border: 1px solid var(--film-line); color: var(--mute); font-weight: 700; text-decoration: none; }
 .strip a:hover { border-color: var(--ink); }
@@ -261,7 +270,6 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 .viewer .dock { margin: 0; }
 .dock [role=status]:empty { display: none; }
 
-/* A phone gets rows of its own, not a table to scroll sideways. */
 @media (max-width: 760px) {
   .wrap { padding: var(--s6) var(--s4) var(--s7); }
   .bar { padding: 0 var(--s4); }
@@ -271,12 +279,6 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .bar nav { order: 2; }
   .spend { order: 3; margin-left: auto; }
   .spend progress { display: none; }
-  thead { display: none; }
-  table, tbody { display: block; }
-  tr { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--line-strong); }
-  td { display: block; min-width: 0; padding: 0; border: 0; }
-  td:first-child, td:last-child:not([data-label]) { grid-column: 1 / -1; }
-  td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; color: var(--mute); font-size: var(--t-xs); }
   td .actions { justify-content: flex-start; }
   .head > .btn, .head > form, .head > form button { width: 100%; }
   .viewer { padding: 0; }

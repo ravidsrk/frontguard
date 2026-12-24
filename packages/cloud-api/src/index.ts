@@ -30,7 +30,7 @@ import { casRoutes } from "./routes/cas.js";
 import { getScreenshotStore, type R2Bucket } from "./storage/screenshots.js";
 import { monitorRoutes } from "./routes/monitors.js";
 import { dashboardRoutes, sessionDashboardRoutes } from "./routes/dashboard.js";
-import { renderMessage } from "./dashboard/render.js";
+import { messagePage, wantsHtml } from "./message-page.js";
 import { REPORT_CSP } from "./report-html.js";
 import { hasValidSessionSecret } from "./auth/session.js";
 import { teamRoutes } from "./routes/teams.js";
@@ -145,11 +145,6 @@ const runRequestSchema = z.object({
 });
 
 /** Headers of a message page. The API's own policy would block its styles. */
-const MESSAGE_PAGE_HEADERS = {
-  "Content-Security-Policy":
-    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self'; frame-ancestors 'none'",
-};
-
 const approveBaselineOptionsSchema = z
   .object({
     actorKind: z.enum(["human", "agent", "model"]).optional(),
@@ -224,25 +219,19 @@ app.use("*", async (c, next) => {
 // ---------------------------------------------------------------------------
 // Errors nobody handled: JSON for API clients, a page for people
 // ---------------------------------------------------------------------------
-const isDashboardPage = (c: Context) =>
-  c.req.path.startsWith("/dashboard") &&
-  (c.req.header("accept") ?? "").includes("text/html");
+const isDashboardPage = (c: Context) => c.req.path.startsWith("/dashboard") && wantsHtml(c);
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) return err.getResponse();
   console.error(`[http] ${c.req.method} ${c.req.path} failed`, err);
   return isDashboardPage(c)
-    ? c.html(
-        renderMessage("Something went wrong", "Please try again. If it keeps happening, contact whoever runs this service."),
-        500,
-        MESSAGE_PAGE_HEADERS,
-      )
+    ? messagePage(c, "Something went wrong", "Please try again. If it keeps happening, contact whoever runs this service.", 500)
     : c.json({ error: "Internal server error" }, 500);
 });
 
 app.notFound((c) =>
   isDashboardPage(c)
-    ? c.html(renderMessage("Page not found", "The address may be wrong or out of date."), 404, MESSAGE_PAGE_HEADERS)
+    ? messagePage(c, "Page not found", "The address may be wrong or out of date.", 404)
     : c.json({ error: "Not found" }, 404),
 );
 
