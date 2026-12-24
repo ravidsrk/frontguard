@@ -12,18 +12,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The HTML report is now a review tool. It opens on the first shot that needs a decision, names the element that changed, and shows baseline and current side by side, as a draggable split, overlaid, or as a pixel diff. Mark each shot as right, a bug, or noise; the last page turns those choices into the exact `frontguard review` command. It works on a phone and by keyboard, and still shows every screenshot with JavaScript off. The report remains one self-contained HTML file.
 - `frontguard run` prints one summary instead of two. It says how far each regression is past its limit and which element changed, gives the reason a shot could not be compared, lists new pages by size, and ends with the command to run next. In CI that command uses `--from`. The JSON report and exit codes are unchanged.
 - Each stage takes one line in the terminal, and the progress bar moves as screenshots are taken. `--verbose` brings back the details behind each stage; it used to do nothing.
+- The pull request comment says whether the check passed, what changed and what to do next, in that order. It uses the same rule and the same words as the report, the terminal and the exit code.
+- In CI, a run without any baselines stops before it takes screenshots and says how to make them. The pull request gets that as its comment. The exit code is still 2.
+- Some exit codes are different. `frontguard monitor` in CI without any baselines exits 1 instead of 2, because its first pictures are new, not an error. `frontguard review` and `frontguard update-baselines` exit 2 instead of 0 when your baselines have diverged from the ones on origin. `frontguard init` exits 1 instead of 0 when there is a config in another format, because it no longer writes a second one.
 
 ### Fixed
 
 - Routes that end in a slash (`/about/`) or contain a double slash find the baseline they saved. They used to be reported as new on every run, however often they were approved.
-- `frontguard monitor` writes the HTML report, so a monitored page can be looked at and approved with `frontguard review`. It had no way to get a first baseline, so it always failed.
-- A missing browser, or an app that is not running, stops `run` and `update-baselines` with one message and the command to run. It used to print the same browser error for every page and width. The suggested install command now fetches the browser version Frontguard uses; plain `npx playwright install` could fetch another. With `--output json`, such a run prints no report, as it already did when route discovery could not reach the app. Exit codes are unchanged.
+- `frontguard monitor` writes the HTML report, so a monitored page can be looked at and approved with `frontguard review`, in CI and without a config too. It had no way to get a first baseline, so it always failed. The report goes by the alert limit of `monitor`.
+- A missing browser, or an app that is not running, stops `run` and `update-baselines` with one message and the command to run. It used to print the same browser error for every page and width. The suggested install command now fetches the browser version Frontguard uses; plain `npx playwright install` could fetch another. Scripts, pull request comments and alerts still get a full result, with that message on every page. With `--output json` this now also works for a config without routes, where nothing was printed before.
 - Config mistakes print one line per setting, and fatal errors no longer come in a box.
 - `frontguard update-baselines` no longer shows overlapping progress lines and a warning about them.
 - `frontguard init` lists the steps to a first comparison in order, including installing the browser, and no longer asks for a commit first. Each command is on a line of its own, so it can be copied, and `init` points to `init --ci` when the GitHub workflow is missing.
 - `frontguard init --ci` adds the workflow to a project that already has a config, and waits for the port that config uses. It used to stop at the config, so the only way to get the workflow later was to delete the config first. `init` also no longer writes a TypeScript config next to one in another format, where it would have replaced it.
 - `frontguard update-baselines` now writes the HTML report it points to, so new baselines can be checked before they are pushed.
 - Git's own `fatal:` and `Preparing worktree` messages no longer appear in normal output. A failing git command still reports its error.
+- `frontguard review` in a fresh clone goes on from the baselines on origin. It used to start a branch of its own, so origin refused the push.
+- When your baselines have diverged from the ones on origin, `review` and `update-baselines` stop before any work and print the command that solves it. They used to save baselines that origin then refused.
+- When the baselines come from another system, the terminal, the report and the comment link to the steps for saving them in CI. They used to suggest a command that does not help there.
+- A comment that GitHub refuses, as it does for every pull request from a fork, is one warning with the reason instead of two errors.
+- An error is called "out of memory" only when the browser was stopped for it. Before, "137" anywhere in the message was enough, such as in port 8137 or `/orders/1137`.
+- `frontguard review --help` explains every option, and `frontguard monitor --help` no longer says that Slack takes the alerts as they are.
 
 ## [0.3.0] - 2026-12-19
 
