@@ -148,7 +148,7 @@ export class ProjectFolder {
     const stamped = { ...next.routes };
     for (const route of routes) {
       const entry = stamped[route];
-      if (entry && !isHttpUrl(route)) stamped[route] = { ...entry, folder: this.path };
+      if (entry && entry.folder !== this.path && !isHttpUrl(route)) stamped[route] = { ...entry, folder: this.path };
     }
     return { ...next, routes: stamped };
   }

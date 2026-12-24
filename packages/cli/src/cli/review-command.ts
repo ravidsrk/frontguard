@@ -13,7 +13,8 @@
 
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { createInterface } from 'node:readline/promises';
+import { createInterface } from 'node:readline';
+import type { Readable, Writable } from 'node:stream';
 import { readFileSync, readdirSync, existsSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { stdin, stdout } from 'node:process';
@@ -38,6 +39,7 @@ import type {
   RendererFingerprint,
   Route,
   RunResult,
+  SavedFrom,
   ScreenshotResult,
 } from '../core/types.js';
 import { entriesNamed, routeNames } from '../discovery/page-names.js';
@@ -46,8 +48,10 @@ import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { approveInCiUrl } from '../utils/approve.js';
 import { gitEnv } from '../utils/git.js';
 import { ProjectFolder } from '../storage/project-folder.js';
+import { currentSource } from '../storage/saved-from.js';
 import { logger } from '../utils/logger.js';
-import { redactDeep } from '../utils/redact.js';
+import { redact, redactDeep } from '../utils/redact.js';
+import { oneLineError } from '../utils/text.js';
 
 const REVIEWABLE = new Set<string>(['regression', 'new', 'error']);
 /** `update-baselines` saves changes within the limit too, but it cannot save a monitored page. */
@@ -63,6 +67,8 @@ export interface ReviewShot {
   mode?: string;
   modeConfig?: CaptureModeConfig;
   status: DiffStatus;
+  /** Why there is no picture. */
+  error?: string;
   current?: string;
   baseline?: string;
   diff?: string;
@@ -81,9 +87,12 @@ export interface ReviewRequest {
   confirmBaselines: boolean;
   judgeMode?: boolean;
   config: FrontguardConfig;
-  ask?: (shot: ReviewShot, paths: ShotPaths) => Promise<'accept' | 'skip' | 'quit'>;
+  ask?: AskReviewer;
   interactive?: boolean;
 }
+
+/** `quit` saves what was accepted so far, `stop` saves nothing. `position` is such as `2 of 7`. */
+export type AskReviewer = (shot: ReviewShot, paths: ShotPaths, position: string) => Promise<'accept' | 'skip' | 'quit' | 'stop'>;
 
 export interface ShotPaths {
   baseline: string;
@@ -92,7 +101,7 @@ export interface ShotPaths {
 }
 
 export interface ReviewOutcome {
-  exitCode: 0 | 2;
+  exitCode: 0 | 2 | 130;
   message?: string;
   audits: string[];
   written: string[];
@@ -130,8 +139,8 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
   }
 
   const selected = await selectShots(request, candidates);
-  if (selected.exitCode === 2) {
-    return { exitCode: 2, message: selected.message, audits: [], written: [] };
+  if (selected.exitCode) {
+    return { exitCode: selected.exitCode, message: selected.message, audits: [], written: [] };
   }
   if (selected.accepted.length === 0) {
     return { exitCode: 0, message: 'No shots accepted.', audits: [], written: [] };
@@ -172,6 +181,8 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
         current,
         prepared.ready.map((row) => row.screenshot),
         request.config.colorScheme,
+        // The report can come from CI, or from a branch that was left since.
+        manifest.source ?? currentSource(request.cwd),
       );
       return folder?.stamp(next, paths) ?? next;
     },
@@ -338,7 +349,7 @@ async function accessibilityRefusal(
 async function selectShots(
   request: ReviewRequest,
   candidates: readonly ReviewShot[],
-): Promise<{ exitCode?: 2; message?: string; audits?: string[]; accepted: ReviewShot[] }> {
+): Promise<{ exitCode?: 2 | 130; message?: string; audits?: string[]; accepted: ReviewShot[] }> {
   if (request.filter) {
     const listed = request.config.routes ?? [];
     const parts = request.filter.split(',').map((part) => part.trim()).filter(Boolean);
@@ -360,52 +371,87 @@ async function selectShots(
     }
     return { accepted };
   }
-  if (request.all) return { accepted: candidates.filter((shot) => Boolean(shot.current)) };
-  const ask =
-    request.ask ??
-    (request.interactive === false
-      ? undefined
-      : request.interactive || stdin.isTTY
-        ? askOnTerminal
-        : undefined);
-  if (!ask) {
+  const isTerminal = !request.ask && request.interactive !== false && Boolean(request.interactive || stdin.isTTY);
+  if (!request.all && !request.ask && !isTerminal) {
     return {
       exitCode: 2,
       message: 'Bulk acceptance needs a filter or --all. Nothing was written.',
       accepted: [],
     };
   }
+  const withPicture = candidates.filter((shot) => Boolean(shot.current));
+  const without = candidates.filter((shot) => !shot.current);
+  if (without.length > 0) {
+    const lines = without.map((shot) => `    ${label(shot)}: ${oneLineError(shot.error ?? 'no picture')}`);
+    logger.warn(`Without a picture, so there is nothing to save:\n${lines.join('\n')}`);
+  }
+  if (request.all) return { accepted: withPicture };
+
+  const terminal = isTerminal ? openTerminal() : undefined;
+  const ask = request.ask ?? terminal!.ask;
   const accepted: ReviewShot[] = [];
-  for (const shot of candidates) {
-    const choice = await ask(shot, displayPaths(request.reportDir, shot));
-    if (choice === 'quit') break;
-    if (choice === 'accept' && shot.current) accepted.push(shot);
+  try {
+    for (const [i, shot] of withPicture.entries()) {
+      const choice = await ask(shot, displayPaths(request.reportDir, shot), `${i + 1} of ${withPicture.length}`);
+      if (choice === 'stop') return { exitCode: 130, message: 'Stopped. Nothing was saved.', accepted: [] };
+      if (choice === 'quit') break;
+      if (choice === 'accept') accepted.push(shot);
+    }
+  } finally {
+    terminal?.close();
   }
   return { accepted };
 }
 
-function askOnTerminal(shot: ReviewShot, paths: ShotPaths): Promise<'accept' | 'skip' | 'quit'> {
-  const canAccept = Boolean(shot.current);
-  const rl = createInterface({ input: stdin, output: stdout });
-  const text = [
-    `${label(shot)} ${shot.status}`,
-    `  baseline: ${paths.baseline}`,
-    `  current: ${paths.current}`,
-    `  diff: ${paths.diff}`,
-    canAccept ? 'accept, skip, or quit? ' : 'no current image; skip, or quit? ',
-  ].join('\n');
-  return rl.question(text).then((answer) => {
-    rl.close();
-    const word = answer.trim().toLowerCase();
-    if (canAccept && (word === 'accept' || word === 'a')) return 'accept';
-    if (word === 'quit' || word === 'q') return 'quit';
-    return 'skip';
+const ANSWERS: Record<string, 'accept' | 'skip' | 'quit'> = {
+  a: 'accept', accept: 'accept', y: 'accept', yes: 'accept',
+  s: 'skip', skip: 'skip', n: 'skip', no: 'skip',
+  q: 'quit', quit: 'quit',
+};
+
+/** Asks at the terminal. Ctrl+C and Ctrl+D end it. */
+export function openTerminal(input: Readable = stdin, output: Writable = stdout): { ask: AskReviewer; close(): void } {
+  const rl = createInterface({ input, output });
+  const typed: string[] = [];
+  let isClosed = false;
+  let wake = (): void => {};
+  rl.on('line', (line) => {
+    typed.push(line);
+    wake();
   });
+  rl.on('SIGINT', () => rl.close());
+  rl.on('close', () => {
+    isClosed = true;
+    wake();
+  });
+  const nextLine = async (question: string): Promise<string | undefined> => {
+    rl.setPrompt(question);
+    if (!isClosed) rl.prompt();
+    while (typed.length === 0 && !isClosed) await new Promise<void>((done) => { wake = done; });
+    return typed.shift();
+  };
+  return {
+    ask: async (shot, paths, position) => {
+      output.write(
+        redact(`\n${position}: ${label(shot)} ${shot.status}\n  baseline: ${paths.baseline}\n  current: ${paths.current}\n  diff: ${paths.diff}\n`),
+      );
+      for (let question = 'accept (a), skip (s), or quit and save (q)? '; ; question = 'Type a to accept, s to skip, or q to quit and save: ') {
+        const line = await nextLine(question);
+        if (line === undefined) {
+          output.write('\n');
+          return 'stop';
+        }
+        const answer = ANSWERS[line.trim().toLowerCase()];
+        if (answer) return answer;
+      }
+    },
+    close: () => rl.close(),
+  };
 }
 
 function readReviewManifest(
   reportDir: string,
-): { shots: ReviewShot[]; accessibility?: AccessibilityResult[] } | null {
+): { shots: ReviewShot[]; accessibility?: AccessibilityResult[]; source?: SavedFrom } | null {
   const path = resolve(reportDir, 'review.json');
   if (!existsSync(path)) return null;
   let parsed: unknown;
@@ -423,9 +469,13 @@ function readReviewManifest(
     if (!shot) return null;
     shots.push(shot);
   }
+  const { commit, branch, uncommitted } = ((parsed as { source?: unknown }).source ?? {}) as Partial<SavedFrom>;
   const rawA11y = (parsed as { accessibility?: unknown }).accessibility;
   return {
     shots,
+    ...(typeof commit === 'string' && /^[0-9a-f]{40,64}$/.test(commit)
+      ? { source: { commit, ...(typeof branch === 'string' ? { branch } : {}), ...(uncommitted === true ? { uncommitted } : {}) } }
+      : {}),
     ...(Array.isArray(rawA11y) ? { accessibility: rawA11y as AccessibilityResult[] } : {}),
   };
 }
@@ -452,6 +502,7 @@ function parseShot(item: unknown): ReviewShot | null {
     ...(mode ? { mode } : {}),
     ...(modeConfig ? { modeConfig } : {}),
     status: row.status as ReviewShot['status'],
+    error: typeof row.error === 'string' ? row.error : undefined,
     current: typeof row.current === 'string' ? row.current : undefined,
     baseline: typeof row.baseline === 'string' ? row.baseline : undefined,
     diff: typeof row.diff === 'string' ? row.diff : undefined,
@@ -533,7 +584,7 @@ function gitUser(cwd: string): string {
 export async function reviewCli(
   opts: Record<string, unknown>,
   load: (opts: Record<string, unknown>) => Promise<FrontguardConfig>,
-): Promise<0 | 2> {
+): Promise<number> {
   const confirmBaselines = opts.confirmBaselines === true;
   const judgeMode = opts.mode === 'judge';
   const blocked = baselineWriteBlockReason({
@@ -559,7 +610,8 @@ export async function reviewCli(
     judgeMode,
     config,
   });
-  if (out.exitCode !== 0) logger.error(out.message);
+  if (out.exitCode === 130) logger.warn(out.message);
+  else if (out.exitCode !== 0) logger.error(out.message);
   else if (out.written.length === 0) logger.info(out.message);
   else {
     const them = out.written.length === 1 ? 'it' : 'them';
@@ -592,6 +644,7 @@ export function writeReviewManifest(result: RunResult, outputDir: string): void 
         ...(mode ? { mode } : {}),
         ...(modeConfig ? { modeConfig } : {}),
         status: diff.status,
+        ...(diff.status === 'error' && diff.error ? { error: redact(diff.error) } : {}),
         discoveredVia: diff.route.discoveredVia,
         colorScheme: diff.route.colorScheme ?? result.config.colorScheme ?? 'light',
         current: file(diff.currentImage, 'current'),
@@ -605,9 +658,12 @@ export function writeReviewManifest(result: RunResult, outputDir: string): void 
       };
     });
   });
-  const payload = result.accessibility?.length
-    ? { shots, accessibility: redactDeep(result.accessibility) }
-    : { shots };
+  const source = currentSource();
+  const payload = {
+    shots,
+    ...(source ? { source } : {}),
+    ...(result.accessibility?.length ? { accessibility: redactDeep(result.accessibility) } : {}),
+  };
   try {
     writeFileSync(join(outputDir, 'review.json'), `${JSON.stringify(payload)}\n`);
   } catch (err) {

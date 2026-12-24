@@ -1174,10 +1174,20 @@ export interface RendererFingerprint {
   };
 }
 
+/** The work that a baseline was first saved from. */
+export interface SavedFrom {
+  commit: string;
+  branch?: string;
+  /** Set when that work was not committed yet, and `commit` is the one before it. */
+  uncommitted?: true;
+}
+
 /** One viewport × browser baseline inside a route entry. */
 export interface BaselineSnapshot {
   sha256: string;
   updatedAt: string;
+  /** Where the page had its first baseline of this size. Saving it again does not change it. Absent in old manifests. */
+  savedFrom?: SavedFrom;
   fingerprint?: RendererFingerprint;
   /**
    * Color scheme this snapshot was captured with.

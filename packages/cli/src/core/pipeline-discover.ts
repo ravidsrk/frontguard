@@ -20,7 +20,7 @@ import {
 } from '../discovery/capture-runner.js';
 import { sharedBaselineFile } from './config.js';
 import { SetupError } from './pipeline-errors.js';
-import { Discovery } from './pipeline-pages.js';
+import { Discovery, RUNNER_NAMES } from './pipeline-pages.js';
 import { fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
@@ -90,15 +90,16 @@ export function baselineClash(routes: Route[], config: FrontguardConfig, saving 
 }
 
 /** The pages under the names of their baselines. A page that is there as `/` and by its own name is one page. */
-function named(routes: Route[], config: FrontguardConfig): Route[] {
-  const start = startPage(config.baseUrl);
-  const isDouble = start !== '/' && routes.some(({ path }) => path === start);
-  if (start !== '/' && routes.some(({ path }) => path === '/')) logger.info(`/ is ${start}, because baseUrl leads there`);
-  return nameRoutes(isDouble ? routes.filter(({ path }) => path !== '/') : routes, config.baseUrl);
+export function named(routes: Route[], config: FrontguardConfig): Route[] {
+  const start = config.baseUrl ? startPage(config.baseUrl) : '/';
+  const isStart = ({ path, discoveredVia }: Route): boolean => start !== '/' && path === '/' && discoveredVia !== 'crawl';
+  const isDouble = routes.some(({ path }) => path === start);
+  if (routes.some(isStart)) logger.info(`/ is ${start}, because baseUrl leads there`);
+  return nameRoutes(isDouble ? routes.filter((route) => !isStart(route)) : routes, config.baseUrl);
 }
 
 /** The stories of a runner. Its server, when there is one, becomes `baseUrl`, because story paths belong to it. */
-async function discoverStories(runner: CaptureRunnerName, config: FrontguardConfig): Promise<Route[]> {
+async function discoverStories(runner: CaptureRunnerName, config: FrontguardConfig, seen: Discovery): Promise<Route[]> {
   warnIfCaptureRunnerChanged(runner, config);
   const found =
     runner === 'storybook'
@@ -106,6 +107,7 @@ async function discoverStories(runner: CaptureRunnerName, config: FrontguardConf
       : runner === 'ladle'
         ? await discoverLadleRoutesForConfig(config)
         : await discoverHistoireRoutesForConfig(config);
+  if (found) seen.stories = new Set(found.known);
   if (!found?.routes.length) return [];
   if (found.baseUrl) config.baseUrl = found.baseUrl;
   logger.info(
@@ -114,8 +116,6 @@ async function discoverStories(runner: CaptureRunnerName, config: FrontguardConf
   );
   return found.routes;
 }
-
-const RUNNER_NAMES: Record<CaptureRunnerName, string> = { storybook: 'Storybook', ladle: 'Ladle', histoire: 'Histoire' };
 
 /**
  * Leaves out pages that the app does not have. A file can be one that this app does not serve, and
@@ -134,8 +134,10 @@ async function withoutMissing(routes: Route[], config: FrontguardConfig, found: 
         });
         await response.body?.cancel();
         if (response.status === 404) missing.add(route);
+        else if (response.status >= 400) found.failing.add(route.path);
       } catch {
         // The capture says what is wrong with it.
+        found.failing.add(route.path);
       }
     }
   };
@@ -173,7 +175,7 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
     // Stories picked with --routes keep the server and the settings that they have in a full run.
     if (runner && comparedRunner(config)) {
       const appUrl = config.baseUrl;
-      const stories = await discoverStories(runner, config);
+      const stories = await discoverStories(runner, config, found);
       // `/?story=` can also be a page of the app. A path of Storybook cannot.
       const areStories = runner === 'storybook' || stories.some((story) => picked.includes(story.path));
       if (stories.length > 0 && areStories) {
@@ -194,7 +196,7 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
   //    runner leaves crawl and filesystem discovery unchanged. A directory-only
   //    index does not invent a file URL.
   if (runner) {
-    const stories = await discoverStories(runner, config);
+    const stories = await discoverStories(runner, config, found);
     if (stories.length > 0) return stories;
     // Whatever else answers there is not what the config asks for, and comparing it would hide that.
     if (config.explicitBaseUrl && config[runner]?.url) {
@@ -211,7 +213,7 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
     const start = config.discover.startUrl ?? '/';
     logger.info(`Crawling from ${start.startsWith('/') ? pageUrl(config.baseUrl, start) : start}…`);
     found.via = 'crawl';
-    return discoverRoutes(config, found.leftOut);
+    return discoverRoutes(config, found);
   }
 
   // 4. Try filesystem, fall back to crawl from '/'
@@ -220,6 +222,7 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
   if (fsRoutes && fsRoutes.length > 0) {
     logger.info(`Discovered ${fsRoutes.length} route(s) from filesystem`);
     found.via = 'filesystem';
+    for (const { path } of fsRoutes) found.withFile.add(path);
     return named(await withoutMissing(fsRoutes, config, found), config);
   }
 
@@ -235,5 +238,5 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
     },
   };
   found.via = 'crawl';
-  return discoverRoutes(crawlConfig, found.leftOut);
+  return discoverRoutes(crawlConfig, found);
 }

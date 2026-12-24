@@ -69,7 +69,8 @@ describe('a page with a baseline', () => {
       app.links = ['/b'];
       app.answer = 404;
       expect((await run(source)).exit).toBe(2);
-      expect(await prune()).toMatch(/Stale shots removed from the tip:\n {2}\/b 400 chromium/);
+      // Only the start page is left, so a person has to say so.
+      expect(await prune({ confirmGone: true })).toMatch(/Stale shots removed from the tip:\n {2}\/b 400 chromium/);
       expect(pages()).toEqual(['/']);
       expect((await run(source)).exit).toBe(0);
     }, 60_000);

@@ -11,6 +11,7 @@ import { reachableUrl } from '../utils/docker-host.js';
 import { comparedRunner } from '../discovery/capture-runner.js';
 import { detectPreviewUrl, waitForUrl } from '../utils/preview-url.js';
 import { logger } from '../utils/logger.js';
+import { named } from './pipeline-discover.js';
 
 /** URL patterns that indicate no real base URL has been configured. */
 const DEFAULT_URL_PATTERNS = [
@@ -52,13 +53,25 @@ export class PipelinePlugins {
   }
 
   async afterDiscover(routes: Route[]): Promise<Route[]> {
-    return this.manager.runHook('afterDiscover', routes, this.config);
+    return this.withNames(routes, await this.manager.runHook('afterDiscover', routes, this.config));
   }
 
   async beforeRender(routes: Route[]): Promise<Route[]> {
     const input = await this.manager.runHook('beforeRender', { routes, config: this.config });
     if (input?.config) this.ctx.config = input.config;
-    return input?.routes ?? routes;
+    return this.withNames(routes, input?.routes ?? routes);
+  }
+
+  /** The routes of a plugin get their names like all others, so that no secret in an address gets into git. */
+  private withNames(before: readonly Route[], after: Route[]): Route[] {
+    const paths = new Map(before.map(({ address, path }) => [address, path]));
+    const routes = after.map((route) => {
+      // The address belongs to the path that the route had.
+      if (!route.address || !paths.has(route.address) || paths.get(route.address) === route.path) return route;
+      const { address: _old, ...rest } = route;
+      return rest;
+    });
+    return named(routes, this.config);
   }
 
   /**

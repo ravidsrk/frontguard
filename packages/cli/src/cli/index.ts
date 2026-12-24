@@ -704,15 +704,17 @@ export async function main(argv?: string[]): Promise<number> {
     )
     .option('--apply', 'Rewrite frontguard-baselines. The default prints the plan and writes nothing.')
     .option('-c, --config <path>', 'Config file path')
+    .option('--confirm-gone', 'A person checked that the pages are gone on purpose. Needed when most of them are gone, or when it is not known whether they are of another branch')
     .option('-u, --url <url>', 'Address of your app. Without routes in the config, it is asked which pages are gone')
     .option('-r, --routes <routes>', 'Refused. A route filter does not see every baseline.')
     .option('--shard <shard>', 'Refused. A shard does not see every baseline.')
-    .action(async (opts: { apply?: boolean; config?: string; url?: string; routes?: string; shard?: string }) => {
+    .action(async (opts: { apply?: boolean; confirmGone?: boolean; config?: string; url?: string; routes?: string; shard?: string }) => {
       try {
         const { runPruneBaselines } = await loadPruneBaselines();
         exitCode = await runPruneBaselines({
           cwd: process.cwd(),
           apply: opts.apply === true,
+          confirmGone: opts.confirmGone === true,
           configPath: opts.config,
           ...(opts.url ? { url: opts.url } : {}),
           routesFlag: opts.routes,

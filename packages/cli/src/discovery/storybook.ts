@@ -225,6 +225,8 @@ function applyStoryParameters(route: Route, params: StoryFrontguardParameters | 
 export interface StorybookDiscoveryResult {
   /** All routes corresponding to capturable stories. */
   routes: Route[];
+  /** The paths of all stories in the index, also of the ones that are left out. */
+  known: string[];
   /**
    * Index family. `8` is the `/index.json` entries index shared by Storybook
    * 8, 9, 10, and 11. `7` is `/stories.json`. The file does not carry
@@ -269,6 +271,7 @@ export async function discoverStorybookStories(
   const excludes = sbConfig.exclude ?? [];
 
   const candidateEntries: Array<(typeof entries)[string]> = [];
+  const known: string[] = [];
   let docsSkipped = 0;
   let filtered = 0;
 
@@ -278,6 +281,8 @@ export async function discoverStorybookStories(
       docsSkipped++;
       continue;
     }
+
+    known.push(storyIframePath(entry.id));
 
     // Apply explicit exclude first.
     if (excludes.length > 0 && matchesAny(entry, excludes)) {
@@ -335,7 +340,7 @@ export async function discoverStorybookStories(
       (paramSkipped ? ` (skipped ${paramSkipped} via parameters.frontguard.skip)` : ''),
   );
 
-  return { routes, storybookMajor, docsSkipped, filtered, paramSkipped };
+  return { routes, known, storybookMajor, docsSkipped, filtered, paramSkipped };
 }
 
 /**
@@ -349,11 +354,11 @@ export async function discoverStorybookStories(
  */
 export async function discoverStorybookRoutesForConfig(
   config: FrontguardConfig & { storybook?: StorybookConfig },
-): Promise<{ routes: Route[]; baseUrl: string } | null> {
+): Promise<{ routes: Route[]; known: string[]; baseUrl: string } | null> {
   if (!config.storybook?.url) return null;
   const result = await discoverStorybookStories(config.storybook);
   if (!result) return null;
-  return { routes: result.routes, baseUrl: normalizeBase(config.storybook.url) };
+  return { routes: result.routes, known: result.known, baseUrl: normalizeBase(config.storybook.url) };
 }
 
 // ---------------------------------------------------------------------------

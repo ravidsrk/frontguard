@@ -65,14 +65,19 @@ import {
 import { baselineClash, discoverAllRoutes, resolveThreshold } from './pipeline-discover.js';
 import {
   Discovery,
+  goneProblem,
   isDeadLink,
   lostPages,
   mayPassWithStatus,
   noteNotChecked,
+  noteTakenOut,
+  RENAMED,
+  renamedPages,
   statusProblem,
   withoutDoubles,
 } from './pipeline-pages.js';
 import { buildResult } from './pipeline-result.js';
+import { Origins } from '../storage/saved-from.js';
 
 /**
  * Runs the full Frontguard visual regression pipeline.
@@ -213,7 +218,9 @@ async function runCapturedPipeline(
 
   // Plugin hook: afterDiscover — can add, remove, or modify routes
   const lost = lostPages(routes, baselineManifest, config, found, () => ProjectFolder.of(config));
-  routes = withoutDoubles(await plugins.afterDiscover([...routes, ...lost]), lost);
+  const known = [...routes, ...lost];
+  routes = withoutDoubles(await plugins.afterDiscover(known), lost);
+  noteTakenOut(known, routes, baselineManifest, found);
   cannotCompare = baselineClash(routes, config) ?? cannotCompare;
   if (cannotCompare && !needsResult) throw cannotCompare;
 
@@ -237,8 +244,11 @@ async function runCapturedPipeline(
         return smartFilter(routes, config, bypassReason ? { bypassReason } : undefined);
       });
 
-      fr = filterResult.filtered;
-      notChecked.push(...filterResult.skipped.map((route) => route.path));
+      // The filter knows the code. It does not know that the app has just failed to show a page.
+      const isInTrouble = ({ path }: Route): boolean => found.failing.has(path) || lost.some((page) => page.path === path);
+      const skipped = filterResult.skipped.filter((route) => !isInTrouble(route));
+      fr = skipped.length < filterResult.skipped.length ? routes.filter((route) => !skipped.includes(route)) : filterResult.filtered;
+      notChecked.push(...skipped.map((route) => route.path));
       logger.info(`Smart filter: ${filterResult.reason} (${filterDuration}ms)`);
 
       rp.onStageComplete(
@@ -277,7 +287,10 @@ async function runCapturedPipeline(
   let shots: ScreenshotResult[] = [];
 
   // Plugin hook: beforeRender — can modify routes or config per-render
-  fr = withoutDoubles(await plugins.beforeRender(fr), lost);
+  const asked = fr;
+  fr = withoutDoubles(await plugins.beforeRender(asked), lost);
+  noteTakenOut(asked, fr, baselineManifest, found);
+  const renamed = renamedPages([...routes, ...fr], baselineManifest);
   config = plugins.config;
   cannotCompare ??= baselineClash(fr, config);
   if (cannotCompare && !needsResult) throw cannotCompare;
@@ -378,6 +391,7 @@ async function runCapturedPipeline(
 
   const fingerprintAccum = createFingerprintAccum();
   const schemeNotes: string[] = [];
+  const origins = new Origins();
   const seenSchemes = new Set<string>();
 
   try {
@@ -388,7 +402,10 @@ async function runCapturedPipeline(
         COMPARE_BATCH_SIZE,
         async (shot, i): Promise<{ diff?: DiffResult; index: number }> => {
           let diff: DiffResult;
-          const problem = shot.httpStatus === undefined ? undefined : statusProblem(shot.route, shot.httpStatus);
+          const gone = goneProblem(shot, baselineManifest, found, origins);
+          const isRenamed = renamed.has(shot.route.path);
+          const answered = shot.httpStatus === undefined ? undefined : statusProblem(shot.route, shot.httpStatus) + (gone.note ?? '');
+          const problem = answered ?? (isRenamed ? RENAMED : undefined);
 
           // Resolve the effective threshold: per-route override wins over global.
           const effectiveThreshold = resolveThreshold(shot.route, config.threshold);
@@ -437,8 +454,12 @@ async function runCapturedPipeline(
               diffPercentage: 0,
               error: problem,
             };
-            if (isDeadLink(shot, Boolean(baseline ?? baselineManifest?.routes?.[shot.route.path]))) {
+            if (isDeadLink(shot, isRenamed || Boolean(baseline ?? baselineManifest?.routes?.[shot.route.path]))) {
               found.leftOut.set(shot.route.path, `the app answered HTTP ${shot.httpStatus}`);
+              return { index: i };
+            }
+            if (gone.leftOut) {
+              found.leftOut.set(shot.route.path, gone.leftOut);
               return { index: i };
             }
             if (problem && (!baseline || !mayPassWithStatus(shot.route))) {

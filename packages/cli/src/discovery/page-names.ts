@@ -14,21 +14,25 @@ import { isHttpUrl, pageUrl, startPage } from './story-url.js';
  * Names the pages, in the same order. `/` gets a name of its own when `baseUrl` leads to more than a folder.
  *
  * A path of another page can hold a secret, such as `/invite?token=…`. It is left out, because the name goes
- * into git, reports and comments. The page is still opened with it, at `address`. Of pages that only
- * a secret tells apart, the later ones get a short hash, so that each keeps its baseline.
+ * into git, reports and comments. The page is still opened with it, at `address`. Pages that only
+ * a secret tells apart each get a short hash, whatever order they come in, so that each keeps its baseline.
  */
 export function nameRoutes(routes: Route[], baseUrl: string): Route[] {
   const start = baseUrl ? startPage(baseUrl) : '/';
-  const taken = new Map(routes.filter(({ path }) => withoutSecretParams(path) === path).map(({ path }) => [path, path]));
+  /** The paths that have each name. */
+  const sharing = new Map<string, Set<string>>();
+  for (const { path } of routes) {
+    const name = withoutSecretParams(path);
+    sharing.set(name, (sharing.get(name) ?? new Set()).add(path));
+  }
   return routes.map((route) => {
     // The crawler has read the whole path from the address.
     if (route.path === '/' && start !== '/' && route.discoveredVia !== 'crawl') return { ...route, path: start };
     let name = withoutSecretParams(route.path);
     if (name === route.path) return route;
-    if ((taken.get(name) ?? route.path) !== route.path) {
+    if (sharing.get(name)!.size > 1) {
       name += `${name.includes('#') ? '-' : '#'}${createHash('sha256').update(route.path).digest('hex').slice(0, 8)}`;
     }
-    taken.set(name, route.path);
     return {
       ...route,
       path: name,
@@ -38,6 +42,9 @@ export function nameRoutes(routes: Route[], baseUrl: string): Route[] {
     };
   });
 }
+
+/** The name of a page before its hash, when it has one. */
+export const nameWithoutHash = (name: string): string => /^(.+)[#-][0-9a-f]{8}$/.exec(name)?.[1] ?? name;
 
 /** The names of the pages that a config lists, in the same order. */
 export function routeNames(entries: readonly RouteEntry[], baseUrl: string): string[] {

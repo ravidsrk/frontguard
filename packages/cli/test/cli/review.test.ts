@@ -468,9 +468,35 @@ describe('frontguard review', () => {
     });
     expect(out.exitCode).toBe(0);
     expect(out.written).toEqual(['/keep']);
-    expect(asked).toEqual(['/keep:regression', '/gone:error']);
+    // There is nothing to say yes to without a picture.
+    expect(asked).toEqual(['/keep:regression']);
     expect(await stored('/keep')).toEqual(keep);
     expect(await stored('/gone')).toEqual(gone);
+  });
+
+  it('saves nothing when a person stops', async () => {
+    const keep = pngBytes('keep');
+    writeManifest([shot('/keep', place('keep', keep)), shot('/other', place('other', keep))]);
+    const answers = ['accept', 'stop'] as const;
+    let asked = 0;
+    const out = await runReview({ cwd: repoDir, reportDir, confirmBaselines: true, config: baseConfig(reportDir), ask: async () => answers[asked++]! });
+    expect(out).toMatchObject({ exitCode: 130, message: 'Stopped. Nothing was saved.', written: [] });
+    expect(await stored('/keep')).toBeNull();
+  });
+
+  it('writes down the commit of the report, and why a shot has no picture', async () => {
+    writeManifest([{ ...failedShot('/gone'), error: 'The page answered HTTP 404.' }, shot('/keep', place('keep', pngBytes('keep')))]);
+    const file = join(reportDir, 'review.json');
+    const source = { commit: 'a'.repeat(40), branch: 'feat' };
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), source }));
+    const warned: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((line) => void warned.push(String(line)));
+    const out = await runReview({ cwd: repoDir, reportDir, confirmBaselines: true, all: true, config: baseConfig(reportDir) });
+    vi.mocked(console.error).mockRestore();
+    expect(out.written).toEqual(['/keep']);
+    expect(warned.join('\n') + logs.join('\n')).toContain('HTTP 404');
+    const manifest = await (await compareStorage(repoDir)).readManifest();
+    expect(manifest?.routes['/keep']?.snapshots?.['800/chromium']?.savedFrom).toEqual(source);
   });
 
   it('refuses a filter that only matches a shot with no current image', async () => {

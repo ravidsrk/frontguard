@@ -27,6 +27,7 @@ import type {
   RendererFingerprint,
   Route,
   ScreenshotResult,
+  SavedFrom,
 } from './types.js';
 
 /**
@@ -274,8 +275,10 @@ export function stampBaselineManifest(
   manifest: BaselineManifest,
   shots: readonly ScreenshotResult[],
   globalColorScheme?: ColorScheme,
+  savedFrom?: SavedFrom,
 ): BaselineManifest {
   const routes: BaselineManifest['routes'] = { ...(manifest.routes ?? {}) };
+  let isChanged = false;
   for (const shot of shots) {
     const existing = routes[shot.route.path];
     const now = new Date().toISOString();
@@ -295,12 +298,16 @@ export function stampBaselineManifest(
     );
     const snapshot: BaselineSnapshot = {
       ...previous,
+      ...(!previous && savedFrom ? { savedFrom } : {}),
       sha256,
       updatedAt: now,
       fingerprint,
       colorScheme:
         modeSettings.colorScheme ?? shot.route.colorScheme ?? globalColorScheme ?? 'light',
     };
+    // Only the time would be new. Such a save would add a commit that says nothing.
+    if (previous && stableString({ ...snapshot, updatedAt: '' }) === stableString({ ...previous, updatedAt: '' })) continue;
+    isChanged = true;
     routes[shot.route.path] = {
       ...(existing?.folder ? { folder: existing.folder } : {}),
       viewports: [...new Set([...(existing?.viewports ?? []), shot.viewport])],
@@ -317,7 +324,7 @@ export function stampBaselineManifest(
     ...manifest,
     schemaVersion: BASELINE_SCHEMA_VERSION,
     createdBy: manifest.createdBy || `frontguard@${CLI_VERSION}`,
-    updatedAt: new Date().toISOString(),
+    updatedAt: isChanged || !manifest.updatedAt ? new Date().toISOString() : manifest.updatedAt,
     routes,
   };
 }

@@ -10,6 +10,7 @@
  */
 
 import type { FrontguardConfig, Route } from '../core/types.js';
+import type { Discovery } from '../core/pipeline-pages.js';
 import { isMissingBrowserError, MissingBrowserError } from '../core/pipeline-errors.js';
 import { certificateOptions, fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
@@ -17,7 +18,7 @@ import { withoutSecretParams } from '../utils/redact.js';
 import { nameRoutes } from './page-names.js';
 import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl } from './story-url.js';
 import { plural } from '../utils/text.js';
-import { chromiumLaunchArgs } from '../render/chromium-args.js';
+import { launchBrowser } from '../render/launch.js';
 
 // Cached Playwright module to avoid repeated dynamic imports
 let _playwrightModule: typeof import('playwright') | undefined;
@@ -172,11 +173,15 @@ export function isExcluded(url: string, excludePatterns: string[]): boolean {
  * - Clear error messages for unreachable base URLs and zero-route results
  *
  * @param config - Frontguard configuration with discover options
- * @param leftOut - Gets the linked pages that are not checked, and why
+ * @param found - Gets the linked pages that are not checked, and why, the ones that failed, and the folder that was searched
  * @returns Array of discovered routes with `discoveredVia: 'crawl'`
  * @throws Error if the base URL is unreachable or zero routes are found
  */
-export async function discoverRoutes(config: FrontguardConfig, leftOut = new Map<string, string>()): Promise<Route[]> {
+export async function discoverRoutes(
+  config: FrontguardConfig,
+  found: Pick<Discovery, 'leftOut' | 'failing' | 'scope' | 'beyond'> = { leftOut: new Map(), failing: new Set() },
+): Promise<Route[]> {
+  const { leftOut } = found;
   if (!config.discover) {
     logger.warn('No discover options configured, returning empty routes');
     return [];
@@ -229,7 +234,7 @@ export async function discoverRoutes(config: FrontguardConfig, leftOut = new Map
 
   let browser;
   try {
-    browser = await chromium.launch({ headless: true, args: chromiumLaunchArgs() });
+    browser = await launchBrowser(chromium, 'chromium');
   } catch (launchErr) {
     try {
       const probe = await fetchFrom(resolvedStartUrl, {
@@ -281,6 +286,8 @@ export async function discoverRoutes(config: FrontguardConfig, leftOut = new Map
   visited.add(startCanonical);
   /** Pages on the same host, but not in the folder of `baseUrl`. They belong to something else. */
   const outside = new Set<string>();
+  /** Linked pages that there was no room for. */
+  const beyond = new Set<string>();
 
   let startPath = new URL(resolvedStartUrl).pathname;
 
@@ -321,6 +328,9 @@ export async function discoverRoutes(config: FrontguardConfig, leftOut = new Map
       );
     }
     await testPage.close();
+    // A start page outside the folder was asked for by name, or the app leads there. Then the whole host counts.
+    const scope = isInFolder(startPath, folder) ? folder : '';
+    found.scope = scope;
 
     /** What a page is called that did not get as far as an address of its own. */
     const nameOf = (url: string): string => {
@@ -372,7 +382,10 @@ export async function discoverRoutes(config: FrontguardConfig, leftOut = new Map
           leftOut.set(nameOf(currentUrl), `the app answered HTTP ${status}`);
           logger.warn(`Skipping ${nameOf(currentUrl)}: it answered HTTP ${status}`);
         }
-        if (status >= 400 && depth > 0) {
+        // A link such as `/account` can lead to a page that the config leaves out.
+        const isLeftOut = canonicalize(finalUrl) !== canonicalize(currentUrl) && isExcluded(canonicalize(finalUrl), exclude);
+        if (isLeftOut) logger.debug(`Excluded by pattern: ${currentUrl} -> ${finalUrl}`);
+        if ((status >= 400 || isLeftOut) && depth > 0) {
           await page.close();
           continue;
         }
@@ -393,7 +406,7 @@ export async function discoverRoutes(config: FrontguardConfig, leftOut = new Map
 
         // Add to discovered routes (deduplicate by path)
         isRead = true;
-        if (status < 400 && !routes.some((r) => r.path === rpath)) {
+        if (status < 400 && !isLeftOut && !routes.some((r) => r.path === rpath)) {
           const title = await page.title().catch(() => '');
           routes.push({
             path: rpath,
@@ -425,9 +438,6 @@ export async function discoverRoutes(config: FrontguardConfig, leftOut = new Map
         });
 
         for (const link of links) {
-          // Infinite loop protection
-          if (visited.size >= maxVisited) break;
-
           const canonical = canonicalize(link);
 
           // Skip already visited
@@ -442,8 +452,7 @@ export async function discoverRoutes(config: FrontguardConfig, leftOut = new Map
             continue;
           }
 
-          // A start page outside the folder was asked for by name. Then the whole host counts.
-          if (isInFolder(startPath, folder) && !isInFolder(new URL(canonical).pathname, folder)) {
+          if (!isInFolder(new URL(canonical).pathname, scope)) {
             outside.add(new URL(canonical).pathname);
             continue;
           }
@@ -463,6 +472,11 @@ export async function discoverRoutes(config: FrontguardConfig, leftOut = new Map
             continue;
           }
 
+          // Infinite loop protection
+          if (visited.size >= maxVisited) {
+            beyond.add(canonical);
+            continue;
+          }
           visited.add(canonical);
           queue.push([canonical, depth + 1]);
         }
@@ -476,6 +490,7 @@ export async function discoverRoutes(config: FrontguardConfig, leftOut = new Map
         }
         logger.warn(`Failed to crawl ${currentUrl}: ${reason}`);
         const name = nameOf(currentUrl);
+        if (!isRead) found.failing.add(name);
         if (!isRead && !routes.some(({ path }) => path === name)) routes.push({ path: name, label: name, discoveredVia: 'crawl' });
       } finally {
         if (page && !page.isClosed()) {
@@ -485,6 +500,8 @@ export async function discoverRoutes(config: FrontguardConfig, leftOut = new Map
     }
     const limit = routes.length >= maxRoutes ? `discover.maxRoutes is ${maxRoutes}` : `the crawl stops after ${maxVisited} addresses`;
     for (const [url] of queue) leftOut.set(nameOf(url), limit);
+    const pages = new Set([...beyond].filter((url) => !visited.has(url)).map(nameOf));
+    found.beyond = { pages, limit: maxVisited };
   } finally {
     await context.close();
     await browser.close();

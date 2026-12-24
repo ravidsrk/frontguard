@@ -45,6 +45,8 @@ interface LadleMetaJson {
 
 export interface LadleDiscoveryResult {
   routes: Route[];
+  /** The paths of all stories in the index, also of the ones that are left out. */
+  known: string[];
   filtered: number;
   paramSkipped: number;
 }
@@ -123,6 +125,7 @@ export async function discoverLadleStories(
   const includes = config.stories ?? [];
   const excludes = config.exclude ?? [];
   const routes: Route[] = [];
+  const known: string[] = [];
   let filtered = 0;
   let paramSkipped = 0;
 
@@ -131,6 +134,7 @@ export async function discoverLadleStories(
       filtered++;
       continue;
     }
+    known.push(ladlePreviewPath(key));
     const target = {
       id: key,
       title: (entry.levels ?? []).join('/'),
@@ -166,7 +170,7 @@ export async function discoverLadleStories(
       (filtered ? ` (filtered ${filtered})` : '') +
       (paramSkipped ? ` (skipped ${paramSkipped} via meta.frontguard.skip)` : ''),
   );
-  return { routes, filtered, paramSkipped };
+  return { routes, known, filtered, paramSkipped };
 }
 
 /**
@@ -175,10 +179,10 @@ export async function discoverLadleStories(
  */
 export async function discoverLadleRoutesForConfig(
   config: { ladle?: LadleConfig },
-): Promise<{ routes: Route[]; baseUrl?: string } | null> {
+): Promise<{ routes: Route[]; known: string[]; baseUrl?: string } | null> {
   if (!config.ladle?.url && !config.ladle?.dir) return null;
   const result = await discoverLadleStories(config.ladle);
   if (!result) return null;
   const baseUrl = config.ladle.url ? normalizeBase(config.ladle.url) : undefined;
-  return baseUrl ? { routes: result.routes, baseUrl } : { routes: result.routes };
+  return { routes: result.routes, known: result.known, ...(baseUrl ? { baseUrl } : {}) };
 }

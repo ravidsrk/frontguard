@@ -30,13 +30,16 @@ import { baselineClash, discoverAllRoutes } from './pipeline-discover.js';
 import { SetupError, UnreachableBaseUrlError, isUnreachableHostError } from './pipeline-errors.js';
 import {
   Discovery,
+  goneProblem,
   isDeadLink,
   lostPages,
   noteNotChecked,
+  noteTakenOut,
   statusProblem,
   withoutDoubles,
 } from './pipeline-pages.js';
 import { buildResult } from './pipeline-result.js';
+import { currentSource, Origins } from '../storage/saved-from.js';
 
 /**
  * Discovers routes, renders all pages, and writes all screenshots as new baselines.
@@ -114,8 +117,10 @@ async function captureAndSave(
 
   const before = await savedManifest(storage);
   const lost = lostPages(routes, before, config, found, () => ProjectFolder.of(config));
-  routes = withoutDoubles(await plugins.afterDiscover([...routes, ...lost]), lost);
+  const known = [...routes, ...lost];
+  routes = withoutDoubles(await plugins.afterDiscover(known), lost);
   routes = withoutDoubles(await plugins.beforeRender(routes), lost);
+  noteTakenOut(known, routes, before, found);
   config = plugins.config;
   const clash = baselineClash(routes, config, true);
   if (clash) throw clash;
@@ -137,11 +142,15 @@ async function captureAndSave(
   timing.render = renderDuration;
   // A page that was found, but is not there, is no reason to save nothing. Its old baseline stays until a prune.
   const captured = all.filter((shot) => !isDeadLink(shot, false));
-  for (const { route, httpStatus } of all) {
-    if (captured.some((shot) => shot.route.path === route.path) || found.leftOut.has(route.path)) continue;
-    found.leftOut.set(route.path, `the app answered HTTP ${httpStatus}`);
-    const why = before?.routes?.[route.path] ? 'Kept the old baseline' : 'Saved no baseline';
-    logger.warn(`${why} of ${route.path}. ${statusProblem(route, httpStatus!)}`);
+  const origins = new Origins();
+  for (const shot of all) {
+    const { route, httpStatus } = shot;
+    if (captured.some((other) => other.route.path === route.path) || found.leftOut.has(route.path)) continue;
+    const hasBaseline = Boolean(before?.routes?.[route.path]);
+    const gone = hasBaseline ? goneProblem(shot, before, found, origins) : {};
+    found.leftOut.set(route.path, gone.leftOut ?? `the app answered HTTP ${httpStatus}`);
+    if (gone.leftOut) logger.warn(`Kept the baseline of ${route.path}, because ${gone.leftOut}.`);
+    else logger.warn(`${hasBaseline ? 'Kept the old baseline' : 'Saved no baseline'} of ${route.path}. ${statusProblem(route, httpStatus!)}${gone.note ?? ''}`);
   }
   const isFailed = (shot: ScreenshotResult): boolean =>
     !Buffer.isBuffer(shot.buffer) || shot.buffer.length === 0 || shot.httpStatus !== undefined;
@@ -195,6 +204,7 @@ async function captureAndSave(
 
     const isMockFn = (fn: unknown): boolean =>
       typeof fn === 'function' && ('mock' in fn || '_isMockFunction' in fn);
+    const source = currentSource();
     const useBatchWrite =
       typeof storage.writeBaselines === 'function' &&
       (isMockFn(storage.writeBaselines) || !isMockFn(storage.writeBaseline));
@@ -204,7 +214,7 @@ async function captureAndSave(
         const paths = shots.map((shot) => shot.route.path);
         // Again, because another app can have saved since.
         folder?.assertMine(current, paths);
-        const next = stampBaselineManifest(current, shots, config.colorScheme);
+        const next = stampBaselineManifest(current, shots, config.colorScheme, source);
         return folder?.stamp(next, paths) ?? next;
       };
       const entries = shots.map((shot) => {
@@ -282,7 +292,7 @@ async function captureAndSave(
       }
 
       const existing = (await storage.readManifest()) ?? emptyBaselineManifest();
-      const manifest = stampBaselineManifest(existing, writtenScreenshots, config.colorScheme);
+      const manifest = stampBaselineManifest(existing, writtenScreenshots, config.colorScheme, source);
       await storage.writeManifest(manifest);
 
       if (writeFailures === 0) {
@@ -312,7 +322,8 @@ async function captureAndSave(
     }
 
     writeSpan.end('ok', { 'frontguard.shots': written });
-    rp.onStageComplete('compare', `Saved ${plural(written, 'baseline')}`);
+    const { unchanged } = savedBaselines(shots, before);
+    rp.onStageComplete('compare', unchanged === written ? `${unchanged} unchanged, nothing to save` : `Saved ${plural(written, 'baseline')}`);
   }
 
   timing.total = Math.round(performance.now() - totalStart);

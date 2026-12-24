@@ -28,10 +28,15 @@ describe('which page a route is (R-343, R-345)', () => {
   it('keeps a baseline for each page when only a secret tells them apart', async () => {
     const pages = await discover('https://example.com', ['/invite?token=one', '/invite?token=two', '/invite?token=one']);
     const names = pages.map(({ path }) => path);
-    expect(names).toEqual(['/invite', expect.stringMatching(/^\/invite#[0-9a-f]{8}$/), '/invite']);
+    expect(names).toEqual([names[0], expect.stringMatching(/^\/invite#[0-9a-f]{8}$/), names[0]]);
+    expect(names[0]).toMatch(/^\/invite#[0-9a-f]{8}$/);
+    expect(names[1]).not.toBe(names[0]);
     expect(pages.map((page) => routeUrl('https://example.com', page))).toEqual(
       ['one', 'two', 'one'].map((token) => `https://example.com/invite?token=${token}`),
     );
+    // The order of the list says nothing.
+    const turned = await discover('https://example.com', ['/invite?token=two', '/invite?token=one']);
+    expect(turned.map(({ path }) => path)).toEqual([names[1], names[0]]);
     // A page that has the name already keeps it.
     expect((await discover('https://example.com', ['/invite?token=one', '/invite'])).map(({ path }) => path)[1]).toBe('/invite');
   });

@@ -14,7 +14,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { resolveRouteModes } from '../core/config.js';
 import { isNamedMode, parseBaselineManifest } from '../core/fingerprint.js';
-import type { BaselineManifest, CaptureModeConfig, RouteEntry } from '../core/types.js';
+import type { BaselineManifest, CaptureModeConfig, RouteEntry, SavedFrom } from '../core/types.js';
 import { isHttpUrl } from '../discovery/story-url.js';
 import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
 import { baselineStoragePath, projectPrefix } from './baseline-path.js';
@@ -32,6 +32,8 @@ export interface PruneShot {
   sha256: string;
   /** The folder it was saved from, when the manifest says so. */
   folder?: string;
+  /** The commit it was first saved from, when the manifest says so. */
+  savedFrom?: SavedFrom;
 }
 
 export interface ApprovalByteRecord {
@@ -58,6 +60,8 @@ export interface PrunePlan {
   monitoredShots?: PruneShot[];
   /** Shots that another app in this repository saved. Its own config declares them. */
   elsewhereShots?: PruneShot[];
+  /** Shots that stay for another reason. */
+  keptShots?: { shot: PruneShot; why: string }[];
   dropCommitIds: string[];
   keepCommitIdsOldestFirst: string[];
   keptForApproval: string[];
@@ -167,6 +171,7 @@ export function shotsFromManifest(manifest: BaselineManifest | null): PruneShot[
           browser: parsed.browser,
           ...(parsed.mode ? { mode: parsed.mode } : {}),
           sha256: snapshot.sha256,
+          ...(snapshot.savedFrom ? { savedFrom: snapshot.savedFrom } : {}),
           ...folder,
         });
       }
@@ -263,6 +268,8 @@ export function planBaselinePrune(input: {
   staleUnknownReason?: string;
   isMergeBaseAncestor: (sourceCommitSha: string) => boolean | 'unknown';
   isElsewhere?: (shot: PruneShot) => boolean;
+  /** Why an undeclared shot stays. */
+  keepReason?: (shot: PruneShot) => string | undefined;
   filtered: boolean;
   sharded: boolean;
 }): PrunePlan {
@@ -377,6 +384,7 @@ export function planBaselinePrune(input: {
   let staleShots: PruneShot[] = [];
   let monitoredShots: PruneShot[] = [];
   let elsewhereShots: PruneShot[] = [];
+  let keptShots: { shot: PruneShot; why: string }[] = [];
   if (input.discoveryIncomplete) {
     staleSkippedReason =
       'Stale-shot removal skipped: route discovery or a plugin can add pages, so this command cannot see every declared target.';
@@ -387,6 +395,11 @@ export function planBaselinePrune(input: {
     const undeclared = tip.shots.filter((shot) => !input.declared.has(targetKey(shot)));
     elsewhereShots = undeclared.filter((shot) => input.isElsewhere?.(shot) === true);
     staleShots = undeclared.filter((shot) => !isHttpUrl(shot.route) && !elsewhereShots.includes(shot));
+    keptShots = staleShots.flatMap((shot) => {
+      const why = input.keepReason?.(shot);
+      return why ? [{ shot, why }] : [];
+    });
+    staleShots = staleShots.filter((shot) => !keptShots.some((kept) => kept.shot === shot));
     monitoredShots = undeclared.filter((shot) => isHttpUrl(shot.route));
   }
 
@@ -406,6 +419,7 @@ export function planBaselinePrune(input: {
     staleShots: blockedReason ? [] : staleShots,
     monitoredShots: blockedReason ? [] : monitoredShots,
     elsewhereShots: blockedReason ? [] : elsewhereShots,
+    keptShots: blockedReason ? [] : keptShots,
     dropCommitIds: blockedReason ? [] : dropCommitIds,
     keepCommitIdsOldestFirst: blockedReason ? [] : keepCommitIdsOldestFirst,
     keptForApproval,
@@ -442,6 +456,11 @@ export function formatPrunePlan(plan: PrunePlan, apply: boolean): string {
   if (plan.elsewhereShots?.length) {
     const pages = new Set(plan.elsewhereShots.map((shot) => `  ${shot.route} (${shot.folder})`));
     lines.push('Kept, because another folder saved them:', ...pages);
+  }
+
+  for (const why of new Set(plan.keptShots?.map((kept) => kept.why))) {
+    const pages = new Set(plan.keptShots!.filter((kept) => kept.why === why).map(({ shot }) => `  ${shot.route}`));
+    lines.push(`Kept, because ${why}:`, ...pages);
   }
 
   if (plan.dropCommitIds.length === 0) {

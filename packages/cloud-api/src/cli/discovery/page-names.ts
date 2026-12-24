@@ -43,6 +43,9 @@ export function nameRoutes(routes: Route[], baseUrl: string): Route[] {
   });
 }
 
+/** The name of a page before its hash, when it has one. */
+export const nameWithoutHash = (name: string): string => /^(.+)[#-][0-9a-f]{8}$/.exec(name)?.[1] ?? name;
+
 /** The names of the pages that a config lists, in the same order. */
 export function routeNames(entries: readonly RouteEntry[], baseUrl: string): string[] {
   const routes = entries.map((entry): Route => ({ path: typeof entry === 'string' ? entry : entry.path, discoveredVia: 'config' }));

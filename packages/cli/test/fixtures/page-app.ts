@@ -13,6 +13,17 @@ import { createTempDir, writeFiles } from './helpers.js';
 export type Answer = 200 | 404 | 500 | 'timeout' | 'crash';
 const page = (body: string): string => `<!doctype html><body style="margin:0;height:300px;background:#246">${body}</body>`;
 
+/** A page of `app.site`. Without anything, it answers 200 and shows its own path. */
+export interface SitePage {
+  status?: number;
+  /** Where it redirects to. */
+  to?: string;
+  links?: string[];
+  text?: string;
+  /** The body of a file with data. */
+  json?: object;
+}
+
 export const app = {
   baseUrl: '',
   dir: '',
@@ -22,6 +33,10 @@ export const app = {
   links: [] as string[],
   /** The kinds of pages, such as `/500-old`, that do not answer with 200. */
   broken: [] as string[],
+  /** A whole other app: its pages by path, with or without a query. The settings above do not count then. */
+  site: undefined as Record<string, SitePage> | undefined,
+  /** The Authorization headers that came in. */
+  logins: [] as string[],
   /** What went to the terminal. */
   printed: [] as string[],
 };
@@ -35,6 +50,13 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     const send = (status: number, body: string): void => void res.writeHead(status, { 'content-type': 'text/html' }).end(page(body));
     const path = req.url!.split('?')[0];
+    if (req.headers.authorization) app.logins.push(req.headers.authorization);
+    if (app.site) {
+      const { status = 200, to, links = [], text = path, json } = app.site[req.url!] ?? app.site[path!] ?? { status: 404, text: 'Not found' };
+      if (to) return void res.writeHead(status === 200 ? 302 : status, { location: to }).end();
+      if (json) return void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json));
+      return send(status, `<h1>${text}</h1>${links.map((link) => `<a style="opacity:0" href="${link}">x</a>`).join('')}`);
+    }
     if (path === '/') return send(200, `<h1>Home</h1>${app.links.map((link) => `<a style="opacity:0" href="${link}">x</a>`).join('')}`);
     const kind = /^\/(\w+)-(?:old|new)$/.exec(path!)?.[1];
     if (kind) {
@@ -63,6 +85,8 @@ beforeEach(() => {
   vi.stubEnv('GITHUB_ACTIONS', '');
   app.links = ['/b'];
   app.broken = [];
+  app.site = undefined;
+  app.logins = [];
   app.answer = 200;
   app.printed = [];
   setLogLevel('warn');

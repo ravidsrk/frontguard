@@ -5,12 +5,15 @@
  * its file too, so a run that only looked at what it finds would pass.
  */
 
-import type { BaselineManifest, FrontguardConfig, Route, RunResult, ScreenshotResult } from './types.js';
+import type { BaselineManifest, CaptureRunnerName, FrontguardConfig, Route, RunResult, ScreenshotResult } from './types.js';
 import { resolveRouteModes } from './config.js';
+import { STORY_PATH_RE, selectedCaptureRunner } from '../discovery/capture-runner.js';
 import { isExcluded } from '../discovery/crawler.js';
+import { nameWithoutHash } from '../discovery/page-names.js';
 import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl, startPage } from '../discovery/story-url.js';
 import { shotsFromManifest } from '../storage/prune-baselines.js';
 import type { ProjectFolder } from '../storage/project-folder.js';
+import { elsewhereReason, unknownOriginNote, type Origins } from '../storage/saved-from.js';
 import { CLI_COMMAND, plural } from '../utils/text.js';
 import { logger } from '../utils/logger.js';
 
@@ -20,31 +23,61 @@ export class Discovery {
   via?: 'crawl' | 'filesystem';
   /** Pages that were found but are not checked, and why. */
   readonly leftOut = new Map<string, string>();
+  /** The folder that the crawl stayed in: that of `baseUrl`, or empty for the whole host. */
+  scope?: string;
+  /** Linked pages that the crawl had no room to look at. They can be many. */
+  beyond?: { pages: Set<string>; limit: number };
+  /** Pages that did not answer as they should. A filter that looks at the code only must not skip them. */
+  readonly failing = new Set<string>();
+  /** Pages that have a file in this project, so they are not only on another branch. */
+  readonly withFile = new Set<string>();
+  /** The paths of all stories in the index, also of the ones that the config leaves out. Absent when it could not be read. */
+  stories?: ReadonlySet<string>;
 }
+
+export const RUNNER_NAMES: Record<CaptureRunnerName, string> = { storybook: 'Storybook', ladle: 'Ladle', histoire: 'Histoire' };
 
 const isGone = (status: number): boolean => status === 404 || status === 410;
 
 /** True for a page that Frontguard found by itself. Nobody has said that it exists. */
 const wasFound = ({ discoveredVia }: Route): boolean => discoveredVia === 'crawl' || discoveredVia === 'filesystem';
 
+/** What took the baselines of a page: `routes` for a page of the app, or the name of a story runner. */
+export function savedRunner(page: string, manifest: BaselineManifest): string {
+  const runners = Object.values(manifest.routes[page]?.snapshots ?? {}).map(({ fingerprint }) => fingerprint?.captureRunner);
+  const runner = runners.find((name) => name && name !== 'routes');
+  if (runner || runners.includes('routes') || !STORY_PATH_RE.test(page)) return runner ?? 'routes';
+  // An old manifest does not say, but the path does.
+  return page.startsWith('/iframe') ? 'storybook' : page.startsWith('/?') ? 'ladle' : 'histoire';
+}
+
 /**
- * True when a search of this app could have saved the baseline of `page`. Other baselines are of
- * `frontguard monitor`, of stories, of another app, or of an address that this one replaces.
+ * Whose baseline that of `page` is. `app`: a search of this app checks it. `other`: it belongs to `frontguard monitor`,
+ * to stories, or to an app in another folder, and a run for those checks it. Otherwise nothing
+ * checks it, and this is why.
  */
-export function isFoundPage(
+export function ownerOf(
   page: string,
   manifest: BaselineManifest,
   config: Pick<FrontguardConfig, 'baseUrl'>,
-  via: 'crawl' | 'filesystem',
+  { via, scope = baseFolder(config.baseUrl) }: Pick<Discovery, 'via' | 'scope'>,
   folder?: ProjectFolder,
-): boolean {
-  if (isHttpUrl(page) || !isOriginBoundPath(page, config.baseUrl)) return false;
-  const entry = manifest.routes[page];
-  if (folder?.isElsewhere(entry?.folder)) return false;
-  const runners = Object.values(entry?.snapshots ?? {}).map(({ fingerprint }) => fingerprint?.captureRunner ?? 'routes');
-  if (runners.some((runner) => runner !== 'routes')) return false;
-  if (via === 'filesystem') return page !== '/' || startPage(config.baseUrl) === '/';
-  return isInFolder(new URL(page, config.baseUrl).pathname, baseFolder(config.baseUrl));
+): 'app' | 'other' | { why: string } {
+  if (isHttpUrl(page) || folder?.isElsewhere(manifest.routes[page]?.folder) || savedRunner(page, manifest) !== 'routes') return 'other';
+  if (!isOriginBoundPath(page, config.baseUrl)) return { why: 'its name is not an address in this app' };
+  if (via === 'filesystem') {
+    const start = startPage(config.baseUrl);
+    return page !== '/' || start === '/' ? 'app' : { why: `baseUrl leads to ${start} now` };
+  }
+  return isInFolder(new URL(page, config.baseUrl).pathname, scope) ? 'app' : { why: `it is outside ${scope}/, where the crawl looks for pages` };
+}
+
+/** The stories with a baseline that the index of the runner does not have. */
+export function lostStories(manifest: BaselineManifest, config: FrontguardConfig, stories: ReadonlySet<string>, folder?: ProjectFolder): string[] {
+  const runner = selectedCaptureRunner(config);
+  return Object.keys(manifest.routes ?? {}).filter(
+    (page) => !stories.has(page) && savedRunner(page, manifest) === runner && !folder?.isElsewhere(manifest.routes[page]?.folder),
+  );
 }
 
 /** True when `discover.exclude` leaves out `page`. */
@@ -52,8 +85,38 @@ export function isLeftOutByConfig(page: string, config: Pick<FrontguardConfig, '
   return isExcluded(pageUrl(config.baseUrl, page, 'crawl'), config.discover?.exclude ?? []);
 }
 
-/** The pages with a baseline for the sizes, browsers and modes of this run that the search did not find. */
-export function lostPages(
+/**
+ * The pages of `routes` with a secret in their address that have no baseline, while the same page has one under a name
+ * that no page has now. Their secret was replaced, or they got or lost their hash, because
+ * that depends on the other pages (see `nameRoutes`). They are not new.
+ */
+export function renamedPages(routes: readonly Route[], manifest: BaselineManifest | null): Set<string> {
+  const secret = routes.filter(({ address }) => address !== undefined);
+  if (secret.length === 0) return new Set();
+  const names = new Set(routes.map(({ path }) => path));
+  const unused = new Set(Object.keys(manifest?.routes ?? {}).filter((page) => !names.has(page)).map(nameWithoutHash));
+  return new Set(secret.map(({ path }) => path).filter((path) => !manifest?.routes?.[path] && unused.has(nameWithoutHash(path))));
+}
+
+export const RENAMED =
+  'Only a secret in its address tells this page from another one, so its name can change with that secret and with the list of pages. ' +
+  `No baseline has its name now. If it looks right, run \`${CLI_COMMAND} update-baselines\`.`;
+
+/**
+ * The pages with a baseline for the sizes, browsers and modes of this run that the search did not find.
+ * Also completes the pages that are left out.
+ */
+export function lostPages(...given: Parameters<typeof findLost>): Route[] {
+  const [, , , found] = given;
+  const lost = findLost(...given);
+  const { pages = new Set<string>(), limit } = found.beyond ?? {};
+  for (const { path } of lost) pages.delete(path);
+  // Their names would fill the report, so only their number is in it.
+  if (pages.size > 0) found.leftOut.set(plural(pages.size, 'more linked page'), `the crawl stops after ${limit} addresses`);
+  return lost;
+}
+
+function findLost(
   routes: readonly Route[],
   manifest: BaselineManifest | null,
   config: FrontguardConfig,
@@ -61,7 +124,14 @@ export function lostPages(
   folder: () => ProjectFolder | undefined,
 ): Route[] {
   const { via } = found;
-  if (!via || !manifest?.routes) return [];
+  if (!manifest?.routes) return [];
+  const runner = config.routes?.length ? null : selectedCaptureRunner(config);
+  if (runner) {
+    const name = RUNNER_NAMES[runner];
+    const why = found.stories ? `it is not in the ${name} any more` : `the ${name} could not be read`;
+    for (const story of lostStories(manifest, config, found.stories ?? new Set(), folder())) found.leftOut.set(story, why);
+  }
+  if (!via) return [];
   const known = new Set(routes.map(({ path }) => path));
   const saved = new Set<string>();
   for (const { route, viewport, browser, mode } of shotsFromManifest(manifest)) {
@@ -70,7 +140,19 @@ export function lostPages(
   }
   if (saved.size === 0) return [];
   const mine = folder();
-  const lost = [...saved].filter((page) => isFoundPage(page, manifest, config, via, mine) && !isLeftOutByConfig(page, config));
+  const lost: string[] = [];
+  const renamed = new Set([...renamedPages(routes, manifest)].map(nameWithoutHash));
+  const withSecret = new Set(routes.filter(({ address }) => address !== undefined).map(({ path }) => nameWithoutHash(path)));
+  for (const page of saved) {
+    if (isLeftOutByConfig(page, config)) continue;
+    const owner = ownerOf(page, manifest, config, found, mine);
+    const plain = nameWithoutHash(page);
+    // Its address had a secret that is not known any more, so nothing can open it.
+    if (owner === 'app' && (renamed.has(plain) || (plain !== page && withSecret.has(plain)))) {
+      found.leftOut.set(page, 'no page of this run has its name, which depends on a secret in the address');
+    } else if (owner === 'app') lost.push(page);
+    else if (owner !== 'other') found.leftOut.set(page, owner.why);
+  }
   for (const page of lost) found.leftOut.delete(page);
   if (lost.length > 0) logger.info(`Also checking ${plural(lost.length, 'page')} that ${lost.length === 1 ? 'has a baseline but was' : 'have a baseline but were'} not found: ${lost.join(', ')}`);
   return lost.map((path) => ({ path, label: path, discoveredVia: via }));
@@ -83,9 +165,32 @@ export function withoutDoubles(routes: Route[], lost: readonly Route[]): Route[]
   return routes.filter((route) => !lost.includes(route) || !own.has(route.path));
 }
 
+/** Names the pages with a baseline that a plugin took out of the run. */
+export function noteTakenOut(before: readonly Route[], after: readonly Route[], manifest: BaselineManifest | null, found: Discovery): void {
+  const kept = new Set(after.map(({ path }) => path));
+  for (const { path } of before) {
+    if (!kept.has(path) && manifest?.routes?.[path]) found.leftOut.set(path, 'a plugin took it out');
+  }
+}
+
 /** A page that nobody listed, has no baseline, and does not exist: a link that leads nowhere. */
 export function isDeadLink({ httpStatus, route }: ScreenshotResult, hasBaseline: boolean): boolean {
   return httpStatus !== undefined && isGone(httpStatus) && !hasBaseline && wasFound(route);
+}
+
+/**
+ * What to do about a page with a baseline that is gone. With `leftOut`, the reason, it is a page of another
+ * branch, so nothing is wrong here. A `note` goes to the error, and says what is not known.
+ */
+export function goneProblem(
+  { httpStatus, route }: ScreenshotResult,
+  manifest: BaselineManifest | null,
+  found: Discovery,
+  origins: Origins,
+): { leftOut?: string; note?: string } {
+  if (httpStatus === undefined || !isGone(httpStatus) || !wasFound(route) || found.withFile.has(route.path)) return {};
+  const origin = origins.ofPage(manifest, route.path);
+  return origin.at === 'elsewhere' ? { leftOut: elsewhereReason(origin.branch) } : { note: unknownOriginNote(origin) };
 }
 
 /** What is wrong with a page that answered, but not with the status that it should have. */

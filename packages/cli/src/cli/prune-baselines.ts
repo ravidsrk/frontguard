@@ -6,13 +6,19 @@
  */
 
 import { loadConfig } from '../core/config.js';
-import { isFoundPage, isLeftOutByConfig } from '../core/pipeline-pages.js';
+import { RUNNER_NAMES, isLeftOutByConfig, lostStories, ownerOf } from '../core/pipeline-pages.js';
 import type { FrontguardPlugin } from '../core/plugins.js';
 import type { BaselineManifest, FrontguardConfig } from '../core/types.js';
+import { comparedRunner, selectedCaptureRunner } from '../discovery/capture-runner.js';
 import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
+import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
+import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
 import { routeNames } from '../discovery/page-names.js';
-import { assertHttpUrl, pageUrl } from '../discovery/story-url.js';
-import { certificateOptions, fetchFrom } from '../utils/local-https.js';
+import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
+import { assertHttpUrl, baseFolder, isInFolder, isOriginBoundPath, pageUrl } from '../discovery/story-url.js';
+import { certificateOptions, fetchFrom, signedIn } from '../utils/local-https.js';
+import { redact } from '../utils/redact.js';
+import { plural } from '../utils/text.js';
 import {
   applyBaselinePrune,
   baselineBranchState,
@@ -27,19 +33,10 @@ import {
   type PruneShot,
 } from '../storage/prune-baselines.js';
 import { ProjectFolder } from '../storage/project-folder.js';
+import { elsewhereReason, Origins } from '../storage/saved-from.js';
 
 // `update-baselines --undo` is as rare, so it shares this file outside of the bin.
 export { undoLastBaselines } from '../storage/undo-baselines.js';
-
-function comparesStories(config: FrontguardConfig): boolean {
-  return Boolean(
-    config.storybook ||
-      config.ladle?.url ||
-      config.ladle?.dir ||
-      config.histoire?.url ||
-      config.histoire?.dir,
-  );
-}
 
 /** Only a run knows the pages of such a plugin, so its shots must not look forgotten. */
 export function pluginCanAddPages(plugin: FrontguardPlugin): boolean {
@@ -48,28 +45,57 @@ export function pluginCanAddPages(plugin: FrontguardPlugin): boolean {
   return Boolean(plugin.beforeDiscover || plugin.afterDiscover || plugin.beforeRender);
 }
 
-/** The status of a page, or nothing when it does not answer. Signs in like the capture does. */
-async function openStatus(config: FrontguardConfig): Promise<{ of(page: string): Promise<number | undefined>; close(): Promise<void> }> {
+type Asker = { of(url: string): Promise<{ status: number; url: string; html?: string }>; close(): Promise<void> };
+
+/** Opens pages without a browser. Signs in like the capture does. */
+async function openAsker(config: FrontguardConfig): Promise<Asker> {
   const timeout = config.pageTimeout ?? 30_000;
   if (!config.auth?.storageState) {
     return {
-      of: async (url) => {
-        const response = await fetchFrom(url, { signal: AbortSignal.timeout(timeout) });
-        await response.body?.cancel();
-        return response.status;
+      of: async (address) => {
+        const response = await fetchFrom(address, { signal: AbortSignal.timeout(timeout) });
+        const { status, url } = response;
+        return { status, url, html: await response.text() };
       },
       close: async () => {},
     };
   }
   const { request } = await import('playwright');
+  const { username, password } = new URL(config.baseUrl);
   const context = await request.newContext({
     storageState: config.auth.storageState,
+    ...(username ? { httpCredentials: { username: decodeURIComponent(username), password: decodeURIComponent(password) } } : {}),
     ...certificateOptions(config.baseUrl),
   });
   return {
-    of: async (url) => (await context.get(url, { timeout })).status(),
+    of: async (address) => {
+      const response = await context.get(signedIn(address).url, { timeout });
+      return { status: response.status(), url: response.url(), html: await response.text() };
+    },
     close: () => context.dispose(),
   };
+}
+
+/** What a prune may remove, when the config does not list the pages. */
+interface Declared {
+  keys: Set<string>;
+  complete: boolean;
+  /** Why nothing is removed, when `complete` is false. */
+  reason?: string;
+  /** Pages that stay although this config does not check them, and why. */
+  kept?: Map<string, string>;
+  /** What was asked, and which pages it does not have. */
+  answered?: { where: string; asked: string[]; gone: string[] };
+  /** What was asked. */
+  note?: string;
+}
+
+/** What to say when too much is gone at once. That is more often another app, or a broken one, than a clean-up. */
+function doubtAbout(asked: readonly string[], gone: readonly string[], where: string): string | undefined {
+  const isMost = gone.length >= 3 && gone.length * 2 > asked.length;
+  const isAllButStart = gone.length > 0 && asked.filter((page) => !gone.includes(page)).every((page) => page === '/');
+  if (!isMost && !isAllButStart) return undefined;
+  return `${gone.length} of ${plural(asked.length, 'page')} with a baseline ${gone.length === 1 ? 'is' : 'are'} gone at ${where}. If that is the right app, and they are gone on purpose, add --confirm-gone.`;
 }
 
 /**
@@ -78,46 +104,95 @@ async function openStatus(config: FrontguardConfig): Promise<{ of(page: string):
  */
 async function stillThere(
   shots: readonly PruneShot[],
-  manifest: BaselineManifest | null,
+  manifest: BaselineManifest,
   config: FrontguardConfig,
   cwd: string,
   folder: ProjectFolder | undefined,
-): Promise<{ keys: Set<string>; complete: boolean; reason?: string }> {
+  isConfirmed: boolean,
+): Promise<Declared> {
   const via = config.discover || !discoverRoutesFromFilesystem(cwd)?.length ? 'crawl' : 'filesystem';
-  const pages = [...new Set(shots.map(({ route }) => route))].filter(
-    (page) => manifest !== null && isFoundPage(page, manifest, config, via, folder),
-  );
-  const excluded = pages.filter((page) => isLeftOutByConfig(page, config));
-  const asked = pages.filter((page) => !excluded.includes(page));
-  const gone = new Set(excluded);
-  let answers = 0;
-  const status = await openStatus(config);
-  const open = [...asked];
-  const ask = async (): Promise<void> => {
-    for (let page = open.shift(); page !== undefined; page = open.shift()) {
-      try {
-        const code = await status.of(pageUrl(config.baseUrl, page, via));
-        answers++;
-        if (code === 404 || code === 410) gone.add(page);
-      } catch {
-        // It can answer next time, so its baseline stays.
-      }
+  const asker = await openAsker(config);
+  const read = async (address: string): Promise<Awaited<ReturnType<Asker['of']>> | undefined> => {
+    try {
+      return await asker.of(address);
+    } catch {
+      return undefined;
     }
   };
-  await Promise.all([ask(), ask(), ask(), ask()]).finally(() => status.close());
+  try {
+    const { startUrl = '/' } = config.discover ?? {};
+    const start = await read(startUrl.startsWith('/') ? pageUrl(config.baseUrl, startUrl) : startUrl);
+    // The crawl searches the whole host when the app leads out of the folder of `baseUrl`.
+    const base = baseFolder(config.baseUrl);
+    const scope = start && !isInFolder(new URL(start.url).pathname, base) ? '' : base;
 
-  const complete = asked.length === 0 || (answers > 0 && asked.some((page) => !gone.has(page)));
-  const keys = new Set(shots.filter(({ route }) => !gone.has(route)).map(targetKey));
-  if (complete) return { keys, complete };
-  const reason = answers === 0
-    ? `Nothing answers at ${config.baseUrl}, so this command cannot tell which pages are gone. Start your app, or pass --url.`
-    : `${config.baseUrl} answers 404 for every page that has a baseline, so nothing is removed. Check the address, or pass --url.`;
-  return { keys, complete, reason };
+    const gone = new Set<string>();
+    const kept = new Map<string, string>();
+    const asked: string[] = [];
+    for (const page of new Set(shots.map(({ route }) => route))) {
+      const owner = ownerOf(page, manifest, config, { via, scope }, folder);
+      if (owner === 'other') continue;
+      if (isOriginBoundPath(page, config.baseUrl) && isLeftOutByConfig(page, config)) gone.add(page);
+      else if (owner === 'app' || (isConfirmed && isOriginBoundPath(page, config.baseUrl))) asked.push(page);
+      else kept.set(page, owner.why);
+    }
+
+    let answers = 0;
+    const missing: string[] = [];
+    const open = [...asked];
+    const ask = async (): Promise<void> => {
+      for (let page = open.shift(); page !== undefined; page = open.shift()) {
+        const answer = await read(pageUrl(config.baseUrl, page, via));
+        // One that does not answer can answer next time, so its baseline stays.
+        if (answer) answers++;
+        if (answer?.status === 404 || answer?.status === 410) missing.push(page);
+      }
+    };
+    await Promise.all([ask(), ask(), ask(), ask()]);
+    for (const page of missing) gone.add(page);
+
+    const title = /<title[^>]*>([^<]*)/i.exec(start?.html ?? '')?.[1]?.replace(/\s+/g, ' ').trim();
+    const where = `${config.baseUrl}${title ? ` ("${title.slice(0, 80)}")` : ''}`;
+    const keys = new Set(shots.filter(({ route }) => !gone.has(route) && !kept.has(route)).map(targetKey));
+    const complete = asked.length === 0 || (answers > 0 && missing.length < asked.length);
+    if (!complete) {
+      const reason = answers === 0
+        ? `Nothing answers at ${config.baseUrl}, so this command cannot tell which pages are gone. Start your app, or pass --url.`
+        : `${where} answers 404 for every page that has a baseline, so nothing is removed. Check the address, or pass --url.`;
+      return { keys, complete, reason };
+    }
+    return { keys, complete, kept, answered: { where, asked, gone: missing }, ...(asked.length > 0 ? { note: `Asked ${where} for ${plural(asked.length, 'page')}.` } : {}) };
+  } finally {
+    await asker.close();
+  }
+}
+
+/** The shots that stay when the config compares stories: all, but for the stories that the index does not have. */
+async function stillStories(
+  shots: readonly PruneShot[],
+  manifest: BaselineManifest,
+  config: FrontguardConfig,
+  folder: ProjectFolder | undefined,
+): Promise<Declared> {
+  const runner = selectedCaptureRunner(config)!;
+  // The index is enough. Leaving all stories out keeps their settings from being read in a browser.
+  const only = { ...config, [runner]: { ...config[runner], stories: undefined, exclude: ['**'] } };
+  const found = await { storybook: discoverStorybookRoutesForConfig, ladle: discoverLadleRoutesForConfig, histoire: discoverHistoireRoutesForConfig }[runner](only);
+  const name = RUNNER_NAMES[runner];
+  if (!found?.known.length) {
+    return { keys: new Set(), complete: false, reason: `The index of ${name} could not be read or has no stories, so this command cannot tell which stories are gone.` };
+  }
+  const gone = lostStories(manifest, config, new Set(found.known), folder);
+  const all = lostStories(manifest, config, new Set(), folder);
+  const where = config[runner]?.url ?? `${name} (${plural(found.known.length, 'story', 'stories')})`;
+  return { keys: new Set(shots.filter(({ route }) => !gone.includes(route)).map(targetKey)), complete: true, answered: { where, asked: all, gone } };
 }
 
 export async function runPruneBaselines(options: {
   cwd: string;
   apply: boolean;
+  /** A person says that the pages are gone on purpose, however many they are. */
+  confirmGone?: boolean;
   configPath?: string;
   url?: string;
   routesFlag?: string;
@@ -125,7 +200,8 @@ export async function runPruneBaselines(options: {
   env?: NodeJS.ProcessEnv;
   stdout?: (text: string) => void;
 }): Promise<number> {
-  const write = options.stdout ?? ((text: string) => process.stdout.write(`${text}\n`));
+  const print = options.stdout ?? ((text: string) => process.stdout.write(`${text}\n`));
+  const write = (text: string): unknown => print(redact(text));
   const env = options.env ?? process.env;
   const filtered = (options.routesFlag ?? '').trim().length > 0;
   const sharded = (options.shardFlag ?? env.FRONTGUARD_SHARD ?? '').trim().length > 0;
@@ -152,7 +228,11 @@ export async function runPruneBaselines(options: {
   } finally {
     process.chdir(previous);
   }
-  if (options.url) config.baseUrl = assertHttpUrl(options.url, '--url').href;
+  if (options.url) {
+    config.baseUrl = assertHttpUrl(options.url, '--url').href;
+    const runner = comparedRunner(config);
+    if (runner && config[runner]?.url) config[runner].url = config.baseUrl;
+  }
 
   if (baselineBranchState(options.cwd) === 'remote-only') {
     write(
@@ -164,9 +244,12 @@ export async function runPruneBaselines(options: {
   const commits = readBaselineCommits(options.cwd, undefined, config.project);
   const folder = ProjectFolder.of(config, options.cwd);
   const isListed = (config.routes?.length ?? 0) > 0;
-  const incomplete = comparesStories(config) || Boolean(isListed && (config.discover || config.plugins?.some(pluginCanAddPages)));
+  const comparesStories = selectedCaptureRunner(config) !== null;
+  const incomplete = isListed && (comparesStories || Boolean(config.discover || config.plugins?.some(pluginCanAddPages)));
   const names = routeNames(config.routes ?? [], config.baseUrl);
-  const declared: { keys: Set<string>; complete: boolean; reason?: string } = isListed
+  const manifest = tipManifest(options.cwd, config.project);
+  const shots = commits[0]?.shots ?? [];
+  const declared: Declared = isListed
     ? declaredTargetKeys({
         // The names that runs save the baselines under, not the paths in the config.
         routes: (config.routes ?? []).map((entry, i) => (typeof entry === 'string' ? names[i]! : { ...entry, path: names[i]! })),
@@ -174,9 +257,22 @@ export async function runPruneBaselines(options: {
         browsers: config.browsers,
         modes: config.modes,
       })
-    : incomplete || commits.length === 0
+    : !manifest
       ? { keys: new Set<string>(), complete: false }
-      : await stillThere(commits[0]!.shots, tipManifest(options.cwd, config.project), config, options.cwd, folder);
+      : comparesStories
+        ? await stillStories(shots, manifest, config, folder)
+        : await stillThere(shots, manifest, config, options.cwd, folder, options.confirmGone === true);
+  const origins = new Origins(options.cwd);
+  /** All branches share the baselines, so one that this branch does not need can be another's. */
+  const keepReason = (shot: PruneShot): string | undefined => {
+    const why = declared.kept?.get(shot.route);
+    if (why) return why;
+    const origin = origins.of(shot.savedFrom);
+    if (origin.at === 'elsewhere') return elsewhereReason(origin.branch);
+    if (origin.at === 'here' || !origin.from || options.confirmGone) return undefined;
+    const { branch, commit } = origin.from;
+    return `it is not known whether the branch they were saved on${branch ? `, ${branch},` : ''} was merged: this clone does not have commit ${commit.slice(0, 7)}, or not all of its history. Run git fetch first, or add --confirm-gone`;
+  };
   const mergeBase = commits.length > 0 ? mergeBaseCommit(options.cwd) : '';
   const plan = planBaselinePrune({
     commitsNewestFirst: commits,
@@ -186,10 +282,19 @@ export async function runPruneBaselines(options: {
     staleUnknownReason: declared.reason,
     isMergeBaseAncestor: (source) =>
       mergeBase.length > 0 ? isMergeBaseAncestor(options.cwd, source, mergeBase) : 'unknown',
+    keepReason,
     isElsewhere: (shot) => folder?.isElsewhere(shot.folder) === true,
     filtered: false,
     sharded: false,
   });
+  const { where, asked, gone } = declared.answered ?? { where: '', asked: [], gone: [] };
+  // The pages that stay for another reason say nothing about the app.
+  const isStale = (page: string): boolean => plan.staleShots.some(({ route }) => route === page);
+  const goneHere = gone.filter(isStale);
+  const doubt = options.confirmGone ? undefined : doubtAbout(asked.filter((page) => !gone.includes(page) || isStale(page)), goneHere, where);
+  if (declared.note && !doubt) write(declared.note);
+  if (doubt) write(`${options.apply ? 'Nothing was removed. ' : ''}${doubt}`);
+  if (doubt && options.apply) return 2;
   write(formatPrunePlan(plan, options.apply));
   if (plan.blockedReason || plan.unreachableApprovalHashes.length > 0) return 2;
   if (options.apply) applyBaselinePrune(options.cwd, plan, undefined, config.project);

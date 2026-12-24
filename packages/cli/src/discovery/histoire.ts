@@ -43,6 +43,8 @@ interface HistoireIndex {
 
 export interface HistoireDiscoveryResult {
   routes: Route[];
+  /** The paths of all variants in the index, also of the ones that are left out. */
+  known: string[];
   docsSkipped: number;
   filtered: number;
 }
@@ -118,6 +120,7 @@ export async function discoverHistoireStories(
   const includes = config.stories ?? [];
   const excludes = config.exclude ?? [];
   const routes: Route[] = [];
+  const known: string[] = [];
   let docsSkipped = 0;
   let filtered = 0;
 
@@ -136,6 +139,7 @@ export async function discoverHistoireStories(
         filtered++;
         continue;
       }
+      known.push(histoireSandboxPath(story.id, variant.id));
       if (excludes.length > 0 && variantMatches(story, variant, excludes)) {
         filtered++;
         continue;
@@ -158,7 +162,7 @@ export async function discoverHistoireStories(
       (docsSkipped ? ` (skipped ${docsSkipped} docs)` : '') +
       (filtered ? ` (filtered ${filtered})` : ''),
   );
-  return { routes, docsSkipped, filtered };
+  return { routes, known, docsSkipped, filtered };
 }
 
 /**
@@ -167,10 +171,10 @@ export async function discoverHistoireStories(
  */
 export async function discoverHistoireRoutesForConfig(
   config: { histoire?: HistoireConfig },
-): Promise<{ routes: Route[]; baseUrl?: string } | null> {
+): Promise<{ routes: Route[]; known: string[]; baseUrl?: string } | null> {
   if (!config.histoire?.url && !config.histoire?.dir) return null;
   const result = await discoverHistoireStories(config.histoire);
   if (!result) return null;
   const baseUrl = config.histoire.url ? normalizeBase(config.histoire.url) : undefined;
-  return baseUrl ? { routes: result.routes, baseUrl } : { routes: result.routes };
+  return { routes: result.routes, known: result.known, ...(baseUrl ? { baseUrl } : {}) };
 }
