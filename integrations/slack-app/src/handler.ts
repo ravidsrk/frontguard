@@ -245,6 +245,12 @@ async function verified(
   );
 }
 
+/** What a workspace still needs before `/frontguard status` works, if anything. */
+async function missingForRuns(env: SlackAppEnv, teamId: string): Promise<string | null> {
+  if (!env.FRONTGUARD_API_URL) return 'the setting FRONTGUARD_API_URL';
+  return (await resolveCredential(env, teamId)) ? null : `a Frontguard API key for this workspace, ${teamId}`;
+}
+
 const OAUTH_PATH = '/slack/oauth/callback';
 const RETRY = actionLink(OAUTH_PATH, 'Add to Slack');
 
@@ -580,14 +586,25 @@ export function createSlackApp() {
       }
 
       const persisted = Boolean(env.SLACK_TEAMS && install.teamId);
+      const workspace = install.teamName || 'your workspace';
+      let title = `Frontguard is in ${workspace}`;
+      let message = 'Go back to Slack and type /frontguard help to see what it can do.';
+      if (!persisted) {
+        title = 'The installation was not saved';
+        message = 'This server has no KV namespace SLACK_TEAMS. Tell whoever runs it, then add Frontguard again.';
+      } else {
+        const missing = await missingForRuns(env, install.teamId!);
+        if (missing) {
+          title = `Added to ${workspace}, but it cannot check pages yet`;
+          message = `Whoever runs this server has to add ${missing}.`;
+        }
+      }
       return answerInstall(
         c,
         200,
         { ok: true, team: install.teamId, teamName: install.teamName, persisted },
-        `Frontguard is in ${install.teamName || 'your workspace'}`,
-        persisted
-          ? 'Go back to Slack and type /frontguard help to see what it can do.'
-          : 'The installation was not saved, because this server has no KV namespace SLACK_TEAMS. Tell whoever runs it.',
+        title,
+        message,
       );
     } catch (err) {
       return answerInstall(

@@ -53,8 +53,9 @@ After that, both do the same:
 2. Store the installation in KV under the ids in Vercel's answer. `configurationId` and `teamId` in
    the address are ignored, because anybody can change them.
 3. Tell the Cloud API (`${FRONTGUARD_API_URL}/v1/integrations/vercel/install`), if that is set. A
-   refusal is logged, and shown when there is no `next`.
-4. Lead to `next`, or say that Frontguard is connected.
+   refusal is logged.
+4. Lead to `next`, or say that Frontguard is connected. When something is still missing, such as the
+   API key of this installation, a person first gets a page that says so, with a link to `next`.
 
 With `?error=…` nothing is exchanged and the answer is 400. Browsers get a page for every answer, other
 clients get JSON.

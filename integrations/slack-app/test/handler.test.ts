@@ -293,12 +293,24 @@ describe('/slack/oauth/callback — install persistence', () => {
       globalThis.fetch = (async () =>
         Response.json({ ok: true, access_token: 'xoxb-secret', team: { id: 'T1', name: 'Acme <Co>' } })) as typeof fetch;
       started = await startSlackOAuth();
-      const done = await page(`?code=a&state=${started.state}`, envWith({ SLACK_TEAMS: memoryKV() }), 200, started.cookie);
+      const ready = { SLACK_TEAMS: memoryKV(), FRONTGUARD_API_URL: 'https://api.example.com', FRONTGUARD_WORKSPACE_KEYS: '{"T1":"fg_x"}' };
+      const done = await page(`?code=a&state=${started.state}`, envWith(ready), 200, started.cookie);
       expect(done).toContain('Frontguard is in Acme &lt;Co&gt;');
       expect(done).not.toContain('xoxb-secret');
       started = await startSlackOAuth();
       const lost = await page(`?code=a&state=${started.state}`, envWith({}), 200, started.cookie);
       expect(lost).toContain('SLACK_TEAMS');
+      expect(lost).toContain('The installation was not saved');
+      expect(lost).not.toContain('Frontguard is in');
+      for (const [env, missing] of [
+        [{ ...ready, FRONTGUARD_WORKSPACE_KEYS: undefined }, 'a Frontguard API key for this workspace, T1'],
+        [{ ...ready, FRONTGUARD_API_URL: undefined }, 'FRONTGUARD_API_URL'],
+      ] as const) {
+        started = await startSlackOAuth();
+        const half = await page(`?code=a&state=${started.state}`, envWith(env), 200, started.cookie);
+        expect(half).toContain('Added to Acme &lt;Co&gt;, but it cannot check pages yet');
+        expect(half).toContain(missing);
+      }
     } finally {
       globalThis.fetch = orig;
     }

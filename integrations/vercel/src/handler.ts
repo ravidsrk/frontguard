@@ -35,7 +35,7 @@ import {
   safeNextRedirect,
   type VercelOAuthConfig,
 } from './install.js';
-import { escapeHtml, noticePage, wantsHtml, type Notice } from '@frontguard/cloud-api/message-page';
+import { actionLink, escapeHtml, noticePage, wantsHtml, type Notice } from '@frontguard/cloud-api/message-page';
 
 /**
  * Minimal KV namespace binding (Workers KV / compatible). Declared locally so
@@ -295,30 +295,41 @@ async function finishInstall(c: InstallContext, config: VercelOAuthConfig, code:
     if (owner) await c.env.KV.put(owner, JSON.stringify({ configurationId, installedAt }));
   }
 
-  let problem: string | null = null;
+  let problem: { title: string; message: string } | null = null;
+  const untested = (message: string) => ({ title: 'Connected, but previews are not tested yet', message });
   const credential = await resolveCredential(c.env, {
     configurationId,
     teamId: integration.teamId,
     userId: integration.userId,
   });
   if (!credential) {
-    problem = 'No Frontguard API key is configured for this installation yet, so its previews are not tested.';
-  } else if (c.env.FRONTGUARD_API_URL) {
+    const owner = integration.teamId ?? integration.userId ?? configurationId;
+    problem = untested(
+      `No Frontguard API key is configured for this installation yet. Whoever runs this server has to add a Frontguard API key${owner ? ` for ${owner}` : ''}.`,
+    );
+  } else if (!c.env.FRONTGUARD_API_URL) {
+    problem = untested('Whoever runs this server has to set FRONTGUARD_API_URL.');
+  } else {
     const error = await registerInstallation(c.env, credential, {
       configurationId,
       vercelTeamId: integration.teamId,
       vercelUserId: integration.userId,
       installationType: integration.installationType,
     });
-    if (error) problem = `The Frontguard Cloud API did not register the installation: ${error}`;
+    if (error) {
+      problem = {
+        title: 'Connected, but not shown in Frontguard',
+        message: `The Frontguard Cloud API did not register the installation: ${error}. Tell whoever runs this server.`,
+      };
+    }
   }
-  if (problem) console.error(`[vercel] Installation ${configurationId}: ${problem}`);
+  if (problem) console.error(`[vercel] Installation ${configurationId}: ${problem.message}`);
 
   // If Vercel provided a `next` URL, complete the install by redirecting —
   // but only to a validated, same-origin/allowlisted target (no open redirect).
-  if (next) {
-    return c.redirect(safeNextRedirect(next));
-  }
+  // A person reads first what is still missing: nothing else would tell them.
+  const onwards = next ? safeNextRedirect(next) : undefined;
+  if (onwards && !(problem && wantsHtml(c))) return c.redirect(onwards);
 
   return answer(
     c,
@@ -328,11 +339,13 @@ async function finishInstall(c: InstallContext, config: VercelOAuthConfig, code:
       installationType: integration.installationType,
       configurationId,
       message: 'Frontguard for Vercel installed.',
-      ...(problem ? { warning: problem } : {}),
+      ...(problem ? { warning: problem.message } : {}),
     },
     {
-      title: 'Frontguard is connected to Vercel',
-      message: problem ?? 'Your next preview deployments are tested. You can close this page.',
+      title: problem?.title ?? 'Frontguard is connected to Vercel',
+      message: problem?.message ?? 'Your next preview deployments are tested. You can close this page.',
+      // Without an address that is allowed there is no page of Vercel to go on to.
+      action: onwards && onwards !== '/' ? actionLink(onwards, 'Continue to Vercel') : undefined,
     },
   );
 }
