@@ -150,8 +150,6 @@ publishes. Maintainers cutting a new version:
    then, and a test fails until you remove it. The deploy workflow looks for two
    sentences from the status page, so change them in
    [`deploy-web.yml`](./.github/workflows/deploy-web.yml) and its test too.
-   Leave `apps/web/public/images/docs/` in place: nothing here uses those
-   pictures, but the npm pages of 0.2.2 and older load them from GitHub.
 
 The script is idempotent — already-published versions are skipped via the
 `npm view <pkg>@<version>` check — so re-runs are safe. Scoped packages are
