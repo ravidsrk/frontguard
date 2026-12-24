@@ -346,6 +346,12 @@ casRoutes.put('/blobs/:sha256', async (c) => {
   };
   let counted = false;
   let sharedOut = false;
+  const giveBack = async () => {
+    if (counted) await count(-1);
+    if (sharedOut) await store.addTeamMemberUsage(teamId!, userId, month, 0, -1);
+  };
+  // Of two uploads of one new image at the same time, only one is stored and counted.
+  let stored = true;
   try {
     if (!alreadyExists && store) {
       if (screenshotLimit !== null) {
@@ -364,13 +370,16 @@ casRoutes.put('/blobs/:sha256', async (c) => {
     }
 
     if (bucket) {
-      await bucket.put(key, buf, {
+      const object = await bucket.put(key, buf, {
+        onlyIf: new Headers({ 'If-None-Match': '*' }),
         httpMetadata: {
           contentType: 'image/png',
           cacheControl: 'private, max-age=31536000, immutable',
         },
       });
+      stored = object !== null;
     } else {
+      stored = !casMemoryStore.has(key);
       if (!casMemoryStore.has(key) && casMemoryStore.size >= MAX_CAS_MEMORY_BLOBS) {
         const oldestKey = casMemoryStore.keys().next().value;
         if (oldestKey !== undefined) {
@@ -381,10 +390,10 @@ casRoutes.put('/blobs/:sha256', async (c) => {
     }
   } catch (err) {
     // Nothing was stored, so nothing is used up.
-    if (counted) await count(-1);
-    if (sharedOut) await store.addTeamMemberUsage(teamId!, userId, month, 0, -1);
+    await giveBack();
     throw err;
   }
+  if (!stored) await giveBack();
 
   return c.json(
     {
