@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[21:08] Phase 7 of 7: Fix until done
+Done: the critical bug is fixed: a page with a baseline is checked until someone removes the baseline on purpose.
+Now: the tenth audit of the command line, the docs and the design. Three fixes in the hosted service.
+Next: fix what they find, run every check together, then two audits without a finding.
+Issues: 540 fixed / 3 open / 3 blocked / 1 on the roadmap / 547 total
+Checks: build, types and lint pass; command line 2562 and website 210 tests pass; e2e 7 pass, 2 need Docker. The complete gate waits for the open fixes
+Decisions or problems: a run no longer saves pictures of error pages, unless a page has `status: 404`
+Commit: 3ed6ba8 Make the sample report again
+
 [19:58] Phase 7 of 7: Fix until done
 Done: full runs are faster (150 shots: 71 s to 40 s with 4 pages at a time). `/` now opens exactly the address given.
 Now: secrets in an address are being kept out of page names, and the ninth audit of the command line is running.
