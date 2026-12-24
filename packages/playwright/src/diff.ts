@@ -7,7 +7,7 @@ import {
   type ClusterExtractionOptions,
 } from '../../cli/src/diff/regions.js';
 import { looksUnchanged, lumaSSIM, markHiddenEdits } from '../../cli/src/diff/ssim.js';
-import { markRecolored, markThinRecolored, redWindowMax } from '../../cli/src/diff/recolor.js';
+import { markRecolored, markUnsureRecolored, redWindowMax } from '../../cli/src/diff/recolor.js';
 import type { CompareResult, PlaywrightDiffCluster } from './types.js';
 
 export type { ClusterExtractionOptions };
@@ -90,14 +90,14 @@ export function compareImages(
   /** Pixels of areas and lines with another color, which pixelmatch did not count. */
   const recolored = markRecolored(baselinePng, currentPng, diff);
   let hiddenEdit = false;
-  /** Only smoothed edges or the color of thin strokes differ. Reported, but never a failure. */
+  /** Only smoothed edges, thin strokes or small color steps differ. Reported, but never a failure. */
   let onlyListed = false;
   if (mismatchCount === 0) {
     mismatchCount = markHiddenEdits(baselinePng, currentPng, diff);
     hiddenEdit = mismatchCount > 0;
     if (!hiddenEdit && recolored === 0) {
       mismatchCount =
-        markHiddenEdits(baselinePng, currentPng, diff, false) || markThinRecolored(baselinePng, currentPng, diff);
+        markHiddenEdits(baselinePng, currentPng, diff, false) || markUnsureRecolored(baselinePng, currentPng, diff);
       onlyListed = mismatchCount > 0;
     }
   }

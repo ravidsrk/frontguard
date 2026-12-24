@@ -163,4 +163,50 @@ describe('a page drawn by a browser', () => {
       expect(markThinRecolored(a, b, new PNG({ width: a.width, height: a.height }))).toBe(0);
     }
   });
+
+  /** A sky with a cloud over hills, encoded by the browser. */
+  const photo = async (type: string, quality: number): Promise<Buffer> => {
+    await page.setContent('<body style="margin:40px"><img>');
+    await page.evaluate(async ([mime, q]) => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 800, height: 500 });
+      const c = canvas.getContext('2d')!;
+      const picture = c.createImageData(800, 500);
+      for (let y = 0, at = 0; y < 500; y++) {
+        for (let x = 0; x < 800; x++, at += 4) {
+          const cloud = 0.8 * Math.exp(-(((x - 200) / 120) ** 2) - ((y - 120) / 40) ** 2);
+          const hill = 300 + 60 * Math.sin(x / 90) + 25 * Math.sin(x / 23);
+          const leaves = 25 * Math.sin(x / 3) * Math.sin(y / 4 + x / 11);
+          const color = y > hill ? [70 + leaves, 100 + leaves, 50 + leaves] : [110 + 0.14 * y, 160 + 0.1 * y, 220 + 0.03 * y];
+          color.forEach((value, k) => (picture.data[at + k] = value * (1 - cloud) + 250 * cloud));
+          picture.data[at + 3] = 255;
+        }
+      }
+      c.putImageData(picture, 0, 0);
+      const img = document.querySelector('img')!;
+      img.src = canvas.toDataURL(mime as string, q as number);
+      await img.decode();
+    }, [type, quality] as const);
+    return page.screenshot({ fullPage: true });
+  };
+  it.each([['image/webp', 0.8, 0.72], ['image/jpeg', 0.8, 0.72]] as const)(
+    'does not fail a photo that was encoded again: %s',
+    async (type, before, after) => {
+      const [a, b] = [await photo(type, before), await photo(type, after)];
+      expect(compare(a, b).status).not.toBe('regression');
+      expect(compareImages(a, b, 0.1).passed).toBe(true);
+    },
+  );
+
+  it('lists a small step with a ragged border, and does not fail it', () => {
+    const before = picture([0, 0, 200, 200, [120, 160, 220]]);
+    const patches: Rect[] = Array.from({ length: 20 }, (_, i) => [20 + i, 20 + 3 * i, 40, 3, [124, 164, 224]]);
+    const after = picture([0, 0, 200, 200, [120, 160, 220]], ...patches, [20, 80, 40, 40, [122, 162, 222]]);
+    expect(compare(before, after, 0).status).toBe('changed');
+    expect(compareImages(before, after, 0).passed).toBe(true);
+  });
+
+  it('lists a slightly darker shadow', async () => {
+    const result = compare(await draw(), await draw('.card{box-shadow:0 10px 25px rgba(0,0,0,.18)}'));
+    expect(result.status).toBe('changed');
+  });
 });

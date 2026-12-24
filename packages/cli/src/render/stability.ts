@@ -124,7 +124,7 @@ export function compareConsecutiveFrames(
     { threshold: pixelThreshold, includeAA: false },
   );
   // A color that still fades counts in the comparison with the baseline, so it counts here too.
-  unstablePixels += markRecolored(prevPng, currPng, { width, height, data: diffOut });
+  unstablePixels += markRecolored(prevPng, currPng, { width, height, data: diffOut }, true);
 
   const unstableRatio = unstablePixels / totalPixels;
   if (unstableRatio <= maxUnstableRatio) {

@@ -6,6 +6,9 @@
  * tolerance is meant for smoothed edges. A flat area has none: every renderer draws it the
  * same, so a step there is a change.
  *
+ * Only a photo moves flat areas without an edit, when an image service encodes it again. Such
+ * areas are small steps with a ragged border, so they are listed and do not fail a page.
+ *
  * @module diff/recolor
  */
 
@@ -25,15 +28,26 @@ const MIN_STEP = 4;
 const FLAT = 2;
 /** The smallest area, in pixels whose neighbors are flat too. A dot of 6 by 6 pixels has 16. */
 const MIN_AREA = 16;
+/**
+ * What no encoder does to a flat area. In 7 pictures, each encoded by five encoders of AVIF,
+ * WebP and JPEG at two qualities, no step was over 12. An area whose border is sharp had at most
+ * 823 pixels in one color, or 1083 in several.
+ */
+const SURE_STEP = 16;
+const SURE_BORDER = 0.05;
+const SURE_AREA = { oneColor: 1000, moreColors: 2000 };
+/** How far a line has to differ from both sides. Beside an edge, encoders draw fainter ones. */
+const SURE_CONTRAST = 8;
 /** The shortest line. The straight parts of letters are shorter, and move by parts of a pixel. */
 const MIN_LINE = 64;
 
 /**
  * Turns every pixel of a recolored area or line red in `diff`, like any other difference.
  *
+ * @param unsure - Also areas that a photo can have when it was encoded again
  * @returns How many pixels it turned red.
  */
-export function markRecolored(png1: Picture, png2: Picture, diff: Picture): number {
+export function markRecolored(png1: Picture, png2: Picture, diff: Picture, unsure = false): number {
   const { width, height, data } = diff;
   const a = png1.data;
   const b = png2.data;
@@ -64,16 +78,31 @@ export function markRecolored(png1: Picture, png2: Picture, diff: Picture): numb
     if (moved[start] !== 2 || seen[start]) continue;
     const area = [start];
     seen[start] = 1;
+    let step = 0;
+    let oneColor = true;
+    let border = 0;
+    let fading = 0;
     for (let next = 0; next < area.length; next++) {
       const i = area[next]!;
       const x = i % width;
+      step = Math.max(step, distance(a, i * 4, b, i * 4));
+      oneColor &&= isSame(a, start, i) && isSame(b, start, i);
       for (const to of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
+        if (to < 0 || to >= moved.length) continue;
+        if (moved[to] !== 2) {
+          border++;
+          // Next to it, on the same surface, the color moved by less.
+          if (!moved[to] && !isRed(data, to * 4)) fading++;
+        }
         if (moved[to] !== 2 || seen[to]) continue;
         seen[to] = 1;
         area.push(to);
       }
     }
-    if (area.length >= MIN_AREA) mark(area);
+    const isSure =
+      step >= SURE_STEP ||
+      (fading <= border * SURE_BORDER && area.length >= (oneColor ? SURE_AREA.oneColor : SURE_AREA.moreColors));
+    if (area.length >= MIN_AREA && (isSure || unsure)) mark(area);
   }
 
   // Lines, such as the border of a card: one color along the whole length, before and after.
@@ -87,7 +116,10 @@ export function markRecolored(png1: Picture, png2: Picture, diff: Picture): numb
         }
         const size = end - from;
         const middle = first + (size >> 1) * along;
-        if (size >= MIN_LINE && !(isSmoothing(a, middle, across) && isSmoothing(b, middle, across))) {
+        const [inA, inB] = size >= MIN_LINE ? [lineAt(a, middle, across), lineAt(b, middle, across)] : [];
+        const isSure =
+          inA && inB && (distance(a, middle * 4, b, middle * 4) >= SURE_STEP || Math.min(inA.contrast, inB.contrast) >= SURE_CONTRAST);
+        if (inA && inB && !(inA.isSmoothing && inB.isSmoothing) && (isSure || unsure)) {
           mark(Array.from({ length: size }, (_, i) => first + i * along));
         }
         from = end;
@@ -97,6 +129,17 @@ export function markRecolored(png1: Picture, png2: Picture, diff: Picture): numb
   markLines(width, height, 1, width);
   markLines(height, width, width, 1);
   return marked;
+}
+
+/**
+ * Turns what may be another color red in `diff`: thin strokes, and areas that a photo can have
+ * when it was encoded again. Neither is sure enough to fail a page. Use it to list one that
+ * would pass without a word.
+ *
+ * @returns How many pixels it turned red.
+ */
+export function markUnsureRecolored(png1: Picture, png2: Picture, diff: Picture): number {
+  return markRecolored(png1, png2, diff, true) + markThinRecolored(png1, png2, diff);
 }
 
 /** For {@link markThinRecolored}: how far the color has to move, and in how many pixels that touch. */
@@ -110,10 +153,6 @@ const SHAPE_TOLERANCE = 10;
  * too thin to be flat, and an edge that is smoothed in another way moves as many pixels. What
  * tells them apart is the shape: with a new color, every pixel stays the same part of the way
  * from the background to the color of the stroke.
- *
- * That is not sure enough to fail a page. Use it to list one that would pass without a word.
- *
- * @returns How many pixels it turned red.
  */
 export function markThinRecolored(png1: Picture, png2: Picture, diff: Picture): number {
   const { width, height, data } = diff;
@@ -229,8 +268,8 @@ function isFlat(data: Uint8Array, i: number, width: number, height: number): boo
   return true;
 }
 
-/** True when the color at `i` is between the colors on both sides of it, as on the edge of a letter. */
-function isSmoothing(data: Uint8Array, i: number, across: number): boolean {
+/** The color at `i` beside the colors on both sides of it. */
+function lineAt(data: Uint8Array, i: number, across: number): { isSmoothing: boolean; contrast: number } {
   const side = (step: number): number => {
     let j = i;
     for (let n = 0; n < 3 && j + step >= 0 && (j + step) * 4 < data.length; n++) {
@@ -240,8 +279,12 @@ function isSmoothing(data: Uint8Array, i: number, across: number): boolean {
     return j * 4;
   };
   const [one, other] = [side(-across), side(across)];
-  return [0, 1, 2].every((c) => {
-    const color = data[i * 4 + c]!;
-    return color >= Math.min(data[one + c]!, data[other + c]!) - FLAT && color <= Math.max(data[one + c]!, data[other + c]!) + FLAT;
-  });
+  return {
+    /** It is between them, as on the edge of a letter. */
+    isSmoothing: [0, 1, 2].every((c) => {
+      const color = data[i * 4 + c]!;
+      return color >= Math.min(data[one + c]!, data[other + c]!) - FLAT && color <= Math.max(data[one + c]!, data[other + c]!) + FLAT;
+    }),
+    contrast: Math.min(distance(data, i * 4, data, one), distance(data, i * 4, data, other)),
+  };
 }

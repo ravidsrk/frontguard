@@ -23,7 +23,7 @@ import { compareDiffToThreshold } from './threshold.js';
 import type { ScreenshotResult, DiffResult, DiffCluster } from '../core/types.js';
 import { readPngSafe } from './png-safe.js';
 import { lumaSSIM, computeRegionSimilarity, looksUnchanged, markHiddenEdits } from './ssim.js';
-import { markRecolored, markThinRecolored, redWindowMax } from './recolor.js';
+import { markRecolored, markUnsureRecolored, redWindowMax } from './recolor.js';
 import { extractDiffClusters, attributeClustersToDom } from './regions.js';
 import { logger } from '../utils/logger.js';
 
@@ -141,7 +141,7 @@ export function compareScreenshot(
   let wmax = 0;
   /** An edit that pixelmatch did not count. It was judged already, so it gets no second look. */
   let hiddenEdit = false;
-  /** Only smoothed edges or the color of thin strokes differ. Worth a mention, never a failure. */
+  /** Only smoothed edges, thin strokes or small color steps differ. Worth a mention, never a failure. */
   let onlyListed = false;
   /** Pixels of areas and lines with another color, which pixelmatch did not count. */
   let recolored = 0;
@@ -159,7 +159,7 @@ export function compareScreenshot(
       numDiffPixels = markHiddenEdits(bp, cp, diffPng);
       hiddenEdit = numDiffPixels > 0;
       if (!hiddenEdit && recolored === 0) {
-        numDiffPixels = markHiddenEdits(bp, cp, diffPng, false) || markThinRecolored(bp, cp, diffPng);
+        numDiffPixels = markHiddenEdits(bp, cp, diffPng, false) || markUnsureRecolored(bp, cp, diffPng);
         onlyListed = numDiffPixels > 0;
       }
     }
