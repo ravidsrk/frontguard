@@ -39,12 +39,12 @@
     "node": ">=22.22.1"
   },
   "overrides": {
-    "@hono/node-server": "2.1.6",
+    "@hono/node-server": "2.1.13",
     "body-parser": "^2.4.0",
     "cross-spawn": "^7.1.2",
-    "follow-redirects": "1.16.2",
+    "follow-redirects": "1.16.3",
     "minimatch": "^11.0.8",
-    "next": "16.4.6",
+    "next": "16.5.3",
     "protobufjs": "^7.4.0",
     "qs": "^6.17.1",
     "seroval": "^1.7.10",
@@ -60,7 +60,7 @@
     "ws": "^8.23.4",
     "postcss": "^8.5.10",
     "esbuild": "^0.28.1",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "axios": "^1.21.1",
     "storybook": "^8.6.19",
     "@storybook/core": "^8.6.19",
@@ -72,12 +72,12 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.0",
-    "@vitest/coverage-v8": "^5.1.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "husky": "^9.1.7",
     "jsdom": "^31.3.0",
-    "lint-staged": "^17.5.1",
+    "lint-staged": "^17.7.1",
     "playwright": "1.65.0",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "lint-staged": {
     "packages/cli/src/**/*.ts": [
