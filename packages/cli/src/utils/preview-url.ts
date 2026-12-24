@@ -11,6 +11,7 @@
  * @module utils/preview-url
  */
 
+import { signedIn } from './local-https.js';
 import { logger } from './logger.js';
 import { reachableUrl } from './docker-host.js';
 import { isHttpUrl } from '../discovery/story-url.js';
@@ -169,8 +170,10 @@ export async function waitForUrl(
 
   for (let attempt = 1; attempt <= ma; attempt++) {
     try {
+      const { url: address, headers } = signedIn(url);
+      const login = headers.authorization ? { headers } : {};
       const request = (method: 'HEAD' | 'GET') =>
-        fetch(url, { method, signal: AbortSignal.timeout(10_000) });
+        fetch(address, { method, ...login, signal: AbortSignal.timeout(10_000) });
       let response = await request('HEAD');
       // Some servers know no HEAD and answer 404, 405 or 501. Ask as a browser does.
       if ((response.status >= 400 && response.status < 500) || response.status === 501) {

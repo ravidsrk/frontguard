@@ -105,6 +105,16 @@ describe('secret parameters of an address', () => {
     expect(redact(clean)).toBe(clean);
   });
 
+  it('are found inside the value of another parameter, and by their form', () => {
+    const next = encodeURIComponent('/invite?token=abc123&tab=2');
+    expect(withoutSecretParams(`/login?next=${next}&a=1`)).toBe(`/login?next=${encodeURIComponent('/invite?tab=2')}&a=1`);
+    expect(redact(`https://x.dev/login?next=${next}`)).not.toContain('abc123');
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl';
+    expect(withoutSecretParams(`/a?whatever=${jwt}&b=2`)).toBe('/a?b=2');
+    expect(redact(`got ${jwt}`)).not.toContain('eyJzdWIi');
+    for (const plain of ['/a?next=%2Fshop%3Fpage%3D2', '/a?q=50%25', '/a?q=%E4%BD%A0']) expect(withoutSecretParams(plain)).toBe(plain);
+  });
+
   it('are left out of a name, and the others stay as they are written', () => {
     expect(withoutSecretParams('/a?x=%C3%A9+b&token=1&y#/b?sig=2')).toBe('/a?x=%C3%A9+b&y#/b');
     expect(withoutSecretParams('/a?next=/b?token=1')).toBe('/a?next=/b');

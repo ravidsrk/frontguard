@@ -6,7 +6,7 @@
  */
 
 import { lookup } from 'node:dns';
-import { get as getHttp } from 'node:http';
+import { get as getHttp, type IncomingMessage } from 'node:http';
 import { get, type RequestOptions } from 'node:https';
 import { reachableUrl } from './docker-host.js';
 
@@ -32,18 +32,53 @@ export function certificateOptions(url: string): { ignoreHTTPSErrors?: true } {
 /** Browsers know that `shop.localhost` is this machine. The system that Node asks often does not. */
 const lookupLocal: typeof lookup = ((_name: string, ...rest: [never, never]) => lookup('localhost', ...rest)) as never;
 
-/** `fetch` for a GET that also reads from such a server. */
-export function fetchFrom(url: string, options: { signal?: AbortSignal } = {}): Promise<Response> {
+/**
+ * `fetch` for a GET that also reads from such a server, and signs in with the name and password of an
+ * address such as `https://me:secret@staging.example.com`, as a browser does.
+ */
+export async function fetchFrom(address: string, options: { signal?: AbortSignal } = {}): Promise<Response> {
+  let { url, headers } = signedIn(address);
+  for (let hops = 0; ; hops++) {
+    const response = await fetchOnce(url, headers, options.signal);
+    const next = [301, 302, 303, 307, 308].includes(response.status) && response.headers.get('location');
+    if (!next) return Object.defineProperty(response, 'url', { value: url });
+    if (hops === 20) throw new Error(`${url} redirects too many times`);
+    await response.body?.cancel();
+    const target = new URL(next, url);
+    // The login is for this host only.
+    headers = { ...(target.origin === new URL(url).origin ? headers : {}), ...signedIn(target.href).headers };
+    url = signedIn(target.href).url;
+  }
+}
+
+/** The address without its name and password, which `fetch` refuses, and the headers that they stand for. */
+export function signedIn(address: string): { url: string; headers: Record<string, string> } {
+  const url = new URL(address);
+  const { username, password } = url;
+  const headers: Record<string, string> = { accept: '*/*' };
+  if (!username && !password) return { url: address, headers };
+  const login = [username, password].map((part) => decodeURIComponent(part)).join(':');
+  headers.authorization = `Basic ${Buffer.from(login).toString('base64')}`;
+  url.username = '';
+  url.password = '';
+  return { url: url.href, headers };
+}
+
+function headersOf({ headers }: IncomingMessage): Record<string, string> {
+  return Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, Array.isArray(value) ? value.join(', ') : (value ?? '')]));
+}
+
+function fetchOnce(url: string, headers: Record<string, string>, signal?: AbortSignal): Promise<Response> {
   const { hostname, protocol } = new URL(url);
   const isNamed = hostname.endsWith('.localhost');
-  if (!isNamed && !isLocalHttps(url)) return fetch(url, options);
+  if (!isNamed && !isLocalHttps(url)) return fetch(url, { headers, redirect: 'manual', ...(signal ? { signal } : {}) });
   const open = protocol === 'https:' ? get : getHttp;
   return new Promise((resolve, reject) => {
-    open(url, { headers: { accept: '*/*' }, rejectUnauthorized: false, signal: options.signal, ...(isNamed && { lookup: lookupLocal }) } as RequestOptions, (res) => {
+    open(url, { headers, rejectUnauthorized: false, signal, ...(isNamed && { lookup: lookupLocal }) } as RequestOptions, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (chunk: Buffer) => chunks.push(chunk));
       res.on('error', reject);
-      res.on('end', () => resolve(new Response(chunks.length > 0 ? Buffer.concat(chunks) : null, { status: res.statusCode })));
+      res.on('end', () => resolve(new Response(chunks.length > 0 ? Buffer.concat(chunks) : null, { status: res.statusCode, headers: headersOf(res) })));
     }).on('error', reject);
   });
 }
