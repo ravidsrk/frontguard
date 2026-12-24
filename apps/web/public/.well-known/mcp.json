@@ -17,8 +17,7 @@
     "command": "npx",
     "args": ["-y", "@frontguard/mcp"],
     "env": {
-      "FRONTGUARD_API_URL": "https://your-frontguard-api.example.com",
-      "FRONTGUARD_API_KEY": "fg_live_xxx"
+      "FRONTGUARD_LOCAL_REPORT": "./frontguard-report/report.json"
     }
   },
   "env": [
