@@ -52,6 +52,9 @@ and does not turn billing on.
 - **Sending a run twice.** `POST /v1/run` takes an `Idempotency-Key` header of up to 200 characters. The
   same key and URL give the first run again and count once. The same key with another URL is a 409.
 - **Usage.** `GET /v1/usage` shows the pool that the key's runs count against. `?teamId=` names a team.
+  The owner of one paid team uses its pool without naming it. Every other member uses their own Free
+  quota until a run names the team with `?teamId=` or the `projectId` of one of its projects. A 402
+  says so, and lists the teams under `teams`.
 
 ## Local dev
 

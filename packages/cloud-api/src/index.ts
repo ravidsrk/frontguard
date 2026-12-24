@@ -14,7 +14,7 @@ import {
   clientIpFromHeaders,
   enforceRateLimit,
 } from "./rate-limit.js";
-import { currentMonth, type Store, type User } from "./db/store.js";
+import { currentMonth, type Store } from "./db/store.js";
 import { hashKey } from "./auth/keys.js";
 import { allocateDemoUserId } from "./auth/demo-user.js";
 import {
@@ -37,7 +37,8 @@ import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
 import { endSubscriptionsBeforeErasure } from "./billing/cancel.js";
 import { billingRoutes } from "./routes/billing.js";
-import { checkLimit, getPlan, highestPlanId } from "./billing/plans.js";
+import { checkLimit, getPlan } from "./billing/plans.js";
+import { listBillableTeams, teamsToName, usageOfPlan } from "./billing/usage.js";
 import {
   MAX_ROUTES,
   MAX_VIEWPORTS,
@@ -488,7 +489,7 @@ app.post("/v1/run", async (c) => {
   const user = billingTeamId ? null : await store.getUser(userId);
   if (user) {
     // Integrations often do not know the team. With one paid team there is no doubt.
-    const paidTeams = await listPaidTeams(store, user);
+    const paidTeams = await listBillableTeams(store, user);
     if (paidTeams.length === 1) billingTeamId = paidTeams[0]!.id;
   }
   let planId = user?.plan ?? "free";
@@ -507,27 +508,34 @@ app.post("/v1/run", async (c) => {
   }
   const plan = getPlan(planId);
   if (plan.id !== "free" && !billingTeamId) {
+    const { hint, teams } = await teamsToName(store, userId, "");
     return c.json(
       {
-        error:
-          "Paid plan runs require a team scope (?teamId= or projectId on a team project).",
+        error: `Paid plan runs require a team scope (?teamId= or projectId on a team project).${hint}`,
+        teams,
       },
       400,
     );
   }
+  /** Says which limit was reached, and which team could pay instead when none was named. */
+  const overLimit = async (body: { error: string } & Record<string, unknown>) => {
+    const { hint, teams } = billingTeamId
+      ? { hint: "", teams: undefined }
+      : await teamsToName(store, userId, " or the projectId of one of its projects");
+    return c.json(
+      { ...body, error: body.error + hint, teams, upgradeUrl: "https://frontguard.dev/pricing" },
+      402,
+    );
+  };
   const month = currentMonth();
   const meterTeam = billingTeamId != null && plan.id !== "free";
 
   // Gate AI classification on plan entitlement before reserving run/screenshot quota.
   const aiCallsLimit = plan.limits.aiCallsPerMonth;
   if (data.ai && aiCallsLimit === 0) {
-    return c.json(
-      {
-        error: `AI diff classification is not available on the ${plan.name} plan.`,
-        upgradeUrl: "https://frontguard.dev/pricing",
-      },
-      402,
-    );
+    return overLimit({
+      error: `AI diff classification is not available on the ${plan.name} plan.`,
+    });
   }
 
   // Enforce monthly sandbox compute minutes cap (sandboxMinutesPerMonth) using
@@ -539,15 +547,11 @@ app.post("/v1/run", async (c) => {
       : ((await store.getUsage(userId, month)).sandboxMinutesUsed ?? 0);
     const sandboxCheck = checkLimit(plan, "sandboxMinutesPerMonth", usedSandboxMinutes);
     if (!sandboxCheck.allowed) {
-      return c.json(
-        {
-          error: `Monthly sandbox compute limit reached (${sandboxLimit} minutes on the ${plan.name} plan).`,
-          limit: sandboxLimit,
-          current: usedSandboxMinutes,
-          upgradeUrl: "https://frontguard.dev/pricing",
-        },
-        402,
-      );
+      return overLimit({
+        error: `Monthly sandbox compute limit reached (${sandboxLimit} minutes on the ${plan.name} plan).`,
+        limit: sandboxLimit,
+        current: usedSandboxMinutes,
+      });
     }
   }
 
@@ -563,15 +567,11 @@ app.post("/v1/run", async (c) => {
       const usage = meterTeam
         ? await store.getTeamUsage(billingTeamId!, month)
         : await store.getUsage(userId, month);
-      return c.json(
-        {
-          error: `Monthly run limit reached (${runLimit} on the ${plan.name} plan).`,
-          limit: runLimit,
-          current: usage.runsCount,
-          upgradeUrl: "https://frontguard.dev/pricing",
-        },
-        402,
-      );
+      return overLimit({
+        error: `Monthly run limit reached (${runLimit} on the ${plan.name} plan).`,
+        limit: runLimit,
+        current: usage.runsCount,
+      });
     }
   } else if (meterTeam) {
     await store.incrementTeamUsage(billingTeamId!, month, 1, 0);
@@ -603,16 +603,12 @@ app.post("/v1/run", async (c) => {
       const usage = meterTeam
         ? await store.getTeamUsage(billingTeamId!, month)
         : await store.getUsage(userId, month);
-      return c.json(
-        {
-          error: `Monthly screenshot limit reached (${screenshotLimit} on the ${plan.name} plan).`,
-          limit: screenshotLimit,
-          current: usage.screenshotsCount,
-          requested: plannedScreenshots,
-          upgradeUrl: "https://frontguard.dev/pricing",
-        },
-        402,
-      );
+      return overLimit({
+        error: `Monthly screenshot limit reached (${screenshotLimit} on the ${plan.name} plan).`,
+        limit: screenshotLimit,
+        current: usage.screenshotsCount,
+        requested: plannedScreenshots,
+      });
     }
   } else if (plannedScreenshots > 0) {
     if (meterTeam) {
@@ -657,16 +653,12 @@ app.post("/v1/run", async (c) => {
         const usage = meterTeam
           ? await store.getTeamUsage(billingTeamId!, month)
           : await store.getUsage(userId, month);
-        return c.json(
-          {
-            error: `Monthly AI classification limit reached (${aiCallsLimit} on the ${plan.name} plan).`,
-            limit: aiCallsLimit,
-            current: usage.aiCallsUsed ?? 0,
-            requested: plannedScreenshots,
-            upgradeUrl: "https://frontguard.dev/pricing",
-          },
-          402,
-        );
+        return overLimit({
+          error: `Monthly AI classification limit reached (${aiCallsLimit} on the ${plan.name} plan).`,
+          limit: aiCallsLimit,
+          current: usage.aiCallsUsed ?? 0,
+          requested: plannedScreenshots,
+        });
       }
     } else if (meterTeam) {
       await store.incrementTeamAiCalls(billingTeamId!, month, plannedScreenshots);
@@ -965,41 +957,28 @@ app.delete("/v1/runs/:id", async (c) => {
 app.get("/v1/usage", async (c) => {
   const store = c.get("store");
   const userId = c.get("userId");
-  const month = currentMonth();
   // The same team that POST /v1/run counts the runs of this key against.
-  const teamId = c.req.query("teamId");
-  if (teamId && !(await store.getMember(teamId, userId))) {
+  const named = c.req.query("teamId");
+  if (named && !(await store.getMember(named, userId))) {
     return c.json({ error: "Not a member of the requested team" }, 403);
   }
-  const user = await store.getUser(userId);
-  const paidTeams = teamId || !user ? [] : await listPaidTeams(store, user);
-  const best = highestPlanId(paidTeams.map((t) => t.plan));
-  const team = teamId ? await store.getTeam(teamId) : paidTeams.find((t) => t.plan === best);
-  const plan = getPlan(team ? team.plan : user?.plan);
-  const usage =
-    team && plan.id !== "free"
-      ? { teamId: team.id, ...(await store.getTeamUsage(team.id, month)) }
-      : { teamId: undefined, ...(await store.getUsage(userId, month)) };
+  const { plan, runs, screenshots, teamId } = await usageOfPlan(
+    store,
+    userId,
+    named ? await store.getTeam(named) : undefined,
+  );
   return c.json({
-    runs: usage.runsCount,
-    screenshots: usage.screenshotsCount,
+    runs,
+    screenshots,
     period: "current_month",
     plan: plan.id,
     limits: {
       runs: plan.limits.runsPerMonth,
       screenshots: plan.limits.screenshotsPerMonth,
     },
-    ...(usage.teamId ? { teamId: usage.teamId } : {}),
+    ...(teamId ? { teamId } : {}),
   });
 });
-
-/** The paid teams that a user with a paid plan may run tests for. */
-async function listPaidTeams(store: Store, user: Pick<User, "id" | "plan">) {
-  if (getPlan(user.plan).id === "free") return [];
-  return (await store.listTeamsForUser(user.id)).filter(
-    (team) => getPlan(team.plan).id !== "free" && can(team.role, "run_tests"),
-  );
-}
 
 // ---------------------------------------------------------------------------
 // POST /v1/integrations/vercel/install — Register a Vercel integration install

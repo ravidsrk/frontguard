@@ -13,6 +13,7 @@
 
 import { Hono, type Context } from 'hono';
 import { getPlan } from '../billing/plans.js';
+import { teamsToName } from '../billing/usage.js';
 import type { Bindings } from '../db/factory.js';
 import type { Store, User } from '../db/store.js';
 import { can } from '../db/teams.js';
@@ -305,18 +306,17 @@ casRoutes.put('/blobs/:sha256', async (c) => {
   const screenshotLimit = plan.limits.screenshotsPerMonth;
   const month = currentMonth();
   const meterTeam = Boolean(teamId && plan.id !== 'free');
+  const overLimit = async () => {
+    const { hint, teams } = teamId ? { hint: '', teams: undefined } : await teamsToName(store, userId, '');
+    const error = `Monthly screenshot limit reached (${screenshotLimit} on the ${plan.name} plan).${hint}`;
+    return c.json({ error, limit: screenshotLimit, teams }, 402);
+  };
   if (!alreadyExists && store && screenshotLimit !== null) {
     const currentCount = meterTeam
       ? (await store.getTeamUsage(teamId!, month)).screenshotsCount
       : (await store.getUsage(userId, month)).screenshotsCount;
     if (currentCount >= screenshotLimit) {
-      return c.json(
-        {
-          error: `Monthly screenshot limit reached (${screenshotLimit} on the ${plan.name} plan).`,
-          limit: screenshotLimit,
-        },
-        402,
-      );
+      return overLimit();
     }
   }
 
@@ -344,13 +344,7 @@ casRoutes.put('/blobs/:sha256', async (c) => {
         ? await store.tryReserveTeamScreenshots(teamId!, month, screenshotLimit, 1)
         : await store.tryReserveScreenshots(userId, month, screenshotLimit, 1);
       if (!reserved) {
-        return c.json(
-          {
-            error: `Monthly screenshot limit reached (${screenshotLimit} on the ${plan.name} plan).`,
-            limit: screenshotLimit,
-          },
-          402,
-        );
+        return overLimit();
       }
     } else if (meterTeam) {
       await store.incrementTeamUsage(teamId!, month, 0, 1);

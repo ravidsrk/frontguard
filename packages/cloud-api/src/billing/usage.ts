@@ -4,35 +4,66 @@
  * @module billing/usage
  */
 
-import { currentMonth, type Store } from '../db/store.js';
-import type { Team } from '../db/teams.js';
-import { getPlan, highestPlanId, type Plan } from './plans.js';
+import { currentMonth, type Store, type User } from '../db/store.js';
+import { can, type Team } from '../db/teams.js';
+import { getPlan, hasFeature, highestPlanId, type Plan } from './plans.js';
+
+/** The paid teams the user may run tests for. */
+async function paidTeamsOf(store: Store, userId: string): Promise<Team[]> {
+  return (await store.listTeamsForUser(userId)).filter(
+    (team) => getPlan(team.plan).id !== 'free' && can(team.role, 'run_tests'),
+  );
+}
 
 /**
- * The plan of `team`, or without one the best plan of the user and their teams, and what counts
+ * The teams that may pay for a run that names none. Only a user with a paid plan of their own
+ * has any: everybody else uses their personal quota until they name a team.
+ */
+export async function listBillableTeams(store: Store, user: Pick<User, 'id' | 'plan'>): Promise<Team[]> {
+  return getPlan(user.plan).id === 'free' ? [] : paidTeamsOf(store, user.id);
+}
+
+/** For a run that was refused without a team: the paid teams it could name, and how, to go after the reason. */
+export async function teamsToName(
+  store: Store,
+  userId: string,
+  how: string,
+): Promise<{ hint: string; teams?: Array<Pick<Team, 'id' | 'name' | 'plan'>> }> {
+  const teams = (await paidTeamsOf(store, userId)).map(({ id, name, plan }) => ({ id, name, plan }));
+  const [first] = teams;
+  if (!first) return { hint: '' };
+  const hint =
+    teams.length === 1
+      ? ` To use the ${getPlan(first.plan).name} plan of ${first.name}, add ?teamId=${first.id}${how}.`
+      : ` Name the team that pays: ${teams.map(({ id, name }) => `${name} (?teamId=${id})`).join(', ')}.`;
+  return { hint, teams };
+}
+
+/** For a person whose own plan has no monitoring: whom to ask, when a team of theirs has it. */
+export async function whoCanMonitor(store: Store, userId: string): Promise<string> {
+  const team = (await paidTeamsOf(store, userId)).find((t) => hasFeature(getPlan(t.plan), 'productionMonitoring'));
+  return team ? ` A monitor uses the plan of the person who adds it, so ask an owner of ${team.name} to add it.` : '';
+}
+
+/**
+ * The plan of `team`, or without one the plan that runs without a team use, and what counts
  * against it this month: the pool of a paid team, or else the user's own runs.
  */
 export async function usageOfPlan(
   store: Store,
   userId: string,
   team?: Team | null,
-): Promise<{ plan: Plan; runs: number; screenshots: number }> {
+): Promise<{ plan: Plan; runs: number; screenshots: number; teamId?: string }> {
+  const user = team ? null : await store.getUser(userId);
   let paying = team;
-  if (!team) {
-    const teams = await store.listTeamsForUser(userId);
+  if (user) {
+    const teams = await listBillableTeams(store, user);
     const best = highestPlanId(teams.map((t) => t.plan));
-    paying = teams.find((t) => getPlan(t.plan).id === best);
+    paying = teams.find((t) => t.plan === best);
   }
-  const plan = getPlan(paying?.plan);
+  const plan = getPlan(paying ? paying.plan : user?.plan);
+  const pool = paying && plan.id !== 'free' ? paying.id : undefined;
   const month = currentMonth();
-  if (paying && plan.id !== 'free') {
-    const pool = await store.getTeamUsage(paying.id, month);
-    return { plan, runs: pool.runsCount, screenshots: pool.screenshotsCount };
-  }
-  const own = await store.getUsage(userId, month);
-  return {
-    plan: team ? plan : getPlan((await store.getUser(userId))?.plan),
-    runs: own.runsCount,
-    screenshots: own.screenshotsCount,
-  };
+  const usage = pool ? await store.getTeamUsage(pool, month) : await store.getUsage(userId, month);
+  return { plan, runs: usage.runsCount, screenshots: usage.screenshotsCount, teamId: pool };
 }

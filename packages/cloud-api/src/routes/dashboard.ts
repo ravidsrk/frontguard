@@ -60,7 +60,7 @@ import {
 import { getScreenshotStore, type R2Bucket } from '../storage/screenshots.js';
 import { ARCHIVO_WOFF2 } from '../dashboard/font.js';
 import { checkLimit, getPlan, hasFeature } from '../billing/plans.js';
-import { usageOfPlan } from '../billing/usage.js';
+import { usageOfPlan, whoCanMonitor } from '../billing/usage.js';
 import {
   SafeRenderTargetError,
   assertSafeRenderTarget,
@@ -223,7 +223,7 @@ async function flakeMap(store: Store, userId: string): Promise<Record<string, nu
 async function spendCapFor(store: Store, userId: string): Promise<SpendCap | undefined> {
   const user = await store.getUser(userId);
   const { plan, runs } = await usageOfPlan(store, userId);
-  const blocked = monitorGate(user?.plan, (await store.listMonitors(userId)).length);
+  const blocked = await monitorGate(store, userId, user?.plan, (await store.listMonitors(userId)).length);
   return {
     runs,
     runsLimit: plan.limits.runsPerMonth,
@@ -233,11 +233,12 @@ async function spendCapFor(store: Store, userId: string): Promise<SpendCap | und
 }
 
 /** Why this plan does not allow another monitor, or null when it does. The same rules as POST /v1/monitors. */
-function monitorGate(planId: string | undefined, existing: number) {
+async function monitorGate(store: Store, userId: string, planId: string | undefined, existing: number) {
   const plan = getPlan(planId);
   const upgradeUrl = 'https://frontguard.dev/pricing';
   if (!hasFeature(plan, 'productionMonitoring')) {
-    return { error: `Production monitoring is not available on the ${plan.name} plan.`, upgradeUrl };
+    const help = await whoCanMonitor(store, userId);
+    return { error: `Production monitoring is not available on the ${plan.name} plan.${help}`, upgradeUrl };
   }
   const { allowed, limit, current } = checkLimit(plan, 'monitors', existing, 1);
   if (allowed) return null;
@@ -550,7 +551,7 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
 
   const user = await store.getUser(userId);
   const existing = await store.listMonitors(userId);
-  const refused = monitorGate(user?.plan, existing.length);
+  const refused = await monitorGate(store, userId, user?.plan, existing.length);
   if (refused) return sendBack(402, refused);
   if (existing.length >= MAX_MONITORS_PER_USER) {
     return sendBack(409, { error: `An account can have up to ${MAX_MONITORS_PER_USER} monitors` });

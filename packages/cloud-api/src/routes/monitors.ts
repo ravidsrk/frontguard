@@ -26,6 +26,7 @@ import {
   type MonitorAlert,
 } from "../alerts/index.js";
 import { getPlan, checkLimit, hasFeature } from "../billing/plans.js";
+import { whoCanMonitor } from "../billing/usage.js";
 import {
   SafeRenderTargetError,
   assertSafeRenderTarget,
@@ -137,7 +138,7 @@ monitorRoutes.post("/", async (c) => {
   if (!hasFeature(plan, "productionMonitoring")) {
     return c.json(
       {
-        error: `Production monitoring is not available on the ${plan.name} plan.`,
+        error: `Production monitoring is not available on the ${plan.name} plan.${await whoCanMonitor(store, userId)}`,
         upgradeUrl: "https://frontguard.dev/pricing",
       },
       402,

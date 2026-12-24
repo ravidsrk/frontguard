@@ -2955,9 +2955,10 @@
               "$ref": "#/components/schemas/ErrorResponse"
             },
             "example": {
-              "error": "Monthly run limit reached (500 on the Free plan).",
-              "limit": 500,
-              "current": 500,
+              "error": "Monthly run limit reached (50 on the Free plan). To use the Pro plan of Acme, add ?teamId=team_1 or the projectId of one of its projects.",
+              "limit": 50,
+              "current": 50,
+              "teams": [{ "id": "team_1", "name": "Acme", "plan": "pro" }],
               "upgradeUrl": "https://frontguard.dev/pricing"
             }
           }
@@ -3118,6 +3119,25 @@
           },
           "requested": {
             "type": "integer"
+          },
+          "teams": {
+            "type": "array",
+            "description": "Paid teams that could pay for this request, when it named none. Send it again with one of them as teamId.",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "plan"],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "plan": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "upgradeUrl": {
             "type": "string",

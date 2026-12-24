@@ -125,6 +125,87 @@ describe.runIf(nodeSqliteAvailable)('what is shown as used after an upgrade', ()
   });
 });
 
+describe.runIf(nodeSqliteAvailable)('a member of a paid team who has the Free plan', () => {
+  async function member() {
+    const app_ = await setupApp();
+    const { store, env } = app_;
+    await store.updateUserPlan('bob', 'free');
+    await store.incrementUsage('bob', month, 50, 60);
+    await store.incrementTeamUsage('t', month, 3, 9);
+    await store.createApiKey({ keyHash: await hashKey('fg_bob'), userId: 'bob', name: 'k', createdAt: at });
+    const api = async (path: string, body?: unknown, method = 'POST') => {
+      const headers = { Authorization: 'Bearer fg_bob', 'Content-Type': 'application/json' };
+      const init = body === undefined ? { headers } : { method, headers, body: body instanceof Uint8Array ? body : JSON.stringify(body) };
+      const res = await app.request(path, init as RequestInit, { ...env, ENVIRONMENT: 'production', RUN_QUEUE: { send: async () => {} } } as never);
+      return { status: res.status, body: (await res.json()) as { error: string; plan: string; teams?: unknown } };
+    };
+    return { ...app_, api };
+  }
+  const run = { url: 'https://93.184.215.14' };
+  const teams = [{ id: 't', name: 'Acme', plan: 'business' }];
+
+  it('sees the runs that count for them, everywhere', async () => {
+    const { api, visit } = await member();
+    expect((await api('/v1/usage')).body).toMatchObject({ plan: 'free', runs: 50 });
+    expect((await api('/v1/billing/usage')).body).toMatchObject({ plan: 'free', usage: { runs: 50, screenshots: 60 } });
+    expect(await (await visit('bob', '/dashboard')).text()).toContain('<strong>50 of 50</strong> runs, Free');
+  });
+
+  it('is told how to use the plan of the team when a run is refused, and then can', async () => {
+    const { api } = await member();
+    expect(await api('/v1/run', run)).toMatchObject({
+      status: 402,
+      body: {
+        error:
+          'Monthly run limit reached (50 on the Free plan). To use the Business plan of Acme, add ?teamId=t or the projectId of one of its projects.',
+        teams,
+      },
+    });
+    expect((await api('/v1/run', { ...run, ai: { provider: 'openai' } })).body).toMatchObject({ error: expect.stringContaining('?teamId=t'), teams });
+    expect((await api('/v1/run?teamId=t', run)).status).toBe(202);
+    expect((await api('/v1/run', { ...run, projectId: 'p' })).status).toBe(202);
+  });
+
+  it('is told so for every limit', async () => {
+    const { api, store } = await member();
+    await store.incrementUsage('bob', month, -10, 440);
+    expect((await api('/v1/run', run)).body).toMatchObject({ error: expect.stringMatching(/screenshot limit.*\?teamId=t/), teams });
+    expect((await api(`/v1/cas/blobs/${'a'.repeat(64)}`, new Uint8Array(1), 'PUT')).body).toMatchObject({
+      error: 'Monthly screenshot limit reached (500 on the Free plan). To use the Business plan of Acme, add ?teamId=t.', teams,
+    });
+    await store.addSandboxMinutes('bob', month, 30);
+    expect((await api('/v1/run', run)).body).toMatchObject({ error: expect.stringMatching(/sandbox compute limit.*\?teamId=t/), teams });
+  });
+
+  it('is not told about a team they may only look at, or a free one', async () => {
+    const { api, store } = await member();
+    await store.updateMemberRole('t', 'bob', 'viewer');
+    const alone = { error: 'Monthly run limit reached (50 on the Free plan).' };
+    expect((await api('/v1/run', run)).body).toMatchObject(alone);
+    await store.updateMemberRole('t', 'bob', 'member');
+    await store.updateTeam('t', { plan: 'free' });
+    expect((await api('/v1/run', run)).body).toMatchObject(alone);
+    expect((await api('/v1/run?teamId=t', run)).body).toMatchObject(alone);
+  });
+
+  it('is told who can add a monitor', async () => {
+    const { api, visit } = await member();
+    const message = 'Production monitoring is not available on the Free plan. A monitor uses the plan of the person who adds it, so ask an owner of Acme to add it.';
+    expect(await api('/v1/monitors', { name: 'x', ...run })).toMatchObject({ status: 402, body: { error: message } });
+    expect(await (await visit('bob', '/dashboard')).text()).toContain(message);
+  });
+
+  it('is told which teams there are when several could pay', async () => {
+    const { api, store } = await member();
+    await store.updateUserPlan('bob', 'business');
+    await store.createTeam({ id: 'u', name: 'Beta', plan: 'pro', createdAt: at }, 'bob');
+    expect(await api('/v1/run', run)).toMatchObject({
+      status: 400,
+      body: { error: expect.stringMatching(/team scope.*Acme \(\?teamId=t\), Beta \(\?teamId=u\)/), teams: [...teams, { id: 'u', name: 'Beta', plan: 'pro' }] },
+    });
+  });
+});
+
 describe.runIf(nodeSqliteAvailable)('on the real database', () => {
   it('counts a run for the member who submitted it, and gives it back when it is cut off', async () => {
     const { store, env, raw } = await setupApp();
