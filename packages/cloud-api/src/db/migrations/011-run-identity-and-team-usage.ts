@@ -18,6 +18,7 @@
  * - `monitors.routes`: with an address such as `https://example.com/#/pricing`, `/` becomes the page `/#/pricing`.
  *   Until now the monitor looked at `/` instead. Those pictures show another page, so the next check starts anew.
  *   It stays like this after a rollback, because the older code opens such a path as well.
+ * - `installation`: a name for this database, which tells its Stripe subscriptions from those of another one.
  *
  * @module db/migrations/011-run-identity-and-team-usage
  */
@@ -51,6 +52,10 @@ CREATE TABLE IF NOT EXISTS monitor_pages_awaiting_yes (
   page TEXT NOT NULL,
   since TEXT NOT NULL,
   PRIMARY KEY (monitor_id, page)
+);
+CREATE TABLE IF NOT EXISTS installation (
+  only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
+  id TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_team_member_usage_user ON team_member_usage(user_id);
 CREATE INDEX IF NOT EXISTS idx_monitor_runs_run ON monitor_runs(run_id);
@@ -95,6 +100,7 @@ DROP INDEX IF EXISTS idx_runs_monitor;
 DROP INDEX IF EXISTS idx_monitor_runs_run;
 DROP TABLE IF EXISTS monitor_pages_awaiting_yes;
 DROP TABLE IF EXISTS team_member_usage;
+DROP TABLE IF EXISTS installation;
 ALTER TABLE team_usage DROP COLUMN alert_tier;
 ALTER TABLE masks DROP COLUMN scope;
 ALTER TABLE runs DROP COLUMN check_due;

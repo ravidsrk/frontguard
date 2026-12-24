@@ -54,14 +54,10 @@ const checkoutSchema = z.object(
 
 export const billingRoutes = new Hono<{ Bindings: BillingEnv }>();
 
-/** The address people reach this installation at. */
-const publicAddress = (env: BillingEnv | undefined, requestUrl: string): string =>
-  (env?.PUBLIC_BASE_URL || new URL(requestUrl).origin).replace(/\/+$/, '');
-
 /** Builds StripeConfig from env, or null if not configured. */
 function stripeConfig(env: BillingEnv | undefined, requestUrl: string): StripeConfig | null {
   if (!env?.STRIPE_SECRET_KEY || !env?.STRIPE_WEBHOOK_SECRET) return null;
-  const base = publicAddress(env, requestUrl);
+  const base = (env.PUBLIC_BASE_URL || new URL(requestUrl).origin).replace(/\/+$/, '');
   return {
     secretKey: env.STRIPE_SECRET_KEY,
     webhookSecret: env.STRIPE_WEBHOOK_SECRET,
@@ -69,7 +65,6 @@ function stripeConfig(env: BillingEnv | undefined, requestUrl: string): StripeCo
     successUrl: env.BILLING_SUCCESS_URL || `${base}/dashboard?billing=paid`,
     cancelUrl: env.BILLING_CANCEL_URL || `${base}/dashboard?billing=cancelled`,
     portalReturnUrl: `${base}/dashboard`,
-    installation: base,
   };
 }
 
@@ -157,7 +152,7 @@ billingRoutes.post('/webhook', async (c) => {
       subscriptionId: billing.subscriptionId,
     });
     // Somebody paid while the team was being deleted. A subscription of another installation is not ours to end.
-    const ours = billing.teamId && billing.installation === publicAddress(c.env, c.req.url);
+    const ours = billing.teamId && billing.installation === (await store.getInstallationId());
     if (ours && billing.subscriptionId && billing.plan && billing.plan !== 'free' && c.env?.STRIPE_SECRET_KEY) {
       try {
         await cancelSubscription(c.env.STRIPE_SECRET_KEY, billing.subscriptionId);
@@ -271,6 +266,7 @@ billingRoutes.post('/checkout', async (c) => {
       plan: body.plan,
       customerEmail: body.email,
       clientReferenceId: body.teamId,
+      installation: await store.getInstallationId(),
     });
     return c.json(session);
   } catch (err) {

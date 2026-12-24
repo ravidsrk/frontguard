@@ -233,6 +233,13 @@ CREATE TABLE IF NOT EXISTS monitor_pages_awaiting_yes (
   PRIMARY KEY (monitor_id, page)
 );
 
+-- A name for this database, made when it is first needed. Stripe metadata carries it.
+-- Delete the row in a copy that serves as another installation.
+CREATE TABLE IF NOT EXISTS installation (
+  only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
+  id TEXT NOT NULL
+);
+
 -- Ignore-region masks (Task 15.5) ----------------------------------------
 -- A saved rectangle (in image coordinates relative to a route+viewport)
 -- that diff comparisons should ignore. Without a scope it applies to all sites of its owner.

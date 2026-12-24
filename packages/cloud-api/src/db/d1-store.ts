@@ -1111,6 +1111,14 @@ export class D1Store implements Store {
       .run();
   }
 
+  async getInstallationId(): Promise<string> {
+    const read = () => this.db.prepare(`SELECT id FROM installation`).first<{ id: string }>();
+    const saved = await read();
+    if (saved) return saved.id;
+    // Of two requests at the same time, the first one names it.
+    await this.db.prepare(`INSERT OR IGNORE INTO installation (only_row, id) VALUES (1, ?)`).bind(crypto.randomUUID()).run();
+    return (await read())!.id;
+  }
   async applyStripeEvent(
     teamId: string,
     event: BillingEvent,

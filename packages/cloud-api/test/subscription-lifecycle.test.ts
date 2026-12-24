@@ -175,18 +175,36 @@ describe('a payment for a team that was deleted', () => {
 
   it('ends its subscription', async () => {
     const calls = stripe();
-    expect(await (await paid({ installation: 'http://localhost' })).json()).toMatchObject({ handled: true, cancelled: true });
+    expect(await (await paid({ installation: await getMemoryStore().getInstallationId() })).json()).toMatchObject({ handled: true, cancelled: true });
     expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(['DELETE https://api.stripe.com/v1/subscriptions/sub_1']);
   });
 
   it('asks Stripe to send the event again when that fails', async () => {
     stripe(500);
-    expect((await paid({ installation: 'http://localhost' })).status).toBe(503);
+    expect((await paid({ installation: await getMemoryStore().getInstallationId() })).status).toBe(503);
+  });
+
+  it('ends it when the address of the installation has changed since the checkout', async () => {
+    const calls = stripe();
+    await seedTeam();
+    await app.request('/v1/billing/checkout', { method: 'POST', headers, body: JSON.stringify({ plan: 'pro', teamId: 't1' }) }, { ...env, PUBLIC_BASE_URL: 'https://old.example' });
+    const session = new URLSearchParams(String(calls[0]!.init.body));
+    const installation = session.get('metadata[installation]');
+    expect(session.get('subscription_data[metadata][installation]')).toBe(installation);
+    expect(await (await paid({ installation })).json()).toMatchObject({ cancelled: true });
+  });
+
+  it.skipIf(!nodeSqliteAvailable)('knows its installation by an id that the database keeps', async () => {
+    const { db } = createNodeSqliteD1();
+    await migrate(db);
+    const ids = await Promise.all([1, 2].map(() => new D1Store(db).getInstallationId()));
+    expect(new Set([...ids, await new D1Store(db).getInstallationId()]).size).toBe(1);
+    expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it('leaves the subscription of another installation with the same Stripe account alone', async () => {
     const calls = stripe();
-    expect(await (await paid({ installation: 'https://staging.example' })).json()).toMatchObject({ handled: false, reason: 'team_not_resolved' });
+    expect(await (await paid({ installation: await new InMemoryStore().getInstallationId() })).json()).toMatchObject({ handled: false, reason: 'team_not_resolved' });
     await paid({});
     expect(calls).toEqual([]);
   });

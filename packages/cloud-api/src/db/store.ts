@@ -282,6 +282,8 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
     event: BillingEvent,
     activity?: TeamActivity,
   ): Promise<'applied' | 'duplicate' | 'stale'>;
+  /** The name of this database, which stays the same when its address changes. */
+  getInstallationId(): Promise<string>;
   getUsage(userId: string, month: string): Promise<UsageRecord>;
   /** Returns the spend-cap warning tier already alerted for (user, month), or null. */
   getUsageAlertState(userId: string, month: string): Promise<UsageAlertState | null>;
@@ -313,6 +315,7 @@ export class InMemoryStore implements Store {
   /** Serializes monitor lease claims per monitor id (CONC-3). */
   private monitorClaimLocks = new Map<string, Promise<void>>();
 
+  private readonly installationId = crypto.randomUUID();
   private users = new Map<string, User>();
   /** Accounts whose screenshot writes must no-op until erasure reopens or finishes. */
   private closedWrites = new Map<string, string>();
@@ -1065,6 +1068,9 @@ export class InMemoryStore implements Store {
     });
   }
 
+  async getInstallationId(): Promise<string> {
+    return this.installationId;
+  }
   async applyStripeEvent(
     teamId: string,
     event: BillingEvent,

@@ -39,6 +39,7 @@ const BASELINE_TABLES = [
   'team_member_usage',
   'account_write_locks',
   'pending_run_updates',
+  'installation',
   'stripe_webhook_events',
 ] as const;
 

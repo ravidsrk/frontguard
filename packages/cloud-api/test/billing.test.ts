@@ -54,7 +54,6 @@ const config: StripeConfig = {
   successUrl: 'https://x/success',
   cancelUrl: 'https://x/cancel',
   portalReturnUrl: 'https://x/back',
-  installation: 'https://x',
 };
 
 describe('createCheckoutSession', () => {
@@ -64,7 +63,7 @@ describe('createCheckoutSession', () => {
       body = init.body as string;
       return new Response(JSON.stringify({ id: 'cs_1', url: 'https://checkout.stripe.com/x' }), { status: 200 });
     }) as unknown as typeof fetch;
-    const res = await createCheckoutSession(config, { plan: 'pro', clientReferenceId: 'team1' }, fakeFetch);
+    const res = await createCheckoutSession(config, { plan: 'pro', clientReferenceId: 'team1', installation: 'i1' }, fakeFetch);
     expect(res.url).toContain('checkout.stripe.com');
     expect(body).toContain('price_pro');
     expect(body).toContain('mode=subscription');
@@ -75,7 +74,7 @@ describe('createCheckoutSession', () => {
 
   it('throws for a plan without a configured price', async () => {
     const noBiz = { ...config, priceIds: { pro: 'price_pro' } };
-    await expect(createCheckoutSession(noBiz, { plan: 'business', clientReferenceId: 't' })).rejects.toThrow(/No Stripe price/);
+    await expect(createCheckoutSession(noBiz, { plan: 'business', clientReferenceId: 't', installation: 'i1' })).rejects.toThrow(/No Stripe price/);
   });
 });
 

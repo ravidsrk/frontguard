@@ -22,7 +22,6 @@ const config: StripeConfig = {
   successUrl: 'https://x/success',
   cancelUrl: 'https://x/cancel',
   portalReturnUrl: 'https://x/back',
-  installation: 'https://x',
 };
 
 function stripeSig(payload: string, secret: string): string {
@@ -54,7 +53,7 @@ describe('createCheckoutSession — subscription metadata (COST-2)', () => {
       return new Response(JSON.stringify({ id: 'cs_1', url: 'https://checkout.stripe.com/x' }), { status: 200 });
     }) as unknown as typeof fetch;
 
-    await createCheckoutSession(config, { plan: 'business', clientReferenceId: 'team_abc' }, fakeFetch);
+    await createCheckoutSession(config, { plan: 'business', clientReferenceId: 'team_abc', installation: 'i1' }, fakeFetch);
 
     expect(body).toContain('subscription_data%5Bmetadata%5D%5Bteam_id%5D=team_abc');
     expect(body).toContain('subscription_data%5Bmetadata%5D%5Bplan%5D=business');

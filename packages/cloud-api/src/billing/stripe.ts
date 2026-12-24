@@ -54,8 +54,6 @@ export interface StripeConfig {
   successUrl: string;
   cancelUrl: string;
   portalReturnUrl: string;
-  /** The address of this installation. Its events are told by it from those of another one with the same Stripe account. */
-  installation: string;
 }
 
 /**
@@ -66,7 +64,13 @@ export interface StripeConfig {
  */
 export async function createCheckoutSession(
   config: StripeConfig,
-  params: { plan: PlanId; customerEmail?: string; clientReferenceId: string },
+  params: {
+    plan: PlanId;
+    customerEmail?: string;
+    clientReferenceId: string;
+    /** The id of this installation, which tells its events from those of another one with the same Stripe account. */
+    installation: string;
+  },
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ url: string; sessionId: string }> {
   const priceId = config.priceIds[params.plan];
@@ -83,10 +87,10 @@ export async function createCheckoutSession(
   // Carry plan + team through checkout and onto the resulting Subscription.
   form.set('metadata[plan]', params.plan);
   form.set('metadata[team_id]', params.clientReferenceId);
-  form.set('metadata[installation]', config.installation);
+  form.set('metadata[installation]', params.installation);
   form.set('subscription_data[metadata][plan]', params.plan);
   form.set('subscription_data[metadata][team_id]', params.clientReferenceId);
-  form.set('subscription_data[metadata][installation]', config.installation);
+  form.set('subscription_data[metadata][installation]', params.installation);
 
   const res = await postForm(config.secretKey, 'checkout/sessions', form, fetchImpl);
   if (!res.ok) throw new Error(`Stripe checkout failed: ${res.status}`);
