@@ -40,6 +40,9 @@ const OPENS_VALUE_RE =
   /(?:(?:\bLocation|['"]location['"])\s*:|\blocation\s*\.\s*href\s*=(?!=)|(?<!\b(?:const|let|var)\s+)(?<![\w$'"-])(?:(?:window|document|self|top)\s*\.\s*)?location\s*=(?!=)|<Navigate\b[^>]*?\sto\s*=\s*\{?)\s*/g;
 const REDIRECT_SETTING_RE = /\bdestination\s*:\s*/g;
 const REFRESH_RE = /http-equiv\s*=\s*['"]?refresh/i;
+/** Another name for one of these: `import { redirect as leave }`. */
+const RENAMED_RE =
+  /\b(?:redirect|permanentRedirect|redirectDocument|rewrite|navigateTo|goto|preloadData|useRouter|useNavigate|useFetcher|useSubmit|Navigate)\s+as\s/;
 /** `const router = useRouter()`: what it is called decides what to look for. */
 const ROUTER_RE = /(?:\b(?:const|let|var)\s+(?:([\w$]+)|(\{[^{}=]*\}))\s*=\s*)?\b(useRouter|useNavigate|useFetcher|useSubmit)\s*(?:<[^>()]*>)?\s*\(/g;
 /** Parts of a page that come from an address, such as htmx's `hx-get="/news"`. */
@@ -66,7 +69,7 @@ function opens(code: string): string[] | undefined {
   collect(OPENS_CALL_RE);
   collect(OPENS_VALUE_RE);
   if (/redirect/i.test(code)) collect(REDIRECT_SETTING_RE);
-  if (REFRESH_RE.test(code)) paths.add(undefined);
+  if (REFRESH_RE.test(code) || RENAMED_RE.test(code)) paths.add(undefined);
   for (const [, name, parts, hook] of code.matchAll(ROUTER_RE)) {
     // `const { query } = useRouter()` only reads.
     if (parts && !/\b(?:push|replace|navigate|load|submit)\b|\.\.\./.test(parts)) continue;
@@ -86,8 +89,11 @@ function opens(code: string): string[] | undefined {
 }
 
 /** Pages that a file asks for as text. An address that is not one of a page is an endpoint or an asset, which count anyway. */
-const includes = (code: string): string[] =>
-  [...code.matchAll(INCLUDES_RE)].flatMap((match) => pathAt(code, match.index + match[0].length) || []);
+const includes = (code: string): string[] => {
+  // `${host}/news` is a page of this app as often as one of another.
+  const text = code.replace(/(?<=`)\$\{[^}]*\}(?=\/)/g, '');
+  return [...text.matchAll(INCLUDES_RE)].flatMap((match) => pathAt(text, match.index + match[0].length) || []);
+};
 
 /**
  * Adds what no import shows: the pages that a page opens, and files that a tool wrote from

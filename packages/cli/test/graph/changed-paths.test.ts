@@ -403,6 +403,23 @@ describe('a file that a page loads out of sight', () => {
     }
   });
 
+  it.each([
+    ['a redirect', "import { redirect } from 'next/navigation';\nexport default () => redirect('/seen');\n"],
+    ['a redirect with another name', "import { redirect as leave } from 'next/navigation';\nexport default () => leave('/seen');\n"],
+    ['a router in an effect', "const router = useRouter();\nuseEffect(() => router.replace('/seen'), [router]);\n"],
+    ['the text of the other page', 'export default async () => (await fetch(`${process.env.URL}/seen`)).text();\n'],
+  ])('a page that shows another one through %s', async (_name, code) => {
+    commit({
+      'app/seen/page.tsx': "import '../../lib/used';\n",
+      'app/other/page.tsx': page('other'),
+      'app/hidden/page.tsx': code,
+      'lib/used.ts': '',
+    });
+    git('checkout', '--quiet', '-b', 'feature');
+    commit({ 'lib/used.ts': 'new' });
+    expect(await checkedRoutes('/seen', '/hidden', '/other')).toEqual(['/seen', '/hidden']);
+  });
+
   it('any page, where the routes are written in code', async () => {
     rmSync(join(dir, 'app'), { recursive: true });
     commit({
