@@ -19,7 +19,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { FrontguardPlugin } from './plugins.js';
 
 const execFileAsync = promisify(execFile);
@@ -28,7 +28,7 @@ const execFileAsync = promisify(execFile);
 export const PLUGIN_PREFIX = 'frontguard-plugin-';
 
 /** Supported package managers for install/uninstall. */
-export type PackageManager = 'npm' | 'pnpm' | 'yarn';
+export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
 
 /** Metadata about an installed plugin package. */
 export interface InstalledPlugin {
@@ -90,6 +90,8 @@ export function installArgs(pm: PackageManager, packageName: string): string[] {
       return ['add', '-D', '--', packageName];
     case 'yarn':
       return ['add', '-D', '--', packageName];
+    case 'bun':
+      return ['add', '-d', packageName];
     case 'npm':
     default:
       return ['install', '-D', '--', packageName];
@@ -103,6 +105,8 @@ export function uninstallArgs(pm: PackageManager, packageName: string): string[]
       return ['remove', '--', packageName];
     case 'yarn':
       return ['remove', '--', packageName];
+    case 'bun':
+      return ['remove', packageName];
     case 'npm':
     default:
       return ['uninstall', '--', packageName];
@@ -113,9 +117,19 @@ export function uninstallArgs(pm: PackageManager, packageName: string): string[]
  * Detects the package manager in use by looking for lockfiles. Defaults to npm.
  */
 export function detectPackageManager(cwd: string = process.cwd()): PackageManager {
-  if (existsSync(join(cwd, 'pnpm-lock.yaml'))) return 'pnpm';
-  if (existsSync(join(cwd, 'yarn.lock'))) return 'yarn';
-  return 'npm';
+  const lockfiles: Array<[string, PackageManager]> = [
+    ['pnpm-lock.yaml', 'pnpm'],
+    ['yarn.lock', 'yarn'],
+    ['bun.lock', 'bun'],
+    ['bun.lockb', 'bun'],
+    ['package-lock.json', 'npm'],
+  ];
+  // A package of a workspace has its lockfile further up.
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    const found = lockfiles.find(([name]) => existsSync(join(dir, name)));
+    if (found) return found[1];
+    if (dir === dirname(dir) || existsSync(join(dir, '.git'))) return 'npm';
+  }
 }
 
 /**

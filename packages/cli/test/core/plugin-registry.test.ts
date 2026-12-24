@@ -72,6 +72,10 @@ describe('installArgs / uninstallArgs', () => {
     expect(installArgs('pnpm', 'p')).toEqual(['add', '-D', '--', 'p']);
     expect(uninstallArgs('pnpm', 'p')).toEqual(['remove', '--', 'p']);
   });
+  it('builds bun args', () => {
+    expect(installArgs('bun', 'p')).toEqual(['add', '-d', 'p']);
+    expect(uninstallArgs('bun', 'p')).toEqual(['remove', 'p']);
+  });
   it('builds yarn args', () => {
     expect(installArgs('yarn', 'p')).toEqual(['add', '-D', '--', 'p']);
     expect(uninstallArgs('yarn', 'p')).toEqual(['remove', '--', 'p']);
@@ -95,6 +99,19 @@ describe('filesystem-backed', () => {
     it('detects yarn', () => {
       writeFileSync(join(dir, 'yarn.lock'), '');
       expect(detectPackageManager(dir)).toBe('yarn');
+    });
+    it.each(['bun.lock', 'bun.lockb'])('detects bun from %s', (name) => {
+      writeFileSync(join(dir, name), '');
+      expect(detectPackageManager(dir)).toBe('bun');
+    });
+    it('finds the lockfile of the workspace, but not one outside of the repository', () => {
+      const app = join(dir, 'repo', 'apps', 'web');
+      mkdirSync(app, { recursive: true });
+      mkdirSync(join(dir, 'repo', '.git'));
+      writeFileSync(join(dir, 'yarn.lock'), '');
+      expect(detectPackageManager(app)).toBe('npm');
+      writeFileSync(join(dir, 'repo', 'pnpm-lock.yaml'), '');
+      expect(detectPackageManager(app)).toBe('pnpm');
     });
     it('defaults to npm', () => {
       expect(detectPackageManager(dir)).toBe('npm');
