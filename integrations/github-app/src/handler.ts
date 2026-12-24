@@ -37,7 +37,6 @@ import { updateCheckRun, getInstallationRepos, getRepo, bootstrapConfigPr, type 
 import {
   previewUrlFromCommitStatus,
   previewUrlFromDeploymentStatus,
-  parseSafePreviewUrl,
   type CommitStatusEvent,
   type DeploymentStatusEvent,
 } from './preview-url.js';
@@ -67,6 +66,17 @@ const VALID_CONCLUSIONS = new Set<CheckConclusion>([
   'neutral',
   'action_required',
 ]);
+
+/**
+ * The address when a browser can open it, also one inside a network: the reader follows it,
+ * not this server. Anything else is left out, because a check without a link is better than
+ * one that is never completed.
+ */
+function webLink(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !URL.canParse(value)) return undefined;
+  const url = new URL(value);
+  return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : undefined;
+}
 
 /** Reads a request body up to `maxBytes`; returns `null` if the limit is exceeded. */
 async function readBodyWithLimit(req: Request, maxBytes: number): Promise<string | null> {
@@ -298,6 +308,7 @@ export function createGitHubApp() {
       installationId?: unknown;
       runId?: unknown;
       conclusion?: unknown;
+      title?: unknown;
       summary?: unknown;
       regressions?: unknown;
       warnings?: unknown;
@@ -346,14 +357,6 @@ export function createGitHubApp() {
       conclusion = body.conclusion as CheckConclusion;
     }
 
-    let detailsUrl: string | undefined;
-    if (body.detailsUrl !== undefined) {
-      if (typeof body.detailsUrl !== 'string' || !parseSafePreviewUrl(body.detailsUrl)) {
-        return c.json({ error: 'Invalid detailsUrl (must be a public https: URL)' }, 400);
-      }
-      detailsUrl = body.detailsUrl.trim();
-    }
-
     if (body.runId !== undefined && (typeof body.runId !== 'string' || body.runId.length === 0)) {
       return c.json({ error: 'Invalid runId' }, 400);
     }
@@ -386,8 +389,9 @@ export function createGitHubApp() {
       warnings: count(body.warnings),
       errors: count(body.errors),
       total: count(body.total),
-      detailsUrl,
-      // The Cloud API can supply a richer summary.
+      detailsUrl: webLink(body.detailsUrl),
+      // The Cloud API can supply richer texts.
+      title: typeof body.title === 'string' && body.title ? body.title : undefined,
       summary: typeof body.summary === 'string' ? body.summary : undefined,
       note: binding?.note,
     });

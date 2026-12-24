@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createHmac, generateKeyPairSync } from 'node:crypto';
 import {
   verifyGitHubSignature,
@@ -594,7 +594,7 @@ describe('GitHub App handler — check run completion callback', () => {
     expect(wrong.status).toBe(401);
   });
 
-  it('rejects invalid owner/repo/commitSha/installationId/detailsUrl with 400', async () => {
+  it('rejects invalid owner/repo/commitSha/installationId with 400', async () => {
     const app = createGitHubApp();
     const env = { ...APP_ENV, FRONTGUARD_CALLBACK_SECRET: CALLBACK_SECRET };
     const authHeaders = { authorization: `Bearer ${CALLBACK_SECRET}` };
@@ -604,11 +604,39 @@ describe('GitHub App handler — check run completion callback', () => {
       completeBody({ repo: 'a/b' }),
       completeBody({ commitSha: 'shortsha' }),
       completeBody({ installationId: -1 }),
-      completeBody({ detailsUrl: 'http://insecure.example/report' }),
-      completeBody({ detailsUrl: 'javascript:alert(1)' }),
     ]) {
       const res = await app.request('/runs/555/complete', { method: 'POST', body: bad, headers: authHeaders }, env);
       expect(res.status, bad).toBe(400);
+    }
+  });
+
+  it.each([
+    ['http://frontguard.internal:8787/dashboard/runs/r1', true],
+    ['https://reports.example.com/r/1', true],
+    ['javascript:alert(1)', false],
+    ['https://user:pw@example.com/', false],
+    ['not a url', false],
+    [7, false],
+  ])('completes the check with the link %s only if a browser can open it', async (detailsUrl, linked) => {
+    const patch = vi.fn((_url: string, _init?: RequestInit) => new Response(JSON.stringify({ id: 555 })));
+    vi.stubGlobal('fetch', ghRouter([{ test: (u, i) => u.includes('/check-runs/555') && i?.method === 'PATCH', res: patch }]));
+    try {
+      const res = await createGitHubApp().request(
+        '/runs/555/complete',
+        {
+          method: 'POST',
+          body: completeBody({ conclusion: 'neutral', title: 'First run, nothing to compare with yet', detailsUrl }),
+          headers: { authorization: `Bearer ${CALLBACK_SECRET}` },
+        },
+        { ...APP_ENV, FRONTGUARD_CALLBACK_SECRET: CALLBACK_SECRET },
+      );
+      // Without this answer the check would stay in progress for ever.
+      expect(await res.json()).toMatchObject({ completed: true });
+      const sent = JSON.parse(String(patch.mock.lastCall![1]!.body));
+      expect(sent.details_url).toBe(linked ? detailsUrl : undefined);
+      expect(sent.output.title).toBe('First run, nothing to compare with yet');
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

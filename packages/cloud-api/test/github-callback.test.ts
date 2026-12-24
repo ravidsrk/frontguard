@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { deriveOutcome, completeCheckRun, outcomeSummary } from '../src/github-callback.js';
+import { NO_COMPARISON_ERROR } from '../src/processor.js';
 import type { Run } from '../src/types.js';
 
 function makeRun(over: Partial<Run> = {}): Run {
@@ -68,6 +69,24 @@ describe('completeCheckRun', () => {
     FRONTGUARD_CALLBACK_SECRET: 'shhh',
     PUBLIC_BASE_URL: 'https://api.frontguard.dev',
   };
+
+  it('says what to do after a first run, instead of that something went wrong', async () => {
+    const post = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'));
+    const texts = async (error: string) => {
+      await completeCheckRun(env, makeRun({ status: 'failed', error }), post as unknown as typeof fetch);
+      const { conclusion, title, summary } = JSON.parse(String(post.mock.lastCall![1].body));
+      return { conclusion, title, summary };
+    };
+    expect(await texts(NO_COMPARISON_ERROR)).toEqual({
+      conclusion: 'neutral',
+      title: 'First run, nothing to compare with yet',
+      summary: 'Open the run and save the screenshots as baselines. Later runs are compared with them.',
+    });
+    expect(await texts('page.goto timed out')).toEqual({
+      conclusion: 'neutral',
+      summary: 'Frontguard run did not complete: page.goto timed out.',
+    });
+  });
 
   it('posts to the completion endpoint with the bearer secret and outcome', async () => {
     let captured: { url: string; init: RequestInit } | null = null;

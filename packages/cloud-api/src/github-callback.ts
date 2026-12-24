@@ -12,6 +12,7 @@
 
 import type { Bindings } from './db/factory.js';
 import { countResults, type ResultCounts } from './outcome.js';
+import { NO_COMPARISON_ERROR } from './processor.js';
 import type { Run } from './types.js';
 
 /** Counts and check conclusion derived from a run's results. */
@@ -34,8 +35,16 @@ export function deriveOutcome(run: Run): RunOutcome {
   return { ...counts, conclusion };
 }
 
+/** The heading of a check that GitHub cannot name from the counts alone. The Slack app says the same. */
+function outcomeTitle(run: Run): string | undefined {
+  return run.error === NO_COMPARISON_ERROR ? 'First run, nothing to compare with yet' : undefined;
+}
+
 /** One or two plain sentences for the check run. */
 export function outcomeSummary(run: Run, outcome: RunOutcome): string {
+  if (run.error === NO_COMPARISON_ERROR) {
+    return 'Open the run and save the screenshots as baselines. Later runs are compared with them.';
+  }
   if (outcome.conclusion === 'neutral') {
     return `Frontguard run did not complete: ${run.error ?? 'unknown error'}.`;
   }
@@ -80,6 +89,7 @@ export async function completeCheckRun(
         commitSha: run.github.commitSha,
         installationId: run.installationId,
         conclusion: outcome.conclusion,
+        title: outcomeTitle(run),
         summary: outcomeSummary(run, outcome),
         regressions: outcome.regressions,
         warnings: outcome.warnings,
