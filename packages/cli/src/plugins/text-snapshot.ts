@@ -26,6 +26,7 @@ import { executeRouteActions } from '../render/route-actions.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
+import { redact } from '../utils/redact.js';
 
 export interface TextSnapshotConfig {
   /** Write the page ARIA snapshot. */
@@ -49,8 +50,9 @@ const WRITE_KEY = 'tw';
 export const TEXT_SNAPSHOT_BATCH_KEY = 'text-snapshot:batch-writes';
 export const TEXT_SNAPSHOT_PENDING_KEY = 'text-snapshot:pending';
 
+/** The text goes into git, so it has no secret, such as one in the address of a link. One newline at the end and CRLF do not count. */
 export function normalizeTextSnapshot(text: string): string {
-  return text.replace(/\r\n/g, '\n').replace(/\n$/, '');
+  return redact(text).replace(/\r\n/g, '\n').replace(/\n$/, '');
 }
 
 function suffixFor(kind: TextSnapshotReport['kind']): string {
@@ -156,7 +158,8 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
                 pending.push({ shot, kind: item.kind, suffix, body, mode: shotMode });
                 continue;
               }
-              const previous = await storage!.textFile(
+              // One of an older version can still have a secret.
+              const saved = await storage!.textFile(
                 shot.route.path,
                 shot.viewport,
                 shot.browser,
@@ -164,6 +167,7 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
                 undefined,
                 shotMode,
               );
+              const previous = saved === null ? null : redact(saved);
               const status = previous === null ? 'new' : previous === body ? 'match' : 'mismatch';
               reports.push({
                 ...shotKey(shot),

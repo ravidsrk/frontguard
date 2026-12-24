@@ -13,6 +13,20 @@ describe('text snapshot diff', () => {
     expect(diffTextSnapshot('a', 'b')).toBe('mismatch');
   });
 
+  it('saves no secret, and compares with an old text that has one', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-pw-text-'));
+    try {
+      const storage = new BaselineStorage(dir);
+      const items = [{ kind: 'aria' as const, ext: '.aria.txt', body: '- /url: http://me:pw@host.dev/invite?token=abc123' }];
+      storage.writeText('old', '.aria.txt', items[0]!.body);
+      expect(recordTextSnapshots(storage, 'old', items, false)[0]?.status).toBe('match');
+      recordTextSnapshots(storage, 'new', items, true);
+      expect(storage.readText('new', '.aria.txt')).toBe('- /url: http://[REDACTED]@host.dev/invite?token=[REDACTED]');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('writes only the allowed sibling suffixes', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fg-pw-text-'));
     try {
