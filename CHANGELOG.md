@@ -60,6 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cloud: a page passes only when it was opened and compared with the baseline it should have. A baseline that is gone or cannot be read, a page that is missing in the answer of the sandbox, and a first screenshot that could not be stored are now errors, and a monitor never takes such a picture as its baseline.
+- Cloud: `POST /v1/run` refuses paths that are too long to compare.
+- Netlify: each site has a commit status of its own, `frontguard/netlify/<site name>`. Before, a site without a problem could replace the failure of another. `statusContext` changes the name.
+- The command in the pull request comment can be pasted. It had an invisible character in it.
+- The report keeps the picture in view on a phone with large text, says to screen readers how many pages a search found, and names the page of every link in the list.
+- `update-baselines` no longer says "baselines updated" when none changed.
 - `prune-baselines` could remove baselines in use when the name of a page differs from its path in the config.
 - A preview address that the Action finds keeps the path of `baseUrl`, such as `/shop`.
 - Ctrl+C or a cancelled job ends a run at once, without a report or an alert.

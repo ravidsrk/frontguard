@@ -55,9 +55,16 @@ function escapeHtml(text: string): string {
 
 /** Plain words. Nothing in them becomes a tag, a link, bold, a new column, a mention or a reference to an issue. */
 function words(text: string): string {
-  // Inside backticks a backslash would show.
-  return safe(text).split(/(`[^`]*`)/).map((part, i) => (i % 2 ? part : part.replace(/[*_~]/g, '\\$&'))).join('');
+  // Our own commands stay as they are: an invisible character in them would be pasted into a terminal.
+  // Other code could come from the tested page, and a stray backtick before it would make it plain text.
+  return text.split(OUR_COMMAND).map((part, i) => {
+    if (i % 2) return part;
+    // Inside backticks a backslash would show.
+    return safe(part).split(/(`[^`]*`)/).map((piece, n) => (n % 2 ? piece : piece.replace(/[*_~]/g, '\\$&'))).join('');
+  }).join('');
 }
+
+const OUR_COMMAND = /(`npx -p @frontguard\/cli frontguard [a-z -]+`)/;
 
 /** Text that may use bold and lists, such as a note of a model. */
 function safe(text: string): string {

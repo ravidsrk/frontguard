@@ -220,7 +220,7 @@ summary { cursor: pointer; }
 }
 .fg-nowrap { white-space: nowrap; }
 /* With larger text a long flag can be wider than a phone. It breaks only then. */
-@media (max-width: 640px) { .fg-nowrap { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: break-word; } }
+@media (max-width: 640px) { .fg-nowrap { display: inline-block; max-width: 100%; text-indent: 0; white-space: normal; overflow-wrap: break-word; } }
 .fg-prompt { color: var(--mute); user-select: none; }
 .fg-shell-line { display: block; padding-left: 2ch; text-indent: -2ch; white-space: pre-wrap; }
 .fg-copy {

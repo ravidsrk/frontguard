@@ -196,6 +196,19 @@ describe('ConsoleReporter', () => {
     expect(output).not.toContain('frontguard review');
   });
 
+  it('does not call baselines updated when none changed', () => {
+    const result = makeRunResult(
+      [makeDiff({ route: { path: '/a' }, status: 'new' })],
+      { baselineUpdate: true, savedBaselines: { saved: 0, replaced: 0, unchanged: 1 } },
+    );
+
+    new ConsoleReporter().onComplete(result);
+
+    const output = collectOutput(logSpy);
+    expect(output).toContain('BASELINES UNCHANGED');
+    expect(output).toContain('If you have not shared them with CI yet:');
+  });
+
   it('reports a refused baseline write without calling it accepted', () => {
     const reporter = new ConsoleReporter();
     const result = makeRunResult(

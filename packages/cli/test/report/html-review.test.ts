@@ -539,4 +539,23 @@ describe('HTML report in a browser', () => {
     await page.locator('.rail-foot .btn').click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   });
+
+  it('says how many pages a search found', async () => {
+    await open([shot('/a', 390), shot('/ab', 390), ...Array.from({ length: 20 }, (_, i) => shot(`/${i}`, 390))]);
+    const said = (text: string): Promise<unknown> => page.waitForFunction((t) => document.querySelector('#live')?.textContent === t, text);
+    await page.locator('#route-search').fill('a');
+    await said('2 pages match');
+    await page.locator('#route-search').fill('zzz');
+    await said('No pages match');
+  });
+
+  it('names the page of the links in the list', async () => {
+    await open([shot('/a', 390), shot('/b', 390)]);
+    expect(await page.getByRole('group', { name: '/b' }).getByRole('link').count()).toBe(1);
+  });
+
+  it('shows a command in an error as code', async () => {
+    await open([shot('/gone', 390, { status: 'error', diffPercentage: 0, clusters: [], error: 'It is gone. Run `frontguard prune-baselines --apply`.' })]);
+    expect(await page.locator('.finding code').textContent()).toBe('frontguard prune-baselines --apply');
+  });
 });

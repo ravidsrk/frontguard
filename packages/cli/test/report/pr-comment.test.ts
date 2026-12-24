@@ -456,4 +456,12 @@ describe('limits and untrusted text', () => {
     for (const [slashes] of rows(comment).join('\n').matchAll(/\\+(?=\|)/g)) expect(slashes.length % 2).toBe(1);
     expect(rows(comment)[0]).toContain('`/a\\\u200b\\|b`');
   });
+
+  it('gives a command that can be pasted, and nothing else in backticks gets out', () => {
+    const error = 'Gone. Run `npx -p @frontguard/cli frontguard prune-baselines --apply`, or \\`<img> ` x ``y` <img> @team`.';
+    const comment = renderComment(run([shot('/gone', { status: 'error', error })]));
+    expect(comment).toContain('`npx -p @frontguard/cli frontguard prune-baselines --apply`');
+    expect(comment).not.toContain('<img>');
+    expect(comment).not.toContain('@team');
+  });
 });

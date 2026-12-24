@@ -142,7 +142,7 @@ function renderFinding(diff: DiffResult, result: RunResult): string {
       if (result.baselineUpdate) return '<strong>Saved as the baseline.</strong> Later runs compare against this image.';
       return '<strong>There is no baseline for this page yet</strong>, so nothing was compared.';
     case 'error':
-      return `<strong>This shot could not be compared.</strong>${diff.error ? ` ${escapeHtml(errorText(diff.error))}` : ''}`;
+      return `<strong>This shot could not be compared.</strong>${diff.error ? ` ${escapeHtml(errorText(diff.error)).replace(/`([^`\n]+)`/g, '<code>$1</code>')}` : ''}`;
     case 'flaky':
       return `<strong>Repeated captures did not agree</strong>, so this shot is not a reliable signal. ${changed}.`;
     default:

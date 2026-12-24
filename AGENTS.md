@@ -53,6 +53,8 @@ typecheck 18 s, lint 6 s, tests 67 s.
 - `apps/web/public/openapi.json` is the API contract. `node scripts/sync-openapi.mjs` copies it
   to `packages/cloud-api/src/openapi.json`, and `npm run build` does the same.
   `npm run check:openapi` fails on drift.
+- After a change to runs or monitors in cloud-api, run `test/faults.test.ts` there. It lets every
+  database, storage and sandbox call fail in turn.
 - Colors, type and spacing are in `branding/tokens.css`. After changing it, run `npm run sync:tokens`.
   `npm run check:tokens` fails on drift, and on a color or spacing written by hand in a stylesheet
   that has a copy. [DESIGN.md](DESIGN.md) says how to use them.

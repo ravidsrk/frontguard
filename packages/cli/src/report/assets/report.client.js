@@ -442,6 +442,7 @@
 
   // --- Events -------------------------------------------------------------------
 
+  let saySearch;
   function filterRail() {
     const query = search?.value.trim().toLowerCase() ?? '';
     let visible = 0;
@@ -465,6 +466,7 @@
     const empty = $('#empty-filter-state');
     empty.textContent = onlyOpen && !query ? 'You have decided on every shot.' : 'No pages match';
     empty.hidden = visible > 0 || (query === '' && !onlyOpen);
+    return visible;
   }
 
   // Speech input and a hand that slips can both press single letters, so they can be switched off.
@@ -564,7 +566,14 @@
   }
 
   document.addEventListener('input', (event) => {
-    if (event.target === search) filterRail();
+    if (event.target === search) {
+      const found = filterRail();
+      // Say it once, after the last letter.
+      clearTimeout(saySearch);
+      saySearch = setTimeout(() => {
+        live.textContent = found === 0 ? 'No pages match' : `${found} ${found === 1 ? 'page matches' : 'pages match'}`;
+      }, 600);
+    }
     else if (event.target.id === 'keys-on') {
       keysOn = event.target.checked;
       try {

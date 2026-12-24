@@ -2440,7 +2440,7 @@ $ export FRONTGUARD_API_KEY=fg_your_key_here`,
     )}${p(
       `${ic('DEPLOY_PRIME_URL')} is what Netlify calls it in its own builds. In another CI, put the address there yourself.`,
     )}${h2('The plugin')}${p(
-      `It is pre-release and not a verified marketplace plugin. It runs after the deploy, so it cannot stop one. It sets a status on the commit, ${ic('frontguard/netlify')}, which your branch protection can require. The settings ${ic('projectId')}, ${ic('teamId')} and ${ic('waitMinutes')} say where the run belongs and how long to wait. A site that is not on GitHub needs a project id. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/netlify')}.`,
+      `It is pre-release and not a verified marketplace plugin. It runs after the deploy, so it cannot stop one. It sets a status on the commit, ${ic('frontguard/netlify/&lt;site name&gt;')}, which your branch protection can require. The settings ${ic('projectId')}, ${ic('teamId')} and ${ic('waitMinutes')} say where the run belongs and how long to wait. A site that is not on GitHub needs a project id. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/netlify')}.`,
     )}`,
   ),
 

@@ -596,9 +596,9 @@ Paths without a package are under packages/cli/src.
 | R-350 | cli/render | Ctrl+C counts as failed pages and overwrites the last report | audit 9 ran it | low | Fixed |
 | R-351 | cli/render, crawler.ts | Errors of the browser fill the terminal with switches and escape codes | audit 9 ran it | low | Fixed |
 | R-352 | cli/console.ts | `update-baselines` calls pages new that already had a baseline | audit 9 ran it | cosmetic | Fixed |
-| R-353 | cloud-api/daytona-runner.ts | When a baseline image cannot be read once, a broken page counts as new and passes, and a monitor keeps the broken picture | audit 10 ran it with the real CLI | high | Open |
-| R-354 | netlify/lib/core.js | Two Netlify sites of one repository overwrite each other's required commit status | audit 10 ran it | medium | Open |
-| R-355 | cloud-api/index.ts | `POST /v1/run` accepts a path too long to be compared | audit 10 ran it | low | Open |
+| R-353 | cloud-api/daytona-runner.ts | When a baseline image cannot be read once, a broken page counts as new and passes, and a monitor keeps the broken picture | audit 10 ran it with the real CLI | high | Fixed |
+| R-354 | netlify/lib/core.js | Two Netlify sites of one repository overwrite each other's required commit status | audit 10 ran it | medium | Fixed |
+| R-355 | cloud-api/index.ts | `POST /v1/run` accepts a path too long to be compared | audit 10 ran it | low | Fixed |
 | R-356 | docs-content.ts, docs/baselines.md | The docs say `prune-baselines` keeps every shot with page discovery, but it asks the app and can remove them | audit 10 docs ran it | medium | Fixed |
 | R-357 | docs-content.ts, ARCHITECTURE.md | The docs say that a failed AI call fails the run, but it does not | audit 10 docs ran it | medium | Fixed |
 | R-358 | cli/render/playwright.ts | Chromium always runs without its sandbox, though the docs say it has one | audit 10 docs, launch line | medium | Open |
@@ -618,3 +618,13 @@ Paths without a package are under packages/cli/src.
 | R-372 | cli/prune-baselines.ts | `prune-baselines` prints the password of an address with login data, and says that nothing answers | audit 10 ran it | low | Open |
 | R-373 | cli/pipeline-pages.ts | A story with a baseline that is gone is not mentioned | audit 10 ran it | low | Open |
 | R-374 | cli/redact.ts, page-names.ts | Secrets inside another parameter, and a JWT under a neutral name, stay in the names of pages | audit 10 ran one, read the other | low | Open |
+| R-375 | apps/web/src/styles.css | On phones, words with a hyphen in a command are printed over the word before, `npxp` instead of `npx -p` | audit 10 design, 20 pages | high | Fixed |
+| R-376 | cli/report/pr-comment.ts | A command in the pull request comment has an invisible character and cannot be pasted | audit 10 design | medium | Fixed |
+| R-377 | cli/report/report.css | With 200% text on a phone and a long page name, the picture disappears behind the questions | audit 10 design | medium | Fixed |
+| R-378 | cli/review-command.ts | In the terminal, `review` takes `y` and typing errors as "skip" without a word, and does not say how many are left | audit 10 design | low | Open |
+| R-379 | cli/review-command.ts | Ctrl+C in `review` looks like a crash and does not say that nothing was saved | audit 10 design | low | Open |
+| R-380 | cli/report.client.js | Screen readers do not hear how many pages a search found | audit 10 design | low | Fixed |
+| R-381 | cli/report/html.ts | The links in the list of shots do not name their page to screen readers | audit 10 design | low | Fixed |
+| R-382 | cloud-api/dashboard/styles.ts | On an upright tablet the header of the dashboard breaks into two uneven rows | audit 10 design | low | Open |
+| R-383 | cli/report/console.ts | The terminal says "baselines updated" when none changed | audit 10 design | cosmetic | Fixed |
+| R-384 | cli/report/html-shot.ts | The report shows raw backticks around a command | audit 10 design | cosmetic | Fixed |

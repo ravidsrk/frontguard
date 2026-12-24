@@ -282,7 +282,7 @@ function renderGroup(group: Group, result: RunResult): string {
   return `<details class="group"${open ? ' open' : ''} data-status="${group.status}">
         <summary>${statusIcon(group.status)} ${group.title} (${group.count})</summary>
         <div class="group-body">
-          ${group.routes.map((route) => `<div class="rail-shots${group.status === 'pass' ? ' is-compact' : ''}" data-route="${escapeHtml(route.path)}">
+          ${group.routes.map((route) => `<div class="rail-shots${group.status === 'pass' ? ' is-compact' : ''}" role="group" aria-label="${escapeHtml(route.path)}" data-route="${escapeHtml(route.path)}">
             <p class="rail-route">${breakable(route.path)}</p>
             <div>${route.shots.map((shot) => {
               const name = escapeHtml(captureName(shot.diff, result));

@@ -120,6 +120,13 @@ const JOURNEYS = {
       await page.goto(base + path);
       for (const size of ['100%', '130%', '150%', '200%']) {
         await page.evaluate((value) => { document.documentElement.style.fontSize = value; }, size);
+        const moved = await page.evaluate(() => [...document.querySelectorAll('.fg-nowrap')].filter((el) => {
+          if (!el.checkVisibility()) return false;
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getBoundingClientRect().left < el.getBoundingClientRect().left - 1;
+        }).map((el) => el.textContent));
+        assert.deepEqual(moved, [], `${path || '/'} at ${size}: printed over the word before`);
         const right = await page.getByRole('button', { name: 'Menu' }).evaluate((el) => el.getBoundingClientRect().right - innerWidth);
         assert.ok(right <= 0, `${path || '/'} at ${size}: Menu ends ${right} px outside`);
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);

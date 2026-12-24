@@ -301,3 +301,9 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   what is harmless in every framework is listed, and everything else checks every page.
 - **A path in `baseUrl` is where the app lives.** A route is joined to it, and one that already starts with it stays.
 - **Lazy images load through `loading="eager"`, not a scroll,** because a scroll starts things on the page.
+- **The answer of the cloud sandbox is judged in one place, `expected-pages.ts`, against what was asked for.** Code before it may
+  fail without reporting it. A lost baseline is never replaced by itself, because the page can be broken by then.
+- **A cloud run that fails as a whole blocks the pull request once the project has baselines.** GitHub lets a required check pass
+  on `neutral`, so an outage would have let any change through. A first run stays `neutral`.
+- **A page that was saved on another branch does not fail this one.** All branches share the baselines, so a page that is new in
+  one pull request is not there in the others. It is named as not checked.

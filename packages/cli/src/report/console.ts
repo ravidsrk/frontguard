@@ -591,11 +591,11 @@ export class ConsoleReporter implements Reporter {
     if (result.summary.newPages === 0) return;
 
     if (result.baselineUpdate) {
-      console.log(
-        chalk.blue.bold(
-          `  ★ BASELINES UPDATED (${result.summary.newPages}) — accepted and committed locally`,
-        ),
-      );
+      const { saved, replaced } = result.savedBaselines ?? { saved: result.summary.newPages, replaced: 0 };
+      const written = saved + replaced;
+      console.log(chalk.blue.bold(
+        written > 0 ? `  ★ BASELINES UPDATED (${written}) — accepted and committed locally` : '  ✓ BASELINES UNCHANGED — nothing new to save',
+      ));
       console.log('');
       return;
     }
@@ -667,7 +667,10 @@ export class ConsoleReporter implements Reporter {
   private printNextStep(result: RunResult): void {
     if (result.baselineRefusal) return;
     if (result.baselineUpdate) {
-      console.log('  Next: open the report and check the screenshots, then share them with CI:');
+      const { saved, replaced } = result.savedBaselines ?? { saved: 1, replaced: 0 };
+      console.log(saved + replaced > 0
+        ? '  Next: open the report and check the screenshots, then share them with CI:'
+        : '  If you have not shared them with CI yet:');
       console.log(`    ${chalk.cyan('git push origin frontguard-baselines')}`);
       if (differsFromCi()) {
         console.log(`  ${MAKE_THEM_IN_CI}:`);
