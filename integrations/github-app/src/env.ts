@@ -72,7 +72,7 @@ export interface GitHubAppEnv {
 /** Whose Frontguard quota an installation uses. */
 export interface Credential {
   apiKey: string;
-  /** Needed only when the key's owner belongs to several paid teams. */
+  /** Needed when the key's owner belongs to several paid teams, or uses the paid team of somebody else. */
   teamId?: string;
 }
 

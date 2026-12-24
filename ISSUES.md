@@ -495,3 +495,16 @@ Paths without a package are under packages/cli/src.
 | R-249 | integrations/github-app/run.ts | A storage error while a preview starts its run loses the run | reviewer ran it | low | Fixed |
 | R-250 | integrations/slack-app/handler.ts | A Slack mention can still go unanswered when the store fails | reviewer ran it | low | Fixed |
 | R-251 | cli/render, docs | Frames from another site are blank below the first screen, and nothing says so | agent said it, I confirmed it | low | Fixed |
+| R-252 | cloud-api/routes/dashboard.ts | "No, it's a bug" on a small change in a monitor check does nothing, and the rejected picture becomes the baseline | reviewer ran it | medium | Open |
+| R-253 | cloud-api/index.ts, storage/persist-screenshots.ts | Deleting a run in progress leaves its images in storage | reviewer ran it | low | Open |
+| R-254 | cloud-api/routes/teams.ts | A failed team deletion says nothing was deleted, but the subscription is already cancelled | reviewer ran it | low | Open |
+| R-255 | cloud-api/scheduler.ts | One brief database error after a check holds back its alert | reviewer ran it | low | Open |
+| R-256 | cli/init.ts | `init --ci` with a deployed Storybook address writes a workflow that never tests the pull request | reviewer ran it | high | Open |
+| R-257 | cli/init.ts | `init --ci` drops the port and path of a baseUrl with an environment variable or a constant | reviewer ran it | medium | Open |
+| R-258 | cli/init.ts | `init --ci` starts the wrong server for routes plus Storybook, and for Ladle and Histoire | reviewer ran it | medium | Open |
+| R-259 | playwright README, docs-content.ts | The docs promise that committed plugin baselines work in CI, but a Mac or Windows baseline is never found on Linux | reviewer ran it | medium | Fixed |
+| R-260 | docs-content.ts, WhereItRuns.tsx | "next to your tests" is wrong for the plugin's baselines | reviewer ran it | low | Fixed |
+| R-261 | cli/report/console.ts, docs | A page far over the limit can pass, and the terminal and the docs do not say why | reviewer ran it | low | Open |
+| R-262 | docs/retention.md, privacy.tsx | Says that a failed image deletion does not stop the deletion of records | read against code | low | Fixed |
+| R-263 | .env.example, integrations | FRONTGUARD_TEAM_ID is still called needed only with several paid teams | read | low | Fixed |
+| R-264 | cli/init.ts | `init --ci` with an https localhost address waits for http and never starts | reviewer ran it | low | Open |

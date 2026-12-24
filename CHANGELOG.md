@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The guide of the Playwright plugin says that each operating system has its own baselines, and how to make the ones for CI.
 - Pull requests in a repository that is itself a fork are tested.
 - GitHub checks no longer stay in progress after one failed request. The result is sent again for 24 hours.
 - The GitHub and Slack apps survive a brief failure of the key-value store or the queue without losing a run or an answer.

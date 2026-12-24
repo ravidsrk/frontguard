@@ -100,7 +100,7 @@ you pick must match the webhook URL configured on the GitHub App.
 | `FRONTGUARD_API_URL`           | yes      | Base URL of the Cloud API the app forwards runs to.                       |
 | `FRONTGUARD_API_KEY`           | single-tenant | Bearer token used only when `FRONTGUARD_SINGLE_TENANT_INSTALLATION_ID` matches the installation. |
 | `FRONTGUARD_SINGLE_TENANT_INSTALLATION_ID` | single-tenant | Explicit GitHub installation ID bound to `FRONTGUARD_API_KEY`. |
-| `FRONTGUARD_TEAM_ID`           | no       | Team that runs with `FRONTGUARD_API_KEY` are billed to. Needed only when the key's owner belongs to several paid teams. |
+| `FRONTGUARD_TEAM_ID`           | no       | Team that runs with `FRONTGUARD_API_KEY` are billed to. Needed when the key's owner belongs to several paid teams, or uses the paid team of somebody else. |
 | `FRONTGUARD_INSTALLATION_KEYS` | multi-tenant | JSON map `{ "<installationId>": "<apiKey>" }`, or `{ "<installationId>": { "apiKey": "…", "teamId": "…" } }`. In KV, store `{ "apiKey": "…", "teamId": "…" }` under `installation:<id>:credentials`. |
 | `FRONTGUARD_CALLBACK_SECRET`   | yes      | Shared secret sent on `POST /v1/run` (`X-Frontguard-Callback-Secret`) and required on `/runs/:id/complete` callbacks. Fail-closed. |
 | `FRONTGUARD_PREVIEW_URL_TEMPLATE` | no    | Fallback `https:` URL template (e.g. `https://pr-{prNumber}.preview.example.com`) used when no Vercel/Netlify/Cloudflare deployment event has been observed for the PR's head commit. `{branch}` is slugified to a safe DNS label. |

@@ -48,10 +48,10 @@ previously described here.
   time-based retention enforcement.
 - `DELETE /v1/account` marks the account's writes closed and erases user-owned
   runs, baselines, and reports in source (`packages/cloud-api`).
-- `DELETE /v1/teams/:id` immediately attempts to delete team run blobs and then
-  deletes team-scoped database records. There is no 30-day recovery window.
-- Object deletion is best-effort. A failed object-store deletion does not block
-  database deletion, so operators must monitor and reconcile failed purges.
+- `DELETE /v1/teams/:id` deletes the images of the team's runs and then its
+  database records. There is no 30-day recovery window.
+- Images are deleted before records. When an image cannot be deleted, the answer
+  is 503 and the records stay. Send the request again.
 - Dashboard export, delayed deletion, recovery, and region-pinning guarantees
   are not implemented.
 

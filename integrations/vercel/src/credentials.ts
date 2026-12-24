@@ -11,7 +11,7 @@ import type { KVNamespace } from './handler.js';
 
 export interface Credential {
   apiKey: string;
-  /** Frontguard team. Needed only when the key's owner belongs to several paid teams. */
+  /** Frontguard team. Needed when the key's owner belongs to several paid teams, or uses the paid team of somebody else. */
   teamId?: string;
   /** Frontguard project of every Vercel project that is not in `projects`. */
   projectId?: string;

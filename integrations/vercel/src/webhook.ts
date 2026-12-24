@@ -272,7 +272,7 @@ export interface GitHubRunLinkage {
 export interface TriggerRunOptions {
   apiBaseUrl: string;
   apiKey: string;
-  /** Frontguard team the run is billed to. Needed only with several paid teams. */
+  /** Frontguard team the run is billed to. Needed with several paid teams, or the paid team of somebody else. */
   frontguardTeamId?: string;
   previewUrl: string;
   /** Optional routes; defaults to ['/'] on the API side. */

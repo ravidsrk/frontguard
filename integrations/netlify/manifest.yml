@@ -35,8 +35,8 @@ inputs:
     required: false
   - name: teamId
     description: >-
-      Frontguard team the run is billed to. Needed only when the owner of the API
-      key belongs to several paid teams. Prefer the FRONTGUARD_TEAM_ID site
+      Frontguard team the run is billed to. Needed when the owner of the API key
+      belongs to several paid teams, or uses the paid team of somebody else. Prefer the FRONTGUARD_TEAM_ID site
       environment variable.
     required: false
   - name: waitMinutes

@@ -72,7 +72,7 @@ steps:${NPM_IS_BEHIND ? '\n  - run: git fetch origin frontguard-baselines:frontg
     text: (
       <p>
         Already have Playwright tests? Compare the page in the middle of one, after the sign-in or
-        the five clicks it takes to get there. Baselines are saved next to your tests.
+        the five clicks it takes to get there. You commit the baselines with your code.
       </p>
     ),
     doc: 'playwright/setup',

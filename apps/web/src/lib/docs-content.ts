@@ -354,7 +354,7 @@ $ npx -p @frontguard/cli frontguard update-baselines --confirm-baselines`,
     )}${code('Frontguard terminal', `$ npx -p @frontguard/cli frontguard run`)}${p(
       'Here is a real run from a small shop. Someone renamed one color, and the Pay button turned white on white:',
     )}${output('what it prints', terminalHtml(SAMPLE_RUN))}${p(
-      'The two marks to act on are ✘, a regression, and ★, a page with no baseline yet. Both make the run fail. A page marked ⚠ changed less than your limit, and passes.',
+      'The two marks to act on are ✘, a regression, and ★, a page with no baseline yet. Both make the run fail. A page marked ⚠ changed, but not enough to fail the run.',
     )}${h2('Look, then decide')}${p(
       `Open ${ic('frontguard-report/report.html')} in a browser. ${a('/sample-report/index.html', 'Try the report from the run above')} to see how it works. For each change you have three choices:`,
     )}${list([
@@ -410,7 +410,7 @@ $ git push origin frontguard-baselines`,
         [
           ic('@frontguard/playwright'),
           'Compare a page inside a Playwright test.',
-          `In ${ic('__visual_baselines__/')} next to your tests`,
+          `In ${ic('__visual_baselines__/')} in the folder you run Playwright from`,
           `Run your tests with ${ic('FRONTGUARD_UPDATE=1')}`,
         ],
         [
@@ -535,7 +535,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
     )}${p(
       `Changed pixels that touch are grouped into areas, and each area is matched with the element under it. That is where names like ${ic('button.pay')} in the report come from.`,
     )}${p(
-      `A page that is a little over the limit gets a second look. If every changed spot still shows the same shapes and colors (${ic('ssimFallback')}), it does not fail the run. The change is still listed, because in small text a 6 that became an 8 is a single pixel.`,
+      `A page that is over the limit gets a second look (${ic('ssimFallback')}). If the shapes are the same and no color changed clearly, it does not fail the run. That happens with a soft gradient or a photo that moved by a few levels, also when it fills a third of the page. The change is still listed, because in small text a 6 that became an 8 is a single pixel.`,
     )}${h2('Explain, if you want')}${p(
       `With ${ic('ai')} in your config, a model from the provider you choose describes each regression. It never changes whether the run passes. ${a('/docs/guides/ai-analysis', 'How the AI review works')}`,
     )}${h2('Report')}${table(
@@ -555,7 +555,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       ['Mark', 'What it means'],
       [
         ['✓', 'It looks the way you approved it.'],
-        ['⚠', 'It changed, but less than your limit. The run passes.'],
+        ['⚠', 'It changed, but less than your limit, or only in ways that nobody would call another shape or color. The run passes.'],
         ['✘', 'It is a regression, or it could not be compared. The run fails.'],
         ['★', 'It has no baseline yet. The run fails until you approve it.'],
       ],
@@ -903,7 +903,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       ['Setting', 'Default', 'What it does'],
       [
         ['threshold', '0.1', 'How much of a page may change before it fails. 0.1 is 10% of its pixels.'],
-        ['ssimFallback', 'true', 'Gives a page that is a little over the limit a second look.'],
+        ['ssimFallback', 'true', 'Gives a page that is over the limit a second look.'],
         ['ssimThreshold', '0.98', 'How alike the two have to be to pass that second look. 1 is identical.'],
         ['ignore', 'none', `Elements (${ic('selector')}) or areas (${ic('rect')}) to leave out.`],
         [
@@ -1049,7 +1049,7 @@ test('home', async ({ page }) =&gt; {
     )}${p(`${a('/docs/playwright/setup', 'Set it up')} or see ${a('/docs/playwright/api', 'all options')}.`)}${h2(
       'Its baselines',
     )}${p(
-      `They are pictures in ${ic('__visual_baselines__/')}, next to your tests, and you commit them like any other file. They have nothing to do with the CLI’s baselines.`,
+      `They are pictures in ${ic('__visual_baselines__/')}, in the folder you run Playwright from, and you commit them like any other file. They have nothing to do with the CLI’s baselines.`,
     )}${p(
       `The first time you run a test, visualTest creates a missing baseline and passes, with ${ic('isNewBaseline: true')} in the result. Look at the new picture before you commit it.`,
     )}${
@@ -1107,7 +1107,7 @@ test('annual pricing view matches its baseline', async ({ page }) =&gt; {
     )}${p(
       `There is also a ${ic('freezeTime')} option. It stops the clock when the picture is taken, which is too late for an app that reads the date while it loads. ${a('/docs/playwright/api', 'All options')}`,
     )}${h2('Commit the baselines')}${p(
-      'The first run saves a picture and passes. Look at it, then commit it, so that your teammates and your CI compare with the same one. The other two pictures of a run do not belong in git:',
+      'The first run saves a picture and passes. Look at it, then commit it. The other two pictures of a run do not belong in git:',
     )}${code(
       '.gitignore',
       `__visual_baselines__/*.current.png
@@ -1116,7 +1116,34 @@ __visual_baselines__/*.diff.png`,
       '.gitignore',
       `artifacts/visual/*.current.png
 artifacts/visual/*.diff.png`,
-    )}${p('Paths in this file are relative to the folder it is in.')}${h2('Use a browser that runs elsewhere')}${p(
+    )}${h2('Make the baselines for CI in CI')}${p(
+      `Systems draw text differently, so each one has its own baselines: the file name ends in ${ic('platform-darwin')}, ${ic('platform-linux')} or ${ic('platform-win32')}. When CI runs on Linux and you work on a Mac or Windows, your own pictures do not count there, and a test fails in CI until its Linux picture is committed. Make those once with a workflow that you start by hand, and again after a change you want to keep:`,
+    )}${code(
+      '.github/workflows/visual-baselines.yml',
+      `name: Visual baselines
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+        env:
+          FRONTGUARD_UPDATE: '1'
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add __visual_baselines__
+          git diff --cached --quiet || git commit -m 'Update visual baselines'
+          git push`,
+    )}${p('Start it on your branch, then look at the new pictures in the commit.')}${p('Paths in this file are relative to the folder it is in.')}${h2('Use a browser that runs elsewhere')}${p(
       `The plugin works with any Playwright page, also one from ${ic('chromium.connectOverCDP()')}. Save and compare in the same browser, because another one can draw text differently. We tried the example above in a local Chrome and in a ${a('https://cloudbrowser.tv/virtual-browser', 'Cloudbrowser virtual browser')}, each with its own baselines.`,
     )}`,
   ),

@@ -222,7 +222,7 @@ export interface SubmitRunOptions {
   apiBaseUrl: string;
   apiKey: string;
   url: string;
-  /** Frontguard team the run is billed to. Needed only with several paid teams. */
+  /** Frontguard team the run is billed to. Needed with several paid teams, or the paid team of somebody else. */
   frontguardTeamId?: string;
   /** The same key returns the same run, so a request without an answer can be sent again. */
   idempotencyKey?: string;

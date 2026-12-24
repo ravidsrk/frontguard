@@ -36,7 +36,7 @@ That's it. First local run creates baselines (`isNewBaseline: true`). Subsequent
 
 `await expectVisual(page, 'home', options)` takes the same options and fails the test itself, with the reason in the message. You need no `expect` line.
 
-Baselines are plain PNG files in `__visual_baselines__/`. Commit them to git. Review diffs in PRs.
+Baselines are plain PNG files in `__visual_baselines__/`. The folder is made where you run Playwright. Commit them to git. Review diffs in PRs.
 
 ## Features
 
@@ -205,7 +205,7 @@ interface VisualTestResult {
   currentPath: string;       // Path to current screenshot
   diffPath?: string;         // Path to diff image (if any diff)
   ssim?: number;             // Structural similarity (0-1, 1=identical)
-  ssimOverride?: boolean;    // True when a borderline pixel diff passed via SSIM override
+  ssimOverride?: boolean;    // True when more pixels changed than `threshold` allows, but the shapes are the same and no color changed clearly
   isNewBaseline: boolean;    // True on first local run when baseline was created
   missingBaseline?: boolean; // True when CI failed closed because no baseline existed
   settled?: boolean;         // True when waitForStable frame convergence succeeded
@@ -237,7 +237,10 @@ interface VisualTestResult {
 
 ## CI/CD
 
-Works out of the box in any CI environment. Just commit your baselines:
+Commit your baselines. Each operating system has its own, because text is drawn differently: the file name ends in
+`platform-darwin`, `platform-linux` or `platform-win32`. A picture made on a Mac or on Windows is not found on Linux, and
+in CI a missing baseline fails the test. Make the Linux ones in CI, with
+[a workflow you start by hand](https://frontguard.dev/docs/playwright/setup).
 
 ```gitignore
 # .gitignore
