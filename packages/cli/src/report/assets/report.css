@@ -292,6 +292,11 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .keys h2 { font-size: var(--t-xl); font-stretch: 82%; }
 .keys dl { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s5); align-items: center; margin: var(--s5) 0; }
 .keys dt { white-space: nowrap; }
+.keys-switch { display: flex; align-items: center; gap: var(--s2); min-height: var(--target); margin-bottom: var(--s4); cursor: pointer; }
+.keys-switch input { width: 18px; height: 18px; accent-color: var(--ink); }
+.keys { max-height: 96vh; overflow-y: auto; }
+/* A heading takes the focus when what had it is gone. It is not a control, so it needs no ring. */
+h2:focus { outline: none; }
 
 /* ---- With script: a fixed frame around a scrolling stage ---------------- */
 .js, .js body { height: 100%; }
@@ -326,7 +331,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .rail { border-right: 0; border-bottom: 1px solid var(--line); }
   .shot-body { flex-wrap: wrap; }
   .details { width: 100%; border-left: 0; }
-  .keys-btn, .wide-only { display: none; }
+  .wide-only { display: none; }
   .js .layout { display: flex; flex-direction: column; }
   .js .main { flex: 1; }
   .js .shot-body { flex-wrap: nowrap; }
@@ -349,7 +354,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .rail-top .progress { grid-column: 1 / -1; order: 1; padding-bottom: var(--s3); }
   .shot-head { padding-top: var(--s1); }
   .shot-title { flex-wrap: nowrap; justify-content: space-between; }
-  .shot-title h2 { min-width: 0; overflow: hidden; font-size: var(--t-sm); text-overflow: ellipsis; white-space: nowrap; }
+  .shot-title h2 { min-width: 0; font-size: var(--t-sm); line-height: 1.2; }
   .sizes { flex: none; flex-wrap: nowrap; max-width: 66%; overflow-x: auto; scrollbar-width: none; }
   .sizes a { flex: none; padding-inline: var(--s2); }
   .finding { margin-top: var(--s1); font-size: var(--t-xs); line-height: 1.4; }
@@ -363,6 +368,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .jump, .toolbar .push { display: none; }
   /* The picture itself is the control. The slider stays for a keyboard or a screen reader. */
   .shot[data-view-mode="swipe"] .slider-swipe { position: absolute; opacity: 0; pointer-events: none; }
+  .shot:has(.swipe-slider:focus-visible) .seam svg { outline: 3px solid var(--film); outline-offset: 2px; box-shadow: 0 0 0 2px var(--amber); }
   .shot[data-view-mode="onion"] .toolbar { flex-wrap: wrap; }
   .shot[data-view-mode="onion"] .slider { order: 1; flex: 1 1 100%; }
   .slider input { flex: 1; width: auto; min-width: 0; height: 32px; }
@@ -378,6 +384,46 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .page { padding-block: var(--s6); }
 }
 
+/* Too low for fixed bars around a picture: a phone on its side, or a page zoomed to 200%. The page scrolls instead. */
+@media (max-width: 900px) and (max-height: 600px), (max-height: 440px) {
+  .js body { display: block; height: auto; min-height: 100%; overflow: visible; }
+  .js .shot.is-active, .js .page.is-active { flex: none; overflow: visible; }
+  .js .shot-body { flex-wrap: wrap; }
+  .js .stage { flex: 1 1 100%; height: 88vh; }
+  .js .details { flex: 1 1 100%; border-left: 0; }
+  .js .rail-list { overflow: visible; }
+  .js .notice { max-height: none; }
+}
+
+@media (hover: none) { .keys-btn { display: none; } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .progress ::-webkit-progress-value { transition: none; }
+}
+
+/* A contrast theme replaces colors, so what is selected takes the color the system uses for that. */
+@media (forced-colors: active) {
+  :is(.btn, .tool, .seg button)[aria-pressed="true"], :is(.shot-link, .sizes a)[aria-current="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  [aria-current="true"] :is(.num, .mark, .icon) { color: inherit; }
+  .btn-main { border-width: 3px; }
+  .progress progress { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; }
+  .progress ::-webkit-progress-bar { background: Canvas; }
+  .progress ::-webkit-progress-value { background: Highlight; }
+  .progress ::-moz-progress-bar { background: Highlight; }
+  .frame, .seam, .areas-layer { forced-color-adjust: none; }
+}
+
+@media print {
+  :root { color-scheme: light; }
+  .js, .js body, .js .shot.is-active, .js .page.is-active { height: auto; overflow: visible; }
+  .js body, .js .layout, .js .main { display: block; }
+  .rail-list, .rail-filter, .rail-foot, .progress, .toolbar, .js .dock.is-open, .undo, .rail-toggle { display: none; }
+  .rail { border: 0; }
+  .js .shot:not([data-status="pass"]) { display: block; }
+  .shot:not([data-status="pass"]) ~ .shot:not([data-status="pass"]) { break-before: page; }
+  .js .page { display: block; }
+  .js .shot .details { display: block; width: auto; border: 0; }
+  .js .shot .stage { overflow: visible; }
+  .frame img { max-height: 200mm; width: auto; }
 }

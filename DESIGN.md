@@ -39,8 +39,9 @@ These three carry the identity. Nothing else decorates.
 
 1. **Film.** Shots of a run sit side by side on a black strip with their route, width and result
    printed along the edge. It is always a real run. Film is black in both themes.
-2. **Pencil.** A change is ringed by a loose red stroke that does not quite close. On the website it
-   is drawn by hand. In the report, where the exact pixels matter, it is a straight outline.
+2. **Pencil.** A change is ringed by a loose red stroke that does not quite close. It
+   marks the one change you are looking at. The others on the page have a thin straight outline, and the
+   ring stays outside the change, so no pixel is covered.
 3. **Seam.** The amber line between approved and changed. It comes from the split in the shield, and
    you can drag it wherever two versions overlap.
 

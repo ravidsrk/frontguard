@@ -284,32 +284,32 @@ Paths without a package are under packages/cli/src.
 | R-38 | github-app/src/state.ts takePending | Two events at once can start two runs | code path | low | Open |
 | R-39 | netlify poll | Gives up after 120 s although a run may take longer | code path | low | Open |
 | R-40 | scripts/build-daytona-snapshot.ts | Comments and help describe the wrong image | read | low | Open |
-| R-41 | report.css | Report is unusable at 200% zoom and on a phone held sideways | r-640x400.png | high | Open |
+| R-41 | report.css | Report is unusable at 200% zoom and on a phone held sideways | r-640x400.png | high | Fixed |
 | R-42 | cloud-api report-html.ts | The hosted report calls a regression, an error and a new page "No visual changes" | ran it | high | Open |
 | R-43 | apps/web nav | Every page scrolls sideways at 320 to 341 px and cuts off "Menu" | scrollWidth | high | Open |
 | R-44 | report.css, styles.css, dashboard | Forced colors hide what is selected | fc-*.png | medium | Open |
-| R-45 | report.client.js | Focus is lost after the last decision and after choosing from the phone list | ran it | medium | Open |
-| R-46 | report.client.js:62 | "All shots" stays marked as open after its list closes | ran it | medium | Open |
-| R-47 | report.css:365 | The swipe slider has no visible focus at 640 px and below | r-640slider.png | medium | Open |
+| R-45 | report.client.js | Focus is lost after the last decision and after choosing from the phone list | ran it | medium | Fixed |
+| R-46 | report.client.js:62 | "All shots" stays marked as open after its list closes | ran it | medium | Fixed |
+| R-47 | report.css:365 | The swipe slider has no visible focus at 640 px and below | r-640slider.png | medium | Fixed |
 | R-48 | report, dashboard | Single-letter keys cannot be turned off (WCAG 2.1.4) | keys tried | medium | Open |
 | R-49 | styles.css:415 | The home 1280 frame: the seam runs past the picture and a label is cut | w-frame390.png | medium | Open |
 | R-50 | apps/web routing | Links inside the site leave focus behind | ran it | medium | Open |
 | R-51 | dashboard/render.ts:667 | One text for every empty run, and a failed run gives no reason | failed-run png | medium | Open |
-| R-52 | report.client.js:283 | "Copied" is not announced | DOM | medium | Open |
+| R-52 | report.client.js:283 | "Copied" is not announced | DOM | medium | Fixed |
 | R-53 | dashboard/render.ts:572 | A new page shows as a green tick with 0.00% | first-run png | low | Open |
 | R-54 | dashboard/render.ts:194 | Status marks differ from DESIGN.md | png | low | Open |
 | R-55 | dashboard/render.ts:755 | Run history has no "Sign out" | png | low | Open |
 | R-56 | dashboard/render.ts:1062 | Decision buttons have no busy state | code | low | Open |
-| R-57 | report.css:121 | The progress bar moves with reduced motion | prog0.png | low | Open |
-| R-58 | report.css | Printing gives controls and only the current shot | rpdf | low | Open |
+| R-57 | report.css:121 | The progress bar moves with reduced motion | prog0.png | low | Fixed |
+| R-58 | report.css | Printing gives controls and only the current shot | rpdf | low | Fixed |
 | R-59 | Compare.tsx:118 | The 1280 slider says 50 while the line is at 75% | first key jumps | low | Open |
 | R-60 | styles.css:739 | The Frontguard column heading is lighter than its rivals | png | low | Open |
 | R-61 | styles.css .fg-step | Terminal output is cut on a phone with no way to see the rest | png | low | Open |
 | R-62 | HowItWorks.tsx:136 | "Click around in it" beside a still picture | read | low | Open |
 | R-63 | docs-content.ts:343 | Quick start step is unclear | read | low | Open |
-| R-64 | report.css:352 | Long routes are cut on a phone | r-long.png | low | Open |
+| R-64 | report.css:352 | Long routes are cut on a phone | r-long.png | low | Fixed |
 | R-65 | __root.tsx:55 | Browser bar color ignores the theme chosen on the site | read | low | Open |
-| R-66 | DESIGN.md:43 | Says a straight outline, the current change gets the drawn ring | png | low | Open |
+| R-66 | DESIGN.md:43 | Says a straight outline, the current change gets the drawn ring | png | low | Fixed |
 | R-67 | apps/web without JavaScript | Tabs, copy, theme switch and rival choice show but do nothing | w-nojs png | low | Open |
 | R-68 | cloud-api report-html.ts | The hosted report shows raw times and has no link back | ran it | low | Open |
 | R-69 | utils/git.ts:14 | Saving baselines from a git hook rewrites the person's own commit and drops files from it | ran a pre-commit hook | critical | Open |
@@ -323,7 +323,7 @@ Paths without a package are under packages/cli/src.
 | R-77 | plugins/accessibility.ts:302 | `failOnViolation` stops the run without naming the violations or writing a report | ran it | medium | Open |
 | R-78 | core/pipeline-run.ts:154 | `update-baselines` ignores the preview address that `run` uses | ran it | medium | Open |
 | R-79 | plugins/monitor.ts:88 | `monitor` drops the settings of a route | ran it | medium | Open |
-| R-80 | report/html.ts:359 | Old answers are applied to a new picture | same run id | medium | Open |
+| R-80 | report/html.ts:359 | Old answers are applied to a new picture | same run id | medium | Fixed |
 | R-81 | storage/git-orphan.ts | Saving baselines fails in a sparse checkout | ran it | medium | Open |
 | R-82 | storage/prune-baselines.ts:373 | Prune lists monitor baselines as stale | dry run | medium | Open |
 | R-83 | cli/review-command.ts:388 | `review` calls every baseline outside the last run missing | ran it | medium | Open |

@@ -355,8 +355,10 @@ function renderTiming(result: RunResult): string {
   return `<p class="timing">Completed in ${formatSeconds(t.total)}. Discovery ${formatSeconds(t.discovery)}, Render ${formatSeconds(t.render)}, Compare ${formatSeconds(t.compare)}${t.ai > 0 ? `, AI ${formatSeconds(t.ai)}` : ''}.</p>`;
 }
 
-/** Stable for the same results, so decisions survive a reload but not a new outcome. */
+/** Stable for the same pictures, so decisions survive a reload but never carry over to a picture nobody looked at. */
 function runId(result: RunResult): string {
-  const facts = result.diffs.map((d) => [d.route.path, d.viewport, d.browser, d.mode, d.status, d.diffPercentage]);
+  const facts = result.diffs.map((d) => [
+    d.route.path, d.viewport, d.browser, d.mode, d.status, d.diffPercentage,
+    d.currentImage ? createHash('sha256').update(d.currentImage).digest('hex') : '']);
   return createHash('sha256').update(JSON.stringify([result.config.baseUrl, facts])).digest('hex').slice(0, 12);
 }

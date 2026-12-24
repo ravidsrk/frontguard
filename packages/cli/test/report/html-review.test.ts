@@ -317,4 +317,75 @@ describe('HTML report in a browser', () => {
     await page.getByRole('button', { name: 'All shots' }).click();
     expect(await page.getByText('Regressions (1)').isVisible()).toBe(true);
   });
+
+  it('leaves room for the picture at 200% zoom and on a phone on its side', async () => {
+    for (const [width, height] of [[640, 400], [844, 390], [320, 256]] as const) {
+      await open([shot('/checkout', 390), shot('/a/very/long/route/that/does/not/fit', 390)], width, height);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      const stage = await page.locator('.shot.is-active .stage').boundingBox();
+      expect(stage!.height).toBeGreaterThan(height * 0.8);
+      await page.getByRole('button', { name: 'Yes, keep it' }).click();
+      expect(await active()).toContain('/a/very/long');
+      await context.close();
+    }
+  });
+
+  it('keeps the focus on the page when what had it goes away', async () => {
+    const focused = (): Promise<string> => page.evaluate(() => document.activeElement!.textContent!.trim());
+    await open([shot('/checkout', 390), shot('/b', 390)], 390, 844);
+    const list = page.getByRole('button', { name: 'All shots' });
+    await list.click();
+    expect(await list.getAttribute('aria-expanded')).toBe('true');
+    await page.locator('.shot-link').last().click();
+    expect(await list.getAttribute('aria-expanded')).toBe('false');
+    expect(await focused()).toBe(await page.locator('.shot.is-active h2').textContent());
+    await page.keyboard.press('a');
+    await page.getByRole('button', { name: 'Yes, keep it' }).press('Enter');
+    expect(await focused()).toBe('That’s everything reviewed');
+  });
+
+  it('switches the single-letter keys off, and remembers it', async () => {
+    await open([shot('/a', 390), shot('/b', 390)]);
+    await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+    await page.getByLabel('Use these keys').uncheck();
+    await page.getByRole('button', { name: 'Close' }).click();
+    await page.keyboard.press('a');
+    expect(await active()).toBe('/a at 390 px');
+    await page.reload();
+    await page.keyboard.press('j');
+    expect(await active()).toBe('/a at 390 px');
+  });
+
+  it('says that something was copied', async () => {
+    await open([shot('/a', 390)]);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.keyboard.press('a');
+    await page.locator('#next-steps .cmd button').first().click();
+    await page.waitForFunction(() => document.querySelector('#live')!.textContent === 'Copied');
+  });
+
+  it('forgets an answer when the picture is another one', async () => {
+    const ids: Array<string | undefined> = [];
+    for (const image of [png, createTestPng(300, 1600, 10, 20, 30)]) {
+      await open([shot('/a', 390, { currentImage: image })]);
+      ids.push(await page.evaluate(() => document.body.dataset.runId));
+      await context.close();
+    }
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it('shows what is selected in a contrast theme', async () => {
+    await open([shot('/a', 390), shot('/a', 1280)]);
+    await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+    const backgrounds = await page.locator('.shot.is-active .seg button').evaluateAll((buttons) =>
+      buttons.map((button) => getComputedStyle(button).backgroundColor));
+    expect(new Set(backgrounds).size).toBe(2);
+  });
+
+  it('prints every shot that needs a look, without the controls', async () => {
+    await open([shot('/a', 390), shot('/b', 390), passed('/c')]);
+    await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
+    expect(await page.locator('.shot:visible').count()).toBe(2);
+    expect(await page.locator('.toolbar:visible, .dock:visible, .rail-list:visible').count()).toBe(0);
+  });
 });
