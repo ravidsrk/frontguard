@@ -6,6 +6,7 @@ import {
   checkBaselineBranch,
   checkBrowsersAvailable,
   checkConfig,
+  checkSandbox,
   formatReport,
   getRequiredBrowsers,
   runDoctor,
@@ -354,5 +355,13 @@ describe('doctor: runDoctor failure path (CF-02)', () => {
       write.mockRestore();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('doctor: checkSandbox', () => {
+  it('says that the sandbox is off, and why', async () => {
+    vi.stubEnv('FRONTGUARD_CHROMIUM_NO_SANDBOX', '1');
+    expect(await checkSandbox()).toMatchObject({ status: 'warn', critical: false, message: 'off, because FRONTGUARD_CHROMIUM_NO_SANDBOX=1 is set' });
+    vi.unstubAllEnvs();
   });
 });

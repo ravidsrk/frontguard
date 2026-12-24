@@ -31,7 +31,7 @@ import type {
   RunResult,
 } from '../core/types.js';
 import { routeUrl } from '../discovery/story-url.js';
-import { chromiumLaunchArgs } from '../render/chromium-args.js';
+import { launchBrowser } from '../render/launch.js';
 import { executeRouteActions } from '../render/route-actions.js';
 import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
@@ -232,7 +232,7 @@ async function auditUrl(
   config: AccessibilityConfig,
   setup: AuditPageSetup,
 ): Promise<RawAxeResults> {
-  const browser = await pw.chromium.launch({ headless: true, args: chromiumLaunchArgs() });
+  const browser = await launchBrowser(pw.chromium, 'chromium');
   const timeoutMs = setup.pageTimeout ?? 30_000;
   try {
     const contextOptions: Record<string, unknown> = {

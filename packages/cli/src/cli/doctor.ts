@@ -26,6 +26,8 @@ import { comparedAddress } from '../discovery/capture-runner.js';
 import { gitEnv } from '../utils/git.js';
 import { PROVIDER_ENV, type AIProviderName } from '../diff/ai-provider.js';
 import type { BrowserEngine } from '../core/types.js';
+import { oneLineError } from '../utils/text.js';
+import { launchBrowser, sandboxOffReason } from '../render/launch.js';
 import { redact } from '../utils/redact.js';
 
 /** Status of a single diagnostic check. */
@@ -180,6 +182,28 @@ export async function checkBrowsersAvailable(
 }
 
 export { checkBrowsersAvailable as checkPlaywrightBrowsers };
+
+/** Says whether Chromium runs in its sandbox here. It starts either way. */
+export async function checkSandbox(): Promise<CheckResult> {
+  const name = 'Chromium sandbox';
+  if (sandboxOffReason() === undefined) {
+    try {
+      const { chromium } = await import('playwright');
+      await (await launchBrowser(chromium, 'chromium')).close();
+    } catch (err) {
+      return { name, status: 'warn', message: `Chromium does not start: ${oneLineError(err instanceof Error ? err.message : String(err))}`, critical: false };
+    }
+  }
+  const reason = sandboxOffReason();
+  if (reason === undefined) return { name, status: 'pass', message: 'on', critical: false };
+  return {
+    name,
+    status: 'warn',
+    message: `off, because ${reason}`,
+    fix: 'Without it, a page that breaks out of the browser reaches this machine. Only check pages you trust.',
+    critical: false,
+  };
+}
 
 /** Return configured browsers, or schema defaults when no valid config loads. */
 export async function getRequiredBrowsers(cwd: string = process.cwd()): Promise<BrowserEngine[]> {
@@ -351,10 +375,12 @@ export function checkBaselineBranch(
 /** Runs every diagnostic check and returns the collected results. */
 export async function runChecks(cwd: string = process.cwd()): Promise<CheckResult[]> {
   const requiredBrowsers = await getRequiredBrowsers(cwd);
+  const browsers = await checkBrowsersAvailable(requiredBrowsers);
   return [
     checkNodeVersion(),
     await checkPlaywrightInstalled(),
-    await checkBrowsersAvailable(requiredBrowsers),
+    browsers,
+    ...(browsers.status === 'pass' && requiredBrowsers.includes('chromium') ? [await checkSandbox()] : []),
     await checkConfig(cwd),
     checkAiKeys(),
     checkGitRepo(cwd),

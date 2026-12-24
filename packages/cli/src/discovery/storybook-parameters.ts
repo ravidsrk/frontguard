@@ -11,7 +11,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CsfFile } from 'storybook/internal/csf-tools';
-import { chromiumLaunchArgs } from '../render/chromium-args.js';
+import { launchBrowser } from '../render/launch.js';
 import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 
@@ -346,10 +346,7 @@ async function enrichFromPreview(
   let browser;
   try {
     const { chromium } = await import('playwright');
-    browser = await chromium.launch({
-      headless: true,
-      args: chromiumLaunchArgs(),
-    });
+    browser = await launchBrowser(chromium, 'chromium');
   } catch (err) {
     logger.debug(
       `Storybook preview browser launch failed: ${(err as Error).message}`,

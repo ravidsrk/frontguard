@@ -14,7 +14,8 @@ import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type { BrowserEngine, ScreenshotResult, TextSnapshotReport } from '../core/types.js';
 import { routeUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
-import { chromiumLaunchArgs, matchesBlockedUrl } from '../render/chromium-args.js';
+import { matchesBlockedUrl } from '../render/chromium-args.js';
+import { launchBrowser } from '../render/launch.js';
 import { freezeTimeBeforeLoad, seedRandomBeforeLoad } from '../render/page-scripts.js';
 import {
   applySensitiveRedactionInPage,
@@ -218,10 +219,7 @@ function shotKey(shot: ScreenshotResult): Pick<TextSnapshotReport, 'route' | 'vi
 async function launchEngine(pw: PlaywrightEngines, name: BrowserEngine): Promise<Browser> {
   const engine = pw[name];
   if (!engine || typeof engine.launch !== 'function') throw new Error(`Browser "${name}" is not available`);
-  return engine.launch({
-    headless: true,
-    ...(name === 'chromium' ? { args: chromiumLaunchArgs() } : {}),
-  });
+  return launchBrowser(engine as never, name);
 }
 
 async function captureShot(

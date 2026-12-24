@@ -2,9 +2,8 @@
  * Shared Chromium launch arguments and pure deterministic render helpers
  * (zero Playwright runtime import so plugins/tests stay decoupled).
  *
- * By default, Chromium's OS sandbox stays enabled. Containerized environments
- * that lack unprivileged user namespaces can opt in explicitly via
- * `FRONTGUARD_CHROMIUM_NO_SANDBOX=1` (set inside our own Dockerfiles).
+ * Whether Chromium gets its OS sandbox is decided in `launch.ts`. `FRONTGUARD_CHROMIUM_NO_SANDBOX=1`, which
+ * our own Dockerfiles set, turns it off.
  *
  * @module render/chromium-args
  */

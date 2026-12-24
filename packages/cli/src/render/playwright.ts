@@ -40,10 +40,10 @@ import { routeUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
 import { captureStableScreenshot } from './stability.js';
 import {
-  chromiumLaunchArgs,
   matchesBlockedUrl,
   resolveFreezeTimestamp,
 } from './chromium-args.js';
+import { launchBrowser } from './launch.js';
 import {
   coverRectsInPage,
   freezeTimeBeforeLoad,
@@ -357,9 +357,7 @@ export async function renderPages(
     try {
       logger.debug(`Launching ${engine}…`);
       const launcher = engines[engine];
-      const browser = await launcher.launch({
-        args: engine === 'chromium' ? chromiumLaunchArgs() : undefined,
-      });
+      const browser = await launchBrowser(launcher, engine);
       browserMap.set(engine, browser);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

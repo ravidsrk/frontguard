@@ -12,7 +12,7 @@ import type { FrontguardConfig } from '../core/types.js';
 import type { Sandbox, SandboxPatch, SandboxScreenshotParams } from './types.js';
 import { assertSafeCssPatch } from './css-sanitize.js';
 import { assertHttpUrl } from '../discovery/story-url.js';
-import { chromiumLaunchArgs } from '../render/chromium-args.js';
+import { launchBrowser } from '../render/launch.js';
 import { logger } from '../utils/logger.js';
 
 /** Local Playwright-based sandbox. */
@@ -47,10 +47,7 @@ export class LocalSandbox implements Sandbox {
     const pw = await import('playwright');
     const { executeTask } = await import('../render/playwright.js');
     const capture = params.capture ?? captureFor(target, params);
-    const browser = await pw[params.browser].launch({
-      headless: true,
-      args: params.browser === 'chromium' ? chromiumLaunchArgs() : undefined,
-    });
+    const browser = await launchBrowser(pw[params.browser], params.browser);
     try {
       // The same code as the normal capture, so the page differs only by the patch.
       const shot = await executeTask(

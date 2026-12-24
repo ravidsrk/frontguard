@@ -23,7 +23,7 @@ import { Command } from 'commander';
 import { writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { BrowserEngine } from '../core/types.js';
-import { chromiumLaunchArgs } from '../render/chromium-args.js';
+import { launchBrowser } from '../render/launch.js';
 import { loadLazyPictures } from '../render/page-scripts.js';
 import { assertSafeCssPatch } from '../sandbox/css-sanitize.js';
 import { CLI_VERSION as VERSION } from '../version.js';
@@ -89,10 +89,7 @@ const playwrightRender: RenderFn = async (params) => {
   const targetOrigin = new URL(params.url).origin;
   const pw = await import('playwright');
   const engine = pw[params.browser];
-  const browser = await engine.launch({
-    headless: true,
-    args: params.browser === 'chromium' ? chromiumLaunchArgs() : undefined,
-  });
+  const browser = await launchBrowser(engine, params.browser);
   try {
     const context = await browser.newContext({
       viewport: { width: params.viewport, height: params.viewportHeight },
