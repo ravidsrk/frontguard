@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { FixPatternDB, contextHashFor, patternId } from '../../src/storage/fix-patterns.js';
 import type { SuggestedFix, DiffResult } from '../../src/core/types.js';
@@ -33,6 +34,12 @@ describe('contextHashFor / patternId', () => {
     expect(contextHashFor(makeDiff('/a', 1440, 3.1), 'overflow-fix')).toBe(
       contextHashFor(makeDiff('/a', 1440, 3.4), 'overflow-fix'),
     );
+  });
+  it('keeps modes and browsers apart, and the hash of a plain Chromium capture as it was', () => {
+    const hash = (extra: Partial<DiffResult>) => contextHashFor({ ...makeDiff(), ...extra }, 'overflow-fix');
+    expect(new Set([hash({}), hash({ mode: 'dark' }), hash({ browser: 'firefox' })]).size).toBe(3);
+    // Stored patterns are found by this value.
+    expect(hash({})).toBe(createHash('sha256').update('overflow-fix|/dashboard|1440|3').digest('hex').slice(0, 16));
   });
   it('patternId is deterministic', () => {
     expect(patternId('ctx', 'patch')).toBe(patternId('ctx', 'patch'));
@@ -142,6 +149,24 @@ describe('FixPatternDB (in-memory)', () => {
       expect(db2.importAll(exported)).toBe(0);
       db2.close();
     });
+  });
+
+  it('imports a pattern nobody has decided on as still open', async () => {
+    const ctx = contextHashFor(makeDiff(), 'overflow-fix');
+    db.recordCandidate(fix, ctx);
+    const known: SuggestedFix = { ...fix, patch: '.b { margin: 0; }' };
+    for (let i = 0; i < 3; i++) db.record(known, 'other', true);
+
+    const db2 = new FixPatternDB(':memory:');
+    await db2.open();
+    try {
+      // The export goes through a JSON file.
+      expect(db2.importAll(JSON.parse(JSON.stringify(db.exportAll())))).toBe(2);
+      expect(db2.stats()).toEqual({ total: 2, accepted: 1, rejected: 0 });
+      expect(db2.findAcceptedPattern('other', 3)?.cssPatch).toBe(known.patch);
+    } finally {
+      db2.close();
+    }
   });
 
   it('reports stats', () => {

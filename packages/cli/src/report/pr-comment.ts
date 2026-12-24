@@ -322,11 +322,11 @@ function judgements(result: RunResult): string {
   const rows = result.judgements ?? [];
   if (rows.length === 0) return '';
   const lines = rows.slice(0, MAX_ROWS).map((j) => {
-    const name = `${code(j.route.path)} at ${j.viewport} px`;
+    const name = `${code(j.route.path)} at ${j.viewport} px${j.mode ? `, ${words(j.mode)}` : ''}`;
     if (j.skipped) return `- ~ ${name}: skipped, the limit of model calls was reached`;
     if (j.error) return `- ✘ ${name}: ${words(shorten(oneLineError(j.error)))}`;
     const issues = j.issues.map((issue) => `\n  - ${words(issue.category)}: ${words(oneLineError(issue.description))}${issue.suggestion ? ` ${words(oneLineError(issue.suggestion))}` : ''}`);
-    return `- ${j.pass ? '✓' : '⚠'} ${name}${issues.join('')}`;
+    return `- ${j.pass ? '✓' : '⚠'} ${name}${j.cropped ? ` (only the top ${j.cropped.shownHeight} of ${j.cropped.pageHeight} px)` : ''}${issues.join('')}`;
   });
   if (rows.length > MAX_ROWS) lines.push(`- and ${rows.length - MAX_ROWS} more`);
   return lines.join('\n');

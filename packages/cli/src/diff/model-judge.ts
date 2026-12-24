@@ -35,6 +35,7 @@ import type {
   ScreenshotResult,
 } from '../core/types.js';
 import {
+  AI_REQUEST_DEFAULTS,
   DEFAULT_AI_MODELS,
   callModel,
   parseModelJson,
@@ -43,6 +44,7 @@ import {
   wrapUntrusted,
   type JsonSchemaSpec,
 } from './ai-provider.js';
+import { assertSafePngBounds } from './png-safe.js';
 import type { AnalyzeOptions } from './ai-vision.js';
 import { logger } from '../utils/logger.js';
 
@@ -156,13 +158,22 @@ export class JudgeError extends Error {
  * Builds the context metadata string sent alongside the screenshot.
  * The route path is page-derived, so it is fenced as untrusted.
  */
-export function buildJudgeContext(screenshot: ScreenshotResult): string {
+export function buildJudgeContext(
+  screenshot: ScreenshotResult,
+  cropped?: JudgeResult['cropped'],
+): string {
   const lines = [
     wrapUntrusted(
       'Route path (untrusted)',
       `${screenshot.route.path} (viewport: ${screenshot.viewport}px, browser: ${screenshot.browser})`,
     ),
   ];
+  if (screenshot.mode) lines.push(wrapUntrusted('Capture mode (untrusted)', screenshot.mode));
+  if (cropped) {
+    lines.push(
+      `The screenshot shows the top ${cropped.shownHeight}px of a page that is ${cropped.pageHeight}px tall. The cut at its bottom edge is not a defect.`,
+    );
+  }
   if (screenshot.consoleErrors.length > 0) {
     lines.push(`Console errors during load: ${screenshot.consoleErrors.length}`);
   }
@@ -252,10 +263,11 @@ export async function judgeScreenshot(
 ): Promise<JudgeResult> {
   const { ai, figmaReference, apiKeyResolver, ...transport } = options;
   const withDesignReference = Boolean(figmaReference);
-  const base: Pick<JudgeResult, 'route' | 'viewport' | 'browser' | 'withDesignReference'> = {
+  const base: Pick<JudgeResult, 'route' | 'viewport' | 'browser' | 'mode' | 'cropped' | 'withDesignReference'> = {
     route: screenshot.route,
     viewport: screenshot.viewport,
     browser: screenshot.browser,
+    ...(screenshot.mode ? { mode: screenshot.mode } : {}),
     withDesignReference,
   };
 
@@ -265,12 +277,16 @@ export async function judgeScreenshot(
 
     // Build images: [figma?, screenshot] for compliance, [screenshot] for heuristic.
     const shot = toModelImage(screenshot.buffer, 'screenshot');
+    const pageHeight = assertSafePngBounds(screenshot.buffer).height;
+    if (pageHeight > AI_REQUEST_DEFAULTS.maxImageHeight) {
+      base.cropped = { shownHeight: AI_REQUEST_DEFAULTS.maxImageHeight, pageHeight };
+    }
     const images = withDesignReference ? [toModelImage(figmaReference as Buffer, 'figma'), shot] : [shot];
 
     const sp = withDesignReference ? FIGMA_PROMPT : HEURISTIC_PROMPT;
     const cx = withDesignReference
-      ? `Image 1 is the Figma design, Image 2 is the rendered screenshot.\n\n${buildJudgeContext(screenshot)}`
-      : `Evaluate this rendered screenshot.\n\n${buildJudgeContext(screenshot)}`;
+      ? `Image 1 is the Figma design, Image 2 is the rendered screenshot.\n\n${buildJudgeContext(screenshot, base.cropped)}`
+      : `Evaluate this rendered screenshot.\n\n${buildJudgeContext(screenshot, base.cropped)}`;
 
     logger.debug(`Judging ${screenshot.route.path} @ ${screenshot.viewport}px (figma=${withDesignReference})`);
 

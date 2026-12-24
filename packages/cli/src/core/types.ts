@@ -131,6 +131,10 @@ export interface FixPattern {
   contextHash: string;
   /** Whether this pattern was accepted (true) or rejected (false). */
   accepted: boolean;
+  /** True while nobody has accepted or rejected the pattern yet. */
+  pending?: boolean;
+  /** How often the pattern was accepted. */
+  acceptCount?: number;
   /** Confidence of the originating fix. */
   confidence: number;
   /** ISO timestamp. */
@@ -855,6 +859,10 @@ export interface JudgeResult {
   viewport: number;
   /** Browser engine used for the judgement. */
   browser: BrowserEngine;
+  /** Named capture mode, when non-default. */
+  mode?: string;
+  /** Set when the page was too tall to send whole: the model saw only its top. */
+  cropped?: { shownHeight: number; pageHeight: number };
   /** Whether the screenshot passes the quality bar. */
   pass: boolean;
   /** Issues found during evaluation. */

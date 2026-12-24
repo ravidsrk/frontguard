@@ -460,6 +460,14 @@ function failedCapture(task: RenderTask, error: string): ScreenshotResult {
   };
 }
 
+/** Changes to a capture that fix verification needs. */
+export interface CaptureExtras {
+  /** Runs on the new context, before its page opens. */
+  prepareContext?: (context: BrowserContext) => Promise<unknown>;
+  /** Stylesheets added after the page has loaded. */
+  css?: string[];
+}
+
 /**
  * Execute a single render task: open page, navigate, screenshot, close.
  */
@@ -467,6 +475,7 @@ export async function executeTask(
   task: RenderTask,
   config: FrontguardConfig,
   browserMap: Map<BrowserEngine, Browser>,
+  extras: CaptureExtras = {},
 ): Promise<ScreenshotResult> {
   const startTime = Date.now();
   const consoleErrors: string[] = [];
@@ -543,6 +552,7 @@ export async function executeTask(
       });
     }
 
+    await extras.prepareContext?.(context);
     page = await context.newPage();
 
     // --- Collect console errors ------------------------------------------------
@@ -582,6 +592,8 @@ export async function executeTask(
       // Wait for web fonts, but do not let a stuck document.fonts.ready hang the run.
       await waitForDocumentFonts(page, task.route.path);
     }
+
+    for (const content of extras.css ?? []) await page.addStyleTag({ content });
 
     // --- Optional per-route waitForSelector & pre-capture interaction steps ----
     if (task.route.waitForSelector) {

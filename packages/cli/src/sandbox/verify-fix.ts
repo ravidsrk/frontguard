@@ -17,7 +17,7 @@ import type {
   FixVerification,
   FrontguardConfig,
 } from '../core/types.js';
-import type { Sandbox } from './types.js';
+import type { Sandbox, SandboxScreenshotParams } from './types.js';
 import { LocalSandbox } from './local.js';
 import { DaytonaSandbox } from './daytona.js';
 import { assertSafeCssPatch } from './css-sanitize.js';
@@ -111,13 +111,24 @@ export async function verifyFix(
     }
     await sandbox.applyPatch({ type: fix.fixType, content: fix.patch });
 
-    const afterBuffer = await sandbox.screenshot({
+    const params: SandboxScreenshotParams = {
       url,
       viewport: diff.viewport,
       browser: diff.browser,
       viewportHeight: config.viewportHeight,
       maxHeight: config.maxHeight,
-    });
+      capture: {
+        task: {
+          route: diff.route,
+          viewport: diff.viewport,
+          browser: diff.browser,
+          mode: diff.mode,
+          modeConfig: diff.modeConfig,
+        },
+        config: { ...config, baseUrl: opts.baseUrl },
+      },
+    };
+    const afterBuffer = await sandbox.screenshot(params);
 
     const afterDiff = diffPercentageBetween(diff.baselineImage, afterBuffer);
     const threshold =
@@ -129,7 +140,15 @@ export async function verifyFix(
         `(threshold ${(threshold * 100).toFixed(2)}%) → ${verified ? 'verified' : 'rejected'}`,
     );
 
-    return { fixApplied: true, diffPercentage: afterDiff, verified };
+    // A page that was rendered differently says little about the fix.
+    const difference = verified ? undefined : sandbox.difference?.(params);
+    if (difference) logger.info(`The fix for ${diff.route.path} could not be verified: ${difference}`);
+    return {
+      fixApplied: true,
+      diffPercentage: afterDiff,
+      verified,
+      ...(difference ? { error: `Not verified: ${difference}.` } : {}),
+    };
   } catch (err) {
     return {
       fixApplied: false,

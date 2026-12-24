@@ -196,8 +196,11 @@ export class ConsoleReporter implements Reporter {
           : chalk.red('✘ FAIL');
       const score = `${Math.round(j.confidence * 100)}%`;
       console.log(
-        `    ${statusLabel}  ${chalk.bold(sanitizeConsoleText(j.route.path))} @ ${j.viewport}px [${sanitizeConsoleText(j.browser)}]  ${chalk.dim(`(confidence: ${score})`)}`,
+        `    ${statusLabel}  ${chalk.bold(sanitizeConsoleText(j.route.path))} @ ${j.viewport}px [${sanitizeConsoleText(j.browser)}${j.mode ? ` ${sanitizeConsoleText(j.mode)}` : ''}]  ${chalk.dim(`(confidence: ${score})`)}`,
       );
+      if (j.cropped) {
+        console.log(chalk.dim(`      Saw only the top ${j.cropped.shownHeight}px of ${j.cropped.pageHeight}px`));
+      }
       if (j.error) {
         console.log(chalk.red(`      ${sanitizeConsoleText(j.error)}`));
       } else if (j.issues.length > 0) {

@@ -141,6 +141,26 @@ export class DaytonaSandbox implements Sandbox {
     return buffer;
   }
 
+  /** The remote renderer knows the address, the viewport and the browser, nothing else. */
+  difference({ capture }: SandboxScreenshotParams): string | undefined {
+    if (!capture) return undefined;
+    const { config, task } = capture;
+    const route = task.route;
+    const settings = Object.entries({
+      mode: task.mode ?? task.modeConfig ?? route.modeConfig,
+      colorScheme: route.colorScheme ?? config.colorScheme,
+      ignore: config.ignore?.length || route.ignore?.length,
+      storageState: config.auth?.storageState,
+      freezeTime: route.freezeTime ?? config.freezeTime,
+      seedRandom: route.seedRandom ?? config.seedRandom,
+      redactSensitive: config.redactSensitive,
+      waitForSelector: route.waitForSelector,
+      actions: route.actions?.length,
+    }).flatMap(([name, value]) => (value ? [name] : []));
+    if (settings.length === 0) return undefined;
+    return `the Daytona sandbox renders without ${settings.join(', ')}. Use fixSandbox: "local"`;
+  }
+
   async destroy(): Promise<void> {
     this.cssPatches = [];
     if (this.daytona && this.sandbox) {

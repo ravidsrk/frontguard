@@ -1,3 +1,4 @@
+import { PNG } from 'pngjs';
 /**
  * Unit tests for the model-as-judge module (src/diff/model-judge.ts).
  *
@@ -166,6 +167,23 @@ describe('judgeScreenshot — heuristic mode', () => {
     });
     expect(r.pass).toBe(false);
     expect(r.issues).toHaveLength(2);
+  });
+
+  it('names the capture mode and says that a tall page was cut', async () => {
+    let sent = '';
+    const tall = new PNG({ width: 4, height: 6000, fill: true });
+    const r = await judgeScreenshot(makeScreenshot({ mode: 'dark', buffer: PNG.sync.write(tall) }), {
+      ai: openai,
+      fetchImpl: (async (_url: string, init: RequestInit) => {
+        sent = init.body as string;
+        return new Response(JSON.stringify({ choices: [{ message: { content: PASS_JSON } }] }), { status: 200 });
+      }) as unknown as typeof fetch,
+      apiKeyResolver: () => 'key',
+    });
+    expect(r.mode).toBe('dark');
+    expect(r.cropped).toEqual({ shownHeight: 5000, pageHeight: 6000 });
+    expect(sent).toContain('dark');
+    expect(sent).toContain('top 5000px of a page that is 6000px tall');
   });
 
   it('captures errors instead of throwing (missing API key)', async () => {

@@ -11,7 +11,8 @@
  * @module sandbox/types
  */
 
-import type { BrowserEngine } from '../core/types.js';
+import type { BrowserEngine, FrontguardConfig } from '../core/types.js';
+import type { RenderTask } from '../render/playwright.js';
 
 /** A patch to apply before re-rendering. */
 export interface SandboxPatch {
@@ -37,6 +38,11 @@ export interface SandboxScreenshotParams {
    * before/after buffers share dimensions on tall pages.
    */
   maxHeight?: number;
+  /**
+   * The capture the baseline is compared with. A sandbox that can repeat it
+   * uses these settings (mode, ignore rules, sign-in, clock, actions).
+   */
+  capture?: { task: RenderTask; config: FrontguardConfig };
 }
 
 /**
@@ -50,6 +56,8 @@ export interface Sandbox {
   applyPatch(patch: SandboxPatch): Promise<void>;
   /** Render a URL with all staged patches applied and return the PNG buffer. */
   screenshot(params: SandboxScreenshotParams): Promise<Buffer>;
+  /** After a screenshot: why it can differ from the normal capture, if it can. */
+  difference?(params: SandboxScreenshotParams): string | undefined;
   /** Tear down the sandbox and free all resources. */
   destroy(): Promise<void>;
 }
