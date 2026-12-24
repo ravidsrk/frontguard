@@ -12,7 +12,7 @@
  */
 
 import type { BillingEvent } from '../billing/stripe.js';
-import type { Run, RunResult } from '../types.js';
+import type { Run, RunJob, RunResult, StoredRun } from '../types.js';
 import { erasureBlockedBySoleOwnership } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
@@ -185,7 +185,15 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   touchApiKey(keyHash: string, at: string): Promise<void>;
 
   // Runs
-  createRun(run: Run, userId: string): Promise<void>;
+  createRun(run: Run, userId: string, job?: RunJob): Promise<void>;
+  /** A run together with its owner and job, for background work. */
+  getStoredRun(id: string): Promise<StoredRun | null>;
+  /** Moves a queued run to `running`. False when it was already started, so work is done once. */
+  startRun(id: string, at: string): Promise<boolean>;
+  /** Ids of runs still queued since before `queuedBefore` or running since before `startedBefore`. */
+  listStaleRuns(queuedBefore: string, startedBefore: string, limit: number): Promise<string[]>;
+  /** Fails a run that is still queued or running. False when it finished meanwhile. */
+  failUnfinishedRun(id: string, error: string): Promise<boolean>;
   getRun(id: string): Promise<Run | null>;
   getRunOwner(id: string): Promise<string | null>;
   listRuns(userId: string, opts?: ListRunsOptions): Promise<Run[]>;
@@ -287,7 +295,7 @@ export class InMemoryStore implements Store {
   /** Finished runs waiting for an erasure lock to reopen. */
   private pendingRunUpdates = new Map<string, { userId: string; run: Run }>();
   private apiKeys = new Map<string, ApiKeyRecord>();
-  private runs = new Map<string, { run: Run; userId: string }>();
+  private runs = new Map<string, StoredRun & { startedAt?: string }>();
   private runVersions = new Map<string, number>();
   private monitorVersions = new Map<string, number>();
   private teamVersions = new Map<string, number>();
@@ -618,9 +626,37 @@ export class InMemoryStore implements Store {
     if (k) k.lastUsedAt = at;
   }
 
-  async createRun(run: Run, userId: string): Promise<void> {
-    this.runs.set(run.id, { run: { ...run }, userId });
+  async createRun(run: Run, userId: string, job?: RunJob): Promise<void> {
+    this.runs.set(run.id, { run: { ...run }, userId, job });
     this.runVersions.set(run.id, 0);
+  }
+  async getStoredRun(id: string): Promise<StoredRun | null> {
+    const entry = this.runs.get(id);
+    return entry ? { run: { ...entry.run }, userId: entry.userId, job: entry.job } : null;
+  }
+  async startRun(id: string, at: string): Promise<boolean> {
+    const entry = this.runs.get(id);
+    if (entry?.run.status !== 'queued') return false;
+    entry.run.status = 'running';
+    entry.startedAt = at;
+    return true;
+  }
+  async listStaleRuns(queuedBefore: string, startedBefore: string, limit: number): Promise<string[]> {
+    return [...this.runs.values()]
+      .filter(({ run, startedAt }) =>
+        run.status === 'queued'
+          ? run.createdAt < queuedBefore
+          : run.status === 'running' && (startedAt ?? run.createdAt) < startedBefore,
+      )
+      .slice(0, limit)
+      .map(({ run }) => run.id);
+  }
+  async failUnfinishedRun(id: string, error: string): Promise<boolean> {
+    const run = this.runs.get(id)?.run;
+    if (run?.status !== 'queued' && run?.status !== 'running') return false;
+    run.status = 'failed';
+    run.error = error;
+    return true;
   }
   async getRun(id: string): Promise<Run | null> {
     return this.runs.get(id)?.run ?? null;

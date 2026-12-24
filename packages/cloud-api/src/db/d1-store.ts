@@ -40,7 +40,7 @@ import type {
 import type { IgnoreMask } from './masks.js';
 import type { RunAttachment, AttachmentKind } from './attachments.js';
 import type { BillingEvent } from '../billing/stripe.js';
-import type { Run } from '../types.js';
+import type { Run, RunJob, StoredRun } from '../types.js';
 import type {
   BackgroundFailure,
   ListBackgroundFailuresOptions,
@@ -113,6 +113,12 @@ function runConfig(run: Run): string {
     // here is what left them returning empty in production (mcp-1).
     github: run.github,
   });
+}
+
+/** The indexed name that finds the runs of a repository or another unregistered project. */
+function projectSlug(run: Run, isRegisteredProject: boolean): string | null {
+  if (run.projectId && !isRegisteredProject) return run.projectId;
+  return run.github?.owner && run.github.repo ? `${run.github.owner}/${run.github.repo}` : null;
 }
 
 /** Reconstructs a Run from a D1 row. */
@@ -582,12 +588,12 @@ export class D1Store implements Store {
     await this.db.prepare(`UPDATE api_keys SET last_used_at = ? WHERE key_hash = ?`).bind(at, keyHash).run();
   }
 
-  async createRun(run: Run, userId: string): Promise<void> {
+  async createRun(run: Run, userId: string, job?: RunJob): Promise<void> {
     const storedProject = run.projectId ? await this.getProjectById(run.projectId) : null;
     await this.db
       .prepare(
-        `INSERT INTO runs (id, user_id, project_id, status, config, results, report_html, routes_count, regressions_count, baselines_approved, error, created_at, completed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO runs (id, user_id, project_id, status, config, results, report_html, routes_count, regressions_count, baselines_approved, error, created_at, completed_at, project_slug, job)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         run.id,
@@ -603,8 +609,49 @@ export class D1Store implements Store {
         run.error ?? null,
         run.createdAt,
         run.completedAt ?? null,
+        projectSlug(run, storedProject !== null),
+        job ? JSON.stringify(job) : null,
       )
       .run();
+  }
+  async getStoredRun(id: string): Promise<StoredRun | null> {
+    const row = await this.db
+      .prepare(`SELECT * FROM runs WHERE id = ?`)
+      .bind(id)
+      .first<RunRow & { job: string | null }>();
+    if (!row) return null;
+    return { run: rowToRun(row), userId: row.user_id, job: row.job ? (JSON.parse(row.job) as RunJob) : undefined };
+  }
+  async startRun(id: string, at: string): Promise<boolean> {
+    const res = await this.db
+      .prepare(
+        `UPDATE runs SET status = 'running', started_at = ?, version = version + 1 WHERE id = ? AND status = 'queued'`,
+      )
+      .bind(at, id)
+      .run();
+    return (res.meta?.changes ?? 0) > 0;
+  }
+  async listStaleRuns(queuedBefore: string, startedBefore: string, limit: number): Promise<string[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT id FROM runs WHERE status = 'queued' AND created_at < ?
+         UNION ALL
+         SELECT id FROM runs WHERE status = 'running' AND COALESCE(started_at, created_at) < ?
+         LIMIT ?`,
+      )
+      .bind(queuedBefore, startedBefore, limit)
+      .all<{ id: string }>();
+    return results.map((row) => row.id);
+  }
+  async failUnfinishedRun(id: string, error: string): Promise<boolean> {
+    const res = await this.db
+      .prepare(
+        `UPDATE runs SET status = 'failed', error = ?, version = version + 1
+         WHERE id = ? AND status IN ('queued', 'running')`,
+      )
+      .bind(error, id)
+      .run();
+    return (res.meta?.changes ?? 0) > 0;
   }
   async getRun(id: string): Promise<Run | null> {
     const row = await this.db.prepare(`SELECT * FROM runs WHERE id = ?`).bind(id).first<RunRow>();
@@ -683,7 +730,7 @@ export class D1Store implements Store {
       const storedProject = merged.projectId ? await this.getProjectById(merged.projectId) : null;
       const res = await this.db
         .prepare(
-          `UPDATE runs SET project_id = ?, status = ?, config = ?, results = ?, report_html = ?, routes_count = ?, regressions_count = ?, baselines_approved = ?, error = ?, completed_at = ?, version = version + 1 WHERE id = ? AND version = ?`,
+          `UPDATE runs SET project_id = ?, status = ?, config = ?, results = ?, report_html = ?, routes_count = ?, regressions_count = ?, baselines_approved = ?, error = ?, completed_at = ?, project_slug = ?, version = version + 1 WHERE id = ? AND version = ?`,
         )
         .bind(
           storedProject ? merged.projectId! : null,
@@ -696,6 +743,7 @@ export class D1Store implements Store {
           merged.baselinesApproved ? 1 : 0,
           merged.error ?? null,
           merged.completedAt ?? null,
+          projectSlug(merged, storedProject !== null),
           id,
           version,
         )
@@ -1564,70 +1612,32 @@ export class D1Store implements Store {
   async listProjectRuns(projectId: string, limit = 50, offset = 0, userId?: string): Promise<Run[]> {
     const safeLimit = clampLimit(limit, 50, 200);
     const safeOffset = Math.max(0, Math.floor(Number.isFinite(offset) ? offset : 0));
-    const isRegisteredProject = (await this.getProjectById(projectId)) !== null;
-    const { results } =
-      isRegisteredProject || !userId
-        ? await this.db
-            .prepare(
-              `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE project_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-            )
-            .bind(projectId, safeLimit, safeOffset)
-            .all<RunRow>()
-        : await this.db
-            .prepare(
-              `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE project_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-            )
-            .bind(projectId, userId, safeLimit, safeOffset)
-            .all<RunRow>();
-    if (results.length > 0) return results.map(rowToRun);
-    if (!userId || isRegisteredProject) return [];
-    const { results: userRows } = await this.db
-      .prepare(`SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE user_id = ? ORDER BY created_at DESC`)
-      .bind(userId)
-      .all<RunRow>();
-    return userRows
-      .map(rowToRun)
-      .filter(
-        (r) =>
-          r.projectId === projectId ||
-          Boolean(r.github?.owner && r.github?.repo && `${r.github.owner}/${r.github.repo}` === projectId),
+    const { where, binds } = await this.projectRunsFilter(projectId, userId);
+    const { results } = await this.db
+      .prepare(
+        `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
       )
-      .slice(safeOffset, safeOffset + safeLimit);
+      .bind(...binds, safeLimit, safeOffset)
+      .all<RunRow>();
+    return results.map(rowToRun);
   }
   async getProjectBaseline(projectId: string, userId?: string): Promise<Run | null> {
-    const isRegisteredProject = (await this.getProjectById(projectId)) !== null;
-    const row =
-      isRegisteredProject || !userId
-        ? await this.db
-            .prepare(
-              `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE project_id = ? AND baselines_approved = 1 ORDER BY created_at DESC LIMIT 1`,
-            )
-            .bind(projectId)
-            .first<RunRow>()
-        : await this.db
-            .prepare(
-              `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE project_id = ? AND user_id = ? AND baselines_approved = 1 ORDER BY created_at DESC LIMIT 1`,
-            )
-            .bind(projectId, userId)
-            .first<RunRow>();
-    if (row) return rowToRun(row);
-    if (!userId || isRegisteredProject) return null;
-    const { results: approvedRows } = await this.db
+    const { where, binds } = await this.projectRunsFilter(projectId, userId);
+    const row = await this.db
       .prepare(
-        `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE user_id = ? AND baselines_approved = 1 ORDER BY created_at DESC`,
+        `SELECT ${RUN_SUMMARY_COLUMNS} FROM runs WHERE ${where} AND baselines_approved = 1 ORDER BY created_at DESC LIMIT 1`,
       )
-      .bind(userId)
-      .all<RunRow>();
-    for (const candidate of approvedRows) {
-      const r = rowToRun(candidate);
-      if (
-        r.projectId === projectId ||
-        (r.github?.owner && r.github?.repo && `${r.github.owner}/${r.github.repo}` === projectId)
-      ) {
-        return r;
-      }
-    }
-    return null;
+      .bind(...binds)
+      .first<RunRow>();
+    return row ? rowToRun(row) : null;
+  }
+  /** A registered project's runs belong to its team. Any other id is a name private to one user. */
+  private async projectRunsFilter(
+    projectId: string,
+    userId: string | undefined,
+  ): Promise<{ where: string; binds: string[] }> {
+    if (!userId || (await this.getProjectById(projectId))) return { where: 'project_id = ?', binds: [projectId] };
+    return { where: 'user_id = ? AND project_slug = ?', binds: [userId, projectId] };
   }
 
   async addApproval(approval: BaselineApproval): Promise<void> {

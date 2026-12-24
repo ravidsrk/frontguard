@@ -35,10 +35,15 @@ CREATE TABLE IF NOT EXISTS runs (
   error TEXT,
   version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
-  completed_at TEXT
+  completed_at TEXT,
+  project_slug TEXT,             -- owner/repo of a run without a registered project
+  started_at TEXT,
+  job TEXT                       -- JSON blob: what the run reserved, never returned
 );
 CREATE INDEX IF NOT EXISTS idx_runs_user ON runs(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_runs_project_slug ON runs(user_id, project_slug, created_at);
+CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status, created_at);
 
 -- Screenshots (metadata only — images live in R2) -------------------------
 CREATE TABLE IF NOT EXISTS screenshots (
@@ -76,6 +81,8 @@ CREATE TABLE IF NOT EXISTS teams (
   version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_teams_stripe_subscription ON teams(stripe_subscription_id);
+CREATE INDEX IF NOT EXISTS idx_teams_stripe_customer ON teams(stripe_customer_id);
 
 CREATE TABLE IF NOT EXISTS team_members (
   team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
@@ -134,6 +141,8 @@ CREATE TABLE IF NOT EXISTS baseline_approvals (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_baseline_approvals_run ON baseline_approvals(run_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_baseline_approvals_project ON baseline_approvals(project_id);
+CREATE INDEX IF NOT EXISTS idx_baseline_approvals_reviewer ON baseline_approvals(reviewer_user_id);
 
 -- Team activity feed (Task 8.1) -------------------------------------------
 CREATE TABLE IF NOT EXISTS team_activity (
@@ -146,6 +155,7 @@ CREATE TABLE IF NOT EXISTS team_activity (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_team_activity_team ON team_activity(team_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_team_activity_user ON team_activity(user_id);
 
 -- Monitors (scheduled production checks, Task 6.1) ------------------------
 CREATE TABLE IF NOT EXISTS monitors (
@@ -167,6 +177,7 @@ CREATE TABLE IF NOT EXISTS monitors (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_monitors_user ON monitors(user_id);
+CREATE INDEX IF NOT EXISTS idx_monitors_project ON monitors(project_id);
 CREATE INDEX IF NOT EXISTS idx_monitors_due ON monitors(enabled, last_run_at);
 CREATE INDEX IF NOT EXISTS idx_monitors_lease ON monitors(leased_until);
 
@@ -226,6 +237,7 @@ CREATE TABLE IF NOT EXISTS screenshot_decisions (
 );
 CREATE INDEX IF NOT EXISTS idx_screenshot_decisions_run ON screenshot_decisions(run_id);
 CREATE INDEX IF NOT EXISTS idx_screenshot_decisions_shot ON screenshot_decisions(screenshot_id);
+CREATE INDEX IF NOT EXISTS idx_screenshot_decisions_user ON screenshot_decisions(user_id);
 
 -- Run attachments (Task 15.6) ---------------------------------------------
 -- Trace bundles, DOM snapshots, console logs, and other artifacts produced
@@ -241,6 +253,7 @@ CREATE TABLE IF NOT EXISTS run_attachments (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_run_attachments_run ON run_attachments(run_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_run_attachments_r2_key ON run_attachments(r2_key);
 
 -- Spend-cap alert state (Task 15.7) ---------------------------------------
 -- Tracks the highest usage-warning tier already emailed per (user, month)
@@ -269,6 +282,7 @@ CREATE TABLE IF NOT EXISTS background_failures (
 );
 CREATE INDEX IF NOT EXISTS idx_background_failures_source ON background_failures(kind, source_id);
 CREATE INDEX IF NOT EXISTS idx_background_failures_created ON background_failures(created_at);
+CREATE INDEX IF NOT EXISTS idx_background_failures_user ON background_failures(user_id);
 
 -- Account erasure write lock ----------------------------------------------
 -- Set before blob deletion so a run still in flight does not put new PNGs.

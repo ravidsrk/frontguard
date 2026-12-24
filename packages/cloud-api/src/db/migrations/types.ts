@@ -12,4 +12,6 @@ export interface Migration {
   readonly name: string;
   /** SQL statements executed atomically when this version is pending. */
   readonly sql: string;
+  /** SQL that undoes this version. Data in the columns it added is lost. */
+  readonly down?: string;
 }
