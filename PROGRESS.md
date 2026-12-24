@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[19:58] Phase 7 of 7: Fix until done
+Done: full runs are faster (150 shots: 71 s to 40 s with 4 pages at a time). `/` now opens exactly the address given.
+Now: secrets in an address are being kept out of page names, and the ninth audit of the command line is running.
+Next: rebuild, run every check together, audit docs and design again.
+Issues: 532 fixed / 1 open / 3 blocked / 1 on the roadmap / 537 total
+Checks: build, types and lint pass; tests pass per package except one (a Netlify variable missing in .env.example, being added). The complete gate is not rerun yet
+Decisions or problems: a secret in the address could have become part of a baseline's name in git. Found before release
+Commit: 33867e5 Document the new meaning of the first page, and how many pages open at once
+
 [17:53] Phase 7 of 7: Fix until done
 Done: every finding of the seventh audit is fixed, the hosted service included.
 Now: the eighth audit has started for the hosted service, the docs and the design. Full runs are being made faster.
