@@ -297,6 +297,103 @@ describe('a check whose run was deleted', () => {
   });
 });
 
+describe('a rejected state stays rejected', () => {
+  const at = (day: number) => vi.useFakeTimers({ now: onDay(day), toFake: ['Date'] });
+  const reject = async (runId: string, user = 'ann') => rejectRun(ctx.store, (await ctx.store.getRun(runId))!, user);
+  /** Day 1 is good. The change of day 2 is accepted on day 3 and taken back on day 6. */
+  async function acceptedAndTakenBack(over: Partial<Monitor> = {}, reviewer = 'ann') {
+    await ctx.store.createMonitor(makeMonitor(over));
+    at(1);
+    await check(1, ...captured(1));
+    at(2);
+    const { runId } = await check(2, ...compared('regression', 1, 2));
+    at(3);
+    expect(await approveRun(ctx.store, (await ctx.store.getRun(runId))!, reviewer)).toMatchObject({ approved: true });
+    for (const day of [4, 5]) {
+      at(day);
+      await check(day, ...compared('pass', 2, 2));
+    }
+    at(6);
+    await reject(runId, reviewer);
+    at(7);
+    return runId;
+  }
+  const next = async (day = 7) => (await check(day, ...compared('regression', 1, 2))).comparedWith;
+
+  it('when its run is deleted', async () => {
+    const runId = await acceptedAndTakenBack();
+    expect(await remove('ann', `/v1/runs/${runId}`)).toBe(200);
+    expect(await next()).toEqual([['/', 1]]);
+  });
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])('when the history before day %i is removed, and then its runs', async (day) => {
+    const runId = await acceptedAndTakenBack();
+    await ctx.store.pruneMonitorRuns('ann', new Date(onDay(day).getTime() + 1).toISOString());
+    expect(await next(9)).toEqual([['/', 1]]);
+    await deleteLeftoverMonitorRuns(ctx.env, ctx.store, onDay(40));
+    if (day > 1) expect(await ctx.store.getRun(runId)).toBeNull();
+    expect(await next(10)).toEqual([['/', 1]]);
+  });
+
+  it('when the account of its reviewer is erased', async () => {
+    await ctx.store.updateMemberRole('t', 'bob', 'admin');
+    await acceptedAndTakenBack({ projectId: 'p' }, 'bob');
+    expect(await next()).toEqual([['/', 1]]);
+    expect(await ctx.store.eraseAccount('bob')).toMatchObject({ erased: true });
+    expect(await next(8)).toEqual([['/', 1]]);
+  });
+
+  it('when a baseline of the project is deleted that was taken back', async () => {
+    await ctx.store.createMonitor(makeMonitor({ projectId: 'p' }));
+    at(1);
+    await check(1, ...captured(1));
+    at(2);
+    executeInSandbox.mockResolvedValueOnce(sandboxAnswer(...captured(2)));
+    await ctx.store.createRun(makeRun('r2', { projectId: 'p', createdAt: onDay(2).toISOString() }), 'ann');
+    await executeRun(ctx.env, 'r2', ctx.store);
+    await approve('r2');
+    at(3);
+    expect((await check(3, ...compared('pass', 2, 2))).comparedWith).toEqual([['/', 2]]);
+    at(4);
+    await reject('r2');
+    at(5);
+    expect(await remove('ann', '/v1/runs/r2')).toBe(200);
+    expect(await next(5)).toEqual([['/', 1]]);
+  });
+
+  it('but leaves what was accepted again', async () => {
+    const runId = await acceptedAndTakenBack();
+    await approve(runId);
+    await ctx.store.pruneMonitorRuns('ann', onDay(20).toISOString());
+    expect(await next()).toEqual([['/', 2]]);
+  });
+
+  it('in the store in memory too', async () => {
+    for (const forget of [
+      (store: InMemoryStore) => store.deleteRun('bad', 'ann'),
+      (store: InMemoryStore) => store.pruneMonitorRuns('ann', onDay(3).toISOString()),
+      (store: InMemoryStore) => store.eraseAccount('bob'),
+    ]) {
+      const store = new InMemoryStore();
+      for (const id of ['ann', 'bob']) await store.createUser({ id, plan: 'business', createdAt: onDay(1).toISOString() });
+      await store.createMonitor(makeMonitor());
+      const run = async (day: number, id: string, status: 'passed' | 'regression') => {
+        const createdAt = onDay(day).toISOString();
+        await store.createRun(makeRun(id, { status: 'completed', createdAt }), 'ann', undefined, { monitorId: 'm' });
+        await store.addMonitorRun({ id, monitorId: 'm', userId: 'ann', runId: id, status, regressionsCount: 0, attempts: 1, screenshots: [id], createdAt });
+      };
+      await run(1, 'good', 'passed');
+      await run(2, 'bad', 'regression');
+      await run(4, 'same', 'passed');
+      for (const [day, status] of [[3, 'approved'], [6, 'rejected']] as const) {
+        await store.addApproval({ id: status, runId: 'bad', reviewerUserId: 'bob', status, createdAt: onDay(day).toISOString() });
+      }
+      await forget(store);
+      expect((await store.listMonitorBaselines('m')).passed.map((r) => r.id)).toEqual(['good']);
+    }
+  });
+});
+
 describe('deleting a monitor', () => {
   const deleteInBrowser = () => ctx.visit('ann', '/dashboard/monitors/m/delete', {});
   const count = () => Number((ctx.raw.prepare('SELECT COUNT(*) AS n FROM runs').get() as { n: number }).n);

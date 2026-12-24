@@ -156,17 +156,16 @@ const NOT_LAST_OWNER = `(role != 'owner' OR EXISTS (
   WHERE o.team_id = team_members.team_id AND o.role = 'owner' AND o.user_id != team_members.user_id))`;
 
 /**
- * Ids of the runs in `passed` of {@link D1Store.listMonitorBaselines}: the best one for each
- * page. Runs from before pages were stored with their pictures count as one page.
  * `rejected` are the times in which a baseline of the monitor itself stood that was rejected
- * since, `withdrawn` the same for those of its project. Each is worked out once for all runs:
- * as conditions on every single run they took longer with the square of the history.
+ * since, `withdrawn` the same for those of its project. `checks` and `runs` are conditions on `base`,
+ * the check or run that was rejected. Each is worked out once for all checks: as conditions on
+ * every single one they took longer with the square of the history.
  */
-const passedBaselineIds = (scope: 'monitor_id' | 'user_id'): string => `
-  WITH rejected AS MATERIALIZED (
+const rejectedTimes = (checks: string, runs: string): string => `
+  rejected AS MATERIALIZED (
     SELECT base.monitor_id, base.created_at AS since, rejection.created_at AS until
     FROM monitor_runs base CROSS JOIN baseline_approvals rejection ON rejection.run_id = base.run_id
-    WHERE base.${scope} = ?1 AND rejection.status = 'rejected'
+    WHERE ${checks} AND rejection.status = 'rejected'
       AND (base.status != 'regression' OR EXISTS (
         SELECT 1 FROM baseline_approvals a WHERE a.run_id = base.run_id AND a.status = 'approved'))
       AND NOT EXISTS (
@@ -179,30 +178,59 @@ const passedBaselineIds = (scope: 'monitor_id' | 'user_id'): string => `
       CROSS JOIN baseline_approvals rejection ON rejection.run_id = base.id AND rejection.status = 'rejected'
       CROSS JOIN baseline_approvals approval ON approval.run_id = base.id AND approval.status = 'approved'
       CROSS JOIN screenshots old ON old.run_id = base.id
-    WHERE base.baselines_approved = 0
-      AND base.project_id IN (SELECT project_id FROM monitors WHERE ${scope === 'monitor_id' ? 'id' : scope} = ?1))
+    WHERE base.baselines_approved = 0 AND base.project_id IS NOT NULL AND ${runs})`;
+
+/** Holds for a check `m` that used one of {@link rejectedTimes}. */
+const USED_REJECTED = `(
+  EXISTS (
+    SELECT 1 FROM rejected WHERE rejected.monitor_id = m.monitor_id AND m.created_at BETWEEN since AND until)
+  OR EXISTS (
+    SELECT 1 FROM withdrawn
+      JOIN monitors ON monitors.id = m.monitor_id AND monitors.project_id = withdrawn.project_id
+      JOIN screenshots mine ON mine.run_id = m.run_id AND mine.route = withdrawn.route AND mine.viewport = withdrawn.viewport
+    WHERE m.created_at BETWEEN since AND until))`;
+
+/**
+ * Ids of the runs in `passed` of {@link D1Store.listMonitorBaselines}: the best one for each
+ * page. Runs from before pages were stored with their pictures count as one page.
+ */
+const passedBaselineIds = (scope: 'monitor_id' | 'user_id'): string => `
+  WITH ${rejectedTimes(
+    `base.${scope} = ?1`,
+    `base.project_id IN (SELECT project_id FROM monitors WHERE ${scope === 'monitor_id' ? 'id' : scope} = ?1)`,
+  )}
   SELECT id FROM (
     SELECT m.id, ROW_NUMBER() OVER (
       PARTITION BY m.monitor_id,
         CASE WHEN shot.type = 'object' THEN json_extract(shot.value, '$.viewport') || ' ' || json_extract(shot.value, '$.route') ELSE '' END
       ORDER BY m.status = 'passed' DESC, m.created_at DESC) AS position
     FROM monitor_runs m, json_each(m.screenshots) shot
-    WHERE m.${scope} = ?1 AND m.status IN ('passed', 'error')
-      AND NOT EXISTS (
-        SELECT 1 FROM rejected WHERE rejected.monitor_id = m.monitor_id AND m.created_at BETWEEN since AND until)
-      AND NOT EXISTS (
-        SELECT 1 FROM withdrawn
-          JOIN monitors ON monitors.id = m.monitor_id AND monitors.project_id = withdrawn.project_id
-          JOIN screenshots mine ON mine.run_id = m.run_id AND mine.route = withdrawn.route AND mine.viewport = withdrawn.viewport
-        WHERE m.created_at BETWEEN since AND until))
+    WHERE m.${scope} = ?1 AND m.status IN ('passed', 'error') AND NOT ${USED_REJECTED})
   WHERE position = 1`;
+
+/**
+ * Checks that used a rejected baseline must not become one. Goes before the deletion of what says that it was
+ * rejected: the checks and runs that the conditions on `base` select, or their reviews.
+ */
+const forgetRejected = (checks: string, runs: string): string => `
+  UPDATE monitor_runs SET screenshots = NULL WHERE id IN (
+    WITH ${rejectedTimes(checks, runs)}
+    SELECT m.id FROM monitor_runs m
+    WHERE m.screenshots IS NOT NULL
+      AND m.monitor_id IN (
+        SELECT monitor_id FROM rejected
+        UNION SELECT monitors.id FROM monitors JOIN withdrawn ON withdrawn.project_id = monitors.project_id)
+      AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.id = m.run_id AND runs.baselines_approved = 1)
+      AND ${USED_REJECTED})`;
 
 /**
  * No check may be compared with images that are deleted, or link to their run. Goes before the deletion of the runs
  * that the condition `runs` selects.
  */
-const forgetRuns = (runs: string): string =>
-  `UPDATE monitor_runs SET screenshots = NULL, run_id = NULL WHERE run_id IN (SELECT id FROM runs WHERE ${runs})`;
+const forgetRuns = (runs: string): string[] => [
+  forgetRejected(`base.run_id IN (SELECT id FROM runs WHERE ${runs})`, `base.id IN (SELECT id FROM runs WHERE ${runs})`),
+  `UPDATE monitor_runs SET screenshots = NULL, run_id = NULL WHERE run_id IN (SELECT id FROM runs WHERE ${runs})`,
+];
 
 /** Orders roles like `roleAtLeast`. */
 const roleRank = (column: string): string =>
@@ -536,6 +564,15 @@ export class D1Store implements Store {
            WHERE user_id = ? OR run_id IN (SELECT id FROM runs WHERE user_id = ?)`,
         )
         .bind(userId, userId),
+      ...forgetRuns('user_id = ?1').map((sql) => this.db.prepare(sql).bind(userId)),
+      this.db
+        .prepare(
+          forgetRejected(
+            'base.run_id IN (SELECT run_id FROM baseline_approvals WHERE reviewer_user_id = ?1)',
+            'base.id IN (SELECT run_id FROM baseline_approvals WHERE reviewer_user_id = ?1)',
+          ),
+        )
+        .bind(userId),
       this.db
         .prepare(
           `DELETE FROM baseline_approvals
@@ -615,9 +652,9 @@ export class D1Store implements Store {
         this.db
           .prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE team_id = ?)`)
           .bind(soloTeamId),
-        this.db
-          .prepare(forgetRuns('project_id IN (SELECT id FROM team_projects WHERE team_id = ?)'))
-          .bind(soloTeamId),
+        ...forgetRuns('project_id IN (SELECT id FROM team_projects WHERE team_id = ?1)').map((sql) =>
+          this.db.prepare(sql).bind(soloTeamId),
+        ),
         this.db.prepare(`DELETE FROM team_projects WHERE team_id = ?`).bind(soloTeamId),
         this.db.prepare(`DELETE FROM teams WHERE id = ?`).bind(soloTeamId),
       );
@@ -842,10 +879,10 @@ export class D1Store implements Store {
   }
   async deleteRun(id: string, userId: string): Promise<boolean> {
     const results = await this.db.batch([
-      this.db.prepare(forgetRuns('id = ? AND user_id = ?')).bind(id, userId),
+      ...forgetRuns('id = ?1 AND user_id = ?2').map((sql) => this.db.prepare(sql).bind(id, userId)),
       this.db.prepare(`DELETE FROM runs WHERE id = ? AND user_id = ?`).bind(id, userId),
     ]);
-    const deletion = results[1] as { meta?: { changes?: number } };
+    const deletion = results.at(-1) as { meta?: { changes?: number } };
     return (deletion.meta?.changes ?? 0) > 0;
   }
 
@@ -1510,6 +1547,8 @@ export class D1Store implements Store {
     return { approved: approved.results.map(monitorRunFromRow), passed: passed.results.map(monitorRunFromRow) };
   }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
+    // The run of a project outlives its check here, and is looked after when it is deleted.
+    await this.db.prepare(forgetRejected('base.user_id = ?1 AND base.created_at < ?2', '0')).bind(userId, cutoff).run();
     const res = await this.db
       .prepare(
         `DELETE FROM monitor_runs WHERE user_id = ?1 AND created_at < ?2
@@ -1673,7 +1712,7 @@ export class D1Store implements Store {
       this.db.prepare(`DELETE FROM team_usage WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM team_member_usage WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE team_id = ?)`).bind(id),
-      this.db.prepare(forgetRuns('project_id IN (SELECT id FROM team_projects WHERE team_id = ?)')).bind(id),
+      ...forgetRuns('project_id IN (SELECT id FROM team_projects WHERE team_id = ?1)').map((sql) => this.db.prepare(sql).bind(id)),
       // CASCADE (DM-2): deleting projects removes project-scoped runs and children.
       this.db.prepare(`DELETE FROM team_projects WHERE team_id = ?`).bind(id),
       this.db.prepare(`DELETE FROM teams WHERE id = ?`).bind(id),
@@ -1685,7 +1724,7 @@ export class D1Store implements Store {
     const { results } = await this.db
       .prepare(
         `SELECT t.*, m.role AS member_role FROM teams t
-         JOIN team_members m ON m.team_id = t.id WHERE m.user_id = ?`,
+         JOIN team_members m ON m.team_id = t.id WHERE m.user_id = ? ORDER BY t.created_at, t.id`,
       )
       .bind(userId)
       .all<Record<string, unknown>>();
@@ -1843,9 +1882,9 @@ export class D1Store implements Store {
       this.db
         .prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE id = ? AND team_id = ?)`)
         .bind(id, teamId),
-      this.db
-        .prepare(forgetRuns('project_id IN (SELECT id FROM team_projects WHERE id = ? AND team_id = ?)'))
-        .bind(id, teamId),
+      ...forgetRuns('project_id IN (SELECT id FROM team_projects WHERE id = ?1 AND team_id = ?2)').map((sql) =>
+        this.db.prepare(sql).bind(id, teamId),
+      ),
       this.db.prepare(`DELETE FROM team_projects WHERE id = ? AND team_id = ?`).bind(id, teamId),
     ])) as Array<{ meta?: { changes?: number } }>;
     return (results.at(-1)?.meta?.changes ?? 0) > 0;
