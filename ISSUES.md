@@ -625,6 +625,7 @@ Paths without a package are under packages/cli/src.
 | R-379 | cli/review-command.ts | Ctrl+C in `review` looks like a crash and does not say that nothing was saved | audit 10 design | low | Open |
 | R-380 | cli/report.client.js | Screen readers do not hear how many pages a search found | audit 10 design | low | Fixed |
 | R-381 | cli/report/html.ts | The links in the list of shots do not name their page to screen readers | audit 10 design | low | Fixed |
-| R-382 | cloud-api/dashboard/styles.ts | On an upright tablet the header of the dashboard breaks into two uneven rows | audit 10 design | low | Open |
+| R-382 | cloud-api/dashboard/styles.ts | On an upright tablet the header of the dashboard breaks into two uneven rows | audit 10 design | low | Fixed |
 | R-383 | cli/report/console.ts | The terminal says "baselines updated" when none changed | audit 10 design | cosmetic | Fixed |
 | R-384 | cli/report/html-shot.ts | The report shows raw backticks around a command | audit 10 design | cosmetic | Fixed |
+| R-385 | github-app/runs.ts | When the App could not start a run, a required check passed | found while fixing R-353, cloud | medium | Open |

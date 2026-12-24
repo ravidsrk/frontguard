@@ -307,3 +307,6 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   on `neutral`, so an outage would have let any change through. A first run stays `neutral`.
 - **A page that was saved on another branch does not fail this one.** All branches share the baselines, so a page that is new in
   one pull request is not there in the others. It is named as not checked.
+- **A rejected page without an approved picture fails its monitor**, because a check that passes hides that nobody watches the page.
+- **When the GitHub App cannot start a run, the check says `action_required`**, which blocks a required check. Two cases stay
+  `neutral`: the App has no key yet, and no preview was reported, because a change to the docs often has none.

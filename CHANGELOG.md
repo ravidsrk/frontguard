@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A cloud run that fails as a whole blocks a pull request as soon as one of its pages has a baseline. It says that nothing was compared, why, and how to run it again. Without a baseline it stays `neutral`.
+- The GitHub App also blocks when it could not start a run because the quota is used up, the Cloud API does not answer or the config is invalid.
+- A monitor fails, and alerts once, while a page that somebody rejected has no approved picture. Before, such a check passed.
+- Hosted reports, the page of a run and `GET /v1/runs/{id}` name the pages that were not checked, and why.
 - **A page with a baseline is checked until you prune it.** Before, a page that broke, answered 404 or lost its link could drop out of a run, which then passed. Now it is an error that names the status. If the page is gone on purpose, run `frontguard prune-baselines --apply`.
 - **A run no longer saves pictures of error pages as baselines.** For a page that answers 404 on purpose, set `status: 404` on its route.
 - `prune-baselines` also works without `routes`: it asks your app, and lists pages that answer 404 or 410. New option `--url`.
@@ -61,6 +65,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Cloud: a page passes only when it was opened and compared with the baseline it should have. A baseline that is gone or cannot be read, a page that is missing in the answer of the sandbox, and a first screenshot that could not be stored are now errors, and a monitor never takes such a picture as its baseline.
+- Cloud: a sandbox that does not start is tried a second time.
+- Cloud: a page is no longer called new when only the hash in its name came or went.
+- The header of the dashboard stays in one row on tablets.
 - Cloud: `POST /v1/run` refuses paths that are too long to compare.
 - Netlify: each site has a commit status of its own, `frontguard/netlify/<site name>`. Before, a site without a problem could replace the failure of another. `statusContext` changes the name.
 - The command in the pull request comment can be pasted. It had an invisible character in it.
