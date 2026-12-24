@@ -55,14 +55,12 @@ $ npx -p @frontguard/cli frontguard doctor`,
     docLabel: 'Set up GitHub Actions',
     file: '.github/workflows/frontguard.yml',
     note: 'Shortened',
-    code: `on:
-  pull_request:
-    branches: [main]
+    code: `on: pull_request
 
 steps:${NPM_IS_BEHIND ? '\n  - run: git fetch origin frontguard-baselines:frontguard-baselines' : ''}
   - run: npm run dev &
   - run: npx -p @frontguard/cli frontguard run
-  - uses: actions/upload-artifact@v4
+  - uses: actions/upload-artifact@v7
     if: always()
     with:
       name: frontguard-report

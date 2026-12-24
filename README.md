@@ -40,9 +40,9 @@ npx -p @frontguard/cli frontguard doctor
 git add frontguard.config.ts .gitignore && git commit -m "Add Frontguard"
 ```
 
-Check the `routes` in `frontguard.config.ts` before you go on. Without a framework it knows, `init` guesses `/`, `/about` and `/contact`, and a route that does not exist saves its 404 page as the baseline without a warning.
+Check the `routes` in `frontguard.config.ts` before you go on. Without a framework it knows, `init` guesses `/`, `/about` and `/contact`, and a route that does not exist gives a warning, but its 404 page is still saved as the baseline.
 
-`--ci` is optional. `frontguard init --ci` also writes a GitHub workflow that checks pull requests into `main` or `master`, now or later. It needs a `package.json` with a start script, and one lockfile. With more than one, set `packageManager` in `package.json`.
+`--ci` is optional. `frontguard init --ci` also writes a GitHub workflow that checks every pull request, now or later. It needs a `package.json` with a start script, and one lockfile. With more than one, set `packageManager` in `package.json`.
 
 ### 2. Start your app
 

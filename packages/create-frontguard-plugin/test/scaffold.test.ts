@@ -64,12 +64,23 @@ describe('generateFiles', () => {
     expect(byPath['src/index.ts']).toContain('createSlackPlugin');
   });
 
+  it('keeps a scope, and says which hooks the template has', () => {
+    expect(buildSpec('@Acme/foo').packageName).toBe('@acme/frontguard-plugin-foo');
+    const readme = (template?: 'lifecycle' | 'reporter'): string =>
+      generateFiles(buildSpec('@acme/foo', { template })).find((file) => file.path === 'README.md')!.content;
+    expect(readme()).toContain('frontguard plugin install @acme/foo');
+    expect(readme()).toContain('implements the `setup` and `afterRun` hooks');
+    expect(readme('lifecycle')).toContain('implements all nine hooks');
+    expect(readme('reporter')).toContain('`teardown`');
+  });
+
   it('test references the factory', () => {
     expect(byPath['test/index.test.ts']).toContain('createSlackPlugin');
   });
 
   it('the reporter template writes the numbers of a run where outputPath says', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'fg-reporter-'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
       writeProject(dir, generateFiles(buildSpec('numbers', { template: 'reporter' })));
@@ -79,8 +90,12 @@ describe('generateFiles', () => {
       expect(existsSync(join(dir, 'numbers.json'))).toBe(false);
       await createPlugin({ outputPath: join(dir, 'numbers.json') }).afterRun(result);
       expect(JSON.parse(readFileSync(join(dir, 'numbers.json'), 'utf8'))).toEqual(result.summary);
+      // Standard output is for `--output json`.
+      expect(log).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalled();
     } finally {
       log.mockRestore();
+      error.mockRestore();
       rmSync(dir, { recursive: true, force: true });
     }
   });

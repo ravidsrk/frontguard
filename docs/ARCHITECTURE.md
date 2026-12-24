@@ -29,8 +29,8 @@ missing below, or when a backticked type name is not exported from a workspace `
 | `apps/web` | `frontguard-web` | frontguard.dev on TanStack Start and Cloudflare Workers: marketing pages, `/docs`, `llms.txt`, `agents.md`, `openapi.json`. Deployed by `.github/workflows/deploy-web.yml`. | Live |
 | `apps/demo` | `frontguard-demo` | Small Next.js app with three routes to run the CLI against. A fixture, not a product. | Private |
 
-Only two workspaces import another: `integrations/slack-app` and `integrations/vercel` import the
-SSRF guard from `@frontguard/cloud-api/render-target`. The MCP server reads the CLI's JSON report
+Three workspaces import another: `integrations/github-app`, `integrations/slack-app` and
+`integrations/vercel` import the SSRF guard from `@frontguard/cloud-api/render-target`. The MCP server reads the CLI's JSON report
 format rather than importing the CLI, and `packages/playwright` carries its own diff code. Its AI
 classification compiles in the CLI's `diff/ai-provider.ts` at build time, so both packages send the
 same prompt, schema and default models.
@@ -82,9 +82,10 @@ Outside the workspaces:
    `storage/upload-stage.ts` optionally uploads thumbnails, the `afterRun` hook runs, and the
    reporter writes output (`report/`).
 
-Exit codes come from `cli/exit-code.ts`: 0 when every shot passes; 1 for a pixel regression or a
-new page without a baseline; 2 when nothing was compared, a shot errored, or a strict fingerprint
-check failed.
+Exit codes come from `cli/exit-code.ts`: 0 when every shot passes; 1 for a pixel regression, a
+new page without a baseline or a failed performance budget; 2 when nothing was compared, a shot
+errored, an accessibility check with `failOnViolation` failed, a strict fingerprint check failed, or
+the command was typed wrong.
 
 Other entry points share these stages: `updateBaselines` (`core/pipeline-update.ts`) writes
 baselines and needs `--confirm-baselines` (`cli/baseline-confirm.ts`); `frontguard review`

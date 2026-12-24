@@ -139,7 +139,7 @@ export function run(argv: string[]): number {
     author: args.author,
     template: args.template,
   });
-  const targetDir = resolve(args.directory ?? spec.packageName);
+  const targetDir = resolve(args.directory ?? spec.packageName.replace(/^@.*\//, ''));
   const files = generateFiles(spec);
 
   try {

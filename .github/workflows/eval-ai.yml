@@ -82,6 +82,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run eval
         if: steps.key.outputs.run == 'true'
+        # Turns on pipefail. Without it, `tee` hides that the eval failed.
+        shell: bash
         env:
           PROVIDER_KEY: ${{ secrets[matrix.secret_var] }}
         run: |

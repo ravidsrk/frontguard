@@ -13,7 +13,7 @@
  * @module cli/index
  */
 
-import { Command } from 'commander';
+import { Command, CommanderError } from 'commander';
 import { configError, configSchema, duplicateBaselineKeyMessage, loadConfig } from '../core/config.js';
 import { runPipeline, runJudgePipeline, updateBaselines } from '../core/pipeline.js';
 import { SetupError } from '../core/pipeline-errors.js';
@@ -305,7 +305,8 @@ export async function main(argv?: string[]): Promise<number> {
     return dockerExit;
   }
 
-  const program = new Command();
+  // Set before the commands are added, because they copy it.
+  const program = new Command().exitOverride();
 
   program
     .name('frontguard')
@@ -405,6 +406,8 @@ export async function main(argv?: string[]): Promise<number> {
 
         // Create reporter
         const rp = createReporter(opts.output);
+        // Standard output is only the JSON, also when a plugin prints something.
+        if (opts.output === 'json') console.log = console.info = console.error;
 
         // Update baselines mode
         if (opts.updateBaselines) {
@@ -550,6 +553,7 @@ export async function main(argv?: string[]): Promise<number> {
     .option('--storybook-url <url>', 'Storybook URL to scaffold against', 'http://localhost:6006')
     .action(async (opts) => {
       try {
+        oneOf('--format', opts.format, ['ts', 'js', 'json']);
         const result = runInit({
           cwd: process.cwd(),
           format: opts.format as 'ts' | 'js' | 'json',
@@ -1077,7 +1081,17 @@ export async function main(argv?: string[]): Promise<number> {
   // Parse & Execute
   // ---------------------------------------------------------------------------
 
-  await program.parseAsync(argv ?? process.argv);
+  const { log, info } = console;
+  try {
+    await program.parseAsync(argv ?? process.argv);
+  } catch (err) {
+    if (!(err instanceof CommanderError)) throw err;
+    // Commander exits 1 for a misspelled option, and here 1 means that something regressed.
+    return err.exitCode === 0 ? 0 : 2;
+  } finally {
+    console.log = log;
+    console.info = info;
+  }
   return exitCode;
 }
 

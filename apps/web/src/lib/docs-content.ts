@@ -1269,7 +1269,7 @@ $ git push origin frontguard-baselines`,
     )}${h2('The workflow you get')}${p(
       `If you already have a config, the command keeps it and only adds the workflow. It is comparison-only. With ${ic('contents: read')} it cannot change a baseline.`,
     )}${p(
-      `It runs for pull requests into ${ic('main')} or ${ic('master')}. If your branch has another name, change ${ic('branches')} in the file.`,
+      `It runs for every pull request. To check only some, add ${ic('branches')} under ${ic('pull_request')} in the file.`,
     )}${steps([
       {
         title: 'Gets your code and your baselines.',
@@ -1418,7 +1418,7 @@ jobs:
     'Storybook',
     'Features',
     `${lead(
-      'Point Frontguard at your running Storybook and it checks every story, at every width, without a list to keep up to date. It works with Storybook 7 to 10.',
+      'Point Frontguard at your running Storybook and it checks every story, at every width, without a list to keep up to date. Works with Storybook 7 to 11 alpha.',
     )}${h2('Set it up')}${p('Add the address of your Storybook. Start it before you run Frontguard.')}${code(
       'frontguard.config.ts',
       `export default {

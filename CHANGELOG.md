@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `monitor` keeps your route settings and lists a page without a baseline as new. `prune-baselines` keeps the baselines of monitors and of other folders. `review` asks only about pages that the last run checked.
 - `init --format js` writes a config that loads in ES module projects, and plugin commands support bun and workspaces. `run --docker` passes on the sign-ins for S3, Figma and Daytona, and the shard.
 - Addresses in AI notes and errors no longer become links in pull request comments. MCP `list_regressions` warns when new pages were not compared.
+- A misspelled option or command exits with code 2, not 1, which means that something regressed. `init --format` refuses formats it does not know.
+- `--output json` prints only the JSON, also when a plugin prints something. New plugins from the scaffolder print to standard error and keep their npm scope.
 - The report can be used at 200% zoom and on a phone held sideways, keeps the keyboard focus, and does not apply an old answer to a new picture.
 - Cloud API: a first run can be accepted in the dashboard, runs of a team are listed, and rejecting a change takes its approval back.
 - Cloud API: baselines are found by project, repository or site, so Slack checks can pass. Pages that a later run left out keep theirs. Monitors never compare with a regression, and deleting one deletes its runs and pictures.

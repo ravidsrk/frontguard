@@ -19,6 +19,8 @@ import { redactDeep } from '../utils/redact.js';
 export class JSONReporter implements Reporter {
   readonly needsResult = true;
 
+  constructor(private readonly print = (text: string): void => console.log(text)) {}
+
   /** Silently track stages — no console output during pipeline */
   onStageStart(_stage: PipelineStage, _detail?: string): void {
     // No-op: JSON reporter is silent during execution
@@ -38,12 +40,12 @@ export class JSONReporter implements Reporter {
       message: error.message,
       stack: error.stack,
     });
-    console.log(JSON.stringify(output, null, 2));
+    this.print(JSON.stringify(output, null, 2));
   }
 
   onComplete(result: RunResult): void {
     const output = redactDeep(serializeRunResult(result));
-    console.log(JSON.stringify(output, null, 2));
+    this.print(JSON.stringify(output, null, 2));
   }
 }
 

@@ -50,8 +50,10 @@ export async function undoLastBaselines(
 
   // Apps with a `project` share the branch. Only what this one saved is taken back.
   const own = project ? [`:(top)projects/${project}`] : [':(top)', ':(top,exclude)projects'];
+  // Saving the same pictures again changes only the manifest, and there is nothing to take back.
+  const pictures = [...own, `:(top,exclude)${project ? `projects/${project}/` : ''}manifest.json`];
   const lastSave = (from: string | null): string | null =>
-    (from && git('rev-list', '-1', from, '--', ...own)) || null;
+    (from && git('rev-list', '-1', from, '--', ...pictures)) || null;
   const sameFiles = (a: string, b: string): boolean => {
     try {
       git('diff', '--quiet', a, b, '--', ...own);

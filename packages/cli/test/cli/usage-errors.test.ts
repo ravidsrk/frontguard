@@ -1,0 +1,64 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { main } from '../../src/cli/index.js';
+
+describe('the command line', () => {
+  let dir: string;
+  let server: Server | undefined;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'fg-usage-'));
+    vi.spyOn(process, 'cwd').mockReturnValue(dir);
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    server?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const run = (...args: string[]): Promise<number> => main(['node', 'frontguard', ...args]);
+
+  it.each([
+    ['a misspelled option', ['run', '--thresold', '0.1']],
+    ['an unknown command', ['rnu']],
+    ['a missing value', ['run', '--threshold']],
+  ])('exits 2 for %s, because 1 means a regression', async (_what, args) => {
+    expect(await run(...args)).toBe(2);
+  });
+
+  it('exits 0 for help and version', async () => {
+    expect(await run('--help')).toBe(0);
+    expect(await run('run', '--help')).toBe(0);
+    expect(await run('--version')).toBe(0);
+  });
+
+  it('writes no config for a format it does not know', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await run('init', '--yes', '--format', 'yaml')).toBe(2);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('prints only JSON with --output json, also when a plugin prints', async () => {
+    server = createServer((_req, res) => res.setHeader('content-type', 'text/html').end('<h1>Hi</h1>'));
+    await new Promise<void>((done) => server!.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    writeFileSync(
+      join(dir, 'frontguard.config.mjs'),
+      `export default { version: 1, baseUrl: 'http://127.0.0.1:${port}', routes: ['/'], viewports: [400],
+        plugins: [{ name: 'loud', afterRun() { console.log('hello'); console.info('there'); } }] };`,
+    );
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await run('run', '--config', join(dir, 'frontguard.config.mjs'), '--output', 'json')).toBe(1);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(log.mock.calls[0]![0] as string).summary.newPages).toBe(1);
+    expect(error).toHaveBeenCalledWith('hello');
+    expect(console.log).toBe(log);
+  }, 30_000);
+});

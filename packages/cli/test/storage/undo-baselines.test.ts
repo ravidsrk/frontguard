@@ -57,6 +57,19 @@ describe('undoLastBaselines', () => {
     expect(await undoLastBaselines(dir)).toBeNull();
   });
 
+  it('skips a save that changed no picture', async () => {
+    await save('one');
+    await save('two');
+    const storage = new GitOrphanStorage(dir, { mode: 'update' });
+    await storage.init();
+    await storage.writeBaselines([{ route: '/checkout', viewport: 390, buffer: Buffer.from('two') }], (current) => ({
+      ...current,
+      sourceCommitSha: 'f'.repeat(40),
+    }));
+    expect((await undoLastBaselines(dir))!.files).toContainEqual(expect.stringContaining('checkout'));
+    expect(await saved()).toBe('one');
+  });
+
   it('goes further back after pruning gave the commits new names, in a fresh clone', async () => {
     for (const body of ['zero', 'one', 'two', 'three']) await save(body);
     await undoLastBaselines(dir);

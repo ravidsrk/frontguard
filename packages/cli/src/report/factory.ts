@@ -8,7 +8,7 @@ export function createReporter(format: string): Reporter {
   let rp: Reporter;
   switch (format) {
     case 'json':
-      rp = new JSONReporter();
+      rp = new JSONReporter(console.log);
       break;
     case 'console':
     default:

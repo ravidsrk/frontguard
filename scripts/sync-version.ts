@@ -2,8 +2,7 @@
  * sync-version — propagate the root VERSION file to every version-coupled location.
  *
  * VERSION is the single source of truth (release.sh validates package.json == VERSION).
- * The release version is hardcoded in several places that `changeset version` does NOT
- * touch; this keeps them all in sync. Run after bumping VERSION:
+ * The release version is hardcoded in several places; this keeps them all in sync. Run after bumping VERSION:
  *
  *   npm run sync-version          # write the propagated version everywhere
  *   npm run sync-version -- --check   # exit non-zero if anything is out of sync (CI/pre-commit)
