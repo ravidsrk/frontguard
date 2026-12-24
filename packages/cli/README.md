@@ -43,7 +43,7 @@ git add frontguard.config.ts .gitignore && git commit -m "Add Frontguard"
 
 Check the `routes` in `frontguard.config.ts` before you go on. Without a framework it knows, `init` guesses `/`, `/about` and `/contact`, and a route that does not exist gives a warning, but its 404 page is still saved as the baseline.
 
-`--ci` is optional. `frontguard init --ci` also writes a GitHub workflow that checks every pull request, now or later. It needs a `package.json` with a start script, and one lockfile. With more than one, set `packageManager` in `package.json`.
+`--ci` is optional. `frontguard init --ci` also writes a GitHub workflow that checks every pull request, now or later. It needs a `package.json` with a start script, and one lockfile. With more than one, set `packageManager` in `package.json`. For an app in a folder of the repository, run it in that folder. Each app gets a workflow of its own.
 
 Start your app and leave it running until the `baseUrl` in `frontguard.config.ts` responds. A static folder works too (`npx serve`):
 

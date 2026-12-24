@@ -581,71 +581,56 @@ $ npx -p @frontguard/cli playwright install chromium`,
   }
 }`,
     )}${h2('Every day')}${table(
-      ['Command', 'What it does', 'Example'],
+      ['Command', 'What it does'],
       [
         [
           ic('frontguard run'),
-          'Takes screenshots and compares them with your baselines.',
-          ic('frontguard run --routes /,/checkout'),
+          `Takes screenshots and compares them with your baselines. ${ic('--routes /,/checkout')} checks only those pages.`,
         ],
         [
           ic('frontguard review'),
-          `Saves changes you approve as the new baselines. It asks about them one at a time, or takes all of them with ${ic('--all')}. It needs ${ic('--confirm-baselines')}.`,
-          ic('frontguard review --filter /checkout --confirm-baselines'),
+          `Saves changes you approve as the new baselines. It asks about them one at a time, or takes all of them with ${ic('--all')}. ${ic('--filter /checkout')} takes only that page. It needs ${ic('--confirm-baselines')}.`,
         ],
         [
           ic('frontguard update-baselines'),
-          'Takes new screenshots of every page and saves all of them as baselines.',
-          ic('frontguard update-baselines --confirm-baselines'),
+          `Takes new screenshots of every page and saves all of them as baselines. It needs ${ic('--confirm-baselines')}.`,
         ],
       ],
     )}${h2('Now and then')}${table(
-      ['Command', 'What it does', 'Example'],
+      ['Command', 'What it does'],
       [
         [
           ic('frontguard update-baselines --undo'),
-          `Takes back the last save, whether it came from ${ic('review')} or ${ic('update-baselines')}. Run it again to go one save further back. The history is kept, so a normal push shares it.`,
-          ic('frontguard update-baselines --undo --confirm-baselines'),
+          `Takes back the last save, whether it came from ${ic('review')} or ${ic('update-baselines')}. Run it again to go one save further back. The history is kept, so a normal push shares it. It needs ${ic('--confirm-baselines')}.`,
         ],
         [
           ic('frontguard init'),
           `Writes a config for your framework. ${ic('--ci')} adds a GitHub Actions workflow, also when you have a config already.`,
-          ic('frontguard init --ci'),
         ],
-        [
-          ic('frontguard doctor'),
-          'Checks Node.js, the browser, your config and the baseline branch.',
-          ic('frontguard doctor'),
-        ],
+        [ic('frontguard doctor'), 'Checks Node.js, the browser, your config and the baseline branch.'],
         [
           ic('frontguard monitor'),
-          `Checks a live site, once or on a schedule you run. ${a('/docs/guides/production-monitoring', 'Monitoring a live site')}`,
-          ic('frontguard monitor --url https://example.com --once'),
+          `Checks a live site, for example ${ic('--url https://example.com --once')}. ${a('/docs/guides/production-monitoring', 'Monitoring a live site')}`,
         ],
         [
           ic('frontguard guide [topic]'),
-          `Prints a short guide, or JSON for a coding agent. Topics: ${ic('setup')}, ${ic('diffing')}, ${ic('mcp')}, ${ic('playwright')}, ${ic('ci')}.`,
-          ic('frontguard guide diffing --json'),
+          `Prints a short guide, or with ${ic('--json')} one for a coding agent. Topics: ${ic('setup')}, ${ic('diffing')}, ${ic('mcp')}, ${ic('playwright')}, ${ic('ci')}.`,
         ],
         [
           ic('frontguard ignores'),
-          'Lists ignore rules older than a number of days, so you can remove the ones you no longer need.',
-          ic('frontguard ignores --older-than 90'),
+          `Lists old ignore rules, so you can remove the ones you no longer need. ${ic('--older-than 90')} means 90 days.`,
         ],
         [
           ic('frontguard prune-baselines'),
           `Finds baselines your config no longer uses. It only prints a plan until you add ${ic('--apply')}. With page discovery, or a plugin that can add pages, it keeps every shot.`,
-          ic('frontguard prune-baselines'),
         ],
         [
           ic('frontguard plugin'),
-          `Installs, removes or lists ${a('/docs/guides/create-plugin', 'plugins')}.`,
-          ic('frontguard plugin list'),
+          `${ic('install')}, ${ic('uninstall')} or ${ic('list')} ${a('/docs/guides/create-plugin', 'plugins')}.`,
         ],
         [
           ic('frontguard accept-fix'),
-          `Records a suggested CSS fix as good. ${ic('reject-fix')} records it as bad, and ${ic('export-patterns')} prints the records as JSON. ${a('/docs/guides/ai-fixes', 'AI fixes')}`,
-          ic('frontguard accept-fix 3fa94c1e'),
+          `Records a suggested CSS fix as good. It takes the short name from the report, such as ${ic('3fa94c1e')}. ${ic('reject-fix')} records it as bad, and ${ic('export-patterns')} prints the records as JSON. ${a('/docs/guides/ai-fixes', 'AI fixes')}`,
         ],
       ],
     )}${h2('Options for run')}${p(
@@ -1288,7 +1273,11 @@ $ git push origin frontguard-baselines`,
         body: `Download ${ic('frontguard-report')} from the run and open ${ic('report.html')}.`,
       },
     ])}${p(
-      `Your ${ic('package.json')} needs a script that starts the app: ${ic('dev')}, or ${ic('start')} or ${ic('develop')} for some frameworks. You also need a lockfile from npm, pnpm, Yarn or Bun. With more than one, set ${ic('packageManager')}. Commit the workflow it writes, and push your baselines before you open a pull request:`,
+      `Your ${ic('package.json')} needs a script that starts the app: ${ic('dev')}, or ${ic('start')} or ${ic('develop')} for some frameworks. You also need a lockfile from npm, pnpm, Yarn or Bun. With more than one, set ${ic('packageManager')}.`,
+    )}${p(
+      `Is your app in a folder of the repository, or do you have several? Run the command in the folder of each app. It writes a file per app, such as ${ic('frontguard-apps-shop.yml')}, to ${ic('.github/workflows')} at the top, and each app gets its own check, comment and report. Two apps also need a ${ic('project')} in their configs, to keep their baselines apart.`,
+    )}${p(
+      `Commit the workflow it writes, and push your baselines before you open a pull request:`,
     )}${code('terminal', `$ git push origin frontguard-baselines`)}${p(
       `Are you on a Mac or Windows? Text looks a little different there than on GitHub’s Linux machines, so ${a('#approve-from-github', 'make the baselines on GitHub')} instead.`,
     )}${h2('Write it yourself')}${p(
@@ -2498,8 +2487,9 @@ createServer(async (req, res) =&gt; {
     `${lead(
       'We ran Frontguard on five open source apps to see whether it raises false alarms. This is what came out, and what it does not tell you.',
     )}${table(
-      ['June 20, 2026', 'Result'],
+      ['What we measured', 'Result'],
       [
+        ['Date', 'June 20, 2026'],
         ['Apps that started', '2 / 5'],
         ['Page rechecks that finished', '39 / 43'],
         ['False alarms among those', '0'],
@@ -2551,5 +2541,3 @@ export const navGroups = articles.reduce<{ label: string; ids: string[] }[]>((gr
 }, [])
 
 export const DOC_SLUGS: readonly string[] = articles.map((article) => article.id)
-
-export const FIRST_DOC_SLUG = 'index'

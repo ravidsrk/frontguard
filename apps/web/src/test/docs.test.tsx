@@ -5,11 +5,11 @@ import { Route as DocArticleRoute } from "../routes/docs/$";
 import {
   articles,
   DOC_SLUGS,
-  FIRST_DOC_SLUG,
   navGroups,
   plainText,
 } from "../lib/docs-content";
 import { searchDocs } from "../lib/docs-search";
+import { FIRST_DOC_SLUG } from "../lib/site";
 import { renderAt } from "./render-at";
 
 const EXPECTED_NAV_LABELS = [
@@ -177,7 +177,8 @@ describe("docs content store", () => {
       .querySelector("table");
     const rows = [...(table?.rows ?? [])].map((row) => [...row.cells].map((cell) => cell.textContent));
     expect(rows).toEqual([
-      ["June 20, 2026", "Result"],
+      ["What we measured", "Result"],
+      ["Date", "June 20, 2026"],
       ["Apps that started", "2 / 5"],
       ["Page rechecks that finished", "39 / 43"],
       ["False alarms among those", "0"],

@@ -146,6 +146,25 @@ const JOURNEYS = {
     await page.getByRole('heading', { name: 'That’s everything reviewed' }).waitFor();
     assert.match(await page.locator('#next-steps .cmd pre').first().textContent(), /frontguard review .*--confirm-baselines/);
   },
+  'the text of the docs is in the page, but only docs pages load all of it': async (browser, base, faults) => {
+    const lastArticle = 'It is not in any app store or marketplace yet.';
+    const html = await (await fetch(`${base}/docs/distribution`)).text();
+    assert.ok(html.includes(lastArticle), 'a page without JavaScript has the whole article');
+
+    const page = await open(browser, 'desktop', faults);
+    const scripts = [];
+    page.on('response', (response) => response.url().endsWith('.js') && scripts.push(response.text().catch(() => '')));
+    const withDocs = async () => (await Promise.all(scripts)).filter((text) => text.includes(lastArticle)).length;
+    await page.goto(base, { waitUntil: 'networkidle' });
+    assert.equal(await withDocs(), 0, 'the homepage loads the text of every article');
+    await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Docs' }).click();
+    await page.getByRole('searchbox', { name: 'Search the docs' }).fill('marketplace');
+    await page.getByRole('link', { name: 'Where to find Frontguard' }).first().click();
+    await page.waitForURL(/\/docs\/distribution/);
+    await page.locator('article').getByText(lastArticle).waitFor();
+    assert.match(await page.title(), /^Where to find Frontguard/);
+    assert.equal(await withDocs(), 1, 'the docs come in one file');
+  },
   'an address that does not exist says so and leads back': async (browser, base, faults) => {
     const page = await open(browser, 'phone', faults);
     const response = await page.goto(`${base}/no-such-page`);

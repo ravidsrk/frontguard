@@ -4,7 +4,7 @@ import { createFileRoute, Link, notFound, useRouter, type NotFoundRouteProps } f
 import { CopyButton } from '../../components/CopyButton'
 import { OnThisPage } from '../../components/docs/OnThisPage'
 import { copyableCode } from '../../lib/code'
-import { articles, FIRST_DOC_SLUG, type Article } from '../../lib/docs-content'
+import { articles, type Article } from '../../lib/docs-content'
 import { buildSeoHead, canonicalUrl } from '../../lib/seo'
 import {
   FRONTGUARD_ORGANIZATION,
@@ -13,14 +13,20 @@ import {
   breadcrumbListJsonLd,
   jsonLdScript,
 } from '../../lib/schema-org'
-import { REPO_URL } from '../../lib/site'
+import { FIRST_DOC_SLUG, REPO_URL } from '../../lib/site'
+
+/**
+ * The loader and the head are in the script of every page of the site, so they ask for the articles when a
+ * docs page needs them. The components have a script of their own and can import them.
+ */
+const loadArticles = async () => (await import('../../lib/docs-content')).articles
 
 const docArticlePath = (slug: string) => `/docs/${slug}`
 const DOCS_PATH = docArticlePath(FIRST_DOC_SLUG)
 const DOCS_COLLECTION_ID = `${canonicalUrl(DOCS_PATH)}#collection`
 
 /** The list of all articles, for the first docs page. */
-const DOCS_COLLECTION_JSON_LD = {
+const docsCollectionJsonLd = (articles: Article[]) => ({
   '@context': 'https://schema.org',
   '@type': 'CollectionPage',
   '@id': DOCS_COLLECTION_ID,
@@ -39,7 +45,7 @@ const DOCS_COLLECTION_JSON_LD = {
     url: canonicalUrl(docArticlePath(article.id)),
     isPartOf: { '@type': 'CollectionPage', '@id': DOCS_COLLECTION_ID },
   })),
-}
+})
 
 function docArticleJsonLd(article: Article) {
   const canonical = canonicalUrl(docArticlePath(article.id))
@@ -69,16 +75,17 @@ function docArticleBreadcrumbJsonLd(article: Article) {
 }
 
 export const Route = createFileRoute('/docs/$')({
-  loader: ({ params }) => {
+  loader: async ({ params }) => {
     const slug = params._splat ?? ''
-    const idx = articles.findIndex((a) => a.id === slug)
+    const idx = (await loadArticles()).findIndex((a) => a.id === slug)
     if (idx === -1) {
       throw notFound({ data: { slug } })
     }
     return { idx }
   },
-  head: ({ params }) => {
+  head: async ({ params }) => {
     const slug = params._splat
+    const articles = await loadArticles()
     const article = articles.find((a) => a.id === slug)
     if (!article) {
       return buildSeoHead({
@@ -100,7 +107,7 @@ export const Route = createFileRoute('/docs/$')({
         jsonLdScript(docArticleJsonLd(article)),
         jsonLdScript(docArticleBreadcrumbJsonLd(article)),
         ...(article.id === FIRST_DOC_SLUG
-          ? [jsonLdScript(DOCS_COLLECTION_JSON_LD), jsonLdScript(FRONTGUARD_ORGANIZATION)]
+          ? [jsonLdScript(docsCollectionJsonLd(articles)), jsonLdScript(FRONTGUARD_ORGANIZATION)]
           : []),
       ],
     })

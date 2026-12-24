@@ -1,7 +1,7 @@
 import { createCsrfMiddleware, createMiddleware, createStart } from '@tanstack/react-start'
 import { setResponseHeaders } from '@tanstack/react-start/server'
 import { redirect } from '@tanstack/react-router'
-import { FIRST_DOC_SLUG } from './lib/docs-content'
+import { FIRST_DOC_SLUG } from './lib/site'
 import { buildSecurityHeaders, generateCspNonce } from './lib/security-headers'
 
 const csrfMiddleware = createCsrfMiddleware({

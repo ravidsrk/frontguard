@@ -21,7 +21,7 @@ const COLUMNS: { head: string; links: FooterLink[] }[] = [
       { label: 'Quick start', to: '/docs/quick-start' },
       { label: 'Commands', to: '/docs/cli/commands' },
       { label: 'Configuration', to: '/docs/cli/configuration' },
-      { label: 'Test results', to: '/docs/results' },
+      { label: 'Validation results', to: '/docs/results' },
     ],
   },
   {
