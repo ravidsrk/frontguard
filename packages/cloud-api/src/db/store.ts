@@ -1025,9 +1025,12 @@ export class InMemoryStore implements Store {
     if (event.plan) {
       team.plan = event.plan;
       team.stripeCustomerId = event.customerId ?? team.stripeCustomerId;
-      team.stripeSubscriptionId = event.cancel ? undefined : (event.subscriptionId ?? team.stripeSubscriptionId);
+      if (event.cancel) team.stripeSubscriptionId = undefined;
+      // A failed payment does not start a subscription.
+      else if (event.subscriptionId && !event.paymentFailed) team.stripeSubscriptionId = event.subscriptionId;
+      // Only plan changes move the time: it orders them, and an earlier one may still arrive.
+      team.stripeLastEventCreated = event.created ?? team.stripeLastEventCreated;
     }
-    team.stripeLastEventCreated = event.created ?? team.stripeLastEventCreated;
     this.teamVersions.set(teamId, (this.teamVersions.get(teamId) ?? 0) + 1);
     return 'applied';
   }

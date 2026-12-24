@@ -1030,7 +1030,8 @@ export class D1Store implements Store {
               plan,
               event.customerId ?? null,
               event.cancel ? 1 : 0,
-              event.subscriptionId ?? null,
+              // A failed payment does not start a subscription.
+              event.paymentFailed ? null : (event.subscriptionId ?? null),
               created,
               teamId,
               created,
@@ -1038,11 +1039,12 @@ export class D1Store implements Store {
             )
         : this.db
             .prepare(
-              `UPDATE teams SET stripe_last_event_created = COALESCE(?, stripe_last_event_created), version = version + 1
+              // The time stays: it orders plan changes, and an earlier one may still arrive.
+              `UPDATE teams SET version = version + 1
                WHERE id = ? AND stripe_last_event_created <= COALESCE(?, stripe_last_event_created)
                  AND COALESCE(stripe_subscription_id = ?, 1)`,
             )
-            .bind(created, teamId, created, event.subscriptionId ?? null),
+            .bind(teamId, created, event.subscriptionId ?? null),
     ];
     if (activity) statements.push(this.insertActivity(activity));
     if (eventId) {

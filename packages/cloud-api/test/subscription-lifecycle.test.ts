@@ -93,12 +93,29 @@ describe('events of another subscription', () => {
     expect(await store.getTeam('t')).toMatchObject({ plan: 'business', stripeSubscriptionId: 'sub_2' });
   });
 
+  it.each(stores)('that change no plan do not hide an earlier one that does (%s store)', async (_kind, create) => {
+    const store = await create();
+    await store.createUser({ id: 'u', plan: 'free', createdAt: at });
+    await store.createTeam({ id: 't', name: 'T', plan: 'free', createdAt: at }, 'u');
+    expect(await store.applyStripeEvent('t', { type: 'invoice.payment_failed', created: 20, paymentFailed: true, subscriptionId: 'sub_1' })).toBe('applied');
+    expect(await store.applyStripeEvent('t', { type: 'checkout.session.completed', created: 10, plan: 'pro', subscriptionId: 'sub_1' })).toBe('applied');
+    expect(await store.getTeam('t')).toMatchObject({ plan: 'pro', stripeSubscriptionId: 'sub_1', stripeLastEventCreated: 10 });
+  });
+
+  it.each(stores)('about a payment that failed for good do not start a subscription (%s store)', async (_kind, create) => {
+    const store = await create();
+    await store.createUser({ id: 'u', plan: 'free', createdAt: at });
+    await store.createTeam({ id: 't', name: 'T', plan: 'free', createdAt: at }, 'u');
+    await store.applyStripeEvent('t', { type: 'invoice.payment_failed', created: 1, plan: 'free', paymentFailed: true, subscriptionId: 'sub_1' });
+    expect((await store.getTeam('t'))?.stripeSubscriptionId).toBeUndefined();
+  });
+
   it('finds the subscription of an invoice in current and older API versions', () => {
     const invoice = (object: object) =>
       interpretStripeEvent({ type: 'invoice.payment_failed', data: { object: { next_payment_attempt: null, ...object } } });
     const current = { parent: { subscription_details: { subscription: 'sub_1', metadata: { team_id: 't1' } } } };
-    expect(invoice(current)).toMatchObject({ subscriptionId: 'sub_1', teamId: 't1', cancel: true });
-    expect(invoice({ subscription: 'sub_1' })).toMatchObject({ subscriptionId: 'sub_1', cancel: true });
+    expect(invoice(current)).toMatchObject({ subscriptionId: 'sub_1', teamId: 't1', plan: 'free' });
+    expect(invoice({ subscription: 'sub_1' })).toMatchObject({ subscriptionId: 'sub_1', plan: 'free' });
     // An unpaid one-off invoice does not end a subscription.
     expect(invoice({ customer: 'cus_1' })).toMatchObject({ ignoredReason: 'no_subscription' });
   });
@@ -112,6 +129,27 @@ describe('checkout', () => {
     expect(await res.json()).toEqual({ url: 'https://stripe.test/session', sessionId: 'sess_1', portal: true });
     expect(calls.map((c) => c.url)).toEqual(['https://api.stripe.com/v1/billing_portal/sessions']);
     expect(String(calls[0]!.init.body)).toContain('customer=cus_1');
+  });
+
+  it.each([
+    ['invoice.payment_failed', { subscription: 'sub_1', customer: 'cus_1', next_payment_attempt: null }],
+    ['customer.subscription.updated', { id: 'sub_1', customer: 'cus_1', status: 'unpaid', metadata: { team_id: 't1' } }],
+  ])('leads to the open subscription after %s, not to a second one', async (type, object) => {
+    const calls = stripe();
+    const { store } = await seedTeam(subscribed);
+    await signed({ id: 'evt_1', created: 10, type, data: { object } });
+    expect(await store.getTeam('t1')).toMatchObject({ plan: 'free', ...subscribed });
+    expect(await (await checkout({ plan: 'pro', teamId: 't1' })).json()).toMatchObject({ portal: true });
+    expect(calls.map((c) => c.url)).toEqual(['https://api.stripe.com/v1/billing_portal/sessions']);
+
+    // Stripe reports the payment, or the end of the subscription.
+    await signed({
+      id: 'evt_2', created: 20, type: 'customer.subscription.updated',
+      data: { object: { id: 'sub_1', customer: 'cus_1', status: 'active', metadata: { team_id: 't1', plan: 'pro' } } },
+    });
+    expect((await store.getTeam('t1'))?.plan).toBe('pro');
+    await signed({ id: 'evt_3', created: 30, type: 'customer.subscription.deleted', data: { object: { id: 'sub_1', customer: 'cus_1', metadata: { team_id: 't1' } } } });
+    expect((await store.getTeam('t1'))?.stripeSubscriptionId).toBeUndefined();
   });
 
   it('pins the API version and repeats the idempotency key only for the same request', async () => {

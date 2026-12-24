@@ -202,7 +202,7 @@ export interface BillingEvent {
   plan?: PlanId;
   customerId?: string;
   subscriptionId?: string;
-  /** True for downgrade-to-free events (cancellation / terminal non-payment). */
+  /** True when the subscription has ended, so that the team can start another one. */
   cancel?: boolean;
   /** True when the event is an invoice.payment_failed notification. */
   paymentFailed?: boolean;
@@ -327,7 +327,8 @@ export function interpretStripeEvent(
 
     case 'customer.subscription.updated': {
       const subStatus = obj.status;
-      // Terminal non-active statuses must downgrade back to free.
+      // Without payment the plan is free. An unpaid subscription still exists: the customer pays
+      // it in the portal, and a second one next to it would charge twice.
       if (
         subStatus === 'canceled' ||
         subStatus === 'unpaid' ||
@@ -340,7 +341,7 @@ export function interpretStripeEvent(
           plan: 'free',
           customerId: obj.customer,
           subscriptionId: obj.id,
-          cancel: true,
+          ...(subStatus === 'unpaid' ? {} : { cancel: true }),
         };
       }
       // Do not grant or change paid plans while subscription is incomplete, paused, or past_due.
@@ -402,7 +403,8 @@ export function interpretStripeEvent(
         subscriptionId,
         paymentFailed: true,
         terminalFailure,
-        ...(terminalFailure ? { plan: 'free' as PlanId, cancel: true } : {}),
+        // Stripe says in another event whether it also ends the subscription.
+        ...(terminalFailure ? { plan: 'free' as PlanId } : {}),
       };
     }
 
