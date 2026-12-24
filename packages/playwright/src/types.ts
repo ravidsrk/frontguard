@@ -63,6 +63,8 @@ export interface VisualTestOptions {
 
 export interface VisualTestResult {
   passed: boolean;
+  /** Why it did not pass. */
+  message?: string;
   diffPercentage: number;
   /** Largest differing-pixel count in any 16×16 window. */
   windowMax?: number;

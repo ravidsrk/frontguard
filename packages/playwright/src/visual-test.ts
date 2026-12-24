@@ -113,20 +113,31 @@ function firstRunId(testInfo: TestInfo): string {
   return idOf(`${test} (repeat:${testInfo.repeatEachIndex})`) === testInfo.testId ? idOf(test) : testInfo.testId;
 }
 
-function getBaselineKey(page: Page, name: string): string {
+/** The operating systems that Playwright runs on, as people call them. */
+const SYSTEMS: Partial<Record<NodeJS.Platform, string>> = { linux: 'Linux', darwin: 'macOS', win32: 'Windows' };
+
+function getBaselineKey(page: Page, name: string, platform: NodeJS.Platform = process.platform): string {
   const testInfo = currentTestInfo();
   const viewport = page.viewportSize();
   const browser = page.context().browser()?.browserType().name()
     ?? testInfo?.project.use.browserName
     ?? null;
-  const testFile = testInfo ? path.relative(testInfo.project.testDir, testInfo.file) : null;
+  const ownPath = (file: string): string =>
+    platform === process.platform ? file : file.replace(/[\\/]/g, platform === 'win32' ? '\\' : '/');
+  const testFile = testInfo ? ownPath(path.relative(testInfo.project.testDir, testInfo.file)) : null;
   const testName = testInfo ? testInfo.titlePath.slice(1).join(' ') : 'standalone';
   const viewportName = viewport ? `${viewport.width}x${viewport.height}` : 'default';
   const identity = {
-    test: testInfo ? { id: firstRunId(testInfo), file: testFile, titlePath: testInfo.titlePath } : null,
+    test: testInfo
+      ? {
+          id: firstRunId(testInfo),
+          file: testFile,
+          titlePath: testInfo.titlePath.map((part, i) => (i === 0 ? ownPath(part) : part)),
+        }
+      : null,
     project: testInfo?.project.name ?? null,
     browser,
-    platform: process.platform,
+    platform,
     caller: name,
     viewport,
   };
@@ -165,7 +176,7 @@ async function restoreTimeAndRandom(page: Page, wasFrozen: boolean): Promise<voi
     .catch(() => {});
 }
 
-export async function visualTest(
+async function compareVisual(
   page: Page,
   name: string,
   options: VisualTestOptions = {}
@@ -602,7 +613,8 @@ export async function visualTest(
   }
   const current = Buffer.from(currentBuffer);
 
-  const baselineKey = getBaselineKey(page, opts.selector ? `${name}__${opts.selector}` : name);
+  const caller = opts.selector ? `${name}__${opts.selector}` : name;
+  const baselineKey = getBaselineKey(page, caller);
   const textItems: Array<{ kind: TextSnapshotKind; ext: string; body: string }> = [];
   if (ariaSnapshot !== undefined) textItems.push({ kind: 'aria', ext: '.aria.txt', body: ariaSnapshot });
   if (jsonText !== undefined) textItems.push({ kind: 'json', ext: '.json', body: jsonText });
@@ -626,8 +638,16 @@ export async function visualTest(
 
   if (missingInCI) {
     storage.writeFile(baselineKey, 'current', current);
+    const others = (Object.keys(SYSTEMS) as NodeJS.Platform[]).filter(
+      (platform) => platform !== process.platform && storage.readBaseline(getBaselineKey(page, caller, platform)) !== null,
+    );
+    const why =
+      others.length > 0
+        ? ` Each operating system has its own baselines, and there is only one for ${others.map((one) => SYSTEMS[one]).join(' and ')}. This is ${SYSTEMS[process.platform] ?? process.platform}, so make the baseline there, for example in a CI run with FRONTGUARD_UPDATE=1.`
+        : ' Generate and commit baselines locally or run with update: true / FRONTGUARD_UPDATE=1.';
     return {
       passed: false,
+      message: `Missing visual baseline for "${name}" in CI (${storage.getPath(baselineKey)}).${why}`,
       diffPercentage: 1,
       baselinePath: storage.getPath(baselineKey),
       currentPath: storage.getPath(baselineKey, 'current'),
@@ -799,6 +819,12 @@ export async function visualTest(
     ...(textSnapshots ? { textSnapshots } : {}),
   };
 
+  if (!diff.passed) {
+    const pct = (diff.diffPercentage * 100).toFixed(2);
+    const windowNote = diff.windowMax > 64 ? `, 16×16 window ${diff.windowMax} > 64` : '';
+    result.message = `Visual regression detected for "${name}": ${pct}% diff${windowNote} (${result.diffPath ?? result.currentPath})`;
+  }
+
   // AI analysis if enabled and diff detected
   if (opts.ai && !diff.passed) {
     const aiOpts = typeof opts.ai === 'object' ? opts.ai : { provider: 'openai' as const };
@@ -838,26 +864,19 @@ async function readPageText(page: Page, selector: string): Promise<string> {
   return (await target.textContent()) ?? '';
 }
 
+/** Compares the page with its baseline. When that fails it prints why, because `expect(passed)` only shows `false`. */
+export async function visualTest(page: Page, name: string, options: VisualTestOptions = {}): Promise<VisualTestResult> {
+  const result = await compareVisual(page, name, options);
+  if (result.message) console.warn(`[frontguard] ${result.message}`);
+  return result;
+}
+
 export async function expectVisual(
   page: Page,
   name: string,
   options: VisualTestOptions = {}
 ): Promise<VisualTestResult> {
-  const result = await visualTest(page, name, options);
-  if (!result.passed) {
-    if (result.missingBaseline) {
-      throw new Error(
-        `Missing visual baseline for "${name}" in CI (${result.baselinePath}). Generate and commit baselines locally or run with update: true / FRONTGUARD_UPDATE=1.`,
-      );
-    }
-    const pct = (result.diffPercentage * 100).toFixed(2);
-    const windowNote =
-      result.windowMax !== undefined && result.windowMax > 64
-        ? `, 16×16 window ${result.windowMax} > 64`
-        : '';
-    throw new Error(
-      `Visual regression detected for "${name}": ${pct}% diff${windowNote} (${result.diffPath ?? result.currentPath})`,
-    );
-  }
+  const result = await compareVisual(page, name, options);
+  if (!result.passed) throw new Error(result.message);
   return result;
 }

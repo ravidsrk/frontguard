@@ -184,7 +184,10 @@ describe('visualTest', () => {
       expect(first.ai).toBeUndefined();
       expect(first.aiError).toMatchObject({ provider: 'openai', kind: 'config' });
       expect(second.aiError?.kind).toBe('config');
-      expect(warn).toHaveBeenCalledTimes(1);
+      // The two others say why the check failed.
+      const warned = warn.mock.calls.map(([text]) => String(text));
+      expect(warned.filter((text) => !text.includes('Visual regression detected'))).toHaveLength(1);
+      expect(warned).toHaveLength(3);
     } finally {
       process.env = saved;
     }
@@ -735,6 +738,41 @@ describe('visualTest', () => {
       rawDiffPixels: 100,
       targetSelector: '[data-testid="buy-button"]',
     });
+  });
+
+  it('says why a check failed, also when a test only looks at `passed`', async () => {
+    const img = createPNG(40, 40, [100, 150, 200, 255]);
+    const other = process.platform === 'darwin' ? 'win32' : 'darwin';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...real, value: other });
+    try {
+      await visualTest(createMockPage(img), 'per-system', { baselineDir: TEST_BASELINE_DIR, update: true });
+    } finally {
+      Object.defineProperty(process, 'platform', real);
+    }
+    expect(warn).not.toHaveBeenCalled();
+
+    process.env.CI = 'true';
+    const res = await visualTest(createMockPage(img), 'per-system', { baselineDir: TEST_BASELINE_DIR });
+    expect(res.message).toMatch(/^Missing visual baseline for "per-system" in CI/);
+    expect(res.message).toContain(`Each operating system has its own baselines, and there is only one for ${other === 'darwin' ? 'macOS' : 'Windows'}`);
+    expect(warn).toHaveBeenCalledWith(`[frontguard] ${res.message}`);
+
+    // Nothing is said about other systems when none has a baseline.
+    const none = await visualTest(createMockPage(img), 'nowhere', { baselineDir: TEST_BASELINE_DIR });
+    expect(none.message).not.toContain('operating system');
+
+    warn.mockClear();
+    await expect(
+      expectVisual(createMockPage(img), 'per-system', { baselineDir: TEST_BASELINE_DIR }),
+    ).rejects.toThrow('Each operating system has its own baselines');
+    expect(warn).not.toHaveBeenCalled();
+
+    await visualTest(createMockPage(img), 'changes', { baselineDir: TEST_BASELINE_DIR, update: true });
+    const changed = await visualTest(createMockPage(createPNG(40, 40, [0, 0, 0, 255])), 'changes', { baselineDir: TEST_BASELINE_DIR });
+    expect(changed.message).toMatch(/^Visual regression detected for "changes": 100\.00% diff/);
+    expect(warn).toHaveBeenCalledWith(`[frontguard] ${changed.message}`);
   });
 
   it('fails closed in CI when baseline is missing unless update: true or FRONTGUARD_UPDATE=1', async () => {
