@@ -303,11 +303,14 @@ describe('#401 — checkRunId / installationId service-to-service authorization 
 });
 
 describe('#406 / #413 — self-host Dockerfile, docker-compose, entrypoint, and snapshot pinning', () => {
-  it('uses Node 22 and non-root USER node in packages/cloud-api/Dockerfile', () => {
+  it('uses Node 26 and non-root USER node in packages/cloud-api/Dockerfile', () => {
     const dockerfile = readFileSync(join(pkgRoot, 'Dockerfile'), 'utf-8');
-    expect(dockerfile).toContain('FROM node:22-bookworm-slim');
-    expect(dockerfile).not.toContain('FROM node:20');
+    expect(dockerfile).toContain('FROM node:26-bookworm-slim');
+    expect(dockerfile).not.toMatch(/FROM node:(?!26)/);
     expect(dockerfile).toContain('USER node');
+    // Without this, `wrangler dev` serves the whole database to whoever sends `Host: localhost`.
+    expect(dockerfile).toContain('X_LOCAL_EXPLORER=false');
+    expect(dockerfile).toMatch(/wrangler@\d+\.\d+\.\d+/);
     expect(dockerfile).not.toContain('--var');
   });
 

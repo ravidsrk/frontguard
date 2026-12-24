@@ -19,7 +19,7 @@
 # -----------------------------------------------------------------------------
 # Stage 1 — builder
 # -----------------------------------------------------------------------------
-FROM node:22-bookworm-slim AS builder
+FROM node:26-bookworm-slim AS builder
 
 WORKDIR /app
 
@@ -39,26 +39,27 @@ RUN npm run build
 # -----------------------------------------------------------------------------
 # Stage 2 — runtime
 # -----------------------------------------------------------------------------
-FROM node:22-bookworm-slim AS runtime
+FROM node:26-bookworm-slim AS runtime
 
+# X_LOCAL_EXPLORER: wrangler dev would otherwise let anyone who sends
+# `Host: localhost` read the database under /cdn-cgi/local/explorer.
 ENV NODE_ENV=production \
     WRANGLER_SEND_METRICS=false \
-    DO_NOT_TRACK=1
+    DO_NOT_TRACK=1 \
+    X_LOCAL_EXPLORER=false
 
 WORKDIR /app
 
-# Install the minimum OS packages we need — wrangler/miniflare shell out to
-# `sqlite3` for D1 migrations and tini gives us proper signal handling so
-# Ctrl-C cleans up children instead of leaving zombies.
+# tini handles signals, so Ctrl-C also stops the children instead of leaving zombies.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends sqlite3 tini ca-certificates \
+    && apt-get install -y --no-install-recommends tini ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 # Install production dependencies only (wrangler is a devDependency we add here
 # explicitly so the runtime stage has Miniflare without dragging in tsup/tsx).
 COPY package.json package-lock.json* ./
 RUN npm install --omit=dev --no-audit --no-fund \
-    && npm install --no-save --no-audit --no-fund wrangler@^3
+    && npm install --no-save --no-audit --no-fund wrangler@4.177.0
 
 # Copy sources + config + the build output produced by stage 1.
 COPY tsconfig.json wrangler.toml ./
@@ -66,8 +67,9 @@ COPY src ./src
 COPY --from=builder /app/dist ./dist
 
 # Entrypoint script: validates required secrets, writes container env bindings
-# to .dev.vars for wrangler dev --local, applies D1 migrations (failing closed
-# on error), then launches wrangler with persistence pointed at /data.
+# to .dev.vars for wrangler dev --local, applies pending D1 migrations on every
+# start (failing closed on error), triggers the scheduled work every 15 minutes,
+# and launches wrangler with persistence pointed at /data.
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh \
     && mkdir -p /data/wrangler \

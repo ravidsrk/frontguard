@@ -23,6 +23,12 @@ and does not turn billing on.
   interface (dev/tests use memory; prod uses D1).
 - `src/billing/` — Stripe Checkout source and webhook signature verification
   (SDK-free, Workers-compatible). Not a live billing deployment.
+- `src/run-pipeline.ts`, `src/queue.ts` — what happens after `POST /v1/run`. With the
+  optional `RUN_QUEUE` binding a queue consumer does the work, also for monitors.
+  Without it the work happens in `waitUntil`, which Cloudflare ends 30 seconds after
+  the response, too soon for a real sandbox run. The cron trigger fails and refunds
+  runs that did not finish. `wrangler.toml` has the queue blocks, commented out.
+- `src/db/migrations/` — numbered, additive migrations, recorded in `schema_migrations`.
 - `src/routes/` — Hono sub-routers (`auth`, `keys`, `screenshots`, `monitors`,
   `dashboard`, `teams`, `billing`, `cas`).
 - `src/storage/screenshots.ts` — R2 + metadata persistence for screenshot
@@ -40,6 +46,11 @@ and does not turn billing on.
 npm run dev               # wrangler dev — Workers runtime
 ```
 
+`npm run db:migrate:local` applies pending migrations to the local database,
+`npm run db:migrate` to the deployed one. Add `-- --rollback` to undo the newest one.
+The self-host container applies them on every start, and triggers the scheduled work
+every 15 minutes, because `wrangler dev` does not run cron triggers.
+
 `process.env` is not available on Workers; every secret/binding is read
 from `env` via Hono's `c.env`. The Workers `tsconfig.json` types against
 `@cloudflare/workers-types` (excluding Node-only snapshot scripts) so accidental
@@ -52,6 +63,18 @@ npm test --workspace=packages/cloud-api
 npm run typecheck --workspace=packages/cloud-api
 npm run lint --workspace=packages/cloud-api
 ```
+
+## Settings that need an account
+
+All of these are optional, and what they switch on stays off without them:
+
+- `RUN_QUEUE`: `wrangler queues create frontguard-runs`, then uncomment the blocks in `wrangler.toml`.
+- Stripe: create the webhook endpoint with API version `2026-12-16.endive` (the one in
+  `src/billing/stripe.ts`), and save a billing portal configuration in the Stripe dashboard.
+  Teams that already subscribed are sent to the portal.
+- Daytona: `tsx src/snapshot-cli.ts create` builds the sandbox snapshot. Its name contains the CLI
+  version, so build a new one after each CLI release. `npm run deploy` first checks that the
+  CLI version is on npm.
 
 ## Deploy
 

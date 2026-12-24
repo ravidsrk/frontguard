@@ -1,6 +1,6 @@
 name = "frontguard-slack-app"
 main = "src/index.ts"
-compatibility_date = "2024-11-01"
+compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 # Public host (set in the Cloudflare dashboard under Workers → Triggers, or
