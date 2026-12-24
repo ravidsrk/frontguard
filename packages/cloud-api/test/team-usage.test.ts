@@ -8,8 +8,9 @@ import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import { migrate } from '../src/db/migrate.js';
 import { currentMonth, InMemoryStore, type Store } from '../src/db/store.js';
 import { failStaleRuns } from '../src/run-pipeline.js';
+import { runMonitor } from '../src/scheduler.js';
 import { app } from '../src/index.js';
-import { makeRun, setupApp } from './helpers/d1-app.js';
+import { makeMonitor, makeRun, setupApp } from './helpers/d1-app.js';
 import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 const month = currentMonth();
@@ -49,6 +50,15 @@ describe.each(stores)('%s store', (_kind, create) => {
     // A free team has no pool.
     await store.applyStripeEvent('t', { type: 'x', plan: 'free', cancel: true });
     expect(await share()).toEqual({ owner: [0, 0], member: [9, 90] });
+  });
+
+  it('lists the teams of a user from the oldest to the newest', async () => {
+    const store = await proTeam({ owner: undefined, member: undefined });
+    const add = (id: string, createdAt: string) => store.createTeam({ id, name: id, plan: 'pro', createdAt }, 'member');
+    await add('newer', '2026-03-01T00:00:00Z');
+    await add('b', '2026-02-01T00:00:00Z');
+    await add('a', '2026-02-01T00:00:00Z');
+    expect((await store.listTeamsForUser('member')).map((team) => team.id)).toEqual(['t', 'a', 'b', 'newer']);
   });
 
   it('warns the owners of a team once per level, whoever submits', async () => {
@@ -158,6 +168,7 @@ describe.runIf(nodeSqliteAvailable)('a member of a paid team who has the Free pl
       body: {
         error:
           'Monthly run limit reached (50 on the Free plan). To use the Business plan of Acme, add ?teamId=t or the projectId of one of its projects.',
+        reason: 'Monthly run limit reached (50 on the Free plan).',
         teams,
       },
     });
@@ -245,5 +256,74 @@ describe.runIf(nodeSqliteAvailable)('on the real database', () => {
     vi.spyOn(D1Store.prototype, 'incrementUsage').mockRejectedValueOnce(new Error('D1 down'));
     expect(await failStaleRuns(env)).toBe(2);
     expect((await store.listBackgroundFailures()).map((f) => f.sourceId).sort()).toEqual(['a', 'b', 'c', 'd']);
+  });
+});
+
+describe.runIf(nodeSqliteAvailable)('somebody with a paid team of their own who works for a client', () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  async function contractor(own: string[] = ['studio']) {
+    const app_ = await setupApp();
+    const { store, env } = app_;
+    for (const id of own) await store.createTeam({ id, name: id, plan: 'business', createdAt: at }, 'bob');
+    await store.createApiKey({ keyHash: await hashKey('fg_bob'), userId: 'bob', name: 'k', createdAt: at });
+    const api = async (path: string, body?: Uint8Array | object) => {
+      const headers = { Authorization: 'Bearer fg_bob' };
+      const init = !body ? { headers } : body instanceof Uint8Array ? { method: 'PUT', headers, body } : { method: 'POST', headers, body: JSON.stringify(body) };
+      const res = await app.request(path, init as RequestInit, { ...env, ENVIRONMENT: 'production', RUN_QUEUE: { send: async () => {} } } as never);
+      return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+    };
+    const check = async () => {
+      await store.createMonitor(makeMonitor({ id: 'private', userId: 'bob' }));
+      return (await runMonitor({ ...env, DAYTONA_API_KEY: undefined } as never, store, (await store.getMonitor('private'))!, new Date())).run;
+    };
+    const runsOf = async (id: string) => (await store.getTeamUsage(id, month)).runsCount;
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', png));
+    const blob = `/v1/cas/blobs/${[...digest].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+    return { ...app_, api, check, runsOf, blob };
+  }
+
+  it('has a monitor of their own counted on their team, and never on the client', async () => {
+    const { store, api, check, runsOf } = await contractor();
+    await store.addTeamSandboxMinutes('t', month, 1_000_000);
+    expect((await check()).error ?? '').not.toContain('used up');
+    expect([await runsOf('t'), await runsOf('studio')]).toEqual([0, 1]);
+    expect((await api('/v1/usage')).body).toMatchObject({ runs: 1, teamId: 'studio' });
+  });
+
+  it('has it counted on their best plan, then on their oldest team', async () => {
+    const { store, check, runsOf } = await contractor(['b-team', 'a-team', 'cheap']);
+    await store.updateTeam('cheap', { plan: 'pro' });
+    await check();
+    expect(await Promise.all(['t', 'b-team', 'a-team', 'cheap'].map(runsOf))).toEqual([0, 0, 1, 0]);
+  });
+
+  it('has it counted on themselves when they own no paid team, while runs use the only one they are in', async () => {
+    const { store, api, check, runsOf } = await contractor([]);
+    await check();
+    expect([await runsOf('t'), (await store.getUsage('bob', month)).runsCount]).toEqual([0, 1]);
+    expect((await api('/v1/run', { url: 'https://93.184.215.14' })).status).toBe(202);
+    expect(await runsOf('t')).toBe(1);
+    expect((await api('/v1/usage')).body).toMatchObject({ runs: 1, teamId: 't' });
+  });
+
+  it('is asked which team pays for an upload, as for a run', async () => {
+    const { store, api, blob } = await contractor();
+    const answer = { status: 400, body: { reason: expect.not.stringContaining('teamId'), teams: [{ id: 'studio' }, { id: 't' }] } };
+    expect(await api(blob, png)).toMatchObject(answer);
+    expect(await api('/v1/run', { url: 'https://93.184.215.14' })).toMatchObject(answer);
+    expect((await store.getUsage('bob', month)).screenshotsCount).toBe(0);
+    expect((await api(`${blob}?teamId=studio`, png)).status).toBe(201);
+  });
+
+  it('cannot get a second quota by leaving out the team of an upload', async () => {
+    const { store, api, blob } = await contractor([]);
+    await store.updateTeam('t', { plan: 'pro' });
+    await store.incrementTeamUsage('t', month, 0, 34_999);
+    expect((await api(blob, png)).status).toBe(201);
+    expect((await store.getTeamUsage('t', month)).screenshotsCount).toBe(35_000);
+    const other = `/v1/cas/blobs/${'a'.repeat(64)}`;
+    expect(await api(other, png)).toMatchObject({ status: 402, body: { error: 'Monthly screenshot limit reached (35000 on the Pro plan).' } });
+    // Reading needs no team, and finds what was stored without one.
+    expect((await api('/v1/cas/check', { hashes: [blob.split('/').at(-1)] })).body).toMatchObject({ deduplicatedCount: 1 });
   });
 });

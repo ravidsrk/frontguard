@@ -13,10 +13,10 @@
 
 import { Hono, type Context } from 'hono';
 import { getPlan } from '../billing/plans.js';
-import { teamsToName } from '../billing/usage.js';
+import { teamsToName, teamThatPays } from '../billing/usage.js';
 import type { Bindings } from '../db/factory.js';
-import type { Store, User } from '../db/store.js';
-import { can } from '../db/teams.js';
+import type { Store } from '../db/store.js';
+import { can, type Team } from '../db/teams.js';
 import {
   casMemoryStore,
   MAX_CAS_MEMORY_BLOBS,
@@ -120,10 +120,11 @@ async function readBoundedBody(
 
 type CasTenantResult =
   | { ok: true; scope: string; userId: string; teamId?: string; planId: string }
-  | { ok: false; status: 403; error: string };
+  | { ok: false; status: 400 | 403; error: string; reason?: string; teams?: unknown };
 
 /**
- * Resolves the tenant scope (`teamId ?? user.id`) and billing context for CAS storage keys.
+ * Resolves the tenant scope (`teamId ?? user.id`) for CAS storage keys, and for a write the team
+ * that pays, like `POST /v1/run` does. The scope of a request without a team is always the user.
  * Fails closed with 403 when `?teamId=` is specified for a team the caller does not
  * belong to, or when a write is attempted by a read-only team `viewer`.
  */
@@ -159,17 +160,17 @@ async function resolveCasTenant(
     };
   }
   const user = store ? await store.getUser(userId) : null;
-  const userWithTeam = user as (User & { teamId?: string }) | null;
-  const teamId = userWithTeam?.teamId;
-  const scope = teamId ?? user?.id ?? userId;
-  return {
-    ok: true,
-    scope,
-    userId,
-    teamId,
-    planId: user?.plan ?? 'free',
-  };
+  let paying: Team | undefined;
+  if (requireWrite && user) {
+    const { team, question } = await teamThatPays(store, user, 'Uploads on a paid plan require a team (?teamId=).');
+    if (question) return { ok: false, status: 400, ...question };
+    paying = team;
+  }
+  return { ok: true, scope: userId, userId, teamId: paying?.id, planId: paying?.plan ?? user?.plan ?? 'free' };
 }
+
+const refuse = (c: Context, { status, error, reason, teams }: CasTenantResult & { ok: false }) =>
+  c.json({ error, reason, teams }, status);
 
 /** Resolves the R2 bucket binding if configured. */
 function getCasBucket(env: Bindings | undefined): CasR2Bucket | undefined {
@@ -223,7 +224,7 @@ casRoutes.post('/check', async (c) => {
   }
 
   const tenant = await resolveCasTenant(c, false);
-  if (!tenant.ok) return c.json({ error: tenant.error }, tenant.status);
+  if (!tenant.ok) return refuse(c, tenant);
 
   const { scope } = tenant;
   const bucket = getCasBucket(c.env);
@@ -281,7 +282,7 @@ casRoutes.put('/blobs/:sha256', async (c) => {
   }
 
   const tenant = await resolveCasTenant(c, true);
-  if (!tenant.ok) return c.json({ error: tenant.error }, tenant.status);
+  if (!tenant.ok) return refuse(c, tenant);
 
   const { scope, userId, teamId, planId } = tenant;
   const key = casObjectKey(scope, sha256);
@@ -308,8 +309,8 @@ casRoutes.put('/blobs/:sha256', async (c) => {
   const meterTeam = Boolean(teamId && plan.id !== 'free');
   const overLimit = async () => {
     const { hint, teams } = teamId ? { hint: '', teams: undefined } : await teamsToName(store, userId, '');
-    const error = `Monthly screenshot limit reached (${screenshotLimit} on the ${plan.name} plan).${hint}`;
-    return c.json({ error, limit: screenshotLimit, teams }, 402);
+    const reason = `Monthly screenshot limit reached (${screenshotLimit} on the ${plan.name} plan).`;
+    return c.json({ error: reason + hint, reason, limit: screenshotLimit, teams }, 402);
   };
   if (!alreadyExists && store && screenshotLimit !== null) {
     const currentCount = meterTeam
@@ -389,7 +390,7 @@ casRoutes.get('/blobs/:sha256', async (c) => {
   }
 
   const tenant = await resolveCasTenant(c, false);
-  if (!tenant.ok) return c.json({ error: tenant.error }, tenant.status);
+  if (!tenant.ok) return refuse(c, tenant);
 
   const sha256 = sha256Param.toLowerCase();
   const key = casObjectKey(tenant.scope, sha256);

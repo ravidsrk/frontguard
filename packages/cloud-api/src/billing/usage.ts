@@ -23,6 +23,39 @@ export async function listBillableTeams(store: Store, user: Pick<User, 'id' | 'p
   return getPlan(user.plan).id === 'free' ? [] : paidTeamsOf(store, user.id);
 }
 
+/**
+ * The team that pays for what a user does on their own, such as a monitor without a project: the
+ * best paid team they own, then the oldest. Never the team of somebody else, who did not ask for it.
+ */
+export async function ownPaidTeam(store: Store, user: Pick<User, 'id' | 'plan'> | null): Promise<Team | null> {
+  const teams = user ? (await store.listTeamsForUser(user.id)).filter((team) => team.role === 'owner') : [];
+  const best = highestPlanId(teams.map((team) => team.plan));
+  return best === 'free' ? null : teams.find((team) => getPlan(team.plan).id === best)!;
+}
+
+/**
+ * The team that pays for a run or an upload that names none, or the answer that asks for one.
+ * Integrations often do not know the team. With one paid team there is no doubt.
+ */
+export async function teamThatPays(
+  store: Store,
+  user: User,
+  what: string,
+): Promise<{ team?: Team; question?: { error: string; reason: string; teams?: unknown } }> {
+  const teams = await listBillableTeams(store, user);
+  if (teams.length === 1) return { team: teams[0] };
+  const plan = getPlan(user.plan);
+  if (plan.id === 'free') return {};
+  const named = await teamsToName(store, user.id, '');
+  return {
+    question: {
+      error: `${what}${named.hint}`,
+      reason: `The ${plan.name} plan is paid per team, and it is not set which team pays.`,
+      teams: named.teams,
+    },
+  };
+}
+
 /** For a run that was refused without a team: the paid teams it could name, and how, to go after the reason. */
 export async function teamsToName(
   store: Store,
@@ -47,7 +80,7 @@ export async function whoCanMonitor(store: Store, userId: string): Promise<strin
 
 /**
  * The plan of `team`, or without one the plan that runs without a team use, and what counts
- * against it this month: the pool of a paid team, or else the user's own runs.
+ * against it this month: the pool of a paid team, or else the user's own runs. `null` is the user's own.
  */
 export async function usageOfPlan(
   store: Store,
@@ -56,10 +89,9 @@ export async function usageOfPlan(
 ): Promise<{ plan: Plan; runs: number; screenshots: number; teamId?: string }> {
   const user = team ? null : await store.getUser(userId);
   let paying = team;
-  if (user) {
+  if (user && team === undefined) {
     const teams = await listBillableTeams(store, user);
-    const best = highestPlanId(teams.map((t) => t.plan));
-    paying = teams.find((t) => t.plan === best);
+    paying = teams.length === 1 ? teams[0] : await ownPaidTeam(store, user);
   }
   const plan = getPlan(paying ? paying.plan : user?.plan);
   const pool = paying && plan.id !== 'free' ? paying.id : undefined;

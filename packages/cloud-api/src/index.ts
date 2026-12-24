@@ -38,7 +38,7 @@ import { can, roleAtLeast } from "./db/teams.js";
 import { endSubscriptionsBeforeErasure } from "./billing/cancel.js";
 import { billingRoutes } from "./routes/billing.js";
 import { checkLimit, getPlan } from "./billing/plans.js";
-import { listBillableTeams, teamsToName, usageOfPlan } from "./billing/usage.js";
+import { teamsToName, teamThatPays, usageOfPlan } from "./billing/usage.js";
 import {
   MAX_ROUTES,
   MAX_VIEWPORTS,
@@ -488,9 +488,13 @@ app.post("/v1/run", async (c) => {
   let billingTeamId = queryTeamId ?? projectTeamId;
   const user = billingTeamId ? null : await store.getUser(userId);
   if (user) {
-    // Integrations often do not know the team. With one paid team there is no doubt.
-    const paidTeams = await listBillableTeams(store, user);
-    if (paidTeams.length === 1) billingTeamId = paidTeams[0]!.id;
+    const { team, question } = await teamThatPays(
+      store,
+      user,
+      "Paid plan runs require a team scope (?teamId= or projectId on a team project).",
+    );
+    if (question) return c.json(question, 400);
+    billingTeamId = team?.id;
   }
   let planId = user?.plan ?? "free";
   if (billingTeamId) {
@@ -507,23 +511,13 @@ app.post("/v1/run", async (c) => {
     if (team) planId = team.plan;
   }
   const plan = getPlan(planId);
-  if (plan.id !== "free" && !billingTeamId) {
-    const { hint, teams } = await teamsToName(store, userId, "");
-    return c.json(
-      {
-        error: `Paid plan runs require a team scope (?teamId= or projectId on a team project).${hint}`,
-        teams,
-      },
-      400,
-    );
-  }
   /** Says which limit was reached, and which team could pay instead when none was named. */
   const overLimit = async (body: { error: string } & Record<string, unknown>) => {
     const { hint, teams } = billingTeamId
       ? { hint: "", teams: undefined }
       : await teamsToName(store, userId, " or the projectId of one of its projects");
     return c.json(
-      { ...body, error: body.error + hint, teams, upgradeUrl: "https://frontguard.dev/pricing" },
+      { ...body, error: body.error + hint, reason: body.error, teams, upgradeUrl: "https://frontguard.dev/pricing" },
       402,
     );
   };

@@ -2846,7 +2846,7 @@
         "name": "teamId",
         "in": "query",
         "required": false,
-        "description": "Team scope used by run submission and run listing. Without it, a paid user's run counts for their only paid team; with several paid teams it is required.",
+        "description": "Team scope used by run submission, run listing and uploads. Without it, a paid user's run or upload counts for their only paid team; with several paid teams it is required.",
         "schema": {
           "type": "string"
         }
@@ -2956,6 +2956,7 @@
             },
             "example": {
               "error": "Monthly run limit reached (50 on the Free plan). To use the Pro plan of Acme, add ?teamId=team_1 or the projectId of one of its projects.",
+              "reason": "Monthly run limit reached (50 on the Free plan).",
               "limit": 50,
               "current": 50,
               "teams": [{ "id": "team_1", "name": "Acme", "plan": "pro" }],
@@ -3101,6 +3102,10 @@
         "properties": {
           "error": {
             "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "The error without how to change the request, to show to people who did not write it."
           },
           "details": {
             "type": "object",

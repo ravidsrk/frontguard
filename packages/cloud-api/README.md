@@ -54,7 +54,8 @@ and does not turn billing on.
 - **Usage.** `GET /v1/usage` shows the pool that the key's runs count against. `?teamId=` names a team.
   The owner of one paid team uses its pool without naming it. Every other member uses their own Free
   quota until a run names the team with `?teamId=` or the `projectId` of one of its projects. A 402
-  says so, and lists the teams under `teams`.
+  says so, and lists the teams under `teams`. Uploads to `/v1/cas` count like runs. A monitor without a
+  project counts on the best paid team its owner owns, else on the owner, and never on somebody else's team.
 
 ## Local dev
 
