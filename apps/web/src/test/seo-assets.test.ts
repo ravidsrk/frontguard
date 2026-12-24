@@ -268,9 +268,26 @@ describe('route SEO head', () => {
     }
   })
 
-  it('docs layout and article routes expose required JSON-LD', async () => {
-    const docsHead = await DocsRoute.options.head?.({} as never)
-    expectSeoHead(docsHead, '/docs')
+  it('gives every docs page one canonical address and one breadcrumb list', async () => {
+    for (const { id } of articles) {
+      const heads = [
+        (await DocsRoute.options.head?.({} as never)) as RouteHead | undefined,
+        (await DocArticleRoute.options.head?.({ params: { _splat: id } } as never)) as RouteHead | undefined,
+      ]
+      const canonicals = heads
+        .flatMap((head) => (head?.links ?? []) as Array<Record<string, string>>)
+        .filter((link) => link.rel === 'canonical')
+      expect(canonicals, id).toEqual([{ rel: 'canonical', href: `${SITE}/docs/${id}` }])
+      const breadcrumbs = heads
+        .flatMap(extractJsonLd)
+        .filter((node) => jsonLdTypes(node).includes('BreadcrumbList'))
+      expect(breadcrumbs, id).toHaveLength(1)
+    }
+  })
+
+  it('docs overview and article routes expose required JSON-LD', async () => {
+    const docsHead = await DocArticleRoute.options.head?.({ params: { _splat: 'index' } } as never)
+    expectSeoHead(docsHead, '/docs/index')
     const docsJsonLd = expectJsonLdTypes(docsHead, ['CollectionPage', 'Organization', 'BreadcrumbList'])
     const docsCollection = findJsonLdByType(docsJsonLd, 'CollectionPage')
     expect(docsCollection.hasPart).toHaveLength(articles.length)
