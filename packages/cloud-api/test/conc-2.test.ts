@@ -180,13 +180,15 @@ describe('updateTeam optimistic concurrency (CONC-2)', () => {
       expect(team?.plan).toBe('pro');
     });
 
-    it('does not let an older Stripe event replace a newer one', async () => {
-      await store.createTeam({ id: 't1', name: 'Acme', plan: 'pro', createdAt: 'now' }, 'owner');
-      await Promise.all([
-        store.updateTeam('t1', { plan: 'free', stripeLastEventCreated: 2500 }),
-        store.updateTeam('t1', { plan: 'business', stripeLastEventCreated: 2000 }),
+    it('keeps the newest Stripe event and a new name when all are saved at the same moment', async () => {
+      await store.createTeam({ id: 't1', name: 'Acme', plan: 'free', createdAt: 'now' }, 'owner');
+      const outcomes = await Promise.all([
+        store.applyStripeEvent('t1', { eventId: 'newer', type: 'test', created: 2500, plan: 'pro' }),
+        store.applyStripeEvent('t1', { eventId: 'older', type: 'test', created: 2000, plan: 'business' }),
+        store.updateTeam('t1', { name: 'Renamed' }),
       ]);
-      expect(await store.getTeam('t1')).toMatchObject({ plan: 'free', stripeLastEventCreated: 2500 });
+      expect(outcomes.slice(0, 2)).toEqual(['applied', 'stale']);
+      expect(await store.getTeam('t1')).toMatchObject({ name: 'Renamed', plan: 'pro', stripeLastEventCreated: 2500 });
     });
   });
 
@@ -212,12 +214,14 @@ describe('updateTeam optimistic concurrency (CONC-2)', () => {
       expect(team?.plan).toBe('pro');
     });
 
-    it('does not let an older Stripe event replace a newer one', async () => {
-      await Promise.all([
-        store.updateTeam('t1', { plan: 'free', stripeLastEventCreated: 2500 }),
-        store.updateTeam('t1', { plan: 'business', stripeLastEventCreated: 2000 }),
+    it('keeps the newest Stripe event and a new name when all are saved at the same moment', async () => {
+      const outcomes = await Promise.all([
+        store.applyStripeEvent('t1', { eventId: 'newer', type: 'test', created: 2500, plan: 'pro' }),
+        store.applyStripeEvent('t1', { eventId: 'older', type: 'test', created: 2000, plan: 'business' }),
+        store.updateTeam('t1', { name: 'Renamed' }),
       ]);
-      expect(await store.getTeam('t1')).toMatchObject({ plan: 'free', stripeLastEventCreated: 2500 });
+      expect(outcomes.slice(0, 2)).toEqual(['applied', 'stale']);
+      expect(await store.getTeam('t1')).toMatchObject({ name: 'Renamed', plan: 'pro', stripeLastEventCreated: 2500 });
     });
   });
 });

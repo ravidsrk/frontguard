@@ -25,15 +25,19 @@ export const nodeSqliteAvailable: boolean = (() => {
   }
 })();
 
+interface NodeStatement extends D1PreparedStatement {
+  runNow(): Awaited<ReturnType<D1PreparedStatement['run']>>;
+}
+
 export function createNodeSqliteD1(): { db: D1Database; raw: DatabaseSync } {
   if (!DatabaseSyncCtor) {
     throw new Error('node:sqlite is unavailable on this runtime (requires Node >= 22.5)');
   }
   const raw = new DatabaseSyncCtor(':memory:');
 
-  const prepare = (query: string): D1PreparedStatement => {
+  const prepare = (query: string): NodeStatement => {
     let bound: unknown[] = [];
-    const stmt: D1PreparedStatement = {
+    const stmt: NodeStatement = {
       bind(...values: unknown[]) {
         bound = values;
         return stmt;
@@ -46,9 +50,12 @@ export function createNodeSqliteD1(): { db: D1Database; raw: DatabaseSync } {
         const results = raw.prepare(query).all(...bound) as T[];
         return { results };
       },
-      async run() {
+      runNow() {
         const info = raw.prepare(query).run(...bound);
-        return { success: true, meta: { changes: info.changes } };
+        return { success: true, meta: { changes: Number(info.changes) } };
+      },
+      async run() {
+        return stmt.runNow();
       },
     };
     return stmt;
@@ -63,10 +70,8 @@ export function createNodeSqliteD1(): { db: D1Database; raw: DatabaseSync } {
     async batch(statements: D1PreparedStatement[]) {
       raw.exec('BEGIN');
       try {
-        const results: unknown[] = [];
-        for (const stmt of statements) {
-          results.push(await stmt.run());
-        }
+        // Without a pause, because no other query gets in between on D1 either.
+        const results = (statements as NodeStatement[]).map((stmt) => stmt.runNow());
         raw.exec('COMMIT');
         return results;
       } catch (err) {

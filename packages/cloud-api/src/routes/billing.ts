@@ -139,67 +139,44 @@ billingRoutes.post('/webhook', async (c) => {
     return c.json({ handled: false, reason: 'team_not_resolved', type: billing.type });
   }
 
-  // Stripe does not promise any order. An older event must not change the plan, but a failed
-  // payment still belongs in the activity log.
-  const team = await store.getTeam(teamId);
-  const stale = Boolean(
-    billing.created && team?.stripeLastEventCreated && billing.created < team.stripeLastEventCreated,
+  // Stripe does not promise any order, and sends an event again if it gets no answer.
+  const outcome = await store.applyStripeEvent(
+    teamId,
+    billing,
+    billing.paymentFailed
+      ? {
+          id: crypto.randomUUID(),
+          teamId,
+          action: 'billing.payment_failed',
+          target: billing.subscriptionId ?? billing.customerId,
+          metadata: JSON.stringify({
+            eventId: billing.eventId ?? null,
+            terminalFailure: Boolean(billing.terminalFailure),
+          }),
+          createdAt: new Date().toISOString(),
+        }
+      : undefined,
   );
-  if (stale && !billing.paymentFailed) {
-    return c.json({ handled: false, reason: 'stale_event', type: billing.type, teamId });
-  }
 
-  // Stripe delivers some events more than once.
-  const duplicate = { handled: true, duplicate: true, eventId: billing.eventId, type: billing.type, teamId };
-  if (billing.eventId && (await store.hasStripeEvent(billing.eventId))) return c.json(duplicate);
-
-  if (billing.paymentFailed) {
-    await store.recordActivity({
-      // The id of the event, so that a second try does not add a second entry.
-      id: billing.eventId ?? crypto.randomUUID(),
-      teamId,
-      action: 'billing.payment_failed',
-      target: billing.subscriptionId ?? billing.customerId,
-      metadata: JSON.stringify({
-        eventId: billing.eventId ?? null,
-        terminalFailure: Boolean(billing.terminalFailure),
-      }),
-      createdAt: new Date().toISOString(),
-    });
-  }
-
-  if (stale) {
-    // Leave the plan as it is.
-  } else if (billing.plan) {
-    await store.updateTeam(teamId, {
-      plan: billing.plan,
-      stripeCustomerId: billing.customerId ?? team?.stripeCustomerId,
-      stripeSubscriptionId: billing.cancel ? undefined : (billing.subscriptionId ?? team?.stripeSubscriptionId),
-      ...(billing.created ? { stripeLastEventCreated: billing.created } : {}),
-    });
+  if (billing.plan) {
     // Derive each owner's effective plan from ALL their active teams so
     // downgrading one team never wipes out a paid subscription on another.
+    // Also for a duplicate: this step can be the one that failed the first time.
     const members = await store.listMembers(teamId);
     for (const m of members) {
       if (m.role === 'owner') {
         await syncUserPlanFromTeams(store, m.userId);
       }
     }
-  } else if (billing.created && team) {
-    await store.updateTeam(teamId, { stripeLastEventCreated: billing.created });
   }
 
-  // Last, because Stripe sends the event again if anything above fails. Were it already
-  // recorded, that try would pass for a duplicate and change nothing. So two deliveries at the
-  // same moment both get here, but the second changes nothing: the log entry has the id of the
-  // event, and `updateTeam` ignores an event that is older than the last one.
-  if (
-    billing.eventId &&
-    !(await store.recordStripeEvent(billing.eventId, billing.type, billing.created ?? 0, teamId))
-  ) {
-    return c.json(duplicate);
+  if (outcome === 'duplicate') {
+    return c.json({ handled: true, duplicate: true, eventId: billing.eventId, type: billing.type, teamId });
   }
-
+  const stale = outcome === 'stale';
+  if (stale && !billing.paymentFailed) {
+    return c.json({ handled: false, reason: 'stale_event', type: billing.type, teamId });
+  }
   return c.json({
     handled: true,
     ...(stale ? { stale: true } : { plan: billing.plan }),

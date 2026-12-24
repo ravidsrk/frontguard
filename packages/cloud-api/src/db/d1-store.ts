@@ -26,7 +26,6 @@ import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState } from './monitors.js';
 import { isMonitorDue } from './monitors.js';
-import { isFromOlderStripeEvent } from './teams.js';
 import type {
   Team,
   TeamMember,
@@ -39,6 +38,7 @@ import type {
 } from './teams.js';
 import type { IgnoreMask } from './masks.js';
 import type { RunAttachment, AttachmentKind } from './attachments.js';
+import type { BillingEvent } from '../billing/stripe.js';
 import type { Run } from '../types.js';
 import type {
   BackgroundFailure,
@@ -929,23 +929,52 @@ export class D1Store implements Store {
       .run();
   }
 
-  async hasStripeEvent(eventId: string): Promise<boolean> {
-    const row = await this.db
-      .prepare(`SELECT 1 FROM stripe_webhook_events WHERE event_id = ?`)
-      .bind(eventId)
-      .first();
-    return row !== null;
-  }
-
-  async recordStripeEvent(eventId: string, eventType: string, created: number, teamId?: string): Promise<boolean> {
-    const res = await this.db
-      .prepare(
-        `INSERT OR IGNORE INTO stripe_webhook_events (event_id, event_type, created, team_id, processed_at)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .bind(eventId, eventType, created, teamId ?? null, new Date().toISOString())
-      .run();
-    return (res.meta?.changes ?? 0) > 0;
+  async applyStripeEvent(
+    teamId: string,
+    event: BillingEvent,
+    activity?: TeamActivity,
+  ): Promise<'applied' | 'duplicate' | 'stale'> {
+    const { eventId, plan } = event;
+    const created = event.created ?? null;
+    const statements = [
+      plan
+        ? this.db
+            .prepare(
+              `UPDATE teams SET plan = ?, stripe_customer_id = COALESCE(?, stripe_customer_id),
+                 stripe_subscription_id = CASE WHEN ? THEN NULL ELSE COALESCE(?, stripe_subscription_id) END,
+                 stripe_last_event_created = COALESCE(?, stripe_last_event_created), version = version + 1
+               WHERE id = ? AND stripe_last_event_created <= COALESCE(?, stripe_last_event_created)`,
+            )
+            .bind(plan, event.customerId ?? null, event.cancel ? 1 : 0, event.subscriptionId ?? null, created, teamId, created)
+        : this.db
+            .prepare(
+              `UPDATE teams SET stripe_last_event_created = COALESCE(?, stripe_last_event_created), version = version + 1
+               WHERE id = ? AND stripe_last_event_created <= COALESCE(?, stripe_last_event_created)`,
+            )
+            .bind(created, teamId, created),
+    ];
+    if (activity) statements.push(this.insertActivity(activity));
+    if (eventId) {
+      statements.push(
+        this.db
+          .prepare(
+            `INSERT INTO stripe_webhook_events (event_id, event_type, created, team_id, processed_at)
+             VALUES (?, ?, ?, ?, ?)`,
+          )
+          .bind(eventId, event.type, created ?? 0, teamId, new Date().toISOString()),
+      );
+    }
+    try {
+      const [update] = (await this.db.batch(statements)) as Array<{ meta?: { changes?: number } }>;
+      return (update.meta?.changes ?? 0) > 0 ? 'applied' : 'stale';
+    } catch (err) {
+      // An event that is there already makes the whole batch fail, so nothing was changed.
+      const saved = eventId
+        ? await this.db.prepare(`SELECT 1 FROM stripe_webhook_events WHERE event_id = ?`).bind(eventId).first()
+        : null;
+      if (saved) return 'duplicate';
+      throw err;
+    }
   }
 
   async getUsage(userId: string, month: string): Promise<UsageRecord> {
@@ -1359,7 +1388,6 @@ export class D1Store implements Store {
       if (!row) return;
       const version = Number(row.version ?? 0);
       const current = teamFromRow(row);
-      if (isFromOlderStripeEvent(patch, current)) return;
       const t = { ...current, ...patch };
       const res = await this.db
         .prepare(
@@ -1628,11 +1656,13 @@ export class D1Store implements Store {
   }
 
   async recordActivity(activity: TeamActivity): Promise<void> {
-    await this.db
+    await this.insertActivity(activity).run();
+  }
+  private insertActivity(activity: TeamActivity): D1PreparedStatement {
+    return this.db
       .prepare(
         `INSERT INTO team_activity (id, team_id, user_id, action, target, metadata, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO NOTHING`,
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         activity.id,
@@ -1642,8 +1672,7 @@ export class D1Store implements Store {
         activity.target ?? null,
         activity.metadata ?? null,
         activity.createdAt,
-      )
-      .run();
+      );
   }
   async listActivity(teamId: string, limit = 50): Promise<TeamActivity[]> {
     const safeLimit = clampLimit(limit, 50, 200);
