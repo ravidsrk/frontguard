@@ -8,7 +8,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { gitEnv } from '../utils/git.js';
+import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
 import { GitOrphanStorage } from './git-orphan.js';
 
 export interface UndoneBaselines {
@@ -30,7 +30,7 @@ export async function undoLastBaselines(
   await new GitOrphanStorage(repoDir, { branch, mode: 'update' }).init({ create: false });
 
   const git = (...args: string[]): string =>
-    execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
+    execFileSync('git', [...BASELINE_GIT_ARGS, ...args], {
       cwd: repoDir,
       encoding: 'utf8',
       stdio: ['pipe', 'pipe', 'pipe'],

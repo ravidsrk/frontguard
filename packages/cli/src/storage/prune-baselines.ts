@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { resolveRouteModes } from '../core/config.js';
 import { isNamedMode, parseBaselineManifest } from '../core/fingerprint.js';
 import type { BaselineManifest, CaptureModeConfig, RouteEntry } from '../core/types.js';
-import { NO_HOOKS, gitEnv } from '../utils/git.js';
+import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
 import { baselineStoragePath } from './git-orphan.js';
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
@@ -445,7 +445,7 @@ export function formatPrunePlan(plan: PrunePlan, apply: boolean): string {
 }
 
 function gitText(repoDir: string, args: readonly string[]): string {
-  return execFileSync('git', [...NO_HOOKS, ...args], {
+  return execFileSync('git', [...BASELINE_GIT_ARGS, ...args], {
     cwd: repoDir,
     encoding: 'utf8',
     maxBuffer: GIT_MAX_BUFFER,

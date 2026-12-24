@@ -758,6 +758,29 @@ describe('GitOrphanStorage in a repository without commits', () => {
     },
   );
 
+  it('saves baselines from a sparse checkout, and keeps the ones it has', async () => {
+    const git = (...args: string[]): string =>
+      execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.test', ...args], {
+        cwd: repoDir,
+        encoding: 'utf8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      }).trim();
+    mkdirSync(join(repoDir, 'packages', 'a'), { recursive: true });
+    writeFileSync(join(repoDir, 'packages', 'a', 'a.txt'), 'a\n');
+    git('add', '.');
+    git('commit', '--quiet', '-m', 'first');
+    git('sparse-checkout', 'set', 'packages/a');
+
+    const storage = new GitOrphanStorage(repoDir, { mode: 'update' });
+    await storage.init();
+    await storage.writeBaseline('/', 1440, 'chromium', Buffer.from('png'));
+    await storage.writeBaseline('/about', 1440, 'chromium', Buffer.from('png 2'));
+
+    expect(await storage.readBaseline('/', 1440, 'chromium')).toEqual(Buffer.from('png'));
+    expect(await storage.readBaseline('/about', 1440, 'chromium')).toEqual(Buffer.from('png 2'));
+    expect(git('sparse-checkout', 'list')).toBe('packages/a');
+  });
+
   it('knows a missing baseline when git speaks another language', async () => {
     const writer = new GitOrphanStorage(repoDir, { mode: 'update' });
     await writer.init();

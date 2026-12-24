@@ -17,7 +17,7 @@ import { emptyBaselineManifest, isNamedMode, parseBaselineManifest } from '../co
 import { DivergedBaselinesError, MissingBaselinesError, SetupError } from '../core/pipeline-errors.js';
 export { isNamedMode };
 import { isCi } from '../utils/approve.js';
-import { NO_HOOKS, gitEnv } from '../utils/git.js';
+import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
 
 const VALID_BROWSERS = new Set<string>(['chromium', 'firefox', 'webkit']);
@@ -209,7 +209,7 @@ export class GitOrphanStorage implements BaselineStorage {
    */
   private gitIn(cwd: string, ...args: string[]): string {
     try {
-      return execFileSync('git', [...NO_HOOKS, ...args], {
+      return execFileSync('git', [...BASELINE_GIT_ARGS, ...args], {
         cwd,
         encoding: 'utf-8',
         // Without this, git's stderr goes straight to the user's terminal. It is still in the thrown error.

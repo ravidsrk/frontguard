@@ -407,6 +407,27 @@ describe('prune-baselines git history', () => {
     expect(readBaselineCommits(repoDir)[0]!.shots.map((shot) => shot.route)).toEqual(['/keep']);
   });
 
+  it('keeps the other baselines when it removes stale shots from a sparse checkout', async () => {
+    const mainSha = git('rev-parse', 'HEAD');
+    await writeBaselines(mainSha, [
+      { route: '/keep', buffer: keepBytes },
+      { route: '/gone', buffer: goneV1 },
+    ]);
+    git('sparse-checkout', 'set', 'packages/a');
+    const code = await runPruneBaselines({
+      cwd: repoDir,
+      apply: true,
+      configPath: 'frontguard.config.json',
+      stdout: () => undefined,
+    });
+    expect(code).toBe(0);
+    expect(git('ls-tree', '-r', '--name-only', 'frontguard-baselines').split('\n')).toEqual([
+      'baselines/keep/1440/chromium.png',
+      'manifest.json',
+    ]);
+    expect(readBaselineCommits(repoDir)[0]!.shots.map((shot) => shot.route)).toEqual(['/keep']);
+  });
+
   it('leaves the branch untouched on a dry run, then keeps the accepted bytes after apply', async () => {
     const mainSha = git('rev-parse', 'HEAD');
     git('checkout', '-b', 'side', '--quiet');

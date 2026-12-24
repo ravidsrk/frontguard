@@ -5,7 +5,17 @@
  * commit-msg hook is meant for their commits. On the baseline branch it can only
  * get in the way: a hook that fails would stop the baselines from being saved.
  */
-export const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null'] as const;
+const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null'] as const;
+
+/**
+ * A sparse checkout limits which folders of the project are on disk. Our temporary
+ * checkout of the baseline branch copies that limit, and git then refuses to add
+ * the baselines, because they lie outside of it.
+ */
+const FULL_CHECKOUT = ['-c', 'core.sparseCheckout=false'] as const;
+
+/** Goes in front of every git command that writes to the baseline branch. */
+export const BASELINE_GIT_ARGS = [...NO_HOOKS, ...FULL_CHECKOUT] as const;
 
 /**
  * Git sets these for the hooks it runs, to say which repository, index and objects
