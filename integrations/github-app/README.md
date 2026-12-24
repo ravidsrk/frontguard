@@ -27,15 +27,9 @@ before Frontguard can capture screenshots.
 
 ## Install
 
-The GitHub Marketplace listing is **in review** — there is no live one-click
-install URL yet. The worker can be self-hosted for development from
+There is no marketplace listing, so there is no one-click install. The worker can be self-hosted for development from
 [`integrations/github-app/`](./), but the limitations above still apply. Use
 the CLI or composite Action for working visual comparisons today.
-
-Once the listing is approved, installing is one-click from the GitHub
-Marketplace: pick the account (personal or organisation) and choose the
-repositories to grant access to. General availability still depends on closing
-the pre-release limitations above.
 
 ### Choose repositories
 
@@ -111,12 +105,7 @@ The app subscribes to:
 
 ## Preview URL detection
 
-The headline bug fix (P0-8): the app no longer hands `pull_request.html_url`
-to the Cloud API as the target. That URL points at the PR page on github.com,
-not at a deployed preview — running visual checks against it just screenshots
-the GitHub UI.
-
-The inference chain, in order:
+The app looks for the address of the preview deployment in this order:
 
 1. **Provider-observed URL** — a `commit_status` (Vercel) or `deployment_status`
    (Netlify / Cloudflare Pages) seen earlier on the same commit SHA. Cached
@@ -143,8 +132,7 @@ worker. Mock fetches via `globalThis.fetch = …` in the test scope — see
 
 ## Marketplace listing
 
-The public listing copy and screenshots live in `apps/web/src/lib/docs-content.ts` (integrations/github article).
-The marketplace flow uses this app's `manifest.yml` for the listing fields:
+There is no marketplace listing. `manifest.yml` has the fields one would need:
 
 - `name: Frontguard`
 - `url: https://frontguard.dev`
