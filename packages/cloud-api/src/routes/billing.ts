@@ -2,7 +2,8 @@
  * Billing routes (Task 8.2).
  *
  * - `POST /v1/billing/webhook` — Stripe webhook (no auth; signature-verified).
- * - `POST /v1/billing/checkout` — create a Checkout Session (auth required).
+ * - `POST /v1/billing/checkout` — create a Checkout Session, or open the billing
+ *   portal for a team that already subscribed (auth required).
  * - `GET  /v1/billing/usage` — current usage vs plan limits (auth required).
  *
  * The webhook is mounted before the `/v1/*` auth guard. Checkout + usage run
@@ -12,6 +13,7 @@
  */
 
 import { Hono } from 'hono';
+import { z } from 'zod';
 import type { Bindings } from '../db/factory.js';
 import { getStore, isProduction } from '../db/factory.js';
 import { allocateDemoUserId } from '../auth/demo-user.js';
@@ -20,6 +22,7 @@ import { getPlan, highestPlanId } from '../billing/plans.js';
 import { syncUserPlanFromTeams } from '../billing/spend-cap.js';
 import {
   createCheckoutSession,
+  createPortalSession,
   verifyStripeSignature,
   interpretStripeEvent,
   type BillingEvent,
@@ -38,6 +41,15 @@ export interface BillingEnv extends Bindings {
   BILLING_SUCCESS_URL?: string;
   BILLING_CANCEL_URL?: string;
 }
+
+const checkoutSchema = z.object(
+  {
+    plan: z.enum(['pro', 'business'], { error: 'plan must be "pro" or "business"' }),
+    teamId: z.string({ error: 'teamId is required' }).min(1, 'teamId is required'),
+    email: z.email({ error: 'email must be a valid address' }).optional(),
+  },
+  { error: 'plan must be "pro" or "business"' },
+);
 
 export const billingRoutes = new Hono<{ Bindings: BillingEnv }>();
 
@@ -139,6 +151,18 @@ billingRoutes.post('/webhook', async (c) => {
     return c.json({ handled: false, reason: 'team_not_resolved', type: billing.type });
   }
 
+  // A team has one subscription. Another one must not change its plan: it is an older one
+  // that ended, or a second checkout that was open while the first was paid.
+  const current = (await store.getTeam(teamId))?.stripeSubscriptionId;
+  if (current && billing.subscriptionId && billing.subscriptionId !== current) {
+    if (!billing.cancel) {
+      console.error(
+        `[billing/webhook] team ${teamId} has subscription ${current}, but Stripe also reports ${billing.subscriptionId}. Check for a double charge.`,
+      );
+    }
+    return c.json({ handled: false, reason: 'other_subscription', type: billing.type, teamId });
+  }
+
   // Stripe does not promise any order, and sends an event again if it gets no answer.
   const outcome = await store.applyStripeEvent(
     teamId,
@@ -201,11 +225,9 @@ billingRoutes.post('/checkout', async (c) => {
   const config = stripeConfig(c.env);
   if (!config) return c.json({ error: 'Billing is not configured' }, 501);
 
-  const body = (await c.req.json().catch(() => ({}))) as { plan?: string; teamId?: string; email?: string };
-  if (body.plan !== 'pro' && body.plan !== 'business') {
-    return c.json({ error: 'plan must be "pro" or "business"' }, 400);
-  }
-  if (!body.teamId) return c.json({ error: 'teamId is required' }, 400);
+  const parsed = checkoutSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0]!.message }, 400);
+  const body = parsed.data;
 
   const store = getStore(c.env);
   const member = await store.getMember(body.teamId, userId);
@@ -213,7 +235,15 @@ billingRoutes.post('/checkout', async (c) => {
     return c.json({ error: 'Only team owners/admins can manage billing' }, 403);
   }
 
+  const team = await store.getTeam(body.teamId);
   try {
+    // A second checkout would add a second subscription. Changes go through the portal.
+    if (team?.stripeSubscriptionId) {
+      if (!team.stripeCustomerId) {
+        return c.json({ error: 'This team already has a subscription. Contact support to change it.' }, 409);
+      }
+      return c.json({ ...(await createPortalSession(config, team.stripeCustomerId)), portal: true });
+    }
     const session = await createCheckoutSession(config, {
       plan: body.plan,
       customerEmail: body.email,

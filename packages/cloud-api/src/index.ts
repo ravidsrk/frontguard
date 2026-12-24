@@ -32,6 +32,7 @@ import { dashboardRoutes, sessionDashboardRoutes } from "./routes/dashboard.js";
 import { hasValidSessionSecret } from "./auth/session.js";
 import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
+import { endSubscriptionsBeforeErasure } from "./billing/cancel.js";
 import { billingRoutes } from "./routes/billing.js";
 import { checkLimit, getPlan } from "./billing/plans.js";
 import {
@@ -835,6 +836,21 @@ app.delete("/v1/account", async (c) => {
   const store = c.get("store");
   const userId = c.get("userId");
   const blobs = getScreenshotStore(c.env?.SCREENSHOTS as R2Bucket | undefined);
+  const blocked = await endSubscriptionsBeforeErasure(c.env, store, userId);
+  if (blocked) {
+    return c.json(
+      {
+        erased: false,
+        userId,
+        runs: 0,
+        baselines: 0,
+        reports: 0,
+        reason: "subscription-active",
+        error: blocked,
+      },
+      409,
+    );
+  }
   const result = await store.eraseAccount(userId, blobs);
   return c.json(result);
 });

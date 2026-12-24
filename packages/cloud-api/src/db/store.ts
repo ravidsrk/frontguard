@@ -251,7 +251,8 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
    * or nothing, so that Stripe's next try after a failure starts from the beginning.
    *
    * An event that was saved before changes nothing (`duplicate`). One that is older than the
-   * last one is saved with its entry, but leaves the plan alone (`stale`).
+   * last one, or about another subscription than the team's, is saved with its entry, but
+   * leaves the plan alone (`stale`).
    */
   applyStripeEvent(
     teamId: string,
@@ -1011,6 +1012,9 @@ export class InMemoryStore implements Store {
     if (activity) this.activity.push({ ...activity });
     const team = this.teams.get(teamId);
     if (!team || (event.created && event.created < (team.stripeLastEventCreated ?? 0))) return 'stale';
+    if (team.stripeSubscriptionId && event.subscriptionId && event.subscriptionId !== team.stripeSubscriptionId) {
+      return 'stale';
+    }
     if (event.plan) {
       team.plan = event.plan;
       team.stripeCustomerId = event.customerId ?? team.stripeCustomerId;

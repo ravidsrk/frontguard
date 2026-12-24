@@ -12,6 +12,38 @@ import type { PlanId } from './plans.js';
 
 const STRIPE_FETCH_TIMEOUT_MS = 15_000;
 
+/** Pinned, so that a change of the account's default version cannot change the answers. */
+export const STRIPE_API_VERSION = '2026-12-16.endive';
+
+/** Submitting the same request again within this time returns the first answer. */
+const IDEMPOTENCY_WINDOW_MS = 10 * 60_000;
+
+/**
+ * Sends a form to Stripe. The idempotency key covers the content, so a double
+ * click opens one session, and a different request is never mistaken for it.
+ */
+async function postForm(
+  secretKey: string,
+  path: string,
+  form: URLSearchParams,
+  fetchImpl: typeof fetch,
+): Promise<Response> {
+  const body = form.toString();
+  const window = Math.floor(Date.now() / IDEMPOTENCY_WINDOW_MS);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${window} ${path} ${body}`));
+  return fetchImpl(`https://api.stripe.com/v1/${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${secretKey}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Stripe-Version': STRIPE_API_VERSION,
+      'Idempotency-Key': Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join(''),
+    },
+    body,
+    signal: AbortSignal.timeout(STRIPE_FETCH_TIMEOUT_MS),
+  });
+}
+
 /** Stripe config from Worker secrets. */
 export interface StripeConfig {
   secretKey: string;
@@ -51,18 +83,40 @@ export async function createCheckoutSession(
   form.set('subscription_data[metadata][plan]', params.plan);
   form.set('subscription_data[metadata][team_id]', params.clientReferenceId);
 
-  const res = await fetchImpl('https://api.stripe.com/v1/checkout/sessions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${config.secretKey}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: form.toString(),
-    signal: AbortSignal.timeout(STRIPE_FETCH_TIMEOUT_MS),
-  });
+  const res = await postForm(config.secretKey, 'checkout/sessions', form, fetchImpl);
   if (!res.ok) throw new Error(`Stripe checkout failed: ${res.status}`);
   const data = (await res.json()) as { id: string; url: string };
   return { url: data.url, sessionId: data.id };
+}
+
+/**
+ * Opens Stripe's billing portal, where a customer changes or cancels the
+ * subscription they have. The portal must be set up once in the Stripe dashboard.
+ */
+export async function createPortalSession(
+  config: StripeConfig,
+  customerId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ url: string; sessionId: string }> {
+  const form = new URLSearchParams({ customer: customerId, return_url: config.cancelUrl });
+  const res = await postForm(config.secretKey, 'billing_portal/sessions', form, fetchImpl);
+  if (!res.ok) throw new Error(`Stripe billing portal failed: ${res.status}`);
+  const data = (await res.json()) as { id: string; url: string };
+  return { url: data.url, sessionId: data.id };
+}
+
+/** Cancels a subscription now. One that Stripe does not know any more is already cancelled. */
+export async function cancelSubscription(
+  secretKey: string,
+  subscriptionId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const res = await fetchImpl(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${secretKey}`, 'Stripe-Version': STRIPE_API_VERSION },
+    signal: AbortSignal.timeout(STRIPE_FETCH_TIMEOUT_MS),
+  });
+  if (!res.ok && res.status !== 404) throw new Error(`Stripe cancellation failed: ${res.status}`);
 }
 
 /**
@@ -175,6 +229,8 @@ export interface StripeEvent {
       next_payment_attempt?: number | null;
       metadata?: Record<string, string>;
       subscription_details?: { metadata?: Record<string, string> };
+      /** Where invoices name their subscription since API version 2025-03-31. */
+      parent?: { subscription_details?: { subscription?: string; metadata?: Record<string, string> } | null } | null;
       items?: { data: Array<{ price?: { metadata?: Record<string, string>; id?: string } }> };
       line_items?: { data: Array<{ price?: { id?: string } }> };
     };
@@ -333,12 +389,17 @@ export function interpretStripeEvent(
 
     case 'invoice.payment_failed': {
       const terminalFailure = obj.next_payment_attempt === null;
+      const details = obj.parent?.subscription_details ?? obj.subscription_details;
+      const subscriptionId = obj.parent?.subscription_details?.subscription ?? obj.subscription;
+      if (!subscriptionId) {
+        return { ...base, type: event.type, customerId: obj.customer, ignoredReason: 'no_subscription' };
+      }
       return {
         ...base,
         type: event.type,
-        teamId: obj.metadata?.team_id ?? obj.subscription_details?.metadata?.team_id,
+        teamId: obj.metadata?.team_id ?? details?.metadata?.team_id,
         customerId: obj.customer,
-        subscriptionId: obj.subscription,
+        subscriptionId,
         paymentFailed: true,
         terminalFailure,
         ...(terminalFailure ? { plan: 'free' as PlanId, cancel: true } : {}),

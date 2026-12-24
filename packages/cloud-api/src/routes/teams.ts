@@ -35,6 +35,7 @@ import {
   invitationIsExpired,
   userMatchesInvitation,
 } from "../teams/invitation-match.js";
+import { endTeamSubscription } from "../billing/cancel.js";
 import { getPlan, checkLimit } from "../billing/plans.js";
 import { syncUserPlanFromTeams } from "../billing/spend-cap.js";
 import type { AlertEnv } from "../alerts/index.js";
@@ -195,6 +196,9 @@ teamRoutes.delete("/:id", async (c) => {
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_team");
   if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  const team = await store.getTeam(id);
+  const blocked = team && (await endTeamSubscription(c.env, team));
+  if (blocked) return c.json({ deleted: false, error: blocked }, 409);
   const owners = (await store.listMembers(id)).filter((m) => m.role === "owner");
   await purgeTeamRunBlobs(
     store,

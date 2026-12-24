@@ -59,6 +59,8 @@ export interface Bindings {
   OPENAI_API_KEY?: string;
   /** Optional Anthropic API key forwarded into Daytona sandboxes for AI diff classification. */
   ANTHROPIC_API_KEY?: string;
+  /** Stripe secret key. Billing is off without it. */
+  STRIPE_SECRET_KEY?: string;
   FRONTGUARD_OPENAI_KEY?: string;
   FRONTGUARD_ANTHROPIC_KEY?: string;
 }

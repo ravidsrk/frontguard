@@ -192,7 +192,19 @@ export class D1Store implements Store {
   }
 
   async eraseAccount(userId: string, blobs?: RunBlobDeleter): Promise<AccountErasureResult> {
-    return withUserMutation(userId, () => this.eraseAccountUnlocked(userId, blobs));
+    return withUserMutation(userId, async () => {
+      try {
+        return await this.eraseAccountUnlocked(userId, blobs);
+      } catch (err) {
+        // The account is still there, so it must not stay closed for writing.
+        if (await this.getUser(userId).catch(() => null)) {
+          await this.reopenAccountWrites(userId).catch((reopenErr: unknown) =>
+            console.error(`[erasure] writes of ${userId} stayed closed`, reopenErr),
+          );
+        }
+        throw err;
+      }
+    });
   }
 
   async closeAccountWrites(userId: string): Promise<void> {
@@ -992,15 +1004,26 @@ export class D1Store implements Store {
               `UPDATE teams SET plan = ?, stripe_customer_id = COALESCE(?, stripe_customer_id),
                  stripe_subscription_id = CASE WHEN ? THEN NULL ELSE COALESCE(?, stripe_subscription_id) END,
                  stripe_last_event_created = COALESCE(?, stripe_last_event_created), version = version + 1
-               WHERE id = ? AND stripe_last_event_created <= COALESCE(?, stripe_last_event_created)`,
+               WHERE id = ? AND stripe_last_event_created <= COALESCE(?, stripe_last_event_created)
+                 AND COALESCE(stripe_subscription_id = ?, 1)`,
             )
-            .bind(plan, event.customerId ?? null, event.cancel ? 1 : 0, event.subscriptionId ?? null, created, teamId, created)
+            .bind(
+              plan,
+              event.customerId ?? null,
+              event.cancel ? 1 : 0,
+              event.subscriptionId ?? null,
+              created,
+              teamId,
+              created,
+              event.subscriptionId ?? null,
+            )
         : this.db
             .prepare(
               `UPDATE teams SET stripe_last_event_created = COALESCE(?, stripe_last_event_created), version = version + 1
-               WHERE id = ? AND stripe_last_event_created <= COALESCE(?, stripe_last_event_created)`,
+               WHERE id = ? AND stripe_last_event_created <= COALESCE(?, stripe_last_event_created)
+                 AND COALESCE(stripe_subscription_id = ?, 1)`,
             )
-            .bind(created, teamId, created),
+            .bind(created, teamId, created, event.subscriptionId ?? null),
     ];
     if (activity) statements.push(this.insertActivity(activity));
     if (eventId) {
