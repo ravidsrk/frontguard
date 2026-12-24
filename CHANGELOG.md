@@ -36,8 +36,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Saving baselines from a git hook no longer writes into the commit that is being made. It could remove your files from that commit.
 - A small text change, such as $46 to $48, no longer passes because the rest of the page looks the same or because it was taken for smoothed edges. A page that looks the same still does not fail when it is a little over the limit, but the difference is always listed (status `changed` in the JSON output, before it was `pass`).
-- The report prints the pictures of every shot, says why a shot failed in full on a phone, and lists up to 5 elements for each accessibility rule.
+- The list of shots in the report stays usable in a low window and follows the shot you are on. On a phone, the size you are looking at stays in view, and choosing how to compare closes the details.
+- The report prints the pictures of every shot and marks its size, says why a shot failed in full on a phone, and lists up to 5 elements for each accessibility rule.
 - The smart filter follows `extends` in tsconfig and finds more kinds of imports: a file imported only for its side effects, several on one line, CSS modules, comments for webpack, and paths with a variable. When a path can be any file, or `bun.lock` changed, it checks every page.
+- CommonJS projects can import `@frontguard/cli` (Node 22.12 or later) and `@frontguard/playwright`, with matching types.
+- `frontguard init --ci` works for an app in a folder of the repository. It writes the workflow to the top of the repository, one file per app, and finds a lockfile higher up. `init` keeps `.env.example` in git.
+- The Action accepts a threshold written as `.05`.
+- New plugins use Vitest 5 and install with npm 10.
+- The MCP tool `recent_runs` gives the number of pages and the duration of a local report.
 - `--routes` keeps the settings that your config has for the pages you pick. Before, it could compare or save them with other settings.
 - `update-baselines` runs your plugins and uses the preview address, like `run`. `update-baselines --undo` takes back only the last save of the same project, and works after pruning. Saving and pruning work in a sparse checkout. `update-baselines` saves nothing when it cannot find your pages, and on macOS and Windows refuses two pages that differ only in upper and lower case.
 - A failed accessibility check still gives you the whole comparison and report, and names the rules. The exit code is still 2.

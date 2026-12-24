@@ -225,6 +225,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **Edits that pixelmatch takes for smoothed edges are listed too.** Of 900 one-character edits, 62 showed as 0% changed.
   Where the shape changed they count like any other pixel, and otherwise they are listed and never fail. The price is that
   text drawn a fraction of a pixel to the side is listed. It was before in 448 of 462 cases.
+- **`init --ci` writes one workflow per app at the top of the repository**, named after the folder of the app, because GitHub
+  reads workflows only there.
 - **`project` is a setting, not a guess from the folder.** A guess would have moved everybody's baselines. Saving over another
   folder's baselines stops instead.
 - **A failed accessibility check finishes the run**, because one broken label should not hide every visual change.

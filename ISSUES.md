@@ -410,19 +410,19 @@ Paths without a package are under packages/cli/src.
 | R-164 | report/assets/report.css | Report at 641 to 900 px: loose and misaligned header | reviewer's screenshot | low | Fixed |
 | R-165 | report/assets/report.client.js | The "64 px added" label is cut in half on arrival | reviewer's screenshot | low | Fixed |
 | R-166 | cloud-api/dashboard/render.ts | A run with regressions carries a green mark | reviewer's screenshot | low | Open |
-| R-167 | web/docs-content.ts | Commands table: the explanation gets the narrowest column | reviewer measured it | low | Open |
+| R-167 | web/docs-content.ts | Commands table: the explanation gets the narrowest column | reviewer measured it | low | Fixed |
 | R-168 | cloud-api/dashboard/styles.ts | Recent runs at 320 px: the address breaks into four pieces | reviewer's screenshot | cosmetic | Open |
-| R-169 | web/docs-content.ts | Validation results on a phone: no date, and two names for the page | reviewer saw it | cosmetic | Open |
+| R-169 | web/docs-content.ts | Validation results on a phone: no date, and two names for the page | reviewer saw it | cosmetic | Fixed |
 | R-170 | report/assets/report.css | The list filter leaves an empty box on the right | reviewer's screenshot | cosmetic | Fixed |
-| R-171 | packages/playwright, packages/cli | The packages cannot be imported in a project without "type": "module" | reviewer ran it: No "exports" main defined | high | Open |
-| R-172 | packages/create-frontguard-plugin | `npm install` in a new plugin crashes with the npm of Node 22 | reviewer ran it | high | Open |
-| R-173 | packages/cli/src/cli/init.ts | `init --ci` in a subfolder writes a workflow that GitHub never reads | reviewer ran it | medium | Open |
-| R-174 | README.md, skills | Recipes that import from @frontguard/cli do not say to install it | reviewer ran it | low | Open |
-| R-175 | web/public/llms-full.txt | Two summaries differ from the docs pages, and "Storybook 11 alpha" is out of date | reviewer compared them | low | Open |
+| R-171 | packages/playwright, packages/cli | The packages cannot be imported in a project without "type": "module" | reviewer ran it: No "exports" main defined | high | Fixed |
+| R-172 | packages/create-frontguard-plugin | `npm install` in a new plugin crashes with the npm of Node 22 | reviewer ran it | high | Fixed |
+| R-173 | packages/cli/src/cli/init.ts | `init --ci` in a subfolder writes a workflow that GitHub never reads | reviewer ran it | medium | Fixed |
+| R-174 | README.md, skills | Recipes that import from @frontguard/cli do not say to install it | reviewer ran it | low | Fixed |
+| R-175 | web/public/llms-full.txt | Two summaries differ from the docs pages, and "Storybook 11 alpha" is out of date | reviewer compared them | low | Fixed |
 | R-176 | web/public/openapi.json | Seven answers and parameters are missing | reviewer compared them with the routes | low | Open |
-| R-177 | packages/mcp | `recent_runs` always says 0 routes for a local report | reviewer ran it | low | Open |
-| R-178 | packages/mcp/README.md | Names a file that Claude Code does not read | reviewer checked the docs of Claude Code | low | Open |
-| R-179 | web/routes/docs | Every page downloads the text of all docs articles | reviewer measured about 37 KB | low | Open |
+| R-177 | packages/mcp | `recent_runs` always says 0 routes for a local report | reviewer ran it | low | Fixed |
+| R-178 | packages/mcp/README.md | Names a file that Claude Code does not read | reviewer checked the docs of Claude Code | low | Fixed |
+| R-179 | web/routes/docs | Every page downloads the text of all docs articles | reviewer measured about 37 KB | low | Fixed |
 | R-180 | cli/core/pipeline-run.ts | The second look no longer keeps a page from failing (since 286f117) | reviewer ran it | high | Open |
 | R-181 | cli/discovery/story-url.ts | A Storybook under a path saves 404 pages as baselines, then always passes | reviewer ran it | high | Open |
 | R-182 | cli/render/playwright.ts | A mode with a common time zone, such as Asia/Kolkata, stops the run | reviewer ran it | medium | Open |
