@@ -42,14 +42,9 @@ import { AIUsageTracker, formatAIUsage } from './ai-usage.js';
 import { loadFixStage } from '../sandbox/load-fix-stage.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { uploadImages } from '../storage/upload-stage.js';
-import { reachableUrl } from '../utils/docker-host.js';
-import {
-  detectPreviewUrl,
-  waitForUrl,
-} from '../utils/preview-url.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
-import { PluginManager } from './plugins.js';
+import { PipelinePlugins } from './pipeline-plugins.js';
 import {
   AI_BATCH_SIZE,
   COMPARE_BATCH_SIZE,
@@ -70,14 +65,6 @@ import {
 } from './pipeline-errors.js';
 import { discoverAllRoutes, resolveThreshold } from './pipeline-discover.js';
 import { buildResult } from './pipeline-result.js';
-
-/** URL patterns that indicate no real base URL has been configured. */
-const DEFAULT_URL_PATTERNS = [
-  'http://localhost',
-  'https://localhost',
-  'http://127.0.0.1',
-  'https://127.0.0.1',
-];
 
 /**
  * Runs the full Frontguard visual regression pipeline.
@@ -119,66 +106,23 @@ async function runCapturedPipeline(
   // -----------------------------------------------------------------------
   // Plugin setup
   // -----------------------------------------------------------------------
-  const pm = new PluginManager();
-  const pluginCtx = { config, logger, metadata: new Map<string, unknown>() };
-  /** The base URL and the routes can still change. Plugins have to see the page that is captured. */
-  const useConfig = (next: FrontguardConfig): void => {
-    config = next;
-    pluginCtx.config = next;
-  };
-  if (config.plugins) {
-    for (const plugin of config.plugins) {
-      pm.register(plugin);
-    }
-  }
+  const plugins = new PipelinePlugins(config);
 
   // One message is enough for the person at the terminal. Scripts, pull request
   // comments and alerts are made from the result, so they need one in any case.
-  const needsResult = rp.needsResult || pm.getPlugins().some((plugin) => plugin.afterRun);
+  const needsResult = rp.needsResult || plugins.has('afterRun');
 
   let tempDir: string | undefined;
   const diffs: DiffResult[] = [];
 
   try {
-  await pm.setup(pluginCtx);
-
-  // -----------------------------------------------------------------------
-  // Stage 0: PREVIEW URL DETECTION
-  // -----------------------------------------------------------------------
-  const isDefaultUrl =
-    !config.explicitBaseUrl &&
-    (!config.baseUrl ||
-      DEFAULT_URL_PATTERNS.some((pattern) => config.baseUrl.startsWith(reachableUrl(pattern))));
-
-  if (isDefaultUrl) {
-    const previewUrl = detectPreviewUrl();
-    if (previewUrl) {
-      logger.info(`Using preview URL: ${previewUrl}`);
-      useConfig({ ...config, baseUrl: previewUrl });
-
-      // Wait for the deployment to be ready before proceeding
-      const isReady = await waitForUrl(previewUrl, {
-        maxAttempts: 10,
-        intervalMs: 15_000,
-      });
-
-      if (!isReady) {
-        logger.warn(
-          `Preview URL ${previewUrl} is not responding — proceeding anyway (may fail during render)`,
-        );
-      }
-    } else {
-      logger.debug('No preview URL detected — using configured baseUrl');
-    }
-  }
+  await plugins.start();
+  config = plugins.config;
 
   // -----------------------------------------------------------------------
   // Stage 1: DISCOVER
   // -----------------------------------------------------------------------
   let routes: Route[] = [];
-
-  // Plugin hook: beforeDiscover — can modify config before discovery
-  useConfig(await pm.runHook('beforeDiscover', config));
 
   rp.onStageStart('discover', 'Determining routes to test…');
   try {
@@ -217,7 +161,7 @@ async function runCapturedPipeline(
   }
 
   // Plugin hook: afterDiscover — can add, remove, or modify routes
-  routes = await pm.runHook('afterDiscover', routes, config);
+  routes = await plugins.afterDiscover(routes);
 
   // -----------------------------------------------------------------------
   // Stage 2: FILTER (dependency graph analysis)
@@ -313,14 +257,8 @@ async function runCapturedPipeline(
   let shots: ScreenshotResult[] = [];
 
   // Plugin hook: beforeRender — can modify routes or config per-render
-  {
-    const renderInput = await pm.runHook(
-      'beforeRender',
-      { routes: fr, config },
-    );
-    if (renderInput && renderInput.routes) fr = renderInput.routes;
-    if (renderInput && renderInput.config) useConfig(renderInput.config);
-  }
+  fr = await plugins.beforeRender(fr);
+  config = plugins.config;
 
   const captureSpan = trace.start('frontguard.capture');
   if (!cannotCompare) rp.onStageStart('render', `Capturing ${plural(totalCombinations, 'screenshot')}…`);
@@ -355,7 +293,7 @@ async function runCapturedPipeline(
 
   // Plugin hook: afterRender — can modify screenshots before comparison
   if (shots.length > 0) {
-    shots = await pm.runHook('afterRender', shots, pluginCtx);
+    shots = await plugins.afterRender(shots);
   }
 
   if (shots.length === 0) {
@@ -588,7 +526,7 @@ async function runCapturedPipeline(
   // Plugin hook: afterCompare — can modify diff results or add custom analysis
   // Runs before buffer disposal so plugins (e.g. Figma compliance) can read diff.currentImage.
   {
-    const modifiedDiffs = await pm.runHook('afterCompare', diffs, pluginCtx);
+    const modifiedDiffs = await plugins.afterCompare(diffs);
     // Only replace diffs if the hook returned a DIFFERENT array
     if (modifiedDiffs !== undefined && modifiedDiffs !== diffs) {
       diffs.length = 0;
@@ -650,7 +588,7 @@ async function runCapturedPipeline(
       // contrast regression that is also a visual change). Populated by the
       // accessibility plugin's afterRender hook, which runs before this stage.
       const a11yByKey = new Map<string, AccessibilityViolation[]>();
-      const a11yMeta = pluginCtx.metadata.get('accessibility:results');
+      const a11yMeta = plugins.metadata.get('accessibility:results');
       if (Array.isArray(a11yMeta)) {
         for (const r of a11yMeta as AccessibilityResult[]) {
           if (r?.violations?.length) a11yByKey.set(`${r.route}@${r.viewport}`, r.violations);
@@ -897,14 +835,6 @@ async function runCapturedPipeline(
 
   // Surface accessibility results (Task 5.1) from plugin metadata onto the
   // result so reporters can render them.
-  const a11yResults = pluginCtx.metadata.get('accessibility:results');
-  if (Array.isArray(a11yResults) && a11yResults.length > 0) {
-    result.accessibility = a11yResults as RunResult['accessibility'];
-  }
-  const a11yIncomplete = pluginCtx.metadata.get('accessibility:incomplete');
-  if (Array.isArray(a11yIncomplete) && a11yIncomplete.length > 0) {
-    result.accessibilityIncomplete = a11yIncomplete as RunResult['accessibilityIncomplete'];
-  }
   if (hx.length > 0) result.horizontalOverflow = hx;
 
   // -----------------------------------------------------------------------
@@ -925,7 +855,7 @@ async function runCapturedPipeline(
   }
 
   // Plugin hook: afterRun — notifications, uploads, custom reporting
-  await pm.runHook('afterRun', result, pluginCtx);
+  await plugins.finish(result);
 
   // -----------------------------------------------------------------------
   // Stage 7: REPORT
@@ -938,14 +868,7 @@ async function runCapturedPipeline(
 
   } catch (pipelineError) {
     // Plugin hook: onError — plugins can inspect or suppress errors
-    let suppressed = false;
-    if (pipelineError instanceof Error) {
-      const suppressResult = await pm.runHook('onError', pipelineError, 'pipeline');
-      // runHook returns the last non-undefined value. If any plugin returned true, suppress.
-      if (suppressResult === true) suppressed = true;
-    }
-
-    if (!suppressed) throw pipelineError;
+    if (!(await plugins.suppresses(pipelineError))) throw pipelineError;
 
     // Error suppressed by a plugin — return an empty result
     timing.total = Math.round(performance.now() - totalStart);
@@ -962,6 +885,6 @@ async function runCapturedPipeline(
       }
     }
     // Plugin hook: teardown — always called, even on error
-    await pm.teardown();
+    await plugins.teardown();
   }
 }

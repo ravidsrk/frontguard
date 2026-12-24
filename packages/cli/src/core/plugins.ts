@@ -52,6 +52,10 @@ export interface PluginContext {
  * Plugins implement one or more lifecycle hooks. All hooks are optional
  * except `name`, which must be a unique identifier for the plugin.
  *
+ * `update-baselines` calls the same hooks as a run, so that a baseline shows the pages a run
+ * captures. It compares nothing, so it skips `afterCompare`, and `afterRun` gets a result
+ * with `baselineUpdate: true`. It reports its errors to `onError`, but always fails with them.
+ *
  * Hook signatures are kept flexible: the pipeline passes the relevant
  * data array and config directly. For richer context, use the `setup`
  * hook which receives the full `PluginContext`.

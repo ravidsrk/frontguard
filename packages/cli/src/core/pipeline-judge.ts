@@ -30,6 +30,7 @@ import {
   SetupError,
 } from './pipeline-errors.js';
 import { discoverAllRoutes } from './pipeline-discover.js';
+import { withPreviewUrl } from './pipeline-plugins.js';
 import { buildJudgeResult } from './pipeline-result.js';
 
 /**
@@ -46,7 +47,7 @@ export async function runJudgePipeline(
   config: FrontguardConfig,
   reporter: Reporter,
 ): Promise<RunResult> {
-  return withCliTrace((trace) => judgeCapturedPages(config, reporter, trace));
+  return withCliTrace(async (trace) => judgeCapturedPages(await withPreviewUrl(config), reporter, trace));
 }
 
 async function judgeCapturedPages(

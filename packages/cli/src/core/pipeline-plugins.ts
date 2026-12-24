@@ -1,0 +1,111 @@
+/**
+ * What a normal run and a baseline update do before and around the capture.
+ * Both use this class, so a baseline shows the same pages, at the same address and
+ * with the same settings, as the run that is compared with it later.
+ */
+
+import type { DiffResult, FrontguardConfig, Route, RunResult, ScreenshotResult } from './types.js';
+import { PluginManager, type FrontguardPlugin, type PluginContext } from './plugins.js';
+import { reachableUrl } from '../utils/docker-host.js';
+import { detectPreviewUrl, waitForUrl } from '../utils/preview-url.js';
+import { logger } from '../utils/logger.js';
+
+/** URL patterns that indicate no real base URL has been configured. */
+const DEFAULT_URL_PATTERNS = [
+  'http://localhost',
+  'https://localhost',
+  'http://127.0.0.1',
+  'https://127.0.0.1',
+];
+
+export class PipelinePlugins {
+  private readonly manager = new PluginManager();
+  private readonly ctx: PluginContext;
+
+  constructor(config: FrontguardConfig, metadata: Record<string, unknown> = {}) {
+    this.ctx = { config, logger, metadata: new Map(Object.entries(metadata)) };
+    for (const plugin of config.plugins ?? []) this.manager.register(plugin);
+  }
+
+  /** The base URL and the settings can still change until the capture. Plugins see the same object. */
+  get config(): FrontguardConfig {
+    return this.ctx.config;
+  }
+
+  get metadata(): Map<string, unknown> {
+    return this.ctx.metadata;
+  }
+
+  has(hook: keyof FrontguardPlugin): boolean {
+    return this.manager.getPlugins().some((plugin) => plugin[hook]);
+  }
+
+  /** `setup`, then the address of a preview deployment, then `beforeDiscover`. */
+  async start(): Promise<void> {
+    await this.manager.setup(this.ctx);
+    this.ctx.config = await withPreviewUrl(this.config);
+    this.ctx.config = await this.manager.runHook('beforeDiscover', this.config);
+  }
+
+  async afterDiscover(routes: Route[]): Promise<Route[]> {
+    return this.manager.runHook('afterDiscover', routes, this.config);
+  }
+
+  async beforeRender(routes: Route[]): Promise<Route[]> {
+    const input = await this.manager.runHook('beforeRender', { routes, config: this.config });
+    if (input?.config) this.ctx.config = input.config;
+    return input?.routes ?? routes;
+  }
+
+  async afterRender(shots: ScreenshotResult[]): Promise<ScreenshotResult[]> {
+    return this.manager.runHook('afterRender', shots, this.ctx);
+  }
+
+  async afterCompare(diffs: DiffResult[]): Promise<DiffResult[]> {
+    return this.manager.runHook('afterCompare', diffs, this.ctx);
+  }
+
+  /** Puts what the plugins found on the result, then calls `afterRun`. */
+  async finish(result: RunResult): Promise<void> {
+    const list = (key: string): never[] | undefined => {
+      const value = this.metadata.get(key);
+      return Array.isArray(value) && value.length > 0 ? (value as never[]) : undefined;
+    };
+    result.accessibility = list('accessibility:results') ?? result.accessibility;
+    result.accessibilityIncomplete = list('accessibility:incomplete') ?? result.accessibilityIncomplete;
+    await this.manager.runHook('afterRun', result, this.ctx);
+  }
+
+  /** True when a plugin asks to carry on. */
+  async suppresses(error: unknown): Promise<boolean> {
+    return error instanceof Error && (await this.manager.runHook('onError', error, 'pipeline')) === true;
+  }
+
+  async teardown(): Promise<void> {
+    await this.manager.teardown();
+  }
+}
+
+/** The config with the address of the preview deployment, when it names no address of its own. */
+export async function withPreviewUrl(config: FrontguardConfig): Promise<FrontguardConfig> {
+  const isDefaultUrl =
+    !config.explicitBaseUrl &&
+    (!config.baseUrl ||
+      DEFAULT_URL_PATTERNS.some((pattern) => config.baseUrl.startsWith(reachableUrl(pattern))));
+  if (!isDefaultUrl) return config;
+
+  const previewUrl = detectPreviewUrl();
+  if (!previewUrl) {
+    logger.debug('No preview URL detected — using configured baseUrl');
+    return config;
+  }
+  logger.info(`Using preview URL: ${previewUrl}`);
+  // Wait for the deployment to be ready before proceeding
+  const isReady = await waitForUrl(previewUrl, { maxAttempts: 10, intervalMs: 15_000 });
+  if (!isReady) {
+    logger.warn(
+      `Preview URL ${previewUrl} is not responding — proceeding anyway (may fail during render)`,
+    );
+  }
+  return { ...config, baseUrl: previewUrl };
+}
