@@ -27,6 +27,11 @@ export interface Team {
   createdAt: string;
 }
 
+/** Events can be handled at the same moment, so the last one to be saved is not always the newest. */
+export function isFromOlderStripeEvent(patch: Partial<Team>, saved: Team): boolean {
+  return (patch.stripeLastEventCreated ?? Infinity) < (saved.stripeLastEventCreated ?? 0);
+}
+
 /** A team membership. */
 export interface TeamMember {
   teamId: string;
@@ -132,6 +137,7 @@ export interface TeamStore {
   getTeamByStripeSubscriptionId(subscriptionId: string): Promise<Team | null>;
   /** Resolves a team by its Stripe customer id (fallback for invoice events). */
   getTeamByStripeCustomerId(customerId: string): Promise<Team | null>;
+  /** Changes nothing if a newer Stripe event was saved than the one the patch comes from. */
   updateTeam(id: string, patch: Partial<Team>): Promise<void>;
   deleteTeam(id: string): Promise<boolean>;
   listTeamsForUser(userId: string): Promise<Array<Team & { role: TeamRole }>>;

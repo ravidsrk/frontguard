@@ -449,47 +449,73 @@ describe('#413 — metering, AI quota, monitor fan-out, & Stripe webhook hardeni
     expect(acts.filter((a) => a.action === 'billing.payment_failed')).toHaveLength(2);
   });
 
-  it.each(nodeSqliteAvailable ? ['memory', 'D1'] : ['memory'])(
-    'finishes a Stripe event on the next try when a write failed (%s)',
-    async (backend) => {
+  describe.each(nodeSqliteAvailable ? ['memory', 'D1'] : ['memory'])('Stripe events, %s store', (backend) => {
+    const paid = {
+      id: 'evt_paid',
+      created: 2000,
+      type: 'checkout.session.completed',
+      data: { object: { payment_status: 'paid', status: 'complete', client_reference_id: 'team', customer: 'cus', subscription: 'sub' } },
+    };
+    const failedPayment = {
+      id: 'evt_payfail',
+      created: 2500,
+      type: 'invoice.payment_failed',
+      data: { object: { customer: 'cus', subscription: 'sub', next_payment_attempt: null } },
+    };
+
+    async function teamOnFreePlan() {
       const DB = backend === 'D1' ? createNodeSqliteD1().db : undefined;
       if (DB) await migrate(DB);
       const store = DB ? new D1Store(DB) : getMemoryStore();
+      await store.createUser({ id: 'owner', plan: 'free', createdAt: '2026-01-01T00:00:00Z' });
+      await store.createTeam({ id: 'team', name: 'Team', plan: 'free', createdAt: '2026-01-01T00:00:00Z' }, 'owner');
+      const failuresLogged = async () =>
+        (await store.listActivity('team')).filter((a) => a.action === 'billing.payment_failed').length;
+      return { DB, store, failuresLogged };
+    }
+
+    it('are finished on the next try when a write failed', async () => {
+      const { DB, store, failuresLogged } = await teamOnFreePlan();
       // The app makes a D1 store of its own for each request.
       const failOnce = (write: 'updateTeam' | 'recordActivity' | 'recordStripeEvent') =>
         vi.spyOn(DB ? D1Store.prototype : store, write).mockRejectedValueOnce(new Error('database unavailable'));
       vi.spyOn(console, 'error').mockImplementation(() => {});
-      await store.createUser({ id: 'owner', plan: 'free', createdAt: '2026-01-01T00:00:00Z' });
-      await store.createTeam({ id: 'team', name: 'Team', plan: 'free', createdAt: '2026-01-01T00:00:00Z' }, 'owner');
 
-      const paid = {
-        id: 'evt_paid',
-        created: 2000,
-        type: 'checkout.session.completed',
-        data: { object: { payment_status: 'paid', status: 'complete', client_reference_id: 'team', customer: 'cus', subscription: 'sub' } },
-      };
       failOnce('updateTeam');
       expect((await postEvent(paid, { DB })).status).toBe(500);
       expect(await (await postEvent(paid, { DB })).json()).toMatchObject({ handled: true, plan: 'pro' });
       expect((await store.getTeam('team'))?.plan).toBe('pro');
       expect(await (await postEvent(paid, { DB })).json()).toMatchObject({ duplicate: true });
 
-      const failedPayment = {
-        id: 'evt_payfail',
-        created: 2500,
-        type: 'invoice.payment_failed',
-        data: { object: { customer: 'cus', subscription: 'sub', next_payment_attempt: null } },
-      };
       for (const write of ['recordActivity', 'updateTeam', 'recordStripeEvent'] as const) {
         failOnce(write);
         expect((await postEvent(failedPayment, { DB })).status, write).toBe(500);
       }
       expect(await (await postEvent(failedPayment, { DB })).json()).toMatchObject({ handled: true, paymentFailed: true });
       expect((await store.getTeam('team'))?.plan).toBe('free');
-      const failures = (await store.listActivity('team')).filter((a) => a.action === 'billing.payment_failed');
-      expect(failures).toHaveLength(1);
-    },
-  );
+      expect(await failuresLogged()).toBe(1);
+    });
+
+    it('count once when they arrive several times at the same moment', async () => {
+      const { DB, store, failuresLogged } = await teamOnFreePlan();
+      await postEvent(paid, { DB });
+      // Hold each one at the check for duplicates until all of them have passed it.
+      let arrived = 0;
+      let goOn = () => {};
+      const allArrived = new Promise<void>((resolve) => (goOn = resolve));
+      vi.spyOn(DB ? D1Store.prototype : store, 'hasStripeEvent').mockImplementation(async () => {
+        if (++arrived === 3) goOn();
+        await allArrived;
+        return false;
+      });
+      const answers = await Promise.all(
+        [1, 2, 3].map(async () => (await (await postEvent(failedPayment, { DB })).json()) as { duplicate?: boolean }),
+      );
+      expect(answers.filter((answer) => !answer.duplicate)).toHaveLength(1);
+      expect(await failuresLogged()).toBe(1);
+      expect((await store.getTeam('team'))?.plan).toBe('free');
+    });
+  });
 
   it('evaluateSpendCap reads team_usage when teamId is provided on a paid plan', async () => {
     const store = getMemoryStore();

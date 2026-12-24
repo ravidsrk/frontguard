@@ -179,6 +179,15 @@ describe('updateTeam optimistic concurrency (CONC-2)', () => {
       expect(team?.name).toBe('Renamed');
       expect(team?.plan).toBe('pro');
     });
+
+    it('does not let an older Stripe event replace a newer one', async () => {
+      await store.createTeam({ id: 't1', name: 'Acme', plan: 'pro', createdAt: 'now' }, 'owner');
+      await Promise.all([
+        store.updateTeam('t1', { plan: 'free', stripeLastEventCreated: 2500 }),
+        store.updateTeam('t1', { plan: 'business', stripeLastEventCreated: 2000 }),
+      ]);
+      expect(await store.getTeam('t1')).toMatchObject({ plan: 'free', stripeLastEventCreated: 2500 });
+    });
   });
 
   describe('D1Store', () => {
@@ -201,6 +210,14 @@ describe('updateTeam optimistic concurrency (CONC-2)', () => {
       const team = await store.getTeam('t1');
       expect(team?.name).toBe('Renamed');
       expect(team?.plan).toBe('pro');
+    });
+
+    it('does not let an older Stripe event replace a newer one', async () => {
+      await Promise.all([
+        store.updateTeam('t1', { plan: 'free', stripeLastEventCreated: 2500 }),
+        store.updateTeam('t1', { plan: 'business', stripeLastEventCreated: 2000 }),
+      ]);
+      expect(await store.getTeam('t1')).toMatchObject({ plan: 'free', stripeLastEventCreated: 2500 });
     });
   });
 });
