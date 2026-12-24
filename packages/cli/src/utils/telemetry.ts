@@ -15,6 +15,8 @@
  * @module utils/telemetry
  */
 
+import { reachableUrl } from './docker-host.js';
+
 /** Network timeout for the fire-and-forget send. */
 const SEND_TIMEOUT_MS = 1500;
 
@@ -124,7 +126,7 @@ export async function sendTelemetry(
   try {
     const ct = new AbortController();
     const timer = setTimeout(() => ct.abort(), SEND_TIMEOUT_MS);
-    await doFetch(endpoint, {
+    await doFetch(reachableUrl(endpoint, env), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),

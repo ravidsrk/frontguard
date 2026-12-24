@@ -8,13 +8,13 @@
 export const IN_DOCKER_ENV = 'FRONTGUARD_IN_DOCKER';
 
 /**
- * Rewrites `localhost` or `127.0.0.1` URLs to `host.docker.internal` so the
+ * Rewrites `localhost`, `127.0.0.1` or `[::1]` URLs to `host.docker.internal` so the
  * container can reach a dev server running on the host machine.
  */
 export function rewriteDockerHostUrl(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+    if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
       parsed.hostname = 'host.docker.internal';
       const suffix = rawUrl.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/?#]+/, '');
       if (parsed.pathname === '/' && !suffix.startsWith('/')) {

@@ -13,6 +13,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { CLI_VERSION } from '../version.js';
+import { reachableUrl } from './docker-host.js';
 
 const EXPORT_TIMEOUT_MS = 1500;
 const SHOTS_ATTRIBUTE = 'frontguard.shots';
@@ -122,7 +123,7 @@ export function createCliTrace(
   const endpoint = env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
   if (!endpoint) return NOOP_TRACE;
 
-  const url = tracesUrl(endpoint);
+  const url = tracesUrl(reachableUrl(endpoint, env));
   const headers = parseOtlpHeaders(env.OTEL_EXPORTER_OTLP_HEADERS);
   const traceId = randomBytes(16).toString('hex');
   const spans: RecordedSpan[] = [];

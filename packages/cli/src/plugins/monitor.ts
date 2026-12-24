@@ -14,6 +14,7 @@ import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type { DiffResult, RunResult, FrontguardConfig, Route, RouteConfig, RouteEntry } from '../core/types.js';
 import { compareDiffToThreshold } from '../diff/threshold.js';
 import { assertHttpUrl, isHttpUrl } from '../discovery/story-url.js';
+import { reachableUrl } from '../utils/docker-host.js';
 import { redactDeep } from '../utils/redact.js';
 
 // ---------------------------------------------------------------------------
@@ -135,7 +136,7 @@ const WEBHOOK_TIMEOUT_MS = 10_000;
 export async function sendWebhookAlert(webhookUrl: string, payload: AlertPayload): Promise<void> {
   assertHttpUrl(webhookUrl, 'monitor webhook');
   try {
-    const response = await fetch(webhookUrl, {
+    const response = await fetch(reachableUrl(webhookUrl), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(redactDeep(payload)),

@@ -17,7 +17,7 @@
  * 1. Verify docker is installed; if not, throw a single clear error (NOT a
  *    Node stack trace) so users discover the dependency immediately.
  * 2. Build the argv for `docker run`:
- *    - bind-mount the user's project cwd at `/workspace`
+ *    - bind-mount the user's repository at `/workspace`, and start in the folder of the project
  *    - forward the env vars the CLI reads (model keys, preview URL, pull request)
  *    - pass through every original CLI argv except `--docker` itself
  * 3. Spawn docker with inherited stdio so the renderer's output streams
@@ -29,9 +29,11 @@
  * @module render/docker
  */
 
-import { spawn, type SpawnOptions } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync, spawn, type SpawnOptions } from 'node:child_process';
+import { existsSync, realpathSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
+import { pushedFromCommit } from '../graph/diff-base.js';
+import { gitEnv } from '../utils/git.js';
 import { IN_DOCKER_ENV, rewriteDockerHostUrl } from '../utils/docker-host.js';
 import { CLI_VERSION } from '../version.js';
 
@@ -56,9 +58,20 @@ export const FORWARDED_ENV_VARS: readonly string[] = [
   'FRONTGUARD_TELEMETRY',
   'DO_NOT_TRACK',
   'FRONTGUARD_DEBUG',
+  'DEBUG',
   'OPENAI_API_KEY',
   'ANTHROPIC_API_KEY',
   'GEMINI_API_KEY',
+  // Without these, the key and the pictures would go to another server than the person chose.
+  'FRONTGUARD_OPENAI_BASE_URL',
+  'FRONTGUARD_ANTHROPIC_BASE_URL',
+  'FRONTGUARD_GEMINI_BASE_URL',
+  'FRONTGUARD_DEBUG_AI',
+  'FRONTGUARD_DISABLE_BYTE_COMPARE',
+  'FRONTGUARD_CAPTURE_RUNNER',
+  'FRONTGUARD_TELEMETRY_ENDPOINT',
+  'OTEL_EXPORTER_OTLP_ENDPOINT',
+  'OTEL_EXPORTER_OTLP_HEADERS',
   // Sign-ins for image upload, design files and the remote check of a fix.
   'FRONTGUARD_S3_ACCESS_KEY',
   'FRONTGUARD_S3_SECRET_KEY',
@@ -67,6 +80,11 @@ export const FORWARDED_ENV_VARS: readonly string[] = [
   // Without it every shard checks all pages.
   'FRONTGUARD_SHARD',
   'CI',
+  'GITLAB_CI',
+  'CIRCLECI',
+  'JENKINS_URL',
+  'BUILDKITE',
+  'TRAVIS',
   // The address to test, when the host found it.
   'FRONTGUARD_URL',
   'VERCEL_URL',
@@ -105,7 +123,7 @@ const DOCKER_FLAGS = new Set(['--docker']);
 export interface RunDockerOptions {
   /** The argv that was passed to the host CLI, e.g. `['run', '--url', 'http://localhost:3000']`. */
   argv: readonly string[];
-  /** Absolute path on the host to mount as `/workspace` in the container. Defaults to `process.cwd()`. */
+  /** The folder of the project on the host. Defaults to `process.cwd()`. */
   workspaceDir?: string;
   /** Docker image to run. Defaults to `FRONTGUARD_DOCKER_IMAGE` env var or {@link DEFAULT_IMAGE}. */
   image?: string;
@@ -213,6 +231,32 @@ function rewriteUrlFlagsInArgv(argv: readonly string[]): string[] {
   return out;
 }
 
+interface Repository {
+  /** The top folder, with `.git` in it. */
+  top: string;
+  /** Where the project is below it, or an empty string. */
+  subfolder: string;
+  /** Set for a linked worktree: its `.git` is only a pointer to this folder. */
+  gitDir?: string;
+}
+
+/** The repository around the project. Its `.git` holds the baselines, so the container needs all of it. */
+function repositoryOf(dir: string): Repository | undefined {
+  try {
+    const [top, subfolder, common] = execFileSync(
+      'git',
+      ['rev-parse', '--show-toplevel', '--show-prefix', '--git-common-dir'],
+      { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: gitEnv() },
+    ).split(/\r?\n/);
+    if (!top) return undefined;
+    const gitDir = realpathSync(resolve(realpathSync(dir), common!));
+    const isInside = !relative(realpathSync(top), gitDir).startsWith('..');
+    return { top, subfolder: subfolder!.replace(/\/$/, ''), ...(isInside ? {} : { gitDir }) };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Builds the full `docker run` argv list. Pure function: no I/O, no spawn.
  * Exposed for tests so they can assert the shape without running docker.
@@ -220,8 +264,8 @@ function rewriteUrlFlagsInArgv(argv: readonly string[]): string[] {
  * Shape:
  *   docker run --rm
  *     --platform <platform>                            (linux/amd64 by default)
- *     -v <workspaceDir>:/workspace
- *     -w /workspace
+ *     -v <repository, or workspaceDir>:/workspace
+ *     -w /workspace[/<subfolder>]
  *     [--add-host=host.docker.internal:host-gateway]   (Linux only — best-effort)
  *     [-e KEY] (one per forwarded env var that's actually set)
  *     [-it]                                            (only when tty=true)
@@ -234,8 +278,9 @@ export function buildDockerArgs(opts: {
   image: string;
   env: NodeJS.ProcessEnv;
   tty: boolean;
+  repository?: Repository;
 }): string[] {
-  const { argv, workspaceDir, image, env, tty } = opts;
+  const { argv, workspaceDir, image, env, tty, repository } = opts;
 
   const args: string[] = ['run', '--rm'];
 
@@ -254,10 +299,17 @@ export function buildDockerArgs(opts: {
     args.push('-it');
   }
 
-  // Bind-mount the user's project. We resolve to an absolute path so a
+  // Bind-mount the user's repository. We resolve to an absolute path so a
   // relative cwd (e.g. `.`) doesn't get interpreted as a docker volume name.
-  args.push('-v', `${resolve(workspaceDir)}:/workspace`);
-  args.push('-w', '/workspace');
+  args.push('-v', `${repository?.top ?? resolve(workspaceDir)}:/workspace`);
+  if (repository?.gitDir) args.push('-v', `${repository.gitDir}:${repository.gitDir}`);
+  args.push('-w', repository?.subfolder ? `/workspace/${repository.subfolder}` : '/workspace');
+
+  // After a push, the event says which pages to check. It is a file of the host.
+  if (env.GITHUB_EVENT_PATH && pushedFromCommit(workspaceDir, env)) {
+    args.push('-v', `${resolve(env.GITHUB_EVENT_PATH)}:/tmp/github-event.json:ro`);
+    args.push('-e', 'GITHUB_EVENT_PATH=/tmp/github-event.json', '-e', 'GITHUB_WORKSPACE=/workspace');
+  }
 
   // Linux hosts need an explicit host-gateway alias to talk to the dev
   // server on the host. Docker Desktop on macOS/Windows already provides
@@ -407,7 +459,8 @@ export async function runDocker(opts: RunDockerOptions): Promise<number> {
     }
   }
 
-  const args = buildDockerArgs({ argv: opts.argv, workspaceDir, image, env, tty });
+  const repository = repositoryOf(workspaceDir);
+  const args = buildDockerArgs({ argv: opts.argv, workspaceDir, image, env, tty, repository });
 
   return runner('docker', args, { stdio: 'inherit' });
 }

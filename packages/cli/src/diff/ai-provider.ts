@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, constants, lstatSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
+import { reachableUrl } from '../utils/docker-host.js';
 
 // ---------------------------------------------------------------------------
 // Defaults
@@ -601,7 +602,7 @@ export function resolveBaseUrl(
 ): string | undefined {
   const raw = baseUrl || env[PROVIDER_ENV[provider].baseUrl];
   const trimmed = raw?.trim().replace(/\/+$/, '');
-  return trimmed ? validateBaseUrl(trimmed, provider) : undefined;
+  return trimmed ? reachableUrl(validateBaseUrl(trimmed, provider), env) : undefined;
 }
 
 /**
