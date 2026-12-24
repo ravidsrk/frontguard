@@ -237,5 +237,5 @@ Paths without a package are under packages/cli/src.
 | F-02 | report | No quick way to flip between the two versions | competitor comparison | medium | Fixed |
 | F-03 | report | Moved content looks the same as changed content | competitor comparison | high | Fixed |
 | F-04 | report | No filter by status next to the search | competitor comparison | low | Fixed |
-| F-05 | storage/baseline-selection.ts | Approvals per pull request (#306) written and tested but not used by a run | 0 imports | medium | Open |
+| F-05 | storage/baseline-selection.ts | Approvals per pull request (#306) written and tested but not used by a run | 0 imports | medium | Fixed |
 | F-06 | cli update-baselines | Approving a change by mistake can only be undone with git commands on the baselines branch | no undo command in `frontguard --help` | medium | Fixed |

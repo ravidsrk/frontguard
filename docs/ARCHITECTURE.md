@@ -125,13 +125,14 @@ Source only. `api.frontguard.dev` does not resolve, and the deployment gates are
 
 | Path under `src/` | Responsibility |
 | --- | --- |
-| `index.ts` | Hono app and the Workers `fetch` and `scheduled` exports. `/v1/run`, runs, reports, baseline approval, account erasure, usage, health and the OpenAPI document. |
+| `index.ts` | Hono app and the Workers `fetch`, `scheduled` and `queue` exports. `/v1/run`, runs, reports, baseline approval, account erasure, usage, health and the OpenAPI document. |
 | `routes/` | Route groups: GitHub OAuth, API keys, billing, dashboard, monitors, screenshots, teams, content-addressed blob storage. |
-| `db/` | `Store` interface with `InMemoryStore` (dev and tests) and `D1Store`; monitors, teams, masks, attachments, background failures; `schema.sql` and ordered `migrations/` (`Migration`). |
+| `db/` | `Store` interface with `InMemoryStore` (dev and tests) and `D1Store`; monitors, teams, masks, attachments, background failures; `schema.sql` and ordered `migrations/` (`Migration`), applied by `migrate-cli.ts`. |
 | `storage/` | Screenshot blobs (`ScreenshotStore`, `R2ScreenshotStore`), persistence of run screenshots, team blob purge. |
 | `auth/`, `security/` | OAuth, API-key hashing, session cookies, run access checks; the SSRF guard for render targets (`render-target.ts`, `SafeRenderTargetError`). |
-| `billing/`, `alerts/`, `dashboard/`, `otel/`, `ops/`, `teams/` | Stripe plans and spend caps; Slack, email and PagerDuty alerts; server-rendered dashboard HTML; OTLP metrics; wrangler placeholder guard; invitation matching and email. |
-| `processor.ts`, `daytona-runner.ts`, `scheduler.ts` | Run processing, running the pinned CLI in a Daytona sandbox, cron-driven monitor checks. |
+| `billing/`, `alerts/`, `dashboard/`, `otel/`, `ops/`, `teams/` | Stripe plans and spend caps; Slack, email and PagerDuty alerts; server-rendered dashboard (`render.ts`, `styles.ts` with a copy of the tokens, `font.ts`); OTLP metrics; wrangler placeholder guard; invitation matching and email. |
+| `queue.ts`, `run-pipeline.ts`, `processor.ts`, `daytona-runner.ts`, `outcome.ts`, `mask-script.ts` | A run: taken from the queue, or processed with `waitUntil` when no queue is bound; the pinned CLI in a Daytona sandbox, with ignored regions hidden on the page; one definition of what counts as a regression. |
+| `scheduler.ts` | The cron job: monitor checks, and failing runs that never finished. |
 | `review-policy.ts`, `rate-limit.ts`, `limits.ts`, `dead-letter.ts`, `github-callback.ts`, other top-level files | Multi-reviewer promotion gate spike, per-isolate rate limiting (`BoundedRateLimiter`), fan-out caps, dead-letter records, Check Run completion, shared helpers. |
 
 `scripts/sync-openapi.mjs` copies `apps/web/public/openapi.json` onto `src/openapi.json`.

@@ -197,6 +197,12 @@ const PLAYWRIGHT_NEW_OPTIONS = [
   ['seedRandom', 'boolean | number', 'off', `Makes ${ic('Math.random()')} repeatable. ${ic('true')} uses the seed 42.`],
   ['blockUrls', 'string[]', 'none', 'Blocks matching requests while the picture is taken.'],
   [
+    'restoreAfter',
+    'boolean',
+    'false',
+    `Lets the clock and ${ic('Math.random()')} go on after the picture, for a test that continues.`,
+  ],
+  [
     'captureAriaSnapshot',
     'boolean',
     'false',
@@ -510,7 +516,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       'the route files of your framework',
       'a crawl from your home page, up to 3 links deep and 50 pages',
     ])}${p(
-      `Then it skips pages that the files you changed cannot affect (${ic('smartRender')}, on by default). When it cannot be sure, it checks everything and says why. ${ic('--all-routes')} checks everything for one run.`,
+      `Then it skips pages that the files you changed cannot affect (${ic('smartRender')}, on by default). It looks at your commits since the target branch, and at changes you have not committed. When it cannot be sure, for example after a change to a text or a data file, it checks everything and says why. ${ic('--all-routes')} checks everything for one run.`,
     )}${h2('Take the pictures')}${p(
       `Four pages are open at a time by default (${ic('workers')}). Frontguard opens a page, waits until its requests are done and its fonts are loaded, and stops animations. Then it does your ${ic('actions')}, such as opening a menu, hides what you told it to ignore, and takes a screenshot of the whole page, up to 5,000 pixels tall.`,
     )}${p(
@@ -995,7 +1001,8 @@ $ npx -p @frontguard/cli playwright install chromium`,
       ['Variable', 'What it does'],
       [
         ['FRONTGUARD_CHROMIUM_NO_SANDBOX', `${ic('1')} starts Chromium without its sandbox. Some containers need it. Only use it for pages you trust.`],
-        ['FRONTGUARD_DIFF_BASE', `The commit to compare your code with, to find out which pages a change can affect. It is ${ic('origin/main')} if you do not set it.`],
+        ['FRONTGUARD_DIFF_BASE', `The commit to compare your code with, to find out which pages a change can affect. If you do not set it, it is the target of the pull request, or the default branch.`],
+        ['FRONTGUARD_COMMENT_KEY', `A name for this job, when several jobs check one pull request. Each name gets a comment of its own.`],
         ['FRONTGUARD_CAPTURE_RUNNER', `The same as ${ic('captureRunner')} in the config.`],
         ['FRONTGUARD_DEBUG', `${ic('1')} prints the full error when something breaks.`],
         ['FIGMA_ACCESS_TOKEN', `Lets Frontguard download your designs. ${a('/docs/guides/figma-and-text', 'Figma and text checks')}`],
@@ -1239,6 +1246,8 @@ $ git push origin frontguard-baselines`,
       `${ic('--output json')} prints the result to standard output and messages to standard error, so you can save it to a file. The exit code stays the same.`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard run --output json &gt; result.json`)}${p(
       'If your app does not answer, the result lists every page as an error, with the reason. If your config has a mistake, there is only a message and exit code 2.',
+    )}${p(
+      `Some fields are only there when they matter: ${ic('fingerprintCheck')} says that the browser or system differs from the one of the baselines, ${ic('accessibilityIncomplete')} lists pages the accessibility check could not finish, and ${ic('perfBudgetFailed')} says that a performance budget failed the run.`,
     )}${h2(
       'Laptop and CI differ',
     )}${p(
@@ -1789,7 +1798,7 @@ export default {
     )}${h2('Compare with the last run')}${p(
       `Set ${ic('trackRegressions: true')} to also hear about a number that got more than 20% worse since the last run. ${ic('regressionThreshold')} changes the 20%.`,
     )}${p(
-      `${ic('failOnBudgetExceeded: true')} makes the run fail. Your laptop, your CI and your users are not equally fast, so expect numbers to move, and keep the performance check you trust for releases.`,
+      `${ic('failOnBudgetExceeded: true')} makes the run fail, and ${ic('frontguard monitor')} too. Your laptop, your CI and your users are not equally fast, so expect numbers to move, and keep the performance check you trust for releases.`,
     )}`,
   ),
 
@@ -2285,6 +2294,8 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
         ['pull-requests: write', 'Only for comments', 'To leave a comment on the pull request.'],
         ['contents: write', 'Only to save baselines', 'To push the frontguard-baselines branch.'],
       ],
+    )}${h2('Several jobs')}${p(
+      `When more than one job checks a pull request, for example one per app, give each a ${ic('comment-key')}. It gets its own comment, and its report is called ${ic('frontguard-report-KEY')}. The jobs of a matrix are numbered for you.`,
     )}${h2('How it behaves')}${p('The Action is the repo-root action.yml. It works like this:')}${list([
       `A normal checkout does not bring the baselines, so the Action fetches ${ic('frontguard-baselines')} itself.`,
       `New baselines require the workflow to push that branch, in a run you start for it.`,
@@ -2312,7 +2323,7 @@ $ mv packages/cli/docker/frontguard-cli-*.tgz packages/cli/docker/frontguard-cli
 $ docker build --platform linux/amd64 -t frontguard/render:0.3.0 packages/cli/docker
 $ docker image inspect frontguard/render:0.3.0`,
     )}${p('The image is not yet published, so Docker cannot download it for you.')}${h2('Use it')}${p(
-      `In your own project, add ${ic('--docker')}. An app on ${ic('localhost')} is reached from inside the container without changing your config.`,
+      `In your own project, add ${ic('--docker')}. An app on ${ic('localhost')} is reached from inside the container without changing your config. The container also gets the variables that name the preview and the pull request, among them ${ic('GITHUB_TOKEN')}, so only use an image you built or trust.`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard run --docker`)}`,
   ),
 
@@ -2363,7 +2374,7 @@ $ export FRONTGUARD_API_KEY=fg_live_your_token_here`,
     `${lead(
       `You do not need a server for Frontguard. The CLI, the Playwright plugin and the MCP server work on your own machine. This page is about hosting the optional ${a('/docs/guides/cloud-api', 'Cloud API')}.`,
     )}${h2('Where it stands')}${p(
-      'There is no supported way to host it yet. The repository has a Docker Compose file, but nobody has confirmed that it works from a clean checkout. The image that takes the screenshots is not published either.',
+      'There is no supported way to host it yet. The repository has a Docker Compose file on Node.js 26. It updates the database and starts the schedule when the container starts, but nobody has confirmed that it works from a clean checkout. The image that takes the screenshots is not published either.',
     )}${h2('What it is made of')}${table(
       ['Part', 'Where', 'Built on'],
       [
@@ -2388,7 +2399,7 @@ $ export FRONTGUARD_API_KEY=fg_live_your_token_here`,
     )}${p(
       `${ic('DEPLOY_PRIME_URL')} is what Netlify calls it in its own builds. In another CI, put the address there yourself.`,
     )}${h2('The plugin')}${p(
-      `It is pre-release and not a verified marketplace plugin. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/netlify')}.`,
+      `It is pre-release and not a verified marketplace plugin. It runs after the deploy, so it cannot stop one. It sets a status on the commit, ${ic('frontguard/netlify')}, which your branch protection can require. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/netlify')}.`,
     )}`,
   ),
 
@@ -2443,7 +2454,7 @@ createServer(async (req, res) =&gt; {
     )}${p(
       'It only listens on your own machine. A message that fails is not sent again, so do not make this your only alarm.',
     )}${h2('The Slack app')}${p(
-      `It is pre-release and not a verified marketplace app. It is meant to check a page when you type ${ic('/frontguard status')} and its address in a channel. For that it needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/slack-app')}.`,
+      `It is pre-release and not a verified marketplace app. It is meant to check a page when you type ${ic('/frontguard status')} and its address in a channel. Every workspace needs a key of its own, for a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/slack-app')}.`,
     )}`,
   ),
 
@@ -2457,7 +2468,7 @@ createServer(async (req, res) =&gt; {
       'terminal',
       `${npmFetch('$ ')}$ npx -p @frontguard/cli frontguard run --url https://my-app-git-my-branch.vercel.app`,
     )}${h2('The integration')}${p(
-      `It is pre-release and not a verified marketplace integration. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/vercel')}.`,
+      `It is pre-release and not a verified marketplace integration. It runs on Cloudflare Workers, checks previews only, and needs one key per installation. It also needs a ${a('/docs/guides/cloud-api', 'Cloud API')}, and there is no working hosted default. The source is in ${ic('integrations/vercel')}.`,
     )}`,
   ),
 
@@ -2468,13 +2479,11 @@ createServer(async (req, res) =&gt; {
     `${note(
       'Pre-release.',
       `This is source code, not a verified marketplace app. Use ${a('/docs/guides/github-actions', 'GitHub Actions')}, which does the same job today.`,
-    )}${lead('The app is meant to check pull requests without a workflow file. It does not do that yet.')}${h2(
-      'What is missing',
+    )}${lead('The app is meant to check the preview of a pull request without a workflow file. Nobody runs it yet.')}${h2(
+      'What to know first',
     )}${list([
       'It needs a Cloud API, and we do not run one.',
-      'If the preview goes live after the pull request was opened, the check keeps waiting.',
-      'It does not pass on your config, or which project the baselines belong to.',
-      'The workflow it suggests for a new repository does not start your app.',
+      `It reads ${ic('.github/frontguard.yml')} or ${ic('frontguard.config.json')}. It never runs a config written in TypeScript or JavaScript.`,
       'Approving a run changes the baselines in the Cloud API, not the ones in git.',
     ])}${p(`The source is in ${ic('integrations/github-app')}.`)}`,
   ),
