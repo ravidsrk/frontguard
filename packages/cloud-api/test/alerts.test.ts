@@ -9,6 +9,8 @@ import {
   dispatchAlerts,
   dispatchAlertsWithState,
   alertFingerprint,
+  clearAlertsAfterRecovery,
+  pagerDutyDedupKey,
   alertSeverity,
   diffBucket,
   type MonitorAlert,
@@ -49,8 +51,9 @@ describe('alert payload builders', () => {
     expect(html).toContain('12.00%');
   });
 
-  it('builds a PagerDuty Events API v2 payload with a fingerprint-based dedup key', () => {
-    const p = buildPagerDutyPayload('rk-123', monitor, alerts) as {
+  it('builds a PagerDuty Events API v2 payload with a fingerprint-based dedup key', async () => {
+    const key = await pagerDutyDedupKey(monitor.id, alertFingerprint(alerts));
+    const p = buildPagerDutyPayload('rk-123', monitor, alerts, key) as {
       routing_key: string;
       event_action: string;
       dedup_key: string;
@@ -58,7 +61,7 @@ describe('alert payload builders', () => {
     };
     expect(p.routing_key).toBe('rk-123');
     expect(p.event_action).toBe('trigger');
-    expect(p.dedup_key).toBe(`frontguard-${monitor.id}-${alertFingerprint(alerts)}`);
+    expect(p.dedup_key).toBe(key);
     expect(p.payload.summary).toContain('1 visual regression');
     expect(p.payload.source).toBe(monitor.url);
     expect(p.payload.severity).toBe('warning');
@@ -341,5 +344,114 @@ describe('dispatchAlertsWithState (dedup + snooze)', () => {
     const store = new InMemoryStore();
     const res = await dispatchAlertsWithState({}, store, mon, [], new Date(), okFetch);
     expect(res.reason).toBe('no-alerts');
+  });
+});
+
+
+describe('payload limits and wording', () => {
+  const many: MonitorAlert[] = Array.from({ length: 60 }, (_, i) => ({
+    url: 'https://example.com', route: `/section/page-number-${i}`, viewport: 1440, diffPercentage: 12, threshold: 0.05,
+  }));
+  const failed: MonitorAlert[] = [
+    { url: 'https://example.com', route: '(check failed)', viewport: 0, diffPercentage: 1, threshold: 0.05, kind: 'error', message: 'target down' },
+  ];
+
+  it('stays inside the PagerDuty and Slack limits for 60 routes', async () => {
+    let sent: { dedup_key: string } | undefined;
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      sent = JSON.parse(init.body as string);
+      return new Response('{}', { status: 202 });
+    }) as unknown as typeof fetch;
+    await sendPagerDutyAlert('rk', monitor, many, fakeFetch);
+    expect(sent!.dedup_key.length).toBeLessThanOrEqual(255);
+
+    const slack = buildSlackPayload(monitor, many) as { blocks: Array<{ text: { text: string } }> };
+    for (const block of slack.blocks) expect(block.text.text.length).toBeLessThanOrEqual(3000);
+    expect(JSON.stringify(slack)).toContain('and 40 more');
+  });
+
+  it('gives different monitors and alert sets different incident keys', async () => {
+    const key = await pagerDutyDedupKey('m1', 'a');
+    expect(await pagerDutyDedupKey('m1', 'a')).toBe(key);
+    expect(await pagerDutyDedupKey('m2', 'a')).not.toBe(key);
+    expect(await pagerDutyDedupKey('m1', 'b')).not.toBe(key);
+  });
+
+  it('does not call a failed check a regression', async () => {
+    const pd = buildPagerDutyPayload('rk', monitor, failed, 'k') as { payload: { summary: string } };
+    expect(pd.payload.summary).toBe('Frontguard: monitor check failed on Prod');
+    let subject = '';
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      subject = JSON.parse(init.body as string).subject;
+      return new Response('{}', { status: 200 });
+    }) as unknown as typeof fetch;
+    await sendEmailAlert({ RESEND_API_KEY: 'k' }, ['a@b.com'], monitor, failed, fakeFetch);
+    expect(subject).toContain('monitor check failed');
+    expect(subject).not.toContain('regression');
+  });
+
+  it('escapes Slack control characters in untrusted text', () => {
+    const text = JSON.stringify(buildSlackPayload(monitor, [{ ...failed[0]!, message: '<!channel> & co' }]));
+    expect(text).not.toContain('<!channel>');
+  });
+});
+
+describe('Slack webhook redirects', () => {
+  const slackUrl = 'https://hooks.slack.com/services/T00/B00/XXX';
+  const publicDns = { resolveHost: async () => ['54.230.1.1'] };
+
+  it('uses a redirect mode Workers support, and does not count a redirect as delivered', async () => {
+    let mode: RequestRedirect | undefined;
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      mode = init.redirect;
+      return new Response(null, { status: 302, headers: { location: 'https://elsewhere.example' } });
+    }) as unknown as typeof fetch;
+    const res = await sendSlackAlert(slackUrl, monitor, alerts, fakeFetch, publicDns);
+    expect(mode).toBe('manual'); // workerd throws on "error"
+    expect(res).toMatchObject({ ok: false, error: 'HTTP 302' });
+  });
+});
+
+describe('recovery', () => {
+  const paged: Monitor = { ...monitor, alerts: { pagerduty: 'rk' } };
+  const now = new Date('2026-01-01T12:00:00Z');
+
+  function recorder() {
+    const events: Array<{ event_action: string; dedup_key: string }> = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      events.push(JSON.parse(init.body as string));
+      return new Response('{}', { status: 202 });
+    }) as unknown as typeof fetch;
+    return { events, fetchImpl };
+  }
+
+  it('alerts again when the same problem comes back, and resolves the incident', async () => {
+    const store = new InMemoryStore();
+    const { events, fetchImpl } = recorder();
+    expect((await dispatchAlertsWithState({}, store, paged, alerts, now, fetchImpl)).reason).toBe('sent');
+    await clearAlertsAfterRecovery(store, paged, fetchImpl);
+    expect((await dispatchAlertsWithState({}, store, paged, alerts, now, fetchImpl)).reason).toBe('sent');
+    expect(events.map((e) => e.event_action)).toEqual(['trigger', 'resolve', 'trigger']);
+    expect(new Set(events.map((e) => e.dedup_key)).size).toBe(1);
+  });
+
+  it('keeps a snooze and does nothing when no alert is open', async () => {
+    const store = new InMemoryStore();
+    const { events, fetchImpl } = recorder();
+    await store.setAlertState({ monitorId: 'm1', lastFingerprint: 'x', snoozedUntil: '2026-02-01T00:00:00Z' });
+    await clearAlertsAfterRecovery(store, paged, fetchImpl);
+    expect(await store.getAlertState('m1')).toMatchObject({ snoozedUntil: '2026-02-01T00:00:00Z' });
+    expect((await store.getAlertState('m1'))?.lastFingerprint).toBeUndefined();
+    await clearAlertsAfterRecovery(store, paged, fetchImpl);
+    expect(events).toHaveLength(1);
+  });
+
+  it('resolves the previous incident when a different alert set replaces it', async () => {
+    const store = new InMemoryStore();
+    const { events, fetchImpl } = recorder();
+    await dispatchAlertsWithState({}, store, paged, alerts, now, fetchImpl);
+    await dispatchAlertsWithState({}, store, paged, [{ ...alerts[0]!, route: '/other' }], now, fetchImpl);
+    expect(events.map((e) => e.event_action)).toEqual(['trigger', 'trigger', 'resolve']);
+    expect(events[2]!.dedup_key).toBe(events[0]!.dedup_key);
   });
 });

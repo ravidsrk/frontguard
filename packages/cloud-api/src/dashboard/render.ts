@@ -14,6 +14,7 @@ import type { IgnoreMask } from '../db/masks.js';
 import type { RunAttachment } from '../db/attachments.js';
 import { attachmentLabel } from '../db/attachments.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
+import { countResults, isRegression, isResultError } from '../outcome.js';
 import type { Run } from '../types.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
 
@@ -323,7 +324,7 @@ export function renderDashboard(
   security?: RenderSecurityOptions,
 ): string {
   const passing = monitors.filter((m) => m.lastStatus === 'passed').length;
-  const failing = monitors.filter((m) => m.lastStatus === 'regression').length;
+  const failing = monitors.filter((m) => m.lastStatus === 'regression' || m.lastStatus === 'error').length;
   const enabled = monitors.filter((m) => m.enabled).length;
 
   const actionsCol = sessioned ? '<th>Actions</th>' : '';
@@ -365,7 +366,6 @@ export function renderDashboard(
     ? recentRuns
         .slice(0, 10)
         .map((r) => {
-          const regr = r.results?.filter((x) => x.classification === 'regression').length ?? 0;
           const urlEl =
             sessioned && r.id
               ? `<a href="/dashboard/runs/${encodePathSegment(r.id)}" class="aurl">${escapeHtml(r.url)}</a>`
@@ -373,7 +373,7 @@ export function renderDashboard(
           return `<li>
           <span class="atime">${relativeTime(r.completedAt ?? r.createdAt, now)}</span>
           ${urlEl}
-          <span class="badge ${regr > 0 ? 'err' : 'ok'}">${regr > 0 ? `${regr} regression(s)` : 'clean'}</span>
+          ${runOutcomeBadge(r)}
         </li>`;
         })
         .join('\n')
@@ -447,6 +447,15 @@ export function renderLogin(): string {
   </div>
 </div>`;
   return page('Frontguard — Sign in', inner);
+}
+
+/** Badge for a run: how it ended, or what a completed run found. */
+function runOutcomeBadge(run: Run): string {
+  if (run.status !== 'completed') return runStatusBadge(run.status);
+  const { regressions, errors } = countResults(run.results);
+  if (regressions > 0) return `<span class="badge err">${regressions} regression(s)</span>`;
+  if (errors > 0) return `<span class="badge err">${errors} not compared</span>`;
+  return '<span class="badge ok">clean</span>';
 }
 
 /** Maps a monitor-run status to a badge. */
@@ -643,7 +652,7 @@ export function renderScreenshotComparison(
             ? `<span class="group-decision ${escapeHtml(decision.decision)}">${escapeHtml(decision.decision)}</span>`
             : '';
           const resultMeta = matchedResult
-            ? `<span class="murl">${matchedResult.diffPercentage.toFixed(2)}%</span> <span class="badge ${(matchedResult.classification ?? matchedResult.status) === 'regression' ? 'err' : 'ok'}">${escapeHtml(matchedResult.classification ?? matchedResult.status)}</span>`
+            ? `<span class="murl">${matchedResult.diffPercentage.toFixed(2)}%</span> <span class="badge ${isRegression(matchedResult) || isResultError(matchedResult) ? 'err' : 'ok'}">${escapeHtml(matchedResult.classification ?? matchedResult.status)}</span>`
             : '';
           const viewerLink =
             sessioned && diffShot

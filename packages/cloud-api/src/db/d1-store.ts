@@ -24,6 +24,7 @@ import { erasureBlockedBySoleOwnership } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
+import { countResults } from '../outcome.js';
 import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState } from './monitors.js';
 import { isMonitorDue } from './monitors.js';
 import type {
@@ -597,7 +598,7 @@ export class D1Store implements Store {
         run.results ? JSON.stringify(run.results) : null,
         run.reportHtml ?? null,
         run.routes.length,
-        run.results?.filter((r) => r.classification === 'regression').length ?? 0,
+        countResults(run.results).regressions,
         run.baselinesApproved ? 1 : 0,
         run.error ?? null,
         run.createdAt,
@@ -691,7 +692,7 @@ export class D1Store implements Store {
           merged.results ? JSON.stringify(merged.results) : null,
           merged.reportHtml ?? null,
           merged.routes.length,
-          merged.results?.filter((r) => r.classification === 'regression').length ?? 0,
+          countResults(merged.results).regressions,
           merged.baselinesApproved ? 1 : 0,
           merged.error ?? null,
           merged.completedAt ?? null,

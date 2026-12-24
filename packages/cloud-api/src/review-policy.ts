@@ -11,6 +11,7 @@
  * - `pixelmatch` remains the sole pass/fail comparator; model text is marked advisory.
  */
 
+import { isRegression } from './outcome.js';
 import type { Store } from './db/store.js';
 
 export type ReviewDecision = 'approve' | 'reject';
@@ -249,7 +250,7 @@ export function deriveRunPixelmatchStatus(
   run: {
     status: string;
     error?: string;
-    results?: ReadonlyArray<{ classification?: string; diffPercentage?: number }> | null;
+    results?: ReadonlyArray<{ status: string; diffPercentage?: number }> | null;
   },
   noComparisonError: string,
 ): PromotionGateInput['pixelmatchStatus'] {
@@ -258,7 +259,7 @@ export function deriveRunPixelmatchStatus(
     return 'error';
   }
   const results = run.results ?? [];
-  if (results.some((r) => r.classification === 'regression')) return 'regression';
+  if (results.some(isRegression)) return 'regression';
   if (results.some((r) => (r.diffPercentage ?? 0) > 0)) return 'changed';
   return 'pass';
 }

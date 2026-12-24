@@ -476,3 +476,20 @@ describe('screenshot comparison view', () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe('recent activity', () => {
+  const run = (over: Partial<Run>): Run => ({
+    id: 'r', status: 'completed', url: 'https://example.com', routes: [{ path: '/' }], viewports: [1440],
+    browsers: ['chromium'], threshold: 0.01, ai: null, createdAt: '2026-01-01T00:00:00Z', results: [], reportUrl: null,
+    ...over,
+  });
+  const row = (status: string) => ({ route: '/', viewport: 1440, status, diffPercentage: 0, timestamp: 'now' });
+
+  it('shows how a run ended, not "clean" for every run', () => {
+    expect(renderDashboard([], [run({ status: 'failed', results: null })])).not.toContain('clean');
+    expect(renderDashboard([], [run({ status: 'queued', results: null })])).not.toContain('clean');
+    expect(renderDashboard([], [run({ results: [row('regression')] })])).toContain('1 regression(s)');
+    expect(renderDashboard([], [run({ results: [row('error')] })])).toContain('1 not compared');
+    expect(renderDashboard([], [run({ results: [row('pass')] })])).toContain('clean');
+  });
+});

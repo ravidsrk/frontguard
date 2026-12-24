@@ -24,10 +24,11 @@ import { currentMonth } from './db/store.js';
 import { can } from './db/teams.js';
 import { NO_COMPARISON_ERROR, processRun, type ProcessorEnv } from './processor.js';
 import { approvalsToReviewEvents, evaluateMultiUserReviews } from './review-policy.js';
-import { dispatchAlertsWithState, type MonitorAlert, type AlertEnv } from './alerts/index.js';
+import { clearAlertsAfterRecovery, dispatchAlertsWithState, type MonitorAlert, type AlertEnv } from './alerts/index.js';
 import { getPlan, hasFeature } from './billing/plans.js';
 import { plannedScreenshotCount } from './limits.js';
-import type { Run } from './types.js';
+import { isRegression, isResultError } from './outcome.js';
+import type { Run, RunResult } from './types.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
 import {
   persistScreenshots,
@@ -35,7 +36,6 @@ import {
   type PendingScreenshot,
 } from './storage/persist-screenshots.js';
 import type { BaselineRestore } from './daytona-runner.js';
-import { compareDiffToThreshold } from './threshold.js';
 import {
   baselineRestoreFromRefs,
   buildMonitorScreenshotRefs,
@@ -153,6 +153,29 @@ function buildErrorAlert(monitor: Monitor, message: string): MonitorAlert {
     kind: 'error',
     message,
   };
+}
+
+/**
+ * One alert per regression, plus one for all pages that could not be compared.
+ * Those pages were not checked, so the monitor must not report them as passing.
+ */
+function alertsFromResults(monitor: Monitor, results: RunResult[]): MonitorAlert[] {
+  const alerts: MonitorAlert[] = results.filter(isRegression).map((r) => ({
+    url: monitor.url,
+    route: r.route,
+    viewport: r.viewport,
+    diffPercentage: r.diffPercentage,
+    threshold: monitor.alertThreshold,
+  }));
+  const failed = results.filter(isResultError);
+  if (failed.length > 0) {
+    const routes = [...new Set(failed.map((r) => r.route))].sort();
+    const named = routes.slice(0, 5).join(', ') + (routes.length > 5 ? ` and ${routes.length - 5} more` : '');
+    alerts.push(
+      buildErrorAlert(monitor, `${failed.length} of ${results.length} snapshot(s) could not be compared: ${named}`),
+    );
+  }
+  return alerts;
 }
 
 /**
@@ -322,17 +345,10 @@ export async function runMonitor(
         throw new Error(run.error ?? 'check failed');
       }
 
-      alerts = (run.results ?? [])
-        .filter((r) => compareDiffToThreshold(r.diffPercentage, monitor.alertThreshold) > 0)
-        .map((r) => ({
-          url: monitor.url,
-          route: r.route,
-          viewport: r.viewport,
-          diffPercentage: r.diffPercentage,
-          threshold: monitor.alertThreshold,
-        }));
-      status = alerts.length > 0 ? 'regression' : 'passed';
-      lastError = undefined;
+      alerts = alertsFromResults(monitor, run.results ?? []);
+      const regressed = alerts.some((a) => a.kind !== 'error');
+      status = regressed ? 'regression' : alerts.length > 0 ? 'error' : 'passed';
+      lastError = regressed ? undefined : alerts[0]?.message;
       succeeded = true;
     } catch (err) {
       status = 'error';
@@ -341,7 +357,7 @@ export async function runMonitor(
     }
   }
 
-  if (status === 'error' && lastError) {
+  if (!succeeded && lastError) {
     alerts = [buildErrorAlert(monitor, lastError)];
   }
 
@@ -397,6 +413,8 @@ export async function runMonitor(
 
   if (alerts.length > 0) {
     await dispatchAlertsWithState(env, store, monitor, alerts, now, fetchImpl);
+  } else {
+    await clearAlertsAfterRecovery(store, monitor, fetchImpl);
   }
 
   if (status === 'error' && lastError) {

@@ -453,3 +453,50 @@ describe('scheduler', () => {
     );
   });
 });
+
+describe('monitor outcomes', () => {
+  beforeEach(() => {
+    resetMemoryStore();
+    resetMemoryScreenshotStore();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  function mockResults(...batches: Array<Array<{ route: string; status: string; diffPercentage: number }>>) {
+    const spy = vi.spyOn(processor, 'processRun');
+    for (const rows of batches) {
+      spy.mockImplementationOnce(async (run) => {
+        run.status = 'completed';
+        run.results = rows.map((r) => ({ ...r, viewport: 1440, timestamp: 'now' }));
+      });
+    }
+  }
+  const pass = { route: '/', status: 'pass', diffPercentage: 0 };
+  const bad = { route: '/', status: 'regression', diffPercentage: 40 };
+
+  it('reports pages that could not be compared instead of passing', async () => {
+    const store = getMemoryStore();
+    const monitor = makeMonitor();
+    await store.createMonitor(monitor);
+    mockResults([pass, { route: '/a', status: 'error', diffPercentage: 0 }]);
+    const { run, alerts: raised } = await runMonitor({}, store, monitor, new Date());
+    expect(run.status).toBe('error');
+    expect(raised).toHaveLength(1);
+    expect(raised[0]).toMatchObject({ kind: 'error', message: '1 of 2 snapshot(s) could not be compared: /a' });
+  });
+
+  it('alerts again after a recovery', async () => {
+    const store = getMemoryStore();
+    const monitor = makeMonitor({ alerts: { pagerduty: 'rk' } });
+    await store.createMonitor(monitor);
+    mockResults([bad], [pass], [bad]);
+    const actions: string[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      actions.push(JSON.parse(init.body as string).event_action);
+      return new Response('{}', { status: 202 });
+    }) as unknown as typeof fetch;
+    for (const hour of ['12', '13', '14']) {
+      await runMonitor({}, store, monitor, new Date(`2026-01-01T${hour}:00:00Z`), fetchImpl);
+    }
+    expect(actions).toEqual(['trigger', 'resolve', 'trigger']);
+  });
+});
