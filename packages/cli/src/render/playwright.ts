@@ -32,7 +32,7 @@ import {
 } from '../core/pipeline-errors.js';
 import { executeRouteActions } from './route-actions.js';
 import { logger } from '../utils/logger.js';
-import { oneLineError, withoutColors } from '../utils/text.js';
+import { oneLineError, plural, withoutColors } from '../utils/text.js';
 import { cropToMaxHeight, pngHeight } from './crop.js';
 import { pageUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
@@ -42,7 +42,13 @@ import {
   matchesBlockedUrl,
   resolveFreezeTimestamp,
 } from './chromium-args.js';
-import { coverRectsInPage, freezeTimeBeforeLoad, seedRandomBeforeLoad } from './page-scripts.js';
+import {
+  coverRectsInPage,
+  freezeTimeBeforeLoad,
+  LAZY_TIMEOUT_MS,
+  loadLazyInPage,
+  seedRandomBeforeLoad,
+} from './page-scripts.js';
 export { matchesBlockedUrl, resolveFreezeTimestamp };
 import {
   applySensitiveRedactionInPage,
@@ -645,6 +651,32 @@ export async function executeTask(
       }
     }
 
+    // --- Evaluate performance collection script if injected by plugin ----------
+    // Before the pictures further down load: a visitor who does not scroll never gets them.
+    let perfMetrics: ScreenshotResult['perfMetrics'];
+    const perfScript = (config as { _perfScript?: string })._perfScript;
+    if (typeof perfScript === 'string' && perfScript.trim().length > 0) {
+      const rawPerf = await page.evaluate(perfScript).catch(() => undefined);
+      if (
+        rawPerf &&
+        typeof rawPerf === 'object' &&
+        typeof (rawPerf as { pageWeight?: unknown }).pageWeight === 'number'
+      ) {
+        perfMetrics = rawPerf as ScreenshotResult['perfMetrics'];
+      }
+    }
+
+    // --- Load the pictures further down the page -------------------------------
+    const late = await page.evaluate(loadLazyInPage, {
+      maxHeight: config.maxHeight ?? 0,
+      timeout: Math.min(config.pageTimeout ?? 30_000, LAZY_TIMEOUT_MS),
+    });
+    if (late > 0) {
+      logger.warn(
+        `${task.route.path} @ ${task.viewport}px: ${plural(late, 'picture')} further down the page did not load in time`,
+      );
+    }
+
     // --- Apply ignore rules (hide matching elements) ---------------------------
     // Merge global ignore rules with any per-route ignore rules. Per-route
     // rules ADD to the global set, they do not replace it.
@@ -744,20 +776,6 @@ export async function executeTask(
       const pageHeight = pngHeight(screenshotBuffer);
       if (pageHeight > config.maxHeight) truncatedHeight = pageHeight;
       screenshotBuffer = Buffer.from(await cropToMaxHeight(screenshotBuffer, config.maxHeight));
-    }
-
-    // --- Evaluate performance collection script if injected by plugin ----------
-    let perfMetrics: ScreenshotResult['perfMetrics'];
-    const perfScript = (config as { _perfScript?: string })._perfScript;
-    if (typeof perfScript === 'string' && perfScript.trim().length > 0) {
-      const rawPerf = await page.evaluate(perfScript).catch(() => undefined);
-      if (
-        rawPerf &&
-        typeof rawPerf === 'object' &&
-        typeof (rawPerf as { pageWeight?: unknown }).pageWeight === 'number'
-      ) {
-        perfMetrics = rawPerf as ScreenshotResult['perfMetrics'];
-      }
     }
 
     // --- Scrub sensitive DOM nodes BEFORE capturing HTML or element previews ---

@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test as playwrightTest, type TestInfo } from '@playwright/test';
 import { PNG } from 'pngjs';
+import { loadLazyInPage } from '../../cli/src/render/page-scripts.js';
 import { visualTest, expectVisual } from '../src/index.js';
 import {
   DEFAULT_FREEZE_TIMESTAMP,
@@ -43,6 +44,10 @@ function createPNG(
   }
   return PNG.sync.write(png);
 }
+
+/** What ran in the page, without the call that loads lazy pictures before every full-page shot. */
+const callsForMasks = (page: { evaluate: ReturnType<typeof vi.fn> }) =>
+  page.evaluate.mock.calls.filter(([script]) => script !== loadLazyInPage);
 
 /** Create a mock Playwright Page object */
 function createMockPage(
@@ -313,8 +318,9 @@ describe('visualTest', () => {
       mask: ['.ad-banner', '#timestamp'],
     });
 
-    expect(page.evaluate).toHaveBeenCalledTimes(2);
-    const evalArgs = page.evaluate.mock.calls[0];
+    const calls = callsForMasks(page);
+    expect(calls).toHaveLength(2);
+    const evalArgs = calls[0];
     expect(evalArgs[1]).toEqual(['.ad-banner', '#timestamp']);
   });
 
@@ -327,7 +333,7 @@ describe('visualTest', () => {
       maskRegions: [{ x: 10, y: 10, width: 50, height: 50 }],
     });
 
-    expect(page.evaluate).toHaveBeenCalledTimes(2);
+    expect(callsForMasks(page)).toHaveLength(2);
   });
 
   it('respects custom threshold', async () => {
@@ -477,8 +483,8 @@ describe('visualTest', () => {
     });
 
     // 1 evaluate call to apply redaction + 1 evaluate call in finally to restore
-    expect(page.evaluate).toHaveBeenCalledTimes(2);
-    const selectorsArg = page.evaluate.mock.calls[0][1] as string[];
+    expect(callsForMasks(page)).toHaveLength(2);
+    const selectorsArg = callsForMasks(page)[0][1] as string[];
     expect(selectorsArg).toContain('input[type="password"]');
     expect(selectorsArg).toContain('[data-secret-token]');
   });
@@ -794,6 +800,7 @@ describe('visualTest', () => {
     const page = createMockPage(createPNG(20, 20));
     page.evaluate = vi
       .fn()
+      .mockResolvedValueOnce(0) // lazy pictures
       .mockResolvedValueOnce(undefined) // mask apply succeeds
       .mockRejectedValueOnce(new Error('Target page, context or browser has been closed')); // finally cleanup fails
     page.screenshot = vi.fn().mockRejectedValueOnce(new Error('real screenshot failure'));

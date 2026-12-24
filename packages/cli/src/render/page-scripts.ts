@@ -103,3 +103,47 @@ export function coverRectsInPage(arg: {
     root.appendChild(box);
   }
 }
+
+/** How long pictures further down the page may take. A picture that hangs must not hold up the run. */
+export const LAZY_TIMEOUT_MS = 10_000;
+
+/**
+ * Loads the pictures and frames with `loading="lazy"` down to `maxHeight`, and waits for them.
+ * A browser loads those when they come near the screen, so a shot of the whole page
+ * would show empty boxes. Changing the attribute does it without a scroll, which could
+ * start things on the page.
+ *
+ * @returns How many had not loaded in time.
+ */
+export async function loadLazyInPage(arg: { maxHeight: number; timeout: number }): Promise<number> {
+  const pending = new Set<Element>();
+  const loads: Promise<unknown>[] = [];
+  const roots: ParentNode[] = [document];
+  for (const root of roots) {
+    for (const el of root.querySelectorAll('*')) {
+      if (el.shadowRoot) roots.push(el.shadowRoot);
+      if (!(el instanceof HTMLImageElement || el instanceof HTMLIFrameElement) || el.loading !== 'lazy') continue;
+      // A frame that is not loaded yet holds an empty page of our own origin.
+      const isLoaded = el instanceof HTMLImageElement ? el.complete : el.contentDocument?.URL !== 'about:blank' || !el.src;
+      // One without a box is hidden, and stays so in the shot.
+      if (isLoaded || el.getClientRects().length === 0) continue;
+      if (arg.maxHeight > 0 && el.getBoundingClientRect().top + window.scrollY >= arg.maxHeight) continue;
+      pending.add(el);
+      loads.push(
+        new Promise((done) => {
+          el.addEventListener('load', done);
+          el.addEventListener('error', done);
+        })
+          .then(() => (el instanceof HTMLImageElement ? el.decode().catch(() => {}) : undefined))
+          .then(() => {
+            el.loading = 'lazy';
+            pending.delete(el);
+          }),
+      );
+      el.loading = 'eager';
+    }
+  }
+  if (loads.length === 0) return 0;
+  await Promise.race([Promise.all(loads), new Promise((done) => setTimeout(done, arg.timeout))]);
+  return pending.size;
+}

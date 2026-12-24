@@ -85,6 +85,25 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  it('loads lazy pictures that are far down the page', async () => {
+    fs.writeFileSync(
+      join(workDir, 'teal.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#008080"/></svg>',
+    );
+    const file = join(workDir, 'lazy.html');
+    fs.writeFileSync(file, '<body style="margin:0"><div style="height:6000px"></div><img loading="lazy" src="teal.svg"></body>');
+    const page = await browser.newPage({ viewport: { width: 300, height: 300 } });
+    try {
+      await page.goto(pathToFileURL(file).href);
+      const { baselinePath } = await visualTest(page, 'integration-lazy', { baselineDir, update: true });
+      const png = PNG.sync.read(fs.readFileSync(baselinePath));
+      const at = (6050 * png.width + 50) * 4;
+      expect([...png.data.subarray(at, at + 3)]).toEqual([0, 128, 128]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   it('passes when the page is unchanged', async () => {
     const url = writeHtml('stable.html', 'green');
     const page = await browser.newPage({ viewport: { width: 300, height: 300 } });

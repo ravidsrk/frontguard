@@ -23,6 +23,7 @@ import { writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { BrowserEngine } from '../core/types.js';
 import { chromiumLaunchArgs } from '../render/chromium-args.js';
+import { LAZY_TIMEOUT_MS, loadLazyInPage } from '../render/page-scripts.js';
 import { assertSafeCssPatch } from '../sandbox/css-sanitize.js';
 import { CLI_VERSION as VERSION } from '../version.js';
 
@@ -125,6 +126,8 @@ const playwrightRender: RenderFn = async (params) => {
     if (params.css.length > 0) {
       await page.addStyleTag({ content: params.css });
     }
+
+    await page.evaluate(loadLazyInPage, { maxHeight: 0, timeout: LAZY_TIMEOUT_MS });
 
     // Let layout settle after the injection.
     await page.waitForTimeout(300);
