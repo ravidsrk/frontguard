@@ -10,12 +10,12 @@ import type { RepoConfig } from './github-api.js';
 
 /** The part of `POST /v1/run` a repo can configure. The API validates the values. */
 export interface CloudRunConfig {
-  settings: { routes?: unknown; viewports?: unknown; browsers?: unknown; threshold?: unknown };
+  settings: { routes?: unknown; viewports?: unknown; browsers?: unknown; threshold?: unknown; projectId?: unknown };
   /** What the check has to say about the file. */
   note?: string;
 }
 
-const SETTINGS = ['routes', 'viewports', 'browsers', 'threshold'] as const;
+const SETTINGS = ['routes', 'viewports', 'browsers', 'threshold', 'projectId'] as const;
 /** Keys without a meaning for a cloud run: it always tests the preview. */
 const SILENT = ['version', 'baseUrl', '$schema'];
 
@@ -28,7 +28,7 @@ export function readRepoConfig(file: RepoConfig | null): CloudRunConfig {
       note:
         `\`${file.path}\` was not read, because the GitHub App does not execute code from a repository. ` +
         'This check used the default settings. To change them, add `.github/frontguard.yml` with ' +
-        '`routes`, `viewports`, `browsers` or `threshold`.',
+        '`routes`, `viewports`, `browsers`, `threshold` or `projectId`.',
     };
   }
 

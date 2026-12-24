@@ -4,8 +4,7 @@ The Frontguard GitHub App is a pre-release worker intended to turn pull
 requests into visual-regression Check Runs. It is not currently an end-to-end
 alternative to the CLI or composite Action.
 
-> **Current limitation:** cloud runs do not use project baselines of the
-> repository, and the bootstrap workflow does not start the target application.
+> **Current limitation:** the bootstrap workflow does not start the target application.
 
 When a PR opens or its head commit changes, the app:
 
@@ -35,7 +34,7 @@ The app reads the first of these files from the base branch:
 1. `.github/frontguard.yml` or `.github/frontguard.yaml`
 2. `frontguard.config.json`
 
-and passes on `routes`, `viewports`, `browsers` and `threshold`. The check names
+and passes on `routes`, `viewports`, `browsers`, `threshold` and `projectId`. The check names
 other settings in the file, because cloud runs do not use them.
 
 `frontguard.config.ts`, `.js` and `.mjs` are code. The app does not execute code
@@ -61,10 +60,18 @@ triggers the bootstrap flow.
 
 ### Baseline status
 
+A run is compared with the baselines you approved in the Frontguard dashboard for the
+same repository, with the same API key. To share the baselines of a team project, put its
+id in the configuration file. The owner of the API key has to be a member of that team:
+
+```yaml
+# .github/frontguard.yml
+projectId: <Frontguard project id>
+```
+
 Baseline-branch selection and automatic refresh after merge are not implemented
-for GitHub App runs yet. Cloud baseline restoration currently requires a
-project-scoped run with an approved project baseline. Use the CLI or composite
-Action workflow to manage git-orphan baselines until that App flow ships.
+for GitHub App runs yet. Use the CLI or composite Action workflow to manage
+git-orphan baselines until that App flow ships.
 
 ## Self-hosting
 

@@ -157,7 +157,10 @@ export async function rememberPending(env: GitHubAppEnv, pending: PendingRun): P
   });
 }
 
-/** Removes and returns the pending run of a commit. Only one caller gets it. */
+/**
+ * Removes and returns the pending run of a commit. Only one caller of this isolate gets it.
+ * Another isolate can get it too, which the idempotency key of the run makes harmless.
+ */
 export async function takePending(
   env: GitHubAppEnv,
   owner: string,

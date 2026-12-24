@@ -53,6 +53,7 @@ async function triggerCloudRun(
     preview: InferredPreviewUrl;
     checkRunId?: number;
     config: CloudRunConfig;
+    since?: number;
   },
 ): Promise<TriggerCloudRunResult | TriggerCloudRunFailure> {
   try {
@@ -74,16 +75,23 @@ async function triggerCloudRun(
   if (env.FRONTGUARD_CALLBACK_SECRET) {
     headers['X-Frontguard-Callback-Secret'] = env.FRONTGUARD_CALLBACK_SECRET;
   }
+  // Two workers can take the same pending pull request, because KV has no atomic delete.
+  // The Cloud API then answers both with one run.
+  if (params.checkRunId != null) {
+    headers['Idempotency-Key'] = `github-check-${params.checkRunId}`;
+  } else if (params.since != null) {
+    headers['Idempotency-Key'] = `github-pending-${params.commitSha}-${params.since}`;
+  }
 
   try {
     const res = await fetch(`${baseUrl}/v1/run${team}`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
+        projectId: `${params.owner}/${params.repo}`,
         ...params.config.settings,
         url: params.preview.url,
         previewSource: params.preview.source,
-        projectId: `${params.owner}/${params.repo}`,
         github: {
           owner: params.owner,
           repo: params.repo,
@@ -159,7 +167,7 @@ const endWithoutRun = (env: GitHubAppEnv, target: CheckTarget, reason: string) =
 /** Asks the cloud for a run. Completes the check when there will not be one. */
 async function launch(
   env: GitHubAppEnv,
-  target: CheckTarget & { config: CloudRunConfig },
+  target: CheckTarget & { config: CloudRunConfig; since?: number },
   preview: InferredPreviewUrl,
 ): Promise<RunAttempt> {
   const { checkRunId } = target;

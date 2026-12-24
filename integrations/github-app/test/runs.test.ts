@@ -29,7 +29,7 @@ interface Check {
   output?: { title: string; summary: string };
 }
 let checks: Check[];
-let runs: Array<{ url: string; body: Record<string, unknown> }>;
+let runs: Array<{ url: string; body: Record<string, unknown>; key: string | null }>;
 let files: Record<string, string>;
 let repos: string[];
 let bootstrapped: string[];
@@ -49,7 +49,7 @@ beforeEach(() => {
       return json(url.searchParams.get('type') === 'AAAA' ? { Answer: [] } : { Answer: [{ type: 1, data: '93.184.216.34' }] });
     }
     if (url.pathname === '/v1/run') {
-      runs.push({ url: String(input), body });
+      runs.push({ url: String(input), body, key: new Headers(init?.headers).get('Idempotency-Key') });
       return answerRun();
     }
     if (url.pathname.endsWith('/access_tokens')) return json({ token: 't' }, 201);
@@ -191,6 +191,23 @@ describe('a check always ends', () => {
   });
 });
 
+it('gives both workers the same key when they take the same pending pull request', async () => {
+  const kv = memoryKv();
+  // Neither worker sees the delete of the other one in time.
+  const stale = { ...env, KV: { ...kv, delete: async () => {} } };
+  await send('pull_request', pullRequest, stale);
+  await send('deployment_status', deployed, stale);
+  clearPreviewUrlCache(); // the memory of another worker
+  await sweepPending(stale);
+  expect(runs.map((r) => r.key)).toEqual(['github-check-1', 'github-check-1']);
+});
+
+it('uses another key for every check', async () => {
+  await send('pull_request', pullRequest, withTemplate);
+  await send('pull_request', pullRequest, withTemplate);
+  expect(new Set(runs.map((r) => r.key)).size).toBe(2);
+});
+
 it('starts one run when status and deployment_status arrive together', async () => {
   for (const KV of [undefined, memoryKv()]) {
     clearPreviewUrlCache();
@@ -223,6 +240,14 @@ describe('repo configuration', () => {
       threshold: 0.05,
     });
     expect(await complete()).toContain('do not use these settings from `.github/frontguard.yml`: `ignore`');
+  });
+
+  it('compares with a Frontguard project when the file names one, or else with the repository', async () => {
+    await send('pull_request', pullRequest, withTemplate);
+    files['.github/frontguard.yml'] = 'projectId: 3f0c\n';
+    await send('pull_request', pullRequest, withTemplate);
+    expect(runs.map((r) => r.body.projectId)).toEqual(['acme/web', '3f0c']);
+    expect(checks[1]!.output?.summary ?? '').not.toContain('projectId');
   });
 
   it('says in the check that a TypeScript file was not read', async () => {
