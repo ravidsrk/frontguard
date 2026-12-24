@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { join, relative } from 'node:path';
 import { createTempDir, writeFiles } from '../fixtures/helpers.js';
 import { parseImports, buildDependencyGraph, unresolvedImports } from '../../src/graph/parser.js';
 
@@ -169,6 +170,92 @@ describe('parseImports', () => {
       `${tmp.dir}/src/lib/api.ts`,
     ]);
     expect(unresolvedImports(`${tmp.dir}/src/page.ts`, tmp.dir)).toEqual([]);
+  });
+
+  describe('ways to import a file', () => {
+    /** What `file` with this text imports, by the file name, and what leads nowhere. */
+    const read = (file: string, text: string): { found: string[]; missing: string[] } => {
+      const tmp = createTempDir();
+      cleanup = tmp.cleanup;
+      writeFiles(tmp.dir, {
+        'package.json': '{ "dependencies": { "react": "19" } }',
+        'x.ts': '', 'y.ts': '', 'x.css': '', 'y.css': '',
+        'texts/de.json': '{}', 'texts/en.json': '{}', 'texts/more/fr.json': '{}', 'texts/readme.md': '',
+        [file]: text,
+      });
+      return {
+        found: parseImports(join(tmp.dir, file), tmp.dir).map((path) => relative(tmp.dir, path)).sort(),
+        missing: unresolvedImports(join(tmp.dir, file), tmp.dir),
+      };
+    };
+
+    it.each([
+      ['a file for its side effects, before another import', "import './x';\nimport y from './y';"],
+      ['two on one line', "import x from './x'; import y from './y'"],
+      ['minified code', 'import{a as b}from"./x";export*from"./y";'],
+      ['a string as the name', "import { 'a-b' as x } from './x';\nexport { 'c;d' as y } from './y';"],
+      ['a comment between the names', "import {\n  a, // it's old\n  b, /* and; this */\n} from './x';\nimport './y';"],
+      ['a comment for webpack', "const x = lazy(() => import(/* webpackChunkName: \"x\" */ './x'));\nimport(\n  // later\n  './y'\n);"],
+      ['settings after the path', "import('./x', { with: { type: 'json' } });\nrequire( './y' );"],
+      ['a template without a variable', 'import(`./x`); require(`./y`);'],
+    ])('follows %s', (_name, text) => {
+      expect(read('page.tsx', text)).toEqual({ found: ['x.ts', 'y.ts'], missing: [] });
+    });
+
+    it.each([
+      ['an address without quotes', '@import url(x.css);\n@import url( ./y.css ) screen;'],
+      ['CSS modules', '.a { composes: b c from "./x.css"; color: red }\n@value blue, red from "./y.css";'],
+      ['minified styles', '@import"x.css";.a{composes:b from "./y.css"}'],
+    ])('follows %s', (_name, text) => {
+      expect(read('page.module.css', text)).toEqual({ found: ['x.css', 'y.css'], missing: [] });
+    });
+
+    it('leaves out comments, addresses and names from the same or a global stylesheet', () => {
+      const text = [
+        '/* don\'t @import "gone.css"; */',
+        '@import url(//fonts.example/a.css);',
+        '@import url(https://fonts.example/a.css?family=A;B);',
+        '.a { composes: b; } .c { composes: d from global; }',
+      ].join('\n');
+      expect(read('page.css', text)).toEqual({ found: [], missing: [] });
+    });
+
+    it.each(['page.vue', 'page.svelte'])('follows the styles in %s beside its script', (file) => {
+      const text = "<script>import './x';</script>\n<style>@import './x.css';\n@import url(y.css);</style>";
+      expect(read(file, text)).toEqual({ found: ['x.css', 'x.ts', 'y.css'], missing: [] });
+    });
+
+    it('follows the parts of a Vue component in files of their own', () => {
+      const text = '<script lang="ts" src="./x.ts"></script>\n<style scoped src="./y.css"></style>';
+      expect(read('page.vue', text)).toEqual({ found: ['x.ts', 'y.css'], missing: [] });
+    });
+
+    it('takes every file that a path with a variable can mean', () => {
+      expect(read('page.ts', 'import(`./texts/${language}.json`)').found).toEqual([
+        'texts/de.json', 'texts/en.json', 'texts/more/fr.json',
+      ]);
+      expect(read('page.ts', "require('./texts/' + name)")).toEqual({
+        found: ['texts/de.json', 'texts/en.json', 'texts/more/fr.json', 'texts/readme.md'],
+        missing: [],
+      });
+    });
+
+    it.each([
+      ['import(path)', 'import(path)'],
+      ['import(`${folder}/x`)', 'import(`${folder}/x`)'],
+      ['import(`@/texts/${name}`)', 'import(`@/texts/${name}`)'],
+      ['import(`./nowhere/${name}`)', 'import(`./nowhere/${name}`)'],
+      ["const all = import.meta.glob('./texts/*.json')", "import.meta.glob('./texts/*.json')"],
+      ["require.context('./texts', true)", "require.context('./texts', true)"],
+      ['require(name)', 'require(name)'],
+    ])('reports %s, because it can be any file', (text, name) => {
+      expect(read('page.ts', text)).toEqual({ found: [], missing: [name] });
+    });
+
+    it('does not report code that only looks like an import', () => {
+      const text = "// import(path)\n/* require(name) */\nstore.import(file); auth.require(role); const a = Array.from('abc');";
+      expect(read('page.ts', text)).toEqual({ found: [], missing: [] });
+    });
   });
 
   it('resolves index files', () => {

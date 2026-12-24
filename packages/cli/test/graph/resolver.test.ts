@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { join } from 'node:path';
 import { mapRoutesToFiles, filterAffectedRoutes, incompleteAnalysisReason } from '../../src/graph/resolver.js';
 import { DependencyGraph } from '../../src/graph/parser.js';
 import { createTempDir, writeFiles } from '../fixtures/helpers.js';
@@ -144,6 +145,12 @@ describe('filterAffectedRoutes', () => {
     const result = filterAffectedRoutes(routes, changedFiles, graph, routeFileMap);
     expect(result).toHaveLength(routes.length);
     expect(result.map((r) => r.path)).toEqual(['/', '/about', '/pricing', '/contact']);
+  });
+
+  it.each(['bun.lock', 'bun.lockb', 'npm-shrinkwrap.json', 'deno.lock'])('returns ALL routes when %s changes', (file) => {
+    const files = new Map([['/', ['/app/page.tsx']], ['/about', ['/app/about/page.tsx']]]);
+    const routes: Route[] = [...files.keys()].map((path) => ({ path, discoveredVia: 'config' }));
+    expect(filterAffectedRoutes(routes, [join(process.cwd(), file)], new Map(), files)).toEqual(routes);
   });
 
   it('returns ALL routes when tailwind.config.ts changes', () => {

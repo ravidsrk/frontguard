@@ -8,7 +8,7 @@
  * @module graph/parser
  */
 
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { resolve, dirname, extname, isAbsolute, join } from 'node:path';
 
@@ -32,46 +32,26 @@ const INDEX_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx'];
 // Regex patterns
 // ---------------------------------------------------------------------------
 
-/**
- * ES module static imports:
- *   import X from 'specifier';
- *   import { X } from 'specifier';
- *   import 'specifier';
- *   import type { X } from 'specifier'; (also matched — harmless)
- */
-const ESM_IMPORT_RE = /^\s*import\s+(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/gm;
+/** `import … from 'x'` and `export … from 'x'`, wherever they are on a line and also when minified. */
+const FROM_RE = /(?<![\w$.@])(?:import|export)\b(?:\{[^{}]*\}|[^'"`;{}])*?\bfrom\s*(['"])([^'"\n]+)\1/g;
 
-/**
- * ES module barrel re-exports:
- *   export * from './Button';
- *   export * as ns from './utils';
- *   export { A, B } from './components';
- *   export type { Props } from './types';
- */
-const ESM_REEXPORT_RE =
-  /^\s*export\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{[\s\S]*?\})\s+from\s+['"]([^'"]+)['"]/gm;
+/** `import 'x'`, for what the file does when it loads. */
+const SIDE_EFFECT_RE = /(?<![\w$.@])import\s*(['"])([^'"\n]+)\1/g;
 
-/**
- * CommonJS require:
- *   const x = require('specifier');
- *   require('specifier');
- */
-const REQUIRE_RE = /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+/** `import('x')` and `require('x')`, also with settings after the path. */
+const CALL_RE = /(?<![\w$.@])(?:import|require)\s*\(\s*(['"`])([^'"`$\n]+)\1\s*[,)]/g;
 
-/**
- * Dynamic import():
- *   import('specifier')
- *   const x = await import('specifier');
- */
-const DYNAMIC_IMPORT_RE = /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+/** The start of every such call, and of those that take a pattern: any of them can load any file. */
+const ANY_CALL_RE = /(?<![\w$.@])(?:import(?:\.meta\.glob\w*)?|require(?:\.context)?)\s*\(/g;
 
-/**
- * CSS @import:
- *   @import 'file.css';
- *   @import url('file.css');
- *   @import url("file.css");
- */
-const CSS_IMPORT_RE = /@import\s+(?:url\s*\(\s*)?['"]([^'"]+)['"]\s*\)?/g;
+/** `@import 'x.css'`, `@import url(x.css)`, and Tailwind's `@reference`, which reads a file the same way. */
+const CSS_IMPORT_RE = /@(?:import|reference)\s*(?:(?:url\(\s*)?(['"])([^'"\n]+)\1|url\(\s*([^\s'"()]+))/g;
+
+/** What CSS modules take from another file: `composes: a from 'x'` and `@value a from 'x'`. */
+const CSS_FROM_RE = /(?:\bcomposes\s*:|@value\b)[^'"`;{}]*?\bfrom\s*(['"])([^'"\n]+)\1/g;
+
+/** The script, template or style of a Vue component that has a file of its own. */
+const VUE_BLOCK_RE = /<(?:script|template|style)\b[^>]*?\ssrc\s*=\s*(['"])([^'"\n]+)\1/g;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -320,44 +300,71 @@ function readSource(filePath: string): string | null {
   }
 }
 
-/** Import and require specifiers in source order, including ones that do not resolve. */
-function rawSpecifiersFromSource(source: string, filePath: string): string[] {
-  const rawSpecifiers: string[] = [];
+/** `source` without its comments. Strings stay: `'https://…'` and `'**\/*.ts'` have none. */
+function withoutComments(source: string, isCss: boolean): string {
+  const strings = /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`)/.source;
+  const comments = isCss ? String.raw`\/\*[\s\S]*?\*\/` : String.raw`\/\*[\s\S]*?\*\/|\/\/[^\n]*`;
+  return source.replace(new RegExp(`${strings}|${comments}`, 'g'), (_match, text?: string) => text ?? ' ');
+}
+
+const allOf = (source: string, ...patterns: RegExp[]): string[] =>
+  patterns.flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[2] ?? match[3]!));
+
+/** Paths that a file names, and calls whose path is only known when they run. */
+function readSpecifiers(source: string, filePath: string): { paths: string[]; calls: string[] } {
   const ext = extname(filePath).toLowerCase();
-  const isCssFile = ext === '.css' || ext === '.module.css';
-  const hasJsImport = /(?:^|[^@])import\s+/m.test(source);
-  const hasJsExport = /^\s*export\s+(?:type\s+)?(?:\*|\{)/m.test(source);
-  const hasRequire = source.includes('require(');
-  const hasCssImport = source.includes('@import');
-  const looksLikeCss = isCssFile || (hasCssImport && !hasJsImport && !hasJsExport && !hasRequire);
+  const isCss = ext === '.css';
+  const code = withoutComments(source, isCss);
+  if (isCss) {
+    const paths = allOf(code, CSS_IMPORT_RE, CSS_FROM_RE).filter((path) => !path.startsWith('//'));
+    return { paths, calls: [] };
+  }
 
-  if (looksLikeCss) {
-    CSS_IMPORT_RE.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = CSS_IMPORT_RE.exec(source)) !== null) {
-      rawSpecifiers.push(match[1]);
+  // Text in JSX can look like the start of a comment or a string, and hide what follows. So
+  // the source as it is counts too: one import too many is better than one that is missed.
+  const paths = [source, code].flatMap((text) => allOf(text, FROM_RE, SIDE_EFFECT_RE, CALL_RE));
+  if (ext === '.vue') paths.push(...allOf(source, VUE_BLOCK_RE));
+  // Styles of a component. A Sass file is never in the graph, so a change to it checks every page anyway.
+  paths.push(...allOf(source, CSS_IMPORT_RE).filter((path) => path.endsWith('.css') && !path.startsWith('//')));
+
+  const plain = new Set([...code.matchAll(CALL_RE)].map((match) => match.index));
+  const calls = [...code.matchAll(ANY_CALL_RE)]
+    .filter((match) => !plain.has(match.index))
+    .map((match) => wholeCall(code, match.index, match.index + match[0].length));
+  return { paths, calls };
+}
+
+/** The call that starts at `start`, up to the bracket that closes the one before `inside`. */
+function wholeCall(code: string, start: number, inside: number): string {
+  let end = inside;
+  for (let open = 1; open > 0 && end < code.length; end++) {
+    if (code[end] === '(') open++;
+    else if (code[end] === ')') open--;
+  }
+  return code.slice(start, end);
+}
+
+/**
+ * Every file that a call such as `import(`./texts/${language}.json`)` can mean: a bundler
+ * packs them all. Nothing when the call does not name a folder.
+ */
+function filesOfCall(call: string, fromDir: string): string[] {
+  const [, folder, rest] =
+    /^(?:import|require)\s*\(\s*[`'"](\.{1,2}\/(?:[^`'"$]*\/)?)([\s\S]*)$/.exec(call) ?? [];
+  if (!folder) return [];
+  const suffix = /[}'"]([^}'"`$/]*)[`'"]\s*\)$/.exec(rest!)?.[1] ?? '';
+  const files: string[] = [];
+  const open = [resolve(fromDir, folder)];
+  while (open.length > 0 && files.length <= DEPENDENCY_GRAPH_FILE_CAP) {
+    const dir = open.pop()!;
+    if (!isDirectory(dir)) continue;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      if (entry.isDirectory()) open.push(join(dir, entry.name));
+      else if (entry.name.endsWith(suffix)) files.push(join(dir, entry.name));
     }
-    return rawSpecifiers;
   }
-
-  ESM_IMPORT_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = ESM_IMPORT_RE.exec(source)) !== null) {
-    rawSpecifiers.push(match[1]);
-  }
-  ESM_REEXPORT_RE.lastIndex = 0;
-  while ((match = ESM_REEXPORT_RE.exec(source)) !== null) {
-    rawSpecifiers.push(match[1]);
-  }
-  REQUIRE_RE.lastIndex = 0;
-  while ((match = REQUIRE_RE.exec(source)) !== null) {
-    rawSpecifiers.push(match[1]);
-  }
-  DYNAMIC_IMPORT_RE.lastIndex = 0;
-  while ((match = DYNAMIC_IMPORT_RE.exec(source)) !== null) {
-    rawSpecifiers.push(match[1]);
-  }
-  return rawSpecifiers;
+  return files;
 }
 
 /** Files that `filePath` imports, and the specifiers that led nowhere. */
@@ -368,15 +375,21 @@ function readImports(filePath: string, projectDir?: string): { files: string[]; 
   if (source !== null) {
     const fromDir = dirname(filePath);
     const aliases = loadAliasConfig(projectDir);
-    for (const specifier of rawSpecifiersFromSource(source, filePath)) {
+    const { paths, calls } = readSpecifiers(source, filePath);
+    for (const specifier of paths) {
       const found =
         resolveImportPath(specifier, fromDir, projectDir, aliases) ??
         // In a stylesheet, `@import 'reset.css'` is the file beside it.
-        (extname(filePath) === '.css' && !specifier.includes(':')
+        ((specifier.endsWith('.css') || extname(filePath) === '.css') && !specifier.includes(':')
           ? resolveCandidateFile(resolve(fromDir, specifier))
           : null);
       if (found) files.add(found);
       else if (!isPackage(specifier, fromDir)) missing.add(specifier);
+    }
+    for (const call of calls) {
+      const found = filesOfCall(call, fromDir);
+      for (const file of found) files.add(file);
+      if (found.length === 0) missing.add(call.length > 80 ? `${call.slice(0, 80)}…` : call);
     }
   }
   return { files: [...files], missing: [...missing] };
