@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type { DiffResult, RunResult, FrontguardConfig, Route, RouteConfig, RouteEntry } from '../core/types.js';
 import { compareDiffToThreshold } from '../diff/threshold.js';
-import { assertHttpUrl, isHttpUrl, pageUrl } from '../discovery/story-url.js';
+import { assertHttpUrl, isHttpUrl, pageUrl, startUrl } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
 import { redactDeep } from '../utils/redact.js';
 
@@ -105,7 +105,7 @@ export function resolveMonitorRoutes(
   baseUrl: string,
 ): RouteEntry[] {
   const base = assertHttpUrl(baseUrl, 'monitor baseUrl');
-  if (!routes || routes.length === 0) return [base.href];
+  if (!routes || routes.length === 0) return [startUrl(base)];
   return routes.map((entry) => {
     const raw = pathOf(entry);
     if (!raw || raw.startsWith('//') || raw.includes('\\') || /[\u0000-\u001f\u007f]/.test(raw)) {

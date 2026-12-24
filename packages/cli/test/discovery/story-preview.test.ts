@@ -62,6 +62,7 @@ describe('pageUrl', () => {
     expect(pageUrl(base, '/__sandbox.html?storyId=button&variantId=primary', 'histoire')).toBe(
       `${base}/__sandbox.html?storyId=button&variantId=primary`,
     );
+    expect(pageUrl(`${base}?a=1#/x`, '/?story=a', 'ladle')).toBe(`${base}/?story=a`);
     expect(pageUrl(base, '/iframe.html?id=button--primary', 'storybook')).toBe(
       `${base}/iframe.html?id=button--primary`,
     );

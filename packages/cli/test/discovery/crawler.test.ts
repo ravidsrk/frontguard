@@ -175,6 +175,24 @@ describe('discoverRoutes', () => {
     expect(warn).toHaveBeenCalledWith('Skipping /gone: it answered HTTP 404');
   }, 30_000);
 
+  it('follows the pages of an app that keeps its routes behind the hash', async () => {
+    const script = `const links = { '': ['#/pricing', '#/docs/', '#top', '#/admin'], '#/pricing': ['#/', '#/pricing?plan=pro', '#!/old'] };
+      if (!location.hash) location.replace('#/');
+      document.title = location.hash;
+      document.body.innerHTML = (links[location.hash === '#/' ? '' : location.hash] ?? []).map((to) => '<a href="' + to + '">x</a>').join('');`;
+    server = createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<body><script>${script}</script>`));
+    await new Promise<void>((done) => server!.listen(0, '127.0.0.1', done));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const crawl = async (address: string): Promise<string[]> =>
+      (await discoverRoutes({ baseUrl: base + address, discover: { startUrl: '/', exclude: ['/#/admin*'] } } as FrontguardConfig)).map(({ path }) => path);
+
+    // The start page keeps its name, whatever the app does to the address.
+    expect(await crawl('/')).toEqual(['/', '/#/pricing', '/#/docs', '/#!/old']);
+    expect(await crawl('/#/pricing')).toEqual(['/#/pricing', '/', '/#!/old', '/#/docs']);
+    expect((await crawl('/?plan=pro'))[0]).toBe('/?plan=pro');
+    expect((await crawl('/about.html'))[0]).toBe('/about.html');
+  }, 30_000);
+
   describe('with a path in baseUrl', () => {
     const crawl = async (base: string, startUrl = '/'): Promise<string[]> => {
       const pages: Record<string, string> = {

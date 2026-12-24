@@ -80,7 +80,10 @@ export function joinStoryUrl(base: string, previewPath: string): string {
       `Invalid route path "${previewPath}": must be an origin-bound relative path starting with "/"`,
     );
   }
-  const directory = base.endsWith('/') ? base : `${base}/`;
+  const directory = new URL(baseObj);
+  directory.pathname = `${baseFolder(baseObj)}/`;
+  directory.search = '';
+  directory.hash = '';
   const relative = previewPath.replace(/^\/+/, '');
   const resolved = new URL(relative, directory);
   if (resolved.origin !== baseObj.origin) {
@@ -97,17 +100,46 @@ export function baseFolder(base: string | URL): string {
   return new URL(base).pathname.replace(/\/(?:[^/]*\.html?)?$/i, '');
 }
 
+/**
+ * The part of an address after `#` that names a page, for an app that keeps its routes there: `#/pricing`
+ * or `#!/pricing`. Empty for any other hash, which is a place in the page, and for `#/`, the start page.
+ */
+export function hashRoute(url: string | URL): string {
+  const { hash } = new URL(url);
+  return /^#!?\/./.test(hash) ? hash : '';
+}
+
+/** The address that was given, without a place in the page. This is what the route `/` opens. */
+export function startUrl(base: string | URL): string {
+  const url = new URL(base);
+  url.hash = hashRoute(url);
+  return url.href;
+}
+
+/**
+ * The name of the page that `/` stands for: what the address has below its folder. It is `/` for
+ * `https://example.com/shop`, and `/about.html?plan=pro#/x` for `https://example.com/shop/about.html?plan=pro#/x`.
+ * Baselines are kept under this name, so that two addresses do not share one.
+ */
+export function startPage(base: string | URL): string {
+  const url = new URL(startUrl(base));
+  const file = /[^/]*\.html?$/i.exec(url.pathname)?.[0] ?? '';
+  // A route cannot have a backslash.
+  return `/${/^index\.html?$/i.test(file) ? '' : file}${url.search}${url.hash}`.replaceAll('\\', '%5C');
+}
+
 /** True when `pathname` is `folder`, or is below it. */
 export function isInFolder(pathname: string, folder: string): boolean {
   return pathname === folder || pathname.startsWith(`${folder}/`);
 }
 
 /**
- * The address of a page: the one place that puts a route onto `baseUrl`.
+ * The address of a page: the one place that puts a route onto `baseUrl`. The cases are in
+ * test/discovery/page-addresses.json, which the tests of packages/cloud-api can read too.
  *
- * With `https://example.com/shop` as the base, `/cart` is `/shop/cart` and `/` is `/shop`. A route
- * that already starts with `/shop` stays as it is, and so does one from the crawler, which
- * read the whole path from the address. Story previews go through {@link joinStoryUrl}.
+ * `/` is `baseUrl` itself, with its file name, query and `#/` route. Every other route is below its
+ * folder: with `https://example.com/shop` as the base, `/cart` is `/shop/cart`. A route that already
+ * starts with `/shop` stays as it is, and so does one from the crawler, which read the whole path from the address. Story previews go through {@link joinStoryUrl}.
  */
 export function pageUrl(base: string, path: string, discoveredVia?: string): string {
   if (discoveredVia === 'monitor') {
@@ -122,6 +154,7 @@ export function pageUrl(base: string, path: string, discoveredVia?: string): str
       `Invalid route path "${path}": must be an origin-bound relative path starting with "/"`,
     );
   }
+  if (discoveredVia !== 'crawl' && (path === '/' || path === startPage(baseObj))) return startUrl(baseObj);
   const folder = baseFolder(baseObj);
   const page = new URL(path, baseObj);
   if (discoveredVia === 'crawl' || !folder || isInFolder(page.pathname, folder)) return page.href;

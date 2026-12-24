@@ -1,0 +1,23 @@
+[
+  {"address": "https://example.com", "route": "/", "opens": "https://example.com/", "name": "/"},
+  {"address": "https://example.com/shop", "route": "/", "opens": "https://example.com/shop", "name": "/"},
+  {"address": "https://example.com/shop/", "route": "/", "opens": "https://example.com/shop/", "name": "/"},
+  {"address": "https://example.com/index.html", "route": "/", "opens": "https://example.com/index.html", "name": "/"},
+  {"address": "https://example.com/shop/index.html", "route": "/", "opens": "https://example.com/shop/index.html", "name": "/"},
+  {"address": "https://example.com/about.html", "route": "/", "opens": "https://example.com/about.html", "name": "/about.html"},
+  {"address": "https://example.com/shop/about.html", "route": "/", "opens": "https://example.com/shop/about.html", "name": "/about.html"},
+  {"address": "https://example.com/?plan=pro", "route": "/", "opens": "https://example.com/?plan=pro", "name": "/?plan=pro"},
+  {"address": "https://example.com/shop?plan=pro", "route": "/", "opens": "https://example.com/shop?plan=pro", "name": "/?plan=pro"},
+  {"address": "https://example.com/index.html?plan=pro", "route": "/", "opens": "https://example.com/index.html?plan=pro", "name": "/?plan=pro"},
+  {"address": "https://example.com/#/pricing", "route": "/", "opens": "https://example.com/#/pricing", "name": "/#/pricing"},
+  {"address": "https://example.com/#!/pricing", "route": "/", "opens": "https://example.com/#!/pricing", "name": "/#!/pricing"},
+  {"address": "https://example.com/shop/about.html?plan=pro#/x?a=1", "route": "/", "opens": "https://example.com/shop/about.html?plan=pro#/x?a=1", "name": "/about.html?plan=pro#/x?a=1"},
+  {"address": "https://example.com/#/", "route": "/", "opens": "https://example.com/", "name": "/"},
+  {"address": "https://example.com/#top", "route": "/", "opens": "https://example.com/", "name": "/"},
+  {"address": "https://example.com/about.html#team", "route": "/", "opens": "https://example.com/about.html", "name": "/about.html"},
+  {"address": "https://example.com/about.html", "route": "/cart", "opens": "https://example.com/cart", "name": "/cart"},
+  {"address": "https://example.com/shop/about.html?plan=pro#/x", "route": "/cart", "opens": "https://example.com/shop/cart", "name": "/cart"},
+  {"address": "https://example.com/shop/", "route": "/cart?a=1#b", "opens": "https://example.com/shop/cart?a=1#b", "name": "/cart?a=1#b"},
+  {"address": "https://example.com/shop/", "route": "/shop/cart", "opens": "https://example.com/shop/cart", "name": "/shop/cart"},
+  {"address": "https://example.com/shop/#/pricing", "route": "/#/about", "opens": "https://example.com/shop/#/about", "name": "/#/about"}
+]

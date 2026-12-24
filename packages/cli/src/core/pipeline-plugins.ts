@@ -6,7 +6,7 @@
 
 import type { DiffResult, FrontguardConfig, Route, RunResult, ScreenshotResult } from './types.js';
 import { PluginManager, type FrontguardPlugin, type PluginContext } from './plugins.js';
-import { baseFolder } from '../discovery/story-url.js';
+import { baseFolder, startPage, startUrl } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
 import { comparedRunner } from '../discovery/capture-runner.js';
 import { detectPreviewUrl, waitForUrl } from '../utils/preview-url.js';
@@ -116,10 +116,13 @@ export async function withPreviewUrl(config: FrontguardConfig): Promise<Frontgua
 
   // The preview is of the app. Only a person can say that it is of the stories.
   const detected = detectPreviewUrl(comparedRunner(config) !== null);
-  // An app under `/shop` is there in the preview too.
-  const folder = config.baseUrl ? baseFolder(config.baseUrl) : '';
+  // An app under `/shop` is there in the preview too, and so is the page that baseUrl leads to.
+  const isBare = (url: string): boolean => new URL(startUrl(url)).pathname === '/' && startPage(url) === '/';
+  const { pathname = '/', search = '', hash = '' } = config.baseUrl ? new URL(startUrl(config.baseUrl)) : {};
   const previewUrl =
-    detected && folder && !baseFolder(detected) ? new URL(new URL(config.baseUrl).pathname, detected).href : detected;
+    detected && config.baseUrl && !baseFolder(detected) && !isBare(config.baseUrl) && (baseFolder(config.baseUrl) || isBare(detected))
+      ? new URL(pathname + search + hash, detected).href
+      : detected;
   if (!previewUrl) {
     logger.debug('No preview URL detected — using configured baseUrl');
     return config;

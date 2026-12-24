@@ -20,6 +20,10 @@ it.each([
   ['http://localhost:3000', '', ''],
   ['http://localhost:3000/shop/', '', '/shop/'],
   ['http://localhost:3000/shop/', '/other', '/other'],
+  ['http://localhost:3000/#/pricing', '', '/#/pricing'],
+  ['http://localhost:3000/shop/?plan=pro#top', '', '/shop/?plan=pro'],
+  ['http://localhost:3000/about.html', '', '/about.html'],
+  ['http://localhost:3000/#/pricing', '/#/other', '/#/other'],
 ])('opens the app of %s in the preview deployment "%s" at "%s"', async (baseUrl, previewPath, path) => {
   vi.stubEnv('FRONTGUARD_URL', preview + previewPath);
   const config = await withPreviewUrl({ baseUrl } as FrontguardConfig);

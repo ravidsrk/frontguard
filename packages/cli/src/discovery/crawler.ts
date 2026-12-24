@@ -13,7 +13,7 @@ import type { FrontguardConfig, Route } from '../core/types.js';
 import { isMissingBrowserError, MissingBrowserError } from '../core/pipeline-errors.js';
 import { certificateOptions, fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
-import { assertHttpUrl, baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl } from './story-url.js';
+import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl } from './story-url.js';
 import { plural } from '../utils/text.js';
 import { chromiumLaunchArgs } from '../render/chromium-args.js';
 
@@ -52,12 +52,12 @@ const NON_PAGE_EXTENSIONS = [
  * Canonicalizes a URL for consistent comparison and cycle detection.
  *
  * - Strips query parameters
- * - Strips hash (unless hash routing is detected)
+ * - Strips a hash that leads to a place in the page. One such as `#/pricing` is a page of its own
  * - Normalizes trailing slashes (preserves root `/`)
  * - Lowercases the origin
  *
  * @param url - Raw URL string
- * @param keepHash - Whether to preserve the hash (for hash-based routing)
+ * @param keepHash - Whether to preserve any hash
  * @returns Canonicalized URL string
  */
 export function canonicalize(url: string, keepHash = false): string {
@@ -65,7 +65,7 @@ export function canonicalize(url: string, keepHash = false): string {
     const parsed = new URL(url);
     parsed.search = '';
     if (!keepHash) {
-      parsed.hash = '';
+      parsed.hash = hashRoute(parsed).replace(/\?.*$/, '').replace(/([^/!#])\/$/, '$1');
     }
     // Normalize trailing slash (keep root /)
     let pathname = parsed.pathname;
@@ -129,17 +129,18 @@ function globMatchAnchored(text: string, pattern: string): boolean {
  * and other patterns are tried as RegExp first with a substring fallback.
  */
 export function isExcluded(url: string, excludePatterns: string[]): boolean {
-  const pathname = (() => {
+  const [pathname, page] = (() => {
     try {
-      return new URL(url).pathname;
+      const { pathname, hash } = new URL(url);
+      return [pathname, pathname + hash];
     } catch {
-      return url;
+      return [url, url];
     }
   })();
 
   return excludePatterns.some((pattern) => {
     if (pattern.includes('*')) {
-      return globMatchAnchored(pathname, pattern) || globMatchAnchored(url, pattern);
+      return [pathname, page, url].some((text) => globMatchAnchored(text, pattern));
     }
 
     try {
@@ -268,8 +269,11 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
   // BFS queue: [canonicalUrl, depth]
   const startCanonical = canonicalize(resolvedStartUrl);
   // An app under `/shop/` starts there. At `/shop`, its links such as `about` would lead out of it.
+  // One with a query or a `#/` route is a page of its own, too.
+  const start = new URL(resolvedStartUrl);
+  const startIsExact = start.pathname === `${folder}/` || start.search !== '' || hashRoute(start) !== '';
   const queue: Array<[string, number]> = [
-    [new URL(resolvedStartUrl).pathname === `${folder}/` ? resolvedStartUrl : startCanonical, 0],
+    [startIsExact ? resolvedStartUrl : startCanonical, 0],
   ];
   visited.add(startCanonical);
   /** Pages on the same host, but not in the folder of `baseUrl`. They belong to something else. */
@@ -364,7 +368,9 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
 
         // Extract the path relative to base (from verified final URL)
         const currentParsed = new URL(finalUrl);
-        const rpath = currentParsed.pathname || '/';
+        // An app can move `/` to `/#/home` by itself. It keeps the name that was asked for, as its baselines do.
+        const rpath = currentParsed.pathname + new URL(currentUrl).search + hashRoute(currentUrl);
+        visited.add(canonicalize(finalUrl));
 
         // Add to discovered routes (deduplicate by path)
         if (!routes.some((r) => r.path === rpath)) {

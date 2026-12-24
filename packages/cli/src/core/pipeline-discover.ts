@@ -11,7 +11,7 @@ import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
 import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
 import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
-import { pageUrl } from '../discovery/story-url.js';
+import { pageUrl, startPage } from '../discovery/story-url.js';
 import {
   comparedRunner,
   selectedCaptureRunner,
@@ -84,6 +84,16 @@ export function baselineClash(routes: Route[], config: FrontguardConfig, saving 
     `${first} and ${second} would share one baseline file (${clash.file}), so one would be compared with a picture of the other.\n` +
       'Leave one of them out: add it to discover.exclude, or list the pages to check under routes.',
   );
+}
+
+/** Gives the page that `/` opens its own name when `baseUrl` leads to more than a folder. */
+function withStartPage(routes: Route[], config: FrontguardConfig): Route[] {
+  if (!routes.some(({ path }) => path === '/')) return routes;
+  const start = startPage(config.baseUrl);
+  if (start === '/') return routes;
+  logger.info(`/ is ${start}, because baseUrl leads there`);
+  if (routes.some(({ path }) => path === start)) return routes.filter(({ path }) => path !== '/');
+  return routes.map((route) => (route.path === '/' ? { ...route, path: start } : route));
 }
 
 /** The stories of a runner. Its server, when there is one, becomes `baseUrl`, because story paths belong to it. */
@@ -175,7 +185,7 @@ export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route
       config.baseUrl = appUrl;
     }
     logger.info(`Using ${plural(picked.length, 'configured route')}`);
-    return toRouteObjects(picked);
+    return withStartPage(toRouteObjects(picked), config);
   }
 
   // 2. One optional story runner. Explicit routes above still win. An unset
@@ -206,7 +216,7 @@ export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route
   const fsRoutes = discoverRoutesFromFilesystem(process.cwd());
   if (fsRoutes && fsRoutes.length > 0) {
     logger.info(`Discovered ${fsRoutes.length} route(s) from filesystem`);
-    return withoutMissing(fsRoutes, config);
+    return withStartPage(await withoutMissing(fsRoutes, config), config);
   }
 
   // 5. Fall back: crawl from baseUrl
