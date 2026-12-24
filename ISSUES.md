@@ -159,6 +159,55 @@ Status is **Open**, **Fixed** or **Blocked** (with the step needed).
 | A-08 | ai-provider.ts | Gemini schema field is the older form | v1beta discovery document | low | Open |
 | A-09 | AGENT_PLATFORM.md | No record of why there is no agent framework | missing | low | Open |
 
+## CLI, Playwright plugin and MCP
+
+Paths without a package are under packages/cli/src.
+
+| ID | Where | Problem | Evidence | Severity | Status |
+| --- | --- | --- | --- | --- | --- |
+| K-01 | graph/resolver.ts getRouteCandidates | Smart filter skips pages whose own source changed: route groups, dynamic segments, nested layouts | CLI audit item 1 | high | Open |
+| K-02 | graph/resolver.ts getChangedPaths | Changed-file set is incomplete: strategies are exclusive, only origin/main is tried, Sass files ignored | CLI audit item 2 | high | Open |
+| K-03 | core/pipeline-run.ts | Plugins keep the old baseUrl after a preview URL or beforeDiscover changes it | CLI audit item 3 | medium | Open |
+| K-04 | plugins/accessibility.ts | Audits that fail to finish are logged only at debug level | CLI audit item 4 | medium | Open |
+| K-05 | storage/git-orphan.ts, prune-baselines.ts | The person's git hooks run on internal baseline commits and can block them | CLI audit item 5 | medium | Open |
+| K-06 | storage/git-orphan.ts, prune-baselines.ts | English git messages are matched; a translated git changes the exit code | CLI audit item 6 | medium | Open |
+| K-07 | core/pipeline-run.ts persistBufferToTemp | A long route crashes the run with ENAMETOOLONG | CLI audit item 7 | medium | Open |
+| K-08 | plugins/monitor.ts | An unreachable webhook ends the monitor run before the report; no timeout | CLI audit item 8 | medium | Open |
+| K-09 | utils/redact.ts, mcp cloud.ts, ai-provider.ts | Secret patterns mangle normal routes and selectors, and miss ghu_ and ghr_ tokens | CLI audit item 9 | medium | Open |
+| K-10 | render/playwright.ts, plugins/text-snapshot.ts | freezeTime breaks Date() and instanceof Date | CLI audit item 10 | medium | Open |
+| K-11 | sandbox/local.ts, verify-fix.ts | Fix verification ignores color scheme and the other capture settings | CLI audit item 11 | medium | Open |
+| K-12 | action-run.sh, report/json.ts | An exceeded performance budget is reported as an Action crash | CLI audit item 12 | medium | Open |
+| K-13 | mcp/src/tools/list-regressions.ts | An unfinished or failed run looks like a clean one | CLI audit item 13 | medium | Open |
+| K-14 | mcp/src/client/cloud.ts | Capture modes are dropped, so the second mode of a page cannot be reached; verified never appears | CLI audit item 14 | medium | Open |
+| K-15 | core/pipeline-update.ts, git-orphan.ts | Concurrent baseline updates lose manifest entries | CLI audit item 15 | medium | Open |
+| K-16 | report/github-pr.ts, pr-comment.ts | Two Frontguard jobs on one pull request overwrite each other's comment | CLI audit item 16 | medium | Open |
+| K-17 | render/playwright.ts, playwright/src/visual-test.ts | Rect masks land in the wrong place on a scrolled page | CLI audit item 17 | medium | Open |
+| K-18 | core/pipeline-run.ts | A failed comparison is shown as "unknown @ 0px" | CLI audit item 18 | low | Open |
+| K-19 | discovery/filesystem.ts | Route discovery misses pages under docs/api and components, Remix folder routes, trailing _ and +page@ | CLI audit item 19 | low | Open |
+| K-20 | discovery/crawler.ts | A linked 404 page becomes a route; /docs/api/auth and /docs/webhooks are dropped | CLI audit item 20 | low | Open |
+| K-21 | storage/image-upload.ts | Different routes can share an upload key, so a comment can show the wrong page | CLI audit item 21 | low | Open |
+| K-22 | sandbox/css-sanitize.ts | Valid fixes are refused: overscroll-behavior, scroll-behavior, .data:hover | CLI audit item 22 | low | Open |
+| K-23 | cli/index.ts | Bad --mode, --output and --interval values are accepted silently | CLI audit item 23 | low | Open |
+| K-24 | core/config.ts | Unknown config keys are dropped silently | CLI audit item 24 | low | Open |
+| K-25 | cli/index.ts --debug | Help promises Playwright traces that are never written | CLI audit item 25 | low | Open |
+| K-26 | plugins/perf-budgets.ts | The fid budget is accepted and never checked | CLI audit item 26 | low | Open |
+| K-27 | cli/doctor.ts | Says AI is off when only OPENAI_API_KEY is set; accepts a stale browser folder | CLI audit item 27 | low | Open |
+| K-28 | playwright/src/text-snapshot.ts | A CRLF checkout reports a mismatch | CLI audit item 28 | low | Open |
+| K-29 | playwright/src/visual-test.ts | freezeTime is never undone for the rest of the test | CLI audit item 29 | low | Open |
+| K-30 | playwright/src/visual-test.ts | blockUrls bypasses the test's own page.route mocks | CLI audit item 30 | low | Open |
+| K-31 | report images folder | Images of old pages are never removed from the report folder | CLI audit item 31 | low | Open |
+| K-32 | render/docker.ts | run --docker cannot reach a localhost baseUrl from the config file; env allowlist incomplete | CLI audit item 32 | low | Open |
+| K-33 | utils/preview-url.ts | A server that answers 404 or 405 to HEAD is waited on for about 150 s | CLI audit item 33 | low | Open |
+| K-34 | report/pr-comment.ts | Backslashes are not escaped, so AI text can become a live link | CLI audit item 34 | low | Open |
+| K-35 | diff/model-judge.ts, ai-provider.ts | Tall pages are cropped before the model sees them and nobody is told; no mode | CLI audit item 35 | low | Open |
+| K-36 | diff/pixel.ts | A 1440x10000 comparison took 5.8 s and 817 MB | CLI audit item 36 | low | Open |
+| K-37 | plugins/third-party-scripts.ts | A failed shot makes every script look removed | CLI audit item 37 | low | Open |
+| K-38 | cli/index.ts | process.exit after large JSON can cut the output | CLI audit item 38 | low | Open |
+| K-39 | mcp/src/index.ts | Read tools say openWorldHint: false although they return page text | CLI audit item 39 | low | Open |
+| K-40 | storage/fix-patterns.ts | importAll turns pending patterns into rejected ones; hash ignores mode | CLI audit item 40 | low | Open |
+| K-41 | cli report/json.ts, sandbox/local.ts, storage/s3-baseline-layout.ts | Dead branches, unused field, unused modules; tests leave temp folders | CLI audit item 41 | cosmetic | Open |
+| K-42 | playwright/src | Own copies of cluster and SSIM loops, no PNG size limits, any types | CLI audit item 42 | low | Open |
+
 ## Stack, tooling and tests
 
 | ID | Where | Problem | Evidence | Severity | Status |
