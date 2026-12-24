@@ -623,7 +623,10 @@ sessionDashboardRoutes.post('/monitors/:id/toggle', async (c) => {
   if (m && m.userId === userId) {
     await store.updateMonitor(id, { enabled: !m.enabled });
   }
-  return c.redirect(`/dashboard#toggle-${encodeURIComponent(id)}`, 302);
+  // The button is in the list and on the page of the monitor. Either way the person stays there.
+  const { from } = await c.req.parseBody();
+  const page = from === 'monitor' && m?.userId === userId ? `/dashboard/monitors/${encodeURIComponent(id)}` : '/dashboard';
+  return c.redirect(`${page}#toggle-${encodeURIComponent(id)}`, 302);
 });
 
 // GET /dashboard/monitors/:id/delete — ask before deleting.
@@ -729,13 +732,16 @@ async function monitorPage(
   status: ContentfulStatusCode = 200,
   problem?: FormProblem,
 ): Promise<Response> {
-  const [runs, alertState] = await Promise.all([
+  const [runs, alertState, owner] = await Promise.all([
     store.listMonitorRuns(monitor.id, 50),
     store.getAlertState(monitor.id),
+    store.getUser(monitor.userId),
   ]);
+  // The scheduler passes over the monitors of an owner whose plan has none.
+  const blocked = await monitorGate(store, monitor.userId, owner?.plan, 0);
   return renderHtmlWithCsp(
     c,
-    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, c.req.query('saved') === 'alerts'),
+    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, c.req.query('saved') === 'alerts', blocked?.error),
     status,
   );
 }
@@ -887,64 +893,62 @@ async function acceptsEveryDiff(
   return diffs.length > 0 && diffs.every((d) => acceptedNow.includes(d.id) || latest.get(d.id) === 'accepted');
 }
 
-// POST /dashboard/runs/:runId/diffs/:diffId/accept — record a single accept (Task 15.3).
-sessionDashboardRoutes.post('/runs/:runId/diffs/:diffId/accept', async (c) => {
+// POST /dashboard/runs/:runId/diffs/:diffId/accept and /reject — record one answer (Task 15.3).
+sessionDashboardRoutes.post('/runs/:runId/diffs/:diffId/accept', (c) => decideDiff(c, 'accepted'));
+sessionDashboardRoutes.post('/runs/:runId/diffs/:diffId/reject', (c) => decideDiff(c, 'rejected'));
+
+/** The script of the page gets JSON. Without scripts the form leads to the next change, like the script does. */
+async function decideDiff(c: Context<{ Bindings: Bindings }>, decision: 'accepted' | 'rejected'): Promise<Response> {
+  const [runId, diffId] = [c.req.param('runId')!, c.req.param('diffId')!];
+  const runHref = `/dashboard/runs/${encodeURIComponent(runId)}`;
+  const pageOf = (id: string) => `${runHref}/diffs/${encodeURIComponent(id)}`;
   const session = await resolveDashboardSession(c);
-  if (!session.ok) return session.rateLimited ?? c.json({ error: 'Unauthorized' }, 401);
+  if (!session.ok) {
+    return session.rateLimited ?? (wantsHtml(c) ? c.redirect(pageOf(diffId), 302) : c.json({ error: 'Unauthorized' }, 401));
+  }
   const csrfRejection = await verifyDashboardCsrf(c, session.sessionCookie);
   if (csrfRejection) return csrfRejection;
   const { userId, store } = session;
-  const runId = c.req.param('runId');
-  if (!(await isRunAccessibleByUser(store, runId, userId))) return c.json({ error: 'Not found' }, 404);
-  if (!(await canUserApproveRun(store, runId, userId))) return c.json({ error: 'Forbidden' }, 403);
+  if (!(await isRunAccessibleByUser(store, runId, userId))) return refuse(c, 404, { error: 'Not found' }, () => notFound(c, 'Run'));
+  if (!(await canUserApproveRun(store, runId, userId))) {
+    const problem = { error: 'Only a reviewer, admin or owner of the team can decide about changes.' };
+    return refuse(c, 403, { error: 'Forbidden' }, () => runPage(c, session, runId, 403, problem));
+  }
   const shots = await store.listScreenshots(runId);
-  const diff = shots.find((s) => s.id === c.req.param('diffId') && s.type === 'diff');
-  if (!diff) return c.json({ error: 'Diff not found' }, 404);
+  const diffs = shots.filter((s) => s.type === 'diff');
+  const index = diffs.findIndex((s) => s.id === diffId);
+  if (index < 0) return refuse(c, 404, { error: 'Diff not found' }, () => notFound(c, 'Diff'));
   await store.addScreenshotDecision({
     id: crypto.randomUUID(),
-    screenshotId: diff.id,
+    screenshotId: diffId,
     runId,
     userId,
-    decision: 'accepted',
+    decision,
     createdAt: new Date().toISOString(),
   });
+  const next = diffs[index + 1];
+  const answer = (body: Record<string, unknown>) =>
+    wantsHtml(c) ? c.redirect(`${next ? pageOf(next.id) : runHref}#title`, 302) : c.json(body);
+
+  if (decision === 'rejected') {
+    const run = await store.getRun(runId);
+    const revoked = Boolean(run?.baselinesApproved);
+    if (run && revoked) await rejectRun(store, run, userId);
+    return answer({ ok: true, rejected: 1, revoked });
+  }
   // Accepting the last open difference approves the run, like accepting all at once.
   const run = (await acceptsEveryDiff(store, runId, shots)) ? await store.getRun(runId) : null;
   const result = run && !run.baselinesApproved ? await approveRun(store, run, userId) : undefined;
-  return c.json({
+  if (result && !result.approved && wantsHtml(c)) {
+    return runPage(c, session, runId, 409, { error: `Accepted, but the run is not approved yet: ${result.reason}` });
+  }
+  return answer({
     ok: true,
     accepted: 1,
     promoted: result?.approved ?? false,
     ...(result && !result.approved ? { reason: result.reason } : {}),
   });
-});
-
-// POST /dashboard/runs/:runId/diffs/:diffId/reject — record a single reject.
-sessionDashboardRoutes.post('/runs/:runId/diffs/:diffId/reject', async (c) => {
-  const session = await resolveDashboardSession(c);
-  if (!session.ok) return session.rateLimited ?? c.json({ error: 'Unauthorized' }, 401);
-  const csrfRejection = await verifyDashboardCsrf(c, session.sessionCookie);
-  if (csrfRejection) return csrfRejection;
-  const { userId, store } = session;
-  const runId = c.req.param('runId');
-  if (!(await isRunAccessibleByUser(store, runId, userId))) return c.json({ error: 'Not found' }, 404);
-  if (!(await canUserApproveRun(store, runId, userId))) return c.json({ error: 'Forbidden' }, 403);
-  const shots = await store.listScreenshots(runId);
-  const diff = shots.find((s) => s.id === c.req.param('diffId') && s.type === 'diff');
-  if (!diff) return c.json({ error: 'Diff not found' }, 404);
-  await store.addScreenshotDecision({
-    id: crypto.randomUUID(),
-    screenshotId: diff.id,
-    runId,
-    userId,
-    decision: 'rejected',
-    createdAt: new Date().toISOString(),
-  });
-  const run = await store.getRun(runId);
-  const revoked = Boolean(run?.baselinesApproved);
-  if (run && revoked) await rejectRun(store, run, userId);
-  return c.json({ ok: true, rejected: 1, revoked });
-});
+}
 
 // POST /dashboard/runs/:runId/approve — bulk-accept N baselines (Task 15.4).
 // Accepts diff_ids[] either from urlencoded form (browser submit) or JSON.

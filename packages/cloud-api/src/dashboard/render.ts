@@ -406,6 +406,7 @@ function runOutcomeBadge(run: Run): string {
  * @param now        - Current time (injectable for tests).
  * @param alertState - Optional alert state for active snooze banner.
  * @param alertsSaved - Whether the alert settings were saved just now.
+ * @param notChecked - Why the scheduler passes over this monitor, if it does.
  */
 export function renderMonitorDetail(
   monitor: Monitor,
@@ -415,6 +416,7 @@ export function renderMonitorDetail(
   security?: RenderSecurityOptions,
   problem?: FormProblem,
   alertsSaved = false,
+  notChecked?: string,
 ): string {
   const nowDate = typeof now === 'number' ? new Date(now) : now;
   const id = encodePathSegment(monitor.id);
@@ -445,15 +447,20 @@ export function renderMonitorDetail(
 
   const hours = described(problem, 'hours', 'snooze-hours', '0 turns alerts back on.');
   const latest = runs.find((r) => r.runId);
+  let waiting = 'Nothing has run yet.';
+  if (!monitor.enabled) waiting += ' This monitor is paused, so resume it to start the first run.';
+  else if (!notChecked) waiting += ' The first run starts within 15 minutes.';
 
   return page(
     problemTitle(problem, monitor.name),
     `<main class="wrap" id="main-content">
   <a class="back" href="/dashboard">All monitors</a>
   ${renderProblem(problem)}
+  ${notChecked ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>` : ''}
   ${snoozeBanner}
   <div class="head">
     <div><h1>${escapeHtml(monitor.name)}</h1><p><a class="mono" href="${escapeHtml(monitor.url)}" rel="noreferrer">${escapeHtml(monitor.url)}</a></p></div>
+    <form class="inline" method="post" action="/dashboard/monitors/${id}/toggle">${hiddenCsrf}<input type="hidden" name="from" value="monitor"/><button type="submit" id="toggle-${id}">${monitor.enabled ? 'Pause' : 'Resume'}</button></form>
     ${latest ? `<a class="btn primary" href="/dashboard/runs/${encodePathSegment(latest.runId!)}">See the latest run</a>` : ''}
   </div>
   <dl class="facts">
@@ -465,8 +472,8 @@ export function renderMonitorDetail(
   ${renderStrip(runs, nowDate)}
 
   <section class="section"><h2>Run timeline</h2>
-  ${timeline.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], timeline) : '<p class="empty">Nothing has run yet. The first run starts within 15 minutes.</p>'}
-  <p><a class="back" style="margin-top:0" href="/dashboard/monitors/${id}/history">Filter the last 30 runs</a></p></section>
+  ${timeline.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], timeline) : `<p class="empty">${waiting}</p>`}
+  ${runs.length ? `<p><a class="back" style="margin-top:0" href="/dashboard/monitors/${id}/history">Filter the last 30 runs</a></p>` : ''}</section>
 
   <section class="section"><h2>Alerts</h2>
     <form class="sheet" method="post" action="/dashboard/monitors/${id}/alerts">
@@ -477,7 +484,7 @@ export function renderMonitorDetail(
   </section>
 
   <section class="section"><h2>Quiet time</h2>
-    <p>No alerts for a while, for example during a release. The checks go on.</p>
+    <p>No alerts for a while, for example during a release.${monitor.enabled && !notChecked ? ' The checks go on.' : ''}</p>
     <form method="post" action="/dashboard/monitors/${id}/snooze" class="actions">
       ${hiddenCsrf}
       <label for="snooze-hours">Hours</label>
@@ -523,7 +530,7 @@ export function renderScreenshotComparison(
     cspNonce?: string;
     problem?: FormProblem;
     /** The monitor that made the run. */
-    monitor?: Pick<Monitor, 'id' | 'name'>;
+    monitor?: Pick<Monitor, 'id' | 'name' | 'enabled'>;
   } = {},
 ): string {
   const rid = escapeHtml(runId);
@@ -641,7 +648,8 @@ export function renderScreenshotComparison(
                       ? 'Everything looks the same'
                       : count(groups.size, 'page');
   // What happened, when the pictures do not say it, and how to go on.
-  const again = opts.monitor ? 'The monitor tries again at its next check.' : 'Then start the run again.';
+  let again = 'Then start the run again.';
+  if (opts.monitor) again = opts.monitor.enabled ? 'The monitor tries again at its next check.' : 'The monitor is paused, so resume it to try again.';
   const site = opts.run ? `<span class="mono">${escapeHtml(opts.run.url)}</span>` : 'the site';
   const notes = [
     ...(busy
@@ -791,7 +799,7 @@ export function renderMonitorHistory(
     `${monitor.name} history`,
     `<main class="wrap" id="main-content">
   <a class="back" href="/dashboard/monitors/${id}">${escapeHtml(monitor.name)}</a>
-  <div class="head"><div><h1>Run history</h1><p>Stability across last ${count(runs.length, 'run')}: ${renderFlakeBadge(flakeScore(runs))}</p><p class="mute">It drops when a run fails, and a little when a page needed a second try.</p></div></div>
+  <div class="head"><div><h1>Run history</h1>${runs.length ? `<p>Stability across last ${count(runs.length, 'run')}: ${renderFlakeBadge(flakeScore(runs))}</p><p class="mute">It drops when a run fails, and a little when a page needed a second try.</p>` : ''}</div></div>
   ${renderStrip(filtered, now)}
   <div class="filters">
     <div role="group" aria-label="Result"><span>Result</span>
@@ -838,8 +846,8 @@ export interface DiffViewerData {
 /**
  * Renders the full-screen diff viewer with overlay/heatmap/swipe toggle,
  * opacity/swipe slider, ignore regions (drawn with mouse, pen or finger, or typed
- * as numbers), and keyboard shortcuts (A/R/I/←/→; the letters can be switched off). All routes are POSTed by the inline script using fetch so
- * the page doesn't full-reload between actions.
+ * as numbers), and keyboard shortcuts (A/R/I/←/→; the letters can be switched off). The inline script sends answers and
+ * regions with fetch, so a problem is shown without leaving the page. Without scripts the two answers are form buttons.
  */
 export function renderDiffViewer(data: DiffViewerData): string {
   const ridPath = encodePathSegment(data.runId);
@@ -854,6 +862,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
     ? `/dashboard/screenshots/${ridPath}/${encodePathSegment(data.baseline.id)}/raw`
     : '';
   const diffUrl = `/dashboard/screenshots/${ridPath}/${didPath}/raw`;
+  const changePath = `/dashboard/runs/${ridPath}/diffs/${didPath}`;
 
   const prevLink = data.prev
     ? `<a href="/dashboard/runs/${ridPath}/diffs/${encodePathSegment(data.prev.id)}" class="btn">Previous</a>`
@@ -910,14 +919,15 @@ export function renderDiffViewer(data: DiffViewerData): string {
 
   <div class="film shots">${picture('Baseline', baselineUrl)}${picture('Current', currentUrl)}${picture('Difference', diffUrl)}</div>
 
-  <div class="film dock">
+  <form class="film dock" method="post">
+    ${csrfInput(data.csrfToken)}
     <span class="dock-q">Meant to look like this?</span>
     <span id="viewer-status" role="status"></span>
     <div class="actions">
-      <button type="button" id="reject">No, it’s a bug <kbd>R</kbd></button>
-      <button type="button" id="approve" class="primary">Yes, accept it <kbd>A</kbd></button>
+      <button type="submit" id="reject" formaction="${changePath}/reject">No, it’s a bug <kbd>R</kbd></button>
+      <button type="submit" id="approve" formaction="${changePath}/accept" class="primary">Yes, accept it <kbd>A</kbd></button>
     </div>
-  </div>
+  </form>
 </main>
 
 ${scriptOpen(data.cspNonce)}
@@ -1141,8 +1151,10 @@ ${scriptOpen(data.cspNonce)}
   }
   function approve(){ decide('accept'); }
   function reject(){ decide('reject'); }
-  document.getElementById('approve').addEventListener('click', approve);
-  document.getElementById('reject').addEventListener('click', reject);
+  // Without this script the buttons send the form.
+  [['approve', approve], ['reject', reject]].forEach(function(button){
+    document.getElementById(button[0]).addEventListener('click', function(e){ e.preventDefault(); button[1](); });
+  });
 
   // Speech input and a hand that slips can both press single letters, so they can be switched off.
   var keysSwitch = document.getElementById('keys-on');

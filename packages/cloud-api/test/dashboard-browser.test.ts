@@ -86,6 +86,7 @@ beforeAll(async () => {
     };
     await store.addMonitorRun(entry);
   }
+  await store.createMonitor(monitor('paused', 'Paused', { enabled: false, lastRunAt: undefined }));
   await store.addMonitorRun({ id: 'd0', monitorId: 'docs', userId: 'ann', status: 'passed', regressionsCount: 0, attempts: 1, createdAt: ago(30) });
   await store.createRun(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/', 'pass', 0), result('/broken', 'error', 0)], reportHtml: generateReportHtml(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/a-long-route/that-somebody/did-not-shorten', 'error', 0), result('/new', 'new', 0)] })) }), 'ann');
   await store.createRun(run('first', { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)] }), 'ann');
@@ -111,12 +112,13 @@ afterAll(async () => {
   server.close();
 });
 
-async function open(path: string, options: { user?: string | null; width: number; height?: number; scheme: 'light' | 'dark'; forced?: boolean }): Promise<{ page: Page; problems: string[] }> {
+async function open(path: string, options: { user?: string | null; width: number; height?: number; scheme: 'light' | 'dark'; forced?: boolean; script?: boolean }): Promise<{ page: Page; problems: string[] }> {
   apiRateLimiter.reset();
   const context = await browser.newContext({
     viewport: { width: options.width, height: options.height ?? (options.width < 600 ? 844 : 900) },
     forcedColors: options.forced ? 'active' : 'none',
     colorScheme: options.scheme,
+    javaScriptEnabled: options.script ?? true,
     deviceScaleFactor: shots ? 2 : 1,
   });
   const page = await context.newPage();
@@ -134,6 +136,7 @@ const PAGES: [name: string, path: string, user?: string | null][] = [
   ['monitors', '/dashboard'],
   ['no-monitors', '/dashboard', 'new'],
   ['monitor', '/dashboard/monitors/shop'],
+  ['paused-monitor', '/dashboard/monitors/paused'],
   ['alerts-saved', '/dashboard/monitors/shop?saved=alerts#save-alerts'],
   ['history', '/dashboard/monitors/shop/history?status=passed'],
   ['delete', '/dashboard/monitors/shop/delete'],
@@ -151,8 +154,8 @@ const PAGES: [name: string, path: string, user?: string | null][] = [
 vi.setConfig({ testTimeout: 20_000 });
 
 describe.each(PAGES)('%s', (name, path, user) => {
-  // 320 px is the narrowest phone, and 640 by 400 a laptop at 200% zoom.
-  it.each([[320, 568, 'light'], [390, 844, 'light'], [390, 844, 'dark'], [640, 400, 'light'], [1280, 900, 'light'], [1280, 900, 'dark']] as const)('at %i by %ipx, %s', async (width, height, scheme) => {
+  // 320 px is the narrowest phone, and 640 by 400 a laptop at 200% zoom, and 768 a tablet.
+  it.each([[320, 568, 'light'], [390, 844, 'light'], [390, 844, 'dark'], [640, 400, 'light'], [768, 1024, 'light'], [1280, 900, 'light'], [1280, 900, 'dark']] as const)('at %i by %ipx, %s', async (width, height, scheme) => {
     const { page, problems } = await open(path, { user, width, height, scheme });
     try {
       if (shots) await page.screenshot({ path: join(shots, `${name}-${width}-${scheme}.png`), fullPage: true });
@@ -261,6 +264,43 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  it.each([768, 844, 901, 1024])('reads the address of a site and when it was checked in one piece, at %i px', async (width) => {
+    const { page } = await open('/dashboard', { width, scheme: 'light' });
+    const pieces = await page.locator('td').evaluateAll((all) =>
+      all.flatMap((el) => {
+        const text = el.dataset.label === 'Last run' ? el : el.querySelector('.mono');
+        const range = document.createRange();
+        if (!text || text.textContent!.length > 40) return [];
+        range.selectNodeContents(text);
+        return [new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size];
+      }));
+    expect(pieces.length).toBeGreaterThan(4);
+    expect(Math.max(...pieces)).toBe(1);
+    await page.context().close();
+  });
+
+  it('has room for the text of an ignored region on the narrowest phone', async () => {
+    const { page } = await open('/dashboard/settings/masks', { width: 320, height: 568, scheme: 'light' });
+    expect((await page.locator('.lines .what').first().boundingBox())!.width).toBeGreaterThan(280);
+    await page.context().close();
+  });
+
+  it('decides about a change without JavaScript, and sees no controls that do nothing', async () => {
+    const { page } = await open('/dashboard/runs/many/diffs/many--diff', { width: 390, scheme: 'light', script: false });
+    if (shots) await page.screenshot({ path: join(shots, 'change-no-script.png'), fullPage: true });
+    expect(await page.locator('main :is(button, input)').evaluateAll((all) => all.filter((el) => el.checkVisibility()).map((el) => el.id))).toEqual(['reject', 'approve']);
+    await page.getByRole('button', { name: 'Yes, accept it' }).click();
+    await page.waitForURL(/diffs\/many-pricing-diff/);
+    await page.getByRole('button', { name: 'No, it’s a bug' }).click();
+    await page.waitForURL(/diffs\/many-checkout-diff/);
+    const decisions = await getMemoryStore().listScreenshotDecisions('many');
+    expect(decisions.map((d) => [d.screenshotId, d.decision]).sort()).toEqual([['many--diff', 'accepted'], ['many-pricing-diff', 'rejected']]);
+    await page.goto(`${origin}/dashboard/runs/many`);
+    expect(await page.locator('#select-all').isVisible()).toBe(false);
+    expect(await page.locator('#bulk-count').isVisible()).toBe(false);
+    await page.context().close();
+  });
+
   it('sees what is selected in a contrast theme', async () => {
     const colors = (page: Page, selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).backgroundColor);
     const history = await open('/dashboard/monitors/shop/history?status=passed', { width: 1280, scheme: 'light', forced: true });
@@ -285,6 +325,15 @@ describe('a person with a browser', () => {
     await page.getByRole('button', { name: 'Snooze alerts' }).press('Enter');
     await page.getByText('Alerts snoozed until').waitFor();
     await expect.poll(focused).toBe('Snooze alerts');
+    await page.context().close();
+  });
+
+  it('resumes a paused monitor from its own page', async () => {
+    const { page } = await open('/dashboard/monitors/paused', { width: 390, scheme: 'light' });
+    await page.getByRole('button', { name: 'Resume' }).press('Enter');
+    await page.getByRole('button', { name: 'Pause' }).waitFor();
+    expect(page.url()).toContain('/dashboard/monitors/paused');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Pause');
     await page.context().close();
   });
 

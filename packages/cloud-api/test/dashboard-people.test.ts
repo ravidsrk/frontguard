@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { allocateDemoUserId } from '../src/auth/demo-user.js';
 import { createCsrfToken, createSessionCookie, sessionSecret, SESSION_COOKIE } from '../src/auth/session.js';
-import { renderDiffViewer, type DiffViewerData } from '../src/dashboard/render.js';
+import { renderDiffViewer, renderMonitorDetail, renderScreenshotComparison, type DiffViewerData } from '../src/dashboard/render.js';
 import { D1Store } from '../src/db/d1-store.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import { migrate } from '../src/db/migrate.js';
@@ -378,6 +378,43 @@ it.each(stores)('reads the recent outcomes of all monitors at once (%s)', async 
   const outcomes = await store.listRecentOutcomes('ann', 4);
   expect([...outcomes.keys()].sort()).toEqual(['m1', 'm2']);
   expect(outcomes.get('m2')?.map((r) => r.attempts)).toEqual([4, 3, 2, 1]);
+});
+
+describe('a monitor that never ran', () => {
+  const page = (over: Partial<Monitor>) =>
+    new JSDOM(renderMonitorDetail(monitor({ id: 'm1', lastRunAt: undefined, lastStatus: undefined, ...over }), [])).window.document;
+
+  it('says when it starts, and offers no history to filter', () => {
+    const doc = page({ enabled: true });
+    expect(doc.body.textContent).toContain('The first run starts within 15 minutes.');
+    expect(doc.querySelector('a[href$="/history"]')).toBeNull();
+    expect(doc.querySelector('form[action$="/toggle"] button')?.textContent).toBe('Pause');
+  });
+
+  it('promises nothing while it is paused, and can be resumed', () => {
+    const doc = page({ enabled: false });
+    expect(doc.body.textContent).not.toContain('within 15 minutes');
+    expect(doc.body.textContent).toContain('This monitor is paused');
+    expect(doc.body.textContent).not.toContain('The checks go on');
+    expect(doc.querySelector('form[action$="/toggle"] button')?.textContent).toBe('Resume');
+  });
+});
+
+describe('a monitor that is not checked', () => {
+  it('says so when the plan of its owner has no monitoring', async () => {
+    await getMemoryStore().createMonitor(monitor());
+    await getMemoryStore().updateUserPlan('ann', 'free');
+    const { doc } = await visit('/dashboard/monitors/m1');
+    expect(doc.querySelector('.notice')?.textContent).toContain('Not checked. Production monitoring is not available on the Free plan.');
+    expect(doc.body.textContent).not.toContain('within 15 minutes');
+  });
+
+  it('does not promise another check on the page of a failed run', () => {
+    const failed = run({ status: 'failed', error: 'The site did not answer' });
+    const html = (enabled: boolean) => renderScreenshotComparison('r', [], { run: failed, monitor: { id: 'm1', name: 'Shop', enabled } });
+    expect(html(true)).toContain('The monitor tries again at its next check.');
+    expect(html(false)).toContain('The monitor is paused, so resume it to try again.');
+  });
 });
 
 describe('diff viewer', () => {

@@ -74,8 +74,12 @@ const TOKENS = `
 /* end of tokens */
 `;
 
-const BASE = `
+/** Only for pages of the Cloud API, which serves this file. */
+export const FONT_FACE = `
 @font-face { font-family: 'Archivo'; src: url('/dashboard/archivo.woff2') format('woff2'); font-weight: 400 750; font-stretch: 78% 100%; font-display: swap; }
+`;
+
+const BASE = `
 *, *::before, *::after { box-sizing: border-box; }
 * { margin: 0; padding: 0; }
 body { background: var(--bg); color: var(--body); font: 400 var(--t-sm)/1.5 var(--sans); }
@@ -109,11 +113,13 @@ th { color: var(--mute); font-size: var(--t-xs); font-weight: 500; }
 .badge.new::before { content: "★" / ""; color: var(--new); }
 .badge.idle::before { content: none; }
 
-/* A phone gets rows of its own, not a table to scroll sideways. */
-@media (max-width: 760px) {
+:is([data-label="Last run"], [data-label="When"]) { white-space: nowrap; }
+
+/* A phone or a tablet gets rows of its own, not a table to scroll sideways or squeeze. */
+@media (max-width: 900px) {
   thead { display: none; }
   table, tbody { display: block; }
-  tr { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--line-strong); }
+  tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--line-strong); }
   td { display: block; min-width: 0; padding: 0; border: 0; }
   td:first-child, td:last-child:not([data-label]) { grid-column: 1 / -1; }
   td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; color: var(--mute); font-size: var(--t-xs); }
@@ -121,7 +127,7 @@ th { color: var(--mute); font-size: var(--t-xs); font-weight: 500; }
 `;
 
 /** The document that a stored run links to when the CLI sent no report of its own. */
-export const REPORT_STYLES = TOKENS + BASE;
+export const REPORT_STYLES = TOKENS + FONT_FACE + BASE;
 
 /** Everything on the dashboard. */
 export const DASHBOARD_STYLES = `${TOKENS}${BASE}
@@ -274,6 +280,9 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 .viewer .dock { margin: 0; }
 .dock [role=status]:empty { display: none; }
 
+@media (max-width: 900px) {
+  td .actions { justify-content: flex-start; }
+}
 @media (max-width: 760px) {
   .wrap { padding: var(--s6) var(--s4) var(--s7); }
   .bar { padding: 0 var(--s4); }
@@ -283,7 +292,6 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .bar nav { order: 2; }
   .spend { order: 3; margin-left: auto; }
   .spend progress { display: none; }
-  td .actions { justify-content: flex-start; }
   .head > .btn, .head > form, .head > form button { width: 100%; }
   .viewer { padding: 0; }
   .viewer-head { padding: var(--s5) var(--s4) 0; }
@@ -299,10 +307,16 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .dock .actions button { flex: 1; }
   kbd { display: none; }
 }
-/* The address of a run gets a line of its own, below when it was and what it found. */
+/* The address of a run and the text of a region get a line of their own, below the rest. */
 @media (max-width: 480px) {
   .lines .when { flex: 1; }
-  .lines .when ~ .what { order: 1; flex: 1 0 100%; }
+  .lines :is(.when, .swatch) ~ .what { order: 1; flex: 1 0 100%; }
+  .lines .swatch ~ .btn { margin-left: auto; }
+}
+/* These only work with the scripts of the page. */
+@media (scripting: none) {
+  .viewer-toolbar, #select-all, #bulk-count, kbd { display: none; }
+  .viewer-head { padding-bottom: var(--s4); }
 }
 /* A laptop at 200% zoom: narrow like a phone, but low. The question takes one line, and so does a short bar. */
 @media (min-width: 560px) and (max-width: 760px) {

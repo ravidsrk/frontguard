@@ -50,12 +50,20 @@ describe('recent runs', () => {
   });
 });
 
+/** Presses a button of the page of one change, in a browser without scripts. */
+async function decide(path: string) {
+  const res = await ctx.visit('ann', path, {});
+  expect([res.status, res.headers.get('location')]).toEqual([302, '/dashboard/runs/r1#title']);
+}
+
 describe('rejecting a change of a run that was accepted', () => {
   it('takes its images out of the baselines and tells the team', async () => {
     await finishedRun('r1', 'regression');
     const change = `/dashboard/runs/r1/diffs/${await diffOf('r1')}`;
-    expect(await (await ctx.visit('ann', `${change}/accept`, {})).json()).toMatchObject({ promoted: true });
-    expect(await (await ctx.visit('ann', `${change}/reject`, {})).json()).toMatchObject({ ok: true, revoked: true });
+    await decide(`${change}/accept`);
+    expect((await ctx.store.getRun('r1'))?.baselinesApproved).toBe(true);
+    await decide(`${change}/reject`);
+    expect((await ctx.store.getRun('r1'))?.baselinesApproved).toBeFalsy();
 
     expect(await ctx.store.listProjectBaselineScreenshots('p')).toEqual([]);
     expect((await ctx.store.listApprovals('r1'))[0]).toMatchObject({ status: 'rejected', reviewerUserId: 'ann' });
@@ -63,7 +71,7 @@ describe('rejecting a change of a run that was accepted', () => {
     expect(await (await ctx.visit('ann', '/dashboard/runs/r1')).text()).not.toContain('Accepted as the new baselines');
 
     // Accepting it again brings them back.
-    expect(await (await ctx.visit('ann', `${change}/accept`, {})).json()).toMatchObject({ promoted: true });
+    await decide(`${change}/accept`);
     expect(await ctx.store.listProjectBaselineScreenshots('p')).toHaveLength(1);
   });
 

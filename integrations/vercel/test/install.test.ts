@@ -392,7 +392,9 @@ describe('install HTTP handler', () => {
       expect(res.status).toBe(200);
       expect(res.headers.get('content-type')).toContain('text/html');
       expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
-      expect(await res.text()).toContain('Connect Vercel to Frontguard?');
+      const html = await res.text();
+      expect(html).toContain('Connect Vercel to Frontguard?');
+      expect(html).not.toContain('archivo.woff2'); // only the Cloud API has it
       expect(exchanged).toEqual([]);
     });
 
