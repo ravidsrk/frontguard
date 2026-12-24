@@ -17,6 +17,7 @@
  * @module handler
  */
 
+import { withoutSecretParams } from '@frontguard/cloud-api/redact';
 import { Hono, type Context } from 'hono';
 import {
   verifyGitHubSignature,
@@ -249,7 +250,7 @@ export function createGitHubApp() {
         console.error(`[github-app] The preview URL of ${owner}/${repo}@${sha} was not kept`, err);
       }
       const attempt = await keepAlive(c, startPending(env, owner, repo, sha, preview)).work;
-      const seen = { handled: true, cached: true, source: preview.source, url: preview.url };
+      const seen = { handled: true, cached: true, source: preview.source, url: withoutSecretParams(preview.url) };
       return attempt ? c.json({ ...seen, ...attempt.body }, attempt.status) : c.json(seen);
     }
 

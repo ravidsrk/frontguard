@@ -25,6 +25,7 @@
  * @module preview-url
  */
 
+import { withoutSecretParams } from '@frontguard/cloud-api/redact';
 import {
   isPrivateOrLoopbackHost,
   assertSafeRenderTarget,
@@ -408,7 +409,7 @@ export function templateProblem(opts: InferPreviewUrlOptions): string | undefine
   const why = host.split('.').some((label) => label.length > MAX_LABEL)
     ? `a part of its host name is longer than ${MAX_LABEL} characters`
     : 'it has to be a public `https:` address with known placeholders and the host of the template';
-  return `FRONTGUARD_PREVIEW_URL_TEMPLATE gives \`${rendered.url}\` for this pull request, which cannot be used: ${why}.`;
+  return `FRONTGUARD_PREVIEW_URL_TEMPLATE gives \`${withoutSecretParams(rendered.url)}\` for this pull request, which cannot be used: ${why}.`;
 }
 
 /**

@@ -57,6 +57,7 @@ import {
   escapeSlackCodeSpan,
 } from './slack-api.js';
 import { resolveCredential } from './credentials.js';
+import { withoutSecretParams } from '@frontguard/cloud-api/redact';
 import { SafeRenderTargetError } from '@frontguard/cloud-api/render-target';
 import { actionLink, noticePage, wantsHtml } from '@frontguard/cloud-api/message-page';
 
@@ -392,13 +393,15 @@ export function createSlackApp() {
         if (ctx?.waitUntil) ctx.waitUntil(work);
         else void work.catch(() => undefined);
       };
-      const { url } = decision;
+      const { url: address } = decision;
+      // In messages, in storage and in the queue.
+      const url = withoutSecretParams(address);
       const target = { responseUrl: cmd.responseUrl, botToken, channelId: cmd.channelId };
       const submission = {
         apiBaseUrl: apiUrl,
         apiKey: credential.apiKey,
         frontguardTeamId: credential.teamId,
-        url,
+        url: address,
         idempotencyKey: `slack-${cmd.triggerId || crypto.randomUUID()}`,
       };
 
@@ -430,7 +433,7 @@ export function createSlackApp() {
       // meet Slack's 3-second response deadline.
       try {
         const startedAt = Date.now();
-        await assertSafeRunUrl(url, { dnsTimeoutMs: DEFAULT_DNS_TIMEOUT_MS });
+        await assertSafeRunUrl(address, { dnsTimeoutMs: DEFAULT_DNS_TIMEOUT_MS });
         const elapsed = Date.now() - startedAt;
         const timeoutMs = Math.max(300, Math.min(DEFAULT_SUBMIT_TIMEOUT_MS, 1_800 - elapsed));
         const run = await submitCloudRun({ ...submission, timeoutMs });

@@ -1,3 +1,4 @@
+import { withoutSecretParams } from '@frontguard/cloud-api/redact';
 import { canonicalizeRunUrl } from './runs.js';
 import { escapeSlackCodeSpan } from './slack-api.js';
 
@@ -166,7 +167,7 @@ export function buildCommandResponse(cmd: SlackCommand): unknown {
   if (decision.kind === 'status') {
     return {
       response_type: 'ephemeral',
-      text: `🔍 Queued a visual check for \`${escapeSlackCodeSpan(decision.url)}\`.`,
+      text: `🔍 Queued a visual check for \`${escapeSlackCodeSpan(withoutSecretParams(decision.url))}\`.`,
     };
   }
   if (decision.kind === 'status_invalid') {

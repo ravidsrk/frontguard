@@ -10,6 +10,7 @@
  * @module run
  */
 
+import { withoutSecretParams } from '@frontguard/cloud-api/redact';
 import { readRefusal, refusalForUsers, teamToSet } from '@frontguard/cloud-api/refusal';
 import { installationToken, resolveInstallationCredential, type Credential, type GitHubAppEnv } from './env.js';
 import { createCheckRun, getCheckRun, getOpenPullRequests, getRepoConfig, updateCheckRun, type RepoConfig } from './github-api.js';
@@ -421,7 +422,7 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
     await replaceOlder();
     return {
       status,
-      body: { ...body, previewUrl: preview.url, previewSource: preview.source, config: configPath },
+      body: { ...body, previewUrl: withoutSecretParams(preview.url), previewSource: preview.source, config: configPath },
     };
   } catch (err) {
     // Nothing remembers this pull request, and GitHub does not send the webhook again.

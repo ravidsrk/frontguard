@@ -452,6 +452,14 @@ export function runPageUrl(run, apiUrl) {
 }
 
 /**
+ * An address for logs and comments. Netlify gives none with a query, but one that was set by hand can have a token there.
+ *
+ * @param {string | undefined} url
+ * @returns {string}
+ */
+export const withoutQuery = (url) => (url ?? '').replace(/[?#].*$/s, '');
+
+/**
  * Counts results by category from a cloud-api `Run.results` array.
  *
  * Mirrors the cloud-api convention (see packages/cloud-api/src/outcome.ts):
@@ -596,7 +604,7 @@ export function renderSummary(run, previewUrl, apiUrl) {
   const unfinished = run.status === 'timeout';
   const { firstRun, title } = verdictOf(run);
   const icon = unfinished ? '⏳' : firstRun ? '★' : isFailingRun(run) ? '❌' : '✅';
-  const safePreview = sanitizeMarkdownUrl(previewUrl);
+  const safePreview = sanitizeMarkdownUrl(withoutQuery(previewUrl));
   const safeReport = runPageUrl(run, apiUrl);
   const pages = pagesNotCompared(run);
   const lines = [

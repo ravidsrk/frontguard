@@ -354,6 +354,7 @@ describe('renderSummary', () => {
       id: 'run_1', status: 'failed', error: 'Run finished without a baseline comparison',
       results: [{ status: 'new' }, { status: 'new' }],
     };
+    expect(renderSummary(run, 'https://p/shop?token=abc123')).toMatch(/Preview:\*\* `https:\/\/p\/shop`/);
     const first = renderSummary(run, 'https://p', 'https://api.example.com');
     expect(first).toContain('**Status:** first run. Open it and save the screenshots as baselines');
     expect(first).toContain('**New pages:** 2');

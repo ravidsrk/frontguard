@@ -34,9 +34,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-async function command(env: SlackAppEnv, team = 'T1'): Promise<{ text: string; background: Promise<unknown>[] }> {
+async function command(env: SlackAppEnv, team = 'T1', url = 'https://example.com'): Promise<{ text: string; background: Promise<unknown>[] }> {
   const body = new URLSearchParams({
-    command: '/frontguard', text: 'status https://example.com', team_id: team, channel_id: 'C1', response_url: HOOK,
+    command: '/frontguard', text: `status ${url}`, team_id: team, channel_id: 'C1', response_url: HOOK,
   }).toString();
   const ts = String(Math.floor(Date.now() / 1000));
   const background: Promise<unknown>[] = [];
@@ -89,6 +89,27 @@ describe('API key of a workspace', () => {
     const { text } = await command({ ...queued, FRONTGUARD_WORKSPACE_KEYS: '{oops' });
     expect(text).toMatch(/missing a Frontguard API key/);
   });
+});
+
+it('tests an address with a token, and writes it nowhere', async () => {
+  const url = 'https://example.com/pricing?plan=pro&token=abc123';
+  const kept: unknown[] = [];
+  let asked = '';
+  answer = () => Response.json({ id: 'run_1', status: 'queued' }, { status: 202 });
+  const send = fetch;
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+    if (String(input).endsWith('/v1/run')) asked = JSON.parse(String(init.body)).url;
+    return send(input, init);
+  });
+  run = () => Response.json({ id: 'run_1', status: 'completed', results: [{ status: 'regression' }] });
+  const { text, background } = await command({ ...pinned, SLACK_TEAMS: { get: async (key: string) => (key === 'team:T1' ? JSON.stringify({ teamId: 'T1', accessToken: 'xoxb' }) : null), put: async (...args: unknown[]) => void kept.push(args) } }, 'T1', url);
+  await Promise.all(background);
+  await command({ ...pinned, RUN_POLL_QUEUE: { send: async (m) => void kept.push(m) } }, 'T1', url).then((c) => Promise.all(c.background));
+  expect(asked).toBe(url);
+  expect(kept).toHaveLength(2);
+  expect(replies).toHaveLength(1);
+  expect(replies[0]!.text).toContain('https://example.com/pricing?plan=pro');
+  expect(JSON.stringify([text, replies, kept])).not.toContain('abc123');
 });
 
 describe('without a queue', () => {

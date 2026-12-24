@@ -7,6 +7,7 @@ import {
   classifyDeploymentStatus,
   renderPreviewUrlTemplate,
   inferPreviewUrl,
+  templateProblem,
   type CommitStatusEvent,
   type DeploymentStatusEvent,
 } from '../src/preview-url.js';
@@ -307,6 +308,13 @@ describe('inferPreviewUrl', () => {
     expect(
       inferPreviewUrl({ event: prEvent(), template: 'https://127.0.0.1/pr-{prNumber}' }),
     ).toBeNull();
+  });
+
+  it('does not show the token of a template that gives no usable address', () => {
+    const template = 'http://pr-{prNumber}.example.com/?x-vercel-protection-bypass=abc123';
+    const problem = templateProblem({ event: prEvent(), template });
+    expect(problem).toContain('example.com');
+    expect(problem).not.toContain('abc123');
   });
 
   it('preserves template origin when branch contains URL authority characters', () => {

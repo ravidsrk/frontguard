@@ -39,6 +39,7 @@ import {
   isFailingRun,
   failureText,
   verdictOf,
+  withoutQuery,
 } from './lib/core.js';
 
 /**
@@ -123,7 +124,7 @@ export const onSuccess = async ({ inputs = {}, utils, constants }) => {
     return;
   }
 
-  log(`Testing ${decision.previewUrl} (${decision.reason})`);
+  log(`Testing ${withoutQuery(decision.previewUrl)} (${decision.reason})`);
 
   const prNumber = decision.reviewId ? Number(decision.reviewId) : undefined;
   const github = repo
