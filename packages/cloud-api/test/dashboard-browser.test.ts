@@ -279,6 +279,35 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  it('fits a long word on the narrowest phone, such as the id of another service', async () => {
+    const word = 'team_' + 'abcdefgh'.repeat(8);
+    const pages = [...PAGES.map(([, path, user]) => ({ path, user })), { path: '/dashboard/runs/gone', user: undefined }];
+    for (const { path, user } of pages) {
+      const { page } = await open(path, { user, width: 320, height: 568, scheme: 'light' });
+      const wide = await page.evaluate((text) =>
+        [...document.querySelectorAll('main :is(h1, h2, p, dd, li, label, code, .mono, .what, .what *, td:last-child .mute, [role=alert], [role=status])')]
+          .filter((el) => el.children.length === 0 && el.checkVisibility() && !el.closest('.badge, .strip, .sr, .seg, .slide'))
+          .flatMap((el) => {
+            const before = el.textContent;
+            el.textContent = text;
+            const sideways = document.documentElement.scrollWidth > document.documentElement.clientWidth;
+            const html = el.outerHTML.slice(0, 60);
+            el.textContent = before;
+            return sideways ? [html] : [];
+          }), word);
+      expect(wide, path).toEqual([]);
+      await page.context().close();
+    }
+  });
+
+  it('keeps no button in its hover look after a tap', async () => {
+    const { page } = await open('/dashboard', { width: 390, scheme: 'light' });
+    const unguarded = await page.evaluate(() =>
+      [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((rule) => rule instanceof CSSStyleRule && rule.selectorText.includes(':hover')).map((rule) => rule.cssText));
+    expect(unguarded).toEqual([]);
+    await page.context().close();
+  });
+
   it('has room for the text of an ignored region on the narrowest phone', async () => {
     const { page } = await open('/dashboard/settings/masks', { width: 320, height: 568, scheme: 'light' });
     expect((await page.locator('.lines .what').first().boundingBox())!.width).toBeGreaterThan(280);

@@ -88,10 +88,12 @@ h1 { font-size: var(--t-2xl); font-weight: 700; font-stretch: 80%; line-height: 
 h1:focus { outline: none; }
 h2 { font-size: var(--t-lg); font-weight: 650; line-height: 1.25; }
 a { color: var(--ink); text-decoration-color: var(--line-strong); text-underline-offset: 0.2em; }
-a:hover { text-decoration-color: currentColor; }
+@media (hover: hover) { a:hover { text-decoration-color: currentColor; } }
 ul, ol { list-style: none; }
 strong { color: var(--ink); font-weight: 650; }
 code, kbd, .mono { font-family: var(--mono); font-size: var(--t-xs); overflow-wrap: anywhere; }
+/* Text can hold an id or an error of another service, which has no spaces to break at. */
+p, li, dd, label, [role=alert], [role=status], td:last-child .mute { overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -139,7 +141,7 @@ export const DASHBOARD_STYLES = `${TOKENS}${BASE}
 .brand { display: flex; align-items: center; gap: var(--s2); min-height: var(--target); color: var(--ink); font: 600 var(--t-md)/1 var(--mono); letter-spacing: -0.03em; text-decoration: none; }
 .bar nav { display: flex; gap: var(--s5); }
 .bar nav a { display: inline-flex; align-items: center; min-height: var(--target); border-block: 3px solid transparent; color: var(--body); text-decoration: none; }
-.bar nav a:hover { color: var(--ink); border-bottom-color: var(--line-strong); }
+@media (hover: hover) { .bar nav a:hover { color: var(--ink); border-bottom-color: var(--line-strong); } }
 .bar nav a[aria-current] { border-bottom-color: var(--amber); color: var(--ink); font-weight: 600; }
 .bar-end { display: flex; align-items: center; gap: var(--s4); margin-left: auto; }
 
@@ -169,10 +171,10 @@ export const DASHBOARD_STYLES = `${TOKENS}${BASE}
 /* ---- Buttons and fields ------------------------------------------------ */
 button { font: inherit; cursor: pointer; }
 button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: var(--target); padding: var(--s1) var(--s4); border: 1px solid var(--line-strong); border-radius: var(--radius); background: transparent; color: var(--ink); font-weight: 600; text-decoration: none; white-space: nowrap; transition: background-color var(--quick), border-color var(--quick); }
-:is(button, .btn):hover { border-color: var(--ink); background: var(--raised); }
+@media (hover: hover) { :is(button, .btn):hover { border-color: var(--ink); background: var(--raised); } }
 :is(button, .btn):active { background: var(--line); }
 :is(button, .btn).primary { border-color: var(--ink); background: var(--ink); color: var(--on-ink); }
-:is(button, .btn).primary:hover { border-color: var(--body); background: var(--body); }
+@media (hover: hover) { :is(button, .btn).primary:hover { border-color: var(--body); background: var(--body); } }
 :is(button, .btn).danger { border-color: var(--fail); color: var(--fail); }
 button.danger.solid { background: var(--fail); color: var(--on-ink); }
 :is([aria-busy=true], .busy button) { opacity: 0.55; cursor: progress; }
@@ -214,7 +216,7 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 /* The last runs as frames on a strip, newest first. */
 .strip { display: flex; gap: var(--s1); padding: var(--s4) var(--s3); overflow-x: auto; background: repeating-linear-gradient(90deg, var(--film-line) 0 6px, transparent 6px 14px) 4px 5px / 100% 5px no-repeat, repeating-linear-gradient(90deg, var(--film-line) 0 6px, transparent 6px 14px) 4px calc(100% - 5px) / 100% 5px no-repeat, var(--film); }
 .strip :is(a, span) { display: grid; place-items: center; width: var(--target); height: 56px; border: 1px solid var(--film-line); color: var(--mute); font-weight: 700; text-decoration: none; }
-.strip a:hover { border-color: var(--ink); }
+@media (hover: hover) { .strip a:hover { border-color: var(--ink); } }
 .strip .ok { color: var(--pass); }
 .strip .err { border-color: var(--pencil); color: var(--fail); }
 
@@ -222,7 +224,7 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 .filters > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); }
 .filters span { color: var(--mute); }
 .filters a { display: inline-flex; align-items: center; min-height: var(--target); text-decoration: none; }
-.filters a:hover { text-decoration: underline; }
+@media (hover: hover) { .filters a:hover { text-decoration: underline; } }
 .filters a[aria-current] { font-weight: 650; box-shadow: inset 0 -3px 0 var(--amber); }
 
 /* ---- One run ----------------------------------------------------------- */
@@ -257,7 +259,7 @@ html:has(.dock) { scroll-padding-bottom: calc(var(--s9) + var(--s4)); }
 .viewer-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); padding: var(--s3) var(--s5); border-bottom: 1px solid var(--line); background: var(--sheet); }
 .seg { display: flex; border: 0; }
 .seg label { position: relative; display: flex; align-items: center; min-height: var(--target); margin: 0 0 0 -1px; padding: 0 var(--s4); border: 1px solid var(--line-strong); color: var(--body); cursor: pointer; }
-.seg label:hover { background: var(--raised); color: var(--ink); }
+@media (hover: hover) { .seg label:hover { background: var(--raised); color: var(--ink); } }
 .seg label:has(:checked) { background: var(--ink); color: var(--on-ink); }
 .seg label:has(:focus-visible) { z-index: 1; outline: 2px solid var(--ink); outline-offset: 2px; }
 .seg input { position: absolute; opacity: 0; }
