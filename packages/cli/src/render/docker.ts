@@ -30,8 +30,8 @@
  */
 
 import { execFileSync, spawn, type SpawnOptions } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
-import { relative, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { pushedFromCommit } from '../graph/diff-base.js';
 import { gitEnv } from '../utils/git.js';
 import { IN_DOCKER_ENV, rewriteDockerHostUrl } from '../utils/docker-host.js';
@@ -236,9 +236,16 @@ interface Repository {
   top: string;
   /** Where the project is below it, or an empty string. */
   subfolder: string;
-  /** Set for a linked worktree: its `.git` is only a pointer to this folder. */
+  /** Set for a linked worktree and a submodule: their `.git` is only a pointer to this folder. */
   gitDir?: string;
+  /**
+   * Where the repository goes in the container: `/workspace`, except for a submodule. A submodule
+   * and its `.git` point at each other with relative paths, so both keep the place they have here.
+   */
+  mount: string;
 }
+
+const WORKSPACE = '/workspace';
 
 /** The repository around the project. Its `.git` holds the baselines, so the container needs all of it. */
 function repositoryOf(dir: string): Repository | undefined {
@@ -251,7 +258,10 @@ function repositoryOf(dir: string): Repository | undefined {
     if (!top) return undefined;
     const gitDir = realpathSync(resolve(realpathSync(dir), common!));
     const isInside = !relative(realpathSync(top), gitDir).startsWith('..');
-    return { top, subfolder: subfolder!.replace(/\/$/, ''), ...(isInside ? {} : { gitDir }) };
+    const project = { top, subfolder: subfolder!.replace(/\/$/, '') };
+    if (isInside) return { ...project, mount: WORKSPACE };
+    const isRelative = /^gitdir: (?!\/|[a-z]:)/i.test(readFileSync(join(top, '.git'), 'utf8'));
+    return { ...project, gitDir, mount: isRelative ? top : WORKSPACE };
   } catch {
     return undefined;
   }
@@ -301,14 +311,19 @@ export function buildDockerArgs(opts: {
 
   // Bind-mount the user's repository. We resolve to an absolute path so a
   // relative cwd (e.g. `.`) doesn't get interpreted as a docker volume name.
-  args.push('-v', `${repository?.top ?? resolve(workspaceDir)}:/workspace`);
+  const mount = repository?.mount ?? WORKSPACE;
+  args.push('-v', `${repository?.top ?? resolve(workspaceDir)}:${mount}`);
   if (repository?.gitDir) args.push('-v', `${repository.gitDir}:${repository.gitDir}`);
-  args.push('-w', repository?.subfolder ? `/workspace/${repository.subfolder}` : '/workspace');
+  args.push('-w', repository?.subfolder ? `${mount}/${repository.subfolder}` : mount);
+  // The files belong to another user than the one in the container. The image allows that for /workspace.
+  if (mount !== WORKSPACE) {
+    args.push('-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory', '-e', `GIT_CONFIG_VALUE_0=${mount}`);
+  }
 
   // After a push, the event says which pages to check. It is a file of the host.
   if (env.GITHUB_EVENT_PATH && pushedFromCommit(workspaceDir, env)) {
     args.push('-v', `${resolve(env.GITHUB_EVENT_PATH)}:/tmp/github-event.json:ro`);
-    args.push('-e', 'GITHUB_EVENT_PATH=/tmp/github-event.json', '-e', 'GITHUB_WORKSPACE=/workspace');
+    args.push('-e', 'GITHUB_EVENT_PATH=/tmp/github-event.json', '-e', `GITHUB_WORKSPACE=${mount}`);
   }
 
   // Linux hosts need an explicit host-gateway alias to talk to the dev

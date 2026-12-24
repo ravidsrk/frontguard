@@ -352,6 +352,18 @@ describe('runDocker', () => {
       expect(valuesOf(args, '-w')).toEqual(['/workspace']);
     });
 
+    it('leaves a submodule where it is, because its .git points at the main repository', async () => {
+      const [main, site] = [join(root, 'main'), join(root, 'main', 'site')];
+      mkdirSync(main);
+      git(main, 'init', '-q');
+      git(main, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', join(root, 'repo'), 'site');
+      const args = await argsFor(site);
+      const gitDir = join(main, '.git', 'modules', 'site');
+      expect(valuesOf(args, '-v')).toEqual([`${site}:${site}`, `${gitDir}:${gitDir}`]);
+      expect(valuesOf(args, '-w')).toEqual([site]);
+      expect(valuesOf(args, '-e')).toEqual(expect.arrayContaining(['GIT_CONFIG_KEY_0=safe.directory', `GIT_CONFIG_VALUE_0=${site}`]));
+    });
+
     it('brings the event of a push, which says where the branch was before', async () => {
       const event = join(root, 'event.json');
       writeFileSync(event, JSON.stringify({ before: 'a'.repeat(40) }));
