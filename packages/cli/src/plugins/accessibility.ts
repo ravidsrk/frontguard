@@ -33,6 +33,7 @@ import type {
 import { pageUrl } from '../discovery/story-url.js';
 import { chromiumLaunchArgs } from '../render/chromium-args.js';
 import { executeRouteActions } from '../render/route-actions.js';
+import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 
 /** Metadata key under which a11y results are stored on the context. */
@@ -236,6 +237,7 @@ async function auditUrl(
   try {
     const contextOptions: Record<string, unknown> = {
       viewport: { width: viewport, height: setup.viewportHeight ?? 720 },
+      ...certificateOptions(url),
     };
     if (setup.storageState) contextOptions.storageState = setup.storageState;
     if (setup.colorScheme) contextOptions.colorScheme = setup.colorScheme;

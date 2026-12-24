@@ -26,6 +26,7 @@
  */
 
 import type { FrontguardConfig, Route } from '../core/types.js';
+import { fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { matchesAny } from './story-match.js';
 import type { StoryFrontguardParameters } from './storybook-parameters.js';
@@ -125,7 +126,7 @@ async function fetchJson(url: string, timeoutMs: number): Promise<unknown | null
   const ct = new AbortController();
   const timer = setTimeout(() => ct.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: ct.signal });
+    const res = await fetchFrom(url, { signal: ct.signal });
     if (!res.ok) {
       logger.debug(`Storybook index fetch ${url} → ${res.status}`);
       return null;

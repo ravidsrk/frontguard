@@ -23,6 +23,7 @@ import {
 } from '../render/redaction.js';
 import { executeRouteActions } from '../render/route-actions.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
+import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 
 export interface TextSnapshotConfig {
@@ -234,6 +235,7 @@ async function captureShot(
   const colorScheme = modeCfg?.colorScheme ?? shot.route.colorScheme ?? ctx.config.colorScheme;
   const contextOptions: Record<string, unknown> = {
     viewport: { width: shot.viewport, height: ctx.config.viewportHeight ?? 720 },
+    ...certificateOptions(ctx.config.baseUrl),
     ...(ctx.config.auth?.storageState ? { storageState: ctx.config.auth.storageState } : {}),
     ...(colorScheme ? { colorScheme } : {}),
     ...(modeCfg?.reducedMotion ? { reducedMotion: modeCfg.reducedMotion } : {}),

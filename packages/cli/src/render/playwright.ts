@@ -31,6 +31,7 @@ import {
   UnreachableBaseUrlError,
 } from '../core/pipeline-errors.js';
 import { executeRouteActions } from './route-actions.js';
+import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { oneLineError, plural, withoutColors } from '../utils/text.js';
 import { cropToMaxHeight, pngHeight } from './crop.js';
@@ -506,6 +507,7 @@ export async function executeTask(
   try {
     const contextOptions: Record<string, unknown> = {
       viewport: { width: task.viewport, height: config.viewportHeight ?? 720 },
+      ...certificateOptions(config.baseUrl),
     };
 
     if (config.auth?.storageState) {

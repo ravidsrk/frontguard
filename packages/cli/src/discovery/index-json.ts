@@ -6,6 +6,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
+import { fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 
 export function normalizeBase(url: string): string {
@@ -18,7 +19,7 @@ export async function fetchJson(url: string, timeoutMs: number, label: string): 
   const ct = new AbortController();
   const timer = setTimeout(() => ct.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: ct.signal });
+    const res = await fetchFrom(url, { signal: ct.signal });
     if (!res.ok) {
       logger.debug(`${label} index fetch ${url} → ${res.status}`);
       return null;

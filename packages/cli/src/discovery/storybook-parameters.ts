@@ -12,6 +12,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CsfFile } from 'storybook/internal/csf-tools';
 import { chromiumLaunchArgs } from '../render/chromium-args.js';
+import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 
 /** Per-story Frontguard overrides from `parameters.frontguard`. */
@@ -357,7 +358,7 @@ async function enrichFromPreview(
   }
 
   try {
-    const context = await browser.newContext();
+    const context = await browser.newContext(certificateOptions(baseUrl));
     const page = await context.newPage();
 
     for (let left = storyIds; left.length > 0; ) {

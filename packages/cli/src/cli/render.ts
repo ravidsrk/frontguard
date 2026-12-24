@@ -18,6 +18,7 @@
  * @module cli/render
  */
 
+import { certificateOptions } from '../utils/local-https.js';
 import { Command } from 'commander';
 import { writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -95,6 +96,7 @@ const playwrightRender: RenderFn = async (params) => {
   try {
     const context = await browser.newContext({
       viewport: { width: params.viewport, height: params.viewportHeight },
+      ...certificateOptions(params.url),
     });
     if (typeof (context as { route?: unknown }).route === 'function') {
       await context.route('**/*', async (route) => {

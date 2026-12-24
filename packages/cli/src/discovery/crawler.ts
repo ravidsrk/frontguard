@@ -11,6 +11,7 @@
 
 import type { FrontguardConfig, Route } from '../core/types.js';
 import { isMissingBrowserError, MissingBrowserError } from '../core/pipeline-errors.js';
+import { certificateOptions, fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { assertHttpUrl, baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl } from './story-url.js';
 import { plural } from '../utils/text.js';
@@ -227,7 +228,7 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
     browser = await chromium.launch({ headless: true, args: chromiumLaunchArgs() });
   } catch (launchErr) {
     try {
-      const probe = await fetch(resolvedStartUrl, {
+      const probe = await fetchFrom(resolvedStartUrl, {
         signal: AbortSignal.timeout(10_000),
       });
       if (probe.status >= 500) {
@@ -250,6 +251,7 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
   // Build context options
   const contextOptions: Record<string, unknown> = {
     userAgent: 'Frontguard/0.1.0 (Visual Regression Crawler)',
+    ...certificateOptions(resolvedStartUrl),
   };
 
   // Apply auth storage state if configured
