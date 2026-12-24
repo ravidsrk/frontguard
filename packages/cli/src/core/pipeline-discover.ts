@@ -125,8 +125,17 @@ export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route
     // Stories picked with --routes keep the server and the settings that they have in a full run.
     if (runner && picked.every((path) => typeof path === 'string' && STORY_PATH_RE.test(path))) {
       const appUrl = config.baseUrl;
-      const stories = (await discoverStories(runner, config)).filter((story) => picked.includes(story.path));
-      if (stories.length === picked.length) return stories;
+      const stories = await discoverStories(runner, config);
+      // `/?story=` can also be a page of the app. A path of Storybook cannot.
+      const areStories = runner === 'storybook' || stories.some((story) => picked.includes(story.path));
+      if (stories.length > 0 && areStories) {
+        // One that is not in the list, or is left out of it, is still a story: the app does not have it.
+        return toRouteObjects(picked).map((route) => {
+          const story = stories.find(({ path }) => path === route.path);
+          if (!story) logger.warn(`${RUNNER_NAMES[runner]} does not list ${route.path}, or your settings leave it out. Opening it anyway`);
+          return story ?? { ...route, discoveredVia: runner };
+        });
+      }
       config.baseUrl = appUrl;
     }
     logger.info(`Using ${plural(picked.length, 'configured route')}`);

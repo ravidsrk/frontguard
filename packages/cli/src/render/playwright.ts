@@ -636,7 +636,13 @@ export async function executeTask(
           ready: boolean;
           reason: string;
           elapsedMs: number;
+          error?: string;
         };
+        if (result.error) {
+          logger.warn(
+            `The story ${task.route.label ?? task.route.path} @ ${task.viewport}px is broken in Storybook: ${oneLineError(result.error)}. Look at its picture before you save it`,
+          );
+        }
         logger.debug(
           `Storybook ready (${result.reason}) for ${task.route.path} in ${result.elapsedMs}ms`,
         );

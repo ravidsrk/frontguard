@@ -93,6 +93,8 @@ describe('one story picked with --routes', () => {
   it('leaves the other pages of the app, and settings written for a story, as they are', async () => {
     const app = await discoverAllRoutes(configFor(['/about', '/?story=of-us']));
     expect(app.map((route) => [route.path, route.discoveredVia])).toEqual([['/about', 'config'], ['/?story=of-us', 'config']]);
+    const alone = await discoverAllRoutes(configFor(['/?story=of-us']));
+    expect(alone).toMatchObject([{ path: '/?story=of-us', discoveredVia: 'config' }]);
     const own = await discoverAllRoutes(configFor([{ path: ladlePreviewPath('control--first'), threshold: 0.3 }]));
     expect(own).toMatchObject([{ discoveredVia: 'config', threshold: 0.3 }]);
   });

@@ -371,6 +371,8 @@ export async function discoverStorybookRoutesForConfig(
  *      event and resolve when it fires.
  *   4. Network idle + a final animation frame for paint stability.
  *
+ * A story that fails also ends the wait. `error` then says what Storybook shows in its place.
+ *
  * Times out after `timeoutMs` and resolves anyway — the renderer's existing
  * timeout protections still apply.
  *
@@ -381,15 +383,19 @@ export async function discoverStorybookRoutesForConfig(
 // bundle, so the body stays compact. The phase names and DOM markers are the contract.
 export const STORYBOOK_READY_SCRIPT = `(timeoutMs) => new Promise((resolve) => {
 const t0=Date.now();let timer;
-const done=(why)=>{if(timer)clearTimeout(timer);resolve({ready:true,reason:why,elapsedMs:Date.now()-t0});};
+const shows=(c)=>!!(document.body&&document.body.classList.contains('sb-show-'+c));
+const phases=()=>{try{return Array.from(window.__STORYBOOK_PREVIEW__.storyRenders.entries()).map(([,r])=>r&&r.phase);}catch(e){return [];}};
+const broken=()=>shows('errordisplay')?((document.getElementById('error-message')||{}).textContent||'').trim()||'an error':shows('nopreview')?'no preview':phases().includes('errored')?'its play function failed':undefined;
+const done=(why)=>{if(timer)clearTimeout(timer);resolve({ready:true,reason:why,elapsedMs:Date.now()-t0,error:broken()});};
 const ok=(phase)=>phase==='completed'||phase==='finished'||phase==='played'||phase==='errored'||phase==='aborted';
 const poll=()=>{try{
+if(shows('errordisplay'))return done('error');
 const p=window.__STORYBOOK_PREVIEW__;
 if(p&&p.storyRenders&&typeof p.storyRenders.entries==='function'){
 const all=Array.from(p.storyRenders.entries());
 if(all.length>0&&all.every(([,r])=>ok(r&&r.phase)))return done('phase-complete');
 }else if(p&&p.urlStore&&p.storyStoreValue)return done('store-ready');
-else if(document.body&&document.body.classList.contains('sb-show-main')&&!document.body.classList.contains('sb-show-preparingStory')&&!document.body.classList.contains('sb-show-errordisplay'))return done('class-heuristic');
+else if(shows('main')&&!shows('preparingStory'))return done('class-heuristic');
 }catch(e){}
 if(Date.now()-t0>timeoutMs)return done('timeout');
 requestAnimationFrame(poll);};
