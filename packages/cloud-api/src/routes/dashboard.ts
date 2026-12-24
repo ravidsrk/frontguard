@@ -19,7 +19,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z } from 'zod';
 import type { Bindings } from '../db/factory.js';
 import { getStore } from '../db/factory.js';
-import type { ScreenshotRecord, Store } from '../db/store.js';
+import type { Store } from '../db/store.js';
 import type { Monitor } from '../db/monitors.js';
 import type { IgnoreMask } from '../db/masks.js';
 import { can } from '../db/teams.js';
@@ -83,7 +83,9 @@ import {
 import { assertSeparateBaselines, distinct } from '../page-selection.js';
 import { wantsHtml } from '../message-page.js';
 import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter } from '../rate-limit.js';
-import { answerDifference, approveRun, rejectRun } from '../approve-run.js';
+import { acceptDifferences, approveRun, rejectDifference, rejectRun } from '../approve-run.js';
+import type { PromotionGateResult } from '../review-policy.js';
+import { countPagesNotCompared } from '../scheduler.js';
 import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
 import { REPORT_CSP } from '../report-html.js';
 import { acceptInvitation, findInvitation } from '../teams/accept-invitation.js';
@@ -735,16 +737,17 @@ async function monitorPage(
   status: ContentfulStatusCode = 200,
   problem?: FormProblem,
 ): Promise<Response> {
-  const [runs, alertState, owner] = await Promise.all([
+  const [runs, alertState, owner, notCompared] = await Promise.all([
     store.listMonitorRuns(monitor.id, 50),
     store.getAlertState(monitor.id),
     store.getUser(monitor.userId),
+    countPagesNotCompared(store, monitor, c.env?.SCREENSHOTS as R2Bucket | undefined),
   ]);
   // The scheduler passes over the monitors of an owner whose plan has none.
   const blocked = await monitorGate(store, monitor.userId, owner?.plan, 0);
   return renderHtmlWithCsp(
     c,
-    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, c.req.query('saved') === 'alerts', blocked?.error),
+    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, c.req.query('saved') === 'alerts', blocked?.error, notCompared),
     status,
   );
 }
@@ -793,10 +796,12 @@ async function runPage(
     store.getRunMonitor(runId),
   ]);
   const monitor = monitorId ? await store.getMonitor(monitorId) : null;
+  const notCompared = monitor ? await countPagesNotCompared(store, monitor, c.env?.SCREENSHOTS as R2Bucket | undefined) : 0;
   const cspNonce = generateCspNonce();
   return renderHtmlWithCsp(
     c,
     renderScreenshotComparison(runId, shots, {
+      notCompared,
       sessioned: true,
       decisions,
       attachments,
@@ -881,21 +886,6 @@ sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
   );
 });
 
-/** True when every difference of a run is accepted: in this request, or by its latest decision. */
-async function acceptsEveryDiff(
-  store: Store,
-  runId: string,
-  shots: readonly ScreenshotRecord[],
-  acceptedNow: readonly string[] = [],
-): Promise<boolean> {
-  const latest = new Map<string, string>();
-  for (const { screenshotId, decision } of await store.listScreenshotDecisions(runId)) {
-    if (!latest.has(screenshotId)) latest.set(screenshotId, decision); // newest first
-  }
-  const diffs = shots.filter((s) => s.type === 'diff');
-  return diffs.length > 0 && diffs.every((d) => acceptedNow.includes(d.id) || latest.get(d.id) === 'accepted');
-}
-
 // POST /dashboard/runs/:runId/diffs/:diffId/accept and /reject — record one answer (Task 15.3).
 sessionDashboardRoutes.post('/runs/:runId/diffs/:diffId/accept', (c) => decideDiff(c, 'accepted'));
 sessionDashboardRoutes.post('/runs/:runId/diffs/:diffId/reject', (c) => decideDiff(c, 'rejected'));
@@ -922,33 +912,25 @@ async function decideDiff(c: Context<{ Bindings: Bindings }>, decision: 'accepte
   const index = diffs.findIndex((s) => s.id === diffId);
   const run = await store.getRun(runId);
   if (index < 0 || !run) return refuse(c, 404, { error: 'Diff not found' }, () => notFound(c, 'Diff'));
-  // Before the answer is shown as given: if this fails, it can be given again.
-  const revoked = await answerDifference(store, run, diffs[index]!, userId, decision === 'accepted' ? 'yes' : 'no');
-  await store.addScreenshotDecision({
-    id: crypto.randomUUID(),
-    screenshotId: diffId,
-    runId,
-    userId,
-    decision,
-    createdAt: new Date().toISOString(),
-  });
   const next = diffs[index + 1];
   const answer = (body: Record<string, unknown>) =>
     wantsHtml(c) ? c.redirect(`${next ? pageOf(next.id) : runHref}#title`, 302) : c.json(body);
 
-  if (decision === 'rejected') return answer({ ok: true, rejected: 1, revoked });
-  // Accepting the last open difference approves the run, like accepting all at once.
-  const complete = !run.baselinesApproved && (await acceptsEveryDiff(store, runId, shots));
-  const result = complete ? await approveRun(store, run, userId) : undefined;
-  if (result && !result.approved && wantsHtml(c)) {
-    return runPage(c, session, runId, 409, { error: `Accepted, but the run is not approved yet: ${result.reason}` });
+  if (decision === 'rejected') {
+    return answer({ ok: true, rejected: 1, revoked: await rejectDifference(store, run, diffs[index]!, userId) });
   }
-  return answer({
-    ok: true,
-    accepted: 1,
-    promoted: result?.approved ?? false,
-    ...(result && !result.approved ? { reason: result.reason } : {}),
-  });
+  const result = await acceptDifferences(store, run, [diffs[index]!], userId);
+  return result.accepted ? answer({ ok: true, accepted: 1, promoted: result.promoted }) : notAccepted(c, session, runId, result);
+}
+
+/** Answers when the review rules do not allow a yes. Nothing was saved. */
+function notAccepted(
+  c: Context<{ Bindings: Bindings }>,
+  session: SignedIn,
+  runId: string,
+  { reason: error, tally }: { reason: string; tally: PromotionGateResult['tally'] },
+): Response | Promise<Response> {
+  return refuse(c, 409, { ok: false, promoted: false, error, tally }, () => runPage(c, session, runId, 409, { error }));
 }
 
 // POST /dashboard/runs/:runId/approve — bulk-accept N baselines (Task 15.4).
@@ -994,51 +976,30 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
     return refuse(c, 403, { error: 'Forbidden' }, () => runPage(c, session, runId, 403, problem));
   }
 
-  // Deduplicate diff IDs so repeating one ID N times can never satisfy
-  // `accepted.length === validDiffIds.size`.
-  const uniqueDiffIds = [...new Set(diffIds)];
-  if (uniqueDiffIds.length === 0 && !wholeRun) {
+  if (diffIds.length === 0 && !wholeRun) {
     if (contentType.includes('application/json')) return c.json({ error: 'No diff_ids supplied' }, 400);
     return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}#title`, 302);
   }
 
   const shots = await store.listScreenshots(runId);
-  const validDiffIds = new Set(shots.filter((s) => s.type === 'diff').map((s) => s.id));
-  const accepted = uniqueDiffIds.filter((id) => validDiffIds.has(id));
-
-  // When this accepts the last open difference, the run is approved as a whole. If the
-  // review rules do not allow that, nothing is saved.
-  let promoted = false;
-  const firstRun = wholeRun && shots.length > 0 && validDiffIds.size === 0;
+  const diffs = shots.filter((s) => s.type === 'diff');
+  const accepted = diffs.filter((s) => diffIds.includes(s.id));
   const run = await store.getRun(runId);
   if (!run) return c.json({ error: 'Run not found' }, 404);
-  if (firstRun || (await acceptsEveryDiff(store, runId, shots, accepted))) {
+
+  let promoted = false;
+  if (wholeRun && shots.length > 0 && diffs.length === 0) {
     const result = await approveRun(store, run, userId);
-    if (!result.approved) {
-      if (contentType.includes('application/json')) {
-        return c.json({ ok: false, promoted: false, error: result.reason, tally: result.tally }, 409);
-      }
-      const error = result.reason;
-      return refuse(c, 409, { error }, () => runPage(c, session, runId, 409, { error }));
-    }
+    if (!result.approved) return notAccepted(c, session, runId, result);
     promoted = true;
   } else {
-    for (const diff of shots) if (accepted.includes(diff.id)) await answerDifference(store, run, diff, userId, 'yes');
-  }
-  const nowIso = new Date().toISOString();
-  for (const id of accepted) {
-    await store.addScreenshotDecision({
-      id: crypto.randomUUID(),
-      screenshotId: id,
-      runId,
-      userId,
-      decision: 'accepted',
-      createdAt: nowIso,
-    });
+    const result = await acceptDifferences(store, run, accepted, userId);
+    if (!result.accepted) return notAccepted(c, session, runId, result);
+    promoted = result.promoted;
   }
 
   if (contentType.includes('application/json')) {
-    return c.json({ ok: true, accepted: accepted.length, ids: accepted, promoted });
+    return c.json({ ok: true, accepted: accepted.length, ids: accepted.map((s) => s.id), promoted });
   }
   return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}#title`, 302);
 });

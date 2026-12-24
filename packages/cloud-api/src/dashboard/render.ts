@@ -185,10 +185,14 @@ function statusBadge(status?: string): string {
 /** What is there to see of a check: its screenshots, or why there are none. */
 function checkCell(check: MonitorRun): string {
   const content = check.runId
-    ? `<a href="/dashboard/runs/${encodePathSegment(check.runId)}">View screenshots</a>`
+    ? `<a href="/dashboard/runs/${encodePathSegment(check.runId)}">${check.screenshots?.length ? 'View screenshots' : 'View the run'}</a>`
     : `<span class="mute">${escapeHtml(check.error ?? 'Screenshots deleted')}</span>`;
   return `<td role="cell">${content}</td>`;
 }
+
+/** What to say when a monitor has pages that it cannot compare until somebody saves a picture. */
+const pagesNotCompared = (n: number): string =>
+  `${count(n, 'page')} ${n === 1 ? 'is' : 'are'} not compared until you save a picture of ${n === 1 ? 'it' : 'them'}.`;
 
 /** The last runs of a monitor, newest first, each a link to its pictures if it has any. */
 function renderStrip(runs: MonitorRun[], now: Date): string {
@@ -408,6 +412,7 @@ function runOutcomeBadge(run: Run): string {
  * @param alertState - Optional alert state for active snooze banner.
  * @param alertsSaved - Whether the alert settings were saved just now.
  * @param notChecked - Why the scheduler passes over this monitor, if it does.
+ * @param notCompared - How many pages wait until somebody saves a picture of them.
  */
 export function renderMonitorDetail(
   monitor: Monitor,
@@ -418,6 +423,7 @@ export function renderMonitorDetail(
   problem?: FormProblem,
   alertsSaved = false,
   notChecked?: string,
+  notCompared = 0,
 ): string {
   const nowDate = typeof now === 'number' ? new Date(now) : now;
   const id = encodePathSegment(monitor.id);
@@ -458,6 +464,7 @@ export function renderMonitorDetail(
   <a class="back" href="/dashboard">All monitors</a>
   ${renderProblem(problem)}
   ${notChecked ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>` : ''}
+  ${notCompared ? `<p class="notice">${pagesNotCompared(notCompared)} Open the latest run that looks right and save its screenshots.</p>` : ''}
   ${snoozeBanner}
   <div class="head">
     <div><h1>${escapeHtml(monitor.name)}</h1><p><a class="mono" href="${escapeHtml(monitor.url)}" rel="noreferrer">${escapeHtml(monitor.url)}</a></p></div>
@@ -532,6 +539,8 @@ export function renderScreenshotComparison(
     problem?: FormProblem;
     /** The monitor that made the run. */
     monitor?: Pick<Monitor, 'id' | 'name' | 'enabled'>;
+    /** How many pages of that monitor wait until somebody saves a picture of them. */
+    notCompared?: number;
   } = {},
 ): string {
   const rid = escapeHtml(runId);
@@ -594,6 +603,11 @@ export function renderScreenshotComparison(
   const added = results.filter(isNewPage).length;
   const errors = results.filter(isResultError);
   const failed = opts.run?.status === 'failed' && !nothingCompared;
+  // The CLI keeps pictures only of pages that differ.
+  const alike = results.filter(
+    (r) => r.status === 'pass' && !screenshots.some((s) => s.route === r.route && s.viewport === r.viewport && (!r.browser || s.browser === r.browser)),
+  ).length;
+  const missing = !screenshots.length && (results.length === 0 || alike + errors.length < results.length);
   const firstRun =
     screenshots.length > 0 && diffShots.length === 0 && !approved &&
     (nothingCompared || (opts.run?.status === 'completed' && (added > 0 || results.length === 0)));
@@ -616,7 +630,7 @@ export function renderScreenshotComparison(
     <span>Later runs are compared with these screenshots.</span>
     <div class="actions"><button type="submit" class="primary">Save as baselines</button></div>
   </form>`
-        : approved
+        : approved && screenshots.length > 0
           ? `<form class="film dock" method="post" action="/dashboard/runs/${ridPath}/take-back">
     ${csrfInput(opts.csrfToken)}
     <span>Later runs are compared with these screenshots.</span>
@@ -631,9 +645,9 @@ export function renderScreenshotComparison(
       ? 'Taking screenshots'
       : failed
         ? 'This run failed'
-        : !screenshots.length
+        : missing
           ? 'No screenshots'
-          : approved
+          : approved && screenshots.length > 0
             ? 'Accepted as the new baselines'
             : diffShots.length
               ? open > 0
@@ -660,11 +674,15 @@ export function renderScreenshotComparison(
             `<p class="form-error">${escapeHtml(opts.run?.error ?? 'It stopped without a reason.')}</p>`,
             `<p>Check that ${site} opens in a browser. ${again}</p>`,
           ]
-        : !screenshots.length
+        : missing
           ? ['<p>No screenshots of this run are stored. Start a new run to see the pages as they are now.</p>']
           : []),
+    ...(opts.notCompared ? [`<p class="notice">${pagesNotCompared(opts.notCompared)}${firstRun ? '' : ' The next check takes a new one.'}</p>`] : []),
     ...(errors.length
       ? [`<p class="notice">Not compared: ${errors.map((r) => `<span class="mono">${escapeHtml(r.route)}</span> at ${r.viewport}px`).join(', ')}.</p>`]
+      : []),
+    ...(alike > 0 && !missing
+      ? [`<p>${alike < results.length ? `${count(alike, 'page')} look${alike === 1 ? 's' : ''} the same. ` : ''}Pages without a difference keep no screenshots.</p>`]
       : []),
   ];
   const links = [
@@ -1142,12 +1160,9 @@ ${scriptOpen(data.cspNonce)}
     send('/dashboard/runs/' + encodeURIComponent(runId) + '/diffs/' + encodeURIComponent(diffId) + '/' + decision)
       .then(function(j){
         if (!j) return;
-        if (j.reason) setStatus('Accepted, but the run is not approved yet: ' + j.reason);
-        else {
-          setBusy(true);
-          setStatus('Saved');
-          location.href = (nextHref || '/dashboard/runs/' + encodeURIComponent(runId)) + '#title';
-        }
+        setBusy(true);
+        setStatus('Saved');
+        location.href = (nextHref || '/dashboard/runs/' + encodeURIComponent(runId)) + '#title';
       });
   }
   function approve(){ decide('accept'); }

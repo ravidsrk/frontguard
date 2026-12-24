@@ -169,6 +169,56 @@ describe('renderScreenshotComparison', () => {
     expect(html).toContain('Difference');
   });
 
+  describe('of a run without a difference', () => {
+    const run = (statuses: string[], over: Partial<Run> = {}): Run => ({
+      id: 'r1', status: 'completed', url: 'https://example.com', routes: [], viewports: [1440], browsers: ['chromium'],
+      threshold: 0.01, ai: null, createdAt: '2026-01-01T00:00:00Z', reportUrl: null,
+      results: statuses.map((status, i) => ({ route: `/${i}`, viewport: 1440, status, diffPercentage: status === 'pass' ? 0 : 2, timestamp: '' })),
+      ...over,
+    });
+    const diff: ScreenshotRecord = { id: 's3', runId: 'r1', route: '/0', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k3', createdAt: 'now' };
+    const show = (r: Run, shots: ScreenshotRecord[] = []) => renderScreenshotComparison('r1', shots, { sessioned: true, run: r });
+    const why = 'Pages without a difference keep no screenshots';
+
+    it('says that everything looks the same, and has nothing to take back', () => {
+      for (const over of [{}, { baselinesApproved: true }]) {
+        const html = show(run(['pass', 'pass'], over));
+        expect(html).toContain('Everything looks the same');
+        expect(html).toContain(why);
+        expect(html).not.toMatch(/No screenshots|Start a new run|Take back|Save as baselines/);
+      }
+    });
+
+    it('counts the pages that look the same next to those that differ', () => {
+      const html = show(run(['changed', 'pass', 'pass']), [diff]);
+      expect(html).toContain('1 change to look at');
+      expect(html).toContain('2 pages look the same');
+      expect(html).toContain(why);
+      expect(show(run(['changed']), [diff])).not.toContain(why);
+    });
+
+    it('names the pages that were not compared', () => {
+      const html = show(run(['pass', 'error']));
+      expect(html).toContain('1 not compared');
+      expect(html).toContain('1 page looks the same');
+      expect(html).not.toContain('Start a new run');
+    });
+
+    it('still says when screenshots are missing', () => {
+      const html = show(run(['changed', 'pass']));
+      expect(html).toContain('No screenshots');
+      expect(html).toContain('Start a new run');
+    });
+  });
+
+  it('calls a check without screenshots a run', () => {
+    const check = (id: string, screenshots?: string[]): MonitorRun =>
+      ({ id, monitorId: 'm1', userId: 'u1', runId: id, status: 'passed', regressionsCount: 0, attempts: 1, screenshots, createdAt: '2026-01-01T00:00:00Z' });
+    const html = renderMonitorDetail(makeMonitor(), [check('without'), check('with', ['a.png'])]);
+    expect(html).toContain('<a href="/dashboard/runs/without">View the run</a>');
+    expect(html).toContain('<a href="/dashboard/runs/with">View screenshots</a>');
+  });
+
   it('shows empty state with no screenshots', () => {
     expect(renderScreenshotComparison('r1', [])).toContain('No screenshots');
   });

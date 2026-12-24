@@ -105,13 +105,18 @@ describe('accepting differences one by one', () => {
     expect((await store.getRun('r1'))?.baselinesApproved).toBeFalsy();
   });
 
-  it("keeps the accept, with the reason, when another reviewer's rejection blocks the approval", async () => {
+  it.each([
+    ['one', () => dashboard(`/diffs/${encodeURIComponent('diff/')}/accept`)],
+    ['some', () => dashboard('/approve', { diff_ids: ['diff/'] })],
+    ['all', approveAll],
+  ])("saves nothing and says why when another reviewer's rejection stands: %s", async (_how, send) => {
     const store = await seed({}, ['current', 'diff']);
     await addReviewer(store);
     await store.addApproval({ id: 'a0', runId: 'r1', reviewerUserId: 'bob', status: 'rejected', createdAt: at });
-    await accept('/');
-    expect(await accept('/about')).toMatchObject({ ok: true, promoted: false, reason: expect.stringContaining('bob') });
-    expect(await store.listScreenshotDecisions('r1')).toHaveLength(2);
+    const res = await send();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ ok: false, promoted: false, error: expect.stringContaining('bob') });
+    expect(await store.listScreenshotDecisions('r1')).toEqual([]);
   });
 
   it.each([

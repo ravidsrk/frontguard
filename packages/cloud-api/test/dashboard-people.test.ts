@@ -495,7 +495,7 @@ describe('diff viewer', () => {
   });
 
   it('sends one answer, however often a button is pressed, and says that it is busy', async () => {
-    const v = open(() => ({ status: 200, json: { ok: true, reason: 'one more reviewer is needed' } }));
+    const v = open(() => ({ status: 409, json: { ok: false, error: 'one more reviewer is needed' } }));
     v.get('approve').focus();
     v.get('approve').click();
     v.get('approve').click();

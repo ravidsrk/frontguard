@@ -53,22 +53,13 @@ async function standingReviews(store: Store, approval: BaselineApproval): Promis
   return { reviews: reviews.filter((review) => names.has(review.reviewerId)), names };
 }
 
-export async function approveRun(
+/** Why this approval may not be given, and who said what. */
+async function checkApproval(
   store: Store,
   run: Run,
-  userId: string,
-  { comment, ...options }: ApproveRunOptions = {},
-): Promise<ApproveRunResult> {
-  const project = run.projectId ? await store.getProjectById(run.projectId) : null;
-  const approval: BaselineApproval = {
-    id: crypto.randomUUID(),
-    runId: run.id,
-    projectId: project?.id,
-    reviewerUserId: userId,
-    status: 'approved',
-    comment,
-    createdAt: new Date().toISOString(),
-  };
+  approval: BaselineApproval,
+  options: ApproveRunOptions = {},
+): Promise<Pick<PromotionGateResult, 'reason' | 'tally'>> {
   const gate = evaluatePromotionGate({
     ...(await standingReviews(store, approval)),
     actorKind: options.actorKind ?? 'human',
@@ -78,7 +69,28 @@ export async function approveRun(
     axeViolationSummary: options.axeViolationSummary,
     pixelmatchStatus: deriveRunPixelmatchStatus(run, NO_COMPARISON_ERROR),
   });
-  const reason = (await nothingToApprove(store, run)) ?? gate.reason;
+  return { reason: (await nothingToApprove(store, run)) ?? gate.reason, tally: gate.tally };
+}
+
+const newReview = (run: Run, userId: string, status: BaselineApproval['status'], projectId?: string, comment?: string): BaselineApproval => ({
+  id: crypto.randomUUID(),
+  runId: run.id,
+  projectId,
+  reviewerUserId: userId,
+  status,
+  comment,
+  createdAt: new Date().toISOString(),
+});
+
+export async function approveRun(
+  store: Store,
+  run: Run,
+  userId: string,
+  { comment, ...options }: ApproveRunOptions = {},
+): Promise<ApproveRunResult> {
+  const project = run.projectId ? await store.getProjectById(run.projectId) : null;
+  const approval = newReview(run, userId, 'approved', project?.id, comment);
+  const { reason, tally } = await checkApproval(store, run, approval, options);
 
   if (reason === undefined) {
     // The images first: if one cannot be saved, the run is not approved and can be tried again.
@@ -88,10 +100,10 @@ export async function approveRun(
     await store.updateRun(run.id, { baselinesApproved: true });
   }
   if (project) {
-    const detail = reason === undefined ? { comment } : { reason, tally: gate.tally };
+    const detail = reason === undefined ? { comment } : { reason, tally };
     await recordReview(store, project, approval, reason === undefined ? 'baseline.approved' : 'baseline.approval_blocked', detail);
   }
-  return reason === undefined ? { approved: true, approval } : { approved: false, reason, tally: gate.tally };
+  return reason === undefined ? { approved: true, approval } : { approved: false, reason, tally };
 }
 
 /**
@@ -107,15 +119,7 @@ export async function rejectRun(
   only?: ScreenshotRecord,
 ): Promise<BaselineApproval> {
   const project = run.projectId ? await store.getProjectById(run.projectId) : null;
-  const approval: BaselineApproval = {
-    id: crypto.randomUUID(),
-    runId: run.id,
-    projectId: project?.id,
-    reviewerUserId: userId,
-    status: 'rejected',
-    comment,
-    createdAt: new Date().toISOString(),
-  };
+  const approval = newReview(run, userId, 'rejected', project?.id, comment);
   await store.addApproval(approval);
   // Before the run loses its approval: if this fails, it can be rejected again.
   await recordAnswer(store, run, 'no', only);
@@ -124,25 +128,51 @@ export async function rejectRun(
   return approval;
 }
 
+export type AcceptResult =
+  | { accepted: true; promoted: boolean }
+  | { accepted: false; reason: string; tally: PromotionGateResult['tally'] };
+
 /**
- * Answers for one difference of a run. A small change needs no approval to become what a monitor
+ * Says yes to differences of a run. With the last open one, the run is approved as a whole. When
+ * it may not be approved, for example because another reviewer's no stands, nothing is saved.
+ */
+export async function acceptDifferences(store: Store, run: Run, accepted: ScreenshotRecord[], userId: string): Promise<AcceptResult> {
+  const latest = new Map<string, string>();
+  for (const { screenshotId, decision } of await store.listScreenshotDecisions(run.id)) {
+    if (!latest.has(screenshotId)) latest.set(screenshotId, decision); // newest first
+  }
+  for (const { id } of accepted) latest.set(id, 'accepted');
+  const diffs = (await store.listScreenshots(run.id)).filter((s) => s.type === 'diff');
+  const complete = diffs.length > 0 && diffs.every(({ id }) => latest.get(id) === 'accepted');
+
+  if (complete) {
+    const result = await approveRun(store, run, userId);
+    if (!result.approved) return { accepted: false, reason: result.reason, tally: result.tally };
+  } else {
+    const { reason, tally } = await checkApproval(store, run, newReview(run, userId, 'approved'));
+    if (reason !== undefined) return { accepted: false, reason, tally };
+    for (const diff of accepted) await recordAnswer(store, run, 'yes', diff);
+  }
+  // Only now are they shown as answered: if something failed before, they can be answered again.
+  for (const { id } of accepted) await recordDecision(store, run, id, userId, 'accepted');
+  return { accepted: true, promoted: complete };
+}
+
+/**
+ * Says no to one difference of a run. A small change needs no approval to become what a monitor
  * compares with, so "no" counts for it too. A run is approved as a whole or not at all, so "no"
  * takes its approval back. Returns whether it did.
  */
-export async function answerDifference(
-  store: Store,
-  run: Run,
-  diff: ScreenshotRecord,
-  userId: string,
-  answer: 'yes' | 'no',
-): Promise<boolean> {
-  if (answer === 'no' && run.baselinesApproved) {
-    await rejectRun(store, run, userId, undefined, diff);
-    return true;
-  }
-  await recordAnswer(store, run, answer, diff);
-  return false;
+export async function rejectDifference(store: Store, run: Run, diff: ScreenshotRecord, userId: string): Promise<boolean> {
+  const revoked = Boolean(run.baselinesApproved);
+  if (revoked) await rejectRun(store, run, userId, undefined, diff);
+  else await recordAnswer(store, run, 'no', diff);
+  await recordDecision(store, run, diff.id, userId, 'rejected');
+  return revoked;
 }
+
+const recordDecision = (store: Store, run: Run, screenshotId: string, userId: string, decision: 'accepted' | 'rejected') =>
+  store.addScreenshotDecision({ id: crypto.randomUUID(), screenshotId, runId: run.id, userId, decision, createdAt: new Date().toISOString() });
 
 /** Adds a review to the team's activity. The review itself stands even if this fails. */
 async function recordReview(

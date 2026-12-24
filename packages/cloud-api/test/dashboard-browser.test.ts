@@ -91,6 +91,12 @@ beforeAll(async () => {
   await store.addMonitorRun({ id: 'd0', monitorId: 'docs', userId: 'ann', status: 'passed', regressionsCount: 0, attempts: 1, createdAt: ago(30) });
   await store.createRun(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/', 'pass', 0), result('/broken', 'error', 0)], reportHtml: generateReportHtml(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/a-long-route/that-somebody/did-not-shorten', 'error', 0), result('/new', 'new', 0)] })) }), 'ann');
   await store.createRun(run('first', { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)] }), 'ann');
+  await store.createMonitor(monitor('refused', 'Refused', { lastStatus: 'passed' }));
+  await store.awaitYes('refused', ['1440 /', '1440 /pricing'], ago(40));
+  await store.createRun(run('same', { results: ['/', '/pricing', '/checkout'].map((route) => result(route, 'pass', 0)), reportHtml: '<p>Report</p>' }), 'ann', undefined, { monitorId: 'shop' });
+  await store.createRun(run('new-again', { results: [result('/', 'new', 0), result('/pricing', 'new', 0), result('/checkout', 'pass', 0)] }), 'ann', undefined, { monitorId: 'refused' });
+  await store.addMonitorRun({ id: 'n0', monitorId: 'refused', userId: 'ann', runId: 'new-again', status: 'passed', regressionsCount: 0, attempts: 1, screenshots: ['x.png'], createdAt: ago(30) });
+  await store.addMonitorRun({ id: 'n1', monitorId: 'refused', userId: 'ann', runId: 'same', status: 'passed', regressionsCount: 0, attempts: 1, createdAt: ago(90) });
   await store.createRun(run('failed', { status: 'failed', results: null, error: 'net::ERR_NAME_NOT_RESOLVED at https://shop.example/a-long-path-that-does-not-wrap-by-itself' }), 'ann', undefined, { monitorId: 'shop' });
   await store.createRun(run('accepted', { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)], baselinesApproved: true }), 'ann');
   await store.createRun(run('queued', { status: 'queued', results: null }), 'ann');
@@ -98,6 +104,7 @@ beforeAll(async () => {
     id: `${runId}${route.replace('/', '-')}-${type}`, runId, route, viewport: 1440, browser: 'chromium', type, r2Key: type, createdAt: ago(28),
   });
   for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot('r1', '/checkout', type));
+  for (const route of ['/', '/pricing']) await store.addScreenshot(shot('new-again', route, 'current'));
   for (const id of ['first', 'accepted']) await store.addScreenshot(shot(id, '/', 'current'));
   const many = ['/', '/pricing', '/checkout', '/blog', '/about', '/contact'];
   await store.createRun(run('many', { results: many.map((route) => result(route, 'regression', 4.21)), createdAt: ago(9000), completedAt: ago(9000) }), 'ann');
@@ -153,6 +160,9 @@ const PAGES: [name: string, path: string, user?: string | null][] = [
   ['first-run', '/dashboard/runs/first'],
   ['accepted-run', '/dashboard/runs/accepted'],
   ['failed-run', '/dashboard/runs/failed'],
+  ['same-run', '/dashboard/runs/same'],
+  ['refused-run', '/dashboard/runs/new-again'],
+  ['refused-monitor', '/dashboard/monitors/refused'],
   ['queued-run', '/dashboard/runs/queued'],
   ['report', '/dashboard/runs/r1/report'],
   ['change', '/dashboard/runs/r1/diffs/r1-checkout-diff'],
