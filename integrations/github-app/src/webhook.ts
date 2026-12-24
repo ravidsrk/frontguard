@@ -111,14 +111,14 @@ export interface DecidePullRequestOptions {
 }
 
 /**
- * Returns true if the pull request originates from a fork or has missing/null
- * head repository metadata (e.g. a deleted fork).
+ * Returns true if the pull request comes from another repository, or does not say which one
+ * (e.g. a deleted fork). The `fork` field of the payload is no help: it also holds for the pull
+ * requests within a repository that was itself forked from another.
  */
 export function isForkPullRequest(event: PullRequestEvent): boolean {
   const pr = event.pull_request;
   const headRepo = pr?.head?.repo;
   if (!headRepo) return true;
-  if (headRepo.fork === true) return true;
   const baseFullName = (pr.base?.repo?.full_name ?? event.repository?.full_name ?? '').toLowerCase();
   const headFullName = (headRepo.full_name ?? '').toLowerCase();
   if (!baseFullName || !headFullName) return true;

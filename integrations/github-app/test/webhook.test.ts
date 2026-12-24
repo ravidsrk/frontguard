@@ -122,6 +122,16 @@ describe('decidePullRequest', () => {
     expect(decidePullRequest(prEvent('closed')).trigger).toBe(false);
     expect(decidePullRequest(prEvent('labeled')).trigger).toBe(false);
   });
+  it('runs for a pull request within a repository that is itself a fork', () => {
+    const event = prEvent('opened');
+    // GitHub's `fork` says that the repository was made from another one, not that this pull request was.
+    event.pull_request.head.repo = { full_name: 'acme/web', fork: true };
+    event.pull_request.base.repo = { full_name: 'Acme/web' };
+    expect(decidePullRequest(event).trigger).toBe(true);
+    event.pull_request.head.repo = { fork: true };
+    expect(decidePullRequest(event).trigger).toBe(false);
+  });
+
   it('rejects fork PRs and deleted/missing head repos by default', () => {
     const fork = prEvent('opened');
     fork.pull_request.head.repo = { full_name: 'attacker/web', fork: true };
