@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,6 +22,7 @@ import { runPipeline, updateBaselines } from '../../src/core/pipeline.js';
 import { SetupError } from '../../src/core/pipeline-errors.js';
 import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
 import { GitOrphanStorage } from '../../src/storage/git-orphan.js';
+import { ProjectFolder } from '../../src/storage/project-folder.js';
 import { undoLastBaselines } from '../../src/storage/undo-baselines.js';
 import { logger } from '../../src/utils/logger.js';
 
@@ -142,6 +143,101 @@ describe('two apps in one repository', () => {
     renameSync(join(top, 'apps/shop'), join(top, 'apps/store'));
     await update('apps/store', 'store');
     expect(await saved()).toBe('store');
+  });
+
+  const commit = (message: string): void => {
+    git('add', '-A');
+    git('-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', message);
+  };
+  const put = (file: string, text = 'export default {};\n'): void => {
+    mkdirSync(join(top, file, '..'), { recursive: true });
+    writeFileSync(join(top, file), text);
+  };
+
+  it('protects an app that a sparse checkout leaves out', async () => {
+    put('apps/shop/frontguard.config.js');
+    put('apps/admin/frontguard.config.js');
+    commit('Two apps');
+    await update('apps/shop', 'shop', { routes: ['/', '/cart'] });
+    process.chdir(top);
+    git('sparse-checkout', 'set', 'apps/admin');
+    expect(existsSync(join(top, 'apps/shop'))).toBe(false);
+
+    await expect(update('apps/admin', 'admin')).rejects.toThrow('was saved from apps/shop');
+    expect(await saved()).toBe('shop');
+    const folder = ProjectFolder.of({ configDir: join(top, 'apps/admin') })!;
+    expect(folder.isElsewhere('apps/shop')).toBe(true);
+  });
+
+  it('protects an app that was added to main after this branch began', async () => {
+    put('apps/admin/frontguard.config.js');
+    commit('Admin');
+    git('checkout', '-q', '-b', 'work');
+    git('checkout', '-q', 'main');
+    put('apps/shop/frontguard.config.js');
+    commit('Shop');
+    await update('apps/shop', 'shop');
+    process.chdir(top);
+    git('checkout', '-q', 'work');
+    rmSync(join(top, 'apps/shop'), { recursive: true, force: true });
+    await expect(update('apps/admin', 'admin')).rejects.toThrow('was saved from apps/shop');
+  });
+
+  it.each([
+    ['a folder', 'apps/shop', false],
+    ['a folder, not committed yet', 'apps/shop', true],
+    ['the top of the repository', '.', false],
+    ['the top of the repository, not committed yet', '.', true],
+  ])('goes on with the baselines of an app that was moved from %s', async (_name, from, uncommitted) => {
+    put(join(from, 'frontguard.config.js'));
+    put(join(from, 'README.md'), 'Stays here');
+    commit('App');
+    await update(from, 'old place');
+    process.chdir(top);
+    git('checkout', '-q', '-b', 'move');
+    mkdirSync(join(top, 'apps/web'), { recursive: true });
+    git('mv', join(from, 'frontguard.config.js'), 'apps/web/frontguard.config.js');
+    if (!uncommitted) commit('Move the app');
+    // What git ignores stays behind.
+    mkdirSync(join(top, from, 'node_modules'), { recursive: true });
+
+    await update('apps/web', 'new place');
+    expect(await saved()).toBe('new place');
+
+    // Main has the app in its old place, also after this branch saved from the new one.
+    process.chdir(top);
+    if (uncommitted) commit('Move the app');
+    git('checkout', '-q', 'main');
+    await update(from, 'main');
+    expect(await saved()).toBe('main');
+
+    // An older branch still works after the move was merged.
+    process.chdir(top);
+    git('checkout', '-q', '-b', 'older');
+    git('checkout', '-q', 'main');
+    git('merge', '-q', 'move');
+    await update('apps/web', 'merged');
+    process.chdir(top);
+    git('checkout', '-q', 'older');
+    await update(from, 'older');
+    expect(await saved()).toBe('older');
+  });
+
+  it('protects a second app in the place that the first one left', async () => {
+    put('frontguard.config.js');
+    commit('App');
+    mkdirSync(join(top, 'apps/web'));
+    git('mv', 'frontguard.config.js', 'apps/web/frontguard.config.js');
+    commit('Move the app');
+    put('frontguard.config.js');
+    commit('A new app at the top');
+    await update('.', 'top');
+    await expect(update('apps/web', 'web')).rejects.toThrow('was saved from the top folder of the repository');
+  });
+
+  it('says how to go on when it cannot tell that an app was moved', async () => {
+    await update('.', 'top');
+    await expect(update('apps/shop', 'shop')).rejects.toThrow('The same works if you moved the app here: it then starts with new baselines.');
   });
 
   it('adopts a manifest that does not say where it came from', async () => {

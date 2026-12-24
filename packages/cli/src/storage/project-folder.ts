@@ -8,12 +8,18 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { CONFIG_FILES } from '../core/config.js';
 import type { BaselineManifest, FrontguardConfig } from '../core/types.js';
 import { SetupError } from '../core/pipeline-errors.js';
 import { isHttpUrl } from '../discovery/story-url.js';
 import { gitEnv } from '../utils/git.js';
 
+/** Where other people's apps are, when this branch does not have them yet. */
+const DEFAULT_BRANCHES = ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master'];
+
 export class ProjectFolder {
+  private readonly others = new Map<string, boolean>();
+
   private constructor(
     /** Relative to the top of the repository. `.` is the top. */
     readonly path: string,
@@ -41,9 +47,78 @@ export class ProjectFolder {
     return undefined;
   }
 
-  /** True when `folder` is another app's. A folder that is gone was renamed, so it owns nothing. */
+  /** True when `folder` is another app's. When this app was moved out of it, it owns nothing. */
   isElsewhere(folder: string | undefined): folder is string {
-    return Boolean(folder) && folder !== this.path && existsSync(join(this.top, folder!));
+    if (!folder || folder === this.path) return false;
+    let other = this.others.get(folder);
+    if (other === undefined) {
+      other = this.isAnotherApp(folder);
+      this.others.set(folder, other);
+    }
+    return other;
+  }
+
+  private isAnotherApp(folder: string): boolean {
+    if (existsSync(join(this.top, folder))) {
+      // The old folder can still be there: the top always is, and `node_modules` stays behind.
+      return this.hasConfig(folder) || !this.wasMovedFrom(folder);
+    }
+    if (this.isLeftOut([folder])) return true;
+    // It can be on the default branch only. If it was there when this branch began, it was
+    // renamed or removed here. If that branch no longer has this app, it was moved there.
+    return DEFAULT_BRANCHES.some((branch) => {
+      if (!this.has(branch, folder)) return false;
+      const start = this.git('merge-base', 'HEAD', branch);
+      return !start || !(this.has(start, folder) || this.leftBetween(start, branch));
+    });
+  }
+
+  /** True when one commit, or the work that is not committed yet, took the config from `folder` to here. */
+  private wasMovedFrom(folder: string): boolean {
+    const old = configsIn(folder);
+    const mine = configsIn(this.path);
+    const isIn = (commit: string, files: string[]): boolean => files.some((file) => this.has(commit, file));
+    if (isIn('HEAD', old)) return this.hasConfig(this.path) && !isIn('HEAD', mine);
+    const removal = this.git('log', '-1', '--format=%H', '--diff-filter=D', 'HEAD', '--', ...old);
+    return Boolean(removal) && isIn(removal!, mine) && !isIn(`${removal}^`, mine);
+  }
+
+  /** True when this app was here at `start` and is not at `end`. */
+  private leftBetween(start: string, end: string): boolean {
+    const configs = configsIn(this.path).filter((file) => this.has(start, file));
+    const signs = configs.length > 0 || this.path === '.' ? configs : [this.path];
+    return signs.some((file) => this.has(start, file)) && !signs.some((file) => this.has(end, file));
+  }
+
+  private hasConfig(folder: string): boolean {
+    const files = configsIn(folder);
+    return files.some((file) => existsSync(join(this.top, file))) || this.isLeftOut(files);
+  }
+
+  /** True for files of this branch that a sparse checkout keeps off the disk. */
+  private isLeftOut(paths: string[]): boolean {
+    return /^S /m.test(this.git('ls-files', '-t', '--', ...paths) ?? '');
+  }
+
+  private has(commit: string, path: string): boolean {
+    return this.git('cat-file', '-e', `${commit}:${path}`) !== undefined;
+  }
+
+  /** What git prints, or nothing when it fails. */
+  private git(...args: string[]): string | undefined {
+    try {
+      return execFileSync('git', ['--literal-pathspecs', ...args], {
+        cwd: this.top,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        env: gitEnv(),
+        maxBuffer: 256 * 1024 * 1024,
+        // A long history of a partial clone is fetched on the way. Without an answer, nothing is replaced.
+        timeout: 30_000,
+      }).trim();
+    } catch {
+      return undefined;
+    }
   }
 
   /** Why these routes are not from this folder, or nothing when they are. */
@@ -56,7 +131,8 @@ export class ProjectFolder {
       const what = this.project
         ? `Both use project: "${this.project}". Give this app another name`
         : `If these are two apps, set project: "${name}" in the config of this one`;
-      return `The baseline of ${route} was saved from ${folderName(owner)}, and this is ${folderName(this.path)}. ${what}.`;
+      const moved = this.project ? '' : ' The same works if you moved the app here: it then starts with new baselines.';
+      return `The baseline of ${route} was saved from ${folderName(owner)}, and this is ${folderName(this.path)}. ${what}.${moved}`;
     }
     return undefined;
   }
@@ -76,6 +152,11 @@ export class ProjectFolder {
     }
     return { ...next, routes: stamped };
   }
+}
+
+/** Where Frontguard finds a config by itself. */
+function configsIn(folder: string): string[] {
+  return CONFIG_FILES.map((name) => (folder === '.' ? name : `${folder}/${name}`));
 }
 
 function folderName(path: string): string {
