@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[14:11] Phase 7 of 7: Fix until done
+Done: the fifth audit is in: 23 findings (2 high, 6 medium, 15 low or cosmetic). 16 are fixed, in the report, init, late pictures and the docs.
+Now: two agents fix the other 7: 3 in the command line, 4 in the hosted service.
+Next: run every check, then a sixth audit.
+Issues: 425 fixed / 7 open / 3 blocked / 1 on the roadmap / 436 total
+Checks: types, lint, report tests (190) and plugin tests (78) pass; build, full tests and browser not rerun since these fixes
+Decisions or problems: a reviewer's test probably reached the real Daytona service, about 22 times with an invented key. All were refused.
+Commit: 181596a Fix sixteen findings of the fifth audit in the report, init, lazy pictures and docs
+
 [13:54] Phase 7 of 7: Fix until done
 Done: all 28 findings of the fourth audit are fixed. Small color changes now count, late-loading pictures are captured, and an app under a path such as /shop works.
 Now: the fifth audit, with four new reviewers.
