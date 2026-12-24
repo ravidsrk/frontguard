@@ -589,8 +589,11 @@ export function renderScreenshotComparison(
   const ridPath = encodePathSegment(runId);
   const sessioned = !!opts.sessioned;
   const decisions = opts.decisions ?? [];
+  // The store lists the newest first, and only that one is still true.
   const decisionByShot = new Map<string, ScreenshotDecision>();
-  for (const d of decisions) decisionByShot.set(d.screenshotId, d);
+  for (const d of decisions) {
+    if (!decisionByShot.has(d.screenshotId)) decisionByShot.set(d.screenshotId, d);
+  }
 
   // Group by `route|viewport|browser` so each (route, viewport, browser)
   // triple gets a self-contained baseline/current/diff trio.

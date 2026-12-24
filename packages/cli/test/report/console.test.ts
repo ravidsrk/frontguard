@@ -119,6 +119,24 @@ describe('ConsoleReporter', () => {
     expect(output).toContain('No routes were tested');
   });
 
+  it('says which mode and browser a page was in, everywhere it names one', () => {
+    const page = (status: DiffResult['status'], overrides: Partial<DiffResult>): DiffResult =>
+      makeDiff({ route: { path: '/' }, status, ...overrides });
+    new ConsoleReporter().onComplete(makeRunResult(
+      [
+        page('regression', { mode: 'dark', diffPercentage: 20 }),
+        page('changed', { browser: 'webkit', diffPercentage: 2 }),
+        page('error', { browser: 'webkit', mode: 'dark', error: 'Timeout' }),
+      ],
+      { perf: [{ route: '/', viewport: 390, browser: 'chromium', mode: 'dark', metrics: {}, violations: [{ metric: 'lcp', actual: 3200, budget: 2500, unit: 'ms' }] }] },
+    ));
+    const output = collectOutput(logSpy);
+    expect(output).toContain('/ @ 1440px (chromium, dark)');
+    expect(output).toContain('/ @ 1440px (webkit)');
+    expect(output).toContain('/ @ 1440px (webkit, dark)');
+    expect(output).toContain('/ @ 390px (chromium, dark)');
+  });
+
   // -----------------------------------------------------------------------
   // All-passing results
   // -----------------------------------------------------------------------

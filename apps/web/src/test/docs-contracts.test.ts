@@ -38,6 +38,23 @@ function snippets(id: string) {
   return [...articleElement(id).querySelectorAll('pre')].map((pre) => pre.textContent ?? '');
 }
 
+/** Only the code blocks whose title bar names this file. */
+function snippetsOf(id: string, file: string) {
+  return [...articleElement(id).querySelectorAll('figure')]
+    .filter((figure) => figure.querySelector('figcaption')?.textContent === file)
+    .map((figure) => figure.querySelector('pre')?.textContent ?? '');
+}
+
+/** A declared type the way the docs write it: on one line, `T[]`, and `{ x, y }` for numbers. */
+function documentedType(declared: string) {
+  return declared
+    .replace(/\s+/g, ' ')
+    .replace(/Array<(.+)>/, '$1[]')
+    .replace(/; }/g, ' }')
+    .replace(/;/g, ',')
+    .replace(/(\w+): number\b/g, '$1');
+}
+
 describe('copyable documentation contracts', () => {
   it('typechecks the plugin and configuration recipes against the built public packages', () => {
     const examples = [
@@ -196,14 +213,11 @@ describe('copyable documentation contracts', () => {
   });
 
   it('documents artifact-only ignore rules for default and custom Playwright baseline paths', () => {
-    const examples = snippets('playwright/setup');
-
-    for (const directory of ['__visual_baselines__', 'artifacts/visual']) {
-      const rules = examples.flatMap((snippet) =>
-        snippet.split('\n').filter((line) => line.startsWith(`${directory}/`)),
-      );
-      expect(rules).toEqual([`${directory}/*.current.png`, `${directory}/*.diff.png`]);
-    }
+    expect(snippetsOf('playwright/setup', '.gitignore')).toEqual(
+      ['__visual_baselines__', 'artifacts/visual'].map(
+        (directory) => `${directory}/*.current.png\n${directory}/*.diff.png`,
+      ),
+    );
   });
 
   it('matches the Playwright setup to the installed published example package and clock requirement', () => {
@@ -251,14 +265,17 @@ describe('copyable documentation contracts', () => {
       ...(publishedHeading?.nextElementSibling?.querySelectorAll<HTMLTableRowElement>('tbody tr') ??
         []),
     ];
-    expect(publishedRows.map((row) => row.cells[0].textContent).sort()).toEqual(
-      optionsDeclaration?.members.map((member) => member.name?.getText(declarations)).sort(),
+    const declaredOptions = optionsDeclaration?.members.filter(ts.isPropertySignature) ?? [];
+    expect(
+      Object.fromEntries(publishedRows.map((row) => [row.cells[0].textContent, row.cells[1].textContent])),
+    ).toEqual(
+      Object.fromEntries(
+        declaredOptions.map((option) => [
+          option.name.getText(declarations),
+          documentedType(option.type?.getText(declarations) ?? ''),
+        ]),
+      ),
     );
-    const publishedTypes = new Map(
-      publishedRows.map((row) => [row.cells[0].textContent, row.cells[1].textContent]),
-    );
-    expect(publishedTypes.get('freezeTime')).toBe('boolean | number');
-    expect(publishedTypes.get('ai')).toBe("boolean | { provider: 'openai' | 'anthropic', model?: string }");
   });
 
   it('keeps skills/frontguard Playwright reference and apps/demo free of stale options and CDN scripts', () => {

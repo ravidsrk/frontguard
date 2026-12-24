@@ -139,7 +139,7 @@ function indexTs(spec: PluginSpec): string {
  * required. See https://frontguard.dev/docs/guides/create-plugin for the full
  * hook reference.
  */
-
+${template === 'reporter' ? "\nimport { writeFile } from 'node:fs/promises';\n" : ''}
 // NOTE: when @frontguard/cli is installed, import the real types instead:
 //   import type { FrontguardPlugin, PluginContext } from '@frontguard/cli';
 export interface FrontguardPlugin {
@@ -158,7 +158,7 @@ export interface FrontguardPlugin {
 /** Configuration for the ${spec.shortName} plugin. */
 export interface ${typeName}Options {
   /** Example option — replace with your own. */
-  enabled?: boolean;${template === 'reporter' ? '\n  /** Optional destination path or endpoint for report output. */\n  outputPath?: string;' : ''}
+  enabled?: boolean;${template === 'reporter' ? '\n  /** File to write the numbers of a run to, as JSON. */\n  outputPath?: string;' : ''}
 }
 
 /**
@@ -182,7 +182,10 @@ export function ${fnName}(options: ${typeName}Options = {}): FrontguardPlugin {
       const r = result as { summary?: { regressions?: number } };
       const regressions = r.summary?.regressions ?? 0;
       // eslint-disable-next-line no-console
-      console.log('[${spec.shortName}] run complete — regressions:', regressions);
+      console.log('[${spec.shortName}] run complete — regressions:', regressions);${template === 'reporter' ? `
+      if (options.outputPath) {
+        await writeFile(options.outputPath, JSON.stringify(r.summary ?? {}, null, 2));
+      }` : ''}
     },
   };
 }

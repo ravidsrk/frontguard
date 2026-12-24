@@ -5,9 +5,11 @@
  * task generation, error result shapes, and configuration behavior by
  * reconstructing the task-building logic from the source.
  */
+import { runInNewContext } from 'node:vm';
 import { describe, it, expect, vi } from 'vitest';
 import type { Route, FrontguardConfig, BrowserEngine, ScreenshotResult } from '../../src/core/types.js';
 import { STORYBOOK_READY_SCRIPT } from '../../src/discovery/storybook.js';
+import { PERF_COLLECTION_SCRIPT } from '../../src/plugins/perf-budgets.js';
 import {
   executeTask,
   executeRouteActions,
@@ -313,6 +315,59 @@ describe('executeTask', () => {
     expect(events).toEqual(['evaluate:window.__perf()', 'content']);
     expect(result.domSnapshot).toContain('__frontguard_perf_data');
     warnSpy.mockRestore();
+  });
+
+  /** Runs the scripts a page gets before its own ones, with these layout shifts, and reads the score. */
+  async function layoutShiftScore(shifts: Array<{ at: number; value: number; afterInput?: boolean }>): Promise<unknown> {
+    const scripts: string[] = [];
+    const page = {
+      on: vi.fn(),
+      addInitScript: vi.fn(async (script: string) => void scripts.push(script)),
+      goto: vi.fn().mockResolvedValue({ status: () => 200 }),
+      evaluate: vi.fn().mockResolvedValue(undefined),
+      screenshot: vi.fn().mockResolvedValue(Buffer.from('fake-png')),
+      content: vi.fn().mockResolvedValue('<html></html>'),
+      close: vi.fn().mockResolvedValue(undefined),
+    };
+    const browser = { newContext: async () => ({ newPage: async () => page, close: async () => {} }) };
+    await executeTask(
+      { route: { path: '/' }, viewport: 1440, browser: 'chromium' },
+      {
+        version: 1, baseUrl: 'http://localhost:3000', viewports: [1440], browsers: ['chromium'], threshold: 0.1,
+        ignore: [], smartRender: false, workers: 1, pageTimeout: 5000, maxHeight: 0, outputDir: './report',
+        _perfScript: PERF_COLLECTION_SCRIPT,
+      } as FrontguardConfig,
+      new Map([['chromium', browser as never]]),
+    );
+
+    type Entry = { startTime: number; value: number; hadRecentInput: boolean };
+    const observers: Array<{ type: string; notify: (list: { getEntries: () => Entry[] }) => void }> = [];
+    const window: { __fg_cls?: number } = {};
+    class PerformanceObserver {
+      constructor(private readonly notify: (list: { getEntries: () => Entry[] }) => void) {}
+      observe({ type }: { type: string }): void {
+        observers.push({ type, notify: this.notify });
+      }
+    }
+    for (const script of scripts) runInNewContext(script, { window, PerformanceObserver });
+    // One entry per call, as a browser reports shifts that are apart.
+    for (const { at, value, afterInput = false } of shifts) {
+      const entry = { startTime: at, value, hadRecentInput: afterInput };
+      for (const { type, notify } of observers) if (type === 'layout-shift') notify({ getEntries: () => [entry] });
+    }
+    return window.__fg_cls;
+  }
+
+  it.each([
+    ['nothing moves', [], 0],
+    ['one burst', [{ at: 300, value: 0.05 }, { at: 1200, value: 0.05 }], 0.1],
+    ['two bursts, a second or more apart', [{ at: 300, value: 0.05 }, { at: 500, value: 0.05 }, { at: 1500, value: 0.08 }], 0.1],
+    ['the later burst is worse', [{ at: 300, value: 0.05 }, { at: 1900, value: 0.05 }, { at: 2100, value: 0.05 }], 0.1],
+    // Shifts every 900 ms never pause for a second, so the limit of five seconds ends the burst.
+    ['a page that never settles', [...Array(12).keys()].map((n) => ({ at: 900 * (n + 1), value: 0.01 })), 0.06],
+    ['a shift right after a click', [{ at: 300, value: 0.05 }, { at: 600, value: 0.5, afterInput: true }], 0.05],
+  ])('scores layout shifts by their worst burst: %s', async (_name, shifts, expected) => {
+    expect(await layoutShiftScore(shifts)).toBeCloseTo(expected, 6);
   });
 
   it('executes pre-capture route actions, emulates colorScheme, and scrubs redacted HTML inputs', async () => {

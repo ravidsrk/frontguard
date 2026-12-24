@@ -168,8 +168,31 @@ export function evaluatePromotionGate(input: PromotionGateInput): PromotionGateR
 }
 
 /**
- * Converts persisted `BaselineApproval` records (often ordered newest-first)
- * into chronological {@link ShotReviewEvent} entries for {@link evaluatePromotionGate}.
+ * The rejections of single screenshots that still stand, as review records. A reviewer takes
+ * one back by accepting the same screenshot later. Expects the store's order, newest first.
+ */
+export function standingRejections(
+  decisions: ReadonlyArray<{
+    userId: string;
+    screenshotId: string;
+    decision: 'accepted' | 'rejected';
+    createdAt: string;
+  }>,
+): Array<{ reviewerUserId: string; status: 'rejected'; createdAt: string }> {
+  const decided = new Set<string>();
+  const standing: Array<{ reviewerUserId: string; status: 'rejected'; createdAt: string }> = [];
+  for (const { userId, screenshotId, decision, createdAt } of decisions) {
+    const key = `${userId}|${screenshotId}`;
+    if (decided.has(key)) continue;
+    decided.add(key);
+    if (decision === 'rejected') standing.push({ reviewerUserId: userId, status: 'rejected', createdAt });
+  }
+  return standing;
+}
+
+/**
+ * Converts review records into chronological {@link ShotReviewEvent} entries for
+ * {@link evaluatePromotionGate}. Takes one newest-first list, or several in a row.
  */
 export function approvalsToReviewEvents(
   approvals: ReadonlyArray<{
@@ -180,8 +203,9 @@ export function approvalsToReviewEvents(
   }>,
 ): ShotReviewEvent[] {
   // Store queries return newest-first; reverse so equal-millisecond timestamps
-  // preserve chronological write order.
-  const ordered = approvals.slice().reverse();
+  // preserve chronological write order. The sort is stable, so it keeps that.
+  const time = (a: { createdAt: string }): number => Date.parse(a.createdAt) || 0;
+  const ordered = approvals.slice().reverse().sort((a, b) => time(a) - time(b));
   let lastMs = 0;
   return ordered.map((a) => {
     const parsed = Date.parse(a.createdAt);

@@ -101,6 +101,7 @@ describe('CLI', () => {
     expect(stdout).toContain('--threshold');
     expect(stdout).toContain('--watch');
     expect(stdout).toContain('--history');
+    expect(stdout.replace(/\s+/g, ' ')).toContain('(default: 0.05, or the threshold of the --config file)');
   });
 
   it('monitor with an invalid URL fails gracefully (exit 2, no crash)', () => {
