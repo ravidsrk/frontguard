@@ -8,6 +8,8 @@ import { Footer } from '../components/Footer'
 import { Nav } from '../components/Nav'
 import { NotFound } from '../components/NotFound'
 import { buildSecurityHeaders } from '../lib/security-headers'
+import { THEME_SCRIPT } from '../lib/theme'
+import archivo from '../assets/fonts/archivo.woff2?url'
 import appCss from '../styles.css?url'
 
 // Workers SSR handles routing — no Cloudflare Pages _redirects SPA fallback needed.
@@ -22,7 +24,6 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { name: 'theme-color', content: '#0d0c0b' },
       { name: 'author', content: 'Ravindra Kumar' },
       {
         name: 'keywords',
@@ -37,26 +38,22 @@ export const Route = createRootRoute({
       { rel: 'icon', href: '/logo-32.png', type: 'image/png', sizes: '32x32' },
       { rel: 'icon', href: '/logo-16.png', type: 'image/png', sizes: '16x16' },
       { rel: 'apple-touch-icon', href: '/logo-180.png' },
-      { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
-      {
-        rel: 'preconnect',
-        href: 'https://fonts.gstatic.com',
-        crossOrigin: 'anonymous',
-      },
-      {
-        rel: 'stylesheet',
-        href: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap',
-      },
+      { rel: 'preload', href: archivo, as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' },
       { rel: 'stylesheet', href: appCss },
     ],
+    scripts: [{ children: THEME_SCRIPT }],
   }),
   component: RootComponent,
 })
 
 function RootComponent() {
+  // The theme script may have set data-theme before React sees the page.
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        {/* Not in head(), which keeps only one tag per name. */}
+        <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#313539" media="(prefers-color-scheme: dark)" />
         <HeadContent />
       </head>
       <body>

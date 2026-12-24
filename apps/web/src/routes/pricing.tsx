@@ -149,7 +149,7 @@ function Pricing() {
         </section>
       </div>
 
-      <section className="fg-section">
+      <section className="fg-section fg-section-sheet">
         <div className="fg-shell">
           <h2>What hosting would change</h2>
           <div className="fg-table fg-compared">
@@ -175,7 +175,7 @@ function Pricing() {
         </div>
       </section>
 
-      <section className="fg-section fg-section-ruled">
+      <section className="fg-section">
         <div className="fg-shell">
           <h2>Questions</h2>
           <dl className="fg-questions">

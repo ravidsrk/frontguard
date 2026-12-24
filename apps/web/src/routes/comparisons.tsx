@@ -70,9 +70,9 @@ function Cell({ value }: { value: string }) {
   const mark = MARKS[value[0] as keyof typeof MARKS]
   if (!mark) return value
   return (
-    <span className="fg-mark">
-      <Mark {...mark} />
-      {value.slice(1).trim()}
+    <span className="fg-mark" data-level={mark.level}>
+      <Mark level={mark.level} />
+      {[mark.label, value.slice(1).trim()].filter(Boolean).join(', ')}
     </span>
   )
 }
@@ -83,7 +83,7 @@ function Matrix() {
   const column = (i: number) => (i === 0 ? 'fg-matrix-us' : i === picked ? 'fg-matrix-picked' : undefined)
 
   return (
-    <>
+    <div className="fg-matrix-sheet">
       <label className="fg-matrix-pick">
         Compare Frontguard with
         <select value={picked} onChange={(event) => setPicked(Number(event.target.value))}>
@@ -130,14 +130,6 @@ function Matrix() {
         ))}
       </table>
       <div className="fg-matrix-notes">
-        <ul className="fg-plain-list" aria-hidden="true">
-          {Object.values(MARKS).map(({ level, label }) => (
-            <li key={level} className="fg-mark">
-              <Mark level={level} />
-              {label}
-            </li>
-          ))}
-        </ul>
         <p>
           Checked in {CHECKED_ON}, mostly on each tool’s own pages. Prices change, so look again before
           you decide. Our sources are in{' '}
@@ -152,7 +144,7 @@ function Matrix() {
           .
         </p>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -177,7 +169,7 @@ function Comparisons() {
         <Matrix />
       </div>
 
-      <section className="fg-section">
+      <section className="fg-section fg-section-sheet">
         <div className="fg-shell">
           <h2>Which one to choose</h2>
           <div className="fg-choices">
@@ -204,7 +196,7 @@ function Comparisons() {
         </div>
       </section>
 
-      <section className="fg-section fg-section-panel">
+      <section className="fg-section">
         <div className="fg-shell fg-place">
           <div className="fg-place-text">
             <h2>Switching is a config file, not a rewrite.</h2>

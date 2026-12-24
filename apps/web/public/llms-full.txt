@@ -229,17 +229,17 @@ Frontguard does not read `.env` files. Set these in the shell or in CI. All of t
 
 ## Comparison
 
-Pulled from each vendor's documented pricing and release notes; full sources in `docs/research.md`.
+Checked on December 24, 2026, on each vendor's pricing and documentation pages; full sources in `docs/research.md`.
 
 | Feature | Frontguard | Percy | Chromatic | Argos |
 |---|---|---|---|---|
 | Free tier | CLI free forever (MIT, BYO AI key) | 5,000 screenshots/mo | 5,000 snapshots/mo · Chrome-only · no a11y | 5,000 screenshots/mo · unlimited Playwright traces |
 | Hosted entry | Waitlist | Desktop ≈ $199/mo | Starter $179/mo | Pro from $100/mo |
-| Snapshot overage | n/a for local CLI | Quote-walled | $0.008 / snapshot | $0.004 extra screenshot |
+| Snapshot overage | n/a for local CLI | $0.036 / screenshot (Desktop) | $0.008 / snapshot | $0.003 / screenshot |
 | AI diff explanation | Plain-English category + confidence + cause | Visual Review Agent (NL summaries) | No diff-classification AI | Markets "no AI overhead" |
-| Sandbox-verified fixes | Patch + re-render in local Playwright / Daytona | Not advertised | Not advertised | Not advertised |
-| Self-host | Cloud source included; Compose onboarding pre-release | SaaS only | SaaS only | MIT, self-host possible from source |
-| MCP server | @frontguard/mcp | Not shipped | Per-branch /mcp · Storybook 10.3+ · React | Not shipped |
+| Sandbox-verified fixes | Patch + re-render in local Playwright / Daytona | Beta plugin: your agent fixes and re-runs | Beta skills: your agent fixes and pushes | Not advertised |
+| Self-host | Cloud source included; Compose onboarding pre-release | SaaS only | SaaS only | MIT, self-hosting is possible but not officially supported |
+| MCP server | @frontguard/mcp, reads reports on your machine | Percy tools in the BrowserStack MCP server | Chromatic MCP, beta | Official remote server |
 
 ---
 

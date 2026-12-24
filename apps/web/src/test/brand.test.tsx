@@ -34,9 +34,9 @@ describe('/brand', () => {
     try {
       await renderAt('/brand')
       const colors = screen.getAllByRole('button', { name: /^Copy #/ })
-      expect(colors).toHaveLength(10)
-      const tokens = siteCss.match(/:root \{[^}]*\}/)?.[0]
-      for (const color of colors) expect(tokens).toContain(`: ${color.textContent};`)
+      expect(colors).toHaveLength(11)
+      const tokens = siteCss.match(/tokens: copied[\s\S]*?end of tokens/)?.[0]
+      for (const color of colors) expect(tokens).toContain(color.textContent)
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Copy #e8862e' }))
       })
@@ -50,7 +50,7 @@ describe('/brand', () => {
     await renderAt('/brand')
     const type = within(screen.getByRole('heading', { level: 2, name: 'Type' }).closest('section')!)
     expect(type.getByText('Catch the regression, not the noise.')).toBeInTheDocument()
-    expect(type.getByRole('link', { name: 'IBM Plex Sans' })).toBeInTheDocument()
+    expect(type.getByRole('link', { name: 'Archivo' })).toBeInTheDocument()
     expect(type.getByRole('link', { name: 'JetBrains Mono' })).toBeInTheDocument()
   })
 })

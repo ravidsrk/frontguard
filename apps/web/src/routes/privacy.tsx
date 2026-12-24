@@ -56,11 +56,9 @@ function PrivacyPage() {
           request logs (such as IP address, requested path, and user agent) to serve and protect the site.
         </p>
         <p>
-          Pages load the <code>IBM Plex Sans</code> and <code>JetBrains Mono</code> web fonts from Google Fonts (
-          <code>fonts.googleapis.com</code> and <code>fonts.gstatic.com</code>). When your browser fetches those
-          stylesheets and font files, Google receives standard HTTP request headers including your IP address and user
-          agent under Google&apos;s privacy terms. This site does not load third-party analytics trackers or advertising
-          scripts.
+          Fonts, images and scripts all come from this website itself. It does not load third-party analytics
+          trackers or advertising scripts, and no fonts from Google or anyone else. If you pick a theme in the footer, your browser remembers it on
+          your device and does not send it to us.
         </p>
       </InfoSection>
       <InfoSection title="Data retention and erasure">

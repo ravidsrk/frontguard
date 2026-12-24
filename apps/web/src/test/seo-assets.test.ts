@@ -204,7 +204,6 @@ describe('root route — global head and security headers', () => {
     )
     expect(meta).toEqual(
       expect.arrayContaining([
-        { name: 'theme-color', content: '#0d0c0b' },
         { name: 'author', content: 'Ravindra Kumar' },
         {
           name: 'keywords',

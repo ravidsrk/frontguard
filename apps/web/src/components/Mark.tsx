@@ -1,15 +1,11 @@
-/** A small shield that shows how much of something there is: both halves, one, or only the outline. */
-export function Mark({ level, label }: { level: 'full' | 'half' | 'none'; label?: string }) {
+export type Level = 'full' | 'half' | 'none'
+
+/** A disc that shows how much of something there is: filled, half filled, or only its outline. */
+export function Mark({ level }: { level: Level }) {
   return (
-    <svg
-      viewBox="0 0 16 19"
-      width="16"
-      height="19"
-      {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}
-    >
-      {level !== 'none' && <path d="M7.25 .75H.75v11L7.25 17.3z" />}
-      {level === 'full' && <path d="M8.75 .75h6.5v11L8.75 17.3z" />}
-      <path d="M.75.75h14.5v11L8 18 .75 11.75z" className="fg-mark-outline" />
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      {level === 'half' && <path d="M8 1.75v12.5a6.25 6.25 0 0 1 0-12.5" strokeWidth="0" />}
+      <circle cx="8" cy="8" r="6.25" className={level === 'full' ? undefined : 'fg-mark-outline'} />
     </svg>
   )
 }

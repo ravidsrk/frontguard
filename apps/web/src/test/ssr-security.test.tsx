@@ -49,7 +49,7 @@ describe('/privacy disclosures', () => {
     cleanup()
   })
 
-  it('discloses all AI providers, Google Fonts, Cloudflare hosting, DELETE /v1/account, and contact emails', async () => {
+  it('discloses all AI providers, its own fonts, Cloudflare hosting, DELETE /v1/account, and contact emails', async () => {
     const router = getRouter()
     await act(async () => {
       await router.navigate({ to: '/privacy' })
@@ -61,8 +61,8 @@ describe('/privacy disclosures', () => {
     expect(text).toContain('Anthropic')
     expect(text).toContain('Google Gemini')
     expect(text).toContain('baseUrl')
-    expect(text).toContain('fonts.googleapis.com')
-    expect(text).toContain('fonts.gstatic.com')
+    expect(text).toContain('no fonts from Google or anyone else')
+    expect(buildCspHeader('n')).toMatch(/font-src 'self';/)
     expect(text).toContain('Cloudflare Workers')
     expect(text).toContain('DELETE /v1/account')
     expect(screen.getByRole('link', { name: 'hello@frontguard.dev' })).toHaveAttribute(
@@ -122,7 +122,9 @@ describe('built SSR middleware security headers, redirects, and docs 404', () =>
     )
     expect(home1.status).toBe(200)
     const nonce1 = expectSecurityHeaders(home1)
-    expectExecutableScriptsHaveNonce(await home1.text(), nonce1)
+    const homeHtml = await home1.text()
+    expectExecutableScriptsHaveNonce(homeHtml, nonce1)
+    expect(homeHtml.match(/<meta name="theme-color"[^>]*media="\(prefers-color-scheme: (?:light|dark)\)"/g)).toHaveLength(2)
 
     const home2 = await server.fetch(
       new Request('https://frontguard.dev/', { headers: { Accept: 'text/html' } }),
@@ -136,6 +138,7 @@ describe('built SSR middleware security headers, redirects, and docs 404', () =>
       new Request('https://frontguard.dev/docs/', { headers: { Accept: 'text/html' } }),
     )
     expect(docsTrailing.status).toBe(307)
+    expect(docsTrailing.headers.get('location')).toBe('/docs/index')
     expectSecurityHeaders(docsTrailing)
 
     const docsIndex = await server.fetch(

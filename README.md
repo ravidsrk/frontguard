@@ -373,10 +373,11 @@ AI is optional; without it, the CLI performs local pixel comparison and writes l
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | Open source | ✅ MIT | ❌ | ◐ | ✅ | ◐ (read-only) | ✅ MIT |
 | CLI-first | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ |
-| **AI change classification** | ✅ optional | ◐ | ❌ | ❌ | ❌ | ❌ |
-| AI fix verification | ◐ experimental | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **AI change classification** | ✅ optional | ✅ paid plans | ❌ | ❌ | ❌ | ❌ |
+| AI fix verification | ◐ experimental | ◐ beta | ◐ beta | ❌ | ❌ | ❌ |
 | Multi-render consensus | ◐ configurable | ◐ | ◐ | ❌ | ❌ | ◐ |
-| Runs without a hosted service | ✅ | ❌ | ❌ | ✅ | ◐ | ◐ |
+| MCP server for coding agents | ◐ pre-release | ✅ | ✅ beta | ❌ | ❌ | ✅ |
+| Runs without a hosted service | ✅ | ❌ | ❌ | ✅ | ◐ | ◐ unsupported |
 | Free tier | Forever (CLI) | 5k screenshots/mo | 5k snapshots/mo | Free | Sunset | 5k screenshots/mo |
 | Hosted entry | Waitlist | $199/mo | $179/mo | n/a | n/a | $100/mo |
 | Project status | Active | Active | Active | Low activity observed | Sunset; team joined Figma | Active |

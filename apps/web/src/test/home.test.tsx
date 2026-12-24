@@ -57,6 +57,7 @@ describe('home route — real product content', () => {
     const buttons = screen.getAllByRole('button', { name: /^Copy command: / })
     expect(buttons.map((button) => button.getAttribute('aria-label')?.replace('Copy command: ', ''))).toEqual([
       `${CLI} frontguard init --ci`,
+      `${CLI} frontguard init --ci`,
       `${CLI} playwright install chromium`,
       `${CLI} frontguard update-baselines --confirm-baselines`,
       'git push origin frontguard-baselines',

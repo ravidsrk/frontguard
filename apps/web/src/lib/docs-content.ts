@@ -2206,7 +2206,7 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       ['', 'Frontguard', 'Argos'],
       [
         ['Where you review', 'In an HTML report on your machine', 'In a web app, with checks on GitHub and GitLab'],
-        ['Account', 'None', 'Needed, or a server you host yourself'],
+        ['Account', 'None', 'Needed. You can host it yourself, but that is not officially supported'],
         ['Baselines', 'On a branch of your repository', 'In Argos'],
         ['Unsteady pages', 'Freeze, block or hide what moves', 'Stabilizes pages before the screenshot'],
         ['AI review', 'Optional, with your own key', 'Not built in'],

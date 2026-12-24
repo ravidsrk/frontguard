@@ -1,5 +1,5 @@
-/** The other tools as we found them on June 14, 2026. The sources are in docs/research.md. */
-export const CHECKED_ON = 'June 2026'
+/** The other tools as we found them on December 24, 2026. The sources are in docs/research.md. */
+export const CHECKED_ON = 'December 2026'
 
 export const VENDORS = ['Frontguard', 'Percy', 'Chromatic', 'BackstopJS', 'Lost Pixel', 'Argos'] as const
 
@@ -14,8 +14,8 @@ export const MATRIX_GROUPS: { name: string; rows: MatrixRow[] }[] = [
     name: 'How it runs',
     rows: [
       { capability: 'Made for the command line', cells: ['✓', '✕', '✕', '✓', '✓', '✓'] },
-      { capability: 'Works without a hosted service', cells: ['✓', '✕', '✕', '✓', '◐', '◐'] },
-      { capability: 'Same pixels on every system', cells: ['◐ not tested yet', '✓', '✓', '✕', '✕', '✕'] },
+      { capability: 'Works without a hosted service', cells: ['✓', '✕', '✕', '✓', '◐', '◐ unsupported'] },
+      { capability: 'Same pixels on every system', cells: ['◐ not tested yet', '✓', '✓', '◐ with Docker', '✕', '✕'] },
     ],
   },
   {
@@ -23,20 +23,20 @@ export const MATRIX_GROUPS: { name: string; rows: MatrixRow[] }[] = [
     rows: [
       { capability: 'Checks Storybook', cells: ['✓', '✓', '✓', '✕', '✓', '✓'] },
       { capability: 'Several pictures, to rule out flicker', cells: ['◐ off at first', '◐', '◐', '✕', '✕', '◐'] },
-      { capability: 'AI describes the change', cells: ['✓ optional', '◐', '✕', '✕', '✕', '✕'] },
-      { capability: 'AI suggests a fix and tries it', cells: ['◐ experimental', '✕', '✕', '✕', '✕', '✕'] },
-      { capability: 'MCP server for coding agents', cells: ['◐ pre-release', '✕', '◐', '✕', '✕', '✕'] },
-      { capability: 'Pictures in the pull request', cells: ['◐ not released', '✓', '✓', '✕', '◐', '✓'] },
+      { capability: 'AI describes the change', cells: ['✓ optional', '✓ paid plans', '✕', '✕', '✕', '✕'] },
+      { capability: 'AI suggests a fix and tries it', cells: ['◐ experimental', '◐ beta', '◐ beta', '✕', '✕', '✕'] },
+      { capability: 'MCP server for coding agents', cells: ['◐ pre-release', '✓', '✓ beta', '✕', '✕', '✓'] },
+      { capability: 'Results in the pull request', cells: ['◐ not released', '◐ summary', '◐ link', '✕', '◐', '◐ link'] },
     ],
   },
   {
     name: 'Price and terms',
     rows: [
       { capability: 'Open source', cells: ['✓ MIT', '✕', '◐', '✓', '◐', '✓ MIT'] },
-      { capability: 'Free screenshots', cells: ['No limit', '5,000/mo', '5,000/mo', 'No limit', '✕', '5,000/mo'] },
+      { capability: 'Free screenshots', cells: ['No limit', '5,000/mo', '5,000/mo, Chrome', 'No limit', '✕', '5,000/mo'] },
       { capability: 'First paid plan', cells: ['Waitlist', '$199/mo', '$179/mo', 'None', 'None', '$100/mo'] },
-      { capability: 'Each extra screenshot', cells: ['Free', 'On request', '$0.008', 'Free', '—', '$0.004'] },
-      { capability: 'Single sign-on (SAML)', cells: ['✕', '✓', '✓', '✕', '✕', '✓'] },
+      { capability: 'Each extra screenshot', cells: ['Free', '$0.036', '$0.008', 'Free', '—', '$0.003'] },
+      { capability: 'Single sign-on (SAML)', cells: ['✕', '✓ costs extra', '✓ Enterprise', '✕', '✕', '✓ costs extra'] },
       { capability: 'Development', cells: ['Active', 'Active', 'Active', 'Low activity', 'Ended', 'Active'] },
     ],
   },
