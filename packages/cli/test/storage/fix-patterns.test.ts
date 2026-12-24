@@ -102,6 +102,23 @@ describe('FixPatternDB (in-memory)', () => {
     expect(db.findAcceptedPattern(ctx, 1)).toBeNull();
   });
 
+  it.each([
+    ['record', (id: string, ctx: string, accepted: boolean) => void db.record(fix, ctx, accepted)],
+    ['setAccepted', (id: string, ctx: string, accepted: boolean) => void db.setAccepted(id, accepted)],
+  ])('counts acceptances from zero after a rejection (%s)', (_name, say) => {
+    const ctx = contextHashFor(makeDiff(), 'overflow-fix');
+    const { id } = db.recordCandidate(fix, ctx)!;
+    const accept = (): void => say(id, ctx, true);
+    for (let i = 0; i < 4; i++) accept();
+    expect(db.findAcceptedPattern(ctx)?.cssPatch).toBe(fix.patch);
+    say(id, ctx, false);
+    accept();
+    accept();
+    expect(db.findAcceptedPattern(ctx)).toBeNull();
+    accept();
+    expect(db.findAcceptedPattern(ctx)?.cssPatch).toBe(fix.patch);
+  });
+
   it('setAccepted flips state and returns false for unknown id', () => {
     const ctx = contextHashFor(makeDiff(), 'overflow-fix');
     const p = db.record(fix, ctx, false)!;
