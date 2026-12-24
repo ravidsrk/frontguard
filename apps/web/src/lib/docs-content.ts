@@ -1269,7 +1269,7 @@ $ git push origin frontguard-baselines`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard run --output json &gt; result.json`)}${p(
       'If your app does not answer, the result lists every page as an error, with the reason. If your config has a mistake, there is only a message and exit code 2.',
     )}${p(
-      `Some fields are only there when they matter: ${ic('fingerprintCheck')} says that the browser or system differs from the one of the baselines, ${ic('accessibilityIncomplete')} lists pages the accessibility check could not finish, and ${ic('perfBudgetFailed')} says that a performance budget failed the run.`,
+      `Some fields are only there when they matter: ${ic('fingerprintCheck')} says that the browser or system differs from the one of the baselines, ${ic('accessibilityIncomplete')} lists pages the accessibility check could not finish, ${ic('perfBudgetFailed')} says that a performance budget failed the run, and ${ic('notChecked')} names the pages that ${ic('onlyChanged')} left out.`,
     )}${h2(
       'Laptop and CI differ',
     )}${p(
@@ -1294,7 +1294,7 @@ $ git push origin frontguard-baselines`,
     )}${steps([
       {
         title: 'Gets your code and your baselines.',
-        body: `A normal checkout (${ic('fetch-depth: 1')}) brings one commit and no other branch. So the workflow fetches ${ic('frontguard-baselines')} by name, and your history too, which Frontguard needs to see what the pull request changed.`,
+        body: `A normal checkout (${ic('fetch-depth: 1')}) brings one commit and no other branch. So the workflow fetches ${ic('frontguard-baselines')} by name, and your history too, which only ${ic('onlyChanged')} needs, to see what the pull request changed.`,
       },
       {
         title: 'Starts your app.',

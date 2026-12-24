@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DiffResult, RunResult } from '../../src/core/types.js';
 import { ConsoleReporter } from '../../src/report/console.js';
+import { HTMLReporter } from '../../src/report/html.js';
 import { JSONReporter } from '../../src/report/json.js';
 import { renderComment } from '../../src/report/pr-comment.js';
-import { verdict, verdictNote } from '../../src/report/verdict.js';
+import { notCheckedNote, verdict } from '../../src/report/verdict.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -23,11 +24,24 @@ async function printed(result: RunResult): Promise<string> {
   return log.mock.calls.flat().join('\n');
 }
 
+it('keeps the marks of light and dark under their sizes for a long page name', async () => {
+  const result = run();
+  const [first] = result.diffs;
+  const path = '/account/settings/notifications';
+  result.diffs = [390, 1280].flatMap((viewport) => (['light', 'dark'] as const).map((mode) => ({ ...first!, route: { ...first!.route, path }, viewport, mode })));
+  const lines = (await printed(result)).replace(/\u001b\[\d+m/g, '').split('\n');
+  const rows = lines.filter((line) => line.includes(`${path} (`));
+  expect(rows).toHaveLength(2);
+  expect(new Set(rows.map((row) => row.search(/[✓✔]/))).size).toBe(1);
+  const header = lines.find((line) => line.includes('390px'))!;
+  expect(Math.abs(rows[0]!.search(/[✓✔]/) - header.indexOf('390px') - 2)).toBeLessThanOrEqual(2);
+});
+
 describe('a run that left pages out', () => {
   it('does not say that everything matches', async () => {
     const result = run(['/', '/shop']);
     expect(verdict(result)).toBe('Nothing failed, 2 pages not checked');
-    expect(verdictNote(result)).toContain('2 pages not checked, because your changes do not seem to reach them: /, /shop. --all-routes checks every page.');
+    expect(notCheckedNote(result)).toBe('2 pages not checked, because your changes do not seem to reach them: /, /shop. --all-routes checks every page.');
     const text = await printed(result);
     expect(text).toContain('2 pages not checked');
     expect(text).toContain('/, /shop');
@@ -41,11 +55,14 @@ describe('a run that left pages out', () => {
   it('names them beside a failure too', async () => {
     const result = run(['/'], 'regression');
     expect(await printed(result)).toContain('1 page not checked, because your changes do not seem to reach it: /.');
-    expect(verdictNote(result)).toContain('1 page not checked');
+    expect(renderComment(result)).toContain('<summary>1 page not checked');
+    const html = new HTMLReporter().generateReport(result);
+    expect(html).toContain('<strong>1 page not checked.</strong>');
+    expect(html).toContain('<li><code>/</code></li>');
   });
 
-  it('names no more than 20', () => {
-    expect(verdictNote(run(Array.from({ length: 25 }, (_, i) => `/p${i}`)))).toMatch(/\/p19 and 5 more\./);
+  it('names no more than 20 in the terminal', () => {
+    expect(notCheckedNote(run(Array.from({ length: 25 }, (_, i) => `/p${i}`)))).toMatch(/\/p19 and 5 more\./);
   });
 
   it('has them in the JSON report, and nothing there when every page was checked', async () => {

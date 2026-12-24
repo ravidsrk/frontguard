@@ -58,18 +58,20 @@ export function verdict(result: RunResult): string {
 }
 
 /** Which pages a run with `onlyChanged` left out. */
-export function notCheckedNote({ notChecked = [] }: RunResult): string {
+export function notCheckedNote(result: RunResult): string {
+  const { notChecked = [] } = result;
   if (notChecked.length === 0) return '';
   const more = notChecked.length > 20 ? ` and ${notChecked.length - 20} more` : '';
-  return `${plural(notChecked.length, 'page')} not checked, because your changes do not seem to reach ${notChecked.length === 1 ? 'it' : 'them'}: ${notChecked.slice(0, 20).join(', ')}${more}. --all-routes checks every page.`;
+  return `${notCheckedCount(result)}: ${notChecked.slice(0, 20).join(', ')}${more}. --all-routes checks every page.`;
 }
 
-/** What the verdict leaves out: how much matches, and what was not checked. Empty when there is nothing to add. */
+/** Without the names, for places that fold the list away. */
+export function notCheckedCount({ notChecked = [] }: RunResult): string {
+  return `${plural(notChecked.length, 'page')} not checked, because your changes do not seem to reach ${notChecked.length === 1 ? 'it' : 'them'}`;
+}
+
+/** How much matches. Empty when the verdict has said it all. */
 export function verdictNote(result: RunResult): string {
-  return [matchNote(result), notCheckedNote(result)].filter(Boolean).join(' ');
-}
-
-function matchNote(result: RunResult): string {
   if (isJudged(result)) return 'This is a model’s opinion. It does not fail the run.';
   const { total, passed, warnings } = result.summary;
   if (result.baselineUpdate || passed + warnings === 0) return '';

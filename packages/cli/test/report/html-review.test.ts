@@ -401,6 +401,23 @@ describe('HTML report in a browser', () => {
     expect(small).toEqual([]);
   });
 
+  it('opens at the top of a small window, with the warnings in view', async () => {
+    await open([shot('/a', 390), shot('/b', 390)], 320, 568, { accessibilityFailure: '1 violation: color-contrast' });
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  });
+
+  it('names the pages that were not checked on a phone and on paper', async () => {
+    await open([shot('/a', 390)], 390, 844, { notChecked: ['/pricing', '/about'] });
+    const name = page.getByText('/pricing');
+    expect(await name.isVisible()).toBe(false);
+    await page.getByText('2 pages not checked.').click();
+    expect(await name.isVisible()).toBe(true);
+    await page.getByText('2 pages not checked.').click();
+    await page.emulateMedia({ media: 'print' });
+    expect(await name.isVisible()).toBe(true);
+  });
+
   it('prints the heading and the pictures of the first shot on one sheet', async () => {
     await open([shot('/a', 390), shot('/b', 390)], 1280, 800, { accessibilityFailure: '1 violation: color-contrast' });
     await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });

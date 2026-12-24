@@ -154,6 +154,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 /* ---- Notices ----------------------------------------------------------- */
 .notice { padding: var(--s3) var(--gap); border-bottom: 1px solid var(--line-strong); background: var(--warn-tint); color: var(--ink); }
 .notice ul { margin-top: var(--s2); padding-left: var(--s4); }
+.notice .names { columns: 20rem; overflow-wrap: anywhere; }
 .notice-fail { background: var(--fail-tint); }
 .error-stack { max-height: 140px; margin-top: var(--s2); overflow: auto; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -456,6 +457,8 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js body, .js .layout, .js .main { display: block; }
   .rail-list, .rail-filter, .rail-foot, .progress, .toolbar, .copy-fix-btn, .page .btn, .js .dock.is-open, .undo, .rail-toggle { display: none; }
   .rail { border: 0; }
+  .js .notice { max-height: none; }
+  .notice::details-content { display: block; content-visibility: visible; }
   .js .shot:not([data-status="pass"]) { display: block; }
   .shift, .shift b { print-color-adjust: exact; }
   .area.is-lit { animation: none; }

@@ -346,6 +346,11 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
   if (result.accessibilityFailure) {
     notices.push(`<div class="notice notice-fail"><strong>The accessibility check failed.</strong> ${escapeHtml(result.accessibilityFailure)}</div>`);
   }
+  if (result.notChecked?.length) {
+    notices.push(`<details class="notice"><summary><strong>${plural(result.notChecked.length, 'page')} not checked.</strong> Your changes do not seem to reach ${result.notChecked.length === 1 ? 'it' : 'them'}. <code>--all-routes</code> checks every page.</summary><ul class="names">${result.notChecked
+      .map((path) => `<li><code>${escapeHtml(path)}</code></li>`)
+      .join('')}</ul></details>`);
+  }
   const machine = result.fingerprintCheck?.lines ?? [];
   if (machine.length > 0) {
     const [what, effect] = setupNote(result) ?? ['The baselines came from a different setup.', 'Small differences can come from that, not from your code.'];

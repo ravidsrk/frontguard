@@ -114,6 +114,19 @@ const JOURNEYS = {
       assert.equal(color, system);
     }
   },
+  'nothing leaves a phone with larger text': async (browser, base, faults) => {
+    const page = await open(browser, 'phone', faults);
+    for (const path of ['', '/docs/quick-start', '/docs/cli/configuration', '/pricing', '/comparisons', '/privacy']) {
+      await page.goto(base + path);
+      for (const size of ['100%', '130%', '150%', '200%']) {
+        await page.evaluate((value) => { document.documentElement.style.fontSize = value; }, size);
+        const right = await page.getByRole('button', { name: 'Menu' }).evaluate((el) => el.getBoundingClientRect().right - innerWidth);
+        assert.ok(right <= 0, `${path || '/'} at ${size}: Menu ends ${right} px outside`);
+        const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        assert.ok(sideways <= 0, `${path || '/'} at ${size} scrolls ${sideways} px sideways`);
+      }
+    }
+  },
   'everything can be read without a script': async (browser, base) => {
     // Its own list of faults, because scripts that do not load are the point here.
     const page = await open(browser, 'phone', [], { javaScriptEnabled: false });

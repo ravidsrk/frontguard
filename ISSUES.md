@@ -556,3 +556,26 @@ Paths without a package are under packages/cli/src.
 | R-310 | cli/graph/shared-files.ts | The default import of next/router is not followed | reviewer ran it | low | Fixed |
 | R-311 | cli/init.ts | `init --ci` cuts off the reason when the config is invalid and gives the wrong advice | reviewer ran it | low | Fixed |
 | R-312 | cli/init.ts | `init --ci` starts dev for a config that compares another server, without a word | reviewer read the file it made | low | Fixed |
+| R-313 | slack-app, cloud-api | A run of a second page of a site, such as `status https://example.com/pricing`, is compared with the baseline of the home page | audit 8 ran it with the real CLI | medium | Open |
+| R-314 | netlify/lib/core.js | A run with a page that did not load is still called a first run, without page or reason | audit 8 ran it | medium | Open |
+| R-315 | cloud-api/dashboard | After a downgrade the dashboard says "Your site looks right" although monitoring has stopped | audit 8 ran it | low | Open |
+| R-316 | cloud-api/billing | After paying, people return to an address that does not exist | audit 8 ran it | low | Open |
+| R-317 | report.css | On a phone, a tablet or paper the report does not name the pages that were not checked | audit 8 design | medium | Fixed |
+| R-318 | cli/report/verdict.ts | A long list of unchecked pages pushes the changes away, in the report and in the comment | audit 8 design, 644 px high | medium | Fixed |
+| R-319 | cloud-api/dashboard | "Snooze alerts" gives no sign that it worked | audit 8 design, the banner is off the screen | medium | Open |
+| R-320 | cli/report/console.ts | The results table in the terminal is misaligned with light and dark mode | audit 8 design | low | Fixed |
+| R-321 | report.client.js | On small windows the report opens scrolled past its verdict and warnings | audit 8 design | low | Fixed |
+| R-322 | apps/web/src/styles.css | With larger text on a phone "Menu" leaves the screen | audit 8 design, 56 px at 150% | low | Fixed |
+| R-323 | cloud-api/dashboard | Long site names without spaces cause sideways scrolling | audit 8 design | low | Open |
+| R-324 | cloud-api/dashboard | Without JavaScript "Accept selected" with nothing selected says nothing | audit 8 design | low | Open |
+| R-325 | cli/report/pr-comment.ts | Underscores and asterisks in page names and errors become formatting in the comment | audit 8 design | low | Fixed |
+| R-326 | cloud-api/teams | "The team already has all 1 members" on the page of a refused invitation | audit 8 design | cosmetic | Open |
+| R-327 | docs-content.ts, llms-full.txt | Three places still say Frontguard needs your git history to see what changed | audit 8 docs | low | Fixed |
+| R-328 | netlify/README.md | The Netlify README says a local build does nothing, but it can send a real run | audit 8 docs ran it | medium | Open |
+| R-329 | netlify/README.md | The Netlify README says new baselines do not fail a run, but a first run fails | audit 8 docs ran it | low | Open |
+| R-330 | netlify/README.md | The Netlify README names a log line that does not appear in that case | audit 8 docs | low | Open |
+| R-331 | cli/utils/approve.ts | `frontguard monitor` in CI links to the section for your own computer | audit 8 docs | low | Fixed |
+| R-332 | docs-content.ts, mcp | `notChecked` in the JSON report is not documented, and the MCP server does not show it | audit 8 docs | low | Open |
+| R-333 | packages/mcp | `regressionsCount` and `list_regressions` include changes that did not fail | audit 8 docs ran it | low | Open |
+| R-334 | netlify/README.md | A heading in the Netlify troubleshooting does not match the log | audit 8 docs | cosmetic | Open |
+| R-335 | cli/discovery/filesystem.ts | Pages of a Next.js app without next.config are not found | audit 8 docs ran it | low | Open |

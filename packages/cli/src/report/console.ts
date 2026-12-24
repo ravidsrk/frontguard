@@ -329,7 +329,9 @@ export class ConsoleReporter implements Reporter {
 
     // Header
     const vpHeaders = viewports.map((vp) => chalk.dim(padCenter(`${vp}px`, 8)));
-    const routeColWidth = Math.max(30, ...routes.map((r) => r.length + 2));
+    const modeKeys = [...new Set(result.diffs.map((d) => d.mode ?? ''))];
+    const label = (route: string, mode: string): string => sanitizeConsoleText(mode ? `${route} (${mode})` : route);
+    const routeColWidth = Math.max(30, ...routes.flatMap((route) => modeKeys.map((mode) => label(route, mode).length + 2)));
     // The same browser on every row says nothing.
     const browserColWidth = browsers.length > 1
       ? Math.max(10, ...browsers.map((browser) => browser.length + 2))
@@ -340,7 +342,6 @@ export class ConsoleReporter implements Reporter {
     console.log(chalk.dim(`  ${'─'.repeat(routeColWidth + browserColWidth + viewports.length * 9)}`));
 
     // Rows
-    const modeKeys = [...new Set(result.diffs.map((d) => d.mode ?? ''))];
     for (const route of routes) {
       for (const browser of browsers) {
         for (const mode of modeKeys) {
@@ -354,8 +355,7 @@ export class ConsoleReporter implements Reporter {
             return padCenter(icon, 8);
           });
 
-          const routeDisplay = mode ? `${route} (${mode})` : route;
-          const routeLabel = padRight(sanitizeConsoleText(routeDisplay), routeColWidth);
+          const routeLabel = padRight(label(route, mode), routeColWidth);
           const browserLabel = browserColWidth > 0 ? padRight(sanitizeConsoleText(browser), browserColWidth) : '';
           console.log(`  ${routeLabel}${browserLabel}${cells.join(' ')}`);
         }

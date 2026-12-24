@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The report opens at its top on small windows, and the table in the terminal lines up with light and dark mode.
+- Underscores and asterisks in page names and errors stay as they are in the pull request comment.
+- The website fits on a phone with text at 200%.
 - A page that could not be loaded is named with its reason, and its check fails, also when other pages are new. Before, it could be reported as a first run.
 - A "No" to one picture of an approved run can be undone by the same person's "Yes".
 - The dashboard overview shows which sites have pages that are not compared, and links the run whose pictures can be saved.

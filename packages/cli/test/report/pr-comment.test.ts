@@ -337,10 +337,15 @@ describe('what to do', () => {
     expect(elsewhere).toContain('https://frontguard.dev/docs/ci-cd/index#approve-a-change');
   });
 
+  it('shows underscores and asterisks as they are, also beside code', () => {
+    const comment = renderComment(run([shot('/')], { accessibilityFailure: '__NEXT_DATA__ on /blog/*, set `max_pages`' }));
+    expect(comment).toContain('\\_\\_NEXT\\_DATA\\_\\_ on /blog/\\*, set `max_pages`');
+  });
+
   it('sends a live site to the page about monitoring', () => {
     environment(GITHUB);
     const plugins = [createMonitorPlugin({ urls: ['https://example.com/'] })];
-    expect(steps(renderComment(run([failed('/')], {}, { plugins })))).toContain('https://frontguard.dev/docs/guides/production-monitoring#save-the-first-pictures');
+    expect(steps(renderComment(run([failed('/')], {}, { plugins })))).toContain('https://frontguard.dev/docs/guides/production-monitoring#save-them-on-github');
   });
 
   it('asks for baselines when every shot is new', () => {
