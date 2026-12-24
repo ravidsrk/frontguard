@@ -109,6 +109,8 @@ All of these are optional, and what they switch on stays off without them:
   After a payment people come back to `<PUBLIC_BASE_URL>/dashboard`, which says whether the
   checkout was completed or cancelled. To use pages of your own, set `BILLING_SUCCESS_URL` and
   `BILLING_CANCEL_URL`. The billing portal always leads back to the dashboard.
+  If you copy the database for another installation, run `DELETE FROM installation;` in the copy.
+  Otherwise it takes the Stripe subscriptions of the first one for its own, and can cancel them.
 - Daytona: `tsx src/snapshot-cli.ts create` builds the sandbox snapshot. Its name contains the CLI
   version, so build a new one after each CLI release. `npm run deploy` first checks that the
   CLI version is on npm.
