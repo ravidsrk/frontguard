@@ -157,6 +157,19 @@ describe('D1Store (SQLite-backed)', () => {
     expect(usage.screenshotsCount).toBe(10);
   });
 
+  it('lists decisions and approvals newest first, also within one millisecond', async () => {
+    const createdAt = '2026-01-02T10:01:00.000Z';
+    await store.createUser({ id: 'u1', plan: 'free', createdAt });
+    await store.createRun(makeRun('r1'), 'u1');
+    await store.addScreenshot({ id: 'd1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt });
+    for (const id of ['first', 'second']) {
+      await store.addScreenshotDecision({ id, screenshotId: 'd1', runId: 'r1', userId: 'u1', decision: 'accepted', createdAt });
+      await store.addApproval({ id, runId: 'r1', reviewerUserId: 'u1', status: 'approved', createdAt });
+    }
+    expect((await store.listScreenshotDecisions('r1')).map((d) => d.id)).toEqual(['second', 'first']);
+    expect((await store.listApprovals('r1')).map((a) => a.id)).toEqual(['second', 'first']);
+  });
+
   it('Task 8.1: github invites, reviewer flag, project runs, approvals, activity, usage', async () => {
     await store.createUser({ id: 'u1', plan: 'free', createdAt: 'now' });
     await store.createUser({ id: 'u2', plan: 'free', createdAt: 'now' });

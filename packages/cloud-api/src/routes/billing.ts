@@ -139,72 +139,48 @@ billingRoutes.post('/webhook', async (c) => {
     return c.json({ handled: false, reason: 'team_not_resolved', type: billing.type });
   }
 
-  // Stripe does not promise any order. An older event must not change the plan, but a failed
-  // payment still belongs in the activity log.
-  const team = await store.getTeam(teamId);
-  const stale = Boolean(
-    billing.created && team?.stripeLastEventCreated && billing.created < team.stripeLastEventCreated,
+  // Stripe does not promise any order, and sends an event again if it gets no answer.
+  const outcome = await store.applyStripeEvent(
+    teamId,
+    billing,
+    billing.paymentFailed
+      ? {
+          id: crypto.randomUUID(),
+          teamId,
+          action: 'billing.payment_failed',
+          target: billing.subscriptionId ?? billing.customerId,
+          metadata: JSON.stringify({
+            eventId: billing.eventId ?? null,
+            terminalFailure: Boolean(billing.terminalFailure),
+          }),
+          createdAt: new Date().toISOString(),
+        }
+      : undefined,
   );
-  const staleResponse = { handled: false, reason: 'stale_event', type: billing.type, teamId };
-  if (stale && !billing.paymentFailed) return c.json(staleResponse);
-
-  // Idempotency guard: skip duplicate Stripe webhook deliveries for the same event.id.
-  if (billing.eventId) {
-    const fresh = await store.recordStripeEvent(
-      billing.eventId,
-      billing.type,
-      billing.created ?? 0,
-      teamId,
-    );
-    if (!fresh) {
-      return c.json({
-        handled: true,
-        duplicate: true,
-        eventId: billing.eventId,
-        type: billing.type,
-        teamId,
-      });
-    }
-  }
-
-  if (billing.paymentFailed) {
-    await store.recordActivity({
-      id: crypto.randomUUID(),
-      teamId,
-      action: 'billing.payment_failed',
-      target: billing.subscriptionId ?? billing.customerId,
-      metadata: JSON.stringify({
-        eventId: billing.eventId ?? null,
-        terminalFailure: Boolean(billing.terminalFailure),
-      }),
-      createdAt: new Date().toISOString(),
-    });
-  }
-  if (stale) return c.json(staleResponse);
 
   if (billing.plan) {
-    await store.updateTeam(teamId, {
-      plan: billing.plan,
-      stripeCustomerId: billing.customerId ?? team?.stripeCustomerId,
-      stripeSubscriptionId: billing.cancel ? undefined : (billing.subscriptionId ?? team?.stripeSubscriptionId),
-      ...(billing.created ? { stripeLastEventCreated: billing.created } : {}),
-    });
     // Derive each owner's effective plan from ALL their active teams so
     // downgrading one team never wipes out a paid subscription on another.
+    // Also for a duplicate: this step can be the one that failed the first time.
     const members = await store.listMembers(teamId);
     for (const m of members) {
       if (m.role === 'owner') {
         await syncUserPlanFromTeams(store, m.userId);
       }
     }
-  } else if (billing.created && team) {
-    await store.updateTeam(teamId, { stripeLastEventCreated: billing.created });
   }
 
+  if (outcome === 'duplicate') {
+    return c.json({ handled: true, duplicate: true, eventId: billing.eventId, type: billing.type, teamId });
+  }
+  const stale = outcome === 'stale';
+  if (stale && !billing.paymentFailed) {
+    return c.json({ handled: false, reason: 'stale_event', type: billing.type, teamId });
+  }
   return c.json({
     handled: true,
+    ...(stale ? { stale: true } : { plan: billing.plan }),
     type: billing.type,
-    plan: billing.plan,
     teamId,
     ...(billing.paymentFailed ? { paymentFailed: true, terminalFailure: Boolean(billing.terminalFailure) } : {}),
   });
