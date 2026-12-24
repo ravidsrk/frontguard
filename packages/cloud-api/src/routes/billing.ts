@@ -150,15 +150,8 @@ billingRoutes.post('/webhook', async (c) => {
   }
 
   // Stripe delivers some events more than once.
-  if (billing.eventId && (await store.hasStripeEvent(billing.eventId))) {
-    return c.json({
-      handled: true,
-      duplicate: true,
-      eventId: billing.eventId,
-      type: billing.type,
-      teamId,
-    });
-  }
+  const duplicate = { handled: true, duplicate: true, eventId: billing.eventId, type: billing.type, teamId };
+  if (billing.eventId && (await store.hasStripeEvent(billing.eventId))) return c.json(duplicate);
 
   if (billing.paymentFailed) {
     await store.recordActivity({
@@ -197,9 +190,14 @@ billingRoutes.post('/webhook', async (c) => {
   }
 
   // Last, because Stripe sends the event again if anything above fails. Were it already
-  // recorded, that try would pass for a duplicate and change nothing.
-  if (billing.eventId) {
-    await store.recordStripeEvent(billing.eventId, billing.type, billing.created ?? 0, teamId);
+  // recorded, that try would pass for a duplicate and change nothing. So two deliveries at the
+  // same moment both get here, but the second changes nothing: the log entry has the id of the
+  // event, and `updateTeam` ignores an event that is older than the last one.
+  if (
+    billing.eventId &&
+    !(await store.recordStripeEvent(billing.eventId, billing.type, billing.created ?? 0, teamId))
+  ) {
+    return c.json(duplicate);
   }
 
   return c.json({

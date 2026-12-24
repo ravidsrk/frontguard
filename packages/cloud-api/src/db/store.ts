@@ -18,6 +18,7 @@ import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import type { Monitor, MonitorRun, MonitorAlertState, MonitorStore } from './monitors.js';
 import { isMonitorDue } from './monitors.js';
+import { isFromOlderStripeEvent } from './teams.js';
 import type {
   Team,
   TeamMember,
@@ -1161,6 +1162,7 @@ export class InMemoryStore implements Store {
       const expected = this.teamVersions.get(id) ?? 0;
       await Promise.resolve();
       if ((this.teamVersions.get(id) ?? 0) !== expected) continue;
+      if (isFromOlderStripeEvent(patch, t)) return;
       Object.assign(t, patch);
       this.teamVersions.set(id, expected + 1);
       return;

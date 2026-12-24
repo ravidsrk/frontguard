@@ -26,6 +26,7 @@ import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState } from './monitors.js';
 import { isMonitorDue } from './monitors.js';
+import { isFromOlderStripeEvent } from './teams.js';
 import type {
   Team,
   TeamMember,
@@ -1358,6 +1359,7 @@ export class D1Store implements Store {
       if (!row) return;
       const version = Number(row.version ?? 0);
       const current = teamFromRow(row);
+      if (isFromOlderStripeEvent(patch, current)) return;
       const t = { ...current, ...patch };
       const res = await this.db
         .prepare(
