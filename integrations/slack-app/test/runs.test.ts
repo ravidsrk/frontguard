@@ -413,6 +413,18 @@ describe('summarizeRun + buildFollowUpResponse', () => {
     expect(body.text).toContain('sandbox crashed');
   });
 
+  it('says that nothing was compared, whose problem that is and how to try again when a run failed as a whole', () => {
+    const counts = { total: 0, regressions: 0, warnings: 0, errors: 0 };
+    for (const conclusion of ['neutral', 'failure'] as const) {
+      const outcome = { conclusion, firstRun: false, title: 'Nothing was compared, because the run failed', summary: '', ...counts };
+      const body = buildFollowUpResponse({ id: 'r', status: 'failed', error: 'no <sandbox>.', outcome }, 'https://example.com', 'https://api.example.com');
+      const text = 'The problem is with the Frontguard service or the site, not with how the pages look. Send the command again to retry.';
+      expect(body.text).toBe(`Frontguard compared nothing on https://example.com, because the run failed: no &lt;sandbox&gt;. ${text}`);
+      expect(JSON.stringify(body.blocks)).toContain(`no &lt;sandbox&gt;.\\n${text}`);
+      expect(JSON.stringify(body.blocks)).not.toContain('No visual regressions');
+    }
+  });
+
   it('escapes <!channel>, <!here>, <!everyone>, and mrkdwn chars in follow-up messages', () => {
     const body = buildFollowUpResponse(
       {

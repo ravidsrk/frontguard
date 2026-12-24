@@ -9,7 +9,7 @@
  * @module run-pipeline
  */
 
-import type { BaselineRestore, MaskRegion } from './daytona-runner.js';
+import type { BaselineRestore, MaskRegion, MissingBaseline } from './daytona-runner.js';
 import { getStore, type Bindings } from './db/factory.js';
 import type { IgnoreMask } from './db/masks.js';
 import type { Store } from './db/store.js';
@@ -56,6 +56,7 @@ export async function executeRun(env: PipelineEnv, runId: string, store: Store =
   const run = withCheckRun(stored);
   const [baselines, masks] = [await resolveBaselines(env, store, run, userId, job?.opens), await masksForRun(store, run, userId)];
   if (!(await store.startRun(runId, new Date().toISOString()))) return;
+  if (baselines) run.hasBaseline = true;
 
   let saved: readonly PendingScreenshot[] = [];
   try {
@@ -112,7 +113,7 @@ export async function failStaleRuns(env: PipelineEnv, now: Date = new Date()): P
 export async function giveUpRun(env: PipelineEnv, store: Store, id: string): Promise<boolean> {
   let failed = false;
   try {
-    failed = await store.failUnfinishedRun(id, STALE_RUN_ERROR);
+    failed = await store.failUnfinishedRun(id, STALE_RUN_ERROR, await mayHaveBaseline(store, id));
     const stored = failed ? await store.getStoredRun(id) : null;
     if (!stored) return failed;
     const run = withCheckRun(stored);
@@ -124,6 +125,19 @@ export async function giveUpRun(env: PipelineEnv, store: Store, id: string): Pro
     console.error(`[runs] stale run ${id} could not be failed`, err);
   }
   return failed;
+}
+
+/** Whether a run has something to be compared with. When that cannot be read it counts as yes, so that nothing passes unseen. */
+async function mayHaveBaseline(store: Store, id: string): Promise<boolean> {
+  try {
+    const stored = await store.getStoredRun(id);
+    if (!stored) return false;
+    const { expected, renamed } = await findBaselines(store, stored.run, stored.userId, stored.job?.opens);
+    return expected.length + renamed.length > 0;
+  } catch (err) {
+    console.error(`[runs] the baselines of stale run ${id} could not be read`, err);
+    return true;
+  }
 }
 
 /** Sends the outcome to the check run, or notes that it has to be sent again. */
@@ -194,20 +208,17 @@ async function reportRun(env: PipelineEnv, store: Store, run: Run): Promise<void
 }
 
 /**
- * The approved baselines of the pages in this run, so that the sandbox has something to
- * compare with (cloud-1), and the pages whose baseline is not there any more. Routes come from the
- * database, because object keys shorten them.
+ * The approved baselines of the pages in this run, and the pages whose baseline has another name now.
+ * Routes come from the database, because object keys shorten them.
  */
-async function resolveBaselines(
-  env: PipelineEnv,
+async function findBaselines(
   store: Store,
   run: Run,
   userId: string,
   opens: Opens | undefined,
-): Promise<BaselineRestore | undefined> {
-  const bucket = env.SCREENSHOTS as R2Bucket | undefined;
+): Promise<{ expected: BaselineRestore['baselines']; renamed: MissingBaseline[] }> {
   const identity = runIdentity(run);
-  if (!identity) return undefined;
+  if (!identity) return { expected: [], renamed: [] };
   const withSlash = (route: string) => (route.startsWith('/') ? route : `/${route}`);
   const routes = new Set(run.routes.map((r) => withSlash(typeof r === 'string' ? r : r.path)));
   const saved = await store.listProjectBaselineScreenshots(identity, userId);
@@ -219,8 +230,20 @@ async function resolveBaselines(
         run.browsers.includes(shot.browser),
     )
     .map(({ route, viewport, browser, r2Key }) => ({ route, viewport, browser, r2Key }));
+  return { expected, renamed: renamedPages(shotsOfRun(run), opens, new Set(expected.map(shotKey)), saved) };
+}
+
+/** What the sandbox compares with (cloud-1), and the pages whose baseline is not there any more. */
+async function resolveBaselines(
+  env: PipelineEnv,
+  store: Store,
+  run: Run,
+  userId: string,
+  opens: Opens | undefined,
+): Promise<BaselineRestore | undefined> {
+  const bucket = env.SCREENSHOTS as R2Bucket | undefined;
+  const { expected, renamed: missing } = await findBaselines(store, run, userId, opens);
   const baselines: BaselineRestore['baselines'] = [];
-  const missing = renamedPages(shotsOfRun(run), opens, new Set(expected.map(shotKey)), saved);
   for (const baseline of expected) {
     const reason = await whyNoImage(bucket, baseline.r2Key);
     if (reason) missing.push({ route: baseline.route, viewport: baseline.viewport, browser: baseline.browser, reason });

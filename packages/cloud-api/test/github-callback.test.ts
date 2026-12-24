@@ -41,7 +41,8 @@ describe('runVerdict', () => {
     expect(out.total).toBe(2);
   });
 
-  it('reports neutral when the run itself failed', () => {
+  it('blocks when the run itself failed and there is a baseline to compare with', () => {
+    expect(runVerdict(makeRun({ status: 'failed', error: 'boom', hasBaseline: true })).conclusion).toBe('failure');
     expect(runVerdict(makeRun({ status: 'failed', error: 'boom' })).conclusion).toBe('neutral');
   });
 });
@@ -72,8 +73,8 @@ describe('completeCheckRun', () => {
 
   it('says what to do after a first run, instead of that something went wrong', async () => {
     const post = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'));
-    const texts = async (error: string) => {
-      await completeCheckRun(env, makeRun({ status: 'failed', error }), post as unknown as typeof fetch);
+    const texts = async (error: string, hasBaseline?: true) => {
+      await completeCheckRun(env, makeRun({ status: 'failed', error, hasBaseline }), post as unknown as typeof fetch);
       const { conclusion, title, summary } = JSON.parse(String(post.mock.lastCall![1].body));
       return { conclusion, title, summary };
     };
@@ -82,11 +83,12 @@ describe('completeCheckRun', () => {
       title: 'First run, nothing to compare with yet',
       summary: 'Open the run and save the screenshots as baselines. Later runs are compared with them.',
     });
-    expect(await texts('page.goto timed out')).toEqual({
-      conclusion: 'neutral',
-      title: 'Visual check did not complete',
-      summary: 'Frontguard run did not complete: page.goto timed out.',
-    });
+    for (const hasBaseline of [undefined, true] as const) {
+      const { conclusion, title, summary } = await texts('page.goto timed out', hasBaseline);
+      expect([conclusion, title]).toEqual([hasBaseline ? 'failure' : 'neutral', 'Nothing was compared, because the run failed']);
+      expect(summary).toContain('because the run failed: page.goto timed out.');
+      expect(summary).toMatch(/On GitHub, choose \*\*Re-run\*\* on this check\.$/);
+    }
   });
 
   it.each([

@@ -15,13 +15,20 @@ When a PR opens or its head commit changes, the app:
 3. Reads the repo's configuration from the base branch (see below).
 4. Calls the Frontguard Cloud API to run visual-regression checks against
    that URL.
-5. Completes the Check Run when the run finishes — `success`, `failure`, or
-   `neutral` with a summary of pages tested, regressions, warnings and pages
-   that could not be compared.
+5. Completes the Check Run when the run finishes, with a summary of pages
+   tested, regressions, warnings and pages that could not be compared.
+
+| The check ends as | when |
+| --- | --- |
+| `success` | the pages were compared and none has a regression |
+| `failure` | a page has a regression or could not be compared, or the whole run failed (the sandbox did not start, the run was cut off) and there is a baseline for one of its pages |
+| `neutral` | nothing was compared and there is no baseline yet, such as on a first run, or no run was started |
+
+When a whole run failed, the check says that nothing was compared and why. Choose **Re-run** to try again.
 
 A check never stays open without a run. When the preview is not reported within
 30 minutes, the cloud refuses the run, no API key is configured, or the
-configuration cannot be parsed, the check ends as `neutral` with the reason.
+configuration cannot be parsed, no run is started, and the check ends as `neutral` with the reason.
 A check that still waits also ends when the pull request is closed or gets a newer
 commit, unless an open pull request still has that commit.
 GitHub lets a required check pass when it is `neutral`.

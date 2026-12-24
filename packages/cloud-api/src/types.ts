@@ -18,6 +18,8 @@ export interface Run {
   baselinesApproved?: boolean;
   projectId?: string;
   error?: string;
+  /** Set when there was a baseline for a page of this run, also if it could not be read. Without one it is a first run. */
+  hasBaseline?: boolean;
   /** CI linkage forwarded by the GitHub/Vercel integrations (Tasks 7.1/7.2). */
   github?: {
     owner: string;

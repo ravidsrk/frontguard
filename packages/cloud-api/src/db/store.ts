@@ -207,7 +207,7 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   /** Ids of runs still queued since before `queuedBefore` or running since before `startedBefore`. */
   listStaleRuns(queuedBefore: string, startedBefore: string, limit: number): Promise<string[]>;
   /** Fails a run that is still queued or running and gives back what its job reserved, both or neither. False when it finished meanwhile. */
-  failUnfinishedRun(id: string, error: string): Promise<boolean>;
+  failUnfinishedRun(id: string, error: string, hasBaseline?: boolean): Promise<boolean>;
   /**
    * Finished runs whose GitHub check was not told the result, the one tried longest ago first.
    * A run waits for that from its creation on, so that no failure in between can lose it.
@@ -704,12 +704,13 @@ export class InMemoryStore implements Store {
       .slice(0, limit)
       .map(({ run }) => run.id);
   }
-  async failUnfinishedRun(id: string, error: string): Promise<boolean> {
+  async failUnfinishedRun(id: string, error: string, hasBaseline = false): Promise<boolean> {
     const entry = this.runs.get(id);
     const run = entry?.run;
     if (run?.status !== 'queued' && run?.status !== 'running') return false;
     run.status = 'failed';
     run.error = error;
+    if (hasBaseline) run.hasBaseline = true;
     if (entry?.job) await refundRun(this, entry.userId, entry.job);
     return true;
   }

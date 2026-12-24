@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 type Exec = { exitCode: number; result: string };
 const h = vi.hoisted(() => ({
   hasSnapshot: false,
+  /** How many sandboxes from the image do not start. */
+  failedStarts: 0,
   created: [] as Array<Record<string, unknown>>,
   commands: [] as Array<{ command: string; cwd?: string }>,
   uploads: new Map<string, Buffer>(),
@@ -23,6 +25,7 @@ vi.mock('@daytona/sdk', () => ({
       create: async (options: Record<string, unknown>) => {
         h.created.push(options);
         if (options.snapshot && !h.hasSnapshot) throw new Error('snapshot not found');
+        if (options.image && h.failedStarts-- > 0) throw new Error('no capacity');
         return {
           getUserHomeDir: async () => '/home/daytona',
           fs: {
@@ -79,12 +82,21 @@ const answer = (failing?: RegExp) => (command: string): Exec => {
 
 beforeEach(() => {
   h.hasSnapshot = false;
+  h.failedStarts = 0;
   h.created.length = h.commands.length = h.images.length = h.deleted = 0;
   h.uploads.clear();
   h.exec = answer();
 });
 
 describe('sandbox setup', () => {
+  it.each([[1, true], [2, false]])('starts a sandbox again once: after %i failed starts it runs: %s', async (failures, runs) => {
+    h.failedStarts = failures;
+    const running = executeInSandbox(request);
+    if (runs) await expect(running).resolves.toMatchObject({ results: [{ route: '/' }] });
+    else await expect(running).rejects.toThrow('no capacity');
+    expect(h.created.filter((options) => options.image)).toHaveLength(2);
+  });
+
   it.each([
     ['the CLI', /npm install -g/, 'Installing the Frontguard CLI failed (exit code 1): npm error 404'],
     ['the browsers', /playwright install/, 'Installing the browsers failed (exit code 1)'],

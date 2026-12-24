@@ -39,6 +39,7 @@ import {
   renderSummary,
   isFailingRun,
   failureText,
+  failedAsAWhole,
   verdictOf,
   withoutQuery,
 } from './lib/core.js';
@@ -196,8 +197,8 @@ export const onSuccess = async ({ inputs = {}, utils, constants }) => {
   } else if (verdictOf(run).firstRun) {
     // Not green: nobody has looked at these screenshots yet.
     await conclude('failure', 'First run: open it and save the screenshots as baselines.', page);
-  } else if (verdictOf(run).conclusion === 'neutral') {
-    await conclude('error', run.error ? `Frontguard run failed: ${run.error}` : `Frontguard run ended as ${run.status}.`, page);
+  } else if (failedAsAWhole(run)) {
+    await conclude('error', `Nothing was compared, because the run failed. Retry the deploy. Reason: ${run.error ?? 'not known'}`, page);
   } else if (isFailingRun(run)) {
     await conclude('failure', failureText(run), page);
   } else {

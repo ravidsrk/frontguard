@@ -56,7 +56,7 @@ export function countResults(results: ReadonlyArray<Pick<RunResult, 'status'>> |
 
 /** What a finished run means, for everything that tells a person about it. `GET /v1/runs/:id` returns it. */
 export interface RunVerdict extends ResultCounts {
-  /** `neutral`: the run did not finish, or there was nothing to compare with. */
+  /** `neutral`: nothing was compared, and there is no baseline yet for any of the pages. */
   conclusion: 'success' | 'failure' | 'neutral';
   /** Nothing was compared, only because no baselines are saved yet. */
   firstRun: boolean;
@@ -66,25 +66,27 @@ export interface RunVerdict extends ResultCounts {
   summary: string;
 }
 
-type Judged = Pick<Run, 'status' | 'error'> & { results?: ReadonlyArray<Pick<RunResult, 'status'> & Partial<RunResult>> | null };
+type Judged = Pick<Run, 'status' | 'error' | 'hasBaseline'> & { results?: ReadonlyArray<Pick<RunResult, 'status'> & Partial<RunResult>> | null };
 
 /**
  * A regression, or a page that could not be compared, comes before everything else: a page that did
- * not load may have a baseline, so such a run is no first run.
+ * not load may have a baseline, so such a run is no first run. A run that failed as a whole blocks as soon
+ * as there is a baseline: nobody knows whether the pages still look like it.
  */
 export function runVerdict(run: Judged): RunVerdict {
   const counts = countResults(run.results);
   const { total, regressions, errors } = counts;
   const firstRun = run.status === 'failed' && run.error === NO_COMPARISON_ERROR && errors === 0;
-  const conclusion = regressions + errors > 0 ? 'failure' : run.status === 'failed' ? 'neutral' : 'success';
+  const failed = run.status === 'failed';
+  const conclusion = regressions + errors > 0 || (failed && run.hasBaseline) ? 'failure' : failed ? 'neutral' : 'success';
   const title = verdictTitle({ ...counts, firstRun, conclusion });
   if (firstRun) {
     const summary = 'Open the run and save the screenshots as baselines. Later runs are compared with them.';
     return { ...counts, conclusion, firstRun, title, summary };
   }
-  if (conclusion === 'neutral') {
+  if (failedAsAWhole({ ...counts, conclusion, firstRun })) {
     const reason = (run.error ?? 'unknown error').replace(/\.$/, '');
-    return { ...counts, conclusion, firstRun, title, summary: `Frontguard run did not complete: ${reason}.` };
+    return { ...counts, conclusion, firstRun, title, summary: `${title}: ${reason}.\n\n${WHOLE_FAILURE_HELP}` };
   }
   const found =
     regressions > 0
@@ -101,6 +103,15 @@ export function runVerdict(run: Judged): RunVerdict {
   return { ...counts, conclusion, firstRun, title, summary };
 }
 
+const WHOLE_FAILURE_HELP =
+  'So this result says nothing about how the pages look. The problem is with the Frontguard service, or with the site that it opens. ' +
+  'Start the run again. If it fails again, check that the site opens in a browser.';
+
+/** Whether a finished run ended without a result for any page, for another reason than that there are no baselines. */
+export function failedAsAWhole(v: Pick<RunVerdict, 'conclusion' | 'firstRun' | 'regressions' | 'errors'>): boolean {
+  return !v.firstRun && (v.conclusion === 'neutral' || (v.conclusion === 'failure' && v.regressions + v.errors === 0));
+}
+
 /** The verdict in a few words. */
 export function verdictTitle(
   v: Pick<RunVerdict, 'regressions' | 'warnings' | 'errors'> & Partial<Pick<RunVerdict, 'firstRun' | 'conclusion'>>,
@@ -110,7 +121,7 @@ export function verdictTitle(
     return count(v.regressions, 'visual regression') + (v.errors > 0 ? `, ${count(v.errors, 'screenshot')} not compared` : '');
   }
   if (v.errors > 0) return `${count(v.errors, 'screenshot')} could not be compared`;
-  if (v.conclusion === 'neutral') return 'Visual check did not complete';
+  if (v.conclusion === 'neutral' || v.conclusion === 'failure') return 'Nothing was compared, because the run failed';
   if (v.warnings > 0) return `${count(v.warnings, 'small visual change')}, no regressions`;
   return 'No visual regressions';
 }

@@ -175,7 +175,17 @@ describe('onSuccess — verdict', () => {
       target_url: 'https://api.example.com/dashboard/runs/run_1',
     });
     run = { id: 'run_1', status: 'failed', error: 'The page did not load', results: null };
-    expect((await deploy({ failBuild: true })).status?.body.description).toBe('Frontguard run failed: The page did not load');
+    expect((await deploy({ failBuild: true })).status?.body.description).toBe(
+      'Nothing was compared, because the run failed. Retry the deploy. Reason: The page did not load',
+    );
+    expect(github.findLast((c) => c.url.includes('/comments'))?.body.body).toContain(
+      '**Status:** Nothing was compared, because the run failed. The problem is with the Frontguard service or the preview, not with how the pages look. Retry the deploy to run it again.',
+    );
+    // With baselines the Cloud API calls it a failure. It is told in the same words.
+    run.outcome = { conclusion: 'failure', firstRun: false, title: 'Nothing was compared, because the run failed', regressions: 0, errors: 0 };
+    const { failPlugin, status } = await deploy({ failBuild: true });
+    expect(status?.body).toMatchObject({ state: 'error', description: expect.stringMatching(/^Nothing was compared.*did not load$/) });
+    expect(failPlugin).toHaveBeenCalled();
   });
 
   it('names a page that did not load, and why, instead of calling it a first run', async () => {

@@ -10,6 +10,13 @@ import { makeRun, result } from './helpers/d1-app.js';
 beforeEach(() => resetMemoryStore());
 
 const refused = { ...result('/pricing', 'error'), error: 'page.goto: net::ERR_CONNECTION_REFUSED\nCall log' };
+const wholeFailure = {
+  firstRun: false,
+  title: 'Nothing was compared, because the run failed',
+  summary:
+    'Nothing was compared, because the run failed: The sandbox stopped.\n\n' +
+    'So this result says nothing about how the pages look. The problem is with the Frontguard service, or with the site that it opens. Start the run again. If it fails again, check that the site opens in a browser.',
+};
 const nothing = { status: 'failed', error: NO_COMPARISON_ERROR } as const;
 
 it.each<[string, Partial<Run>, object]>([
@@ -22,8 +29,8 @@ it.each<[string, Partial<Run>, object]>([
     { conclusion: 'failure', title: '1 visual regression, 1 screenshot not compared' }],
   ['a first run', { ...nothing, results: [result('/', 'new')] },
     { conclusion: 'neutral', firstRun: true, title: 'First run, nothing to compare with yet' }],
-  ['a run that did not finish', { status: 'failed', error: 'The sandbox stopped.' },
-    { conclusion: 'neutral', firstRun: false, title: 'Visual check did not complete', summary: 'Frontguard run did not complete: The sandbox stopped.' }],
+  ['a run that failed as a whole, before there are baselines', { status: 'failed', error: 'The sandbox stopped.' }, { conclusion: 'neutral', ...wholeFailure }],
+  ['a run that failed as a whole, with baselines to compare with', { status: 'failed', error: 'The sandbox stopped.', hasBaseline: true }, { conclusion: 'failure', ...wholeFailure }],
   ['a small change', { status: 'completed', results: [result('/', 'changed')] },
     { conclusion: 'success', title: '1 small visual change, no regressions' }],
   ['no change', { status: 'completed', results: [result('/', 'pass')] },

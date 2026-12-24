@@ -281,7 +281,7 @@ export function buildCheckRunPayload(input: CheckRunInput): Record<string, unkno
       input.conclusion ?? (regressions + errors > 0 ? 'failure' : warnings > 0 ? 'neutral' : 'success');
     base.conclusion = conclusion;
     base.completed_at = new Date().toISOString();
-    const title = verdictTitle({ regressions, errors, warnings, conclusion: input.conclusion === 'neutral' ? 'neutral' : undefined });
+    const title = verdictTitle({ regressions, errors, warnings, conclusion: input.conclusion === 'action_required' ? undefined : input.conclusion });
     const summary =
       `Frontguard tested ${total} ${total === 1 ? 'screenshot' : 'screenshots'}.\n\n` +
       `- ❌ Regressions: ${regressions}\n` +

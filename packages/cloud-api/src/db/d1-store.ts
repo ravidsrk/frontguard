@@ -116,6 +116,7 @@ function runConfig(run: Run): string {
     // `list_regressions` / `recent_runs` tools filter on this, so dropping it
     // here is what left them returning empty in production (mcp-1).
     github: run.github,
+    ...(run.hasBaseline ? { hasBaseline: true } : {}),
   });
 }
 
@@ -153,6 +154,7 @@ function rowToRun(row: RunRow): Run {
     projectId: row.project_id ?? cfg.projectId ?? undefined,
     error: row.error ?? undefined,
     github: cfg.github ?? undefined,
+    ...(cfg.hasBaseline ? { hasBaseline: true } : {}),
   };
 }
 
@@ -734,7 +736,7 @@ export class D1Store implements Store {
       .all<{ id: string }>();
     return results.map((row) => row.id);
   }
-  async failUnfinishedRun(id: string, error: string): Promise<boolean> {
+  async failUnfinishedRun(id: string, error: string, hasBaseline = false): Promise<boolean> {
     const reserved = `(
       SELECT user_id, json_extract(job, '$.teamId') AS team_id, json_extract(job, '$.month') AS month,
         json_extract(job, '$.screenshots') AS screenshots, json_extract(job, '$.aiCalls') AS ai_calls
@@ -764,10 +766,11 @@ export class D1Store implements Store {
         .bind(id),
       this.db
         .prepare(
-          `UPDATE runs SET status = 'failed', error = ?2, version = version + 1
+          `UPDATE runs SET status = 'failed', error = ?2, version = version + 1,
+             config = CASE WHEN ?3 THEN json_set(config, '$.hasBaseline', json('true')) ELSE config END
            WHERE id = ?1 AND status IN ('queued', 'running')`,
         )
-        .bind(id, error),
+        .bind(id, error, hasBaseline ? 1 : 0),
     ])) as Array<{ meta?: { changes?: number } }>;
     return (results.at(-1)?.meta?.changes ?? 0) > 0;
   }

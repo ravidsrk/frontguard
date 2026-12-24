@@ -11,7 +11,7 @@
  */
 
 import type { Bindings } from './db/factory.js';
-import { runVerdict } from './outcome.js';
+import { failedAsAWhole, runVerdict } from './outcome.js';
 import type { Run } from './types.js';
 
 /**
@@ -46,7 +46,7 @@ export async function completeCheckRun(
       installationId: run.installationId,
       conclusion: outcome.conclusion,
       title: outcome.title,
-      summary: outcome.summary,
+      summary: failedAsAWhole(outcome) ? `${outcome.summary} On GitHub, choose **Re-run** on this check.` : outcome.summary,
       regressions: outcome.regressions,
       warnings: outcome.warnings,
       errors: outcome.errors,

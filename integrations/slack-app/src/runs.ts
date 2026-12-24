@@ -13,7 +13,7 @@
  */
 
 import { readRefusal, refusalForUsers, teamToSet } from '@frontguard/cloud-api/refusal';
-import { runVerdict, type RunVerdict } from '@frontguard/cloud-api/outcome';
+import { failedAsAWhole, runVerdict, type RunVerdict } from '@frontguard/cloud-api/outcome';
 import {
   isIpLiteral,
   isPrivateOrLoopbackHost,
@@ -395,6 +395,9 @@ export async function postSlackResponse(
   }
 }
 
+/** What a run that failed as a whole means, and how to go on. */
+const RUN_FAILED_HELP = 'The problem is with the Frontguard service or the site, not with how the pages look. Send the command again to retry.';
+
 /**
  * Builds the follow-up Slack response body for a completed, failed, or
  * still-running run. Escapes all untrusted `mrkdwn` fields to neutralize
@@ -412,18 +415,17 @@ export function buildFollowUpResponse(
 } {
   const safeFallbackUrl = escapeSlackMrkdwn(fallbackUrl);
 
-  const { conclusion, firstRun } = verdictOf(run);
-  if (conclusion === 'neutral' && !firstRun) {
-    const safeError = escapeSlackMrkdwn(shorten(run.error ?? 'unknown error', 300));
+  if (failedAsAWhole(verdictOf(run))) {
+    const safeError = `${escapeSlackMrkdwn(shorten(run.error ?? 'unknown error', 300)).replace(/\.$/, '')}.`;
     return {
       response_type: 'in_channel',
-      text: `Frontguard check failed for ${safeFallbackUrl}: ${safeError}`,
+      text: `Frontguard compared nothing on ${safeFallbackUrl}, because the run failed: ${safeError} ${RUN_FAILED_HELP}`,
       blocks: [
         {
           type: 'section',
           text: {
             type: 'mrkdwn',
-            text: `:warning: Frontguard check *failed* for \`${escapeSlackCodeSpan(shorten(fallbackUrl, 200))}\`\n${safeError}`,
+            text: `:warning: Frontguard compared *nothing* on \`${escapeSlackCodeSpan(shorten(fallbackUrl, 200))}\`, because the run failed: ${safeError}\n${RUN_FAILED_HELP}`,
           },
         },
       ],

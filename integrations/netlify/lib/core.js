@@ -33,7 +33,7 @@ import { randomUUID } from 'node:crypto';
  * @property {string} [error]
  * @property {Array<{ status?: string, route?: string, viewport?: number, diffPercentage?: number, error?: string }> | null} [results]
  * @property {string | null} [reportUrl]
- * @property {{ conclusion: string, firstRun: boolean, title: string }} [outcome]
+ * @property {{ conclusion: string, firstRun: boolean, title: string, regressions?: number, errors?: number }} [outcome]
  */
 
 /**
@@ -550,7 +550,7 @@ export function escapeMarkdownInline(value) {
  * compared comes first, because it may have a baseline.
  *
  * @param {FinishedRun} run
- * @returns {{ conclusion: string, firstRun: boolean, title: string }}
+ * @returns {{ conclusion: string, firstRun: boolean, title: string, regressions?: number, errors?: number }}
  */
 export function verdictOf(run) {
   if (run.outcome) return run.outcome;
@@ -569,8 +569,19 @@ export function verdictOf(run) {
   return {
     conclusion: 'neutral',
     firstRun,
-    title: firstRun ? 'First run, nothing to compare with yet' : 'Visual check did not complete',
+    title: firstRun ? 'First run, nothing to compare with yet' : 'Nothing was compared, because the run failed',
   };
+}
+
+/**
+ * Whether a finished run ended without a result for any page, for another reason than that there are no baselines.
+ *
+ * @param {FinishedRun} run
+ * @returns {boolean}
+ */
+export function failedAsAWhole(run) {
+  const { conclusion, firstRun, regressions, errors } = verdictOf(run);
+  return !firstRun && (conclusion === 'neutral' || (conclusion === 'failure' && regressions === 0 && errors === 0));
 }
 
 /** @param {number} n @param {string} one */
@@ -629,7 +640,9 @@ export function renderSummary(run, previewUrl, apiUrl) {
       ? '**Status:** still running when the build stopped waiting. The report below shows the result.'
       : firstRun
         ? '**Status:** first run. Open it and save the screenshots as baselines, so that later runs have something to compare with.'
-        : `**Status:** ${escapeMarkdownInline(title)}`,
+        : failedAsAWhole(run)
+          ? `**Status:** ${escapeMarkdownInline(title)}. The problem is with the Frontguard service or the preview, not with how the pages look. Retry the deploy to run it again.`
+          : `**Status:** ${escapeMarkdownInline(title)}`,
     ...(run.error && !firstRun && pages.length === 0 ? [`**Reason:** ${escapeMarkdownInline(run.error)}`] : []),
   ];
   const counts = summarizeResults(run.results);

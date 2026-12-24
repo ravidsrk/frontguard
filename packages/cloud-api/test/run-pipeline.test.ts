@@ -5,6 +5,7 @@ import { D1Store } from '../src/db/d1-store.js';
 import { getMemoryStore, resetMemoryStore, type Bindings } from '../src/db/factory.js';
 import { migrate } from '../src/db/migrate.js';
 import { currentMonth } from '../src/db/store.js';
+import { runVerdict } from '../src/outcome.js';
 import * as processor from '../src/processor.js';
 import { consumeRunQueue } from '../src/queue.js';
 import { executeRun, failStaleRuns, STALE_RUN_ERROR, tellWaitingChecks } from '../src/run-pipeline.js';
@@ -192,6 +193,29 @@ describe.each([
     expect(await store.getUsage('u1', month)).toMatchObject({ runsCount: 0, screenshotsCount: 0, aiCallsUsed: 0 });
     expect(bodies).toEqual([expect.objectContaining({ runId: 'run-1', conclusion: 'neutral' })]);
     expect(await store.listBackgroundFailures()).toHaveLength(2);
+  });
+
+  it.each([['has a baseline', 1440, 'failure'], ['only has one of another size', 375, 'neutral']])('tells the check of a stale run %s', async (_what, viewport, conclusion) => {
+    const { env, store } = await setup();
+    const bodies = callbacks();
+    await store.createRun(storedRun({ id: 'before', status: 'completed', baselinesApproved: true, createdAt: minutesAgo(90) }), 'u1');
+    await store.addScreenshot({ id: 's', runId: 'before', route: '/', viewport, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: minutesAgo(90) });
+    await store.createRun(storedRun(), 'u1', job);
+    await store.startRun('run-1', minutesAgo(21));
+    await failStaleRuns(env);
+    expect(bodies).toEqual([expect.objectContaining({ runId: 'run-1', conclusion })]);
+    expect(runVerdict((await store.getRun('run-1'))!).conclusion).toBe(conclusion);
+  });
+
+  it('blocks when it cannot be known whether a stale run has a baseline', async () => {
+    const { env, store } = await setup();
+    const bodies = callbacks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await store.createRun(storedRun(), 'u1', job);
+    await store.startRun('run-1', minutesAgo(21));
+    vi.spyOn(env.DB ? D1Store.prototype : getMemoryStore(), 'listProjectBaselineScreenshots').mockRejectedValue(new Error('D1 down'));
+    expect(await failStaleRuns(env)).toBe(1);
+    expect(bodies).toEqual([expect.objectContaining({ conclusion: 'failure' })]);
   });
 
   it('goes on with a run when the database failed before the sandbox was started', async () => {

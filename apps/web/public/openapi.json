@@ -3418,6 +3418,10 @@
           "installationId": {
             "type": "integer"
           },
+          "hasBaseline": {
+            "type": "boolean",
+            "description": "True when there was a baseline for a page of this run, also if it could not be read."
+          },
           "outcome": {
             "$ref": "#/components/schemas/RunOutcome"
           }
@@ -3432,7 +3436,7 @@
           "conclusion": {
             "type": "string",
             "enum": ["success", "failure", "neutral"],
-            "description": "`failure`: a regression, or a page that could not be compared. `neutral`: the run did not finish, or there was nothing to compare with."
+            "description": "`failure`: a regression, a page that could not be compared, or a run that failed as a whole although there is a baseline for one of its pages. `neutral`: nothing was compared, and none of the pages has a baseline yet."
           },
           "firstRun": {
             "type": "boolean",

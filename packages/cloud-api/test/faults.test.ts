@@ -176,8 +176,7 @@ describe('while one call fails', () => {
       const broken = await run('broken');
       await withFault(broken);
       const { conclusion, firstRun } = await outcome('broken');
-      expect([conclusion, firstRun]).not.toEqual(['success', false]);
-      expect(firstRun).toBe(false);
+      expect([conclusion, firstRun]).toEqual(['failure', false]);
       await (await run('next'))();
       expect(await outcome('next')).toMatchObject({ conclusion: 'failure', regressions: 1, errors: 0 });
     });

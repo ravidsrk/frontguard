@@ -281,10 +281,6 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
   // Worker env binding.
   const daytona = new Daytona(request.daytonaApiKey ? { apiKey: request.daytonaApiKey } : undefined).v0;
 
-  // Try to create from pre-baked snapshot first, fall back to fresh image
-  let sandbox;
-  let needsInstall = false;
-
   const envVars: Record<string, string> = request.ai
     ? {
         ...(request.openaiKey
@@ -296,40 +292,49 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
       }
     : {};
 
-  try {
-    sandbox = await daytona.create(
-      {
-        snapshot: FRONTGUARD_SNAPSHOT,
-        language: 'typescript',
-        envVars,
-        autoStopInterval: 5, // 5 min idle auto-stop
-        autoDeleteInterval: 10, // 10 min auto-delete safety net
-        ephemeral: true,
-        labels: { service: 'frontguard', type: 'run' },
-      },
-      { timeout: 30 },
-    );
-  } catch {
-    // Snapshot doesn't exist yet — create from base image
-    sandbox = await daytona.create(
-      {
-        image: SANDBOX_IMAGE,
-        resources: {
-          cpu: 2,
-          memory: 4, // 4 GiB for Chromium
-          disk: 10,
+  /** From the snapshot, or else from the image, which needs the CLI and the browsers. */
+  const start = async () => {
+    try {
+      const sandbox = await daytona.create(
+        {
+          snapshot: FRONTGUARD_SNAPSHOT,
+          language: 'typescript',
+          envVars,
+          autoStopInterval: 5, // 5 min idle auto-stop
+          autoDeleteInterval: 10, // 10 min auto-delete safety net
+          ephemeral: true,
+          labels: { service: 'frontguard', type: 'run' },
         },
-        language: 'typescript',
-        envVars,
-        autoStopInterval: 5,
-        autoDeleteInterval: 10,
-        ephemeral: true,
-        labels: { service: 'frontguard', type: 'run' },
-      },
-      { timeout: 120 },
-    );
-    needsInstall = true;
-  }
+        { timeout: 30 },
+      );
+      return { sandbox, needsInstall: false };
+    } catch {
+      // Snapshot doesn't exist yet — create from base image
+      const sandbox = await daytona.create(
+        {
+          image: SANDBOX_IMAGE,
+          resources: {
+            cpu: 2,
+            memory: 4, // 4 GiB for Chromium
+            disk: 10,
+          },
+          language: 'typescript',
+          envVars,
+          autoStopInterval: 5,
+          autoDeleteInterval: 10,
+          ephemeral: true,
+          labels: { service: 'frontguard', type: 'run' },
+        },
+        { timeout: 120 },
+      );
+      return { sandbox, needsInstall: true };
+    }
+  };
+  // One that does not start gets a second try: often there was only no room for a moment.
+  const { sandbox, needsInstall } = await start().catch((err: unknown) => {
+    console.warn('[runs] the sandbox did not start, so this is tried again', err);
+    return start();
+  });
 
   const startTime = Date.now();
   try {

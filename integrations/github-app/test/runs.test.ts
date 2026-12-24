@@ -601,7 +601,9 @@ it('bills the team that belongs to the credential', async () => {
 it('never reports a run that compared nothing as clean', () => {
   const input = { commitSha: SHA, status: 'completed' as const, total: 10, errors: 9 };
   expect(buildCheckRunPayload(input)).toMatchObject({ conclusion: 'failure', output: { title: '9 screenshots could not be compared' } });
-  expect(buildCheckRunPayload({ ...input, errors: 0, conclusion: 'neutral' })).toMatchObject({ output: { title: 'Visual check did not complete' } });
+  for (const conclusion of ['neutral', 'failure'] as const) {
+    expect(buildCheckRunPayload({ ...input, errors: 0, conclusion })).toMatchObject({ conclusion, output: { title: 'Nothing was compared, because the run failed' } });
+  }
 });
 
 describe('re-running a check', () => {
