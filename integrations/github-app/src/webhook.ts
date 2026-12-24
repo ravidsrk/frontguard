@@ -11,6 +11,7 @@
  * @module webhook
  */
 
+import { verdictTitle } from '@frontguard/cloud-api/outcome';
 import type { LeftCommit } from './run.js';
 import type { RunRequest } from './state.js';
 
@@ -280,18 +281,9 @@ export function buildCheckRunPayload(input: CheckRunInput): Record<string, unkno
       input.conclusion ?? (regressions + errors > 0 ? 'failure' : warnings > 0 ? 'neutral' : 'success');
     base.conclusion = conclusion;
     base.completed_at = new Date().toISOString();
-    const title =
-      regressions > 0
-        ? `${regressions} visual regression(s) detected`
-        : errors > 0
-          ? `${errors} snapshot(s) could not be compared`
-          : warnings > 0
-            ? `${warnings} visual change(s) to review`
-            : conclusion === 'success'
-              ? 'No visual regressions'
-              : 'Visual check did not complete';
+    const title = verdictTitle({ regressions, errors, warnings, conclusion: input.conclusion === 'neutral' ? 'neutral' : undefined });
     const summary =
-      `Frontguard tested ${total} snapshot(s).\n\n` +
+      `Frontguard tested ${total} ${total === 1 ? 'screenshot' : 'screenshots'}.\n\n` +
       `- ❌ Regressions: ${regressions}\n` +
       `- ⚠️ Warnings: ${warnings}\n` +
       `- 🚫 Not compared: ${errors}\n` +

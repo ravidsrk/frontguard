@@ -279,8 +279,9 @@ describe('summarizeRun + buildFollowUpResponse', () => {
   };
 
   it('counts regressions and warnings from per-result status', () => {
-    expect(summarizeRun(completed, 'https://fallback')).toEqual({
-      url: 'https://example.com',
+    expect(summarizeRun(completed, 'https://asked.for/page')).toEqual({
+      url: 'https://asked.for/page',
+      title: '1 visual regression',
       total: 4,
       regressions: 1,
       warnings: 2, // changed (under the threshold) + warning
@@ -330,7 +331,7 @@ describe('summarizeRun + buildFollowUpResponse', () => {
     };
     expect(summarizeRun(run, 'https://fallback')).toMatchObject({ regressions: 0, errors: 1 });
     const { text, blocks } = buildFollowUpResponse(run, 'https://fallback');
-    expect(text).toContain('1 page(s) could not be compared');
+    expect(text).toContain('1 screenshot could not be compared');
     expect(JSON.stringify(blocks)).toContain('Not compared');
   });
 
@@ -373,9 +374,34 @@ describe('summarizeRun + buildFollowUpResponse', () => {
       },
       'https://example.com', 'https://api.example.com',
     );
-    expect(text).toContain('1 page(s) could not be compared');
+    expect(text).toContain('1 screenshot could not be compared');
     expect(JSON.stringify(blocks)).toContain('• /: page.goto: &lt;Timeout&gt;"');
     expect(JSON.stringify(blocks)).not.toContain('save the screenshots as baselines');
+  });
+
+  it('says what the Cloud API says, about the page that was asked for', () => {
+    const { text } = buildFollowUpResponse(
+      {
+        id: 'r1', status: 'failed', url: 'https://example.com', error: 'a new kind of error', results: [{ route: '/pricing', status: 'new' }],
+        outcome: { conclusion: 'neutral', firstRun: true, title: 'First run of this page', summary: '', total: 1, regressions: 0, warnings: 0, errors: 0 },
+      },
+      'https://example.com/pricing', 'https://api.example.com',
+    );
+    expect(text).toContain('First run of this page on https://example.com/pricing');
+  });
+
+  it('keeps every text below the limits of Slack, however long the addresses are', () => {
+    const { blocks } = buildFollowUpResponse(
+      {
+        id: 'r1', status: 'completed',
+        results: Array.from({ length: 9 }, (_, i) => ({ route: `/p?${i}=${'&'.repeat(900)}`, status: 'error', error: '<'.repeat(900) })),
+      },
+      `https://example.com/${'a'.repeat(3000)}`, 'https://api.example.com',
+    );
+    for (const { text, fields = [] } of blocks as Array<{ text?: { text: string }; fields?: Array<{ text: string }> }>) {
+      expect(text?.text.length ?? 0).toBeLessThanOrEqual(3000);
+      for (const field of fields) expect(field.text.length).toBeLessThanOrEqual(2000);
+    }
   });
 
   it('builds a failure message for a failed run', () => {

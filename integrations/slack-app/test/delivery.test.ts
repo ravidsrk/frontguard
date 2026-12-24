@@ -129,7 +129,7 @@ describe('with a queue', () => {
 
     run = () => Response.json({ id: 'run_1', status: 'completed', results: [{ status: 'regression' }] });
     expect(await consume(message)).toEqual(['ack']);
-    expect(replies.map((r) => r.text)).toEqual(['Frontguard — 1 visual regression(s) on https://example.com']);
+    expect(replies.map((r) => r.text)).toEqual(['Frontguard — 1 visual regression on https://example.com']);
   });
 
   it('waits for the run itself when the queue takes no message', async () => {

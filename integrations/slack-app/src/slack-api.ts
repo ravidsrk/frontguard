@@ -4,12 +4,18 @@
  * @module slack-api
  */
 
+import { verdictTitle } from '@frontguard/cloud-api/outcome';
+
 const SLACK_API_TIMEOUT_MS = 10_000;
+/** Slack allows 3000 characters in a section. */
+const MAX_SECTION = 2900;
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]+/g;
 
 /** Summary of a Frontguard run, for rendering into Slack. */
 export interface RunSummary {
   url: string;
+  /** The verdict in a few words, from the Cloud API. */
+  title?: string;
   total: number;
   regressions: number;
   warnings: number;
@@ -46,17 +52,17 @@ export function escapeSlackCodeSpan(input: string): string {
   return escapeSlackMrkdwn(input).replace(/`/g, "'");
 }
 
+/** Slack refuses a whole message when one text in it is too long. */
+export const shorten = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
 /** How to go on after a first run. */
 export const FIRST_RUN_HELP = 'Open the run and save the screenshots as baselines. Later runs are compared with them.';
 
 /** The result in a few words, and how it looks. */
 export function describeResult(summary: RunSummary): { badge: string; headline: string } {
-  const { regressions, warnings, errors = 0 } = summary;
-  if (summary.firstRun) return { badge: '🟡', headline: 'First run, nothing to compare with yet' };
-  if (regressions > 0) return { badge: '🔴', headline: `${regressions} visual regression(s)` };
-  if (errors > 0) return { badge: '🔴', headline: `${errors} page(s) could not be compared` };
-  if (warnings > 0) return { badge: '🟡', headline: `${warnings} visual change(s) to review` };
-  return { badge: '🟢', headline: 'No visual regressions' };
+  const { regressions, warnings, errors = 0, firstRun } = summary;
+  const badge = regressions + errors > 0 ? '🔴' : firstRun || warnings > 0 ? '🟡' : '🟢';
+  return { badge, headline: summary.title ?? verdictTitle({ regressions, warnings, errors, firstRun }) };
 }
 
 /** A self-hosted Cloud API may have no https. Slack opens the link in the browser of the reader. */
@@ -73,7 +79,12 @@ function isSafeButtonUrl(raw: string | undefined): raw is string {
 /** Builds a Block Kit message for a run result. Exposed for testing. */
 export function buildVisualResultBlocks(summary: RunSummary): unknown[] {
   const { badge, headline } = describeResult(summary);
-  const safeUrl = escapeSlackMrkdwn(summary.url);
+  const safeUrl = escapeSlackMrkdwn(shorten(summary.url, 300));
+
+  // The escaped text counts. The number of pages is in the headline anyway.
+  const failed = (summary.failed ?? [])
+    .map((line) => `• ${escapeSlackMrkdwn(line)}`)
+    .reduce((all, line) => (all.length + line.length < MAX_SECTION ? `${all}\n${line}`.trim() : all), '');
 
   const blocks: unknown[] = [
     { type: 'header', text: { type: 'plain_text', text: `${badge} Frontguard — ${headline}` } },
@@ -81,16 +92,14 @@ export function buildVisualResultBlocks(summary: RunSummary): unknown[] {
       type: 'section',
       fields: [
         { type: 'mrkdwn', text: `*URL:*\n${safeUrl}` },
-        { type: 'mrkdwn', text: `*Tested:*\n${summary.total} page(s)` },
+        { type: 'mrkdwn', text: `*Tested:*\n${summary.total} ${summary.total === 1 ? 'screenshot' : 'screenshots'}` },
         { type: 'mrkdwn', text: `*Regressions:*\n${summary.regressions}` },
         { type: 'mrkdwn', text: `*Warnings:*\n${summary.warnings}` },
         ...(summary.added ? [{ type: 'mrkdwn', text: `*New pages:*\n${summary.added}` }] : []),
         ...(summary.errors ? [{ type: 'mrkdwn', text: `*Not compared:*\n${summary.errors}` }] : []),
       ],
     },
-    ...(summary.failed?.length
-      ? [{ type: 'section', text: { type: 'mrkdwn', text: summary.failed.map((line) => `• ${escapeSlackMrkdwn(line)}`).join('\n') } }]
-      : []),
+    ...(failed ? [{ type: 'section', text: { type: 'mrkdwn', text: failed } }] : []),
     ...(summary.firstRun ? [{ type: 'section', text: { type: 'mrkdwn', text: FIRST_RUN_HELP } }] : []),
   ];
   if (isSafeButtonUrl(summary.reportUrl)) {

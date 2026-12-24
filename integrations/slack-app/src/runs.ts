@@ -13,6 +13,7 @@
  */
 
 import { readRefusal, refusalForUsers, teamToSet } from '@frontguard/cloud-api/refusal';
+import { runVerdict, type RunVerdict } from '@frontguard/cloud-api/outcome';
 import {
   isIpLiteral,
   isPrivateOrLoopbackHost,
@@ -27,6 +28,7 @@ import {
   escapeSlackCodeSpan,
   escapeSlackMrkdwn,
   postSlackMessage,
+  shorten,
   type RunSummary,
 } from './slack-api.js';
 
@@ -220,6 +222,8 @@ export interface CloudRunStatus {
   reportUrl?: string | null;
   error?: string;
   results?: CloudRunResult[] | null;
+  /** What the run means, once it is finished. An older Cloud API leaves it out. */
+  outcome?: RunVerdict;
 }
 
 export interface SubmitRunOptions {
@@ -290,9 +294,8 @@ async function readRun(
   return null;
 }
 
-/** The Cloud API ends a run without anything to compare with as failed. Its screenshots wait to be saved. */
-const comparedNothing = (run: CloudRunStatus) =>
-  run.status === 'failed' && run.error === 'Run finished without a baseline comparison';
+/** The verdict of the Cloud API, so that Slack, GitHub and the dashboard say the same. */
+const verdictOf = (run: CloudRunStatus): RunVerdict => run.outcome ?? runVerdict(run as Parameters<typeof runVerdict>[0]);
 
 const isTerminal = (run: CloudRunStatus) => run.status === 'completed' || run.status === 'failed';
 
@@ -339,33 +342,29 @@ export function runPageUrl(apiBaseUrl: string, runId: string): string {
   return `${apiBaseUrl.replace(/\/+$/, '')}/dashboard/runs/${encodeURIComponent(runId)}`;
 }
 
-/**
- * Counts a polled run in the words of the Cloud API: `changed` is a difference
- * under the threshold, and `error` / `failed` pages were not compared at all.
- */
+/** What a message shows of a finished run. */
 export function summarizeRun(
   run: CloudRunStatus,
-  fallbackUrl: string,
+  requestedUrl: string,
   apiBaseUrl?: string,
 ): RunSummary {
-  const statuses = (run.results ?? []).map((r) => r?.status);
-  const count = (...names: string[]) => statuses.filter((s) => s && names.includes(s)).length;
-  const errors = count('error', 'failed');
-  const added = count('new', 'new_baseline');
+  const { title, total, regressions, warnings, errors, firstRun } = verdictOf(run);
+  const added = (run.results ?? []).filter((r) => r?.status === 'new' || r?.status === 'new_baseline').length;
   const failed = (run.results ?? [])
     .filter((r) => (r?.status === 'error' || r?.status === 'failed') && r.route && r.error)
     .slice(0, MAX_NAMED_PAGES)
-    .map((r) => `${r.route}: ${r.error!.trim().split('\n')[0]!.slice(0, 200)}`);
+    .map((r) => `${shorten(r.route!, 200)}: ${r.error!.trim().split('\n')[0]!.slice(0, 200)}`);
   return {
-    url: run.url ?? fallbackUrl,
-    total: statuses.length,
-    regressions: count('regression'),
-    warnings: count('changed', 'warning'),
+    // As the person wrote it: the API keeps the site and the page apart.
+    url: requestedUrl,
+    title,
+    total,
+    regressions,
+    warnings,
     ...(errors > 0 ? { errors } : {}),
     ...(added > 0 ? { added } : {}),
     ...(failed.length > 0 ? { failed } : {}),
-    // A page that did not load may have a baseline, so that comes first.
-    ...(comparedNothing(run) && errors === 0 ? { firstRun: true } : {}),
+    ...(firstRun ? { firstRun } : {}),
     reportUrl: apiBaseUrl ? runPageUrl(apiBaseUrl, run.id) : (run.reportUrl ?? undefined),
   };
 }
@@ -413,8 +412,9 @@ export function buildFollowUpResponse(
 } {
   const safeFallbackUrl = escapeSlackMrkdwn(fallbackUrl);
 
-  if (run.status === 'failed' && !comparedNothing(run)) {
-    const safeError = escapeSlackMrkdwn(run.error ?? 'unknown error');
+  const { conclusion, firstRun } = verdictOf(run);
+  if (conclusion === 'neutral' && !firstRun) {
+    const safeError = escapeSlackMrkdwn(shorten(run.error ?? 'unknown error', 300));
     return {
       response_type: 'in_channel',
       text: `Frontguard check failed for ${safeFallbackUrl}: ${safeError}`,
@@ -423,7 +423,7 @@ export function buildFollowUpResponse(
           type: 'section',
           text: {
             type: 'mrkdwn',
-            text: `:warning: Frontguard check *failed* for \`${escapeSlackCodeSpan(fallbackUrl)}\`\n${safeError}`,
+            text: `:warning: Frontguard check *failed* for \`${escapeSlackCodeSpan(shorten(fallbackUrl, 200))}\`\n${safeError}`,
           },
         },
       ],
@@ -445,7 +445,7 @@ export function buildFollowUpResponse(
           type: 'section',
           text: {
             type: 'mrkdwn',
-            text: `:hourglass_flowing_sand: Frontguard check *${safeRunId}* for \`${escapeSlackCodeSpan(fallbackUrl)}\` is still *${safeStatus}*. ${where}`,
+            text: `:hourglass_flowing_sand: Frontguard check *${safeRunId}* for \`${escapeSlackCodeSpan(shorten(fallbackUrl, 200))}\` is still *${safeStatus}*. ${where}`,
           },
         },
       ],

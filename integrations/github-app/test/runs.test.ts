@@ -316,7 +316,7 @@ describe('two projects that each deploy a preview of the commit', () => {
       if (when === 'before') await complete(bindings);
       expect(tested()).toEqual(['web']);
       expect(checks[0]).toMatchObject({ status: 'completed', conclusion: 'success' });
-      expect(summary()).toContain('Frontguard tested 1 snapshot(s)');
+      expect(summary()).toContain('Frontguard tested 1 screenshot.');
       expect(summary().match(/previewMatch/g)).toHaveLength(1);
       expect(summary()).toContain(new URL(deploy('docs').deployment_status.environment_url).hostname);
       if (KV) clearPreviewUrlCache();
@@ -600,7 +600,7 @@ it('bills the team that belongs to the credential', async () => {
 
 it('never reports a run that compared nothing as clean', () => {
   const input = { commitSha: SHA, status: 'completed' as const, total: 10, errors: 9 };
-  expect(buildCheckRunPayload(input)).toMatchObject({ conclusion: 'failure', output: { title: '9 snapshot(s) could not be compared' } });
+  expect(buildCheckRunPayload(input)).toMatchObject({ conclusion: 'failure', output: { title: '9 screenshots could not be compared' } });
   expect(buildCheckRunPayload({ ...input, errors: 0, conclusion: 'neutral' })).toMatchObject({ output: { title: 'Visual check did not complete' } });
 });
 
