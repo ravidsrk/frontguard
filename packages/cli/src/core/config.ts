@@ -999,6 +999,9 @@ export async function loadConfig(
 
   if (!result.success) throw configError(result.error);
   warnAboutUnknownKeys(rawConfig);
+  for (const route of (rawConfig as { routes?: Array<string | { path: string }> }).routes ?? []) {
+    if (typeof route === "object") warnAboutUnknownKeys(route, Object.keys(routeConfigSchema.shape), ` of ${route.path}`);
+  }
 
   const config = result.data as FrontguardConfig;
   if (configPath) config.configDir = dirname(resolve(cwd, configPath));
@@ -1010,13 +1013,12 @@ export async function loadConfig(
 }
 
 /** A misspelled setting has no effect, so say that it is there. */
-function warnAboutUnknownKeys(rawConfig: unknown): void {
-  const known = Object.keys(configSchema.shape);
-  for (const key of Object.keys(rawConfig as object)) {
+function warnAboutUnknownKeys(raw: unknown, known = Object.keys(configSchema.shape), of = ""): void {
+  for (const key of Object.keys(raw as object)) {
     // `$schema` helps an editor. Names with an underscore are private notes.
     if (known.includes(key) || /^[$_]/.test(key)) continue;
     const meant = closestName(key, known);
-    logger.warn(`Unknown setting "${key}" in the Frontguard config is ignored.${meant ? ` Did you mean "${meant}"?` : ""}`);
+    logger.warn(`Unknown setting "${key}"${of} in the Frontguard config is ignored.${meant ? ` Did you mean "${meant}"?` : ""}`);
   }
 }
 

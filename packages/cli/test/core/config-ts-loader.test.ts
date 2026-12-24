@@ -74,11 +74,13 @@ describe('loadConfig: what the config says', () => {
       treshold: 0.2,
       smartRendr: false,
       colour: 'red',
+      routes: ['/', { path: '/shop', label: 'Shop', viewports: [375] }],
     });
     expect(warn.mock.calls.map(([line]) => line)).toEqual([
       'Unknown setting "treshold" in the Frontguard config is ignored. Did you mean "threshold"?',
       'Unknown setting "smartRendr" in the Frontguard config is ignored. Did you mean "smartRender"?',
       'Unknown setting "colour" in the Frontguard config is ignored.',
+      'Unknown setting "viewports" of /shop in the Frontguard config is ignored. Did you mean "viewport"?',
     ]);
   });
 

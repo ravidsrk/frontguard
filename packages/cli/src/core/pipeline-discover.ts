@@ -1,6 +1,7 @@
 /** Route discovery shared by a pixel run, a baseline write, and judge mode. */
 
 import type {
+  CaptureRunnerName,
   FrontguardConfig,
   Route,
   RouteEntry,
@@ -82,6 +83,29 @@ export function baselineClash(routes: Route[], config: FrontguardConfig, saving 
   );
 }
 
+/** The stories of a runner. Its server, when there is one, becomes `baseUrl`, because story paths belong to it. */
+async function discoverStories(runner: CaptureRunnerName, config: FrontguardConfig): Promise<Route[]> {
+  warnIfCaptureRunnerChanged(runner, config);
+  const found =
+    runner === 'storybook'
+      ? await discoverStorybookRoutesForConfig(config)
+      : runner === 'ladle'
+        ? await discoverLadleRoutesForConfig(config)
+        : await discoverHistoireRoutesForConfig(config);
+  if (!found?.routes.length) return [];
+  if (found.baseUrl) config.baseUrl = found.baseUrl;
+  logger.info(
+    `${RUNNER_NAMES[runner]} discovery returned ${plural(found.routes.length, 'route')}` +
+      (found.baseUrl ? ` (baseUrl → ${found.baseUrl})` : ''),
+  );
+  return found.routes;
+}
+
+const RUNNER_NAMES: Record<CaptureRunnerName, string> = { storybook: 'Storybook', ladle: 'Ladle', histoire: 'Histoire' };
+
+/** A path that a story runner makes: `/iframe.html?id=`, `/?story=` or `/__sandbox.html?storyId=`. */
+const STORY_PATH_RE = /^\/(?:iframe\.html\?id|\?story|__sandbox\.html\?storyId)=/;
+
 /**
  * Discovers routes using the shared strategy:
  *   1. Explicit routes from config
@@ -92,50 +116,29 @@ export function baselineClash(routes: Route[], config: FrontguardConfig, saving 
  * Used by both `runPipeline` and `updateBaselines` to avoid duplication.
  */
 export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route[]> {
+  const runner = selectedCaptureRunner(config);
+
   // 1. Explicit routes from config
   if (config.routes && config.routes.length > 0) {
-    logger.info(`Using ${plural(config.routes.length, 'configured route')}`);
-    return toRouteObjects(config.routes);
+    const picked = config.routes;
+    // Stories picked with --routes keep the server and the settings that they have in a full run.
+    if (runner && picked.every((path) => typeof path === 'string' && STORY_PATH_RE.test(path))) {
+      const appUrl = config.baseUrl;
+      const stories = (await discoverStories(runner, config)).filter((story) => picked.includes(story.path));
+      if (stories.length === picked.length) return stories;
+      config.baseUrl = appUrl;
+    }
+    logger.info(`Using ${plural(picked.length, 'configured route')}`);
+    return toRouteObjects(picked);
   }
 
   // 2. One optional story runner. Explicit routes above still win. An unset
-  //    runner leaves crawl and filesystem discovery unchanged. A server URL,
-  //    when present, becomes `baseUrl` so story paths resolve against that
-  //    server. A directory-only index does not invent a file URL.
-  const runner = selectedCaptureRunner(config);
+  //    runner leaves crawl and filesystem discovery unchanged. A directory-only
+  //    index does not invent a file URL.
   if (runner) {
-    warnIfCaptureRunnerChanged(runner, config);
-    if (runner === 'storybook') {
-      const sb = await discoverStorybookRoutesForConfig(config);
-      if (sb && sb.routes.length > 0) {
-        config.baseUrl = sb.storybookUrl;
-        logger.info(`Storybook discovery returned ${sb.routes.length} route(s) (baseUrl → ${sb.storybookUrl})`);
-        return sb.routes;
-      }
-      logger.warn('Storybook configured but no stories were discovered — falling through to other strategies');
-    } else if (runner === 'ladle') {
-      const found = await discoverLadleRoutesForConfig(config);
-      if (found && found.routes.length > 0) {
-        if (found.baseUrl) config.baseUrl = found.baseUrl;
-        logger.info(
-          `Ladle discovery returned ${found.routes.length} route(s)` +
-            (found.baseUrl ? ` (baseUrl → ${found.baseUrl})` : ''),
-        );
-        return found.routes;
-      }
-      logger.warn('Ladle configured but no stories were discovered — falling through to other strategies');
-    } else {
-      const found = await discoverHistoireRoutesForConfig(config);
-      if (found && found.routes.length > 0) {
-        if (found.baseUrl) config.baseUrl = found.baseUrl;
-        logger.info(
-          `Histoire discovery returned ${found.routes.length} route(s)` +
-            (found.baseUrl ? ` (baseUrl → ${found.baseUrl})` : ''),
-        );
-        return found.routes;
-      }
-      logger.warn('Histoire configured but no stories were discovered — falling through to other strategies');
-    }
+    const stories = await discoverStories(runner, config);
+    if (stories.length > 0) return stories;
+    logger.warn(`${RUNNER_NAMES[runner]} configured but no stories were discovered — falling through to other strategies`);
   }
 
   // 3. Crawl if discover options are set

@@ -28,10 +28,8 @@
 import type { FrontguardConfig, Route } from '../core/types.js';
 import { logger } from '../utils/logger.js';
 import { matchesAny } from './story-match.js';
-import {
-  resolveStoryFrontguardParameters,
-  type StoryFrontguardParameters,
-} from './storybook-parameters.js';
+import type { StoryFrontguardParameters } from './storybook-parameters.js';
+import { loadFixStage } from '../sandbox/load-fix-stage.js';
 
 export type { StoryFrontguardParameters };
 
@@ -295,6 +293,7 @@ export async function discoverStorybookStories(
     candidateEntries.push(entry);
   }
 
+  const { resolveStoryFrontguardParameters } = await loadFixStage();
   const paramMap = await resolveStoryFrontguardParameters(
     normalizeBase(sbConfig.url),
     candidateEntries,
@@ -345,15 +344,15 @@ export async function discoverStorybookStories(
  * other discovery strategies.
  *
  * The returned config has its `baseUrl` pinned to the Storybook URL so
- * the renderer navigates to `<storybookUrl>/iframe.html?id=…`.
+ * the renderer navigates to `<baseUrl>/iframe.html?id=…`.
  */
 export async function discoverStorybookRoutesForConfig(
   config: FrontguardConfig & { storybook?: StorybookConfig },
-): Promise<{ routes: Route[]; storybookUrl: string } | null> {
+): Promise<{ routes: Route[]; baseUrl: string } | null> {
   if (!config.storybook?.url) return null;
   const result = await discoverStorybookStories(config.storybook);
   if (!result) return null;
-  return { routes: result.routes, storybookUrl: normalizeBase(config.storybook.url) };
+  return { routes: result.routes, baseUrl: normalizeBase(config.storybook.url) };
 }
 
 // ---------------------------------------------------------------------------
