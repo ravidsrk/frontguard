@@ -229,7 +229,7 @@ describe('GET /v1/reports/:id', () => {
     expect(reportRes.status).toBe(410);
     const body = await reportRes.json();
     expect(body.status).toBe('failed');
-    expect(body.error).toContain('comparison');
+    expect(body.error).toContain('no DAYTONA_API_KEY');
   });
 });
 

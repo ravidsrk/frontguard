@@ -37,7 +37,7 @@ describe('scheduler', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('runMonitor records an error when no comparison ran (no Daytona)', async () => {
+  it('runMonitor records an error when there is no sandbox (no Daytona)', async () => {
     const store = getMemoryStore();
     const monitor = makeMonitor();
     await store.createMonitor(monitor);
@@ -48,7 +48,7 @@ describe('scheduler', () => {
     expect(run.attempts).toBe(2);
     expect(alerts).toHaveLength(1);
     expect(alerts[0].kind).toBe('error');
-    expect(alerts[0].message).toMatch(/comparison/);
+    expect(alerts[0].message).toMatch(/no DAYTONA_API_KEY/);
     const updated = await store.getMonitor('m1');
     expect(updated?.lastRunAt).toBe(now.toISOString());
     expect(updated?.lastStatus).toBe('error');

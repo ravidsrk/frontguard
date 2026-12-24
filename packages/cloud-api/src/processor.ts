@@ -18,6 +18,9 @@ const COMPARISON_STATUSES = new Set(['pass', 'changed', 'regression', 'unchanged
 /** Error recorded when a run ends without a baseline comparison. Such a run is never `completed`. */
 export const NO_COMPARISON_ERROR = 'Run finished without a baseline comparison';
 
+/** Error of a run on a server that has no sandbox to take screenshots in. */
+export const NO_SANDBOX_ERROR = 'No screenshots were taken, because this server has no DAYTONA_API_KEY';
+
 /** True when one sandbox result is a baseline diff, not a first capture or an error. */
 export function isBaselineComparison(result: { status?: string; comparisonMethod?: string }): boolean {
   if (result.comparisonMethod === 'pixelmatch' || result.comparisonMethod === 'byte-identical') return true;
@@ -171,7 +174,7 @@ export async function processRun(
       }
       run.results = results;
       run.status = 'failed';
-      run.error = NO_COMPARISON_ERROR;
+      run.error = NO_SANDBOX_ERROR;
       return;
     }
 

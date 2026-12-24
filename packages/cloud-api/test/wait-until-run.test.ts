@@ -39,6 +39,6 @@ describe('POST /v1/run — executionCtx.waitUntil (REL-1)', () => {
     // The background task finished. With no Daytona key it did not compare.
     expect(run?.status).not.toBe('queued');
     expect(run?.status).toBe('failed');
-    expect(run?.error).toMatch(/comparison/);
+    expect(run?.error).toMatch(/no DAYTONA_API_KEY/);
   });
 });

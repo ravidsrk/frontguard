@@ -14,7 +14,7 @@ import type { Run } from '../src/types.js';
 const executeInSandbox = vi.fn();
 vi.mock('../src/daytona-runner.js', () => ({ executeInSandbox }));
 
-import { NO_COMPARISON_ERROR, processRun } from '../src/processor.js';
+import { NO_COMPARISON_ERROR, NO_SANDBOX_ERROR, processRun } from '../src/processor.js';
 
 function makeRun(overrides: Partial<Run> = {}): Run {
   return {
@@ -40,7 +40,7 @@ describe('processRun — simulated branch (no Daytona)', () => {
     await processRun(run, {});
     expect(run.status).not.toBe('completed');
     expect(run.status).toBe('failed');
-    expect(run.error).toBe(NO_COMPARISON_ERROR);
+    expect(run.error).toBe(NO_SANDBOX_ERROR);
     expect(run.results).toHaveLength(4); // 2 routes × 2 viewports
     expect(run.results!.every((r) => r.status === 'new_baseline')).toBe(true);
     expect(run.results!.every((r) => r.diffPercentage === 0)).toBe(true);
@@ -65,7 +65,7 @@ describe('processRun — simulated branch (no Daytona)', () => {
       await processRun(run, {});
       expect(executeInSandbox).not.toHaveBeenCalled();
       expect(run.status).toBe('failed');
-      expect(run.error).toBe(NO_COMPARISON_ERROR);
+      expect(run.error).toBe(NO_SANDBOX_ERROR);
     } finally {
       if (prev === undefined) delete process.env.DAYTONA_API_KEY;
       else process.env.DAYTONA_API_KEY = prev;
