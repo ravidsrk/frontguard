@@ -8,16 +8,14 @@
  * @module templates
  */
 
+import { FRAMEWORKS } from '../core/framework.js';
+
 /** Rich metadata describing a detected framework. */
 export interface FrameworkInfo {
   /** Canonical framework name (e.g. `'Next.js'`). */
   name: string;
   /** package.json dependencies that identify this framework. */
   dependencyNames: readonly string[];
-  /** Its config file, without the ending. */
-  configFile?: string;
-  /** A folder that has to be there too, when the config file alone does not prove it. */
-  configNeeds?: string;
   /** Default dev-server port. */
   defaultPort: number;
   /** Command that starts the dev server. */
@@ -32,15 +30,20 @@ export interface FrameworkInfo {
   note: string;
 }
 
+function withPackages(templates: Record<string, Omit<FrameworkInfo, 'dependencyNames'>>): Record<string, FrameworkInfo> {
+  return Object.fromEntries(
+    Object.entries(templates).map(([name, info]) => [name, { ...info, dependencyNames: FRAMEWORKS[name]?.packages ?? [] }]),
+  );
+}
+
 /**
  * Framework metadata keyed by the canonical framework name returned by
- * {@link detectFramework}. The `generic` entry is the fallback.
+ * {@link detectFramework}. The `generic` entry is the fallback. Marked as pure, so that the library,
+ * which never runs `init`, leaves it out of its bundle.
  */
-export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
+export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = /* @__PURE__ */ withPackages({
   'Next.js': {
     name: 'Next.js',
-    dependencyNames: ['next'],
-    configFile: 'next.config',
     defaultPort: 3000,
     devCommand: 'next dev',
     ciScripts: ['dev'],
@@ -50,8 +53,6 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   Remix: {
     name: 'Remix',
-    dependencyNames: ['@remix-run/react', '@remix-run/node', '@remix-run/dev'],
-    configFile: 'remix.config',
     defaultPort: 3000,
     devCommand: 'remix dev',
     ciScripts: ['dev'],
@@ -61,8 +62,6 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   'React Router': {
     name: 'React Router',
-    dependencyNames: ['@react-router/dev'],
-    configFile: 'react-router.config',
     defaultPort: 5173,
     devCommand: 'react-router dev',
     ciScripts: ['dev'],
@@ -72,8 +71,6 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   Nuxt: {
     name: 'Nuxt',
-    dependencyNames: ['nuxt', 'nuxt3', 'nuxt-nightly', 'nuxt-edge'],
-    configFile: 'nuxt.config',
     defaultPort: 3000,
     devCommand: 'nuxt dev',
     ciScripts: ['dev'],
@@ -83,10 +80,6 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   SvelteKit: {
     name: 'SvelteKit',
-    dependencyNames: ['@sveltejs/kit'],
-    // Svelte without SvelteKit has the same file.
-    configFile: 'svelte.config',
-    configNeeds: 'src/routes',
     defaultPort: 5173,
     devCommand: 'vite dev',
     ciScripts: ['dev'],
@@ -96,8 +89,6 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   Astro: {
     name: 'Astro',
-    dependencyNames: ['astro'],
-    configFile: 'astro.config',
     defaultPort: 4321,
     devCommand: 'astro dev',
     ciScripts: ['dev'],
@@ -107,8 +98,6 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   Gatsby: {
     name: 'Gatsby',
-    dependencyNames: ['gatsby'],
-    configFile: 'gatsby-config',
     defaultPort: 8000,
     devCommand: 'gatsby develop',
     ciScripts: ['develop'],
@@ -118,7 +107,6 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   Angular: {
     name: 'Angular',
-    dependencyNames: ['@angular/core'],
     defaultPort: 4200,
     devCommand: 'ng serve',
     ciScripts: ['start'],
@@ -128,7 +116,6 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   Vite: {
     name: 'Vite',
-    dependencyNames: ['vite'],
     defaultPort: 5173,
     devCommand: 'vite',
     ciScripts: ['dev'],
@@ -138,7 +125,6 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   'Create React App': {
     name: 'Create React App',
-    dependencyNames: ['react-scripts'],
     defaultPort: 3000,
     devCommand: 'react-scripts start',
     ciScripts: ['start'],
@@ -148,7 +134,6 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
   },
   generic: {
     name: 'generic',
-    dependencyNames: [],
     defaultPort: 3000,
     devCommand: 'npm run dev',
     ciScripts: ['dev', 'start', 'develop'],
@@ -156,7 +141,7 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = {
     fileSystemRouting: false,
     note: 'No framework detected — using sensible defaults.',
   },
-};
+});
 
 /**
  * Returns the {@link FrameworkInfo} for a framework name, falling back to the

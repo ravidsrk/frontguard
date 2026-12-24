@@ -9,13 +9,13 @@
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { FRAMEWORK_TEMPLATES } from '../templates/index.js';
+import { FRAMEWORKS } from '../core/framework.js';
 import { addsRoutes } from './packages.js';
 import { buildDependencyGraph, codeOf, externalImports, filesBelow } from './parser.js';
 
 export type Framework = 'next' | 'nuxt' | 'sveltekit' | 'astro' | 'remix';
 
-/** The frameworks whose rules we follow, by their names in {@link FRAMEWORK_TEMPLATES}. */
+/** The frameworks whose rules we follow, by their names in {@link FRAMEWORKS}. */
 const FOLLOWED: Readonly<Record<string, Framework>> = {
   'Next.js': 'next',
   Nuxt: 'nuxt',
@@ -26,9 +26,9 @@ const FOLLOWED: Readonly<Record<string, Framework>> = {
 };
 
 /** The package that says what builds the pages. Those without a name we know, and cannot follow. */
-const FRAMEWORKS: ReadonlyArray<[RegExp, Framework | null]> = [
+const KNOWN: ReadonlyArray<[RegExp, Framework | null]> = [
   ...Object.entries(FOLLOWED).map(([name, framework]): [RegExp, Framework] => [
-    new RegExp(`^(?:${FRAMEWORK_TEMPLATES[name]!.dependencyNames.join('|')})$`),
+    new RegExp(`^(?:${FRAMEWORKS[name]!.packages.join('|')})$`),
     framework,
   ]),
   [/^(?:gatsby|@docusaurus\/core|vitepress|vuepress|@angular\/core|@tanstack\/(?:react|solid)?-?start|@solidjs\/start|@builder\.io\/qwik-city|expo|expo-router|vike|vite-plugin-ssr|waku|@redwoodjs\/.*|blitz|@11ty\/eleventy|hexo|umi|@umijs\/max|ember-source|@analogjs\/.*)$/, null],
@@ -157,7 +157,7 @@ export function readApp(projectDir: string): App | { unknown: string } {
   } catch {
     return { unknown: 'there is no package.json that names the framework' };
   }
-  const found = new Set(FRAMEWORKS.flatMap(([name, framework]) => (packages.some((one) => name.test(one)) ? [framework] : [])));
+  const found = new Set(KNOWN.flatMap(([name, framework]) => (packages.some((one) => name.test(one)) ? [framework] : [])));
   const [framework] = found;
   if (!framework || found.size > 1) {
     return { unknown: 'package.json does not name one framework whose pages have files with fixed names' };

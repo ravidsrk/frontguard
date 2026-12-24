@@ -11,6 +11,7 @@ import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
 import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
 import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
+import { nameRoutes } from '../discovery/page-names.js';
 import { pageUrl, startPage } from '../discovery/story-url.js';
 import {
   comparedRunner,
@@ -185,7 +186,7 @@ export async function discoverAllRoutes(config: FrontguardConfig): Promise<Route
       config.baseUrl = appUrl;
     }
     logger.info(`Using ${plural(picked.length, 'configured route')}`);
-    return withStartPage(toRouteObjects(picked), config);
+    return nameRoutes(withStartPage(toRouteObjects(picked), config), config.baseUrl);
   }
 
   // 2. One optional story runner. Explicit routes above still win. An unset

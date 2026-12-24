@@ -26,6 +26,7 @@ import { comparedAddress } from '../discovery/capture-runner.js';
 import { gitEnv } from '../utils/git.js';
 import { PROVIDER_ENV, type AIProviderName } from '../diff/ai-provider.js';
 import type { BrowserEngine } from '../core/types.js';
+import { redact } from '../utils/redact.js';
 
 /** Status of a single diagnostic check. */
 export type CheckStatus = 'pass' | 'fail' | 'warn';
@@ -423,7 +424,7 @@ export function formatReport(results: CheckResult[]): string {
 export async function runDoctor(cwd: string = process.cwd()): Promise<number> {
   const results = await runChecks(cwd);
   // Doctor output is the primary product of the command — write to stdout.
-  process.stdout.write(formatReport(results) + '\n');
+  process.stdout.write(redact(formatReport(results)) + '\n');
 
   const hasCriticalFailure = results.some((r) => r.critical && r.status === 'fail');
   return hasCriticalFailure ? 1 : 0;

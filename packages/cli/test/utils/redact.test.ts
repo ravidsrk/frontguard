@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { redact, redactDeep, containsSecret } from '../../src/utils/redact.js';
+import { redact, redactDeep, containsSecret, withoutSecretParams } from '../../src/utils/redact.js';
 
 describe('redact', () => {
   it('redacts OpenAI API keys', () => {
@@ -87,6 +87,28 @@ describe('redact', () => {
   it('returns falsy values as-is', () => {
     // The function returns early on falsy input
     expect(redact(undefined as unknown as string)).toBeUndefined();
+  });
+});
+
+describe('secret parameters of an address', () => {
+  it.each([
+    ['?x-vercel-protection-bypass=abc', '?x-vercel-protection-bypass=[REDACTED]'],
+    ['https://a.com/?tab=2&token=abc&lang=en', 'https://a.com/?tab=2&token=[REDACTED]&lang=en'],
+    ['"https://a.com/?X-Amz-Signature=abc" failed', '"https://a.com/?X-Amz-Signature=[REDACTED]" failed'],
+    ['<a href="/?a=1&amp;sig=abc">', '<a href="/?a=1&amp;sig=[REDACTED]">'],
+    ['https://a.com/#/x?accessToken=abc', 'https://a.com/#/x?accessToken=[REDACTED]'],
+    ['https://a.com/#access_token=abc', 'https://a.com/#access_token=[REDACTED]'],
+    ['?to%6Ben=abc', '?to%6Ben=[REDACTED]'],
+    ['?key=name&code=404&design=x&author=me&keyword=a&session=3', '?key=name&code=404&design=x&author=me&keyword=a&session=3'],
+  ])('in %s', (text, clean) => {
+    expect(redact(text)).toBe(clean);
+    expect(redact(clean)).toBe(clean);
+  });
+
+  it('are left out of a name, and the others stay as they are written', () => {
+    expect(withoutSecretParams('/a?x=%C3%A9+b&token=1&y#/b?sig=2')).toBe('/a?x=%C3%A9+b&y#/b');
+    expect(withoutSecretParams('/a?next=/b?token=1')).toBe('/a?next=/b');
+    expect(withoutSecretParams('/a?')).toBe('/a?');
   });
 });
 

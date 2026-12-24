@@ -674,3 +674,24 @@ describe('runPollingLoop / createPollingController', () => {
     }
   });
 });
+
+describe('a monitored address with a secret in it', () => {
+  it('is opened with it, and named without it in the history, the alert and the baseline', async () => {
+    const historyDir = mkdtempSync(join(tmpdir(), 'frontguard-monitor-secret-'));
+    try {
+      const plugin = createMonitorPlugin({ urls: ['https://example.com/?plan=pro&token=abc123'], historyDir });
+      const ctx = makeContext();
+      await plugin.setup!(ctx);
+      const [route] = (await plugin.afterDiscover!([], ctx.config))!;
+      const name = 'https://example.com/?plan=pro';
+      expect(route).toMatchObject({ path: name, label: name, address: 'https://example.com/?plan=pro&token=abc123' });
+      await plugin.afterCompare!([makeDiff({ route: route!, status: 'regression', diffPercentage: 50 })], ctx);
+      expect(ctx.metadata.get('monitor:alerts')).toMatchObject([{ url: name }]);
+      const { token, ...metadata } = { token: 'abc123', ...Object.fromEntries(ctx.metadata) };
+      expect(JSON.stringify(metadata)).not.toContain(token);
+      expect(readdirSync(historyDir)).toEqual(['example-com-plan-pro']);
+    } finally {
+      rmSync(historyDir, { recursive: true, force: true });
+    }
+  });
+});

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { discoverAllRoutes } from '../../src/core/pipeline-discover.js';
 import type { FrontguardConfig, RouteEntry } from '../../src/core/types.js';
-import { pageUrl } from '../../src/discovery/story-url.js';
+import { pageUrl, routeUrl } from '../../src/discovery/story-url.js';
 import { resolveMonitorUrls } from '../../src/plugins/monitor.js';
 import cases from './page-addresses.json' with { type: 'json' };
 
@@ -16,10 +16,24 @@ describe('which page a route is (R-343, R-345)', () => {
   it.each(cases)('at $address, $route opens $opens as $name', async ({ address, route, opens, name }) => {
     const [page] = await discover(address, [route]);
     expect(page!.path).toBe(name);
-    // The name alone has to lead to the same page: the capture and the checks after it only know the name.
-    for (const path of [route, name]) for (const via of ['config', 'filesystem']) expect(pageUrl(address, path, via)).toBe(opens);
+    // The capture and the checks after it all ask this.
+    expect(routeUrl(address, page!)).toBe(opens);
+    for (const via of ['config', 'filesystem']) expect(pageUrl(address, route, via)).toBe(opens);
+    // `/` and its name are the same page.
+    if (route === '/') expect(pageUrl(address, name)).toBe(opens);
     expect(resolveMonitorUrls([route], address)).toEqual([opens]);
     if (route === '/') expect(resolveMonitorUrls([], address)).toEqual([opens]);
+  });
+
+  it('keeps a baseline for each page when only a secret tells them apart', async () => {
+    const pages = await discover('https://example.com', ['/invite?token=one', '/invite?token=two', '/invite?token=one']);
+    const names = pages.map(({ path }) => path);
+    expect(names).toEqual(['/invite', expect.stringMatching(/^\/invite#[0-9a-f]{8}$/), '/invite']);
+    expect(pages.map((page) => routeUrl('https://example.com', page))).toEqual(
+      ['one', 'two', 'one'].map((token) => `https://example.com/invite?token=${token}`),
+    );
+    // A page that has the name already keeps it.
+    expect((await discover('https://example.com', ['/invite?token=one', '/invite'])).map(({ path }) => path)[1]).toBe('/invite');
   });
 
   it('keeps the settings of /, and lists a page once', async () => {

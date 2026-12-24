@@ -51,6 +51,37 @@ const SECRET_PATTERNS: RegExp[] = [
   /(?:key|token|secret|password|apikey|api_key)["']?\s*[:=]\s*["']?([a-zA-Z0-9_\-/.+=]{40,})["']?/gi,
 ];
 
+/** Parameters that carry a secret, or that come with a signature and change with it. */
+const SECRET_PARAM =
+  /^(?:x-(?:amz|goog|vercel)-.+|_vercel_.+|.*(?:token|secret|password|passwd|signature|credentials?|api[-_]?key|access[-_]?key|private[-_]?key)|(?:.*[-_.])?(?:sig|jwt|bypass|pwd|session[-_]?id|key-pair-id))$/i;
+/** These are secret only with a value that looks random: `?key=name` and `?code=404` are pages. */
+const MAYBE_SECRET_PARAM = /^(?:key|code|auth|pass|session)$/i;
+const RANDOM_VALUE = /^(?=.*\d)(?=.*[a-z])[\w%.~+/=-]{16,}$/i;
+
+const PARAM_RE = /([?&#]|&amp;)([\w.%-]{1,64})=((?!\[REDACTED)[^\s&#"'<>)\]\\]+)/g;
+
+function isSecretParam(name: string, value: string): boolean {
+  try {
+    name = decodeURIComponent(name);
+  } catch {
+    // Not encoded, then.
+  }
+  return SECRET_PARAM.test(name) || (MAYBE_SECRET_PARAM.test(name) && RANDOM_VALUE.test(value)) || containsSecret(value);
+}
+
+/** An address or path without its secret parameters, also the ones behind a `#/`. The others stay as they are. */
+export function withoutSecretParams(address: string): string {
+  return address.replace(/\?([^?#]*)/g, (all, query: string) => {
+    const params = query.split('&');
+    const kept = params.filter((param) => {
+      const [name = '', ...value] = param.split('=');
+      return !isSecretParam(name, value.join('='));
+    });
+    if (kept.length === params.length) return all;
+    return kept.length > 0 ? `?${kept.join('&')}` : '';
+  });
+}
+
 /** Matches URLs carrying inline userinfo credentials (e.g. `https://user:pass@host`). */
 const URL_USERINFO_RE = /\b([a-z][a-z0-9+.-]*:\/\/)([^/\s@]+)@/gi;
 
@@ -64,6 +95,9 @@ export function redact(text: string): string {
   if (!text) return text;
 
   let result = text.replace(URL_USERINFO_RE, '$1[REDACTED]@');
+  result = result.replace(PARAM_RE, (all, before: string, name: string, value: string) =>
+    isSecretParam(name, value) ? `${before}${name}=[REDACTED]` : all,
+  );
   for (const pattern of SECRET_PATTERNS) {
     pattern.lastIndex = 0;
     result = result.replace(pattern, '[REDACTED]');

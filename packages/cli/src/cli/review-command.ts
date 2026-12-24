@@ -46,6 +46,7 @@ import { approveInCiUrl } from '../utils/approve.js';
 import { gitEnv } from '../utils/git.js';
 import { ProjectFolder } from '../storage/project-folder.js';
 import { logger } from '../utils/logger.js';
+import { redactDeep } from '../utils/redact.js';
 
 const REVIEWABLE = new Set<string>(['regression', 'new', 'error']);
 /** `update-baselines` saves changes within the limit too, but it cannot save a monitored page. */
@@ -600,7 +601,7 @@ export function writeReviewManifest(result: RunResult, outputDir: string): void 
     });
   });
   const payload = result.accessibility?.length
-    ? { shots, accessibility: result.accessibility }
+    ? { shots, accessibility: redactDeep(result.accessibility) }
     : { shots };
   try {
     writeFileSync(join(outputDir, 'review.json'), `${JSON.stringify(payload)}\n`);

@@ -597,6 +597,8 @@ export interface JudgeConfig {
 export interface Route {
   /** URL path relative to `baseUrl` (e.g. `'/about'`, `'/dashboard'`). */
   path: string;
+  /** What to open, when `path` leaves out a secret such as `?token=`. Never print or save it. */
+  address?: string;
   /** Optional human-readable label for reports. */
   label?: string;
   /** Whether this route requires authentication. */

@@ -30,7 +30,7 @@ import type {
   ScreenshotResult,
   RunResult,
 } from '../core/types.js';
-import { pageUrl } from '../discovery/story-url.js';
+import { routeUrl } from '../discovery/story-url.js';
 import { chromiumLaunchArgs } from '../render/chromium-args.js';
 import { executeRouteActions } from '../render/route-actions.js';
 import { certificateOptions } from '../utils/local-https.js';
@@ -364,7 +364,7 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
         seen.add(key);
 
         try {
-          const url = pageUrl(baseUrl, shot.route.path, shot.route.discoveredVia);
+          const url = routeUrl(baseUrl, shot.route);
           const modeCfg = shot.modeConfig ?? shot.route.modeConfig;
           const raw = await auditUrl(
             AxeBuilder as never,

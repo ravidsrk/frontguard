@@ -36,7 +36,7 @@ import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { oneLineError, plural, withoutColors } from '../utils/text.js';
 import { cropToMaxHeight, pngHeight } from './crop.js';
-import { pageUrl } from '../discovery/story-url.js';
+import { routeUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
 import { captureStableScreenshot } from './stability.js';
 import {
@@ -602,7 +602,7 @@ export async function executeTask(
     }
 
     // --- Navigate --------------------------------------------------------------
-    const url = pageUrl(config.baseUrl, task.route.path, task.route.discoveredVia);
+    const url = routeUrl(config.baseUrl, task.route);
     logger.debug(`Navigating to ${url} [${task.browser} ${task.viewport}px]`);
 
     const response = await page.goto(url, {

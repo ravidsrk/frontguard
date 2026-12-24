@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type { DiffResult, RunResult, FrontguardConfig, Route, RouteConfig, RouteEntry } from '../core/types.js';
 import { compareDiffToThreshold } from '../diff/threshold.js';
+import { nameRoutes } from '../discovery/page-names.js';
 import { assertHttpUrl, isHttpUrl, pageUrl, startUrl } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
 import { redactDeep } from '../utils/redact.js';
@@ -251,6 +252,15 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
   const maxHistory = config.maxHistory ?? 100;
   const alerts: AlertEntry[] = [];
 
+  const monitoredRoutes = (): Route[] =>
+    nameRoutes(
+      config.urls.map((entry) => {
+        const route: RouteConfig = typeof entry === 'string' ? { path: entry } : entry;
+        return { ...route, label: route.label ?? route.path, discoveredVia: 'monitor' as const };
+      }),
+      '',
+    );
+
   return {
     name: 'frontguard-monitor',
 
@@ -277,7 +287,7 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
       }
 
       // Store monitor URLs in shared metadata so other stages can use them
-      ctx.metadata.set('monitor:urls', config.urls.map(pathOf));
+      ctx.metadata.set('monitor:urls', monitoredRoutes().map(pathOf));
       ctx.metadata.set('monitor:threshold', threshold);
     },
 
@@ -292,10 +302,7 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
 
     // ----- afterDiscover — convert URLs into Route objects -----
     afterDiscover(_routes: Route[], _cfg: FrontguardConfig): Route[] {
-      return config.urls.map((entry) => {
-        const route: RouteConfig = typeof entry === 'string' ? { path: entry } : entry;
-        return { ...route, label: route.label ?? route.path, discoveredVia: 'monitor' as const };
-      });
+      return monitoredRoutes();
     },
 
     // ----- afterCompare -----
@@ -355,11 +362,11 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
       if (result.diffs.length === 0) {
         // The browser did not start, for example, so `afterCompare` was not called.
         alerts.length = 0;
-        for (const entry of config.urls) {
+        for (const route of monitoredRoutes()) {
           alerts.push({
-            url: pathOf(entry),
+            url: route.path,
             diffPercentage: 0,
-            threshold: (typeof entry === 'string' ? undefined : entry.threshold) ?? threshold,
+            threshold: route.threshold ?? threshold,
             status: 'error',
             error: 'No screenshot was captured',
           });

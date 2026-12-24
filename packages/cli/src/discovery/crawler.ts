@@ -13,6 +13,7 @@ import type { FrontguardConfig, Route } from '../core/types.js';
 import { isMissingBrowserError, MissingBrowserError } from '../core/pipeline-errors.js';
 import { certificateOptions, fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
+import { nameRoutes } from './page-names.js';
 import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl } from './story-url.js';
 import { plural } from '../utils/text.js';
 import { chromiumLaunchArgs } from '../render/chromium-args.js';
@@ -492,5 +493,5 @@ export async function discoverRoutes(config: FrontguardConfig): Promise<Route[]>
     `Crawler discovered ${routes.length} route(s) (visited ${visited.size} URLs, depth: ${maxDepth})`
   );
 
-  return routes;
+  return nameRoutes(routes, config.baseUrl);
 }

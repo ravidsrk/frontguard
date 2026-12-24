@@ -5,6 +5,9 @@
  * story-index loader into the published library bundle.
  */
 
+import { withoutSecretParams } from '../utils/redact.js';
+import type { Route } from '../core/types.js';
+
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
@@ -119,13 +122,15 @@ export function startUrl(base: string | URL): string {
 /**
  * The name of the page that `/` stands for: what the address has below its folder. It is `/` for
  * `https://example.com/shop`, and `/about.html?plan=pro#/x` for `https://example.com/shop/about.html?plan=pro#/x`.
- * Baselines are kept under this name, so that two addresses do not share one.
+ * Baselines are kept under this name, so that two addresses do not share one. A secret such as `?token=` is
+ * not part of it.
  */
 export function startPage(base: string | URL): string {
   const url = new URL(startUrl(base));
   const file = /[^/]*\.html?$/i.exec(url.pathname)?.[0] ?? '';
   // A route cannot have a backslash.
-  return `/${/^index\.html?$/i.test(file) ? '' : file}${url.search}${url.hash}`.replaceAll('\\', '%5C');
+  const page = `/${/^index\.html?$/i.test(file) ? '' : file}${url.search}${url.hash}`;
+  return withoutSecretParams(page).replaceAll('\\', '%5C');
 }
 
 /** True when `pathname` is `folder`, or is below it. */
@@ -139,7 +144,8 @@ export function isInFolder(pathname: string, folder: string): boolean {
  *
  * `/` is `baseUrl` itself, with its file name, query and `#/` route. Every other route is below its
  * folder: with `https://example.com/shop` as the base, `/cart` is `/shop/cart`. A route that already
- * starts with `/shop` stays as it is, and so does one from the crawler, which read the whole path from the address. Story previews go through {@link joinStoryUrl}.
+ * starts with `/shop` stays as it is, and so does one from the crawler, which
+ * read the whole path from the address. Story previews go through {@link joinStoryUrl}.
  */
 export function pageUrl(base: string, path: string, discoveredVia?: string): string {
   if (discoveredVia === 'monitor') {
@@ -161,4 +167,9 @@ export function pageUrl(base: string, path: string, discoveredVia?: string): str
   // The start page keeps the last slash, or the lack of one, of `baseUrl`.
   page.pathname = page.pathname === '/' ? baseObj.pathname : folder + page.pathname;
   return page.href;
+}
+
+/** What to open for a route: its own address, when the path leaves out a secret. */
+export function routeUrl(base: string, route: Pick<Route, 'path' | 'address' | 'discoveredVia'>): string {
+  return route.address ?? pageUrl(base, route.path, route.discoveredVia);
 }

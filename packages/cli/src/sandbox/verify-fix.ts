@@ -21,7 +21,7 @@ import type { Sandbox, SandboxScreenshotParams } from './types.js';
 import { LocalSandbox } from './local.js';
 import { DaytonaSandbox } from './daytona.js';
 import { assertSafeCssPatch } from './css-sanitize.js';
-import { pageUrl } from '../discovery/story-url.js';
+import { routeUrl } from '../discovery/story-url.js';
 import { logger } from '../utils/logger.js';
 import { compareScreenshot } from '../diff/pixel.js';
 
@@ -64,7 +64,7 @@ export async function verifyFix(
   let sandbox = opts.sandboxImpl ?? createSandbox(requestedKind);
 
   try {
-    const url = pageUrl(opts.baseUrl, diff.route.path, diff.route.discoveredVia);
+    const url = routeUrl(opts.baseUrl, diff.route);
     if (fix.fixType === 'css') {
       assertSafeCssPatch(fix.patch);
     }

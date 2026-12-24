@@ -12,7 +12,7 @@ import type { Browser, Page } from 'playwright';
 import { isNamedMode } from '../core/fingerprint.js';
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type { BrowserEngine, ScreenshotResult, TextSnapshotReport } from '../core/types.js';
-import { pageUrl } from '../discovery/story-url.js';
+import { routeUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
 import { chromiumLaunchArgs, matchesBlockedUrl } from '../render/chromium-args.js';
 import { freezeTimeBeforeLoad, seedRandomBeforeLoad } from '../render/page-scripts.js';
@@ -263,7 +263,7 @@ async function captureShot(
     const page = await context.newPage();
     await freezeTimeBeforeLoad(page, shot.route.freezeTime ?? ctx.config.freezeTime);
     await seedRandomBeforeLoad(page, shot.route.seedRandom ?? ctx.config.seedRandom);
-    const url = pageUrl(ctx.config.baseUrl, shot.route.path, shot.route.discoveredVia);
+    const url = routeUrl(ctx.config.baseUrl, shot.route);
     await page.goto(url, { waitUntil: 'networkidle', timeout: timeoutMs });
     if (shot.route.waitForSelector) {
       await page.waitForSelector(shot.route.waitForSelector, { state: 'visible', timeout: timeoutMs });
