@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[23:03] Phase 7 of 7: Fix until done
+Done: every issue that the tenth and eleventh audit found. Rebuilt everything and ran all checks together: all pass.
+Now: a full audit with four fresh reviewers: hosted service, command line, docs, design.
+Next: fix what they find. I stop after two full rounds in a row without a finding.
+Issues: 580 fixed / 0 open / 3 blocked / 1 on the roadmap / 584 total
+Checks: build, types, lint pass; tests 5216 pass (command line 2656, hosted service 1528, website 210, others 822); e2e 7 pass, 2 need Docker; browser 144 page views and 13 journeys pass; Lighthouse 98 to 100; AI evals pass with mock answers; 0 known vulnerabilities
+Commit: 9337fbf Make the sample report again
+
 [22:41] Phase 7 of 7: Fix until done
 Done: everything the tenth audit found, and the eleventh of the hosted service except one small rest. Two randomized tests now guard the rules that broke most often.
 Now: that last issue, a login token in the path of a page that still shows in its saved name.
