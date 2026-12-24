@@ -99,6 +99,16 @@ describe('docker-entrypoint.sh', () => {
     }
   });
 
+  it('gets every setting it passes on from docker-compose.yml', () => {
+    const script = readFileSync(join(root, 'docker-entrypoint.sh'), 'utf8');
+    const settings = [
+      ...script.slice(script.indexOf('for key in'), script.indexOf('; do\n  write_var')).matchAll(/^ {2}([A-Z_]+)/gm),
+    ].map((m) => m[1]);
+    const given = [...readFileSync(join(root, 'docker-compose.yml'), 'utf8').matchAll(/^ {6}([A-Z_]+): \$\{\1:/gm)].map((m) => m[1]);
+    expect(settings.length).toBeGreaterThan(20);
+    expect([...settings, 'SCHEDULE_SECONDS'].filter((name) => !given.includes(name))).toEqual([]);
+  });
+
   it('does not start with a database that could not be updated', () => {
     const { status, calls } = boot(1);
     expect(status).toBe(1);
