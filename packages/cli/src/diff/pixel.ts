@@ -22,7 +22,7 @@ import { PIXELMATCH_OPTIONS } from '../core/fingerprint.js';
 import { compareDiffToThreshold } from './threshold.js';
 import type { ScreenshotResult, DiffResult, DiffCluster } from '../core/types.js';
 import { readPngSafe } from './png-safe.js';
-import { lumaSSIM, computeRegionSimilarity, looksUnchanged } from './ssim.js';
+import { lumaSSIM, computeRegionSimilarity, looksUnchanged, markHiddenEdits } from './ssim.js';
 import { extractDiffClusters, attributeClustersToDom } from './regions.js';
 import { logger } from '../utils/logger.js';
 
@@ -138,6 +138,8 @@ export function compareScreenshot(
 
   let numDiffPixels: number;
   let wmax = 0;
+  /** An edit that pixelmatch did not count. It was judged already, so it gets no second look. */
+  let hiddenEdit = false;
   try {
     numDiffPixels = pixelmatch(
       bp.data,
@@ -147,6 +149,10 @@ export function compareScreenshot(
       height,
       PIXELMATCH_OPTIONS,
     );
+    if (numDiffPixels === 0) {
+      numDiffPixels = markHiddenEdits(bp, cp, diffPng);
+      hiddenEdit = numDiffPixels > 0;
+    }
     // windowSize replaces the return value with a window max, so the percentage
     // stays on numDiffPixels from the call above. 16 and 64 are the fixtures'
     // split: a compact text edit is over 64, scattered speckle is under it.
@@ -205,6 +211,8 @@ export function compareScreenshot(
   const ssimThreshold = ssimOptions?.ssimThreshold ?? 0.98;
 
   let clusters: DiffCluster[] = [];
+  /** Every changed spot, also the specks and the ones past the limit of `clusters`. */
+  let spots: DiffCluster[] = [];
   if (numDiffPixels > 0) {
     const diffMask = new Uint8Array(totalPixels);
     for (let i = 0; i < totalPixels; i++) {
@@ -218,7 +226,8 @@ export function compareScreenshot(
         diffMask[i] = 1;
       }
     }
-    clusters = extractDiffClusters(diffMask, width, height);
+    clusters = extractDiffClusters(diffMask, width, height, { minPixels: Math.min(4, numDiffPixels) });
+    if (ssimEnabled) spots = extractDiffClusters(diffMask, width, height, { minPixels: 1, maxClusters: Infinity });
     attributeClustersToDom(clusters, current.domElements);
     if (ssimEnabled) {
       for (const cluster of clusters) {
@@ -247,7 +256,9 @@ export function compareScreenshot(
     if (
       ssim > ssimThreshold &&
       wmax <= 64 &&
-      looksUnchanged(bp, cp, clusters.map((cluster) => cluster.bbox))
+      !hiddenEdit &&
+      looksUnchanged(bp, cp, spots.map((spot) => spot.bbox)) &&
+      markHiddenEdits(bp, cp, diffPng) === 0
     ) {
       logger.debug(
         `SSIM override: ${current.route.path} @ ${current.viewport}px — ` +

@@ -143,7 +143,7 @@ function renderFinding(diff: DiffResult, result: RunResult): string {
       return `<strong>Repeated captures did not agree</strong>, so this shot is not a reliable signal. ${changed}.`;
     default:
       if (diff.ssimOverride) {
-        return `<strong>Looks the same as its baseline.</strong> A few pixels differ, but not in a way people can see (SSIM ${((diff.ssim ?? 1) * 100).toFixed(1)}%).`;
+        return `<strong>Looks the same as its baseline.</strong> A few pixels differ, but not in a way people can see: every changed spot has the same shapes and colors.`;
       }
       return diff.comparisonMethod === 'byte-identical'
         ? '<strong>Identical to its baseline</strong>, byte for byte.'

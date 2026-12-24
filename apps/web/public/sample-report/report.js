@@ -61,9 +61,11 @@
     $$('[aria-current]').forEach((el) => el.removeAttribute('aria-current'));
     $$(`a[href="#${CSS.escape(target.id)}"]`).forEach((el) => el.setAttribute('aria-current', 'true'));
     rail.classList.remove('is-open');
+    $('.rail-toggle')?.setAttribute('aria-expanded', 'false');
     const group = $(`.shot-link[href="#${CSS.escape(target.id)}"]`)?.closest('.group');
     if (group) group.open = true;
     history.replaceState(null, '', `#${target.id}`);
+    const opening = !active;
     active = target;
     areaIndex = 0;
     $('#dock-same').checked = false;
@@ -74,6 +76,18 @@
       live.textContent = `${target.dataset.label}. ${position < 0 ? '' : `Shot ${position + 1} of ${queue.length} to review.`}`;
     }
     updateDock();
+    if (!opening) keepFocus();
+  }
+
+  /** What had the focus may be gone now: the list closes on a phone, and the question ends after the last shot. */
+  function keepFocus() {
+    const at = document.activeElement;
+    if (at && at !== document.body && at.checkVisibility()) return;
+    const heading = $('h2', active);
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    scrollTo(0, 0);
   }
 
   function setMode(next) {
@@ -170,6 +184,12 @@
         el.classList.add('is-lit');
       }
     });
+  }
+
+  /** On a small or zoomed screen the page scrolls too, so bring the pictures into view first. */
+  function lookAt(index) {
+    $('.stage', active).scrollIntoView({ block: 'nearest' });
+    goToArea(index);
   }
 
   // --- Decisions --------------------------------------------------------------
@@ -401,6 +421,8 @@
       area.remove();
     }
     button.textContent = ok ? 'Copied' : 'Copy failed';
+    // The name of the button stays the same, so say it here.
+    live.textContent = button.textContent;
     setTimeout(() => { button.textContent = original; }, 1500);
   }
 
@@ -431,6 +453,42 @@
     empty.hidden = visible > 0 || (query === '' && !onlyOpen);
   }
 
+  // Speech input and a hand that slips can both press single letters, so they can be switched off.
+  let keysOn = true;
+  try {
+    keysOn = localStorage.getItem('frontguard-keys') !== 'off';
+  } catch {
+    // See above.
+  }
+
+  const KEYS = [
+    ['j k', 'Next, previous shot'],
+    ['n p', 'Next, previous change on the page'],
+    ['f', 'Flip between baseline and current'],
+    ['1 to 5', 'Ways to compare, in the order of the buttons'],
+    ['a', 'Yes, keep it'],
+    ['x', 'No, it’s a bug'],
+    ['u', 'Undo the last decision'],
+    ['b d', 'Outlines, details'],
+    ['/', 'Find a page, in a long list'],
+    ['?', 'This list'],
+  ];
+
+  function showKeys() {
+    if (queue.length === 0) return;
+    let dialog = $('#keys');
+    if (!dialog) {
+      const rows = KEYS.map(([keys, what]) =>
+        `<dt>${keys.split(' ').map((key) => (key === 'to' ? key : `<kbd>${key}</kbd>`)).join(' ')}</dt><dd>${what}</dd>`);
+      document.body.insertAdjacentHTML('beforeend', `<dialog class="keys" id="keys" aria-labelledby="keys-title">
+        <h2 id="keys-title">Keyboard shortcuts</h2><dl>${rows.join('')}</dl>
+        <label class="keys-switch"><input type="checkbox" id="keys-on"${keysOn ? ' checked' : ''}><span>Use these keys</span></label>
+        <form method="dialog"><button class="btn btn-main">Close</button></form></dialog>`);
+      dialog = $('#keys');
+    }
+    dialog.showModal();
+  }
+
   const actions = {
     details: () => {
       const open = active.classList.toggle('show-details');
@@ -451,9 +509,9 @@
     },
     flip: () => flip(),
     undo,
-    keys: () => $('#keys')?.showModal(),
-    next: () => goToArea(areaIndex + 1),
-    prev: () => goToArea(areaIndex - 1),
+    keys: showKeys,
+    next: () => lookAt(areaIndex + 1),
+    prev: () => lookAt(areaIndex - 1),
   };
 
   document.addEventListener('click', (event) => {
@@ -493,6 +551,14 @@
 
   document.addEventListener('input', (event) => {
     if (event.target === search) filterRail();
+    else if (event.target.id === 'keys-on') {
+      keysOn = event.target.checked;
+      try {
+        localStorage.setItem('frontguard-keys', keysOn ? 'on' : 'off');
+      } catch {
+        // See above.
+      }
+    }
     else if (event.target.classList.contains('swipe-slider')) setSeam(Number(event.target.value));
     else if (event.target.classList.contains('onion-slider')) {
       $('.stage', active).style.setProperty('--mix', String(Number(event.target.value) / 100));
@@ -525,7 +591,7 @@
 
   const MODES = { 1: 'side-by-side', 2: 'swipe', 3: 'flip', 4: 'onion', 5: 'diff' };
   document.addEventListener('keydown', (event) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!keysOn || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target.matches('input:not([type="range"], [type="checkbox"]), textarea, select')) {
       if (event.key === 'Escape') event.target.blur();
       return;

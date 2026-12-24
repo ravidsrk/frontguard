@@ -312,26 +312,28 @@ Paths without a package are under packages/cli/src.
 | R-66 | DESIGN.md:43 | Says a straight outline, the current change gets the drawn ring | png | low | Fixed |
 | R-67 | apps/web without JavaScript | Tabs, copy, theme switch and rival choice show but do nothing | w-nojs png | low | Fixed |
 | R-68 | cloud-api report-html.ts | The hosted report shows raw times and has no link back | ran it | low | Fixed |
-| R-69 | utils/git.ts:14 | Saving baselines from a git hook rewrites the person's own commit and drops files from it | ran a pre-commit hook | critical | Open |
-| R-70 | graph/parser.ts:99 | Smart filter ignores tsconfig `extends`, so a changed page is skipped and the run passes | ran it | high | Open |
-| R-71 | diff/pixel.ts:240 | The SSIM second look passes visible text changes ($19 to $79) | ran it | high | Open |
-| R-72 | sandbox/verify-fix.ts:38 | A fix that changes nothing is marked "Verified" | ran it | high | Open |
-| R-73 | core/pipeline-update.ts:60 | `update-baselines` does not run plugin hooks, so it saves other pages than `run` checks | ran it | high | Open |
-| R-74 | storage/git-orphan.ts:118 | Two apps in one repository overwrite each other's baselines | ran it | high | Open |
-| R-75 | render/playwright.ts:732 | Pages over `maxHeight` are cut without a message | changed footer passes | medium | Open |
-| R-76 | core/config.ts:452 | Two discovered pages can share one baseline file | /v1.2 and /v1_2 | medium | Open |
-| R-77 | plugins/accessibility.ts:302 | `failOnViolation` stops the run without naming the violations or writing a report | ran it | medium | Open |
-| R-78 | core/pipeline-run.ts:154 | `update-baselines` ignores the preview address that `run` uses | ran it | medium | Open |
-| R-79 | plugins/monitor.ts:88 | `monitor` drops the settings of a route | ran it | medium | Open |
+| R-69 | utils/git.ts:14 | Saving baselines from a git hook rewrites the person's own commit and drops files from it | ran a pre-commit hook | critical | Fixed |
+| R-70 | graph/parser.ts:99 | Smart filter ignores tsconfig `extends`, so a changed page is skipped and the run passes | ran it | high | Fixed |
+| R-71 | diff/pixel.ts:240 | The SSIM second look passes visible text changes ($19 to $79) | ran it | high | Fixed |
+| R-72 | sandbox/verify-fix.ts:38 | A fix that changes nothing is marked "Verified" | ran it | high | Fixed |
+| R-73 | core/pipeline-update.ts:60 | `update-baselines` does not run plugin hooks, so it saves other pages than `run` checks | ran it | high | Fixed |
+| R-74 | storage/git-orphan.ts:118 | Two apps in one repository overwrite each other's baselines | ran it | high | Fixed |
+| R-75 | render/playwright.ts:732 | Pages over `maxHeight` are cut without a message | changed footer passes | medium | Fixed |
+| R-76 | core/config.ts:452 | Two discovered pages can share one baseline file | /v1.2 and /v1_2 | medium | Fixed |
+| R-77 | plugins/accessibility.ts:302 | `failOnViolation` stops the run without naming the violations or writing a report | ran it | medium | Fixed |
+| R-78 | core/pipeline-run.ts:154 | `update-baselines` ignores the preview address that `run` uses | ran it | medium | Fixed |
+| R-79 | plugins/monitor.ts:88 | `monitor` drops the settings of a route | ran it | medium | Fixed |
 | R-80 | report/html.ts:359 | Old answers are applied to a new picture | same run id | medium | Fixed |
-| R-81 | storage/git-orphan.ts | Saving baselines fails in a sparse checkout | ran it | medium | Open |
-| R-82 | storage/prune-baselines.ts:373 | Prune lists monitor baselines as stale | dry run | medium | Open |
-| R-83 | cli/review-command.ts:388 | `review` calls every baseline outside the last run missing | ran it | medium | Open |
-| R-84 | core/config.ts:1091 | `init --format js` writes a config that cannot load in a module project | ran it | medium | Open |
-| R-85 | mcp list-regressions.ts:78 | Says 0 without a warning when the run failed on new pages | ran it | low | Open |
-| R-86 | report/pr-comment.ts:57 | A model's note can put a bare link in the comment | ran it | low | Open |
-| R-87 | render/docker.ts:52 | `--docker` does not pass the S3, shard, Figma and Daytona variables | code path | low | Open |
-| R-88 | plugins/monitor.ts afterCompare | History records a page without a baseline as passed | ran it | low | Open |
-| R-89 | storage/undo-baselines.ts | After prune, undo in a fresh clone may find nothing | suspected | low | Open |
-| R-90 | plugins/accessibility.ts | An unfinished audit in one mode can hide behind another | suspected | low | Open |
-| R-91 | core/plugin-registry.ts | `plugin install` in a Bun project runs npm | suspected | low | Open |
+| R-81 | storage/git-orphan.ts | Saving baselines fails in a sparse checkout | ran it | medium | Fixed |
+| R-82 | storage/prune-baselines.ts:373 | Prune lists monitor baselines as stale | dry run | medium | Fixed |
+| R-83 | cli/review-command.ts:388 | `review` calls every baseline outside the last run missing | ran it | medium | Fixed |
+| R-84 | core/config.ts:1091 | `init --format js` writes a config that cannot load in a module project | ran it | medium | Fixed |
+| R-85 | mcp list-regressions.ts:78 | Says 0 without a warning when the run failed on new pages | ran it | low | Fixed |
+| R-86 | report/pr-comment.ts:57 | A model's note can put a bare link in the comment | ran it | low | Fixed |
+| R-87 | render/docker.ts:52 | `--docker` does not pass the S3, shard, Figma and Daytona variables | code path | low | Fixed |
+| R-88 | plugins/monitor.ts afterCompare | History records a page without a baseline as passed | ran it | low | Fixed |
+| R-89 | storage/undo-baselines.ts | After prune, undo in a fresh clone may find nothing | suspected | low | Fixed |
+| R-90 | plugins/accessibility.ts | An unfinished audit in one mode can hide behind another | suspected | low | Fixed |
+| R-91 | core/plugin-registry.ts | `plugin install` in a Bun project runs npm | suspected | low | Fixed |
+| R-92 | diff/pixel.ts | Tiny text edits such as 3 to 8 at 14 px count as anti-aliasing, so they show as 0% changed | the fixing agent measured it | high | Fixed |
+| R-93 | diff/pixel.ts | The second look judged only the 8 largest changed spots and skipped specks, so an edit in a ninth spot could pass | found while fixing R-92 | medium | Fixed |

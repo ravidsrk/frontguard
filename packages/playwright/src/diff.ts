@@ -6,7 +6,7 @@ import {
   extractDiffClusters as extractClusters,
   type ClusterExtractionOptions,
 } from '../../cli/src/diff/regions.js';
-import { looksUnchanged, lumaSSIM } from '../../cli/src/diff/ssim.js';
+import { looksUnchanged, lumaSSIM, markHiddenEdits } from '../../cli/src/diff/ssim.js';
 import type { CompareResult, PlaywrightDiffCluster } from './types.js';
 
 export type { ClusterExtractionOptions };
@@ -77,7 +77,7 @@ export function compareImages(
   // Color distance 0.1 is per pixel. The caller's `threshold` is a fraction of
   // the image. windowSize is a second call so the fraction keeps the total count.
   const colorOptions = { threshold: 0.1, includeAA: false } as const;
-  const mismatchCount = pixelmatch(
+  let mismatchCount = pixelmatch(
     baselineData,
     currentData,
     diff.data,
@@ -85,6 +85,11 @@ export function compareImages(
     height,
     colorOptions,
   );
+  let hiddenEdit = false;
+  if (mismatchCount === 0) {
+    mismatchCount = markHiddenEdits(baselinePng, currentPng, diff);
+    hiddenEdit = mismatchCount > 0;
+  }
   const windowMax =
     mismatchCount === 0
       ? 0
@@ -115,19 +120,28 @@ export function compareImages(
         diffMask[i] = 1;
       }
     }
-    clusters = extractDiffClusters(diffMask, width, height);
+    clusters = extractDiffClusters(diffMask, width, height, { minPixels: Math.min(4, mismatchCount) });
 
     ssim = computeSSIM(baselineData, currentData, width, height);
 
     // The CLI's second look: under twice the limit, and no changed spot that people can see
     const isBorderline =
       !passed &&
+      !hiddenEdit &&
       windowMax <= 64 &&
       compareDiffToThreshold(diffPct100, threshold * 2) < 0 &&
       baseline.width === current.width &&
       baseline.height === current.height;
 
-    if (isBorderline && ssim > 0.98 && looksUnchanged(baselinePng, currentPng, clusters.map((c) => c.bbox))) {
+    // Every spot, also the specks and the ones past the limit of `clusters`.
+    const allLookTheSame = (): boolean =>
+      looksUnchanged(
+        baselinePng,
+        currentPng,
+        extractDiffClusters(diffMask, width, height, { minPixels: 1, maxClusters: Infinity }).map((c) => c.bbox),
+      ) && markHiddenEdits(baselinePng, currentPng, diff) === 0;
+
+    if (isBorderline && ssim > 0.98 && allLookTheSame()) {
       passed = true;
       ssimOverride = true;
     }

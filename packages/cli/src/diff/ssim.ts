@@ -198,6 +198,36 @@ export function looksUnchanged(png1: PNG, png2: PNG, boxes: readonly BoundingBox
   });
 }
 
+/**
+ * Find edits that pixelmatch took for smoothed edges, such as "3" that became "8" in small
+ * text. It draws those pixels yellow and does not count them. Where the shape around them
+ * did change, this turns them red in `diff`, like any other difference.
+ *
+ * @returns How many pixels it turned red.
+ */
+export function markHiddenEdits(png1: PNG, png2: PNG, diff: PNG): number {
+  const { width, height, data } = diff;
+  const judged = new Uint8Array(width * height);
+  let marked = 0;
+  for (let i = 0; i < judged.length; i++) {
+    if (judged[i] || !isYellow(data, i)) continue;
+    const box = { x: Math.max(0, (i % width) - TILE / 2), y: Math.floor(i / width), width: TILE, height: TILE };
+    const changed = !looksUnchanged(png1, png2, [box]);
+    for (let y = box.y; y < Math.min(height, box.y + TILE); y++) {
+      for (let at = y * width + box.x; at < Math.min(y * width + box.x + TILE, (y + 1) * width); at++) {
+        judged[at] = 1;
+        if (!changed || !isYellow(data, at)) continue;
+        data[at * 4 + 1] = 0;
+        marked++;
+      }
+    }
+  }
+  return marked;
+}
+
+const isYellow = (data: Uint8Array, pixel: number): boolean =>
+  data[pixel * 4] === 255 && data[pixel * 4 + 1] === 255 && data[pixel * 4 + 2] === 0;
+
 /** How far the average color of `box` moved, in the channel that moved most (0 to 255). */
 function meanShift(png1: PNG, png2: PNG, box: BoundingBox): number {
   const sums = [0, 0, 0];

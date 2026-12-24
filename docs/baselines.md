@@ -2,6 +2,8 @@
 
 `frontguard-baselines` is a git orphan branch in the project repository. The current accepted PNG for each shot is `baselines/<route>/<viewport>/<browser>.png`, or `baselines/<route>/<viewport>/<mode>/<browser>.png` when named capture modes (`modes` in `frontguard.config.ts`) are configured. `manifest.json` records the SHA-256 of those bytes, the viewport, the browser, optional mode, and `sourceCommitSha` for the default-branch commit that set represents. Top-level `--color-scheme`, actions, and labels (without named modes) are not part of the path.
 
+With `project: "shop"` in the config, everything is under `projects/shop/` instead, so that several apps in one repository do not overwrite each other. Without it, saving over the baselines of a config in another folder stops with exit code 2.
+
 This store is not:
 
 - Playwright's `__visual_baselines__/` directory in a test project.
@@ -11,11 +13,11 @@ This store is not:
 ## Take back the last save
 
 `frontguard update-baselines --undo --confirm-baselines` puts the baselines back to how they were before the last save. It
-adds a commit and removes none, so nothing is lost. Run it again to go one save further back.
+adds a commit and removes none, so nothing is lost. Only the last save of the same `project` is taken back. Run it again to go one save further back.
 
 ## Prune
 
-`frontguard prune-baselines` prints a plan and writes nothing unless `--apply` is passed.
+`frontguard prune-baselines` prints a plan and writes nothing unless `--apply` is passed. It leaves the baselines of `frontguard monitor`, of other projects and of configs in other folders alone.
 
 - Stale shots are tip entries whose route, viewport, and browser are not in the configured routes, effective viewports, and browsers. Two entries for one path union their viewport widths. The command does not consult the git diff.
 - `--routes`, `--shard`, and `FRONTGUARD_SHARD` exit 2 and write nothing. A filtered or sharded run does not see every baseline, so absence is not deletion.

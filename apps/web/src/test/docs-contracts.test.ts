@@ -202,8 +202,8 @@ describe('copyable documentation contracts', () => {
         (cell.textContent ?? '').split(', '),
       );
     const settings = names('cli/configuration');
-    // Set by the command line, not in a config file.
-    const internal = ['includeAllRoutes', 'explicitBaseUrl'];
+    // Set by the command line and the config loader, not in a config file.
+    const internal = ['includeAllRoutes', 'explicitBaseUrl', 'configDir'];
     expect(settings).toEqual(
       expect.arrayContaining(Object.keys(configSchema.shape).filter((key) => !internal.includes(key))),
     );

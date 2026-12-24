@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud API: a redesigned dashboard with light and dark themes that works on a phone, asks before it deletes, and can approve a first run as a whole. The hosted report looks like it. Runs go through a queue when one is bound.
 - Cloud API: `Idempotency-Key` on `POST /v1/run`, so that a retry does not start a second run, and `teamId` on `GET /v1/usage`.
 - The GitHub, Vercel and Netlify integrations take a project id, for two apps in one repository or a site that is not on GitHub. Netlify also takes `teamId` and `waitMinutes`.
+- `project` in the config gives each app in a repository its own baselines. Without it, saving over the baselines of another folder stops with exit code 2.
+- Frontguard says when a page is taller than `maxHeight` and was only checked in part.
 - The single-letter keys of the report and the dashboard can be switched off, and both work in a contrast theme. The report prints without its controls.
 - `.mcp.json` for contributors: a real browser and Frontguard's own MCP server, with pinned versions.
 - `frontguard update-baselines --undo --confirm-baselines` takes back the last save of baselines. It adds a commit, so nothing is lost and a normal push is enough. Run it again to go one save further back.
@@ -33,6 +35,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Saving baselines from a git hook no longer writes into the commit that is being made. It could remove your files from that commit.
+- A small text change, such as $19 to $79 or 3 to 8, no longer passes because the rest of the page looks the same or because it was taken for smoothed edges.
+- The smart filter follows `extends` in tsconfig, and checks every page when it cannot trace an import.
+- `update-baselines` runs your plugins and uses the preview address, like `run`. `update-baselines --undo` takes back only the last save of the same project, and works after pruning. Saving and pruning work in a sparse checkout.
+- A failed accessibility check still gives you the whole comparison and report, and names the rules. The exit code is still 2.
+- Two found pages that would share one baseline file stop the run with exit code 2.
+- An AI fix counts as verified only if a normal run would pass.
+- `monitor` keeps your route settings and lists a page without a baseline as new. `prune-baselines` keeps the baselines of monitors and of other folders. `review` asks only about pages that the last run checked.
+- `init --format js` writes a config that loads in ES module projects, and plugin commands support bun and workspaces. `run --docker` passes on the sign-ins for S3, Figma and Daytona, and the shard.
+- Addresses in AI notes and errors no longer become links in pull request comments. MCP `list_regressions` warns when new pages were not compared.
 - The report can be used at 200% zoom and on a phone held sideways, keeps the keyboard focus, and does not apply an old answer to a new picture.
 - Cloud API: a first run can be accepted in the dashboard, runs of a team are listed, and rejecting a change takes its approval back.
 - Cloud API: baselines are found by project, repository or site, so Slack checks can pass. Pages that a later run left out keep theirs. Monitors never compare with a regression, and deleting one deletes its runs and pictures.

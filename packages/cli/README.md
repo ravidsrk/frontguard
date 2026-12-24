@@ -243,6 +243,8 @@ In `createPerfBudgetPlugin`, `fid` is deprecated and not checked. Interaction to
 
 Jobs share one comment, and the last one to finish writes it. Give each job a name of its own to keep them apart: `comment-key: mobile` in the GitHub Action, or `FRONTGUARD_COMMENT_KEY=mobile`. The Action's report artifact is then called `frontguard-report-mobile`.
 
+Two apps in one repository also need baselines of their own: set `project: "shop"` in the config of each, with a different name, and save their baselines again.
+
 ## Story discovery
 
 Story discovery is off unless you set it. Default route discovery stays the crawler and the filesystem scan. Explicit `routes` still win. When a story runner is set, Frontguard uses one of them, in this order: Storybook, then Ladle, then Histoire. Discovered stories are ordinary routes on the same pixelmatch path. A 1px difference is not auto-approved.

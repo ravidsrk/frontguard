@@ -110,6 +110,16 @@ describe('HTML report in a browser', () => {
     expect(await page.locator('.shot.is-active .jump span').textContent()).toBe('Change 2 of 2');
   });
 
+  it('says which pages were cut and why the accessibility check failed', async () => {
+    await open([shot('/long', 390, { truncatedHeight: 9000 })], 1280, 800, {
+      config: { baseUrl: 'http://localhost:3000', threshold: 0.01, maxHeight: 5000 } as FrontguardConfig,
+      accessibilityFailure: '2 violations: <b>color-contrast</b>',
+    });
+    const notices = page.getByRole('region', { name: 'About this run' });
+    expect(await notices.innerText()).toContain('/long @ 390px (9000 px tall)');
+    expect(await notices.innerText()).toContain('2 violations: <b>color-contrast</b>');
+  });
+
   it('rests the seam on the change and follows the pointer', async () => {
     await open([shot('/checkout', 390)]);
     await page.keyboard.press('2');

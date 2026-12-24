@@ -57,6 +57,30 @@ describe('text on a page', () => {
     expect(compareImages(before, after, threshold).passed).toBe(false);
   });
 
+  // pixelmatch takes each of these for smoothed edges and reports no difference at all.
+  it.each([['3', '8', 'monospace'], ['10.5', '10,5', 'sans-serif'], ['a.', 'a', 'sans-serif']])(
+    'sees "%s" that became "%s" in 14 px %s',
+    async (a, b, font) => {
+      const css = `font:14px ${font}`;
+      const [before, after] = [await draw(a, css), await draw(b, css)];
+      const result = compare(before, after, 0.1);
+      expect(result.status).toBe('changed');
+      expect(result.clusters?.length).toBeGreaterThan(0);
+      expect(compareImages(before, after, 0).passed).toBe(false);
+    },
+  );
+
+  it('finds the one edited word among many that only moved by a fraction of a pixel', async () => {
+    const rows = (left: string, last: string): string =>
+      Array.from({ length: 11 }, (_, i) => `<div style="position:absolute;top:${i * 40}px;left:${left}">Same words again</div>`).join('') +
+      `<div style="position:absolute;top:450px;left:0">${last}</div>`;
+    const css = 'position:absolute;left:300px;top:20px;width:300px';
+    const [before, after] = [await draw(rows('0', 'Il'), css), await draw(rows('.25px', 'li'), css)];
+    const threshold = compare(before, after, 0.1).diffPercentage / 100 / 1.5;
+    expect(compare(before, after, threshold).ssimOverride).toBeUndefined();
+    expect(compareImages(before, after, threshold).ssimOverride).toBeUndefined();
+  });
+
   it('does not take a lighter color for the same text', async () => {
     const result = compare(await draw('Hello world', styles.small), await draw('Hello world', `${styles.small};opacity:.8`), 0.1);
     expect(result.status).toBe('changed');

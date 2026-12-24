@@ -527,11 +527,11 @@ $ npx -p @frontguard/cli playwright install chromium`,
       `more of the page changed than your ${ic('threshold')} allows, which is 10% unless you set it`,
       'in any 16×16 square, more than 64 of the 256 pixels changed',
     ])}${p(
-      'The second rule catches small things that matter, like a missing button. Smaller differences are listed as changed, and do not fail the run. Pixels that differ only in anti-aliasing do not count.',
+      'The second rule catches small things that matter, like a missing button. Smaller differences are listed as changed, and do not fail the run. Pixels that differ only in anti-aliasing do not count, unless the shape they belong to changed, like a 3 that became an 8.',
     )}${p(
       `Changed pixels that touch are grouped into areas, and each area is matched with the element under it. That is where names like ${ic('button.pay')} in the report come from.`,
     )}${p(
-      `A page that is a little over the limit gets a second look. If its structure is the same (${ic('ssimFallback')}) and nothing is packed into one spot, it passes.`,
+      `A page that is a little over the limit gets a second look. If every changed spot still shows the same shapes and colors (${ic('ssimFallback')}), it passes. A changed word or number never does.`,
     )}${h2('Explain, if you want')}${p(
       `With ${ic('ai')} in your config, a model from the provider you choose describes each regression. It never changes whether the run passes. ${a('/docs/guides/ai-analysis', 'How the AI review works')}`,
     )}${h2('Report')}${table(
@@ -864,6 +864,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ['version', '1', 'The format of this file. Always 1 for now.'],
         ['baseUrl', 'required', 'The address your app runs at.'],
         ['routes', 'found for you', 'The pages to check: paths, or objects with settings of their own.'],
+        ['project', 'none', 'A name for this app, when several apps in one repository each need baselines of their own. Lowercase letters, digits, dots, dashes and underscores.'],
         [
           'discover',
           'off',
@@ -899,7 +900,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       [
         ['viewports', '375, 768, 1440', 'Widths in pixels.'],
         ['viewportHeight', '720', 'Height of the browser window.'],
-        ['maxHeight', '5000', 'Longer pages are cut off here.'],
+        ['maxHeight', '5000', 'Longer pages are cut off here. The rest is not checked, and the run says which pages that is.'],
         ['browsers', 'chromium', `Also ${ic('firefox')} and ${ic('webkit')}. Install the ones you add.`],
         ['colorScheme', 'light', `${ic('light')} or ${ic('dark')}. Both use the same baselines.`],
         ['modes', 'off', 'Named looks, each with baselines of its own.'],
@@ -2052,11 +2053,11 @@ export default {
         ['beforeRender({ routes, config })', 'Return both, changed as you like, before the screenshots.'],
         ['afterRender(screenshots, ctx)', 'Look at the screenshots, or return other ones.'],
         ['afterCompare(diffs, ctx)', 'Look at the results of the comparison, or return other ones.'],
-        ['afterRun(result, ctx)', 'The whole result, before the report is written.'],
-        ['onError(error, stage)', 'Something failed. Return true to carry on.'],
+        ['afterRun(result, ctx)', `The whole result, before the report is written. ${ic('baselineUpdate')} is true when baselines are being saved.`],
+        ['onError(error, stage)', `Something failed. Return true to carry on, except in ${ic('update-baselines')}, which never saves after an error.`],
         ['teardown()', 'At the very end, in reverse order. Close what you opened.'],
       ],
-    )}${p('Your code gets settings and results. It does not get the open browser page.')}${h2('Share it')}${p(
+    )}${p('Your code gets settings and results. It does not get the open browser page. Saving baselines calls the same functions, except afterCompare, because nothing is compared.')}${h2('Share it')}${p(
       `To use a plugin in several projects, ${a('/docs/guides/create-plugin', 'make it a package')}. Pin the version of the CLI you tested it with, because these functions can still change.`,
     )}`,
   ),
@@ -2296,6 +2297,8 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       ],
     )}${h2('Several jobs')}${p(
       `When more than one job checks a pull request, for example one per app, give each a ${ic('comment-key')}. It gets its own comment, and its report is called ${ic('frontguard-report-KEY')}. The jobs of a matrix are numbered for you.`,
+    )}${p(
+      `Two apps in one repository also need baselines of their own. Set ${ic('project')} to a different name in each config, and save the baselines of each app again.`,
     )}${h2('How it behaves')}${p('The Action is the repo-root action.yml. It works like this:')}${list([
       `A normal checkout does not bring the baselines, so the Action fetches ${ic('frontguard-baselines')} itself.`,
       `New baselines require the workflow to push that branch, in a run you start for it.`,

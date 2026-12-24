@@ -30,7 +30,7 @@ import {
   safeCssToken,
   statusIcon,
 } from './html-util.js';
-import { runFailed, verdict, verdictNote } from './verdict.js';
+import { cutPagesNote, runFailed, verdict, verdictNote } from './verdict.js';
 
 // ---------------------------------------------------------------------------
 // HTML Reporter
@@ -339,6 +339,11 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
       ? ` CI usually runs Linux, where text looks a little different. <a href="${approveInCiUrl(result)}">Here is how to make them there instead</a>.`
       : '';
     notices.push(`<div class="notice"><strong>These screenshots are now your baselines.</strong> They are committed on this machine only. To use them in CI, run <code>git push origin frontguard-baselines</code>.${elsewhere}</div>`);
+  }
+  const cut = cutPagesNote(result);
+  if (cut) notices.push(`<div class="notice"><strong>Not every page was checked to its end.</strong> ${escapeHtml(cut)}</div>`);
+  if (result.accessibilityFailure) {
+    notices.push(`<div class="notice notice-fail"><strong>The accessibility check failed.</strong> ${escapeHtml(result.accessibilityFailure)}</div>`);
   }
   const machine = result.fingerprintCheck?.lines ?? [];
   if (machine.length > 0) {
