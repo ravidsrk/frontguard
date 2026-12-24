@@ -84,7 +84,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Vercel integration can be installed from the marketplace and from deploy buttons, and no longer stores the access tokens of Vercel.
 - Problems with signing in or installing show a page instead of JSON. The end of a Vercel or Slack install says what is still missing and who has to add it, and a failed sign-in for an API key leads back to the key.
 - Vercel can return to the installation, and removing one installation leaves the others in place. Slack shows a short reason when a run is refused.
-- The usage figure shows the plan that counts, and a refused run says how to use the plan of your team. Checks of a monitor count in the same place as runs, and uploaded images in the share of the member who sent them.
+- A change that was accepted and then taken back stays rejected when its run is deleted, when old history is removed, or when the account of its reviewer is erased. Before, the next check could pass against it.
+- Slack, GitHub, Vercel and Netlify say whom to ask or what to set when no paying team is set. The API sends that text as `reason`.
+- A webhook from Slack or a waiting GitHub check is not lost when the key-value store fails for a moment.
+- The usage figure shows the plan that counts, and a refused run says how to use the plan of your team. Checks of a monitor without a project count on a paid team its owner owns, or else on the owner, never on a team they only belong to. Uploads to `/v1/cas` without a team count where runs count, in the share of the member who sent them. With several paid teams the API asks which one pays.
 - Dashboard: changes can be accepted or rejected without JavaScript, a paused monitor can be resumed from its own page, the list of monitors is readable on a tablet, and the history has no links to deleted runs.
 - Dashboard: form errors stand next to their field, checks that never started say why, the keyboard focus stays visible on a run, and a completed run shows what it found.
 - The OpenAPI document lists every status and query parameter that the API routes use.

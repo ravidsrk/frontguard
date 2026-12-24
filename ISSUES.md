@@ -465,9 +465,9 @@ Paths without a package are under packages/cli/src.
 | R-219 | web/docs-content.ts | Names of API keys and types are split inside the word | reviewer's screenshot | low | Fixed |
 | R-220 | web/routes/changelog, web/routes/privacy | Flags are split after the dashes | reviewer measured it | cosmetic | Fixed |
 | R-221 | web/styles.css | Comparisons at 320 px breaks a row label inside the word | reviewer's screenshot | cosmetic | Fixed |
-| R-222 | cloud-api/billing/usage.ts | A private monitor can use up the quota of a team its owner only belongs to | reviewer ran it | medium | Open |
-| R-223 | cloud-api/db/d1-store.ts | Deleting a rejected run makes the regression pass | reviewer ran it | medium | Open |
-| R-224 | cloud-api/routes/cas.ts | Direct image uploads without a team get a second quota | reviewer ran it | low | Open |
+| R-222 | cloud-api/billing/usage.ts | A private monitor can use up the quota of a team its owner only belongs to | reviewer ran it | medium | Fixed |
+| R-223 | cloud-api/db/d1-store.ts | Deleting a rejected run makes the regression pass | reviewer ran it | medium | Fixed |
+| R-224 | cloud-api/routes/cas.ts | Direct image uploads without a team get a second quota | reviewer ran it | low | Fixed |
 | R-225 | cli/init.ts, templates/github-actions.ts | The workflow of init --ci drops the path of baseUrl, so CI tests the wrong pages | reviewer ran it | high | Fixed |
 | R-226 | cli/render/page-scripts.ts | A lazy frame on about:blank never counts as loaded, and with a paused clock the test hangs | reviewer ran it | medium | Fixed |
 | R-227 | READMEs, guide.ts, skill, docs | Several texts say small color changes do not count | reviewer ran it | low | Fixed |
@@ -481,7 +481,7 @@ Paths without a package are under packages/cli/src.
 | R-235 | report/assets/report.client.js | "Same for 1 like this" does not say what it does | reviewer read it | low | Fixed |
 | R-236 | report/html-shot.ts, html-checks.ts | Areas that scroll cannot be reached with the keyboard in Safari | axe | low | Fixed |
 | R-237 | report/html.ts | In an empty report on a phone, "All shots" opens a blank page | reviewer's screenshot | low | Fixed |
-| R-238 | cloud-api/dashboard/styles.ts | The page after a Vercel install scrolls sideways at 320 px | reviewer measured it | low | Open |
+| R-238 | cloud-api/dashboard/styles.ts | The page after a Vercel install scrolls sideways at 320 px | reviewer measured it | low | Fixed |
 | R-239 | report/html-shot.ts | Long routes break inside a word | reviewer's screenshot | cosmetic | Fixed |
 | R-240 | report/assets/report.css | Rows in the side list wrap raggedly when browser and mode are shown | reviewer's screenshot | cosmetic | Fixed |
 | R-241 | report/assets/report.css | A line touches the code box above it | reviewer's screenshot | cosmetic | Fixed |
