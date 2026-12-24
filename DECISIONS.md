@@ -162,3 +162,22 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **0.3.0 keeps its date in the changelog**, with a note that it is not on npm, because the release script rejects a
   heading without one.
 - **The unused `images/docs` folder (12.9 MB) was deleted.** Nothing linked to it. It is in git history.
+- **Approvals per pull request (F-05) went to the roadmap.** The helper exists, but using it safely needs the branch
+  and commit on every saved baseline, a promotion step and approval records. Half of that would pick wrong baselines.
+- **The judge reads the top of a very tall page and says so** (`cropped`), instead of reporting it as an issue. A score
+  should not drop because of our size limit.
+
+## Design
+
+- **Direction: the proofing booth.** Three were compared in [DESIGN.md](DESIGN.md). This one comes from the product:
+  a photographer marks changes on a proof sheet with a red grease pencil. That ring is the one memorable element.
+- **One token file** (`branding/tokens.css`), copied into the site, the report and the dashboard by a script, because
+  they are served separately. A check fails on drift and on colors written by hand.
+- **Archivo and JetBrains Mono, served by us.** One variable file covers every width and weight. The report carries a
+  27 KB subset inside it, since it must stay one file that loads nothing.
+- **Light and dark follow the system, with a switch on the site.** The report only follows the system: it is opened
+  for minutes, and has no place to keep a setting.
+- **The report's keys changed**: flip is `3`, fade moved to `4`, changed pixels to `5`, in the order of the buttons.
+- **Tests that named old colours, fonts or wording were changed to the new ones.** None was removed or loosened.
+- **Unused logo files were deleted.** They are in git history.
+- **Competitor facts were checked again in December 2026** and corrected, with dates.

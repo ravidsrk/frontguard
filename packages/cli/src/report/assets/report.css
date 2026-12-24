@@ -311,6 +311,9 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .js .shot:not(.show-details) .details { display: none; }
 .js .dock.is-open { display: flex; }
 .js .notice { max-height: 34vh; overflow-y: auto; }
+/* Without the script the page is one long list. Wait a moment for it, so that the list does not flash first. */
+@media (scripting: enabled) { html:not(.js) body { animation: wait 0.8s; } }
+@keyframes wait { from, to { visibility: hidden; } }
 html:not(.js) .js-only { display: none; }
 html:not(.js) .shot-head { padding-bottom: var(--s4); }
 .js .no-js { display: none; }

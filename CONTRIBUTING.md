@@ -115,7 +115,7 @@ so suites that rely on it fail.
 2. Make your changes
 3. Add or update tests as needed
 4. Run `npm run verify` and make sure it passes. It covers the build, static checks and
-   tests that CI gates on; CI also runs the e2e, bundle-size and `npm audit` jobs.
+   tests that CI gates on; CI also runs the e2e, website, bundle-size and `npm audit` jobs.
 5. Write a clear PR description explaining what and why
 6. Submit the PR
 

@@ -75,7 +75,7 @@
     },
     {
       "name": "promote_baseline",
-      "description": "Record whole-run approval for an explicit `run_id` after `confirm_reviewed: true`, returning `screenshotsPromoted` from the Cloud API response. `routes` does not scope the approval: the call is refused unless every changed route in the run is included. Refused in local-report mode. A human updates git baseline files with `frontguard update-baselines --confirm-baselines`."
+      "description": "Record whole-run approval for an explicit `run_id` after `confirm_reviewed: true`, returning `screenshotsPromoted` from the Cloud API response: whether the run’s screenshots became its new baselines. `routes` does not scope the approval: the call is refused unless every changed route in the run is included. Refused in local-report mode. A human updates git baseline files with `frontguard update-baselines --confirm-baselines`."
     }
   ]
 }

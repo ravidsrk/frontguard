@@ -88,8 +88,10 @@ describe('HTML report in a browser', () => {
       if (!request.url().startsWith('file:') && !request.url().startsWith('data:')) errors.push(`loaded ${request.url()}`);
     });
     await page.goto(pathToFileURL(join(dir, 'report.html')).href);
-    // The first jump to a change happens on the next frame.
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    // The first jump to a change waits for the pictures.
+    if (await page.locator('.shot.is-active .pane-current .area').count()) {
+      await page.locator('.shot.is-active .area.is-current').first().waitFor({ state: 'attached' });
+    }
   }
 
   const active = (): Promise<string | null> => page.locator('.shot.is-active').getAttribute('data-label');

@@ -10,19 +10,19 @@ Status is **Open**, **Fixed** or **Blocked** (with the step needed).
 
 | ID | Where | Problem | Evidence | Severity | Status |
 | --- | --- | --- | --- | --- | --- |
-| V-01 | apps/web/src/styles.css :root; packages/cli/src/report/assets/report.css | Near-black with one amber accent on every screen. The generic look the brief rules out | before screenshots, all 49 routes | high | Open |
-| V-02 | all pages | Sections share one rhythm: heading left, thin rules, much empty space. Nothing marks the most important thing on a page | home, pricing, comparisons at 1440 | high | Open |
-| V-03 | home | The page never shows a whole run. Eight real screenshots exist and one is used | home at 1440 | medium | Open |
-| V-04 | home hero | No install command near the main action; it is one screen down | home at 375 and 1440 | medium | Open |
-| V-05 | home at 375 | About 13,200 px tall | home at 375 | medium | Open |
-| V-06 | all pages | One theme only. A light system theme is ignored | __root.tsx theme-color, color-scheme: dark | medium | Open |
-| V-07 | Nav.tsx, CopyButton.tsx, .fg-link, summary, docs lists, report controls | Touch targets under 44 px on phones: 24, 32, 34, 36, 38 and 40 px | touch-target scan at 375, 48 routes | medium | Open |
-| V-08 | home steps, dashboard bulk bar | Decorative step numbers and right-hand panels that differ in height, leaving holes beside step 3 | home at 1440 | low | Open |
-| V-09 | comparisons | Yes/partly/no shown only as a full, half or empty shield; hard to scan and not explained until after the table | comparisons at 1440 | medium | Open |
-| V-10 | report at 375 | Title, reason, modes and a slider take half of the first screen before the picture | sample report at 375 | medium | Open |
-| V-11 | report rail | Shortcuts hidden in a closed details in the footer; no `?` key, no undo, no count of decided shots | report.js | medium | Open |
-| V-12 | report .areas-layer b | Label contrast below 4.5:1 | axe on /sample-report | medium | Open |
-| V-13 | report .notice (sample banner) | Content outside a landmark | axe on /sample-report | low | Open |
+| V-01 | apps/web/src/styles.css :root; packages/cli/src/report/assets/report.css | Near-black with one amber accent on every screen. The generic look the brief rules out | before screenshots, all 49 routes | high | Fixed |
+| V-02 | all pages | Sections share one rhythm: heading left, thin rules, much empty space. Nothing marks the most important thing on a page | home, pricing, comparisons at 1440 | high | Fixed |
+| V-03 | home | The page never shows a whole run. Eight real screenshots exist and one is used | home at 1440 | medium | Fixed |
+| V-04 | home hero | No install command near the main action; it is one screen down | home at 375 and 1440 | medium | Fixed |
+| V-05 | home at 375 | About 13,200 px tall | home at 375 | medium | Fixed |
+| V-06 | all pages | One theme only. A light system theme is ignored | __root.tsx theme-color, color-scheme: dark | medium | Fixed |
+| V-07 | Nav.tsx, CopyButton.tsx, .fg-link, summary, docs lists, report controls | Touch targets under 44 px on phones: 24, 32, 34, 36, 38 and 40 px | touch-target scan at 375, 48 routes | medium | Fixed |
+| V-08 | home steps, dashboard bulk bar | Decorative step numbers and right-hand panels that differ in height, leaving holes beside step 3 | home at 1440 | low | Fixed |
+| V-09 | comparisons | Yes/partly/no shown only as a full, half or empty shield; hard to scan and not explained until after the table | comparisons at 1440 | medium | Fixed |
+| V-10 | report at 375 | Title, reason, modes and a slider take half of the first screen before the picture | sample report at 375 | medium | Fixed |
+| V-11 | report rail | Shortcuts hidden in a closed details in the footer; no `?` key, no undo, no count of decided shots | report.js | medium | Fixed |
+| V-12 | report .areas-layer b | Label contrast below 4.5:1 | axe on /sample-report | medium | Fixed |
+| V-13 | report .notice (sample banner) | Content outside a landmark | axe on /sample-report | low | Fixed |
 | V-14 | cloud-api/src/dashboard/render.ts | Shield emoji as logo, emoji and arrows as icons, inline styles, all-caps labels, different fonts from the site | dashboard source | medium | Open |
 | V-15 | cloud-api/src/report-html.ts | A third visual style: blue-black, uppercase labels, emoji | report-html source | medium | Open |
 | V-16 | cloud-api/src/dashboard/render.ts renderDiffViewer | Ignore regions can be painted only with a mouse: no touch, no keyboard | mousedown/mousemove handlers | medium | Open |
@@ -31,6 +31,8 @@ Status is **Open**, **Fixed** or **Blocked** (with the step needed).
 | V-19 | cloud-api/src/dashboard/render.ts | The create form is offered on plans that cannot create monitors; sending it answers 402 JSON | plan gate in POST /monitors | medium | Open |
 | V-20 | web, report, dashboard | Tokens are copied by hand in three places and have drifted (muted text #a89f94, #8c847a) | three :root blocks | medium | Open |
 | V-21 | apps/demo | Fixture app has its own unrelated look; check it is readable and has no console errors | apps/demo | low | Open |
+| V-22 | apps/web/vite.config.ts | In a production build, dark sections on a light page had dark text: the build rewrote light-dark() | home page from the built site | high | Fixed |
+| V-23 | report | The layout jumped while the script loaded (layout shift 0.67), and the first glide began before the pictures were there | Lighthouse on the sample report | medium | Fixed |
 
 ## Website and SEO
 
@@ -38,16 +40,16 @@ Status is **Open**, **Fixed** or **Blocked** (with the step needed).
 | --- | --- | --- | --- | --- | --- |
 | W-01 | apps/web/src/routes/docs.tsx:53, docs/$.tsx:55 | Two canonical URLs and duplicate JSON-LD on all 37 docs pages | rendered HTML | high | Fixed |
 | W-02 | apps/web/package.json preview | `npm run preview` answers 500 on every page: the Cloudflare plugin loads only for build | curl of vite preview | medium | Fixed |
-| W-03 | __root.tsx | Fonts come from Google: a request to a third party on each visit, render-blocking, and a wider CSP | link tags, CSP | medium | Open |
+| W-03 | __root.tsx | Fonts come from Google: a request to a third party on each visit, render-blocking, and a wider CSP | link tags, CSP | medium | Fixed |
 | W-04 | generate-sitemap.mjs | Lists a redirect (/docs), omits /privacy /terms /status, one hardcoded date, fixed count of 37 | sitemap.xml | medium | Fixed |
-| W-05 | /docs/ | Two 307 redirects in a row | curl | low | Open |
+| W-05 | /docs/ | Two 307 redirects in a row | curl | low | Fixed |
 | W-06 | docs titles and descriptions | 11 descriptions over 160 characters, 5 thin, 'Overview' title says nothing | rendered HTML | low | Fixed |
 | W-07 | lib/seo.ts | No alt text for the social image | source | low | Fixed |
 | W-08 | apps/web/public/images/docs | 15 unused pictures, 12.9 MB, deployed; the reason in CONTRIBUTING.md is wrong | 0 references in the repo and in all published READMEs | medium | Fixed |
-| W-09 | apps/web/public/logo-*.webp and others | Unused small files, 7.9 KB | 0 references | low | Open |
-| W-10 | comparisons/-data.ts | 12 cells out of date (MCP at Argos, Percy, Chromatic; Argos $0.003; Percy $0.036; pictures in pull requests; BackstopJS --docker) | vendor pages, 24 Dec 2026 | high | Open |
-| W-11 | README.md, llms-full.txt, docs/research.md | The same outdated competitor claims | vendor pages | medium | Open |
-| W-12 | wrangler.jsonc | compatibility_date is June 2026 | file | low | Open |
+| W-09 | apps/web/public/logo-*.webp and others | Unused small files, 7.9 KB | 0 references | low | Fixed |
+| W-10 | comparisons/-data.ts | 12 cells out of date (MCP at Argos, Percy, Chromatic; Argos $0.003; Percy $0.036; pictures in pull requests; BackstopJS --docker) | vendor pages, 24 Dec 2026 | high | Fixed |
+| W-11 | README.md, llms-full.txt, docs/research.md | The same outdated competitor claims | vendor pages | medium | Fixed |
+| W-12 | wrangler.jsonc | compatibility_date is June 2026 | file | low | Fixed |
 
 ## Docs and copy
 
@@ -68,11 +70,11 @@ Status is **Open**, **Fixed** or **Blocked** (with the step needed).
 | D-13 | docs | Figma and text snapshot plugins have no page | plugins/index | medium | Fixed |
 | D-14 | docs-content.ts:1019,1078,1090,1101 | `init --ci` requirements and branches are described wrongly | templates/ | medium | Fixed |
 | D-15 | playwright/README.md:213, cli/README.md:248 | Selector choice described wrongly | visual-test.ts:710 | low | Fixed |
-| D-16 | playwright/package.json:4 | Description claims AI decides | file | low | Open |
+| D-16 | playwright/package.json:4 | Description claims AI decides | file | low | Fixed |
 | D-17 | SECURITY.md | No 0.3.x row; puts an API in scope that is not deployed | file | medium | Fixed |
-| D-18 | README.md:329,362, cli --help, skills/ci.md | `smartFilter` is not a setting; `smartRender` is | config.ts | medium | Open |
+| D-18 | README.md:329,362, cli --help, skills/ci.md | `smartFilter` is not a setting; `smartRender` is | config.ts | medium | Fixed |
 | D-19 | llms.txt, llms-full.txt | Drift from the docs in 7 places; nothing keeps them in step | file | medium | Fixed |
-| D-20 | skills/frontguard, guide.ts | Options and deny list are behind the code | css-parser.ts:870 | low | Open |
+| D-20 | skills/frontguard, guide.ts | Options and deny list are behind the code | css-parser.ts:870 | low | Fixed |
 | D-21 | docs/ROADMAP.md, README.md:327 | Contradict themselves about #293 and #306 | files | low | Fixed |
 | D-22 | docs/telemetry.md:14,100, cli/README.md:269 | Trace list and version are old | pipeline-run.ts:636,774 | low | Fixed |
 | D-23 | integrations/*/README.md | Say listings are in review; there are none | ROADMAP:265 | low | Fixed |
@@ -84,7 +86,7 @@ Status is **Open**, **Fixed** or **Blocked** (with the step needed).
 | D-29 | .well-known/mcp.json, mcp/server.json | Example uses cloud placeholders; FRONTGUARD_MCP_WRITES missing | files | low | Fixed |
 | D-30 | README.md:366 | Calls MCP pre-release and a main way to use the product | README:22 | low | Fixed |
 | D-31 | docs examples | Action versions differ between pages and the generated workflow | files | low | Fixed |
-| D-32 | docs/launch-readiness.md, launch-announcement.md:57 | Superseded file outside the archive; 'A 8-tweet' | files | low | Open |
+| D-32 | docs/launch-readiness.md, launch-announcement.md:57 | Superseded file outside the archive; 'A 8-tweet' | files | low | Fixed |
 
 ## Cloud API and integrations
 
@@ -165,48 +167,53 @@ Paths without a package are under packages/cli/src.
 
 | ID | Where | Problem | Evidence | Severity | Status |
 | --- | --- | --- | --- | --- | --- |
-| K-01 | graph/resolver.ts getRouteCandidates | Smart filter skips pages whose own source changed: route groups, dynamic segments, nested layouts | CLI audit item 1 | high | Open |
-| K-02 | graph/resolver.ts getChangedPaths | Changed-file set is incomplete: strategies are exclusive, only origin/main is tried, Sass files ignored | CLI audit item 2 | high | Open |
-| K-03 | core/pipeline-run.ts | Plugins keep the old baseUrl after a preview URL or beforeDiscover changes it | CLI audit item 3 | medium | Open |
-| K-04 | plugins/accessibility.ts | Audits that fail to finish are logged only at debug level | CLI audit item 4 | medium | Open |
-| K-05 | storage/git-orphan.ts, prune-baselines.ts | The person's git hooks run on internal baseline commits and can block them | CLI audit item 5 | medium | Open |
-| K-06 | storage/git-orphan.ts, prune-baselines.ts | English git messages are matched; a translated git changes the exit code | CLI audit item 6 | medium | Open |
-| K-07 | core/pipeline-run.ts persistBufferToTemp | A long route crashes the run with ENAMETOOLONG | CLI audit item 7 | medium | Open |
-| K-08 | plugins/monitor.ts | An unreachable webhook ends the monitor run before the report; no timeout | CLI audit item 8 | medium | Open |
-| K-09 | utils/redact.ts, mcp cloud.ts, ai-provider.ts | Secret patterns mangle normal routes and selectors, and miss ghu_ and ghr_ tokens | CLI audit item 9 | medium | Open |
-| K-10 | render/playwright.ts, plugins/text-snapshot.ts | freezeTime breaks Date() and instanceof Date | CLI audit item 10 | medium | Open |
-| K-11 | sandbox/local.ts, verify-fix.ts | Fix verification ignores color scheme and the other capture settings | CLI audit item 11 | medium | Open |
-| K-12 | action-run.sh, report/json.ts | An exceeded performance budget is reported as an Action crash | CLI audit item 12 | medium | Open |
+| K-01 | graph/resolver.ts getRouteCandidates | Smart filter skips pages whose own source changed: route groups, dynamic segments, nested layouts | CLI audit item 1 | high | Fixed |
+| K-02 | graph/resolver.ts getChangedPaths | Changed-file set is incomplete: strategies are exclusive, only origin/main is tried, Sass files ignored | CLI audit item 2 | high | Fixed |
+| K-03 | core/pipeline-run.ts | Plugins keep the old baseUrl after a preview URL or beforeDiscover changes it | CLI audit item 3 | medium | Fixed |
+| K-04 | plugins/accessibility.ts | Audits that fail to finish are logged only at debug level | CLI audit item 4 | medium | Fixed |
+| K-05 | storage/git-orphan.ts, prune-baselines.ts | The person's git hooks run on internal baseline commits and can block them | CLI audit item 5 | medium | Fixed |
+| K-06 | storage/git-orphan.ts, prune-baselines.ts | English git messages are matched; a translated git changes the exit code | CLI audit item 6 | medium | Fixed |
+| K-07 | core/pipeline-run.ts persistBufferToTemp | A long route crashes the run with ENAMETOOLONG | CLI audit item 7 | medium | Fixed |
+| K-08 | plugins/monitor.ts | An unreachable webhook ends the monitor run before the report; no timeout | CLI audit item 8 | medium | Fixed |
+| K-09 | utils/redact.ts, mcp cloud.ts, ai-provider.ts | Secret patterns mangle normal routes and selectors, and miss ghu_ and ghr_ tokens | CLI audit item 9 | medium | Fixed |
+| K-10 | render/playwright.ts, plugins/text-snapshot.ts | freezeTime breaks Date() and instanceof Date | CLI audit item 10 | medium | Fixed |
+| K-11 | sandbox/local.ts, verify-fix.ts | Fix verification ignores color scheme and the other capture settings | CLI audit item 11 | medium | Fixed |
+| K-12 | action-run.sh, report/json.ts | An exceeded performance budget is reported as an Action crash | CLI audit item 12 | medium | Fixed |
 | K-13 | mcp/src/tools/list-regressions.ts | An unfinished or failed run looks like a clean one | CLI audit item 13 | medium | Fixed |
 | K-14 | mcp/src/client/cloud.ts | Capture modes are dropped, so the second mode of a page cannot be reached; verified never appears | CLI audit item 14 | medium | Fixed |
-| K-15 | core/pipeline-update.ts, git-orphan.ts | Concurrent baseline updates lose manifest entries | CLI audit item 15 | medium | Open |
-| K-16 | report/github-pr.ts, pr-comment.ts | Two Frontguard jobs on one pull request overwrite each other's comment | CLI audit item 16 | medium | Open |
-| K-17 | render/playwright.ts, playwright/src/visual-test.ts | Rect masks land in the wrong place on a scrolled page | CLI audit item 17 | medium | Open |
-| K-18 | core/pipeline-run.ts | A failed comparison is shown as "unknown @ 0px" | CLI audit item 18 | low | Open |
-| K-19 | discovery/filesystem.ts | Route discovery misses pages under docs/api and components, Remix folder routes, trailing _ and +page@ | CLI audit item 19 | low | Open |
-| K-20 | discovery/crawler.ts | A linked 404 page becomes a route; /docs/api/auth and /docs/webhooks are dropped | CLI audit item 20 | low | Open |
-| K-21 | storage/image-upload.ts | Different routes can share an upload key, so a comment can show the wrong page | CLI audit item 21 | low | Open |
-| K-22 | sandbox/css-sanitize.ts | Valid fixes are refused: overscroll-behavior, scroll-behavior, .data:hover | CLI audit item 22 | low | Open |
-| K-23 | cli/index.ts | Bad --mode, --output and --interval values are accepted silently | CLI audit item 23 | low | Open |
-| K-24 | core/config.ts | Unknown config keys are dropped silently | CLI audit item 24 | low | Open |
-| K-25 | cli/index.ts --debug | Help promises Playwright traces that are never written | CLI audit item 25 | low | Open |
-| K-26 | plugins/perf-budgets.ts | The fid budget is accepted and never checked | CLI audit item 26 | low | Open |
-| K-27 | cli/doctor.ts | Says AI is off when only OPENAI_API_KEY is set; accepts a stale browser folder | CLI audit item 27 | low | Open |
-| K-28 | playwright/src/text-snapshot.ts | A CRLF checkout reports a mismatch | CLI audit item 28 | low | Open |
-| K-29 | playwright/src/visual-test.ts | freezeTime is never undone for the rest of the test | CLI audit item 29 | low | Open |
-| K-30 | playwright/src/visual-test.ts | blockUrls bypasses the test's own page.route mocks | CLI audit item 30 | low | Open |
-| K-31 | report images folder | Images of old pages are never removed from the report folder | CLI audit item 31 | low | Open |
-| K-32 | render/docker.ts | run --docker cannot reach a localhost baseUrl from the config file; env allowlist incomplete | CLI audit item 32 | low | Open |
-| K-33 | utils/preview-url.ts | A server that answers 404 or 405 to HEAD is waited on for about 150 s | CLI audit item 33 | low | Open |
-| K-34 | report/pr-comment.ts | Backslashes are not escaped, so AI text can become a live link | CLI audit item 34 | low | Open |
+| K-15 | core/pipeline-update.ts, git-orphan.ts | Concurrent baseline updates lose manifest entries | CLI audit item 15 | medium | Fixed |
+| K-16 | report/github-pr.ts, pr-comment.ts | Two Frontguard jobs on one pull request overwrite each other's comment | CLI audit item 16 | medium | Fixed |
+| K-17 | render/playwright.ts, playwright/src/visual-test.ts | Rect masks land in the wrong place on a scrolled page | CLI audit item 17 | medium | Fixed |
+| K-18 | core/pipeline-run.ts | A failed comparison is shown as "unknown @ 0px" | CLI audit item 18 | low | Fixed |
+| K-19 | discovery/filesystem.ts | Route discovery misses pages under docs/api and components, Remix folder routes, trailing _ and +page@ | CLI audit item 19 | low | Fixed |
+| K-20 | discovery/crawler.ts | A linked 404 page becomes a route; /docs/api/auth and /docs/webhooks are dropped | CLI audit item 20 | low | Fixed |
+| K-21 | storage/image-upload.ts | Different routes can share an upload key, so a comment can show the wrong page | CLI audit item 21 | low | Fixed |
+| K-22 | sandbox/css-sanitize.ts | Valid fixes are refused: overscroll-behavior, scroll-behavior, .data:hover | CLI audit item 22 | low | Fixed |
+| K-23 | cli/index.ts | Bad --mode, --output and --interval values are accepted silently | CLI audit item 23 | low | Fixed |
+| K-24 | core/config.ts | Unknown config keys are dropped silently | CLI audit item 24 | low | Fixed |
+| K-25 | cli/index.ts --debug | Help promises Playwright traces that are never written | CLI audit item 25 | low | Fixed |
+| K-26 | plugins/perf-budgets.ts | The fid budget is accepted and never checked | CLI audit item 26 | low | Fixed |
+| K-27 | cli/doctor.ts | Says AI is off when only OPENAI_API_KEY is set; accepts a stale browser folder | CLI audit item 27 | low | Fixed |
+| K-28 | playwright/src/text-snapshot.ts | A CRLF checkout reports a mismatch | CLI audit item 28 | low | Fixed |
+| K-29 | playwright/src/visual-test.ts | freezeTime is never undone for the rest of the test | CLI audit item 29 | low | Fixed |
+| K-30 | playwright/src/visual-test.ts | blockUrls bypasses the test's own page.route mocks | CLI audit item 30 | low | Fixed |
+| K-31 | report images folder | Images of old pages are never removed from the report folder | CLI audit item 31 | low | Fixed |
+| K-32 | render/docker.ts | run --docker cannot reach a localhost baseUrl from the config file; env allowlist incomplete | CLI audit item 32 | low | Fixed |
+| K-33 | utils/preview-url.ts | A server that answers 404 or 405 to HEAD is waited on for about 150 s | CLI audit item 33 | low | Fixed |
+| K-34 | report/pr-comment.ts | Backslashes are not escaped, so AI text can become a live link | CLI audit item 34 | low | Fixed |
 | K-35 | diff/model-judge.ts, ai-provider.ts | Tall pages are cropped before the model sees them and nobody is told; no mode | CLI audit item 35 | low | Fixed |
-| K-36 | diff/pixel.ts | A 1440x10000 comparison took 5.8 s and 817 MB | CLI audit item 36 | low | Open |
-| K-37 | plugins/third-party-scripts.ts | A failed shot makes every script look removed | CLI audit item 37 | low | Open |
-| K-38 | cli/index.ts | process.exit after large JSON can cut the output | CLI audit item 38 | low | Open |
+| K-36 | diff/pixel.ts | A 1440x10000 comparison took 5.8 s and 817 MB | CLI audit item 36 | low | Fixed |
+| K-37 | plugins/third-party-scripts.ts | A failed shot makes every script look removed | CLI audit item 37 | low | Fixed |
+| K-38 | cli/index.ts | process.exit after large JSON can cut the output | CLI audit item 38 | low | Fixed |
 | K-39 | mcp/src/index.ts | Read tools say openWorldHint: false although they return page text | CLI audit item 39 | low | Fixed |
-| K-40 | storage/fix-patterns.ts | importAll turns pending patterns into rejected ones; hash ignores mode | CLI audit item 40 | low | Open |
-| K-41 | cli report/json.ts, sandbox/local.ts, storage/s3-baseline-layout.ts | Dead branches, unused field, unused modules; tests leave temp folders | CLI audit item 41 | cosmetic | Open |
-| K-42 | playwright/src | Own copies of cluster and SSIM loops, no PNG size limits, any types | CLI audit item 42 | low | Open |
+| K-40 | storage/fix-patterns.ts | importAll turns pending patterns into rejected ones; hash ignores mode | CLI audit item 40 | low | Fixed |
+| K-41 | cli report/json.ts, sandbox/local.ts, storage/s3-baseline-layout.ts | Dead branches, unused field, unused modules; tests leave temp folders | CLI audit item 41 | cosmetic | Fixed |
+| K-42 | playwright/src | Own copies of cluster and SSIM loops, no PNG size limits, any types | CLI audit item 42 | low | Fixed |
+| K-43 | cli/index.ts monitor | `monitor` ignores a failed performance budget: exit code 0 | runExitCode called without it | medium | Open |
+| K-44 | graph/resolver.ts | A change to a content file (.md, .mdx, .json, .yml) that is read at runtime does not make the smart filter check every page | agent review | medium | Open |
+| K-45 | ai fix sanitizer | Declarations after a nested block are not checked against the deny list | agent review | medium | Open |
+| K-46 | action.template.yml | Two jobs without `comment-key` upload the report under the same name, and the second fails | upload-artifact rules | medium | Open |
+| K-47 | mcp tools/promote-baseline.ts | The tool called `screenshotsPromoted` a result, but did not say what it means | docs audit | low | Fixed |
 
 ## Stack, tooling and tests
 
@@ -217,17 +224,18 @@ Paths without a package are under packages/cli/src.
 | S-03 | action pins | setup-node 7.2.0 and wrangler-action 4 are out | git ls-remote | low | Fixed |
 | S-04 | @storybook/csf-tools | Ends at 8.6; moved into the storybook package | npm view | medium | Fixed |
 | S-05 | package.json overrides | 27 overrides, many probably no longer needed | file | low | Fixed |
-| S-06 | packages/playwright/test/ai.test.ts | Test of tall screenshots runs into its 5 s limit on a busy machine | baseline rerun | low | Open |
-| S-07 | packages/playwright/test/visual-test.test.ts | Test of an unreadable file cannot pass as root | baseline rerun | low | Open |
-| S-08 | CI | No browser test of the website: no axe, no console check, no Lighthouse | ci.yml | medium | Open |
+| S-06 | packages/playwright/test/ai.test.ts | Test of tall screenshots runs into its 5 s limit on a busy machine | baseline rerun | low | Fixed |
+| S-07 | packages/playwright/test/visual-test.test.ts | Test of an unreadable file cannot pass as root | baseline rerun | low | Fixed |
+| S-08 | CI | No browser test of the website: no axe, no console check, no Lighthouse | ci.yml | medium | Fixed |
+| S-09 | packages/cli/docker/Dockerfile | Changed but never built here: this machine has no Docker | docker: not found | low | Open |
 
 ## Product gaps
 
 | ID | Where | Problem | Evidence | Severity | Status |
 | --- | --- | --- | --- | --- | --- |
-| F-01 | report | The same change on many pages and widths must be decided one by one | competitor comparison | high | Open |
-| F-02 | report | No quick way to flip between the two versions | competitor comparison | medium | Open |
-| F-03 | report | Moved content looks the same as changed content | competitor comparison | high | Open |
-| F-04 | report | No filter by status next to the search | competitor comparison | low | Open |
+| F-01 | report | The same change on many pages and widths must be decided one by one | competitor comparison | high | Fixed |
+| F-02 | report | No quick way to flip between the two versions | competitor comparison | medium | Fixed |
+| F-03 | report | Moved content looks the same as changed content | competitor comparison | high | Fixed |
+| F-04 | report | No filter by status next to the search | competitor comparison | low | Fixed |
 | F-05 | storage/baseline-selection.ts | Approvals per pull request (#306) written and tested but not used by a run | 0 imports | medium | Open |
 | F-06 | cli update-baselines | Approving a change by mistake can only be undone with git commands on the baselines branch | no undo command in `frontguard --help` | medium | Open |

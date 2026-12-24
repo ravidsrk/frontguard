@@ -1,0 +1,133 @@
+/**
+ * Opens the built site in Chromium and reports what a person would run into:
+ *
+ *   npm run test:browser --workspace=apps/web
+ *
+ * - every page, on a phone and a desktop, in light and dark: accessibility rules (contrast too, which
+ *   the component tests cannot see), errors in the console, files that do not load, sideways scrolling
+ * - the paths people take: the menu, the theme, copying a command, deciding in the sample report
+ */
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+import { paths, withSite } from './site.mjs';
+
+const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+const SIZES = { phone: { width: 375, height: 812 }, desktop: { width: 1280, height: 800 } };
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
+const WORKERS = 4;
+const problems = [];
+
+/** A page that writes its own faults to `faults`. */
+async function open(browser, size, faults, options = {}) {
+  const context = await browser.newContext({ viewport: SIZES[size], reducedMotion: 'reduce', ...options });
+  const page = await context.newPage();
+  page.on('console', (message) => message.type() === 'error' && faults.push(`console: ${message.text()}`));
+  page.on('pageerror', (error) => faults.push(`error: ${error.message}`));
+  page.on('requestfailed', (request) => {
+    // Leaving a page stops what it was still loading.
+    if (request.failure()?.errorText !== 'net::ERR_ABORTED') faults.push(`did not load: ${request.url()}`);
+  });
+  return page;
+}
+
+async function checkPages(browser, base) {
+  const queue = [...paths, '/sample-report/index.html'].flatMap((path) => Object.keys(SIZES).map((size) => [path, size]));
+  const count = queue.length;
+  await Promise.all(Array.from({ length: WORKERS }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [path, size] = next;
+      const faults = [];
+      const page = await open(browser, size, faults);
+      const response = await page.goto(base + path);
+      if (response.status() !== 200) faults.push(`status ${response.status()}`);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      if (wide > 0) faults.push(`${wide}px wider than the screen`);
+      await page.evaluate(axe);
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        const found = await page.evaluate(async (values) => {
+          const { violations } = await window.axe.run(document, { runOnly: values });
+          return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`);
+        }, TAGS);
+        faults.push(...found.map((text) => `${colorScheme}, ${text}`));
+      }
+      problems.push(...faults.map((fault) => `${path} (${size}) ${fault}`));
+      await page.context().close();
+    }
+  }));
+  return count;
+}
+
+const JOURNEYS = {
+  'the menu on a phone opens, closes with Escape and leads to the docs': async (browser, base, faults) => {
+    const page = await open(browser, 'phone', faults);
+    await page.goto(base);
+    const button = page.getByRole('button', { name: /menu/i });
+    await button.click();
+    const docs = page.getByRole('link', { name: 'Docs', exact: true }).first();
+    await docs.waitFor({ state: 'visible' });
+    await page.keyboard.press('Escape');
+    await docs.waitFor({ state: 'hidden' });
+    await button.click();
+    await docs.click();
+    await page.waitForURL(/\/docs/);
+    await page.getByRole('heading', { level: 1 }).waitFor();
+  },
+  'the theme can be chosen and is kept': async (browser, base, faults) => {
+    const page = await open(browser, 'desktop', faults, { colorScheme: 'light' });
+    await page.goto(base);
+    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const light = await background();
+    await page.getByRole('radio', { name: 'Dark' }).check();
+    assert.notEqual(await background(), light);
+    const dark = await background();
+    await page.reload();
+    assert.equal(await background(), dark);
+  },
+  'the first command can be copied': async (browser, base, faults) => {
+    const page = await open(browser, 'desktop', faults, { permissions: ['clipboard-read', 'clipboard-write'] });
+    await page.goto(base);
+    await page.getByRole('button', { name: /^Copy/ }).first().click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'npx -p @frontguard/cli frontguard init --ci');
+  },
+  'a change in the sample report can be kept, which gives the command for it': async (browser, base, faults) => {
+    const page = await open(browser, 'desktop', faults);
+    await page.goto(`${base}/sample-report/index.html`);
+    for (const key of ['a', 'a', 'a', 'x']) await page.keyboard.press(key);
+    await page.getByRole('heading', { name: 'That’s everything reviewed' }).waitFor();
+    assert.match(await page.locator('#next-steps .cmd pre').first().textContent(), /frontguard review .*--confirm-baselines/);
+  },
+  'an address that does not exist says so and leads back': async (browser, base, faults) => {
+    const page = await open(browser, 'phone', faults);
+    const response = await page.goto(`${base}/no-such-page`);
+    assert.equal(response.status(), 404);
+    // The browser reports the 404 itself.
+    faults.splice(0);
+    await page.locator('main a').first().click();
+    await page.waitForURL((url) => url.pathname !== '/no-such-page');
+  },
+};
+
+async function checkJourneys(browser, base) {
+  await Promise.all(Object.entries(JOURNEYS).map(async ([name, journey]) => {
+    const faults = [];
+    await journey(browser, base, faults).catch((error) => faults.push(error.message));
+    problems.push(...faults.map((fault) => `${name}: ${fault}`));
+  }));
+}
+
+const browser = await chromium.launch();
+try {
+  const count = await withSite(4310, async (base) => {
+    await checkJourneys(browser, base);
+    return checkPages(browser, base);
+  });
+  if (problems.length > 0) {
+    console.error(problems.join('\n'));
+    process.exitCode = 1;
+  } else console.log(`${count} page views in light and dark, and ${Object.keys(JOURNEYS).length} journeys. Nothing wrong.`);
+} finally {
+  await browser.close();
+}

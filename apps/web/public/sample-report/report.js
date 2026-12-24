@@ -69,7 +69,7 @@
     $('#dock-same').checked = false;
     if (target.classList.contains('shot')) {
       setMode(mode);
-      if (jump) requestAnimationFrame(() => goToArea(0));
+      if (jump) jumpWhenSeen(target);
       const position = queue.indexOf(target);
       live.textContent = `${target.dataset.label}. ${position < 0 ? '' : `Shot ${position + 1} of ${queue.length} to review.`}`;
     }
@@ -130,7 +130,21 @@
     return svg;
   }
 
+  let waitingFor = null;
+
+  /** Goes to the first change once the pictures are on screen, so that it is clear where on the page it is. */
+  async function jumpWhenSeen(shot) {
+    waitingFor = shot;
+    const pictures = $$('.frame img', shot).filter((img) => img.offsetParent);
+    const tooLong = new Promise((done) => setTimeout(done, 1000));
+    await Promise.race([Promise.allSettled(pictures.map((img) => img.decode())), tooLong]);
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    // Nothing to do when someone has already moved on.
+    if (waitingFor === shot && active === shot) goToArea(0);
+  }
+
   function goToArea(index) {
+    waitingFor = null;
     const areas = currentAreas();
     const counter = $('.jump span', active);
     if (areas.length === 0) return;

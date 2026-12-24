@@ -13,6 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:browser": "node browser/check.mjs",
+    "test:lighthouse": "node browser/lighthouse.mjs",
     "check:doc-links": "node scripts/check-doc-links.mjs",
     "generate:sitemap": "node scripts/generate-sitemap.mjs",
     "build:sample": "node sample/build.mjs"
@@ -41,6 +43,7 @@
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.15.1",
     "jsdom": "^31.3.0",
+    "lighthouse": "^13.9.1",
     "openapi-types": "^13.1.1",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.77.0",

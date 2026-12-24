@@ -174,7 +174,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .sizes a { display: inline-flex; align-items: center; gap: var(--s1); min-height: 32px; padding: 0 var(--s3); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--body); font-size: var(--t-xs); text-decoration: none; font-variant-numeric: tabular-nums; }
 .sizes a:hover { background: var(--raised); color: var(--ink); }
 .sizes a[aria-current="true"] { border-color: var(--ink); box-shadow: inset 0 -3px 0 var(--amber); color: var(--ink); font-weight: 600; }
-.finding { margin-top: var(--s2); max-width: 90ch; }
+.finding { margin-top: var(--s2); max-width: 90ch; text-wrap: pretty; }
 .finding code { color: var(--ink); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) 0; }
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); }
@@ -319,6 +319,9 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .js .shot:not(.show-details) .details { display: none; }
 .js .dock.is-open { display: flex; }
 .js .notice { max-height: 34vh; overflow-y: auto; }
+/* Without the script the page is one long list. Wait a moment for it, so that the list does not flash first. */
+@media (scripting: enabled) { html:not(.js) body { animation: wait 0.8s; } }
+@keyframes wait { from, to { visibility: hidden; } }
 html:not(.js) .js-only { display: none; }
 html:not(.js) .shot-head { padding-bottom: var(--s4); }
 .js .no-js { display: none; }
@@ -440,7 +443,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 2.9s. Discovery 0.0s, Render 2.2s, Compare 0.6s.</p>
+      <p class="timing">Completed in 3.3s. Discovery 0.0s, Render 2.4s, Compare 0.8s.</p>
     </div>
   </nav>
   <main class="main" id="main">
