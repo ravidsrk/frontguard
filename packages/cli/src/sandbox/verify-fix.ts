@@ -2,15 +2,15 @@
  * Fix verification pipeline.
  *
  * Applies a {@link SuggestedFix} in a sandbox, re-renders the affected page,
- * and compares the result against the baseline. If the after-fix diff falls
- * within threshold, the fix is `verified`. Otherwise it is discarded.
+ * and compares the result against the baseline the way a run does. The fix is
+ * `verified` only when the page then passes: a regression can be a tiny spot, so
+ * a small percentage proves nothing.
  *
  * Cleanup of the sandbox is guaranteed via try/finally, even on error.
  *
  * @module sandbox/verify-fix
  */
 
-import pixelmatch from 'pixelmatch';
 import type {
   DiffResult,
   SuggestedFix,
@@ -21,34 +21,13 @@ import type { Sandbox, SandboxScreenshotParams } from './types.js';
 import { LocalSandbox } from './local.js';
 import { DaytonaSandbox } from './daytona.js';
 import { assertSafeCssPatch } from './css-sanitize.js';
-import { readPngSafe } from '../diff/png-safe.js';
 import { pageUrl } from '../discovery/story-url.js';
 import { logger } from '../utils/logger.js';
-import { compareDiffToThreshold } from '../diff/threshold.js';
+import { compareScreenshot } from '../diff/pixel.js';
 
 /** Selects a sandbox implementation. */
 export function createSandbox(kind: 'local' | 'daytona'): Sandbox {
   return kind === 'daytona' ? new DaytonaSandbox() : new LocalSandbox();
-}
-
-/**
- * Computes the percentage of differing pixels between two PNG buffers.
- * Returns 100 if the images can't be compared (different sizes / decode fail).
- */
-export function diffPercentageBetween(a: Buffer, b: Buffer): number {
-  try {
-    const imgA = readPngSafe(a);
-    const imgB = readPngSafe(b);
-    if (imgA.width !== imgB.width || imgA.height !== imgB.height) return 100;
-    const total = imgA.width * imgA.height;
-    if (total === 0) return 100;
-    const diff = pixelmatch(imgA.data, imgB.data, null, imgA.width, imgA.height, {
-      threshold: 0.1,
-    });
-    return (diff / total) * 100;
-  } catch {
-    return 100;
-  }
 }
 
 /** Options for {@link verifyFix}. */
@@ -130,10 +109,26 @@ export async function verifyFix(
     };
     const afterBuffer = await sandbox.screenshot(params);
 
-    const afterDiff = diffPercentageBetween(diff.baselineImage, afterBuffer);
     const threshold =
       typeof diff.route.threshold === 'number' ? diff.route.threshold : config.threshold;
-    const verified = compareDiffToThreshold(afterDiff, threshold) <= 0;
+    const after = compareScreenshot(
+      {
+        route: diff.route,
+        viewport: diff.viewport,
+        browser: diff.browser,
+        buffer: afterBuffer,
+        domSnapshot: '',
+        consoleErrors: [],
+        timestamp: Date.now(),
+        duration: 0,
+      },
+      diff.baselineImage,
+      threshold,
+      { enabled: config.ssimFallback, ssimThreshold: config.ssimThreshold },
+    );
+    if (after.status === 'error') throw new Error(after.error);
+    const afterDiff = after.diffPercentage;
+    const verified = after.status === 'pass';
 
     logger.debug(
       `Fix verification for ${diff.route.path}: after-fix diff ${afterDiff.toFixed(2)}% ` +

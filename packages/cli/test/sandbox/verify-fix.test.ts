@@ -1,9 +1,10 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { chromium, type Browser } from 'playwright';
+import { PNG } from 'pngjs';
 import { afterAll, beforeAll, describe, it, expect } from 'vitest';
 import { executeTask } from '../../src/render/playwright.js';
-import { verifyFix, diffPercentageBetween, createSandbox } from '../../src/sandbox/verify-fix.js';
+import { verifyFix, createSandbox } from '../../src/sandbox/verify-fix.js';
 import { LocalSandbox } from '../../src/sandbox/local.js';
 import { DaytonaSandbox } from '../../src/sandbox/daytona.js';
 import type { Sandbox } from '../../src/sandbox/types.js';
@@ -60,29 +61,6 @@ class FakeSandbox implements Sandbox {
     this.destroyed = true;
   }
 }
-
-describe('diffPercentageBetween', () => {
-  it('returns 0 for identical images', () => {
-    const a = createTestPng(10, 10, 0, 0, 0);
-    expect(diffPercentageBetween(a, a)).toBe(0);
-  });
-
-  it('returns ~100 for fully different images', () => {
-    const black = createTestPng(10, 10, 0, 0, 0);
-    const white = createTestPng(10, 10, 255, 255, 255);
-    expect(diffPercentageBetween(black, white)).toBeGreaterThan(90);
-  });
-
-  it('returns 100 for mismatched sizes', () => {
-    const a = createTestPng(10, 10);
-    const b = createTestPng(20, 20);
-    expect(diffPercentageBetween(a, b)).toBe(100);
-  });
-
-  it('returns 100 for undecodable buffers', () => {
-    expect(diffPercentageBetween(Buffer.from('x'), Buffer.from('y'))).toBe(100);
-  });
-});
 
 describe('createSandbox', () => {
   it('returns LocalSandbox for local', () => {
@@ -182,22 +160,33 @@ describe('verifyFix', () => {
     expect(result.diffPercentage).toBe(0);
   });
 
-  it('respects per-route threshold override', async () => {
-    const baseline = createTestPng(20, 20, 0, 0, 0);
-    // ~25% of pixels differ
-    const slightlyOff = createTestPng(20, 20, 0, 0, 0);
-    const png = (await import('pngjs')).PNG.sync.read(slightlyOff);
-    for (let i = 0; i < png.data.length / 4 / 4; i++) {
-      png.data[i * 4] = 255;
+  it('does not verify a page that the run would still fail, however small the spot is', async () => {
+    const baseline = createTestPng(1440, 900, 255, 255, 255);
+    const png = PNG.sync.read(baseline);
+    for (let y = 100; y < 120; y++) {
+      for (let x = 100; x < 130; x++) png.data.set([255, 0, 0, 255], (y * 1440 + x) * 4);
     }
-    const modified = (await import('pngjs')).PNG.sync.write(png);
+    const result = await verifyFix(makeDiff(baseline), { ...fix, patch: '.nothing { color: red; }' }, baseConfig, {
+      baseUrl: 'http://localhost:3000',
+      sandboxImpl: new FakeSandbox(PNG.sync.write(png)),
+    });
+    expect(result.fixApplied).toBe(true);
+    expect(result.diffPercentage).toBeCloseTo(0.046, 2);
+    expect(result.verified).toBe(false);
+  });
+
+  it('does not call a page restored because its route allows large changes', async () => {
+    const baseline = createTestPng(20, 20, 0, 0, 0);
+    // 25% of the pixels differ, in one block. The run fails that whatever the limit is.
+    const png = PNG.sync.read(baseline);
+    for (let i = 0; i < png.data.length / 4 / 4; i++) png.data[i * 4] = 255;
     const diff = makeDiff(baseline);
-    (diff.route as { threshold?: number }).threshold = 0.5; // 50% allowed
+    (diff.route as { threshold?: number }).threshold = 0.5;
     const result = await verifyFix(diff, fix, baseConfig, {
       baseUrl: 'http://localhost:3000',
-      sandboxImpl: new FakeSandbox(modified),
+      sandboxImpl: new FakeSandbox(PNG.sync.write(png)),
     });
-    expect(result.verified).toBe(true);
+    expect(result).toMatchObject({ fixApplied: true, diffPercentage: 25, verified: false });
   });
 });
 
