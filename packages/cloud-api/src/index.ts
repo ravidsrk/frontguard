@@ -2,6 +2,7 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { count } from "./count.js";
 import type { Run, RunJob } from "./types.js";
 import {
   getStore,
@@ -50,6 +51,7 @@ import {
   plannedScreenshotCount,
 } from "./limits.js";
 import { consumeRunQueue } from "./queue.js";
+import { runVerdict } from "./outcome.js";
 import { pagesOfRun } from "./run-identity.js";
 import { executeRun, failStaleRuns, tellWaitingChecks } from "./run-pipeline.js";
 import { assertSeparateBaselines, distinct } from "./page-selection.js";
@@ -374,7 +376,7 @@ app.post("/v1/run", async (c) => {
     const fields = Object.keys(fieldErrors);
     return c.json(
       {
-        error: `Invalid request: missing or invalid field(s): ${fields.join(", ")}`,
+        error: `Invalid request: missing or invalid ${fields.length === 1 ? "field" : "fields"}: ${fields.join(", ")}`,
         details: fieldErrors,
       },
       400,
@@ -792,7 +794,8 @@ app.get("/v1/runs/:id", async (c) => {
   }
   const run = await store.getRun(id);
   if (!run) return c.json({ error: "Run not found" }, 404);
-  return c.json(run);
+  const finished = run.status === "completed" || run.status === "failed";
+  return c.json(finished ? { ...run, outcome: runVerdict(run) } : run);
 });
 
 // ---------------------------------------------------------------------------
@@ -1125,7 +1128,7 @@ export default {
   ): Promise<void> {
     ctx.waitUntil(
       failStaleRuns(env).then((failed) => {
-        if (failed > 0) console.error(`[scheduler] failed ${failed} run(s) that never finished`);
+        if (failed > 0) console.error(`[scheduler] failed ${count(failed, "run")} that never finished`);
       }),
     );
     ctx.waitUntil(

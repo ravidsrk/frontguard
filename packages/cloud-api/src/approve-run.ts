@@ -10,7 +10,7 @@ import { canUserApproveRun } from './auth/run-access.js';
 import type { ScreenshotRecord, Store } from './db/store.js';
 import type { BaselineApproval, TeamProject } from './db/teams.js';
 import { recordAnswer } from './monitor-baselines.js';
-import { NO_COMPARISON_ERROR } from './processor.js';
+import { NO_COMPARISON_ERROR } from './outcome.js';
 import {
   deriveRunPixelmatchStatus,
   evaluatePromotionGate,

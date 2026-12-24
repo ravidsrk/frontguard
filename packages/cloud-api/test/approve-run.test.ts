@@ -5,7 +5,7 @@ import { allocateDemoUserId } from '../src/auth/demo-user.js';
 import { CSRF_HEADER, createCsrfToken, createSessionCookie, sessionSecret } from '../src/auth/session.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import { app } from '../src/index.js';
-import { NO_COMPARISON_ERROR } from '../src/processor.js';
+import { NO_COMPARISON_ERROR } from '../src/outcome.js';
 import type { Run } from '../src/types.js';
 
 const user = 'alice';

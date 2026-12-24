@@ -137,7 +137,9 @@ describe('routes', () => {
     await store.createUser({ id: guest, plan: 'free', email: 'guest@example.com', createdAt: at });
     await store.createInvitation({ id: 'i', teamId: 't', email: 'guest@example.com', role: 'member', token: 'tok', createdAt: at, expiresAt: later });
     const accept = () => call('POST', '/v1/teams/invitations/accept', '{"token":"tok"}', 'guest');
-    expect((await accept()).status).toBe(402);
+    const refused = await accept();
+    expect(refused.status).toBe(402);
+    expect(await refused.json()).toMatchObject({ error: 'The Free plan has room for 1 member, and the team is full.' });
     expect((await store.getInvitationByToken('tok'))?.acceptedAt).toBeUndefined();
     await store.updateTeam('t', { plan: 'pro' });
     expect(await (await accept()).json()).toEqual({ joined: true, teamId: 't', role: 'member' });

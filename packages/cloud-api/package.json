@@ -22,6 +22,10 @@
       "types": "./src/security/render-target.ts",
       "import": "./src/security/render-target.ts"
     },
+    "./outcome": {
+      "types": "./src/outcome.ts",
+      "import": "./src/outcome.ts"
+    },
     "./refusal": {
       "types": "./src/refusal.ts",
       "import": "./src/refusal.ts"

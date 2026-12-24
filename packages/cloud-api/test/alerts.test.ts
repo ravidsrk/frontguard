@@ -234,7 +234,7 @@ describe('alertFingerprint', () => {
   it('stays the same while the same pages cannot be compared, whatever the reason', () => {
     const error = (message: string) =>
       alertFingerprint([{ kind: 'error', url: 'u', route: '/', viewport: 1440, diffPercentage: 0, threshold: 0.05, message }]);
-    const failed = '1 of 2 snapshot(s) could not be compared: /a';
+    const failed = '1 of 2 screenshots could not be compared: /a';
     expect(error(`${failed} (page.goto: Timeout (30000ms) exceeded)`)).toBe(error(`${failed} (net::ERR_FAILED)`));
     expect(error(`${failed}, /b (net::ERR_FAILED)`)).not.toBe(error(`${failed} (net::ERR_FAILED)`));
   });

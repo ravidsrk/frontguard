@@ -16,8 +16,7 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;');
 }
 
-/** "1 page", "3 pages". */
-export const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+export { count } from '../count.js';
 
 /** "2 Jan 2026, 00:00 UTC". */
 export function dateTime(iso: string): string {

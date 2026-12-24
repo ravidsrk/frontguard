@@ -13,6 +13,7 @@
  *   route rate limiting + per-user rate limit keying, non-project monitor Tick 1 bootstrap
  *   + monitorRun.runId link, expired invite filtering + revoke route, project blob purge
  */
+import { NO_COMPARISON_ERROR } from '../src/outcome.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createHash, createHmac } from 'node:crypto';
 import { app, apiRateLimiter } from '../src/index.js';
@@ -657,7 +658,7 @@ describe('#413 — CAS pre-buffer quota, O(1) rate limiter, monitor bootstrap/li
         ]);
       }
       run.status = 'failed';
-      run.error = processor.NO_COMPARISON_ERROR;
+      run.error = NO_COMPARISON_ERROR;
     });
 
     const now = new Date('2026-06-15T12:00:00Z');

@@ -491,7 +491,7 @@ describe('monitor outcomes', () => {
     const { run, alerts: raised } = await runMonitor({}, store, monitor, new Date());
     expect(run.status).toBe('error');
     expect(raised).toHaveLength(1);
-    expect(raised[0]).toMatchObject({ kind: 'error', message: '1 of 2 snapshot(s) could not be compared: /a' });
+    expect(raised[0]).toMatchObject({ kind: 'error', message: '1 of 2 screenshots could not be compared: /a' });
   });
 
   it('alerts again after a recovery', async () => {

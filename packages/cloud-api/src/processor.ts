@@ -2,7 +2,7 @@ import type { Run, RunResult } from './types.js';
 import { generateReportHtml } from './report-html.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 import type { BaselineRestore, MaskRegion } from './daytona-runner.js';
-import { isResultError } from './outcome.js';
+import { isResultError, NO_COMPARISON_ERROR } from './outcome.js';
 import { SandboxError } from './sandbox-error.js';
 
 /**
@@ -14,9 +14,6 @@ export type ScreenshotSink = (screenshots: PendingScreenshot[]) => Promise<void>
 
 /** Statuses that mean a route was diffed against a baseline. `new` / `new_baseline` are not comparisons. */
 const COMPARISON_STATUSES = new Set(['pass', 'changed', 'regression', 'unchanged', 'warning', 'flaky']);
-
-/** Error recorded when a run ends without a baseline comparison. Such a run is never `completed`. */
-export const NO_COMPARISON_ERROR = 'Run finished without a baseline comparison';
 
 /** Error of a run on a server that has no sandbox to take screenshots in. */
 export const NO_SANDBOX_ERROR = 'No screenshots were taken, because this server has no DAYTONA_API_KEY';

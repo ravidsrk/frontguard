@@ -14,7 +14,8 @@ import type { Run } from '../src/types.js';
 const executeInSandbox = vi.fn();
 vi.mock('../src/daytona-runner.js', () => ({ executeInSandbox }));
 
-import { NO_COMPARISON_ERROR, NO_SANDBOX_ERROR, processRun } from '../src/processor.js';
+import { NO_COMPARISON_ERROR } from '../src/outcome.js';
+import { NO_SANDBOX_ERROR, processRun } from '../src/processor.js';
 
 function makeRun(overrides: Partial<Run> = {}): Run {
   return {

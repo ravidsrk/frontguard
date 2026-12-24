@@ -8,7 +8,11 @@
  * @module outcome
  */
 
+import { count } from './count.js';
 import type { Run, RunResult } from './types.js';
+
+/** The error of a run that took screenshots and had no baseline for any of them. */
+export const NO_COMPARISON_ERROR = 'Run finished without a baseline comparison';
 
 /** How many of a run's results fall into each group. */
 export interface ResultCounts {
@@ -31,7 +35,7 @@ export function isResultError(result: Pick<RunResult, 'status'>): boolean {
 /** Why a page was not compared, in one line: the browser adds a log that nobody needs here. */
 export const errorReason = (result: Pick<RunResult, 'error'>): string => (result.error ?? '').trim().split('\n')[0]!.slice(0, 200);
 
-export function countResults(results: Run['results'] | undefined): ResultCounts {
+export function countResults(results: ReadonlyArray<Pick<RunResult, 'status'>> | null | undefined): ResultCounts {
   const rows = results ?? [];
   return {
     total: rows.length,
@@ -39,4 +43,76 @@ export function countResults(results: Run['results'] | undefined): ResultCounts 
     warnings: rows.filter((r) => r.status === 'changed' || r.status === 'warning').length,
     errors: rows.filter(isResultError).length,
   };
+}
+
+/** What a finished run means, for everything that tells a person about it. `GET /v1/runs/:id` returns it. */
+export interface RunVerdict extends ResultCounts {
+  /** `neutral`: the run did not finish, or there was nothing to compare with. */
+  conclusion: 'success' | 'failure' | 'neutral';
+  /** Nothing was compared, only because no baselines are saved yet. */
+  firstRun: boolean;
+  /** One short line. */
+  title: string;
+  /** A few plain sentences in Markdown, with the pages that were not compared and why. */
+  summary: string;
+}
+
+type Judged = Pick<Run, 'status' | 'error'> & { results?: ReadonlyArray<Pick<RunResult, 'status'> & Partial<RunResult>> | null };
+
+/**
+ * A regression, or a page that could not be compared, comes before everything else: a page that did
+ * not load may have a baseline, so such a run is no first run.
+ */
+export function runVerdict(run: Judged): RunVerdict {
+  const counts = countResults(run.results);
+  const { total, regressions, errors } = counts;
+  const firstRun = run.status === 'failed' && run.error === NO_COMPARISON_ERROR && errors === 0;
+  const conclusion = regressions + errors > 0 ? 'failure' : run.status === 'failed' ? 'neutral' : 'success';
+  const title = verdictTitle({ ...counts, firstRun, conclusion });
+  if (firstRun) {
+    const summary = 'Open the run and save the screenshots as baselines. Later runs are compared with them.';
+    return { ...counts, conclusion, firstRun, title, summary };
+  }
+  if (conclusion === 'neutral') {
+    const reason = (run.error ?? 'unknown error').replace(/\.$/, '');
+    return { ...counts, conclusion, firstRun, title, summary: `Frontguard run did not complete: ${reason}.` };
+  }
+  const found =
+    regressions > 0
+      ? `Frontguard found ${count(regressions, 'visual regression')} in ${count(total, 'screenshot')}.`
+      : errors === 0
+        ? `Frontguard found no visual regressions in ${count(total, 'screenshot')}.`
+        : '';
+  const notCompared = errors > 0 ? `${errors} of ${count(total, 'screenshot')} could not be compared.` : '';
+  const others =
+    run.error === NO_COMPARISON_ERROR && total > errors
+      ? 'The other screenshots are new. Open the run to save them as baselines.'
+      : '';
+  const summary = [[found, notCompared].filter(Boolean).join(' '), failedPages(run), others].filter(Boolean).join('\n\n');
+  return { ...counts, conclusion, firstRun, title, summary };
+}
+
+/** The verdict in a few words. */
+export function verdictTitle(
+  v: Pick<RunVerdict, 'regressions' | 'warnings' | 'errors'> & Partial<Pick<RunVerdict, 'firstRun' | 'conclusion'>>,
+): string {
+  if (v.firstRun) return 'First run, nothing to compare with yet';
+  if (v.regressions > 0) {
+    return count(v.regressions, 'visual regression') + (v.errors > 0 ? `, ${count(v.errors, 'screenshot')} not compared` : '');
+  }
+  if (v.errors > 0) return `${count(v.errors, 'screenshot')} could not be compared`;
+  if (v.conclusion === 'neutral') return 'Visual check did not complete';
+  if (v.warnings > 0) return `${count(v.warnings, 'small visual change')}, no regressions`;
+  return 'No visual regressions';
+}
+
+/** How many pages the summary names. */
+const MAX_NAMED = 10;
+
+/** One line of Markdown for each page that gives a reason why it was not compared. */
+function failedPages(run: Judged): string {
+  const failed = (run.results ?? []).filter((r) => isResultError(r) && errorReason(r));
+  const code = (text: string) => `\`${text.replaceAll('`', '')}\``;
+  const lines = failed.slice(0, MAX_NAMED).map((r) => `- ${code(r.route ?? '')} at ${r.viewport}px: ${code(errorReason(r))}`);
+  return [...lines, ...(failed.length > MAX_NAMED ? [`- and ${failed.length - MAX_NAMED} more`] : [])].join('\n');
 }

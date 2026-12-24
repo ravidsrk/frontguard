@@ -250,7 +250,7 @@ describe('a monitor keeps a baseline of every page', () => {
     const broken: [RunResult[], Images] = [[result('/', 'new'), result('/x', 'error')], [image('/', 'current', 1)]];
     expect(await check(1, ...broken)).toMatchObject({ status: 'error', alerts: 1 });
     const [{ error }] = await ctx.store.listMonitorRuns('m');
-    expect(error).toBe('1 of 2 snapshot(s) could not be compared: /x');
+    expect(error).toBe('1 of 2 screenshots could not be compared: /x');
     expect((await check(2, [result('/', 'pass'), result('/x', 'new')], [image('/x', 'current', 7)])).comparedWith).toEqual([['/', 1]]);
     expect((await check(3, [result('/', 'pass'), result('/x', 'pass')], [])).comparedWith).toEqual([['/x', 7], ['/', 1]]);
   });
@@ -262,7 +262,7 @@ describe('a monitor keeps a baseline of every page', () => {
     const down = { ...result('/', 'error'), error: 'page.goto: net::ERR_CONNECTION_REFUSED\nCall log: x' };
     expect(await check(2, [down, result('/x', 'new')], [image('/x', 'current', 7)])).toMatchObject({ status: 'error', alerts: 1 });
     expect((await ctx.store.listMonitorRuns('m'))[0]!.error).toBe(
-      '1 of 2 snapshot(s) could not be compared: / (page.goto: net::ERR_CONNECTION_REFUSED)',
+      '1 of 2 screenshots could not be compared: / (page.goto: net::ERR_CONNECTION_REFUSED)',
     );
   });
 

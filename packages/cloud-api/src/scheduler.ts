@@ -17,12 +17,13 @@
  * @module scheduler
  */
 
+import { count } from './count.js';
 import { getStore, type Bindings, type RunQueueMessage } from './db/factory.js';
 import type { Monitor, MonitorRun, MonitorRunStatus } from './db/monitors.js';
 import type { Store } from './db/store.js';
 import { currentMonth } from './db/store.js';
 import { can } from './db/teams.js';
-import { NO_COMPARISON_ERROR, processRun, type ProcessorEnv } from './processor.js';
+import { processRun, type ProcessorEnv } from './processor.js';
 import {
   clearAlertsAfterRecovery,
   dispatchAlerts,
@@ -33,7 +34,7 @@ import {
 import { checkLimit, getPlan, hasFeature } from './billing/plans.js';
 import { ownPaidTeam, usageOfPlan } from './billing/usage.js';
 import { plannedScreenshotCount } from './limits.js';
-import { errorReason, isRegression, isResultError } from './outcome.js';
+import { errorReason, isRegression, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
 import type { Run, RunResult } from './types.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
 import { persistScreenshots, type PendingScreenshot } from './storage/persist-screenshots.js';
@@ -190,7 +191,7 @@ function alertsFromResults(monitor: Monitor, results: RunResult[]): MonitorAlert
     alerts.push(
       buildErrorAlert(
         monitor,
-        `${failed.length} of ${results.length} snapshot(s) could not be compared: ${named}${reason ? ` (${reason})` : ''}`,
+        `${failed.length} of ${count(results.length, 'screenshot')} could not be compared: ${named}${reason ? ` (${reason})` : ''}`,
       ),
     );
   }

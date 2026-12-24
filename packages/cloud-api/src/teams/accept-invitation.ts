@@ -5,6 +5,7 @@
  */
 
 import { checkLimit, getPlan } from '../billing/plans.js';
+import { count } from '../count.js';
 import type { Store } from '../db/store.js';
 import type { Team, TeamInvitation, TeamRole } from '../db/teams.js';
 import { invitationIsExpired, userMatchesInvitation } from './invitation-match.js';
@@ -49,7 +50,7 @@ export async function acceptInvitation(
     return {
       ok: false,
       status: 402,
-      error: `The team already has all ${plan.limits.teamMembers} members of the ${plan.name} plan.`,
+      error: `The ${plan.name} plan has room for ${count(plan.limits.teamMembers!, 'member')}, and the team is full.`,
     };
   }
 

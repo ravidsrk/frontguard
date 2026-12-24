@@ -8,6 +8,7 @@
  * @module alerts
  */
 
+import { count } from '../count.js';
 import type { Monitor } from '../db/monitors.js';
 import type { Store } from '../db/store.js';
 import { compareDiffToThreshold } from '../threshold.js';
@@ -129,13 +130,13 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-/** What happened, in words: "2 visual regression(s)", "monitor check failed", or both. */
+/** What happened, in words: "2 visual regressions", "monitor check failed", or both. */
 export function describeAlerts(alerts: MonitorAlert[]): string {
   const failed = alerts.filter((a) => a.kind === 'error').length;
   const regressions = alerts.length - failed;
-  if (failed === 0) return `${regressions} visual regression(s)`;
+  if (failed === 0) return count(regressions, 'visual regression');
   if (regressions === 0) return 'monitor check failed';
-  return `${regressions} visual regression(s), ${failed} failed check(s)`;
+  return `${count(regressions, 'visual regression')}, ${count(failed, 'failed check')}`;
 }
 
 /** Slack reads only `&`, `<` and `>` as markup that text must escape. */

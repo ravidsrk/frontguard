@@ -15,7 +15,7 @@ import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import type { Monitor, MonitorRun } from '../src/db/monitors.js';
 import type { ScreenshotRecord } from '../src/db/store.js';
 import { app } from '../src/index.js';
-import { NO_COMPARISON_ERROR } from '../src/processor.js';
+import { NO_COMPARISON_ERROR } from '../src/outcome.js';
 import { apiRateLimiter } from '../src/rate-limit.js';
 import { generateReportHtml } from '../src/report-html.js';
 import type { Run } from '../src/types.js';

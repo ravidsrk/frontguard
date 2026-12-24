@@ -35,7 +35,7 @@ export function assertNoWranglerPlaceholders(
   const offenders = findWranglerPlaceholderOffenders(configs);
   if (offenders.length > 0) {
     throw new Error(
-      `Wrangler config(s) contain placeholder binding id(s) — replace before deploy: ${offenders.join(', ')}`,
+      `Wrangler configs contain placeholder binding ids — replace before deploy: ${offenders.join(', ')}`,
     );
   }
 }

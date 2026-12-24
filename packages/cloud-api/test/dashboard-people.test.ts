@@ -11,7 +11,7 @@ import { migrate } from '../src/db/migrate.js';
 import type { Monitor } from '../src/db/monitors.js';
 import { InMemoryStore, type ScreenshotRecord, type Store } from '../src/db/store.js';
 import { app, apiRateLimiter } from '../src/index.js';
-import { NO_COMPARISON_ERROR } from '../src/processor.js';
+import { NO_COMPARISON_ERROR } from '../src/outcome.js';
 import { linkReportImages } from '../src/report-html.js';
 import type { Run } from '../src/types.js';
 import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';

@@ -3417,6 +3417,48 @@
           },
           "installationId": {
             "type": "integer"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/RunOutcome"
+          }
+        },
+        "additionalProperties": true
+      },
+      "RunOutcome": {
+        "type": "object",
+        "description": "What a finished run means. `GET /v1/runs/{id}` returns it once `status` is `completed` or `failed`. Show this instead of working it out from `status` and `error`.",
+        "required": ["conclusion", "firstRun", "title", "summary", "total", "regressions", "warnings", "errors"],
+        "properties": {
+          "conclusion": {
+            "type": "string",
+            "enum": ["success", "failure", "neutral"],
+            "description": "`failure`: a regression, or a page that could not be compared. `neutral`: the run did not finish, or there was nothing to compare with."
+          },
+          "firstRun": {
+            "type": "boolean",
+            "description": "Nothing was compared, only because no baselines are saved yet. False when a page did not load."
+          },
+          "title": {
+            "type": "string",
+            "description": "One short line, such as `2 visual regressions`."
+          },
+          "summary": {
+            "type": "string",
+            "description": "A few sentences in Markdown, with the pages that were not compared and why."
+          },
+          "total": {
+            "type": "integer"
+          },
+          "regressions": {
+            "type": "integer"
+          },
+          "warnings": {
+            "type": "integer",
+            "description": "Changes below the threshold."
+          },
+          "errors": {
+            "type": "integer",
+            "description": "Screenshots that were not taken or not compared."
           }
         },
         "additionalProperties": true

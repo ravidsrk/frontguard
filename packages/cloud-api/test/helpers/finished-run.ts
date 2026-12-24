@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import { getMemoryStore } from '../../src/db/factory.js';
-import { NO_COMPARISON_ERROR } from '../../src/processor.js';
+import { NO_COMPARISON_ERROR } from '../../src/outcome.js';
 
 /** Waits until the background work of a submitted run ended, and makes it a first run with a screenshot to approve. */
 export async function finishWithScreenshot(runId: string): Promise<void> {

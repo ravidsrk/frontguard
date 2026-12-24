@@ -4,7 +4,6 @@
  * @module dashboard/render
  */
 
-import { NO_COMPARISON_ERROR } from '../processor.js';
 import type { Monitor, MonitorRun, MonitorAlertState } from '../db/monitors.js';
 import type { ApiKeyRecord, ScreenshotRecord, ScreenshotDecision } from '../db/store.js';
 import type { IgnoreMask } from '../db/masks.js';
@@ -13,7 +12,7 @@ import { attachmentLabel } from '../db/attachments.js';
 import { keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
 import type { MonitorPage } from '../monitor-screenshots.js';
-import { countResults, errorReason, isResultError } from '../outcome.js';
+import { countResults, errorReason, isResultError, NO_COMPARISON_ERROR } from '../outcome.js';
 import type { Run } from '../types.js';
 import { cell, count, dateTime, describeResult, escapeHtml, isNewPage, table } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
