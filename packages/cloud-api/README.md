@@ -46,7 +46,8 @@ and does not turn billing on.
   else to the origin of its URL. Without a registered project the baselines stay in one account.
   A `projectId` that is neither a registered project nor the repository in `github` is a 404.
 - **Monitors** compare with the newest check somebody accepted, else the newest one that passed,
-  never with a regression. The cleanup keeps those checks. Deleting a monitor deletes its runs and
+  never with a regression. A page somebody answered “No, it's a bug” for is left out, with what was
+  compared with it, until the answer is yes. The cleanup keeps those checks. Deleting a monitor deletes its runs and
   images. Only runs whose images are baselines of a project stay.
 - **Ignored regions** apply to the project or site they were drawn on, and the whole team sees those
   of a project. Regions from before migration 011 apply to all sites of their owner.
@@ -54,8 +55,8 @@ and does not turn billing on.
   creates and revokes them, also for a person who lost the only key. `/v1/keys` does the same with a key.
   An account has up to 10. Only a hash is stored, so a key can be read once, when it is created.
 - **When something fails half way.** Quota that was reserved for a run or an upload is given back. A
-  result that GitHub did not take is sent again for 24 hours. A run, project or team is only deleted once
-  its images are, so a 503 there means: send it again.
+  result that GitHub did not take is sent again for 24 hours. A run, project, team or account is only
+  deleted once its images are, so a 503 there means: send it again. A subscription is cancelled in between.
 - **Sending a run twice.** `POST /v1/run` takes an `Idempotency-Key` header of up to 200 characters. The
   same key and URL give the first run again and count once. The same key with another URL is a 409.
 - **Usage.** `GET /v1/usage` shows the pool that the key's runs count against. `?teamId=` names a team.

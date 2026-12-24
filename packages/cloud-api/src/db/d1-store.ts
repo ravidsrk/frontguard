@@ -24,7 +24,7 @@ import { erasureBlockedBySoleOwnership } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
 import { purgeLateImages } from '../storage/purge-team-blobs.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
-import { clampLimit } from '../limits.js';
+import { byteLength, clampLimit, MAX_VALUE_BYTES } from '../limits.js';
 import { countResults } from '../outcome.js';
 import { runIdentity } from '../run-identity.js';
 import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorScreenshotRef } from './monitors.js';
@@ -1578,13 +1578,27 @@ export class D1Store implements Store {
     return results.map((row) => ({ check: monitorRunFromRow(row), approved: row.approved === 1 }));
   }
   async setCheckScreenshots(screenshots: Map<string, MonitorScreenshotRef[]>): Promise<void> {
-    await this.db
-      .prepare(
-        `UPDATE monitor_runs SET screenshots = changed.value
-         FROM json_each(?) changed WHERE monitor_runs.id = changed.key AND monitor_runs.screenshots IS NOT NULL`,
-      )
-      .bind(JSON.stringify(Object.fromEntries(screenshots)))
-      .run();
+    /** JSON objects of some checks each, none too large for one value. */
+    const parts: string[] = [];
+    let entries: string[] = [];
+    let size = 0;
+    for (const [id, refs] of screenshots) {
+      const entry = `${JSON.stringify(id)}:${JSON.stringify(refs)}`;
+      const bytes = byteLength(entry) + 1;
+      if (entries.length > 0 && size + bytes > MAX_VALUE_BYTES) {
+        parts.push(`{${entries.join(',')}}`);
+        entries = [];
+        size = 0;
+      }
+      entries.push(entry);
+      size += bytes;
+    }
+    if (entries.length > 0) parts.push(`{${entries.join(',')}}`);
+    const update = this.db.prepare(
+      `UPDATE monitor_runs SET screenshots = changed.value
+       FROM json_each(?) changed WHERE monitor_runs.id = changed.key AND monitor_runs.screenshots IS NOT NULL`,
+    );
+    if (parts.length > 0) await this.db.batch(parts.map((part) => update.bind(part)));
   }
   async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
     const res = await this.db

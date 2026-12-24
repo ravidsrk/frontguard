@@ -7,6 +7,7 @@ import { deleteLeftoverMonitorRuns } from '../src/monitor-cleanup.js';
 import { executeRun } from '../src/run-pipeline.js';
 import { runMonitor } from '../src/scheduler.js';
 import type { Monitor } from '../src/db/monitors.js';
+import { D1Store } from '../src/db/d1-store.js';
 import { InMemoryStore } from '../src/db/store.js';
 import type { RunResult } from '../src/types.js';
 import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
@@ -502,5 +503,55 @@ describe('deleting a monitor', () => {
     expect(count()).toBe(1);
     expect(await deleteLeftoverMonitorRuns(ctx.env, ctx.store)).toBe(1);
     expect(ctx.bucket.images.size).toBe(0);
+  });
+});
+
+describe('what the database can take in one value', () => {
+  /** Cloudflare D1 refuses a longer one. */
+  const LIMIT = 2_000_000;
+  function limited(): D1Store {
+    const check = (values: unknown[]) => {
+      if (values.some((v) => typeof v === 'string' && new TextEncoder().encode(v).length > LIMIT)) throw new Error('string or blob too big');
+    };
+    return new D1Store({
+      ...ctx.db,
+      prepare: (sql: string) => {
+        const statement = ctx.db.prepare(sql);
+        return { ...statement, bind: (...values: unknown[]) => (check(values), statement.bind(...values)) };
+      },
+    } as never);
+  }
+
+  it('is enough to reject the baseline of a monitor with many pages and checks', async () => {
+    // Long names in another script, so that bytes and characters differ.
+    const routes = Array.from({ length: 50 }, (_, i) => `/${'ж'.repeat(150)}${i}`);
+    await ctx.store.createMonitor(makeMonitor({ routes, viewports: [375, 1440] }));
+    const picture = (runId: string, comparedWith: string | null) =>
+      routes.flatMap((route) => [375, 1440].map((viewport) => ({
+        r2Key: `ann/${runId}/${route}-${viewport}`, route, viewport, browser: 'chromium', type: 'baseline' as const, comparedWith,
+      })));
+    for (let n = 0; n < 50; n++) {
+      const [runId, at] = [`r${n}`, onDay(1).getTime() + n * 60_000];
+      const createdAt = new Date(at).toISOString();
+      await ctx.store.createRun(makeRun(runId, { status: 'completed', createdAt }), 'ann', undefined, { monitorId: 'm' });
+      await ctx.store.addMonitorRun({
+        id: `check${n}`, monitorId: 'm', userId: 'ann', runId, status: 'passed', regressionsCount: 0, attempts: 1, createdAt,
+        screenshots: picture(runId, n ? 'r0' : null),
+      });
+    }
+    for (const { route, viewport, browser, r2Key } of picture('r0', null)) {
+      await ctx.store.addScreenshot({ id: `${viewport}${route}`, runId: 'r0', route, viewport, browser, type: 'current', r2Key, createdAt: onDay(1).toISOString() });
+    }
+    await rejectRun(limited(), (await ctx.store.getRun('r0'))!, 'ann');
+    expect((await ctx.store.listMonitorBaselines('m')).passed).toEqual([]);
+  });
+
+  it('is enough for a run whose report is very long', async () => {
+    executeInSandbox.mockResolvedValue({ ...sandboxAnswer([result('/', 'pass')], []), reportHtml: `<p>${'"'.repeat(LIMIT)}</p>` });
+    await ctx.store.createRun(makeRun('long'), 'ann');
+    await executeRun(ctx.env, 'long', limited());
+    const run = (await ctx.store.getRun('long'))!;
+    expect(run.status).toBe('completed');
+    expect(run.reportHtml).toContain('No visual changes');
   });
 });

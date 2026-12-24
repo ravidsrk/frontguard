@@ -61,3 +61,12 @@ export function plannedScreenshotCount(
 ): number {
   return routes.length * viewports.length * browsers.length;
 }
+
+/**
+ * How much JSON or HTML goes into one value of the database. D1 refuses a value, and a row, of
+ * more than 2 MB, and what is next to it in the row needs room too.
+ */
+export const MAX_VALUE_BYTES = 1_000_000;
+
+/** The size of a text as the database counts it. */
+export const byteLength = (text: string): number => new TextEncoder().encode(text).length;

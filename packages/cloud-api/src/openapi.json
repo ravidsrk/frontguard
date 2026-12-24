@@ -2718,7 +2718,7 @@
         "operationId": "eraseAccount",
         "tags": ["Account"],
         "summary": "Erase the authenticated account and all owned data",
-        "description": "Permanently deletes the calling user, their runs, baselines, reports, screenshots, CAS blobs, attachments, masks, monitors, API keys, solo teams, and related personal identifiers. Returns erased: false with soleOwnerTeamIds when the user is the sole owner of a multi-member team. Paid subscriptions of solo teams are cancelled at Stripe first; if that fails, nothing is erased.",
+        "description": "Permanently deletes the calling user, their runs, baselines, reports, screenshots, CAS blobs, attachments, masks, monitors, API keys, solo teams, and related personal identifiers. Returns erased: false with soleOwnerTeamIds when the user is the sole owner of a multi-member team. Images are deleted first, then paid subscriptions of solo teams are cancelled at Stripe, then everything else goes. If a step fails, the account stays, `error` says why, and the request can be sent again.",
         "security": [
           {
             "bearerAuth": []
@@ -2750,7 +2750,7 @@
             "$ref": "#/components/responses/UnauthorizedError"
           },
           "409": {
-            "description": "Nothing was erased, because a team's paid subscription could not be cancelled.",
+            "description": "The account was not erased, because a team's paid subscription could not be cancelled. `error` says whether its images are gone.",
             "headers": {
               "X-RateLimit-Limit": { "$ref": "#/components/headers/XRateLimitLimit" },
               "X-RateLimit-Remaining": { "$ref": "#/components/headers/XRateLimitRemaining" },

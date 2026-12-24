@@ -16,7 +16,8 @@ import { recordDeadLetter } from './dead-letter.js';
 import { completeCheckRun } from './github-callback.js';
 import { emitRunTelemetry, runMetricsFromRun, type OtelEnv } from './otel/index.js';
 import { processRun, type ProcessorEnv } from './processor.js';
-import { linkReportImages } from './report-html.js';
+import { byteLength, MAX_VALUE_BYTES } from './limits.js';
+import { generateReportHtml, linkReportImages } from './report-html.js';
 import { runIdentity } from './run-identity.js';
 import { persistScreenshots, type PendingScreenshot } from './storage/persist-screenshots.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
@@ -62,6 +63,11 @@ export async function executeRun(env: PipelineEnv, runId: string, store: Store =
       { allowAi: Boolean(run.ai) && job?.allowAi !== false, masks: await masksForRun(store, run, userId) },
     );
     if (run.reportHtml) run.reportHtml = linkReportImages(run.reportHtml, runId, saved);
+    // As JSON, because that is how a run waits while its account is closed for erasure.
+    if (run.reportHtml && byteLength(JSON.stringify(run.reportHtml)) > MAX_VALUE_BYTES) {
+      console.warn(`[runs] the report of run ${runId} is too long to be stored, so it gets a short one`);
+      run.reportHtml = generateReportHtml(run);
+    }
   } catch (err) {
     run.status = 'failed';
     run.error = err instanceof Error ? err.message : String(err);
