@@ -12,6 +12,11 @@
 import { InMemoryStore, type Store } from './store.js';
 import { D1Store, type D1Database } from './d1-store.js';
 
+/** What the run queue carries. The run itself is in the database. */
+export interface RunQueueMessage {
+  runId: string;
+}
+
 /** Worker bindings the API expects (all optional for local dev/tests). */
 export interface Bindings {
   /**
@@ -25,6 +30,8 @@ export interface Bindings {
   SCREENSHOTS?: unknown;
   /** Cloudflare R2 bucket alias for CAS / screenshot blobs. */
   SCREENSHOT_BUCKET?: unknown;
+  /** Optional Cloudflare Queue for runs. Without it runs are limited to `waitUntil`'s 30 seconds. */
+  RUN_QUEUE?: { send(message: RunQueueMessage): Promise<unknown> };
   /** GitHub OAuth client id. */
   GITHUB_CLIENT_ID?: string;
   /** GitHub OAuth client secret. */

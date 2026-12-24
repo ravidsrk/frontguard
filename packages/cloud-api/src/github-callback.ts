@@ -90,5 +90,8 @@ export async function completeCheckRun(
       signal: AbortSignal.timeout(15_000),
     },
   );
+  if (!res.ok) {
+    console.error(`[github] check run ${run.checkRunId} was not completed for run ${run.id}: HTTP ${res.status}`);
+  }
   return res.ok;
 }

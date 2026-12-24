@@ -28,7 +28,20 @@ database_id = "REPLACE_WITH_D1_DATABASE_ID"
 binding = "SCREENSHOTS"
 bucket_name = "frontguard-screenshots"
 
-# Cron trigger — drives the monitoring scheduler (Task 6.1).
+# Queue for runs. Needed for runs with a real sandbox: without it the work happens
+# in `waitUntil`, which Cloudflare ends 30 seconds after the response, and the cron
+# trigger later fails and refunds the run. Create it with
+# `wrangler queues create frontguard-runs`, then uncomment both blocks.
+# [[queues.producers]]
+# binding = "RUN_QUEUE"
+# queue = "frontguard-runs"
+#
+# [[queues.consumers]]
+# queue = "frontguard-runs"
+# max_batch_size = 1
+# max_retries = 3
+
+# Cron trigger: due monitors (Task 6.1) and runs that never finished.
 [triggers]
 crons = ["*/15 * * * *"]
 

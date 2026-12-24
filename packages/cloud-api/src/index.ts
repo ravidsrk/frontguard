@@ -1,14 +1,8 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
-import type { Run } from "./types.js";
-import { NO_COMPARISON_ERROR, processRun, type ProcessorEnv } from "./processor.js";
-import type { BaselineRestore, BaselineBucket } from "./daytona-runner.js";
-import {
-  emitRunTelemetry,
-  runMetricsFromRun,
-  type OtelEnv,
-} from "./otel/index.js";
+import type { Run, RunJob } from "./types.js";
+import { NO_COMPARISON_ERROR } from "./processor.js";
 import {
   getStore,
   isProduction,
@@ -33,13 +27,7 @@ import { keyRoutes } from "./routes/keys.js";
 import { screenshotRoutes } from "./routes/screenshots.js";
 import { casRoutes } from "./routes/cas.js";
 import { getScreenshotStore, type R2Bucket } from "./storage/screenshots.js";
-import {
-  persistScreenshots,
-  promoteRunCurrentScreenshotsToBaseline,
-  selectApprovedBaselineScreenshots,
-  type PendingScreenshot,
-} from "./storage/persist-screenshots.js";
-import { completeCheckRun } from "./github-callback.js";
+import { promoteRunCurrentScreenshotsToBaseline } from "./storage/persist-screenshots.js";
 import { monitorRoutes } from "./routes/monitors.js";
 import { dashboardRoutes, sessionDashboardRoutes } from "./routes/dashboard.js";
 import { hasValidSessionSecret } from "./auth/session.js";
@@ -55,6 +43,7 @@ import {
   clampLimit,
   plannedScreenshotCount,
 } from "./limits.js";
+import { consumeRunQueue, executeRun, failStaleRuns, refundRun } from "./run-pipeline.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { runScheduledChecks } from "./scheduler.js";
 import type { AlertEnv } from "./alerts/index.js";
@@ -69,7 +58,6 @@ import {
   evaluatePromotionGate,
   reviewEventsForRun,
 } from "./review-policy.js";
-import { recordDeadLetter } from "./dead-letter.js";
 import { OPENAPI_SPEC } from "./openapi-spec.js";
 
 // ---------------------------------------------------------------------------
@@ -327,6 +315,18 @@ app.route("/v1/cas", casRoutes);
 // ---------------------------------------------------------------------------
 // POST /v1/run — Submit a visual regression run
 // ---------------------------------------------------------------------------
+/** Hands a run to the queue. False without a queue, or when it does not accept the message. */
+async function enqueueRun(env: Bindings, runId: string): Promise<boolean> {
+  if (!env.RUN_QUEUE) return false;
+  try {
+    await env.RUN_QUEUE.send({ runId });
+    return true;
+  } catch (err) {
+    console.error(`[runs] run ${runId} was not queued, processing it in the request`, err);
+    return false;
+  }
+}
+
 app.post("/v1/run", async (c) => {
   const body = await c.req.json().catch(() => ({}));
 
@@ -618,6 +618,16 @@ app.post("/v1/run", async (c) => {
     }
   }
 
+  const job: RunJob = {
+    ...(meterTeam ? { teamId: billingTeamId } : {}),
+    month,
+    screenshots: plannedScreenshots,
+    aiCalls: data.ai ? plannedScreenshots : 0,
+    allowAi: aiCallsLimit !== 0,
+    checkRunId: data.checkRunId,
+    installationId: data.installationId,
+  };
+
   const runId = crypto.randomUUID();
   const run: Run = {
     id: runId,
@@ -639,7 +649,12 @@ app.post("/v1/run", async (c) => {
     installationId: data.installationId,
   };
 
-  await store.createRun(run, userId);
+  try {
+    await store.createRun(run, userId, job);
+  } catch (err) {
+    await refundRun(store, userId, job);
+    throw err;
+  }
 
   // Spend-cap check (Task 15.7): fire an 80%/95% warning email once per tier.
   // Best-effort — failures must never block the run submission.
@@ -674,110 +689,17 @@ app.post("/v1/run", async (c) => {
     });
   }
 
-  // Persist screenshots produced by the sandbox to R2 + metadata store.
-  const blobs = getScreenshotStore(c.env?.SCREENSHOTS as R2Bucket | undefined);
-  const routePaths = routes.map((r) => (typeof r === "string" ? r : r.path));
-  const onScreenshots = async (shots: PendingScreenshot[]): Promise<void> => {
-    await persistScreenshots(store, blobs, userId, runId, shots, routePaths);
-  };
-
-  // Resolve the project's prior approved baselines so the sandbox can detect
-  // regressions instead of always emitting new_baseline (cloud-1). The route
-  // metadata lives in D1 (the R2 key slug is lossy), so we read it from the
-  // baseline run's screenshot records. Only when a project scope and an R2
-  // binding both exist; otherwise the run proceeds baseline-free.
-  let baselineRestore: BaselineRestore | undefined;
-  const screenshotsBucket = c.env?.SCREENSHOTS as BaselineBucket | undefined;
-  const effectiveProjectId =
-    run.projectId ??
-    (run.github?.owner && run.github?.repo
-      ? `${run.github.owner}/${run.github.repo}`
-      : undefined);
-  if (effectiveProjectId && screenshotsBucket) {
-    const baselineRun = await store.getProjectBaseline(effectiveProjectId, userId);
-    if (baselineRun) {
-      const baselineShots = selectApprovedBaselineScreenshots(
-        await store.listScreenshots(baselineRun.id),
-      );
-      if (baselineShots.length > 0) {
-        baselineRestore = {
-          bucket: screenshotsBucket,
-          baselines: baselineShots.map((s) => ({
-            route: s.route,
-            viewport: s.viewport,
-            browser: s.browser,
-            r2Key: s.r2Key,
-          })),
-        };
-      }
-    }
-  }
-
-  // Process async — mutates `run`, then persists the final state. The env
-  // binding carries DAYTONA_API_KEY (Workers has no Node env). Keep the
-  // promise alive past the 202 response via waitUntil (REL-1).
-  const allowAi = Boolean(run.ai) && plan.limits.aiCallsPerMonth !== 0;
-  const processing = processRun(
-    run,
-    (c.env ?? {}) as ProcessorEnv,
-    onScreenshots,
-    baselineRestore,
-    { allowAi },
-  )
-    .catch((err: Error) => {
-      run.status = "failed";
-      run.error = err.message;
-    })
-    .finally(async () => {
-      // Screenshots were reserved at submit time (COST-1).
-      // A closed erasure lock parks the finished run and applies it if writes
-      // reopen. A finished erasure skips the write so this cannot recreate rows.
-      await store.commitFinishedRun(userId, run, async () => {
-        if (run.status !== "failed") return;
-        await recordDeadLetter(store, {
-          kind: "run",
-          sourceId: runId,
-          userId,
-          error: run.error ?? "background run failed",
-          attempt: 1,
-        });
-      });
-
-      // Record monotonic sandbox minutes so deleting runs cannot bypass caps.
-      if (
-        typeof run.duration === "number" &&
-        Number.isFinite(run.duration) &&
-        run.duration > 0 &&
-        !(await store.accountWritesClosed(userId))
-      ) {
-        const minutes = Math.max(1, Math.ceil(run.duration / 60_000));
-        try {
-          if (meterTeam) {
-            await store.addTeamSandboxMinutes(billingTeamId!, month, minutes);
-          } else {
-            await store.addSandboxMinutes(userId, month, minutes);
-          }
-        } catch {
-          /* non-fatal */
-        }
-      }
-
-      // Await GitHub Check Run callback & OTLP export inside waitUntil so
-      // Cloudflare Workers does not terminate the isolate mid-flight.
-      const sideEffects: Promise<unknown>[] = [
-        emitRunTelemetry((c.env ?? {}) as OtelEnv, runMetricsFromRun(run)),
-      ];
-      if (run.github) {
-        sideEffects.push(completeCheckRun(c.env ?? {}, run));
-      }
-      await Promise.allSettled(sideEffects);
+  const env = c.env ?? {};
+  if (!(await enqueueRun(env, runId))) {
+    const processing = executeRun(env, runId, store).catch((err: unknown) => {
+      console.error(`[runs] run ${runId} could not be processed`, err);
     });
-  try {
-    c.executionCtx.waitUntil(processing);
-  } catch {
-    // Dev/tests without a Workers ExecutionContext (app.request) — unchanged
-    // fire-and-forget path. Production fetch always supplies executionCtx.
-    void processing;
+    try {
+      c.executionCtx.waitUntil(processing);
+    } catch {
+      // Dev and tests without a Workers ExecutionContext.
+      void processing;
+    }
   }
 
   return c.json(
@@ -1123,12 +1045,19 @@ interface ExecutionContext {
 
 export default {
   fetch: app.fetch,
-  /** Cron trigger — runs due monitors. */
+  /** Consumer of the optional `RUN_QUEUE`. */
+  queue: consumeRunQueue,
+  /** Cron trigger — fails stale runs and runs due monitors. */
   async scheduled(
     _event: ScheduledEvent,
     env: Bindings & AlertEnv,
     ctx: ExecutionContext,
   ): Promise<void> {
+    ctx.waitUntil(
+      failStaleRuns(env).then((failed) => {
+        if (failed > 0) console.error(`[scheduler] failed ${failed} run(s) that never finished`);
+      }),
+    );
     ctx.waitUntil(
       runScheduledChecks(env).then((res) => {
         console.log(

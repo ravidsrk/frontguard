@@ -45,6 +45,7 @@ import {
   type MonitorScreenshotRef,
 } from './monitor-screenshots.js';
 import { recordDeadLetter } from './dead-letter.js';
+import { masksForRun } from './run-pipeline.js';
 
 /** Summary of a single scheduler tick (returned for logging/tests). */
 export interface SchedulerTickResult {
@@ -259,13 +260,17 @@ async function attemptCheck(
   };
 
   await store.createRun(run, monitor.userId);
+  await store.startRun(run.id, new Date().toISOString());
 
   const blobs = getScreenshotStore(env.SCREENSHOTS as R2Bucket | undefined);
   const onScreenshots = async (shots: PendingScreenshot[]): Promise<void> => {
     await persistScreenshots(store, blobs, monitor.userId, run.id, shots, monitor.routes);
   };
 
-  await processRun(run, env, onScreenshots, baselineRestore, { allowAi: false });
+  await processRun(run, env, onScreenshots, baselineRestore, {
+    allowAi: false,
+    masks: await masksForRun(store, run, monitor.userId),
+  });
   await store.commitFinishedRun(monitor.userId, run);
 
   const screenshotRefs = buildMonitorScreenshotRefs(
