@@ -1,7 +1,7 @@
 # @frontguard/vercel-integration
 
 The Vercel-side surface of [Frontguard](https://frontguard.dev) — a small
-edge handler that receives Vercel deployment webhooks, validates them, and
+Cloudflare Worker that receives Vercel deployment webhooks, validates them, and
 forwards preview URLs to the Frontguard Cloud API to run visual regression
 checks. Custom-domain previews (e.g. `https://preview.acme.com`) are
 accepted out of the box once a user installs the integration on their team.
@@ -17,11 +17,12 @@ src/
   handler.ts   Hono app: /api/install, /api/webhook, /health
   install.ts   OAuth flow (authorize URL, token exchange, callback validation)
   webhook.ts   HMAC verify, decision logic, SSRF guard, cloud-api fetch
+  credentials.ts  which Frontguard API key an installation uses
 test/
   install.test.ts   covers install.ts and the /api/install HTTP shell
   webhook.test.ts   covers webhook.ts and the /api/webhook HTTP shell
 manifest.yml    Vercel Marketplace listing source-of-truth
-vercel.json     Deployment config when hosted on Vercel itself
+wrangler.toml   Cloudflare Worker deployment config
 ```
 
 ## Endpoints
@@ -44,8 +45,8 @@ vercel.json     Deployment config when hosted on Vercel itself
    `POST https://api.vercel.com/v2/oauth/access_token`, derives
    `configurationId` strictly from Vercel's token response (`installation_id`),
    persists the resulting integration record in KV, optionally hits
-   `${FRONTGUARD_API_URL}/v1/integrations/vercel/install` to create the matching
-   Frontguard team, then 302s to a validated `next` URL.
+   `${FRONTGUARD_API_URL}/v1/integrations/vercel/install` to record the installation
+   in Frontguard (a refusal is logged, and returned as `warning`), then 302s to a validated `next` URL.
 3. **`?error=…`** → clears the state cookie and returns HTTP 400 cleanly.
 
 The token is **never** logged or returned in the response body. The `next` URL
@@ -73,7 +74,9 @@ Why we can accept arbitrary custom-domain preview URLs:
   `192.168.0.0/16`, `localhost`, `::1`, `fe80::/10`, `fc00::/7`, …) and any
   non-`https:` scheme. `*.vercel.app` is always accepted (Vercel owns the suffix).
 - **Idempotent.** When a delivery `id` is present and KV is bound, the handler
-  records it for 24h and short-circuits duplicates.
+  records it for 48h and short-circuits duplicates.
+- **Fresh.** An event may be 24 hours old when KV is bound, so that deliveries Vercel
+  repeats still count, and 5 minutes old without KV.
 
 Revoking an installation deletes the KV record, which immediately causes
 subsequent custom-domain webhooks to be rejected with HTTP 400.
@@ -86,12 +89,29 @@ subsequent custom-domain webhooks to be rejected with HTTP 400.
 | `VERCEL_CLIENT_SECRET`  | always            | OAuth token exchange + webhook signature verification             |
 | `VERCEL_REDIRECT_URI`   | install flow (required) | Public `https:` URL of `/api/install` (required; never derived from request Host) |
 | `FRONTGUARD_API_URL`    | running tests     | Base URL of the Frontguard Cloud API                              |
-| `FRONTGUARD_API_KEY`    | running tests     | API key (`Authorization: Bearer …`) for submitting runs           |
+| `FRONTGUARD_API_KEY`    | one owner         | API key of a deployment that serves one Vercel team or user       |
+| `FRONTGUARD_SINGLE_TENANT_VERCEL_ID` | one owner | The Vercel team, user or configuration id that may use that key |
+| `FRONTGUARD_TEAM_ID`    | optional          | Frontguard team that runs with that key are billed to             |
+| `FRONTGUARD_INSTALLATION_KEYS` | several owners | API keys as JSON, see below                                  |
+| `VERCEL_INTEGRATION_SECRET` | production Cloud API | Same value as on the Cloud API, which refuses installations without it |
 | `FRONTGUARD_ROUTES`     | optional          | Comma-separated routes to test (default `/`)                      |
 
 A KV binding called `KV` is optional but **strongly recommended** in production
 — without it, install records are not persisted (custom-domain previews stay
 locked to `*.vercel.app`) and duplicate-delivery dedup is disabled.
+
+### API keys
+
+A preview is tested only when its owner has an API key. One key is never lent to
+another installation. The Worker looks for the configuration id, then for the Vercel
+team id (or the user id of a personal account), in:
+
+1. KV: `credentials:<id>` with `{"apiKey": "…", "teamId": "…"}`
+2. `FRONTGUARD_INSTALLATION_KEYS`: `{"team_a": "fg_…", "team_b": {"apiKey": "fg_…", "teamId": "…"}}`
+3. `FRONTGUARD_API_KEY`, only for the id in `FRONTGUARD_SINGLE_TENANT_VERCEL_ID`
+
+`teamId` is the Frontguard team that is billed. It is needed only when the owner of
+the key belongs to several paid teams.
 
 ## Local development
 
@@ -107,30 +127,20 @@ external services or secrets are required.
 
 ## Deploying
 
-The handler is a Hono app and ships with a `vercel.json` that targets the
-Edge runtime. Two supported targets:
-
-### As a Vercel function
+The handler is a Cloudflare Worker. Hosting it as a Vercel function is not supported,
+because it keeps installations, API keys and processed deliveries in Workers KV.
 
 ```sh
 # From integrations/vercel/
-vercel link
-vercel env add VERCEL_CLIENT_ID
-vercel env add VERCEL_CLIENT_SECRET
-vercel env add VERCEL_REDIRECT_URI    # https://<your-host>/api/install
-vercel env add FRONTGUARD_API_URL
-vercel env add FRONTGUARD_API_KEY
-vercel deploy --prod
+wrangler kv namespace create frontguard-vercel   # then add the binding in wrangler.toml
+wrangler secret put VERCEL_CLIENT_ID
+wrangler secret put VERCEL_CLIENT_SECRET
+wrangler secret put VERCEL_REDIRECT_URI          # https://<your-host>/api/install
+wrangler secret put FRONTGUARD_API_URL
+wrangler secret put FRONTGUARD_API_KEY
+wrangler secret put FRONTGUARD_SINGLE_TENANT_VERCEL_ID
+wrangler deploy
 ```
-
-Add a KV (Edge Config / Upstash Redis / Workers KV-compatible) binding called
-`KV` for persistence.
-
-### As a Cloudflare Worker
-
-The handler is Workers-compatible (no Node APIs, only Web Crypto). Bundle
-`src/handler.ts` and bind a KV namespace as `KV`. Drop `vercel.json`; use a
-`wrangler.toml` instead.
 
 ## Marketplace listing
 

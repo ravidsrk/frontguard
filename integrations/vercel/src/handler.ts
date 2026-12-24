@@ -6,7 +6,7 @@
  * - `GET  /api/install`  — Vercel OAuth install + callback handler.
  * - `GET  /health`       — health check.
  *
- * Deployable as a Vercel Serverless Function or any Workers/Node host.
+ * Deployed as a Cloudflare Worker, see wrangler.toml.
  *
  * @module handler
  */
@@ -20,8 +20,12 @@ import {
   decideFromWebhook,
   triggerRun,
   isAllowedPreviewUrl,
+  RunRefusedError,
+  WEBHOOK_RETRY_WINDOW_MS,
+  WEBHOOK_TIMESTAMP_TOLERANCE_MS,
   type VercelWebhookPayload,
 } from './webhook.js';
+import { resolveCredential, type Credential } from './credentials.js';
 import {
   buildAuthorizeUrl,
   exchangeCodeForToken,
@@ -48,7 +52,7 @@ async function deleteKvKey(kv: KVNamespace, key: string): Promise<void> {
 }
 
 /** TTL (seconds) for recorded webhook delivery ids used for idempotency. */
-const DELIVERY_ID_TTL_SECONDS = 60 * 60 * 24; // 24h
+const DELIVERY_ID_TTL_SECONDS = 60 * 60 * 48; // longer than WEBHOOK_RETRY_WINDOW_MS
 /** Short-lived cookie holding the OAuth `state` for CSRF protection. */
 const STATE_COOKIE = 'fg_vercel_oauth_state';
 const MAX_WEBHOOK_BODY_BYTES = 1_048_576; // 1 MiB
@@ -68,18 +72,23 @@ export interface HandlerEnv {
   VERCEL_REDIRECT_URI?: string;
   /** Frontguard Cloud API base URL. */
   FRONTGUARD_API_URL?: string;
-  /** Frontguard API key used to submit runs. */
+  /** API key of a deployment for one owner, `FRONTGUARD_SINGLE_TENANT_VERCEL_ID`. */
   FRONTGUARD_API_KEY?: string;
+  /** Vercel team, user or configuration id that may use `FRONTGUARD_API_KEY`. */
+  FRONTGUARD_SINGLE_TENANT_VERCEL_ID?: string;
+  /** Optional Frontguard team that runs with `FRONTGUARD_API_KEY` are billed to. */
+  FRONTGUARD_TEAM_ID?: string;
+  /** JSON: `{ "<Vercel id>": "<apiKey>" }` or `{ "...": { "apiKey": "...", "teamId": "..." } }`. */
+  FRONTGUARD_INSTALLATION_KEYS?: string;
   /** Shared secret required by Cloud API `POST /v1/integrations/vercel/install`. */
   VERCEL_INTEGRATION_SECRET?: string;
   /**
-   * Comma-separated routes to test on each preview deployment. Mirrors the
-   * `routes` field of `frontguard.config.ts`. Defaults to `/` on the API side.
+   * Comma-separated routes to test on each preview deployment. Defaults to `/` on the API side.
    */
   FRONTGUARD_ROUTES?: string;
   /**
    * Optional KV binding for durable storage of installed integrations (keyed by
-   * configurationId) and webhook idempotency records. When absent, persistence
+   * configurationId), API keys and webhook idempotency records. When absent, persistence
    * and dedup gracefully no-op (e.g. in tests).
    */
   KV?: KVNamespace;
@@ -142,6 +151,35 @@ async function readBodyWithLimit(req: Request, maxBytes: number): Promise<string
     offset += chunk.byteLength;
   }
   return new TextDecoder().decode(merged);
+}
+
+/**
+ * Tells the Cloud API about an installation, so that it appears in the activity
+ * of its Frontguard team. Returns what went wrong, if anything: the installation
+ * itself does not depend on it.
+ */
+async function registerInstallation(
+  env: HandlerEnv,
+  credential: Credential,
+  body: Record<string, unknown>,
+): Promise<string | null> {
+  try {
+    const res = await fetch(`${env.FRONTGUARD_API_URL!.replace(/\/+$/, '')}/v1/integrations/vercel/install`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${credential.apiKey}`,
+        ...(env.VERCEL_INTEGRATION_SECRET ? { 'X-Vercel-Integration-Secret': env.VERCEL_INTEGRATION_SECRET } : {}),
+      },
+      body: JSON.stringify(credential.teamId ? { ...body, teamId: credential.teamId } : body),
+      signal: AbortSignal.timeout(INSTALL_CALLBACK_TIMEOUT_MS),
+    });
+    if (res.ok) return null;
+    const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+    return `HTTP ${res.status}${error ? ` ${error}` : ''}`;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
 }
 
 export function createVercelApp() {
@@ -262,32 +300,24 @@ export function createVercelApp() {
       }
     }
 
-    // Best-effort: create a corresponding Frontguard team in the Cloud API so
-    // runs triggered by this integration are billed to the right workspace.
-    if (c.env?.FRONTGUARD_API_URL && c.env?.FRONTGUARD_API_KEY) {
-      try {
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${c.env.FRONTGUARD_API_KEY}`,
-        };
-        if (c.env.VERCEL_INTEGRATION_SECRET) {
-          headers['X-Vercel-Integration-Secret'] = c.env.VERCEL_INTEGRATION_SECRET;
-        }
-        await fetch(`${c.env.FRONTGUARD_API_URL.replace(/\/+$/, '')}/v1/integrations/vercel/install`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            configurationId,
-            vercelTeamId: integration.teamId,
-            vercelUserId: integration.userId,
-            installationType: integration.installationType,
-          }),
-          signal: AbortSignal.timeout(INSTALL_CALLBACK_TIMEOUT_MS),
-        });
-      } catch {
-        // Swallow — install still succeeds locally.
-      }
+    let problem: string | null = null;
+    const credential = await resolveCredential(c.env, {
+      configurationId,
+      teamId: integration.teamId,
+      userId: integration.userId,
+    });
+    if (!credential) {
+      problem = 'No Frontguard API key is configured for this installation yet, so its previews are not tested.';
+    } else if (c.env.FRONTGUARD_API_URL) {
+      const error = await registerInstallation(c.env, credential, {
+        configurationId,
+        vercelTeamId: integration.teamId,
+        vercelUserId: integration.userId,
+        installationType: integration.installationType,
+      });
+      if (error) problem = `The Frontguard Cloud API did not register the installation: ${error}`;
     }
+    if (problem) console.error(`[vercel] Installation ${configurationId}: ${problem}`);
 
     // If Vercel provided a `next` URL, complete the install by redirecting —
     // but only to a validated, same-origin/allowlisted target (no open redirect).
@@ -299,14 +329,14 @@ export function createVercelApp() {
       installed: true,
       installationType: integration.installationType,
       configurationId,
-      message: 'Frontguard for Vercel installed. Add FRONTGUARD_API_KEY to your project env.',
+      message: 'Frontguard for Vercel installed.',
+      ...(problem ? { warning: problem } : {}),
     });
   });
 
   app.post('/api/webhook', async (c) => {
     const secret = c.env?.VERCEL_CLIENT_SECRET;
     const apiUrl = c.env?.FRONTGUARD_API_URL;
-    const apiKey = c.env?.FRONTGUARD_API_KEY;
 
     // Fail CLOSED: refuse to process unverified webhooks.
     if (!secret) {
@@ -329,10 +359,12 @@ export function createVercelApp() {
       return c.json({ error: 'Invalid JSON' }, 400);
     }
 
-    // Replay guard: enforce a 5-minute freshness window on Vercel's signed
-    // `createdAt` timestamp (or `x-vercel-timestamp` header).
+    // Replay guard on Vercel's signed `createdAt` timestamp (or `x-vercel-timestamp`
+    // header). With KV, the delivery ledger below stops replays, so retries may be late.
     const timestamp = payload.createdAt ?? c.req.header('x-vercel-timestamp');
-    if (!isFreshWebhookTimestamp(timestamp)) {
+    const ledger = Boolean(c.env?.KV && payload.id);
+    const tolerance = ledger ? WEBHOOK_RETRY_WINDOW_MS : WEBHOOK_TIMESTAMP_TOLERANCE_MS;
+    if (!isFreshWebhookTimestamp(timestamp, Date.now(), tolerance)) {
       return c.json({ error: 'Stale or missing webhook timestamp' }, 401);
     }
 
@@ -477,17 +509,19 @@ export function createVercelApp() {
       return c.json({ triggered: false, error: 'Preview URL not allowed' }, 400);
     }
 
-    if (!apiUrl || !apiKey) {
-      return c.json(
-        { triggered: false, reason: 'Frontguard API not configured (FRONTGUARD_API_URL / FRONTGUARD_API_KEY)' },
-        200,
-      );
+    if (!apiUrl) {
+      return c.json({ triggered: false, reason: 'Frontguard API not configured (FRONTGUARD_API_URL)' }, 200);
+    }
+    const credential = await resolveCredential(c.env, decision);
+    if (!credential) {
+      return c.json({ triggered: false, reason: 'No Frontguard API key is configured for this installation' }, 200);
     }
 
     try {
       const run = await triggerRun({
         apiBaseUrl: apiUrl,
-        apiKey,
+        apiKey: credential.apiKey,
+        frontguardTeamId: credential.teamId,
         previewUrl: decision.previewUrl,
         routes: parseRoutesEnv(c.env?.FRONTGUARD_ROUTES),
         git: decision.git,
@@ -499,7 +533,10 @@ export function createVercelApp() {
       }
       return c.json({ triggered: true, runId: run.id, previewUrl: decision.previewUrl });
     } catch (err) {
-      return c.json({ triggered: false, error: err instanceof Error ? err.message : String(err) }, 502);
+      const error = err instanceof Error ? err.message : String(err);
+      console.error(`[vercel] No run for ${decision.previewUrl}: ${error}`);
+      // Vercel repeats a delivery that was not answered with 2xx. Only do that when it can help.
+      return c.json({ triggered: false, error }, err instanceof RunRefusedError ? 200 : 502);
     }
   });
 

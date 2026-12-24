@@ -1,0 +1,32 @@
+# Frontguard for Vercel: Cloudflare Worker deployment config.
+#
+# The hostname and paths have to match the URLs in manifest.yml, which Vercel
+# has in its Integration Console. Replace them with your own when self-hosting.
+
+name = "frontguard-vercel-integration"
+main = "src/handler.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[routes]]
+pattern = "frontguard.dev/api/install"
+zone_name = "frontguard.dev"
+
+[[routes]]
+pattern = "frontguard.dev/api/webhook"
+zone_name = "frontguard.dev"
+
+# Strongly recommended: installations, API keys, and which deliveries were
+# processed. Without it only *.vercel.app previews are tested, and deliveries
+# that Vercel repeats after more than 5 minutes are refused.
+# Create it with `wrangler kv namespace create frontguard-vercel`.
+# [[kv_namespaces]]
+# binding = "KV"
+# id = "<the id it prints>"
+
+# [vars]
+# FRONTGUARD_ROUTES = "/,/pricing"
+
+# Secrets (`wrangler secret put <NAME>`): VERCEL_CLIENT_ID, VERCEL_CLIENT_SECRET,
+# VERCEL_REDIRECT_URI, FRONTGUARD_API_URL, VERCEL_INTEGRATION_SECRET and an API
+# key, see "API keys" in README.md.
