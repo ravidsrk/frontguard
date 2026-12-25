@@ -3,6 +3,17 @@
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
 ```
+[04:40] Phase 7 of 7: Fix until done
+Done: every finding of audit 15 is fixed. Audit 15 was not clean, so the count of clean audits in a row is still 0.
+Now: audit 16 with four fresh reviewers.
+Next: fix what it finds, then audit 17.
+Issues: 700 fixed / 0 open / 3 blocked / 704 total (1 more is on the roadmap)
+Checks: build pass, types pass, lint pass, tests pass (5,986; 2 more need Docker and are skipped), browser pass (332 page views, 14 journeys), Lighthouse 98 to 100, npm audit 0 vulnerabilities
+Decisions or problems: 1 website test failed in the complete run, because it did not know a new internal setting. Fixed, and the website tests pass again. prune-baselines now also removes baselines of stories that the config leaves out.
+Commit: 2ae86d3 Know the setting that only the command line sets
+```
+
+```
 [03:37] Phase 7 of 7: Fix until done
 Done: audit 15 found 20 issues (2 high). The docs, design and hosted-service ones are fixed.
 Now: 6 are left in the command line, both high ones among them. All are about leaving out pages or hiding tokens.
