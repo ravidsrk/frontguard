@@ -14,7 +14,7 @@ import { runVerdict } from '../src/outcome.js';
 import { consumeRunQueue } from '../src/queue.js';
 import { failStaleRuns } from '../src/run-pipeline.js';
 import { runScheduledChecks } from '../src/scheduler.js';
-import { deleteRunImages } from '../src/storage/purge-team-blobs.js';
+import { deleteRunImages } from '../src/storage/run-images.js';
 import { getScreenshotStore } from '../src/storage/screenshots.js';
 import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';

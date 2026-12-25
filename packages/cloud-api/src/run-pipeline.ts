@@ -42,8 +42,9 @@ const CHECK_RETRY_AFTER_MS = [500, 2_000];
 const STALE_BATCH = 20;
 
 export const STALE_RUN_ERROR = 'The run was interrupted before it finished. It does not count against your quota.';
+const DELETED_RUN_ERROR = 'The run was deleted before it began. It does not count against your quota.';
 
-type PipelineEnv = Bindings & OtelEnv & ProcessorEnv;
+export type PipelineEnv = Bindings & OtelEnv & ProcessorEnv;
 
 /**
  * Does a queued run. Returns without doing anything when it was already started. Everything the sandbox
@@ -53,6 +54,8 @@ type PipelineEnv = Bindings & OtelEnv & ProcessorEnv;
 export async function executeRun(env: PipelineEnv, runId: string, store: Store = getStore(env)): Promise<void> {
   const stored = await store.getStoredRun(runId);
   if (stored?.run.status !== 'queued') return;
+  // Its project was deleted while it waited.
+  if (!(await store.getRunOwner(runId))) return void (await cancelQueuedRun(env, store, runId));
   const { userId, job } = stored;
   const run = withCheckRun(stored);
   const [baselines, masks] = [await resolveBaselines(env, store, run, userId, job?.opens), await masksForRun(store, run, userId)];
@@ -67,6 +70,8 @@ export async function executeRun(env: PipelineEnv, runId: string, store: Store =
       run,
       env,
       async (shots) => {
+        // Nobody would ever see them.
+        if (!(await store.getRunOwner(runId))) return;
         await persistScreenshots(store, blobs, userId, runId, shots, routePaths);
         saved = shots;
       },
@@ -114,6 +119,7 @@ export async function failStaleRuns(env: PipelineEnv, now: Date = new Date()): P
 export async function giveUpRun(env: PipelineEnv, store: Store, id: string): Promise<boolean> {
   let failed = false;
   try {
+    if (!(await store.getRunOwner(id)) && (await cancelQueuedRun(env, store, id))) return true;
     failed = await store.failUnfinishedRun(id, STALE_RUN_ERROR, await mayHaveBaseline(store, id));
     const stored = failed ? await store.getStoredRun(id) : null;
     if (!stored) return failed;
@@ -126,6 +132,18 @@ export async function giveUpRun(env: PipelineEnv, store: Store, id: string): Pro
     console.error(`[runs] stale run ${id} could not be failed`, err);
   }
   return failed;
+}
+
+/**
+ * For a run that is deleted while it waits for its turn: gives back what it reserved and tells its GitHub check. False when
+ * it is not queued any more. A check that could not be told now is told by the cron tick, if the run is still there.
+ */
+export async function cancelQueuedRun(env: PipelineEnv, store: Store, id: string): Promise<boolean> {
+  const stored = await store.getStoredRun(id);
+  if (stored?.run.status !== 'queued' || !(await store.failUnfinishedRun(id, DELETED_RUN_ERROR))) return false;
+  const run = withCheckRun(stored);
+  if (run.checkRunId) await tellCheck(env, store, { ...run, status: 'failed', error: DELETED_RUN_ERROR });
+  return true;
 }
 
 /** Whether a run has something to be compared with. When that cannot be read it counts as yes, so that nothing passes unseen. */

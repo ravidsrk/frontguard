@@ -86,8 +86,10 @@ CREATE TABLE IF NOT EXISTS teams (
   stripe_subscription_id TEXT,
   stripe_last_event_created INTEGER NOT NULL DEFAULT 0,
   version INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  deleted_at TEXT                -- nobody can see it: it only has projects whose runs are still to be deleted
 );
+CREATE INDEX IF NOT EXISTS idx_teams_deleted ON teams(deleted_at) WHERE deleted_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_teams_stripe_subscription ON teams(stripe_subscription_id);
 CREATE INDEX IF NOT EXISTS idx_teams_stripe_customer ON teams(stripe_customer_id);
 

@@ -37,6 +37,7 @@ export interface ScreenshotStore {
   put(key: string, bytes: Uint8Array): Promise<void>;
   get(key: string): Promise<Uint8Array | null>;
   delete(key: string): Promise<void>;
+  deleteMany(keys: readonly string[]): Promise<void>;
   /** Deletes every object under a prefix (paginates past R2's 1,000-object cap), but for those that `keep` names. */
   deletePrefix(prefix: string, keep?: (key: string) => boolean): Promise<void>;
   /** Deletes every object under a run's prefix (scoped to the owning user). */
@@ -158,12 +159,15 @@ export class R2ScreenshotStore implements ScreenshotStore {
   async delete(key: string): Promise<void> {
     await this.bucket.delete(key);
   }
+  async deleteMany(keys: readonly string[]): Promise<void> {
+    for (let i = 0; i < keys.length; i += 1000) await this.bucket.delete(keys.slice(i, i + 1000));
+  }
   async deletePrefix(prefix: string, keep: (key: string) => boolean = () => false): Promise<void> {
     let cursor: string | undefined;
     do {
       const page = await this.bucket.list(cursor ? { prefix, cursor } : { prefix });
       const keys = page.objects.map((o) => o.key).filter((key) => !keep(key));
-      for (let i = 0; i < keys.length; i += 1000) await this.bucket.delete(keys.slice(i, i + 1000));
+      await this.deleteMany(keys);
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
   }
@@ -188,6 +192,9 @@ export class MemoryScreenshotStore implements ScreenshotStore {
   }
   async delete(key: string): Promise<void> {
     this.blobs.delete(key);
+  }
+  async deleteMany(keys: readonly string[]): Promise<void> {
+    for (const key of keys) this.blobs.delete(key);
   }
   async deletePrefix(prefix: string, keep: (key: string) => boolean = () => false): Promise<void> {
     for (const key of [...this.blobs.keys()]) {

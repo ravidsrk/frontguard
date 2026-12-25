@@ -356,7 +356,7 @@ describe('eraseAccount — refusal', () => {
       const blobs = new MemoryScreenshotStore();
       await seedFixture(store, blobs);
       const key = screenshotKey('fixture-a', 'run-a', 'baseline', '/', 1440, 'chromium');
-      blobs.deleteRun = async () => {
+      blobs.deletePrefix = async () => {
         throw new Error('object store unavailable');
       };
       const result = await store.eraseAccount('fixture-a', blobs);

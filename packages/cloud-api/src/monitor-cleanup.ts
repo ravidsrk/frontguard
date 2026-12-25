@@ -12,7 +12,7 @@ import { endIncidentsOf } from './alerts/index.js';
 import { PLANS } from './billing/plans.js';
 import type { Bindings } from './db/factory.js';
 import type { Store } from './db/store.js';
-import { deleteRunImages } from './storage/purge-team-blobs.js';
+import { deleteRunImages } from './storage/run-images.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
 
 /** Runs deleted together with the monitor. */

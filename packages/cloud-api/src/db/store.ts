@@ -23,9 +23,10 @@ import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
+import type { ScreenshotStore } from '../storage/screenshots.js';
 import type { ChangeOfMonitor, DueMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorScreenshotRef, MonitorStop, MonitorStore, PictureChange } from './monitors.js';
 import { changeOfMonitor, checkedSomething, hasChannel, isMonitorDue, isOfThisAddress, newNews, newsOfStop, newStop } from './monitors.js';
-import { roleAtLeast } from './teams.js';
+import { DELETED, roleAtLeast } from './teams.js';
 import type {
   Team,
   TeamMember,
@@ -101,13 +102,8 @@ export interface UsageRecord {
   aiCallsUsed?: number;
 }
 
-/** Deletes object-store bytes for one owned run / user prefix during account erasure. */
-export interface RunBlobDeleter {
-  deleteRun(userId: string, runId: string): Promise<void>;
-  delete?(key: string): Promise<void>;
-  /** Keeps the objects for which `keep` says so. */
-  deletePrefix?(prefix: string, keep?: (key: string) => boolean): Promise<void>;
-}
+/** Deletes the images of an account while it is erased. */
+export type RunBlobDeleter = Pick<ScreenshotStore, 'deleteMany' | 'deletePrefix'>;
 
 /** Result of erasing one account. Counts are what that account owned before deletion. */
 export interface AccountErasureResult {
@@ -124,6 +120,13 @@ export interface AccountErasureResult {
    */
   reason?: 'sole-owner' | 'blob-delete-failed' | 'subscription-active';
   error?: string;
+}
+
+/** A run that is still to be deleted, with the images that are not in the folder of its owner. */
+export interface HiddenRun {
+  id: string;
+  userId: string;
+  elsewhere: string[];
 }
 
 /** Options for {@link Store.listRuns}. */
@@ -169,6 +172,7 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
    * retry. Refuses when the user is the only owner of a team that still has
    * another member. Does not touch accounts that do not match `userId`.
    * `endSubscriptions` runs once the images are gone, and keeps the account when it returns why.
+   * Teams that go with the account are deleted as {@link TeamStore.deleteTeam} does it.
    */
   eraseAccount(
     userId: string,
@@ -211,7 +215,7 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   getStoredRun(id: string): Promise<StoredRun | null>;
   /** Moves a queued run to `running`. False when it was already started, so work is done once. */
   startRun(id: string, at: string): Promise<boolean>;
-  /** Ids of runs still queued since before `queuedBefore` or running since before `startedBefore`. */
+  /** Ids of runs still queued since before `queuedBefore` or running since before `startedBefore`, and of queued ones that are hidden. */
   listStaleRuns(queuedBefore: string, startedBefore: string, limit: number): Promise<string[]>;
   /** Fails a run that is still queued or running and gives back what its job reserved, both or neither. False when it finished meanwhile. */
   failUnfinishedRun(id: string, error: string, hasBaseline?: boolean): Promise<boolean>;
@@ -229,6 +233,14 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   listRuns(userId: string, opts?: ListRunsOptions): Promise<Run[]>;
   updateRun(id: string, patch: Partial<Run>): Promise<void>;
   deleteRun(id: string, userId: string): Promise<boolean>;
+  /** The same for many at once. */
+  deleteRuns(ids: string[]): Promise<void>;
+  /** Nobody finds the run any more, but it is deleted only after its GitHub check was told the result. */
+  hideRun(id: string): Promise<void>;
+  /** Finished runs of deleted teams and projects, and hidden ones, in any order. Not while a GitHub check waits for the result. */
+  listHiddenRuns(limit: number): Promise<HiddenRun[]>;
+  /** Runs that did not begin yet, of this person or of deleted teams and projects. */
+  listQueuedRuns(of: { userId: string } | 'hidden', limit: number): Promise<string[]>;
 
   // Screenshots
   addScreenshot(rec: ScreenshotRecord): Promise<void>;
@@ -378,6 +390,9 @@ export class InMemoryStore implements Store {
   private teams = new Map<string, Team>();
   private members = new Map<string, TeamMember>(); // key: `${teamId}:${userId}`
   private invitations = new Map<string, TeamInvitation>(); // key: token
+  /** Deleted projects that may still have runs, with the deleted team that has them. */
+  private deletedProjects = new Map<string, string>();
+  private deletedTeams = new Set<string>();
   private projects = new Map<string, TeamProject>();
   private approvals: BaselineApproval[] = [];
   private activity: TeamActivity[] = [];
@@ -546,16 +561,6 @@ export class InMemoryStore implements Store {
       }
     }
     const soloTeamSet = new Set(soloTeamIds);
-    const soloProjectIds = new Set(
-      [...this.projects.values()].filter((p) => soloTeamSet.has(p.teamId)).map((p) => p.id),
-    );
-    const soloTeamRuns: Array<{ runId: string; ownerId: string }> = [];
-    for (const [runId, entry] of this.runs) {
-      if (entry.run.projectId && soloProjectIds.has(entry.run.projectId) && entry.userId !== userId) {
-        soloTeamRuns.push({ runId, ownerId: entry.userId });
-      }
-    }
-
     const ownedIdSet = new Set(ownedIds);
     const attachmentKeysToDelete = new Set<string>();
     for (const att of this.attachments.values()) {
@@ -564,7 +569,7 @@ export class InMemoryStore implements Store {
       }
     }
     // Runs that came from an erased account have their images in its folder.
-    const elsewhere = [...ownedIds, ...soloTeamRuns.map(({ runId }) => runId)].flatMap((runId) =>
+    const elsewhere = ownedIds.flatMap((runId) =>
       [...(this.screenshots.get(runId) ?? []), ...[...this.attachments.values()].filter((att) => att.runId === runId)]
         .map(({ r2Key }) => r2Key)
         .filter((key) => !key.startsWith(`${this.runs.get(runId)!.userId}/`)),
@@ -572,21 +577,9 @@ export class InMemoryStore implements Store {
 
     if (blobs) {
       try {
-        for (const id of ownedIds) {
-          await blobs.deleteRun(userId, id);
-        }
-        for (const key of attachmentKeysToDelete) {
-          await blobs.delete?.(key);
-        }
-        for (const key of elsewhere) await blobs.delete?.(key);
-        await blobs.deletePrefix?.(`${userId}/`, keepsImagesOf(new Set(keptRuns.keys())));
-        await blobs.deletePrefix?.(`cas/${userId}/`);
-        for (const solo of soloTeamRuns) {
-          await blobs.deleteRun(solo.ownerId, solo.runId);
-        }
-        for (const soloTeamId of soloTeamIds) {
-          await blobs.deletePrefix?.(`cas/${soloTeamId}/`);
-        }
+        await blobs.deleteMany([...attachmentKeysToDelete, ...elsewhere]);
+        await blobs.deletePrefix(`${userId}/`, keepsImagesOf(new Set(keptRuns.keys())));
+        await blobs.deletePrefix(`cas/${userId}/`);
       } catch {
         await this.reopenAccountWrites(userId);
         return {
@@ -619,9 +612,6 @@ export class InMemoryStore implements Store {
     }
 
     deleteCasMemoryPrefix(`cas/${userId}/`);
-    for (const soloTeamId of soloTeamIds) {
-      deleteCasMemoryPrefix(`cas/${soloTeamId}/`);
-    }
 
     // What belongs to a project of a team that stays goes over to another owner of the team. What is left of the
     // person's is deleted below. Nobody starts to pay for a monitor by this: without a paid team it is turned off.
@@ -772,7 +762,7 @@ export class InMemoryStore implements Store {
   }
   async getStoredRun(id: string): Promise<StoredRun | null> {
     const entry = this.runs.get(id);
-    return entry ? { run: { ...entry.run }, userId: entry.userId, job: entry.job } : null;
+    return entry ? { run: { ...entry.run }, userId: entry.userId, job: entry.job, ...(entry.checkDue ? { isCheckDue: true } : {}) } : null;
   }
   async startRun(id: string, at: string): Promise<boolean> {
     const entry = this.runs.get(id);
@@ -785,7 +775,7 @@ export class InMemoryStore implements Store {
     return [...this.runs.values()]
       .filter(({ run, startedAt }) =>
         run.status === 'queued'
-          ? run.createdAt < queuedBefore
+          ? run.createdAt < queuedBefore || this.isHidden(run)
           : run.status === 'running' && (startedAt ?? run.createdAt) < startedBefore,
       )
       .slice(0, limit)
@@ -813,10 +803,12 @@ export class InMemoryStore implements Store {
     if (entry) entry.checkDue = triedAt ?? undefined;
   }
   async getRun(id: string): Promise<Run | null> {
-    return this.runs.get(id)?.run ?? null;
+    const run = this.runs.get(id)?.run;
+    return run && !this.isHidden(run) ? run : null;
   }
   async getRunOwner(id: string): Promise<string | null> {
-    return this.runs.get(id)?.userId ?? null;
+    const entry = this.runs.get(id);
+    return entry && !this.isHidden(entry.run) ? entry.userId : null;
   }
   async getRunMonitor(id: string): Promise<string | null> {
     return this.runs.get(id)?.origin?.monitorId ?? null;
@@ -835,6 +827,7 @@ export class InMemoryStore implements Store {
         if (isRegisteredProject) {
           return teamProjectIds.has(projectId);
         }
+        if (this.isHidden(entry.run)) return false;
         return includeOwn && entry.userId === userId;
       })
       .map((entry) => {
@@ -852,7 +845,7 @@ export class InMemoryStore implements Store {
       const expected = this.runVersions.get(id) ?? 0;
       await Promise.resolve();
       if ((this.runVersions.get(id) ?? 0) !== expected) continue;
-      Object.assign(entry.run, patch);
+      Object.assign(entry.run, patch, this.isHidden(entry.run) ? { projectId: entry.run.projectId } : {});
       this.runVersions.set(id, expected + 1);
       return;
     }
@@ -874,6 +867,57 @@ export class InMemoryStore implements Store {
       delete r.runId;
     }
     return true;
+  }
+  async deleteRuns(ids: string[]): Promise<void> {
+    for (const id of ids) await this.deleteRun(id, this.runs.get(id)?.userId ?? '');
+  }
+  async hideRun(id: string): Promise<void> {
+    const entry = this.runs.get(id);
+    if (!entry) return;
+    entry.run.projectId = `${DELETED}${id}`;
+    this.hide([entry.run.projectId], entry.run.projectId);
+  }
+  async listHiddenRuns(limit: number): Promise<HiddenRun[]> {
+    return [...this.runs.values()]
+      .filter(({ run, checkDue }) => this.isHidden(run) && !checkDue && (run.status === 'completed' || run.status === 'failed'))
+      .slice(0, limit)
+      .map(({ run: { id }, userId }) => {
+        const images = [...(this.screenshots.get(id) ?? []), ...[...this.attachments.values()].filter((att) => att.runId === id)];
+        return { id, userId, elsewhere: images.map(({ r2Key }) => r2Key).filter((key) => !key.startsWith(`${userId}/${id}/`)) };
+      });
+  }
+  async listQueuedRuns(of: { userId: string } | 'hidden', limit: number): Promise<string[]> {
+    return [...this.runs.values()]
+      .filter(({ run, userId }) => run.status === 'queued' && (of === 'hidden' ? this.isHidden(run) : userId === of.userId))
+      .slice(0, limit)
+      .map(({ run }) => run.id);
+  }
+  /** Its project was deleted. */
+  private isHidden({ projectId }: Run): boolean {
+    return !!projectId && this.deletedProjects.has(projectId);
+  }
+  /** Leaves these projects to the deleted team `teamId`, so that only their runs are left. */
+  private hide(projectIds: string[], teamId: string): void {
+    this.deletedTeams.add(teamId);
+    const ids = new Set(projectIds);
+    for (const id of ids) {
+      this.deletedProjects.set(id, teamId);
+      this.projects.delete(id);
+      this.forgetPages('projectId', id);
+    }
+    // Mirror D1 ON DELETE SET NULL on monitors.project_id.
+    for (const monitor of this.monitors.values()) if (monitor.projectId && ids.has(monitor.projectId)) delete monitor.projectId;
+    for (const [maskId, m] of this.masks) if (m.scope && ids.has(m.scope)) this.masks.delete(maskId);
+    this.approvals = this.approvals.filter((a) => !a.projectId || !ids.has(a.projectId));
+    for (const { run, origin } of this.runs.values()) {
+      if (!run.projectId || !ids.has(run.projectId)) continue;
+      delete origin?.idempotencyKey;
+      for (const check of this.monitorRuns) {
+        if (check.runId !== run.id) continue;
+        delete check.screenshots;
+        delete check.runId;
+      }
+    }
   }
 
   async addScreenshot(rec: ScreenshotRecord): Promise<void> {
@@ -1701,31 +1745,24 @@ export class InMemoryStore implements Store {
     throw new Error(`optimistic concurrency conflict: team ${id}`);
   }
   async deleteTeam(id: string): Promise<boolean> {
-    const projectIds = new Set(
-      [...this.projects.values()].filter((p) => p.teamId === id).map((p) => p.id),
-    );
-    for (const [runId, entry] of this.runs) {
-      if (entry.run.projectId != null && projectIds.has(entry.run.projectId)) {
-        await this.deleteRun(runId, entry.userId);
-      }
-    }
-    // Mirror D1 ON DELETE SET NULL on monitors.project_id.
-    for (const monitor of this.monitors.values()) {
-      if (monitor.projectId && projectIds.has(monitor.projectId)) {
-        delete monitor.projectId;
-      }
-    }
-    this.approvals = this.approvals.filter((a) => !a.projectId || !projectIds.has(a.projectId));
-    for (const [maskId, m] of this.masks) if (m.scope && projectIds.has(m.scope)) this.masks.delete(maskId);
+    if (!this.teams.has(id)) return false;
+    this.hide([...this.projects.values()].filter((p) => p.teamId === id).map((p) => p.id), `${DELETED}${id}`);
     this.activity = this.activity.filter((a) => a.teamId !== id);
     for (const key of [...this.teamUsage.keys()]) {
       if (key.startsWith(`${id}:`)) this.teamUsage.delete(key);
     }
     for (const [key, m] of this.members) if (m.teamId === id) this.members.delete(key);
-    for (const [key, p] of this.projects) if (p.teamId === id && this.projects.delete(key)) this.forgetPages('projectId', key);
     for (const [key, inv] of this.invitations) if (inv.teamId === id) this.invitations.delete(key);
     this.teamVersions.delete(id);
     return this.teams.delete(id);
+  }
+  async listEmptyDeletedTeams(limit: number): Promise<string[]> {
+    const inUse = new Set([...this.runs.values()].flatMap(({ run }) => this.deletedProjects.get(run.projectId ?? '') ?? []));
+    return [...this.deletedTeams].filter((id) => !inUse.has(id)).slice(0, limit);
+  }
+  async forgetDeletedTeams(ids: string[]): Promise<void> {
+    for (const id of ids) this.deletedTeams.delete(id);
+    for (const [project, team] of this.deletedProjects) if (ids.includes(team)) this.deletedProjects.delete(project);
   }
   async listPlansOf(userIds: string[]): Promise<Map<string, string>> {
     const plans = new Map<string, string>();
@@ -1847,23 +1884,9 @@ export class InMemoryStore implements Store {
     return [...this.projects.values()].filter((p) => p.teamId === teamId);
   }
   async deleteProject(id: string, teamId: string): Promise<boolean> {
-    const p = this.projects.get(id);
-    if (!p || p.teamId !== teamId) return false;
-    // Mirror D1 ON DELETE CASCADE for project-scoped runs/approvals and ON DELETE SET NULL for monitors.
-    for (const [runId, entry] of this.runs) {
-      if (entry.run.projectId === id) {
-        await this.deleteRun(runId, entry.userId);
-      }
-    }
-    this.approvals = this.approvals.filter((a) => a.projectId !== id);
-    for (const [maskId, m] of this.masks) if (m.scope === id) this.masks.delete(maskId);
-    for (const monitor of this.monitors.values()) {
-      if (monitor.projectId === id) {
-        delete monitor.projectId;
-      }
-    }
-    this.forgetPages('projectId', id);
-    return this.projects.delete(id);
+    if (this.projects.get(id)?.teamId !== teamId) return false;
+    this.hide([id], `${DELETED}${id}`);
+    return true;
   }
 
   async listProjectRuns(projectId: string, limit = 50, offset = 0, userId?: string): Promise<Run[]> {
@@ -1998,6 +2021,8 @@ export class InMemoryStore implements Store {
     this.members.clear();
     this.invitations.clear();
     this.projects.clear();
+    this.deletedProjects.clear();
+    this.deletedTeams.clear();
     this.approvals = [];
     this.activity = [];
     this.masks.clear();

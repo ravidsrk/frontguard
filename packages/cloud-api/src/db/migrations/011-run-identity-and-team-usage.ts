@@ -33,11 +33,15 @@
  *   check is due, and when the address changed. No picture of an earlier address is a baseline.
  * - `monitors.unfinished_checks`: how many checks began since the last one that had a result, so that one whose Worker
  *   ends each time is noticed.
+ * - `teams.deleted_at`: a deleted team, or one that stands for a deleted project. Nobody can see it. It has the projects
+ *   whose runs and images are still to be deleted. After a rollback it has no members, so nobody can see it either. The
+ *   next upgrade knows it by its id.
  * - `installation`: a name for this database, which tells its Stripe subscriptions from those of another one.
  *
  * @module db/migrations/011-run-identity-and-team-usage
  */
 
+import { DELETED } from '../teams.js';
 import type { Migration } from './types.js';
 
 const REST = `substr(json_extract(config, '$.url'), instr(json_extract(config, '$.url'), '://') + 3)`;
@@ -71,6 +75,8 @@ ALTER TABLE monitor_alert_state ADD COLUMN telling_until TEXT;
 ALTER TABLE monitors ADD COLUMN changed_at TEXT;
 ALTER TABLE monitors ADD COLUMN address_since TEXT;
 ALTER TABLE monitors ADD COLUMN unfinished_checks INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE teams ADD COLUMN deleted_at TEXT;
+UPDATE teams SET deleted_at = created_at WHERE id LIKE '${DELETED}%';
 ALTER TABLE screenshots ADD COLUMN left_out INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE team_usage ADD COLUMN alert_tier INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS team_member_usage (
@@ -108,6 +114,7 @@ CREATE INDEX IF NOT EXISTS idx_runs_monitor ON runs(monitor_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_idempotency ON runs(user_id, idempotency_key);
 CREATE INDEX IF NOT EXISTS idx_runs_check_due ON runs(check_due) WHERE check_due IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_masks_scope ON masks(scope, route, viewport);
+CREATE INDEX IF NOT EXISTS idx_teams_deleted ON teams(deleted_at) WHERE deleted_at IS NOT NULL;
 UPDATE monitor_runs SET screenshots = CASE json_type(screenshots, '$[0]') WHEN 'object' THEN (
     SELECT json_group_array(json(shot.value)) FROM json_each(monitor_runs.screenshots) shot
     WHERE json_extract(shot.value, '$.route') <> '/') END
@@ -157,6 +164,7 @@ INSERT OR IGNORE INTO known_pages (history, page, monitor_id)
 UPDATE runs SET project_slug = NULL WHERE project_slug LIKE 'http%://%';
 UPDATE screenshots SET type = '${HIDDEN}' || type WHERE left_out = 1;
 ${hiddenShot(`'${HIDDEN}' || ${SHOT_TYPE}`, `(json_extract(shot.value, '$.leftOut') = 1 OR json_extract(shot.value, '$.rejected') = 1)`)}
+DROP INDEX IF EXISTS idx_teams_deleted;
 DROP INDEX IF EXISTS idx_masks_scope;
 DROP INDEX IF EXISTS idx_runs_check_due;
 DROP INDEX IF EXISTS idx_runs_idempotency;
@@ -168,6 +176,7 @@ DROP TABLE IF EXISTS known_pages;
 DROP TABLE IF EXISTS installation;
 ALTER TABLE team_usage DROP COLUMN alert_tier;
 ALTER TABLE masks DROP COLUMN scope;
+ALTER TABLE teams DROP COLUMN deleted_at;
 ALTER TABLE monitors DROP COLUMN unfinished_checks;
 ALTER TABLE monitors DROP COLUMN address_since;
 ALTER TABLE monitors DROP COLUMN changed_at;

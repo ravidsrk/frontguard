@@ -72,6 +72,8 @@ export interface StoredRun {
   userId: string;
   /** Missing on runs created before jobs were stored. */
   job?: RunJob;
+  /** Its GitHub check still waits for the result. */
+  isCheckDue?: true;
 }
 
 /**

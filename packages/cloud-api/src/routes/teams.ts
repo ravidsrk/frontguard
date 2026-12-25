@@ -38,14 +38,7 @@ import { syncUserPlanFromTeams } from "../billing/spend-cap.js";
 import type { AlertEnv } from "../alerts/index.js";
 import { newStop } from "../db/monitors.js";
 import { OWNER_NOT_IN_TEAM } from "../stop-reasons.js";
-import {
-  IMAGES_NOT_DELETED,
-  purgeLateImages,
-  purgeProjectRunBlobs,
-  purgeTeamRunBlobs,
-  type RunImages,
-} from "../storage/purge-team-blobs.js";
-import { getScreenshotStore, type R2Bucket } from "../storage/screenshots.js";
+import { beginDeletion } from "../deletions.js";
 import { approveRun, rejectRun } from "../approve-run.js";
 import { pictureName } from "../run-pictures.js";
 import { MAX_PROJECTS_PER_TEAM, clampLimit } from "../limits.js";
@@ -205,23 +198,15 @@ teamRoutes.delete("/:id", async (c) => {
   const problem = team && cannotCancel(c.env, team);
   if (problem) return c.json({ deleted: false, error: problem }, 409);
   const owners = (await store.listMembers(id)).filter((m) => m.role === "owner");
-  const bucket = c.env?.SCREENSHOTS as R2Bucket | undefined;
-  let unfinished: RunImages[];
-  try {
-    unfinished = await purgeTeamRunBlobs(store, id, bucket);
-  } catch (err) {
-    console.error(`[teams] images of team ${id} were not deleted`, err);
-    return c.json({ deleted: false, error: IMAGES_NOT_DELETED }, 503);
-  }
-  // After the images, so that a team that stays because of them keeps what it pays for.
+  // First, because nobody could cancel it any more. A checkout that is paid from here on is cancelled by the webhook.
   const blocked = await endTeamSubscription(c.env, store, id);
   if (blocked) return c.json({ deleted: false, error: blocked }, 409);
   const deleted = await store.deleteTeam(id);
   if (deleted) {
-    await purgeLateImages(getScreenshotStore(bucket), unfinished);
     for (const owner of owners) {
       await syncUserPlanFromTeams(store, owner.userId);
     }
+    await beginDeletion(c.env, store);
   }
   return c.json({ deleted });
 });
@@ -524,19 +509,11 @@ teamRoutes.delete("/:id/projects/:projectId", async (c) => {
   const guard = await requireCap(store, id, c.get("userId"), "delete_projects");
   if (!guard.ok) return c.json({ error: guard.status === 403 ? "Only an admin or owner of the team can delete a project" : "Forbidden" }, guard.status);
   const project = await store.getProjectById(projectId);
-  const bucket = c.env?.SCREENSHOTS as R2Bucket | undefined;
-  let unfinished: RunImages[] = [];
-  if (project && project.teamId === id) {
-    try {
-      unfinished = await purgeProjectRunBlobs(store, projectId, bucket);
-    } catch (err) {
-      console.error(`[teams] images of project ${projectId} were not deleted`, err);
-      return c.json({ deleted: false, error: IMAGES_NOT_DELETED }, 503);
-    }
-  }
   const deleted = await store.deleteProject(projectId, id);
-  if (deleted) await logActivity(store, id, c.get("userId"), "project.deleted", projectId, { name: project?.name });
-  await purgeLateImages(getScreenshotStore(bucket), unfinished);
+  if (deleted) {
+    await logActivity(store, id, c.get("userId"), "project.deleted", projectId, { name: project?.name });
+    await beginDeletion(c.env, store);
+  }
   return c.json({ deleted });
 });
 

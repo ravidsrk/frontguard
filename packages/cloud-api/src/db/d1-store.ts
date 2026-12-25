@@ -7,7 +7,9 @@
  * @module db/d1-store
  */
 
+import { DELETED } from './teams.js';
 import type {
+  HiddenRun,
   Store,
   User,
   ApiKeyRecord,
@@ -24,7 +26,6 @@ import { erasureBlockedBySoleOwnership, keepsImagesOf } from './account-erasure.
 import { STOPPED_WITH_ACCOUNT } from '../stop-reasons.js';
 import { withUserMutation } from './account-writes.js';
 import { historyKey, type PageHistory } from './known-pages.js';
-import { purgeLateImages } from '../storage/purge-team-blobs.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { byteLength, clampLimit, MAX_VALUE_BYTES } from '../limits.js';
 import { countResults } from '../outcome.js';
@@ -205,6 +206,11 @@ const APPROVED_PICTURE = `${APPROVED} AND (shot.type != 'object' OR json_extract
  */
 const forgetRuns = (runs: string): string =>
   `UPDATE monitor_runs SET screenshots = NULL, run_id = NULL WHERE run_id IN (SELECT id FROM runs WHERE ${runs})`;
+
+/** The projects of deleted teams, and those that were deleted themselves. */
+const DELETED_PROJECTS = `SELECT p.id FROM teams t JOIN team_projects p ON p.team_id = t.id WHERE t.deleted_at IS NOT NULL`;
+/** Holds for a run that nobody can see, because its project was deleted. */
+const IS_HIDDEN = `EXISTS (SELECT 1 FROM team_projects p JOIN teams t ON t.id = p.team_id WHERE p.id = runs.project_id AND t.deleted_at IS NOT NULL)`;
 
 /** Another owner of the team of a project, the one who joined first, when `?1` leaves. A team that goes with the account has none. */
 const heirOf = (projectId: string): string => `(SELECT heir.user_id FROM team_projects p JOIN team_members heir ON heir.team_id = p.team_id
@@ -487,48 +493,23 @@ export class D1Store implements Store {
       .all<{ team_id: string }>();
     const soloTeamIds = soloTeamRows.map((r) => r.team_id);
 
-    // Collect any runs in solo teams owned by other former members so their blobs are purged too.
-    const soloTeamExtraRuns: Array<{ id: string; user_id: string }> = [];
-    for (const soloTeamId of soloTeamIds) {
-      const { results: extraRuns } = await this.db
-        .prepare(
-          `SELECT id, user_id FROM runs
-           WHERE project_id IN (SELECT id FROM team_projects WHERE team_id = ?)
-             AND user_id != ?`,
-        )
-        .bind(soloTeamId, userId)
-        .all<{ id: string; user_id: string }>();
-      soloTeamExtraRuns.push(...extraRuns);
-    }
-
     // Runs that came from an erased account have their images in its folder.
     const { results: elsewhere } = await this.db
       .prepare(
         `SELECT files.run_id, files.r2_key FROM runs JOIN (
            SELECT run_id, r2_key FROM screenshots UNION ALL SELECT run_id, r2_key FROM run_attachments) files ON files.run_id = runs.id
-         WHERE (runs.user_id = ?1 OR runs.project_id IN (SELECT id FROM team_projects WHERE team_id IN (SELECT value FROM json_each(?2))))
+         WHERE runs.user_id = ?1
            AND substr(files.r2_key, 1, length(runs.user_id) + 1) != runs.user_id || '/'`,
       )
-      .bind(userId, JSON.stringify(soloTeamIds))
+      .bind(userId)
       .all<{ run_id: string; r2_key: string }>();
 
     if (blobs) {
       try {
-        for (const id of runIds) {
-          await blobs.deleteRun(userId, id);
-        }
-        for (const key of attachmentKeys) {
-          await blobs.delete?.(key);
-        }
-        for (const { run_id, r2_key } of elsewhere) if (!keptRuns.has(run_id)) await blobs.delete?.(r2_key);
-        await blobs.deletePrefix?.(`${userId}/`, keepsImagesOf(keptRuns));
-        await blobs.deletePrefix?.(`cas/${userId}/`);
-        for (const extra of soloTeamExtraRuns) {
-          await blobs.deleteRun(extra.user_id, extra.id);
-        }
-        for (const soloTeamId of soloTeamIds) {
-          await blobs.deletePrefix?.(`cas/${soloTeamId}/`);
-        }
+        await blobs.deleteMany([...attachmentKeys, ...elsewhere.filter(({ run_id }) => !keptRuns.has(run_id)).map(({ r2_key }) => r2_key)]);
+        // The whole folder, and not run by run, because an account can have thousands.
+        await blobs.deletePrefix(`${userId}/`, keepsImagesOf(keptRuns));
+        await blobs.deletePrefix(`cas/${userId}/`);
       } catch {
         await this.reopenAccountWrites(userId);
         return {
@@ -549,9 +530,6 @@ export class D1Store implements Store {
     }
 
     deleteCasMemoryPrefix(`cas/${userId}/`);
-    for (const soloTeamId of soloTeamIds) {
-      deleteCasMemoryPrefix(`cas/${soloTeamId}/`);
-    }
 
     const nowIso = new Date().toISOString();
     const statements: D1PreparedStatement[] = [
@@ -719,20 +697,7 @@ export class D1Store implements Store {
 
     // Remove memberships and delete solo teams cleanly (including Stripe metadata & projects).
     statements.push(this.db.prepare(`DELETE FROM team_members WHERE user_id = ?`).bind(userId));
-    for (const soloTeamId of soloTeamIds) {
-      statements.push(
-        this.db.prepare(`DELETE FROM team_activity WHERE team_id = ?`).bind(soloTeamId),
-        this.db.prepare(`DELETE FROM team_invitations WHERE team_id = ?`).bind(soloTeamId),
-        this.db.prepare(`DELETE FROM team_usage WHERE team_id = ?`).bind(soloTeamId),
-        this.db.prepare(`DELETE FROM team_member_usage WHERE team_id = ?`).bind(soloTeamId),
-        this.db
-          .prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE team_id = ?)`)
-          .bind(soloTeamId),
-        this.db.prepare(forgetRuns('project_id IN (SELECT id FROM team_projects WHERE team_id = ?1)')).bind(soloTeamId),
-        this.db.prepare(`DELETE FROM team_projects WHERE team_id = ?`).bind(soloTeamId),
-        this.db.prepare(`DELETE FROM teams WHERE id = ?`).bind(soloTeamId),
-      );
-    }
+    if (soloTeamIds.length > 0) statements.push(...this.hidingTeams(soloTeamIds));
 
     statements.push(this.db.prepare(`DELETE FROM users WHERE id = ?`).bind(userId));
 
@@ -749,7 +714,6 @@ export class D1Store implements Store {
       throw err;
     }
 
-    if (blobs) await purgeLateImages(blobs, soloTeamExtraRuns.map((run) => ({ ownerId: run.user_id, runId: run.id })));
     return { erased: true, userId, runs: runIds.length, baselines, reports };
   }
 
@@ -821,9 +785,9 @@ export class D1Store implements Store {
     const row = await this.db
       .prepare(`SELECT * FROM runs WHERE id = ?`)
       .bind(id)
-      .first<RunRow & { job: string | null }>();
+      .first<RunRow & { job: string | null; check_due: string | null }>();
     if (!row) return null;
-    return { run: rowToRun(row), userId: row.user_id, job: row.job ? (JSON.parse(row.job) as RunJob) : undefined };
+    return { run: rowToRun(row), userId: row.user_id, job: row.job ? (JSON.parse(row.job) as RunJob) : undefined, ...(row.check_due ? { isCheckDue: true } : {}) };
   }
   async startRun(id: string, at: string): Promise<boolean> {
     const res = await this.db
@@ -839,7 +803,7 @@ export class D1Store implements Store {
       .prepare(
         // In any order, so that some that cannot be failed do not keep the others from their turn.
         `SELECT id FROM (
-           SELECT id FROM runs WHERE status = 'queued' AND created_at < ?
+           SELECT id FROM runs WHERE status = 'queued' AND (created_at < ? OR project_id IN (${DELETED_PROJECTS}))
            UNION ALL
            SELECT id FROM runs WHERE status = 'running' AND COALESCE(started_at, created_at) < ?
          ) ORDER BY random() LIMIT ?`,
@@ -899,11 +863,11 @@ export class D1Store implements Store {
     await this.db.prepare(`UPDATE runs SET check_due = ? WHERE id = ?`).bind(triedAt, id).run();
   }
   async getRun(id: string): Promise<Run | null> {
-    const row = await this.db.prepare(`SELECT * FROM runs WHERE id = ?`).bind(id).first<RunRow>();
+    const row = await this.db.prepare(`SELECT * FROM runs WHERE id = ? AND NOT ${IS_HIDDEN}`).bind(id).first<RunRow>();
     return row ? rowToRun(row) : null;
   }
   async getRunOwner(id: string): Promise<string | null> {
-    const row = await this.db.prepare(`SELECT user_id FROM runs WHERE id = ?`).bind(id).first<{ user_id: string }>();
+    const row = await this.db.prepare(`SELECT user_id FROM runs WHERE id = ? AND NOT ${IS_HIDDEN}`).bind(id).first<{ user_id: string }>();
     return row?.user_id ?? null;
   }
   async getRunMonitor(id: string): Promise<string | null> {
@@ -979,7 +943,7 @@ export class D1Store implements Store {
       const storedProject = merged.projectId ? await this.getProjectById(merged.projectId) : null;
       const res = await this.db
         .prepare(
-          `UPDATE runs SET project_id = ?, status = ?, config = ?, results = ?, report_html = ?, routes_count = ?, regressions_count = ?, baselines_approved = ?, error = ?, completed_at = ?, project_slug = ?, version = version + 1 WHERE id = ? AND version = ?`,
+          `UPDATE runs SET project_id = CASE WHEN ${IS_HIDDEN} THEN project_id ELSE ? END, status = ?, config = ?, results = ?, report_html = ?, routes_count = ?, regressions_count = ?, baselines_approved = ?, error = ?, completed_at = ?, project_slug = ?, version = version + 1 WHERE id = ? AND version = ?`,
         )
         .bind(
           storedProject ? merged.projectId! : null,
@@ -1008,6 +972,51 @@ export class D1Store implements Store {
     ]);
     const deletion = results.at(-1) as { meta?: { changes?: number } };
     return (deletion.meta?.changes ?? 0) > 0;
+  }
+  async deleteRuns(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.db.batch([
+      this.db.prepare(forgetRuns(`id ${IN('?1')}`)).bind(JSON.stringify(ids)),
+      this.db.prepare(`DELETE FROM runs WHERE id ${IN('?1')}`).bind(JSON.stringify(ids)),
+    ]);
+  }
+  async hideRun(id: string): Promise<void> {
+    const place = `${DELETED}${id}`;
+    const now = new Date().toISOString();
+    await this.db.batch([
+      this.db.prepare(`INSERT OR IGNORE INTO teams (id, name, created_at, deleted_at) VALUES (?1, '', ?2, ?2)`).bind(place, now),
+      this.db.prepare(`INSERT OR IGNORE INTO team_projects (id, team_id, name, created_at) VALUES (?1, ?1, '', ?2)`).bind(place, now),
+      this.db.prepare(`UPDATE runs SET project_id = ?2, idempotency_key = NULL, version = version + 1 WHERE id = ?1`).bind(id, place),
+    ]);
+  }
+  async listHiddenRuns(limit: number): Promise<HiddenRun[]> {
+    const { results: runs } = await this.db
+      .prepare(
+        // In any order, so that some whose images cannot be deleted do not keep the others from their turn.
+        `SELECT id, user_id FROM runs
+         WHERE project_id IN (${DELETED_PROJECTS}) AND status IN ('completed', 'failed') AND check_due IS NULL
+         ORDER BY random() LIMIT ?`,
+      )
+      .bind(limit)
+      .all<{ id: string; user_id: string }>();
+    if (runs.length === 0) return [];
+    const { results: files } = await this.db
+      .prepare(
+        `SELECT files.run_id, files.r2_key FROM (
+           SELECT run_id, r2_key FROM screenshots WHERE run_id ${IN('?1')} UNION ALL SELECT run_id, r2_key FROM run_attachments WHERE run_id ${IN('?1')}) files
+         JOIN runs ON runs.id = files.run_id
+         WHERE substr(files.r2_key, 1, length(runs.user_id) + length(runs.id) + 2) != runs.user_id || '/' || runs.id || '/'`,
+      )
+      .bind(JSON.stringify(runs.map(({ id }) => id)))
+      .all<{ run_id: string; r2_key: string }>();
+    return runs.map(({ id, user_id }) => ({ id, userId: user_id, elsewhere: files.filter(({ run_id }) => run_id === id).map(({ r2_key }) => r2_key) }));
+  }
+  async listQueuedRuns(of: { userId: string } | 'hidden', limit: number): Promise<string[]> {
+    const { results } = await (of === 'hidden'
+      ? this.db.prepare(`SELECT id FROM runs WHERE status = 'queued' AND project_id IN (${DELETED_PROJECTS}) LIMIT ?`).bind(limit)
+      : this.db.prepare(`SELECT id FROM runs WHERE status = 'queued' AND user_id = ? LIMIT ?`).bind(of.userId, limit)
+    ).all<{ id: string }>();
+    return results.map(({ id }) => id);
   }
 
   async addScreenshot(rec: ScreenshotRecord): Promise<void> {
@@ -1309,7 +1318,7 @@ export class D1Store implements Store {
   }
 
   async getTeamVersion(teamId: string): Promise<number | null> {
-    const row = await this.db.prepare(`SELECT version FROM teams WHERE id = ?`).bind(teamId).first<{ version: number }>();
+    const row = await this.db.prepare(`SELECT version FROM teams WHERE id = ? AND deleted_at IS NULL`).bind(teamId).first<{ version: number }>();
     return row ? Number(row.version ?? 0) : null;
   }
   async applySubscription(
@@ -1875,7 +1884,7 @@ export class D1Store implements Store {
       .prepare(
         `INSERT OR IGNORE INTO known_pages (history, page, project_id, monitor_id, user_id)
          SELECT ?1, page.value, ?3, ?4, ?5 FROM json_each(?2) page
-         WHERE EXISTS (SELECT 1 FROM team_projects WHERE id = ?3) OR EXISTS (SELECT 1 FROM monitors WHERE id = ?4)
+         WHERE EXISTS (SELECT 1 FROM team_projects WHERE id = ?3 AND id NOT IN (${DELETED_PROJECTS})) OR EXISTS (SELECT 1 FROM monitors WHERE id = ?4)
            OR EXISTS (SELECT 1 FROM users WHERE id = ?5)`,
       )
       .bind(historyKey(history), JSON.stringify(pages), projectId, monitorId, userId)
@@ -2051,7 +2060,7 @@ export class D1Store implements Store {
     ]);
   }
   async getTeam(id: string): Promise<Team | null> {
-    const row = await this.db.prepare(`SELECT * FROM teams WHERE id = ?`).bind(id).first<Record<string, unknown>>();
+    const row = await this.db.prepare(`SELECT * FROM teams WHERE id = ? AND deleted_at IS NULL`).bind(id).first<Record<string, unknown>>();
     return row ? teamFromRow(row) : null;
   }
   async getTeamByStripeSubscriptionId(subscriptionId: string): Promise<Team | null> {
@@ -2070,7 +2079,7 @@ export class D1Store implements Store {
   }
   async updateTeam(id: string, patch: Partial<Team>): Promise<void> {
     for (let attempt = 0; attempt < OPTIMISTIC_MAX_RETRIES; attempt++) {
-      const row = await this.db.prepare(`SELECT * FROM teams WHERE id = ?`).bind(id).first<Record<string, unknown>>();
+      const row = await this.db.prepare(`SELECT * FROM teams WHERE id = ? AND deleted_at IS NULL`).bind(id).first<Record<string, unknown>>();
       if (!row) return;
       const version = Number(row.version ?? 0);
       const current = teamFromRow(row);
@@ -2094,20 +2103,57 @@ export class D1Store implements Store {
     throw new OptimisticConflictError('team', id);
   }
   async deleteTeam(id: string): Promise<boolean> {
-    const results = await this.db.batch([
-      this.db.prepare(`DELETE FROM team_activity WHERE team_id = ?`).bind(id),
-      this.db.prepare(`DELETE FROM team_members WHERE team_id = ?`).bind(id),
-      this.db.prepare(`DELETE FROM team_invitations WHERE team_id = ?`).bind(id),
-      this.db.prepare(`DELETE FROM team_usage WHERE team_id = ?`).bind(id),
-      this.db.prepare(`DELETE FROM team_member_usage WHERE team_id = ?`).bind(id),
-      this.db.prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE team_id = ?)`).bind(id),
-      this.db.prepare(forgetRuns('project_id IN (SELECT id FROM team_projects WHERE team_id = ?1)')).bind(id),
-      // CASCADE (DM-2): deleting projects removes project-scoped runs and children.
-      this.db.prepare(`DELETE FROM team_projects WHERE team_id = ?`).bind(id),
-      this.db.prepare(`DELETE FROM teams WHERE id = ?`).bind(id),
-    ]);
-    const deleteRes = results.at(-1) as { meta?: { changes?: number } } | undefined;
-    return (deleteRes?.meta?.changes ?? 0) > 0;
+    const results = await this.db.batch(this.hidingTeams([id]));
+    const last = results.at(-1) as { meta?: { changes?: number } } | undefined;
+    return (last?.meta?.changes ?? 0) > 0;
+  }
+  /** For one batch: deletes these teams and all that is theirs but the runs, which are left to a deleted team that nobody can see. */
+  private hidingTeams(ids: string[]): D1PreparedStatement[] {
+    const teams = JSON.stringify(ids);
+    const now = new Date().toISOString();
+    return [
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO teams (id, name, created_at, deleted_at)
+           SELECT '${DELETED}' || id, '', ?2, ?2 FROM teams WHERE id ${IN('?1')} AND deleted_at IS NULL`,
+        )
+        .bind(teams, now),
+      ...this.leavingProjects(`SELECT id FROM team_projects WHERE team_id ${IN('?1')}`, teams),
+      this.db
+        .prepare(
+          `UPDATE team_projects SET team_id = '${DELETED}' || team_id, name = '', repo_url = NULL, config = NULL
+           WHERE team_id IN (SELECT id FROM teams WHERE id ${IN('?1')} AND deleted_at IS NULL)`,
+        )
+        .bind(teams),
+      // CASCADE deletes the rest. Its id is free again, because an integration gives a team the same one each time.
+      this.db.prepare(`DELETE FROM teams WHERE id ${IN('?1')} AND deleted_at IS NULL`).bind(teams),
+    ];
+  }
+  /** For one batch: what goes at once with these projects, whatever the number of their runs. A monitor goes on without its project. */
+  private leavingProjects(projects: string, ...values: unknown[]): D1PreparedStatement[] {
+    return [
+      `DELETE FROM masks WHERE scope IN (${projects})`,
+      `DELETE FROM known_pages WHERE project_id IN (${projects})`,
+      forgetRuns(`project_id IN (${projects})`),
+      `UPDATE monitors SET project_id = NULL, version = version + 1 WHERE project_id IN (${projects})`,
+      `UPDATE runs SET idempotency_key = NULL WHERE idempotency_key IS NOT NULL AND project_id IN (${projects})`,
+    ].map((change) => this.db.prepare(change).bind(...values));
+  }
+  async listEmptyDeletedTeams(limit: number): Promise<string[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT id FROM teams WHERE deleted_at IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM team_projects p JOIN runs ON runs.project_id = p.id WHERE p.team_id = teams.id)
+         ORDER BY random() LIMIT ?`,
+      )
+      .bind(limit)
+      .all<{ id: string }>();
+    return results.map(({ id }) => id);
+  }
+  async forgetDeletedTeams(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    // CASCADE deletes the projects.
+    await this.db.prepare(`DELETE FROM teams WHERE id ${IN('?1')} AND deleted_at IS NOT NULL`).bind(JSON.stringify(ids)).run();
   }
   async listPlansOf(userIds: string[]): Promise<Map<string, string>> {
     const { results } = await this.db
@@ -2298,7 +2344,7 @@ export class D1Store implements Store {
   }
   async getProjectById(id: string): Promise<TeamProject | null> {
     const row = await this.db
-      .prepare(`SELECT * FROM team_projects WHERE id = ?`)
+      .prepare(`SELECT * FROM team_projects WHERE id = ? AND NOT EXISTS (SELECT 1 FROM teams WHERE teams.id = team_id AND deleted_at IS NOT NULL)`)
       .bind(id)
       .first<Record<string, unknown>>();
     return row ? projectFromRow(row) : null;
@@ -2311,14 +2357,16 @@ export class D1Store implements Store {
     return results.map(projectFromRow);
   }
   async deleteProject(id: string, teamId: string): Promise<boolean> {
+    const project = `SELECT id FROM team_projects WHERE id = ?1 AND team_id = ?2`;
+    const place = `${DELETED}${id}`;
     const results = (await this.db.batch([
       this.db
-        .prepare(`DELETE FROM masks WHERE scope IN (SELECT id FROM team_projects WHERE id = ? AND team_id = ?)`)
-        .bind(id, teamId),
+        .prepare(`INSERT OR IGNORE INTO teams (id, name, created_at, deleted_at) SELECT ?3, '', ?4, ?4 WHERE EXISTS (${project})`)
+        .bind(id, teamId, place, new Date().toISOString()),
+      ...this.leavingProjects(project, id, teamId),
       this.db
-        .prepare(forgetRuns('project_id IN (SELECT id FROM team_projects WHERE id = ?1 AND team_id = ?2)'))
-        .bind(id, teamId),
-      this.db.prepare(`DELETE FROM team_projects WHERE id = ? AND team_id = ?`).bind(id, teamId),
+        .prepare(`UPDATE team_projects SET team_id = ?3, name = '', repo_url = NULL, config = NULL WHERE id = ?1 AND team_id = ?2`)
+        .bind(id, teamId, place),
     ])) as Array<{ meta?: { changes?: number } }>;
     return (results.at(-1)?.meta?.changes ?? 0) > 0;
   }

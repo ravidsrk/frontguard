@@ -6,6 +6,7 @@ import { D1Store } from '../src/db/d1-store.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import { migrate } from '../src/db/migrate.js';
 import { InMemoryStore, type Store } from '../src/db/store.js';
+import { deleteHiddenRuns } from '../src/deletions.js';
 import { app } from '../src/index.js';
 import { makeRun, MemoryBucket } from './helpers/d1-app.js';
 import { answerFromStripe, type FakeSubscription } from './helpers/stripe.js';
@@ -418,6 +419,7 @@ describe.each([
   });
 
   it('cancels a subscription that was paid while the images were being deleted', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     const calls = stripe();
     const { store, owner } = await seedTeam();
     await store.createProject({ id: 'p1', teamId: 't1', name: 'shop', createdAt: at });
@@ -426,14 +428,19 @@ describe.each([
     await bucket.put(`${owner}/r/x.png`, new ArrayBuffer(1));
     const list = bucket.list.bind(bucket);
     vi.spyOn(bucket, 'list').mockImplementation(async (options) => {
-      await store.applyStripeEvent('t1', { type: 'checkout.session.completed', created: 10, plan: 'pro', subscriptionId: 'sub_9', customerId: 'cus_9' });
+      const metadata = { team_id: 't1', plan: 'pro', installation: await store.getInstallationId() };
+      atStripe = [{ id: 'sub_9', status: 'active', metadata }];
+      await signed({
+        id: 'evt_9', created: 10, type: 'checkout.session.completed',
+        data: { object: { subscription: 'sub_9', customer: 'cus_9', payment_status: 'paid', metadata } },
+      });
       return list(options);
     });
     expect((await remove({ ...env, SCREENSHOTS: bucket })).status).toBe(200);
     expect(calls.map((c) => c.url)).toContain('https://api.stripe.com/v1/subscriptions/sub_9');
   });
 
-  it('keeps the subscription when the images cannot be deleted', async () => {
+  it('is not stopped by images that cannot be deleted: the account stays as it was, and the images of a team go later', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const calls = stripe();
     const { store, owner } = await seedTeam(subscribed);
@@ -443,20 +450,25 @@ describe.each([
     await bucket.put(`${owner}/r/x.png`, new ArrayBuffer(1));
     vi.spyOn(bucket, 'delete').mockRejectedValueOnce(new Error('R2 down'));
     const res = await remove({ ...env, SCREENSHOTS: bucket });
-    expect(res.status).toBe(503);
-    expect(((await res.json()) as { error: string }).error).toContain('nothing else was');
-    expect(calls).toEqual([]);
-    expect(await store.getTeam('t1')).toMatchObject({ stripeSubscriptionId: 'sub_1' });
-    expect((await remove({ ...env, SCREENSHOTS: bucket })).status).toBe(200);
+    if (path === '/v1/account') {
+      expect(res.status).toBe(503);
+      expect(((await res.json()) as { error: string }).error).toContain('nothing else was');
+      expect(calls).toEqual([]);
+      expect(await store.getTeam('t1')).toMatchObject({ stripeSubscriptionId: 'sub_1' });
+      expect((await remove({ ...env, SCREENSHOTS: bucket })).status).toBe(200);
+    } else {
+      expect([res.status, bucket.images.size]).toEqual([200, 1]);
+      await deleteHiddenRuns({ SCREENSHOTS: bucket } as never, store);
+    }
     expect([calls.map((c) => c.init.method ?? 'GET'), bucket.images.size, await store.getTeam('t1')]).toEqual([['GET', 'DELETE'], 0, null]);
   });
 
-  it('says that the images are gone when Stripe fails after they were deleted', async () => {
+  it('says that Stripe failed, and for an account that its images are gone', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     stripe(500);
     await seedTeam(subscribed);
     const { error } = (await (await remove()).json()) as { error: string };
-    expect(error).toMatch(/could not be cancelled.*Its screenshots are deleted already.*Try again/);
+    expect(error).toMatch(path === '/v1/account' ? /could not be cancelled.*Its screenshots are deleted already.*Try again/ : /could not be cancelled, so the team still exists\. Try again/);
   });
 
   it('goes on when a checkout was never paid and has expired, which Stripe does not cancel', async () => {

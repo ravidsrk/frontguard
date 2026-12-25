@@ -42,7 +42,7 @@ export async function cancelSubscriptionsOf(
 }
 
 /**
- * Cancels the subscriptions of a team whose images are deleted and whose rows are next, and closes a
+ * Cancels the subscriptions of a team that is deleted next, and closes a
  * checkout that is still open. Returns why the `what` must stay, or undefined when nothing is being
  * charged any more.
  */
@@ -61,7 +61,7 @@ export async function endTeamSubscription(
       console.error(`[billing] open checkouts of team ${teamId} were not closed`, err);
     }
   }
-  // Read now, because deleting the images takes time in which somebody can finish a checkout.
+  // Read now, because deleting the images of an account takes time in which somebody can finish a checkout.
   const team = await store.getTeam(teamId);
   if (!team) return undefined;
   const problem = cannotCancel(env, team);
@@ -73,7 +73,7 @@ export async function endTeamSubscription(
     return undefined;
   } catch (err) {
     console.error(`[billing] subscription of team ${team.id} was not cancelled`, err);
-    return `The subscription of team "${team.name}" could not be cancelled, so the ${what} still exists. Its screenshots are deleted already. Try again later.`;
+    return `The subscription of team "${team.name}" could not be cancelled, so the ${what} still exists.${what === 'account' ? ' Its screenshots are deleted already.' : ''} Try again later.`;
   }
 }
 

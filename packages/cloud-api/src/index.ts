@@ -40,7 +40,9 @@ import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
 import { cannotCancel, endTeamSubscription, teamsErasedWith } from "./billing/cancel.js";
 import { refundRun } from "./billing/refund.js";
-import { deleteRunImages, IMAGES_NOT_DELETED, purgeLateImages } from "./storage/purge-team-blobs.js";
+import { inBatches } from "./batches.js";
+import { beginDeletion, deleteHiddenRuns } from "./deletions.js";
+import { deleteRunImages, IMAGES_NOT_DELETED, purgeLateImages } from "./storage/run-images.js";
 import { billingRoutes } from "./routes/billing.js";
 import { checkLimit, getPlan } from "./billing/plans.js";
 import { teamsToName, teamThatPays, usageOfPlan } from "./billing/usage.js";
@@ -55,7 +57,7 @@ import {
 import { consumeRunQueue } from "./queue.js";
 import { runVerdict } from "./outcome.js";
 import { pagesOfRun } from "./run-identity.js";
-import { executeRun, failStaleRuns, giveUpRun, tellWaitingChecks } from "./run-pipeline.js";
+import { cancelQueuedRun, executeRun, failStaleRuns, giveUpRun, tellWaitingChecks } from "./run-pipeline.js";
 import { assertComparable, distinct } from "./page-selection.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { deleteLeftoverMonitorRuns } from "./monitor-cleanup.js";
@@ -976,11 +978,14 @@ app.delete("/v1/account", async (c) => {
       const blocked = await endTeamSubscription(c.env, store, team.id, "account");
       if (blocked) return blocked;
     }
+    // Their rows go next, and with them who has to be told.
+    await inBatches(await store.listQueuedRuns({ userId }, 100), 6, (id) => cancelQueuedRun(c.env ?? {}, store, id));
     return undefined;
   });
   if (result.reason === "subscription-active") return c.json(result, 409);
   if (result.reason === "blob-delete-failed") return c.json({ ...result, error: IMAGES_NOT_DELETED }, 503);
   if (result.erased) {
+    await beginDeletion(c.env, store);
     for (const [i, monitor] of monitors.entries()) {
       if (!(await store.getMonitor(monitor.id))) await endIncidentsOf(monitor, alertStates[i]!);
     }
@@ -1026,8 +1031,14 @@ app.delete("/v1/runs/:id", async (c) => {
     console.error(`[runs] images of run ${id} were not deleted`, err);
     return c.json({ deleted: false, error: IMAGES_NOT_DELETED }, 503);
   }
+  await cancelQueuedRun(c.env ?? {}, store, id);
+  if ((await store.getStoredRun(id))?.isCheckDue) {
+    // The cron tick tells the check, and then deletes the run.
+    await store.hideRun(id);
+    return c.json({ deleted: true });
+  }
   const deleted = await store.deleteRun(id, effectiveOwner);
-  if (deleted) await purgeLateImages(blobs, [{ ownerId: effectiveOwner, runId: id }]);
+  if (deleted) await purgeLateImages(blobs, effectiveOwner, id);
   return c.json({ deleted });
 });
 
@@ -1202,6 +1213,11 @@ export default {
     ctx.waitUntil(
       deleteLeftoverMonitorRuns(env, getStore(env)).catch((err: unknown) => {
         console.error("[scheduler] runs of deleted monitors were not all removed", err);
+      }),
+    );
+    ctx.waitUntil(
+      deleteHiddenRuns(env, getStore(env)).catch((err: unknown) => {
+        console.error("[deletions] the rest of what was deleted is left for the next tick", err);
       }),
     );
     // The planned time, because a tick that starts a moment early or late must not

@@ -140,6 +140,9 @@ export function roleAtLeast(a: TeamRole, b: TeamRole): boolean {
   return ROLE_RANK[a] >= ROLE_RANK[b];
 }
 
+/** Begins the id of a deleted team, which has the runs of a deleted team or project until they are deleted, too. */
+export const DELETED = 'deleted ';
+
 /** Storage operations for teams. */
 export interface TeamStore {
   createTeam(team: Team, ownerUserId: string): Promise<void>;
@@ -149,7 +152,14 @@ export interface TeamStore {
   /** Resolves a team by its Stripe customer id (fallback for invoice events). */
   getTeamByStripeCustomerId(customerId: string): Promise<Team | null>;
   updateTeam(id: string, patch: Partial<Team>): Promise<void>;
+  /**
+   * From then on nobody finds the team, its projects or their runs, and nothing new starts in them. The runs and images are
+   * still there, however many there are, for `deleteHiddenRuns`.
+   */
   deleteTeam(id: string): Promise<boolean>;
+  /** Deleted teams that have no runs any more. */
+  listEmptyDeletedTeams(limit: number): Promise<string[]>;
+  forgetDeletedTeams(ids: string[]): Promise<void>;
   listTeamsForUser(userId: string): Promise<Array<Team & { role: TeamRole }>>;
 
   addMember(member: TeamMember): Promise<void>;
@@ -178,6 +188,7 @@ export interface TeamStore {
   createProject(project: TeamProject): Promise<void>;
   getProjectById(id: string): Promise<TeamProject | null>;
   listProjects(teamId: string): Promise<TeamProject[]>;
+  /** The same as {@link deleteTeam} for one project. */
   deleteProject(id: string, teamId: string): Promise<boolean>;
 
   // Project-scoped runs & baselines

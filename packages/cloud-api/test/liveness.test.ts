@@ -17,7 +17,7 @@ import { runVerdict } from '../src/outcome.js';
 import { pagesOfRun } from '../src/run-identity.js';
 import { executeRun } from '../src/run-pipeline.js';
 import { runMonitor } from '../src/scheduler.js';
-import { deleteRunImages } from '../src/storage/purge-team-blobs.js';
+import { deleteRunImages } from '../src/storage/run-images.js';
 import { getScreenshotStore } from '../src/storage/screenshots.js';
 import type { RunResult } from '../src/types.js';
 import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';

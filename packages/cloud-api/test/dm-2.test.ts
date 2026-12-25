@@ -11,7 +11,7 @@ import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d
 // node:sqlite is absent on Node 20 (CI matrix); skip this shim-backed suite there.
 const describe = nodeSqliteAvailable ? describeBase : describeBase.skip;
 import { screenshotKey, resetMemoryScreenshotStore, getMemoryScreenshotStore } from '../src/storage/screenshots.js';
-import { purgeTeamRunBlobs } from '../src/storage/purge-team-blobs.js';
+import { deleteHiddenRuns } from '../src/deletions.js';
 import { resetMemoryStore, getMemoryStore } from '../src/db/factory.js';
 
 type D1PreparedStatementLike = ReturnType<ReturnType<typeof createNodeSqliteD1>['db']['prepare']>;
@@ -193,14 +193,13 @@ describe('DELETE /v1/runs/:id — R2 + metadata cleanup (DM-2)', () => {
   });
 });
 
-describe('purgeTeamRunBlobs pagination (DM-2)', () => {
+describe('deleteHiddenRuns pagination (DM-2)', () => {
   beforeEach(() => resetMemoryScreenshotStore());
 
   it('purges every run R2 prefix across multiple pages', async () => {
     const store = new InMemoryStore();
     const blobs = getMemoryScreenshotStore();
-    const pageSize = 2;
-    const runCount = 5;
+    const runCount = 205;
 
     await store.createUser({ id: 'u1', plan: 'free', createdAt: 'now' });
     await store.createTeam({ id: 't1', name: 'A', plan: 'free', createdAt: 'now' }, 'u1');
@@ -212,7 +211,7 @@ describe('purgeTeamRunBlobs pagination (DM-2)', () => {
       await store.createRun(
         {
           ...makeRun(runId, 'p1'),
-          createdAt: `2026-06-${String(i + 1).padStart(2, '0')}T00:00:00.000Z`,
+          createdAt: new Date(Date.UTC(2026, 5, 1, i)).toISOString(),
         },
         'u1',
       );
@@ -222,7 +221,8 @@ describe('purgeTeamRunBlobs pagination (DM-2)', () => {
     }
     expect(blobs.size()).toBe(runCount);
 
-    await purgeTeamRunBlobs(store, 't1', undefined, pageSize);
+    await store.deleteTeam('t1');
+    expect(await deleteHiddenRuns(undefined, store)).toBe(runCount);
 
     for (const key of keys) {
       expect(await blobs.get(key)).toBeNull();

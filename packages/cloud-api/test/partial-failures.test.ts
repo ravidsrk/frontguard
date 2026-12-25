@@ -4,6 +4,7 @@ import { hashKey } from '../src/auth/keys.js';
 import { createCsrfToken, createSessionCookie, CSRF_FIELD } from '../src/auth/session.js';
 import { D1Store } from '../src/db/d1-store.js';
 import { currentMonth } from '../src/db/store.js';
+import { deleteHiddenRuns } from '../src/deletions.js';
 import { app } from '../src/index.js';
 import { evaluateSpendCap } from '../src/billing/spend-cap.js';
 import { getPlan } from '../src/billing/plans.js';
@@ -108,11 +109,8 @@ describe('an upload that could not be stored', () => {
 });
 
 describe('something whose images cannot be deleted', () => {
-  it.each([
-    ['run', '/v1/runs/r'],
-    ['project', '/v1/teams/t/projects/p'],
-    ['team', '/v1/teams/t'],
-  ])('stays as a %s that can be deleted again, instead of leaving images nobody knows of', async (_what, path) => {
+  it('stays as a run that can be deleted again, instead of leaving images nobody knows of', async () => {
+    const path = '/v1/runs/r';
     await ctx.store.createRun(makeRun('r', { status: 'completed', projectId: 'p' }), 'ann');
     await ctx.bucket.put('ann/r/x.png', new ArrayBuffer(1));
     vi.spyOn(ctx.bucket, 'delete').mockRejectedValueOnce(new Error('R2 down'));
@@ -120,6 +118,21 @@ describe('something whose images cannot be deleted', () => {
     expect(await ctx.store.getRun('r')).not.toBeNull();
     expect(await api('ann', path, {}, 'DELETE')).toMatchObject({ status: 200, body: { deleted: true } });
     expect([await ctx.store.getRun('r'), ctx.bucket.images.size]).toEqual([null, 0]);
+  });
+
+  it.each([
+    ['project', '/v1/teams/t/projects/p'],
+    ['team', '/v1/teams/t'],
+  ])('goes with its %s at once, and a later cron tick deletes the images', async (_what, path) => {
+    await ctx.store.createRun(makeRun('r', { status: 'completed', projectId: 'p' }), 'ann');
+    await ctx.bucket.put('ann/r/x.png', new ArrayBuffer(1));
+    const down = vi.spyOn(ctx.bucket, 'delete').mockRejectedValue(new Error('R2 down'));
+    expect(await api('ann', path, {}, 'DELETE')).toMatchObject({ status: 200, body: { deleted: true } });
+    expect(await deleteHiddenRuns(ctx.env, ctx.store)).toBe(0);
+    expect([await ctx.store.getRun('r'), ctx.bucket.images.size]).toEqual([null, 1]);
+    down.mockRestore();
+    expect(await deleteHiddenRuns(ctx.env, ctx.store)).toBe(1);
+    expect([await ctx.store.getStoredRun('r'), ctx.bucket.images.size]).toEqual([null, 0]);
   });
 });
 

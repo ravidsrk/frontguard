@@ -343,7 +343,7 @@
         "operationId": "deleteRun",
         "tags": ["Runs"],
         "summary": "Delete a run",
-        "description": "A run of a team project can be deleted by an admin or owner, and by the member who started it. Once its screenshots are baselines, that member also has to be a reviewer. Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again.",
+        "description": "A run of a team project can be deleted by an admin or owner, and by the member who started it. Once its screenshots are baselines, that member also has to be a reviewer. Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again. A run that did not begin yet does not count against the quota, and tells its GitHub check so.",
         "security": [
           {
             "bearerAuth": []
@@ -1763,7 +1763,7 @@
         "operationId": "deleteTeam",
         "tags": ["Teams"],
         "summary": "Delete a team",
-        "description": "Needs the role owner. Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again.",
+        "description": "Needs the role owner. Cancels a paid subscription first. After the answer nobody can open the team, its projects or their runs any more, and nothing new starts in them. Runs that did not begin yet tell their GitHub checks so. The images and the rest of the runs are deleted in the background, within a few hours.",
         "security": [
           {
             "bearerAuth": []
@@ -1806,7 +1806,7 @@
             "$ref": "#/components/responses/NotFoundError"
           },
           "409": {
-            "description": "The team's paid subscription could not be cancelled, so the team was not deleted. Its images are, unless `error` says that billing is not configured.",
+            "description": "The team's paid subscription could not be cancelled, so nothing was deleted.",
             "headers": {
               "X-RateLimit-Limit": { "$ref": "#/components/headers/XRateLimitLimit" },
               "X-RateLimit-Remaining": { "$ref": "#/components/headers/XRateLimitRemaining" },
@@ -1817,7 +1817,7 @@
                 "schema": { "$ref": "#/components/schemas/ErrorResponse" },
                 "example": {
                   "deleted": false,
-                  "error": "The subscription of team \"Acme\" could not be cancelled, so the team still exists. Its screenshots are deleted already. Try again later."
+                  "error": "The subscription of team \"Acme\" could not be cancelled, so the team still exists. Try again later."
                 }
               }
             }
@@ -2348,7 +2348,7 @@
         "operationId": "deleteTeamProject",
         "tags": ["Teams"],
         "summary": "Delete a team project",
-        "description": "Needs the role admin or owner, because all runs and baselines of the project go with it. The team activity records it. Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again.",
+        "description": "Needs the role admin or owner, because all runs and baselines of the project go with it. The team activity records it. After the answer nobody can open its runs any more, and nothing new starts in it. Runs that did not begin yet do not count against the quota, and tell their GitHub checks so. The images and the rest of the runs are deleted in the background, within a few hours. A monitor of the project goes on without it.",
         "security": [
           {
             "bearerAuth": []
@@ -2776,7 +2776,7 @@
         "operationId": "eraseAccount",
         "tags": ["Account"],
         "summary": "Erase the authenticated account and all owned data",
-        "description": "Permanently deletes the calling user, their runs, baselines, reports, screenshots, CAS blobs, attachments, masks, monitors, API keys, solo teams, and related personal identifiers. Finished runs, monitors and masks of the projects of a team that stays belong to the team: they go over to the other owner who joined first, without the person's attachments, answers and email address. A monitor that alerted only the person alerts the new owner by email from then on, if the address is known, and the activity of the team names each monitor that changed hands. A monitor is turned off then if the team has no paid plan, and its alert channels hear why. Returns erased: false with the reason sole-owner when the user is the only owner of a team with other members. Images are deleted first, then paid subscriptions of solo teams are cancelled at Stripe, then everything else goes. If a step fails, the account stays, `error` says why, and the request can be sent again.",
+        "description": "Permanently deletes the calling user, their runs, baselines, reports, screenshots, CAS blobs, attachments, masks, monitors, API keys, solo teams, and related personal identifiers. Finished runs, monitors and masks of the projects of a team that stays belong to the team: they go over to the other owner who joined first, without the person's attachments, answers and email address. A monitor that alerted only the person alerts the new owner by email from then on, if the address is known, and the activity of the team names each monitor that changed hands. A monitor is turned off then if the team has no paid plan, and its alert channels hear why. Returns erased: false with the reason sole-owner when the user is the only owner of a team with other members. Images are deleted first, then paid subscriptions of solo teams are cancelled at Stripe, then everything else goes. If a step fails, the account stays, `error` says why, and the request can be sent again. What other people ran in a team that goes with the account is out of reach at once, and is deleted in the background, within a few hours.",
         "security": [
           {
             "bearerAuth": []
