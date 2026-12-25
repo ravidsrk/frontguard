@@ -8,7 +8,7 @@
 import { escapeHtml } from './format.js';
 import { DASHBOARD_STYLES, FONT_FACE } from './styles.js';
 
-const MARK =
+export const MARK =
   '<svg width="18" height="21" viewBox="0 0 24 28" aria-hidden="true"><path fill="var(--amber)" d="M0 0h24v17.36L12 28 0 17.36z"/><path fill="var(--film)" d="M11.25 0h1.5v27.34L12 28l-.75-.66z"/></svg>';
 
 /**

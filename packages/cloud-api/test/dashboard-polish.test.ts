@@ -397,7 +397,7 @@ describe('GET /dashboard/runs/:runId/diffs/:diffId', () => {
   it('renders the diff viewer for the owner', async () => {
     const store = getMemoryStore();
     await store.createRun(makeRunForUser(), 'u1');
-    const baseline: ScreenshotRecord = { id: 'b1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'baseline', r2Key: 'k', createdAt: 'now' };
+    const baseline: ScreenshotRecord = { id: 'b1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'baseline', r2Key: 'old', createdAt: 'now' };
     const current: ScreenshotRecord = { id: 'c1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: 'now' };
     const diff: ScreenshotRecord = { id: 'd1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt: 'now' };
     for (const s of [baseline, current, diff]) await store.addScreenshot(s);

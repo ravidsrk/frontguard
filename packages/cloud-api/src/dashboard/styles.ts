@@ -294,11 +294,20 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 #region-form { margin: var(--s4) var(--s5) 0; }
 .viewer-stage { padding: var(--s5); }
 .stage-inner { color-scheme: light; position: relative; display: block; width: fit-content; max-width: 100%; margin: 0 auto; background: var(--sheet); }
+.swiping .stage-inner { display: grid; cursor: ew-resize; touch-action: pan-y; user-select: none; }
+.swiping .stage-inner > img { grid-area: 1 / 1; align-self: start; }
 .viewer-stage img { display: block; max-width: 100%; height: auto; }
 .layer { position: absolute; inset: 0; pointer-events: none; }
 .layer.diff-overlay { mix-blend-mode: multiply; }
 .layer.heatmap { filter: hue-rotate(180deg) saturate(2.5) contrast(1.5); }
 #mask-layer { overflow: hidden; }
+/* The amber line between the baseline and what is there now. Each side has its name, which stays in view on a long page. */
+.seams { overflow: clip; }
+.seam { color-scheme: dark; position: absolute; inset: 0 auto 0 var(--seam); display: flex; flex-direction: column; justify-content: space-between; width: 4px; margin-left: -2px; border-inline: 1px solid var(--film); background: var(--amber); }
+.seam > div { position: sticky; top: var(--s4); height: 0; }
+.seam span { position: absolute; right: var(--s3); padding: var(--s1) var(--s3); background: var(--film); color: var(--ink); font-size: min(var(--t-sm), 4.4vw); font-weight: 600; line-height: 1.4; white-space: nowrap; }
+.seam span + span { right: auto; left: var(--s3); }
+.seam svg { position: sticky; bottom: var(--s2); flex: none; width: 44px; height: 48px; padding: var(--s2); transform: translateX(-21px); background: var(--film); }
 .viewer-stage .mask { position: absolute; border: 2px dashed var(--ink); background: color-mix(in srgb, var(--amber) 30%, transparent); }
 .viewer-stage.painting { cursor: crosshair; }
 .viewer-stage.painting .layer { pointer-events: auto; touch-action: none; }
@@ -384,7 +393,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .bar nav a:not([aria-current]) { border-color: Canvas; }
   :is(.primary, .add > summary) { border-width: 3px; }
   .dock { border-top: 1px solid CanvasText; }
-  .brand svg, .viewer-stage .mask { forced-color-adjust: none; }
+  .brand svg, .viewer-stage .mask, .seam { forced-color-adjust: none; }
   .spend progress { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; }
   .spend ::-webkit-progress-bar { background: Canvas; }
   .spend[class] ::-webkit-progress-value { background: Highlight; }

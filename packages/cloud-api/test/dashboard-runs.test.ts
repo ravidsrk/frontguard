@@ -142,8 +142,8 @@ describe('pages that the CLI did not check', () => {
     const report = await (await ctx.visit('ann', '/dashboard/runs/r/report')).text();
     const page = await (await ctx.visit('ann', '/dashboard/runs/r')).text();
     for (const html of [report, page]) {
-      expect(html).toContain('2 pages not checked, because the app answered HTTP 404: <span class="mono">/old</span>, <span class="mono">/gone');
-      expect(html).toContain('1 page not checked, because a plugin took it out: <span class="mono">/&lt;b&gt;</span>.');
+      expect(html).toContain('2 pages not checked, because the app answered HTTP 404: <bdi class="mono">/old</bdi>, <bdi class="mono">/gone');
+      expect(html).toContain('1 page not checked, because a plugin took it out: <bdi class="mono">/&lt;b&gt;</bdi>.');
       expect(html).not.toContain('abc');
     }
     expect(report).toMatch(/<h1><span[^>]*>Nothing failed,<\/span> <span[^>]*>3 pages not checked<\/span><\/h1>/);
@@ -164,7 +164,7 @@ describe('results on the run page', () => {
     await ctx.store.updateRun('r1', { status: 'completed', error: undefined, results: [result('/', 'pass'), result('/broken', 'error')] });
     const second = await (await ctx.visit('ann', '/dashboard/runs/r1')).text();
     expect(second).toContain('1 not compared');
-    expect(second).toContain('<span class="mono">/broken</span>');
+    expect(second).toContain('<bdi class="mono">/broken</bdi>');
     expect(second).not.toContain('Save as baselines');
   });
 
@@ -289,7 +289,7 @@ describe('results on the run page', () => {
     const html = await (await ctx.visit('ann', '/dashboard/runs/r1')).text();
     expect(titleOf(html)).toBe('1 not compared, 1 new');
     expect(html).toContain('<dt>Run</dt><dd><span><span class="badge err">1 not compared</span> <span class="badge new">1 new</span></span></dd>');
-    expect(html).toContain('<span class="mono">/broken</span> at 1440px. page.goto: &lt;Timeout&gt;.');
+    expect(html).toContain('<bdi class="mono">/broken</bdi> at 1440px. page.goto: &lt;Timeout&gt;.');
     expect(html).not.toContain('First run');
     expect(html).toContain('Save as baselines');
   });
@@ -380,7 +380,7 @@ describe('a page that was not compared, beside one that was', () => {
     const [diff] = (await ctx.store.listScreenshots('r2')).filter((shot) => shot.type === 'diff');
     await ctx.visit('ann', `${page}/diffs/${diff!.id}/reject`, {});
     expect(await baselines()).toEqual({ '/': 1, '/cart': 9 });
-    await press(ctx.visit, 'ann', page, 'Take back', () => false);
+    await press(ctx.visit, 'ann', page, 'Take back 1 saved page', () => false);
     expect(await baselines()).toEqual({ '/': 1, '/cart': undefined });
   });
 

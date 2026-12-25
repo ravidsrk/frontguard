@@ -15,11 +15,12 @@ import { pageOf, type MonitorPage } from '../monitor-screenshots.js';
 import { isFailing, lastCheckedAt, OUTCOMES_THAT_COUNT, stateOfEntry, stateOfMonitor, type EntryState, type MonitorState, type Outcomes } from '../monitor-state.js';
 import { CHECK_NOT_FINISHED, countResults, isChange, isNewPage, isResultError, NO_COMPARISON_ERROR, runVerdict, TRIED_AGAIN } from '../outcome.js';
 import { answerByShot, answerTo } from '../page-answers.js';
-import { askedAbout, isSaved, nameOfResult, pictureName, picturesOfRun, resultsWithoutPictures, type PagePictures } from '../run-pictures.js';
+import { askedAbout, isSaved, nameOfResult, pictureName, pictureOf, picturesOfRun, resultsWithoutPictures, type PagePictures } from '../run-pictures.js';
 import type { Run, RunResult } from '../types.js';
-import { cell, count, dateTime, describeResult, escapeHtml, pagesInError, pagesNotChecked, pagesWithoutPicture, runTitle, table, titleHtml } from './format.js';
+import { cell, count, dateTime, describeResult, escapeHtml, pageHtml, pagesInError, pagesNotChecked, pagesWithoutPicture, runTitle, table, titleHtml } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
-import { actionLink, renderDocument, renderNotice } from './page.js';
+import { actionLink, MARK, renderDocument, renderNotice } from './page.js';
+import { isolate } from '../page-text.js';
 import { stopNotice } from '../stop-reasons.js';
 
 export { escapeHtml };
@@ -49,7 +50,7 @@ const DONE: Record<string, string> = {
   'region-deleted': 'The region is deleted. Later comparisons include it again.',
   'key-revoked': 'The key is revoked.',
   answered: 'Your answer is saved.',
-  'taken-back': 'Taken back. These screenshots are not used as baselines any more.',
+  'taken-back': 'Taken back. No screenshot of this run is used as a baseline any more.',
   paid: 'The checkout is complete. The plan changes when the payment arrives: within minutes for a card, and after some days for a bank debit.',
   cancelled: 'The checkout was cancelled, and nothing was charged.',
 };
@@ -215,7 +216,7 @@ function checkCell(check: MonitorRun): string {
 /** What to say when a monitor has pages that it cannot compare until somebody saves a picture. */
 function pagesNotCompared(pages: MonitorPage[]): string {
   const [are, them] = pages.length === 1 ? ['is', 'it'] : ['are', 'them'];
-  const named = pages.slice(0, 3).map((p) => `<span class="mono">${escapeHtml(p.route)}</span> at ${p.viewport}px`).join(', ');
+  const named = pages.slice(0, 3).map((p) => `${pageHtml(p.route)} at ${p.viewport}px`).join(', ');
   const more = pages.length > 3 ? ` and ${pages.length - 3} more` : '';
   return `${count(pages.length, 'page')} ${are} not compared until you save a picture of ${them}: ${named}${more}.`;
 }
@@ -596,7 +597,7 @@ export function renderMonitorDetail(
   <dl class="facts">
     <div><dt>Result</dt><dd>${monitorResult(state, notCompared.length)}</dd></div>
     <div><dt>Stability</dt><dd>${outcomes.length ? renderFlakeBadge(flakeScore(outcomes)) : 'Not known yet'}</dd></div>
-    <div><dt>Pages</dt><dd class="mono">${monitor.routes.map(escapeHtml).join(', ')}</dd></div>
+    <div><dt>Pages</dt><dd class="mono">${monitor.routes.map(pageHtml).join(', ')}</dd></div>
     <div><dt>Checks</dt><dd>${notChecked ? 'Stopped' : !monitor.enabled ? 'Paused' : `Every ${interval(monitor.intervalMinutes)}${startsSoon ? '. The next check starts within 15 minutes.' : ''}`}</dd></div>
   </dl>
   ${renderStrip(ofThisAddress, nowDate)}
@@ -695,6 +696,9 @@ export function renderScreenshotComparison(
   // Everything is new, so one button saves it all. Otherwise each picture is chosen by itself.
   const firstRun = toSave.length > 0 && changes.length === 0 && !approved && !toSave.some((group) => group.notCompared);
 
+  const SAVED = 'saved as its baseline';
+  const ALL_SAVED = 'Accepted as the new baselines';
+
   /** What this page can be answered with: a change, or its picture when it has nothing to be compared with. */
   const pick = (group: PagePictures, name: string): string => {
     const { isChange, own, toSave: picture } = group;
@@ -704,19 +708,25 @@ export function renderScreenshotComparison(
     return isChange ? box('diff_ids', askedAbout(group).id, `Select ${name}`) : box('save_ids', picture!.id, `Save ${name} as its baseline`);
   };
 
+  const openGroups = toAccept.filter((group) => !answerOf(group));
+  const open = openGroups.length;
+  /** The pages without a change that can be saved, or are. */
+  const others = groups.filter((group) => !group.isChange && (group.toSave || (approved && isSaved(opts.run, group))));
+  const savedOthers = others.filter((group) => !group.toSave);
+  const nSaved = approved ? groups.filter((group) => isSaved(opts.run, group)).length : 0;
+
   const groupsHtml = groups.map((group) => {
     const { shots, result, isChange } = group;
     const { route, viewport, browser } = shots[0]!;
     const decision = answerOf(group);
     const outcome = result && describeResult(result);
     const viewer = sessioned && isChange ? `/dashboard/runs/${ridPath}/diffs/${encodePathSegment(askedAbout(group).id)}` : '';
-    const name = `${escapeHtml(route)} @ ${viewport}px`;
+    const name = `${escapeHtml(isolate(route))} @ ${viewport}px`;
 
-    // Without a change there is one picture to show, not a comparison with gaps. After an answer its baseline is a copy of it.
-    const has = (type: string) => shots.some((shot) => shot.type === type);
-    const types = isChange ? SHOT_TYPES : SHOT_TYPES.filter(([type]) => (has('current') ? type === 'current' : has(type)));
+    // Without a change there is one picture to show, not a comparison with gaps.
+    const types = isChange ? SHOT_TYPES : SHOT_TYPES.filter(([type]) => (pictureOf(group, 'current') ? type === 'current' : pictureOf(group, type)));
     const pictures = types.map(([type, label]) => {
-      const shot = shots.find((s) => s.type === type);
+      const shot = pictureOf(group, type);
       if (!shot) return `<figure><figcaption>${label}</figcaption><div class="none">None</div></figure>`;
       const img = `<img alt="${label} of ${name}" loading="lazy" src="/dashboard/screenshots/${ridPath}/${encodePathSegment(shot.id)}/raw"/>`;
       return `<figure><figcaption>${label}</figcaption>${type === 'diff' && viewer ? `<a href="${viewer}">${img}</a>` : `<div class="pic">${img}</div>`}</figure>`;
@@ -724,11 +734,12 @@ export function renderScreenshotComparison(
 
     return `<section class="group">
         <div class="group-head">
-          <div class="group-title">${pick(group, name)}<h2>${name}</h2></div>
+          <div class="group-title">${pick(group, name)}<h2><bdi>${escapeHtml(route)}</bdi> @ ${viewport}px</h2></div>
           ${browser ? `<span class="mute">${escapeHtml(browser)}</span>` : ''}
           ${outcome ? `${outcome.badge}${outcome.differs ? ` <span class="nums">${outcome.differs}</span>` : ''}` : ''}
           ${result?.classification ? `<span class="mute">AI answer: ${escapeHtml(result.classification)}</span>` : ''}
           ${decision ? `<span class="group-decision ${decision}">${decision}</span>` : ''}
+          ${savedOthers.includes(group) || (open > 0 && approved && isSaved(opts.run, group)) ? `<span class="group-decision accepted">${SAVED}</span>` : ''}
           ${canAnswer && !firstRun && group.toSave ? '<span class="mute pick-hint">Select it to save this picture as its baseline</span>' : ''}
           ${viewer ? `<a class="btn" href="${viewer}">Look closer</a>` : ''}
         </div>
@@ -736,8 +747,6 @@ export function renderScreenshotComparison(
       </section>`;
   });
 
-  const openGroups = toAccept.filter((group) => !answerOf(group));
-  const open = openGroups.length;
   const lapsed = openGroups.filter((group) => opts.lapsed?.some(({ screenshotId }) => screenshotId === askedAbout(group).id)).length;
   const withoutPicture = groups.filter((group) => !group.own && !group.notCompared && !(approved && isSaved(opts.run, group)));
   // An error has its reason next to its name already.
@@ -764,7 +773,7 @@ export function renderScreenshotComparison(
     <span class="dock-q">${toAccept.length ? 'Meant to look like this?' : 'Which ones look right?'}</span>
     <span id="bulk-count" role="status">0 selected</span>
     <div class="actions">
-      ${approved ? `<button type="submit" form="take-back-form">Take back</button>` : ''}
+      ${approved ? `<button type="submit" form="take-back-form">Take back ${count(nSaved, 'saved page')}</button>` : ''}
       <button type="button" id="select-all">Select all</button>
       <button type="submit" class="primary">${toAccept.length ? 'Accept selected' : 'Save as baselines'}</button>
     </div>
@@ -779,8 +788,8 @@ export function renderScreenshotComparison(
         : approved && screenshots.length > 0
           ? `<form class="film dock" method="post" action="/dashboard/runs/${ridPath}/take-back">
     ${csrfInput(opts.csrfToken)}
-    <span>Later runs are compared with these screenshots.</span>
-    <div class="actions"><button type="submit">Take back</button></div>
+    <span>${nSaved === groups.length ? 'Later runs are compared with these screenshots.' : `Later runs are compared with what is ${SAVED}.`}</span>
+    <div class="actions"><button type="submit">Take back${nSaved === groups.length ? '' : ` ${count(nSaved, 'saved page')}`}</button></div>
   </form>`
           : '';
 
@@ -792,7 +801,7 @@ export function renderScreenshotComparison(
   const rejected = changes.filter((group) => answerOf(group) === 'rejected').length;
   let lead: string | undefined;
   if (open > 0) lead = `${count(open, 'change')} to look at`;
-  else if (approved && screenshots.length > 0 && !unsaved && saved === total) lead = 'Accepted as the new baselines';
+  else if (approved && screenshots.length > 0 && !unsaved && saved === total) lead = ALL_SAVED;
   else if (saved > 0 || unsaved) {
     lead = [
       ...(saved > 0 ? [ofChanges(saved, total, 'the new baseline', 'the new baselines')] : []),
@@ -801,6 +810,11 @@ export function renderScreenshotComparison(
   } else if (rejected > 0 && forgotten === 0) lead = ofChanges(rejected, total, 'rejected');
   else if (toAccept.length > 0) lead = 'Every change has an answer';
   else if (total > 0 && !missing) lead = `${count(total, 'change')} without a new screenshot`;
+  // The rest of the title is about the changes, and about the pages that are not saved.
+  if (lead && lead !== ALL_SAVED && !unsaved && savedOthers.length > 0) {
+    const pages = others.every((group) => group.result && isNewPage(group.result)) ? 'new page' : 'page';
+    lead += `, ${savedOthers.length < others.length ? `${savedOthers.length} of ` : ''}${count(others.length, pages)} saved`;
+  }
   // Every page that was not compared counts, unless its picture was saved since or the title has it already.
   const isDone = (result: RunResult) => {
     const group = groups.find((other) => other.result === result);
@@ -822,7 +836,9 @@ export function renderScreenshotComparison(
     ...(opts.noUse && !busy
       ? [`<p class="notice">${opts.noUse.lastTry ? `The monitor tried this check again, so nothing can be saved here. <a href="/dashboard/runs/${encodePathSegment(opts.noUse.lastTry)}">Look at the last try</a>` : opts.noUse.reason}</p>`]
       : []),
-    ...(canAnswer && open > 0 && toAccept.length > 1 ? ['<p>Accepted changes become baselines once every change has an answer.</p>'] : []),
+    ...(canAnswer && open > 0 && toAccept.length > 1
+      ? [`<p>Accepted changes become baselines once every change has an answer.${nSaved > 0 ? ` Pages marked “${SAVED}” are baselines already.` : ''}</p>`]
+      : []),
     ...(canAnswer && lapsed > 0
       ? [`<p class="notice">${lapsed === 1 ? 'One was' : `${lapsed} were`} answered by somebody who may not review any more, so ${lapsed === 1 ? 'it needs' : 'they need'} another answer.</p>`]
       : []),
@@ -1110,7 +1126,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
   const main = `<main class="wrap viewer" id="main-content">
   <div class="viewer-head">
     <a class="back" href="/dashboard/runs/${ridPath}">Back to the run</a>
-    <div class="viewer-title"><h1 id="title" tabindex="-1">${route}</h1><span class="mute">${viewport}px, ${browser}</span>
+    <div class="viewer-title"><h1 id="title" tabindex="-1"><bdi>${route}</bdi></h1><span class="mute">${viewport}px, ${browser}</span>
     <nav class="nav-arrows" aria-label="Changes in this run">${prevLink}${nextLink}</nav></div>
   </div>
   <div class="viewer-toolbar">
@@ -1123,7 +1139,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
   </div>
 
   <form id="region-form" class="sheet" hidden>
-    <p id="region-help">Draw a rectangle on the picture, or enter it here in pixels of the screenshot. Later comparisons of ${route} at ${viewport}px in this project or site skip it.</p>
+    <p id="region-help">Draw a rectangle on the picture, or enter it here in pixels of the screenshot. Later comparisons of <bdi>${route}</bdi> at ${viewport}px in this project or site skip it.</p>
     <div class="fields narrow section" style="margin-top:var(--s4)">
       <div><label for="region-x">Left</label><input id="region-x" name="x" type="number" min="0" step="1" required aria-describedby="region-help"/></div>
       <div><label for="region-y">Top</label><input id="region-y" name="y" type="number" min="0" step="1" required/></div>
@@ -1138,9 +1154,10 @@ export function renderDiffViewer(data: DiffViewerData): string {
 
   <div class="viewer-stage" id="stage">
     <div class="stage-inner" id="stage-inner">
-      ${canSwipe ? `<img id="swipe-base-img" class="layer" hidden alt="Baseline" src="${baselineUrl}"/>` : ''}
+      ${canSwipe ? `<img id="swipe-base-img" hidden alt="Baseline" src="${baselineUrl}"/>` : ''}
       <img id="base-img" alt="${stageName}" src="${stageUrl}"/>
       ${data.diff ? `<img id="diff-overlay" class="layer diff-overlay" alt="" src="${diffUrl}"/>` : ''}
+      ${canSwipe ? `<div id="seam" class="layer seams" aria-hidden="true" hidden><div class="seam"><div><span>Baseline</span><span>Current</span></div>${MARK}</div></div>` : ''}
       <div id="mask-layer" class="layer"></div>
     </div>
   </div>
@@ -1186,6 +1203,7 @@ ${scriptOpen(data.cspNonce)}
   var maskLayer = document.getElementById('mask-layer');
   var baseImg = document.getElementById('base-img');
   var swipeBase = document.getElementById('swipe-base-img');
+  var seam = document.getElementById('seam');
   var slider = document.getElementById('stage-slider');
   var currentMode = ${safeJsonForScript(modes[0]?.toLowerCase() ?? '')};
 
@@ -1228,9 +1246,14 @@ ${scriptOpen(data.cspNonce)}
     var val = Number(slider.value);
     document.getElementById('slider-name').textContent = currentMode === 'swipe' ? 'Position' : 'Strength';
     if (overlay) overlay.classList.remove('diff-overlay', 'heatmap');
+    if (seam) seam.hidden = currentMode !== 'swipe';
+    stage.classList.toggle('swiping', currentMode === 'swipe');
     if (currentMode === 'swipe') {
       if (overlay) overlay.style.display = 'none';
-      if (swipeBase) swipeBase.hidden = false;
+      swipeBase.hidden = false;
+      // On its own side only, or a longer one would show below the other.
+      swipeBase.style.clipPath = 'inset(0 ' + (100 - val) + '% 0 0)';
+      seam.style.setProperty('--seam', val + '%');
       if (baseImg) baseImg.style.cssText = 'clip-path: inset(0 0 0 ' + val + '%)';
     } else {
       overlay.style.display = 'block';
@@ -1249,6 +1272,23 @@ ${scriptOpen(data.cspNonce)}
   });
   if (slider) {
     slider.addEventListener('input', applyMode);
+    // The seam follows the pointer as well.
+    var swiping = false;
+    var follow = function(e){
+      if (!swiping) return;
+      var box = inner.getBoundingClientRect();
+      slider.value = String(Math.max(0, Math.min(100, (e.clientX - box.left) / box.width * 100)));
+      applyMode();
+    };
+    inner.addEventListener('pointerdown', function(e){
+      if (currentMode !== 'swipe' || painting || e.button > 0) return;
+      swiping = true;
+      if (inner.setPointerCapture && e.pointerId !== undefined) inner.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      follow(e);
+    });
+    inner.addEventListener('pointermove', follow);
+    ['pointerup', 'pointercancel'].forEach(function(type){ inner.addEventListener(type, function(){ swiping = false; }); });
   }
 
   // Ignore regions. The number fields hold the region; drawing on the image fills them in.
@@ -1415,7 +1455,7 @@ ${scriptOpen(data.cspNonce)}
 })();
 </script>`;
 
-  return page(`${data.about.route} at ${data.about.viewport}px`, main, { csrfToken: data.csrfToken });
+  return page(`${isolate(data.about.route)} at ${data.about.viewport}px`, main, { csrfToken: data.csrfToken });
 }
 
 // ---------------------------------------------------------------------------
@@ -1437,8 +1477,8 @@ export function renderMasksSettings(
     const where = `left:${pct(m.x, m.viewport)};top:${pct(m.y, height)};width:${pct(m.width, m.viewport)};height:${pct(m.height, height)};min-width:4px;min-height:4px`;
     return `<li>
         <span class="swatch" aria-hidden="true"><i style="${where}"></i></span>
-        <span class="what"><strong class="mono">${escapeHtml(m.route)}</strong>${m.label ? ` ${escapeHtml(m.label)}` : ''}<br/><span class="mute nums">${m.width}×${m.height}px, ${m.x} from the left and ${m.y} from the top, on ${m.viewport}px screens. For ${m.scope ? escapeHtml(projectNames[m.scope] ?? m.scope) : 'all your sites'}. Added ${relativeTime(m.createdAt, now)}.</span></span>
-        <a class="btn" href="/dashboard/settings/masks/${encodePathSegment(m.id)}/delete" aria-label="Delete the region on ${escapeHtml(m.route)} at ${m.x}, ${m.y}">Delete</a>
+        <span class="what"><strong class="mono"><bdi>${escapeHtml(m.route)}</bdi></strong>${m.label ? ` ${escapeHtml(m.label)}` : ''}<br/><span class="mute nums">${m.width}×${m.height}px, ${m.x} from the left and ${m.y} from the top, on ${m.viewport}px screens. For ${m.scope ? escapeHtml(projectNames[m.scope] ?? m.scope) : 'all your sites'}. Added ${relativeTime(m.createdAt, now)}.</span></span>
+        <a class="btn" href="/dashboard/settings/masks/${encodePathSegment(m.id)}/delete" aria-label="Delete the region on ${escapeHtml(isolate(m.route))} at ${m.x}, ${m.y}">Delete</a>
       </li>`;
   });
   return page('Ignored regions', `<main class="wrap" id="main-content">

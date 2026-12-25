@@ -36,6 +36,12 @@ export interface PagePictures {
 export const askedAbout = ({ shots }: Pick<PagePictures, 'shots'>): ScreenshotRecord =>
   shots.find(({ type }) => type === 'diff') ?? shots.find(({ type }) => type === 'current') ?? shots[0]!;
 
+/** A picture of this page to look at. The copy that an approval makes of the new one is not what the page was compared with. */
+export const pictureOf = ({ shots }: Pick<PagePictures, 'shots'>, type: ScreenshotRecord['type']): ScreenshotRecord | undefined => {
+  const current = shots.find((shot) => shot.type === 'current');
+  return shots.find((shot) => shot.type === type && (type !== 'baseline' || shot.r2Key !== current?.r2Key));
+};
+
 /** Whether the pictures of this page are baselines. */
 export const isSaved = (run: Run | null | undefined, { shots }: PagePictures): boolean =>
   Boolean(run?.baselinesApproved) && shots.some((shot) => !shot.leftOut);

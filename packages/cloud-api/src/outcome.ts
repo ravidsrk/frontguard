@@ -8,6 +8,7 @@
  * @module outcome
  */
 
+import { isolate } from './page-text.js';
 import { count } from './count.js';
 import type { Run, RunResult } from './types.js';
 
@@ -152,6 +153,6 @@ const MAX_NAMED = 10;
 function failedPages(run: Judged): string {
   const failed = (run.results ?? []).filter((r) => isResultError(r) && errorReason(r));
   const code = (text: string) => `\`${text.replaceAll('`', '')}\``;
-  const lines = failed.slice(0, MAX_NAMED).map((r) => `- ${code(r.route ?? '')} at ${r.viewport}px: ${code(errorReason(r))}`);
+  const lines = failed.slice(0, MAX_NAMED).map((r) => `- ${isolate(code(r.route ?? ''))} at ${r.viewport}px: ${code(errorReason(r))}`);
   return [...lines, ...(failed.length > MAX_NAMED ? [`- and ${failed.length - MAX_NAMED} more`] : [])].join('\n');
 }

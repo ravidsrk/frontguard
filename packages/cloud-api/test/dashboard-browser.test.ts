@@ -108,11 +108,18 @@ beforeAll(async () => {
   await store.createRun(run('gone-baseline', { results: [result('/checkout', 'regression', 4.21), { ...result('/pricing', 'error', 0), error: BASELINE_GONE }, result('/', 'pass', 0)] }), 'ann');
   await store.createRun(run('failed', { status: 'failed', results: null, error: 'net::ERR_NAME_NOT_RESOLVED at https://shop.example/a-long-path-that-does-not-wrap-by-itself' }), 'ann', undefined, { monitorId: 'shop' });
   await store.createRun(run('accepted', { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)], baselinesApproved: true }), 'ann');
+  // A change without its difference picture, which begins with the swipe, and names that run from right to left.
+  const arabic = '/المنتجات/قائمة-العروض-الخاصة/صفحة';
+  await store.createRun(run('swipe', { results: [result('/checkout', 'regression', 4.21), result(arabic, 'regression', 12.34), result('/new', 'new', 0)], baselinesApproved: true }), 'ann');
   await store.createRun(run('queued', { status: 'queued', results: null }), 'ann');
   const shot = (runId: string, route: string, type: ScreenshotRecord['type']): ScreenshotRecord => ({
     id: `${runId}${route.replace('/', '-')}-${type}`, runId, route, viewport: 1440, browser: 'chromium', type, r2Key: type, createdAt: ago(28),
   });
   for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot('r1', '/checkout', type));
+  for (const type of ['baseline', 'current'] as const) await store.addScreenshot(shot('swipe', '/checkout', type));
+  for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot('swipe', arabic, type));
+  await store.addScreenshot(shot('swipe', '/new', 'current'));
+  await store.leaveOut('swipe', (await store.listScreenshots('swipe')).filter(({ route }) => route !== '/new').map(({ id }) => id));
   for (const route of ['/', '/pricing']) await store.addScreenshot(shot('new-again', route, 'current'));
   for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot('gone-baseline', '/checkout', type));
   await store.addScreenshot(shot('gone-baseline', '/pricing', 'current'));
@@ -208,6 +215,8 @@ const PAGES: [name: string, path: string, user?: string | null][] = [
   ['long-error-run', '/dashboard/runs/long-error'],
   ['long-error-report', '/dashboard/runs/long-error/report'],
   ['change', '/dashboard/runs/r1/diffs/r1-checkout-diff'],
+  ['swipe', '/dashboard/runs/swipe/diffs/swipe-checkout-current'],
+  ['saved-beside-changes', '/dashboard/runs/swipe'],
   ['regions', '/dashboard/settings/masks'],
   ['attachments', '/dashboard/runs/r1/attachments'],
   ['no-keys', '/dashboard/settings/keys', 'new'],
@@ -444,6 +453,48 @@ describe('a person with a browser', () => {
     await page.getByText('Swipe').click();
     expect(await page.locator('#swipe-base-img').isVisible()).toBe(true);
     expect(await page.locator('#base-img').evaluate((el) => (el as HTMLElement).style.clipPath)).toBe('inset(0px 0px 0px 50%)');
+    await page.context().close();
+  });
+
+  // R-792
+  it.each([[390, 'light', false], [390, 'dark', true], [1280, 'dark', false], [1280, 'light', true]] as const)('sees which side of the seam is which at %i px, %s, contrast theme: %s', async (width, scheme, forced) => {
+    const { page, problems } = await open('/dashboard/runs/swipe/diffs/swipe-checkout-current', { width, scheme, forced });
+    const seam = page.locator('#seam .seam');
+    const at = async () => { const [line, stage] = [await seam.boundingBox(), await page.locator('#stage-inner').boundingBox()]; return ((line!.x + line!.width / 2 - stage!.x) / stage!.width) * 100; };
+    expect(await at()).toBeCloseTo(50, 0);
+    expect(await seam.locator('span').allInnerTexts()).toEqual(['Baseline', 'Current']);
+    const line = (await seam.boundingBox())!;
+    const [before, after] = await Promise.all([0, 1].map((i) => seam.locator('span').nth(i).boundingBox()));
+    expect(before!.x + before!.width).toBeLessThanOrEqual(line.x);
+    expect(after!.x).toBeGreaterThanOrEqual(line.x + line.width);
+    expect(await seam.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(240, 154, 69)');
+    if (shots) await page.screenshot({ path: join(shots, `seam-${width}-${scheme}${forced ? '-forced' : ''}.png`) });
+    // With the pointer on the picture, and with the keys.
+    const stage = (await page.locator('#stage-inner').boundingBox())!;
+    await page.mouse.move(stage.x + stage.width / 2, stage.y + 60);
+    await page.mouse.down();
+    await page.mouse.move(stage.x + stage.width / 4, stage.y + 60);
+    await page.mouse.up();
+    expect(await at()).toBeCloseTo(25, 0);
+    await page.locator('#stage-slider').focus();
+    await page.keyboard.press('End');
+    expect(await at()).toBeCloseTo(100, 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    expect(problems).toEqual([]);
+    await page.context().close();
+  });
+
+  // R-790
+  it('reads the width beside a name that runs from right to left', async () => {
+    const { page } = await open('/dashboard/runs/swipe', { width: 1280, scheme: 'light' });
+    const [name, width] = await page.locator('h2', { hasText: 'المنتجات' }).evaluate((h2) => {
+      const range = document.createRange();
+      const text = h2.lastChild!;
+      range.setStart(text, text.textContent!.indexOf('1440'));
+      range.setEnd(text, text.textContent!.length);
+      return [h2.querySelector('bdi')!.getBoundingClientRect().right, range.getBoundingClientRect().left];
+    });
+    expect(width!).toBeGreaterThan(name!);
     await page.context().close();
   });
 

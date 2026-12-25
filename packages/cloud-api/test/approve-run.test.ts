@@ -305,7 +305,7 @@ describe('yes and no of two reviewers', () => {
     await approveAll();
     expect(await saved()).toEqual(['/']);
     const page = await openRun();
-    expect(page).toContain('The new screenshot of <span class="mono">/about</span> at 1440px was not stored, so it cannot become a baseline. Start the run again.');
+    expect(page).toContain('The new screenshot of <bdi class="mono">/about</bdi> at 1440px was not stored, so it cannot become a baseline. Start the run again.');
     expect(page).not.toContain('Accept it again');
   });
 
@@ -349,7 +349,7 @@ describe('yes and no of two reviewers', () => {
     const store = await seed(compared, ['diff']);
     for (const type of ['baseline', 'current'] as const) await store.addScreenshot({ id: `${type}/`, runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type, r2Key: type, createdAt: at });
     await store.addScreenshot({ id: 'baseline/about', runId: 'r1', route: '/about', viewport: 1440, browser: 'chromium', type: 'baseline', r2Key: 'b', createdAt: at });
-    const note = 'The new screenshot of <span class="mono">/about</span> at 1440px was not stored, so it cannot become a baseline. Start the run again.';
+    const note = 'The new screenshot of <bdi class="mono">/about</bdi> at 1440px was not stored, so it cannot become a baseline. Start the run again.';
     const viewer = await open(`/diffs/${encodeURIComponent('diff/about')}`);
     expect(viewer).toContain(note);
     expect(viewer).not.toContain('Yes, accept it');
@@ -387,7 +387,7 @@ describe('yes and no of two reviewers', () => {
     for (const type of ['baseline', 'current', 'diff'] as const) await add('/', type);
     expect(await run()).toMatchObject({ approved: true, notSaved: [{ route: '/about', viewport: 1440, browser: 'chromium' }] });
     expect(await saved()).toEqual(['/']);
-    expect(await openRun()).toContain('The new screenshot of <span class="mono">/about</span> at 1440px was not stored');
+    expect(await openRun()).toContain('The new screenshot of <bdi class="mono">/about</bdi> at 1440px was not stored');
   });
 
   // R-756

@@ -6,7 +6,9 @@
  * 2. Only the run's own picture can be accepted or saved. An older one never stands for it.
  * 3. Whatever is missing, the page shows what there is, and the other pages of the run do not wait.
  * 4. Once every change has an answer, the title says how many of them are baselines, or that they are rejected.
- * 5. After an approval, `notSaved` names each page that the run took a picture of and that is no baseline.
+ * 5. What is saved says so, and a take-back takes back that and nothing else. The changes that nobody answered yet stay as they are.
+ * 6. The page shows what was compared, not the copy that an approval made of a new picture.
+ * 7. After an approval, `notSaved` names each page that the run took a picture of and that is no baseline.
  */
 import { describe, expect, it } from 'vitest';
 import { hashKey } from '../src/auth/keys.js';
@@ -69,7 +71,7 @@ async function setup(kind: Kind, status: Status, types: readonly Type[], more: P
   return { store, visit, api, saved, open, path, viewer };
 }
 const titleOf = (html: string) => /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)![1]!.replace(/<[^>]*>/g, '');
-const group = (html: string, route: string) => html.split('<section class="group">').find((part) => part.includes(`<h2>${route} @`)) ?? '';
+const group = (html: string, route: string) => html.split('<section class="group">').find((part) => part.includes(`<h2><bdi>${route}</bdi> @`)) ?? '';
 
 const CASES = KINDS.flatMap((kind) => STATUSES.flatMap((status) => SUBSETS.map((types) => ({ kind, status, types, have: types.join('+') || 'no picture' }))))
   // With a change, something was compared.
@@ -123,7 +125,11 @@ describe.skipIf(!nodeSqliteAvailable)('a page and its pictures', () => {
       expect(await yes.saved()).toEqual([]);
       await yes.visit('ann', `${path}/diffs/${encodeURIComponent('diff /other')}/accept`, {});
       expect(await yes.saved()).toEqual(canAccept ? ['/other', '/page'] : ['/other']);
-      expect(titleOf(await yes.open())).toBe(canAccept ? ACCEPTED : ONE_SAVED);
+      const answered = await yes.open();
+      expect(titleOf(answered)).toBe(canAccept ? ACCEPTED : ONE_SAVED);
+      // R-794
+      expect(group(answered, '/page').includes('alt="Baseline of /page')).toBe(has('baseline'));
+      if (!has('baseline')) expect(await yes.open(viewer)).not.toContain('alt="Baseline"');
     } else {
       // No answer is offered, so nobody can send one either.
       expect((await (await begin()).visit('ann', `${viewer}/accept`, {})).status).toBe(404);
@@ -142,6 +148,23 @@ describe.skipIf(!nodeSqliteAvailable)('a page and its pictures', () => {
       else if (isFirst) expect(back).not.toContain('baselines');
       else expect(back).toMatch(/^The change is rejected, 1 (new|not compared)$/);
     }
+    // R-791
+    if (boxes.length > 0 && !isChange && !isFirst) {
+      const mixed = await begin();
+      await mixed.visit('ann', `${path}/approve`, new URLSearchParams(boxes.map(({ name, value }) => [name, value])));
+      expect(await mixed.saved()).toEqual(['/page']);
+      const now = await mixed.open();
+      expect(titleOf(now)).toBe(`1 change to look at, 1 ${status === 'new' ? 'new page' : 'page'} saved`);
+      expect(group(now, '/page')).toContain('>saved as its baseline<');
+      expect(group(now, '/other')).not.toContain('saved as its baseline');
+      expect(now).toContain('Take back 1 saved page</button>');
+      const answer = await mixed.visit('ann', `${path}/take-back`, {});
+      const back = await mixed.open(answer.headers.get('location')!.replace(/#.*/, ''));
+      expect(back).toContain('No screenshot of this run is used as a baseline any more.');
+      expect(back).not.toContain('saved as its baseline');
+      expect(titleOf(back)).toContain('1 change to look at');
+      expect(group(back, '/other')).not.toContain('group-decision');
+    }
     for (const saveNotCompared of [false, true]) {
       const ctx = await begin();
       const isSaved = canAccept && (status !== 'error' || saveNotCompared);
@@ -154,6 +177,26 @@ describe.skipIf(!nodeSqliteAvailable)('a page and its pictures', () => {
       else if (canAccept) expect(now).toMatch(isFirst ? /^1 page without a saved baseline$/ : /^The change is the new baseline, 1 page without a saved baseline$/);
       else if (status === 'error') expect(now).toBe(`${ACCEPTED}, 1 not compared`);
     }
+  });
+
+  // R-791
+  it('says which of several pages are saved while changes wait for an answer', async () => {
+    const { store, visit } = await setupApp();
+    const results = [result('/a', 'regression'), result('/b', 'regression'), result('/n1', 'new'), result('/n2', 'new')];
+    await store.createRun(makeRun(ID, { status: 'completed', projectId: 'p', routes: results.map(({ route }) => ({ path: route })), results }), 'ann');
+    await store.addScreenshots(results.flatMap(({ route, status }) => (status === 'new' ? ['current' as const] : TYPES).map((type) => shot(route, type))));
+    const path = `/dashboard/runs/${ID}`;
+    const now = async () => (await visit('ann', path)).text();
+    expect(await now()).toContain('<p>Accepted changes become baselines once every change has an answer.</p>');
+    await visit('ann', `${path}/approve`, { save_ids: 'current /n1' });
+    const html = await now();
+    expect(titleOf(html)).toBe('2 changes to look at, 1 of 2 new pages saved');
+    expect(html).toContain('once every change has an answer. Pages marked “saved as its baseline” are baselines already.');
+    expect(html.match(/>saved as its baseline</g)).toHaveLength(1);
+    for (const route of ['/a', '/b']) await visit('ann', `${path}/diffs/${encodeURIComponent(`diff ${route}`)}/reject`, {});
+    await visit('ann', `${path}/approve`, { save_ids: 'current /n2' });
+    expect(titleOf(await now())).toBe('2 of 2 changes are rejected, 2 new pages saved');
+    expect(await now()).toContain('Take back 2 saved pages');
   });
 
   // R-783

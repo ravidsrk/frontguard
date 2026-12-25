@@ -17,6 +17,7 @@
  * @module scheduler
  */
 
+import { isolate } from './page-text.js';
 import { count } from './count.js';
 import { getStore, type Bindings, type RunQueueMessage } from './db/factory.js';
 import { isOfThisAddress, newsOfCheck, newStop, type DueMonitor, type Monitor, type MonitorRun, type MonitorRunStatus } from './db/monitors.js';
@@ -194,7 +195,7 @@ function alertsFromResults(monitor: Monitor, results: RunResult[]): MonitorAlert
   const failed = results.filter(isResultError);
   if (failed.length > 0) {
     const routes = [...new Set(failed.map((r) => r.route))].sort();
-    const named = routes.slice(0, 5).join(', ') + (routes.length > 5 ? ` and ${routes.length - 5} more` : '');
+    const named = routes.slice(0, 5).map(isolate).join(', ') + (routes.length > 5 ? ` and ${routes.length - 5} more` : '');
     const reason = failed.map(errorReason).find(Boolean);
     alerts.push(
       buildErrorAlert(

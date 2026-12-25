@@ -8,6 +8,7 @@
  * @module alerts
  */
 
+import { isolate } from '../page-text.js';
 import { count } from '../count.js';
 import { laterThan, type Monitor, type MonitorAlertState, type MonitorStop, type PagerDutyIncident, type ToldRecord } from '../db/monitors.js';
 import type { Store } from '../db/store.js';
@@ -178,8 +179,8 @@ export function buildSlackPayload(monitor: Monitor, alerts: MonitorAlert[], link
       const message = a.message ?? 'target unreachable or sandbox error';
       return `• Check failed — ${escapeSlack(truncate(message, MAX_MESSAGE_LENGTH))}`;
     }
-    const route = escapeSlack(truncate(a.route, MAX_ROUTE_LENGTH));
-    return `• \`${route}\` @ ${a.viewport}px — *${a.diffPercentage.toFixed(2)}%* changed (threshold ${(a.threshold * 100).toFixed(1)}%)`;
+    const route = isolate(`\`${escapeSlack(truncate(a.route, MAX_ROUTE_LENGTH))}\``);
+    return `• ${route} @ ${a.viewport}px — *${a.diffPercentage.toFixed(2)}%* changed (threshold ${(a.threshold * 100).toFixed(1)}%)`;
   });
   if (more > 0) lines.push(`…and ${more} more`);
   const what = describeAlerts(alerts);
@@ -215,7 +216,7 @@ export function buildEmailHtml(monitor: Monitor, alerts: MonitorAlert[], link?: 
   const errors = alerts.filter((a) => a.kind === 'error').map((a) => `\n<p>${escapeHtml(a.message ?? 'Check failed')}</p>`);
   const rows = alerts
     .filter((a) => a.kind !== 'error')
-    .map((a) => `<tr><td>${escapeHtml(a.route)}</td><td ${WHOLE}>${a.viewport}px</td><td ${WHOLE}>${a.diffPercentage.toFixed(2)}%</td></tr>`);
+    .map((a) => `<tr><td><bdi>${escapeHtml(a.route)}</bdi></td><td ${WHOLE}>${a.viewport}px</td><td ${WHOLE}>${a.diffPercentage.toFixed(2)}%</td></tr>`);
   const table = `
 <table border="1" cellpadding="6" cellspacing="0">
 <thead><tr><th>Route</th><th ${WHOLE}>Viewport</th><th ${WHOLE}>Diff</th></tr></thead>

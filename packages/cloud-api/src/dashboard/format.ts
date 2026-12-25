@@ -17,6 +17,9 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** The name of a page in a sentence. See `page-text` for what `bdi` does here. */
+export const pageHtml = (route: string): string => `<bdi class="mono">${escapeHtml(route)}</bdi>`;
+
 export { count };
 
 /** "2 Jan 2026, 00:00 UTC". */
@@ -75,7 +78,7 @@ export function pagesInError(errors: readonly RunResult[]): string[] {
   // The browser ends its reason with the address of the page, which is named already.
   const reasonOf = (result: RunResult) => errorReason(result).replace(/ at https?:\/\/\S+$/, '').replace(/([^.!?])$/, '$1.');
   return [...byReason(errors, reasonOf)].map(([reason, pages]) => {
-    const named = pages.slice(0, MAX_NAMED).map(({ route, viewport }) => `<span class="mono">${escapeHtml(route)}</span> at ${viewport}px`).join(', ');
+    const named = pages.slice(0, MAX_NAMED).map(({ route, viewport }) => `${pageHtml(route)} at ${viewport}px`).join(', ');
     const why = escapeHtml(reason);
     if (pages.length === 1) return `Not compared: ${named}.${why && ` ${why}`}`;
     // The reason is the news here. After twenty addresses nobody finds it.
@@ -86,7 +89,7 @@ export function pagesInError(errors: readonly RunResult[]): string[] {
 
 /** The pages whose new screenshot is missing, and how to go on, as HTML. */
 export function pagesWithoutPicture(pages: readonly Pick<RunResult, 'route' | 'viewport'>[], again: string): string {
-  const named = pages.slice(0, MAX_NAMED).map(({ route, viewport }) => `<span class="mono">${escapeHtml(route)}</span> at ${viewport}px`).join(', ');
+  const named = pages.slice(0, MAX_NAMED).map(({ route, viewport }) => `${pageHtml(route)} at ${viewport}px`).join(', ');
   return pages.length === 1
     ? `The new screenshot of ${named} was not stored, so it cannot become a baseline. ${again}`
     : `The new screenshots of ${pages.length} pages were not stored, so they cannot become baselines. ${again} ${named}${andMore(pages.length - MAX_NAMED)}.`;
@@ -96,7 +99,7 @@ export function pagesWithoutPicture(pages: readonly Pick<RunResult, 'route' | 'v
 export function pagesNotChecked({ notChecked = [], notCheckedReasons = {} }: Pick<Run, 'notChecked' | 'notCheckedReasons'>): string[] {
   const reasonOf = (page: string) => (Object.hasOwn(notCheckedReasons, page) && notCheckedReasons[page]) || 'the CLI left it out';
   return [...byReason(notChecked, reasonOf)].map(([reason, pages]) => {
-    const named = pages.slice(0, MAX_NAMED).map((page) => `<span class="mono">${escapeHtml(page)}</span>`).join(', ');
+    const named = pages.slice(0, MAX_NAMED).map(pageHtml).join(', ');
     const each = pages.length > 1 && isAboutOne(reason) ? 'each ' : '';
     // The CLI sends only a number for pages that it did not reach, and the sentence has it already.
     const list = pages.length === 1 && /^\d+ more linked pages?$/.test(pages[0]!) ? '' : `: ${named}${andMore(countPages(pages.slice(MAX_NAMED)))}`;

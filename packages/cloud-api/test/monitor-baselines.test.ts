@@ -405,7 +405,7 @@ describe('taking an approval back', () => {
     expect(last).toMatchObject({ comparedWith: [] });
     const notice = '1 page is not compared until you save a picture of it';
     const textOf = async (path: string) => (await ctx.visit('ann', path)).text();
-    expect(await textOf('/dashboard/monitors/m')).toContain(`${notice}: <span class="mono">/</span> at 1440px. <a href="/dashboard/runs/${last.runId}">Look at the new pictures</a>`);
+    expect(await textOf('/dashboard/monitors/m')).toContain(`${notice}: <bdi class="mono">/</bdi> at 1440px. <a href="/dashboard/runs/${last.runId}">Look at the new pictures</a>`);
     expect(await textOf('/dashboard')).toContain('1 page not compared</span>');
     const run = await textOf(`/dashboard/runs/${again.runId}`);
     expect(run).toContain(notice);

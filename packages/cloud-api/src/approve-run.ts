@@ -15,6 +15,7 @@
  * @module approve-run
  */
 
+import { isolate } from './page-text.js';
 import { isOfThisAddress } from './db/monitors.js';
 import type { ScreenshotRecord, Store } from './db/store.js';
 import type { BaselineApproval, TeamProject } from './db/teams.js';
@@ -100,7 +101,7 @@ async function reviewsOf(store: Store, runId: string, userId: string, pages: Pag
 }
 /** So many rejected pages are named in a sentence. */
 const MAX_NAMED = 10;
-const nameInText = ({ shots: [shot] }: PagePictures): string => `${shot!.route} @ ${shot!.viewport}px ${shot!.browser}`;
+const nameInText = ({ shots: [shot] }: PagePictures): string => `${isolate(shot!.route)} @ ${shot!.viewport}px ${shot!.browser}`;
 
 /** Why this person's yes to these pages may not be given, and who said what. */
 async function checkApproval(

@@ -25,6 +25,7 @@ import type { IgnoreMask } from '../db/masks.js';
 import { can } from '../db/teams.js';
 import { listPages, namePages, pagePath, runIdentity } from '../run-identity.js';
 import { isNewPage } from '../outcome.js';
+import { isolate } from '../page-text.js';
 import { pageName } from '../page-spelling.js';
 import { masksOfPages } from '../run-pipeline.js';
 import type { Run } from '../types.js';
@@ -88,7 +89,7 @@ import { assertSeparateBaselines, distinct } from '../page-selection.js';
 import { wantsHtml } from '../message-page.js';
 import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter } from '../rate-limit.js';
 import { answerByShot, answerTo, nextToAnswer, readAnswers, type PageAnswers } from '../page-answers.js';
-import { askedAbout, picturesOfRun, type PagePictures } from '../run-pictures.js';
+import { askedAbout, pictureOf, picturesOfRun, type PagePictures } from '../run-pictures.js';
 import { acceptDifferences, approveRun, EARLIER_ADDRESS, NOT_FINISHED, NOT_IN_HISTORY, rejectDifference, rejectRun, whyNoAnswerCounts } from '../approve-run.js';
 import type { PromotionGateResult } from '../review-policy.js';
 import { inBatches } from '../batches.js';
@@ -908,7 +909,6 @@ sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
   if (!page) return notFound(c, 'Diff');
   const about = askedAbout(page);
   const [prev, next] = [changes[at - 1], changes[at + 1]].map((change) => change && askedAbout(change));
-  const pictureOf = (type: ScreenshotRecord['type']) => page.shots.find((shot) => shot.type === type);
   const monitor = monitorId ? await store.getMonitor(monitorId) : null;
   const masks = run
     ? await masksOfPages(store, run, ownerId ?? userId, [about.route], [about.viewport])
@@ -920,9 +920,9 @@ sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
     renderDiffViewer({
       runId,
       about,
-      diff: pictureOf('diff'),
-      baseline: pictureOf('baseline'),
-      current: pictureOf('current'),
+      diff: pictureOf(page, 'diff'),
+      baseline: pictureOf(page, 'baseline'),
+      current: pictureOf(page, 'current'),
       prev: prev ? { id: prev.id, route: prev.route, viewport: prev.viewport } : undefined,
       next: next ? { id: next.id, route: next.route, viewport: next.viewport } : undefined,
       nextOpen: run ? nextToAnswer(run, pages, answers.counting, diffId) : undefined,
@@ -1184,7 +1184,7 @@ sessionDashboardRoutes.get('/settings/masks/:id/delete', async (c) => {
     renderConfirmDelete(
       {
         title: 'Delete this ignored region?',
-        consequence: `Future comparisons of ${mask.route} at ${mask.viewport}px include its ${mask.width}×${mask.height}px again.`,
+        consequence: `Future comparisons of ${isolate(mask.route)} at ${mask.viewport}px include its ${mask.width}×${mask.height}px again.`,
         action: c.req.path,
         cancelHref: '/dashboard/settings/masks',
       },

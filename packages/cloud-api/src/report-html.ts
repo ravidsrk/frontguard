@@ -1,6 +1,6 @@
 import type { Run } from './types.js';
 import { REPORT_STYLES } from './dashboard/styles.js';
-import { cell, dateTime, describeResult, escapeHtml, pagesNotChecked, runTitle, table, titleHtml } from './dashboard/format.js';
+import { cell, dateTime, describeResult, escapeHtml, pageHtml, pagesNotChecked, runTitle, table, titleHtml } from './dashboard/format.js';
 import { errorReason, isResultError } from './outcome.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 
@@ -38,7 +38,7 @@ export function generateReportHtml(run: Run): string {
   const rows = results.map((r) => {
     const { badge, differs } = describeResult(r);
     return `<tr role="row">
-        ${cell('Page', `<span class="mono">${escapeHtml(r.route)}</span>`)}
+        ${cell('Page', pageHtml(r.route))}
         ${cell('Result', isResultError(r) && errorReason(r) ? `${badge}<br/><span class="mute reason">${escapeHtml(errorReason(r))}</span>` : badge)}
         ${cell('Width', `${r.viewport}px`)}
         ${cell('Differs', differs ?? '<span class="mute">Nothing to compare</span>')}
