@@ -42,7 +42,7 @@ import type {
   SavedFrom,
   ScreenshotResult,
 } from '../core/types.js';
-import { entriesNamed, routeNames } from '../discovery/page-names.js';
+import { entriesNamed, nameRoutes } from '../discovery/page-names.js';
 import { hasPngMagicBytes } from '../diff/png-safe.js';
 import { beforePush, pushCommand } from '../storage/baseline-state.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
@@ -361,7 +361,13 @@ async function accessibilityRefusal(
   }
   const ctx = { config, logger, metadata };
   const routeOpts = new Map<string, Exclude<NonNullable<FrontguardConfig['routes']>[number], string>>();
-  const names = routeNames(config.routes ?? [], config.baseUrl);
+  const listed = nameRoutes((config.routes ?? []).map((entry) => ({ path: typeof entry === 'string' ? entry : entry.path, discoveredVia: 'config' })), config.baseUrl);
+  const names = listed.map(({ path }) => path);
+  const addressOf = (page: string): string | undefined => listed.find(({ path }) => path === page)?.address;
+  const unknown = offline ? undefined : shots.find((shot) => shot.hasSecret && addressOf(shot.route) === undefined);
+  if (unknown) {
+    return `The accessibility of ${unknown.route} cannot be checked again, because its address has a secret and is not in routes. Nothing was written. Save it with \`${CLI_COMMAND} update-baselines --confirm-baselines\`.`;
+  }
   for (const [i, entry] of (config.routes ?? []).entries()) {
     if (typeof entry !== 'string' && !routeOpts.has(names[i]!)) routeOpts.set(names[i]!, entry);
   }
@@ -370,6 +376,7 @@ async function accessibilityRefusal(
     return {
       route: {
         path: shot.route,
+        ...(shot.hasSecret ? { address: addressOf(shot.route) } : {}),
         ...(shot.lastSlash === undefined ? {} : { lastSlash: shot.lastSlash }),
         discoveredVia: shot.discoveredVia,
         ...(cfgRoute?.waitForSelector ? { waitForSelector: cfgRoute.waitForSelector } : {}),

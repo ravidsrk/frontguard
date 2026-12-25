@@ -316,7 +316,7 @@ describe('doctor: formatReport', () => {
 
   it('reports success when all critical checks pass', () => {
     const out = formatReport(passing);
-    expect(out).toContain('✅');
+    expect(out).toContain('✓');
     expect(out).toContain('All checks passed');
   });
 
@@ -332,7 +332,7 @@ describe('doctor: formatReport', () => {
     const out = formatReport([
       { name: 'X', status: 'fail', message: 'broken', fix: 'fix it', critical: true },
     ]);
-    expect(out).toContain('❌');
+    expect(out).toContain('✘');
     expect(out).toContain('critical check(s) failed');
     expect(out).toContain('fix it');
   });

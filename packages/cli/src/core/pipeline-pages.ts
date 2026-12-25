@@ -290,7 +290,7 @@ export function statusProblem(route: Route, status: number, config?: FrontguardC
   // The page has the name of its baseline, and the config the other form.
   const isOther = route.lastSlash !== undefined && route.eitherSlash === undefined && isGone(status);
   const gone = isOther
-    ? ` Your config opens ${other}, and the baseline is called ${listed}. Try ${listed} in routes.`
+    ? ` ${config?.unlisted?.length ? '--routes' : 'Your config'} opens ${other}, and the baseline is called ${listed}. Try ${config?.unlisted?.length ? `--routes ${listed}` : `${listed} in routes`}.`
     : isGone(status) ? ` If it is gone on purpose, ${config?.unlisted?.length ? '' : 'take it out of routes and '}${pruneAdvice(config)}.` : '';
   return `${what}${gone} If it should answer like this, set status: ${status} on its route.`;
 }

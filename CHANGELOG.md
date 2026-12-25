@@ -74,12 +74,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `doctor` prints the same marks as `run`.
+- `review` checks the accessibility of a page with a token in its address at that address.
+- Two apps, or two jobs with a `comment-key`, that upload pictures in one workflow no longer replace each other's pictures.
 - Cloud: deleting a team or account that was paid with another Stripe key says which key to set. An account keeps its screenshots when Stripe does not show its subscription.
 - Cloud: a run that is deleted while it is running tells GitHub that it was deleted, instead of a storage error that also blocked the next check.
 - Cloud: a page whose new screenshot could not be stored no longer asks you to save it.
 - The Netlify plugin tries again when the Frontguard API is down for a moment.
 - GitHub App: a failure is no longer hidden when a newer check of the same commit ended first without a comparison.
-- `--routes /docs` opens `/docs/` when the last save did, and does not save the start page of the app as the baseline of another page. `review` and plugins open a page at the address the run used, with its settings.
+- A page that the app has only with or only without a last slash is opened at the right address, also when a dev server answers the other one with its start page. So `--routes /docs` finds `/docs/`, and no start page is saved for another page. `review` and plugins open a page at the address the run used, with its settings.
 - `--generate-fixes` and `--verify-fixes` say when the config has no `ai`, instead of doing nothing.
 - The Playwright plugin refuses a page that is too tall to compare on the first run too, and says what to do.
 - The report says when more notes follow below, and prints headings together with their text.

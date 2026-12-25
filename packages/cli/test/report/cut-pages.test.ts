@@ -44,5 +44,5 @@ it('does not say to raise a limit that is the highest, and says that wide pages 
   expect(cutPagesNote(highest)).not.toContain('Raise maxHeight');
   expect(cutPagesNote(highest)).not.toContain('where the page is wide');
   highest.diffs[0]!.viewport = 2560;
-  expect(cutPagesNote(highest)).toContain('or fewer where the page is wide');
+  expect(cutPagesNote(highest)).toContain('are checked, or fewer where the page is wide. These');
 });

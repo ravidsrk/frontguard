@@ -496,6 +496,24 @@ export interface CaptureExtras {
 }
 
 /**
+ * Whether the app answers `url` with its start page, and `other`, the same address with or without a last slash,
+ * with a page. Some servers, such as Vite's, answer so for an address that they do not have.
+ */
+async function isFallback(page: Page, url: string, other: string, config: FrontguardConfig): Promise<boolean> {
+  const read = async (address: string): Promise<string | null> => {
+    const answer = await page.context().request.get(address, { timeout: config.pageTimeout ?? 30_000 });
+    // A server can put a new nonce in each answer.
+    return answer.ok() ? (await answer.text()).replace(/\bnonce="[^"]*"/g, '') : null;
+  };
+  try {
+    const [start, own, moved] = await Promise.all([routeUrl(config.baseUrl, { path: '/' }), url, other].map(read));
+    return start !== null && own === start && moved !== null && moved !== start;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Execute a single render task: open page, navigate, screenshot, close.
  */
 export async function executeTask(
@@ -607,10 +625,11 @@ export async function executeTask(
     const open = async (address: string): Promise<number> =>
       (await page!.goto(address, { waitUntil: 'networkidle', timeout: config.pageTimeout ?? 30_000 }))?.status() ?? 200;
     let status = await open(url);
-    if (task.route.eitherSlash && [404, 410].includes(status)) {
+    if (task.route.eitherSlash) {
       const route = { ...task.route, eitherSlash: undefined, lastSlash: !new URL(url).pathname.endsWith('/') };
       const other = routeUrl(config.baseUrl, route);
-      const answer = await open(other);
+      const isGone = [404, 410].includes(status);
+      const answer = isGone || (status < 400 && (await isFallback(page, url, other, config))) ? await open(other) : 404;
       if (![404, 410].includes(answer)) {
         // Plugins, `review` and the next run open the page at this address too.
         [url, status, task] = [other, answer, { ...task, route }];

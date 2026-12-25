@@ -10,7 +10,7 @@ import { MISSING_FINGERPRINT_WARNING, createFingerprintAccum, emptyBaselineManif
 import { runPipeline } from '../../src/core/pipeline.js';
 import { noteTakenOut, statusProblem } from '../../src/core/pipeline-pages.js';
 import type { Discovery } from '../../src/core/pipeline-pages.js';
-import type { ScreenshotResult } from '../../src/core/types.js';
+import type { FrontguardConfig, ScreenshotResult } from '../../src/core/types.js';
 import { app, errorOf, git, load, quiet, run, save, setUp, start, statusOf } from '../fixtures/page-app.js';
 
 it('saves and compares pages that only answer with a slash at the end', async () => {
@@ -193,12 +193,39 @@ it('opens a page of --routes as the last save did', async () => {
   expect(savedRoutes()['/a']!.lastSlash).toBeUndefined();
 });
 
-it('does not save the start page for a page of --routes', async () => {
+it('opens the page and not the start page, when a dev server answers the name of the page with that', async () => {
   await movedPage({ text: 'Docs' });
-  app.site = { ...devServer('/docs/', { text: 'Docs' }), '/a': {} };
-  await expect(save('--routes', '/docs')).rejects.toThrow('use --routes /docs/');
-  expect(await save('--routes', '/docs/')).toMatchObject({ baselineUpdate: true });
+  // The start page changed too, so nothing that is saved can tell.
+  app.site = { ...devServer('/docs/', { text: 'Docs, new' }), '/a': {} };
+  for (const path of ['/', '/docs']) app.site[path] = { links: ['/a'], text: 'Home, new' };
+  expect(statusOf(await run('crawl'), '/docs')).toBe('regression');
+  await save('--routes', '/docs');
   expect(savedRoutes()['/docs']).toMatchObject({ lastSlash: true });
+  expect(git('show', 'frontguard-baselines:manifest.json')).toContain('"/docs"');
+  const [docs, start] = ['docs', '_root'].map((name) => git('rev-parse', `frontguard-baselines:baselines/${name}/400/chromium.png`));
+  await save('--routes', '/');
+  expect(docs).not.toBe(git('rev-parse', 'frontguard-baselines:baselines/_root/400/chromium.png'));
+  expect(docs).not.toBe(start);
+  expect(await run('crawl')).toMatchObject({ exit: 0 });
+});
+
+it('saves a page that is meant to look like the start page', async () => {
+  start();
+  app.site = { '/': { links: ['/home'], text: 'Home' }, '/home': { links: ['/home'], text: 'Home' } };
+  setUp('crawl');
+  await save('crawl');
+  app.site = { '/': { links: ['/home'], text: 'Home, new' }, '/home': { links: ['/home'], text: 'Home, new' } };
+  await save('--routes', '/');
+  await save('--routes', '/home');
+  expect(savedRoutes()['/home']!.lastSlash).toBeUndefined();
+  expect(await run('crawl')).toMatchObject({ exit: 0, summary: { passed: 2 } });
+});
+
+it('opens a page at the right address when a plugin made new objects for the pages', async () => {
+  await movedPage({ text: 'Docs' });
+  const config = await load('crawl');
+  config.plugins = [{ name: 'rebuild', afterDiscover: (routes) => routes.map(({ path, label, discoveredVia }) => ({ path, label, discoveredVia })) }];
+  expect(statusOf(await runPipeline(config, quiet), '/docs')).toBe('pass');
 });
 
 it('reviews a page at the address that was opened, with its settings', async () => {
@@ -237,4 +264,25 @@ it('names the address in the config when the page is under the other one', () =>
   const said = statusProblem({ path: '/docs', lastSlash: true, discoveredVia: 'config' }, 404);
   expect(said).toContain('Your config opens /docs/, and the baseline is called /docs. Try /docs in routes.');
   expect(said).not.toContain('prune-baselines');
+  const typed = statusProblem({ path: '/docs', lastSlash: true, discoveredVia: 'config' }, 404, { unlisted: ['/docs/'] } as FrontguardConfig);
+  expect(typed).toContain('--routes opens /docs/, and the baseline is called /docs. Try --routes /docs.');
+});
+
+it('checks the accessibility of a page with a secret in its address at that address', async () => {
+  start();
+  app.site = { '/': { text: 'Home' }, '/invite': { status: 403, text: 'No<img src="x.png">' }, '/invite?token=sekret123': { text: 'Welcome' } };
+  setUp('files', { routes: ['/', '/invite?token=sekret123'] });
+  await save('files');
+  app.site['/invite?token=sekret123'] = { text: 'Welcome, new' };
+  const config = await load('files');
+  config.plugins = [createAccessibilityPlugin({ failOnViolation: true, rules: ['image-alt'] } as never)];
+  const reportDir = join(app.dir, 'frontguard-report');
+  const result = await runPipeline(config, { ...quiet, onComplete: (done) => new HTMLReporter().writeReport(done, reportDir) });
+  const page = result.diffs.find(({ status }) => status === 'regression')!.route.path;
+  const review = () => runReview({ cwd: app.dir, reportDir, all: true, confirmBaselines: true, config });
+  config.routes = ['/'];
+  expect(await review()).toMatchObject({ exitCode: 2, message: expect.stringContaining('has a secret and is not in routes') });
+  config.routes = ['/', '/invite?token=sekret123'];
+  expect(await review()).toMatchObject({ exitCode: 0, written: [page] });
+  expect(page).not.toContain('sekret123');
 });

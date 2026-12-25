@@ -987,7 +987,7 @@ export async function main(argv?: string[]): Promise<number> {
         const target = resolvePackageName(name);
         logger.info(`Installing ${target} with ${pm}…`);
         const { packageName } = await installPlugin(name, { pm });
-        logger.info(`✅ Installed ${packageName}`);
+        logger.info(`Installed ${packageName}`);
         logger.info(
           `Add it to your config:\n` +
             `  import plugin from '${packageName}';\n` +
@@ -1011,7 +1011,7 @@ export async function main(argv?: string[]): Promise<number> {
     .action(async (name: string) => {
       try {
         const { packageName } = await uninstallPlugin(name);
-        logger.info(`✅ Uninstalled ${packageName}`);
+        logger.info(`Uninstalled ${packageName}`);
         exitCode = 0;
       } catch (err) {
         logger.error(formatFatalError(err));

@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto';
 import type { FrontguardConfig, DiffResult } from '../core/types.js';
 import { createUploader, buildImageKey } from './image-upload.js';
+import { cleanCommentKey } from '../utils/comment-key.js';
 import { logger } from '../utils/logger.js';
 
 /** Statuses worth uploading images for (skip clean passes). */
@@ -41,7 +42,9 @@ export async function uploadImages(
 ): Promise<number> {
   if (!config.imageUpload) return 0;
 
-  const project = config.imageUpload.project ?? 'frontguard';
+  // All jobs of a workflow have the same run id, and two apps can have the same pages.
+  const project = config.imageUpload.project ?? config.project ?? 'frontguard';
+  const job = cleanCommentKey(process.env.FRONTGUARD_COMMENT_KEY);
   const uploader = createUploader(config.imageUpload, config.outputDir);
 
   let uploaded = 0;
@@ -53,7 +56,7 @@ export async function uploadImages(
 
     const base = {
       project,
-      runId,
+      runId: job ? `${runId}-${job}` : runId,
       route: diff.route.path,
       viewport: diff.viewport,
       browser: diff.browser,

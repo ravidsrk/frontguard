@@ -162,5 +162,5 @@ export function cutPagesNote(result: RunResult): string | undefined {
   const more = names.length > 5 ? ` and ${names.length - 5} more` : '';
   const { maxHeight } = result.config;
   const advice = maxHeight < MAX_PNG_DIMENSION ? 'Raise maxHeight in your config to check more of them.' : 'A screenshot cannot be taller. Check the rest as a page of its own, or with a selector in the Playwright plugin.';
-  return `Only the first ${maxHeight} px of a page are checked${maxHeight * Math.max(...result.diffs.map(({ viewport }) => viewport)) > MAX_PNG_PIXELS ? ', or fewer where the page is wide,' : ''}. These go on below that: ${names.slice(0, 5).join(', ')}${more}. ${advice}`;
+  return `Only the first ${maxHeight} px of a page are checked${maxHeight * Math.max(...result.diffs.map(({ viewport }) => viewport)) > MAX_PNG_PIXELS ? ', or fewer where the page is wide' : ''}. These go on below that: ${names.slice(0, 5).join(', ')}${more}. ${advice}`;
 }

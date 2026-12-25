@@ -540,6 +540,33 @@ describe('HTML report in a browser', () => {
     await expect.poll(said).toBe('none');
   });
 
+  it.each([[390, 844], [1280, 560], [1280, 800]])('shows the note that has the focus above the line about more notes at %i x %i', async (width, height) => {
+    const many = Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`/page-${i}`, i % 2 ? 'it answered HTTP 404' : 'the crawl stops after 50 addresses']));
+    await open([shot('/a', 390)], width, height, {
+      otherPages: ['Instead of /account, /account/orders, /settings, /billing, /reports and 4 more the app showed /login. If the login has expired, save a new one to .auth/state.json and run this again.'],
+      accessibilityFailure: '3 violations: color-contrast, label, link-name',
+      notChecked: Object.keys(many),
+      notCheckedReasons: many,
+    });
+    const covered = async (): Promise<string[]> => {
+      const summaries = page.locator('.notices summary');
+      const found: string[] = [];
+      for (let i = 0; i < (await summaries.count()); i++) {
+        await summaries.nth(i).focus();
+        await page.waitForTimeout(100);
+        const gap = await summaries.nth(i).evaluate((el) => {
+          const box = el.closest('.notices')!;
+          const line = getComputedStyle(box, '::after').content === 'none' ? 0 : 22;
+          return box.getBoundingClientRect().bottom - line - el.getBoundingClientRect().bottom;
+        });
+        if (gap < -1) found.push(`${i}: ${gap}`);
+      }
+      return found;
+    };
+    expect(await page.locator('.notices summary').count()).toBeGreaterThan(1);
+    expect(await covered()).toEqual([]);
+  });
+
   it('shows the verdict and the progress above an opened list on a phone', async () => {
     await open(Array.from({ length: 20 }, (_, i) => shot(`/page-${i}`, 390)), 390, 844);
     await page.locator('.rail-top button:visible').first().click();

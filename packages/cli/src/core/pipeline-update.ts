@@ -26,7 +26,6 @@ import { noteSavedTexts, savedStates, warnMissing, type TextFile } from '../stor
 import { logger } from '../utils/logger.js';
 import { knowLogins } from '../utils/known-logins.js';
 import { plural } from '../utils/text.js';
-import { slashForms } from '../discovery/story-url.js';
 import { captureSummary, reportCaptures, timed } from './pipeline-batch.js';
 import { baselineClash, discoverAllRoutes } from './pipeline-discover.js';
 import { SetupError, UnreachableBaseUrlError, isUnreachableHostError } from './pipeline-errors.js';
@@ -44,13 +43,6 @@ import {
 } from './pipeline-pages.js';
 import { buildResult } from './pipeline-result.js';
 import { currentSource, Origins } from '../storage/saved-from.js';
-
-/** Whether a page now looks exactly like the baseline of `/`, and did not before: some servers answer so for a page that they do not have. */
-function isStartPage({ route, viewport, browser, mode, buffer }: ScreenshotResult, before: BaselineManifest | null): boolean {
-  const saved = (page: string): string | undefined => before?.routes?.[page]?.snapshots?.[baselineSnapshotKey(viewport, browser, mode)]?.sha256;
-  const start = saved('/');
-  return route.path !== '/' && start !== undefined && start !== saved(route.path) && saved(route.path) !== undefined && createHash('sha256').update(buffer).digest('hex') === start;
-}
 
 /**
  * Discovers routes, renders all pages, and writes all screenshots as new baselines.
@@ -192,12 +184,6 @@ async function captureAndSave(
         ...(answers.size > 10 ? [`and ${answers.size - 10} more`] : []),
       ].join('\n'),
     );
-  }
-  const fallback = config.unlisted?.length ? captured.find((shot) => isStartPage(shot, before)) : undefined;
-  if (fallback) {
-    rp.onStageComplete('render', 'Failed: the app showed its start page');
-    const [page, other] = slashForms(fallback.route.path);
-    throw new SetupError(`Cannot update baselines: at ${page} the app shows its start page, which is not what the baseline of ${page} has. If the page is at ${other}, use --routes ${other}.`);
   }
   rp.onStageComplete('render', captureSummary(captured, renderDuration));
   const otherPages = warnAboutRedirects(captured, found, config);

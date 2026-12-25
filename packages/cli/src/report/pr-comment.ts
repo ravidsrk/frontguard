@@ -13,17 +13,13 @@
 import type { AccessibilityViolation, DiffResult, DiffStatus, RunResult } from '../core/types.js';
 import { isHttpUrl } from '../discovery/story-url.js';
 import { beforePush, pushCommand } from '../storage/baseline-state.js';
+import { cleanCommentKey } from '../utils/comment-key.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, setupNote } from '../utils/approve.js';
 import { formatDeltaPct, formatPerfValue, oneLineError, plural } from '../utils/text.js';
 import { captureName, captureVariant } from './html-shot.js';
 import { formatPercent, formatSeconds } from './html-util.js';
 import { cutPagesNote, notCheckedGroups, runFailed, sharedError, tally, textSnapshotNote, verdict, verdictNote } from './verdict.js';
-
-/** A key as it is shown and stored: letters, digits, dots, and single dashes. */
-export function cleanCommentKey(key: string | undefined): string {
-  return (key ?? '').replace(/[^a-zA-Z0-9._]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
-}
 
 /**
  * The hidden line that finds the comment again on the next run. Two jobs on one

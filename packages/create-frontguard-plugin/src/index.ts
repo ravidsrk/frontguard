@@ -151,7 +151,7 @@ export function run(argv: string[]): number {
 
   process.stdout.write(
     [
-      `✅ Created ${spec.packageName} in ${targetDir}`,
+      `✓ Created ${spec.packageName} in ${targetDir}`,
       '',
       'Next steps:',
       `  cd ${targetDir}`,

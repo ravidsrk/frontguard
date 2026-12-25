@@ -443,21 +443,21 @@ $ npx -p @frontguard/cli playwright install chromium`,
     )}${p(
       `For the Playwright package, see ${a('/docs/playwright/setup', 'Playwright setup')}.`,
     )}${h2('Check your setup')}${p(
-      `${ic('doctor')} checks Node.js, the browser and its sandbox, your config and the baseline branch, and tells you how to fix what is missing. A yellow line is a hint. Only a red one stops you.`,
+      `${ic('doctor')} checks Node.js, the browser and its sandbox, your config and the baseline branch, and tells you how to fix what is missing. A yellow ⚠ is a hint. Only a red ✘ stops you.`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard doctor`)}${output(
       'what it prints',
       plainOutput([
         'Frontguard Doctor',
-        '✅ Node.js version: v22.24.0 (>= 22 required)',
-        '✅ Playwright installed: playwright package is resolvable',
-        '✅ Browser binaries: all required browsers available: chromium',
-        '✅ Chromium sandbox: on',
-        '✅ Configuration: loaded config (baseUrl: http://localhost:3000)',
-        '🟡 AI provider keys: no AI keys found (AI classification disabled)',
+        '✓ Node.js version: v22.24.0 (>= 22 required)',
+        '✓ Playwright installed: playwright package is resolvable',
+        '✓ Browser binaries: all required browsers available: chromium',
+        '✓ Chromium sandbox: on',
+        '✓ Configuration: loaded config (baseUrl: http://localhost:3000)',
+        '⚠ AI provider keys: no AI keys found (AI classification disabled)',
         '   → Set FRONTGUARD_OPENAI_KEY, FRONTGUARD_ANTHROPIC_KEY, or FRONTGUARD_GEMINI_KEY, and add ai with a provider to your config, to enable AI analysis.',
-        '✅ Git repository: inside a git work tree',
-        "✅ Baseline branch: 'frontguard-baselines' exists (local)",
-        '✅ All critical checks passed (1 advisory warning(s)).',
+        '✓ Git repository: inside a git work tree',
+        "✓ Baseline branch: 'frontguard-baselines' exists (local)",
+        '✓ All critical checks passed (1 advisory warning(s)).',
       ]),
     )}${
       NPM_IS_BEHIND

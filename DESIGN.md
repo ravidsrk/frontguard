@@ -119,6 +119,8 @@ Nothing fades in on scroll. With `prefers-reduced-motion` all of it is instant.
 
 There is no icon set. The four result marks are the ones the terminal prints: ✓ match, ⚠ small change,
 ✘ regression, ★ new. Chevrons and close marks are drawn in CSS. No emoji.
+Comments on GitHub and messages in Slack or email are the exception: nothing there can have a color, so their first line
+starts with an emoji.
 
 ## Layout
 

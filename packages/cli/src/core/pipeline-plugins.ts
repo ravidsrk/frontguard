@@ -65,7 +65,11 @@ export class PipelinePlugins {
   /** The routes of a plugin get their names like all others, so that no secret in an address gets into git. */
   private withNames(before: readonly Route[], after: Route[]): Route[] {
     const paths = new Map(before.map(({ address, path }) => [address, path]));
-    const routes = after.map((route) => {
+    const forms = new Map(before.map(({ path, lastSlash, eitherSlash }) => [path, { lastSlash, eitherSlash }]));
+    const routes = after.map((given) => {
+      // A plugin that makes new objects does not know how the page has to be opened.
+      const isNew = given.lastSlash === undefined && given.eitherSlash === undefined;
+      const route = isNew ? { ...given, ...forms.get(given.path) } : given;
       // The address belongs to the path that the route had.
       if (!route.address || !paths.has(route.address) || paths.get(route.address) === route.path) return route;
       const { address: _old, ...rest } = route;

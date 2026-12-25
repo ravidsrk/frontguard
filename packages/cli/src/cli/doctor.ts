@@ -20,6 +20,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
+import chalk from 'chalk';
 import { loadConfigFrom } from '../core/config.js';
 import { browserInstallCommand } from '../core/pipeline-errors.js';
 import { comparedAddress, selectedCaptureRunner } from '../discovery/capture-runner.js';
@@ -427,15 +428,15 @@ export async function runChecks(cwd: string = process.cwd()): Promise<CheckResul
   ];
 }
 
-/** Maps a check status to its display icon. */
+/** The marks that `run` prints too. */
 function statusIcon(status: CheckStatus): string {
   switch (status) {
     case 'pass':
-      return '✅';
+      return chalk.green('✓');
     case 'warn':
-      return '🟡';
+      return chalk.yellow('⚠');
     case 'fail':
-      return '❌';
+      return chalk.red('✘');
   }
 }
 
@@ -466,12 +467,12 @@ export function formatReport(results: CheckResult[]): string {
   if (criticalFailures.length === 0) {
     lines.push(
       warnings.length > 0
-        ? `✅ All critical checks passed (${warnings.length} advisory warning(s)).`
-        : '✅ All checks passed. You are ready to run Frontguard.',
+        ? `${statusIcon('pass')} All critical checks passed (${warnings.length} advisory warning(s)).`
+        : `${statusIcon('pass')} All checks passed. You are ready to run Frontguard.`,
     );
   } else {
     lines.push(
-      `❌ ${criticalFailures.length} critical check(s) failed. Fix the issues above and run ${CLI_COMMAND} doctor again.`,
+      `${statusIcon('fail')} ${criticalFailures.length} critical check(s) failed. Fix the issues above and run ${CLI_COMMAND} doctor again.`,
     );
   }
   lines.push('');

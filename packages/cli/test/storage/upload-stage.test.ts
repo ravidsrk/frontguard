@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { uploadImages } from '../../src/storage/upload-stage.js';
 import type { DiffResult, FrontguardConfig } from '../../src/core/types.js';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -53,6 +53,22 @@ describe('uploadImages', () => {
     expect(diffs.map((d) => readFileSync(new URL(d.currentImageUrl!), 'utf8'))).toEqual(['/a/b', '/a_b', '/日本', '/中国']);
     // The first of them keeps its short name.
     expect(diffs[0]!.currentImageUrl).toMatch(/\/a_b-1440-chromium-current\.png$/);
+  });
+
+  it('keeps the pictures of two apps of one workflow apart', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'fg-upload-'));
+    const urlOf = async (project?: string, key?: string) => {
+      vi.stubEnv('FRONTGUARD_COMMENT_KEY', key);
+      const shot = diff('regression');
+      await uploadImages([shot], baseConfig({ outputDir: dir, imageUpload: { provider: 'local' }, project }), '5');
+      vi.unstubAllEnvs();
+      return shot.currentImageUrl;
+    };
+    const urls = [await urlOf(), await urlOf('shop'), await urlOf('admin'), await urlOf(undefined, 'a job'), await urlOf(undefined, 'other')];
+    expect(new Set(urls).size).toBe(5);
+    expect(urls[0]).toContain('/frontguard/5/');
+    expect(urls[1]).toContain('/shop/5/');
+    expect(urls[3]).toContain('/5-a-job/');
   });
 
   it('keeps the pictures of a page apart from those of its design', async () => {
