@@ -154,7 +154,7 @@ export function sharedError(result: RunResult): string | undefined {
 export function cutPagesNote(result: RunResult): string | undefined {
   const cut = new Map(
     result.diffs.flatMap((diff): [string, string][] =>
-      diff.truncatedHeight ? [[`${diff.route.path} @ ${diff.viewport}px`, `${diff.truncatedHeight} px tall`]] : [],
+      diff.truncatedHeight ? [[`${diff.route.path} at ${diff.viewport}px`, `${diff.truncatedHeight} px tall`]] : [],
     ),
   );
   if (cut.size === 0) return undefined;

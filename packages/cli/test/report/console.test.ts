@@ -486,6 +486,19 @@ describe('ConsoleReporter', () => {
   // Multiple viewports in route table
   // -----------------------------------------------------------------------
 
+  it('keeps the columns of the table for names in any script', () => {
+    const paths = ['/products', '/製品/東京都渋谷区のおすすめ商品', '/المنتجات', '/हिन्दी', '/' + '会'.repeat(80)];
+    const reporter = new ConsoleReporter();
+    reporter.onComplete(makeRunResult(paths.map((path) => makeDiff({ route: { path, label: path, discoveredVia: 'config' }, status: 'regression' }))));
+    const isWide = (sign: string): boolean => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(sign);
+    const rows = collectOutput(logSpy).replace(/\u001b\[[0-9;]*m/g, '').split('\n').filter((line) => /^ {2}\/.*✘\s*$/.test(line));
+    expect(rows).toHaveLength(paths.length);
+    const columns = rows.map((row) => [...new Intl.Segmenter().segment(row.slice(0, row.indexOf('✘')))].reduce((sum, { segment }) => sum + (isWide(segment) ? 2 : 1), 0));
+    expect(new Set(columns).size, String(columns)).toBe(1);
+    expect(rows.at(-1)).toMatch(/会…会/);
+    expect(columns[0]).toBeLessThan(120);
+  });
+
   it('shows multiple viewport columns in route table', () => {
     const reporter = new ConsoleReporter();
     const result = makeRunResult([

@@ -281,6 +281,8 @@ const JOURNEYS = {
       await page.setViewportSize({ width, height: 800 });
       const columns = await page.locator('.fg-matrix thead tr').first().locator('> *').evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
       assert.ok(Math.min(...columns) >= 95, `the columns are ${columns.map(Math.round)} px wide at ${width} px`);
+      const [sheet, head, group] = await Promise.all(['.fg-matrix-sheet table, table.fg-matrix', '.fg-matrix thead th', '.fg-matrix .fg-matrix-group'].map((name) => page.locator(name).first().boundingBox()));
+      assert.ok(head.y - sheet.y < 2 && head.y + head.height <= group.y + 1, `the header covers the first heading at ${width} px`);
     }
   },
   'every tool fits next to ours on the smallest phone': async (browser, base, faults) => {

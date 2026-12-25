@@ -49,6 +49,15 @@ export function formatDeltaPct(change: number): string {
 }
 
 /** How to call this CLI. Works whether or not it is installed in the project. */
+const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}|\ufe0f/u;
+
+/** The signs of a text as a person counts them, each with the columns that a terminal gives it: two for Japanese, Chinese, Korean and emoji. */
+export const signsOf = (text: string): { sign: string; width: number }[] =>
+  [...new Intl.Segmenter().segment(text)].map(({ segment }) => ({ sign: segment, width: WIDE.test(segment) ? 2 : /^[\p{M}\p{Cf}]+$/u.test(segment) ? 0 : 1 }));
+
+/** How many columns of a terminal a text takes. */
+export const displayWidth = (text: string): number => signsOf(text).reduce((sum, { width }) => sum + width, 0);
+
 export const CLI_COMMAND = 'npx -p @frontguard/cli frontguard';
 
 /** The name that differs from `word` in at most two letters, if there is one. */

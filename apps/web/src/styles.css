@@ -1012,6 +1012,8 @@ h1:focus { outline: none; }
   .fg-frame[data-size] { pointer-events: none; }
   .fg-matrix-sheet { overflow-x: auto; }
   .fg-matrix { min-width: 900px; table-layout: auto; }
+  /* The sheet scrolls, so a sticky row would stick in it and cover the first heading. */
+  .fg-matrix thead > tr > * { position: static; }
   .fg-matrix tr > :is(:first-child, .fg-matrix-us) { width: 20%; }
   .fg-matrix tr > :nth-child(n + 3):not(.fg-matrix-picked) { display: table-cell; width: 12%; }
 }

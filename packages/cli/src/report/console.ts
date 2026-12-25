@@ -14,7 +14,7 @@ import type { DiffResult, Reporter, PipelineStage, RunResult, TextSnapshotReport
 import { setStageShown } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
-import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError, plural, shortId, withoutLogs } from '../utils/text.js';
+import { CLI_COMMAND, displayWidth, formatDeltaPct, formatPerfValue, oneLineError, plural, shortId, signsOf, withoutLogs } from '../utils/text.js';
 import { beforePush, pushCommand } from '../storage/baseline-state.js';
 import { captureVariant } from './html-shot.js';
 import { countPages, cutPagesNote, limitOf, notCheckedNote, sharedError, tally, textSnapshotNote } from './verdict.js';
@@ -340,9 +340,9 @@ export class ConsoleReporter implements Reporter {
     const room = Math.max(30, terminalWidth() - 2 - browserColWidth - viewports.length * 9);
     const label = (route: string, mode: string): string => {
       const suffix = sanitizeConsoleText(mode && ` (${mode})`);
-      return shortenMiddle(sanitizeConsoleText(route), Math.max(12, room - 2 - suffix.length)) + suffix;
+      return shortenMiddle(sanitizeConsoleText(route), Math.max(12, room - 2 - displayWidth(suffix))) + suffix;
     };
-    const routeColWidth = Math.max(30, ...routes.flatMap((route) => modeKeys.map((mode) => label(route, mode).length + 2)));
+    const routeColWidth = Math.max(30, ...routes.flatMap((route) => modeKeys.map((mode) => displayWidth(label(route, mode)) + 2)));
     const browserHeader = browserColWidth > 0 ? chalk.bold(padRight('Browser', browserColWidth)) : '';
     const header = `  ${chalk.bold(padRight('Route', routeColWidth))}${browserHeader}${vpHeaders.join(' ')}`;
     console.log(header);
@@ -748,19 +748,24 @@ function terminalWidth(): number {
 
 /** Both ends of a long address tell pages apart, so the middle goes. */
 function shortenMiddle(text: string, width: number): string {
-  if (text.length <= width) return text;
+  if (displayWidth(text) <= width) return text;
   const end = Math.floor((width - 1) / 2);
-  return `${text.slice(0, width - 1 - end)}…${text.slice(-end)}`;
+  const upTo = (signs: ReturnType<typeof signsOf>, room: number): string[] => {
+    let used = 0;
+    return signs.slice(0, signs.findIndex((sign) => (used += sign.width) > room)).map(({ sign }) => sign);
+  };
+  const signs = signsOf(text);
+  return `${upTo(signs, width - 1 - end).join('')}…${upTo([...signs].reverse(), end).reverse().join('')}`;
 }
 
 function padRight(str: string, width: number): string {
-  return str.length >= width ? str : str + ' '.repeat(width - str.length);
+  return str + ' '.repeat(Math.max(0, width - displayWidth(str)));
 }
 
 function padCenter(str: string, width: number): string {
   // Strip ANSI for length calculation
   const stripped = str.replace(/\u001b\[[0-9;]*m/g, '');
-  const remaining = width - stripped.length;
+  const remaining = width - displayWidth(stripped);
   if (remaining <= 0) return str;
   const left = Math.floor(remaining / 2);
   const right = remaining - left;

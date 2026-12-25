@@ -74,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The table in the terminal keeps its columns for page names in Japanese, Chinese and Korean.
 - Cloud: a page with letters such as `ü` or `製` in its address keeps its baselines, answers, ignored regions and monitor pictures, whether its name was
   stored as `/über` or `/%C3%BCber`, and a run shows it once. Two pages that differ only in such letters each have a baseline of their own.
 - A dev server that answers a missing page with its start page is noticed also when the start page shows a clock.
