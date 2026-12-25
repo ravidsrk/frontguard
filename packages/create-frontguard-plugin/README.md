@@ -39,7 +39,7 @@ This creates a `frontguard-plugin-my-plugin` directory with:
 ### Templates (`--template <basic|lifecycle|reporter>`)
 
 - **`basic`** — Minimal starter implementing `setup` and `afterRun`.
-- **`lifecycle`** — Pre-wired with route discovery, render, and comparison hooks (`beforeDiscover`, `beforeRender`, `afterRender`, `afterCompare`, `afterRun`, `teardown`).
+- **`lifecycle`** — Pre-wired with all nine hooks below.
 - **`reporter`** — Writes the numbers of a run to a JSON file (`afterRun`, with the `outputPath` option), and cleans up after it (`teardown`).
 
 ## All 9 `FrontguardPlugin` Lifecycle Hooks

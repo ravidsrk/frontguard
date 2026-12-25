@@ -1,5 +1,7 @@
 # X / Twitter Thread
 
+> Post this after 0.3.0 is on npm. It describes features that 0.2.2 does not have.
+
 > 8 tweets. Hook → problem → solution (3 pillars) → demo → honesty → CTA.
 > Keep each under 280 chars. Attach a real recorded clip before posting.
 

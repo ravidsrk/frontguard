@@ -27,7 +27,7 @@ Six read tools are always registered. The two write tools, `promote_baseline` an
 | MCP tool | API route / Local source | Agent use |
 | --- | --- | --- |
 | `recent_runs` | `GET /v1/runs` or local report | Browse recent runs the key can access or inspect the local report run summary. |
-| `list_regressions` | `GET /v1/runs` (`GET /v1/runs/:id` for run ids) or local report | Find the run for a PR number, a run id, or `"latest"` (the newest run) and return regression rows worst first, each with a `diffId` and a `clusterCount`. Pages hold 25 rows by default; pass `nextCursor` back as `cursor`. |
+| `list_regressions` | `GET /v1/runs` (`GET /v1/runs/:id` for run ids) or local report | Find the run for a PR number, a run id, or `"latest"` (the newest run) and return regression rows worst first, each with a `diffId` and a `clusterCount`. Pages hold 25 rows by default; pass `nextCursor` back as `cursor`. A row with `design` was compared with a Figma design: it never fails the run and has no baseline to approve. |
 | `inspect_diff_cluster_dom` | `GET /v1/runs/:id` or local report | Return a diff's cluster bounding boxes with recorded target selectors, plus its classification, explanation, and suggested fix. |
 | `get_suggested_fix` | `GET /v1/runs/:id` or local report | Load the run behind a `diffId` and return the stored AI fix for that route, viewport, and browser. Fixes exist only when the run had an `ai` provider and `generateFixes: true`. |
 | `verify_css_patch` | `GET /v1/runs/:id` or local report | Statically check a candidate CSS patch: syntax, a deny list, and whether `target_selector` matches a selector recorded for the diff. It renders nothing; re-run `npx -p @frontguard/cli frontguard run` to confirm the pixels. |

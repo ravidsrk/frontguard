@@ -1,5 +1,7 @@
 # Show HN
 
+> Post this after 0.3.0 is on npm. It describes features that 0.2.2 does not have.
+
 **Title:**
 
 Show HN: Frontguard – open-source CLI visual regression testing with git orphan baselines and optional BYOK AI review

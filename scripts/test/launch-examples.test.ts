@@ -8,6 +8,8 @@ import { loadConfig } from '../../packages/cli/src/core/config.js';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const verifiedCliVersion = '0.2.2';
+/** The launch texts describe the coming release, and say that they wait for it. */
+const launchVersion = read('VERSION').trim();
 const markdownPaths = [
   'apps/demo/README.md',
   'demo/README.md',
@@ -187,16 +189,19 @@ describe('copy-ready launch examples', () => {
     }
   });
 
-  it('pins every copy-ready Frontguard CLI command to the published release', () => {
+  it('pins every copy-ready Frontguard CLI command to the release it is about', () => {
     const workflow = read('.github/workflows/frontguard-example.yml');
-    const commandLines = [...markdownPaths.map(read), workflow]
-      .flatMap((contents) => contents.split('\n'))
-      .filter((line) => /\bfrontguard run\b/.test(line));
+    const commands = (contents: string): string[] => contents.split('\n').filter((line) => /\bfrontguard run\b/.test(line));
+    const isLaunch = (file: string): boolean => file.startsWith('docs/launch/');
+    const launchLines = markdownPaths.filter(isLaunch).flatMap((file) => commands(read(file)));
+    const otherLines = [...markdownPaths.filter((file) => !isLaunch(file)).map(read), workflow].flatMap(commands);
+    const commandLines = [...launchLines, ...otherLines];
 
-    expect(commandLines.length).toBeGreaterThan(0);
-    for (const line of commandLines) {
-      expect(line).toContain(`@frontguard/cli@${verifiedCliVersion}`);
-    }
+    expect(launchLines.length).toBeGreaterThan(0);
+    expect(otherLines.length).toBeGreaterThan(0);
+    for (const line of launchLines) expect(line).toContain(`@frontguard/cli@${launchVersion}`);
+    for (const line of otherLines) expect(line).toContain(`@frontguard/cli@${verifiedCliVersion}`);
+    for (const file of markdownPaths.filter(isLaunch)) expect(read(file)).toContain(`Post this after ${launchVersion} is on npm`);
     expect(commandLines.join('\n')).not.toMatch(/\bnpx\s+(?:-p\s+\S+\s+)?frontguard\b/);
   });
 });

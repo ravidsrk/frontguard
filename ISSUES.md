@@ -734,3 +734,8 @@ Paths without a package are under packages/cli/src.
 | R-488 | web, report, dashboard | Fixed pixel sizes beside text that grows: report list, "64 px added", "40m ago", hero, "Copy article" | audit 14 design | cosmetic | Fixed |
 | R-489 | cloud-api/dashboard/styles.ts | With large text the question bar covers part of the control with the focus | audit 14 design | cosmetic | Fixed |
 | R-490 | cli/report | Text snapshots have three names in terminal, comment and report | audit 14 design | cosmetic | Fixed |
+| R-491 | cli/discovery/crawler.ts isExcluded | `discover.exclude: ["^/admin/.*"]` leaves out nothing and says nothing, because a pattern with * is never a regular expression | audit 15 docs, p1 | medium | Open |
+| R-492 | cli/core/config.ts discoverSchema | The advised `discover.exclude` alone is an invalid config, and with `startUrl` it switches a project to crawling | audit 15 docs, p2 | medium | Open |
+| R-493 | mcp/README.md:116, skills mcp.md:33 | MCP docs do not explain results compared with a design | audit 15 docs | low | Fixed |
+| R-494 | docs/launch | Launch drafts pin 0.2.2 and describe features of 0.3.0 | audit 15 docs, npm dist | low | Fixed |
+| R-495 | create-frontguard-plugin/README.md:42 | The README lists 6 of the 9 hooks of the lifecycle template | audit 15 docs | cosmetic | Fixed |
