@@ -5,6 +5,7 @@ import type { VisualTestOptions, VisualTestResult } from './types.js';
 import { compareImages } from './diff.js';
 import { analyzeWithAI, warnOnce } from './ai.js';
 import { BaselineStorage } from './storage.js';
+import { elementText, firstLine } from '../../cli/src/plugins/page-text.js';
 import { recordTextSnapshots } from './text-snapshot.js';
 import type { TextSnapshotKind } from './types.js';
 import {
@@ -266,8 +267,8 @@ async function compareVisual(
   let currentBuffer: Buffer;
   let settled: boolean | undefined;
   let ariaSnapshot: string | undefined;
-  let jsonText: string | undefined;
-  let markdownText: string | undefined;
+  let jsonText: { body: string; missing?: string } | undefined;
+  let markdownText: { body: string; missing?: string } | undefined;
   const textErrors: Array<{ kind: TextSnapshotKind; ext: string; message: string }> = [];
   try {
     // Load the pictures further down. The visible part of the page has its own already.
@@ -546,12 +547,12 @@ async function compareVisual(
     if (opts.textSnapshot?.json) {
       const read = await readOptionalPageText(page, opts.textSnapshot.json);
       if ('error' in read) textErrors.push({ kind: 'json', ext: '.json', message: read.error });
-      else jsonText = read.body;
+      else jsonText = read;
     }
     if (opts.textSnapshot?.markdown) {
       const read = await readOptionalPageText(page, opts.textSnapshot.markdown);
       if ('error' in read) textErrors.push({ kind: 'markdown', ext: '.md', message: read.error });
-      else markdownText = read.body;
+      else markdownText = read;
     }
   } finally {
     if (hasMasks) {
@@ -615,10 +616,10 @@ async function compareVisual(
 
   const caller = opts.selector ? `${name}__${opts.selector}` : name;
   const baselineKey = getBaselineKey(page, caller);
-  const textItems: Array<{ kind: TextSnapshotKind; ext: string; body: string }> = [];
+  const textItems: Array<{ kind: TextSnapshotKind; ext: string; body: string; missing?: string }> = [];
   if (ariaSnapshot !== undefined) textItems.push({ kind: 'aria', ext: '.aria.txt', body: ariaSnapshot });
-  if (jsonText !== undefined) textItems.push({ kind: 'json', ext: '.json', body: jsonText });
-  if (markdownText !== undefined) textItems.push({ kind: 'markdown', ext: '.md', body: markdownText });
+  if (jsonText !== undefined) textItems.push({ kind: 'json', ext: '.json', ...jsonText });
+  if (markdownText !== undefined) textItems.push({ kind: 'markdown', ext: '.md', ...markdownText });
 
   // Load or create baseline (fail closed in CI when baseline is missing and update is off)
   const baseline = storage.readBaseline(baselineKey);
@@ -839,29 +840,24 @@ async function compareVisual(
   return result;
 }
 
+const toldMissing = new Set<string>();
+
 async function readOptionalPageText(
   page: Page,
   selector: string,
-): Promise<{ body: string } | { error: string }> {
+): Promise<{ body: string; missing?: string } | { error: string }> {
+  if (typeof page.locator !== 'function') return { body: '' };
   try {
-    return { body: await readPageText(page, selector) };
+    const body = await elementText(page, selector);
+    if (body !== undefined) return { body };
+    if (!toldMissing.has(selector)) {
+      toldMissing.add(selector);
+      console.warn(`[frontguard] This page has no element for the text snapshot selector ${selector}. If every page should have one, look for a typing mistake in it.`);
+    }
+    return { body: '', missing: selector };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) };
+    return { error: `The text of ${selector} could not be read. ${firstLine(err)}` };
   }
-}
-
-async function readPageText(page: Page, selector: string): Promise<string> {
-  const locatorPage = page as Page & {
-    locator?: (selector: string) => {
-      textContent?: () => Promise<string | null>;
-      first?: () => { textContent?: () => Promise<string | null> };
-    };
-  };
-  if (typeof locatorPage.locator !== 'function') return '';
-  const raw = locatorPage.locator(selector);
-  const target = typeof raw.first === 'function' ? raw.first() : raw;
-  if (typeof target.textContent !== 'function') return '';
-  return (await target.textContent()) ?? '';
 }
 
 /** Compares the page with its baseline. When that fails it prints why, because `expect(passed)` only shows `false`. */

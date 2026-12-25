@@ -23,28 +23,30 @@ export function recordTextSnapshots(
     writeText(key: string, ext: string, text: string): void;
   },
   key: string,
-  items: Array<{ kind: TextSnapshotKind; ext: string; body: string }>,
+  items: Array<{ kind: TextSnapshotKind; ext: string; body: string; missing?: string }>,
   write: boolean,
 ): TextSnapshotDiff[] {
-  return items.map((item) => {
+  return items.flatMap((item): TextSnapshotDiff[] => {
     const path = storage.textPath(key, item.ext);
     const body = normalizeTextSnapshot(item.body);
     const saved = storage.readText(key, item.ext);
+    // The page does not have the element, and it had none before.
+    if (item.missing && saved === null) return [];
     if (write) {
       storage.writeText(key, item.ext, body);
       const status = diffTextSnapshot(saved, body);
-      return { kind: item.kind, status: status === 'mismatch' ? 'replaced' : status, path };
+      return [{ kind: item.kind, status: status === 'mismatch' ? 'replaced' : status, path }];
     }
-    if (saved === null) return { kind: item.kind, status: 'new', path };
+    if (saved === null) return [{ kind: item.kind, status: 'new', path }];
     // One of an older version can still have a secret.
     const previous = redact(saved);
     // A checkout on Windows can store the text with CRLF.
-    if (previous.replace(/\r\n/g, '\n') === body) return { kind: item.kind, status: 'match', path };
-    return {
+    if (previous.replace(/\r\n/g, '\n') === body) return [{ kind: item.kind, status: 'match', path }];
+    return [{
       kind: item.kind,
       status: 'mismatch',
       path,
-      excerpt: `was ${clipText(previous)} now ${clipText(body)}`,
-    };
+      excerpt: `was ${clipText(previous)} now ${item.missing ? `nothing, because the page has no ${item.missing}` : clipText(body)}`,
+    }];
   });
 }

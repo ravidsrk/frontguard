@@ -190,7 +190,7 @@ async function captureAndSave(
     ? `${plugins.accessibilityFailure} Baselines were not written.`
     : undefined;
 
-  const pendingTextFiles = (plugins.metadata.get('text-snapshot:pending') as TextFile[] | undefined) ?? [];
+  const stagedTexts = (plugins.metadata.get('text-snapshot:pending') as TextFile[] | undefined) ?? [];
   let textStates: Awaited<ReturnType<typeof savedStates>> = [];
   if (!baselineBlock) {
 
@@ -199,7 +199,8 @@ async function captureAndSave(
     rp.onStageStart('compare', 'Writing baselines…');
     const writeStart = performance.now();
     await storage.init();
-    textStates = await savedStates(storage, pendingTextFiles);
+    textStates = await savedStates(storage, stagedTexts);
+    const pendingTextFiles = stagedTexts.filter((_, i) => textStates[i] !== 'none');
 
     let written = 0;
     let writeFailures = 0;
@@ -326,7 +327,7 @@ async function captureAndSave(
 
     writeSpan.end('ok', { 'frontguard.shots': written });
     const { unchanged } = savedBaselines(shots, before);
-    const newTexts = textStates.filter((state) => state !== 'match').length;
+    const newTexts = textStates.filter((state) => state === 'new' || state === 'replaced').length;
     const texts = newTexts > 0 ? plural(newTexts, 'text snapshot') : '';
     rp.onStageComplete(
       'compare',
@@ -351,7 +352,7 @@ async function captureAndSave(
   noteNotChecked(result, [], found.leftOut);
   if (!baselineBlock) result.savedBaselines = savedBaselines(shots, before);
   await plugins.finish(result);
-  noteSavedTexts(result, pendingTextFiles, textStates);
+  noteSavedTexts(result, stagedTexts, textStates);
   rp.onStageStart('report', 'Generating baseline update report…');
   await rp.onComplete(result);
   rp.onStageComplete('report', 'Done');

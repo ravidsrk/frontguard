@@ -28,13 +28,14 @@ import { certificateOptions } from '../utils/local-https.js';
 import { textSuffix, type TextFile } from '../storage/text-files.js';
 import { logger } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
+import { elementText, firstLine } from './page-text.js';
 
 export interface TextSnapshotConfig {
   /** Write the page ARIA snapshot. */
   aria?: boolean;
-  /** CSS selector whose text is the JSON blob. */
+  /** CSS selector whose text is the JSON blob. A page without the element has no such text. */
   json?: string;
-  /** CSS selector whose text is the Markdown blob. */
+  /** CSS selector whose text is the Markdown blob. A page without the element has no such text. */
   markdown?: string;
 }
 
@@ -59,7 +60,7 @@ function textExcerpt(baseline: string, current: string): string {
 }
 
 type Captured =
-  | { kind: TextSnapshotReport['kind']; body: string }
+  | { kind: TextSnapshotReport['kind']; body: string; isMissing?: true }
   | { kind: TextSnapshotReport['kind']; error: string };
 
 type PlaywrightEngines = Partial<Record<BrowserEngine, { launch?: (opts: { headless: boolean; args?: string[] }) => Promise<Browser> }>>;
@@ -102,16 +103,20 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
         kind: TextSnapshotReport['kind'];
         suffix: string;
         body: string;
+        isMissing?: true;
         mode?: string;
       }> = [];
+      /** The selectors that every page was asked for, until one has the element. */
+      const unseen = new Map(kinds.map(({ kind, selector }) => [kind, selector]));
       const groups = new Map<BrowserEngine, ScreenshotResult[]>();
       for (const shot of shots) {
         const list = groups.get(shot.browser);
         if (list) list.push(shot);
         else groups.set(shot.browser, [shot]);
       }
-      const markFailed = (shot: ScreenshotResult): void => {
-        for (const item of kinds) reports.push({ ...shotKey(shot), kind: item.kind, status: 'error' });
+      const markFailed = (shot: ScreenshotResult, kind: TextSnapshotReport['kind'], why: string): void => {
+        unseen.delete(kind);
+        reports.push({ ...shotKey(shot), kind, status: 'error', excerpt: redact(why) });
       };
       for (const [name, groupedShots] of groups) {
         let browser: Browser;
@@ -119,7 +124,7 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
           browser = await launchEngine(pw as PlaywrightEngines, name);
         } catch (err) {
           if (writing) throw err;
-          for (const shot of groupedShots) markFailed(shot);
+          for (const shot of groupedShots) for (const { kind } of kinds) markFailed(shot, kind, firstLine(err));
           continue;
         }
         try {
@@ -130,20 +135,22 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
             try {
               captured = await captureShot(browser, shot, ctx, config);
             } catch (err) {
-              if (writing) throw err;
-              markFailed(shot);
+              if (writing) throw new Error(couldNotRead(shot, firstLine(err)), { cause: err });
+              for (const { kind } of kinds) markFailed(shot, kind, firstLine(err));
               continue;
             }
             for (const item of captured) {
               const suffix = textSuffix(item.kind);
               if ('error' in item) {
-                if (writing) throw new Error(item.error);
-                reports.push({ ...shotKey(shot), kind: item.kind, status: 'error' });
+                if (writing) throw new Error(couldNotRead(shot, item.error));
+                markFailed(shot, item.kind, item.error);
                 continue;
               }
+              const { isMissing } = item;
+              if (!isMissing) unseen.delete(item.kind);
               const body = normalizeTextSnapshot(item.body);
               if (writing) {
-                pending.push({ shot, kind: item.kind, suffix, body, mode: shotMode });
+                pending.push({ shot, kind: item.kind, suffix, body, ...(isMissing ? { isMissing } : {}), mode: shotMode });
                 continue;
               }
               // One of an older version can still have a secret.
@@ -156,19 +163,23 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
                 shotMode,
               );
               const previous = saved === null ? null : redact(saved);
+              if (isMissing && previous === null) continue;
               const status = previous === null ? 'new' : previous === body ? 'match' : 'mismatch';
               reports.push({
                 ...shotKey(shot),
                 kind: item.kind,
                 status,
                 ...(status === 'match' ? {} : { body }),
-                ...(status === 'mismatch' && previous !== null ? { excerpt: textExcerpt(previous, body) } : {}),
+                ...(status === 'mismatch' && previous !== null ? { excerpt: isMissing ? `was ${clipText(previous)} now nothing, because the page has no ${kinds.find(({ kind }) => kind === item.kind)!.selector}` : textExcerpt(previous, body) } : {}),
               });
             }
           }
         } finally {
           await browser.close();
         }
+      }
+      for (const selector of shots.length > 0 ? unseen.values() : []) {
+        if (selector) logger.warn(`None of the checked pages has an element for the text snapshot selector ${selector}. Look for a typing mistake in it.`);
       }
       if (batchWrites) {
         const staged: PendingTextSnapshot[] = pending.map((item) => ({
@@ -178,6 +189,7 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
           ...(item.mode ? { mode: item.mode } : {}),
           suffix: item.suffix,
           body: item.body,
+          ...(item.isMissing ? { isMissing: true as const } : {}),
         }));
         ctx.metadata.set(TEXT_SNAPSHOT_PENDING_KEY, staged);
         for (const item of pending) {
@@ -185,6 +197,8 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
         }
       } else {
         for (const item of pending) {
+          const { route, viewport, browser: name } = item.shot;
+          if (item.isMissing && (await storage!.textFile(route.path, viewport, name, item.suffix, undefined, item.mode)) === null) continue;
           await storage!.textFile(
             item.shot.route.path,
             item.shot.viewport,
@@ -208,6 +222,10 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
 function shotKey(shot: ScreenshotResult): Pick<TextSnapshotReport, 'route' | 'viewport' | 'browser' | 'mode'> {
   const mode = shot.mode ?? shot.route.mode;
   return { route: shot.route.path, viewport: shot.viewport, browser: shot.browser, ...(isNamedMode(mode) ? { mode: mode.trim() } : {}) };
+}
+
+function couldNotRead(shot: ScreenshotResult, why: string): string {
+  return redact(`The text of ${shot.route.path} at ${shot.viewport} px in ${shot.browser} could not be read. ${why}`);
 }
 
 async function launchEngine(pw: PlaywrightEngines, name: BrowserEngine): Promise<Browser> {
@@ -271,9 +289,11 @@ async function captureShot(
     }
     const out: Captured[] = [];
     if (config.aria) out.push(await readAria(page));
-    if (config.json) out.push(await readText(page, 'json', config.json));
-    if (config.markdown) out.push(await readText(page, 'markdown', config.markdown));
-    return out;
+    const texts = await Promise.all([
+      ...(config.json ? [readText(page, 'json', config.json)] : []),
+      ...(config.markdown ? [readText(page, 'markdown', config.markdown)] : []),
+    ]);
+    return [...out, ...texts];
   } finally {
     await context.close();
   }
@@ -305,11 +325,9 @@ async function readAria(page: Page): Promise<Captured> {
 
 async function readText(page: Page, kind: 'json' | 'markdown', selector: string): Promise<Captured> {
   try {
-    const raw = page.locator(selector);
-    const target = typeof raw.first === 'function' ? raw.first() : raw;
-    if (typeof target.textContent !== 'function') return { kind, error: `No text for ${selector}` };
-    return { kind, body: (await target.textContent()) ?? '' };
+    const body = await elementText(page, selector);
+    return body === undefined ? { kind, body: '', isMissing: true } : { kind, body };
   } catch (err) {
-    return { kind, error: err instanceof Error ? err.message : String(err) };
+    return { kind, error: `${selector}: ${firstLine(err)}` };
   }
 }

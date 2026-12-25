@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -316,6 +316,33 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
       expect(res.clusters?.length).toBeGreaterThan(0);
       expect(res.clusters?.[0]?.targetSelector).toBe('[data-testid="inner-cta"]');
     } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  it('has no text for an element that is not on the page, and says when a saved one is gone', async () => {
+    const options = { baselineDir, textSnapshot: { markdown: '#notes' } };
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    const told = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await page.setContent('<p>no notes</p>');
+      const began = Date.now();
+      for (const update of [true, false]) {
+        const result = await visualTest(page, 'without-notes', { ...options, update });
+        expect(result.passed).toBe(true);
+        expect(result.textSnapshots).toBeUndefined();
+      }
+      expect(Date.now() - began).toBeLessThan(15_000);
+      expect(told.mock.calls.filter(([line]) => String(line).includes('#notes'))).toHaveLength(1);
+
+      await page.setContent('<p id="notes" style="opacity:0">first</p>');
+      await visualTest(page, 'with-notes', { ...options, update: true });
+      await page.setContent('<p style="opacity:0">first</p>');
+      const { textSnapshots } = await visualTest(page, 'with-notes', options);
+      expect(textSnapshots).toEqual([expect.objectContaining({ kind: 'markdown', status: 'mismatch', excerpt: 'was first now nothing, because the page has no #notes' })]);
+      await expect(visualTest(page, 'wrong', { ...options, update: true, textSnapshot: { markdown: 'p[[' } })).rejects.toThrow('The text of p[[ could not be read');
+    } finally {
+      told.mockRestore();
       await page.close();
     }
   }, 60_000);
