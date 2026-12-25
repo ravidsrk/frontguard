@@ -1106,6 +1106,15 @@ export async function main(argv?: string[]): Promise<number> {
   // `--url` can have several, with a comma between them. The preview of a deployment comes from the environment.
   knowLogins([...(argv ?? process.argv), ...Object.entries(process.env).flatMap(([name, value = '']) => (/^FRONTGUARD_|URL$/.test(name) ? [value] : []))]
     .flatMap((text) => [text.replace(/^--[\w-]+=/, ''), ...text.replace(/^--[\w-]+=/, '').split(',')]));
+  const word = (argv ?? process.argv)[2];
+  const names = program.commands.map((command) => command.name());
+  if (word && /^[a-z]/i.test(word) && ![...names, 'help'].includes(word)) {
+    // Without this, it is an argument too many for `run`, the default.
+    const start = word.toLowerCase().slice(0, 2);
+    const meant = names.find((name) => name.startsWith(start));
+    logger.error(`There is no command ${word}.${meant ? ` Did you mean ${meant}?` : ''} See all with \`${CLI_COMMAND} --help\`.`);
+    return 2;
+  }
   try {
     await program.parseAsync(argv ?? process.argv);
   } catch (err) {

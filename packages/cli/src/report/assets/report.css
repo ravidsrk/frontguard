@@ -346,8 +346,10 @@ h2:focus { outline: none; }
   .dock-pos { order: 1; }
   .dock-actions, .dock-same { order: 2; }
 }
-.js .notice { max-height: 34vh; overflow-y: auto; }
-/* The notice cuts off what is outside of it, so the ring goes inside. */
+/* All of them together, so that the picture always has room. */
+.js .notices { flex: none; max-height: 34vh; overflow-y: auto; }
+.notices:focus-visible { outline-offset: -2px; }
+/* The box cuts off what is outside of it, so the ring goes inside. */
 .notice > summary { margin-inline: calc(-1 * var(--s1)); padding-inline: var(--s1); }
 .notice > summary:focus-visible { outline-offset: -2px; }
 /* Without the script the page is one long list. Wait a moment for it, so that the list does not flash first. */
@@ -452,7 +454,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js .rail { overflow: visible; }
   /* Fixed to the bottom it would cover half of the list, and the entry that has the focus. */
   .js .rail-foot { position: static; }
-  .js .notice { max-height: none; }
+  .js .notices { max-height: none; }
 }
 
 @media (hover: none) { .keys-btn { display: none; } }
@@ -481,7 +483,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js body, .js .layout, .js .main { display: block; }
   .rail-list, .rail-filter, .rail-foot, .progress, .toolbar, .copy-fix-btn, .page .btn, .js .dock.is-open, .undo, .rail-toggle { display: none; }
   .rail { border: 0; }
-  .js .notice { max-height: none; }
+  .js .notices { max-height: none; }
   .notice::details-content { display: block; content-visibility: visible; }
   .js .shot:not([data-status="pass"]) { display: block; }
   .shift, .shift b { print-color-adjust: exact; }

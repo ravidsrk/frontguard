@@ -15,7 +15,7 @@ function highlightLine(line: string, tokens: RegExp): string {
 }
 
 /**
- * Colours comments, strings and shell prompts, and lets commands wrap. The text stays the same.
+ * Colours comments, strings and shell prompts, and lets commands wrap. The text stays the same, but no line ends after the `$`.
  * Expects code that is already HTML-escaped.
  */
 export function highlightCode(escaped: string): string {
@@ -23,7 +23,7 @@ export function highlightCode(escaped: string): string {
     .split(/(?<=\n)/)
     .map((line) => {
       if (!line.startsWith('$ ')) return highlightLine(line, COMMENT_OR_STRING)
-      return span('fg-shell-line', span('fg-prompt', '$ ') + highlightLine(line.slice(2), SHELL))
+      return span('fg-shell-line', span('fg-prompt', '$\u00a0') + highlightLine(line.slice(2), SHELL))
     })
     .join('')
 }

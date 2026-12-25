@@ -250,24 +250,23 @@ describe('discoverRoutes', () => {
       expect((await crawl((path) => site[path], '/docs/')).paths).toEqual(['/docs/', '/docs/install/', '/about/']);
     }, 30_000);
 
-    it('keeps the names that the pages had, and follows relative links from the address of the page', async () => {
-      const without = ['/', '/about', '/docs', '/docs/install'];
-      expect((await crawl((path) => site[path] ?? site[`${path}/`])).paths).toEqual(without);
+    it('calls them as linked, whatever the address without the slash shows, and asks no other address', async () => {
+      expect((await crawl((path) => site[path] ?? site[`${path}/`])).paths).toEqual(all);
       expect((await crawl((path) => site[path] ?? (site[`${path}/`] && `>${path}/`))).paths).toEqual(all);
       expect((await crawl((path) => (path === '/' ? site[path] : path.endsWith('/') ? `>${path.slice(0, -1)}` : site[`${path}/`] && path))).paths).toEqual(['/', '/about', '/docs']);
-      expect((await crawl((path) => site[path] ?? site[`${path}/`], '/docs/')).paths[0]).toBe('/docs');
       expect((await crawl((path) => ({ '/shop/': 'Shop', '/shop': 'Shop' })[path], '/', '/shop/')).paths).toEqual(['/shop/']);
+      // A dev server for several HTML files sends the start page for `/docs`.
+      const dev = await crawl((path) => site[path] ?? site['/']);
+      expect(dev).toMatchObject({ paths: all });
+      expect(dev.asked).not.toContain('/docs');
     }, 30_000);
 
-    it('keeps the slash when the address without it shows something else', async () => {
-      const titled = (title: string, body: string): string => `<title>${title}</title>${body}`;
-      const start = titled('Home', '<a href="/nested/">x</a><a href="/app/">x</a>');
-      // A dev server for several HTML files sends the start page for `/nested`.
-      expect((await crawl((path) => ({ '/nested/': titled('Nested', '') })[path] ?? start)).paths).toEqual(['/', '/nested/', '/app']);
-      expect((await crawl((path) => ({ '/nested/': 'Nested' })[path] ?? site['/']!.replaceAll('about', 'nested'))).paths).toContain('/nested/');
-      // Something that is new in every answer does not make it another page.
-      let count = 0;
-      expect((await crawl((path) => (path === '/' ? start : titled('Page', `${count++}`)))).paths).toEqual(['/', '/nested', '/app']);
+    it('takes a page that a redirect and a link lead to only once', async () => {
+      for (const links of [['/admin', '/dash/'], ['/dash/', '/admin'], ['/dash', '/admin']]) {
+        const start = links.map((to) => `<a href="${to}">x</a>`).join('');
+        const { paths } = await crawl((path) => ({ '/': start, '/admin': '>/dash/', '/dash/': 'Dash', '/dash': 'Dash' })[path]);
+        expect(paths, links.join()).toHaveLength(2);
+      }
     }, 30_000);
 
     it('names a page that a script leaves after the one that it ends on', async () => {
@@ -292,7 +291,7 @@ describe('discoverRoutes', () => {
 
     it('names a page that fails as before', async () => {
       const failed = await crawl((path) => (path === '/' ? '<a href="/about/">x</a><a href="/gone/">x</a>' : path.startsWith('/about') ? 500 : undefined));
-      expect(failed).toMatchObject({ paths: ['/', '/about'], failing: ['/about'], leftOut: ['/gone/'] });
+      expect(failed).toMatchObject({ paths: ['/', '/about/'], failing: ['/about/'], leftOut: ['/gone/'] });
     }, 30_000);
   });
 

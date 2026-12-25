@@ -882,3 +882,19 @@ Paths without a package are under packages/cli/src.
 | R-636 | CHANGELOG.md:230 | Says that a team's subscription ends after its images; it ends first | audit 23 docs | low | Fixed |
 | R-637 | docs/ARCHITECTURE.md:136 | Names a removed module and not all jobs of the cron | audit 23 docs | cosmetic | Fixed |
 | R-638 | apps/web/src/lib/docs-content.ts:1286 | The JSON field `otherPages` is not documented, and the row of `auth` says that only saving warns | audit 23 docs | cosmetic | Fixed |
+| R-639 | cli/discovery/crawler.ts nameFor | The name of a crawled page can gain or lose its last slash between runs, then every command stops with exit 2, and the printed advice drops the page from the check | audit 23 cli 1 | high | Fixed |
+| R-640 | cli/discovery/crawler.ts:236 | On Vite a broken page still passes when the crawl does not start at `/` and the titles are equal | audit 23 cli 2 | medium | Fixed |
+| R-641 | cli/discovery/crawler.ts:377 | A crawl refuses to run when one link redirects to `/dash/` and another leads to `/dash/` | audit 23 cli 3 | medium | Fixed |
+| R-642 | cli/storage/baseline-state.ts:69 | A second remote that does not answer fails CI, and the message blames the healthy one | audit 23 cli 4 | low | Fixed |
+| R-643 | cloud-api/src/run-pipeline.ts cancelQueuedRun | Deleting a queued run turns a required GitHub check neutral, so the pull request can be merged with nothing compared | audit 23 hosted 1 | high | Open |
+| R-644 | cloud-api/src/storage/persist-screenshots.ts:233 | One stalled image download holds up the other runs of the same person and the erasure of their account | audit 23 hosted 2 | medium | Open |
+| R-645 | cloud-api/src/db/d1-store.ts eraseAccountUnlocked | Erasing an account leaves an earlier email address of the person, and alerts still go to it | audit 23 hosted 3 | low | Open |
+| R-646 | cloud-api/src/index.ts DELETE /v1/account | When the GitHub App is down while an account is erased, the check of a queued run stays open, also beyond 100 queued runs | audit 23 hosted 4 | low | Open |
+| R-647 | cloud-api/src/index.ts | JSON null to the approval form and `?offset=1e99` answer 500, and a payment between the end of the subscription and the deletion of its team stays active | audit 23 hosted, suspicions | low | Open |
+| R-648 | cli/report/assets/report.css:349 | On phones several notices together squeeze the screenshot to 16 px and it lies over the question | audit 23 design 1 | medium | Fixed |
+| R-649 | cloud-api/src/dashboard/render.ts:556 | "See the latest run" opens an older, passed run after a check that did not finish | audit 23 design 2 | low | Open |
+| R-650 | apps/web/src/lib/docs-content.ts:1563 | In the table of MCP tools the explanation has the narrowest column | audit 23 design 3 | low | Fixed |
+| R-651 | cloud-api/src/dashboard/render.ts:801 | No space between a sentence and the notice below it on a run without images | audit 23 design 4 | cosmetic | Open |
+| R-652 | apps/web/src/styles.css | On phones a `$` stands alone on its line in the Slack article | audit 23 design 5 | cosmetic | Fixed |
+| R-653 | cli/cli/index.ts | A mistyped command is not named as one | audit 23 design 6 | cosmetic | Fixed |
+| R-654 | cli/cli/review-command.ts | The question of `review` does not say that the page showed a login | audit 23 design, suspicion 2 | low | Fixed |

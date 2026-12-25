@@ -278,6 +278,9 @@ export class GitOrphanStorage implements BaselineStorage {
         );
       }
       couldNotRefresh.add(this.repoDir);
+    } else if (found.note && !couldNotRefresh.has(this.repoDir)) {
+      logger.warn(found.note);
+      couldNotRefresh.add(this.repoDir);
     }
     if (this.mode === 'update') this.openForUpdate(found);
     else this.readRef = this.comparisonReadRef(found, strictCIComparison);

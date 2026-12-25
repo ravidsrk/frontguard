@@ -365,7 +365,7 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
       .map((line) => `<li><code>${escapeHtml(line)}</code></li>`)
       .join('')}</ul></details>`);
   }
-  return notices.length > 0 ? `<section aria-label="About this run">${notices.join('\n')}</section>` : '';
+  return notices.length > 0 ? `<section class="notices" aria-label="About this run">${notices.join('\n')}</section>` : '';
 }
 
 function renderTiming(result: RunResult): string {

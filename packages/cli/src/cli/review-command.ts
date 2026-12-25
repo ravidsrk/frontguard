@@ -154,6 +154,7 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
   const refused = 'Nothing was written.';
   const open = request.ask || !(request.all || request.filter) ? await withoutNewer(reader, request.reportDir, candidates) : candidates;
   if (open.length === 0) return { exitCode: 2, message: refused, audits: [], written: [] };
+  for (const line of manifest.otherPages) logger.warn(line);
   const selected = await selectShots(request, open);
   if (selected.exitCode) {
     return { exitCode: selected.exitCode, message: selected.message, audits: [], written: [] };
@@ -505,7 +506,7 @@ export function openTerminal(input: Readable = stdin, output: Writable = stdout)
 
 function readReviewManifest(
   reportDir: string,
-): { shots: ReviewShot[]; accessibility?: AccessibilityResult[]; source?: SavedFrom } | null {
+): { shots: ReviewShot[]; accessibility?: AccessibilityResult[]; source?: SavedFrom; otherPages: string[] } | null {
   const path = resolve(reportDir, 'review.json');
   if (!existsSync(path)) return null;
   let parsed: unknown;
@@ -524,9 +525,11 @@ function readReviewManifest(
     shots.push(shot);
   }
   const { commit, branch, uncommitted } = ((parsed as { source?: unknown }).source ?? {}) as Partial<SavedFrom>;
+  const { otherPages } = parsed as { otherPages?: unknown };
   const rawA11y = (parsed as { accessibility?: unknown }).accessibility;
   return {
     shots,
+    otherPages: Array.isArray(otherPages) ? otherPages.map(String) : [],
     ...(typeof commit === 'string' && /^[0-9a-f]{40,64}$/.test(commit)
       ? { source: { commit, ...(typeof branch === 'string' ? { branch } : {}), ...(uncommitted === true ? { uncommitted } : {}) } }
       : {}),
@@ -731,6 +734,7 @@ export function writeReviewManifest(result: RunResult, outputDir: string): void 
   const payload = {
     shots,
     ...(source ? { source } : {}),
+    ...(result.otherPages ? { otherPages: result.otherPages } : {}),
     ...(result.accessibility?.length ? { accessibility: redactDeep(result.accessibility) } : {}),
   };
   try {

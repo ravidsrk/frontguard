@@ -385,9 +385,9 @@ export function checkBaselineBranch(
   }
 
   const found = baselineBranch(cwd, { branch });
-  const { state, name, hasRemote, problem } = found;
+  const { state, name, hasRemote, problem, note } = found;
   const say = (status: 'pass' | 'warn', message: string, fix?: string): CheckResult => ({ name: 'Baseline branch', status, message, ...(fix ? { fix } : {}), critical: false });
-  const old = problem ? `. Could not refresh it from ${name}: ${problem}` : '';
+  const old = problem ? `. Could not refresh it from ${name}: ${problem}` : note ? `. ${note}` : '';
   switch (state) {
     case 'none':
       return say('warn', `'${branch}' not found`, `Save the first baselines with ${CLI_COMMAND} update-baselines --confirm-baselines, then push the branch for CI.${found.elsewhere ? `\n${elsewhereHint(found, branch)}` : ''}`);

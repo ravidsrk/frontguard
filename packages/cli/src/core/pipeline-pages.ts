@@ -91,6 +91,22 @@ export function lostStories(manifest: BaselineManifest, config: FrontguardConfig
   );
 }
 
+/**
+ * `routes`, where a page that the app now gives with or without a last slash keeps the name of its baseline. `/docs` and
+ * `/docs/` have one baseline file, so they are one page. It is still opened as the app gives it, because some servers
+ * answer one of the two with something else.
+ */
+export function withSavedNames(routes: Route[], manifest: BaselineManifest | null, found: Discovery): Route[] {
+  const names = new Set(routes.map(({ path }) => path));
+  return routes.map((route) => {
+    const { path, label } = route;
+    const saved = slashForms(path)[1];
+    if (!wasFound(route) || !saved || manifest?.routes?.[path] || !manifest?.routes?.[saved] || names.has(saved)) return route;
+    for (const pages of [found.failing, found.withFile]) if (pages.has(path)) pages.add(saved);
+    return { ...route, path: saved, lastSlash: saved.length < path.length, ...(label === path ? { label: saved } : {}) };
+  });
+}
+
 /** Why a page with a baseline is not checked, or why a prune removes its baseline. */
 export const LEFT_OUT_BY_CONFIG = 'discover.exclude leaves it out';
 
@@ -178,7 +194,7 @@ function findLost(
     for (const story of lostStories(manifest, config, compared, folder())) found.leftOut.set(story, found.storiesLeftOut?.get(story) ?? why);
   }
   if (!via) return [];
-  const known = new Set(routes.map(({ path }) => path));
+  const known = new Set(routes.flatMap(({ path }) => slashForms(path)));
   const saved = new Set<string>();
   for (const { route, viewport, browser, mode } of shotsFromManifest(manifest)) {
     if (known.has(route) || !config.viewports.includes(viewport) || !config.browsers.some((name) => name === browser)) continue;

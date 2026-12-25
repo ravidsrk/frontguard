@@ -10,6 +10,7 @@ export interface Route {
   path: string;
   /** What to open, when `path` leaves out a secret such as `?token=`. Never print or save it. */
   address?: string;
+  lastSlash?: boolean;
   label?: string;
   discoveredVia?: string;
 }

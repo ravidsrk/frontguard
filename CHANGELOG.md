@@ -90,7 +90,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reports and histories in a folder that git does not ignore no longer mark baselines as saved with uncommitted work. `init` adds a custom report folder to `.gitignore`.
 - A changed text snapshot is shown from its first difference. Before, a long text could read the same before and after.
 - `review` no longer replaces a baseline that was saved after its report was made. It names the shot and keeps the newer one.
-- The crawl opens links with their last slash, so sites that answer only `/about/` are checked, and relative links on such pages lead to the right place. With a dev server that shows its start page for `/nested`, the page `/nested/` was never checked. It is a new page now, and its old baseline `/nested` can go with `prune-baselines`.
+- The crawl opens links with their last slash, so sites that answer only `/about/` are checked, and relative links on such pages lead to the right place. With a dev server that shows its start page for `/nested`, the page `/nested/` was never checked. It is now, and it keeps the name of its baseline. Look at such a page once, because its old baseline shows the start page.
 - A warning when the app shows a login or one other page in place of the pages, as after an expired login. The terminal, the report and the pull request comment have it.
 - With several git remotes, the newest baselines count, never an old copy in a fork.
 - The config from `init` says for Astro, Gatsby and React Router that pages are found by links.
@@ -348,6 +348,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A login with GitHub takes over the current verified email address and login name.
 - Approving a run, removing a member and the settings pages work with hundreds of monitors, teams or projects.
 - "Last run" in the list of monitors does not count a turn that opened no page.
+- On a phone, a report with several notices keeps room for the picture.
+- A mistyped command is named as one, with the command that was probably meant.
+- `review` says before it asks when the app showed another page, such as its login.
 
 ## [0.3.0] - 2026-12-19
 

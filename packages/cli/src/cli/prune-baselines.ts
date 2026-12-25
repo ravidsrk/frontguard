@@ -280,6 +280,7 @@ export async function runPruneBaselines(options: {
   }
   const hint = elsewhereHint(found);
   if (hint) write(hint);
+  if (found.note) write(found.note);
   if (problem) write(`Could not refresh ${name}/${BASELINE_BRANCH}, so this goes by what the last fetch brought: ${problem}`);
   if (state === 'only-remote' || state === 'behind') {
     write(

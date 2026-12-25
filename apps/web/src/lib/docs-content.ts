@@ -1599,7 +1599,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
         ],
         [
           'accept_baseline',
-          'run_id, confirm_all_regressions_reviewed: true',
+          'run_id, confirm_all_<wbr>regressions_<wbr>reviewed: true',
           'The same approval, without a list of pages. Off by default.',
         ],
       ],

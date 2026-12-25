@@ -520,6 +520,20 @@ describe('HTML report in a browser', () => {
     }
   });
 
+  it.each([[360, 640], [375, 667], [390, 844]])('leaves room for the picture beside many notices at %i x %i', async (width, height) => {
+    await open([shot('/a', 390)], width, height, {
+      otherPages: ['Instead of /account, /account/orders, /settings, /billing, /reports and 4 more the app showed /login. If the login has expired, save a new one to .auth/state.json and run this again.'],
+      accessibilityFailure: '3 violations: color-contrast, label, link-name',
+      notChecked: ['/old', '/more'],
+      notCheckedReasons: { '/old': 'it answered HTTP 404', '/more': 'the crawl stops after 50 addresses' },
+    });
+    const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+    const [picture, question] = [await box('.shot.is-active .stage'), await box('.dock')];
+    expect(picture.height).toBeGreaterThan(height * 0.1);
+    expect(picture.y + picture.height).toBeLessThanOrEqual(question.y + 1);
+    expect(await page.locator('.notices').getAttribute('tabindex')).toBe('0');
+  });
+
   it('shows the verdict and the progress above an opened list on a phone', async () => {
     await open(Array.from({ length: 20 }, (_, i) => shot(`/page-${i}`, 390)), 390, 844);
     await page.locator('.rail-top button:visible').first().click();

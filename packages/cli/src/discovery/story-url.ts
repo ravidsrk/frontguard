@@ -169,7 +169,11 @@ export function pageUrl(base: string, path: string, discoveredVia?: string): str
   return page.href;
 }
 
-/** What to open for a route: its own address, when the path leaves out a secret. */
-export function routeUrl(base: string, route: Pick<Route, 'path' | 'address' | 'discoveredVia'>): string {
-  return route.address ?? pageUrl(base, route.path, route.discoveredVia);
+/** What to open for a route: its own address when the path leaves out a secret, and with the last slash that the app gives it. */
+export function routeUrl(base: string, route: Pick<Route, 'path' | 'address' | 'lastSlash' | 'discoveredVia'>): string {
+  const address = route.address ?? pageUrl(base, route.path, route.discoveredVia);
+  if (route.address !== undefined || route.lastSlash === undefined) return address;
+  const url = new URL(address);
+  url.pathname = url.pathname.replace(/\/$/, '') + (route.lastSlash ? '/' : '');
+  return url.href;
 }

@@ -39,6 +39,7 @@ import {
   statusProblem,
   withoutDoubles,
   warnAboutRedirects,
+  withSavedNames,
 } from './pipeline-pages.js';
 import { buildResult } from './pipeline-result.js';
 import { currentSource, Origins } from '../storage/saved-from.js';
@@ -119,6 +120,7 @@ async function captureAndSave(
   }
 
   const before = await savedManifest(storage);
+  routes = withSavedNames(routes, before, found);
   const lost = lostPages(routes, before, config, found, () => ProjectFolder.of(config));
   const known = [...routes, ...lost];
   routes = withoutDoubles(await plugins.afterDiscover(known), lost);

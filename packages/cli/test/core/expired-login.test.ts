@@ -1,8 +1,10 @@
 /** An app that shows its login page in place of the pages: the picture is of another page, and a person has to hear about it. */
 import { beforeEach, expect, it } from 'vitest';
+import { runReview } from '../../src/cli/review-command.js';
+import { runPipeline } from '../../src/core/pipeline.js';
 import { HTMLReporter } from '../../src/report/html.js';
 import { renderComment } from '../../src/report/pr-comment.js';
-import { app, run, save, setUp, start } from '../fixtures/page-app.js';
+import { app, load, quiet, run, save, setUp, start } from '../fixtures/page-app.js';
 import { writeFiles } from '../fixtures/helpers.js';
 
 const auth = { auth: { storageState: 'state.json' } };
@@ -41,6 +43,14 @@ it('names an expired login as the cause of regressions, also in the report and t
   expect(result.otherPages).toEqual([line]);
   expect(renderComment(result)).toContain('the app showed /login');
   expect(new HTMLReporter().generateReport(result)).toContain(line);
+
+  // `review` says it before it asks.
+  await runPipeline(await load('files'), new HTMLReporter(quiet));
+  app.printed = [];
+  const toldFirst: number[] = [];
+  const ask = async () => (toldFirst.push(told().length), 'skip' as const);
+  await runReview({ cwd: app.dir, reportDir: result.config.outputDir, confirmBaselines: true, config: result.config, ask });
+  expect(toldFirst[0]).toBe(1);
 });
 
 it.each([

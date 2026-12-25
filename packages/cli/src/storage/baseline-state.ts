@@ -41,6 +41,8 @@ export interface BaselineBranch {
   hasRemote: boolean;
   /** Another remote that has some, when there are none here and on this one. */
   elsewhere?: string;
+  /** Something to say about another remote. The baselines here are up to date with `name`. */
+  note?: string;
   /** Why the remote could not be asked. Then `remote` is what the last fetch or clone brought. */
   problem?: string;
 }
@@ -66,11 +68,11 @@ export function baselineBranch(repoDir: string, { branch = BASELINE_BRANCH, ask 
   const others = lines(git('remote'));
   const copies = others.filter((other) => commit(`refs/remotes/${other}/${branch}`));
   // Which remote has the newest baselines is only known after asking all that have some.
-  let problem: string | undefined;
+  const silent: string[] = [];
   if (ask === 'always' && copies.length > 1 && !others.includes('origin') && !git('config', '--get', `branch.${branch}.remote`)) {
     for (const other of copies) {
       if (git('fetch', '--no-tags', other, `+${ref}:refs/remotes/${other}/${branch}`) !== undefined) continue;
-      if (git('ls-remote', '--heads', other, ref) === undefined) problem = `${other} did not answer, and its baselines may be newer`;
+      if (git('ls-remote', '--heads', other, ref) === undefined) silent.push(other);
     }
   }
   const found = baselineRemote(git, branch);
@@ -80,6 +82,7 @@ export function baselineBranch(repoDir: string, { branch = BASELINE_BRANCH, ask 
   const hasRemote = found !== undefined;
   // Without a remote, an old copy of its branch only counts when there is nothing else.
   let remote = hasRemote || !local ? commit(tracking) : undefined;
+  let problem: string | undefined;
 
   // With such a setting, a fetch or a push would have left a copy here.
   const isTracked = (): boolean => (git('config', '--get-all', `remote.${name}.fetch`) ?? '').split('\n').some((spec) => new RegExp(`^\\+?refs/heads/(?:\\*|${branch}):`).test(spec));
@@ -106,7 +109,7 @@ export function baselineBranch(repoDir: string, { branch = BASELINE_BRANCH, ask 
   const isFetched = remote !== undefined && commit(remote) !== undefined;
   const state = stateOf();
   const elsewhere = state === 'none' && copies[0];
-  return { state, ...(local ? { local } : {}), ...(remote ? { remote } : {}), isFetched, name, hasRemote, ...(elsewhere ? { elsewhere } : {}), ...(problem ? { problem } : {}) };
+  return { state, ...(local ? { local } : {}), ...(remote ? { remote } : {}), isFetched, name, hasRemote, ...(elsewhere ? { elsewhere } : {}), ...(problem ? { problem } : {}), ...(silent.length > 0 && !silent.includes(name) ? { note: `${silent.join(' and ')} did not answer, and may have newer baselines than ${name}` } : {}) };
 
   function stateOf(): BaselineState {
     const isIn = (older: string, newer: string): boolean => git('merge-base', '--is-ancestor', older, newer) !== undefined;
