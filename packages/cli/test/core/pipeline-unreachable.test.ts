@@ -220,19 +220,48 @@ it('has no color codes in the reason, which can go to a file', () => {
   expect(pagesNotFound(new Error('Timeout 5ms exceeded.\u001b[2m  - navigating\u001b[22m')).message).toBe('The pages could not be found, so nothing was checked. Timeout 5ms exceeded.  - navigating');
 });
 
-it('waits longer than ten seconds for the first answer of a dev server', async () => {
-  let asked = 0;
-  const app = createHttpServer((_req, res) => {
-    setTimeout(() => res.setHeader('content-type', 'text/html').end('<a href="/new">New</a>'), asked++ === 0 ? 10_500 : 0);
-  });
-  await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
-  try {
-    const routes = await discoverRoutes(testConfig({ baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, pageTimeout: 20_000, discover: { startUrl: '/', maxDepth: 1, maxRoutes: 5, exclude: [] } }));
-    expect(routes.map(({ path }) => path)).toEqual(['/', '/new']);
-  } finally {
-    app.close();
-  }
-}, 40_000);
+// R-834, R-852 to R-854: a crawl that finds too few pages looks like a run that passes.
+describe('discoverRoutes: the links of the start page', () => {
+  const NEXT = '<a href="/new">New</a>';
+  const crawl = async (pages: Record<string, string>, pageTimeout = 20_000, slow: Record<string, number> = {}): Promise<string[]> => {
+    const app = createHttpServer((req, res) => {
+      const body = pages[req.url!];
+      setTimeout(() => res.writeHead(body === undefined ? 404 : 200, { 'content-type': req.url!.endsWith('.js') ? 'text/javascript' : 'text/html' }).end(body), slow[req.url!] ?? 0);
+    });
+    await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
+    try {
+      return (await discoverRoutes(testConfig({ baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, pageTimeout, discover: { startUrl: '/', maxDepth: 1, maxRoutes: 5, exclude: [] } }))).map(({ path }) => path);
+    } finally {
+      app.closeAllConnections();
+      app.close();
+    }
+  };
+
+  it('are read when the page needs longer than ten seconds, each time', async () => {
+    expect(await crawl({ '/': `<script src="/s.js"></script>${NEXT}`, '/s.js': '', '/new': 'New' }, 20_000, { '/s.js': 10_500 })).toEqual(['/', '/new']);
+  }, 40_000);
+
+  it.each([
+    ['sends the browser on with a tag', '<meta http-equiv="refresh" content="0;url=/en/">'],
+    ['sends the browser on with a script', "<script>setTimeout(() => location.replace('/en/'), 60)</script>"],
+    ['draws them after a script', "<script type=module>await import('/late.js')</script>"],
+    ['draws them after a request', "<script>fetch('/en/').then((r) => r.text()).then((text) => setTimeout(() => { document.body.innerHTML = text; }, 30))</script>"],
+  ])('are read when the page %s', async (_what, html) => {
+    const pages = { '/': `<body>${html}</body>`, '/en/': NEXT, '/late.js': `document.body.innerHTML = '${NEXT}'`, '/new': 'New' };
+    for (let i = 0; i < 3; i++) expect(await crawl(pages, 20_000, { '/en/': 80, '/late.js': 80 })).toContain('/new');
+  }, 40_000);
+
+  it('are missed when the page goes to another site by itself, so that is an error', async () => {
+    const other = createHttpServer((_req, res) => res.setHeader('content-type', 'text/html').end('<h1>Sign in</h1>'));
+    await new Promise<void>((done) => other.listen(0, '127.0.0.1', done));
+    try {
+      await expect(crawl({ '/': `<script>setTimeout(() => location.replace('http://127.0.0.1:${(other.address() as AddressInfo).port}/'), 60)</script>` })).rejects.toThrow('redirected off-origin');
+    } finally {
+      other.closeAllConnections();
+      other.close();
+    }
+  }, 40_000);
+});
 
 describe('renderPages: setup problems', () => {
   afterEach(() => vi.restoreAllMocks());

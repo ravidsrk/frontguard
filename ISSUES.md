@@ -1095,3 +1095,7 @@ Paths without a package are under packages/cli/src.
 | R-849 | cli/src/core/pipeline-errors.ts | The error for a start page that times out has color codes in the JSON | audit 33 docs, weak 2 | cosmetic | Fixed: Taken out, with a test |
 | R-850 | cli generateFixes | `generateFixes: true` without a model says nothing, unlike the option | audit 33 docs, weak 3 | low | Fixed: A run says it too; test in guide.test.ts |
 | R-851 | apps/web/public/openapi.json:4097 | The API reference names a limit of 255 characters for a query, which no longer exists | audit 33 hosted 1 | cosmetic | Fixed: The sentence is gone |
+| R-852 | cli/src/discovery/crawler.ts | A start page that sends the browser on by itself loses its links, and new pages pass unseen | audit 33 command 1 | high | Fixed: The crawl waits for the page it lands on; tried 3 times on the reviewer's site, tests in pipeline-unreachable.test.ts |
+| R-853 | cli/src/discovery/crawler.ts | A start page that needs more than 10 s is found, but its links are not | audit 33 command 2 | high | Fixed: The page of the first check is used again; tried and tested |
+| R-854 | cli/src/discovery/crawler.ts | The crawl reads links before an app with lazy routes has drawn them | audit 33 command 3 | medium | Fixed: Waits until the page is quiet; tried and tested |
+| R-855 | cli/src/core/pipeline-plugins.ts | A full discover.startUrl does not follow --url into another folder | audit 33 command 4 | low | Fixed: Only the part below the folder goes along; test in preview-url-path.test.ts |

@@ -50,3 +50,11 @@ it.each([
   expect(atAddress(config, 'https://pr-1.test')).toMatchObject({ baseUrl: 'https://pr-1.test', discover: { startUrl: expected, maxDepth: 1 } });
   expect(config.discover?.startUrl).toBe(startUrl);
 });
+
+// R-855
+it.each([
+  ['http://localhost:3000/en/', 'https://x.test/pr-1/en/', '/'], ['http://localhost:3000/en/list', 'https://x.test/pr-1/en/', '/list'], ['http://localhost:3000/list', 'https://x.test/pr-1/', '/list'],
+])('takes the part of discover.startUrl %s below its folder along to %s', (startUrl, address, expected) => {
+  const config = { baseUrl: startUrl.includes('/en') ? 'http://localhost:3000/en/' : 'http://localhost:3000', discover: { startUrl, maxDepth: 1 } } as FrontguardConfig;
+  expect(atAddress(config, address).discover?.startUrl).toBe(expected);
+});

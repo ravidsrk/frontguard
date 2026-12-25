@@ -478,3 +478,5 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **The page of a run shows what was compared, not what is saved now.** A baseline with the key of the new picture is the copy that an approval made.
 - **A run stops when the search for pages fails.** It went on with `/` and the pages that have a baseline, so it could pass while new pages were
   never opened. `update-baselines` already stopped there. A server that fails on its start page also stops the run now, with the reason.
+- **The crawl waits for a quiet page before it reads links**: half a second without requests on the start page, a tenth on others, with a limit of 10 and 3 seconds. It makes
+  a crawl of 50 pages about 5 seconds longer. Reading at once was faster, but missed menus that a script draws. A site whose only page is the start page gets a line that says so.

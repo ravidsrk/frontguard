@@ -6,7 +6,7 @@
 
 import type { DiffResult, FrontguardConfig, Route, RunResult, ScreenshotResult } from './types.js';
 import { PluginManager, type FrontguardPlugin, type PluginContext } from './plugins.js';
-import { baseFolder, hashRoute, isHttpUrl, startPage, startUrl } from '../discovery/story-url.js';
+import { baseFolder, hashRoute, isHttpUrl, isInFolder, startPage, startUrl } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
 import { comparedRunner } from '../discovery/capture-runner.js';
 import { loadSibling } from '../cli/load-sibling.js';
@@ -145,7 +145,10 @@ export function atAddress(config: FrontguardConfig, baseUrl: string): Frontguard
   const at = new URL(start);
   const isOfApp = [at.href, reachableUrl(at.href)].some((url) => new URL(url).origin === new URL(config.baseUrl).origin);
   if (!isOfApp) return { ...config, baseUrl };
-  return { ...config, baseUrl, discover: { ...config.discover!, startUrl: at.pathname + at.search + hashRoute(at) } };
+  // The new address can have the app in another folder. A path is below that one.
+  const folder = baseFolder(config.baseUrl);
+  const path = isInFolder(at.pathname, folder) ? at.pathname.slice(folder.length) || '/' : at.pathname;
+  return { ...config, baseUrl, discover: { ...config.discover!, startUrl: path + at.search + hashRoute(at) } };
 }
 
 /** The config with the address of the preview deployment, when it names no address of its own. */
