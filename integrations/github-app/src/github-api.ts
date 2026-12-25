@@ -196,7 +196,7 @@ export interface ListedCheck {
   status: string;
   conclusion?: string | null;
   external_id?: string | null;
-  output?: { title?: string | null };
+  output?: { title?: string | null; summary?: string | null };
 }
 
 /** The Check Runs of this app that a commit has, also those that a newer one replaced. */

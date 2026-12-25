@@ -373,6 +373,31 @@ export function whatStands(checks: ListedCheck[]): { /** The last result of a co
 export const whatStoodBefore = async (env: GitHubAppEnv, target: CheckedCommit, checkRunId: number) =>
   whatStands((await checksOf(env, target)).filter(({ id }) => id < checkRunId));
 
+/** What a run without a comparison says when the commit failed before. */
+export const NOTHING_COMPARED_AFTER_FAILURE =
+  'An earlier check of this commit failed and this one compared nothing, so it blocks. ' +
+  'If the pages look right, save their screenshots as baselines. Then re-run this check.';
+
+/**
+ * Two checks of a commit can be open at once, and the older one can end last. When it fails, a newer one that has ended as
+ * `neutral` must not hide that. Changes the newest check of the commit if so, and does nothing otherwise.
+ */
+export async function blockWhereFailureIsHidden(env: GitHubAppEnv, target: CheckedCommit): Promise<void> {
+  const checks = (await checksOf(env, target)).sort((a, b) => a.id - b.id);
+  const newest = checks.at(-1);
+  if (newest?.conclusion !== 'neutral' || whatStands(checks.slice(0, -1)).compared !== 'failure') return;
+  await updateCheckRun(await installationToken(env, target.installationId!), target.owner, target.repo, newest.id, {
+    ...buildCheckRunPayload({
+      commitSha: target.commitSha,
+      status: 'completed',
+      conclusion: 'action_required',
+      title: newest.output?.title ?? undefined,
+      summary: newest.output?.summary ?? undefined,
+      note: NOTHING_COMPARED_AFTER_FAILURE,
+    }),
+  });
+}
+
 const BLOCKS_UNTIL_TESTED = 'so this one blocks until the commit is tested again: re-run this check, or push a new commit.';
 
 /** Why a check may not end as `neutral`, if it may not. Throws when GitHub does not say what the earlier ones were. */

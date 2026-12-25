@@ -558,6 +558,7 @@ describe('GitHub App handler — check run completion callback', () => {
           return new Response(JSON.stringify({ id: 555 }), { status: 200 });
         },
       },
+      { test: (u) => /\/commits\/\w+\/check-runs/.test(u), res: () => new Response(JSON.stringify({ check_runs: [] })) },
     ]);
     try {
       const res = await app.request(

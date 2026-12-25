@@ -45,7 +45,7 @@ import {
 } from './preview-url.js';
 import { retried } from './retry.js';
 import { carryOver, decideMergeGroup, type MergeGroupEvent } from './merge-group.js';
-import { isWaiting, leaveCommit, otherPreviewsNote, startPending, startRun, sweepPending, whatStoodBefore, type LeftCommit } from './run.js';
+import { blockWhereFailureIsHidden, isWaiting, leaveCommit, otherPreviewsNote, startPending, NOTHING_COMPARED_AFTER_FAILURE, startRun, sweepPending, whatStoodBefore, type LeftCommit } from './run.js';
 import { recallCheckRunBinding, recallPreviews, rememberPreviewUrlDurable } from './state.js';
 
 export type { GitHubAppEnv, KVNamespace } from './env.js';
@@ -62,11 +62,6 @@ const MAX_CALLBACK_BODY_BYTES = 65_536; // 64 KiB
 /** Bootstrapping in the background has to end before Cloudflare stops it after 30 s. */
 const BOOTSTRAP_TIME_MS = 25_000;
 const BOOTSTRAP_CONCURRENCY = 5;
-
-/** What a run without a comparison says when the commit failed before. */
-const NOTHING_COMPARED_AFTER_FAILURE =
-  'An earlier check of this commit failed and this one compared nothing, so it blocks. ' +
-  'If the pages look right, save their screenshots as baselines. Then re-run this check.';
 
 const GITHUB_SLUG_RE = /^[a-zA-Z0-9._-]+$/;
 const COMMIT_SHA_RE = /^[0-9a-f]{40}$/i;
@@ -443,11 +438,14 @@ export function createGitHubApp() {
       note: [binding?.note, otherPreviews].filter(Boolean).join('\n\n') || undefined,
     };
 
+    const commit = { owner, repo, commitSha, installationId: body.installationId };
+    let isOlderOpen = false;
     try {
       let payload = buildCheckRunPayload(result);
       // With warnings the pages were compared. The Cloud API sends the result again when GitHub does not answer here.
       if (payload.conclusion === 'neutral' && !result.warnings) {
-        const { compared } = await whatStoodBefore(env, { owner, repo, commitSha, installationId: body.installationId }, checkRunId);
+        const { compared, isOpen } = await whatStoodBefore(env, commit, checkRunId);
+        isOlderOpen = isOpen;
         if (compared === 'failure') {
           payload = buildCheckRunPayload({
             ...result,
@@ -459,6 +457,8 @@ export function createGitHubApp() {
       }
       const token = await installationToken(env, body.installationId);
       await updateCheckRun(token, body.owner, body.repo, checkRunId, payload);
+      // Whichever of two checks ends last looks at the other. So one that was open a moment ago is looked at again too.
+      if (payload.conclusion === 'failure' || isOlderOpen) await blockWhereFailureIsHidden(env, commit);
       // The binding stays until it expires: the Cloud API sends a result again when it missed this answer.
       return c.json({ completed: true, checkRunId, conclusion: payload.conclusion });
     } catch (err) {

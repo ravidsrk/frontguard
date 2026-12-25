@@ -214,6 +214,48 @@ describe('a run that compared nothing', () => {
     if (expected === 'action_required') expect(checks.at(-1)!.output!.summary).toMatch(/save their screenshots as baselines. Then re-run/);
   });
 
+  const FAILURE = { conclusion: 'failure', title: '1 screenshot could not be compared', errors: 1, total: 1 };
+  /** Two runs of one commit, because somebody marks the pull request as ready while the first is under way. */
+  const startTwo = async () => {
+    await pull('opened');
+    await deploy();
+    await pull('ready_for_review');
+    expect(checks).toMatchObject([{ status: 'in_progress' }, { status: 'in_progress' }]);
+  };
+  it.each(['first', 'last'])('does not hide the failure of an older one that ends %s', async (when) => {
+    await startTwo();
+    for (const id of when === 'last' ? [2, 1] : [1, 2]) expect(await finish(id, id === 1 ? FAILURE : { ...RUN, summary: 'Open the run.' })).toBe(200);
+    expect(checks).toMatchObject([{ conclusion: 'failure' }, { conclusion: 'action_required', output: { title: RUN.title } }]);
+    expect(checks[1]!.output!.summary).toMatch(/^Open the run\..*An earlier check of this commit failed.*Then re-run/s);
+    expect(checks[1]!.output!.summary.match(/An earlier check/g)).toHaveLength(1);
+    // The Cloud API can send a result twice.
+    await finish(1, FAILURE);
+    expect(checks[1]!.output!.summary.match(/An earlier check/g)).toHaveLength(1);
+  });
+
+  it('does not hide it when both end at the same moment', async () => {
+    await startTwo();
+    // The older one ends between the look of the newer one at it and the update.
+    const answer = globalThis.fetch;
+    let isCut = false;
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+      if (!isCut && init.method === 'PATCH' && String(input).endsWith('/check-runs/2')) {
+        isCut = true;
+        expect(await finish(1, FAILURE)).toBe(200);
+      }
+      return answer(input, init);
+    });
+    expect(await finish(2, RUN)).toBe(200);
+    expect(checks).toMatchObject([{ conclusion: 'failure' }, { conclusion: 'action_required' }]);
+  });
+
+  it.each([['neutral', 'neutral'], ['success', 'neutral']])('stays neutral when the older one ends later as %s', async (conclusion, expected) => {
+    await startTwo();
+    await finish(2, RUN);
+    await finish(1, { ...RUN, conclusion });
+    expect(checks[1]!.conclusion).toBe(expected);
+  });
+
   it('is sent again while GitHub does not list the checks', async () => {
     await pull('opened');
     await deploy();
