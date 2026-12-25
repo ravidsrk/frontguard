@@ -312,7 +312,7 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   because a false error costs a look and a false pass hides a lost page.
 - **Names of pages never contain a login.** Old names with one are not read any more, so that the password does not stay in use.
 - **An accessibility audit that did not finish only warns, also with `failOnViolation`.** This is how the option is documented, and
-  failing would break the CI of projects with slow pages. The report and the terminal say that the audit is missing.
+  failing would break the CI of projects with slow pages. The terminal and `report.json` say that the audit is missing.
 - **Prune does not trust an app that lost most of its pages.** Another project can answer at the same address, so a person confirms.
 - **Chromium falls back to no sandbox instead of failing**, because Docker and Ubuntu 23.10 and later often forbid it.
 - **A rejected page without an approved picture fails its monitor**, because a check that passes hides that nobody watches the page.

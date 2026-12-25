@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[00:29] Phase 7 of 7: Fix until done
+Done: everything that audit 12 found is fixed, also the last 8 issues in the command line and 2 more that came up while testing them.
+Now: all test suites, browser checks, Lighthouse and evals, after a clean rebuild.
+Next: audit 13 with fresh reviewers. I stop after two full rounds in a row without a finding.
+Issues: 618 fixed / 0 open / 3 blocked / 1 on the roadmap / 622 total
+Checks: build, types, lint and docs links pass; tests and browser are running
+Decisions or problems: a missing page is excused only with proof that an unmerged branch added it; every doubt fails
+Commit: ed2ff73 Give agents commands that work without a global install, and record what audit 12 changed
+
 [00:17] Phase 7 of 7: Fix until done
 Done: all 12 findings of audit 12 in the hosted service are fixed, and one more that came up while testing them. The five design findings in the report and on the website are fixed too.
 Now: the last 8 findings, all in the command line.
