@@ -3,6 +3,17 @@
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
 ```
+[01:50] Phase 7 of 7: Fix until done
+Done: all findings of audit 13 are fixed. Among them: a change in a text snapshot could be missed, alerts are now told once to each channel, a plan no longer depends on the order of Stripe's events.
+Now: complete check run, and audit 14 with four fresh reviewers.
+Next: fix what audit 14 finds. I stop only after two clean audits in a row.
+Issues: 642 fixed / 0 open / 3 blocked / 646 total (1 more is on the roadmap)
+Checks: build pass, types pass, lint pass; full tests and browser checks are running
+Decisions or problems: tests of the hosted service had sent a few read-only requests with an invented key to the real Stripe (refused, no data sent). Those tests can no longer reach other computers.
+Commit: bc86073 Rebuild the picture of the sample report on the website
+```
+
+```
 [01:08] Phase 7 of 7: Fix until done
 Done: audit 13 finished (nothing critical or high). All 4 docs findings and 6 of 7 of my design findings are fixed: larger browser text now gets the small-screen layout everywhere.
 Now: two agents finish the 14 findings on the command line, the hosted service and page titles.
