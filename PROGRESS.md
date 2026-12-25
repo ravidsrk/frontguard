@@ -2,6 +2,13 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[19:30] Phase 7 of 7: Fix until done
+Done: audit 29 closed; full check on 7eb5350
+Now: audit 30 with four fresh reviewers
+Next: fix what they find, full check, audit 31. Clean audits in a row: 0
+Issues: 975 fixed / 0 open / 3 blocked / 979 total, 1 on the roadmap
+Checks: build, types, lint, 7,378 tests, end-to-end, browser, Lighthouse 98-100, mock evaluation, npm audit: all pass
+
 [19:09] Phase 7 of 7: Fix until done
 Done: audit 29 (18 findings with my own additions), all fixed; page names in every script, print, comparison table without scripts, results of pages in the hosted service
 Now: the hosted service learns to read page names saved in the older spelling (needed before the copied files of the CLI are committed)
