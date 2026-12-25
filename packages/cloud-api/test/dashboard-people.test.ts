@@ -468,14 +468,18 @@ describe('diff viewer', () => {
           const { status, json } = respond(path, body);
           return { ok: status < 400, status, json: async () => json };
         };
+        // jsdom has no layout, and so nothing to observe.
+        (window as unknown as { ResizeObserver: unknown }).ResizeObserver = class { observe() {} };
       },
     });
     const { document } = dom.window;
     // Shown at half size: 1440 pixels of the screenshot take 720 on the screen.
     const image = document.getElementById('base-img')!;
     Object.defineProperties(image, {
-      naturalWidth: { value: 1440 }, naturalHeight: { value: 2000 }, clientWidth: { value: 720 }, clientHeight: { value: 1000 },
+      naturalWidth: { value: 1440 }, naturalHeight: { value: 2000 },
     });
+    document.getElementById('mask-layer')!.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 720, 1000);
+    image.dispatchEvent(new dom.window.Event('load'));
     const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
     const key = (target: EventTarget, name: string) =>
       target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
@@ -498,7 +502,7 @@ describe('diff viewer', () => {
     expect(v.region().every((n) => n > 0)).toBe(true); // something to start from
     v.field('x').value = '100';
     v.field('x').dispatchEvent(new v.dom.window.Event('input', { bubbles: true }));
-    expect(v.document.querySelector<HTMLElement>('.mask.draft')?.style.left).toBe('50px');
+    expect(parseFloat(v.document.querySelector<HTMLElement>('.mask.draft')!.style.left)).toBeCloseTo((100 / 1440) * 100, 3);
     const [, y, width, height] = v.region();
     v.document.querySelector<HTMLButtonElement>('#region-form [type=submit]')!.click();
     await vi.waitFor(() => expect(v.status()).toContain('Region saved'));

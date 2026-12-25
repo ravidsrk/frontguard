@@ -141,7 +141,7 @@ describe('renderDiffViewer', () => {
     expect(html).toContain('Swipe');
     expect(html).toContain('value="swipe"');
     expect(html).toContain('id="stage-slider"');
-    expect(html).toContain('clip-path: inset(0 0 0');
+    expect(html).toContain("clipPath = 'inset(0 0 0 '");
     // Keyboard shortcut hints & modifier guard.
     expect(html).toContain('<kbd>A</kbd>');
     expect(html).toContain('<kbd>R</kbd>');
