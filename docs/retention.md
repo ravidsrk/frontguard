@@ -54,6 +54,9 @@ previously described here.
   activity records the hand-over with the monitor's name. A monitor handed to a team on the free plan is
   turned off, and its alert channels hear why. The only owner of a team with other members has to name another owner
   first.
+- Earlier email addresses and GitHub logins of an account are kept until the account is deleted, so that the
+  deletion finds them everywhere. A GitHub check that still waits for its result is kept for at most 24 hours
+  after that, without anything about the person.
 - The addresses of pages that were checked are kept until their project, monitor
   or account is deleted.
 - After the answer to `DELETE /v1/teams/:id` or the deletion of a project, nobody can open

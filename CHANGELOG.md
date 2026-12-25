@@ -351,6 +351,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On a phone, a report with several notices keeps room for the picture.
 - A mistyped command is named as one, with the command that was probably meant.
 - `review` says before it asks when the app showed another page, such as its login.
+- Deleting a run that has a baseline does not let its pull request pass. The check fails and says that the run was deleted.
+- The GitHub checks of an erased account's runs are told later when GitHub cannot be reached.
+- A slow image download does not hold up the other runs, the monitors or the deletion of the same account.
+- Erasing an account also removes the email addresses and GitHub logins that the person had before.
+- A subscription paid while its team is being deleted is cancelled.
+- An empty JSON body or a huge `offset` does not cause a server error.
+- After a check that did not finish, the monitor page says that it is tried again, and names the older run for what it is.
 
 ## [0.3.0] - 2026-12-19
 

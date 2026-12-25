@@ -657,6 +657,15 @@
     if (target && target !== active && target.matches('.shot, .page')) show(target);
   });
 
+  // What scrolls has to be reachable by keyboard.
+  const notices = $('.notices');
+  if (notices) {
+    new ResizeObserver(() => {
+      if (notices.scrollHeight > notices.clientHeight) notices.tabIndex = 0;
+      else notices.removeAttribute('tabindex');
+    }).observe(notices);
+  }
+
   // --- Start --------------------------------------------------------------------
 
   renderDecisions();

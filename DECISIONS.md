@@ -415,3 +415,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **One lost monitor check is tried again quietly, the second in a row is an error.** A Worker also ends when Cloudflare updates it.
 - **A verified GitHub address belongs to the account that showed it last**, so invitations and warnings reach the right person. Addresses
   that somebody typed into a monitor's alerts stay as they are.
+- **A deleted run blocks the change when there is, or may be, a baseline.** Otherwise anybody who may delete a run could get around a
+  required check.
+- **An erasure keeps the GitHub checks that still wait for a result**, for at most 24 hours: repository, commit, installation and result,
+  and nothing about the person.
+- **`former_names` is kept only so that an erasure can find earlier addresses and logins.** It goes with the account.
