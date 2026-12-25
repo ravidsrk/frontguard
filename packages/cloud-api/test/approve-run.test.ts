@@ -330,7 +330,10 @@ describe('yes and no of two reviewers', () => {
     await says('bob', '/about', 'reject');
     const page = await dashboardForm('/approve', [['diff_ids', 'diff/'], ['diff_ids', 'diff/about']]);
     expect(page.status).toBe(200);
-    expect(await page.text()).toMatch(/role="alert"[^>]*>Your answer counts for the other pages\. Still rejected: \/about @ 1440px chromium by bob\./);
+    const html = await page.text();
+    // R-775: it is no error, because the yes counted.
+    expect(html).not.toMatch(/<title>Error|role="alert"/);
+    expect(html).toMatch(/class="notice" role="status"[^>]*>Your answer counts for the other pages\. Still rejected: \/about @ 1440px chromium by bob\./);
     expect(await saved()).toEqual(['/']);
   });
 

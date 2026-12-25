@@ -4,7 +4,7 @@
  * @module dashboard/format
  */
 
-import { countResults, errorReason, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR } from '../outcome.js';
+import { countResults, errorReason, isChange, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR } from '../outcome.js';
 import { count } from '../count.js';
 import type { Run, RunResult } from '../types.js';
 
@@ -84,12 +84,12 @@ export function pagesInError(errors: readonly RunResult[]): string[] {
   });
 }
 
-/** The changed pages whose new screenshot is missing, and how to go on, as HTML. */
+/** The pages whose new screenshot is missing, and how to go on, as HTML. */
 export function pagesWithoutPicture(pages: readonly Pick<RunResult, 'route' | 'viewport'>[], again: string): string {
   const named = pages.slice(0, MAX_NAMED).map(({ route, viewport }) => `<span class="mono">${escapeHtml(route)}</span> at ${viewport}px`).join(', ');
   return pages.length === 1
     ? `The new screenshot of ${named} was not stored, so it cannot become a baseline. ${again}`
-    : `The new screenshots of ${pages.length} changes were not stored, so they cannot become baselines. ${again} ${named}${andMore(pages.length - MAX_NAMED)}.`;
+    : `The new screenshots of ${pages.length} pages were not stored, so they cannot become baselines. ${again} ${named}${andMore(pages.length - MAX_NAMED)}.`;
 }
 
 /** The pages that the CLI did not check, one sentence of HTML for each reason, in the words of the local report. */
@@ -111,7 +111,7 @@ export function describeResult(result: RunResult): { badge: string; differs?: st
   if (isNewPage(result)) return { badge: badge('new', 'New') };
   const differs = `${result.diffPercentage.toFixed(2)}%`;
   if (isRegression(result)) return { badge: badge('err', 'Regression'), differs };
-  if (result.status === 'changed' || result.status === 'warning') return { badge: badge('warn', 'Changed, passes'), differs };
+  if (isChange(result)) return { badge: badge('warn', 'Changed, passes'), differs };
   if (result.status === 'pass' || result.status === 'passed') return { badge: badge('ok', 'Match'), differs };
   return { badge: badge('idle', result.status), differs };
 }

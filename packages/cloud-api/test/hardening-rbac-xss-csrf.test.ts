@@ -281,7 +281,7 @@ describe('#412 — stored XSS escaping & strict CSP headers', () => {
 
     const viewerHtml = renderDiffViewer({
       runId: 'r1',
-      diff: {
+      about: {
         id: 'd1',
         runId: 'r1',
         route: xss,

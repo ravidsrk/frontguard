@@ -37,6 +37,9 @@ export function isRegression(result: Pick<RunResult, 'status'>): boolean {
   return result.status === 'regression';
 }
 
+/** The page was compared, and looks different, whether or not that is enough to fail. */
+export const isChange = (result: Pick<RunResult, 'status'>): boolean => isRegression(result) || result.status === 'changed' || result.status === 'warning';
+
 export function isResultError(result: Pick<RunResult, 'status'>): boolean {
   return result.status === 'error' || result.status === 'failed';
 }
@@ -61,7 +64,7 @@ export function countResults(results: ReadonlyArray<Pick<RunResult, 'status'>> |
   return {
     total: rows.length,
     regressions: rows.filter(isRegression).length,
-    warnings: rows.filter((r) => r.status === 'changed' || r.status === 'warning').length,
+    warnings: rows.filter((r) => isChange(r) && !isRegression(r)).length,
     errors: rows.filter(isResultError).length,
   };
 }

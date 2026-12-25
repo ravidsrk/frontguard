@@ -123,7 +123,7 @@ describe('renderDiffViewer', () => {
 
   it('renders all three image columns + the toolbar + nav arrows', () => {
     const html = renderDiffViewer({
-      runId: 'run1', diff: shot('d1', 'diff'),
+      runId: 'run1', about: shot('d1', 'diff'), diff: shot('d1', 'diff'),
       baseline: shot('b1', 'baseline'), current: shot('c1', 'current'),
       prev: { id: 'd0', route: '/', viewport: 1440 },
       next: { id: 'd2', route: '/', viewport: 1440 },
@@ -154,7 +154,7 @@ describe('renderDiffViewer', () => {
 
   it('disables nav arrows when prev/next are missing', () => {
     const html = renderDiffViewer({
-      runId: 'run1', diff: shot('d1', 'diff'), masks: [],
+      runId: 'run1', about: shot('d1', 'diff'), diff: shot('d1', 'diff'), masks: [],
     });
     expect(html).toContain('class="disabled" title="No previous diff"');
     expect(html).toContain('class="disabled" title="No next diff"');
@@ -167,7 +167,7 @@ describe('renderDiffViewer', () => {
       createdAt: 'now',
     };
     const html = renderDiffViewer({
-      runId: 'run1', diff: shot('d1', 'diff'), masks: [mask],
+      runId: 'run1', about: shot('d1', 'diff'), diff: shot('d1', 'diff'), masks: [mask],
     });
     expect(html).toContain('"x":10');
     expect(html).toContain('"width":100');

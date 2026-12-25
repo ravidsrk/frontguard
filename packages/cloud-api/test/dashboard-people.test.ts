@@ -453,7 +453,7 @@ describe('a monitor that is not checked', () => {
 
 describe('diff viewer', () => {
   const data: DiffViewerData = {
-    runId: 'r1', diff: shot('d1', 'diff'), current: shot('c1', 'current'), baseline: shot('b1', 'baseline'),
+    runId: 'r1', about: shot('d1', 'diff'), diff: shot('d1', 'diff'), current: shot('c1', 'current'), baseline: shot('b1', 'baseline'),
     next: { id: 'd2', route: '/', viewport: 1440 }, masks: [], csrfToken: 'csrf',
   };
   function open(respond: (path: string, body: string) => { status: number; json: unknown }) {

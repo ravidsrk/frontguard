@@ -20,10 +20,10 @@ import type { ScreenshotRecord, Store } from './db/store.js';
 import type { BaselineApproval, TeamProject } from './db/teams.js';
 import { rememberShots } from './known-pages.js';
 import { recordAnswer } from './monitor-baselines.js';
-import { NO_COMPARISON_ERROR } from './outcome.js';
+import { isResultError, NO_COMPARISON_ERROR } from './outcome.js';
 import { answerByShot, answerTo, readAnswers, type Answer } from './page-answers.js';
 import { deriveRunPixelmatchStatus, evaluatePromotionGate, type PromotionGateInput, type PromotionGateResult } from './review-policy.js';
-import { askedAbout, changedWithoutPictures, hasNoPicture, isSaved, pictureName, picturesOfRun, screenshotGroupKey, type PagePictures, type PictureName } from './run-pictures.js';
+import { askedAbout, isSaved, nameOfResult, pictureName, picturesOfRun, resultsWithoutPictures, screenshotGroupKey, type PagePictures, type PictureName } from './run-pictures.js';
 import { promoteRunCurrentScreenshotsToBaseline } from './storage/persist-screenshots.js';
 import type { Run } from './types.js';
 
@@ -43,7 +43,7 @@ export type ApproveRunResult =
 const NOTHING_COMPARED =
   'No page of this run was compared, so the approval would save nothing. Choose the screenshots to save on the page of the run in the dashboard, or send saveNotCompared.';
 
-const NO_PICTURE = 'The new screenshots of the changed pages were not stored, so there is nothing to save. Start the run again.';
+const NO_PICTURE = 'The new screenshots were not stored, so there is nothing to save. Start the run again.';
 
 /** When a check fails, it is tried again, and the history has only the last try. */
 export const NOT_IN_HISTORY = 'This run is not in the history of its monitor, so nothing would be compared with its pictures.';
@@ -191,7 +191,7 @@ async function refusedByOthers(store: Store, run: Run, userId: string): Promise<
  */
 export async function approveRun(store: Store, run: Run, userId: string, options: ApproveRunOptions = {}): Promise<ApproveRunResult> {
   const pages = picturesOfRun(run, await store.listScreenshots(run.id));
-  const wanted = pages.filter((page) => !hasNoPicture(page) && (options.saveNotCompared || !page.notCompared));
+  const wanted = pages.filter((page) => page.own && (options.saveNotCompared || !page.notCompared));
   const approve = async (): Promise<ApproveRunResult> => {
     const isRefused = await refusedByOthers(store, run, userId);
     const chosen = wanted.filter((page) => !isRefused(page));
@@ -225,8 +225,11 @@ async function savePages(
   const approval = newReview(run, userId, 'approved', project?.id, comment);
   const checked = await checkApproval(store, run, userId, chosen, options);
   const { tally } = checked;
-  const lost = changedWithoutPictures(run, pages);
-  const nothing = lost.length > 0 || pages.some(hasNoPicture) ? NO_PICTURE : pages.length > 0 ? NOTHING_COMPARED : undefined;
+  const lost = resultsWithoutPictures(run, pages);
+  const isLost = pages.some((page) => page.isChange && !page.own) || lost.some((result) => !isResultError(result));
+  // What can be saved after all is the better hint, unless a page was compared.
+  const canSaveMore = !isLost && pages.some((page) => page.notCompared && page.own);
+  const nothing = canSaveMore ? NOTHING_COMPARED : isLost || lost.length > 0 ? NO_PICTURE : pages.length > 0 ? NOTHING_COMPARED : undefined;
   const reason = checked.reason ?? (chosen.length === 0 ? nothing : undefined);
   const leftOut = pages.filter((page) => !chosen.includes(page) && !isSaved(run, page));
 
@@ -249,7 +252,7 @@ async function savePages(
     const detail = reason === undefined ? { comment } : { reason, tally };
     await recordActivity(store, project, approval, reason === undefined ? 'baseline.approved' : 'baseline.approval_blocked', detail);
   }
-  return reason === undefined ? { approved: true, approval, notSaved: [...leftOut.map(pictureName), ...lost] } : { approved: false, reason, isRejected: checked.isRejected, tally };
+  return reason === undefined ? { approved: true, approval, notSaved: [...leftOut.map(pictureName), ...lost.map((result) => nameOfResult(run, result))] } : { approved: false, reason, isRejected: checked.isRejected, tally };
 }
 
 /**
@@ -299,8 +302,8 @@ export async function acceptDifferences(
   const named = new Set([...accepted, ...alsoSave].map(({ id }) => id));
   const pages = picturesOfRun(run, await store.listScreenshots(run.id));
   const isNamed = ({ shots }: PagePictures) => shots.some(({ id }) => named.has(id));
-  const wanted = pages.filter((page) => isNamed(page) && !hasNoPicture(page));
-  const lost = pages.filter((page) => isNamed(page) && hasNoPicture(page));
+  const wanted = pages.filter((page) => isNamed(page) && page.own);
+  const lost = pages.filter((page) => isNamed(page) && !page.own);
   return sayYes(
     store,
     run,
@@ -327,7 +330,7 @@ async function accept(store: Store, run: Run, pages: PagePictures[], wanted: Pag
 
   const isNamed = (page: PagePictures) => given.includes(page);
   const unsaved = await acceptedPages(store, run, pages, isNamed);
-  const isChosen = (page: PagePictures) => (isNamed(page) ? !page.diff || unsaved !== undefined : unsaved?.includes(page));
+  const isChosen = (page: PagePictures) => (isNamed(page) ? !page.isChange || unsaved !== undefined : unsaved?.includes(page));
   const chosen = pages.filter(isChosen);
   const waiting = pages.filter((page) => isNamed(page) && !isChosen(page));
   if (chosen.length > 0) {
@@ -360,7 +363,7 @@ async function acceptedPages(
   const answers = answerByShot((await readAnswers(store, run.id)).counting);
   const found: PagePictures[] = [];
   for (const page of pages) {
-    if (!page.diff || hasNoPicture(page) || page.diff.id === rejected?.id || isSaved(run, page)) continue;
+    if (!page.isChange || !page.own || askedAbout(page).id === rejected?.id || isSaved(run, page)) continue;
     const answer = isYes(page) ? 'accepted' : answerTo(run, page, answers);
     if (!answer) return undefined;
     if (answer === 'accepted') found.push(page);
@@ -384,7 +387,7 @@ async function saveAccepted(store: Store, runId: string, rejected?: ScreenshotRe
 }
 
 /**
- * Says no to one difference of a run. A small change needs no approval to become what a monitor
+ * Says no to one change of a run, by the screenshot that its answer is kept with (`askedAbout`). A small change needs no approval to become what a monitor
  * compares with, so "no" counts for it too. The page is no baseline of the run any more, and its other pages stay.
  * That is a decision about this difference and no review of the run, so the same person's yes to it is enough to
  * undo it, unless another reviewer said no as well. When it was the last one without an answer, the accepted ones are
@@ -393,19 +396,19 @@ async function saveAccepted(store: Store, runId: string, rejected?: ScreenshotRe
 export async function rejectDifference(
   store: Store,
   run: Run,
-  diff: ScreenshotRecord,
+  asked: ScreenshotRecord,
   userId: string,
 ): Promise<{ revoked: boolean; promoted: boolean }> {
-  const page = picturesOfRun(run, await store.listScreenshots(run.id)).filter((other) => other.diff?.id === diff.id);
-  await rememberShots(store, run, [diff]);
+  const page = picturesOfRun(run, await store.listScreenshots(run.id)).filter((other) => other.isChange && askedAbout(other).id === asked.id);
+  await rememberShots(store, run, [asked]);
   // The decision comes last: if one of these fails, the page still asks about this difference.
-  await recordAnswer(store, run, 'no', [diff]);
-  const promoted = await saveAccepted(store, run.id, diff);
+  await recordAnswer(store, run, 'no', [asked]);
+  const promoted = await saveAccepted(store, run.id, asked);
   await recordAnswers(store, run, page, userId, 'rejected');
   const revoked = await takeOut(store, run.id, page);
   if (revoked) {
     const project = run.projectId ? await store.getProjectById(run.projectId) : null;
-    if (project) await recordActivity(store, project, newReview(run, userId, 'rejected'), 'baseline.rejected', { route: diff.route, viewport: diff.viewport });
+    if (project) await recordActivity(store, project, newReview(run, userId, 'rejected'), 'baseline.rejected', { route: asked.route, viewport: asked.viewport });
   }
   // The last other answer may have come at the same moment. Then neither of the two saw all of them.
   return { revoked, promoted: (await saveAccepted(store, run.id)) || promoted };

@@ -96,6 +96,9 @@ and does not turn billing on.
   old history that went, or an erased account, it is an error until somebody saves a picture of it. It is never new again,
   and never becomes its own baseline. Only deleting the project, the monitor or the account forgets a page. `pagesNotNew` in
   `src/expected-pages.ts` is the one place that decides this.
+- **What a page of a run is.** Its result says it: a change to answer yes or no to, a new page, or one that was not compared. The three
+  pictures only say what there is to look at and to save, because each of them can fail to be stored. Without the picture that the run
+  took, nobody can accept the page. `picturesOfRun` in `src/run-pictures.ts` is the one place that decides this.
 - **What an approval saves.** Only the pictures it names. Accepting the differences of a run leaves out its other
   pages. A page whose baseline is gone, renamed or rejected is an error until somebody selects its new picture on the
   page of the run, alone or with the differences. A no takes back the picture of its own page only.
@@ -109,7 +112,7 @@ and does not turn billing on.
   out, in any order. A yes takes back that person's own no, also while another reviewer still rejects the page: it is
   then not saved, and the answer says which pages are still rejected and by whom. The other pages of the same yes count. A run that has
   not finished takes no answer (409). `POST /v1/baselines/:runId/approve` approves the compared and new pages that no other reviewer rejected,
-  lists the others in `notSaved`, also a changed page without a stored screenshot, and saves those that were not compared too with `"saveNotCompared": true`. An approval changes no check
+  lists the others in `notSaved`, also a page whose new screenshot was not stored, and saves those that were not compared too with `"saveNotCompared": true`. An approval changes no check
   that has ended: run it again on GitHub.
 - **Ignored regions** apply to the project or site they were drawn on, and the whole team sees those
   of a project. Regions from before migration 011 apply to all sites of their owner.

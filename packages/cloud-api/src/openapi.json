@@ -505,7 +505,7 @@
         "operationId": "approveBaseline",
         "tags": ["Runs"],
         "summary": "Approve a run and make its screenshots the baselines",
-        "description": "Approves the whole run and makes its current screenshots the baselines of this API. There is no way to approve single pages. Pages that were not compared, because their saved baseline is gone, renamed or rejected, are left out and listed in notSaved, unless saveNotCompared is true. Look at them before you save them. A page that another reviewer rejected is left out too, and so is a changed page whose new screenshot was not stored. If nothing else is left, or another reviewer rejected the whole run, the answer is 409. It never changes the frontguard-baselines git branch that the CLI compares with.",
+        "description": "Approves the whole run and makes its current screenshots the baselines of this API. There is no way to approve single pages. Pages that were not compared, because their saved baseline is gone, renamed or rejected, are left out and listed in notSaved, unless saveNotCompared is true. Look at them before you save them. A page that another reviewer rejected is left out too, and so is a page whose new screenshot was not stored. If nothing else is left, or another reviewer rejected the whole run, the answer is 409. It never changes the frontguard-baselines git branch that the CLI compares with.",
         "security": [
           {
             "bearerAuth": []

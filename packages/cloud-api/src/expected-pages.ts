@@ -46,6 +46,9 @@ const NOT_STORED = 'The new screenshot of this page could not be stored, so ther
 /** Reasons that another check may get over, or that nobody can by saving a picture. The others ask for the new picture. */
 const NOT_READ = [BASELINE_NOT_RESTORED, NO_IMAGE_STORAGE];
 
+/** The sandbox took a picture of this page, and a page without a stored one has lost it. No other error says that there was one. */
+export const wasPictured = ({ error }: Pick<RunResult, 'error'>): boolean => [NOT_STORED, ...NOT_READ].some((reason) => error?.startsWith(reason));
+
 /** The name of a page that only a secret tells from another one, without the hash of that secret (see `nameRoutes`). */
 const nameWithoutHash = (route: string): string | undefined => /^(.+)[#-][0-9a-f]{8}$/.exec(route)?.[1];
 

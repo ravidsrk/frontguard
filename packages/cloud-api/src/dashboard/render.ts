@@ -15,7 +15,7 @@ import { pageOf, type MonitorPage } from '../monitor-screenshots.js';
 import { isFailing, lastCheckedAt, OUTCOMES_THAT_COUNT, stateOfEntry, stateOfMonitor, type EntryState, type MonitorState, type Outcomes } from '../monitor-state.js';
 import { CHECK_NOT_FINISHED, countResults, isNewPage, isResultError, NO_COMPARISON_ERROR, runVerdict, TRIED_AGAIN } from '../outcome.js';
 import { answerByShot, answerTo } from '../page-answers.js';
-import { changedWithoutPictures, hasNoPicture, isSaved, pictureName, picturesOfRun, type PagePictures } from '../run-pictures.js';
+import { askedAbout, isSaved, nameOfResult, pictureName, picturesOfRun, resultsWithoutPictures, type PagePictures } from '../run-pictures.js';
 import type { Run, RunResult } from '../types.js';
 import { cell, count, dateTime, describeResult, escapeHtml, pagesInError, pagesNotChecked, pagesWithoutPicture, runTitle, table, titleHtml } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
@@ -60,6 +60,10 @@ const doneText = (done: string | undefined): string => (done && Object.hasOwn(DO
 /** That a form worked, below the title of the page it leads to. */
 const renderDone = (done: string | undefined): string =>
   doneText(done) && `<p class="notice done" role="status">${doneText(done)}</p>`;
+
+/** What a form did that worked only in part. It takes the focus, so it is read out. */
+const renderPartly = (notice: string | undefined): string =>
+  notice ? `<div class="notice" role="status" tabindex="-1" autofocus>${escapeHtml(notice)}</div>` : '';
 
 /** The message on top of a page whose form was not accepted. It takes the focus, so it is read out. */
 function renderProblem(problem: FormProblem | undefined): string {
@@ -655,6 +659,8 @@ export function renderScreenshotComparison(
     csrfToken?: string;
     cspNonce?: string;
     problem?: FormProblem;
+    /** What became of an answer that counts only in part. */
+    notice?: string;
     /** What the person did just now, as a key of {@link DONE}. */
     done?: string;
     /** The monitor that made the run. */
@@ -674,37 +680,37 @@ export function renderScreenshotComparison(
   const sessioned = !!opts.sessioned;
   const canAnswer = sessioned && !opts.noUse;
   const byShot = answerByShot(opts.decisions ?? []);
-  const answerOf = (page: PagePictures) => (page.diff ? answerTo(opts.noUse ? undefined : opts.run, page, byShot) : undefined);
+  const answerOf = (page: PagePictures) => (page.isChange ? answerTo(opts.noUse ? undefined : opts.run, page, byShot) : undefined);
 
   const groups = picturesOfRun(opts.run, screenshots);
   const approved = !!opts.run?.baselinesApproved && !opts.noUse;
   const toSave = groups.filter((group) => group.toSave);
-  const diffShots = groups.flatMap(({ diff }) => diff ?? []);
+  const changes = groups.filter((group) => group.isChange);
   /** The changes that somebody can accept. */
-  const toAccept = groups.filter((group) => group.diff && !hasNoPicture(group));
+  const toAccept = changes.filter((group) => group.own);
   // Everything is new, so one button saves it all. Otherwise each picture is chosen by itself.
-  const firstRun = toSave.length > 0 && diffShots.length === 0 && !approved && !toSave.some((group) => group.notCompared);
+  const firstRun = toSave.length > 0 && changes.length === 0 && !approved && !toSave.some((group) => group.notCompared);
 
-  /** What this page can be answered with: its difference, or its picture when it has nothing to be compared with. */
+  /** What this page can be answered with: a change, or its picture when it has nothing to be compared with. */
   const pick = (group: PagePictures, name: string): string => {
-    const { diff, toSave: picture } = group;
-    if (!canAnswer || firstRun || !(diff || picture) || hasNoPicture(group)) return '';
+    const { isChange, own, toSave: picture } = group;
+    if (!canAnswer || firstRun || !(isChange ? own : picture)) return '';
     const box = (field: string, id: string, label: string) =>
       `<label class="pick"><input type="checkbox" class="diff-select" name="${field}" value="${escapeHtml(id)}" form="bulk-approve-form" aria-label="${label}"/></label>`;
-    return diff ? box('diff_ids', diff.id, `Select ${name}`) : box('save_ids', picture!.id, `Save ${name} as its baseline`);
+    return isChange ? box('diff_ids', askedAbout(group).id, `Select ${name}`) : box('save_ids', picture!.id, `Save ${name} as its baseline`);
   };
 
   const groupsHtml = groups.map((group) => {
-    const { shots, result, diff: diffShot } = group;
+    const { shots, result, isChange } = group;
     const { route, viewport, browser } = shots[0]!;
     const decision = answerOf(group);
     const outcome = result && describeResult(result);
-    const viewer = sessioned && diffShot ? `/dashboard/runs/${ridPath}/diffs/${encodePathSegment(diffShot.id)}` : '';
+    const viewer = sessioned && isChange ? `/dashboard/runs/${ridPath}/diffs/${encodePathSegment(askedAbout(group).id)}` : '';
     const name = `${escapeHtml(route)} @ ${viewport}px`;
 
-    // Without a difference there is one picture to show, not a comparison with gaps. After an answer its baseline is a copy of it.
+    // Without a change there is one picture to show, not a comparison with gaps. After an answer its baseline is a copy of it.
     const has = (type: string) => shots.some((shot) => shot.type === type);
-    const types = diffShot ? SHOT_TYPES : SHOT_TYPES.filter(([type]) => (has('current') ? type === 'current' : has(type)));
+    const types = isChange ? SHOT_TYPES : SHOT_TYPES.filter(([type]) => (has('current') ? type === 'current' : has(type)));
     const pictures = types.map(([type, label]) => {
       const shot = shots.find((s) => s.type === type);
       if (!shot) return `<figure><figcaption>${label}</figcaption><div class="none">None</div></figure>`;
@@ -728,9 +734,11 @@ export function renderScreenshotComparison(
 
   const openGroups = toAccept.filter((group) => !answerOf(group));
   const open = openGroups.length;
-  const lapsed = openGroups.filter(({ diff }) => opts.lapsed?.some(({ screenshotId }) => screenshotId === diff!.id)).length;
-  const withoutPicture = groups.filter((group) => hasNoPicture(group) && !(approved && isSaved(opts.run, group)));
-  const lost = [...withoutPicture.map(pictureName), ...(opts.run ? changedWithoutPictures(opts.run, groups) : [])];
+  const lapsed = openGroups.filter((group) => opts.lapsed?.some(({ screenshotId }) => screenshotId === askedAbout(group).id)).length;
+  const withoutPicture = groups.filter((group) => !group.own && !group.notCompared && !(approved && isSaved(opts.run, group)));
+  // An error has its reason next to its name already.
+  const lostResults = opts.run ? resultsWithoutPictures(opts.run, groups).filter((result) => !isResultError(result)) : [];
+  const lost = [...withoutPicture.map(pictureName), ...lostResults.map((result) => nameOfResult(opts.run!, result))];
   // Answered in full, but one was accepted and never saved. That can be an answer from before December 2026.
   const forgotten =
     open === 0 ? groups.filter((group) => answerOf(group) === 'accepted' && !(approved && isSaved(opts.run, group)) && !withoutPicture.includes(group)).length : 0;
@@ -776,10 +784,10 @@ export function renderScreenshotComparison(
   const unsaved = approved && toSave.length > 0 && open === 0;
   let lead: string | undefined;
   if (unsaved) lead = `${count(toSave.length, 'page')} without a saved baseline`;
-  else if (approved && screenshots.length > 0 && toSave.length === 0 && !diffShots.some((shot) => shot.leftOut)) lead = 'Accepted as the new baselines';
+  else if (approved && screenshots.length > 0 && toSave.length === 0 && changes.every((group) => isSaved(opts.run, group))) lead = 'Accepted as the new baselines';
   else if (open > 0) lead = `${count(open, 'change')} to look at`;
-  else if (toAccept.length > 0) lead = `Every ${withoutPicture.some((group) => !answerOf(group)) ? 'other ' : ''}change has an answer`;
-  else if (diffShots.length > 0) lead = `${count(diffShots.length, 'change')} without a new screenshot`;
+  else if (toAccept.length > 0) lead = `Every ${withoutPicture.some((group) => group.isChange && !answerOf(group)) ? 'other ' : ''}change has an answer`;
+  else if (changes.length > 0) lead = `${count(changes.length, 'change')} without a new screenshot`;
   // Every page that was not compared counts, unless its picture was saved since or the title has it already.
   const isDone = (result: RunResult) => {
     const group = groups.find((other) => other.result === result);
@@ -907,7 +915,7 @@ export function renderScreenshotComparison(
   ${opts.monitor ? `<a class="back" href="/dashboard/monitors/${encodePathSegment(opts.monitor.id)}">${escapeHtml(opts.monitor.name)}</a>` : '<a class="back" href="/dashboard">All monitors</a>'}
   ${renderProblem(opts.problem)}
   <div class="head"><div><h1 id="title" tabindex="-1">${titleHtml(verdict)}</h1></div>${links.length ? `<div class="actions" style="flex:0 1 auto">${links.join('')}</div>` : ''}</div>
-  ${renderDone(opts.done)}
+  ${renderPartly(opts.notice)}${renderDone(opts.done)}
   ${facts || `<p class="mute">Run <code>${rid}</code></p>`}
   ${notes.join('\n')}
   ${groupsHtml.join('\n')}
@@ -1024,7 +1032,10 @@ export interface DiffNeighbour {
 /** Inputs for the diff viewer page. */
 export interface DiffViewerData {
   runId: string;
-  diff: ScreenshotRecord;
+  /** The screenshot that an answer about this change is kept with. It has the page, the size and the browser. */
+  about: ScreenshotRecord;
+  /** Each of the three can be missing, because it was not stored. */
+  diff?: ScreenshotRecord;
   baseline?: ScreenshotRecord;
   current?: ScreenshotRecord;
   prev?: DiffNeighbour;
@@ -1054,17 +1065,20 @@ export interface DiffViewerData {
  */
 export function renderDiffViewer(data: DiffViewerData): string {
   const ridPath = encodePathSegment(data.runId);
-  const didPath = encodePathSegment(data.diff.id);
-  const route = escapeHtml(data.diff.route);
-  const viewport = data.diff.viewport;
-  const browser = escapeHtml(data.diff.browser);
+  const didPath = encodePathSegment(data.about.id);
+  const route = escapeHtml(data.about.route);
+  const viewport = data.about.viewport;
+  const browser = escapeHtml(data.about.browser);
   const currentUrl = data.current
     ? `/dashboard/screenshots/${ridPath}/${encodePathSegment(data.current.id)}/raw`
     : '';
   const baselineUrl = data.baseline
     ? `/dashboard/screenshots/${ridPath}/${encodePathSegment(data.baseline.id)}/raw`
     : '';
-  const diffUrl = `/dashboard/screenshots/${ridPath}/${didPath}/raw`;
+  const diffUrl = data.diff ? `/dashboard/screenshots/${ridPath}/${encodePathSegment(data.diff.id)}/raw` : '';
+  const canSwipe = !!data.baseline && !!data.current;
+  const modes = [...(data.diff ? ['Overlay', 'Heatmap'] : []), ...(canSwipe ? ['Swipe'] : [])];
+  const [stageName, stageUrl] = data.current ? ['Current', currentUrl] : data.diff ? ['Difference', diffUrl] : ['Baseline', baselineUrl];
   const changePath = `/dashboard/runs/${ridPath}/diffs/${didPath}`;
 
   const prevLink = data.prev
@@ -1087,12 +1101,10 @@ export function renderDiffViewer(data: DiffViewerData): string {
     <nav class="nav-arrows" aria-label="Changes in this run">${prevLink}${nextLink}</nav></div>
   </div>
   <div class="viewer-toolbar">
-    <fieldset class="seg" aria-label="How to compare">
-      <label><input type="radio" name="mode" value="overlay" checked/>Overlay</label>
-      <label><input type="radio" name="mode" value="heatmap"/>Heatmap</label>
-      ${data.baseline && data.current ? '<label><input type="radio" name="mode" value="swipe"/>Swipe</label>' : ''}
+    ${modes.length ? `<fieldset class="seg" aria-label="How to compare">
+      ${modes.map((mode, i) => `<label><input type="radio" name="mode" value="${mode.toLowerCase()}"${i === 0 ? ' checked' : ''}/>${mode}</label>`).join('\n      ')}
     </fieldset>
-    <label class="slide"><span id="slider-name">Strength</span><input type="range" id="stage-slider" min="0" max="100" value="50"/></label>
+    <label class="slide"><span id="slider-name">Strength</span><input type="range" id="stage-slider" min="0" max="100" value="50"/></label>` : ''}
     <button type="button" id="paint" aria-expanded="false" aria-controls="region-form">Ignore a region <kbd>I</kbd></button>
     <label class="switch"><input type="checkbox" id="keys-on" checked/>Letter keys</label>
   </div>
@@ -1113,9 +1125,9 @@ export function renderDiffViewer(data: DiffViewerData): string {
 
   <div class="viewer-stage" id="stage">
     <div class="stage-inner" id="stage-inner">
-      ${data.baseline ? `<img id="swipe-base-img" class="layer" hidden alt="Baseline" src="${baselineUrl}"/>` : ''}
-      ${data.current ? `<img id="base-img" alt="Current" src="${currentUrl}"/>` : `<img id="base-img" alt="Difference" src="${diffUrl}"/>`}
-      <img id="diff-overlay" class="layer diff-overlay" alt="" src="${diffUrl}"/>
+      ${canSwipe ? `<img id="swipe-base-img" class="layer" hidden alt="Baseline" src="${baselineUrl}"/>` : ''}
+      <img id="base-img" alt="${stageName}" src="${stageUrl}"/>
+      ${data.diff ? `<img id="diff-overlay" class="layer diff-overlay" alt="" src="${diffUrl}"/>` : ''}
       <div id="mask-layer" class="layer"></div>
     </div>
   </div>
@@ -1126,7 +1138,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
     ? `<div class="film dock"><span>${data.noUse}</span><span id="viewer-status" role="status"></span></div>`
     : `<form class="film dock" method="post">
     ${csrfInput(data.csrfToken)}
-    <span${data.hasNoPicture ? '' : ' class="dock-q"'}>${data.hasNoPicture ? pagesWithoutPicture([data.diff], startAgain(data.monitor)) : 'Meant to look like this?'}</span>
+    <span${data.hasNoPicture ? '' : ' class="dock-q"'}>${data.hasNoPicture ? pagesWithoutPicture([data.about], startAgain(data.monitor)) : 'Meant to look like this?'}</span>
     <span id="viewer-status" role="status">${doneText(data.done) && `${doneText(data.done)} This is the next change.`}</span>
     ${data.answer ? `<span id="viewer-answer">${data.answer}</span>` : ''}
     <div class="actions">
@@ -1139,9 +1151,9 @@ export function renderDiffViewer(data: DiffViewerData): string {
 ${scriptOpen(data.cspNonce)}
 (function(){
   var runId = ${safeJsonForScript(data.runId)};
-  var diffId = ${safeJsonForScript(data.diff.id)};
-  var route = ${safeJsonForScript(data.diff.route)};
-  var viewport = ${safeJsonForScript(data.diff.viewport)};
+  var diffId = ${safeJsonForScript(data.about.id)};
+  var route = ${safeJsonForScript(data.about.route)};
+  var viewport = ${safeJsonForScript(data.about.viewport)};
   var prevHref = ${data.prev ? safeJsonForScript(`/dashboard/runs/${encodeURIComponent(data.runId)}/diffs/${encodeURIComponent(data.prev.id)}`) : 'null'};
   var nextHref = ${data.next ? safeJsonForScript(`/dashboard/runs/${encodeURIComponent(data.runId)}/diffs/${encodeURIComponent(data.next.id)}`) : 'null'};
   var openHref = ${data.nextOpen ? safeJsonForScript(`/dashboard/runs/${encodeURIComponent(data.runId)}/diffs/${encodeURIComponent(data.nextOpen)}`) : 'null'};
@@ -1162,7 +1174,7 @@ ${scriptOpen(data.cspNonce)}
   var baseImg = document.getElementById('base-img');
   var swipeBase = document.getElementById('swipe-base-img');
   var slider = document.getElementById('stage-slider');
-  var currentMode = 'overlay';
+  var currentMode = ${safeJsonForScript(modes[0]?.toLowerCase() ?? '')};
 
   function syncSize(){
     if (!baseImg || !maskLayer) return;
@@ -1199,13 +1211,12 @@ ${scriptOpen(data.cspNonce)}
 
   // Mode toggle: overlay vs heatmap vs swipe + slider control.
   function applyMode(){
-    var val = slider ? Number(slider.value) : 50;
+    if (!currentMode) return;
+    var val = Number(slider.value);
     document.getElementById('slider-name').textContent = currentMode === 'swipe' ? 'Position' : 'Strength';
-    if (!overlay) return;
-    overlay.classList.remove('diff-overlay', 'heatmap');
-    overlay.classList.add('layer');
+    if (overlay) overlay.classList.remove('diff-overlay', 'heatmap');
     if (currentMode === 'swipe') {
-      overlay.style.display = 'none';
+      if (overlay) overlay.style.display = 'none';
       if (swipeBase) swipeBase.hidden = false;
       if (baseImg) baseImg.style.cssText = 'clip-path: inset(0 0 0 ' + val + '%)';
     } else {
@@ -1391,7 +1402,7 @@ ${scriptOpen(data.cspNonce)}
 })();
 </script>`;
 
-  return page(`${data.diff.route} at ${data.diff.viewport}px`, main, { csrfToken: data.csrfToken });
+  return page(`${data.about.route} at ${data.about.viewport}px`, main, { csrfToken: data.csrfToken });
 }
 
 // ---------------------------------------------------------------------------

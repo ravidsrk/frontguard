@@ -15,7 +15,7 @@
 
 import { canUserApproveRun } from './auth/run-access.js';
 import type { ScreenshotDecision, Store } from './db/store.js';
-import { askedAbout, hasNoPicture, isSaved, type PagePictures } from './run-pictures.js';
+import { askedAbout, isSaved, type PagePictures } from './run-pictures.js';
 import type { Run } from './types.js';
 
 export type Answer = ScreenshotDecision['decision'];
@@ -55,10 +55,11 @@ export function answerByShot(answers: readonly ScreenshotDecision[]): Map<string
 export const answerTo = (run: Run | null | undefined, page: PagePictures, byShot: ReadonlyMap<string, Pick<ScreenshotDecision, 'decision'>>): Answer | undefined =>
   isSaved(run, page) ? 'accepted' : byShot.get(askedAbout(page).id)?.decision;
 
-/** The difference to answer next after this one, if another needs an answer. It starts again at the first. */
-export function nextToAnswer(run: Run, pages: readonly PagePictures[], answers: readonly ScreenshotDecision[], diffId: string): string | undefined {
+/** The change to answer next after this one, if another needs an answer. It starts again at the first. */
+export function nextToAnswer(run: Run, pages: readonly PagePictures[], answers: readonly ScreenshotDecision[], asked: string): string | undefined {
   const byShot = answerByShot(answers);
-  const changes = pages.filter(({ diff }) => diff);
-  const at = changes.findIndex(({ diff }) => diff!.id === diffId);
-  return [...changes.slice(at + 1), ...changes.slice(0, Math.max(at, 0))].find((page) => !hasNoPicture(page) && !answerTo(run, page, byShot))?.diff!.id;
+  const changes = pages.filter(({ isChange }) => isChange);
+  const at = changes.findIndex((page) => askedAbout(page).id === asked);
+  const next = [...changes.slice(at + 1), ...changes.slice(0, Math.max(at, 0))].find((page) => page.own && !answerTo(run, page, byShot));
+  return next && askedAbout(next).id;
 }

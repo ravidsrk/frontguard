@@ -2,11 +2,15 @@
  * The pictures of a run by page, and which of them somebody can still save as a baseline. The dashboard
  * offers exactly these, and an approval saves only what was chosen from them.
  *
+ * The result of a page says what it is: a change to answer about, a new page, or one that was not compared. Its
+ * pictures only say what there is to look at and to save, because each of the three can fail to be stored.
+ *
  * @module run-pictures
  */
 
 import type { ScreenshotRecord } from './db/store.js';
-import { isRegression, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
+import { wasPictured } from './expected-pages.js';
+import { isBaselineComparison, isChange, isNewPage, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
 import type { Run, RunResult } from './types.js';
 
 /** Tells one page at one size in one browser from another. */
@@ -18,27 +22,23 @@ export interface PagePictures {
   /** Never empty. */
   shots: ScreenshotRecord[];
   result?: RunResult;
-  /** The page differs from its baseline, so a person answers about the difference. */
-  diff?: ScreenshotRecord;
-  /** The page has a picture that nothing was compared with, because its baseline was not there. */
+  /** The page differs from its baseline, so a person says yes or no to it. */
+  isChange: boolean;
+  /** Nothing was compared with the page, because its baseline was not there or the page did not load. */
   notCompared: boolean;
-  /** The picture that a yes would save now, when the page has no difference to answer about. */
+  /** The picture that the run took itself, if it was stored. Nobody can accept a page without one. */
+  own?: ScreenshotRecord;
+  /** The picture that a yes would save now, when the page is no change to answer about. */
   toSave?: ScreenshotRecord;
 }
 
 /** The screenshot that an answer about this page is kept with. */
-export const askedAbout = ({ diff, shots }: PagePictures): ScreenshotRecord => diff ?? shots.find(({ type }) => type === 'current') ?? shots[0]!;
+export const askedAbout = ({ shots }: Pick<PagePictures, 'shots'>): ScreenshotRecord =>
+  shots.find(({ type }) => type === 'diff') ?? shots.find(({ type }) => type === 'current') ?? shots[0]!;
 
 /** Whether the pictures of this page are baselines. */
 export const isSaved = (run: Run | null | undefined, { shots }: PagePictures): boolean =>
   Boolean(run?.baselinesApproved) && shots.some((shot) => !shot.leftOut);
-
-/** The page was compared, and looks different. */
-const isChanged = (result: RunResult | undefined): boolean => result?.status === 'changed' || (result !== undefined && isRegression(result));
-
-/** The run's own picture of a changed page was not stored. The one it was compared with must not count as new. */
-export const hasNoPicture = ({ diff, shots, result }: Pick<PagePictures, 'diff' | 'shots' | 'result'>): boolean =>
-  (diff !== undefined || isChanged(result)) && !shots.some((shot) => shot.type === 'current');
 
 export type PictureName = Pick<ScreenshotRecord, 'route' | 'viewport' | 'browser'>;
 
@@ -47,11 +47,14 @@ export const pictureName = ({ shots: [shot] }: PagePictures): PictureName => ({
   route: shot!.route, viewport: shot!.viewport, browser: shot!.browser,
 });
 
-/** The changed pages of a run of which no picture at all was stored. */
-export const changedWithoutPictures = (run: Run, pages: readonly PagePictures[]): PictureName[] =>
-  (run.results ?? [])
-    .filter((result) => isChanged(result) && !pages.some((page) => page.result === result))
-    .map(({ route, viewport, browser }) => ({ route: route ?? '/', viewport: viewport ?? 0, browser: browser ?? run.browsers?.[0] ?? 'chromium' }));
+/** The results of a run whose page has no picture at all, although the run took one: a change, a new page, or one that lost its baseline as well. */
+export const resultsWithoutPictures = (run: Run, pages: readonly PagePictures[]): RunResult[] =>
+  (run.results ?? []).filter((result) => (isChange(result) || isNewPage(result) || wasPictured(result)) && !pages.some((page) => page.result === result));
+
+/** Which page, size and browser a result is about. */
+export const nameOfResult = (run: Run, { route, viewport, browser }: RunResult): PictureName => ({
+  route: route ?? '/', viewport: viewport ?? 0, browser: browser ?? run.browsers?.[0] ?? 'chromium',
+});
 
 /** The pages of a run that have a picture, in the order of the pictures. */
 export function picturesOfRun(run: Run | null | undefined, screenshots: readonly ScreenshotRecord[]): PagePictures[] {
@@ -65,12 +68,16 @@ export function picturesOfRun(run: Run | null | undefined, screenshots: readonly
     const { route, viewport, browser } = shots[0]!;
     const sameSize = run?.results?.filter((r) => r.route === route && r.viewport === viewport) ?? [];
     const result = sameSize.find((r) => !r.browser || !browser || r.browser === browser) ?? sameSize[0];
-    const diff = shots.find((s) => s.type === 'diff');
-    const notCompared = !diff && result !== undefined && isResultError(result);
-    // Only what the run took itself can stand for a page that was not compared.
-    const picture = shots.find((s) => s.type === 'current') ?? (notCompared ? undefined : shots.find((s) => s.type === 'baseline'));
-    const isSaved = run?.baselinesApproved && !picture?.leftOut;
-    const canSave = isFinished && !diff && !isSaved && result?.status !== 'pass' && !hasNoPicture({ shots, result });
-    return { shots, result, diff, notCompared, ...(canSave && picture ? { toSave: picture } : {}) };
+    const of = (type: ScreenshotRecord['type']) => shots.find((shot) => shot.type === type);
+    // A picture of the difference shows it too, for a run without results or a page that was compared.
+    const isCompared = !result || isBaselineComparison(result);
+    const page = {
+      isChange: (result !== undefined && isChange(result)) || (isCompared && of('diff') !== undefined),
+      notCompared: result !== undefined && isResultError(result),
+    };
+    // Runs from before December 2026 call the first picture of a page its baseline. Of any other page that is an older picture.
+    const own = of('current') ?? (page.isChange || page.notCompared ? undefined : of('baseline'));
+    const canSave = isFinished && !page.isChange && result?.status !== 'pass' && own && !(run.baselinesApproved && !own.leftOut);
+    return { shots, result, ...page, own, ...(canSave ? { toSave: own } : {}) };
   });
 }
