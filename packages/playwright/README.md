@@ -86,13 +86,14 @@ import { test, expect } from '@playwright/test';
 import { visualTest } from '@frontguard/playwright';
 
 test('landing page', async ({ page }) => {
+  await page.clock.setFixedTime('2024-01-01T00:00:00Z');
   await page.goto('https://myapp.com');
-  const result = await visualTest(page, 'landing', {
-    freezeTime: new Date('2024-01-01').getTime(),
-  });
+  const result = await visualTest(page, 'landing');
   expect(result.passed).toBe(true);
 });
 ```
+
+This needs Playwright 1.45 or later. The options `freezeTime` and `seedRandom` act when the picture is taken. That is too late for a date or a random number that the page wrote while it loaded.
 
 ### AI-powered diff analysis
 
@@ -125,10 +126,10 @@ test('checkout flow', async ({ page }) => {
 | `fullPage` | `boolean` | `true` | Capture full page vs viewport only |
 | `mask` | `string[]` | `[]` | CSS selectors to hide before screenshot |
 | `maskRegions` | `Rect[]` | `[]` | Regions to cover with gray. Coordinates count from the top left of the page, also when the test has scrolled. With `fullPage: false` they count from the top left of the visible part |
-| `redactSensitive` | `boolean \| string[]` | `false` | Automatically redact password, payment, and `[data-frontguard-redact]` inputs (plus optional custom selectors) before capture |
+| `redactSensitive` | `boolean \| string[]` | `false` | Automatically redact password, payment, and `[data-frontguard-redact]` inputs (plus optional custom selectors) before capture. A selector that the browser cannot read stops the test |
 | `waitForStable` | `boolean \| { maxAttempts?: number; intervalMs?: number }` | `false` | Wait for two consecutive animation frames to converge before capturing |
-| `freezeTime` | `boolean \| number \| string` | `false` | Freeze `Date.now()` / `new Date()` to a boolean default, epoch ms number, or ISO date string (e.g. `'2026-01-01T00:00:00Z'`) |
-| `seedRandom` | `boolean \| number` | `false` | Seed `Math.random()` with a deterministic PRNG (`true` uses default seed, or pass a numeric seed) |
+| `freezeTime` | `boolean \| number \| string` | `false` | Freeze `Date.now()` / `new Date()` to a boolean default, epoch ms number, or ISO date string (e.g. `'2026-01-01T00:00:00Z'`) when the picture is taken |
+| `seedRandom` | `boolean \| number` | `false` | Seed `Math.random()` with a deterministic PRNG (`true` uses default seed, or pass a numeric seed) when the picture is taken |
 | `restoreAfter` | `boolean` | `false` | Undo `freezeTime` and `seedRandom` after the capture, so the rest of the test runs at the real time. By default the page keeps the fixed clock and the seeded numbers until it is closed. Without Playwright's clock API (before 1.45) a reload freezes the page again |
 | `blockUrls` | `string[]` | `[]` | URL glob or substring patterns to abort before rendering (e.g. analytics, ads, live chat widgets). Your own `page.route` mocks still answer every other request |
 | `captureAriaSnapshot` | `boolean` | `false` | Store the ARIA tree beside the PNG and diff it as text. A mismatch does not change `passed`. axe-core remains the CLI accessibility plugin. |

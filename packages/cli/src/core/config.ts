@@ -1035,9 +1035,6 @@ export async function loadConfig(
 
   if (!result.success) throw configError(result.error);
   warnAboutUnknownKeys(rawConfig);
-  for (const route of (rawConfig as { routes?: Array<string | { path: string }> }).routes ?? []) {
-    if (typeof route === "object") warnAboutUnknownKeys(route, Object.keys(routeConfigSchema.shape), ` of ${route.path}`);
-  }
 
   const config = result.data as FrontguardConfig;
   if (configPath) config.configDir = dirname(configFile);
@@ -1091,13 +1088,35 @@ const APP_SETTINGS = ["projectId", "previewMatch"];
 /** What `doctor` has said already. It loads the config for more than one check. */
 const warned = new Set<string>();
 
-/** A misspelled setting has no effect, so say that it is there. */
-function warnAboutUnknownKeys(raw: unknown, known = Object.keys(configSchema.shape), of = ""): void {
-  for (const key of Object.keys(raw as object)) {
+/** The schema that a value has inside of an optional one, a default, a list of choices and so on. */
+function schemaFor(schema: z.ZodType, value: unknown): z.ZodType {
+  const def = (schema as unknown as { def: { innerType?: z.ZodType; in?: z.ZodType; options?: z.ZodType[] } }).def;
+  const inner = def.innerType ?? def.in ?? def.options?.find((option) => option.safeParse(value).success);
+  return inner ? schemaFor(inner, value) : schema;
+}
+
+/** A misspelled setting has no effect, so say that it is there, at every depth. */
+function warnAboutUnknownKeys(raw: unknown, schema: z.ZodType = configSchema, of = ""): void {
+  if (typeof raw !== "object" || raw === null) return;
+  const { def } = schemaFor(schema, raw) as unknown as { def: { shape?: Record<string, z.ZodType>; element?: z.ZodType; valueType?: z.ZodType } };
+  const nested = def.element ?? def.valueType;
+  if (nested) {
+    for (const [key, value] of Object.entries(raw)) {
+      const path = (value as { path?: unknown } | null)?.path;
+      warnAboutUnknownKeys(value, nested, of === "routes" && typeof path === "string" ? path : def.valueType ? `${of}.${key}` : of);
+    }
+  }
+  if (!def.shape) return;
+  const known = Object.keys(def.shape);
+  for (const [key, value] of Object.entries(raw)) {
+    if (known.includes(key)) {
+      warnAboutUnknownKeys(value, def.shape[key]!, of ? `${of}.${key}` : key);
+      continue;
+    }
     // `$schema` helps an editor. Names with an underscore are private notes.
-    if (known.includes(key) || APP_SETTINGS.includes(key) || /^[$_]/.test(key)) continue;
+    if ((!of && APP_SETTINGS.includes(key)) || /^[$_]/.test(key)) continue;
     const meant = closestName(key, known);
-    const text = `Unknown setting "${key}"${of} in the Frontguard config is ignored.${meant ? ` Did you mean "${meant}"?` : ""}`;
+    const text = `Unknown setting "${key}"${of && ` of ${of}`} in the Frontguard config is ignored.${meant ? ` Did you mean "${meant}"?` : ""}`;
     if (!warned.has(text)) logger.warn(text);
     warned.add(text);
   }

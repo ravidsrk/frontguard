@@ -89,6 +89,33 @@ describe('loadConfig: what the config says', () => {
     expect(warn).toHaveBeenCalledTimes(4);
   });
 
+  it('names one inside of another setting', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const known = {
+      baseUrl: 'http://localhost:3000',
+      auth: { storageState: 'login.json' },
+      plugins: [{ name: 'own', anything: 1 }],
+      judge: { figmaPages: { '/anything': 'Frame' } },
+    };
+    await load(known);
+    expect(warn).not.toHaveBeenCalled();
+    await load({
+      ...known,
+      ai: { provider: 'openai', modle: 'x' },
+      discover: { exlude: ['/admin/*'] },
+      waitForStability: { attempts: 2 },
+      modes: { dark: { colorSchema: 'dark' } },
+      ignore: [{ selector: '.clock', reson: 'time' }],
+      storybook: { url: 'http://localhost:6006', excludes: ['x'] },
+      routes: [{ path: '/shop', actions: [{ type: 'click', selector: '#a', delai: 1 }], modes: { night: { local: 'de' } } }],
+    });
+    const lines = warn.mock.calls.map(([line]) => /"(\w+)" of (\S+) in the .*?ignored\.(?: Did you mean "(\w+)")?/.exec(String(line))!.slice(1).filter(Boolean).join(' '));
+    expect(lines.sort()).toEqual([
+      'attempts waitForStability', 'colorSchema modes.dark colorScheme', 'delai /shop.actions', 'excludes storybook exclude',
+      'exlude discover exclude', 'local /shop.modes.night locale', 'modle ai model', 'reson ignore',
+    ]);
+  });
+
   it('reaches the host from the --docker container', async () => {
     const config = { baseUrl: 'http://localhost:3000', storybook: { url: 'http://127.0.0.1:6006' } };
     expect((await load(config)).baseUrl).toBe('http://localhost:3000');

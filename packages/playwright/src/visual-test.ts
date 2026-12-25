@@ -5,6 +5,7 @@ import type { VisualTestOptions, VisualTestResult } from './types.js';
 import { assertComparable, compareImages } from './diff.js';
 import { analyzeWithAI, warnOnce } from './ai.js';
 import { BaselineStorage } from './storage.js';
+import { checkRedactSelectors } from '../../cli/src/render/redaction.js';
 import { elementText, firstLine } from '../../cli/src/plugins/page-text.js';
 import { recordTextSnapshots } from './text-snapshot.js';
 import type { TextSnapshotKind } from './types.js';
@@ -296,8 +297,8 @@ async function compareVisual(
     }
 
     // Redact sensitive elements across Document, open Shadow DOM, and same-origin iframes.
-    // Selectors are evaluated individually so one invalid custom selector never disables defaults.
     if (redactSelectors.length > 0) {
+      await checkRedactSelectors(page, redactSelectors);
       await page.evaluate((selectors: string[]) => {
         const mediaTags = new Set(['img', 'svg', 'canvas', 'video', 'picture']);
         const seenRoots = new Set<Document | ShadowRoot>();
@@ -490,8 +491,7 @@ async function compareVisual(
           };
 
           visitRoot(document);
-        }, redactSelectors)
-        .catch(() => {});
+        }, redactSelectors);
     }
 
     if (opts.captureAriaSnapshot) {

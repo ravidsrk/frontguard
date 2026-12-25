@@ -74,6 +74,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `redactSensitive` works in text snapshots with a config in TypeScript. Passwords, card numbers and marked text were saved on the baseline branch as they are. If you used both, look at the `.aria.txt`, `.md` and `.json` files there, and change what you find.
+- `redactSensitive` also counts for the accessibility plugin. Its results had the HTML of the fields it reported, with their values.
+- When `redactSensitive` has a selector that the browser cannot read, the page is an error and nothing of it is saved. The selector was left out without a word. The Playwright plugin does the same.
+- Settings that Frontguard does not know give a warning at every depth, such as `exlude` in `discover`.
 - The table in the terminal keeps its columns for page names in Japanese, Chinese and Korean.
 - Cloud: a page with letters such as `ü` or `製` in its address keeps its baselines, answers, ignored regions and monitor pictures, whether its name was
   stored as `/über` or `/%C3%BCber`, and a run shows it once. Two pages that differ only in such letters each have a baseline of their own.

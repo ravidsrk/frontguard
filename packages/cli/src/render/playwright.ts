@@ -56,7 +56,8 @@ import {
   applySensitiveRedactionInPage,
   redactSensitiveDomHtml,
   resolveRedactSelectors,
-  scrubRedactedDomInPage,
+  checkRedactSelectors,
+  scrubPage,
 } from './redaction.js';
 import { extractDomElementBoxes } from './dom-elements.js';
 import { measureHorizontalOverflow } from './horizontal-overflow.js';
@@ -761,6 +762,7 @@ export async function executeTask(
     const redactSelectors = resolveRedactSelectors(config.redactSensitive);
     let redactedCount: number | undefined;
     if (redactSelectors.length > 0) {
+      await checkRedactSelectors(page, redactSelectors);
       redactedCount = await page.evaluate(applySensitiveRedactionInPage, redactSelectors);
     }
 
@@ -840,9 +842,7 @@ export async function executeTask(
     }
 
     // --- Scrub sensitive DOM nodes BEFORE capturing HTML or element previews ---
-    if (redactSelectors.length > 0) {
-      await page.evaluate(scrubRedactedDomInPage, redactSelectors).catch(() => {});
-    }
+    await scrubPage(page, redactSelectors);
 
     // --- Capture DOM snapshot (with optional sensitive attribute scrubbing) ----
     const rawDomSnapshot = await page.content();

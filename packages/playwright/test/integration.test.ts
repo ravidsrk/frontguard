@@ -371,11 +371,14 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
     try {
       await page.goto(pathToFileURL(file).href);
+      // A selector that hides nothing would show the secret without a word.
+      await expect(visualTest(page, 'redact-wrong', { baselineDir, update: true, redactSensitive: ['p[['] }))
+        .rejects.toThrow('redactSensitive has a selector that the browser cannot read: p[[');
+      expect(fs.readdirSync(baselineDir, { recursive: true }).filter((name) => String(name).includes('redact-wrong'))).toEqual([]);
       const res = await visualTest(page, 'redact-hardened', {
         baselineDir,
         update: true,
-        // Include an intentionally malformed custom selector to prove default redaction still runs
-        redactSensitive: ['input[broken-selector', '[data-custom-secret]'],
+        redactSensitive: ['[data-custom-secret]'],
         captureAriaSnapshot: true,
         textSnapshot: { json: '#app' },
       });

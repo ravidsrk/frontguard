@@ -9,6 +9,8 @@
  * @module render/redaction
  */
 
+import type { Page } from 'playwright';
+
 /** Default CSS selectors for sensitive inputs that should be redacted. */
 export const DEFAULT_SENSITIVE_SELECTORS: readonly string[] = [
   'input[type="password"]',
@@ -42,6 +44,32 @@ export function resolveRedactSelectors(
     ...redactConfig.map((s) => s.trim()).filter(Boolean),
   ]);
   return [...merged];
+}
+
+/**
+ * A function of ours as text for `page.evaluate`. A `.ts` config is compiled together with the plugins
+ * it imports, and the compiler adds calls of a helper `__name` that a page does not have.
+ */
+function inPage(fn: (...args: never[]) => unknown, ...args: unknown[]): string {
+  return `(() => { const __name = (f) => f; return (${fn.toString()})(${args.map((arg) => JSON.stringify(arg)).join(', ')}); })()`;
+}
+
+/** Stops when the browser cannot read a selector. What it was meant to hide would be shown without a word. */
+export async function checkRedactSelectors(page: Pick<Page, 'evaluate'>, selectors: string[]): Promise<void> {
+  const wrong = await page.evaluate<string[]>(
+    `${JSON.stringify(selectors)}.filter((selector) => { try { document.querySelector(selector); return false; } catch { return true; } })`,
+  );
+  if (Array.isArray(wrong) && wrong.length > 0) throw new Error(`redactSensitive has a selector that the browser cannot read: ${wrong.join(', ')}`);
+}
+
+/**
+ * Takes the secrets out of a page before its text or HTML is read. Throws when that fails, so
+ * that nothing is read then.
+ */
+export async function scrubPage(page: Pick<Page, 'evaluate'>, selectors: string[], { keepPlaceholders = false } = {}): Promise<void> {
+  if (selectors.length === 0) return;
+  await checkRedactSelectors(page, selectors);
+  await page.evaluate(inPage(scrubRedactedDomInPage, selectors, keepPlaceholders));
 }
 
 /**
@@ -138,8 +166,10 @@ export function applySensitiveRedactionInPage(selectors: string[]): number {
  * element box extraction / text snapshot extraction so sensitive plaintext
  * never reaches serialized HTML, `domElements[].textPreview`, or ARIA/text
  * snapshots.
+ *
+ * @param keepPlaceholders - Writes over a placeholder and leaves it there. axe takes it for the name of a field.
  */
-export function scrubRedactedDomInPage(selectors: string[]): void {
+export function scrubRedactedDomInPage(selectors: string[], keepPlaceholders = false): void {
   const SCRUB_ATTRS = ['alt', 'title', 'aria-label', 'data-value'];
 
   const scrubNode = (el: HTMLElement): void => {
@@ -153,7 +183,9 @@ export function scrubRedactedDomInPage(selectors: string[]): void {
         // Ignore read-only/file inputs
       }
       el.setAttribute('value', '[REDACTED]');
-      if (typeof el.removeAttribute === 'function') {
+      if (keepPlaceholders) {
+        if (el.hasAttribute('placeholder')) el.setAttribute('placeholder', '[REDACTED]');
+      } else if (typeof el.removeAttribute === 'function') {
         el.removeAttribute('placeholder');
       }
     }

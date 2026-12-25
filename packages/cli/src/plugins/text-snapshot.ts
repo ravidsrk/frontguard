@@ -18,9 +18,8 @@ import { matchesBlockedUrl } from '../render/chromium-args.js';
 import { launchBrowser } from '../render/launch.js';
 import { freezeTimeBeforeLoad, seedRandomBeforeLoad } from '../render/page-scripts.js';
 import {
-  applySensitiveRedactionInPage,
   resolveRedactSelectors,
-  scrubRedactedDomInPage,
+  scrubPage,
 } from '../render/redaction.js';
 import { executeRouteActions } from '../render/route-actions.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
@@ -250,10 +249,7 @@ async function captureShot(
     }
     if (shot.route.discoveredVia === 'storybook') await waitForStorybook(page, shot, timeoutMs);
     const redactSelectors = resolveRedactSelectors(ctx.config.redactSensitive);
-    if (redactSelectors.length > 0 && typeof page.evaluate === 'function') {
-      await page.evaluate(applySensitiveRedactionInPage, redactSelectors).catch(() => {});
-      await page.evaluate(scrubRedactedDomInPage, redactSelectors).catch(() => {});
-    }
+    await scrubPage(page, redactSelectors);
     const out: Captured[] = [];
     if (config.aria) out.push(await readAria(page));
     const texts = await Promise.all([

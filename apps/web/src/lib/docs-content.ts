@@ -202,7 +202,7 @@ const PLAYWRIGHT_NEW_OPTIONS = [
     'false',
     `Covers passwords, card fields, one-time codes and elements marked ${ic('data-sensitive')} or ${ic('data-frontguard-redact')}.`,
   ],
-  ['seedRandom', 'boolean | number', 'off', `Makes ${ic('Math.random()')} repeatable. ${ic('true')} uses the seed 42.`],
+  ['seedRandom', 'boolean | number', 'off', `Makes ${ic('Math.random()')} repeatable from when the picture is taken. Numbers that the page used while it loaded stay as they are. ${ic('true')} uses the seed 42.`],
   ['blockUrls', 'string[]', 'none', 'Blocks matching requests while the picture is taken.'],
   [
     'restoreAfter',
@@ -910,7 +910,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         [
           'redactSensitive',
           'off',
-          `Covers passwords, card fields, one-time codes and elements marked ${ic('data-sensitive')} or ${ic('data-frontguard-redact')}. Give a list of selectors to cover more.`,
+          `Covers passwords, card fields, one-time codes and elements marked ${ic('data-sensitive')} or ${ic('data-frontguard-redact')}. Give a list of selectors to cover more. It counts for screenshots, saved texts and accessibility results.`,
         ],
       ],
     )}${h3('Comparing')}${reference(
@@ -1487,6 +1487,8 @@ jobs:
     )}${p(
       `Then save baselines and run as usual. Each story is its own page in the report. If you also list ${ic('routes')}, Frontguard checks those and not your stories, so keep the two in separate configs and pick one with ${ic('--config')}. Give the one for stories a ${ic('project')}, such as ${ic("'stories'")}, so that each has its own baselines.`,
     )}${p(
+      `Two more settings of ${ic('storybook')} are seldom needed. ${ic('fetchTimeoutMs')} is how long the list of stories may take, 15 seconds unless you change it; ${ic('ladle')} and ${ic('histoire')} have it too. ${ic('projectRoot')} is the folder of the Storybook project, for a Storybook in another folder than your config.`,
+    )}${p(
       `If a story has a ${ic('play')} function, Frontguard waits until it has finished before it takes the screenshot.`,
     )}${h2('Choose stories')}${p('Without a filter you get all of them. Use these to check fewer:')}${code(
       'frontguard.config.ts',
@@ -1942,7 +1944,7 @@ export default {
     )}${reference(
       ['Option', 'Default', 'What it does'],
       [
-        ['aria', 'false', 'Saves the names and roles a screen reader gets.'],
+        ['aria', 'false', `Saves the names and roles a screen reader gets, and what is in the form fields. Set ${ic('redactSensitive')} if a page shows a password or a card number.`],
         ['json', 'none', `Saves the text of this selector as ${ic('.json')}.`],
         ['markdown', 'none', `Saves the text of this selector as ${ic('.md')}.`],
       ],

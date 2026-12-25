@@ -36,8 +36,8 @@ test('pricing tier card matches baseline', async ({ page }) => {
 - **`maskRegions`** (`Array<{ x: number; y: number; width: number; height: number }>`): Explicit coordinate rectangles covered with neutral gray boxes during capture.
 - **`redactSensitive`** (`boolean | string[]`): Mask sensitive inputs (`input[type="password"]`, `input[autocomplete="current-password"]`, `input[autocomplete="new-password"]`, `input[autocomplete="one-time-code"]`, `input[autocomplete^="cc-"]`, `input[name*="card" i]`, `input[name*="cvv" i]`, `input[name*="cvc" i]`, `[data-frontguard-redact]`, `[data-sensitive]`, plus any custom selectors) while preserving layout geometry.
 - **`waitForStable`** (`boolean | { maxAttempts?: number; intervalMs?: number }`): Wait for consecutive frames to settle before returning the screenshot (defaults: `maxAttempts: 3`, `intervalMs: 80`).
-- **`freezeTime`** (`boolean | number | string`, default `false`): Stops the clock when the picture is taken. `true` is January 1, 2024. Also takes epoch milliseconds or an ISO date.
-- **`seedRandom`** (`boolean | number`, default `false`): Makes `Math.random()` repeatable. `true` uses the seed 42.
+- **`freezeTime`** (`boolean | number | string`, default `false`): Stops the clock when the picture is taken, which is too late for a date that the page wrote while it loaded: call `page.clock.setFixedTime` before `goto` for that. `true` is January 1, 2024. Also takes epoch milliseconds or an ISO date.
+- **`seedRandom`** (`boolean | number`, default `false`): Makes `Math.random()` repeatable from when the picture is taken. `true` uses the seed 42.
 - **`restoreAfter`** (`boolean`, default `false`): Undo `freezeTime` and `seedRandom` after the capture, so the rest of the test runs at the real time.
 - **`blockUrls`** (`string[]`): Patterns of requests to block while the picture is taken.
 - **`captureAriaSnapshot`** (`boolean`, default `false`): Also saves and compares the accessibility tree as text. A difference does not change `passed`.

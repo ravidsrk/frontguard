@@ -30,6 +30,7 @@ import type {
   ScreenshotResult,
   RunResult,
 } from '../core/types.js';
+import { resolveRedactSelectors, scrubPage } from '../render/redaction.js';
 import { routeUrl } from '../discovery/story-url.js';
 import { launchBrowser } from '../render/launch.js';
 import { executeRouteActions } from '../render/route-actions.js';
@@ -214,6 +215,7 @@ interface AuditPageSetup {
   pageTimeout?: number;
   waitForSelector?: string;
   actions?: RouteAction[];
+  redactSensitive?: boolean | string[];
 }
 
 /**
@@ -258,6 +260,8 @@ async function auditUrl(
     if (setup.actions && setup.actions.length > 0) {
       await executeRouteActions(page, setup.actions, timeoutMs);
     }
+    // The result has the HTML of what it reports.
+    await scrubPage(page, resolveRedactSelectors(setup.redactSensitive), { keepPlaceholders: true });
     let builder = new AxeBuilder({ page });
     if (config.rules && builder.withRules) builder = builder.withRules(config.rules) as typeof builder;
     if (config.excludeRules && builder.disableRules) {
@@ -384,6 +388,7 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
               pageTimeout: ctx.config.pageTimeout,
               waitForSelector: shot.route.waitForSelector,
               actions: shot.route.actions,
+              redactSensitive: ctx.config.redactSensitive,
             },
           );
           results.push({
