@@ -44,6 +44,7 @@ import type {
 import type { IgnoreMask } from './masks.js';
 import type { RunAttachment, AttachmentKind } from './attachments.js';
 import type { BillingEvent } from '../billing/stripe.js';
+import type { TeamBilling } from '../billing/subscription.js';
 import type { Run, RunJob, RunOrigin, RunResult, StoredRun } from '../types.js';
 import type {
   BackgroundFailure,
@@ -1268,6 +1269,60 @@ export class D1Store implements Store {
         ? await this.db.prepare(`SELECT 1 FROM stripe_webhook_events WHERE event_id = ?`).bind(eventId).first()
         : null;
       if (saved) return 'duplicate';
+      throw err;
+    }
+  }
+
+  async getTeamVersion(teamId: string): Promise<number | null> {
+    const row = await this.db.prepare(`SELECT version FROM teams WHERE id = ?`).bind(teamId).first<{ version: number }>();
+    return row ? Number(row.version ?? 0) : null;
+  }
+  async applySubscription(
+    teamId: string,
+    version: number,
+    event: BillingEvent,
+    next: TeamBilling,
+    activity?: TeamActivity,
+  ): Promise<'applied' | 'duplicate' | 'conflict'> {
+    const isCurrent = `EXISTS (SELECT 1 FROM teams WHERE id = ? AND version = ?)`;
+    const { eventId } = event;
+    // The team comes last: the others are written only while it has the version that was read.
+    const statements = [
+      ...(eventId
+        ? [
+            this.db
+              .prepare(
+                `INSERT INTO stripe_webhook_events (event_id, event_type, created, team_id, processed_at)
+                 SELECT ?, ?, ?, ?, ? WHERE ${isCurrent}`,
+              )
+              .bind(eventId, event.type, event.created ?? 0, teamId, new Date().toISOString(), teamId, version),
+          ]
+        : []),
+      ...(activity
+        ? [
+            this.db
+              .prepare(
+                `INSERT INTO team_activity (id, team_id, user_id, action, target, metadata, created_at)
+                 SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${isCurrent}`,
+              )
+              .bind(activity.id, activity.teamId, activity.userId ?? null, activity.action, activity.target ?? null, activity.metadata ?? null, activity.createdAt, teamId, version),
+          ]
+        : []),
+      this.db
+        .prepare(
+          `UPDATE teams SET plan = ?, stripe_customer_id = ?, stripe_subscription_id = ?, stripe_last_event_created = ?, version = version + 1
+           WHERE id = ? AND version = ?`,
+        )
+        .bind(next.plan, next.customerId ?? null, next.subscriptionId ?? null, next.lastEventCreated, teamId, version),
+    ];
+    const isSaved = async () =>
+      !!eventId && !!(await this.db.prepare(`SELECT 1 FROM stripe_webhook_events WHERE event_id = ?`).bind(eventId).first());
+    if (await isSaved()) return 'duplicate';
+    try {
+      const results = (await this.db.batch(statements)) as Array<{ meta?: { changes?: number } }>;
+      return (results.at(-1)?.meta?.changes ?? 0) > 0 ? 'applied' : 'conflict';
+    } catch (err) {
+      if (await isSaved()) return 'duplicate';
       throw err;
     }
   }

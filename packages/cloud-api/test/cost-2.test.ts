@@ -2,7 +2,7 @@
  * COST-2: Stripe subscription metadata propagates plan changes on
  * customer.subscription.updated / customer.subscription.deleted.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { app } from '../src/index.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
@@ -88,7 +88,16 @@ describe('interpretStripeEvent — subscription lifecycle (COST-2)', () => {
 });
 
 describe('POST /v1/billing/webhook — subscription lifecycle (COST-2)', () => {
-  beforeEach(() => resetMemoryStore());
+  beforeEach(() => {
+    resetMemoryStore();
+    // These are about what the event says, for a key that may not read subscriptions.
+    vi.stubGlobal('fetch', async () => Response.json({}, { status: 403 }));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   async function seedProTeam(): Promise<{ teamId: string; subscriptionId: string }> {
     const teamRes = await app.request('/v1/teams', {

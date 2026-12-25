@@ -28,6 +28,7 @@ import {
   type BillingEvent,
   type StripeConfig,
 } from '../billing/stripe.js';
+import { settleSubscription, type SettledEvent } from '../billing/subscription.js';
 import { usageOfPlan } from '../billing/usage.js';
 import type { Store } from '../db/store.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
@@ -169,38 +170,53 @@ billingRoutes.post('/webhook', async (c) => {
     return c.json({ handled: false, reason: 'team_not_resolved', type: billing.type });
   }
 
+  const activity = billing.paymentFailed
+    ? {
+        id: crypto.randomUUID(),
+        teamId,
+        action: 'billing.payment_failed',
+        target: billing.subscriptionId ?? billing.customerId,
+        metadata: JSON.stringify({
+          eventId: billing.eventId ?? null,
+          terminalFailure: Boolean(billing.terminalFailure),
+        }),
+        createdAt: new Date().toISOString(),
+      }
+    : undefined;
+
+  // Stripe does not promise any order, so the plan comes from the subscription as it is now.
+  let settled: SettledEvent = { outcome: 'unknown' };
+  const { subscriptionId } = billing;
+  if (c.env?.STRIPE_SECRET_KEY && subscriptionId) {
+    try {
+      settled = await settleSubscription(store, c.env.STRIPE_SECRET_KEY, priceIds, teamId, { ...billing, subscriptionId }, activity);
+    } catch (err) {
+      console.error(`[billing/webhook] subscription ${subscriptionId} of team ${teamId} was not read`, err);
+      // Stripe sends the event again.
+      return c.json({ error: 'The subscription could not be read at Stripe' }, 503);
+    }
+  }
+
   // A team has one subscription. Another one must not change its plan: it is an older one
   // that ended, or a second checkout that was open while the first was paid.
-  const current = (await store.getTeam(teamId))?.stripeSubscriptionId;
-  if (current && billing.subscriptionId && billing.subscriptionId !== current) {
-    if (!billing.cancel) {
-      console.error(
-        `[billing/webhook] team ${teamId} has subscription ${current}, but Stripe also reports ${billing.subscriptionId}. Check for a double charge.`,
-      );
-    }
+  const current = settled.outcome === 'applied' ? undefined : (await store.getTeam(teamId))?.stripeSubscriptionId;
+  const isOther = settled.outcome === 'other' || (settled.outcome === 'unknown' && current && subscriptionId && subscriptionId !== current);
+  const alsoCharged = settled.outcome === 'unknown' ? (isOther && !billing.cancel ? subscriptionId : undefined) : settled.alsoCharged;
+  if (alsoCharged) {
+    const { stripeSubscriptionId } = (await store.getTeam(teamId)) ?? {};
+    console.error(
+      `[billing/webhook] team ${teamId} has subscription ${stripeSubscriptionId}, but Stripe also reports ${alsoCharged}. Check for a double charge.`,
+    );
+  }
+  if (isOther) {
     return c.json({ handled: false, reason: 'other_subscription', type: billing.type, teamId });
   }
 
-  // Stripe does not promise any order, and sends an event again if it gets no answer.
-  const outcome = await store.applyStripeEvent(
-    teamId,
-    billing,
-    billing.paymentFailed
-      ? {
-          id: crypto.randomUUID(),
-          teamId,
-          action: 'billing.payment_failed',
-          target: billing.subscriptionId ?? billing.customerId,
-          metadata: JSON.stringify({
-            eventId: billing.eventId ?? null,
-            terminalFailure: Boolean(billing.terminalFailure),
-          }),
-          createdAt: new Date().toISOString(),
-        }
-      : undefined,
-  );
+  // Without an answer from Stripe the order of the events has to do. Stripe sends one again if it gets no answer.
+  const outcome = settled.outcome === 'applied' || settled.outcome === 'duplicate' ? settled.outcome : await store.applyStripeEvent(teamId, billing, activity);
+  const plan = settled.outcome === 'applied' ? settled.plan : billing.plan;
 
-  if (billing.plan) {
+  if (plan) {
     // Derive each owner's effective plan from ALL their active teams so
     // downgrading one team never wipes out a paid subscription on another.
     // Also for a duplicate: this step can be the one that failed the first time.
@@ -221,7 +237,7 @@ billingRoutes.post('/webhook', async (c) => {
   }
   return c.json({
     handled: true,
-    ...(stale ? { stale: true } : { plan: billing.plan }),
+    ...(stale ? { stale: true } : { plan }),
     type: billing.type,
     teamId,
     ...(billing.paymentFailed ? { paymentFailed: true, terminalFailure: Boolean(billing.terminalFailure) } : {}),

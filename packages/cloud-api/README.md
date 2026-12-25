@@ -116,6 +116,9 @@ All of these are optional, and what they switch on stays off without them:
   `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
   `customer.subscription.created`, `customer.subscription.updated`,
   `customer.subscription.deleted` and `invoice.payment_failed`.
+  Each of them makes the Worker read the subscription at Stripe, because events come in any order. A restricted
+  `STRIPE_SECRET_KEY` therefore needs the permission to read subscriptions, next to writing subscriptions,
+  checkout sessions and portal sessions. Without it the log says so, and the events count in the order of their times.
   After a payment people come back to `<PUBLIC_BASE_URL>/dashboard`, which says whether the
   checkout was completed or cancelled. To use pages of your own, set `BILLING_SUCCESS_URL` and
   `BILLING_CANCEL_URL`. The billing portal always leads back to the dashboard.

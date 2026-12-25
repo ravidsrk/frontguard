@@ -141,6 +141,51 @@ export async function expireCheckoutSessions(
   if (failed) throw new Error(`Stripe checkout expiry failed: ${failed.status}`);
 }
 
+/** A subscription as Stripe describes it (subset). */
+export interface StripeSubscription {
+  id: string;
+  status: string;
+  created?: number;
+  customer?: string;
+  metadata?: Record<string, string>;
+  items?: { data: Array<{ price?: { id?: string } }> };
+}
+
+/** Reads from Stripe. Undefined when it refuses, for example because the key may not read this. Throws without an answer. */
+async function readFromStripe<T>(secretKey: string, path: string, fetchImpl: typeof fetch): Promise<T | undefined> {
+  const res = await fetchImpl(`https://api.stripe.com/v1/${path}`, {
+    headers: { Authorization: `Bearer ${secretKey}`, 'Stripe-Version': STRIPE_API_VERSION },
+    signal: AbortSignal.timeout(STRIPE_FETCH_TIMEOUT_MS),
+  });
+  if (res.ok) return (await res.json()) as T;
+  if (res.status >= 500 || res.status === 429 || res.status === 408) throw new Error(`Stripe did not answer: ${res.status}`);
+  console.error(`[billing] Stripe refused to show ${path.split('?')[0]}: ${res.status}. The key needs permission to read subscriptions, and the mode and account of the webhook.`);
+  return undefined;
+}
+
+/** A subscription as it is now. An ended one is still there, so one that is missing belongs to another key. */
+export async function getSubscription(secretKey: string, id: string, fetchImpl: typeof fetch = fetch): Promise<StripeSubscription | undefined> {
+  const found = await readFromStripe<StripeSubscription>(secretKey, `subscriptions/${encodeURIComponent(id)}`, fetchImpl);
+  return found?.id === id && typeof found.status === 'string' ? found : undefined;
+}
+
+/** The subscriptions of a team that are paid. The search of Stripe can be a minute behind. */
+export async function findSubscriptions(secretKey: string, teamId: string, fetchImpl: typeof fetch = fetch): Promise<StripeSubscription[]> {
+  const text = teamId.replace(/[\\'"]/g, '\\$&');
+  const query = new URLSearchParams({ query: `status:'active' AND metadata['team_id']:'${text}'`, limit: '10' });
+  return (await readFromStripe<{ data?: StripeSubscription[] }>(secretKey, `subscriptions/search?${query}`, fetchImpl))?.data ?? [];
+}
+
+/** The plan that a subscription is for: by its price, or by what the checkout noted. Undefined for a price that is not configured. */
+export function planOfSubscription(
+  { items, metadata }: Pick<StripeSubscription, 'items' | 'metadata'>,
+  priceIds?: Partial<Record<PlanId, string>>,
+): PlanId | undefined {
+  const priceId = items?.data?.[0]?.price?.id;
+  const isUnknown = priceId && (priceIds?.pro || priceIds?.business) && !planFromPriceId(priceId, priceIds);
+  return isUnknown ? undefined : (planFromPriceId(priceId, priceIds) ?? parsePlanId(metadata?.plan));
+}
+
 /** Cancels a subscription now. One that Stripe does not know any more is already cancelled. */
 export async function cancelSubscription(
   secretKey: string,

@@ -8,6 +8,7 @@ import { migrate } from '../src/db/migrate.js';
 import { InMemoryStore, type Store } from '../src/db/store.js';
 import { app } from '../src/index.js';
 import { makeRun, MemoryBucket } from './helpers/d1-app.js';
+import { answerFromStripe, type FakeSubscription } from './helpers/stripe.js';
 import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 const env = { STRIPE_SECRET_KEY: 'sk_test', STRIPE_WEBHOOK_SECRET: 'whsec', STRIPE_PRICE_PRO: 'price_pro' };
@@ -15,9 +16,14 @@ const headers = { Authorization: 'Bearer owner', 'Content-Type': 'application/js
 const at = '2026-01-01T00:00:00Z';
 type Call = { url: string; init: RequestInit };
 
+/** What Stripe says about a subscription. Without one it does not know it. */
+let atStripe: FakeSubscription[] = [];
+
 function stripe(status = 200) {
   const calls: Call[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    const read = answerFromStripe(url, init, atStripe);
+    if (read) return read;
     calls.push({ url, init });
     return Response.json({ id: 'sess_1', url: 'https://stripe.test/session' }, { status });
   });
@@ -35,7 +41,11 @@ const subscribed = { stripeSubscriptionId: 'sub_1', stripeCustomerId: 'cus_1' };
 const checkout = (body: unknown) =>
   app.request('/v1/billing/checkout', { method: 'POST', headers, body: JSON.stringify(body) }, env);
 
-beforeEach(() => resetMemoryStore());
+beforeEach(() => {
+  resetMemoryStore();
+  atStripe = [];
+  stripe();
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -55,6 +65,7 @@ async function signed(event: unknown) {
 describe('events of another subscription', () => {
   it('do not change the plan', async () => {
     const { store } = await seedTeam(subscribed);
+    atStripe = [{ id: 'sub_1', status: 'active' }, { id: 'sub_2', status: 'active', created: 201 }];
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const deleted = await signed({
       id: 'evt_1', created: 200, type: 'customer.subscription.deleted',
@@ -242,12 +253,15 @@ describe('checkout', () => {
   ])('leads to the open subscription after %s, not to a second one', async (type, object) => {
     const calls = stripe();
     const { store } = await seedTeam(subscribed);
+    const plan = { team_id: 't1', plan: 'pro' };
+    atStripe = [{ id: 'sub_1', status: 'unpaid', metadata: plan }];
     await signed({ id: 'evt_1', created: 10, type, data: { object } });
     expect(await store.getTeam('t1')).toMatchObject({ plan: 'free', ...subscribed });
     expect(await (await checkout({ plan: 'pro', teamId: 't1' })).json()).toMatchObject({ portal: true });
     expect(calls.map((c) => c.url)).toEqual(['https://api.stripe.com/v1/billing_portal/sessions']);
 
     // Stripe reports the payment, or the end of the subscription.
+    atStripe = [{ id: 'sub_1', status: 'active', metadata: plan }];
     await signed({
       id: 'evt_2', created: 20, type: 'customer.subscription.updated',
       data: { object: { id: 'sub_1', customer: 'cus_1', status: 'active', metadata: { team_id: 't1', plan: 'pro' } } },

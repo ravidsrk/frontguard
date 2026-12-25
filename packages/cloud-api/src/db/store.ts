@@ -13,6 +13,7 @@
 
 import { refundRun } from '../billing/refund.js';
 import type { BillingEvent } from '../billing/stripe.js';
+import type { TeamBilling } from '../billing/subscription.js';
 import type { Run, RunJob, RunOrigin, RunResult, StoredRun } from '../types.js';
 import { erasureBlockedBySoleOwnership, keepsImagesOf } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
@@ -288,6 +289,19 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
     event: BillingEvent,
     activity?: TeamActivity,
   ): Promise<'applied' | 'duplicate' | 'stale'>;
+  /** Counts the changes of a team, to notice one that comes in between. */
+  getTeamVersion(teamId: string): Promise<number | null>;
+  /**
+   * Like {@link applyStripeEvent}, with the state that was read at Stripe. `conflict` when the team has changed
+   * since `version`: then nothing is written, and the state has to be read again.
+   */
+  applySubscription(
+    teamId: string,
+    version: number,
+    event: BillingEvent,
+    next: TeamBilling,
+    activity?: TeamActivity,
+  ): Promise<'applied' | 'duplicate' | 'conflict'>;
   /** The name of this database, which stays the same when its address changes. */
   getInstallationId(): Promise<string>;
   getUsage(userId: string, month: string): Promise<UsageRecord>;
@@ -1180,6 +1194,31 @@ export class InMemoryStore implements Store {
       team.stripeLastEventCreated = event.created ?? team.stripeLastEventCreated;
     }
     this.teamVersions.set(teamId, (this.teamVersions.get(teamId) ?? 0) + 1);
+    return 'applied';
+  }
+
+  async getTeamVersion(teamId: string): Promise<number | null> {
+    return this.teams.has(teamId) ? (this.teamVersions.get(teamId) ?? 0) : null;
+  }
+  async applySubscription(
+    teamId: string,
+    version: number,
+    event: BillingEvent,
+    next: TeamBilling,
+    activity?: TeamActivity,
+  ): Promise<'applied' | 'duplicate' | 'conflict'> {
+    if (event.eventId && this.stripeEvents.has(event.eventId)) return 'duplicate';
+    const team = this.teams.get(teamId);
+    if (!team || (this.teamVersions.get(teamId) ?? 0) !== version) return 'conflict';
+    if (event.eventId) {
+      this.stripeEvents.set(event.eventId, { eventType: event.type, created: event.created ?? 0, teamId, processedAt: new Date().toISOString() });
+    }
+    if (activity) this.activity.push({ ...activity });
+    team.plan = next.plan;
+    team.stripeCustomerId = next.customerId;
+    team.stripeSubscriptionId = next.subscriptionId;
+    team.stripeLastEventCreated = next.lastEventCreated;
+    this.teamVersions.set(teamId, version + 1);
     return 'applied';
   }
 
