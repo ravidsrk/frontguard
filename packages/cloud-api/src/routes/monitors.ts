@@ -88,9 +88,9 @@ const createSchema = z.object({
 });
 
 /** A monitor for an answer, without the secrets in its address. */
-const shown = (monitor: Monitor | null): Omit<Monitor, "opens" | "changedAt" | "addressSince"> | null => {
+const shown = (monitor: Monitor | null): Omit<Monitor, "opens" | "changedAt" | "addressSince" | "unfinishedChecks"> | null => {
   if (!monitor) return null;
-  const { opens: _opens, changedAt: _changedAt, addressSince: _addressSince, ...rest } = monitor;
+  const { opens: _opens, changedAt: _changedAt, addressSince: _addressSince, unfinishedChecks: _unfinishedChecks, ...rest } = monitor;
   return rest;
 };
 

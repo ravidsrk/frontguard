@@ -105,12 +105,12 @@ describe.each(stores)('%s store', (_kind, create) => {
     await store.createUser({ id: 'u1', plan: 'business', createdAt: '2026-01-01T00:00:00Z' });
     await store.createMonitor(makeMonitor());
     const lease = (await store.tryClaimDueMonitor('m1', noon, 60 * 60_000))!.leasedUntil!;
-    expect(await store.startQueuedMonitor('m1', lease, minutes(61), 1000)).toBeNull();
-    const starts = await Promise.all([1, 2].map(() => store.startQueuedMonitor('m1', lease, minutes(5), 15 * 60_000)));
+    expect(await store.startCheck('m1', lease, minutes(61), 1000)).toBeNull();
+    const starts = await Promise.all([1, 2].map(() => store.startCheck('m1', lease, minutes(5), 15 * 60_000)));
     expect(starts.filter(Boolean)).toHaveLength(1);
     expect((await store.getMonitor('m1'))?.leasedUntil).toBe(minutes(20).toISOString());
     await store.updateMonitor('m1', { enabled: false });
-    expect(await store.startQueuedMonitor('m1', minutes(20).toISOString(), minutes(6), 1000)).toBeNull();
+    expect(await store.startCheck('m1', minutes(20).toISOString(), minutes(6), 1000)).toBeNull();
   });
 
   it('finds what to compare with behind any number of failed checks', async () => {

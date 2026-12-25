@@ -220,10 +220,12 @@ const WAS_SKIPPED = `(SELECT r.attempts FROM monitor_runs r WHERE r.monitor_id =
 /** The same as `isMonitorDue`. `?1` is the time, and `?2` how many seconds a check may come early. */
 const INTERVAL_IS_OVER = `(last_run_at IS NULL OR last_run_at < coalesce(changed_at, '') OR unixepoch(?1) - unixepoch(last_run_at) >= interval_minutes * 60 - ?2)`;
 const IS_FREE = `(leased_until IS NULL OR leased_until < ?1)`;
+/** A check is over, or does not count any more. */
+const NO_LEASE = `leased_until = NULL, unfinished_checks = 0`;
 /** The ids in a parameter. D1 takes a hundred parameters, but a long text in one. */
 const IN = (parameter: string): string => `IN (SELECT value FROM json_each(${parameter}))`;
 /** What changes in a monitor that Frontguard turns off. */
-const TURNED_OFF = `last_status = CASE WHEN enabled = 1 THEN 'error' ELSE last_status END, enabled = 0, leased_until = NULL`;
+const TURNED_OFF = `last_status = CASE WHEN enabled = 1 THEN 'error' ELSE last_status END, enabled = 0, ${NO_LEASE}`;
 /** What a change by the owner does to a row of monitor_alert_state, see `changeOfMonitor`. */
 const ABOUT_STOP = `json_extract(news, '$.isAboutStop')`;
 const AFTER_CHANGE: Record<NonNullable<ChangeOfMonitor['alerts']>, string> = {
@@ -1568,7 +1570,7 @@ export class D1Store implements Store {
         this.db
           .prepare(
             `UPDATE monitors SET project_id = ?, name = ?, url = ?, routes = ?, viewports = ?, interval_minutes = ?, alert_threshold = ?, alerts = ?, enabled = ?,
-               last_run_at = ?, last_status = ?, changed_at = ?, address_since = ?${'leasedUntil' in patch || 'leasedUntil' in also ? ', leased_until = ?' : ''}, version = version + 1
+               last_run_at = ?, last_status = ?, changed_at = ?, address_since = ?${'leasedUntil' in patch || 'leasedUntil' in also ? ', unfinished_checks = 0, leased_until = ?' : ''}, version = version + 1
              WHERE id = ? AND version = ?`,
           )
           .bind(
@@ -1599,7 +1601,7 @@ export class D1Store implements Store {
   }
   async releaseLeases(ids: string[], lease: string | undefined): Promise<void> {
     await this.db
-      .prepare(`UPDATE monitors SET leased_until = NULL, version = version + 1 WHERE id ${IN('?1')} AND leased_until IS ?2`)
+      .prepare(`UPDATE monitors SET ${NO_LEASE}, version = version + 1 WHERE id ${IN('?1')} AND leased_until IS ?2`)
       .bind(JSON.stringify(ids), lease ?? null)
       .run();
   }
@@ -1655,10 +1657,10 @@ export class D1Store implements Store {
       .all<Record<string, unknown>>();
     return results.map(monitorFromRow);
   }
-  async startQueuedMonitor(id: string, lease: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
+  async startCheck(id: string, lease: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
     const result = await this.db
       .prepare(
-        `UPDATE monitors SET leased_until = ?, version = version + 1
+        `UPDATE monitors SET leased_until = ?, unfinished_checks = unfinished_checks + 1, version = version + 1
          WHERE id = ? AND enabled = 1 AND leased_until = ? AND leased_until >= ?`,
       )
       .bind(new Date(now.getTime() + leaseTtlMs).toISOString(), id, lease, now.toISOString())
@@ -1669,7 +1671,7 @@ export class D1Store implements Store {
   async stopMonitor(id: string, stop: MonitorStop, { staysOn = false } = {}): Promise<boolean> {
     const notStopped = `NOT EXISTS (SELECT 1 FROM monitor_alert_state s WHERE s.monitor_id = monitors.id AND ${IS_STOPPED})`;
     const [history, state, change] = staysOn
-      ? this.stopping(`id = ?1 AND ${notStopped}`, id, stop, 'leased_until = NULL')
+      ? this.stopping(`id = ?1 AND ${notStopped}`, id, stop, NO_LEASE)
       : this.stopping('id = ?1', id, stop, `${TURNED_OFF}, project_id = NULL`);
     // With `staysOn` the note of the stop comes last, because without one is what the others look for.
     const [first] = (await this.db.batch(staysOn ? [history!, change!, state!] : [history!, state!, change!])) as Array<{ meta?: { changes?: number } }>;
@@ -1685,7 +1687,7 @@ export class D1Store implements Store {
         )
         .bind(id, lease ?? null, JSON.stringify(news)),
       this.db
-        .prepare(`UPDATE monitors SET last_run_at = ?3, last_status = ?4, leased_until = NULL, version = version + 1 WHERE ${hasLease}`)
+        .prepare(`UPDATE monitors SET last_run_at = ?3, last_status = ?4, ${NO_LEASE}, version = version + 1 WHERE ${hasLease}`)
         .bind(id, lease ?? null, result.lastRunAt, result.lastStatus),
     ])) as Array<{ meta?: { changes?: number } }>;
     return (finished?.meta?.changes ?? 0) > 0;
@@ -2621,6 +2623,7 @@ function storedMonitor(row: Record<string, unknown>): Monitor {
     lastRunAt: row.last_run_at != null ? String(row.last_run_at) : undefined,
     lastStatus: row.last_status != null ? String(row.last_status) : undefined,
     leasedUntil: row.leased_until != null ? String(row.leased_until) : undefined,
+    ...(row.unfinished_checks ? { unfinishedChecks: Number(row.unfinished_checks) } : {}),
     ...(row.changed_at != null ? { changedAt: String(row.changed_at) } : {}),
     ...(row.address_since != null ? { addressSince: String(row.address_since) } : {}),
     createdAt: String(row.created_at),

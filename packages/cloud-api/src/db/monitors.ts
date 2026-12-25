@@ -44,6 +44,8 @@ export interface Monitor {
   lastStatus?: string;
   /** ISO timestamp until which this monitor is leased for execution (CONC-3). */
   leasedUntil?: string;
+  /** How many checks began since the last one that had a result, the one under way included. The Worker can end in the middle. */
+  unfinishedChecks?: number;
   createdAt: string;
   /** Set by the store when the monitor is resumed, or its address, pages or project change. The next check is due at once. */
   changedAt?: string;
@@ -234,7 +236,7 @@ export interface MonitorStore {
   listMonitors(userId: string): Promise<Monitor[]>;
   /** What its owner changes. What follows from that for its checks and alerts, see {@link changeOfMonitor}, changes with it or not at all. */
   updateMonitor(id: string, patch: Partial<Monitor>): Promise<void>;
-  /** Gives back the lease of a check that did not begin, if it still has the lease. */
+  /** Gives back the lease of a check that is not done, if it still has the lease. */
   releaseLease(id: string, lease: string | undefined): Promise<void>;
   /** The same for many monitors that were claimed at once. */
   releaseLeases(ids: string[], lease: string | undefined): Promise<void>;
@@ -278,10 +280,10 @@ export interface MonitorStore {
   tryClaimDueMonitors(ids: string[], now: Date, leaseTtlMs: number): Promise<Monitor[]>;
 
   /**
-   * Atomically replaces the lease of a queued monitor when its turn comes. Null when the lease
-   * is not `lease` any more: it ended, or another delivery of the same message was first.
+   * Begins the check of a claimed monitor with a new lease, and counts it as unfinished until it has a result. Null when
+   * its lease ended, somebody else has it or the monitor was switched off meanwhile.
    */
-  startQueuedMonitor(id: string, lease: string, now: Date, leaseTtlMs: number): Promise<Monitor | null>;
+  startCheck(id: string, lease: string, now: Date, leaseTtlMs: number): Promise<Monitor | null>;
 
   // Monitor run history (Task 6.1) ------------------------------------------
   /** Records a completed monitor execution. */

@@ -1332,6 +1332,7 @@ export class InMemoryStore implements Store {
       if ((this.monitorVersions.get(id) ?? 0) !== expected) continue;
       const { also, alerts } = changeOfMonitor(m, { ...m, ...patch });
       const changes = { ...patch, ...also };
+      if ('leasedUntil' in changes) delete m.unfinishedChecks;
       Object.assign(m, changes);
       for (const [key, value] of Object.entries(changes)) if (value === undefined) delete m[key as keyof Monitor];
       if (also.addressSince) this.awaitingYes.delete(id);
@@ -1357,6 +1358,7 @@ export class InMemoryStore implements Store {
     const monitor = this.monitors.get(id);
     if (!monitor || monitor.leasedUntil !== lease) return;
     delete monitor.leasedUntil;
+    delete monitor.unfinishedChecks;
     this.monitorVersions.set(id, (this.monitorVersions.get(id) ?? 0) + 1);
   }
   async releaseLeases(ids: string[], lease: string | undefined): Promise<void> {
@@ -1380,6 +1382,7 @@ export class InMemoryStore implements Store {
     this.alertState.set(id, { ...this.alertState.get(id), monitorId: id, stop: undefined, news: structuredClone(news) });
     Object.assign(monitor, result);
     delete monitor.leasedUntil;
+    delete monitor.unfinishedChecks;
     this.monitorVersions.set(id, (this.monitorVersions.get(id) ?? 0) + 1);
     return true;
   }
@@ -1390,6 +1393,7 @@ export class InMemoryStore implements Store {
     this.monitorRuns.push({ id: crypto.randomUUID(), monitorId: id, userId, status: 'error', regressionsCount: 0, attempts: 0, error, createdAt: since, completedAt: since });
     this.alertState.set(id, { ...this.alertState.get(id), monitorId: id, stop: { ...stop }, news: newsOfStop(stop) });
     delete monitor.leasedUntil;
+    delete monitor.unfinishedChecks;
     this.monitorVersions.set(id, (this.monitorVersions.get(id) ?? 0) + 1);
     if (!staysOn) Object.assign(monitor, { enabled: false, lastStatus: 'error' });
     return true;
@@ -1451,11 +1455,12 @@ export class InMemoryStore implements Store {
   async tryClaimDueMonitors(ids: string[], now: Date, leaseTtlMs: number): Promise<Monitor[]> {
     return (await Promise.all(ids.map((id) => this.tryClaimDueMonitor(id, now, leaseTtlMs)))).flatMap((monitor) => monitor ?? []);
   }
-  async startQueuedMonitor(id: string, lease: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
+  async startCheck(id: string, lease: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
     return this.withMonitorClaimLock(id, async () => {
       const m = this.monitors.get(id);
       if (!m?.enabled || m.leasedUntil !== lease || lease < now.toISOString()) return null;
       m.leasedUntil = new Date(now.getTime() + leaseTtlMs).toISOString();
+      m.unfinishedChecks = (m.unfinishedChecks ?? 0) + 1;
       this.monitorVersions.set(id, (this.monitorVersions.get(id) ?? 0) + 1);
       return namedMonitor(m);
     });

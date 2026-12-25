@@ -201,6 +201,7 @@ CREATE TABLE IF NOT EXISTS monitors (
   leased_until TEXT,
   changed_at TEXT,               -- last resume or change of what is checked: a check is due
   address_since TEXT,            -- last change of the address: no older picture is a baseline
+  unfinished_checks INTEGER NOT NULL DEFAULT 0, -- checks that began since the last one with a result
   version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );

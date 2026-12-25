@@ -82,6 +82,13 @@ export interface MonitorExecution {
 const MAX_ATTEMPTS = 2;
 
 /**
+ * So many checks in a row may begin and have no result, because their Worker ended. A Worker also ends when Cloudflare
+ * updates it, so the first one is only tried again. That takes one lease, and then the turn says what is wrong.
+ */
+const MAX_UNFINISHED = 2;
+const NOT_FINISHED = 'The check did not finish. It began twice and was interrupted each time.';
+
+/**
  * Maximum monitors executed per cron tick without a queue. Each run can take up to 5 minutes;
  * the cron fires every 15 minutes, so unbounded sequential execution silently
  * drops late monitors when the Worker is killed (REL-4).
@@ -523,8 +530,13 @@ export async function runMonitor(
     status = 'error';
     lastError = `Not checked: ${usedUp}`;
   }
+  const isLost = !usedUp && (monitor.unfinishedChecks ?? 0) > MAX_UNFINISHED;
+  if (isLost) {
+    status = 'error';
+    lastError = NOT_FINISHED;
+  }
 
-  while (!usedUp && attempts < MAX_ATTEMPTS && !succeeded) {
+  while (!usedUp && !isLost && attempts < MAX_ATTEMPTS && !succeeded) {
     attempts++;
     notCompared = undefined;
     try {
@@ -577,7 +589,7 @@ export async function runMonitor(
     ...(lastRunId ? { runId: lastRunId } : {}),
     status,
     regressionsCount: alerts.filter((a) => a.kind !== 'error').length,
-    attempts,
+    attempts: isLost ? MAX_UNFINISHED : attempts,
     screenshots:
       screenshotRefs.length > 0 ? promoteRefsForBaselineStorage(screenshotRefs) : undefined,
     error: lastError,
@@ -603,7 +615,7 @@ export async function runMonitor(
       sourceId: monitor.id,
       userId: monitor.userId,
       error: lastError,
-      attempt: attempts,
+      attempt: monitorRun.attempts,
       context: { monitorRunId: monitorRun.id, runId: lastRunId },
     });
   }
@@ -672,7 +684,7 @@ export async function runQueuedMonitor(
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   const store = getStore(env);
-  const monitor = await store.startQueuedMonitor(message.monitorId, message.leasedUntil, new Date(), CONSUMER_LEASE_TTL_MS);
+  const monitor = await store.startCheck(message.monitorId, message.leasedUntil, new Date(), CONSUMER_LEASE_TTL_MS);
   if (!monitor) return;
   const now = new Date(message.at);
   await checkMonitor(env, store, monitor, now, fetchImpl);
@@ -702,7 +714,7 @@ async function mapWithConcurrency<T, R>(
 
 /**
  * Monitors per cron tick that are stopped because their plan ended, whose incidents are closed, and whose news are told.
- * Each takes about four statements, and D1 takes 1000 from everything that a tick does, see `test/tick-queries.test.ts`.
+ * Each takes about four statements, and all that a tick does stays below 1,000, which is what D1 takes on Workers Free, see `test/tick-queries.test.ts`.
  */
 const STOPPED_PER_TICK = 30;
 /** No other one is begun after that time. */
@@ -846,7 +858,15 @@ async function checkDueMonitors(
     }
     if (notQueued.length > 0) await store.releaseLeases(notQueued.map(({ id }) => id), notQueued[0]!.leasedUntil);
   } else {
-    await mapWithConcurrency(toProcess, MONITOR_CONCURRENCY, async (monitor) => {
+    const begin = Date.now();
+    await mapWithConcurrency(toProcess, MONITOR_CONCURRENCY, async ({ id, leasedUntil }) => {
+      // The last ones have waited for the others.
+      const monitor = await store.startCheck(id, leasedUntil!, new Date(now.getTime() + Date.now() - begin), MONITOR_LEASE_TTL_MS).catch((err: unknown) => {
+        errors++;
+        console.error(`[scheduler] the check of monitor ${id} did not begin`, err);
+        return null;
+      });
+      if (!monitor) return;
       const outcome = await checkMonitor(env, store, monitor, now, fetchImpl);
       if (outcome.alerted) alerted++;
       if (outcome.failed) errors++;
