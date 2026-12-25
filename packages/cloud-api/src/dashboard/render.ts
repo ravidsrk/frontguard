@@ -4,7 +4,7 @@
  * @module dashboard/render
  */
 
-import { hasChannel, type Monitor, type MonitorRun, type MonitorAlertState } from '../db/monitors.js';
+import { checkedSomething, hasChannel, type Monitor, type MonitorRun, type MonitorAlertState } from '../db/monitors.js';
 import type { ApiKeyRecord, ScreenshotRecord, ScreenshotDecision } from '../db/store.js';
 import type { IgnoreMask } from '../db/masks.js';
 import type { RunAttachment } from '../db/attachments.js';
@@ -234,6 +234,8 @@ function monitorResult(monitor: Monitor, notCompared: number): string {
 
 const NOT_CHECKED = '<span class="badge idle">Not checked</span>';
 
+const checkResult = (check: MonitorRun): string => (checkedSomething(check) ? statusBadge(check.status) : NOT_CHECKED);
+
 const isFailing = (monitor: Monitor): boolean => monitor.lastStatus === 'regression' || monitor.lastStatus === 'error';
 
 /** The last runs of a monitor, newest first, each a link to its pictures if it has any. */
@@ -244,7 +246,7 @@ function renderStrip(runs: MonitorRun[], now: Date): string {
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
     .map((r) => {
       const [tone, label, sign] = RESULTS[r.status] ?? RESULTS.error;
-      const name = `${label}, ${relativeTime(r.createdAt, now)}`;
+      const name = `${checkedSomething(r) ? label : 'Not checked'}, ${relativeTime(r.createdAt, now)}`;
       return r.runId
         ? `<li><a class="${tone}" href="/dashboard/runs/${encodePathSegment(r.runId)}" title="${name}" aria-label="${name}">${sign}</a></li>`
         : `<li><span class="${tone}" role="img" title="${name}" aria-label="${name}">${sign}</span></li>`;
@@ -527,7 +529,7 @@ export function renderMonitorDetail(
   const timeline = runs.map(
     (r) => `<tr role="row">
         ${cell('When', relativeTime(r.createdAt, nowDate))}
-        ${cell('Result', statusBadge(r.status))}
+        ${cell('Result', checkResult(r))}
         ${cell('Regressions', String(r.regressionsCount))}
         ${cell('Attempts', String(r.attempts))}
         ${checkCell(r)}
@@ -538,7 +540,8 @@ export function renderMonitorDetail(
   const latest = runs.find((r) => r.runId);
   // A page that waits for a picture has its own notice, and so has a monitor that is not checked.
   const stop = monitor.enabled ? undefined : alertState?.stop;
-  const lastError = !stop && !notChecked && !notCompared.length ? runs[0]?.error : undefined;
+  const lastCheck = runs.find(checkedSomething);
+  const lastError = !stop && !notChecked && !notCompared.length ? lastCheck?.error : undefined;
   let waiting = 'Nothing has run yet.';
   if (!monitor.enabled) waiting += ' This monitor is paused, so resume it to start the first run.';
   else if (!notChecked) waiting += ' The first run starts within 15 minutes.';
@@ -551,7 +554,7 @@ export function renderMonitorDetail(
   ${notChecked ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>` : ''}
   ${notCompared.length ? `<p class="notice">${pagesNotCompared(notCompared)} ${howToSave(toSave, !monitor.enabled)}</p>` : ''}
   ${stop ? `<p class="form-error">Frontguard turned this monitor off. ${escapeHtml(stop.reason)}</p>` : ''}
-  ${lastError ? `<p class="form-error">The last check failed. ${escapeHtml(lastError)}${runs[0]!.runId ? ` <a href="/dashboard/runs/${encodePathSegment(runs[0]!.runId)}">Look at that run</a>` : ''}</p>` : ''}
+  ${lastError ? `<p class="form-error">The last check failed. ${escapeHtml(lastError)}${lastCheck!.runId ? ` <a href="/dashboard/runs/${encodePathSegment(lastCheck!.runId)}">Look at that run</a>` : ''}</p>` : ''}
   ${snoozeBanner}
   ${hasChannel(monitor) ? '' : '<p class="notice">Nobody is alerted about this monitor. <a href="#alerts">Add an email address or a Slack webhook</a></p>'}
   <div class="head">
@@ -561,7 +564,7 @@ export function renderMonitorDetail(
   </div>
   <dl class="facts">
     <div><dt>Result</dt><dd>${notChecked && monitor.enabled ? NOT_CHECKED : monitorResult(monitor, notCompared.length)}</dd></div>
-    <div><dt>Stability</dt><dd>${runs.length ? renderFlakeBadge(flakeScore(runs)) : 'No runs yet'}</dd></div>
+    <div><dt>Stability</dt><dd>${lastCheck ? renderFlakeBadge(flakeScore(runs.filter(checkedSomething))) : 'No runs yet'}</dd></div>
     <div><dt>Pages</dt><dd class="mono">${monitor.routes.map(escapeHtml).join(', ')}</dd></div>
     <div><dt>Checks</dt><dd>${!monitor.enabled ? 'Paused' : notChecked ? 'Stopped' : `Every ${interval(monitor.intervalMinutes)}`}</dd></div>
   </dl>
@@ -907,10 +910,11 @@ export function renderMonitorHistory(
   }
   const otherOrder = new URLSearchParams({ status, attempts, sort: sort === 'newest' ? 'oldest' : 'newest' });
 
+  const checked = runs.filter(checkedSomething);
   const rows = filtered.map(
     (r) => `<tr role="row">
         ${cell('When', relativeTime(r.createdAt, now))}
-        ${cell('Result', statusBadge(r.status))}
+        ${cell('Result', checkResult(r))}
         ${cell('Regressions', String(r.regressionsCount))}
         ${cell('Attempts', `${r.attempts}${r.attempts > 1 ? ' <span class="mute">retried</span>' : ''}`)}
         ${checkCell(r)}
@@ -921,7 +925,7 @@ export function renderMonitorHistory(
     `${monitor.name} history`,
     `<main class="wrap" id="main-content">
   <a class="back" href="/dashboard/monitors/${id}">${escapeHtml(monitor.name)}</a>
-  <div class="head"><div><h1>Run history</h1>${runs.length ? `<p>Stability across last ${count(runs.length, 'run')}: ${renderFlakeBadge(flakeScore(runs))}</p><p class="mute">It drops when a run fails, and a little when a page needed a second try.</p>` : ''}</div></div>
+  <div class="head"><div><h1>Run history</h1>${checked.length ? `<p>Stability across last ${count(checked.length, 'run')}: ${renderFlakeBadge(flakeScore(checked))}</p><p class="mute">It drops when a run fails, and a little when a page needed a second try.</p>` : ''}</div></div>
   ${renderStrip(filtered, now)}
   <div class="filters">
     <div role="group" aria-label="Result"><span>Result</span>

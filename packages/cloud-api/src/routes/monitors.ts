@@ -260,7 +260,9 @@ monitorRoutes.patch("/:id", async (c) => {
     throw err;
   }
   const pages = parsed.data.url || parsed.data.routes ? { routes: nextRoutes } : {};
-  await store.updateMonitor(id, { ...parsed.data, ...pages });
+  // A check under way loses its lease, so that it says nothing about a monitor that was paused meanwhile.
+  const lease = parsed.data.enabled === undefined || parsed.data.enabled === m.enabled ? {} : { leasedUntil: undefined };
+  await store.updateMonitor(id, { ...parsed.data, ...pages, ...lease });
   const changed = await store.getMonitor(id);
   if (changed && changed.enabled !== m.enabled) await endAlertsAfterToggle(store, changed, changed.enabled);
   return c.json(shown(changed));

@@ -19,7 +19,7 @@
 
 import { count } from './count.js';
 import { getStore, type Bindings, type RunQueueMessage } from './db/factory.js';
-import { newStop, type Monitor, type MonitorRun, type MonitorRunStatus } from './db/monitors.js';
+import { newStop, type Monitor, type MonitorRun, type MonitorRunStatus, type MonitorStop } from './db/monitors.js';
 import type { Store } from './db/store.js';
 import { currentMonth } from './db/store.js';
 import { can } from './db/teams.js';
@@ -433,6 +433,16 @@ export async function whyNotChecked(store: Store, monitors: Monitor[], now = new
 }
 
 /**
+ * Whether the result of a check still counts. Whatever stops, pauses or resumes a monitor takes the lease of a check that
+ * is under way. So one that has its lease began after that, and ends an earlier stop if the plan is still there.
+ */
+async function maySpeak(store: Store, monitor: Monitor, lease: string | undefined, stop: MonitorStop | undefined): Promise<boolean> {
+  const latest = await store.getMonitor(monitor.id);
+  if (!latest?.enabled || latest.leasedUntil !== lease) return false;
+  return !stop || planMonitors((await store.getUser(latest.userId))?.plan);
+}
+
+/**
  * Runs one monitor: executes a check (retrying once on failure), records a
  * history entry, meters usage, updates status, and fires alerts.
  */
@@ -443,6 +453,7 @@ export async function runMonitor(
   now: Date,
   fetchImpl: typeof fetch = fetch,
 ): Promise<MonitorExecution> {
+  const lease = monitor.leasedUntil;
   // Re-verify active project team membership before reading baselines or executing.
   const access = await verifyMonitorProjectAccess(store, monitor);
   if (!access.ok) {
@@ -537,17 +548,24 @@ export async function runMonitor(
   await store.rememberPages({ monitorId: monitor.id }, seen);
   await store.addMonitorRun(monitorRun);
 
+  // In this order: what stops the monitor from here on takes its lease, and is not ended below.
+  const stop = (await store.getAlertState(monitor.id))?.stop;
+  const isCurrent = await maySpeak(store, monitor, lease, stop);
+
   // None of these may keep another from being done, above all not the alert. What failed is
   // recorded by the caller.
   const failures: unknown[] = [];
   const attempt = (work: Promise<unknown>) => work.catch((err: unknown) => void failures.push(err));
-  await attempt(
-    alerts.length > 0
-      ? dispatchAlertsWithState(env, store, monitor, alerts, now, fetchImpl)
-      : clearAlertsAfterRecovery(env, store, monitor, now, fetchImpl),
-  );
-  // Releases the execution lease as well (CONC-3).
-  await attempt(store.updateMonitor(monitor.id, { lastRunAt: now.toISOString(), lastStatus: status, leasedUntil: undefined }));
+  if (isCurrent) {
+    await attempt(
+      (alerts.length > 0
+        ? dispatchAlertsWithState(env, store, monitor, alerts, now, fetchImpl)
+        : clearAlertsAfterRecovery(env, store, monitor, now, fetchImpl)
+      ).then(() => stop && store.endStop(monitor.id, stop.since)),
+    );
+    // Releases the execution lease as well (CONC-3).
+    await attempt(store.finishCheck(monitor.id, lease, { lastRunAt: now.toISOString(), lastStatus: status }));
+  }
   await attempt(dropRejectedMeanwhile(store, monitorRun));
   if (attempts > 0) await attempt(countCheck(store, monitor, meterTeamId, month, totalDurationMs));
   for (const err of failures.slice(1)) console.error(`[scheduler] a check of monitor ${monitor.id} was not finished`, err);
@@ -583,6 +601,11 @@ async function pruneForUser(env: SchedulerEnv, store: Store, userId: string, now
   }
 }
 
+/** Whether the monitors of this account are checked now. Not while it is being erased. */
+async function canMonitor(store: Store, userId: string): Promise<boolean> {
+  return !(await store.accountWritesClosed(userId)) && planMonitors((await store.getUser(userId))?.plan ?? 'free');
+}
+
 /** Runs a claimed monitor. What goes wrong is recorded, so other monitors are not affected. */
 async function checkMonitor(
   env: SchedulerEnv,
@@ -592,6 +615,11 @@ async function checkMonitor(
   fetchImpl: typeof fetch,
 ): Promise<{ alerted: boolean; failed: boolean }> {
   try {
+    // The plan can have ended while it waited for its turn. The cron tick tells everybody.
+    if (!(await canMonitor(store, monitor.userId))) {
+      await store.updateMonitor(monitor.id, { leasedUntil: undefined });
+      return { alerted: false, failed: false };
+    }
     const { alerts, run } = await runMonitor(env, store, monitor, now, fetchImpl);
     return { alerted: alerts.length > 0, failed: run.status === 'error' };
   } catch (err) {
@@ -657,8 +685,8 @@ async function stopMonitorsWithoutPlan(store: Store, now: Date): Promise<void> {
     for (const monitor of await store.listMonitorsWithoutPlan(plansWithMonitors(), now, STOPPED_PER_TICK)) {
       const plan = getPlan((await store.getUser(monitor.userId))?.plan);
       if (planMonitors(plan.id)) continue;
-      const stop = newStop(`Not checked: production monitoring is not available on the ${plan.name} plan.`, now);
-      await store.stopMonitor(monitor.id, { ...stop, nextTryAt: now.toISOString() }, { staysOn: true });
+      const reason = `Not checked: production monitoring is not available on the ${plan.name} plan.`;
+      await store.stopMonitor(monitor.id, newStop(reason, now), { staysOn: true });
     }
   } catch (err) {
     console.error('[scheduler] the monitors without a plan were not stopped and are looked at again at the next tick', err);
@@ -727,23 +755,13 @@ async function checkDueMonitors(env: SchedulerEnv, store: Store, now: Date, fetc
 
   // Cache plan eligibility + erasure state per user across the tick.
   const monitoringAllowed = new Map<string, boolean>();
-  async function canMonitor(userId: string): Promise<boolean> {
-    const cached = monitoringAllowed.get(userId);
-    if (cached !== undefined) return cached;
-    if (await store.accountWritesClosed(userId)) {
-      monitoringAllowed.set(userId, false);
-      return false;
-    }
-    const user = await store.getUser(userId);
-    const allowed = Boolean(user) && planMonitors(user?.plan);
-    monitoringAllowed.set(userId, allowed);
-    return allowed;
-  }
 
   let skipped = 0;
   const eligible: Monitor[] = [];
   for (const monitor of due) {
-    if (!(await canMonitor(monitor.userId))) {
+    const { userId } = monitor;
+    if (!monitoringAllowed.has(userId)) monitoringAllowed.set(userId, await canMonitor(store, userId));
+    if (!monitoringAllowed.get(userId)) {
       skipped++;
       continue;
     }

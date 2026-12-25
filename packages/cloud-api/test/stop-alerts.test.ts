@@ -3,11 +3,12 @@
  * incident about it stays until somebody turns the monitor on or deletes it.
  */
 import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 'vitest';
-import type { MonitorAlertState } from '../src/db/monitors.js';
+import { newStop, type MonitorAlertState } from '../src/db/monitors.js';
 import { getMemoryStore, resetMemoryStore, type Bindings } from '../src/db/factory.js';
 import type { Store } from '../src/db/store.js';
 import { deleteMonitorAndRuns } from '../src/monitor-cleanup.js';
-import { runScheduledChecks } from '../src/scheduler.js';
+import { runQueuedMonitor, runScheduledChecks } from '../src/scheduler.js';
+import type { RunQueueMessage } from '../src/db/factory.js';
 import { hashKey } from '../src/auth/keys.js';
 import { app } from '../src/index.js';
 import { apiRateLimiter } from '../src/rate-limit.js';
@@ -261,7 +262,7 @@ describeBase.each(stores)('a monitor whose plan ended (%s)', (kind) => {
   it('goes on by itself with the plan, and the channels hear that all is well', async () => {
     await tick(60);
     await plan('free');
-    await tick();
+    for (let i = 0; i < 2; i++) await tick();
     expect([...open.values()]).toEqual(['stopped']);
     heard = [];
     await plan('business');
@@ -278,7 +279,8 @@ describeBase.each(stores)('a monitor whose plan ended (%s)', (kind) => {
   it('closes its incident when it is paused', async () => {
     await tick(60);
     await plan('free');
-    await tick();
+    for (let i = 0; i < 2; i++) await tick();
+    expect(open.size).toBe(1);
     await toggle('dashboard');
     expect(open.size).toBe(0);
     for (let i = 0; i < 12; i++) await tick();
@@ -344,12 +346,262 @@ describeBase.each(stores)('a monitor that Frontguard turned off (%s)', (kind) =>
   });
 });
 
+/** Runs checks as the queue does, so that something can happen before one starts and while it runs. */
+function checksUnderWay() {
+  const queue: Array<Extract<RunQueueMessage, { monitorId: string }>> = [];
+  Object.assign(env, { RUN_QUEUE: { send: async (message: (typeof queue)[number]) => void queue.push(message) } });
+  const running: Array<{ finish: () => Promise<void> }> = [];
+  const inSandbox = executeInSandbox.getMockImplementation()!;
+  let entered = () => {};
+  executeInSandbox.mockImplementation(async (...args) => {
+    const answer = await inSandbox(...args);
+    await new Promise<void>((end) => {
+      gate = end;
+      entered();
+    });
+    return answer;
+  });
+  let gate = () => {};
+  /** Takes the next one from the queue. True when it got to the sandbox. */
+  const start = async (): Promise<boolean> => {
+    const message = queue.shift();
+    if (!message) return false;
+    const reached = new Promise<boolean>((resolve) => (entered = () => resolve(true)));
+    const done = runQueuedMonitor(env, message);
+    if (!(await Promise.race([reached, done.then(() => false)]))) return false;
+    const end = gate;
+    running.push({ finish: async () => { end(); await done; } });
+    return true;
+  };
+  const drain = async () => {
+    while (running.length) await running.shift()!.finish();
+    while (queue.length) if (await start()) await running.pop()!.finish();
+  };
+  return { queue, running, start, drain };
+}
+
+describeBase.each(stores)('a check that was under way when the plan ended (%s)', (kind) => {
+  beforeEach(() => setup(kind));
+  const plan = (name: string) => store.updateUserPlan('bob', name);
+  const page = async () => (await browserFor(env)('bob', '/dashboard/monitors/m')).text();
+
+  // R-552: it said "fine again", closed the incident, and the next tick told everybody again.
+  it.each(['queued', 'running'])('says nothing when it was %s, and ends nothing', async (how) => {
+    const { start, drain } = checksUnderWay();
+    await tick(60);
+    await drain();
+    await tick(60);
+    if (how === 'running') expect(await start()).toBe(true);
+    const calls = executeInSandbox.mock.calls.length;
+    await plan('free');
+    for (let i = 0; i < 2; i++) await tick();
+    expect(stops('slack')).toBe(1);
+    await drain();
+    for (let i = 0; i < 3; i++) await tick();
+    expect(heard.map(({ kind, what }) => `${kind} ${what}`).sort()).toEqual(['email stopped', 'pagerduty stopped', 'slack stopped']);
+    expect([...open.values()]).toEqual(['stopped']);
+    expect(executeInSandbox.mock.calls.length).toBe(calls);
+  });
+
+  it('says nothing either when the plan came back for it and is gone again when it ends', async () => {
+    const { start, drain } = checksUnderWay();
+    await tick(60);
+    await drain();
+    await plan('free');
+    for (let i = 0; i < 2; i++) await tick();
+    await plan('business');
+    await tick();
+    expect(await start()).toBe(true);
+    await plan('free');
+    heard = [];
+    await drain();
+    expect(heard).toEqual([]);
+    expect([...open.values()]).toEqual(['stopped']);
+    for (let i = 0; i < 4; i++) await tick();
+    expect(heard).toEqual([]);
+    // Its lease does not stay in the way.
+    await plan('business');
+    for (let i = 0; i < 6 && open.size > 0; i++) { await tick(); await drain(); }
+    expect(open.size).toBe(0);
+  });
+
+  it('is not begun, also before a tick has seen the end, and holds up nothing', async () => {
+    const { queue, start } = checksUnderWay();
+    await tick(60);
+    await plan('free');
+    expect(queue).toHaveLength(1);
+    expect(await start()).toBe(false);
+    expect(executeInSandbox).not.toHaveBeenCalled();
+    expect((await monitor()).leasedUntil).toBeUndefined();
+  });
+
+  // R-553: a monitor that is checked once a week said "Free plan" for days.
+  it('is followed by one at the next tick once the plan is back, whatever the interval', async () => {
+    await store.updateMonitor('m', { intervalMinutes: 7 * 24 * 60 });
+    await tick(60);
+    await plan('free');
+    for (let i = 0; i < 2; i++) await tick();
+    expect(open.size).toBe(1);
+    await plan('business');
+    expect(await page()).not.toContain('last check failed');
+    await tick();
+    expect(open.size).toBe(0);
+    expect(heard.filter(({ what }) => what === 'fine').map(({ kind }) => kind).sort()).toEqual(['email', 'slack']);
+    const checks = executeInSandbox.mock.calls.length;
+    for (let i = 0; i < 5; i++) await tick();
+    expect(executeInSandbox.mock.calls.length).toBe(checks);
+  });
+});
+
+describeBase.each(stores)('the page of a monitor that was stopped (%s)', (kind) => {
+  beforeEach(() => setup(kind));
+  const page = async (path = '/dashboard/monitors/m') => (await browserFor(env)('bob', path)).text();
+
+  // R-554
+  it('does not say that it passed when a check ends after the stop', async () => {
+    const { start, drain } = checksUnderWay();
+    await tick(60);
+    await start();
+    await store.stopMonitor('m', newStop('Gone; monitor disabled.', new Date(clock)));
+    await drain();
+    expect(await page()).toMatch(/<dt>Result<\/dt><dd>[^/]*Error/);
+  });
+
+  it('does not count the stop as a failed check, and does not call it one after a resume', async () => {
+    await stop();
+    for (const path of ['/dashboard/monitors/m', '/dashboard', '/dashboard/monitors/m/history']) expect(await page(path), path).toContain('100 of 100');
+    await toggle('dashboard');
+    expect(await page()).not.toContain('last check failed');
+    // It does not have to wait for its interval.
+    await store.updateMonitor('m', { intervalMinutes: 7 * 24 * 60 });
+    await tick();
+    expect((await monitor()).lastStatus).toBe('passed');
+  });
+});
+
+/**
+ * Random histories with checks under way. Every channel answers. For each of them: the last message is true, nothing is said
+ * twice for one cause, and only a check that began after the last stop, pause or resume says how the page looks.
+ */
+async function playUnderWay(kind: string, seed: number): Promise<void> {
+  apiRateLimiter.reset();
+  await setup(kind);
+  [isBroken, answers, heard, open] = [false, {}, [], new Map()];
+  const random = randomFrom(seed);
+  const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)]!;
+  await store.deleteMonitor('m', 'bob');
+  await store.createMonitor(makeMonitor({
+    userId: 'bob', projectId: 'p', alerts: { slack: SLACK, email: ['bob@x.test'], pagerduty: 'key' }, createdAt: new Date(clock).toISOString(),
+    ...(random() < 0.3 ? { intervalMinutes: 7 * 24 * 60 } : {}),
+  }));
+  const { queue, running, start } = checksUnderWay();
+  const log: string[] = [];
+  const say = () => `${kind}, seed ${seed}: ${log.join(', ')}`;
+  let step = 0;
+  /** The last step in which the checks were interrupted or could go on, and when each running check began. */
+  let interrupted = 0;
+  const began: number[] = [];
+  const causes = new Set<string>();
+  let isPausedByOwner = false;
+  let isPaid = true;
+  let mayRun = true;
+  const all: typeof heard = [];
+
+  const note = async (what: string, act: () => Promise<unknown>, checkBegan?: number) => {
+    step++;
+    vi.setSystemTime((clock += 1000));
+    log.push(what);
+    heard = [];
+    const before = (await store.getAlertState('m'))?.stop?.since;
+    await act();
+    const after = (await store.getAlertState('m'))?.stop?.since;
+    if (after && after !== before) [interrupted] = [step, causes.add(after)];
+    const looks = heard.filter(({ what, kind }) => kind !== 'pagerduty' && what !== 'stopped');
+    if (looks.length > 0) {
+      expect(checkBegan, `${say()}: only a check says that it is ${looks[0]!.what}`).toBeDefined();
+      expect(checkBegan, `${say()}: it began before the interruption`).toBeGreaterThan(interrupted);
+    }
+    all.push(...heard);
+    for (const channel of ['slack', 'email']) {
+      const said = all.filter(({ kind }) => kind === channel).map(({ what }) => what);
+      expect(said.filter((what) => what === 'stopped').length, `${say()}: ${channel}, one message for each stop`).toBeLessThanOrEqual(causes.size);
+      said.forEach((what, i) => what !== 'stopped' && expect(what, `${say()}: ${channel} hears it twice`).not.toBe(said[i - 1]));
+    }
+  };
+  const begin = () => note('start', async () => { if (await start()) began.push(step); });
+  const finish = async (index: number) => {
+    const [check] = running.splice(index, 1);
+    await note('finish', () => check!.finish(), began.splice(index, 1)[0]);
+  };
+
+  for (let i = 0; i < 40; i++) {
+    const dice = random();
+    if (dice < 0.35) await note('tick', () => tick(pick([15, 15, 60])));
+    else if (dice < 0.5) await begin();
+    else if (dice < 0.62) { if (running.length) await finish(Math.floor(random() * running.length)); }
+    else if (dice < 0.68) await note((isBroken = !isBroken) ? 'breaks' : 'works', async () => {});
+    else if (dice < 0.8) {
+      await note((isPaid = !isPaid) ? 'plan' : 'no plan', () => store.updateUserPlan('bob', isPaid ? 'business' : 'free'));
+      if (isPaid && (await store.getAlertState('m'))?.stop) interrupted = step;
+    } else if (dice < 0.9) {
+      const { enabled } = await monitor();
+      isPausedByOwner = enabled;
+      await note(enabled ? 'pause' : 'resume', () => toggle(pick(['dashboard', 'api'])));
+      interrupted = step;
+    } else {
+      mayRun = !mayRun;
+      await note(mayRun ? 'member' : 'may not run', async () => {
+        const how = pick(['viewer', 'removed', 'removed'] as const);
+        if (mayRun) {
+          await store.addMember({ teamId: 't', userId: 'bob', role: 'member', createdAt: '2026-01-01T00:00:00Z' }).catch(() => undefined);
+          await setRole('member');
+          await store.updateMonitor('m', { projectId: 'p' });
+        } else if (how === 'viewer') await setRole('viewer');
+        else if (kind === 'd1') await api('ann', 'DELETE', '/v1/teams/t/members/bob');
+        else await store.removeMember('t', 'bob');
+      });
+    }
+  }
+
+  while (running.length) await finish(0);
+  const wasStopped = (await store.getAlertState('m'))?.stop;
+  for (let i = 0; i < 8; i++) {
+    await note('tick', () => tick(i < 4 ? 15 : 60));
+    while (queue.length) {
+      await begin();
+      if (running.length) await finish(0);
+    }
+  }
+  const { enabled, intervalMinutes } = await monitor();
+  const html = await (await browserFor(env)('bob', '/dashboard/monitors/m')).text();
+  expect(html, say()).not.toMatch(/last check failed\. (Not checked|Monitor owner)/);
+  if (!enabled && isPausedByOwner) return void expect([...open], say()).toEqual([]);
+  const isStopped = !enabled || !isPaid;
+  // A page that has changed since is found out by the next check, which can be a week away.
+  if (!isStopped && intervalMinutes > 60) return void expect([...open.values()], `${say()} (${wasStopped?.reason})`).not.toContain('stopped');
+  expect([...open.values()], say()).toEqual(isStopped ? ['stopped'] : isBroken ? ['broken'] : []);
+  for (const channel of ['slack', 'email']) {
+    const last = all.filter(({ kind }) => kind === channel).at(-1)?.what ?? 'fine';
+    expect(last, `${say()}: the last message to ${channel}`).toBe(isStopped ? 'stopped' : isBroken ? 'broken' : 'fine');
+  }
+}
+
+describeBase.each(stores)('checks under way, in any history (%s)', (kind) => {
+  it('never say more than they know', { timeout: 120_000 }, async () => {
+    const inSandbox = executeInSandbox.getMockImplementation()!;
+    for (let seed = 1; seed <= Number(process.env.STOP_SEEDS ?? 60); seed++) {
+      executeInSandbox.mockImplementation(inSandbox);
+      await playUnderWay(kind, seed);
+    }
+  });
+});
+
 describeBase.each(stores)('an incident about an earlier stop (%s)', (kind) => {
   it('is closed later when PagerDuty does not close it at once', async () => {
     await setup(kind);
     await tick(60);
     await store.updateUserPlan('bob', 'free');
-    await tick();
+    for (let i = 0; i < 2; i++) await tick();
     await store.updateUserPlan('bob', 'business');
     await setRole('viewer');
     const before = globalThis.fetch;

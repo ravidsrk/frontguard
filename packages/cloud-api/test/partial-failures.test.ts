@@ -162,7 +162,7 @@ describe('a message that could not be sent', () => {
 
   it.each([
     ['the look at its baseline', 'getRun'],
-    ['the state of the monitor', 'updateMonitor'],
+    ['the state of the monitor', 'finishCheck'],
   ] as const)('does not depend on %s', async (_what, method) => {
     await ctx.store.createMonitor(makeMonitor({ alerts: { slack: 'https://hooks.slack.com/services/T/B/x' } }));
     const check = (answer: unknown, send: typeof fetch) => {

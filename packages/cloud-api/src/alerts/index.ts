@@ -94,7 +94,7 @@ export function alertFingerprint(alerts: MonitorAlert[]): string {
 }
 
 /** Why a dispatch was (or wasn't) attempted — returned for logging/tests. */
-export type AlertDispatchReason = 'sent' | 'snoozed' | 'duplicate' | 'no-channel' | 'no-alerts' | 'stopped';
+export type AlertDispatchReason = 'sent' | 'snoozed' | 'duplicate' | 'no-channel' | 'no-alerts';
 
 /** Result of a stateful dispatch attempt. */
 export interface StatefulDispatchResult {
@@ -333,25 +333,26 @@ export const endIncidentsWhileStopped = (store: Store, monitor: Monitor, fetchIm
 
 /**
  * Somebody turned a monitor on or off. If Frontguard had stopped it, the incident about that is over, and nobody has to
- * hear of it any more. Off, no other incident is left either. One that PagerDuty does not close now is closed by the next
- * check or cron tick. Never throws.
+ * hear of it any more. On, the stop makes the next check due at once. Off, it is forgotten, and no other incident is left
+ * either. One that PagerDuty does not close now is closed by the next check or cron tick. Never throws.
  */
 export async function endAlertsAfterToggle(store: Store, monitor: Monitor, isOn: boolean, fetchImpl: typeof fetch = fetch): Promise<void> {
-  await closeIncidents(store, monitor, (incident) => !isOn || !!incident.isAboutStop, fetchImpl, true);
+  const endStop = (stop: MonitorStop) => (isOn ? { ...stop, nextTryAt: undefined, isOver: true } : undefined);
+  await closeIncidents(store, monitor, (incident) => !isOn || !!incident.isAboutStop, fetchImpl, endStop);
 }
 
-/** Closes the incidents that are meant, and with `forgetsStop` nobody hears of a stop any more. */
+/** Closes the incidents that are meant. `endStop` says what becomes of a stop. */
 async function closeIncidents(
   store: Store,
   monitor: Monitor,
   isMeant: (incident: PagerDutyIncident) => boolean,
   fetchImpl: typeof fetch,
-  forgetsStop = false,
+  endStop?: (stop: MonitorStop) => MonitorStop | undefined,
 ): Promise<boolean> {
   try {
     const state = await store.getAlertState(monitor.id);
     const incidents = (await readTold(monitor, state)).incidents.filter(isMeant);
-    if (incidents.length === 0 && !(forgetsStop && state?.stop)) return true;
+    if (incidents.length === 0 && !(endStop && state?.stop)) return true;
     const ended = new Set<string>();
     let isAnswered = true;
     const nameOf = ({ routingKey, key }: PagerDutyIncident) => `${routingKey} ${key}`;
@@ -366,12 +367,13 @@ async function closeIncidents(
       }
     }
     // Read again, because a check that began before can have written meanwhile.
-    const told = await readTold(monitor, await store.getAlertState(monitor.id));
+    const latest = await store.getAlertState(monitor.id);
+    const told = await readTold(monitor, latest);
     // One without an answer can be closed all the same, so the next check does not count on it.
     told.incidents = told.incidents
       .filter((incident) => !isMeant(incident) || !ended.has(nameOf(incident)))
       .map((incident) => (isMeant(incident) ? { routingKey: incident.routingKey, key: incident.key, isUnsure: true } : incident));
-    await store.setAlertState({ monitorId: monitor.id, told, ...(forgetsStop ? { stop: undefined } : {}) });
+    await store.setAlertState({ monitorId: monitor.id, told, ...(endStop && latest?.stop ? { stop: endStop(latest.stop) } : {}) });
     return isAnswered;
   } catch (err) {
     console.error(`[alerts] The incidents of monitor ${monitor.id} are left for the next check or cron tick`, err);
@@ -585,7 +587,7 @@ const STOP_ALERT_PAUSE_MS = 10 * 60_000;
  * - While the monitor is snoozed no message is sent. What is still true then is told afterwards.
  * - PagerDuty has one incident per problem. It is closed when another replaces it, when the problem
  *   is over, also while snoozed, and when its key is taken off the monitor.
- * - That Frontguard stopped the monitor stays on record. A check that was under way then says nothing any more.
+ * - Whether a check may still say something, and whether it ends a stop, is up to the caller.
  */
 async function tellChannels(
   env: AlertEnv,
@@ -597,8 +599,6 @@ async function tellChannels(
   opts: AlertOptions = {},
 ): Promise<StatefulDispatchResult> {
   const state = await store.getAlertState(monitor.id);
-  if (state?.stop && !opts.isAboutStop && !(await store.getMonitor(monitor.id))?.enabled) return { reason: 'stopped', deliveries: [] };
-  /** None any more once a check goes on. */
   let stop = opts.isAboutStop ? state?.stop : undefined;
   if (opts.isAboutStop && !stop) return { reason: 'duplicate', deliveries: [] };
   const isSnoozed = !opts.isAboutStop && !!state?.snoozedUntil && new Date(state.snoozedUntil).getTime() > now.getTime();
@@ -610,7 +610,7 @@ async function tellChannels(
   const channels = await messageChannels(monitor);
   const deliveries: AlertDeliveryResult[] = [];
   let lastFingerprint = isOver ? undefined : state?.lastFingerprint;
-  let saved = JSON.stringify([state?.told ?? { channels: {}, incidents: [] }, state?.stop]);
+  let saved = JSON.stringify([state?.told ?? { channels: {}, incidents: [] }, stop]);
   const save = async (): Promise<void> => {
     const isTold = !isOver && deliveries.some((delivery) => delivery.ok);
     if (isTold) lastFingerprint = fingerprint;
@@ -621,8 +621,7 @@ async function tellChannels(
       told,
       lastFingerprint,
       ...(isTold ? { lastAlertAt: now.toISOString() } : {}),
-      // Left alone otherwise, because the monitor can have been stopped a moment ago.
-      ...(state?.stop ? { stop } : {}),
+      ...(stop ? { stop } : {}),
     };
     // For a stop a second time when it fails, because what is not on record is sent again, and no check follows.
     await store.setAlertState(next).catch((err: unknown) => {

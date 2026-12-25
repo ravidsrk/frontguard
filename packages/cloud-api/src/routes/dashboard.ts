@@ -660,7 +660,8 @@ sessionDashboardRoutes.post('/monitors/:id/toggle', async (c) => {
   const id = c.req.param('id');
   const m = await store.getMonitor(id);
   if (m && m.userId === userId) {
-    await store.updateMonitor(id, { enabled: !m.enabled });
+    // A check under way loses its lease, so that it says nothing about a monitor that was paused meanwhile.
+    await store.updateMonitor(id, { enabled: !m.enabled, leasedUntil: undefined });
     await endAlertsAfterToggle(store, m, !m.enabled);
   }
   // The button is in the list and on the page of the monitor. Either way the person stays there.

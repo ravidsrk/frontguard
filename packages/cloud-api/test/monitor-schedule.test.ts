@@ -46,6 +46,7 @@ const stores: Array<[string, () => Promise<Store>]> = [
 
 beforeEach(() => resetMemoryStore());
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -365,9 +366,12 @@ describe.each([
   });
 
   it('gives way to one that says so when the plan ends, also one from before each channel had its record', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: minutes(0) });
     const { store, owner, check } = await setup();
     await store.setAlertState({ monitorId: 'm1', told: undefined });
     await store.updateUserPlan(owner, 'free');
+    // Noted by one tick, and told by the next.
+    expect(await check()).toEqual([]);
     expect(await check()).toEqual(['trigger', 'resolve']);
     expect(await check()).toEqual([]);
     await store.updateUserPlan(owner, 'business');

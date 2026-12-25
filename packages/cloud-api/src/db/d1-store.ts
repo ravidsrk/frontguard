@@ -209,6 +209,10 @@ const heirOf = (projectId: string): string => `(SELECT heir.user_id FROM team_pr
   WHERE p.id = ${projectId} AND heir.role = 'owner' AND heir.user_id != ?1 ORDER BY heir.created_at, heir.user_id LIMIT 1)`;
 /** The addresses of a monitor without `?2`, the one of the person who leaves. */
 const OTHER_ADDRESSES = `(SELECT json_group_array(address.value) FROM json_each(monitors.alerts, '$.email') address WHERE lower(address.value) != lower(?2))`;
+/** Whether a row of monitor_alert_state says that the monitor is stopped. One that somebody ended by a resume leaves room for another. */
+const IS_STOPPED = `s.stop IS NOT NULL AND json_extract(s.stop, '$.isOver') IS NULL`;
+/** Whether a monitor has a stop that no check has ended yet. */
+const HAS_STOP = `EXISTS (SELECT 1 FROM monitor_alert_state s WHERE s.monitor_id = monitors.id AND s.stop IS NOT NULL)`;
 /** What changes in a monitor that Frontguard turns off. */
 const TURNED_OFF = `last_status = CASE WHEN enabled = 1 THEN 'error' ELSE last_status END, enabled = 0, leased_until = NULL`;
 const EMAIL_OF_HEIR = `(SELECT email FROM users WHERE id = ${heirOf('monitors.project_id')})`;
@@ -1607,9 +1611,9 @@ export class D1Store implements Store {
     // Fetch enabled monitors and filter in JS (interval comparison is awkward
     // in portable SQL). Monitor counts are small, so this is fine.
     const { results } = await this.db
-      .prepare(`SELECT * FROM monitors WHERE enabled = 1`)
+      .prepare(`SELECT *, ${HAS_STOP} AS has_stop FROM monitors WHERE enabled = 1`)
       .all<Record<string, unknown>>();
-    return results.map(monitorFromRow).filter((m) => isMonitorDue(m, now));
+    return results.filter((row) => row.has_stop || isMonitorDue(monitorFromRow(row), now)).map(monitorFromRow);
   }
   async tryClaimDueMonitor(id: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
     const nowIso = now.toISOString();
@@ -1622,6 +1626,7 @@ export class D1Store implements Store {
            AND (
              last_run_at IS NULL
              OR unixepoch(?) - unixepoch(last_run_at) >= interval_minutes * 60 - ?
+             OR ${HAS_STOP}
            )`,
       )
       .bind(leasedUntil, id, nowIso, nowIso, MONITOR_DUE_TOLERANCE_MS / 1000)
@@ -1641,12 +1646,25 @@ export class D1Store implements Store {
     return this.getMonitor(id);
   }
   async stopMonitor(id: string, stop: MonitorStop, { staysOn = false } = {}): Promise<boolean> {
-    const which = staysOn ? `id = ?1 AND NOT EXISTS (SELECT 1 FROM monitor_alert_state s WHERE s.monitor_id = monitors.id AND s.stop IS NOT NULL)` : 'id = ?1';
-    const [history] = (await this.db.batch(this.stopping(which, id, stop, staysOn ? undefined : `${TURNED_OFF}, project_id = NULL`))) as Array<{ meta?: { changes?: number } }>;
-    return (history?.meta?.changes ?? 0) > 0;
+    const notStopped = `NOT EXISTS (SELECT 1 FROM monitor_alert_state s WHERE s.monitor_id = monitors.id AND ${IS_STOPPED})`;
+    const [history, state, change] = staysOn
+      ? this.stopping(`id = ?1 AND ${notStopped}`, id, stop, 'leased_until = NULL')
+      : this.stopping('id = ?1', id, stop, `${TURNED_OFF}, project_id = NULL`);
+    // With `staysOn` the note of the stop comes last, because without one is what the others look for.
+    const [first] = (await this.db.batch(staysOn ? [history!, change!, state!] : [history!, state!, change!])) as Array<{ meta?: { changes?: number } }>;
+    return (first?.meta?.changes ?? 0) > 0;
+  }
+  async endStop(id: string, since: string): Promise<void> {
+    await this.db.prepare(`UPDATE monitor_alert_state SET stop = NULL WHERE monitor_id = ? AND json_extract(stop, '$.since') = ?`).bind(id, since).run();
+  }
+  async finishCheck(id: string, lease: string | undefined, result: { lastRunAt: string; lastStatus: MonitorRunStatus }): Promise<void> {
+    await this.db
+      .prepare(`UPDATE monitors SET last_run_at = ?, last_status = ?, leased_until = NULL, version = version + 1 WHERE id = ? AND leased_until IS ?`)
+      .bind(result.lastRunAt, result.lastStatus, id, lease ?? null)
+      .run();
   }
   /** For one batch: notes the stop of those of these monitors that are on, and then changes them all. `?1` is `of`. */
-  private stopping(which: string, of: string, stop: MonitorStop, change?: string): D1PreparedStatement[] {
+  private stopping(which: string, of: string, stop: MonitorStop, change: string): D1PreparedStatement[] {
     return [
       this.db
         .prepare(
@@ -1660,7 +1678,7 @@ export class D1Store implements Store {
            ON CONFLICT(monitor_id) DO UPDATE SET stop = excluded.stop`,
         )
         .bind(of, JSON.stringify(stop)),
-      ...(change ? [this.db.prepare(`UPDATE monitors SET ${change}, version = version + 1 WHERE ${which}`).bind(of)] : []),
+      this.db.prepare(`UPDATE monitors SET ${change}, version = version + 1 WHERE ${which}`).bind(of),
     ];
   }
   async addMonitorRun(run: MonitorRun): Promise<void> {
@@ -1701,7 +1719,7 @@ export class D1Store implements Store {
         `SELECT monitor_id, status, attempts FROM (
            SELECT monitor_id, status, attempts,
              ROW_NUMBER() OVER (PARTITION BY monitor_id ORDER BY created_at DESC) AS position
-           FROM monitor_runs WHERE monitor_id IN (SELECT id FROM monitors WHERE user_id = ?)
+           FROM monitor_runs WHERE attempts > 0 AND monitor_id IN (SELECT id FROM monitors WHERE user_id = ?)
          ) WHERE position <= ?`,
       )
       .bind(userId, perMonitor)
@@ -1901,7 +1919,7 @@ export class D1Store implements Store {
     const { results } = await this.db
       .prepare(
         `SELECT m.* FROM monitors m JOIN users u ON u.id = m.user_id LEFT JOIN monitor_alert_state s ON s.monitor_id = m.id
-         WHERE m.enabled = 1 AND u.plan NOT IN (SELECT value FROM json_each(?1)) AND s.stop IS NULL
+         WHERE m.enabled = 1 AND u.plan NOT IN (SELECT value FROM json_each(?1)) AND NOT (${IS_STOPPED})
            AND NOT EXISTS (SELECT 1 FROM account_write_locks WHERE user_id = m.user_id)
            AND julianday(coalesce(m.last_run_at, m.created_at)) + m.interval_minutes / 1440.0 >= julianday(?2) - 2
          LIMIT ?3`,

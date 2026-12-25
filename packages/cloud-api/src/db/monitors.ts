@@ -93,7 +93,7 @@ export interface MonitorAlertState {
   snoozedUntil?: string;
   /** None before it was recorded for each channel. */
   told?: ToldRecord;
-  /** Set while the monitor is not checked because Frontguard stopped it, not its owner. */
+  /** Set from the moment Frontguard stopped the monitor until its owner pauses it, or a check that began afterwards ends. */
   stop?: MonitorStop;
 }
 
@@ -114,9 +114,14 @@ export interface MonitorStop {
   tries: number;
   /** ISO timestamp from which the cron tick tells them. None once all have answered, or when it was tried too often. */
   nextTryAt?: string;
+  /** Somebody turned the monitor on again, so nobody has to hear of it any more. */
+  isOver?: boolean;
 }
 
-/** How long the cron tick leaves it to the one who stops a monitor to tell the channels at once. */
+/**
+ * How long the cron tick waits before it tells the channels. A check that was just about to tell them something else has
+ * done so by then.
+ */
 const STOP_HEAD_START_MS = 60_000;
 
 /** A stop that nobody has heard of yet. */
@@ -151,11 +156,15 @@ export interface MonitorStore {
   updateMonitor(id: string, patch: Partial<Monitor>): Promise<void>;
   /**
    * The only way in which Frontguard itself stops a monitor that is on. Together or not at all: it is turned off and
-   * taken out of its project, its history says why, and its channels hear it from the cron tick. With `staysOn` it is
-   * not turned off, because the scheduler skips it until the plan of its owner is back; once it is stopped, nothing
-   * more happens. One that is paused is only taken out of its project. False when nothing was stopped.
+   * taken out of its project, its history says why, and its channels hear it from the cron tick. A check under way loses
+   * its lease, and with it the right to say anything. With `staysOn` the monitor is not turned off, because the
+   * scheduler skips it until the plan of its owner is back; once it is stopped, nothing more happens. One that is paused is only taken out of its project. False when nothing was stopped.
    */
   stopMonitor(id: string, stop: MonitorStop, opts?: { staysOn?: boolean }): Promise<boolean>;
+  /** Ends the stop of that moment, if it is still the latest one. */
+  endStop(id: string, since: string): Promise<void>;
+  /** Notes the result of a check and releases its lease, if it still has the lease. */
+  finishCheck(id: string, lease: string | undefined, result: { lastRunAt: string; lastStatus: MonitorRunStatus }): Promise<void>;
   deleteMonitor(id: string, userId: string): Promise<boolean>;
   /**
    * Finished runs that nothing leads to any more: their monitor was deleted, or its history
@@ -167,7 +176,7 @@ export interface MonitorStore {
   detachRunFromMonitor(runId: string): Promise<void>;
   /**
    * Returns enabled monitors that are due to run — i.e. `lastRunAt` is null or
-   * older than `intervalMinutes` relative to `now`.
+   * older than `intervalMinutes` relative to `now` — and those with a stop, which only a check ends.
    */
   listDueMonitors(now: Date): Promise<Monitor[]>;
   /**
@@ -196,7 +205,7 @@ export interface MonitorStore {
    */
   pruneMonitorRuns(userId: string, cutoff: string, fixed: boolean): Promise<number>;
 
-  /** Status and attempts of the last `perMonitor` runs of each of the user's monitors, by monitor id. */
+  /** Status and attempts of the last `perMonitor` runs of each of the user's monitors that checked something, by monitor id. */
   listRecentOutcomes(
     userId: string,
     perMonitor: number,
@@ -253,8 +262,8 @@ export interface MonitorStore {
   /** Monitors that are not checked, as above, and whose channels are due to hear of it at `now` (ISO string), the longest due first. */
   listMonitorsWithStopAlertDue(plans: string[], now: string, limit: number): Promise<Monitor[]>;
   /**
-   * Monitors that are on, whose owner has none of `plans` any more, and that are not stopped yet. Only those that would
-   * have been checked in the two days before `now`: about an older one nobody has to hear.
+   * Monitors that are on, whose owner has none of `plans` any more, and that are not stopped yet. Only those whose
+   * next check (last check plus interval) was due at most two days before `now`: about an older one nobody has to hear.
    */
   listMonitorsWithoutPlan(plans: string[], now: Date, limit: number): Promise<Monitor[]>;
 }
@@ -262,6 +271,9 @@ export interface MonitorStore {
 /** Whether anybody hears when something is wrong with a monitor. */
 export const hasChannel = ({ alerts }: Pick<Monitor, 'alerts'>): boolean =>
   !!(alerts?.slack || alerts?.email?.length || alerts?.pagerduty);
+
+/** Without an attempt nothing was looked at: the monitor was stopped, or its minutes were used up. */
+export const checkedSomething = ({ attempts }: Pick<MonitorRun, 'attempts'>): boolean => attempts > 0;
 
 /** Cron ticks do not start to the second, so a check may come this much early. */
 export const MONITOR_DUE_TOLERANCE_MS = 60_000;
