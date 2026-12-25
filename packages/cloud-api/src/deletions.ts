@@ -9,6 +9,7 @@
  */
 
 import { inBatches } from './batches.js';
+import { endSubscriptionsOfDeletedTeams } from './billing/cancel.js';
 import type { Bindings } from './db/factory.js';
 import type { HiddenRun, Store } from './db/store.js';
 import { DELETED } from './db/teams.js';
@@ -53,6 +54,7 @@ export async function deleteHiddenRuns(env: Bindings | undefined, store: Store, 
     // None are left, or the image storage has a problem.
     if (runs.length < PAGE || done.length < runs.length) break;
   }
+  await endSubscriptionsOfDeletedTeams(env as { STRIPE_SECRET_KEY?: string } | undefined, store);
   const empty: string[] = [];
   for (const id of await store.listEmptyDeletedTeams(TEAMS_PER_TICK)) {
     try {

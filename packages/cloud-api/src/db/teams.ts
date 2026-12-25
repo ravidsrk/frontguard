@@ -157,7 +157,11 @@ export interface TeamStore {
    * still there, however many there are, for `deleteHiddenRuns`.
    */
   deleteTeam(id: string): Promise<boolean>;
-  /** Deleted teams that have no runs any more. */
+  /** Subscriptions that deleted teams were still linked to: somebody paid while the team was being deleted. */
+  listSubscriptionsOfDeletedTeams(limit: number): Promise<Array<{ teamId: string; subscriptionId: string }>>;
+  /** After this subscription of a team has ended, before or after the team was deleted. Another one stays linked. */
+  unlinkSubscription(teamId: string, subscriptionId: string): Promise<void>;
+  /** Deleted teams that have no runs any more, and no subscription that has to be ended. */
   listEmptyDeletedTeams(limit: number): Promise<string[]>;
   forgetDeletedTeams(ids: string[]): Promise<void>;
   listTeamsForUser(userId: string): Promise<Array<Team & { role: TeamRole }>>;

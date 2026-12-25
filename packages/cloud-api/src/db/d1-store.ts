@@ -2129,7 +2129,7 @@ export class D1Store implements Store {
   }
   async getTeamByStripeSubscriptionId(subscriptionId: string): Promise<Team | null> {
     const row = await this.db
-      .prepare(`SELECT * FROM teams WHERE stripe_subscription_id = ?`)
+      .prepare(`SELECT * FROM teams WHERE stripe_subscription_id = ? AND deleted_at IS NULL`)
       .bind(subscriptionId)
       .first<Record<string, unknown>>();
     return row ? teamFromRow(row) : null;
@@ -2178,8 +2178,9 @@ export class D1Store implements Store {
     return [
       this.db
         .prepare(
-          `INSERT OR IGNORE INTO teams (id, name, created_at, deleted_at)
-           SELECT '${DELETED}' || id, '', ?2, ?2 FROM teams WHERE id ${IN('?1')} AND deleted_at IS NULL`,
+          `INSERT INTO teams (id, name, created_at, deleted_at, stripe_subscription_id)
+           SELECT '${DELETED}' || id, '', ?2, ?2, stripe_subscription_id FROM teams WHERE id ${IN('?1')} AND deleted_at IS NULL
+           ON CONFLICT(id) DO UPDATE SET stripe_subscription_id = coalesce(excluded.stripe_subscription_id, stripe_subscription_id)`,
         )
         .bind(teams, now),
       ...this.leavingProjects(`SELECT id FROM team_projects WHERE team_id ${IN('?1')}`, teams),
@@ -2204,10 +2205,26 @@ export class D1Store implements Store {
       `UPDATE runs SET idempotency_key = NULL WHERE idempotency_key IS NOT NULL AND project_id IN (${projects})`,
     ].map((change) => this.db.prepare(change).bind(...values));
   }
+  async listSubscriptionsOfDeletedTeams(limit: number): Promise<Array<{ teamId: string; subscriptionId: string }>> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT id AS teamId, stripe_subscription_id AS subscriptionId FROM teams
+         WHERE deleted_at IS NOT NULL AND stripe_subscription_id IS NOT NULL ORDER BY random() LIMIT ?`,
+      )
+      .bind(limit)
+      .all<{ teamId: string; subscriptionId: string }>();
+    return results;
+  }
+  async unlinkSubscription(teamId: string, subscriptionId: string): Promise<void> {
+    await this.db
+      .prepare(`UPDATE teams SET stripe_subscription_id = NULL, version = version + 1 WHERE id = ? AND stripe_subscription_id = ?`)
+      .bind(teamId, subscriptionId)
+      .run();
+  }
   async listEmptyDeletedTeams(limit: number): Promise<string[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT id FROM teams WHERE deleted_at IS NOT NULL
+        `SELECT id FROM teams WHERE deleted_at IS NOT NULL AND stripe_subscription_id IS NULL
            AND NOT EXISTS (SELECT 1 FROM team_projects p JOIN runs ON runs.project_id = p.id WHERE p.team_id = teams.id)
          ORDER BY random() LIMIT ?`,
       )

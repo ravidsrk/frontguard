@@ -10,6 +10,9 @@ import type { Store } from '../db/store.js';
 import type { Team } from '../db/teams.js';
 import { cancelSubscription, expireCheckoutSessions, findSubscriptions, hasEnded } from './stripe.js';
 
+/** Subscriptions of deleted teams that are ended at a time. */
+const LATE_SUBSCRIPTIONS = 5;
+
 type StripeEnv = { STRIPE_SECRET_KEY?: string } | undefined;
 
 /** Why the subscription of a team cannot be cancelled from here, which is known before anything is deleted. */
@@ -70,10 +73,27 @@ export async function endTeamSubscription(
   if (!env?.STRIPE_SECRET_KEY || !(team.stripeSubscriptionId || team.stripeCustomerId)) return undefined;
   try {
     await cancelSubscriptionsOf(env.STRIPE_SECRET_KEY, store, teamId, { known: team.stripeSubscriptionId, mustFind: true, fetchImpl });
+    // What the team is linked to when it is deleted was paid later.
+    if (team.stripeSubscriptionId) await store.unlinkSubscription(teamId, team.stripeSubscriptionId);
     return undefined;
   } catch (err) {
     console.error(`[billing] subscription of team ${team.id} was not cancelled`, err);
     return `The subscription of team "${team.name}" could not be cancelled, so the ${what} still exists.${what === 'account' ? ' Its screenshots are deleted already.' : ''} Try again later.`;
+  }
+}
+
+/** Ends what somebody paid for a team while it was being deleted. Its webhook came before the deletion, so no other event has to come. */
+export async function endSubscriptionsOfDeletedTeams(env: StripeEnv, store: Store, fetchImpl: typeof fetch = fetch): Promise<void> {
+  if (!env?.STRIPE_SECRET_KEY) return;
+  for (const { teamId, subscriptionId } of await store.listSubscriptionsOfDeletedTeams(LATE_SUBSCRIPTIONS)) {
+    try {
+      if (await cancelSubscription(env.STRIPE_SECRET_KEY, subscriptionId, fetchImpl)) {
+        console.error(`[billing] cancelled ${subscriptionId}: ${teamId} was deleted while somebody paid. Refund the payment at Stripe by hand.`);
+      }
+      await store.unlinkSubscription(teamId, subscriptionId);
+    } catch (err) {
+      console.error(`[billing] subscription ${subscriptionId} of a deleted team is cancelled at a later tick`, err);
+    }
   }
 }
 

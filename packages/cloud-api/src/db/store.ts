@@ -424,7 +424,8 @@ export class InMemoryStore implements Store {
   private invitations = new Map<string, TeamInvitation>(); // key: token
   /** Deleted projects that may still have runs, with the deleted team that has them. */
   private deletedProjects = new Map<string, string>();
-  private deletedTeams = new Set<string>();
+  /** With the subscription that each was still linked to. */
+  private deletedTeams = new Map<string, string | undefined>();
   private projects = new Map<string, TeamProject>();
   private approvals: BaselineApproval[] = [];
   private activity: TeamActivity[] = [];
@@ -963,7 +964,7 @@ export class InMemoryStore implements Store {
   }
   /** Leaves these projects to the deleted team `teamId`, so that only their runs are left. */
   private hide(projectIds: string[], teamId: string): void {
-    this.deletedTeams.add(teamId);
+    this.deletedTeams.set(teamId, this.teams.get(teamId.slice(DELETED.length))?.stripeSubscriptionId ?? this.deletedTeams.get(teamId));
     const ids = new Set(projectIds);
     for (const entry of this.runs.values()) if (ids.has(entry.run.projectId ?? '')) this.noteBaseline(entry);
     for (const id of ids) {
@@ -1842,9 +1843,17 @@ export class InMemoryStore implements Store {
     this.teamVersions.delete(id);
     return this.teams.delete(id);
   }
+  async listSubscriptionsOfDeletedTeams(limit: number): Promise<Array<{ teamId: string; subscriptionId: string }>> {
+    return [...this.deletedTeams].flatMap(([teamId, subscriptionId]) => (subscriptionId ? { teamId, subscriptionId } : [])).slice(0, limit);
+  }
+  async unlinkSubscription(teamId: string, subscriptionId: string): Promise<void> {
+    const team = this.teams.get(teamId);
+    if (team?.stripeSubscriptionId === subscriptionId) await this.updateTeam(teamId, { stripeSubscriptionId: undefined });
+    if (this.deletedTeams.get(teamId) === subscriptionId) this.deletedTeams.set(teamId, undefined);
+  }
   async listEmptyDeletedTeams(limit: number): Promise<string[]> {
     const inUse = new Set([...this.runs.values()].flatMap(({ run }) => this.deletedProjects.get(run.projectId ?? '') ?? []));
-    return [...this.deletedTeams].filter((id) => !inUse.has(id)).slice(0, limit);
+    return [...this.deletedTeams].flatMap(([id, subscriptionId]) => (inUse.has(id) || subscriptionId ? [] : id)).slice(0, limit);
   }
   async forgetDeletedTeams(ids: string[]): Promise<void> {
     for (const id of ids) this.deletedTeams.delete(id);
