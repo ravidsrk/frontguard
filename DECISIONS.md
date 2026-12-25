@@ -306,8 +306,13 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **A cloud run that fails as a whole blocks the pull request once the project has baselines.** GitHub lets a required check pass
   on `neutral`, so an outage would have let any change through. A first run stays `neutral`.
 - **Each baseline stores the commit it was first saved from.** All branches share one set of baselines, so a page that is new in
-  one pull request is not there in the others. A 404 is excused only when that commit is in another branch and not merged here.
-  When that cannot be known, it stays an error.
+  one pull request is not there in the others. A 404 is excused only with proof that an unmerged branch added the page: a page
+  file that is new there, in an app whose file names are its addresses, saved later than the first set, from a clean tree, on a
+  branch that is not the default one, with no commit here touching the files of that branch. Every doubt is an error with a note,
+  because a false error costs a look and a false pass hides a lost page.
+- **Names of pages never contain a login.** Old names with one are not read any more, so that the password does not stay in use.
+- **An accessibility audit that did not finish only warns, also with `failOnViolation`.** This is how the option is documented, and
+  failing would break the CI of projects with slow pages. The report and the terminal say that the audit is missing.
 - **Prune does not trust an app that lost most of its pages.** Another project can answer at the same address, so a person confirms.
 - **Chromium falls back to no sandbox instead of failing**, because Docker and Ubuntu 23.10 and later often forbid it.
 - **A rejected page without an approved picture fails its monitor**, because a check that passes hides that nobody watches the page.

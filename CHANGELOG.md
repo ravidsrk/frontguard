@@ -11,9 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Cloud: approving a run saves only the pictures it names. `POST /v1/baselines/:runId/approve` and the team review leave out pages that were not compared, list them in `notSaved`, and save them with `saveNotCompared: true`.
 - Cloud: `POST /v1/run/validate` says whether `/v1/run` would take these settings, without starting a run.
-- A page whose baseline was saved on a branch that is not merged no longer fails other branches. The report names it, and `prune-baselines` keeps its baseline. CI needs the whole history for this (`fetch-depth: 0`).
+- A missing page no longer fails other branches when a branch that is not merged added it. The report names it, and `prune-baselines` keeps its baseline. Frontguard needs proof: the file of the page is new on that branch, its baseline was added to an existing set from a clean working tree, and nothing here had the page. Otherwise the run fails and says what is not known. CI needs the whole history for this (`fetch-depth: 0`).
 - `prune-baselines --apply` removes nothing when most pages are gone, or only `/` is left, until you add `--confirm-gone`. It also removes stories that are no longer in the index.
-- Chromium runs in its sandbox where the system allows it. `doctor` says whether it does.
+- Chromium runs in its sandbox where the system allows it. When it does not start, Frontguard tries once without. `doctor` says whether it does.
 - `frontguard review` accepts `y`, asks again when it does not know a word, and shows how many shots are left. Ctrl+C saves nothing.
 - Saving baselines that did not change adds no commit.
 - A cloud run that fails as a whole blocks a pull request as soon as one of its pages has a baseline. It says that nothing was compared, why, and how to run it again. Without a baseline it stays `neutral`.
@@ -76,7 +76,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud: a team project keeps its runs, baselines and monitors when a member erases their account. When both owners erase their accounts at once, the team and its subscription end too.
 - Cloud: Enter on a checkbox no longer takes back an approval, the title of a run counts every page that was not compared, and a run with only new pages is not green.
 - The GitHub App calls a pull request a repair only when the Cloud API accepts its settings.
-- The HTML report shows the address of your app without its login.
+- A login in an address (`https://me:password@host`) no longer gets into the HTML report, the names of baselines, `review.json` or the output of `review`. If you used `monitor` with such an address, save those pages again, run `prune-baselines --apply`, and change the password, because it is in the git history. A login with a bare `%` works.
+- Text snapshots no longer save tokens from the addresses of links.
+- A run that searches for pages no longer stops when `monitor` has saved baselines too, and a page that a plugin adds is no longer also listed as not checked.
 - On a phone the report shows your progress above the opened list, and in a low window the list no longer hides what has the focus.
 - The MCP tools that approve a run name the pictures that were left out (`notSaved`).
 - A secret in a known format, such as a JSON Web Token or an API key, in the path of an address (`/reset/<token>`) or after its `#` (`#access_token=…`) stays out of page names, baselines and reports. The page is called `/reset/:secret`. Save its baseline once more.
