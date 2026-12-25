@@ -102,6 +102,7 @@ export default defineConfig([
       'github-pr': 'src/report/github-pr.ts',
       'filesystem': 'src/discovery/filesystem.ts',
       'preview-url': 'src/utils/preview-url.ts',
+      'storybook': 'src/discovery/storybook.ts',
       'ladle': 'src/discovery/ladle.ts',
       'histoire': 'src/discovery/histoire.ts',
     },
