@@ -120,7 +120,7 @@ const DESCRIPTIONS: Partial<Record<string, string>> = {
   'cli/environment': 'The environment variables of Frontguard: keys for a model, the command line, the Playwright plugin, the MCP server and usage events.',
   'playwright/setup': 'Install the Frontguard plugin for Playwright, compare one page in a test, and commit the picture it saves as the baseline.',
   'playwright/api': 'All options and result fields of visualTest, the Frontguard plugin for Playwright, with their types and defaults.',
-  'guides/ai-analysis': 'Let a model describe each regression in a sentence or two. It is off until you add your own key, and it never changes whether a run passes.',
+  'guides/ai-analysis': 'Let a model describe each change in a sentence or two. It is off until you add your own key, and it never changes whether a run passes.',
   'guides/performance-budgets': 'A plugin that reads how long a page took to load and how much it loaded, and tells you when a page goes over your limits.',
   'guides/third-party-scripts': 'A plugin that lists the sites your pages load scripts from, and tells you what was added or removed since the last run.',
   'guides/figma-and-text': 'Two plugins that come with the CLI: one compares pages with their Figma designs, the other notices when the text of a page changes.',
@@ -544,7 +544,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
     )}${p(
       `A page that is over the limit gets a second look (${ic('ssimFallback')}). If the shapes are the same and no color changed clearly, it does not fail the run. That happens with a soft gradient or a photo that moved by a few levels, also when it fills a third of the page. The change is still listed, because in small text a 6 that became an 8 is a single pixel.`,
     )}${h2('Explain, if you want')}${p(
-      `With ${ic('ai')} in your config, a model from the provider you choose describes each regression. It never changes whether the run passes. ${a('/docs/guides/ai-analysis', 'How the AI review works')}`,
+      `With ${ic('ai')} in your config, a model from the provider you choose describes each change. It never changes whether the run passes. ${a('/docs/guides/ai-analysis', 'How the AI review works')}`,
     )}${h2('Report')}${table(
       ['Where', 'What is in it'],
       [
@@ -1614,7 +1614,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
     'AI review',
     'Features',
     `${lead(
-      'A model can describe each regression in a sentence or two, so you know where to look first. It is off until you add a provider and your own key, and it never changes whether a run passes.',
+      'A model can describe each change in a sentence or two, so you know where to look first. It is off until you add a provider and your own key, and it never changes whether a run passes.',
     )}${npmNote(
       `${PUBLISHED_VERSION} knows only OpenAI and Anthropic, and you have to set ${ic('model')} yourself.`,
     )}${h2('Turn it on')}${code(
@@ -1640,17 +1640,21 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
     )}${p(
       `The usual names, such as ${ic('OPENAI_API_KEY')}, work too. Your provider bills you for the calls.`,
     )}${h2('What it tells you')}${p(
-      'You see it next to each regression in the terminal, the report and the pull request comment:',
+      'You see it next to each change in the terminal, the report and the pull request comment:',
     )}${list([
       `what it thinks the change is: ${ic('regression')}, ${ic('intentional')} or ${ic('content_update')}`,
       'how sure it is, and how bad',
       'what changed, in words',
     ])}${p('It is a hint, not a verdict. Pixels decide whether the run passes, also when the model disagrees.')}${h2(
       'What leaves your machine',
-    )}${p('For each regression, these go straight to the provider you chose:')}${list([
+    )}${p('For each page that changed, also when the change is under the limit, these go straight to the provider you chose:')}${list([
       'the baseline, the new screenshot and the picture of the changed pixels, at most 800 pixels wide and 2,400 tall. A taller page is cropped around the change',
       'for up to five changed areas, the selector and up to 40 characters of the text in it',
+      'the path of the page, its width, the browser, the mode, and how much of it changed',
+      'with the accessibility plugin, the names of the rules that the page breaks',
     ])}${p(
+      `With ${ic('generateFixes')}, a second request for each regression sends the same again, together with the first answer.`,
+    )}${p(
       `Set ${ic('redactSensitive: true')} to cover passwords, card fields and marked elements before the screenshot is taken. To send nothing out at all, use a model on your own machine:`,
     )}${code(
       'frontguard.config.ts',
@@ -1666,7 +1670,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
     )}${h2('Limits')}${reference(
       ['Setting', 'Default', 'What it does'],
       [
-        ['maxCalls', '50', 'Regressions to describe in one run. The rest is compared without a description.'],
+        ['maxCalls', '50', 'Changed pages to describe in one run. The rest is compared without a description.'],
         ['maxOutputTokens', 'set for you', 'How long an answer may be.'],
         ['timeoutMs', 'set for you', 'How long to wait for an answer, up to 300000.'],
         ['allowFallback', 'false', 'Lets Anthropic answer with another model when the first one refuses.'],

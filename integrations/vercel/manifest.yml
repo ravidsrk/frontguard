@@ -13,7 +13,7 @@ slug: frontguard # the same as VERCEL_INTEGRATION_SLUG in the Worker
 tagline: AI-powered visual regression testing for every preview deployment.
 description: |
   Frontguard runs visual regression checks against every Vercel preview
-  deployment and posts a pass/fail summary back to the linked pull request.
+  deployment. The results are in the Frontguard dashboard.
   Custom domains, branch aliases, and `*.vercel.app` preview URLs are all
   supported once the integration is installed on a team or project.
 

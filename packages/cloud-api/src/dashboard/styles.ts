@@ -48,8 +48,8 @@ const TOKENS = `
   --t-md: 1.0625rem;
   --t-lg: 1.25rem;
   --t-xl: 1.625rem;
-  --t-2xl: clamp(2rem, 1.45rem + 2.2vw, 3.25rem);
-  --t-3xl: clamp(2.75rem, 1.6rem + 4.9vw, 5.5rem);
+  --t-2xl: min(12vw, clamp(2rem, 1.45rem + 2.2vw, 3.25rem));
+  --t-3xl: min(15vw, clamp(2.75rem, 1.6rem + 4.9vw, 5.5rem));
 
   /* Space */
   --s1: 4px;
@@ -118,7 +118,7 @@ th { color: var(--mute); font-size: var(--t-xs); font-weight: 500; }
 :is([data-label="Last run"], [data-label="When"]) { white-space: nowrap; }
 
 /* A phone or a tablet gets rows of its own, not a table to scroll sideways or squeeze. */
-@media (max-width: 900px) {
+@media (max-width: 56.25em) {
   thead { display: none; }
   table, tbody { display: block; }
   tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--line-strong); }
@@ -168,7 +168,7 @@ export const DASHBOARD_STYLES = `${TOKENS}${BASE}
 .facts { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s6); margin-bottom: var(--s6); padding: var(--s4) 0; border-block: 1px solid var(--line-strong); }
 .facts dt { color: var(--mute); font-size: var(--t-xs); }
 .facts dd { color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-@media (max-width: 600px) {
+@media (max-width: 37.5em) {
   .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .badge { white-space: normal; }
 }
@@ -275,8 +275,8 @@ html:has(.dock) { scroll-padding-bottom: calc(var(--s9) + var(--s4)); }
 .nav-arrows { display: flex; gap: var(--s2); margin-left: auto; }
 .nav-arrows .disabled { display: inline-flex; align-items: center; min-height: var(--target); padding: 0 var(--s4); color: var(--mute); }
 .viewer-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); padding: var(--s3) var(--s5); border-bottom: 1px solid var(--line); background: var(--sheet); }
-.seg { display: flex; border: 0; }
-.seg label { position: relative; display: flex; align-items: center; min-height: var(--target); margin: 0 0 0 -1px; padding: 0 var(--s4); border: 1px solid var(--line-strong); color: var(--body); cursor: pointer; }
+.seg { display: flex; flex-wrap: wrap; border: 0; }
+.seg label { position: relative; display: flex; align-items: center; min-height: var(--target); margin: 0 0 0 -1px; padding: 0 var(--s4); border: 1px solid var(--line-strong); color: var(--body); overflow-wrap: normal; cursor: pointer; }
 @media (hover: hover) { .seg label:hover { background: var(--raised); color: var(--ink); } }
 .seg label:has(:checked) { background: var(--ink); color: var(--on-ink); }
 .seg label:has(:focus-visible) { z-index: 1; outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -300,12 +300,12 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 .viewer .dock { margin: 0; }
 .dock [role=status]:empty { display: none; }
 
-@media (max-width: 900px) {
+@media (max-width: 56.25em) {
   td .actions { justify-content: flex-start; }
   /* The numbers say the same, and with it the bar wraps. */
   .spend progress { display: none; }
 }
-@media (max-width: 760px) {
+@media (max-width: 47.5em) {
   .wrap { padding: var(--s6) var(--s4) var(--s7); }
   .bar { padding: 0 var(--s4); }
   .bar { padding-top: var(--s2); }
@@ -324,16 +324,24 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .shots { gap: var(--s2); padding: var(--s2); }
   .shots:not(:has(> :nth-child(2))) { grid-template-columns: minmax(0, 1fr); }
   .dock { margin-inline: calc(-1 * var(--s4)); padding: var(--s3) var(--s4); }
+  /* Its buttons take two rows here. */
+  html:has(.dock) { scroll-padding-bottom: calc(var(--s9) + var(--s8)); }
   .viewer .dock { margin-inline: 0; }
   .dock .actions { width: 100%; margin: 0; }
   .dock .actions button { flex: 1; }
   kbd { display: none; }
 }
 /* The address of a run and the text of a region get a line of their own, below the rest. */
-@media (max-width: 480px) {
+@media (max-width: 30em) {
   .lines .when { flex: 1; }
   .lines :is(.when, .swatch) ~ .what { order: 1; flex: 1 0 100%; }
   .lines .swatch ~ .btn { margin-left: auto; }
+}
+/* Large text, or a very low window: the question would hide most of the page, so it waits at the end of it. */
+@media (max-width: 15em), (max-height: 20em) {
+  html:has(.dock) { scroll-padding-bottom: 0; }
+  .dock { position: static; }
+  .facts { grid-template-columns: minmax(0, 1fr); }
 }
 /* These only work with the scripts of the page. */
 @media (scripting: none) {
@@ -341,7 +349,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .viewer-head { padding-bottom: var(--s4); }
 }
 /* A laptop at 200% zoom: narrow like a phone, but low. The question takes one line, and so does a short bar. */
-@media (min-width: 560px) and (max-width: 760px) {
+@media (min-width: 35em) and (max-width: 47.5em) {
   .bar-end form:first-child { order: 3; }
   .dock .actions { width: auto; margin-left: auto; }
   .dock .actions button { flex: none; }

@@ -24,7 +24,7 @@
     {
       "name": "FRONTGUARD_LOCAL_REPORT",
       "required": false,
-      "description": "Path to a local JSON report written by `npx -p @frontguard/cli frontguard run --output json > frontguard-report/report.json`. Enables offline local-report mode with no Cloud API credentials.",
+      "description": "Path to a local JSON report written by `mkdir -p frontguard-report && npx -p @frontguard/cli frontguard run --output json > frontguard-report/report.json`. Enables offline local-report mode with no Cloud API credentials.",
       "example": "./frontguard-report/report.json"
     },
     {

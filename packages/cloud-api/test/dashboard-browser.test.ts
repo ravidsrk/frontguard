@@ -70,6 +70,8 @@ const server = createServer(async (request, response) => {
 });
 let origin = '';
 let browser: Browser;
+/** Text of twice the size, as a person sets it. Media queries in em follow that, but not a size in the page. */
+let largeText: Browser;
 let cookie = '';
 
 beforeAll(async () => {
@@ -93,7 +95,7 @@ beforeAll(async () => {
   await store.addMonitorRun({ id: 'd0', monitorId: 'docs', userId: 'ann', status: 'passed', regressionsCount: 0, attempts: 1, createdAt: ago(30) });
   await store.createRun(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/', 'pass', 0), result('/broken', 'error', 0)], reportHtml: generateReportHtml(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/a-long-route/that-somebody/did-not-shorten', 'error', 0), result('/new', 'new', 0)] })) }), 'ann');
   await store.createRun(run('first', { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)] }), 'ann');
-  await store.createMonitor(monitor('refused', 'Refused', { lastStatus: 'error' }));
+  await store.createMonitor(monitor('refused', 'Refused', { lastStatus: 'error', alerts: { email: ['ann@example.com'] } }));
   await store.awaitYes('refused', ['1440 /', '1440 /pricing'], ago(40));
   await store.createRun(run('same', { results: ['/', '/pricing', '/checkout'].map((route) => result(route, 'pass', 0)), reportHtml: '<p>Report</p>' }), 'ann', undefined, { monitorId: 'shop' });
   await store.createRun(run('new-again', { results: [result('/', 'new', 0), result('/pricing', 'new', 0), result('/checkout', 'pass', 0)] }), 'ann', undefined, { monitorId: 'refused' });
@@ -142,15 +144,17 @@ beforeAll(async () => {
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   origin = `http://localhost:${(server.address() as AddressInfo).port}`;
   browser = await chromium.launch();
+  largeText = await chromium.launch({ args: ['--blink-settings=defaultFontSize=32,defaultFixedFontSize=26'] });
 });
 afterAll(async () => {
   await browser?.close();
+  await largeText?.close();
   server.close();
 });
 
-async function open(path: string, options: { user?: string | null; width: number; height?: number; scheme: 'light' | 'dark'; forced?: boolean; script?: boolean }): Promise<{ page: Page; problems: string[] }> {
+async function open(path: string, options: { user?: string | null; width: number; height?: number; scheme: 'light' | 'dark'; forced?: boolean; script?: boolean; large?: boolean }): Promise<{ page: Page; problems: string[] }> {
   apiRateLimiter.reset();
-  const context = await browser.newContext({
+  const context = await (options.large ? largeText : browser).newContext({
     viewport: { width: options.width, height: options.height ?? (options.width < 600 ? 844 : 900) },
     forcedColors: options.forced ? 'active' : 'none',
     colorScheme: options.scheme,
@@ -435,9 +439,11 @@ describe('a person with a browser', () => {
     ['run', 1280, 800], ['run', 390, 844], ['run', 320, 568], ['run', 640, 400], ['run', 800, 600],
     ['change', 1280, 800], ['change', 390, 844], ['change', 320, 568], ['change', 640, 400], ['change', 800, 600],
     ['many', 1280, 800], ['many', 390, 844], ['many', 320, 568], ['many', 640, 400], ['many', 800, 600],
-  ] as const)('sees what has the focus above the question: %s at %i by %ipx', async (name, width, height) => {
-    const path = { run: '/dashboard/runs/first', change: '/dashboard/runs/r1/diffs/r1-checkout-diff', many: '/dashboard/runs/many' }[name];
-    const { page } = await open(path, { width, height, scheme: 'light' });
+    ['partly', 390, 664], ['partly', 320, 568], ['partly', 390, 844, true], ['partly', 320, 568, true], ['partly', 640, 400, true], ['partly', 768, 1024, true],
+    ['change', 390, 664, true], ['first', 640, 400, true],
+  ] as [string, number, number, boolean?][])('sees what has the focus above the question: %s at %i by %ipx', async (name, width, height, large) => {
+    const path = { run: '/dashboard/runs/first', change: '/dashboard/runs/r1/diffs/r1-checkout-diff', many: '/dashboard/runs/many', partly: '/dashboard/runs/partly-saved', first: '/dashboard/runs/first' }[name]!;
+    const { page } = await open(path, { width, height, scheme: 'light', large });
     // Pictures that load while the test moves on would move the page.
     await page.evaluate(() => Promise.all([...document.images].map((img) => { img.loading = 'eager'; return img.decode().catch(() => {}); })));
     const hidden: string[] = [];
@@ -648,8 +654,7 @@ describe('a person with a browser', () => {
 
   it.each([[320, 568], [390, 844], [1280, 900]])('reads everything with text of twice the size, at %i by %ipx', async (width, height) => {
     for (const [name, path, user] of PAGES) {
-      const { page } = await open(path, { user, width, height, scheme: 'light' });
-      await page.addStyleTag({ content: 'html { font-size: 200% !important; }' }).catch(() => page.evaluate(() => (document.documentElement.style.fontSize = '200%')));
+      const { page } = await open(path, { user, width, height, scheme: 'light', large: true });
       if (shots) await page.screenshot({ path: join(shots, `${name}-${width}-large-text.png`), fullPage: true });
       const found = await page.evaluate(() => ({
         sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,

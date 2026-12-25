@@ -79,6 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A login in an address (`https://me:password@host`) no longer gets into the HTML report, the names of baselines, `review.json` or the output of `review`. If you used `monitor` with such an address, save those pages again, run `prune-baselines --apply`, and change the password, because it is in the git history. A login with a bare `%` works.
 - Text snapshots no longer save tokens from the addresses of links.
 - A run that searches for pages no longer stops when `monitor` has saved baselines too, and a page that a plugin adds is no longer also listed as not checked.
+- With larger text, the report, the dashboard and the website change to the layout of a smaller screen. Nothing is cut, covered or pushed out of the window with text of twice the size.
 - On a phone the report shows your progress above the opened list, and in a low window the list no longer hides what has the focus.
 - The MCP tools that approve a run name the pictures that were left out (`notSaved`).
 - A secret in a known format, such as a JSON Web Token or an API key, in the path of an address (`/reset/<token>`) or after its `#` (`#access_token=…`) stays out of page names, baselines and reports. The page is called `/reset/:secret`. Save its baseline once more.

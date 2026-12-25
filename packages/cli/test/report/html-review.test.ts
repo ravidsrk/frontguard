@@ -467,6 +467,20 @@ describe('HTML report in a browser', () => {
     const [area, handle] = [await box('.area.is-current'), await box('.seam svg')];
     expect(handle.y).toBeGreaterThan(area.y + area.height);
   });
+  it('keeps a long verdict out of the button beside it with text of twice the size', async () => {
+    const large = await chromium.launch({ args: ['--blink-settings=defaultFontSize=32'] });
+    try {
+      await open([shot('/a', 390)], 320, 568, { accessibilityFailure: '1 violation: color-contrast' });
+      const twice = await large.newPage({ viewport: { width: 320, height: 568 } });
+      await twice.goto(page.url());
+      const [verdict, button] = [(await twice.locator('.verdict').first().boundingBox())!, (await twice.locator('.rail-top button:visible').first().boundingBox())!];
+      expect(button.y).toBeGreaterThanOrEqual(verdict.y + verdict.height - 1);
+      expect(await twice.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    } finally {
+      await large.close();
+    }
+  });
+
   it('shows the verdict and the progress above an opened list on a phone', async () => {
     await open(Array.from({ length: 20 }, (_, i) => shot(`/page-${i}`, 390)), 390, 844);
     await page.locator('.rail-top button:visible').first().click();

@@ -75,7 +75,7 @@ MIT
 
 - [Storybook](https://frontguard.dev/docs/integrations/storybook): Point Frontguard at your running Storybook and it checks every story, at every width, without a list to keep up to date. Works with Storybook 7 to 11.
 - [MCP server](https://frontguard.dev/docs/integrations/mcp): Connect Claude Code, Cursor or another coding agent to your last run. It can then see what regressed, which element it was and where on the page.
-- [AI review](https://frontguard.dev/docs/guides/ai-analysis): Let a model describe each regression in a sentence or two. It is off until you add your own key, and it never changes whether a run passes.
+- [AI review](https://frontguard.dev/docs/guides/ai-analysis): Let a model describe each change in a sentence or two. It is off until you add your own key, and it never changes whether a run passes.
 - [AI fixes](https://frontguard.dev/docs/guides/ai-fixes): Frontguard can ask the model for a small CSS change that would undo a regression, and try it in a browser before it shows it to you. It never edits your files.
 - [How fixes are checked](https://frontguard.dev/docs/sandbox): With verifyFixes on, Frontguard tries a suggested CSS fix in a separate browser and compares the result with your baseline.
 - [Accessibility checks](https://frontguard.dev/docs/guides/accessibility): Run axe-core on the same pages, at the same widths, in the same run. You get missing labels, low contrast and wrong roles next to the visual changes.

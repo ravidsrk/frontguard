@@ -32,6 +32,32 @@ async function open(browser, size, faults, options = {}) {
   return page;
 }
 
+/** Every page with text of twice the size, set in the browser as a person does it: only then do media queries in em follow. */
+async function checkLargeText(base) {
+  const browser = await chromium.launch({ args: ['--blink-settings=defaultFontSize=32,defaultFixedFontSize=26'] });
+  const queue = paths.flatMap((path) => [[320, 568], [390, 844], [1280, 800]].map((size) => [path, ...size]));
+  const count = queue.length;
+  await Promise.all(Array.from({ length: WORKERS }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [path, width, height] = next;
+      const faults = [];
+      const page = await open(browser, 'phone', faults, { viewport: { width, height } });
+      await page.goto(base + path);
+      await page.evaluate(() => document.fonts.ready.then(() => null));
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      if (wide > 0) faults.push(`${wide}px wider than the screen`);
+      const outside = await page.getByRole('button', { name: 'Menu' }).evaluate((el) => el.getBoundingClientRect().right - innerWidth).catch(() => 1);
+      if (outside > 0) faults.push(`Menu ends ${outside}px outside`);
+      const cut = await page.evaluate(() => [...document.querySelectorAll('h1, h2, h3')].filter((el) => el.checkVisibility() && el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent));
+      faults.push(...cut.map((text) => `cuts the heading "${text}"`));
+      problems.push(...faults.map((fault) => `${path} (${width}px, large text) ${fault}`));
+      await page.context().close();
+    }
+  }));
+  await browser.close();
+  return count;
+}
+
 async function checkPages(browser, base) {
   const queue = [...paths, '/sample-report/index.html'].flatMap((path) => Object.keys(SIZES).map((size) => [path, size]));
   const count = queue.length;
@@ -114,12 +140,13 @@ const JOURNEYS = {
       assert.equal(color, system);
     }
   },
-  'nothing leaves a phone with larger text': async (browser, base, faults) => {
-    const page = await open(browser, 'phone', faults);
-    for (const path of ['', '/docs/quick-start', '/docs/cli/configuration', '/pricing', '/comparisons', '/privacy']) {
-      await page.goto(base + path);
-      for (const size of ['100%', '130%', '150%', '200%']) {
-        await page.evaluate((value) => { document.documentElement.style.fontSize = value; }, size);
+  'nothing leaves a phone with larger text': async (_browser, base, faults) => {
+    // The size is set in the browser, as a person does it: media queries do not follow a size set in the page.
+    for (const [size, pixels] of [['100%', 16], ['130%', 21], ['150%', 24], ['200%', 32]]) {
+      const browser = await chromium.launch({ args: [`--blink-settings=defaultFontSize=${pixels}`] });
+      const page = await open(browser, 'phone', faults);
+      for (const path of ['', '/docs/quick-start', '/docs/cli/configuration', '/pricing', '/comparisons', '/privacy']) {
+        await page.goto(base + path);
         const moved = await page.evaluate(() => [...document.querySelectorAll('.fg-nowrap')].filter((el) => {
           if (!el.checkVisibility()) return false;
           const range = document.createRange();
@@ -138,6 +165,7 @@ const JOURNEYS = {
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
         assert.ok(sideways <= 0, `${path || '/'} at ${size} scrolls ${sideways} px sideways`);
       }
+      await browser.close();
     }
   },
   'everything can be read without a script': async (browser, base) => {
@@ -253,14 +281,15 @@ async function checkJourneys(browser, base) {
 
 const browser = await chromium.launch();
 try {
-  const count = await withSite(4310, async (base) => {
+  const [count, large] = await withSite(4310, async (base) => {
     await checkJourneys(browser, base);
-    return checkPages(browser, base);
+    const large = await checkLargeText(base);
+    return [await checkPages(browser, base), large];
   });
   if (problems.length > 0) {
     console.error(problems.join('\n'));
     process.exitCode = 1;
-  } else console.log(`${count} page views in light and dark, and ${Object.keys(JOURNEYS).length} journeys. Nothing wrong.`);
+  } else console.log(`${count} page views in light and dark, ${large} with large text, and ${Object.keys(JOURNEYS).length} journeys. Nothing wrong.`);
 } finally {
   await browser.close();
 }

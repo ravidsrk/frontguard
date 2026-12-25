@@ -42,8 +42,8 @@
   --t-md: 1.0625rem;
   --t-lg: 1.25rem;
   --t-xl: 1.625rem;
-  --t-2xl: clamp(2rem, 1.45rem + 2.2vw, 3.25rem);
-  --t-3xl: clamp(2.75rem, 1.6rem + 4.9vw, 5.5rem);
+  --t-2xl: min(12vw, clamp(2rem, 1.45rem + 2.2vw, 3.25rem));
+  --t-3xl: min(15vw, clamp(2.75rem, 1.6rem + 4.9vw, 5.5rem));
 
   /* Space */
   --s1: 4px;
@@ -310,7 +310,7 @@ h2:focus { outline: none; }
 .js .rail-list { flex: 1 0 auto; }
 .js .rail-foot { position: sticky; bottom: 0; background: var(--sheet); }
 /* In a low window the shot you are on needs that room. */
-@media (min-width: 901px) and (max-height: 700px) {
+@media (min-width: 56.3125em) and (max-height: 43.75em) {
   .js .rail { scroll-padding-bottom: var(--s4); }
   .js .rail-foot { position: static; }
   .rail-top { padding-block: var(--s3); }
@@ -328,12 +328,12 @@ h2:focus { outline: none; }
 .js .shot[data-view-mode="swipe"] .pane-current figcaption, .js .shot[data-view-mode="onion"] .pane-current figcaption { background: none; }
 .js .shot:not(.show-details) .details { display: none; }
 .js .dock.is-open { display: flex; }
-@media (min-width: 901px) and (max-width: 1365px) {
+@media (min-width: 56.3125em) and (max-width: 85.3125em) {
   .dock-q { font-size: var(--t-sm); }
   .dock-actions .btn { padding-inline: var(--s2); }
 }
 /* No room for one row: the position stays beside the question, and the answers get the second row. */
-@media (min-width: 641px) and (max-width: 1269px) {
+@media (min-width: 40.0625em) and (max-width: 79.3125em) {
   .toolbar { column-gap: var(--s1); }
   .toolbar :is(.tool, .seg button) { padding-inline: var(--s2); }
   .dock { column-gap: var(--s2); }
@@ -352,7 +352,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
 
 .short { display: none; }
 
-@media (max-width: 900px) {
+@media (max-width: 56.25em) {
   :root { --gap: var(--s4); }
   .layout { grid-template-columns: minmax(0, 1fr); }
   .rail { border-right: 0; border-bottom: 1px solid var(--line); }
@@ -373,7 +373,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js .rail-top { flex: none; min-height: calc(44px + var(--s2)); }
 }
 /* A finger needs 44 px on every screen, also on a wide tablet. */
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 56.25em), (pointer: coarse) {
   .btn, .tool, .sizes a, .seg button, .shot-link, .is-compact .shot-link, .text-btn, .dock-same, .rail-filter input { min-height: 44px; }
   .tool { min-width: 44px; }
   .dock-actions { gap: var(--s2); }
@@ -381,11 +381,11 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .notice:has(> summary) { padding-block: 0; }
   .notice[open] { padding-bottom: var(--s3); }
 }
-@media (max-width: 1007px) { .wide-only { display: none; } }
-@media (min-width: 901px) { .rail-toggle { display: none; } }
+@media (max-width: 62.9375em) { .wide-only { display: none; } }
+@media (min-width: 56.3125em) { .rail-toggle { display: none; } }
 
 /* On a phone the picture comes first: one row for the page, one for the reason, one for the tools. */
-@media (max-width: 640px) {
+@media (max-width: 40em) {
   .shot-head { padding-top: var(--s1); }
   .shot-title { flex-wrap: nowrap; justify-content: space-between; }
   .shot-title h2 { min-width: 0; font-size: var(--t-sm); line-height: 1.2; }
@@ -427,10 +427,13 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js .rail-top { grid-template-columns: minmax(0, 1fr) auto; }
   .js .rail-top .brand { display: none; }
 }
+@media (max-width: 13em) {
+  .js .rail-top { grid-template-columns: minmax(0, 1fr); padding-block: var(--s2); }
+}
 
 /* Too low for fixed bars around a picture: a phone on its side, or a page zoomed to 200%. The page scrolls instead.
    In em, so that it also counts for large text on a normal screen. */
-@media (max-width: 900px) and (max-height: 37.5em), (max-height: 27.5em) {
+@media (max-width: 56.25em) and (max-height: 37.5em), (max-height: 27.5em) {
   .js body { display: block; height: auto; min-height: 100%; overflow: visible; }
   .js .shot.is-active, .js .page.is-active { flex: none; overflow: visible; }
   .js .shot-body { flex-wrap: wrap; }

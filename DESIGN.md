@@ -160,6 +160,8 @@ at the bottom under your thumb.
 - Every list has an empty state that says what to do next, and every failure says what happened and
   how to go on.
 - Anything you tap is at least 44 px high on a touch screen.
+- Widths and heights in `@media` are in `em`, so that larger text gets the layout of a smaller screen. Look at every
+  screen with text of twice the size: `--blink-settings=defaultFontSize=32` in Chromium.
 - Long routes, selectors and branch names wrap. They are never cut off without a way to read them.
 
 ## What we do not use
