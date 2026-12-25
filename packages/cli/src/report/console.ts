@@ -16,7 +16,7 @@ import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
 import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError, plural, shortId, withoutLogs } from '../utils/text.js';
 import { captureVariant } from './html-shot.js';
-import { countPages, cutPagesNote, notCheckedNote, sharedError } from './verdict.js';
+import { countPages, cutPagesNote, notCheckedNote, sharedError, textSnapshotNote } from './verdict.js';
 
 // Strip ANSI CSI/OSC/DCS/ESC sequences and C0/C1 control chars (preserving \n and \t).
 const TERMINAL_ESCAPE_RE =
@@ -560,7 +560,7 @@ export class ConsoleReporter implements Reporter {
     }
     for (const row of notable) {
       console.log(
-        `  ${sanitizeConsoleText(row.kind)} ${sanitizeConsoleText(row.status)}: ${sanitizeConsoleText(row.route)} @ ${row.viewport}px [${sanitizeConsoleText(row.browser)}]`,
+        `  ${textSnapshotNote(row)}: ${sanitizeConsoleText(row.route)} @ ${row.viewport}px [${sanitizeConsoleText(row.browser)}]`,
       );
       if (row.excerpt) console.log(chalk.dim(`  ${sanitizeConsoleText(row.excerpt)}`));
     }

@@ -125,6 +125,7 @@ th { color: var(--mute); font-size: var(--t-xs); font-weight: 500; }
   table, tbody { display: block; }
   tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--line-strong); }
   td { display: block; min-width: 0; padding: 0; border: 0; }
+  .badge { white-space: normal; }
   td:first-child, td:last-child:not([data-label]) { grid-column: 1 / -1; }
   td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; color: var(--mute); font-size: var(--t-xs); }
 }
@@ -172,7 +173,6 @@ export const DASHBOARD_STYLES = `${TOKENS}${BASE}
 .facts dd { color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (max-width: 37.5em) {
   .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .badge { white-space: normal; }
 }
 
 /* ---- Buttons and fields ------------------------------------------------ */
@@ -220,7 +220,7 @@ form:not(.dock) > .actions { margin-top: var(--s5); }
 [id^=toggle-] { scroll-margin-top: 40vh; }
 td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 .lines li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: 56px; padding: var(--s2) 0; border-bottom: 1px solid var(--line-strong); }
-.lines .when { flex: 0 0 84px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.lines .when { flex: 0 0 5.25rem; color: var(--mute); font-variant-numeric: tabular-nums; }
 .lines .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .swatch { position: relative; flex: none; width: 72px; height: 48px; border: 1px solid var(--line-strong); background: var(--sheet); }
 .swatch i { position: absolute; border: 1px dashed var(--ink); background: repeating-linear-gradient(135deg, transparent 0 3px, var(--line-strong) 3px 4px); }
@@ -264,7 +264,7 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 
 /* ---- The one question a run asks, on film ------------------------------ */
 /* What gets the focus stops above the question, which covers the end of the page. */
-html:has(.dock) { scroll-padding-bottom: calc(var(--s9) + var(--s4)); }
+html:has(.dock) { scroll-padding-bottom: 8rem; }
 .dock { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); margin-top: var(--s5); padding: var(--s3) var(--s5); }
 .dock-q { color: var(--ink); font-size: var(--t-md); font-weight: 650; }
 .dock .actions { margin-left: auto; }
@@ -312,9 +312,10 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .bar { padding: 0 var(--s4); }
   .bar { padding-top: var(--s2); }
   .bar-end { display: contents; }
-  .bar-end form { order: 1; margin-left: auto; }
-  .bar nav { order: 2; flex-wrap: wrap; gap: 0 var(--s4); max-width: 100%; }
-  .spend { order: 3; margin-left: auto; }
+  .bar nav { flex-wrap: wrap; gap: 0 var(--s4); max-width: 100%; }
+  .bar-end form { margin-left: auto; }
+  /* Last, so that it is what moves to a second line when the first is full. */
+  .spend { order: 1; margin-left: auto; }
   .head > .btn, .head > form, .head > form button { width: 100%; }
   .viewer { padding: 0; }
   .viewer-head { padding: var(--s5) var(--s4) 0; }
@@ -327,11 +328,17 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .shots:not(:has(> :nth-child(2))) { grid-template-columns: minmax(0, 1fr); }
   .dock { margin-inline: calc(-1 * var(--s4)); padding: var(--s3) var(--s4); }
   /* Its buttons take two rows here. */
-  html:has(.dock) { scroll-padding-bottom: calc(var(--s9) + var(--s8)); }
+  html:has(.dock) { scroll-padding-bottom: 11.5rem; }
   .viewer .dock { margin-inline: 0; }
   .dock .actions { width: 100%; margin: 0; }
   .dock .actions button { flex: 1; }
   kbd { display: none; }
+}
+/* The logo and the button share a line, and the pages get the next one. */
+@media (max-width: 35em) {
+  .bar-end form { order: 1; margin-left: auto; }
+  .bar nav { order: 2; }
+  .spend { order: 3; }
 }
 /* The address of a run and the text of a region get a line of their own, below the rest. */
 @media (max-width: 30em) {
@@ -343,7 +350,18 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 @media (max-width: 15em), (max-height: 20em) {
   html:has(.dock) { scroll-padding-bottom: 0; }
   .dock { position: static; }
-  .facts { grid-template-columns: minmax(0, 1fr); }
+  .facts, .shots { grid-template-columns: minmax(0, 1fr); }
+  button, .btn { white-space: normal; }
+  .slide { flex-wrap: wrap; overflow-wrap: normal; }
+}
+/* On touch, each link in a list is as high as a button. */
+@media (max-width: 56.25em), (pointer: coarse) {
+  .nobody { display: inline-flex; align-items: center; min-height: var(--target); }
+}
+/* On paper there is nothing to press, and a bar that stays would cover what is below it. */
+@media print {
+  :root { color-scheme: light; }
+  .bar nav, .bar-end, .skip-link, .back, .dock, .pick, .filters, .viewer-toolbar, .nav-arrows, .add, button, .btn { display: none; }
 }
 /* These only work with the scripts of the page. */
 @media (scripting: none) {
@@ -352,7 +370,6 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 }
 /* A laptop at 200% zoom: narrow like a phone, but low. The question takes one line, and so does a short bar. */
 @media (min-width: 35em) and (max-width: 47.5em) {
-  .bar-end form:first-child { order: 3; }
   .dock .actions { width: auto; margin-left: auto; }
   .dock .actions button { flex: none; }
 }

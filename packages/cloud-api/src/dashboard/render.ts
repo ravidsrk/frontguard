@@ -360,7 +360,7 @@ export function renderDashboard(
           'Site',
           `${sessioned ? `<a href="/dashboard/monitors/${mid}" class="mname">${name}</a>` : `<span class="mname">${name}</span>`}<br/><span class="mono mute">${escapeHtml(m.url)}</span>`,
         )}
-        ${cell('Result', `${stopped.includes(m) ? NOT_CHECKED : monitorResult(m, notCompared[m.id] ?? 0)}${m.enabled ? '' : ' <span class="mute">paused</span>'}${hasChannel(m) ? '' : `<br/>${sessioned ? `<a href="/dashboard/monitors/${mid}#alerts" aria-label="Nobody is alerted about ${name}. Add an alert">Nobody is alerted</a>` : 'Nobody is alerted'}`}`)}
+        ${cell('Result', `${stopped.includes(m) ? NOT_CHECKED : monitorResult(m, notCompared[m.id] ?? 0)}${m.enabled ? '' : ' <span class="mute">paused</span>'}${hasChannel(m) ? '' : `<br/>${sessioned ? `<a class="nobody" href="/dashboard/monitors/${mid}#alerts" aria-label="Nobody is alerted about ${name}. Add an alert">Nobody is alerted</a>` : 'Nobody is alerted'}`}`)}
         ${cell('Stability', flakeByMonitor[m.id] === undefined ? '<span class="mute">Not known yet</span>' : renderFlakeBadge(flakeByMonitor[m.id]))}
         ${cell('Checks', `${count(m.routes.length, 'page')}, ${stopped.includes(m) ? 'stopped' : `every ${interval(m.intervalMinutes)}`}`)}
         ${cell('Last run', relativeTime(m.lastRunAt, now))}

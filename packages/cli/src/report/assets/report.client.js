@@ -184,7 +184,7 @@
     const box = area.getBoundingClientRect();
     const view = stage.getBoundingClientRect();
     stage.scrollTo({
-      top: stage.scrollTop + box.top - view.top - Math.max(72, (view.height - box.height) / 2),
+      top: stage.scrollTop + box.top - view.top - Math.max(4.5 * parseFloat(getComputedStyle(document.documentElement).fontSize), (view.height - box.height) / 2),
       left: stage.scrollLeft + box.left - view.left - Math.max(24, (view.width - box.width) / 2),
       behavior: calmMotion ? 'auto' : 'smooth',
     });

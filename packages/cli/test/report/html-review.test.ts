@@ -411,9 +411,9 @@ describe('HTML report in a browser', () => {
     await open([shot('/a', 390)], 390, 844, { notChecked: ['/pricing', '/about'] });
     const name = page.getByText('/pricing');
     expect(await name.isVisible()).toBe(false);
-    await page.getByText('2 pages not checked.').click();
+    await page.getByText('2 pages not checked').click();
     expect(await name.isVisible()).toBe(true);
-    await page.getByText('2 pages not checked.').click();
+    await page.getByText('2 pages not checked').click();
     await page.emulateMedia({ media: 'print' });
     expect(await name.isVisible()).toBe(true);
   });
@@ -452,12 +452,14 @@ describe('HTML report in a browser', () => {
     await open([shot('/a', 390, { status: 'error', error: `net::ERR_CONNECTION_REFUSED at http://localhost:3000/${'long/'.repeat(30)}`, baselineImage: undefined, currentImage: undefined, diffImage: undefined, clusters: undefined })], 320, 568);
     const finding = page.locator('.shot.is-active .finding');
     expect(await page.locator('.shot.is-active [data-action="details"]').count()).toBe(0);
+    expect(await finding.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     expect(await finding.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
   });
 
   it('names the change in the toolbar, and keeps the handle off it', async () => {
     await open([shot('/a', 390)], 1280, 800);
-    expect(await page.locator('.shot.is-active .jump-name').textContent()).toBe('button.pay');
+    const name = page.locator('.shot.is-active .jump-name');
+    await expect.poll(() => name.textContent()).toBe('button.pay');
     await page.keyboard.press('n');
     expect(await page.locator('.shot.is-active .jump-name').textContent()).toBe('');
     await page.keyboard.press('p');

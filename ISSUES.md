@@ -698,11 +698,11 @@ Paths without a package are under packages/cli/src.
 | R-452 | cloud-api/dashboard/format.ts | Titles of runs separate a number from its words | audit 13 design, S/d-run-mixed-1920.png | cosmetic | Fixed |
 | R-453 | cli/report/verdict.ts | "2 pages not checked, because it answered" | audit 13 design, pr.out | cosmetic | Fixed |
 | R-454 | cli/report/console.ts | One long address makes the table wider than the terminal | audit 13 design, measured | low | Fixed |
-| R-455 | cloud-api/alerts/index.ts:78 | A check that fails as a whole alerts again at every check, because its error text holds a changing log path | audit 14 hosted, p1.test.ts | medium | Open |
-| R-456 | github-app/run.ts:379 | A pull request that repairs a config is told that the Cloud API gave no answer, although it refused because of the account | audit 14 hosted, g1.test.ts | cosmetic | Open |
-| R-457 | cloud-api/billing | When one of two subscriptions ends while the other is unpaid, the team has no linked subscription, and a checkout could add one more | audit 14 hosted, 4 of 4000 histories | low | Open |
-| R-458 | cloud-api/alerts | A PagerDuty incident stays open when its monitor is paused or its plan ends | audit 14 hosted, from reading | low | Open |
-| R-459 | cloud-api/billing | Ten tests of the billing order gave the wrong plan on a machine under load | gate g10, logs/g10/t-cloud-api.txt | high | Open |
+| R-455 | cloud-api/alerts/index.ts:78 | A check that fails as a whole alerts again at every check, because its error text holds a changing log path | audit 14 hosted, p1.test.ts | medium | Fixed |
+| R-456 | github-app/run.ts:379 | A pull request that repairs a config is told that the Cloud API gave no answer, although it refused because of the account | audit 14 hosted, g1.test.ts | cosmetic | Fixed |
+| R-457 | cloud-api/billing | When one of two subscriptions ends while the other is unpaid, the team has no linked subscription, and a checkout could add one more | audit 14 hosted, 4 of 4000 histories | low | Fixed |
+| R-458 | cloud-api/alerts | A PagerDuty incident stays open when its monitor is paused or its plan ends | audit 14 hosted, from reading | low | Fixed |
+| R-459 | cloud-api/billing | Ten tests of the billing order gave the wrong plan on a machine under load | gate g10, logs/g10/t-cloud-api.txt | high | Fixed |
 | R-460 | cli/plugins/figma.ts:366 | Results of the Figma plugin look like a second result of the page in terminal, report and comment, with the wrong limit | audit 14 docs, figma.png | medium | Open |
 | R-461 | cli/core/pipeline-run.ts:629 | With AI on, the Figma design is sent to the provider as if it were a baseline, and the docs do not say so | audit 14 docs, fake provider | medium | Open |
 | R-462 | create-frontguard-plugin/templates.ts:149 | The scaffold declares a ctx argument that four hooks never get, so using it stops the run | audit 14 docs, repro | medium | Open |
@@ -721,3 +721,16 @@ Paths without a package are under packages/cli/src.
 | R-475 | cli/storage/saved-from.ts elsewhereNote | For an app that answers 200 for every page the advised prune command finds nothing | audit 14 command line, folder V | low | Open |
 | R-476 | create-frontguard-plugin/tsconfig | The scaffold does not build with TypeScript 6, because `rootDir` is missing | audit 14 command line, TS5011 | low | Open |
 | R-477 | cli/storage/saved-from.ts isBuiltElsewhere | A CI service name such as `http://web:3000` counts as a preview and gets the advice to merge main | audit 14 command line, from reading | low | Open |
+| R-478 | cli/report/html.ts:351 | A shared reason with "it" goes into the report unescaped, so a branch name can run a script, and the notice ends in ". ." | audit 14 design, dot-1280.png and rep/inj | high | Fixed |
+| R-479 | cloud-api/dashboard/styles.ts:126 | "2 pages not compared" covers the stability score between 601 and 900 px | audit 14 design, F-overlap-768.png | medium | Fixed |
+| R-480 | web/styles.css:334 | The menu does not scroll, so its last link is out of reach in a low window | audit 14 design, F-menu-568x320.png | medium | Fixed |
+| R-481 | web/styles.css:559 | "2 of 5" on the home page covers the sentence beside it with larger text on a wide screen | audit 14 design, F-2of5-1920-32.png | medium | Fixed |
+| R-482 | cli/report.css .finding | With large text on a phone the reason a shot failed is cut | audit 14 design, err32-errors-390.png | low | Fixed |
+| R-483 | cloud-api/dashboard/styles.ts .bar-end | "Sign out" stands between the logo and the navigation at 600 to 760 px | audit 14 design, F-header-640.png | low | Fixed |
+| R-484 | cloud-api/dashboard/styles.ts | In print the question bar covers a notice, and buttons print | audit 14 design, F-print-1.png | low | Fixed |
+| R-485 | cloud-api/dashboard/render.ts:363 | "Nobody is alerted" is 17 px high on touch screens | audit 14 design, d16-monitors-390.png | low | Fixed |
+| R-486 | web/pricing | "See a real report" sticks out of its card at 320 px with text of twice the size | audit 14 design | low | Fixed |
+| R-487 | web and dashboard | Words still break in the middle with text of twice the size: comparison table, links to the next article, captions | audit 14 design | low | Fixed |
+| R-488 | web, report, dashboard | Fixed pixel sizes beside text that grows: report list, "64 px added", "40m ago", hero, "Copy article" | audit 14 design | cosmetic | Fixed |
+| R-489 | cloud-api/dashboard/styles.ts | With large text the question bar covers part of the control with the focus | audit 14 design | cosmetic | Fixed |
+| R-490 | cli/report | Text snapshots have three names in terminal, comment and report | audit 14 design | cosmetic | Fixed |

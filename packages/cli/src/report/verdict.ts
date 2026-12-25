@@ -70,18 +70,18 @@ export function countPages(pages: readonly string[]): number {
 /** Most reasons are about one page. `packages/mcp/src/tools/list-regressions.ts` and the dashboard use the same words. */
 const isAboutOne = (reason: string): boolean => /\b(it|its|this page)\b/i.test(reason);
 
-/** The pages that were not checked, by reason. Each reason is a sentence that follows "2 pages not checked". */
-export function notCheckedGroups({ notChecked = [], notCheckedReasons = {} }: RunResult): { count: string; pages: string[]; hint: string }[] {
+/** The pages that were not checked, by reason. `count` is `what`, a comma and `why`, for places that need one sentence. */
+export function notCheckedGroups({ notChecked = [], notCheckedReasons = {} }: RunResult): { count: string; what: string; why: string; pages: string[]; hint: string }[] {
   const groups = new Map<string, string[]>();
   for (const page of notChecked) {
     const reason = notCheckedReasons[page] ?? '';
     groups.set(reason, [...(groups.get(reason) ?? []), page]);
   }
-  return [...groups].map(([reason, pages]) => ({
-    count: `${plural(countPages(pages), 'page')} not checked, ${pages.length > 1 && isAboutOne(reason) ? 'each ' : ''}because ${reason || `your changes do not seem to reach ${pages.length === 1 ? 'it' : 'them'}`}`,
-    pages,
-    hint: reason ? '' : '--all-routes checks every page.',
-  }));
+  return [...groups].map(([reason, pages]) => {
+    const what = `${plural(countPages(pages), 'page')} not checked`;
+    const why = `${pages.length > 1 && isAboutOne(reason) ? 'each ' : ''}because ${reason || `your changes do not seem to reach ${pages.length === 1 ? 'it' : 'them'}`}`;
+    return { count: `${what}, ${why}`, what, why, pages, hint: reason ? '' : '--all-routes checks every page.' };
+  });
 }
 
 /** Which pages a run left out. */
@@ -104,6 +104,14 @@ export function verdictNote(result: RunResult): string {
     ? total === 1 ? 'The only shot matches its baseline' : `All ${total} shots match their baselines`
     : `${passed} of ${plural(total, 'shot')} ${passed === 1 ? 'matches its baseline' : 'match their baselines'}`;
   return `${matching}${warnings > 0 ? `, ${warnings} changed, but not enough to fail` : ''}.`;
+}
+
+const TEXT_KINDS = { aria: 'Accessibility tree', json: 'JSON', markdown: 'Markdown' };
+const TEXT_STATUSES = { match: 'matches', mismatch: 'changed', new: 'is new', replaced: 'changed, and is saved', error: 'was not compared' };
+
+/** What happened to one text snapshot: "Accessibility tree changed". */
+export function textSnapshotNote({ kind, status }: Pick<NonNullable<RunResult['textSnapshots']>[number], 'kind' | 'status'>): string {
+  return `${TEXT_KINDS[kind]} ${TEXT_STATUSES[status]}`;
 }
 
 /** One reason for every shot, such as an app that does not answer. A list of shots would only repeat it. */

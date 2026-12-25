@@ -340,3 +340,7 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   a host name with a dot the text stays, after `user:` the secret goes. A redaction that is too greedy hid real changes of a text.
 - **Pages of routers in code are never excused by themselves**, because code cannot prove that a dynamic route or a CMS did not serve
   the page before. The ways out are `routes`, `discover.exclude` and `--confirm-gone`.
+- **A check that failed as a whole is identified by its step**, not by its text or exit code, because logs hold times, ids and paths.
+  Failures without a step count as one problem: a missed change of the cause is better than an alert at every check.
+- **Incidents of stopped monitors are closed by the cron tick too**, because no check of such a monitor would try again.
+- **A subscription that takes the place of one that ended brings its own plan.**

@@ -105,7 +105,7 @@ summary { cursor: pointer; }
 kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); line-height: 22px; text-align: center; }
 
 /* ---- Frame ------------------------------------------------------------- */
-.layout { display: grid; grid-template-columns: 296px minmax(0, 1fr); min-height: 100vh; }
+.layout { display: grid; grid-template-columns: clamp(296px, 18.5rem, 30vw) minmax(0, 1fr); min-height: 100vh; }
 .rail { background: var(--sheet); border-right: 1px solid var(--line); }
 .main { min-width: 0; }
 
@@ -167,7 +167,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .sizes a { display: inline-flex; align-items: center; gap: var(--s1); min-height: 32px; padding: 0 var(--s3); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--body); font-size: var(--t-xs); text-decoration: none; font-variant-numeric: tabular-nums; }
 @media (hover: hover) { .sizes a:hover { background: var(--raised); color: var(--ink); } }
 .sizes a[aria-current="true"] { border-color: var(--ink); box-shadow: inset 0 -3px 0 var(--amber); color: var(--ink); font-weight: 600; }
-.finding { margin-top: var(--s2); max-width: 90ch; text-wrap: pretty; }
+.finding { margin-top: var(--s2); max-width: 90ch; overflow-wrap: anywhere; text-wrap: pretty; }
 .finding code { color: var(--ink); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) 0; }
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); }
@@ -230,7 +230,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .hide-areas .areas-layer { display: none; }
 /* Room that was added or taken away, which moved everything below it. */
 .shift { position: absolute; right: 0; left: 0; min-height: 2px; border-block: 1px dashed var(--new); background: repeating-linear-gradient(135deg, transparent 0 8px, color-mix(in srgb, var(--new) 22%, transparent) 8px 10px); }
-.shift b { position: absolute; right: 0; bottom: 100%; padding: 0 var(--s2); background: var(--new); color: var(--on-ink); font: 600 var(--t-xs)/22px var(--mono); white-space: nowrap; }
+.shift b { position: absolute; right: 0; bottom: 100%; padding: 0 var(--s2); background: var(--new); color: var(--on-ink); font: 600 var(--t-xs)/1.7 var(--mono); white-space: nowrap; }
 
 .blank { max-width: 62ch; margin: 0 auto; padding: var(--s8) 0; text-align: center; }
 .blank h3 { margin-bottom: var(--s2); font-size: var(--t-lg); }

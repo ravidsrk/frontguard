@@ -347,10 +347,8 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
   if (result.accessibilityFailure) {
     notices.push(`<div class="notice notice-fail"><strong>The accessibility check failed.</strong> ${escapeHtml(result.accessibilityFailure)}</div>`);
   }
-  for (const { count, pages, hint } of notCheckedGroups(result)) {
-    const [what, why = ''] = count.split(', because ');
-    const reason = why.charAt(0).toUpperCase() + why.slice(1);
-    notices.push(`<details class="notice"><summary><strong>${what}.</strong> ${escapeHtml(reason)}.${hint && ' <code>--all-routes</code> checks every page.'}</summary><ul class="names">${pages
+  for (const { what, why, pages, hint } of notCheckedGroups(result)) {
+    notices.push(`<details class="notice"><summary><strong>${escapeHtml(what)}</strong>, ${escapeHtml(why)}.${hint && ' <code>--all-routes</code> checks every page.'}</summary><ul class="names">${pages
       .map((path) => `<li><code>${escapeHtml(path)}</code></li>`)
       .join('')}</ul></details>`);
   }

@@ -65,7 +65,7 @@ describe('text snapshot reports', () => {
     spy.mockRestore();
 
     expect(text).toContain('TEXT SNAPSHOTS — not a pixel result');
-    expect(text).toContain('aria mismatch: / @ 1440px [chromium]');
+    expect(text).toContain('Accessibility tree changed: / @ 1440px [chromium]');
     expect(text).toContain('was Save now Cancel');
     expect(text).toContain('does not pass or fail the pixel comparison');
     expect(text).toContain('All pages match baselines');
@@ -104,7 +104,7 @@ describe('text snapshot reports', () => {
     expect(comment).toContain('### ✅ Frontguard: everything matches');
     expect(comment).toContain('<summary>Text snapshots: 1 different</summary>');
     expect(comment).toContain('They do not change the pixel result.');
-    expect(comment).toContain('| aria: mismatch | `was Save now Cancel` |');
+    expect(comment).toContain('| Accessibility tree changed | `was Save now Cancel` |');
   });
 
   it('keeps Markdown in a text excerpt literal', () => {

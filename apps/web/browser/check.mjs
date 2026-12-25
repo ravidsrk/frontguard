@@ -35,7 +35,7 @@ async function open(browser, size, faults, options = {}) {
 /** Every page with text of twice the size, set in the browser as a person does it: only then do media queries in em follow. */
 async function checkLargeText(base) {
   const browser = await chromium.launch({ args: ['--blink-settings=defaultFontSize=32,defaultFixedFontSize=26'] });
-  const queue = paths.flatMap((path) => [[320, 568], [390, 844], [1280, 800]].map((size) => [path, ...size]));
+  const queue = paths.flatMap((path) => [[320, 568], [390, 844], [1280, 800], [1920, 1080]].map((size) => [path, ...size]));
   const count = queue.length;
   await Promise.all(Array.from({ length: WORKERS }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
@@ -47,8 +47,11 @@ async function checkLargeText(base) {
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (wide > 0) faults.push(`${wide}px wider than the screen`);
       const outside = await page.getByRole('button', { name: 'Menu' }).evaluate((el) => el.getBoundingClientRect().right - innerWidth).catch(() => 1);
-      if (outside > 0) faults.push(`Menu ends ${outside}px outside`);
+      if (width < 1920 && outside > 0) faults.push(`Menu ends ${outside}px outside`);
       const cut = await page.evaluate(() => [...document.querySelectorAll('h1, h2, h3')].filter((el) => el.checkVisibility() && el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent));
+      const covers = await page.evaluate(() => [...document.querySelectorAll('main :is(dt, dd, p, li, a, button)')]
+        .filter((el) => el.checkVisibility() && getComputedStyle(el).overflowX === 'visible' && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1 && !el.closest('.fg-hero')).map((el) => el.textContent.slice(0, 60)));
+      faults.push(...covers.map((text) => `"${text}" is wider than its place`));
       faults.push(...cut.map((text) => `cuts the heading "${text}"`));
       problems.push(...faults.map((fault) => `${path} (${width}px, large text) ${fault}`));
       await page.context().close();
@@ -138,6 +141,18 @@ const JOURNEYS = {
         return [getComputedStyle(el).color, getComputedStyle(probe).color];
       });
       assert.equal(color, system);
+    }
+  },
+  'the menu reaches its last link in a low window': async (browser, base, faults) => {
+    for (const viewport of [{ width: 568, height: 320 }, { width: 320, height: 256 }]) {
+      const page = await open(browser, 'phone', faults, { viewport });
+      await page.goto(base);
+      await page.getByRole('button', { name: 'Menu' }).click();
+      const last = page.locator('.fg-nav-menu a').last();
+      await last.focus();
+      const box = await last.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= viewport.height + 1, `the last link ends at ${box.y + box.height} of ${viewport.height}px`);
+      await page.context().close();
     }
   },
   'nothing leaves a phone with larger text': async (_browser, base, faults) => {

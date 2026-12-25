@@ -10,6 +10,7 @@ import { isHttpUrl } from '../discovery/story-url.js';
 import { formatDeltaPct, formatPerfValue } from '../utils/text.js';
 import { captureName } from './html-shot.js';
 import { badge, escapeHtml, plural, statusIcon } from './html-util.js';
+import { textSnapshotNote } from './verdict.js';
 
 export interface CheckPage {
   id: string;
@@ -55,9 +56,6 @@ function table(headings: string[], rows: string[][]): string {
     .join('')}</tbody></table></div>`;
 }
 
-const TEXT_KIND = { aria: 'Accessibility tree', json: 'JSON', markdown: 'Markdown' };
-const TEXT_STATUS = { match: 'matches', mismatch: 'changed', new: 'new', replaced: 'changed, and saved', error: 'not compared' };
-
 function textSnapshots(result: RunResult): CheckPage | null {
   const rows = result.textSnapshots ?? [];
   if (rows.length === 0) return null;
@@ -65,7 +63,7 @@ function textSnapshots(result: RunResult): CheckPage | null {
   const body = notable.length === 0
     ? '<p>Every text snapshot matches.</p>'
     : `<ul>${notable
-        .map((row) => `<li><strong>${TEXT_KIND[row.kind]} ${TEXT_STATUS[row.status]}</strong>: <code>${escapeHtml(row.route)}</code> at ${row.viewport} px, ${escapeHtml(row.browser)}${row.excerpt ? `<br>${escapeHtml(row.excerpt)}` : ''}</li>`)
+        .map((row) => `<li><strong>${escapeHtml(textSnapshotNote(row))}</strong>: <code>${escapeHtml(row.route)}</code> at ${row.viewport} px, ${escapeHtml(row.browser)}${row.excerpt ? `<br>${escapeHtml(row.excerpt)}` : ''}</li>`)
         .join('')}</ul>`;
   return page(
     'text-snapshots',

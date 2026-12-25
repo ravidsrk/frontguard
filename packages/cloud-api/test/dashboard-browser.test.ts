@@ -219,16 +219,18 @@ describe.each(PAGES)('%s', (name, path, user) => {
         new Function(source)();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const { violations } = await (globalThis as any).axe.run();
-        const low = [...document.querySelectorAll('main :is(button, .btn, summary, input:not([type=checkbox], [type=radio])), header :is(a, button)')]
+        const low = [...document.querySelectorAll('main :is(button, .btn, summary, input:not([type=checkbox], [type=radio])), header :is(a, button)'), ...(innerWidth <= 900 ? document.querySelectorAll('.nobody') : [])]
           .filter((el) => { const box = el.getBoundingClientRect(); return box.height > 0 && box.height < 43.5; })
           .map((el) => el.outerHTML.slice(0, 80));
         return {
           violations: violations.map((v: { id: string; nodes: { html: string }[] }) => `${v.id}: ${v.nodes[0].html.slice(0, 160)}`),
           sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           low,
+          // What is wider than its cell covers the one beside it.
+          covers: [...document.querySelectorAll('main :is(td, dd, li, p)')].filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1 && !el.closest('.sr, .strip')).map((el) => el.outerHTML.slice(0, 80)),
         };
       }, axe).catch((error: Error) => { throw new Error(`${name}: ${error.message}`); });
-      expect(found).toEqual({ violations: [], sideways: 0, low: [] });
+      expect(found).toEqual({ violations: [], sideways: 0, low: [], covers: [] });
       expect(problems).toEqual([]);
     } finally {
       await page.context().close();
@@ -467,6 +469,21 @@ describe('a person with a browser', () => {
     }
     expect(stops).toBeGreaterThan(5);
     expect(hidden).toEqual([]);
+    await page.context().close();
+  });
+
+  it.each([640, 700, 768])('has the header in the order of the keyboard at %ipx', async (width) => {
+    const { page } = await open('/dashboard', { width, scheme: 'light' });
+    const boxes = await page.locator('header :is(a, button)').evaluateAll((all) => all.map((el) => { const { x, y } = el.getBoundingClientRect(); return { x, row: Math.round(y / 40) }; }));
+    expect([...boxes].sort((a, b) => a.row - b.row || a.x - b.x)).toEqual(boxes);
+    await page.context().close();
+  });
+
+  it('prints a run without the question and the buttons', async () => {
+    const { page } = await open('/dashboard/runs/mixed', { width: 718, height: 1047, scheme: 'dark' });
+    await page.emulateMedia({ media: 'print' });
+    expect(await page.locator(':is(.dock, button, .btn, nav):visible').count()).toBe(0);
+    expect(await page.locator('h1').isVisible()).toBe(true);
     await page.context().close();
   });
 

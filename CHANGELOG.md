@@ -71,6 +71,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Security: the reason why pages were not checked, which can hold the name of a git branch, is escaped in the HTML report. The release before did not have this text.
+- The report, the terminal and the pull request comment use the same words for a changed text snapshot.
+- Cloud: during an outage of the check itself, each channel is alerted once, not at every check.
+- Cloud: pausing a monitor, or the end of its plan, closes its PagerDuty incident. It opens again if the problem is still there when checks go on.
+- Cloud: when one of two subscriptions of a team ends, the other is linked also while its payment is late or unpaid, so a later checkout does not add a third.
+- Cloud: the owner of a team gets its newest plan also when two Stripe events are handled at the same moment.
+- The check of a pull request that repairs the configuration says when the Frontguard account needs a correction too.
+- Cloud: a run prints without the bar of buttons that covered part of it.
 - Text snapshots and logs no longer lose the text between an address and an e-mail address. Such a change was reported as a match.
 - The error for a missing page says what works: merge the other branch, leave the page out, or prune with `--confirm-gone`. That flag now also removes a page of a branch that is not merged, unless a file proves that the page is new there.
 - A preview of a pull request that lacks a new page of main asks you to merge main. It no longer advises to prune that page.

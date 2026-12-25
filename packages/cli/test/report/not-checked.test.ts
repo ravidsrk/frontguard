@@ -94,7 +94,7 @@ describe('a run that left pages out', () => {
     expect(await printed(result)).toContain('1 page not checked, because your changes do not seem to reach it: /.');
     expect(renderComment(result)).toContain('<summary>1 page not checked');
     const html = new HTMLReporter().generateReport(result);
-    expect(html).toContain('<strong>1 page not checked.</strong>');
+    expect(html).toContain('<strong>1 page not checked</strong>, because ');
     expect(html).toContain('<li><code>/</code></li>');
   });
 
@@ -120,7 +120,7 @@ describe('a run that left pages out', () => {
     ]);
     expect(renderComment(result)).toContain('<summary>2 pages not checked, because the app answered HTTP 404</summary>');
     const html = new HTMLReporter().generateReport(result);
-    expect(html).toContain('<strong>2 pages not checked.</strong> The app answered HTTP 404.</summary>');
+    expect(html).toContain('<strong>2 pages not checked</strong>, because the app answered HTTP 404.</summary>');
     expect(await printed(result)).toContain('3 pages not checked');
   });
 

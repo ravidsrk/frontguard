@@ -17,7 +17,7 @@ import { approveInCiUrl, setupNote } from '../utils/approve.js';
 import { formatDeltaPct, formatPerfValue, oneLineError, plural } from '../utils/text.js';
 import { captureName, captureVariant } from './html-shot.js';
 import { formatPercent, formatSeconds } from './html-util.js';
-import { cutPagesNote, notCheckedGroups, runFailed, sharedError, verdict, verdictNote } from './verdict.js';
+import { cutPagesNote, notCheckedGroups, runFailed, sharedError, textSnapshotNote, verdict, verdictNote } from './verdict.js';
 
 /** A key as it is shown and stored: letters, digits, dots, and single dashes. */
 export function cleanCommentKey(key: string | undefined): string {
@@ -447,7 +447,7 @@ function textSnapshots(result: RunResult): string {
     `Text snapshots: ${rows.length} different`,
     `They do not change the pixel result.\n\n${table(
       ['Page', 'Size', 'Snapshot', 'Difference'],
-      rows.map((row) => [code(row.route), `${row.viewport} px, ${words(row.browser)}`, `${words(row.kind)}: ${words(row.status)}`, row.excerpt ? code(row.excerpt) : '']),
+      rows.map((row) => [code(row.route), `${row.viewport} px, ${words(row.browser)}`, textSnapshotNote(row), row.excerpt ? code(row.excerpt) : '']),
     )}`,
   );
 }
