@@ -60,11 +60,17 @@ and does not turn billing on.
 - **Alerts.** Each channel (Slack, email, PagerDuty) hears of a problem once and of its end once. A channel that failed is
   tried again at the next check, without telling the others twice, and one added during a problem hears of it then. While a
   monitor is snoozed nothing is sent, but PagerDuty incidents still close, and the end is told after the snooze. Pausing a
-  monitor closes its PagerDuty incident at once, and when its plan ends the next cron tick does. Slack and email get no message
-  about that. If the problem is still there after you resume, the incident opens again. An incident that says the monitor was turned off
-  stays open until you resume or delete the monitor. When Frontguard turns a monitor off itself, a channel that does not answer
-  is tried again by the cron tick, up to 8 times within a day, or until you resume or delete the monitor. A Slack message whose answer is
-  lost can arrive twice. Email and PagerDuty recognize the repeat.
+  monitor closes its PagerDuty incident at once, without a message. If the problem is still there after you resume, the incident
+  opens again.
+- **When Frontguard stops a monitor.** Every channel hears why, also while the monitor is snoozed, and so do the history and
+  the page of the monitor. An open PagerDuty incident is replaced by one that says so. `stopMonitor` in the store is the only
+  way: it changes the monitor, its history and `monitor_alert_state.stop` in one batch, and the cron tick (`tellOfStops`) sends
+  the messages. A channel that does not answer is tried up to 8 times within a day. A Slack message whose answer is lost can
+  arrive twice. Email and PagerDuty recognize the repeat. A monitor is turned off when its owner may no longer run tests in its
+  project, is not in the team any more, or deleted their account while the team has no paid plan. It then stays off, and the
+  incident open, until you resume or delete it. When the plan of its owner has no monitoring any more, the monitor stays on, is
+  not checked, and goes on by itself when the plan is back. Pausing it closes the incident. No message is
+  sent about a plan that ended more than two days ago. When its project or team is deleted, a monitor goes on without the project.
 - **When a page is new.** Once. The table `known_pages` keeps every page that a monitor compared, or that somebody
   answered about, for each project, site and monitor. When such a page has no baseline, because of a no, a deleted run,
   old history that went, or an erased account, it is an error until somebody saves a picture of it. It is never new again,
