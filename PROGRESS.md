@@ -2,6 +2,13 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[20:22] Phase 7 of 7: Fix until done
+Done: audit 30 closed (14 issues, all fixed); full check on 2e49359
+Now: audit 31 with four fresh reviewers
+Next: fix what they find, full check, audit 32. Clean audits in a row: 0
+Issues: 989 fixed / 0 open / 3 blocked / 993 total, 1 on the roadmap
+Checks: build, types, lint, 7,411 tests, end-to-end, browser, Lighthouse 97-100, mock evaluation, npm audit: all pass
+
 [19:53] Phase 7 of 7: Fix until done
 Done: three of four audit 30 reviewers reported; 6 of the 12 issues fixed, one of them serious (secrets in saved texts with a TypeScript config)
 Now: the hosted-service issues are being fixed; the command-line reviewer is still working
