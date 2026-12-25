@@ -1,10 +1,11 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { describe, it, expect } from 'vitest';
 import { getFrameworkInfo, FRAMEWORK_TEMPLATES } from '../../src/templates/index.js';
 import { generateGitHubActionsWorkflow } from '../../src/templates/github-actions.js';
+import { discoverRoutesFromFilesystem } from '../../src/discovery/filesystem.js';
 import { generateDefaultConfig } from '../../src/core/config.js';
 
 const cliVersion = readFileSync(new URL('../../../../VERSION', import.meta.url), 'utf8').trim();
@@ -68,6 +69,32 @@ describe('generateDefaultConfig with framework metadata', () => {
     const config = generateDefaultConfig({ format: 'ts' });
     expect(config).not.toContain('Detected:');
     expect(config).toContain('threshold: 0.1, // Changed-pixel ratio: 0.1 = 10%');
+  });
+
+  it.each([
+    ['Next.js', 'next.config.js', 'app/about/page.tsx', true],
+    ['Nuxt', 'nuxt.config.ts', 'pages/about.vue', true],
+    ['SvelteKit', 'svelte.config.js', 'src/routes/about/+page.svelte', true],
+    ['Remix', 'remix.config.js', 'app/routes/about.tsx', true],
+    ['Astro', 'astro.config.mjs', 'src/pages/about.astro', false],
+    ['Gatsby', 'gatsby-config.js', 'src/pages/about.tsx', false],
+    ['React Router', 'react-router.config.ts', 'app/routes/about.tsx', false],
+  ])('says for %s where the pages come from, as a run finds them', (framework, configFile, page, byFiles) => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-pages-'));
+    for (const file of [configFile, page, ...(framework === 'React Router' ? ['app/routes.ts'] : [])]) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), '');
+    }
+    const found = discoverRoutesFromFilesystem(dir)?.map(({ path }) => path) ?? [];
+    rmSync(dir, { recursive: true, force: true });
+    expect(found.includes('/about')).toBe(byFiles);
+    const comment = /\/\/ routes:.*/.exec(generateDefaultConfig({ framework }))![0];
+    expect(comment).toContain(byFiles ? 'your route files say' : 'follows the links');
+  });
+
+  it('covers every framework whose pages are not listed', () => {
+    const listed = Object.values(FRAMEWORK_TEMPLATES).filter((info) => !info.fileSystemRouting).map(({ name }) => name);
+    expect(listed).toEqual(['Angular', 'Vite', 'Create React App', 'generic']);
   });
 
   it('names no page that may not exist', () => {

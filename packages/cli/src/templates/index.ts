@@ -26,6 +26,8 @@ export interface FrameworkInfo {
   typicalRoutes: string[];
   /** Whether routes are conventionally auto-discoverable (file-system routing). */
   fileSystemRouting: boolean;
+  /** Set when a run follows links to find the pages, and does not read the route files. */
+  followsLinks?: true;
   /** One-line note rendered as a comment in the generated config. */
   note: string;
 }
@@ -67,6 +69,7 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = /* @__PURE__ *
     ciScripts: ['dev'],
     typicalRoutes: ['/'],
     fileSystemRouting: true,
+    followsLinks: true,
     note: 'React Router — routes live in app/routes, or in app/routes.ts.',
   },
   Nuxt: {
@@ -94,6 +97,7 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = /* @__PURE__ *
     ciScripts: ['dev'],
     typicalRoutes: ['/'],
     fileSystemRouting: true,
+    followsLinks: true,
     note: 'Astro — routes are file-system based (src/pages).',
   },
   Gatsby: {
@@ -103,6 +107,7 @@ export const FRAMEWORK_TEMPLATES: Record<string, FrameworkInfo> = /* @__PURE__ *
     ciScripts: ['develop'],
     typicalRoutes: ['/'],
     fileSystemRouting: true,
+    followsLinks: true,
     note: 'Gatsby — routes are file-system based (src/pages).',
   },
   Angular: {

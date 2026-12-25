@@ -1147,7 +1147,7 @@ export function generateDefaultConfig(
   const routesArrayLiteral = `[${info.typicalRoutes.map((r) => `'${r}'`).join(", ")}]`;
   // A guess such as /about may not exist, and then the first save would stop there.
   const routeHint = info.fileSystemRouting
-    ? `// routes: ['/', '/about'],  // Without this, your route files say which pages there are`
+    ? `// routes: ['/', '/about'],  // Without this, ${info.followsLinks ? 'Frontguard follows the links of your start page' : 'your route files say which pages there are'}`
     : `routes: ${routesArrayLiteral},`;
 
   // JSON format
