@@ -13,8 +13,13 @@ const TO_OWNER: Record<string, string> = {
   [STOPPED_WITH_ACCOUNT]: 'its former owner deleted their account and the team has no paid plan',
 };
 
-export function stopNotice(reason: string): string {
+/** Why the monitor is off, and what helps. `noMonitoring` says why the plan of its owner checks none: to resume it would not help. */
+export function stopNotice(reason: string, noMonitoring?: string): string {
   const why = TO_OWNER[reason];
-  if (!why) return `Frontguard turned this monitor off. ${reason}`;
-  return `Frontguard turned this monitor off, because ${why}. Resume it to go on without that project.`;
+  const off = why ? `Frontguard turned this monitor off, because ${why}.` : `Frontguard turned this monitor off. ${reason}`;
+  if (noMonitoring) return `${off} ${noMonitoring}`;
+  if (!why) return off;
+  // It is the only stop that leaves the monitor in its project.
+  if (reason === STOPPED_WITH_ACCOUNT) return `${off} Resume it to go on. Its checks then count towards your own plan.`;
+  return `${off} Resume it to go on without that project.`;
 }

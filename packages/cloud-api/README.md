@@ -57,15 +57,26 @@ and does not turn billing on.
   oldest screenshot instead, until somebody accepts a newer one. The cleanup then keeps that one. It applies to all
   monitors from the next check, which starts from the oldest screenshot they still have. A page that changes often needs a yes
   more often, and while it differs from its oldest screenshot each check stores new images. With `0` or without it, nothing changes.
-- **Alerts.** Each channel (Slack, email, PagerDuty) hears of a problem once and of its end once. A channel that failed is
-  tried again at the next check, without telling the others twice, and one added during a problem hears of it then. While a
-  monitor is snoozed nothing is sent, but PagerDuty incidents still close, and the end is told after the snooze. Pausing a
+- **Alerts.** Each channel (Slack, email, PagerDuty) hears of a problem once and of its end once. What they are
+  to hear is saved in one batch with the result of the check (`monitor_alert_state.news`). The cron tick (`tellAllNews`) tries
+  a channel again that did not answer, up to 8 times within a day, whatever the interval, without telling the others twice.
+  One that refuses the message, for example a deleted webhook, is not tried again. The next check replaces what is still to
+  be told, so nobody hears an old state. A channel that is added or put right during a problem hears of it within 15 minutes.
+  While a monitor is snoozed nothing is sent, but PagerDuty incidents still close. The channels hear the rest once it ends. Pausing a
   monitor closes its PagerDuty incident at once, without a message. If the problem is still there after you resume, the incident
   opens again.
+- **When a monitor changes.** A new address, page list, viewport or project makes its next check due at the next cron tick.
+  Until then it has no result, and a check under way does not count. A new address also starts without the pictures, the
+  known pages and the open problems of the earlier one: they are over, and the same problem at the new address is told
+  again. Pictures that somebody approved for its project still count. The history stays. An address that differs only in a
+  secret, such as `token`, keeps its pictures. A new name, channel or threshold changes no result, and a shorter interval
+  counts at once. `changeOfMonitor` in `src/db/monitors.ts` decides all of this.
+- **What a monitor is called.** `src/monitor-state.ts` decides it for every page: the result of the last real check, "Not
+  checked" while Frontguard does not check it, or "Not checked yet". `GET /v1/monitors` says why in `notChecked`.
 - **When Frontguard stops a monitor.** Every channel hears why, also while the monitor is snoozed, and so do the history and
   the page of the monitor. An open PagerDuty incident is replaced by one that says so. `stopMonitor` in the store is the only
-  way: it changes the monitor, its history and `monitor_alert_state.stop` in one batch, and the cron tick (`tellOfStops`)
-  sends the messages. A channel that does not answer is tried up to 8 times within a day. A Slack message whose answer is
+  way: it changes the monitor, its history and `monitor_alert_state` in one batch, and the cron tick sends the messages like
+  those about a check. A Slack message whose answer is
   lost can arrive twice. Email and PagerDuty recognize the repeat. A monitor is turned off when its owner may no longer run
   tests in its project, is not in the team any more, or deleted their account while the team has no paid plan. It then stays
   off, and the incident open, until you resume or delete it. When the plan of its owner has no monitoring any more, the
@@ -75,7 +86,7 @@ and does not turn billing on.
   that is queued or running. A check without its lease changes neither the channels nor the result of the monitor, and stays
   in the history. The history shows a stop as "Not checked", and stability does not count it. The first cron tick after the
   plan ended notes it, and the next one sends the messages. There is none for a monitor whose next check was due more than
-  two days before that tick (last check plus interval), so one that has not been checked for a long time stays silent. When
+  two days before that tick (last check, change or resume, plus interval), so one that has not been checked for a long time stays silent. When
   its project or team is deleted, a monitor goes on without the project.
 - **When a page is new.** Once. The table `known_pages` keeps every page that a monitor compared, or that somebody
   answered about, for each project, site and monitor. When such a page has no baseline, because of a no, a deleted run,

@@ -4,7 +4,7 @@
  * @module dashboard/render
  */
 
-import { checkedSomething, hasChannel, type Monitor, type MonitorRun, type MonitorAlertState } from '../db/monitors.js';
+import { checkedSomething, hasChannel, isMonitorDue, isOfThisAddress, type Monitor, type MonitorRun, type MonitorAlertState } from '../db/monitors.js';
 import type { ApiKeyRecord, ScreenshotRecord, ScreenshotDecision } from '../db/store.js';
 import type { IgnoreMask } from '../db/masks.js';
 import type { RunAttachment } from '../db/attachments.js';
@@ -12,6 +12,7 @@ import { attachmentLabel } from '../db/attachments.js';
 import { keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
 import { pageOf, type MonitorPage } from '../monitor-screenshots.js';
+import { isFailing, OUTCOMES_THAT_COUNT, stateOfEntry, stateOfMonitor, type EntryState, type MonitorState, type Outcomes } from '../monitor-state.js';
 import { countResults, isNewPage, isResultError, NO_COMPARISON_ERROR, runVerdict } from '../outcome.js';
 import { NOT_IN_HISTORY } from '../approve-run.js';
 import { picturesOfRun, type PagePictures } from '../run-pictures.js';
@@ -189,10 +190,13 @@ const RESULTS: Record<string, [tone: 'ok' | 'err' | 'idle', label: string, sign:
   running: ['idle', 'Running', ''],
   queued: ['idle', 'Queued', ''],
   error: ['err', 'Error', '✘'],
+  // States of a monitor or an entry of its history, see `monitor-state.ts`.
+  'not-checked': ['idle', 'Not checked', '–'],
+  waiting: ['idle', 'Not checked yet', ''],
 };
 
-function statusBadge(status?: string): string {
-  const [tone, label] = status ? (RESULTS[status] ?? RESULTS.error) : (['idle', 'Not run yet'] as const);
+function statusBadge(status: string): string {
+  const [tone, label] = RESULTS[status] ?? RESULTS.error;
   return `<span class="badge ${tone}">${label}</span>`;
 }
 
@@ -226,18 +230,12 @@ export function countWaiting(run: Run, notCompared: MonitorPage[]): number {
   return (run.results ?? []).filter((result) => isNewPage(result) && waiting.has(pageOf(result))).length;
 }
 
-/** The result of the last check. It fails while a page is not compared, so then the number of those says enough. */
-function monitorResult(monitor: Monitor, notCompared: number): string {
-  if (notCompared === 0) return statusBadge(monitor.lastStatus);
-  const badge = `<span class="badge ${isFailing(monitor) ? 'err' : 'warn'}">${count(notCompared, 'page')} not compared</span>`;
-  return monitor.lastStatus === 'regression' ? `${statusBadge(monitor.lastStatus)} ${badge}` : badge;
+/** The state of a monitor. A check fails while a page is not compared, so then the number of those says enough. */
+function monitorResult(state: MonitorState, notCompared: number): string {
+  if (notCompared === 0 || state === 'not-checked') return statusBadge(state);
+  const badge = `<span class="badge ${isFailing(state) ? 'err' : 'warn'}">${count(notCompared, 'page')} not compared</span>`;
+  return state === 'regression' ? `${statusBadge(state)} ${badge}` : badge;
 }
-
-const NOT_CHECKED = '<span class="badge idle">Not checked</span>';
-
-const checkResult = (check: MonitorRun): string => (checkedSomething(check) ? statusBadge(check.status) : NOT_CHECKED);
-
-const isFailing = (monitor: Monitor): boolean => monitor.lastStatus === 'regression' || monitor.lastStatus === 'error';
 
 /** The last runs of a monitor, newest first, each a link to its pictures if it has any. */
 function renderStrip(runs: MonitorRun[], now: Date): string {
@@ -246,8 +244,8 @@ function renderStrip(runs: MonitorRun[], now: Date): string {
     .slice()
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
     .map((r) => {
-      const [tone, label, sign] = RESULTS[r.status] ?? RESULTS.error;
-      const name = `${checkedSomething(r) ? label : 'Not checked'}, ${relativeTime(r.createdAt, now)}`;
+      const [tone, label, sign] = RESULTS[stateOfEntry(r)] ?? RESULTS.error;
+      const name = `${label}, ${relativeTime(r.createdAt, now)}`;
       return r.runId
         ? `<li><a class="${tone}" href="/dashboard/runs/${encodePathSegment(r.runId)}" title="${name}" aria-label="${name}">${sign}</a></li>`
         : `<li><span class="${tone}" role="img" title="${name}" aria-label="${name}">${sign}</span></li>`;
@@ -256,6 +254,10 @@ function renderStrip(runs: MonitorRun[], now: Date): string {
   const focus = runs.length > 5 && !runs.some((r) => r.runId) ? ' tabindex="0"' : '';
   return `<ol class="film strip" aria-label="Last runs, newest first"${focus}>${frames.join('')}</ol>`;
 }
+
+/** When a check was, and whether it was of an address that the monitor had before. */
+const whenOf = (monitor: Monitor, check: MonitorRun, now: Date): string =>
+  `${relativeTime(check.createdAt, now)}${isOfThisAddress(monitor, check) ? '' : '<span class="mute">, earlier address</span>'}`;
 
 /** Human-friendly relative time (e.g. "5m ago"). */
 export function relativeTime(iso: string | undefined, now = new Date()): string {
@@ -296,10 +298,11 @@ export function renderSpendChip(cap?: SpendCap): string {
  * @param spend       - Optional spend-cap info for the header bar.
  * @param problem     - Why the "create monitor" form was not accepted.
  * @param notCompared - How many pages of each monitor wait until somebody saves a picture of them.
- * @param notChecked - Why the scheduler does not check a monitor, for each where that is so.
+ * @param notChecked - Why Frontguard does not check a monitor, for each where that is so.
  * @param done       - What the person did just now, as a key of {@link DONE}.
  * @param waitingInRun - How many new pages of a run its monitor does not compare, because somebody said no to them.
  * @param fixedBaseline - Whether a page nobody approved is compared with its oldest picture.
+ * @param outcomes   - What the last real checks of each monitor found.
  */
 export function renderDashboard(
   monitors: Monitor[],
@@ -315,13 +318,15 @@ export function renderDashboard(
   done?: string,
   waitingInRun: Record<string, number> = {},
   fixedBaseline = false,
+  outcomes?: Map<string, Outcomes>,
 ): string {
+  const states = new Map(monitors.map((m) => [m.id, stateOfMonitor(m, notChecked[m.id], outcomes && (outcomes.get(m.id) ?? []))]));
   // What an earlier check found says nothing about a site that nobody looks at any more.
-  const stopped = monitors.filter((m) => m.enabled && notChecked[m.id]);
-  const checked = monitors.filter((m) => !stopped.includes(m));
-  const failing = checked.filter((m) => isFailing(m) || (notCompared[m.id] ?? 0) > 0).length;
-  const waiting = checked.filter((m) => !m.lastStatus).length;
-  const paused = monitors.filter((m) => !m.enabled).length;
+  const stopped = monitors.filter((m) => notChecked[m.id]);
+  const paused = monitors.filter((m) => !m.enabled && !notChecked[m.id]).length;
+  const watched = monitors.filter((m) => m.enabled && !notChecked[m.id]);
+  const failing = watched.filter((m) => isFailing(states.get(m.id)!) || (notCompared[m.id] ?? 0) > 0).length;
+  const waiting = watched.filter((m) => states.get(m.id) === 'waiting').length;
   const sites = count(monitors.length, 'site');
   const verdict =
     monitors.length === 0
@@ -332,9 +337,11 @@ export function renderDashboard(
           ? stopped.length === monitors.length
             ? `The checks of your ${stopped.length === 1 ? 'site' : sites} have stopped`
             : `${stopped.length} of ${sites} ${stopped.length === 1 ? 'is' : 'are'} not checked`
+        : watched.length === 0
+          ? monitors.length === 1 ? 'Your site is paused' : `All ${sites} are paused`
         : waiting === monitors.length
           ? `${sites}, not checked yet`
-          : waiting > 0
+          : waiting > 0 || paused > 0
             ? 'No problems so far'
             : monitors.length === 1
               ? 'Your site looks right'
@@ -344,7 +351,8 @@ export function renderDashboard(
     ...(paused > 0 ? [`${paused} paused`] : []),
     ...(stopped.length > 0 && failing > 0 ? [`${stopped.length} not checked`] : []),
   ];
-  const reasons = [...new Set(stopped.map((m) => notChecked[m.id]))];
+  // Why Frontguard turned one off is on its own page. The reason here is the plan, which can hold for many.
+  const reasons = [...new Set(stopped.filter((m) => m.enabled).map((m) => notChecked[m.id]))];
   const lead =
     monitors.length === 0
       ? `A monitor takes screenshots of a live site on a schedule and tells you when it looks different.${sessioned ? '' : ' Create one with <code>POST /v1/monitors</code>.'}`
@@ -365,7 +373,7 @@ export function renderDashboard(
           'Site',
           `${sessioned ? `<a href="/dashboard/monitors/${mid}" class="mname">${name}</a>` : `<span class="mname">${name}</span>`}<br/><span class="mono mute">${escapeHtml(m.url)}</span>`,
         )}
-        ${cell('Result', `${stopped.includes(m) ? NOT_CHECKED : monitorResult(m, notCompared[m.id] ?? 0)}${m.enabled ? '' : ' <span class="mute">paused</span>'}${hasChannel(m) ? '' : `<br/>${sessioned ? `<a class="nobody" href="/dashboard/monitors/${mid}#alerts" aria-label="Nobody is alerted about ${name}. Add an alert">Nobody is alerted</a>` : 'Nobody is alerted'}`}`)}
+        ${cell('Result', `${monitorResult(states.get(m.id)!, notCompared[m.id] ?? 0)}${m.enabled || stopped.includes(m) ? '' : ' <span class="mute">paused</span>'}${hasChannel(m) ? '' : `<br/>${sessioned ? `<a class="nobody" href="/dashboard/monitors/${mid}#alerts" aria-label="Nobody is alerted about ${name}. Add an alert">Nobody is alerted</a>` : 'Nobody is alerted'}`}`)}
         ${cell('Stability', flakeByMonitor[m.id] === undefined ? '<span class="mute">Not known yet</span>' : renderFlakeBadge(flakeByMonitor[m.id]))}
         ${cell('Checks', `${count(m.routes.length, 'page')}, ${stopped.includes(m) ? 'stopped' : `every ${interval(m.intervalMinutes)}`}`)}
         ${cell('Last run', relativeTime(m.lastRunAt, now))}
@@ -494,9 +502,11 @@ function runOutcomeBadge(run: Run, waiting = 0): string {
  * @param now        - Current time (injectable for tests).
  * @param alertState - Optional alert state for active snooze banner.
  * @param savedNow    - What was saved just now: `alerts` or `snooze`.
- * @param notChecked - Why the scheduler passes over this monitor, if it does.
+ * @param notChecked - Why Frontguard does not check this monitor, if that is so.
  * @param notCompared - The pages that wait until somebody saves a picture of them.
  * @param toSave     - The run that has such pictures.
+ * @param outcomes   - What the last real checks found.
+ * @param noMonitoring - Why no monitor of this person is checked, if that is so.
  */
 export function renderMonitorDetail(
   monitor: Monitor,
@@ -509,6 +519,8 @@ export function renderMonitorDetail(
   notChecked?: string,
   notCompared: MonitorPage[] = [],
   toSave?: string,
+  outcomes: Outcomes = runs.filter(checkedSomething).slice(0, OUTCOMES_THAT_COUNT),
+  noMonitoring?: string,
 ): string {
   const nowDate = typeof now === 'number' ? new Date(now) : now;
   const id = encodePathSegment(monitor.id);
@@ -529,8 +541,8 @@ export function renderMonitorDetail(
 
   const timeline = runs.map(
     (r) => `<tr role="row">
-        ${cell('When', relativeTime(r.createdAt, nowDate))}
-        ${cell('Result', checkResult(r))}
+        ${cell('When', whenOf(monitor, r, nowDate))}
+        ${cell('Result', statusBadge(stateOfEntry(r)))}
         ${cell('Regressions', String(r.regressionsCount))}
         ${cell('Attempts', String(r.attempts))}
         ${checkCell(r)}
@@ -538,11 +550,16 @@ export function renderMonitorDetail(
   );
 
   const hours = described(problem, 'hours', 'snooze-hours', '0 turns alerts back on.');
-  const latest = runs.find((r) => r.runId);
-  // A page that waits for a picture has its own notice, and so has a monitor that is not checked.
-  const stop = monitor.enabled ? undefined : alertState?.stop;
-  const lastCheck = runs.find(checkedSomething);
-  const lastError = !stop && !notChecked && !notCompared.length ? lastCheck?.error : undefined;
+  const state = stateOfMonitor(monitor, notChecked, outcomes);
+  const ofThisAddress = runs.filter((r) => isOfThisAddress(monitor, r));
+  const latest = ofThisAddress.find((r) => r.runId);
+  // Frontguard turned it off, and says why in its own notice. So does a page that waits for a picture.
+  const stop = monitor.enabled || !notChecked ? undefined : alertState?.stop;
+  const lastCheck = ofThisAddress.find(checkedSomething);
+  const lastError = state === 'error' && !notCompared.length ? lastCheck?.error : undefined;
+  // A check that is under way has begun already, and a monitor without any says it below.
+  const isLeased = !!monitor.leasedUntil && new Date(monitor.leasedUntil).getTime() > nowDate.getTime();
+  const startsSoon = runs.length > 0 && !notChecked && !isLeased && monitor.enabled && (!!alertState?.stop || isMonitorDue(monitor, nowDate));
   let waiting = 'Nothing has run yet.';
   if (!monitor.enabled) waiting += ' This monitor is paused, so resume it to start the first run.';
   else if (!notChecked) waiting += ' The first run starts within 15 minutes.';
@@ -552,9 +569,9 @@ export function renderMonitorDetail(
     `<main class="wrap" id="main-content">
   <a class="back" href="/dashboard">All monitors</a>
   ${renderProblem(problem)}
-  ${notChecked ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>` : ''}
+  ${notChecked && !stop ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>` : ''}
   ${notCompared.length ? `<p class="notice">${pagesNotCompared(notCompared)} ${howToSave(toSave, !monitor.enabled)}</p>` : ''}
-  ${stop ? `<p class="form-error">${escapeHtml(stopNotice(stop.reason))}</p>` : ''}
+  ${stop ? `<p class="form-error">${escapeHtml(stopNotice(stop.reason, noMonitoring))}${noMonitoring ? ' <a href="https://frontguard.dev/pricing">Compare plans</a>' : ''}</p>` : ''}
   ${lastError ? `<p class="form-error">The last check failed. ${escapeHtml(lastError)}${lastCheck!.runId ? ` <a href="/dashboard/runs/${encodePathSegment(lastCheck!.runId)}">Look at that run</a>` : ''}</p>` : ''}
   ${snoozeBanner}
   ${hasChannel(monitor) ? '' : '<p class="notice">Nobody is alerted about this monitor. <a href="#alerts">Add an email address or a Slack webhook</a></p>'}
@@ -564,12 +581,12 @@ export function renderMonitorDetail(
     ${latest ? `<a class="btn primary" href="/dashboard/runs/${encodePathSegment(latest.runId!)}">See the latest run</a>` : ''}
   </div>
   <dl class="facts">
-    <div><dt>Result</dt><dd>${notChecked && monitor.enabled ? NOT_CHECKED : monitorResult(monitor, notCompared.length)}</dd></div>
-    <div><dt>Stability</dt><dd>${lastCheck ? renderFlakeBadge(flakeScore(runs.filter(checkedSomething))) : 'No runs yet'}</dd></div>
+    <div><dt>Result</dt><dd>${monitorResult(state, notCompared.length)}</dd></div>
+    <div><dt>Stability</dt><dd>${outcomes.length ? renderFlakeBadge(flakeScore(outcomes)) : 'Not known yet'}</dd></div>
     <div><dt>Pages</dt><dd class="mono">${monitor.routes.map(escapeHtml).join(', ')}</dd></div>
-    <div><dt>Checks</dt><dd>${!monitor.enabled ? 'Paused' : notChecked ? 'Stopped' : `Every ${interval(monitor.intervalMinutes)}`}</dd></div>
+    <div><dt>Checks</dt><dd>${notChecked ? 'Stopped' : !monitor.enabled ? 'Paused' : `Every ${interval(monitor.intervalMinutes)}${startsSoon ? '. The next check starts within 15 minutes.' : ''}`}</dd></div>
   </dl>
-  ${renderStrip(runs, nowDate)}
+  ${renderStrip(ofThisAddress, nowDate)}
 
   <section class="section"><h2>Run timeline</h2>
   ${timeline.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], timeline) : `<p class="empty">${waiting}</p>`}
@@ -866,7 +883,7 @@ export function renderScreenshotComparison(
 
 /** Filter parameters for the history view. */
 export interface HistoryFilters {
-  status?: 'all' | 'passed' | 'regression' | 'error';
+  status?: 'all' | EntryState;
   attempts?: 'all' | 'first-try' | 'retried';
   sort?: 'newest' | 'oldest';
 }
@@ -885,6 +902,7 @@ export function renderMonitorHistory(
   filters: HistoryFilters = {},
   now = new Date(),
   security?: RenderSecurityOptions,
+  outcomes: Outcomes = runs.filter(checkedSomething),
 ): string {
   const status = filters.status ?? 'all';
   const attempts = filters.attempts ?? 'all';
@@ -892,7 +910,7 @@ export function renderMonitorHistory(
   const id = encodePathSegment(monitor.id);
 
   let filtered = runs.slice();
-  if (status !== 'all') filtered = filtered.filter((r) => r.status === status);
+  if (status !== 'all') filtered = filtered.filter((r) => stateOfEntry(r) === status);
   if (attempts === 'first-try') filtered = filtered.filter((r) => r.attempts === 1);
   if (attempts === 'retried') filtered = filtered.filter((r) => r.attempts > 1);
 
@@ -911,11 +929,10 @@ export function renderMonitorHistory(
   }
   const otherOrder = new URLSearchParams({ status, attempts, sort: sort === 'newest' ? 'oldest' : 'newest' });
 
-  const checked = runs.filter(checkedSomething);
   const rows = filtered.map(
     (r) => `<tr role="row">
-        ${cell('When', relativeTime(r.createdAt, now))}
-        ${cell('Result', checkResult(r))}
+        ${cell('When', whenOf(monitor, r, now))}
+        ${cell('Result', statusBadge(stateOfEntry(r)))}
         ${cell('Regressions', String(r.regressionsCount))}
         ${cell('Attempts', `${r.attempts}${r.attempts > 1 ? ' <span class="mute">retried</span>' : ''}`)}
         ${checkCell(r)}
@@ -926,14 +943,15 @@ export function renderMonitorHistory(
     `${monitor.name} history`,
     `<main class="wrap" id="main-content">
   <a class="back" href="/dashboard/monitors/${id}">${escapeHtml(monitor.name)}</a>
-  <div class="head"><div><h1>Run history</h1>${checked.length ? `<p>Stability across last ${count(checked.length, 'run')}: ${renderFlakeBadge(flakeScore(checked))}</p><p class="mute">It drops when a run fails, and a little when a page needed a second try.</p>` : ''}</div></div>
-  ${renderStrip(filtered, now)}
+  <div class="head"><div><h1>Run history</h1>${outcomes.length ? `<p>Stability across last ${count(outcomes.length, 'run')}: ${renderFlakeBadge(flakeScore(outcomes))}</p><p class="mute">It drops when a run fails, and a little when a page needed a second try.</p>` : ''}</div></div>
+  ${renderStrip(filtered.filter((r) => isOfThisAddress(monitor, r)), now)}
   <div class="filters">
     <div role="group" aria-label="Result"><span>Result</span>
     ${chipLink('status', 'all', 'All')}
     ${chipLink('status', 'passed', 'Passed')}
     ${chipLink('status', 'regression', 'Regression')}
-    ${chipLink('status', 'error', 'Error')}</div>
+    ${chipLink('status', 'error', 'Error')}
+    ${chipLink('status', 'not-checked', 'Not checked')}</div>
     <div role="group" aria-label="Attempts"><span>Attempts</span>
     ${chipLink('attempts', 'all', 'All')}
     ${chipLink('attempts', 'first-try', 'First try')}

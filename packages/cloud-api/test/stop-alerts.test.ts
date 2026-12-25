@@ -465,7 +465,7 @@ describeBase.each(stores)('the page of a monitor that was stopped (%s)', (kind) 
     await start();
     await store.stopMonitor('m', newStop('Gone; monitor disabled.', new Date(clock)));
     await drain();
-    expect(await page()).toMatch(/<dt>Result<\/dt><dd>[^/]*Error/);
+    expect(await page()).toMatch(/<dt>Result<\/dt><dd>[^/]*>Not checked</);
   });
 
   it('does not count the stop as a failed check, and does not call it one after a resume', async () => {
@@ -687,7 +687,9 @@ describeBase.each(stores)('the incident about a stop, in any history (%s)', (kin
 });
 
 it('the page of a stopped monitor speaks to its owner and says how to go on', () => {
-  for (const reason of [PROJECT_GONE, OWNER_NOT_IN_TEAM, OWNER_MAY_NOT_CHECK, STOPPED_WITH_ACCOUNT]) {
+  for (const reason of [PROJECT_GONE, OWNER_NOT_IN_TEAM, OWNER_MAY_NOT_CHECK]) {
     expect(stopNotice(reason)).toMatch(/^Frontguard turned this monitor off, because (its|you|your) .*\. Resume it to go on without that project\.$/);
   }
+  // This one keeps its project.
+  expect(stopNotice(STOPPED_WITH_ACCOUNT)).toMatch(/^Frontguard turned this monitor off, because its .*\. Resume it to go on\. Its checks then count towards your own plan\.$/);
 });

@@ -89,7 +89,8 @@ import { picturesOfRun, screenshotGroupKey } from '../run-pictures.js';
 import { acceptDifferences, approveRun, isOutsideHistory, rejectDifference, rejectRun } from '../approve-run.js';
 import type { PromotionGateResult } from '../review-policy.js';
 import { hasFixedBaseline } from '../monitor-baselines.js';
-import { findRunToSave, listPagesNotCompared, whyNotChecked } from '../scheduler.js';
+import { OUTCOMES_THAT_COUNT, type Outcomes } from '../monitor-state.js';
+import { findRunToSave, listPagesNotCompared, whyNoMonitoring, whyNotChecked } from '../scheduler.js';
 import { endIncidentsAfterToggle } from '../alerts/index.js';
 import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
 import { REPORT_CSP } from '../report-html.js';
@@ -210,15 +211,16 @@ export const dashboardRoutes = new Hono<{ Bindings: Bindings; Variables: Variabl
 dashboardRoutes.get('/', async (c) => {
   const store = c.get('store');
   const userId = c.get('userId');
-  const [monitors, runs] = await Promise.all([
+  const [monitors, runs, outcomes] = await Promise.all([
     store.listMonitors(userId),
     recentRuns(store, userId),
+    store.listRecentOutcomes(userId, OUTCOMES_THAT_COUNT),
   ]);
   const [{ notCompared, waitingInRun }, notChecked] = await Promise.all([
     countNotCompared(c.env, store, monitors, runs),
     whyNotChecked(store, monitors),
   ]);
-  return renderHtmlWithCsp(c, renderDashboard(monitors, runs, new Date(), false, {}, undefined, undefined, undefined, notCompared, notChecked, undefined, waitingInRun, hasFixedBaseline(c.env)));
+  return renderHtmlWithCsp(c, renderDashboard(monitors, runs, new Date(), false, {}, undefined, undefined, undefined, notCompared, notChecked, undefined, waitingInRun, hasFixedBaseline(c.env), outcomes));
 });
 
 /** How many pages of each monitor are not compared, and how many of those are the new ones of a recent run. */
@@ -246,12 +248,6 @@ async function countNotCompared(
 async function recentRuns(store: Store, userId: string): Promise<Run[]> {
   const teams = await store.listTeamsForUser(userId);
   return store.listRuns(userId, { teamIds: teams.map((team) => team.id), limit: 10 });
-}
-
-/** Stability scores from the last 30 runs of each monitor. */
-async function flakeMap(store: Store, userId: string): Promise<Record<string, number>> {
-  const outcomes = await store.listRecentOutcomes(userId, 30);
-  return Object.fromEntries([...outcomes].map(([id, runs]) => [id, flakeScore(runs)]));
 }
 
 /** Builds the dashboard's spend-cap chip from the user's plan + usage. */
@@ -476,19 +472,20 @@ async function dashboardPage(
   status: ContentfulStatusCode = 200,
   problem?: FormProblem,
 ): Promise<Response> {
-  const [monitors, runs, spend, flakes] = await Promise.all([
+  const [monitors, runs, spend, outcomes] = await Promise.all([
     store.listMonitors(userId),
     recentRuns(store, userId),
     spendCapFor(store, userId),
-    flakeMap(store, userId),
+    store.listRecentOutcomes(userId, OUTCOMES_THAT_COUNT),
   ]);
   const [{ notCompared, waitingInRun }, notChecked] = await Promise.all([
     countNotCompared(c.env, store, monitors, runs),
     whyNotChecked(store, monitors),
   ]);
+  const flakes = Object.fromEntries([...outcomes].map(([id, checks]) => [id, flakeScore(checks)]));
   return renderHtmlWithCsp(
     c,
-    renderDashboard(monitors, runs, new Date(), true, flakes, spend, { csrfToken }, problem, notCompared, notChecked, problem ? undefined : (c.req.query('billing') ?? c.req.query('done')), waitingInRun, hasFixedBaseline(c.env)),
+    renderDashboard(monitors, runs, new Date(), true, flakes, spend, { csrfToken }, problem, notCompared, notChecked, problem ? undefined : (c.req.query('billing') ?? c.req.query('done')), waitingInRun, hasFixedBaseline(c.env), outcomes),
     status,
   );
 }
@@ -759,6 +756,9 @@ sessionDashboardRoutes.post('/monitors/:id/snooze', async (c) => {
   return c.redirect(`/dashboard/monitors/${encodeURIComponent(id)}?saved=snooze#snooze`, 302);
 });
 
+const outcomesOf = async (store: Store, monitor: Monitor): Promise<Outcomes> =>
+  (await store.listRecentOutcomes(monitor.userId, OUTCOMES_THAT_COUNT)).get(monitor.id) ?? [];
+
 async function monitorPage(
   c: Context<{ Bindings: Bindings }>,
   { store, csrfToken }: SignedIn,
@@ -766,16 +766,18 @@ async function monitorPage(
   status: ContentfulStatusCode = 200,
   problem?: FormProblem,
 ): Promise<Response> {
-  const [runs, alertState, notChecked, notCompared] = await Promise.all([
+  const [runs, outcomes, alertState, notChecked, noMonitoring, notCompared] = await Promise.all([
     store.listMonitorRuns(monitor.id, 50),
+    outcomesOf(store, monitor),
     store.getAlertState(monitor.id),
     whyNotChecked(store, [monitor]),
+    whyNoMonitoring(store, monitor.userId),
     listPagesNotCompared(c.env, store, monitor),
   ]);
   const toSave = await findRunToSave(store, monitor, notCompared);
   return renderHtmlWithCsp(
     c,
-    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, problem ? undefined : c.req.query('saved'), notChecked[monitor.id], notCompared, toSave),
+    renderMonitorDetail(monitor, runs, new Date(), alertState, { csrfToken }, problem, problem ? undefined : c.req.query('saved'), notChecked[monitor.id], notCompared, toSave, outcomes, noMonitoring),
     status,
   );
 }
@@ -799,13 +801,13 @@ sessionDashboardRoutes.get('/monitors/:id/history', async (c) => {
   const id = c.req.param('id');
   const m = await store.getMonitor(id);
   if (!m || m.userId !== userId) return notFound(c, 'Monitor');
-  const runs = await store.listMonitorRuns(id, 30);
+  const [runs, outcomes] = await Promise.all([store.listMonitorRuns(id, 30), outcomesOf(store, m)]);
   const filters: HistoryFilters = {
     status: (c.req.query('status') as HistoryFilters['status']) ?? 'all',
     attempts: (c.req.query('attempts') as HistoryFilters['attempts']) ?? 'all',
     sort: (c.req.query('sort') as HistoryFilters['sort']) ?? 'newest',
   };
-  return renderHtmlWithCsp(c, renderMonitorHistory(m, runs, filters, new Date(), session));
+  return renderHtmlWithCsp(c, renderMonitorHistory(m, runs, filters, new Date(), session, outcomes));
 });
 
 /** The screenshots of a run, with what went wrong if the approval was refused. */
