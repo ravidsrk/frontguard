@@ -655,7 +655,10 @@ describe('pipeline fingerprint policy', () => {
 describe('screenshot option source', () => {
   it('does not inline a different screenshot option at the capture call sites', () => {
     const source = readFileSync(new URL('../../src/render/playwright.ts', import.meta.url), 'utf8');
-    expect(source.match(/screenshot\(CAPTURE_SCREENSHOT_OPTIONS\)/g)).toHaveLength(3);
+    // A page that is too tall for one picture adds a clip. `crop.test.ts` checks that no other page does.
+    expect(source).toContain('const options = tall ? { ...CAPTURE_SCREENSHOT_OPTIONS, clip: tall.clip } : CAPTURE_SCREENSHOT_OPTIONS;');
+    expect(source.match(/screenshot\(options\)/g)).toHaveLength(3);
+    expect(source.match(/\.screenshot\(/g)).toHaveLength(3);
     expect(source).not.toMatch(/screenshot\(\{\s*fullPage:/);
   });
 });
