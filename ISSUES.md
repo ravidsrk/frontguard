@@ -759,3 +759,11 @@ Paths without a package are under packages/cli/src.
 | R-513 | docs-content.ts:636, docs/baselines.md:30 | The prune docs promise that listed routes with `discover` keep their baselines, but only `discover.startUrl` does that | audit 16 docs, F1 | medium | Fixed |
 | R-514 | docs-content.ts:870 | The docs say a pattern with a plain * matches anywhere; it has to match the whole path | audit 16 docs, F2 | low | Fixed |
 | R-515 | docs/ARCHITECTURE.md:59 | The architecture doc describes the old order of finding pages | audit 16 docs, F3 | low | Fixed |
+| R-516 | cloud-api/routes/teams.ts:520 | Any plain team member can delete a project with every baseline, run and image, and the activity log does not say who did | audit 16 hosted, q1 | medium | Open |
+| R-517 | cloud-api/alerts/index.ts:338 | The incident "monitor was turned off" is closed by the cron tick when the monitor also has another incident | audit 16 hosted, p1 | low | Open |
+| R-518 | cloud-api/scheduler.ts runMonitor | If PagerDuty, Slack or email does not answer when a monitor is turned off, nobody ever hears about it | audit 16 hosted, p1 | low | Open |
+| R-519 | cloud-api/index.ts:536 | A pull request that names another team's project stays neutral when the key has a teamId | audit 16 hosted, h1 | low | Open |
+| R-520 | cloud-api/billing/cancel.ts, routes/billing.ts | Deleting a team may fail for ever on an abandoned first payment, and a late payment with an unknown price is not cancelled | audit 16 hosted, by reading | low | Open |
+| R-521 | cli/cli/doctor.ts:229 | `doctor` calls a valid config invalid when the folder is not a git repository and `discover.exclude` is set | audit 16 cli, ng | low | Open |
+| R-522 | cli/cli/doctor.ts:229 | `doctor` calls a pattern useless that is in use when the baselines are only on origin | audit 16 cli, p4c | low | Open |
+| R-523 | cli advice texts | The run and `doctor` advise removing a pattern that guards against an expired login, and the advised new file holds a redacted login | audit 16 cli, remarks 2 and 3 | cosmetic | Open |
