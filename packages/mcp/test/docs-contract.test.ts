@@ -149,7 +149,7 @@ function htmlToMarkdown(html: string): string {
 
 function docsContentDocs(): Doc[] {
   return articles
-    .filter((article) => article.html.includes('@frontguard/mcp'))
+    .filter((article) => article.html.replaceAll('<wbr>', '').includes('@frontguard/mcp'))
     .map((article) => ({
       label: `apps/web/src/lib/docs-content.ts#${article.id}`,
       text: htmlToMarkdown(article.html),
