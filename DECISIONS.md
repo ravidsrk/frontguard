@@ -408,3 +408,10 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   every picture is loaded on every visit.
 - **A report can only replace the baseline that it shows.** Anything else needs a new run, because nobody has compared the two.
 - **The address without its last slash tells pages apart and names them.** The address as linked is what the crawl opens.
+- **We count each statement of a D1 batch** against our ceiling of 1,000 for one call, although D1 counts a batch as one query. The worst
+  cron tick is at about 920, so another job in it needs a budget of its own.
+- **Deleting a project or team hides it at once, and the cron removes its runs.** The request must not grow with the number of runs.
+- **One lost monitor check is tried again quietly, the second in a row is an error.** A Worker also ends when Cloudflare updates it.
+- **A verified GitHub address belongs to the account that showed it last**, so invitations and warnings reach the right person. Addresses
+  that somebody typed into a monitor's alerts stay as they are.
+- **A page has the name without its last slash only when that address shows the same page.** Some dev servers answer it with the start page.

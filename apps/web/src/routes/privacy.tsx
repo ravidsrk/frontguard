@@ -75,7 +75,7 @@ function PrivacyPage() {
           pre-release <code><Unsplit text="packages/cloud-api" /></code> service, authenticated accounts can erase their account record
           along with owned baselines, runs, and reports via <code>DELETE /v1/account</code> (and remove individual runs
           via <code>DELETE /v1/runs/:id</code> or teams via <code>DELETE /v1/teams/:id</code>). General run images do
-          not yet enforce automated time-based retention windows. Images are deleted before their records, and when that fails the request can be sent again;
+          not yet enforce automated time-based retention windows. A deleted team or project is out of reach at once, and its images and records go within a few hours. Images are deleted before their records;
           see <a href="https://github.com/ravidsrk/frontguard/blob/main/docs/retention.md">docs/retention.md</a> for
           implemented retention details.
         </p>

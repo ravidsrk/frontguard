@@ -341,6 +341,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The JSON report says why a run failed when no page did: `perfBudgetFailed`, `fingerprintCheck` and `accessibilityIncomplete`.
 - `@frontguard/playwright` can put a page back as it was after a check with `restoreAfter`. It is off by default.
 - AI review of a tall page says how much of the page it saw.
+- A monitor whose checks begin and never finish shows an error and alerts, instead of staying "Passed".
+- Projects and teams of any size can be deleted. Access ends at once, and the runs and images are removed within a few hours.
+- Deleting a queued run, or its project, team or account, gives the run back to the quota and completes its GitHub check.
+- Runs and monitor checks with many changed pages finish within Cloudflare's limits of queries and memory.
+- A login with GitHub takes over the current verified email address and login name.
+- Approving a run, removing a member and the settings pages work with hundreds of monitors, teams or projects.
+- "Last run" in the list of monitors does not count a turn that opened no page.
 
 ## [0.3.0] - 2026-12-19
 

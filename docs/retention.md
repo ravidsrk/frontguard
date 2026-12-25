@@ -56,10 +56,13 @@ previously described here.
   first.
 - The addresses of pages that were checked are kept until their project, monitor
   or account is deleted.
-- `DELETE /v1/teams/:id` deletes the images of the team's runs and then its
-  database records. There is no 30-day recovery window.
-- Images are deleted before records. When an image cannot be deleted, the answer
-  is 503 and the records stay. Send the request again.
+- After the answer to `DELETE /v1/teams/:id` or the deletion of a project, nobody can open
+  it or its runs. The scheduler deletes the images and then the records in the
+  background: 300 runs every 15 minutes, so 5,000 runs take about 4 hours. There is no 30-day
+  recovery window.
+- Images are deleted before records. In the background, one that cannot be deleted
+  is tried again in the next round. `DELETE /v1/runs/:id` and `DELETE /v1/account`
+  answer 503 then, and the records stay. Send the request again.
 - Dashboard export, delayed deletion, recovery, and region-pinning guarantees
   are not implemented.
 

@@ -104,8 +104,9 @@ and does not turn billing on.
   creates and revokes them, also for a person who lost the only key. `/v1/keys` does the same with a key.
   An account has up to 10. Only a hash is stored, so a key can be read once, when it is created.
 - **When something fails half way.** Quota that was reserved for a run or an upload is given back. A
-  result that GitHub did not take is sent again for 24 hours. A run, project, team or account is only
-  deleted once its images are, so a 503 there means: send it again. A subscription is cancelled in between.
+  result that GitHub did not take is sent again for 24 hours. A run or account is only
+  deleted once its images are, so a 503 there means: send it again. A project or team is out of reach at once, and the
+  scheduler deletes its images and records within a few hours. A paid subscription is cancelled before that.
 - **Sending a run twice.** `POST /v1/run` takes an `Idempotency-Key` header of up to 200 characters. The
   same key and URL give the first run again and count once. The same key with another URL or other
   routes is a 409.
