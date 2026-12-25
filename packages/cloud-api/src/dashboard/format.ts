@@ -69,8 +69,11 @@ export function pagesInError(errors: readonly RunResult[]): string[] {
   const reasonOf = (result: RunResult) => errorReason(result).replace(/ at https?:\/\/\S+$/, '').replace(/([^.!?])$/, '$1.');
   return [...byReason(errors, reasonOf)].map(([reason, pages]) => {
     const named = pages.slice(0, MAX_NAMED).map(({ route, viewport }) => `<span class="mono">${escapeHtml(route)}</span> at ${viewport}px`).join(', ');
-    const why = reason && ` ${pages.length > 1 && isAboutOne(reason) ? 'The same for each: ' : ''}${escapeHtml(reason)}`;
-    return `${pages.length > 1 ? `${pages.length} not compared` : 'Not compared'}: ${named}${andMore(pages.length - MAX_NAMED)}.${why}`;
+    const why = escapeHtml(reason);
+    if (pages.length === 1) return `Not compared: ${named}.${why && ` ${why}`}`;
+    // The reason is the news here. After twenty addresses nobody finds it.
+    const first = why && ` ${isAboutOne(reason) ? 'The same for each: ' : ''}${why}`;
+    return `${pages.length} not compared.${first} ${named}${andMore(pages.length - MAX_NAMED)}.`;
   });
 }
 

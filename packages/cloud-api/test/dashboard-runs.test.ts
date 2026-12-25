@@ -212,8 +212,8 @@ describe('results on the run page', () => {
     const html = await mixed([...down, ...gone, { ...result('/c', 'error'), error: 'HTTP 500' }]);
     const notices = [...html.matchAll(/<p class="notice">(.*?)<\/p>/g)].map(([, text]) => text!.replace(/<[^>]+>/g, ''));
     expect(notices).toEqual([
-      expect.stringMatching(/^45 not compared: \/p0 at 1440px, .*\/p19 at 1440px and 25 more\. page\.goto: net::ERR_CONNECTION_REFUSED\.$/),
-      `2 not compared: /a at 1440px, /b at 1440px. The same for each: ${BASELINE_GONE}`,
+      expect.stringMatching(/^45 not compared\. page\.goto: net::ERR_CONNECTION_REFUSED\. \/p0 at 1440px, .*\/p19 at 1440px and 25 more\.$/),
+      `2 not compared. The same for each: ${BASELINE_GONE} /a at 1440px, /b at 1440px.`,
       'Not compared: /c at 1440px. HTTP 500.',
     ]);
   });
