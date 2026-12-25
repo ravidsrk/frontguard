@@ -60,13 +60,13 @@ const open = async (path: string, by = user) =>
   (await app.request(`/dashboard/runs/r1${path}`, { headers: { Cookie: `fg_session=${await createSessionCookie(by, sessionSecret({}))}` } })).text();
 const openRun = () => open('');
 /** Like the buttons without a script. */
-async function dashboardForm(path: string) {
+async function dashboardForm(path: string, fields: Array<[string, string]> = []) {
   const secret = sessionSecret({});
   const cookie = await createSessionCookie(user, secret);
   return app.request(`/dashboard/runs/r1${path}`, {
     method: 'POST',
     headers: { Cookie: `fg_session=${cookie}`, Accept: 'text/html', 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ [CSRF_FIELD]: await createCsrfToken(cookie, secret) }).toString(),
+    body: new URLSearchParams([[CSRF_FIELD, await createCsrfToken(cookie, secret)], ...fields]).toString(),
   });
 }
 const accept = async (route: string) =>
@@ -202,7 +202,7 @@ describe('accepting differences one by one', () => {
     const store = await seed();
     await addReviewer(store, { githubLogin: 'bobby' });
     await rejectRun(store, (await store.getRun('r1'))!, 'bob');
-    expect(await (await approveAll()).json()).toMatchObject({ error: 'Promotion blocked by rejection from: bobby.', tally: { rejections: ['bob'] } });
+    expect(await (await approveAll()).json()).toMatchObject({ error: 'Promotion blocked by rejection from: bobby. Still rejected: / @ 1440px chromium by bobby, /about @ 1440px chromium by bobby.', tally: { rejections: ['bob'] } });
   });
 });
 
@@ -255,7 +255,7 @@ describe('yes and no of two reviewers', () => {
     expect((await says('bob', '/', 'accept')).status).toBe(200);
     expect(await saved()).toEqual(['/']);
     expect((await says(user, '/about', 'accept')).status).toBe(409);
-    expect(await approveRun(store, (await store.getRun('r1'))!, user)).toMatchObject({ approved: true, leftOut: [{ diff: { id: 'diff/about' } }] });
+    expect(await approveRun(store, (await store.getRun('r1'))!, user)).toMatchObject({ approved: true, notSaved: [{ route: '/about' }] });
     expect(await saved()).toEqual(['/']);
     await says('bob', '/about', 'accept');
     expect(await saved()).toEqual(['/', '/about']);
@@ -305,8 +305,128 @@ describe('yes and no of two reviewers', () => {
     await approveAll();
     expect(await saved()).toEqual(['/']);
     const page = await openRun();
-    expect(page).toContain('The new screenshot of 1 change was not stored, so it cannot become a baseline. Start the run again.');
+    expect(page).toContain('The new screenshot of <span class="mono">/about</span> at 1440px was not stored, so it cannot become a baseline. Start the run again.');
     expect(page).not.toContain('Accept it again');
+  });
+
+  // R-753: neither no was taken back, so both got a 409 for ever.
+  it('lets two people who rejected one page each accept both, one after the other', async () => {
+    await addReviewer(await seed(), { githubLogin: 'bobby' });
+    await says(user, '/', 'reject');
+    await says('bob', '/about', 'reject');
+    const first = await approveAll();
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({
+      ok: true, accepted: 1, ids: ['diff/'], promoted: true,
+      stillRejected: 'Your answer counts for the other pages. Still rejected: /about @ 1440px chromium by bobby.',
+    });
+    expect(await saved()).toEqual(['/']);
+    expect(await (await dashboard('/approve', { diff_ids: ['diff/', 'diff/about'] }, 'bob')).json()).toMatchObject({ accepted: 2, promoted: true });
+    expect(await saved()).toEqual(['/', '/about']);
+  });
+
+  it('shows on the page of the run what is still rejected and by whom, without a script', async () => {
+    await addReviewer(await seed());
+    await says('bob', '/about', 'reject');
+    const page = await dashboardForm('/approve', [['diff_ids', 'diff/'], ['diff_ids', 'diff/about']]);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toMatch(/role="alert"[^>]*>Your answer counts for the other pages\. Still rejected: \/about @ 1440px chromium by bob\./);
+    expect(await saved()).toEqual(['/']);
+  });
+
+  it('says of a first run what is still rejected', async () => {
+    const store = await seed({ status: 'failed', error: NO_COMPARISON_ERROR }, ['current']);
+    await addReviewer(store);
+    await rejectRun(store, (await store.getRun('r1'))!, 'bob');
+    expect(await (await dashboardForm('/approve', [['whole_run', '1']])).text()).toContain('Still rejected: / @ 1440px chromium by bob, /about @ 1440px chromium by bob.');
+  });
+
+  // R-760: nobody can accept it, so the others do not wait for an answer to it.
+  it('offers no yes to a change without its own picture, and saves the others without an answer to it', async () => {
+    const store = await seed(compared, ['diff']);
+    for (const type of ['baseline', 'current'] as const) await store.addScreenshot({ id: `${type}/`, runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type, r2Key: type, createdAt: at });
+    await store.addScreenshot({ id: 'baseline/about', runId: 'r1', route: '/about', viewport: 1440, browser: 'chromium', type: 'baseline', r2Key: 'b', createdAt: at });
+    const note = 'The new screenshot of <span class="mono">/about</span> at 1440px was not stored, so it cannot become a baseline. Start the run again.';
+    const viewer = await open(`/diffs/${encodeURIComponent('diff/about')}`);
+    expect(viewer).toContain(note);
+    expect(viewer).not.toContain('Yes, accept it');
+    expect(viewer).not.toContain('value="swipe"');
+    expect(viewer).toContain('it’s a bug');
+    const other = await open(`/diffs/${encodeURIComponent('diff/')}`);
+    expect(other).toContain('Yes, accept it');
+    expect(other).toContain('value="swipe"');
+    const page = await openRun();
+    expect(page).toContain(note);
+    expect(page).toContain('1 change to look at');
+    expect(page).not.toContain('value="diff/about"');
+
+    const refused = await says(user, '/about', 'accept');
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: expect.stringContaining('were not stored') });
+    expect(await store.listScreenshotDecisions('r1')).toEqual([]);
+    expect((await dashboardForm(`/diffs/${encodeURIComponent('diff/')}/accept`)).headers.get('Location')).toBe('/dashboard/runs/r1?done=answered#title');
+    expect(await saved()).toEqual(['/']);
+    expect(await openRun()).toContain('Every other change has an answer');
+    expect((await says(user, '/about', 'reject')).status).toBe(200);
+    expect(await openRun()).toContain('Every change has an answer');
+  });
+
+  // R-755
+  it.each([
+    ['only its difference', ['diff']], ['only what it was compared with', ['baseline']], ['nothing', []],
+  ] as Array<[string, Array<'diff' | 'baseline'>]>)('names a changed page of which %s was stored, and saves nothing when no other is left', async (_what, types) => {
+    const store = await seed(compared, []);
+    const add = (route: string, type: 'diff' | 'baseline' | 'current') => store.addScreenshot({ id: `${type}${route}`, runId: 'r1', route, viewport: 1440, browser: 'chromium', type, r2Key: type, createdAt: at });
+    for (const type of types) await add('/about', type);
+    const run = async () => approveRun(store, (await store.getRun('r1'))!, user);
+    expect(await run()).toMatchObject({ approved: false, reason: expect.stringContaining('were not stored') });
+    expect(await approved()).toBe(false);
+    for (const type of ['baseline', 'current', 'diff'] as const) await add('/', type);
+    expect(await run()).toMatchObject({ approved: true, notSaved: [{ route: '/about', viewport: 1440, browser: 'chromium' }] });
+    expect(await saved()).toEqual(['/']);
+    expect(await openRun()).toContain('The new screenshot of <span class="mono">/about</span> at 1440px was not stored');
+  });
+
+  // R-756
+  it.each(['memory', ...(nodeSqliteAvailable ? ['d1'] : [])])('takes out a page too that somebody saves while the run is rejected (%s)', async (kind) => {
+    const store = kind === 'd1' ? (await setupApp()).store : await seed();
+    if (kind === 'd1') await store.createRun(makeRun('r1', { status: 'completed', projectId: 'p' }), 'ann');
+    const [ann, bob] = kind === 'd1' ? ['ann', 'bob'] : [user, 'bob'];
+    if (kind === 'd1') await store.setReviewer('t', 'bob', true);
+    else await addReviewer(store as SeededStore);
+    const shot = (route: string, type: 'current' | 'diff') => ({ id: `${type}${route}`, runId: 'r1', route, viewport: 1440, browser: 'chromium', type, r2Key: `${type}${route}`, createdAt: at });
+    if (kind === 'd1') for (const type of ['current', 'diff'] as const) await store.addScreenshot(shot('/', type));
+    else await rejectDifference(store, (await store.getRun('r1'))!, shot('/about', 'diff'), ann!);
+    await store.addScreenshot(shot('/new', 'current'));
+    await acceptDifferences(store, (await store.getRun('r1'))!, [shot('/', 'diff')], ann!);
+    const before = structuredClone((await store.getRun('r1'))!);
+    expect(before.baselinesApproved).toBe(true);
+    const add = store.addApproval.bind(store);
+    store.addApproval = async (approval) => {
+      store.addApproval = add;
+      expect(await acceptDifferences(store, (await store.getRun('r1'))!, [], bob!, [shot('/new', 'current')])).toMatchObject({ promoted: true });
+      return add(approval);
+    };
+    await rejectRun(store, before, ann!);
+    expect((await store.getRun('r1'))!.baselinesApproved).toBe(false);
+  });
+
+  // R-754: it answered that the no was saved, and there was no page yet that it could be about.
+  it.each(['queued', 'running'] as const)('refuses a no to a %s run', async (status) => {
+    const store = await seed({ status, results: null });
+    await app.request('/v1/teams', { headers: { Authorization: 'Bearer key' } });
+    await store.addMember({ teamId: 't1', userId: await allocateDemoUserId(store, 'key'), role: 'admin', createdAt: at });
+    const res = await app.request('/v1/teams/t1/projects/p1/runs/r1/review', {
+      method: 'POST', headers: { Authorization: 'Bearer key', 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'rejected' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ reviewed: false, status: 'rejected', error: 'The run has not finished yet.' });
+    const pressed = await says(user, '/', 'reject');
+    expect(pressed.status).toBe(409);
+    expect(await pressed.json()).toMatchObject({ error: 'The run has not finished yet.' });
+    expect(await store.listApprovals('r1')).toEqual([]);
+    expect(await store.listScreenshotDecisions('r1')).toEqual([]);
+    expect(await open(`/diffs/${encodeURIComponent('diff/')}`)).toContain('The run has not finished yet.');
   });
 
   // R-732
@@ -447,7 +567,7 @@ describe('yes and no of two reviewers', () => {
     const approve = async () => approveRun(store, (await store.getRun('r1'))!, user);
     if (first) await approve();
     await says('bob', '/about', 'reject');
-    if (!first) expect(await approve()).toMatchObject({ approved: true, leftOut: [{ diff: { id: 'diff/about' } }] });
+    if (!first) expect(await approve()).toMatchObject({ approved: true, notSaved: [{ route: '/about' }] });
     expect(await saved()).toEqual(['/']);
   });
 });

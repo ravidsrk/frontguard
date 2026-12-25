@@ -190,7 +190,7 @@ describe('renderScreenshotComparison', () => {
     });
 
     it('counts the pages that look the same next to those that differ', () => {
-      const html = show(run(['changed', 'pass', 'pass']), [diff]);
+      const html = show(run(['changed', 'pass', 'pass']), [diff, { ...diff, id: 's2', type: 'current' }]);
       expect(html).toContain('1 change to look at');
       expect(html).toContain('2 pages look the same');
       expect(html).toContain(why);

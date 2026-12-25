@@ -216,6 +216,7 @@ describe('renderScreenshotComparison sessioned', () => {
     { id: 'c1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'current',  r2Key: 'k', createdAt: 'now' },
     { id: 'd1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'diff',     r2Key: 'k', createdAt: 'now' },
     { id: 'd2', runId: 'r1', route: '/about', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt: 'now' },
+    { id: 'c2', runId: 'r1', route: '/about', viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: 'now' },
   ];
 
   it('renders bulk-select form + per-group checkboxes', () => {
@@ -453,6 +454,7 @@ describe('POST /dashboard/runs/:runId/approve (bulk)', () => {
     const store = getMemoryStore();
     await store.createRun(makeRunForUser(), 'u1');
     await store.addScreenshot({ id: 'd1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt: 'now' });
+    await store.addScreenshot({ id: 'c1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: 'now' });
     const res = await app.request('/dashboard/runs/r1/approve', {
       method: 'POST',
       headers: { ...(await sessionHeader('u1')), 'Content-Type': 'application/json' },
@@ -607,6 +609,7 @@ describe('per-diff accept/reject decision routes', () => {
     const store = getMemoryStore();
     await store.createRun(makeRunForUser(), 'u1');
     await store.addScreenshot({ id: 'd1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt: 'now' });
+    await store.addScreenshot({ id: 'c1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: 'now' });
     const res = await app.request('/dashboard/runs/r1/diffs/d1/accept', {
       method: 'POST', headers: await sessionHeader('u1'),
     });

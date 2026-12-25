@@ -6,7 +6,7 @@
  */
 
 import type { ScreenshotRecord } from './db/store.js';
-import { isResultError, NO_COMPARISON_ERROR } from './outcome.js';
+import { isRegression, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
 import type { Run, RunResult } from './types.js';
 
 /** Tells one page at one size in one browser from another. */
@@ -33,13 +33,25 @@ export const askedAbout = ({ diff, shots }: PagePictures): ScreenshotRecord => d
 export const isSaved = (run: Run | null | undefined, { shots }: PagePictures): boolean =>
   Boolean(run?.baselinesApproved) && shots.some((shot) => !shot.leftOut);
 
+/** The page was compared, and looks different. */
+const isChanged = (result: RunResult | undefined): boolean => result?.status === 'changed' || (result !== undefined && isRegression(result));
+
 /** The run's own picture of a changed page was not stored. The one it was compared with must not count as new. */
-export const hasNoPicture = ({ diff, shots }: PagePictures): boolean => diff !== undefined && !shots.some((shot) => shot.type === 'current');
+export const hasNoPicture = ({ diff, shots, result }: Pick<PagePictures, 'diff' | 'shots' | 'result'>): boolean =>
+  (diff !== undefined || isChanged(result)) && !shots.some((shot) => shot.type === 'current');
+
+export type PictureName = Pick<ScreenshotRecord, 'route' | 'viewport' | 'browser'>;
 
 /** Which page, size and browser it is, for an answer of the API. */
-export const pictureName = ({ shots: [shot] }: PagePictures): Pick<ScreenshotRecord, 'route' | 'viewport' | 'browser'> => ({
+export const pictureName = ({ shots: [shot] }: PagePictures): PictureName => ({
   route: shot!.route, viewport: shot!.viewport, browser: shot!.browser,
 });
+
+/** The changed pages of a run of which no picture at all was stored. */
+export const changedWithoutPictures = (run: Run, pages: readonly PagePictures[]): PictureName[] =>
+  (run.results ?? [])
+    .filter((result) => isChanged(result) && !pages.some((page) => page.result === result))
+    .map(({ route, viewport, browser }) => ({ route: route ?? '/', viewport: viewport ?? 0, browser: browser ?? run.browsers?.[0] ?? 'chromium' }));
 
 /** The pages of a run that have a picture, in the order of the pictures. */
 export function picturesOfRun(run: Run | null | undefined, screenshots: readonly ScreenshotRecord[]): PagePictures[] {
@@ -58,7 +70,7 @@ export function picturesOfRun(run: Run | null | undefined, screenshots: readonly
     // Only what the run took itself can stand for a page that was not compared.
     const picture = shots.find((s) => s.type === 'current') ?? (notCompared ? undefined : shots.find((s) => s.type === 'baseline'));
     const isSaved = run?.baselinesApproved && !picture?.leftOut;
-    const canSave = isFinished && !diff && !isSaved && result?.status !== 'pass';
+    const canSave = isFinished && !diff && !isSaved && result?.status !== 'pass' && !hasNoPicture({ shots, result });
     return { shots, result, diff, notCompared, ...(canSave && picture ? { toSave: picture } : {}) };
   });
 }

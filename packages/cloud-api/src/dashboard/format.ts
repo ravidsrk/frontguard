@@ -84,6 +84,14 @@ export function pagesInError(errors: readonly RunResult[]): string[] {
   });
 }
 
+/** The changed pages whose new screenshot is missing, and how to go on, as HTML. */
+export function pagesWithoutPicture(pages: readonly Pick<RunResult, 'route' | 'viewport'>[], again: string): string {
+  const named = pages.slice(0, MAX_NAMED).map(({ route, viewport }) => `<span class="mono">${escapeHtml(route)}</span> at ${viewport}px`).join(', ');
+  return pages.length === 1
+    ? `The new screenshot of ${named} was not stored, so it cannot become a baseline. ${again}`
+    : `The new screenshots of ${pages.length} changes were not stored, so they cannot become baselines. ${again} ${named}${andMore(pages.length - MAX_NAMED)}.`;
+}
+
 /** The pages that the CLI did not check, one sentence of HTML for each reason, in the words of the local report. */
 export function pagesNotChecked({ notChecked = [], notCheckedReasons = {} }: Pick<Run, 'notChecked' | 'notCheckedReasons'>): string[] {
   const reasonOf = (page: string) => (Object.hasOwn(notCheckedReasons, page) && notCheckedReasons[page]) || 'the CLI left it out';

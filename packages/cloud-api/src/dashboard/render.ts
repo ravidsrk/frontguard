@@ -15,9 +15,9 @@ import { pageOf, type MonitorPage } from '../monitor-screenshots.js';
 import { isFailing, lastCheckedAt, OUTCOMES_THAT_COUNT, stateOfEntry, stateOfMonitor, type EntryState, type MonitorState, type Outcomes } from '../monitor-state.js';
 import { CHECK_NOT_FINISHED, countResults, isNewPage, isResultError, NO_COMPARISON_ERROR, runVerdict, TRIED_AGAIN } from '../outcome.js';
 import { answerByShot, answerTo } from '../page-answers.js';
-import { hasNoPicture, isSaved, picturesOfRun, type PagePictures } from '../run-pictures.js';
+import { changedWithoutPictures, hasNoPicture, isSaved, pictureName, picturesOfRun, type PagePictures } from '../run-pictures.js';
 import type { Run, RunResult } from '../types.js';
-import { cell, count, dateTime, describeResult, escapeHtml, pagesInError, pagesNotChecked, runTitle, table, titleHtml } from './format.js';
+import { cell, count, dateTime, describeResult, escapeHtml, pagesInError, pagesNotChecked, pagesWithoutPicture, runTitle, table, titleHtml } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
 import { actionLink, renderDocument, renderNotice } from './page.js';
 import { stopNotice } from '../stop-reasons.js';
@@ -680,12 +680,15 @@ export function renderScreenshotComparison(
   const approved = !!opts.run?.baselinesApproved && !opts.noUse;
   const toSave = groups.filter((group) => group.toSave);
   const diffShots = groups.flatMap(({ diff }) => diff ?? []);
+  /** The changes that somebody can accept. */
+  const toAccept = groups.filter((group) => group.diff && !hasNoPicture(group));
   // Everything is new, so one button saves it all. Otherwise each picture is chosen by itself.
   const firstRun = toSave.length > 0 && diffShots.length === 0 && !approved && !toSave.some((group) => group.notCompared);
 
   /** What this page can be answered with: its difference, or its picture when it has nothing to be compared with. */
-  const pick = ({ diff, toSave: picture }: PagePictures, name: string): string => {
-    if (!canAnswer || firstRun || !(diff || picture)) return '';
+  const pick = (group: PagePictures, name: string): string => {
+    const { diff, toSave: picture } = group;
+    if (!canAnswer || firstRun || !(diff || picture) || hasNoPicture(group)) return '';
     const box = (field: string, id: string, label: string) =>
       `<label class="pick"><input type="checkbox" class="diff-select" name="${field}" value="${escapeHtml(id)}" form="bulk-approve-form" aria-label="${label}"/></label>`;
     return diff ? box('diff_ids', diff.id, `Select ${name}`) : box('save_ids', picture!.id, `Save ${name} as its baseline`);
@@ -723,11 +726,11 @@ export function renderScreenshotComparison(
       </section>`;
   });
 
-  const openGroups = groups.filter((group) => group.diff && !answerOf(group));
+  const openGroups = toAccept.filter((group) => !answerOf(group));
   const open = openGroups.length;
   const lapsed = openGroups.filter(({ diff }) => opts.lapsed?.some(({ screenshotId }) => screenshotId === diff!.id)).length;
-  // Nobody can save these, whatever is answered.
   const withoutPicture = groups.filter((group) => hasNoPicture(group) && !(approved && isSaved(opts.run, group)));
+  const lost = [...withoutPicture.map(pictureName), ...(opts.run ? changedWithoutPictures(opts.run, groups) : [])];
   // Answered in full, but one was accepted and never saved. That can be an answer from before December 2026.
   const forgotten =
     open === 0 ? groups.filter((group) => answerOf(group) === 'accepted' && !(approved && isSaved(opts.run, group)) && !withoutPicture.includes(group)).length : 0;
@@ -743,15 +746,15 @@ export function renderScreenshotComparison(
   const missing = !screenshots.length && (results.length === 0 || alike + errors.length < results.length);
   const dock = !canAnswer
     ? ''
-    : diffShots.length || (toSave.length && !firstRun)
+    : toAccept.length || (toSave.length && !firstRun)
       ? `<form id="bulk-approve-form" class="film dock" method="post" action="/dashboard/runs/${ridPath}/approve">
     ${csrfInput(opts.csrfToken)}
-    <span class="dock-q">${diffShots.length ? 'Meant to look like this?' : 'Which ones look right?'}</span>
+    <span class="dock-q">${toAccept.length ? 'Meant to look like this?' : 'Which ones look right?'}</span>
     <span id="bulk-count" role="status">0 selected</span>
     <div class="actions">
       ${approved ? `<button type="submit" form="take-back-form">Take back</button>` : ''}
       <button type="button" id="select-all">Select all</button>
-      <button type="submit" class="primary">${diffShots.length ? 'Accept selected' : 'Save as baselines'}</button>
+      <button type="submit" class="primary">${toAccept.length ? 'Accept selected' : 'Save as baselines'}</button>
     </div>
   </form>${approved ? `<form id="take-back-form" method="post" action="/dashboard/runs/${ridPath}/take-back">${csrfInput(opts.csrfToken)}</form>` : ''}`
       : firstRun
@@ -775,7 +778,8 @@ export function renderScreenshotComparison(
   if (unsaved) lead = `${count(toSave.length, 'page')} without a saved baseline`;
   else if (approved && screenshots.length > 0 && toSave.length === 0 && !diffShots.some((shot) => shot.leftOut)) lead = 'Accepted as the new baselines';
   else if (open > 0) lead = `${count(open, 'change')} to look at`;
-  else if (diffShots.length > 0) lead = 'Every change has an answer';
+  else if (toAccept.length > 0) lead = `Every ${withoutPicture.some((group) => !answerOf(group)) ? 'other ' : ''}change has an answer`;
+  else if (diffShots.length > 0) lead = `${count(diffShots.length, 'change')} without a new screenshot`;
   // Every page that was not compared counts, unless its picture was saved since or the title has it already.
   const isDone = (result: RunResult) => {
     const group = groups.find((other) => other.result === result);
@@ -788,8 +792,7 @@ export function renderScreenshotComparison(
         ? runTitle(opts.run, { lead, errors: errors.filter((result) => !isDone(result)).length, ...(approved ? { added: 0 } : {}) })
         : (lead ?? count(groups.length, 'page'));
   // What happened, when the pictures do not say it, and how to go on.
-  let again = 'Then start the run again.';
-  if (opts.monitor) again = opts.monitor.enabled ? 'The monitor tries again at its next check.' : 'The monitor is paused, so resume it to try again.';
+  const again = opts.monitor ? monitorTriesAgain(opts.monitor) : 'Then start the run again.';
   const site = opts.run ? `<span class="mono">${escapeHtml(opts.run.url)}</span>` : 'the site';
   // An answer changes no check that has ended, so the pull request stays blocked until the check runs again.
   const { github } = opts.run ?? {};
@@ -798,12 +801,12 @@ export function renderScreenshotComparison(
     ...(opts.noUse && !busy
       ? [`<p class="notice">${opts.noUse.lastTry ? `The monitor tried this check again, so nothing can be saved here. <a href="/dashboard/runs/${encodePathSegment(opts.noUse.lastTry)}">Look at the last try</a>` : opts.noUse.reason}</p>`]
       : []),
-    ...(canAnswer && open > 0 && diffShots.length > 1 ? ['<p>Accepted changes become baselines once every change has an answer.</p>'] : []),
+    ...(canAnswer && open > 0 && toAccept.length > 1 ? ['<p>Accepted changes become baselines once every change has an answer.</p>'] : []),
     ...(canAnswer && lapsed > 0
       ? [`<p class="notice">${lapsed === 1 ? 'One was' : `${lapsed} were`} answered by somebody who may not review any more, so ${lapsed === 1 ? 'it needs' : 'they need'} another answer.</p>`]
       : []),
-    ...(canAnswer && !busy && withoutPicture.length > 0
-      ? [`<p class="notice">The new screenshot of ${count(withoutPicture.length, 'change')} was not stored, so it cannot become a baseline. ${opts.monitor ? again : 'Start the run again.'}</p>`]
+    ...(canAnswer && !busy && !missing && lost.length > 0
+      ? [`<p class="notice">${pagesWithoutPicture(lost, startAgain(opts.monitor))}</p>`]
       : []),
     ...(canAnswer && forgotten > 0
       ? [`<p class="notice">${count(forgotten, 'accepted change')} ${forgotten === 1 ? 'is' : 'are'} not saved as a baseline. Accept ${forgotten === 1 ? 'it' : 'them'} again to save ${forgotten === 1 ? 'it' : 'them'}.</p>`]
@@ -867,7 +870,7 @@ export function renderScreenshotComparison(
     var n = document.querySelectorAll('.diff-select:checked').length;
     if (n > 0) return;
     e.preventDefault();
-    document.getElementById('bulk-count').textContent = 'Select a ${diffShots.length ? 'change' : 'screenshot'} first';
+    document.getElementById('bulk-count').textContent = 'Select a ${toAccept.length ? 'change' : 'screenshot'} first';
   });
   // One press sends one answer. The other button has a form of its own, so that Enter in a box never presses it.
   var dock = document.querySelector('form.dock');
@@ -1006,6 +1009,11 @@ export function renderMonitorHistory(
 // Diff viewer (Task 15.3)
 // ---------------------------------------------------------------------------
 
+const monitorTriesAgain = (monitor: Pick<Monitor, 'enabled'>): string =>
+  monitor.enabled ? 'The monitor tries again at its next check.' : 'The monitor is paused, so resume it to try again.';
+/** How to get the screenshots that are missing. Whoever does not own the monitor of the run is told of the run. */
+const startAgain = (monitor?: Pick<Monitor, 'enabled'>): string => (monitor ? monitorTriesAgain(monitor) : 'Start the run again.');
+
 /** A neighbour diff used for prev/next navigation in the viewer. */
 export interface DiffNeighbour {
   id: string;
@@ -1025,6 +1033,10 @@ export interface DiffViewerData {
   nextOpen?: string;
   /** What was answered about this change, as a sentence. */
   answer?: string;
+  /** The new screenshot of this change was not stored, so nobody can accept it. */
+  hasNoPicture?: boolean;
+  /** The monitor that made the run, when it is that of the person. */
+  monitor?: Pick<Monitor, 'enabled'>;
   masks: IgnoreMask[];
   /** Why no answer changes anything, if that is so. */
   noUse?: string;
@@ -1078,7 +1090,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
     <fieldset class="seg" aria-label="How to compare">
       <label><input type="radio" name="mode" value="overlay" checked/>Overlay</label>
       <label><input type="radio" name="mode" value="heatmap"/>Heatmap</label>
-      ${data.baseline ? '<label><input type="radio" name="mode" value="swipe"/>Swipe</label>' : ''}
+      ${data.baseline && data.current ? '<label><input type="radio" name="mode" value="swipe"/>Swipe</label>' : ''}
     </fieldset>
     <label class="slide"><span id="slider-name">Strength</span><input type="range" id="stage-slider" min="0" max="100" value="50"/></label>
     <button type="button" id="paint" aria-expanded="false" aria-controls="region-form">Ignore a region <kbd>I</kbd></button>
@@ -1114,12 +1126,12 @@ export function renderDiffViewer(data: DiffViewerData): string {
     ? `<div class="film dock"><span>${data.noUse}</span><span id="viewer-status" role="status"></span></div>`
     : `<form class="film dock" method="post">
     ${csrfInput(data.csrfToken)}
-    <span class="dock-q">Meant to look like this?</span>
+    <span${data.hasNoPicture ? '' : ' class="dock-q"'}>${data.hasNoPicture ? pagesWithoutPicture([data.diff], startAgain(data.monitor)) : 'Meant to look like this?'}</span>
     <span id="viewer-status" role="status">${doneText(data.done) && `${doneText(data.done)} This is the next change.`}</span>
     ${data.answer ? `<span id="viewer-answer">${data.answer}</span>` : ''}
     <div class="actions">
       <button type="submit" id="reject" formaction="${changePath}/reject">No, it’s a bug <kbd>R</kbd></button>
-      <button type="submit" id="approve" formaction="${changePath}/accept" class="primary">Yes, accept it <kbd>A</kbd></button>
+      ${data.hasNoPicture ? '' : `<button type="submit" id="approve" formaction="${changePath}/accept" class="primary">Yes, accept it <kbd>A</kbd></button>`}
     </div>
   </form>`}
 </main>
@@ -1342,7 +1354,7 @@ ${scriptOpen(data.cspNonce)}
         location.href = (openHref || '/dashboard/runs/' + encodeURIComponent(runId)) + '?done=answered#title';
       });
   }
-  function approve(){ if (answers.length) decide('accept'); }
+  function approve(){ if (document.getElementById('approve')) decide('accept'); }
   function reject(){ if (answers.length) decide('reject'); }
   // Without this script the buttons send the form.
   answers.forEach(function(button){

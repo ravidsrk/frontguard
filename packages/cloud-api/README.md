@@ -65,8 +65,9 @@ and does not turn billing on.
   While a monitor is snoozed nothing is sent, but PagerDuty incidents still close. The channels hear the rest once it ends. Pausing a
   monitor closes its PagerDuty incident at once, without a message. If the problem is still there after you resume, the incident
   opens again.
-  With `PUBLIC_BASE_URL` set, each message about a problem links to the run with the changes, or to the monitor when no page changed
-  or there is no run: a line in Slack, a link in the email and an entry in `links` of the PagerDuty event.
+  With `PUBLIC_BASE_URL` set, each message about a problem links to the run, which everybody in the team of the project can open.
+  Without a run it links to the monitor, which only its owner can open. The link is a line in Slack, a link in the email and an
+  entry in `links` of the PagerDuty event.
 - **When a monitor changes.** A new address, page list, viewport or project makes its next check due at the next cron tick.
   Until then it has no result, and a check under way does not count. A new address also starts without the pictures, the
   known pages and the open problems of the earlier one: they are over, and the same problem at the new address is told
@@ -103,10 +104,12 @@ and does not turn billing on.
   yes accepts it. An accepted page waits for a new yes when whoever accepted it may not review any more, and the page of the run says
   so. A picture that is already saved stays saved until somebody rejects it. The list of
   reviews of a run (`GET …/runs/:runId/reviews`) is a record for people. No rule reads it. Answers to single differences
-  are saved together once every difference has one: the accepted pictures become baselines and the rejected ones are left
+  are saved together once every difference has one. A change whose new screenshot was not stored cannot be accepted, and the others do
+  not wait for it. The accepted pictures become baselines and the rejected ones are left
   out, in any order. A yes takes back that person's own no, also while another reviewer still rejects the page: it is
-  then not saved, and the answer says so. `POST /v1/baselines/:runId/approve` approves the compared and new pages that no other reviewer rejected,
-  lists the others in `notSaved`, and saves those that were not compared too with `"saveNotCompared": true`. An approval changes no check
+  then not saved, and the answer says which pages are still rejected and by whom. The other pages of the same yes count. A run that has
+  not finished takes no answer (409). `POST /v1/baselines/:runId/approve` approves the compared and new pages that no other reviewer rejected,
+  lists the others in `notSaved`, also a changed page without a stored screenshot, and saves those that were not compared too with `"saveNotCompared": true`. An approval changes no check
   that has ended: run it again on GitHub.
 - **Ignored regions** apply to the project or site they were drawn on, and the whole team sees those
   of a project. Regions from before migration 011 apply to all sites of their owner.

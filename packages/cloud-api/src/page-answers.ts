@@ -5,6 +5,7 @@
  * - Of each person, the newest answer about a page counts, for as long as they may review the run.
  * - One no that counts rejects the page, whatever else its person or anybody else says about other pages.
  * - Without one, a yes that counts accepts it.
+ * - A change whose own picture was not stored needs no answer. Nobody can accept it, but a no to it is kept.
  * - A page that is saved is accepted until somebody says no to it, also when whoever accepted it is gone.
  *
  * The reviews of a run (`baseline_approvals`) only tell who did what and when. No rule reads them.
@@ -14,7 +15,7 @@
 
 import { canUserApproveRun } from './auth/run-access.js';
 import type { ScreenshotDecision, Store } from './db/store.js';
-import { askedAbout, isSaved, type PagePictures } from './run-pictures.js';
+import { askedAbout, hasNoPicture, isSaved, type PagePictures } from './run-pictures.js';
 import type { Run } from './types.js';
 
 export type Answer = ScreenshotDecision['decision'];
@@ -59,5 +60,5 @@ export function nextToAnswer(run: Run, pages: readonly PagePictures[], answers: 
   const byShot = answerByShot(answers);
   const changes = pages.filter(({ diff }) => diff);
   const at = changes.findIndex(({ diff }) => diff!.id === diffId);
-  return [...changes.slice(at + 1), ...changes.slice(0, Math.max(at, 0))].find((page) => !answerTo(run, page, byShot))?.diff!.id;
+  return [...changes.slice(at + 1), ...changes.slice(0, Math.max(at, 0))].find((page) => !hasNoPicture(page) && !answerTo(run, page, byShot))?.diff!.id;
 }

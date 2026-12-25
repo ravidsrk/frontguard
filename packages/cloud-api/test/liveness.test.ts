@@ -192,8 +192,9 @@ async function play(seed: number): Promise<void> {
     const fields = ticked.map(({ name, value }): [string, string] => [name, value]);
     const res = await visit(user, `${path}/approve`, new URLSearchParams([...form.hidden, ...fields]));
     log.push(`${user} says yes to ${ticked.map(({ label }) => label).join('+') || 'all'} of ${runId}: ${res.status}`);
-    expect([302, 409], say()).toContain(res.status);
-    if (res.status !== 302) return false;
+    // 200: the answer counts for some of the pages, and the page says which ones are still rejected.
+    expect([200, 302, 409], say()).toContain(res.status);
+    if (res.status === 409) return false;
     const shots = await store.listScreenshots(runId);
     const named = shots.filter((shot) => form.choices.length === 0 || ticked.some(({ value }) => value === shot.id)).map(shotKey);
     for (const shot of shots) if (shot.type === 'current' && named.includes(shotKey(shot))) chosen.add(`${shotKey(shot)} ${byteOf(shot.r2Key)}`);

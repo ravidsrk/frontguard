@@ -505,7 +505,7 @@
         "operationId": "approveBaseline",
         "tags": ["Runs"],
         "summary": "Approve a run and make its screenshots the baselines",
-        "description": "Approves the whole run and makes its current screenshots the baselines of this API. There is no way to approve single pages. Pages that were not compared, because their saved baseline is gone, renamed or rejected, are left out and listed in notSaved, unless saveNotCompared is true. Look at them before you save them. A page that another reviewer rejected is left out too. If nothing else is left, or another reviewer rejected the whole run, the answer is 409. It never changes the frontguard-baselines git branch that the CLI compares with.",
+        "description": "Approves the whole run and makes its current screenshots the baselines of this API. There is no way to approve single pages. Pages that were not compared, because their saved baseline is gone, renamed or rejected, are left out and listed in notSaved, unless saveNotCompared is true. Look at them before you save them. A page that another reviewer rejected is left out too, and so is a changed page whose new screenshot was not stored. If nothing else is left, or another reviewer rejected the whole run, the answer is 409. It never changes the frontguard-baselines git branch that the CLI compares with.",
         "security": [
           {
             "bearerAuth": []
@@ -573,7 +573,7 @@
             "$ref": "#/components/responses/NotFoundError"
           },
           "409": {
-            "description": "Promotion blocked by review policy, judge mode, or accessibility violations, or the run is a check that nothing is compared with any more, such as one of an earlier address of its monitor.",
+            "description": "The run has not finished yet, or the approval is blocked by review policy, judge mode, or accessibility violations, nothing is left to save, or the run is a check that nothing is compared with any more, such as one of an earlier address of its monitor.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2609,7 +2609,7 @@
             "$ref": "#/components/responses/NotFoundError"
           },
           "409": {
-            "description": "Promotion blocked by review policy, judge mode, or accessibility violations, or the run is a check that nothing is compared with any more, such as one of an earlier address of its monitor.",
+            "description": "The run has not finished yet, or the approval is blocked by review policy, judge mode, or accessibility violations, nothing is left to save, or the run is a check that nothing is compared with any more, such as one of an earlier address of its monitor.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3814,7 +3814,7 @@
           },
           "notSaved": {
             "type": "array",
-            "description": "Screenshots of the run that are no baselines after this approval, because their page was not compared or another reviewer rejected it.",
+            "description": "Screenshots of the run that are no baselines after this approval, because their page was not compared, another reviewer rejected it, or its new screenshot was not stored.",
             "items": {
               "$ref": "#/components/schemas/PictureName"
             }
@@ -4742,7 +4742,7 @@
       },
       "ReviewRefused": {
         "type": "object",
-        "required": ["reviewed", "status", "promoted", "error", "tally"],
+        "required": ["reviewed", "status", "error"],
         "properties": {
           "reviewed": {
             "type": "boolean",
@@ -4750,7 +4750,7 @@
           },
           "status": {
             "type": "string",
-            "enum": ["approved"]
+            "enum": ["approved", "rejected"]
           },
           "promoted": {
             "type": "boolean",
@@ -4758,7 +4758,7 @@
           },
           "error": {
             "type": "string",
-            "description": "Why the baselines stay as they are."
+            "description": "Why the answer does not count. A rejection is refused only while the run has not finished, and has neither promoted nor tally."
           },
           "tally": {
             "type": "object",
@@ -4865,7 +4865,7 @@
           },
           "notSaved": {
             "type": "array",
-            "description": "Screenshots of the run that are no baselines after this approval, because their page was not compared or another reviewer rejected it.",
+            "description": "Screenshots of the run that are no baselines after this approval, because their page was not compared, another reviewer rejected it, or its new screenshot was not stored.",
             "items": {
               "$ref": "#/components/schemas/PictureName"
             }

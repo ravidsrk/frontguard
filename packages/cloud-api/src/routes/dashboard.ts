@@ -19,7 +19,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z } from 'zod';
 import type { Bindings } from '../db/factory.js';
 import { getStore } from '../db/factory.js';
-import type { Store } from '../db/store.js';
+import type { ScreenshotRecord, Store } from '../db/store.js';
 import type { Monitor } from '../db/monitors.js';
 import type { IgnoreMask } from '../db/masks.js';
 import { can } from '../db/teams.js';
@@ -87,8 +87,8 @@ import { assertComparable, distinct } from '../page-selection.js';
 import { wantsHtml } from '../message-page.js';
 import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter } from '../rate-limit.js';
 import { answerByShot, answerTo, nextToAnswer, readAnswers, type PageAnswers } from '../page-answers.js';
-import { picturesOfRun, screenshotGroupKey, type PagePictures } from '../run-pictures.js';
-import { acceptDifferences, approveRun, EARLIER_ADDRESS, NOT_IN_HISTORY, rejectDifference, rejectRun, whyNoAnswerCounts } from '../approve-run.js';
+import { hasNoPicture, picturesOfRun, screenshotGroupKey, type PagePictures } from '../run-pictures.js';
+import { acceptDifferences, approveRun, EARLIER_ADDRESS, NOT_FINISHED, NOT_IN_HISTORY, rejectDifference, rejectRun, whyNoAnswerCounts } from '../approve-run.js';
 import type { PromotionGateResult } from '../review-policy.js';
 import { inBatches } from '../batches.js';
 import { hasFixedBaseline } from '../monitor-baselines.js';
@@ -909,7 +909,8 @@ sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
   const idx = diffs.findIndex((s) => s.id === diffId);
   const prev = idx > 0 ? diffs[idx - 1] : undefined;
   const next = idx >= 0 && idx < diffs.length - 1 ? diffs[idx + 1] : undefined;
-  const [run, ownerId, answers] = await Promise.all([store.getRun(runId), store.getRunOwner(runId), readAnswers(store, runId)]);
+  const [run, ownerId, answers, monitorId] = await Promise.all([store.getRun(runId), store.getRunOwner(runId), readAnswers(store, runId), store.getRunMonitor(runId)]);
+  const monitor = monitorId ? await store.getMonitor(monitorId) : null;
   const pages = picturesOfRun(run, shots);
   const page = pages.find((other) => other.diff?.id === diffId)!;
   const masks = run
@@ -928,6 +929,8 @@ sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
       next: next ? { id: next.id, route: next.route, viewport: next.viewport } : undefined,
       nextOpen: run ? nextToAnswer(run, pages, answers.counting, diffId) : undefined,
       answer: whoAnswered(run, page, answers, userId),
+      hasNoPicture: hasNoPicture(page),
+      monitor: monitor?.userId === userId ? monitor : undefined,
       masks,
       noUse: run ? await whyNoAnswerCounts(store, run) : undefined,
       csrfToken,
@@ -943,6 +946,8 @@ sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
 function whoAnswered(run: Run | null, page: PagePictures, { counting, lapsed }: PageAnswers, userId: string): string | undefined {
   const isAbout = ({ screenshotId }: { screenshotId: string }) => screenshotId === page.diff!.id;
   const answer = answerTo(run, page, answerByShot(counting));
+  // A yes from before December 2026 to a change without a picture, which counts for nothing.
+  if (hasNoPicture(page) && answer !== 'rejected') return undefined;
   if (!answer) return lapsed.some(isAbout) ? 'Whoever answered this may not review any more, so it needs another answer.' : undefined;
   const people = counting.filter((given) => isAbout(given) && given.decision === answer).map((given) => given.userId);
   const others = people.some((id) => id !== userId);
@@ -986,7 +991,7 @@ async function decideDiff(c: Context<{ Bindings: Bindings }>, decision: 'accepte
   if (decision === 'rejected') {
     const error = await whyNoAnswerCounts(store, run);
     // A no to a run that left the history can still take back what was saved from it.
-    if (error === EARLIER_ADDRESS) return refuse(c, 409, { ok: false, error }, () => runPage(c, session, runId, 409, { error }));
+    if (error === EARLIER_ADDRESS || error === NOT_FINISHED) return refuse(c, 409, { ok: false, error }, () => runPage(c, session, runId, 409, { error }));
     return answer({ ok: true, rejected: 1, ...(await rejectDifference(store, run, diffs[index]!, userId)) });
   }
   const result = await acceptDifferences(store, run, [diffs[index]!], userId);
@@ -1059,19 +1064,25 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   const alsoSave = picturesOfRun(run, shots).flatMap(({ toSave }) => (toSave && saveIds.includes(toSave.id) ? toSave : []));
 
   let promoted = false;
+  let refused: PagePictures[] = [];
+  let stillRejected: string | undefined;
   if (wholeRun && shots.length > 0 && diffs.length === 0) {
     const result = await approveRun(store, run, userId);
     if (!result.approved) return notAccepted(c, session, runId, result);
     promoted = true;
+    ({ stillRejected } = result);
   } else {
     const result = await acceptDifferences(store, run, accepted, userId, alsoSave);
     if (!result.accepted) return notAccepted(c, session, runId, result);
-    promoted = result.promoted;
+    ({ promoted, refused, stillRejected } = result);
   }
 
   if (contentType.includes('application/json')) {
-    return c.json({ ok: true, accepted: accepted.length, ids: accepted.map((s) => s.id), saved: alsoSave.map((s) => s.id), promoted });
+    const given = (shots: ScreenshotRecord[]) => shots.filter(({ id }) => !refused.some((page) => page.shots.some((shot) => shot.id === id))).map(({ id }) => id);
+    const ids = given(accepted);
+    return c.json({ ok: true, accepted: ids.length, ids, saved: given(alsoSave), promoted, ...(stillRejected ? { stillRejected } : {}) });
   }
+  if (stillRejected) return runPage(c, session, runId, 200, { error: stillRejected });
   return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}?done=answered#title`, 302);
 });
 

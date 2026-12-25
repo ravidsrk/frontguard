@@ -38,8 +38,7 @@ import type { AlertEnv } from "../alerts/index.js";
 import { newStop } from "../db/monitors.js";
 import { OWNER_NOT_IN_TEAM } from "../stop-reasons.js";
 import { beginDeletion } from "../deletions.js";
-import { approveRun, rejectRun } from "../approve-run.js";
-import { pictureName } from "../run-pictures.js";
+import { approveRun, NOT_FINISHED, rejectRun, whyNoAnswerCounts } from "../approve-run.js";
 import { MAX_PROJECTS_PER_TEAM, clampLimit, clampOffset } from "../limits.js";
 
 type Variables = { store: Store; userId: string };
@@ -587,10 +586,12 @@ teamRoutes.post(
           409,
         );
       }
-      const { approval, leftOut } = result;
-      return c.json({ reviewed: true, status, approval, notSaved: leftOut.map(pictureName) }, 201);
+      const { approval, notSaved } = result;
+      return c.json({ reviewed: true, status, approval, notSaved }, 201);
     }
 
+    const reason = await whyNoAnswerCounts(store, run);
+    if (reason === NOT_FINISHED) return c.json({ reviewed: false, status, error: reason }, 409);
     const approval = await rejectRun(store, run, userId, options);
     return c.json({ reviewed: true, status, approval }, 201);
   },

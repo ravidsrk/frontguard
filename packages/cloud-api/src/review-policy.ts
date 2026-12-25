@@ -40,6 +40,8 @@ export interface PromotionGateInput {
   reviews: readonly ShotReviewEvent[];
   /** What to call the reviewers in a reason, by id. */
   names?: ReadonlyMap<string, string>;
+  /** Which pages are rejected and by whom, when the review is about several. It follows the reason. */
+  rejectedPages?: string;
   actorKind: ActorKind;
   confirmHumanReview: boolean;
   judgeMode?: boolean;
@@ -156,7 +158,7 @@ export function evaluatePromotionGate(input: PromotionGateInput): PromotionGateR
       ...base,
       allowed: false,
       isRejected: true,
-      reason: `Promotion blocked by rejection from: ${tally.rejections.map((id) => input.names?.get(id) ?? id).join(', ')}.`,
+      reason: `Promotion blocked by rejection from: ${tally.rejections.map((id) => input.names?.get(id) ?? id).join(', ')}.${input.rejectedPages ? ` ${input.rejectedPages}` : ''}`,
     };
   }
 

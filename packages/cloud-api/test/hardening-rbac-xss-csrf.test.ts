@@ -13,6 +13,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createHash } from 'node:crypto';
+import { rejectRun } from '../src/approve-run.js';
 import { app, apiRateLimiter } from '../src/index.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import { resetMemoryScreenshotStore } from '../src/storage/screenshots.js';
@@ -424,6 +425,9 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
     await store.addScreenshot({ id: 'd1', runId: 'run-proj-1', route: '/', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k1', createdAt: 'now' });
     await store.addScreenshot({ id: 'd2', runId: 'run-proj-1', route: '/about', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k2', createdAt: 'now' });
 
+    for (const route of ['/', '/about']) {
+      await store.addScreenshot({ id: `current${route}`, runId: 'run-proj-1', route, viewport: 1440, browser: 'chromium', type: 'current', r2Key: route, createdAt: 'now' });
+    }
     return { store, ownerId, memberId, viewerId, reviewerId };
   }
 
@@ -531,15 +535,13 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
           body: JSON.stringify({ status: 'approved' }),
         }),
     ],
-  ])('approving a whole run through %s after a reviewer spoke', (route, approve) => {
+  ])('approving a whole run through %s after a reviewer spoke', (_route, approve) => {
     async function approveAfter(
       speak: (store: Awaited<ReturnType<typeof seedTeamProject>>['store'], reviewerId: string) => Promise<void>,
       token = 'owner',
     ) {
+      resetMemoryStore();
       const { store, reviewerId } = await seedTeamProject();
-      for (const route of ['/', '/about']) {
-        await store.addScreenshot({ id: `current${route}`, runId: 'run-proj-1', route, viewport: 1440, browser: 'chromium', type: 'current', r2Key: route, createdAt: 'now' });
-      }
       await speak(store, reviewerId);
       const res = await approve(token);
       const { error } = (await res.json()) as { error?: string };
@@ -551,13 +553,12 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
     const allowed = { ok: true, promoted: true, saved: ['d1', 'd2'] };
     const blocked = {
       status: 409,
-      error: `Promotion blocked by rejection from: ${demoId('reviewer')}.`,
+      error: `Promotion blocked by rejection from: ${demoId('reviewer')}. Still rejected: / @ 1440px chromium by ${demoId('reviewer')}, /about @ 1440px chromium by ${demoId('reviewer')}.`,
       promoted: false,
       saved: [],
     };
-    /** The dashboard names each difference, so a yes to a rejected one is refused. The API is about the rest of the run (R-701). */
-    const without = (rejected: string) =>
-      route === 'the dashboard' ? blocked : { ok: true, promoted: true, saved: ['d1', 'd2'].filter((id) => id !== rejected) };
+    /** The yes counts for the rest of the run (R-701, and in the dashboard R-753). */
+    const without = (rejected: string) => ({ ok: true, promoted: true, saved: ['d1', 'd2'].filter((id) => id !== rejected) });
 
     const decision = (screenshotId: string, userId: string, said: 'accepted' | 'rejected', minute: number) => ({
       id: `${screenshotId}-${minute}`,
@@ -592,8 +593,7 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
         await store.addScreenshotDecision(decision('d2', reviewerId, 'rejected', 2));
         await store.addScreenshotDecision(decision('d1', reviewerId, 'accepted', 3));
       });
-      // Every difference has an answer by then, so d1, which its reviewer accepted, is saved also when the yes is refused.
-      expect(result).toMatchObject({ ...without('d2'), promoted: true, saved: ['d1'] });
+      expect(result).toMatchObject(without('d2'));
     });
 
     it('never saves a diff that they rejected after approving the run', async () => {
@@ -617,9 +617,7 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
         await store.addScreenshotDecision(decision('d2', reviewerId, 'rejected', 2));
       });
       expect(each).toMatchObject(blocked);
-      const whole = await approveAfter((store, reviewerId) =>
-        store.addApproval({ id: 'no', runId: 'run-proj-1', reviewerUserId: reviewerId, status: 'rejected', createdAt: '2026-01-02T10:01:00.000Z' }),
-      );
+      const whole = await approveAfter(async (store, reviewerId) => void (await rejectRun(store, (await store.getRun('run-proj-1'))!, reviewerId)));
       expect(whole).toMatchObject(blocked);
     });
   });

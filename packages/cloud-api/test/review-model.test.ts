@@ -3,13 +3,13 @@
  *
  * 1. A person says yes or no to a page. Of each person, only the last word about a page counts, and only while they may review.
  * 2. A no takes the page out of the baselines. An answer to a whole run is one to each page that it is about.
- * 3. A yes to pages of which another person's no counts is refused. It still turns the own no to such a page into a yes.
- *    In the dashboard it is refused as a whole. A yes to the whole run counts for the other pages, if there are any.
+ * 3. A yes to a page of which another person's no counts is refused. It still turns the own no to such a page into a yes.
+ *    The other pages that the person named, or the rest of the whole run, get the yes all the same.
  * 4. A yes to a page without a difference, or to a whole run, saves the pages at once.
- * 5. After each yes, refused or not, and after each no to one page, once every changed page is saved or has an answer that counts, the changed pages
+ * 5. After each yes, refused or not, and after each no to one page, once every changed page with a new picture is saved or has an answer that counts, the changed pages
  *    with a yes and without a no are saved.
  * 6. A saved page stays saved until somebody says no to it, whoever comes or goes.
- * 7. A page whose new picture was not stored is never saved.
+ * 7. A page whose new picture was not stored cannot get a yes and is never saved.
  *
  * Two answers at the same moment end like one after the other. Only "Take back" is about what was saved when it was pressed.
  */
@@ -48,10 +48,10 @@ class Rule {
   }
   private isRefused = (page: string, by: string) => [...this.may].some((who) => who !== by && this.says.get(`${who} ${page}`) === 'no');
   private save(pages: string[]) {
-    for (const page of pages) if (page !== '/no-picture') this.saved.add(page);
+    for (const page of pages) this.saved.add(page);
   }
   private settle() {
-    if (CHANGED.every((page) => this.saved.has(page) || this.answer(page))) this.save(CHANGED.filter((page) => this.answer(page) === 'yes'));
+    if (CHANGED.every((page) => page === '/no-picture' || this.saved.has(page) || this.answer(page))) this.save(CHANGED.filter((page) => this.answer(page) === 'yes'));
   }
   do(act: Act, toTakeBack: ReadonlySet<string> = this.saved): void {
     const { how, by } = act;
@@ -63,10 +63,10 @@ class Rule {
       if (how === 'no') this.settle();
       return;
     }
-    const wanted = how === 'yes' ? act.pages : PAGES.filter((page) => act.notComparedToo || page !== '/not-compared');
+    const named = how === 'yes' ? act.pages : PAGES.filter((page) => act.notComparedToo || page !== '/not-compared');
+    const wanted = named.filter((page) => page !== '/no-picture');
     const refused = wanted.filter((page) => this.isRefused(page, by));
     for (const page of refused) if (this.says.get(`${by} ${page}`) === 'no') this.says.set(`${by} ${page}`, 'yes');
-    if (how === 'yes' && refused.length > 0) return this.settle();
     const given = wanted.filter((page) => !refused.includes(page));
     for (const page of given) this.says.set(`${by} ${page}`, 'yes');
     this.save(how === 'yes' ? given.filter((page) => !CHANGED.includes(page)) : given);

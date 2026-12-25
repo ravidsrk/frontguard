@@ -25,7 +25,6 @@ import {
   isRunAccessibleByUser,
 } from "./auth/run-access.js";
 import { approveRun } from "./approve-run.js";
-import { pictureName } from "./run-pictures.js";
 import { authRoutes } from "./routes/auth.js";
 import { keyRoutes } from "./routes/keys.js";
 import { screenshotRoutes } from "./routes/screenshots.js";
@@ -890,7 +889,7 @@ app.post("/v1/baselines/:runId/approve", async (c) => {
       409,
     );
   }
-  return c.json({ approved: true, runId: id, notSaved: result.leftOut.map(pictureName) });
+  return c.json({ approved: true, runId: id, notSaved: result.notSaved });
 });
 
 // ---------------------------------------------------------------------------

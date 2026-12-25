@@ -280,8 +280,8 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
     const way = pick(ways)!;
     const saveNotCompared = way === 'dashboard' || random() < 0.5;
     const wanted = pagesOf(run).filter((page) => saveNotCompared || !run.notCompared.includes(page));
-    // The dashboard names each page, so it is refused as a whole. The others save what nobody else said no to.
-    const pages = way === 'dashboard' ? wanted : wanted.filter((page) => !model.blocked(run, by, [page]));
+    // Every way saves what nobody else said no to.
+    const pages = wanted.filter((page) => !model.blocked(run, by, [page]));
     if (way === 'store') await approveRun(store, (await store.getRun(run.runId))!, by, { saveNotCompared });
     else if (way === 'api') await api(by, `/v1/baselines/${run.runId}/approve`, { saveNotCompared });
     else if (way === 'team') await teamReview(by, run, 'approved', { saveNotCompared });
