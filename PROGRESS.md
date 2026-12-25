@@ -3,6 +3,17 @@
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
 ```
+[03:37] Phase 7 of 7: Fix until done
+Done: audit 15 found 20 issues (2 high). The docs, design and hosted-service ones are fixed.
+Now: 6 are left in the command line, both high ones among them. All are about leaving out pages or hiding tokens.
+Next: rebuild, complete check run, audit 16.
+Issues: 692 fixed / 6 open / 3 blocked / 702 total (1 more is on the roadmap)
+Checks: website browser pass, hosted service tests pass, types and lint pass; the complete run follows after the last fixes
+Decisions or problems: monitors can miss a slow drift, because each passing check becomes the next picture to compare with. A fixed picture is being added as an option, and the old way stays the default.
+Commit: 736710b Describe the fixes of the hosted service
+```
+
+```
 [03:15] Phase 7 of 7: Fix until done
 Done: every finding of audit 14 is fixed, and the complete check run is clean.
 Now: audit 15 with four fresh reviewers.
