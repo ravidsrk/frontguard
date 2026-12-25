@@ -7,7 +7,7 @@
 
 import type { FrontguardConfig } from '../core/types.js';
 import { withoutSecretParams } from '../utils/redact.js';
-import { isOriginBoundPath, pageUrl } from './story-url.js';
+import { isOriginBoundPath, pageUrl, readableName } from './story-url.js';
 
 /** Linear-time anchored `*` glob matcher (ReDoS-safe). */
 function globMatchAnchored(text: string, pattern: string): boolean {
@@ -60,7 +60,10 @@ export function isExcluded(url: string, patterns: readonly string[]): boolean {
       texts.push(address.pathname, address.pathname + address.hash, address.href);
     }
   }
-  return patterns.some((pattern) => matches(pattern, texts));
+  // A pattern can have the letters of the page or, as in its address, their codes.
+  const readable = texts.map(readableName);
+  const all = [...new Set([...texts, ...readable, ...readable.map((text) => text.replaceAll('%20', ' '))])];
+  return patterns.some((pattern) => matches(pattern, all));
 }
 
 /** With nothing to check, a run would pass whatever the pages look like. */

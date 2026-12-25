@@ -10,7 +10,7 @@
 
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type { DiffResult, ScreenshotResult, RunResult } from '../core/types.js';
-import { slashForms } from '../discovery/story-url.js';
+import { readableName, slashForms } from '../discovery/story-url.js';
 import { logger } from '../utils/logger.js';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
@@ -117,7 +117,10 @@ export async function fetchFigmaImage(
 // ---------------------------------------------------------------------------
 
 /** `/docs` and `/docs/` are one page. */
-const nodeOf = ({ pages }: FigmaConfig, page: string): string | undefined => slashForms(page).map((name) => pages?.[name]).find(Boolean);
+const nodeOf = ({ pages = {} }: FigmaConfig, page: string): string | undefined => {
+  const nodes = new Map(Object.entries(pages).map(([name, node]) => [readableName(name), node]));
+  return slashForms(readableName(page)).map((name) => nodes.get(name)).find(Boolean);
+};
 
 /**
  * Resolves the Figma design reference PNG for a route, for use by the

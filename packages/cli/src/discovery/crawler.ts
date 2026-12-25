@@ -18,7 +18,7 @@ import { withoutSecretParams } from '../utils/redact.js';
 import { canonicalize } from './canonical.js';
 import { isExcluded, isLeftOut, NOTHING_LEFT } from './left-out.js';
 import { nameRoutes } from './page-names.js';
-import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl, slashForms } from './story-url.js';
+import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl, readableName, slashForms } from './story-url.js';
 import { plural } from '../utils/text.js';
 import { launchBrowser } from '../render/launch.js';
 
@@ -88,7 +88,7 @@ export function isNonPageFile(url: string): boolean {
 /** What a page is called that did not get as far as an address of its own. */
 function nameOf(url: string): string {
   const { pathname, search } = new URL(url);
-  return withoutSecretParams(pathname + search + hashRoute(url));
+  return readableName(withoutSecretParams(pathname + search + hashRoute(url)));
 }
 
 /**
@@ -322,7 +322,7 @@ export async function discoverRoutes(
           logger.warn(`Skipping ${nameOf(currentUrl)}: it answered HTTP ${status}`);
         }
         // The path of the page that answered. An app can move `/` to `/#/home` by itself. It keeps the name that was asked for, as its baselines do.
-        const rpath = new URL(finalUrl).pathname + new URL(currentUrl).search + hashRoute(currentUrl);
+        const rpath = readableName(new URL(finalUrl).pathname + new URL(currentUrl).search + hashRoute(currentUrl));
         const name = withoutSecretParams(rpath);
         if (status < 400 && canonicalize(finalUrl) !== canonical) found.redirects?.set(nameOf(currentUrl), finalUrl);
         // A link such as `/account` can lead to a page that the config leaves out. The links of the start page are followed in any case.
@@ -405,7 +405,7 @@ export async function discoverRoutes(
           }
 
           if (!isInFolder(new URL(canonical).pathname, scope)) {
-            outside.add(new URL(canonical).pathname);
+            outside.add(readableName(new URL(canonical).pathname));
             continue;
           }
 

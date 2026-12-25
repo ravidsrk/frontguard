@@ -17,7 +17,7 @@ import { isNamedMode, parseBaselineManifest } from '../core/fingerprint.js';
 import type { BaselineManifest, CaptureModeConfig, RouteEntry, SavedFrom } from '../core/types.js';
 import { isHttpUrl, slashForms } from '../discovery/story-url.js';
 import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
-import { baselineStoragePath, projectPrefix } from './baseline-path.js';
+import { baselineStoragePaths, projectPrefix } from './baseline-path.js';
 import { BASELINE_BRANCH } from './baseline-state.js';
 import { baselineRemote, gitIn } from './saved-from.js';
 
@@ -552,15 +552,20 @@ export function staleFilesToDelete(
   stale: readonly PruneShot[],
   retained: readonly PruneShot[],
 ): PruneShot[] {
-  const retainedPaths = new Set(retained.map((shot) => storagePath(shot)));
-  return stale.filter((shot) => !retainedPaths.has(storagePath(shot)));
+  return stale.filter((shot) => stalePaths([shot], retained).length > 0);
 }
 
-function storagePath(shot: PruneShot): string {
+/** Every file that a stale shot can have, under its current and its older names. */
+function stalePaths(stale: readonly PruneShot[], retained: readonly PruneShot[]): string[] {
+  const retainedPaths = new Set(retained.flatMap(storagePaths));
+  return [...new Set(stale.flatMap(storagePaths))].filter((path) => !retainedPaths.has(path));
+}
+
+function storagePaths(shot: PruneShot): string[] {
   if (!VALID_BROWSERS.has(shot.browser)) {
     throw new Error(`Invalid baseline browser in prune plan: "${shot.browser}"`);
   }
-  return baselineStoragePath(shot.route, shot.viewport, shot.browser as 'chromium', shot.mode);
+  return baselineStoragePaths(shot.route, shot.viewport, shot.browser as 'chromium', shot.mode);
 }
 
 function showOptional(repoDir: string, spec: string): string | null {
@@ -792,8 +797,8 @@ function removeStaleShots(
         throw new Error(`Refusing to delete path outside baselines/: ${relPath}`);
       }
     };
-    for (const shot of staleFilesToDelete(stale, retained)) {
-      const png = prefix + storagePath(shot);
+    for (const path of stalePaths(stale, retained)) {
+      const png = prefix + path;
       assertUnderBaselines(png);
       gitText(worktree, ['rm', '-f', '--ignore-unmatch', '--', png]);
       for (const suffix of ['.aria.txt', '.json', '.md']) {

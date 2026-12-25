@@ -14,7 +14,6 @@ import {
 import type { PluginContext } from '../../src/core/plugins.js';
 import type {
   BrowserEngine,
-  FrontguardConfig,
   DiffResult,
   ScreenshotResult,
   RunResult,

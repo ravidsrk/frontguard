@@ -12,15 +12,19 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import type { BaselineStorage, BaselineManifest, BrowserEngine } from '../core/types.js';
 import { emptyBaselineManifest, isNamedMode, parseBaselineManifest } from '../core/fingerprint.js';
 import { DivergedBaselinesError, MissingBaselinesError, SetupError, UnfetchedBaselinesError, UnknownBaselinesError } from '../core/pipeline-errors.js';
 export { isNamedMode };
+import { readableName, slashForms } from '../discovery/story-url.js';
 import { isCi } from '../utils/approve.js';
 import { BASELINE_GIT_ARGS, GIT_TIMEOUT, gitEnv } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
+import { CLI_COMMAND } from '../utils/text.js';
 import { baselineBranch, elsewhereHint, type BaselineBranch } from './baseline-state.js';
-import { baselineStoragePath, projectPrefix, sanitizeRoutePath } from './baseline-path.js';
+import { baselineStoragePath, baselineStoragePaths, projectPrefix, sanitizeRoutePath } from './baseline-path.js';
+import { shotsFromManifest } from './prune-baselines.js';
 
 
 /**
@@ -67,6 +71,32 @@ export function gitSpawnErrorMessage(
     );
   }
   return `git ${command} failed: ${raw}`;
+}
+
+/** The pages of a manifest by the files that their pictures can have. */
+type FileOwners = Map<string, FileOwner[]>;
+interface FileOwner {
+  page: string;
+  sha256: string;
+}
+
+function fileOwners(manifest: BaselineManifest | null): FileOwners {
+  const owners: FileOwners = new Map();
+  for (const { route: page, viewport, browser, mode, sha256 } of shotsFromManifest(manifest)) {
+    for (const path of baselineStoragePaths(page, viewport, browser as BrowserEngine, mode)) owners.set(path, [...(owners.get(path) ?? []), { page, sha256 }]);
+  }
+  return owners;
+}
+
+const isSamePage = (page: string, route: string): boolean => page === route || slashForms(readableName(route)).includes(page);
+
+/** The other page that `picture` belongs to, by the manifest. Names such as `/v1.2` and `/v1_2` give one file. */
+function ownerOfOther(sharing: FileOwner[] | undefined, route: string, picture: Buffer): string | undefined {
+  const others = (sharing ?? []).filter(({ page }) => !isSamePage(page, route));
+  if (others.length === 0) return undefined;
+  const own = sharing!.filter(({ page }) => isSamePage(page, route));
+  const sha256 = createHash('sha256').update(picture).digest('hex');
+  return own.some((mine) => mine.sha256 === sha256) ? undefined : others.find((other) => other.sha256 === sha256 || (own.length === 0 && other.sha256 === ''))?.page;
 }
 
 /** The repositories whose remote did not answer in this process, and those with a hint about another remote. */
@@ -127,6 +157,8 @@ export class GitOrphanStorage implements BaselineStorage {
   private readonly prefix: string;
   private readRef: string | null;
   private initialized = false;
+  /** The pages by the files of their pictures, at `ref`. */
+  private owners: { ref: string; files: FileOwners } | undefined;
 
   constructor(
     repoDir: string,
@@ -311,9 +343,24 @@ export class GitOrphanStorage implements BaselineStorage {
     mode?: string,
   ): Promise<Buffer | null> {
     this.ensureInitialized();
-    const path = this.prefix + baselineStoragePath(route, viewport, browser, mode);
-    if (this.readRef === null) return null;
+    return (await this.find(route, viewport, browser, mode))?.picture ?? null;
+  }
 
+  /** The picture of a page and where it is. One that belongs to another page with the same file name is not it. */
+  private async find(route: string, viewport: number, browser: BrowserEngine, mode?: string): Promise<{ path: string; picture: Buffer } | null> {
+    if (this.readRef === null) return null;
+    const owners = await this.ownersNow(this.readRef);
+    const [current, ...older] = baselineStoragePaths(route, viewport, browser, mode);
+    for (const path of [current!, ...older]) {
+      const sharing = owners.get(path);
+      if (path !== current && !sharing?.some((owner) => isSamePage(owner.page, route))) continue;
+      const picture = this.readPicture(this.prefix + path);
+      if (picture && !ownerOfOther(sharing, route, picture)) return { path, picture };
+    }
+    return null;
+  }
+
+  private readPicture(path: string): Buffer | null {
     try {
       return this.gitBuffer('show', `${this.readRef}:${path}`);
     } catch (err) {
@@ -341,9 +388,12 @@ export class GitOrphanStorage implements BaselineStorage {
   ): Promise<string | null> {
     this.ensureInitialized();
     if (!/^\.(aria\.txt|json|md)$/.test(suffix)) throw new Error('Unknown text snapshot');
-    const path = this.prefix + baselineStoragePath(route, viewport, browser, mode).replace(/\.png$/, suffix);
+    const own = baselineStoragePath(route, viewport, browser, mode);
+    let path = this.prefix + own.replace(/\.png$/, suffix);
     if (body === undefined) {
       if (this.readRef === null) return null;
+      const isShared = (await this.ownersNow(this.readRef)).get(own)?.some(({ page }) => !isSamePage(page, route));
+      if (isShared || baselineStoragePaths(route, viewport, browser, mode).length > 1) path = this.prefix + ((await this.find(route, viewport, browser, mode))?.path ?? own).replace(/\.png$/, suffix);
       try {
         return this.gitBuffer('show', `${this.readRef}:${path}`).toString('utf8');
       } catch (err) {
@@ -377,11 +427,10 @@ export class GitOrphanStorage implements BaselineStorage {
   ): Promise<void> {
     this.ensureInitialized();
     this.ensureWritable();
-    const path = this.prefix + baselineStoragePath(route, viewport, browser, mode);
 
     await this.writeToOrphanBranch(
       (wt) => {
-        const fullPath = join(wt, path);
+        const fullPath = this.placeFor(wt, fileOwners(manifestOnDisk(join(wt, this.prefix, 'manifest.json'))), { route, viewport, browser, mode });
         if (existsSync(fullPath)) {
           try {
             if (readFileSync(fullPath).equals(buffer)) {
@@ -436,10 +485,11 @@ export class GitOrphanStorage implements BaselineStorage {
 
     await this.writeToOrphanBranch(
       (wt) => {
-        for (const entry of entries) {
-          const browser = entry.browser ?? 'chromium';
-          const path = this.prefix + baselineStoragePath(entry.route, entry.viewport, browser, entry.mode);
-          const fullPath = join(wt, path);
+        const owners = fileOwners(manifestOnDisk(join(wt, this.prefix, 'manifest.json')));
+        // All before the first one is written, because they can share a file.
+        const places = entries.map((entry) => this.placeFor(wt, owners, { ...entry, browser: entry.browser ?? 'chromium' }));
+        for (const [i, entry] of entries.entries()) {
+          const fullPath = places[i]!;
           if (existsSync(fullPath)) {
             try {
               if (readFileSync(fullPath).equals(entry.buffer)) {
@@ -524,6 +574,31 @@ export class GitOrphanStorage implements BaselineStorage {
   // ---------------------------------------------------------------------------
   // Private helpers
   // ---------------------------------------------------------------------------
+
+  private async ownersNow(ref: string): Promise<FileOwners> {
+    if (this.owners?.ref !== ref) this.owners = { ref, files: fileOwners(await this.readManifest()) };
+    return this.owners.files;
+  }
+
+  /** Where to write a picture. Its file under an older name goes, and the picture of another page is never replaced. */
+  private placeFor(wt: string, owners: FileOwners, shot: { route: string; viewport: number; browser: BrowserEngine; mode?: string }): string {
+    const [current, ...older] = baselineStoragePaths(shot.route, shot.viewport, shot.browser, shot.mode);
+    const at = (path: string): string => join(wt, this.prefix, path);
+    const full = at(current!);
+    const other = existsSync(full) ? ownerOfOther(owners.get(current!), shot.route, readFileSync(full)) : undefined;
+    if (other !== undefined) {
+      throw new SetupError(
+        `${shot.route} and ${other} would share one baseline file (${current}), and it has the picture of ${other}. Nothing was saved.\n` +
+          `If ${other} is gone, remove its baseline first with \`${CLI_COMMAND} prune-baselines --apply\`. Otherwise leave one of the two out.`,
+      );
+    }
+    for (const path of older) {
+      const sharing = owners.get(path);
+      if (!sharing || !sharing.every(({ page }) => isSamePage(page, shot.route))) continue;
+      for (const suffix of ['.png', '.aria.txt', '.json', '.md']) rmSync(at(path).replace(/\.png$/, suffix), { force: true });
+    }
+    return full;
+  }
 
   /**
    * Checks if the orphan branch exists locally.
@@ -687,6 +762,7 @@ export class GitOrphanStorage implements BaselineStorage {
 
         // Atomic compare-and-swap update so concurrent writes retry instead of colliding
         this.git('update-ref', `refs/heads/${this.branch}`, nextTip, expectedTip);
+        this.owners = undefined;
         logger.debug(`Committed to ${this.branch}: ${commitMessage}`);
         return;
       } catch (err) {

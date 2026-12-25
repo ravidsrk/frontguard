@@ -14,12 +14,11 @@ import {
   runPollingLoop,
   resolveMonitorRoutes,
   resolveMonitorUrls,
-  type MonitorConfig,
   type AlertPayload,
   type HistoryEntry,
 } from '../../src/plugins/monitor.js';
 import type { PluginContext } from '../../src/core/plugins.js';
-import type { FrontguardConfig, DiffResult, Route, RunResult, RunTiming } from '../../src/core/types.js';
+import type { DiffResult, RunResult, RunTiming } from '../../src/core/types.js';
 
 // ---------------------------------------------------------------------------
 // Helpers

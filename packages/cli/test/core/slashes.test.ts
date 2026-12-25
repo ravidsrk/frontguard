@@ -11,7 +11,7 @@ import { MISSING_FINGERPRINT_WARNING, createFingerprintAccum, emptyBaselineManif
 import { runPipeline } from '../../src/core/pipeline.js';
 import { noteTakenOut } from '../../src/core/pipeline-pages.js';
 import type { Discovery } from '../../src/core/pipeline-pages.js';
-import type { FrontguardConfig, ScreenshotResult } from '../../src/core/types.js';
+import type { ScreenshotResult } from '../../src/core/types.js';
 import { app, errorOf, git, load, quiet, run, save, setUp, start, statusOf } from '../fixtures/page-app.js';
 
 it('saves and compares pages that only answer with a slash at the end', async () => {
@@ -348,4 +348,30 @@ it('saves a monitored page with a secret in its address, when routes has the add
   expect(await review()).toMatchObject({ exitCode: 2, message: expect.stringContaining('add the path with its whole query to routes, and then run `monitor`') });
   config.routes = listed;
   expect(await review()).toMatchObject({ exitCode: 0, written: [`${config.baseUrl}/invite`] });
+});
+
+it('says that a listed page is gone when its baseline was made from that very form', async () => {
+  start();
+  app.site = { '/': { links: ['/docs/'] }, '/docs': { text: 'Docs' }, '/docs/': { text: 'Docs' } };
+  setUp('crawl');
+  await save('crawl');
+  setUp('routes', { routes: ['/', '/docs'] });
+  await save('routes');
+  expect(savedRoutes()['/docs/']).toMatchObject({ lastSlash: false });
+  delete app.site['/docs'];
+  const gone = await run('routes');
+  expect(gone.exit).toBe(2);
+  expect(errorOf(gone, '/docs/')).toContain('404');
+});
+
+it('compares the listed form when a host answers both with 404', async () => {
+  start();
+  app.site = { '/': { links: ['/docs/'] }, '/docs': { text: 'Docs' }, '/docs/': { text: 'Docs' } };
+  setUp('crawl');
+  await save('crawl');
+  // The baseline shows `/docs/`. Now only `/docs` draws the page, and the host says 404 for every page of the app.
+  app.site['/docs'] = { text: 'Docs', status: 404 };
+  app.site['/docs/'] = { text: 'Not found', status: 404 };
+  setUp('routes', { routes: ['/', '/docs'] });
+  expect(statusOf(await run('routes'), '/docs/')).toBe('pass');
 });

@@ -169,6 +169,25 @@ export function pageUrl(base: string, path: string, discoveredVia?: string): str
   return page.href;
 }
 
+/**
+ * One way to write a page: letters of any script as they are, a space and other signs as in an address. A link says
+ * `/%C3%BCber`, and a config or a file says `/über`. Signs that cannot be seen stay encoded, so that a name shows what it is.
+ */
+export function readableName(page: string): string {
+  if (!/[^\x00-\x7f]| |%[89a-f]/i.test(page)) return page;
+  const decoded = page.replace(/(?:%[89a-f][0-9a-f])+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run;
+    }
+  });
+  return decoded.replace(/[^\x21-\x7e]/gu, (sign) => {
+    if (/[\p{L}\p{M}\p{N}]/u.test(sign)) return sign;
+    return /\p{Cs}/u.test(sign) ? '%EF%BF%BD' : encodeURIComponent(sign);
+  });
+}
+
 /** The name of a page and the same one with or without the last slash. A link can have either. */
 export function slashForms(page: string): string[] {
   const [, path = page, rest = ''] = /^([^?#]*)(.*)$/s.exec(page) ?? [];

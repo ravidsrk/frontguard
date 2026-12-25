@@ -47,7 +47,7 @@ import { entriesNamed, nameRoutes } from '../discovery/page-names.js';
 import { hasPngMagicBytes } from '../diff/png-safe.js';
 import { beforePush, pushCommand } from '../storage/baseline-state.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
-import { slashForms } from '../discovery/story-url.js';
+import { readableName, slashForms } from '../discovery/story-url.js';
 import { approveInCiUrl } from '../utils/approve.js';
 import { gitEnv } from '../utils/git.js';
 import { textSuffix, type TextFile } from '../storage/text-files.js';
@@ -430,7 +430,7 @@ async function selectShots(
     const parts = request.filter.split(',').map((part) => part.trim()).filter(Boolean);
     // A page can be asked for by its path in the config too, which can differ from the name in the report.
     const wanted = new Set(
-      parts.flatMap((part) => [...slashForms(part), ...entriesNamed(listed, part, request.config.baseUrl).map(({ name }) => name)]),
+      parts.flatMap((part) => [...slashForms(part), ...slashForms(readableName(part)), ...entriesNamed(listed, part, request.config.baseUrl).map(({ name }) => name)]),
     );
     const matched = candidates.filter((shot) => wanted.has(shot.route));
     if (matched.length === 0) {
@@ -576,7 +576,8 @@ function parseShot(item: unknown): ReviewShot | null {
       ? (row.modeConfig as CaptureModeConfig)
       : undefined;
   return {
-    route: row.route,
+    // A report from an earlier version can have the codes of the letters.
+    route: readableName(row.route),
     viewport: Number(row.viewport),
     browser: row.browser as BrowserEngine,
     ...(mode ? { mode } : {}),

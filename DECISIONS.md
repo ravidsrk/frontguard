@@ -454,6 +454,11 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **Alerts link to the run**, because only its owner may open a monitor.
 - **Requests for monitors and teams refuse fields that do not exist; `POST /v1/run` ignores them.** People type the first, and a mistyped
   alert channel means no alert. Integrations send the second, and one that is older or newer than the API must not block every check.
+- **The name of a page has its letters, and the file of its baseline has their codes.** People read names in reports and write them in the config, so `/製品` is
+  better there than `/%E8%A3%BD…`. Signs that cannot be seen stay encoded. Files need names that every system takes and that differ. Older files are
+  found through the manifest and move with the next save, so nobody has to save everything again.
+- **Two names with one file: the manifest decides whose picture it is, and a save is refused.** A hash in every file name would have moved every baseline of every project.
+- **Paper always shows a shot side by side.** A slider on paper hides half of the new screenshot.
 - **A saved page stays saved until somebody rejects it**, also when whoever accepted it leaves. Before it is saved, their yes stops counting,
   like their no.
 - **When a monitor stops, lost access to its project is named before a missing plan**, because a new plan would not bring that monitor back.

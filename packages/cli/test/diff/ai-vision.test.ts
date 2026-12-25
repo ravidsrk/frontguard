@@ -13,7 +13,7 @@ import {
   UNTRUSTED_OPEN,
   UNTRUSTED_CLOSE,
 } from '../../src/diff/ai-vision.js';
-import type { DiffResult, AIConfig, AIAnalysis, AccessibilityViolation } from '../../src/core/types.js';
+import type { DiffResult, AIConfig, AccessibilityViolation } from '../../src/core/types.js';
 import { createTestPng } from '../fixtures/helpers.js';
 
 const a11yViolation = (id: string, impact: AccessibilityViolation['impact']): AccessibilityViolation => ({

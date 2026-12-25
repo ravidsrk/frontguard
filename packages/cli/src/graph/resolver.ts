@@ -250,7 +250,7 @@ export function mapRoutesToFiles(
     // `/shop/cart` can be `app/cart`, with a base path in the settings, or `app/shop/cart`.
     const within = isInFolder(route.path, folder) ? route.path.slice(folder.length) : route.path;
     const existing = [...new Set([within, folder + within, route.path])]
-      .flatMap((path) => getRouteFiles(path, proj, reader, frameworks))
+      .flatMap((path) => getRouteFiles(path.replaceAll('%20', ' '), proj, reader, frameworks))
       .filter((c) => existsSync(c));
     const unique = [...new Set(existing)];
 

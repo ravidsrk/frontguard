@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { CLI_VERSION } from '../version.js';
-import { slashForms } from '../discovery/story-url.js';
+import { readableName, slashForms } from '../discovery/story-url.js';
 import type {
   BaselineManifest,
   BaselineSnapshot,
@@ -265,7 +265,21 @@ export function parseBaselineManifest(raw: string): BaselineManifest | null {
   ) {
     return null;
   }
-  return parsed as BaselineManifest;
+  return withReadableNames(parsed as BaselineManifest);
+}
+
+/** Older versions saved `/über` under that name or as `/%C3%BCber`, by how the page was found. It is one page. */
+function withReadableNames(manifest: BaselineManifest): BaselineManifest {
+  const pages = Object.entries(manifest.routes ?? {});
+  if (pages.every(([page]) => readableName(page) === page)) return manifest;
+  const routes: BaselineManifest['routes'] = {};
+  // The file of an encoded name is the one that is read first, so its entry wins.
+  for (const [page, entry] of pages.sort(([a], [b]) => Number(/%[89a-f]/i.test(b)) - Number(/%[89a-f]/i.test(a)))) {
+    const name = readableName(page);
+    const first = routes[name];
+    routes[name] = first?.snapshots && entry.snapshots ? { ...first, snapshots: { ...entry.snapshots, ...first.snapshots } } : (first ?? entry);
+  }
+  return { ...manifest, routes };
 }
 
 /**

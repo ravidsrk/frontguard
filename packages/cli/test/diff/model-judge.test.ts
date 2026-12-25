@@ -1,4 +1,3 @@
-import { PNG } from 'pngjs';
 /**
  * Unit tests for the model-as-judge module (src/diff/model-judge.ts).
  *

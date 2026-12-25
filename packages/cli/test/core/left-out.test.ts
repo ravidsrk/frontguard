@@ -2,13 +2,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
 import { checkConfig } from '../../src/cli/doctor.js';
-import type { FrontguardPlugin, RunResult } from '../../src/core/types.js';
+import type { RunResult } from '../../src/core/types.js';
 import { runPipeline } from '../../src/core/pipeline.js';
 import { buildConfig } from '../../src/cli/index.js';
 import { resultExitCode } from '../../src/report/verdict.js';
 import { isLeftOut, excludeSetting } from '../../src/discovery/left-out.js';
 import { chance } from '../fixtures/chance.js';
-import { app, errorOf, git, quiet, run, save, setUp, start, type SitePage, type Source } from '../fixtures/page-app.js';
+import { app, errorOf, git, quiet, run, save, setUp, start, type SitePage } from '../fixtures/page-app.js';
 import { writeFiles } from '../fixtures/helpers.js';
 
 const LEFT_OUT = 'discover.exclude leaves it out';

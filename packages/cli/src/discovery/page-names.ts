@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import type { Route, RouteEntry } from '../core/types.js';
 import { withoutSecretParams } from '../utils/redact.js';
-import { isHttpUrl, pageUrl, slashForms, startPage } from './story-url.js';
+import { isHttpUrl, pageUrl, readableName, slashForms, startPage } from './story-url.js';
 
 /**
  * Names the pages, in the same order. `/` gets a name of its own when `baseUrl` leads to more than a folder.
@@ -22,14 +22,15 @@ export function nameRoutes(routes: Route[], baseUrl: string): Route[] {
   /** The paths that have each name. */
   const sharing = new Map<string, Set<string>>();
   for (const { path } of routes) {
-    const name = withoutSecretParams(path);
-    sharing.set(name, (sharing.get(name) ?? new Set()).add(path));
+    const name = readableName(withoutSecretParams(path));
+    sharing.set(name, (sharing.get(name) ?? new Set()).add(readableName(path)));
   }
   return routes.map((route) => {
     // The crawler has read the whole path from the address.
     if (route.path === '/' && start !== '/' && route.discoveredVia !== 'crawl') return { ...route, path: start };
-    let name = withoutSecretParams(route.path);
-    if (name === route.path) return route;
+    const path = readableName(route.path);
+    let name = readableName(withoutSecretParams(route.path));
+    if (name === path) return path === route.path ? route : { ...route, path, ...(route.label === route.path ? { label: path } : {}) };
     if (sharing.get(name)!.size > 1) {
       name += `${name.includes('#') ? '-' : '#'}${createHash('sha256').update(route.path).digest('hex').slice(0, 8)}`;
     }
@@ -56,7 +57,7 @@ export function routeNames(entries: readonly RouteEntry[], baseUrl: string): str
 export function entriesNamed(entries: readonly RouteEntry[], page: string, baseUrl: string): { entry: RouteEntry; name: string }[] {
   const names = routeNames(entries, baseUrl);
   const named = entries.map((entry, i) => ({ entry, name: names[i]! }));
-  const pick = (wanted: string) => named.filter(({ entry, name }) => wanted === name || wanted === (typeof entry === 'string' ? entry : entry.path));
-  const [exact, other] = slashForms(page).map(pick);
+  const pick = (wanted: string) => named.filter(({ entry, name }) => wanted === name || wanted === readableName(typeof entry === 'string' ? entry : entry.path));
+  const [exact, other] = slashForms(readableName(page)).map(pick);
   return exact!.length > 0 ? exact! : other ?? [];
 }

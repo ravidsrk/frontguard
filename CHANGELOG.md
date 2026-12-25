@@ -74,6 +74,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pages in other scripts, such as `/製品` and `/会社`, no longer share one baseline file, so they can be listed together and one never replaces the other. A page
+  has one name, with its letters, however it is found: `/über` in the config, `/%C3%BCber` in a link and on the command line. Baselines
+  that an earlier version saved still count, and the next save moves them.
+- Pages whose names give one file, such as `/v1.2` and `/v1_2`, are told apart by what the manifest says. The second one is new, where it passed as the
+  first one, and saving it is refused, where it replaced the first one.
+- A listed page that is gone fails also when the app has the same address with or without a last slash, if its baseline shows the listed one.
+- The report prints both pictures of every shot side by side, whatever view was open, and keeps headings with their text.
+- The comparison table of the website can be read on a phone without JavaScript.
 - `frontguard doctor` no longer asks for a key when your model runs on your own computer.
 - Cloud: a monitor or team request with a field that does not exist answers 400 and names it. A mistyped alert channel was dropped, and the monitor alerted nobody.
 - Cloud: two reviewers who each rejected a page can now accept the run one after the other. A yes counts for every page that nobody else rejects, and the message names the pages that are still rejected and by whom.

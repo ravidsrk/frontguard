@@ -6,7 +6,7 @@
  */
 
 import type { Route, FrontguardConfig } from '../../src/core/types.js';
-import { smartFilter, type SmartFilterResult } from '../../src/graph/filter.js';
+import { smartFilter } from '../../src/graph/filter.js';
 import { logger } from '../../src/utils/logger.js';
 
 // ---------------------------------------------------------------------------

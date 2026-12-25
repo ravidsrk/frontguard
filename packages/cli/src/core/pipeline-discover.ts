@@ -14,7 +14,7 @@ import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
 import type * as Ladle from '../discovery/ladle.js';
 import type * as Histoire from '../discovery/histoire.js';
 import { nameRoutes } from '../discovery/page-names.js';
-import { pageUrl, startPage } from '../discovery/story-url.js';
+import { pageUrl, readableName, startPage } from '../discovery/story-url.js';
 import {
   comparedRunner,
   selectedCaptureRunner,
@@ -114,8 +114,8 @@ async function discoverStories(runner: CaptureRunnerName, config: FrontguardConf
         ? await (await loadSibling<typeof Ladle>('ladle', 'discovery/ladle')).discoverLadleRoutesForConfig(config)
         : await (await loadSibling<typeof Histoire>('histoire', 'discovery/histoire')).discoverHistoireRoutesForConfig(config);
   if (found) {
-    seen.stories = new Set(found.known);
-    seen.storiesLeftOut = found.leftOut;
+    seen.stories = new Set(found.known.map(readableName));
+    seen.storiesLeftOut = found.leftOut && new Map([...found.leftOut].map(([story, why]) => [readableName(story), why]));
   }
   if (!found?.routes.length) return [];
   if (found.baseUrl) config.baseUrl = found.baseUrl;
@@ -123,7 +123,7 @@ async function discoverStories(runner: CaptureRunnerName, config: FrontguardConf
     `${RUNNER_NAMES[runner]} discovery returned ${plural(found.routes.length, 'route')}` +
       (found.baseUrl ? ` (baseUrl → ${found.baseUrl})` : ''),
   );
-  return found.routes;
+  return found.routes.map((route) => ({ ...route, path: readableName(route.path) }));
 }
 
 /**
@@ -210,10 +210,11 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
       const appUrl = config.baseUrl;
       const stories = await discoverStories(runner, config, found);
       // `/?story=` can also be a page of the app. A path of Storybook cannot.
-      const areStories = runner === 'storybook' || stories.some((story) => picked.includes(story.path));
+      const areStories = runner === 'storybook' || stories.some((story) => picked.some((page) => typeof page === 'string' && readableName(page) === story.path));
       if (stories.length > 0 && areStories) {
         // One that is not in the list, or is left out of it, is still a story: the app does not have it.
-        return toRouteObjects(picked).map((route) => {
+        return toRouteObjects(picked).map((listed) => {
+          const route = { ...listed, path: readableName(listed.path) };
           const story = stories.find(({ path }) => path === route.path);
           if (!story) logger.warn(`${RUNNER_NAMES[runner]} does not list ${route.path}, or your settings leave it out. Opening it anyway`);
           return story ?? { ...route, discoveredVia: runner };
@@ -258,7 +259,7 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
   if (fsRoutes && fsRoutes.length > 0) {
     logger.info(`Discovered ${fsRoutes.length} route(s) from filesystem`);
     found.via = 'filesystem';
-    for (const { path } of fsRoutes) found.withFile.add(path);
+    for (const { path } of fsRoutes) found.withFile.add(readableName(path));
     return withoutMissing(withoutExcluded(named(fsRoutes, config), config, found), config, found);
   }
 

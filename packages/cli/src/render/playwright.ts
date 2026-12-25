@@ -638,6 +638,10 @@ export async function executeTask(
         // Plugins, `review` and the next run open the page at this address too.
         [url, status, task] = [other, answer, { ...task, route }];
         consoleErrors.length = 0;
+      } else if (isGone) {
+        // Neither is there. The page of the run is the one that is listed, and a host can draw it and still say 404.
+        consoleErrors.length = 0;
+        status = await open(url);
       }
     }
     const expected = task.route.status;

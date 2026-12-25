@@ -8,7 +8,7 @@
  * - Route discovery fallback
  * - Buffer disposal
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { defaultWorkers } from '../../src/core/default-workers.js';
 import { PNG } from 'pngjs';
 import { compareScreenshot, createNewPageResult } from '../../src/diff/pixel.js';

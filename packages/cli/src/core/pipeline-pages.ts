@@ -108,13 +108,15 @@ export function withSavedNames(routes: Route[], manifest: BaselineManifest | nul
       return { ...route, path: name, ...savedForm(name, manifest), ...(label === path ? { label: name } : {}) };
     }
     const isListed = route.discoveredVia === 'config';
+    if (!saved || !(wasFound(route) || isListed)) return route;
+    const name = !manifest?.routes?.[path] && manifest?.routes?.[saved] && !names.has(saved) ? saved : path;
     const lastSlash = path.endsWith('/');
-    const either = isListed && route.status === undefined ? ({ eitherSlash: true, lastSlash } as const) : { lastSlash };
-    const shown = manifest?.routes?.[path]?.lastSlash;
-    if (isListed && saved && shown !== undefined && shown !== lastSlash) return { ...route, ...either };
-    if (!(wasFound(route) || isListed) || !saved || manifest?.routes?.[path] || !manifest?.routes?.[saved] || names.has(saved)) return route;
+    // The form that the baseline shows. Opening the other one is only right when that is it: a listed page that is gone has to fail.
+    const shown = manifest?.routes?.[name]?.lastSlash ?? name.endsWith('/');
+    const eitherSlash = isListed && route.status === undefined && shown !== lastSlash ? true : undefined;
+    if (name === path) return eitherSlash ? { ...route, eitherSlash, lastSlash } : route;
     for (const pages of [found.failing, found.withFile]) if (pages.has(path)) pages.add(saved);
-    return { ...route, path: saved, ...either, ...(label === path ? { label: saved } : {}) };
+    return { ...route, path: name, ...(eitherSlash && { eitherSlash }), lastSlash, ...(label === path ? { label: name } : {}) };
   });
 }
 
