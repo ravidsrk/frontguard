@@ -1456,12 +1456,11 @@ export class InMemoryStore implements Store {
     userId: string,
     perMonitor: number,
   ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>> {
-    const byMonitor = new Map<string, MonitorRun[]>();
-    for (const run of this.monitorRuns) {
-      if (run.userId !== userId || byMonitor.has(run.monitorId) || !checkedSomething(run)) continue;
-      const monitor = this.monitors.get(run.monitorId);
-      const checks = (await this.listMonitorRuns(run.monitorId, 200)).filter((check) => checkedSomething(check) && (!monitor || isOfThisAddress(monitor, check)));
-      byMonitor.set(run.monitorId, checks.slice(0, perMonitor));
+    const byMonitor = new Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>();
+    for (const monitor of this.monitors.values()) {
+      if (monitor.userId !== userId) continue;
+      const checks = (await this.listMonitorRuns(monitor.id, 200)).filter((check) => checkedSomething(check) && isOfThisAddress(monitor, check));
+      if (checks.length > 0) byMonitor.set(monitor.id, checks.slice(0, perMonitor).map(({ status, attempts }) => ({ status, attempts })));
     }
     return byMonitor;
   }

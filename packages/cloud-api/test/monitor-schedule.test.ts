@@ -70,6 +70,16 @@ describe.each(stores)('%s store', (_kind, create) => {
     expect(await store.listDueMonitors(minutes(13))).toEqual([]);
   });
 
+  it('has no outcomes of a monitor that was not checked since its address changed', async () => {
+    const store = await create();
+    await store.createUser({ id: 'u1', plan: 'business', createdAt: '2026-01-01T00:00:00Z' });
+    await store.createMonitor(makeMonitor());
+    await store.addMonitorRun({ id: 'old', monitorId: 'm1', userId: 'u1', status: 'regression', regressionsCount: 1, attempts: 1, createdAt: noon.toISOString() });
+    expect([...await store.listRecentOutcomes('u1', 30)]).toEqual([['m1', [{ status: 'regression', attempts: 1 }]]]);
+    await store.updateMonitor('m1', { url: 'https://other.example' });
+    expect([...await store.listRecentOutcomes('u1', 30)]).toEqual([]);
+  });
+
   it('lets one delivery of a queued monitor start, as long as its lease lasts', async () => {
     const store = await create();
     await store.createUser({ id: 'u1', plan: 'business', createdAt: '2026-01-01T00:00:00Z' });
