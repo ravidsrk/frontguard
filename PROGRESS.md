@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[00:39] Phase 7 of 7: Fix until done
+Done: all checks pass after the fixes of audit 12.
+Now: audit 13 with four fresh reviewers: hosted service, command line, docs, design.
+Next: fix what they find. I stop after two full rounds in a row without a finding.
+Issues: 618 fixed / 0 open / 3 blocked / 1 on the roadmap / 622 total
+Checks: build, types, lint pass; 5554 tests pass; end to end 7 pass, 2 need Docker; browser 144 page views and 13 journeys clean; Lighthouse 98 to 100; evals pass with mock answers; 0 known vulnerabilities
+Decisions or problems: none new
+Commit: 1d6bd8b Rebuild the sample report
+
 [00:29] Phase 7 of 7: Fix until done
 Done: everything that audit 12 found is fixed, also the last 8 issues in the command line and 2 more that came up while testing them.
 Now: all test suites, browser checks, Lighthouse and evals, after a clean rebuild.
