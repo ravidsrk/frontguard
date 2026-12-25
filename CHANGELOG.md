@@ -79,6 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A page with a last slash in its name, and the start page, are left out the same way by runs and by `prune-baselines`. Before, a missing page could pass, and prune could delete a baseline that runs still used. On a server that redirects `/docs` to `/docs/`, the pattern `/docs/*` now leaves out `/docs/` too.
 - A run warns about a pattern that matches no page or no story, and fails when `discover.exclude` leaves nothing to check.
 - A story with a baseline that `stories`, `exclude` or `frontguard.skip` leaves out is named as not checked. `prune-baselines` now removes the baselines of stories that `stories` or `exclude` leave out, and says why. A run fails when the settings leave out every story.
+- `prune-baselines` refuses when origin has newer baselines, and prints the command that gets them.
+- `doctor` finds baselines that are only on origin, such as in a fresh clone.
+- The config file suggested for a run without one works when `--url` holds a login, and never contains the login.
 - Judge mode warns about `discover.exclude` patterns that match no page, and reports a setup error instead of judging the start page.
 - A token after `12|` or in braces no longer stays in the name of a page.
 - A login in an address is removed from all output, also with characters such as `(`, `)` and `'`. All of a token with a `|` is removed.

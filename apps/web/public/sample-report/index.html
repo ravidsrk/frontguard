@@ -352,6 +352,8 @@ h2:focus { outline: none; }
   .dock-actions, .dock-same { order: 2; }
 }
 .js .notice { max-height: 34vh; overflow-y: auto; }
+/* The notice cuts off what is outside of it, so the ring goes inside. */
+.notice > summary:focus-visible { outline-offset: -2px; }
 /* Without the script the page is one long list. Wait a moment for it, so that the list does not flash first. */
 @media (scripting: enabled) { html:not(.js) body { animation: wait 0.8s; } }
 @keyframes wait { from, to { visibility: hidden; } }
@@ -552,7 +554,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 1.8s. Discovery 0.0s, Render 1.2s, Compare 0.5s.</p>
+      <p class="timing">Completed in 1.8s. Discovery 0.0s, Render 1.2s, Compare 0.6s.</p>
     </div>
   </nav>
   <main class="main" id="main">

@@ -764,9 +764,9 @@ Paths without a package are under packages/cli/src.
 | R-518 | cloud-api/scheduler.ts runMonitor | If PagerDuty, Slack or email does not answer when a monitor is turned off, nobody ever hears about it | audit 16 hosted, p1 | low | Fixed |
 | R-519 | cloud-api/index.ts:536 | A pull request that names another team's project stays neutral when the key has a teamId | audit 16 hosted, h1 | low | Fixed |
 | R-520 | cloud-api/billing/cancel.ts, routes/billing.ts | Deleting a team may fail for ever on an abandoned first payment, and a late payment with an unknown price is not cancelled | audit 16 hosted, by reading | low | Fixed |
-| R-521 | cli/cli/doctor.ts:229 | `doctor` calls a valid config invalid when the folder is not a git repository and `discover.exclude` is set | audit 16 cli, ng | low | Open |
-| R-522 | cli/cli/doctor.ts:229 | `doctor` calls a pattern useless that is in use when the baselines are only on origin | audit 16 cli, p4c | low | Open |
-| R-523 | cli advice texts | The run and `doctor` advise removing a pattern that guards against an expired login, and the advised new file holds a redacted login | audit 16 cli, remarks 2 and 3 | cosmetic | Open |
+| R-521 | cli/cli/doctor.ts:229 | `doctor` calls a valid config invalid when the folder is not a git repository and `discover.exclude` is set | audit 16 cli, ng | low | Fixed |
+| R-522 | cli/cli/doctor.ts:229 | `doctor` calls a pattern useless that is in use when the baselines are only on origin | audit 16 cli, p4c | low | Fixed |
+| R-523 | cli advice texts | The run and `doctor` advise removing a pattern that guards against an expired login, and the advised new file holds a redacted login | audit 16 cli, remarks 2 and 3 | cosmetic | Fixed |
 | R-524 | web Strip.tsx | A picture of the film strip that has the keyboard focus can stay mostly off screen | audit 16 design, F-strip-430 | low | Fixed |
 | R-525 | web/styles.css @media print | Printed website pages have pale text where the screen shows dark film, and print buttons | audit 16 design, F-print-home | low | Fixed |
 | R-526 | cli/report.css:346 | The focus ring of an expandable notice in the report has no top and bottom edge (also: docs menu of the website) | audit 16 design, F-notice-16 | cosmetic | Fixed |
