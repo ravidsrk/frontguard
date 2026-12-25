@@ -442,3 +442,21 @@ describe('#410 verify_css_patch hardened CSS parser & AST security checks', () =
     );
   });
 });
+
+describe('redacting the login of an address', () => {
+  it.each([
+    ['{"url":"https://acme.com","price":"49","email":"hi@acme.com"}', '{"url":"https://acme.com","price":"49","email":"hi@acme.com"}'],
+    ['https://acme.com:8080,hi@acme.com', 'https://acme.com:8080,hi@acme.com'],
+    ['https://me:p@w,x@host.test/a', 'https://REDACTED@host.test/a'],
+    ['https://token@host.test/a', 'https://REDACTED@host.test/a'],
+  ])('reads %s', (text, clean) => {
+    expect(redactSecrets(text)).toBe(clean);
+  });
+
+  it('uses the same rule as the CLI', () => {
+    const rule = (path: string): string[] =>
+      readFileSync(join(import.meta.dirname, path), 'utf8').match(/const (?:HOST|withAt|URL_USERINFO_RE) = [\s\S]*?;\n(?=\n|const)/g)!;
+    expect(rule('../src/client/cloud.ts')).toEqual(rule('../../cli/src/utils/redact.ts'));
+    expect(rule('../src/client/cloud.ts')).toHaveLength(3);
+  });
+});

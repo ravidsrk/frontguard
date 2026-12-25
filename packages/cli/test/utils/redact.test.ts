@@ -182,4 +182,41 @@ describe('a login in an address', () => {
   it('is redacted whole when the password has an @', () => {
     expect(redact('at https://me:p@w@host.dev/a of me@b.dev')).toBe('at https://[REDACTED]@host.dev/a of me@b.dev');
   });
+
+  it.each([
+    '{"url":"https://acme.com","price":"49","email":"hi@acme.com"}',
+    "{url:'http://localhost:3000',email:'hi@acme.com'}",
+    'https://acme.com:8080,hi@acme.com',
+    'https://acme.com;hi@acme.com',
+    '|https://acme.com|hi@acme.com|',
+    '[site](https://acme.com)(hi@acme.com)',
+    '<https://acme.com><hi@acme.com>',
+    '`https://acme.com`,`hi@acme.com`',
+    'http://web:3000?to=hi@acme.com',
+    'url=https://acme.com&email=hi@acme.com',
+    '{"key":"/images/products/2024/blue-shirt-large-front-view.png"}',
+  ])('is not seen in %s', (text) => {
+    expect(redact(text)).toBe(text);
+    expect(containsSecret(text)).toBe(false);
+  });
+
+  it.each([
+    ['https://me:p,w;1|2&3#4?5@host.dev,hi@acme.com', 'https://[REDACTED]@host.dev,hi@acme.com'],
+    ['{"db":"postgres://me:p@w,x@db:5432/a","to":"hi@acme.com"}', '{"db":"postgres://[REDACTED]@db:5432/a","to":"hi@acme.com"}'],
+    ['https://user:8080,x@host.dev', 'https://[REDACTED]@host.dev'],
+  ])('is redacted, and nothing after it, in %s', (text, clean) => {
+    expect(redact(text)).toBe(clean);
+  });
+
+  it('is found fast in a long text', () => {
+    const start = performance.now();
+    for (const part of ['a.', 'https://a:b,', 'a@', 'https://a:b@a.b.', 'x:']) redact(part.repeat(60_000 / part.length));
+    expect(performance.now() - start).toBeLessThan(1500);
+  });
+
+  it('leaves the name of a long secret readable', () => {
+    const value = 'aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6kM9n';
+    expect(redact(`{"apiKey":"${value}","n":1}`)).toBe('{"apiKey":"[REDACTED]","n":1}');
+    expect(redact(`token=${value} secret: ${value}`)).toBe('token=[REDACTED] secret: [REDACTED]');
+  });
 });

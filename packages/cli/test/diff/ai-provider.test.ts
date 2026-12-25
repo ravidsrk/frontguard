@@ -578,6 +578,7 @@ describe('callModel', () => {
     expect(redactUrl('https://alice:hunter2@proxy.example/v1?key=abc')).toBe(
       'https://REDACTED@proxy.example/v1?key=REDACTED',
     );
+    expect(redactSecrets('{"url":"https://acme.com","to":"hi@acme.com"}')).toBe('{"url":"https://acme.com","to":"hi@acme.com"}');
   });
 });
 

@@ -179,7 +179,23 @@ const SECRET_PATTERNS: readonly RegExp[] = [
 const KV_SECRET_RE =
   /((?:x-api-key|x-goog-api-key|authorization|api[_-]?key|token|secret|password)["']?\s*[:=]\s*["']?)[a-zA-Z0-9_\-/.+=]{12,}(["']?)/gi;
 
-const URL_USERINFO_RE = /(https?:\/\/)(?:[^/\s?#"'<>,]+|[^/\s@]+)@/gi;
+/** `acme.com`, `localhost:3000`, and text after it. Then no login begins here. */
+const HOST = String.raw`(?:(?:[\p{L}\p{N}_-]+\.)+[\p{L}\p{N}_-]+|localhost)(?::\d{1,5})?[,;|&\\?#]|[\w-]+:\d{1,5}[?#]`;
+
+/** Some `signs`, also with an `@` between them when no host follows it. */
+const withAt = (signs: string): string => `${signs}(?:@(?!${HOST})${signs})*`;
+
+/**
+ * The login of an address, such as `https://user:pass@host`. It is followed by free text in a snapshot, as in
+ * `"url":"https://acme.com","email":"hi@acme.com"`. So a name alone ends where a word does, and only a password
+ * can have other signs, but never a quote or a bracket. A password can have an `@` too.
+ * This is a copy from `packages/cli/src/utils/redact.ts`.
+ */
+const URL_USERINFO_RE = new RegExp(
+  String.raw`\b([a-z][a-z0-9+.-]{0,30}:\/\/)(?!${HOST})(?:${withAt(String.raw`[^\s/?#"'\x60<>()[\]{},;|&\\:@]*`)}:` +
+    String.raw`${withAt(String.raw`[^\s/"'\x60<>()[\]{}@]*`)}|[\p{L}\p{N}._~%+=!$-]+)@`,
+  'giu',
+);
 const URL_QUERY_SECRET_RE = /([?&](?:key|api_key|apikey|token|access_token|secret)=)[^&\s"'<>]+/gi;
 
 /** Redact tokens, API keys, URL userinfo, and an optional literal secret from text. */

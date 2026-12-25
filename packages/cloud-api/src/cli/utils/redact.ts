@@ -17,6 +17,9 @@ const NOT_WORDS = `(?!${WORD}(?:[-_]${WORD})+(?![a-zA-Z0-9_-]))`;
 
 const key = (prefix: string, rest: string): RegExp => new RegExp(START + prefix + NOT_WORDS + rest, 'g');
 
+/** In any case. The `i` flag would also take random letters for words. */
+const NAMES = `(?:${'key|token|secret|password'.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`)})`;
+
 /** Patterns that match common API key, token, and private key formats. */
 const SECRET_PATTERNS: RegExp[] = [
   // PEM private keys
@@ -49,8 +52,8 @@ const SECRET_PATTERNS: RegExp[] = [
   key('vercel_', '[a-zA-Z0-9_-]{24,}'),
   // JSON Web Tokens
   key('eyJ', '[a-zA-Z0-9_-]{8,}\\.eyJ[a-zA-Z0-9_-]{8,}(?:\\.[a-zA-Z0-9_-]*)?'),
-  // Generic long key/token/secret assignments (40+ chars)
-  /(?:key|token|secret|password|apikey|api_key)["']?\s*[:=]\s*["']?([a-zA-Z0-9_\-/.+=]{40,})["']?/gi,
+  // Generic long key/token/secret assignments (40+ chars), but not a path or dotted name of words. The name stays.
+  new RegExp(`(${NAMES}["']?\\s*[:=]\\s*["']?)(?!/?${WORD}(?:[-_/.]${WORD})+(?![a-zA-Z0-9_\\-/.+=]))[a-zA-Z0-9_\\-/.+=]{40,}`, 'g'),
 ];
 
 /** Parameters that carry a secret, or that come with a signature and change with it. */
@@ -60,7 +63,7 @@ const SECRET_PARAM =
 const MAYBE_SECRET_PARAM = /^(?:key|code|auth|pass|session)$/i;
 const RANDOM_VALUE = /^(?=.*\d)(?=.*[a-z])[\w%.~+/=-]{16,}$/i;
 
-const PARAM_RE = /([?&#]|&amp;)([\w.%-]{1,64})=((?!\[REDACTED)[^\s&#"'<>)\]\\]+)/g;
+const PARAM_RE = /([?&#]|&amp;)([\w.%-]{1,64})=((?!\[REDACTED)[^\s&#"'`|{}<>)\]\\]+)/g;
 
 /** `text` with its `%` codes read, or as it is when they are none. */
 export function decoded(text: string): string {
@@ -132,8 +135,23 @@ export function withoutSecretParams(address: string): string {
   });
 }
 
-/** Matches URLs carrying inline userinfo credentials (e.g. `https://user:pass@host`). A password can have an `@` too. */
-const URL_USERINFO_RE = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^/\s?#"'<>,]+|[^/\s@]+)@/gi;
+/** `acme.com`, `localhost:3000`, and text after it. Then no login begins here. */
+const HOST = String.raw`(?:(?:[\p{L}\p{N}_-]+\.)+[\p{L}\p{N}_-]+|localhost)(?::\d{1,5})?[,;|&\\?#]|[\w-]+:\d{1,5}[?#]`;
+
+/** Some `signs`, also with an `@` between them when no host follows it. */
+const withAt = (signs: string): string => `${signs}(?:@(?!${HOST})${signs})*`;
+
+/**
+ * The login of an address, such as `https://user:pass@host`. It is followed by free text in a snapshot, as in
+ * `"url":"https://acme.com","email":"hi@acme.com"`. So a name alone ends where a word does, and only a password
+ * can have other signs, but never a quote or a bracket. A password can have an `@` too.
+ * `src/client/cloud.ts` of the MCP server has a copy.
+ */
+export const URL_USERINFO_RE = new RegExp(
+  String.raw`\b([a-z][a-z0-9+.-]{0,30}:\/\/)(?!${HOST})(?:${withAt(String.raw`[^\s/?#"'\x60<>()[\]{},;|&\\:@]*`)}:` +
+    String.raw`${withAt(String.raw`[^\s/"'\x60<>()[\]{}@]*`)}|[\p{L}\p{N}._~%+=!$-]+)@`,
+  'giu',
+);
 
 /**
  * Redacts potential secrets and inline URL credentials from a string.
@@ -152,7 +170,7 @@ export function redact(text: string): string {
   });
   for (const pattern of SECRET_PATTERNS) {
     pattern.lastIndex = 0;
-    result = result.replace(pattern, '[REDACTED]');
+    result = result.replace(pattern, (_all, name: string | number) => `${typeof name === 'string' ? name : ''}[REDACTED]`);
   }
   return result;
 }
