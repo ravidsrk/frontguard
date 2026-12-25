@@ -18,7 +18,6 @@
  * - `monitor_runs.screenshots`: `/` is now exactly the address of the monitor, with its query, and until now the
  *   query was left out. So monitors with a query forget their pictures of `/`, and the next check starts anew.
  *   A file or a page behind the hash has a name of its own, which has no pictures yet.
- * - `monitors.url`: loses a query of more than 250 characters, which was never opened and is too long to compare.
  * - `screenshots.left_out`: a picture of an approved run that nobody chose, so it is no baseline.
  *   The rollback keeps such pictures, and rejected ones, under another type, so that the older code does not compare with them.
  * - `screenshot_decisions`: a no to a whole run is a no to each of its pages from now on, so every no to a run that was
@@ -142,7 +141,6 @@ UPDATE monitor_runs SET screenshots = CASE json_type(screenshots, '$[0]') WHEN '
     SELECT json_group_array(json(shot.value)) FROM json_each(monitor_runs.screenshots) shot
     WHERE json_extract(shot.value, '$.route') <> '/') END
   WHERE screenshots IS NOT NULL AND monitor_id IN (SELECT id FROM monitors WHERE url LIKE '%?_%');
-UPDATE monitors SET url = substr(url, 1, instr(url, '?') - 1) WHERE length(url) - instr(url, '?') > 250 AND instr(url, '?') > 0;
 UPDATE runs SET monitor_id = (SELECT monitor_id FROM monitor_runs WHERE run_id = runs.id LIMIT 1)
   WHERE monitor_id IS NULL AND id IN (SELECT run_id FROM monitor_runs WHERE run_id IS NOT NULL);
 UPDATE monitor_runs SET screenshots = NULL, run_id = NULL

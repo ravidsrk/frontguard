@@ -59,17 +59,20 @@ export function routeToSlug(route: string): string {
   return route.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'root';
 }
 
+const MAX_SLUG = 800;
+
 /**
  * Route in the form it has in an object key. A route that cannot be read back from
- * its slug gets a hash, because `/a/b`, `/a-b` and `/a_b` are different pages.
+ * its slug gets a hash, because `/a/b`, `/a-b` and `/a_b` are different pages. So does a very long one, because
+ * R2 refuses keys of more than 1024 bytes.
  */
 export function routeSlug(route: string): string {
   const slug = routeToSlug(route);
   const readBack = slug === 'root' ? '/' : `/${slug}`;
-  if (route === readBack) return slug;
+  if (route === readBack && slug.length <= MAX_SLUG) return slug;
   let hash = 0x811c9dc5;
   for (let i = 0; i < route.length; i++) hash = Math.imul(hash ^ route.charCodeAt(i), 0x01000193) >>> 0;
-  return `${slug}_${hash.toString(16).padStart(8, '0')}`;
+  return `${slug.slice(0, MAX_SLUG)}_${hash.toString(16).padStart(8, '0')}`;
 }
 
 /**
@@ -128,21 +131,18 @@ export function parseScreenshotKey(key: string): ParsedScreenshotKey | null {
  * Letters outside ASCII become their codes, and a very long name ends in a hash.
  */
 export function sanitizeRoutePath(route: string): string {
-  return fileNameOf(route)
+  const coded = readableName(route).replace(/[^\x21-\x7e]+/g, encodeURIComponent);
+  let sanitized = coded.split('/').filter(Boolean).join('/').replace(/\.\./g, '_');
+  if (!sanitized || sanitized === '.') sanitized = '_root';
+  return sanitized
+    .replace(/[^a-zA-Z0-9_\-/]/g, '_')
     .split('/')
     .map((name) => (name.length > MAX_NAME ? `${name.slice(0, 200)}-${createHash('sha256').update(name).digest('hex').slice(0, 16)}` : name))
     .join('/');
 }
 
+/** Longer names are refused by most file systems. */
 const MAX_NAME = 250;
-
-/** The same with names of any length. */
-export function fileNameOf(route: string): string {
-  const coded = readableName(route).replace(/[^\x21-\x7e]+/g, encodeURIComponent);
-  let sanitized = coded.split('/').filter(Boolean).join('/').replace(/\.\./g, '_');
-  if (!sanitized || sanitized === '.') sanitized = '_root';
-  return sanitized.replace(/[^a-zA-Z0-9_\-/]/g, '_');
-}
 
 /**
  * Path (relative to the repo/work dir) of a baseline PNG in the CLI's git

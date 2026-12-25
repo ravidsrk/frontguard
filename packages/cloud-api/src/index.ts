@@ -55,7 +55,7 @@ import { consumeRunQueue } from "./queue.js";
 import { runVerdict } from "./outcome.js";
 import { pagesOfRun } from "./run-identity.js";
 import { cancelQueuedRun, executeRun, failStaleRuns, giveUpRun, tellChecksOfErasedRuns, tellWaitingChecks } from "./run-pipeline.js";
-import { assertComparable } from "./page-selection.js";
+import { assertSeparateBaselines } from "./page-selection.js";
 import { approveBaselineOptionsSchema, fieldErrorsOf, runRequestSchema } from "./request-schemas.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { deleteLeftoverMonitorRuns } from "./monitor-cleanup.js";
@@ -372,7 +372,7 @@ async function submitRun(
     assertSafeRoutePaths(data.url, data.routes ?? []);
     ({ url, routes, opens } = pagesOfRun(asked, data.routes));
     assertSafeRoutePaths(url, routes);
-    assertComparable(routes.map((route) => route.path));
+    assertSeparateBaselines(routes.map((route) => route.path));
   } catch (err) {
     if (err instanceof SafeRenderTargetError) {
       return c.json({ error: err.message, about }, 400);

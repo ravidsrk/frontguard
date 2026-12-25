@@ -4,6 +4,7 @@ import { approveRun } from '../src/approve-run.js';
 import { issueApiKey } from '../src/auth/keys.js';
 import { BASELINE_GONE, BASELINE_NOT_RESTORED, judgeResults, renamedPages } from '../src/expected-pages.js';
 import { app } from '../src/index.js';
+import { screenshotKey } from '../src/storage/screenshots.js';
 import { runVerdict } from '../src/outcome.js';
 import { executeRun } from '../src/run-pipeline.js';
 import { runScheduledChecks } from '../src/scheduler.js';
@@ -215,13 +216,16 @@ describe('a monitor', () => {
   });
 });
 
-it.skipIf(!nodeSqliteAvailable)('refuses a run with a path that no baseline can be saved for (R-355)', async () => {
+it.skipIf(!nodeSqliteAvailable)('accepts a run with a very long path, and stores its picture under a key that R2 takes (R-355, R-793)', async () => {
+  const path = `/${'a'.repeat(2000)}`;
   const { apiKey } = (await issueApiKey(ctx.store, 'ann', 'k'))!;
   const res = await app.request('/v1/run?teamId=t', {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url: 'https://93.184.216.34', routes: [{ path: `/${'a'.repeat(300)}` }] }),
+    body: JSON.stringify({ url: 'https://93.184.216.34', routes: [{ path }] }),
   }, { ...ctx.env, ENVIRONMENT: 'production', RUN_QUEUE: { send: async () => {} } });
-  expect(res.status).toBe(400);
-  expect(await res.json()).toMatchObject({ error: expect.stringContaining('too long to compare') });
+  expect(res.status).toBe(202);
+  const keys = [path, `${path}b`].map((route) => screenshotKey(crypto.randomUUID(), crypto.randomUUID(), 'baseline', route, 1440, 'chromium').split('/').pop()!);
+  expect(keys[0]).not.toBe(keys[1]);
+  expect(Math.max(...keys.map((key) => key.length))).toBeLessThan(900);
 });

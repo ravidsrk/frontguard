@@ -359,7 +359,6 @@ describe('migrate (DM-1)', () => {
     // Until now a query was left out, so the pictures of `/` show another page.
     const pages = () => raw.prepare('SELECT id, url, routes FROM monitors ORDER BY id').all();
     const older = pages() as Array<{ id: string; url: string }>;
-    const expectedPages = older.map((m) => (m.id === 'query6' ? { ...m, url: 'https://a.com/' } : m));
     const pictures = () => raw.prepare("SELECT id, screenshots FROM monitor_runs WHERE id LIKE 'q-%' ORDER BY id").all();
     const kept = [
       { id: 'q-keys', screenshots: null }, { id: 'q-no-query', screenshots: '[{"route":"/"}]' },
@@ -367,7 +366,7 @@ describe('migrate (DM-1)', () => {
     ];
     await migrate(db);
     expect(rows()).toEqual(expected);
-    expect(pages()).toEqual(expectedPages);
+    expect(pages()).toEqual(older);
     expect(pictures()).toEqual(kept);
     // The images went with the run, so later checks must not look for them.
     expect(raw.prepare('SELECT id FROM monitor_runs WHERE screenshots IS NOT NULL ORDER BY id').all()).toEqual([
@@ -399,7 +398,7 @@ describe('migrate (DM-1)', () => {
     await migrate(db);
     assertLedger(raw, ALL_VERSIONS);
     expect(rows()).toEqual(expected);
-    expect(pages()).toEqual(expectedPages);
+    expect(pages()).toEqual(older);
     expect(describeSchema(raw)).toEqual(upSchema);
     expect(raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });

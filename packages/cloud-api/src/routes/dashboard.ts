@@ -84,7 +84,7 @@ import {
   MIN_MONITOR_INTERVAL_MINUTES,
   jsonFields,
 } from '../limits.js';
-import { assertComparable, distinct } from '../page-selection.js';
+import { assertSeparateBaselines, distinct } from '../page-selection.js';
 import { wantsHtml } from '../message-page.js';
 import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter } from '../rate-limit.js';
 import { answerByShot, answerTo, nextToAnswer, readAnswers, type PageAnswers } from '../page-answers.js';
@@ -628,7 +628,7 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
     return sendBack(400, { error: `Each path has to start with /, such as /pricing. This one does not work: ${notAPath}` }, 'routes');
   }
   try {
-    assertComparable(namePages(url, routes).routes);
+    assertSeparateBaselines(namePages(url, routes).routes);
   } catch (err) {
     return sendBack(400, { error: (err as Error).message }, 'routes');
   }

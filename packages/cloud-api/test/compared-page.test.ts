@@ -139,14 +139,22 @@ describe('the pages of a monitor', () => {
     expect((await ctx.store.listMonitors('ann')).map((m) => m.routes)).toEqual([['/?dir=a%5Cb#/x', '/about']]);
   });
 
-  it('cannot have a query that is too long for the name of its baseline', async () => {
-    const url = (length: number) => `${site}/?q=${'a'.repeat(length - 3)}`;
-    expect((await call('POST', '', { name: 'Shop', url: url(256) })).status).toBe(400);
-    const form = await ctx.visit('ann', '/dashboard/monitors', { name: 'Shop', url: url(256) });
-    expect([form.status, await form.text()]).toEqual([400, expect.stringContaining('too long to compare')]);
-    const { status, monitor } = await call('POST', '', { name: 'Shop', url: url(255) });
-    expect(status).toBe(201);
-    expect((await call('PATCH', `/${monitor.id}`, { url: url(256) })).status).toBe(400);
+  // R-793
+  it.each([
+    ['Cyrillic', '/blog/как-выбрать-лучший-инструмент-для-визуального-тестирования'],
+    ['Japanese', '/news/2026年度第三四半期決算説明会の動画と資料を公開しましたのでご覧ください'],
+    ['Latin', `/blog/${'a'.repeat(300)}`],
+  ])('can have a long name in %s letters', async (_letters, path) => {
+    const { status, monitor } = await call('POST', '', { name: 'Blog', url: site, routes: [path] });
+    expect([status, monitor.routes]).toEqual([201, [path]]);
+    expect((await call('PATCH', `/${monitor.id}`, { url: 'https://93.184.216.35' })).monitor.routes).toEqual([path]);
+    expect((await call('PATCH', `/${monitor.id}`, { routes: ['/', path] })).monitor.routes).toEqual(['/', path]);
+    expect((await ctx.visit('ann', '/dashboard/monitors', { name: 'Form', url: site, routes: path })).status).toBe(302);
+  });
+
+  it('can have a long query', async () => {
+    const { status, monitor } = await call('POST', '', { name: 'Shop', url: `${site}/?q=${'a'.repeat(300)}` });
+    expect([status, monitor.routes]).toEqual([201, [`/?q=${'a'.repeat(300)}`]]);
   });
 
   it('take a new first picture without an alert when the address gets a query', async () => {
