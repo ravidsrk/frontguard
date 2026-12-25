@@ -71,6 +71,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cloud: each alert channel hears of a problem once and of its end once. A channel added during a problem hears of it at the next check. Slack and email now also say when a page is fine again.
+- Cloud: a test alert says that it is a test and leaves no PagerDuty incident open.
+- Cloud: a monitor that alerts nobody says so, in the list and on its page.
+- Cloud: when a member erases their account, the new owner of a monitor gets its alerts if only that member did. The team activity shows the hand-over.
+- Cloud: the plan of a team no longer depends on the order in which Stripe sends its events.
+- Cloud: a run shows its new, changed and not compared pages together, in lists too.
+- The GitHub App no longer blames the settings file for a problem of the account, and public checks and build logs name no teams.
 - Cloud: a page that was checked once is never "new" again. Without a baseline it fails until somebody saves a picture.
 - Cloud: "No, it's a bug" takes back only that page, not everything saved in the run.
 - Cloud: a team project keeps its runs, baselines and monitors when a member erases their account. When both owners erase their accounts at once, the team and its subscription end too.

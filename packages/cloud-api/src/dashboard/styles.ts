@@ -108,6 +108,8 @@ th { color: var(--mute); font-size: var(--t-xs); font-weight: 500; }
 
 /* A result is a sign and a word, never a color alone. */
 .badge { display: inline-flex; align-items: center; gap: var(--s2); color: var(--ink); font-weight: 550; white-space: nowrap; }
+/* The space is after a result, so that one on a line of its own starts at the edge. */
+.badge:has(+ .badge) { margin-right: var(--s3); }
 .badge::before { flex: none; width: 1.1em; font-weight: 700; text-align: center; }
 .badge.ok::before { content: "✓" / ""; color: var(--pass); }
 .badge.err::before { content: "✘" / ""; color: var(--fail); }

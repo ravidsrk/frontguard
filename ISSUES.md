@@ -680,10 +680,10 @@ Paths without a package are under packages/cli/src.
 | R-434 | cli/report/console.ts | "Baselines unchanged" although a text snapshot was saved | audit 13 CLI ran it | cosmetic | Open |
 | R-435 | cli/review | `review` saves the picture but not the text snapshot of a page, so its mismatch stays | audit 13 CLI saw it | low | Open |
 | R-436 | cli/render/launch.ts | When Chromium times out on its start, the second try doubles the wait | audit 13 CLI read it | low | Open |
-| R-437 | cloud-api/alerts/index.ts | A regression that began before a monitor had an alert channel is never alerted, also after a channel is added | audit 13 cloud ran it | medium | Open |
-| R-438 | cloud-api/db/d1-store.ts | A monitor handed over on an erasure can stay on with nobody to alert, and nobody is told | audit 13 cloud ran it | medium | Open |
-| R-439 | github-app/run.ts | The check blames the configuration for refusals that have another reason, and names the teams of the key's owner | audit 13 cloud ran it, came in with R-409 | medium | Open |
-| R-440 | cloud-api/billing | Two changes of a plan in one second, delivered in reverse, can leave the older plan; a second purchase processed before the first ends can leave a paying team on Free | audit 13 cloud, permutation test and reading | low | Open |
+| R-437 | cloud-api/alerts/index.ts | A regression that began before a monitor had an alert channel is never alerted, also after a channel is added | audit 13 cloud ran it | medium | Fixed |
+| R-438 | cloud-api/db/d1-store.ts | A monitor handed over on an erasure can stay on with nobody to alert, and nobody is told | audit 13 cloud ran it | medium | Fixed |
+| R-439 | github-app/run.ts | The check blames the configuration for refusals that have another reason, and names the teams of the key's owner | audit 13 cloud ran it, came in with R-409 | medium | Fixed |
+| R-440 | cloud-api/billing | Two changes of a plan in one second, delivered in reverse, can leave the older plan; a second purchase processed before the first ends can leave a paying team on Free | audit 13 cloud, permutation test and reading | low | Fixed |
 | R-441 | docs-content.ts, llms-full.txt | The docs say that AI gets only regressions, but pages with a small change under the limit are sent too | audit 13 docs ran it with a fake provider | medium | Fixed |
 | R-442 | docs-content.ts | "What leaves your machine" misses the page's path, the size of the change, the accessibility rules and the second request | audit 13 docs ran it | low | Fixed |
 | R-443 | .well-known/mcp.json | The command for the report fails in a new project, because its folder is missing | audit 13 docs ran it | low | Fixed |
@@ -693,8 +693,8 @@ Paths without a package are under packages/cli/src.
 | R-447 | web/styles.css .fg-table thead | Hidden table headers make docs pages scroll sideways with larger text | audit 13 design, S/sx-docsinstallation-390-32.png | low | Fixed |
 | R-448 | web/styles.css header, footer | "Menu" and the theme switch leave a 320 px screen with 200% text | audit 13 design, S/sx-docsquickstart-320-32.png | low | Fixed |
 | R-449 | report.css .rail-top | The verdict runs under "All shots" with 200% text at 320 px | audit 13 design, S/f-full320list.png | low | Fixed |
-| R-450 | cloud-api/dashboard/render.ts | A green "No regressions" remains when one page passes beside pages that are not compared | audit 13 design, S/d-run-new-again-390.png | low | Open |
+| R-450 | cloud-api/dashboard/render.ts | A green "No regressions" remains when one page passes beside pages that are not compared | audit 13 design, S/d-run-new-again-390.png | low | Fixed |
 | R-451 | web and dashboard styles | With 200% text on a phone words break in the middle or are cut | audit 13 design, S/webforced.png | cosmetic | Fixed |
-| R-452 | cloud-api/dashboard/format.ts | Titles of runs separate a number from its words | audit 13 design, S/d-run-mixed-1920.png | cosmetic | Open |
+| R-452 | cloud-api/dashboard/format.ts | Titles of runs separate a number from its words | audit 13 design, S/d-run-mixed-1920.png | cosmetic | Fixed |
 | R-453 | cli/report/verdict.ts | "2 pages not checked, because it answered" | audit 13 design, pr.out | cosmetic | Open |
 | R-454 | cli/report/console.ts | One long address makes the table wider than the terminal | audit 13 design, measured | low | Open |

@@ -327,3 +327,12 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   and comes back needs a yes.
 - **The data of a project belongs to its team.** When an owner or member erases their account, it goes to the other owner who joined
   first. Nobody starts to pay by this: a monitor of a team on the free plan is paused.
+- **Alert state is kept for each channel**, because one record for a monitor cannot say who was told. An incident is recorded before
+  it is opened, so that it can always be closed.
+- **A Stripe event says when to look, not what is true.** The Worker reads the subscription and saves that. No answer means 503, and
+  Stripe sends the event again. A key that may not read subscriptions falls back to the order of the event times, which can still
+  end on the wrong plan after "cancel and buy again". With two paid subscriptions the older one counts, and the log names the other.
+- **A refused run says what it is about.** Only a problem with the settings is told to the author of a pull request. A problem with
+  the account goes to the log of the integration, because checks are public.
+- **Media queries are in `em`**, because larger browser text needs the same room as a smaller screen. In px, the wide layout stayed
+  and cut its text.

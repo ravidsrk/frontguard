@@ -52,6 +52,9 @@ and does not turn billing on.
   no difference, or with a yes. Without any other picture of the page its checks fail with the reason, and
   alert once, until somebody saves one. The cleanup keeps what is compared with. Deleting a monitor deletes its runs and
   images. Only runs whose images are baselines of a project stay.
+- **Alerts.** Each channel (Slack, email, PagerDuty) hears of a problem once and of its end once. A channel that failed is
+  tried again at the next check, without telling the others twice, and one added during a problem hears of it then. While a
+  monitor is snoozed nothing is sent, but PagerDuty incidents still close, and the end is told after the snooze.
 - **When a page is new.** Once. The table `known_pages` keeps every page that a monitor compared, or that somebody
   answered about, for each project, site and monitor. When such a page has no baseline, because of a no, a deleted run,
   old history that went, or an erased account, it is an error until somebody saves a picture of it. It is never new again,

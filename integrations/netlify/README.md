@@ -69,7 +69,7 @@ Then add it to `netlify.toml`:
   (`https:`). Takes precedence over `inputs.apiUrl` in `netlify.toml` so
   untrusted deploy-preview branches cannot redirect API requests.
 - `FRONTGUARD_PROJECT_ID` — optional. Frontguard project ID to scope runs and baseline lookups (takes precedence over `inputs.projectId`).
-- `FRONTGUARD_TEAM_ID` — optional. Frontguard team that is billed (takes precedence over `inputs.teamId`).
+- `FRONTGUARD_TEAM_ID` — optional. Id of the Frontguard team that is billed (takes precedence over `inputs.teamId`). Needed when the key belongs to several paid teams. The build log does not list them.
 - `FRONTGUARD_WAIT_MINUTES` — optional. Takes precedence over `inputs.waitMinutes`.
 - `GITHUB_TOKEN` — optional. Enables PR comments and, with `failBuild`, the commit status. A fine-grained PAT or
   GitHub App token with `pull_requests:write` is enough for comments; the commit status also needs `statuses:write`.

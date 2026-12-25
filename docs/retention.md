@@ -50,7 +50,9 @@ previously described here.
   and keys. Finished runs, monitors and ignored regions of a project whose team
   stays go to the other owner who joined first, and their images stay. The
   person's uploads, approvals, answers, activity, unfinished runs and email
-  address in alerts are deleted. A monitor handed to a team on the free plan is
+  address in alerts are deleted. If that address was the only channel of a
+  monitor, the address of the new owner takes its place when it is known. The team
+  activity records the hand-over with the monitor's name. A monitor handed to a team on the free plan is
   paused. The only owner of a team with other members has to name another owner
   first.
 - The addresses of pages that were checked are kept until their project, monitor

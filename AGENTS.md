@@ -53,6 +53,7 @@ typecheck 18 s, lint 6 s, tests 67 s.
 - `apps/web/public/openapi.json` is the API contract. `node scripts/sync-openapi.mjs` copies it
   to `packages/cloud-api/src/openapi.json`, and `npm run build` does the same.
   `npm run check:openapi` fails on drift.
+- cloud-api tests cannot reach other computers. Stub `fetch`.
 - After a change to runs, monitors or baselines in cloud-api, run `test/faults.test.ts` (every database, storage
   and sandbox call fails in turn), `test/liveness.test.ts` and `test/known-pages.test.ts` there.
   `test/integrations.test.ts` runs the four integrations against the real Worker.
