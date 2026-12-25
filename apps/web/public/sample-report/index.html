@@ -84,6 +84,7 @@ a { color: var(--ink); text-decoration-color: var(--line-strong); text-underline
 @media (hover: hover) { a:hover { text-decoration-color: currentColor; } }
 ul { list-style: none; }
 code, kbd, pre { font-family: var(--mono); font-size: var(--t-xs); }
+code { unicode-bidi: isolate; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 strong { color: var(--ink); font-weight: 650; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
@@ -210,8 +211,13 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .shot[data-view-mode="flip"] .pane-baseline, .shot[data-view-mode="flip"].is-flipped .pane-current { display: none; }
 .shot[data-view-mode="flip"].is-flipped .pane-baseline { display: block; }
 .shot[data-view-mode="flip"] .frame { cursor: pointer; }
-.shot[data-view-mode="swipe"] .panes, .shot[data-view-mode="onion"] .panes { display: grid; }
-.shot[data-view-mode="swipe"] .pane, .shot[data-view-mode="onion"] .pane { grid-area: 1 / 1; }
+/* Both versions in one place, at one scale from the top left, also when their sizes differ. */
+.shot:is([data-view-mode="swipe"], [data-view-mode="onion"], [data-view-mode="flip"]) .panes { display: grid; grid-template-columns: minmax(0, var(--widest, max-content)); align-items: stretch; }
+.shot:is([data-view-mode="swipe"], [data-view-mode="onion"], [data-view-mode="flip"]) .pane { grid-area: 1 / 1; }
+.shot:is([data-view-mode="swipe"], [data-view-mode="onion"], [data-view-mode="flip"]) .frame img { width: calc(var(--share, 1) * 100%); }
+.shot:is([data-view-mode="swipe"], [data-view-mode="onion"], [data-view-mode="flip"]) .areas-layer { inset: 0 auto auto 0; width: calc(var(--share, 1) * 100%); aspect-ratio: var(--ratio); }
+.shot:is([data-view-mode="swipe"], [data-view-mode="onion"]) .pane { display: flex; flex-direction: column; }
+.shot:is([data-view-mode="swipe"], [data-view-mode="onion"]) .frame { flex: 1; }
 .shot[data-view-mode="swipe"] .pane-diff, .shot[data-view-mode="onion"] .pane-diff { display: none; }
 .shot[data-view-mode="swipe"] .pane-current figcaption, .shot[data-view-mode="onion"] .pane-current figcaption { text-align: right; }
 .shot[data-view-mode="swipe"] .pane-baseline { z-index: 1; pointer-events: none; }
@@ -225,6 +231,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .shot[data-view-mode="onion"] .pane-current .frame { background: none; }
 .shot[data-view-mode="swipe"] .pane-baseline .areas-layer, .shot[data-view-mode="onion"] .pane-baseline .areas-layer { display: none; }
 .zoom-full .panes { justify-content: safe center; width: max-content; min-width: 100%; }
+.shot.zoom-full:is([data-view-mode="swipe"], [data-view-mode="onion"], [data-view-mode="flip"]) .panes { grid-template-columns: var(--widest, max-content); }
 .zoom-full .pane { flex-shrink: 0; }
 .zoom-full .frame img { max-width: none; }
 
@@ -536,7 +543,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
         <summary><span class="icon icon-regression" aria-hidden="true">✘</span> Regressions (2)</summary>
         <div class="group-body">
           <div class="rail-shots" role="group" aria-label="/checkout" data-route="/checkout">
-            <p class="rail-route">/checkout</p>
+            <p class="rail-route"><bdi>/checkout</bdi></p>
             <div><a class="shot-link" href="#1_checkout_390_chromium_0">390 px<span class="num">3.86% changed</span><span class="mark"></span></a><a class="shot-link" href="#1_checkout_1280_chromium_1">1280 px<span class="num">1.51% changed</span><span class="mark"></span></a></div>
           </div>
         </div>
@@ -545,7 +552,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
         <summary><span class="icon icon-new" aria-hidden="true">★</span> New pages (2)</summary>
         <div class="group-body">
           <div class="rail-shots" role="group" aria-label="/gift-cards" data-route="/gift-cards">
-            <p class="rail-route">/gift-cards</p>
+            <p class="rail-route"><bdi>/gift-cards</bdi></p>
             <div><a class="shot-link" href="#3_gift_cards_390_chromium_0">390 px<span class="num">new</span><span class="mark"></span></a><a class="shot-link" href="#3_gift_cards_1280_chromium_1">1280 px<span class="num">new</span><span class="mark"></span></a></div>
           </div>
         </div>
@@ -554,11 +561,11 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
         <summary><span class="icon icon-pass" aria-hidden="true">✓</span> Passed (4)</summary>
         <div class="group-body">
           <div class="rail-shots is-compact" role="group" aria-label="/" data-route="/">
-            <p class="rail-route">/</p>
+            <p class="rail-route"><bdi>/</bdi></p>
             <div><a class="shot-link" href="#0__root_390_chromium_0">390<span class="mark"></span></a><a class="shot-link" href="#0__root_1280_chromium_1">1280<span class="mark"></span></a></div>
           </div>
           <div class="rail-shots is-compact" role="group" aria-label="/delivery" data-route="/delivery">
-            <p class="rail-route">/delivery</p>
+            <p class="rail-route"><bdi>/delivery</bdi></p>
             <div><a class="shot-link" href="#2_delivery_390_chromium_0">390<span class="mark"></span></a><a class="shot-link" href="#2_delivery_1280_chromium_1">1280<span class="mark"></span></a></div>
           </div>
         </div>
@@ -570,7 +577,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 2.4s. Discovery 0.0s, Render 1.3s, Compare 1.0s.</p>
+      <p class="timing">Completed in 1.9s. Discovery 0.0s, Render 1.2s, Compare 0.6s.</p>
     </div>
   </nav>
   <main class="main" id="main">
@@ -578,7 +585,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
     <article class="shot" id="1_checkout_390_chromium_0" data-status="regression" data-route="/checkout" data-label="/checkout at 390 px" data-summary="3.86% changed" data-change="button.pay" data-before="Baseline" data-view-mode="side-by-side" aria-labelledby="1_checkout_390_chromium_0-title">
   <header class="shot-head">
     <div class="shot-title">
-      <h2 id="1_checkout_390_chromium_0-title">/checkout</h2>
+      <h2 id="1_checkout_390_chromium_0-title"><bdi>/checkout</bdi></h2>
       <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#1_checkout_390_chromium_0" aria-current="true"><span class="icon icon-regression" aria-hidden="true">✘</span>390 px</a><a href="#1_checkout_1280_chromium_1"><span class="icon icon-regression" aria-hidden="true">✘</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-regression" aria-hidden="true">✘</span> <span class="sr-only">Regression.</span> <strong>3.86% of pixels changed</strong>, in 1 area: <code>button.pay</code>. That is within the 10% limit, but it is packed into one spot, so it counts.</p>
@@ -597,10 +604,10 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   </header>
   <div class="shot-body">
     <div class="stage" tabindex="0" role="region" aria-label="Screenshots of /checkout at 390 px">
-      <div class="panes">
-        <figure class="pane pane-baseline"><figcaption>Baseline</figcaption><div class="frame"><img src="images/1_checkout_390_chromium_0_baseline.png" alt="Baseline of /checkout at 390 px" width="390" height="1092" fetchpriority="high" draggable="false"><div class="areas-layer" aria-hidden="true"><div class="area is-current" data-area="1" data-selector="button.pay" data-size="314×55" data-at="38,851" style="left:9.744%;top:77.930%;width:80.513%;height:5.037%"></div></div></div></figure>
-        <figure class="pane pane-current"><figcaption>Current</figcaption><div class="frame"><img src="images/1_checkout_390_chromium_0_current.png" alt="Current /checkout at 390 px" width="390" height="1092" fetchpriority="high" draggable="false"><div class="areas-layer" aria-hidden="true"><div class="area is-current" data-area="1" data-selector="button.pay" data-size="314×55" data-at="38,851" style="left:9.744%;top:77.930%;width:80.513%;height:5.037%"></div></div><div class="seam" aria-hidden="true"><svg viewBox="0 0 24 28" aria-hidden="true"><path fill="#e8862e" d="M0 0h24v17.36L12 28 0 17.36z"/><path fill="#0d0c0b" d="M11.25 0h1.5v27.34L12 28l-.75-.66z"/></svg></div></div></figure>
-        <figure class="pane pane-diff"><figcaption>Changed pixels</figcaption><div class="frame"><img src="images/1_checkout_390_chromium_0_diff.png" alt="Changed pixels of /checkout at 390 px" width="390" height="1092" loading="lazy" draggable="false"><div class="areas-layer" aria-hidden="true"><div class="area is-current" data-area="1" data-selector="button.pay" data-size="314×55" data-at="38,851" style="left:9.744%;top:77.930%;width:80.513%;height:5.037%"></div></div></div></figure>
+      <div class="panes" style="--widest:390px">
+        <figure class="pane pane-baseline" style="--share:1;--ratio:390/1092"><figcaption>Baseline</figcaption><div class="frame"><img src="images/1_checkout_390_chromium_0_baseline.png" alt="Baseline of /checkout at 390 px" width="390" height="1092" fetchpriority="high" draggable="false"><div class="areas-layer" aria-hidden="true"><div class="area is-current" data-area="1" data-selector="button.pay" data-size="314×55" data-at="38,851" style="left:9.744%;top:77.930%;width:80.513%;height:5.037%"></div></div></div></figure>
+        <figure class="pane pane-current" style="--share:1;--ratio:390/1092"><figcaption>Current</figcaption><div class="frame"><img src="images/1_checkout_390_chromium_0_current.png" alt="Current /checkout at 390 px" width="390" height="1092" fetchpriority="high" draggable="false"><div class="areas-layer" aria-hidden="true"><div class="area is-current" data-area="1" data-selector="button.pay" data-size="314×55" data-at="38,851" style="left:9.744%;top:77.930%;width:80.513%;height:5.037%"></div></div><div class="seam" aria-hidden="true"><svg viewBox="0 0 24 28" aria-hidden="true"><path fill="#e8862e" d="M0 0h24v17.36L12 28 0 17.36z"/><path fill="#0d0c0b" d="M11.25 0h1.5v27.34L12 28l-.75-.66z"/></svg></div></div></figure>
+        <figure class="pane pane-diff" style="--share:1;--ratio:390/1092"><figcaption>Changed pixels</figcaption><div class="frame"><img src="images/1_checkout_390_chromium_0_diff.png" alt="Changed pixels of /checkout at 390 px" width="390" height="1092" loading="lazy" draggable="false"><div class="areas-layer" aria-hidden="true"><div class="area is-current" data-area="1" data-selector="button.pay" data-size="314×55" data-at="38,851" style="left:9.744%;top:77.930%;width:80.513%;height:5.037%"></div></div></div></figure>
       </div>
     </div>
     <aside class="details" tabindex="0" aria-label="Details of /checkout at 390 px"><section class="clusters-panel"><h3>1 changed area</h3><div class="area-item">
@@ -618,7 +625,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
     <article class="shot" id="1_checkout_1280_chromium_1" data-status="regression" data-route="/checkout" data-label="/checkout at 1280 px" data-summary="1.51% changed" data-change="button.pay" data-before="Baseline" data-view-mode="side-by-side" aria-labelledby="1_checkout_1280_chromium_1-title">
   <header class="shot-head">
     <div class="shot-title">
-      <h2 id="1_checkout_1280_chromium_1-title">/checkout</h2>
+      <h2 id="1_checkout_1280_chromium_1-title"><bdi>/checkout</bdi></h2>
       <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#1_checkout_390_chromium_0"><span class="icon icon-regression" aria-hidden="true">✘</span>390 px</a><a href="#1_checkout_1280_chromium_1" aria-current="true"><span class="icon icon-regression" aria-hidden="true">✘</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-regression" aria-hidden="true">✘</span> <span class="sr-only">Regression.</span> <strong>1.51% of pixels changed</strong>, in 1 area: <code>button.pay</code>. That is within the 10% limit, but it is packed into one spot, so it counts.</p>
@@ -637,10 +644,10 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   </header>
   <div class="shot-body">
     <div class="stage" tabindex="0" role="region" aria-label="Screenshots of /checkout at 1280 px">
-      <div class="panes">
-        <figure class="pane pane-baseline"><figcaption>Baseline</figcaption><div class="frame"><img src="images/1_checkout_1280_chromium_1_baseline.png" alt="Baseline of /checkout at 1280 px" width="1280" height="873" loading="lazy" draggable="false"><div class="areas-layer" aria-hidden="true"><div class="area is-current" data-area="1" data-selector="button.pay" data-size="316×56" data-at="804,399" style="left:62.813%;top:45.704%;width:24.688%;height:6.415%"></div></div></div></figure>
-        <figure class="pane pane-current"><figcaption>Current</figcaption><div class="frame"><img src="images/1_checkout_1280_chromium_1_current.png" alt="Current /checkout at 1280 px" width="1280" height="873" loading="lazy" draggable="false"><div class="areas-layer" aria-hidden="true"><div class="area is-current" data-area="1" data-selector="button.pay" data-size="316×56" data-at="804,399" style="left:62.813%;top:45.704%;width:24.688%;height:6.415%"></div></div><div class="seam" aria-hidden="true"><svg viewBox="0 0 24 28" aria-hidden="true"><path fill="#e8862e" d="M0 0h24v17.36L12 28 0 17.36z"/><path fill="#0d0c0b" d="M11.25 0h1.5v27.34L12 28l-.75-.66z"/></svg></div></div></figure>
-        <figure class="pane pane-diff"><figcaption>Changed pixels</figcaption><div class="frame"><img src="images/1_checkout_1280_chromium_1_diff.png" alt="Changed pixels of /checkout at 1280 px" width="1280" height="873" loading="lazy" draggable="false"><div class="areas-layer" aria-hidden="true"><div class="area is-current" data-area="1" data-selector="button.pay" data-size="316×56" data-at="804,399" style="left:62.813%;top:45.704%;width:24.688%;height:6.415%"></div></div></div></figure>
+      <div class="panes" style="--widest:1280px">
+        <figure class="pane pane-baseline" style="--share:1;--ratio:1280/873"><figcaption>Baseline</figcaption><div class="frame"><img src="images/1_checkout_1280_chromium_1_baseline.png" alt="Baseline of /checkout at 1280 px" width="1280" height="873" loading="lazy" draggable="false"><div class="areas-layer" aria-hidden="true"><div class="area is-current" data-area="1" data-selector="button.pay" data-size="316×56" data-at="804,399" style="left:62.813%;top:45.704%;width:24.688%;height:6.415%"></div></div></div></figure>
+        <figure class="pane pane-current" style="--share:1;--ratio:1280/873"><figcaption>Current</figcaption><div class="frame"><img src="images/1_checkout_1280_chromium_1_current.png" alt="Current /checkout at 1280 px" width="1280" height="873" loading="lazy" draggable="false"><div class="areas-layer" aria-hidden="true"><div class="area is-current" data-area="1" data-selector="button.pay" data-size="316×56" data-at="804,399" style="left:62.813%;top:45.704%;width:24.688%;height:6.415%"></div></div><div class="seam" aria-hidden="true"><svg viewBox="0 0 24 28" aria-hidden="true"><path fill="#e8862e" d="M0 0h24v17.36L12 28 0 17.36z"/><path fill="#0d0c0b" d="M11.25 0h1.5v27.34L12 28l-.75-.66z"/></svg></div></div></figure>
+        <figure class="pane pane-diff" style="--share:1;--ratio:1280/873"><figcaption>Changed pixels</figcaption><div class="frame"><img src="images/1_checkout_1280_chromium_1_diff.png" alt="Changed pixels of /checkout at 1280 px" width="1280" height="873" loading="lazy" draggable="false"><div class="areas-layer" aria-hidden="true"><div class="area is-current" data-area="1" data-selector="button.pay" data-size="316×56" data-at="804,399" style="left:62.813%;top:45.704%;width:24.688%;height:6.415%"></div></div></div></figure>
       </div>
     </div>
     <aside class="details" tabindex="0" aria-label="Details of /checkout at 1280 px"><section class="clusters-panel"><h3>1 changed area</h3><div class="area-item">
@@ -658,7 +665,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
     <article class="shot" id="3_gift_cards_390_chromium_0" data-status="new" data-route="/gift-cards" data-label="/gift-cards at 390 px" data-summary="new" data-change="" data-before="Baseline" data-view-mode="side-by-side" aria-labelledby="3_gift_cards_390_chromium_0-title">
   <header class="shot-head">
     <div class="shot-title">
-      <h2 id="3_gift_cards_390_chromium_0-title">/gift-cards</h2>
+      <h2 id="3_gift_cards_390_chromium_0-title"><bdi>/gift-cards</bdi></h2>
       <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#3_gift_cards_390_chromium_0" aria-current="true"><span class="icon icon-new" aria-hidden="true">★</span>390 px</a><a href="#3_gift_cards_1280_chromium_1"><span class="icon icon-new" aria-hidden="true">★</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-new" aria-hidden="true">★</span> <span class="sr-only">New page.</span> <strong>There is no baseline for this page yet</strong>, so nothing was compared.</p>
@@ -671,9 +678,9 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   </header>
   <div class="shot-body">
     <div class="stage" tabindex="0" role="region" aria-label="Screenshots of /gift-cards at 390 px">
-      <div class="panes">
+      <div class="panes" style="--widest:390px">
         
-        <figure class="pane pane-current"><figcaption>This run</figcaption><div class="frame"><img src="images/3_gift_cards_390_chromium_0_current.png" alt="Current /gift-cards at 390 px" width="390" height="904" loading="lazy" draggable="false"></div></figure>
+        <figure class="pane pane-current" style="--share:1;--ratio:390/904"><figcaption>This run</figcaption><div class="frame"><img src="images/3_gift_cards_390_chromium_0_current.png" alt="Current /gift-cards at 390 px" width="390" height="904" loading="lazy" draggable="false"></div></figure>
         
       </div>
     </div>
@@ -683,7 +690,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
     <article class="shot" id="3_gift_cards_1280_chromium_1" data-status="new" data-route="/gift-cards" data-label="/gift-cards at 1280 px" data-summary="new" data-change="" data-before="Baseline" data-view-mode="side-by-side" aria-labelledby="3_gift_cards_1280_chromium_1-title">
   <header class="shot-head">
     <div class="shot-title">
-      <h2 id="3_gift_cards_1280_chromium_1-title">/gift-cards</h2>
+      <h2 id="3_gift_cards_1280_chromium_1-title"><bdi>/gift-cards</bdi></h2>
       <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#3_gift_cards_390_chromium_0"><span class="icon icon-new" aria-hidden="true">★</span>390 px</a><a href="#3_gift_cards_1280_chromium_1" aria-current="true"><span class="icon icon-new" aria-hidden="true">★</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-new" aria-hidden="true">★</span> <span class="sr-only">New page.</span> <strong>There is no baseline for this page yet</strong>, so nothing was compared.</p>
@@ -696,9 +703,9 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   </header>
   <div class="shot-body">
     <div class="stage" tabindex="0" role="region" aria-label="Screenshots of /gift-cards at 1280 px">
-      <div class="panes">
+      <div class="panes" style="--widest:1280px">
         
-        <figure class="pane pane-current"><figcaption>This run</figcaption><div class="frame"><img src="images/3_gift_cards_1280_chromium_1_current.png" alt="Current /gift-cards at 1280 px" width="1280" height="720" loading="lazy" draggable="false"></div></figure>
+        <figure class="pane pane-current" style="--share:1;--ratio:1280/720"><figcaption>This run</figcaption><div class="frame"><img src="images/3_gift_cards_1280_chromium_1_current.png" alt="Current /gift-cards at 1280 px" width="1280" height="720" loading="lazy" draggable="false"></div></figure>
         
       </div>
     </div>
@@ -708,7 +715,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
     <article class="shot" id="0__root_390_chromium_0" data-status="pass" data-route="/" data-label="/ at 390 px" data-summary="match" data-change="" data-before="Baseline" data-view-mode="side-by-side" aria-labelledby="0__root_390_chromium_0-title">
   <header class="shot-head">
     <div class="shot-title">
-      <h2 id="0__root_390_chromium_0-title">/</h2>
+      <h2 id="0__root_390_chromium_0-title"><bdi>/</bdi></h2>
       <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#0__root_390_chromium_0" aria-current="true"><span class="icon icon-pass" aria-hidden="true">✓</span>390 px</a><a href="#0__root_1280_chromium_1"><span class="icon icon-pass" aria-hidden="true">✓</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-pass" aria-hidden="true">✓</span> <span class="sr-only">Passed.</span> <strong>Identical to its baseline</strong>, byte for byte.</p>
@@ -724,7 +731,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
     <article class="shot" id="0__root_1280_chromium_1" data-status="pass" data-route="/" data-label="/ at 1280 px" data-summary="match" data-change="" data-before="Baseline" data-view-mode="side-by-side" aria-labelledby="0__root_1280_chromium_1-title">
   <header class="shot-head">
     <div class="shot-title">
-      <h2 id="0__root_1280_chromium_1-title">/</h2>
+      <h2 id="0__root_1280_chromium_1-title"><bdi>/</bdi></h2>
       <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#0__root_390_chromium_0"><span class="icon icon-pass" aria-hidden="true">✓</span>390 px</a><a href="#0__root_1280_chromium_1" aria-current="true"><span class="icon icon-pass" aria-hidden="true">✓</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-pass" aria-hidden="true">✓</span> <span class="sr-only">Passed.</span> <strong>Identical to its baseline</strong>, byte for byte.</p>
@@ -740,7 +747,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
     <article class="shot" id="2_delivery_390_chromium_0" data-status="pass" data-route="/delivery" data-label="/delivery at 390 px" data-summary="match" data-change="" data-before="Baseline" data-view-mode="side-by-side" aria-labelledby="2_delivery_390_chromium_0-title">
   <header class="shot-head">
     <div class="shot-title">
-      <h2 id="2_delivery_390_chromium_0-title">/delivery</h2>
+      <h2 id="2_delivery_390_chromium_0-title"><bdi>/delivery</bdi></h2>
       <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#2_delivery_390_chromium_0" aria-current="true"><span class="icon icon-pass" aria-hidden="true">✓</span>390 px</a><a href="#2_delivery_1280_chromium_1"><span class="icon icon-pass" aria-hidden="true">✓</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-pass" aria-hidden="true">✓</span> <span class="sr-only">Passed.</span> <strong>Identical to its baseline</strong>, byte for byte.</p>
@@ -756,7 +763,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
     <article class="shot" id="2_delivery_1280_chromium_1" data-status="pass" data-route="/delivery" data-label="/delivery at 1280 px" data-summary="match" data-change="" data-before="Baseline" data-view-mode="side-by-side" aria-labelledby="2_delivery_1280_chromium_1-title">
   <header class="shot-head">
     <div class="shot-title">
-      <h2 id="2_delivery_1280_chromium_1-title">/delivery</h2>
+      <h2 id="2_delivery_1280_chromium_1-title"><bdi>/delivery</bdi></h2>
       <div class="sizes" role="group" aria-label="Sizes of this page"><a href="#2_delivery_390_chromium_0"><span class="icon icon-pass" aria-hidden="true">✓</span>390 px</a><a href="#2_delivery_1280_chromium_1" aria-current="true"><span class="icon icon-pass" aria-hidden="true">✓</span>1280 px</a></div>
     </div>
     <p class="finding"><span class="icon icon-pass" aria-hidden="true">✓</span> <span class="sr-only">Passed.</span> <strong>Identical to its baseline</strong>, byte for byte.</p>

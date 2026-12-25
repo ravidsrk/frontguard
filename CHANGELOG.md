@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- API: `POST /v1/baselines/{runId}/approve` refuses fields it does not know.
 - Cloud: only an admin or owner of a team can delete a project. A member could before, and all runs and baselines went with it. The team activity records the deletion.
 - Cloud: a member who is not a reviewer can no longer delete a run whose screenshots are baselines.
 - Cloud: approving a run saves only the pictures it names. `POST /v1/baselines/:runId/approve` and the team review leave out pages that were not compared, list them in `notSaved`, and save them with `saveNotCompared: true`.
@@ -74,6 +75,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- API: a request body with a typing mistake is refused with 400. Before, it counted as empty, so `{"confirmHumanReview": false,}` saved baselines.
+- Cloud: Slack no longer refuses alerts of a monitor with a very long address, and an email subject never has a line break.
+- API and dashboard: a path that is too long to open is refused before the run is charged, with its length and the limit.
+- Dashboard: pictures of different sizes are compared at one scale, and what was removed from a page that got shorter stays visible.
+- Dashboard: the keys A, R and I work after a click on a view, the slider or a checkbox.
+- Dashboard: scrolling with a finger no longer moves the seam, and its handle stays above the question.
+- Dashboard: the viewer says when pictures are loading or could not be loaded, and its buttons no longer move.
+- Dashboard: solid buttons react to the pointer and to a press, there is room above the first change, and the seam prints in color.
 - `redactSensitive` in the Playwright plugin: field values, alt texts and labels inside a redacted element no longer reach the saved text, and text in drawings, background images and frames no longer show in the screenshot. The plugin now uses the code of the CLI.
 - `redactSensitive`: the address of a redacted link, and what is in a shadow root of a redacted element, no longer reach the saved text.
 - `redactSensitive`: a redacted picture or frame with a transparent background is a black box now. Its writing stayed readable as black letters. Look at these pictures once and save them again.

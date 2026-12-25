@@ -135,7 +135,9 @@
   }
 
   function centerSeamOn(area) {
-    const at = area ? parseFloat(area.style.left) + parseFloat(area.style.width) / 2 : 50;
+    // The seam counts in the wider version.
+    const share = Number(area?.closest('.pane').style.getPropertyValue('--share')) || 1;
+    const at = area ? (parseFloat(area.style.left) + parseFloat(area.style.width) / 2) * share : 50;
     setSeam(at);
   }
 
