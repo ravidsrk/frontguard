@@ -444,9 +444,13 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   failure is seen.
 - **Answers to single changes are saved together, once each change has one.** A no to one page is about that page, and a no to the run is
   about all of it. Approving a whole run leaves out what another reviewer rejected, and says so.
-- **A yes withdraws the person's own no, also when another reviewer's no still blocks it.** The no is deleted, not overruled by a stored yes:
-  the newest answer decides what a page shows, so a stored yes would hide the other no. The team activity records it as
-  `baseline.rejection_withdrawn`.
+- **Every review answer is about one page.** An answer to a whole run is stored as an answer to each of its pages. The newest answer of each
+  person counts, only while they may review. Any no that counts rejects the page; without one, a yes accepts it. Run-level reviews are a
+  record for people and no rule reads them: two lists that had to be merged gave a new bug in several audits.
+- **A yes replaces the person's own no, also when another reviewer's no still blocks the page.** It is stored as a yes. Otherwise two people
+  who rejected the same page would wait for each other for good. The team activity records it as `baseline.rejection_withdrawn`.
+- **A saved page stays saved until somebody rejects it**, also when whoever accepted it leaves. Before it is saved, their yes stops counting,
+  like their no.
 - **When a monitor stops, lost access to its project is named before a missing plan**, because a new plan would not bring that monitor back.
 - **A config that compares stories never falls back to the pages of the app.** When the list of stories cannot be read, or is empty, the run
   and the save stop with exit 2. Before, the pages of the app were checked in their place, and could pass while no story was opened.

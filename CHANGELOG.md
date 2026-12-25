@@ -74,6 +74,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cloud: a reviewer's no to a page stays when they accept another page of the same run. Before, somebody else could then save the rejected page.
+- Cloud: when two reviewers reject different saved pages at the same moment, both are taken out.
+- Cloud: an accepted page needs another yes if the person who accepted it may no longer review before it is saved. The page of the run says so. Saved pages stay saved.
+- Cloud: a change whose new screenshot was not stored says so, and that the run has to be started again. It asked for another yes that could not help.
+- Dashboard: the page of a change shows the answer it already has, and after an answer you go to the next change without one.
+- Alerts link to the run with the changes or to the monitor, in Slack, email and PagerDuty. Set `PUBLIC_BASE_URL` for that.
+- Alert and invitation emails fit on a phone, a printed cloud report keeps each page on one sheet, and headings are not cut off in high-contrast themes.
 - `--routes /docs` finds the page and its baseline when the baseline is called `/docs/`, or when there is none yet, and does not save the start page for it.
 - A run for stories stops when the list of stories cannot be read. It used to check the pages of the app instead, and could pass.
 - `review` can save a monitored page with a token in its address while the accessibility plugin is on, when `routes` has the address.

@@ -969,19 +969,19 @@ Paths without a package are under packages/cli/src.
 | R-723 | cli/discovery/storybook-parameters.ts | An ignored area (`rect`) in a story is dropped without a word | audit 27 docs 7 | low | Fixed: Audit 27, docs |
 | R-724 | cli/core/types.ts | The published type of `imageUpload.project` names the old default | audit 27 docs 8 | cosmetic | Fixed: Audit 27, docs |
 | R-725 | CHANGELOG.md | The item about the last slash promises too much | audit 27 docs 9 | cosmetic | Fixed: Audit 27, docs |
-| R-726 | cloud-api/src/review-policy.ts:207 | A reviewer's no to one page stops counting once they accept another page of the run | audit 27 hosted 1 | medium | Open |
-| R-727 | cloud-api/src/approve-run.ts, db/d1-store.ts:1106 | Two reviewers who reject different saved pages at the same moment leave one of them as a baseline | audit 27 hosted 2 | low | Open |
-| R-728 | cloud-api/src/dashboard/render.ts:728 | "Accept it again to save it" never goes away when the picture was not stored | audit 27 hosted 3 | low | Open |
-| R-729 | cloud-api/src/approve-run.ts | A yes from somebody who has left the team can still become a baseline | audit 27 hosted, suspicion 1 | low | Open |
+| R-726 | cloud-api/src/review-policy.ts:207 | A reviewer's no to one page stops counting once they accept another page of the run | audit 27 hosted 1 | medium | Fixed: dd090d6 |
+| R-727 | cloud-api/src/approve-run.ts, db/d1-store.ts:1106 | Two reviewers who reject different saved pages at the same moment leave one of them as a baseline | audit 27 hosted 2 | low | Fixed: dd090d6 |
+| R-728 | cloud-api/src/dashboard/render.ts:728 | "Accept it again to save it" never goes away when the picture was not stored | audit 27 hosted 3 | low | Fixed: dd090d6 |
+| R-729 | cloud-api/src/approve-run.ts | A yes from somebody who has left the team can still become a baseline | audit 27 hosted, suspicion 1 | low | Fixed: dd090d6 |
 | R-730 | cli/report/assets/report.css:423 | Flip cannot be operated by keyboard or screen reader in a narrow report | audit 27 design 1 | medium | Fixed: With tests |
 | R-731 | apps/web/src/styles.css:691 | Tables on the Installation and AI analysis pages cut off their last column | audit 27 design 2 | low | Fixed: With tests |
-| R-732 | cloud-api/src/dashboard/render.ts:1097 | The page of one change does not say that it already has an answer | audit 27 design 3 | low | Open |
-| R-733 | cloud-api/src/alerts/index.ts:157 | Alert emails and Slack messages have no link to the run or the monitor | audit 27 design 4 | low | Open |
-| R-734 | cloud-api/src/dashboard/styles.ts:361 | On paper the hosted report splits one page across two sheets | audit 27 design 5 | cosmetic | Open |
+| R-732 | cloud-api/src/dashboard/render.ts:1097 | The page of one change does not say that it already has an answer | audit 27 design 3 | low | Fixed: dd090d6 |
+| R-733 | cloud-api/src/alerts/index.ts:157 | Alert emails and Slack messages have no link to the run or the monitor | audit 27 design 4 | low | Fixed: fd9a998 |
+| R-734 | cloud-api/src/dashboard/styles.ts:361 | On paper the hosted report splits one page across two sheets | audit 27 design 5 | cosmetic | Fixed: 3befcd5 |
 | R-735 | cli/cli/doctor.ts:218 | `doctor` prints the same config warning three times | audit 27 design 6 | cosmetic | Fixed: With tests |
-| R-736 | cloud-api/src/teams/invite-email.ts:31 | Two emails are wider than a phone | audit 27 design 7 | cosmetic | Open |
+| R-736 | cloud-api/src/teams/invite-email.ts:31 | Two emails are wider than a phone | audit 27 design 7 | cosmetic | Fixed: fd9a998 |
 | R-737 | cli/cli/baseline-confirm.ts:31 | A line falls out of the indent when a save is refused | audit 27 design 8 | cosmetic | Fixed: With tests |
-| R-738 | cloud-api/src/dashboard/styles.ts | In forced colors a wrapped heading of the hosted report loses the bottom of its letters | audit 27 design, suspicion | cosmetic | Open |
+| R-738 | cloud-api/src/dashboard/styles.ts | In forced colors a wrapped heading of the hosted report loses the bottom of its letters | audit 27 design, suspicion | cosmetic | Fixed: 3befcd5 |
 | R-739 | cli/core/pipeline-pages.ts:101 | `update-baselines --routes /docs` saves the start page as the baseline of `/docs/` | audit 27 command 1 | high | Fixed: With tests |
 | R-740 | cli/core/pipeline-discover.ts:236 | A run for stories passes when the Storybook, Ladle or Histoire is down | audit 27 command 2 | medium | Fixed: With tests |
 | R-741 | cli/cli/review-command.ts:364 | `review` cannot save a monitored page whose address has a secret, with the accessibility plugin | audit 27 command 3 | medium | Fixed: With tests |
