@@ -31,6 +31,7 @@ import {
   mergeBaseCommit,
   planBaselinePrune,
   readBaselineCommits,
+  refreshOrigin,
   targetKey,
   tipManifest,
   type PruneShot,
@@ -271,9 +272,12 @@ export async function runPruneBaselines(options: {
     if (runner && config[runner]?.url) config[runner].url = config.baseUrl;
   }
 
-  if (baselineBranchState(options.cwd) === 'remote-only') {
+  refreshOrigin(options.cwd);
+  const state = baselineBranchState(options.cwd);
+  if (state === 'remote-only' || state === 'behind') {
     write(
-      'Refusing to prune: frontguard-baselines exists only as origin/frontguard-baselines. Fetch it into a local branch before pruning. This command does not rewrite the remote.',
+      `Refusing to prune: ${state === 'behind' ? 'origin/frontguard-baselines has newer baselines than your branch' : 'frontguard-baselines exists only as origin/frontguard-baselines'}. ` +
+        'Get it first, with `git fetch origin frontguard-baselines:frontguard-baselines`. This command does not rewrite the remote.',
     );
     return 2;
   }

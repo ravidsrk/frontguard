@@ -66,5 +66,7 @@ it('the advice can be typed as it is', () => {
   const baseUrl = 'http://localhost:3000';
   expect(excludeSetting('/x', [], { baseUrl })).toBe('"discover": {"exclude":["^/x$"]} in your config');
   expect(excludeSetting('/x', [], { baseUrl, discover: { startUrl: '/', maxDepth: 1, maxRoutes: 1, exclude: ['/b'] } })).toBe('discover.exclude: ["/b","^/x$"]');
+  const secret = excludeSetting('/x', [], { baseUrl: 'https://me:pa55word@app.example/shop?token=abc123', noConfigFile: true });
+  expect(secret).toBe('a new file frontguard.config.json: {"baseUrl":"https://app.example/shop","discover":{"exclude":["^/x$"]}} (without the secret in the address, so keep passing it with --url)');
   expect(excludeSetting('/x', [], { baseUrl, noConfigFile: true })).toBe('a new file frontguard.config.json: {"baseUrl":"http://localhost:3000","discover":{"exclude":["^/x$"]}}');
 });

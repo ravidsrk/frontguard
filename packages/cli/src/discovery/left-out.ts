@@ -6,6 +6,7 @@
  */
 
 import type { FrontguardConfig } from '../core/types.js';
+import { withoutSecretParams } from '../utils/redact.js';
 import { isOriginBoundPath, pageUrl } from './story-url.js';
 
 /** Linear-time anchored `*` glob matcher (ReDoS-safe). */
@@ -72,6 +73,9 @@ export function isLeftOut(page: string, { baseUrl, discover }: Settings, pattern
   return patterns.length > 0 && isOriginBoundPath(page, baseUrl) && isExcluded(pageUrl(baseUrl, page, 'crawl'), patterns);
 }
 
+/** What to do about a pattern that matches no page. It can be there for a page such as `/login`, which only shows when a login has expired. */
+export const PATTERN_ADVICE = 'Check its spelling. It can stay if it is for pages that appear only at times, such as a login page.';
+
 /** The patterns that leave out none of `pages`. */
 export function uselessPatterns(pages: readonly string[], config: Settings): string[] {
   return (config.discover?.exclude ?? []).filter((pattern) => !pages.some((page) => isLeftOut(page, config, [pattern])));
@@ -93,6 +97,10 @@ export function excludeOnly(page: string, others: readonly string[]): string {
 /** The setting that leaves out `page` and no other, as it can be typed into the config of this project. */
 export function excludeSetting(page: string, others: readonly string[], { baseUrl, discover, noConfigFile }: Settings): string {
   const exclude = [...(discover?.exclude ?? []), excludeOnly(page, others)];
-  if (noConfigFile) return `a new file frontguard.config.json: ${JSON.stringify({ baseUrl, discover: { exclude } })}`;
+  if (noConfigFile) {
+    // The file goes into git, so it gets no login and no token. The option still has them.
+    const address = withoutSecretParams(baseUrl);
+    return `a new file frontguard.config.json: ${JSON.stringify({ baseUrl: address, discover: { exclude } })}${address === baseUrl ? '' : ' (without the secret in the address, so keep passing it with --url)'}`;
+  }
   return discover ? `discover.exclude: ${JSON.stringify(exclude)}` : `"discover": ${JSON.stringify({ exclude })} in your config`;
 }

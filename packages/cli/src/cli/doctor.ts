@@ -24,8 +24,9 @@ import { loadConfigFrom } from '../core/config.js';
 import { browserInstallCommand } from '../core/pipeline-errors.js';
 import { comparedAddress, selectedCaptureRunner } from '../discovery/capture-runner.js';
 import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
-import { uselessPatterns } from '../discovery/left-out.js';
-import { tipManifest } from '../storage/prune-baselines.js';
+import { PATTERN_ADVICE, uselessPatterns } from '../discovery/left-out.js';
+import { GitOrphanStorage } from '../storage/git-orphan.js';
+import { getLogLevel, setLogLevel } from '../utils/logger.js';
 import { gitEnv } from '../utils/git.js';
 import { PROVIDER_ENV, type AIProviderName } from '../diff/ai-provider.js';
 import type { BrowserEngine, FrontguardConfig } from '../core/types.js';
@@ -217,17 +218,38 @@ export async function getRequiredBrowsers(cwd: string = process.cwd()): Promise<
   }
 }
 
+/** The pages with a baseline, as a run sees them. Nothing when they cannot be read: another check says what is wrong with git. */
+async function savedPages(config: FrontguardConfig, cwd: string): Promise<string[] | undefined> {
+  const level = getLogLevel();
+  setLogLevel('error');
+  try {
+    const storage = new GitOrphanStorage(cwd, config.project ? { project: config.project } : {});
+    await storage.init();
+    const manifest = await storage.readManifest();
+    if (!manifest && (await storage.hasBaselines())) return undefined;
+    return Object.keys(manifest?.routes ?? {});
+  } catch {
+    return undefined;
+  } finally {
+    setLogLevel(level);
+  }
+}
+
 /** What is in `discover.exclude` for nothing. Only a run knows the pages that a crawl finds, and it says the same about them. */
-function uselessExclude(config: FrontguardConfig, cwd: string): string | undefined {
+async function uselessExclude(config: FrontguardConfig, cwd: string): Promise<{ message: string; fix: string } | undefined> {
   if (!config.discover?.exclude.length) return undefined;
-  if (config.routes?.length) return 'discover.exclude has no effect, because the config lists its pages under routes';
+  if (config.routes?.length) {
+    return { message: 'discover.exclude has no effect, because the config lists its pages under routes', fix: 'Take the pages that should not be checked out of routes.' };
+  }
   if (config.discover.startUrl) return undefined;
   const runner = selectedCaptureRunner(config);
-  if (runner) return `discover.exclude does not leave out stories. Use ${runner}.exclude`;
-  const files = discoverRoutesFromFilesystem(cwd);
-  if (!files?.length) return undefined;
-  const useless = uselessPatterns([...files.map(({ path }) => path), ...Object.keys(tipManifest(cwd, config.project)?.routes ?? {})], config);
-  return useless.length > 0 ? `discover.exclude leaves out nothing with ${useless.map((pattern) => `"${pattern}"`).join(', ')}: no page of this project is called that` : undefined;
+  if (runner) return { message: 'discover.exclude does not leave out stories', fix: `Use ${runner}.exclude.` };
+  const files = discoverRoutesFromFilesystem(cwd)?.map(({ path }) => path);
+  if (!files?.length || uselessPatterns(files, config).length === 0) return undefined;
+  const saved = await savedPages(config, cwd);
+  const useless = saved ? uselessPatterns([...files, ...saved], config) : [];
+  if (useless.length === 0) return undefined;
+  return { message: `discover.exclude has ${useless.map((pattern) => `"${pattern}"`).join(', ')}, but no page of this project is called that`, fix: PATTERN_ADVICE };
 }
 
 /**
@@ -239,8 +261,8 @@ export async function checkConfig(cwd: string = process.cwd()): Promise<CheckRes
   try {
     const config = await loadConfigFrom(cwd);
     const address = comparedAddress(config);
-    const useless = uselessExclude(config, cwd);
-    if (useless) return { name: 'Configuration', status: 'warn', message: useless, fix: 'Check discover.exclude, or remove what is not needed.', critical: false };
+    const useless = await uselessExclude(config, cwd);
+    if (useless) return { name: 'Configuration', status: 'warn', ...useless, critical: false };
     return {
       name: 'Configuration',
       status: 'pass',
@@ -314,6 +336,7 @@ function git(cwd: string, args: string[]): string | null {
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'ignore'],
       env: gitEnv(),
+      timeout: 30_000,
     }).trim();
   } catch {
     return null;
@@ -367,7 +390,10 @@ export function checkBaselineBranch(
     `refs/remotes/origin/${branch}`,
   ]);
 
-  if (localRef || remoteRef) {
+  // A clone of one branch does not have it, but a run gets it from there.
+  const isThere = Boolean(localRef || remoteRef || git(cwd, ['ls-remote', '--exit-code', '--heads', 'origin', branch]));
+
+  if (isThere) {
     const where = localRef ? 'local' : 'origin';
     return {
       name: 'Baseline branch',

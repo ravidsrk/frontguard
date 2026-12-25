@@ -8,7 +8,7 @@
 import type { BaselineManifest, CaptureRunnerName, FrontguardConfig, Route, RunResult, ScreenshotResult } from './types.js';
 import { resolveRouteModes } from './config.js';
 import { STORY_PATH_RE, selectedCaptureRunner } from '../discovery/capture-runner.js';
-import { isLeftOut, uselessPatterns } from '../discovery/left-out.js';
+import { isLeftOut, PATTERN_ADVICE, uselessPatterns } from '../discovery/left-out.js';
 import { nameWithoutHash } from '../discovery/page-names.js';
 import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, startPage } from '../discovery/story-url.js';
 import { hasLogin, shotsFromManifest } from '../storage/prune-baselines.js';
@@ -139,7 +139,7 @@ export const RENAMED =
 export function warnAboutUselessExclude({ excluded }: Discovery, config: FrontguardConfig, manifest: BaselineManifest | null = null): void {
   if (!excluded) return;
   for (const pattern of uselessPatterns([...excluded, ...Object.keys(manifest?.routes ?? {})], config)) {
-    logger.warn(`discover.exclude has "${pattern}", but no page that was found is called that, so it leaves out nothing. Check it, or remove it.`);
+    logger.warn(`discover.exclude has "${pattern}", but no page that was found is called that, so it leaves out nothing. ${PATTERN_ADVICE}`);
   }
 }
 

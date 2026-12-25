@@ -195,6 +195,8 @@ it('a pattern that matches no page is named, in a run and by the doctor', async 
     const warned = app.printed.filter((line) => line.includes('leaves out nothing'));
     expect(warned).toHaveLength(1);
     expect(warned[0]).toContain('"^/typo/.*"');
+    expect(warned[0]).toContain('It can stay if it is for pages that appear only at times');
+    expect(warned[0]).not.toContain('remove');
   }
   expect(await checkConfig(app.dir)).toMatchObject({ status: 'warn', message: expect.stringContaining('"^/typo/.*"') as string });
   settings({ discover: { exclude: ['/a'] } });
