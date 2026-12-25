@@ -36,6 +36,7 @@ async function seedTeam(patch: { stripeSubscriptionId?: string; stripeCustomerId
   const owner = await allocateDemoUserId(store, 'owner');
   await store.createUser({ id: owner, plan: 'pro', createdAt: at });
   await store.createTeam({ id: 't1', name: 'Acme', plan: 'pro', createdAt: at, ...patch }, owner);
+  if (patch.stripeSubscriptionId) atStripe = [{ id: patch.stripeSubscriptionId, status: 'active' }];
   return { store, owner };
 }
 const subscribed = { stripeSubscriptionId: 'sub_1', stripeCustomerId: 'cus_1' };
@@ -464,6 +465,31 @@ describe.each([
     expect([calls.map((c) => c.init.method ?? 'GET'), bucket.images.size, await store.getTeam('t1')]).toEqual([['GET', 'DELETE'], 0, null]);
   });
 
+  it.each<[string, (url: string) => Response | undefined, RegExp]>([
+    ['does not show the subscription', (url) => (url.endsWith('/sub_1') ? Response.json({}, { status: 404 }) : undefined), /key it was paid with/],
+    ['is down', () => Response.json({}, { status: 500 }), /Try again later/],
+    ['does not let this key search', (url) => (url.includes('/search') ? Response.json({}, { status: 403 }) : undefined), /STRIPE_SECRET_KEY/],
+  ])('deletes no image when Stripe %s', async (_what, answer, expected) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { store, owner } = await seedTeam(subscribed);
+    const deleted: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      const own = answer(url);
+      if (own) return own;
+      if (init.method === 'DELETE') deleted.push(url);
+      return answerFromStripe(url, init, atStripe) ?? Response.json({ data: [] });
+    });
+    const bucket = new MemoryBucket();
+    await bucket.put(`${owner}/r/x.png`, new ArrayBuffer(1));
+    const res = await remove({ ...env, SCREENSHOTS: bucket });
+    expect(res.status).toBe(409);
+    const { error } = (await res.json()) as { error: string };
+    expect(error).toMatch(expected);
+    expect(error).not.toContain('deleted already');
+    expect([bucket.images.size, deleted]).toEqual([1, []]);
+    expect(await store.accountWritesClosed(owner)).toBe(false);
+  });
+
   it('says that Stripe failed, and for an account that its images are gone', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     stripe(500);
@@ -475,7 +501,7 @@ describe.each([
   it('goes on when a checkout was never paid and has expired, which Stripe does not cancel', async () => {
     const { store } = await seedTeam(subscribed);
     const metadata = { team_id: 't1', installation: await store.getInstallationId() };
-    atStripe = [{ id: 'sub_2', status: 'incomplete_expired', metadata }];
+    atStripe.push({ id: 'sub_2', status: 'incomplete_expired', metadata });
     const cancelled: string[] = [];
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
       const read = answerFromStripe(url, init, atStripe);
@@ -512,7 +538,9 @@ describe.each([
     const res = await remove();
     expect(res.status).toBe(expected);
     if (expected === 200) return expect(await store.getTeam('t1')).toBeNull();
-    expect(((await res.json()) as { error: string }).error).toMatch(/Try again later\. If that does not help, .*STRIPE_SECRET_KEY/);
+    const { error } = (await res.json()) as { error: string };
+    if (status === 'active') expect(error).toMatch(/Try again later\. If that does not help, .*STRIPE_SECRET_KEY/);
+    else expect(error).toMatch(/^The (team|account) still exists\. Stripe does not show the subscription of team "Acme" to the key set here\. Set the key it was paid with, delete the \1, then change the key back\.$/);
     expect(await store.getTeam('t1')).toMatchObject({ stripeSubscriptionId: 'sub_1' });
   });
 

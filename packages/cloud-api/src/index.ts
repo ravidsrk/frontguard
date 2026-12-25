@@ -38,7 +38,7 @@ import { REPORT_CSP } from "./report-html.js";
 import { hasValidSessionSecret } from "./auth/session.js";
 import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
-import { cannotCancel, endTeamSubscription, teamsErasedWith } from "./billing/cancel.js";
+import { endTeamSubscription, teamsErasedWith, whyNotCancellable } from "./billing/cancel.js";
 import { refundRun } from "./billing/refund.js";
 import { beginDeletion, deleteHiddenRuns, sweepErasedAccounts } from "./deletions.js";
 import { deleteRunImages, IMAGES_NOT_DELETED, purgeLateImages } from "./storage/run-images.js";
@@ -896,7 +896,7 @@ app.delete("/v1/account", async (c) => {
   const blobs = getScreenshotStore(c.env?.SCREENSHOTS as R2Bucket | undefined);
   const teams = await teamsErasedWith(store, userId);
   const kept = { erased: false, userId, runs: 0, baselines: 0, reports: 0 };
-  const problem = teams.map((team) => cannotCancel(c.env, team)).find(Boolean);
+  const problem = await whyNotCancellable(c.env, teams);
   if (problem) return c.json({ ...kept, reason: "subscription-active", error: problem }, 409);
   const monitors = await store.listMonitors(userId);
   const alertStates = await store.getAlertStates(monitors.map(({ id }) => id));

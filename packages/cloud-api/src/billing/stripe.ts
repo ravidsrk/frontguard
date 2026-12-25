@@ -189,6 +189,13 @@ export function planOfSubscription(
 /** Whether a subscription has ended for good. Stripe refuses to cancel one that was never paid and has expired. */
 export const hasEnded = ({ status }: Pick<StripeSubscription, 'status'>): boolean => status === 'canceled' || status === 'incomplete_expired';
 
+/** Stripe does not know a subscription by this key. It can still be charged, in another mode or account. */
+export class SubscriptionNotShownError extends Error {
+  constructor(id: string) {
+    super(`Stripe does not show ${id} to this key. STRIPE_SECRET_KEY has to be of the mode and account that it was paid in.`);
+  }
+}
+
 /**
  * Cancels a subscription now. False when it had ended already. Stripe also says 404 for one of another mode or account,
  * which goes on charging, so only an ended one that it shows counts.
@@ -207,7 +214,7 @@ export async function cancelSubscription(
   if (res.status === 400 || res.status === 404) {
     const found = await getSubscription(secretKey, subscriptionId, fetchImpl);
     if (found && hasEnded(found)) return false;
-    if (!found) throw new Error(`Stripe does not show ${subscriptionId} to this key (${res.status}). STRIPE_SECRET_KEY has to be of the mode and account that it was paid in.`);
+    if (!found && res.status === 404) throw new SubscriptionNotShownError(subscriptionId);
   }
   throw new Error(`Stripe cancellation failed: ${res.status}`);
 }

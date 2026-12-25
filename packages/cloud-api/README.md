@@ -161,6 +161,17 @@ All of these are optional, and what they switch on stays off without them:
   `STRIPE_SECRET_KEY` therefore needs the permission to read subscriptions, next to writing subscriptions,
   checkout sessions and portal sessions. Without it the log says so, and the events count in the order of their times.
   A team that has paid can then not be deleted either, because the Worker first cancels every subscription it finds for it.
+  A team that was paid for with another key, for example in test mode, can only be deleted with that key: set it, delete
+  the team, then change the key back. If the subscription is gone there too, because the test data was deleted at Stripe,
+  no key can cancel it. Look for its id (`sub_…`) in the Stripe dashboard first, in every mode and account that you ever used
+  here: one that is still there goes on charging once this link is gone. Only when you find it nowhere, clear the link and
+  then delete the team:
+
+  ```bash
+  npx wrangler d1 execute frontguard --remote --command "UPDATE teams SET stripe_subscription_id = NULL, stripe_customer_id = NULL, version = version + 1 WHERE stripe_subscription_id = 'sub_…'"
+  ```
+
+  The log names the id. For a team that is deleted already, the scheduled round then stops asking for it.
   After a payment people come back to `<PUBLIC_BASE_URL>/dashboard`, which says whether the
   checkout was completed or cancelled. To use pages of your own, set `BILLING_SUCCESS_URL` and
   `BILLING_CANCEL_URL`. The billing portal always leads back to the dashboard.

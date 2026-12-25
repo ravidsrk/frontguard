@@ -176,6 +176,7 @@ describe('two owners who erase their accounts at the same moment', () => {
     const cancelled: string[] = [];
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       if (init?.method === 'DELETE') cancelled.push(new URL(url).pathname);
+      if (url.endsWith('/sub_1')) return Response.json({ id: 'sub_1', status: cancelled.length ? 'canceled' : 'active' });
       return Response.json({ data: [], has_more: false });
     });
     Object.assign(env, { STRIPE_SECRET_KEY: 'not-a-key' });

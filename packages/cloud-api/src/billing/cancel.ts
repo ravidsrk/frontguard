@@ -8,7 +8,7 @@
 import { erasureBlockedBySoleOwnership } from '../db/account-erasure.js';
 import type { Store } from '../db/store.js';
 import type { Team } from '../db/teams.js';
-import { cancelSubscription, expireCheckoutSessions, findSubscriptions, hasEnded } from './stripe.js';
+import { cancelSubscription, expireCheckoutSessions, findSubscriptions, getSubscription, hasEnded, SubscriptionNotShownError } from './stripe.js';
 
 /** Subscriptions of deleted teams that are ended at a time. */
 const LATE_SUBSCRIPTIONS = 5;
@@ -20,6 +20,41 @@ export const cannotCancel = (env: StripeEnv, team: Team): string | undefined =>
   team.stripeSubscriptionId && !env?.STRIPE_SECRET_KEY
     ? `Team "${team.name}" has a paid subscription and billing is not configured here. Cancel it at Stripe first.`
     : undefined;
+
+type What = 'team' | 'account';
+
+/** Why the `what` stays. Trying again cannot help when the key is not the one that the subscription was paid with. */
+function whyKept(err: unknown, team: Team, what: What, isWithoutImages = false): string {
+  const images = isWithoutImages ? ' Its screenshots are deleted already.' : '';
+  if (err instanceof SubscriptionNotShownError) {
+    return `The ${what} still exists.${images} Stripe does not show the subscription of team "${team.name}" to the key set here. Set the key it was paid with, delete the ${what}, then change the key back.`;
+  }
+  return `The subscription of team "${team.name}" could not be cancelled, so the ${what} still exists.${images} Try again later. If that does not help, whoever runs this Frontguard has to check its STRIPE_SECRET_KEY, or cancel the subscription at Stripe.`;
+}
+
+/** Whether anybody has paid for a team yet, or began to. */
+const hasPaid = (team: Team): boolean => Boolean(team.stripeSubscriptionId || team.stripeCustomerId);
+
+/**
+ * Why the subscriptions of the teams of an account cannot be cancelled, as far as Stripe tells without cancelling any. Asked
+ * before the first image is deleted, because the account stays when one of them goes on.
+ */
+export async function whyNotCancellable(env: StripeEnv, teams: readonly Team[], fetchImpl: typeof fetch = fetch): Promise<string | undefined> {
+  const problem = teams.map((team) => cannotCancel(env, team)).find(Boolean);
+  const secretKey = env?.STRIPE_SECRET_KEY;
+  if (problem || !secretKey) return problem;
+  for (const team of teams.filter(hasPaid)) {
+    try {
+      if (!(await findSubscriptions(secretKey, team.id, fetchImpl))) throw new Error(`Stripe did not show the subscriptions of team ${team.id}`);
+      const id = team.stripeSubscriptionId;
+      if (id && !(await getSubscription(secretKey, id, fetchImpl))) throw new SubscriptionNotShownError(id);
+    } catch (err) {
+      console.error(`[billing] the subscription of team ${team.id} cannot be cancelled now`, err);
+      return whyKept(err, team, 'account');
+    }
+  }
+  return undefined;
+}
 
 /**
  * Cancels `known` and every other subscription of a team of this installation that has not ended. Two
@@ -53,7 +88,7 @@ export async function endTeamSubscription(
   env: StripeEnv,
   store: Store,
   teamId: string,
-  what: 'team' | 'account' = 'team',
+  what: What = 'team',
   fetchImpl: typeof fetch = fetch,
 ): Promise<string | undefined> {
   if (env?.STRIPE_SECRET_KEY) {
@@ -70,7 +105,7 @@ export async function endTeamSubscription(
   const problem = cannotCancel(env, team);
   if (problem) return problem;
   // Without either, nobody has paid for this team yet.
-  if (!env?.STRIPE_SECRET_KEY || !(team.stripeSubscriptionId || team.stripeCustomerId)) return undefined;
+  if (!env?.STRIPE_SECRET_KEY || !hasPaid(team)) return undefined;
   try {
     await cancelSubscriptionsOf(env.STRIPE_SECRET_KEY, store, teamId, { known: team.stripeSubscriptionId, mustFind: true, fetchImpl });
     // What the team is linked to when it is deleted was paid later.
@@ -78,7 +113,7 @@ export async function endTeamSubscription(
     return undefined;
   } catch (err) {
     console.error(`[billing] subscription of team ${team.id} was not cancelled`, err);
-    return `The subscription of team "${team.name}" could not be cancelled, so the ${what} still exists.${what === 'account' ? ' Its screenshots are deleted already.' : ''} Try again later. If that does not help, whoever runs this Frontguard has to check its STRIPE_SECRET_KEY, or cancel the subscription at Stripe.`;
+    return whyKept(err, team, what, what === 'account');
   }
 }
 

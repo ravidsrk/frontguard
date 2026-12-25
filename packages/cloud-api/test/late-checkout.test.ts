@@ -1,4 +1,5 @@
 /** A checkout that is paid, and linked to its team, between the end of the old subscription and the deletion of the team. */
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 'vitest';
 import { hashKey } from '../src/auth/keys.js';
 import { D1Store } from '../src/db/d1-store.js';
@@ -64,6 +65,26 @@ const payMeanwhile = (then = () => {}) => {
     return batch(statements);
   });
 };
+
+it.runIf(nodeSqliteAvailable)('stops asking for a subscription whose link the operator has cleared', async () => {
+  payMeanwhile();
+  const answer = globalThis.fetch;
+  const asked: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    asked.push(url);
+    return url.endsWith('/sub_2') ? new Response('{}', { status: 404 }) : answer(url, init);
+  });
+  await remove('/v1/teams/t');
+  asked.length = 0;
+  await tick();
+  expect(asked.length).toBeGreaterThan(0);
+  const [, sql] = /--command "(UPDATE teams SET [^"]+)"/.exec(readFileSync(new URL('../README.md', import.meta.url), 'utf8'))!;
+  ctx.raw.exec(sql!.replace('sub_…', 'sub_2'));
+  asked.length = 0;
+  await tick();
+  expect(asked).toEqual([]);
+  expect(ctx.raw.prepare('SELECT id FROM teams').all()).toEqual([]);
+});
 
 describe.each([['team', '/v1/teams/t'], ['account', '/v1/account']])('deleting a paid %s', (_what, path) => {
   it('ends a subscription that was linked in the last moment', async () => {
