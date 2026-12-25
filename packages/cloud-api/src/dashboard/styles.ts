@@ -101,7 +101,7 @@ p, li, dd, label, [role=alert], [role=status], td:last-child .mute, .reason { ov
 .wrap { max-width: 1080px; margin: 0 auto; padding: var(--s7) var(--s5) var(--s8); }
 .mute { color: var(--mute); }
 .nums { font-variant-numeric: tabular-nums; }
-.outcome { white-space: nowrap; }
+.outcome { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s2); }
 
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: var(--s3) var(--s4) var(--s3) 0; border-bottom: 1px solid var(--line-strong); text-align: left; vertical-align: middle; }

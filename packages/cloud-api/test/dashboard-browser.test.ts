@@ -657,7 +657,7 @@ describe('a person with a browser', () => {
     await page.getByText('Not loaded').first().waitFor();
     await expect.poll(() => page.locator('.shots .waiting').evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().top < innerHeight).length)).toBe(0);
     expect(await places()).toEqual(before);
-    for (const outcome of await page.locator('.outcome').all()) expect(await outcome.evaluate((el) => el.getClientRects().length)).toBe(1);
+    for (const outcome of await page.locator('.outcome').all()) expect(await outcome.evaluate((el) => { const [badge, percent] = [...el.children].map((part) => part.getBoundingClientRect()); return percent!.top < badge!.bottom; })).toBe(true);
     await page.context().close();
   });
 

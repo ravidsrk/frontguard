@@ -947,8 +947,10 @@ export function renderScreenshotComparison(
   // Printing starts to load the pictures further down, but no browser waits long for them. So the paper says what is missing.
   var note = document.createElement('p'), printing = false;
   note.className = 'notice';
+  // Also those that failed, which are gone from the page.
+  var all = Array.from(document.images);
   function sayMissing(){
-    var all = Array.from(document.images), late = all.filter(function(i){ return !i.complete; }).length;
+    var late = all.filter(function(i){ return !i.complete; }).length;
     if (!printing || late === 0) return note.remove();
     note.textContent = late + ' of ' + all.length + (all.length === 1 ? ' screenshot' : ' screenshots') + (late === 1 ? ' was' : ' were') + ' still loading. Close this and print again to see ' + (late === 1 ? 'it.' : 'them all.');
     document.querySelector('.group').before(note);
