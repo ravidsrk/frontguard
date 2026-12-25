@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[22:09] Phase 7 of 7: Fix until done
+Done: full check on 2b2fc7b passes except 12 viewer tests that expected the old printed page; those now test the new one and pass
+Now: audit 33 with four fresh reviewers
+Next: fix what they find, full check, audit 34. Clean audits in a row: 0
+Issues: 1033 fixed / 0 open / 3 blocked / 1037 total (1 on the roadmap)
+Checks: build, types, lint pass; tests pass (the 12 repaired ones run on their own); browser 144 + 188 page views and 18 journeys pass
+Decisions or problems: none
+Commit: 7ebc2b2 Test the printed viewer in its new layout
+
 [21:37] Phase 7 of 7: Fix until done
 Done: audit 32 (four reviewers, 19 issues, 2 of them high), all fixed
 Now: full command-line tests; one failure repaired (a README example was missing)
