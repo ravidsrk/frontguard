@@ -715,7 +715,7 @@ async function mapWithConcurrency<T, R>(
 
 /**
  * Monitors per cron tick that are stopped because their plan ended, whose incidents are closed, and whose news are told.
- * Each takes about four statements, and all that a tick does stays below 1,000, which is what D1 takes on Workers Free, see `test/tick-queries.test.ts`.
+ * Each takes about six statements, and all that a tick does stays below 1,000, which is what D1 takes on Workers Free, see `test/tick-queries.test.ts`.
  */
 const STOPPED_PER_TICK = 30;
 /** No other one is begun after that time. */
@@ -731,6 +731,12 @@ async function stopMonitorsWithoutPlan(store: Store, now: Date): Promise<void> {
       // Without an answer the account is being erased.
       const plan = plans.has(monitor.userId) ? getPlan(plans.get(monitor.userId)) : undefined;
       if (!plan || planMonitors(plan.id)) continue;
+      // Who left the team lost its plan too, but that is not what to tell them, and the monitor cannot go on with a plan.
+      const access = await verifyMonitorProjectAccess(store, monitor);
+      if (!access.ok) {
+        await store.stopMonitor(monitor.id, newStop(access.reason, now));
+        continue;
+      }
       const reason = `Not checked: production monitoring is not available on the ${plan.name} plan.`;
       await store.stopMonitor(monitor.id, newStop(reason, now), { staysOn: true });
     }

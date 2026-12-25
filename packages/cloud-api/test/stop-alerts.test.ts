@@ -194,6 +194,15 @@ const ENDS: Record<string, { act: () => Promise<unknown>; reason: string }> = {
   'its owner is removed': { act: () => api('ann', 'DELETE', '/v1/teams/t/members/bob'), reason: 'Monitor owner is no longer in the team of this project; monitor disabled.' },
   'its owner leaves': { act: () => api('bob', 'DELETE', '/v1/teams/t/members/bob'), reason: 'Monitor owner is no longer in the team of this project; monitor disabled.' },
   'its owner goes, by another way': { act: () => store.removeMember('t', 'bob'), reason: 'Monitor owner is no longer in the team of this project; monitor disabled.' },
+  // The plan went with the team, and the request ended before it could stop the monitor (R-716).
+  'its owner goes, and the plan with them': {
+    act: async () => {
+      expect(await store.updateMemberRole('t', 'bob', 'owner')).toBe(true);
+      expect(await store.removeMember('t', 'bob')).toBe(true);
+      expect((await store.getUser('bob'))!.plan).toBe('free');
+    },
+    reason: 'Monitor owner is no longer in the team of this project; monitor disabled.',
+  },
   'the account goes, and the team pays for nothing': {
     act: async () => {
       await store.updateTeam('t', { plan: 'free' });

@@ -66,7 +66,10 @@ async function setup() {
     },
     'monitors whose plan ended': async (i: number) => {
       await user(`ended${i}`, 'free');
-      await monitor(`ended${i}`, `ended${i}`, { lastRunAt: at(-600), createdAt: at(-600) });
+      if (i === 0) raw.prepare('INSERT INTO teams (id, name, created_at) VALUES (?, ?, ?)').run('ended', 'E', at(-9000));
+      if (i === 0) await store.createProject({ id: 'ended', teamId: 'ended', name: 'E', createdAt: at(-9000) });
+      await store.addMember({ teamId: 'ended', userId: `ended${i}`, role: 'member', createdAt: at(-9000) });
+      await monitor(`ended${i}`, `ended${i}`, { lastRunAt: at(-600), createdAt: at(-600), projectId: 'ended' });
     },
     'monitors that wait for a plan': async (i: number) => {
       await user(`wait${i}`, 'free');
