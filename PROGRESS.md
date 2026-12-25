@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[21:10] Phase 7 of 7: Fix until done
+Done: audit 31 closed (25 issues, all fixed); full check on 9d8e389
+Now: audit 32 with four fresh reviewers
+Next: fix what they find, full check, audit 33. Clean audits in a row: 0
+Issues: 1014 fixed / 0 open / 3 blocked / 1 on the roadmap / 1018 total
+Checks: build, types, lint, 7,514 tests, end-to-end, browser, Lighthouse 97-100, mock evaluation, npm audit: all pass
+Commit: 9d8e389 Close audit 31 and rebuild the sample report
+
 [20:49] Phase 7 of 7: Fix until done
 Done: audit 31 found 25 issues. 13 are fixed, two of them serious: the Playwright plugin and text snapshots could save parts of secrets marked for redaction. The CLI and the plugin now share one implementation.
 Now: the hosted dashboard's change viewer and the Slack and API findings (12 left).
