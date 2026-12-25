@@ -813,3 +813,8 @@ Paths without a package are under packages/cli/src.
 | R-567 | cloud-api/routes/monitors.ts shown | The API reports a monitor that is not checked because of its plan as on and passed | audit 19 hosted, P1 | low | Open |
 | R-568 | cloud-api/stop-reasons.ts:16 | The notice about a stopped monitor advises a resume that does not help, and is wrong after an account deletion | audit 19 hosted, E1 F1 | cosmetic | Open |
 | R-569 | cloud-api endAlertsAfterToggle, checkMonitor | A failed call during a pause leaves the record of a stop; a lease is cleared without looking whose it is | audit 19 hosted, suspicions | low | Open |
+| R-570 | cli/storage/baseline-state.ts:115 | A project cannot save its first baselines when any other git remote has a `frontguard-baselines` branch, also of another project | audit 19 cli, p3 p10; new in audit 18 | medium | Open |
+| R-571 | cli/storage/other-configs.ts:35 | Pruning without a login removes the baselines of pages that only the signed-in config of the same site can open | audit 19 cli, p1; new in audit 17 | medium | Open |
+| R-572 | cli/storage/baseline-state.ts:96,119 | Without a remote called origin, newer baselines there go unnoticed, and an unreachable remote counts as "no baselines" | audit 19 cli, b5 p11 | low | Open |
+| R-573 | cli/storage/baseline-state.ts:137 | The push command with a comment behind it fails in zsh | audit 19 cli; new in audit 18 | low | Open |
+| R-574 | cli+playwright text-snapshot.ts | A text that comes back reads "was  now …"; late texts and partial runs get no or a wrong hint | audit 19 cli, p4 pw1 | cosmetic | Open |
