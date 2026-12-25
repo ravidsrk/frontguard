@@ -330,12 +330,16 @@ export class ConsoleReporter implements Reporter {
     // Header
     const vpHeaders = viewports.map((vp) => chalk.dim(padCenter(`${vp}px`, 8)));
     const modeKeys = [...new Set(result.diffs.map((d) => d.mode ?? ''))];
-    const label = (route: string, mode: string): string => sanitizeConsoleText(mode ? `${route} (${mode})` : route);
-    const routeColWidth = Math.max(30, ...routes.flatMap((route) => modeKeys.map((mode) => label(route, mode).length + 2)));
     // The same browser on every row says nothing.
     const browserColWidth = browsers.length > 1
       ? Math.max(10, ...browsers.map((browser) => browser.length + 2))
       : 0;
+    const room = Math.max(30, terminalWidth() - 2 - browserColWidth - viewports.length * 9);
+    const label = (route: string, mode: string): string => {
+      const suffix = sanitizeConsoleText(mode && ` (${mode})`);
+      return shortenMiddle(sanitizeConsoleText(route), Math.max(12, room - 2 - suffix.length)) + suffix;
+    };
+    const routeColWidth = Math.max(30, ...routes.flatMap((route) => modeKeys.map((mode) => label(route, mode).length + 2)));
     const browserHeader = browserColWidth > 0 ? chalk.bold(padRight('Browser', browserColWidth)) : '';
     const header = `  ${chalk.bold(padRight('Route', routeColWidth))}${browserHeader}${vpHeaders.join(' ')}`;
     console.log(header);
@@ -695,6 +699,18 @@ export class ConsoleReporter implements Reporter {
 // ---------------------------------------------------------------------------
 // String Helpers
 // ---------------------------------------------------------------------------
+
+/** How wide a row of the table can be. A log in CI has no width of its own. */
+function terminalWidth(): number {
+  return (process.stdout.isTTY && process.stdout.columns) || 120;
+}
+
+/** Both ends of a long address tell pages apart, so the middle goes. */
+function shortenMiddle(text: string, width: number): string {
+  if (text.length <= width) return text;
+  const end = Math.floor((width - 1) / 2);
+  return `${text.slice(0, width - 1 - end)}…${text.slice(-end)}`;
+}
 
 function padRight(str: string, width: number): string {
   return str.length >= width ? str : str + ' '.repeat(width - str.length);

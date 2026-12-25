@@ -65,6 +65,9 @@ export function countPages(pages: readonly string[]): number {
   return pages.reduce((sum, page) => sum + Number(/^(\d+) more linked pages?$/.exec(page)?.[1] ?? 1), 0);
 }
 
+/** Most reasons are about one page. `packages/mcp/src/tools/list-regressions.ts` and the dashboard use the same words. */
+const isAboutOne = (reason: string): boolean => /\b(it|its|this page)\b/i.test(reason);
+
 /** The pages that were not checked, by reason. Each reason is a sentence that follows "2 pages not checked". */
 export function notCheckedGroups({ notChecked = [], notCheckedReasons = {} }: RunResult): { count: string; pages: string[]; hint: string }[] {
   const groups = new Map<string, string[]>();
@@ -73,7 +76,7 @@ export function notCheckedGroups({ notChecked = [], notCheckedReasons = {} }: Ru
     groups.set(reason, [...(groups.get(reason) ?? []), page]);
   }
   return [...groups].map(([reason, pages]) => ({
-    count: `${plural(countPages(pages), 'page')} not checked, because ${reason || `your changes do not seem to reach ${pages.length === 1 ? 'it' : 'them'}`}`,
+    count: `${plural(countPages(pages), 'page')} not checked, ${pages.length > 1 && isAboutOne(reason) ? 'each ' : ''}because ${reason || `your changes do not seem to reach ${pages.length === 1 ? 'it' : 'them'}`}`,
     pages,
     hint: reason ? '' : '--all-routes checks every page.',
   }));

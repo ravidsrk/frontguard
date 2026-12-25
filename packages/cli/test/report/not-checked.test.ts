@@ -37,6 +37,36 @@ it('keeps the marks of light and dark under their sizes for a long page name', a
   expect(Math.abs(rows[0]!.search(/[✓✔]/) - header.indexOf('390px') - 2)).toBeLessThanOrEqual(2);
 });
 
+describe('a very long address', () => {
+  const path = `/blog/${'a-very-long-title-'.repeat(5)}the-end`;
+  const wide = { ...process.stdout };
+  afterEach(() => Object.assign(process.stdout, { isTTY: wide.isTTY, columns: wide.columns }));
+
+  it.each([[true, 80, 80], [true, 40, 53], [false, undefined, 120]])('keeps the marks in the row (terminal: %s, %s columns)', async (isTTY, columns, limit) => {
+    Object.assign(process.stdout, { isTTY, columns });
+    const result = run(undefined, 'error');
+    const [first] = result.diffs;
+    result.summary.errors = 2;
+    result.diffs = [375, 1440].map((viewport) => ({ ...first!, viewport, mode: 'dark', error: `No answer at ${viewport}px`, route: { ...first!.route, path } }));
+    const lines = (await printed(result)).replace(/\u001b\[\d+m/g, '').split('\n');
+    const header = lines.findIndex((line) => /Route .*375px/.test(line));
+    for (const line of lines.slice(header, header + 3)) expect(line.trimEnd().length).toBeLessThanOrEqual(limit);
+    expect(lines[header + 2]).toMatch(/^ {2}\/blog\S*…\S*end \(dark\) .*✘.*✘/);
+    // The list of the errors has all of it.
+    expect(lines.slice(header + 3).join('\n')).toContain(path);
+  });
+});
+
+it('says of several pages that each has the reason, when the reason is about one page', () => {
+  const result = run(['/a', '/b', '/c']);
+  result.notCheckedReasons = { '/a': 'its baseline was saved on branch x', '/b': 'its baseline was saved on branch x', '/c': 'its baseline was saved on branch y' };
+  expect(notCheckedNote(result).split('\n')).toEqual([
+    '2 pages not checked, each because its baseline was saved on branch x: /a, /b.',
+    '1 page not checked, because its baseline was saved on branch y: /c.',
+  ]);
+  expect(renderComment(result)).toContain('2 pages not checked, each because its baseline');
+});
+
 it('says what a save did to the baselines', async () => {
   const saved = { ...run(undefined, 'new'), baselineUpdate: true, savedBaselines: { saved: 1, replaced: 2, unchanged: 3 } };
   saved.summary = { ...saved.summary, total: 6, newPages: 6 };

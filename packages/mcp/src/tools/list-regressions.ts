@@ -232,8 +232,10 @@ function runWarning(run: CloudRun): string | undefined {
   }
   for (const [reason, count] of left) {
     const why = reason ? capSingleLine(reason, MAX_REASON_LENGTH) : `"onlyChanged" is on and no change seemed to reach ${count === 1 ? 'it' : 'them'}`;
+    // Most reasons are about one page.
+    const each = count > 1 && /\b(it|its|this page)\b/i.test(reason) ? 'each ' : '';
     notes.push(
-      `${count} ${count === 1 ? 'page was' : 'pages were'} not checked, because ${why}. This list says nothing about them.` +
+      `${count} ${count === 1 ? 'page was' : 'pages were'} not checked, ${each}because ${why}. This list says nothing about them.` +
         (reason ? '' : ' "npx -p @frontguard/cli frontguard run --all-routes" checks every page.'),
     );
   }

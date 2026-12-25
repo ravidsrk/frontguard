@@ -68,6 +68,9 @@ describe('what an agent reads about a run', () => {
     expect(gone.warning).toContain('2 pages were not checked, because the app answered HTTP 404. This list says nothing about them.');
     const onlyGone = await listRegressions(report({ diffs: [shot('/', 'pass')], notChecked: ['/gone'], notCheckedReasons }), { pr_id: 'latest' });
     expect(onlyGone.warning).not.toMatch(/onlyChanged|--all-routes/);
+    const reasons = { '/a': 'its baseline was saved on branch x', '/b': 'its baseline was saved on branch x' };
+    const each = await listRegressions(report({ diffs: [shot('/', 'pass')], notChecked: ['/a', '/b'], notCheckedReasons: reasons }), { pr_id: 'latest' });
+    expect(each.warning).toContain('2 pages were not checked, each because its baseline was saved on branch x.');
     expect(all.warning).toBeUndefined();
   });
 });
