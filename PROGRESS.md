@@ -3,6 +3,17 @@
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
 ```
+[03:15] Phase 7 of 7: Fix until done
+Done: every finding of audit 14 is fixed, and the complete check run is clean.
+Now: audit 15 with four fresh reviewers.
+Next: fix what it finds. I stop only after two clean audits in a row.
+Issues: 678 fixed / 0 open / 3 blocked / 682 total (1 more is on the roadmap)
+Checks: build pass, types pass, lint pass, tests pass (5,859; 2 more need Docker and are skipped), browser pass (332 page views, 14 journeys), Lighthouse 98 to 100, npm audit 0 vulnerabilities
+Decisions or problems: a text snapshot saved by an earlier version can still hold part of a token that contains "|". Such a token is in the git history and has to be replaced by its owner.
+Commit: 3fd3e4f Say what discover.exclude and design comparisons do, warn once about a secret, and rebuild the sample report
+```
+
+```
 [02:25] Phase 7 of 7: Fix until done
 Done: audit 14 is complete. All findings on the hosted service, the docs and the design are fixed.
 Now: one agent fixes the last 10 findings on the command line, 1 of them high.
