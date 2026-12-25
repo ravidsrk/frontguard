@@ -141,7 +141,8 @@ const commands = {
     const reportDir = join(root, 'clone/report');
     mkdirSync(reportDir, { recursive: true });
     writeFileSync(join(reportDir, 'new.png'), pngBytes('new'));
-    writeFileSync(join(reportDir, 'review.json'), JSON.stringify({ schemaVersion: 1, shots: [{ route: '/new', viewport: 400, browser: 'chromium', status: 'new', current: 'new.png', fingerprint: undefined }] }));
+    writeFileSync(join(reportDir, 'old.png'), '/new');
+    writeFileSync(join(reportDir, 'review.json'), JSON.stringify({ schemaVersion: 1, shots: [{ route: '/new', viewport: 400, browser: 'chromium', status: 'new', current: 'new.png', baseline: 'old.png', fingerprint: undefined }] }));
     const config = { version: 1, baseUrl: 'http://127.0.0.1:1', viewports: [400], browsers: ['chromium'], outputDir: reportDir } as unknown as FrontguardConfig;
     const out = await runReview({ cwd: join(root, 'clone'), reportDir, all: true, confirmBaselines: true, config });
     if (out.exitCode !== 0) throw new Error(out.message);

@@ -852,10 +852,10 @@ Paths without a package are under packages/cli/src.
 | R-606 | web docs-content.ts:2158 | The plugin guide leaves out bun | audit 21 docs | cosmetic | Fixed |
 | R-607 | apps/demo/README.md:38 | The steps to run the published command line do not say that a browser has to be installed | audit 21 docs | cosmetic | Fixed |
 | R-608 | cli/storage/saved-from.ts baselineRemote | With two remotes that both have baselines and none called origin, the current branch or the alphabet decides which ones are used, so a regression can pass | audit 21 cli, dev and ci4; rest of R-586 | high | Fixed |
-| R-609 | cli/review-command.ts | `review` with an older report replaces newer approved baselines with an older picture without a word | audit 21 cli, cl | medium | Open |
-| R-610 | cli/discovery/crawler.ts:75 | The crawler removes the last slash of links, so pages that answer only with it count as 404 and are not checked | audit 21 cli, slash.mjs | medium | Open |
-| R-611 | cli capture and update-baselines | An expired login is saved as the baseline of every protected page without a warning | audit 21 cli, ex | low | Open |
-| R-612 | cli/core/config.ts:1150 | The config that `init` writes for Astro says that route files name the pages, but links are followed | audit 21 cli | cosmetic | Open |
-| R-613 | cli/core/plugin-registry.ts run() | With pnpm, a warning in the error output still hides why an install failed | audit 21 cli, suspicion | cosmetic | Open |
+| R-609 | cli/review-command.ts | `review` with an older report replaces newer approved baselines with an older picture without a word | audit 21 cli, cl | medium | Fixed |
+| R-610 | cli/discovery/crawler.ts:75 | The crawler removes the last slash of links, so pages that answer only with it count as 404 and are not checked | audit 21 cli, slash.mjs | medium | Fixed |
+| R-611 | cli capture and update-baselines | An expired login is saved as the baseline of every protected page without a warning | audit 21 cli, ex | low | Fixed |
+| R-612 | cli/core/config.ts:1150 | The config that `init` writes for Astro says that route files name the pages, but links are followed | audit 21 cli | cosmetic | Fixed |
+| R-613 | cli/core/plugin-registry.ts run() | With pnpm, a warning in the error output still hides why an install failed | audit 21 cli, suspicion | cosmetic | Fixed |
 | R-614 | cloud-api/src/dashboard/render.ts:329 | The list of monitors says "not checked yet" in its summary and "Not checked" in the row of the same site, so the counts do not match the rows | audit 21 design, V1.png | cosmetic | Fixed |
 | R-615 | cloud-api dashboard, printed run page | A printed run page can have empty places for screenshots that were not scrolled to (to be checked) | audit 21 design, suspicion, PR2.png | cosmetic | Fixed |

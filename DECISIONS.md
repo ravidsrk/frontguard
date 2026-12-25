@@ -406,3 +406,5 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **A begun GitHub check is written down first and removed last.** The sweep goes on with the same id, so repeating it is safe.
 - **Screenshots on a run page stay lazy.** Browsers do not wait for pictures when they print, so the paper names what is missing, and not
   every picture is loaded on every visit.
+- **A report can only replace the baseline that it shows.** Anything else needs a new run, because nobody has compared the two.
+- **The address without its last slash tells pages apart and names them.** The address as linked is what the crawl opens.

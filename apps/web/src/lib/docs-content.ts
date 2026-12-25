@@ -871,7 +871,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
         ['storybook', 'off', `Checks your stories. ${a('/docs/integrations/storybook', 'Storybook')}`],
         ['ladle, histoire', 'off', `The same for Ladle and Histoire, with ${ic('url')} or ${ic('dir')}. A ${ic('dir')} has to be served at ${ic('baseUrl')}.`],
-        ['auth', 'off', `${ic('storageState')} is the path of a saved session. A protected preview needs one with its bypass cookie, because only the page of the given address gets the query of that address.`],
+        ['auth', 'off', `${ic('storageState')} is the path of a saved session. A protected preview needs one with its bypass cookie, because only the page of the given address gets the query of that address. When the login has expired, the app shows its login page in place of yours, and Frontguard warns you when it saves such pictures.`],
       ],
     )}${h3('One page')}${p(
       `An object in ${ic('routes')} takes these. Only ${ic('path')} is required. The others replace the setting with the same name for that page.`,
@@ -1277,7 +1277,7 @@ $ git push origin frontguard-baselines`,
 $ npx -p @frontguard/cli frontguard review --from frontguard-report --confirm-baselines
 $ git push origin frontguard-baselines`,
     )}${p(
-      'On another system it stops and changes nothing. If the push is refused, somebody else has saved baselines in the meantime. Run the three lines again, and the second one says how to go on.',
+      'On another system it stops and changes nothing. If the push is refused, somebody else has saved baselines in the meantime. Run the three lines again, and the second one says how to go on. A baseline that is newer than the report stays, and the command names it. Run the check again and review the new report.',
     )}${h2('Exit codes')}${exitCodes}${h2('For scripts')}${p(
       `${ic('--output json')} prints the result to standard output and messages to standard error, so you can save it to a file. The exit code stays the same.`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard run --output json &gt; result.json`)}${p(
