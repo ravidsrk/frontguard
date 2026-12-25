@@ -222,7 +222,9 @@ summary { cursor: pointer; }
 /* With larger text a long flag can be wider than a phone. It breaks only then. */
 @media (max-width: 40em) { .fg-nowrap { display: inline-block; max-width: 100%; text-indent: 0; white-space: normal; overflow-wrap: break-word; } }
 .fg-prompt { color: var(--mute); user-select: none; }
-.fg-shell-line { display: block; padding-left: 2ch; text-indent: -2ch; white-space: pre-wrap; }
+.fg-shell-line { display: block; position: relative; padding-left: 2ch; white-space: pre-wrap; }
+/* Out of the line, so that a long first word does not leave it alone on one. */
+.fg-shell-line .fg-prompt { position: absolute; left: 0; }
 .fg-copy {
   flex: none;
   min-width: 68px;
