@@ -289,11 +289,17 @@ const firstConfig = config(['/', '/checkout', '/delivery']);
 writeFileSync(join(work, 'frontguard.config.ts'), firstConfig);
 await git('add', '-A');
 await git('commit', '-qm', 'Shop');
+// The report names the remote that the baselines are shared on.
+const remote = mkdtempSync(join(tmpdir(), 'frontguard-sample-remote-'));
+await run('git', ['init', '-q', '--bare'], { cwd: remote });
+await git('remote', 'add', 'origin', remote);
+await git('push', '-qu', 'origin', 'main');
 
 const browser = await chromium.launch();
 try {
   let shop = await serve('before');
   await run(process.execPath, [...cli, 'update-baselines', '--confirm-baselines'], { cwd: work });
+  await git('push', '-q', 'origin', 'frontguard-baselines');
   const saved = join(work, 'frontguard-report/images');
   for (const [route, name] of [['_root', 'home'], ['checkout', 'checkout'], ['delivery', 'delivery']]) {
     const file = readdirSync(saved).find((image) => image.includes(`_${route}_390_`));
