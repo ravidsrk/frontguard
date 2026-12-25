@@ -4016,7 +4016,8 @@
           },
           "lastRunAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When the monitor had its last turn. Also a turn that opened no page sets it, for example because the minutes of the plan were used up. The history of the monitor has such a turn with `attempts: 0`."
           },
           "lastStatus": {
             "type": "string",

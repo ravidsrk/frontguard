@@ -12,7 +12,7 @@ import { attachmentLabel } from '../db/attachments.js';
 import { keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
 import { pageOf, type MonitorPage } from '../monitor-screenshots.js';
-import { isFailing, OUTCOMES_THAT_COUNT, stateOfEntry, stateOfMonitor, type EntryState, type MonitorState, type Outcomes } from '../monitor-state.js';
+import { isFailing, lastCheckedAt, OUTCOMES_THAT_COUNT, stateOfEntry, stateOfMonitor, type EntryState, type MonitorState, type Outcomes } from '../monitor-state.js';
 import { countResults, isNewPage, isResultError, NO_COMPARISON_ERROR, runVerdict } from '../outcome.js';
 import { picturesOfRun, type PagePictures } from '../run-pictures.js';
 import type { Run, RunResult } from '../types.js';
@@ -377,7 +377,7 @@ export function renderDashboard(
         ${cell('Result', `${monitorResult(states.get(m.id)!, notCompared[m.id] ?? 0)}${m.enabled || stopped.includes(m) ? '' : ' <span class="mute">paused</span>'}${hasChannel(m) ? '' : `<br/>${sessioned ? `<a class="nobody" href="/dashboard/monitors/${mid}#alerts" aria-label="Nobody is alerted about ${name}. Add an alert">Nobody is alerted</a>` : 'Nobody is alerted'}`}`)}
         ${cell('Stability', flakeByMonitor[m.id] === undefined ? '<span class="mute">Not known yet</span>' : renderFlakeBadge(flakeByMonitor[m.id]))}
         ${cell('Checks', `${count(m.routes.length, 'page')}, ${stopped.includes(m) ? 'stopped' : `every ${interval(m.intervalMinutes)}`}`)}
-        ${cell('Last run', relativeTime(m.lastRunAt, now))}
+        ${cell('Last run', relativeTime(lastCheckedAt(m, outcomes && (outcomes.get(m.id) ?? [])), now))}
         ${actions}
       </tr>`;
   });
@@ -862,7 +862,7 @@ export function renderScreenshotComparison(
   function sayMissing(){
     var all = Array.from(document.images), late = all.filter(function(i){ return !i.complete; }).length;
     if (!printing || late === 0) return note.remove();
-    note.textContent = late + ' of ' + all.length + (all.length === 1 ? ' screenshot was' : ' screenshots were') + ' still loading. Close this and print again to see them all.';
+    note.textContent = late + ' of ' + all.length + (all.length === 1 ? ' screenshot' : ' screenshots') + (late === 1 ? ' was' : ' were') + ' still loading. Close this and print again to see ' + (late === 1 ? 'it.' : 'them all.');
     document.querySelector('.group').before(note);
   }
   window.addEventListener('beforeprint', function(){ printing = true; sayMissing(); });

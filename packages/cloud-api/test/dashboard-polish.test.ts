@@ -741,3 +741,27 @@ describe('a monitor that nobody hears from', () => {
     }
   });
 });
+
+describe('the last run in the list of monitors', () => {
+  const now = new Date('2026-05-10T12:00:00Z');
+  const ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
+  const lastRun = (monitor: Partial<Monitor>, checks: number[]) => {
+    const list = [makeMonitor({ lastRunAt: ago(1), lastStatus: 'error', ...monitor })];
+    const outcomes = new Map([[list[0]!.id, checks.map((hours) => ({ status: 'passed' as const, attempts: 1, createdAt: ago(hours) }))]]);
+    const html = renderDashboard(list, [], now, true, {}, undefined, undefined, undefined, {}, {}, undefined, {}, false, outcomes);
+    return new JSDOM(html).window.document.querySelector('td[data-label="Last run"]')?.textContent?.trim();
+  };
+
+  it('is the last one that checked something, not a turn without minutes', () => {
+    expect(lastRun({}, [5, 6])).toBe('5h ago');
+    expect(lastRun({}, [])).toBe('never');
+  });
+
+  it('is known without the history, which the plan can have cut', () => {
+    expect(lastRun({ lastStatus: 'passed' }, [])).toBe('1h ago');
+  });
+
+  it('starts anew when something else is checked', () => {
+    expect(lastRun({ lastRunAt: undefined, lastStatus: undefined, changedAt: ago(2) }, [5])).toBe('never');
+  });
+});

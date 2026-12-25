@@ -304,11 +304,11 @@ export interface MonitorStore {
    */
   pruneMonitorRuns(userId: string, cutoff: string, fixed: boolean): Promise<number>;
 
-  /** Status and attempts of the last `perMonitor` runs of each of the user's monitors that checked something, by monitor id. */
+  /** Status, attempts and time of the last `perMonitor` runs of each of the user's monitors that checked something, by monitor id. */
   listRecentOutcomes(
     userId: string,
     perMonitor: number,
-  ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>>;
+  ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts' | 'createdAt'>>>>;
   /**
    * The runs a new check can be compared with, best first and with screenshots.
    *

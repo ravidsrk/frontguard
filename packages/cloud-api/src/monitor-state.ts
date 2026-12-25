@@ -7,7 +7,7 @@
 import { checkedSomething, type Monitor, type MonitorRun, type MonitorRunStatus } from './db/monitors.js';
 
 /** What the last real checks found, newest first. */
-export type Outcomes = Array<Pick<MonitorRun, 'status' | 'attempts'>>;
+export type Outcomes = Array<Pick<MonitorRun, 'status' | 'attempts' | 'createdAt'>>;
 
 /** How many real checks count for the stability of a monitor. */
 export const OUTCOMES_THAT_COUNT = 30;
@@ -30,6 +30,14 @@ export function stateOfMonitor(monitor: Monitor, notChecked?: string, outcomes?:
   if (monitor.lastStatus === 'passed' || monitor.lastStatus === 'regression') return monitor.lastStatus;
   // A stop is noted as an error too, so only the history tells what the last check found.
   return outcomes ? (outcomes[0]?.status ?? 'waiting') : 'error';
+}
+
+/** When the monitor last opened its pages. `lastRunAt` is also set by a turn that opened nothing, for example without minutes. */
+export function lastCheckedAt(monitor: Monitor, outcomes?: Outcomes): string | undefined {
+  if (!monitor.lastRunAt) return undefined;
+  // The plan can have cut the history. Only a check sets these two.
+  const isOfCheck = !outcomes || monitor.lastStatus === 'passed' || monitor.lastStatus === 'regression';
+  return outcomes?.[0]?.createdAt ?? (isOfCheck ? monitor.lastRunAt : undefined);
 }
 
 export const isFailing = (state: MonitorState): boolean => state === 'regression' || state === 'error';

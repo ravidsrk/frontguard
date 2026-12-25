@@ -95,7 +95,7 @@ describe.each(stores)('%s store', (_kind, create) => {
     await store.createUser({ id: 'u1', plan: 'business', createdAt: '2026-01-01T00:00:00Z' });
     await store.createMonitor(makeMonitor());
     await store.addMonitorRun({ id: 'old', monitorId: 'm1', userId: 'u1', status: 'regression', regressionsCount: 1, attempts: 1, createdAt: noon.toISOString() });
-    expect([...await store.listRecentOutcomes('u1', 30)]).toEqual([['m1', [{ status: 'regression', attempts: 1 }]]]);
+    expect([...await store.listRecentOutcomes('u1', 30)]).toEqual([['m1', [{ status: 'regression', attempts: 1, createdAt: noon.toISOString() }]]]);
     await store.updateMonitor('m1', { url: 'https://other.example' });
     expect([...await store.listRecentOutcomes('u1', 30)]).toEqual([]);
   });

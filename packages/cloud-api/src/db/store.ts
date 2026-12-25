@@ -1540,12 +1540,12 @@ export class InMemoryStore implements Store {
   async listRecentOutcomes(
     userId: string,
     perMonitor: number,
-  ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>> {
-    const byMonitor = new Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>();
+  ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts' | 'createdAt'>>>> {
+    const byMonitor = new Map<string, Array<Pick<MonitorRun, 'status' | 'attempts' | 'createdAt'>>>();
     for (const monitor of this.monitors.values()) {
       if (monitor.userId !== userId) continue;
       const checks = (await this.listMonitorRuns(monitor.id, 200)).filter((check) => checkedSomething(check) && isOfThisAddress(monitor, check));
-      if (checks.length > 0) byMonitor.set(monitor.id, checks.slice(0, perMonitor).map(({ status, attempts }) => ({ status, attempts })));
+      if (checks.length > 0) byMonitor.set(monitor.id, checks.slice(0, perMonitor).map(({ status, attempts, createdAt }) => ({ status, attempts, createdAt })));
     }
     return byMonitor;
   }

@@ -1762,21 +1762,21 @@ export class D1Store implements Store {
   async listRecentOutcomes(
     userId: string,
     perMonitor: number,
-  ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>> {
+  ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts' | 'createdAt'>>>> {
     const { results } = await this.db
       .prepare(
-        `SELECT monitor_id, status, attempts FROM (
-           SELECT monitor_id, status, attempts,
+        `SELECT monitor_id, status, attempts, created_at FROM (
+           SELECT monitor_id, status, attempts, created_at,
              ROW_NUMBER() OVER (PARTITION BY monitor_id ORDER BY created_at DESC) AS position
            FROM monitor_runs m WHERE attempts > 0 AND ${OF_THIS_ADDRESS} AND monitor_id IN (SELECT id FROM monitors WHERE user_id = ?)
          ) WHERE position <= ? ORDER BY position`,
       )
       .bind(userId, perMonitor)
       .all<Record<string, unknown>>();
-    const byMonitor = new Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>();
+    const byMonitor = new Map<string, Array<Pick<MonitorRun, 'status' | 'attempts' | 'createdAt'>>>();
     for (const row of results) {
       const id = String(row.monitor_id);
-      const outcome = { status: String(row.status) as MonitorRun['status'], attempts: Number(row.attempts) };
+      const outcome = { status: String(row.status) as MonitorRun['status'], attempts: Number(row.attempts), createdAt: String(row.created_at) };
       byMonitor.set(id, [...(byMonitor.get(id) ?? []), outcome]);
     }
     return byMonitor;

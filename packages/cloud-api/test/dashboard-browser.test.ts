@@ -519,6 +519,23 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  it('says it of a single missing picture', async () => {
+    const { page } = await open('/dashboard/runs/many', { width: 718, height: 400, scheme: 'light' });
+    let isFirst = true;
+    await page.route('**/raw', (route) => {
+      if (!isFirst) return route.fulfill({ status: 404 });
+      isFirst = false;
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => {
+      document.querySelectorAll<HTMLImageElement>('img[loading]').forEach((image) => (image.loading = 'eager'));
+    });
+    await expect.poll(() => page.evaluate(() => [...document.images].filter((image) => !image.complete).length), { timeout: 15_000 }).toBe(1);
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    expect(await page.getByText('still loading').textContent()).toBe('1 of 18 screenshots was still loading. Close this and print again to see it.');
+    await page.context().close();
+  });
+
   it('does not say it on the screen after printing', async () => {
     const { page } = await open('/dashboard/runs/many', { width: 718, height: 400, scheme: 'light' });
     await page.route('**/raw', () => {});
