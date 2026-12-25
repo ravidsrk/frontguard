@@ -4,7 +4,7 @@ import worker, { app } from '../src/index.js';
 import { D1Store } from '../src/db/d1-store.js';
 import { getMemoryStore, resetMemoryStore, type Bindings } from '../src/db/factory.js';
 import { migrate } from '../src/db/migrate.js';
-import { currentMonth } from '../src/db/store.js';
+import { currentMonth, InMemoryStore } from '../src/db/store.js';
 import { runVerdict } from '../src/outcome.js';
 import * as processor from '../src/processor.js';
 import { consumeRunQueue } from '../src/queue.js';
@@ -91,6 +91,46 @@ describe('submitting a run', () => {
     expect((await send('b')).id).not.toBe(answers[0]!.id);
     expect((await send('a', 'https://example.org')).status).toBe(409);
     expect((await send('x'.repeat(201))).status).toBe(400);
+  });
+
+  it.each(nodeSqliteAvailable ? ['memory', 'D1'] : ['memory'])('queues a run that was stored although the answer of the database was lost (%s store)', async (backend) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const env: Bindings = { RUN_QUEUE: { send: vi.fn(async () => {}) } };
+    if (backend === 'D1') await migrate((env.DB = createNodeSqliteD1().db));
+    const store = backend === 'D1' ? new D1Store(env.DB!) : getMemoryStore();
+    const Kind = backend === 'D1' ? D1Store : InMemoryStore;
+    const createRun = Kind.prototype.createRun;
+    vi.spyOn(Kind.prototype, 'createRun').mockImplementationOnce(async function (this: never, ...args) {
+      await createRun.apply(this, args as never);
+      throw new Error('the answer was lost');
+    });
+    const res = await submit(env, undefined, { 'Idempotency-Key': 'a' });
+    expect(res.status).toBe(202);
+    const { id } = (await res.json()) as { id: string };
+    expect(env.RUN_QUEUE!.send).toHaveBeenCalledExactlyOnceWith({ runId: id });
+    expect(await store.getUsage((await store.getRunOwner(id))!, month)).toMatchObject({ runsCount: 1, screenshotsCount: 1 });
+    // Sent again, it is the same run.
+    expect(((await (await submit(env, undefined, { 'Idempotency-Key': 'a' })).json()) as { id: string }).id).toBe(id);
+  });
+
+  it('gives a request that arrives twice the last run of the month, and no refusal', async () => {
+    const env: Bindings = { RUN_QUEUE: { send: vi.fn(async () => {}) } };
+    const store = getMemoryStore();
+    const { id } = (await (await submit(env)).json()) as { id: string };
+    const owner = (await store.getRunOwner(id))!;
+    await store.incrementUsage(owner, month, 48, 0);
+    const createRun = store.createRun.bind(store);
+    vi.spyOn(store, 'createRun').mockImplementation(async (...args) => {
+      await new Promise((done) => setTimeout(done, 50));
+      return createRun(...args);
+    });
+    const answers = await Promise.all(['a', 'a'].map((key) => submit(env, undefined, { 'Idempotency-Key': key })));
+    expect(answers.map(({ status }) => status)).toEqual([202, 202]);
+    const ids = await Promise.all(answers.map(async (res) => ((await res.json()) as { id: string }).id));
+    expect(ids[0]).toBe(ids[1]);
+    expect(await store.getUsage(owner, month)).toMatchObject({ runsCount: 50 });
+    // Another one is over the limit.
+    expect((await submit(env, undefined, { 'Idempotency-Key': 'b' })).status).toBe(402);
   });
 
   it('does the work itself when the queue does not accept the run', async () => {

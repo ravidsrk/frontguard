@@ -49,6 +49,7 @@ import {
   MAX_FAN_OUT,
   clampLimit,
   plannedScreenshotCount,
+  WAIT_FOR_SAME_REQUEST_MS,
 } from "./limits.js";
 import { consumeRunQueue } from "./queue.js";
 import { runVerdict } from "./outcome.js";
@@ -508,6 +509,12 @@ async function submitRun(
   const plan = getPlan(planId);
   /** Says which limit was reached, and which team could pay instead when none was named. */
   const overLimit = async (body: { error: string } & Record<string, unknown>) => {
+    // The last run of the month may have gone to the same request, which is storing it right now.
+    for (const pause of idempotencyKey ? WAIT_FOR_SAME_REQUEST_MS : []) {
+      await new Promise((done) => setTimeout(done, pause));
+      const first = await repeated();
+      if (first) return first;
+    }
     const { hint, teams } = billingTeamId
       ? { hint: "", teams: undefined }
       : await teamsToName(store, userId, " or the projectId of one of its projects");
@@ -694,11 +701,14 @@ async function submitRun(
     shared = true;
     await store.createRun(run, userId, job, { idempotencyKey });
   } catch (err) {
-    await giveBack();
-    // The same request may have arrived twice at the same moment.
-    const first = await repeated();
-    if (first) return first;
-    throw err;
+    // The run can be stored although the answer of the database was lost. Then it goes on like any other.
+    if (!(await store.getStoredRun(runId).catch(() => null))) {
+      await giveBack();
+      // The same request may have arrived twice at the same moment.
+      const first = await repeated();
+      if (first) return first;
+      throw err;
+    }
   }
 
   // Spend-cap check (Task 15.7): fire an 80%/95% warning email once per tier.

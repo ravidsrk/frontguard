@@ -88,3 +88,6 @@ export const MAX_VALUE_BYTES = 1_000_000;
 
 /** The size of a text as the database counts it. */
 export const byteLength = (text: string): number => new TextEncoder().encode(text).length;
+
+/** Pauses between looks for what the same request, sent twice at the same moment, is storing right now. */
+export const WAIT_FOR_SAME_REQUEST_MS = [0, 250, 750];
