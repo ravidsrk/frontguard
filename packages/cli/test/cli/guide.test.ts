@@ -97,7 +97,7 @@ describe('buildConfig CLI flags for stability, redaction, and colorScheme', () =
   it('says that fixes need a model in the config', async () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
     const { dir, cleanup } = createTempDir();
-    writeFiles(dir, { 'none.json': '{}', 'ai.json': '{"ai":{"provider":"openai"}}' });
+    writeFiles(dir, { 'none.json': '{"baseUrl":"http://localhost:3000"}', 'ai.json': '{"baseUrl":"http://localhost:3000","ai":{"provider":"openai"}}' });
     const said = async (name: string) => {
       warn.mockClear();
       await buildConfig({ url: 'http://localhost:3000', verifyFixes: true, config: join(dir, name) });
