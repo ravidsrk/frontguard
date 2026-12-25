@@ -98,6 +98,16 @@ async function setup() {
       await store.createRun(makeRun(`left${i}`, { createdAt: '2026-01-01T00:00:00Z' }), 'left', undefined, { monitorId: 'gone' });
       raw.prepare(`UPDATE runs SET status = 'completed' WHERE id = ?`).run(`left${i}`);
     },
+    'runs of deleted projects': async (i: number) => {
+      if (i === 0) await user('deleted');
+      if (i === 0) raw.prepare('INSERT INTO teams (id, name, created_at, deleted_at) VALUES (?, ?, ?, ?)').run('deleted p', '', at(-10), at(-10));
+      if (i === 0) raw.prepare('INSERT INTO team_projects (id, team_id, name, created_at) VALUES (?, ?, ?, ?)').run('deleted p', 'deleted p', '', at(-10));
+      await store.createRun(makeRun(`hidden${i}`, { createdAt: at(-20) }), 'deleted');
+      raw.prepare('UPDATE runs SET project_id = ?, status = ? WHERE id = ?').run('deleted p', i % 10 ? 'completed' : 'queued', `hidden${i}`);
+    },
+    'deleted teams without runs': async (i: number) => {
+      raw.prepare('INSERT INTO teams (id, name, created_at, deleted_at) VALUES (?, ?, ?, ?)').run(`deleted t${i}`, '', at(-10), at(-10));
+    },
   };
   /** Its last turn found no minutes, and the next one is in a week. */
   async function skipped(id: string, userId: string, over: Partial<Monitor> = {}) {
@@ -115,13 +125,14 @@ async function setup() {
 const THINGS = [
   'monitors without minutes, each with a payer of its own', 'monitors without minutes of one person', 'due monitors', 'monitors whose plan ended', 'monitors that wait for a plan',
   'news to tell', 'incidents of stopped monitors', 'runs that never finished', 'checks that wait for their result', 'runs of deleted monitors',
+  'runs of deleted projects', 'deleted teams without runs',
 ] as const;
 type Thing = (typeof THINGS)[number];
 
 describe('one cron tick', () => {
   it.each(THINGS)('sends no more statements to D1 for more %s', async (thing) => {
     const counts: number[] = [];
-    for (const howMany of [250, 1000]) {
+    for (const howMany of [400, 1000]) {
       const { add, tick } = await setup();
       await add(thing, howMany);
       counts.push((await tick()).statements);
@@ -132,7 +143,7 @@ describe('one cron tick', () => {
 
   it.each([['with', true], ['without', false]] as const)('stays below the limit of D1 when all of them come together, %s a queue', async (_how, queue) => {
     const { add, tick } = await setup();
-    for (const thing of THINGS) await add(thing, 250);
+    for (const thing of THINGS) await add(thing, 400);
     const { statements } = await tick(NOW, queue);
     expect(statements).toBeGreaterThan(100);
     expect(statements).toBeLessThan(D1_LIMIT);
