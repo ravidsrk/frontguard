@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--url` replaces the address of the Storybook, Ladle or Histoire when the config compares stories.
 - `DELETE /v1/account` answers 503 when images could not be deleted. Send the request again.
 - `POST /v1/run` answers 404 for a `projectId` that is neither a registered project nor the repository in `github`. A typo made every run a first run.
-- Deleting a run, project or team answers 503 and keeps the records when its images cannot be deleted. Send the request again.
+- Deleting a run answers 503 and keeps the records when its images cannot be deleted. Send the request again.
 - A flat area that got another color now counts as changed, such as blue to indigo, and in a large area also a small step, such as white to `#fafafa`. Runs that passed before can fail. Look at them once and save the ones that are right. A new color on icons, outlines, small dots and links, and a slightly different shadow, are listed as changed and do not fail the run.
 - Images and frames with `loading="lazy"` are loaded before the screenshot, down to `maxHeight`. Pages that had empty boxes show a change once.
 - With a path in `baseUrl`, such as `https://example.com/shop/`, routes open below it, and the crawl starts and stays there. Routes that already contain the path work as before.
@@ -227,7 +227,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Playwright plugin prints why a check failed, and says when only another operating system has a baseline.
 - "No, it's a bug" on a small change stops the monitor from comparing with that page. While the page still differs from the picture before it, later checks need your yes too. That ends when the page looks as before, or when you say yes.
 - Deleting a run, project, team or account while a run is in progress leaves no images behind.
-- A team's subscription is only cancelled once its images are deleted, and the messages say what is already gone.
+- When an account is deleted, the subscriptions of its own teams are only cancelled once its images are deleted, and the messages say what is already gone.
 - A monitor's alert is sent even if saving something after the check fails.
 - Rejecting the baseline of a monitor with many pages works on D1, and so does a run with a very long report.
 - The message about a refused field is visible in small windows, and the copy button says "Copied".

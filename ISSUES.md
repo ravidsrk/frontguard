@@ -878,3 +878,7 @@ Paths without a package are under packages/cli/src.
 | R-632 | cli/core/pipeline-pages.ts | The warning about a login lists each page twice after a crawl | audit 22 cli, spa5505 | cosmetic | Fixed |
 | R-633 | cli/render/playwright.ts landed | The warning about a login is wrong for pages whose actions log in | audit 22 cli, au | cosmetic | Fixed |
 | R-634 | cli/storage/baseline-state.ts | When one of several remotes with baselines cannot be reached, nobody says that its baselines may be newer | audit 22 cli, suspicion | low | Fixed |
+| R-635 | CHANGELOG.md:44 | Says that deleting a project or team answers 503 when images stay | audit 23 docs | low | Fixed |
+| R-636 | CHANGELOG.md:230 | Says that a team's subscription ends after its images; it ends first | audit 23 docs | low | Fixed |
+| R-637 | docs/ARCHITECTURE.md:136 | Names a removed module and not all jobs of the cron | audit 23 docs | cosmetic | Fixed |
+| R-638 | apps/web/src/lib/docs-content.ts:1286 | The JSON field `otherPages` is not documented, and the row of `auth` says that only saving warns | audit 23 docs | cosmetic | Fixed |

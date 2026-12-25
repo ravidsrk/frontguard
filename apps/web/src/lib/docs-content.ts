@@ -871,7 +871,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
         ['storybook', 'off', `Checks your stories. ${a('/docs/integrations/storybook', 'Storybook')}`],
         ['ladle, histoire', 'off', `The same for Ladle and Histoire, with ${ic('url')} or ${ic('dir')}. A ${ic('dir')} has to be served at ${ic('baseUrl')}.`],
-        ['auth', 'off', `${ic('storageState')} is the path of a saved session. A protected preview needs one with its bypass cookie, because only the page of the given address gets the query of that address. When the login has expired, the app shows its login page in place of yours, and Frontguard warns you when it saves such pictures.`],
+        ['auth', 'off', `${ic('storageState')} is the path of a saved session. A protected preview needs one with its bypass cookie, because only the page of the given address gets the query of that address. When the login has expired, the app shows its login page in place of yours, and Frontguard warns you.`],
       ],
     )}${h3('One page')}${p(
       `An object in ${ic('routes')} takes these. Only ${ic('path')} is required. The others replace the setting with the same name for that page.`,
@@ -1030,7 +1030,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
     )}${reference(
       ['Variable', 'What it does'],
       [
-        ['FRONTGUARD_TELEMETRY', `${ic('1')} turns on one small event per command. ${ic('0')} turns it off, whatever the config says.`],
+        ['FRONTGUARD_TELEMETRY', `${ic('1')} turns on one small event for ${ic('run')}, ${ic('init')}, ${ic('doctor')}, ${ic('monitor')} and ${ic('plugin install')}. ${ic('0')} turns it off, whatever the config says.`],
         ['FRONTGUARD_TELEMETRY_ENDPOINT', 'The address of your own collector.'],
         ['DO_NOT_TRACK', `${ic('1')} also turns the events off.`],
         ['OTEL_EXPORTER_OTLP_ENDPOINT', `Sends timings of a run to your OpenTelemetry collector. ${ic('OTEL_EXPORTER_OTLP_HEADERS')} adds headers. This is separate from the events.`],
@@ -1283,7 +1283,7 @@ $ git push origin frontguard-baselines`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard run --output json &gt; result.json`)}${p(
       'If your app does not answer, the result lists every page as an error, with the reason. If your config has a mistake, there is only a message and exit code 2.',
     )}${p(
-      `Some fields are only there when they matter: ${ic('fingerprintCheck')} says that the browser or system differs from the one of the baselines, ${ic('accessibilityIncomplete')} lists pages the accessibility check could not finish, ${ic('perfBudgetFailed')} says that a performance budget failed the run, and ${ic('notChecked')} names the pages that were not checked. ${ic('notCheckedReasons')} says why, for pages that ${ic('onlyChanged')} did not leave out.`,
+      `Some fields are only there when they matter: ${ic('fingerprintCheck')} says that the browser or system differs from the one of the baselines, ${ic('accessibilityIncomplete')} lists pages the accessibility check could not finish, ${ic('perfBudgetFailed')} says that a performance budget failed the run, ${ic('otherPages')} names pages in whose place the app showed another one, such as its login, and ${ic('notChecked')} names the pages that were not checked. ${ic('notCheckedReasons')} says why, for pages that ${ic('onlyChanged')} did not leave out.`,
     )}${h2(
       'Laptop and CI differ',
     )}${p(
