@@ -739,3 +739,11 @@ Paths without a package are under packages/cli/src.
 | R-493 | mcp/README.md:116, skills mcp.md:33 | MCP docs do not explain results compared with a design | audit 15 docs | low | Fixed |
 | R-494 | docs/launch | Launch drafts pin 0.2.2 and describe features of 0.3.0 | audit 15 docs, npm dist | low | Fixed |
 | R-495 | create-frontguard-plugin/README.md:42 | The README lists 6 of the 9 hooks of the lifecycle template | audit 15 docs | cosmetic | Fixed |
+| R-496 | cli/core/pipeline-pages.ts:180 | A page that every run compared can answer 404 and the run passes, when `discover.exclude` matches its name only with the last slash | audit 15 cli, pB | high | Open |
+| R-497 | cli/cli/prune-baselines.ts:140 | `prune-baselines --apply` deletes the baseline of a page that every run uses: last slash (`["/docs/"]`) or start page (`["^/$"]`) | audit 15 cli, pB | high | Open |
+| R-498 | cli/core/pipeline-discover.ts:88 | The advised exclude for two pages that share a baseline file has no effect when they end in a slash | audit 15 cli, pC | medium | Open |
+| R-499 | cloud-api/billing/cancel.ts:42 | Deleting a team or account with two paid subscriptions cancels only one, and Stripe keeps charging the other | audit 15 hosted, d2 | medium | Open |
+| R-500 | cloud-api/scheduler.ts:685 | The PagerDuty incident "monitor disabled" is closed by the next cron tick | audit 15 hosted, n2 | low | Open |
+| R-501 | cli/utils/redact.ts:98 | A token with an unencoded pipe or in braces under `key`, `code`, `auth`, `pass` or `session` stays in the page name | audit 15 hosted, n2 w2 | low | Open |
+| R-502 | cloud-api/scheduler.ts endStoppedIncidents | A hanging PagerDuty can delay all checks of a tick by minutes, because incidents are closed one after another first | audit 15 hosted, by reading | low | Open |
+| R-503 | cloud-api repair check | A pull request that repairs the config but names a project of another team blames the account and stays neutral | audit 15 hosted, by reading | low | Open |
