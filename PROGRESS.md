@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[05:56] Phase 7 of 7: Fix until done
+Done: audit 17 is in. It found 20 issues: 1 high, 4 medium, the rest low or cosmetic. 13 are fixed.
+Now: the 7 open ones, all in the command line. The high one: pruning with the config for pages also deleted the baselines of stories.
+Next: rebuild, all checks on a quiet machine, then audit 18. Clean audits in a row are still 0.
+Issues: 732 fixed / 7 open / 3 blocked / 743 total (1 more is on the roadmap)
+Checks: hosted tests pass (1,951) and the four integrations; browser pass (332 page views, 18 journeys); all others wait for the last fixes
+Decisions or problems: when Frontguard stops a monitor, all of its alert channels now hear why, also when a plan ends. One fault was mine: taps on cut-off frames of the film strip.
+Commit: 2f3a53c Record what stops a monitor and the fixes of audit 17
+
 ```
 [05:24] Phase 7 of 7: Fix until done
 Done: every finding of audit 16 is fixed. It found 18 issues, none high or critical.
