@@ -3,7 +3,7 @@
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
 [05:56] Phase 7 of 7: Fix until done
-Done: audit 17 is in. It found 20 issues: 1 high, 4 medium, the rest low or cosmetic. 13 are fixed.
+Done: audit 17 is in. It found 20 issues: 1 high, 3 medium, the rest low or cosmetic. 13 are fixed.
 Now: the 7 open ones, all in the command line. The high one: pruning with the config for pages also deleted the baselines of stories.
 Next: rebuild, all checks on a quiet machine, then audit 18. Clean audits in a row are still 0.
 Issues: 732 fixed / 7 open / 3 blocked / 743 total (1 more is on the roadmap)
