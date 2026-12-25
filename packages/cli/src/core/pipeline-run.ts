@@ -590,8 +590,8 @@ async function runCapturedPipeline(
     );
   }
 
-  const unseen = new Set(diffs.filter(({ status }) => status === 'new').map(({ route }) => route.path));
-  warnAboutRedirects(shots, found, config, (page) => unseen.has(page));
+  const open = new Set(diffs.filter(({ status }) => status === 'new' || status === 'regression').map(({ route }) => route.path));
+  const otherPages = warnAboutRedirects(shots, found, config, (page) => open.has(page));
   const hx = await overflowReports(shots);
 
   // Free the screenshots array — all data has been extracted
@@ -903,6 +903,7 @@ async function runCapturedPipeline(
   timing.total = Math.round(performance.now() - totalStart);
   const result = buildResult(diffs, timing, totalStart, config);
   noteNotChecked(result, notChecked, found.leftOut);
+  if (otherPages.length > 0) result.otherPages = otherPages;
   if (fingerprintCheck) result.fingerprintCheck = fingerprintCheck;
   if (aiUsage) {
     result.aiUsage = aiUsage.summary();

@@ -122,6 +122,8 @@ interface SerializedRunResult {
   perfBudgetFailed?: RunResult['perfBudgetFailed'];
   /** How this setup differs from the one that made the baselines. `strictFailure` means exit code 2. */
   fingerprintCheck?: RunResult['fingerprintCheck'];
+  /** Pages in whose place the app showed another one, such as its login, in words. */
+  otherPages?: RunResult['otherPages'];
   thirdPartyScripts?: RunResult['thirdPartyScripts'];
   /** Model-call accounting: one record per call, totals, and budget skips. */
   aiUsage?: RunResult['aiUsage'];
@@ -164,6 +166,7 @@ function serializeRunResult(result: RunResult): SerializedRunResult {
     perf: result.perf,
     perfBudgetFailed: result.perfBudgetFailed,
     fingerprintCheck: result.fingerprintCheck,
+    ...(result.otherPages ? { otherPages: result.otherPages } : {}),
     thirdPartyScripts: result.thirdPartyScripts,
     ...(result.aiUsage ? { aiUsage: result.aiUsage } : {}),
     ...(result.notChecked ? { notChecked: result.notChecked } : {}),

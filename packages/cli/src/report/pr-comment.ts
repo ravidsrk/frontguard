@@ -485,14 +485,15 @@ function introduction(result: RunResult, reason: string | undefined): string {
   const makeInCi = `[Here is how to make new baselines in CI](${approveInCiUrl(result)}).`;
   if (reason) return explain(shorten(reason, 1000));
   if (result.baselineRefusal) return quote(shorten(result.baselineRefusal, 1000));
-  if (result.baselineUpdate) return `They are on this machine only. ${beforePush()}To use them in CI, run \`${pushCommand()}\`.`;
+  const otherPages = words(shorten((result.otherPages ?? []).join(' '), 1000));
+  if (result.baselineUpdate) return `${otherPages && `${otherPages}\n\n`}They are on this machine only. ${beforePush()}To use them in CI, run \`${pushCommand()}\`.`;
   if (result.fingerprintCheck?.strictFailure) {
     const lines = result.fingerprintCheck.lines.slice(0, 10).map((line) => `- ${code(line)}`);
     return `Your config has \`fingerprint: 'strict'\`, so this run does not count. ${makeInCi}\n\n${lines.join('\n')}`;
   }
   const note = result.summary.regressions > 0 ? setupNote(result) : undefined;
   const accessibilityNote = result.accessibilityFailure ? words(result.accessibilityFailure) : '';
-  return [words(verdictNote(result)), accessibilityNote, words(cutPagesNote(result) ?? ''), note ? `${note.join(' ')} ${makeInCi}` : ''].filter(Boolean).join('\n\n');
+  return [otherPages, words(verdictNote(result)), accessibilityNote, words(cutPagesNote(result) ?? ''), note ? `${note.join(' ')} ${makeInCi}` : ''].filter(Boolean).join('\n\n');
 }
 
 function footer(result: RunResult, started: boolean, linked: boolean): string {

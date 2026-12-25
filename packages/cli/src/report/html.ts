@@ -345,6 +345,9 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
       : '';
     notices.push(`<div class="notice"><strong>These screenshots are now your baselines.</strong> They are committed on this machine only. ${beforePush()}To use them in CI, run <code>${escapeHtml(pushCommand())}</code>.${elsewhere}</div>`);
   }
+  if (result.otherPages) {
+    notices.push(`<div class="notice notice-fail"><strong>The app showed another page.</strong> ${escapeHtml(result.otherPages.join(' '))}</div>`);
+  }
   const cut = cutPagesNote(result);
   if (cut) notices.push(`<div class="notice"><strong>Not every page was checked to its end.</strong> ${escapeHtml(cut)}</div>`);
   if (result.accessibilityFailure) {

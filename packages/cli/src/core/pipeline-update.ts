@@ -184,7 +184,7 @@ async function captureAndSave(
     );
   }
   rp.onStageComplete('render', captureSummary(captured, renderDuration));
-  warnAboutRedirects(captured, found, config);
+  const otherPages = warnAboutRedirects(captured, found, config);
 
   // The accessibility plugin's own cutoff is the block. Pixel status is not an input.
   const shots = await plugins.afterRender(captured);
@@ -353,6 +353,7 @@ async function captureAndSave(
     ...(hx.length > 0 ? { horizontalOverflow: hx } : {}),
   };
   noteNotChecked(result, [], found.leftOut);
+  if (otherPages.length > 0) result.otherPages = otherPages;
   if (!baselineBlock) result.savedBaselines = savedBaselines(shots, before);
   await plugins.finish(result);
   noteSavedTexts(result, stagedTexts, textStates);

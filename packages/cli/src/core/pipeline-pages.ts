@@ -272,14 +272,16 @@ const LOGOUT = /(?:log|sign)-?(?:out|off)/i;
 /**
  * Warns when the app shows another page in place of the ones that were opened, as it does when a login has expired:
  * several of them end at one page that is not checked, or one of them ends at a login although there is `auth`.
- * Only pages for which `isNew` is true count, because nobody has looked at them yet.
+ * Only pages for which `isOpen` is true count. The baseline of any other page looks the same, so somebody has said yes to it.
+ * Returns what it said, for the report.
  */
-export function warnAboutRedirects(shots: readonly ScreenshotResult[], { redirects }: Discovery, config: FrontguardConfig, isNew?: (page: string) => boolean): void {
+export function warnAboutRedirects(shots: readonly ScreenshotResult[], { redirects }: Discovery, config: FrontguardConfig, isOpen?: (page: string) => boolean): string[] {
+  const said: string[] = [];
   const checked = new Set(shots.map(({ route }) => canonicalize(routeUrl(config.baseUrl, route))));
   const from = new Map<string, Set<string>>();
   const open = (page: string, landed: string): void => void from.set(canonicalize(landed), (from.get(canonicalize(landed)) ?? new Set()).add(page));
-  for (const [page, landed] of redirects) if (!isNew || isNew(new URL(landed).pathname)) open(page, landed);
-  for (const { route, landed } of shots) if (landed && (!isNew || isNew(route.path))) open(route.path, landed);
+  for (const [page, landed] of redirects) if (!isOpen || isOpen(new URL(landed).pathname)) open(page, landed);
+  for (const { route, landed } of shots) if (landed && (!isOpen || isOpen(route.path))) open(route.path, landed);
   for (const [address, pages] of from) {
     const shown = address.replace(new URL(config.baseUrl).origin, '');
     const toLogin = LOGIN.test(shown) ? [...pages].filter((page) => !LOGIN.test(page) && !LOGOUT.test(page)) : [];
@@ -287,8 +289,10 @@ export function warnAboutRedirects(shots: readonly ScreenshotResult[], { redirec
     const advice = config.auth?.storageState
       ? `If the login has expired, save a new one to ${config.auth.storageState} and run this again.`
       : 'If they need a login, set auth.storageState.';
-    logger.warn(`Instead of ${[...pages].slice(0, 5).join(', ')}${pages.size > 5 ? ` and ${pages.size - 5} more` : ''} the app showed ${shown}. ${advice}`);
+    said.push(`Instead of ${[...pages].slice(0, 5).join(', ')}${pages.size > 5 ? ` and ${pages.size - 5} more` : ''} the app showed ${shown}. ${advice}`);
   }
+  for (const line of said) logger.warn(line);
+  return said;
 }
 
 /** Puts the pages that were not checked on the result. */

@@ -284,7 +284,7 @@ summary { cursor: pointer; }
 .t-green, .fg-is-pass { color: var(--pass); }
 .t-yellow { color: var(--warn); }
 .t-blue, .fg-is-new { color: var(--new); }
-.t-cyan { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 0.3em; }
+.t-cyan, .t-cyan .fg-nowrap { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 0.3em; }
 
 .fg-note { margin-top: var(--s5); padding: var(--s4) var(--s5); border-left: 3px solid var(--warn); background: var(--warn-tint); color: var(--ink); }
 .fg-doc .fg-note p { margin: 0; }

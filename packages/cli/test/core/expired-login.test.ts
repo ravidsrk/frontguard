@@ -1,5 +1,7 @@
 /** An app that shows its login page in place of the pages: the picture is of another page, and a person has to hear about it. */
 import { beforeEach, expect, it } from 'vitest';
+import { HTMLReporter } from '../../src/report/html.js';
+import { renderComment } from '../../src/report/pr-comment.js';
 import { app, run, save, setUp, start } from '../fixtures/page-app.js';
 import { writeFiles } from '../fixtures/helpers.js';
 
@@ -26,6 +28,19 @@ it('says so when a login has expired, before and after the first save', async ()
   app.printed = [];
   expect((await run('files')).exit).toBe(0);
   expect(told()).toEqual([]);
+});
+
+it('names an expired login as the cause of regressions, also in the report and the comment', async () => {
+  send('/login', []);
+  setUp('files', { ...auth, routes: pages });
+  await save('files');
+  send('/login', ['/a1', '/a2']);
+  const result = await run('files');
+  const line = 'Instead of /a1, /a2 the app showed /login. If the login has expired, save a new one to state.json and run this again.';
+  expect(told()).toEqual([expect.stringContaining(line)]);
+  expect(result.otherPages).toEqual([line]);
+  expect(renderComment(result)).toContain('the app showed /login');
+  expect(new HTMLReporter().generateReport(result)).toContain(line);
 });
 
 it.each([

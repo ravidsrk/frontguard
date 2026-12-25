@@ -1095,6 +1095,8 @@ export interface RunResult {
    * A missing fingerprint sets `missing` and leaves `strictFailure` false.
    */
   fingerprintCheck?: FingerprintCheck;
+  /** What to say about pages in whose place the app showed another one, such as its login. */
+  otherPages?: string[];
   /** Accessibility audit results (Task 5.1), if the a11y plugin ran. */
   accessibility?: AccessibilityResult[];
   /**

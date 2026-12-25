@@ -869,3 +869,12 @@ Paths without a package are under packages/cli/src.
 | R-623 | web docs-content.ts:1948 and cli/report/console.ts:584 | The docs and the terminal say that `review` saves a changed text of a page whose picture changed within the limit, but it does not | audit 22 docs F1, run | low | Fixed |
 | R-624 | integrations/github-app/README.md:169 | The README does not say which addresses of previews are accepted, so one on an own domain waits 30 minutes and ends neutral | audit 22 docs F2, run | low | Fixed |
 | R-625 | cloud-api/README.md:109 and openapi.json:91 | The docs do not say that an Idempotency-Key with other routes answers 409 | audit 22 docs F3 | cosmetic | Fixed |
+| R-626 | cli/core/pipeline-pages.ts:290 | The warning about an expired login is only in the terminal, not in the report or the comment, and a later run does not name the cause | audit 22 design D1, LG.png | low | Fixed |
+| R-627 | apps/web/src/styles.css:223 | On phones the underline of the command in the sample terminal is broken | audit 22 design D2, t1c.png | cosmetic | Fixed |
+| R-628 | cloud-api/src/dashboard/render.ts:380 | The list of monitors gives a "Last run" time for a turn that opened nothing | audit 22 design D3 | cosmetic | Open |
+| R-629 | cloud-api/src/dashboard/render.ts sayMissing | The note on a printed run is wrong for a single screenshot | audit 22 design D4 | cosmetic | Open |
+| R-630 | cli/discovery/crawler.ts nameFor | On a Vite dev server with several HTML pages, a page linked as `/nested/` is opened as `/nested`, which shows the home page, so a broken page passes | audit 22 cli, vmpa | high | Open |
+| R-631 | cli/discovery/crawler.ts nameFor | A link with a last slash that a script redirects gets another name than before, so CI fails with new pages after an upgrade | audit 22 cli, o-spa | low | Open |
+| R-632 | cli/core/pipeline-pages.ts | The warning about a login lists each page twice after a crawl | audit 22 cli, spa5505 | cosmetic | Open |
+| R-633 | cli/render/playwright.ts landed | The warning about a login is wrong for pages whose actions log in | audit 22 cli, au | cosmetic | Open |
+| R-634 | cli/storage/baseline-state.ts | When one of several remotes with baselines cannot be reached, nobody says that its baselines may be newer | audit 22 cli, suspicion | low | Open |

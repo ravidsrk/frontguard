@@ -91,7 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A changed text snapshot is shown from its first difference. Before, a long text could read the same before and after.
 - `review` no longer replaces a baseline that was saved after its report was made. It names the shot and keeps the newer one.
 - The crawl opens links with their last slash, so sites that answer only `/about/` are checked, and relative links on such pages lead to the right place.
-- A warning when the app shows a login or one other page in place of the pages, as after an expired login.
+- A warning when the app shows a login or one other page in place of the pages, as after an expired login. The terminal, the report and the pull request comment have it.
 - With several git remotes, the newest baselines count, never an old copy in a fork.
 - The config from `init` says for Astro, Gatsby and React Router that pages are found by links.
 - The first baselines can be saved in a git repository with SHA-256.
