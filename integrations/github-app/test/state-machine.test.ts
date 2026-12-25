@@ -247,6 +247,10 @@ function world(mode: KvMode) {
       if (own.length === 0 && check.hasResult) problems.push(`check ${i + 1} shows a result of no run`);
     });
     if (runs.some((run) => !run.finished)) problems.push('a result was refused');
+    checks.forEach(({ sha, conclusion }, i) => {
+      // GitHub merges with it, whatever the ones before it said.
+      if (conclusion === 'neutral' && checks.slice(0, i).some((other) => other.sha === sha && other.hasResult)) problems.push(`check ${i + 1} hides a result`);
+    });
     // Somebody waits for the newest check of the newest commit.
     if (open.size > 0 && deployed.has(head) && !timedOut) {
       const newest = checks.filter(({ sha }) => sha === head).at(-1);

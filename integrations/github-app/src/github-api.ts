@@ -13,6 +13,8 @@
  * @module github-api
  */
 
+import { isProduction, type CommitStatusEvent, type DeploymentStatusEvent } from './preview-url.js';
+
 const DEFAULT_GITHUB_TIMEOUT_MS = 15_000;
 
 /** base64url-encodes a string or bytes (no padding). */
@@ -188,6 +190,15 @@ export async function createCheckRun(
   return (await res.json()) as { id: number };
 }
 
+/** A Check Run as GitHub lists it (subset). */
+export interface ListedCheck {
+  id: number;
+  status: string;
+  conclusion?: string | null;
+  external_id?: string | null;
+  output?: { title?: string | null };
+}
+
 /** The Check Runs of this app that a commit has, also those that a newer one replaced. */
 export async function listCheckRuns(
   token: string,
@@ -195,13 +206,90 @@ export async function listCheckRuns(
   repo: string,
   { commitSha, name }: { commitSha: string; name: string },
   fetchImpl: typeof fetch = fetch,
-): Promise<Array<{ id: number; status: string; external_id?: string | null }>> {
+): Promise<ListedCheck[]> {
   const res = await fetchImpl(
     `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(commitSha)}/check-runs?check_name=${encodeURIComponent(name)}&filter=all&per_page=100`,
     { headers: ghHeaders(token), signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS) },
   );
   if (!res.ok) throw new Error(`Failed to list check runs: ${res.status}`);
-  return ((await res.json()) as { check_runs: Array<{ id: number; status: string; external_id?: string | null }> }).check_runs;
+  return ((await res.json()) as { check_runs: ListedCheck[] }).check_runs;
+}
+
+/** Reads one page of a list of a repository. */
+async function getList<T>(token: string, owner: string, repo: string, path: string, fetchImpl: typeof fetch): Promise<T[]> {
+  const res = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${path}`, {
+    headers: ghHeaders(token),
+    signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Failed to list ${path.split('?')[0]} of ${owner}/${repo}: ${res.status}`);
+  const list = (await res.json()) as T[];
+  if (!Array.isArray(list)) throw new Error(`GitHub sent no list for ${path.split('?')[0]} of ${owner}/${repo}`);
+  return list;
+}
+
+/** Of a commit with more deployments, only the newest are looked at: each takes a request. */
+const MAX_DEPLOYMENTS = 20;
+
+/** Something that deployed a commit, as its webhook said it, and when (ISO string). */
+type Reported<E> = E & { at: string };
+
+/** The deployments of a commit that have succeeded. A newer deployment to the same environment makes one `inactive`, but it stays online. */
+export async function listDeployments(
+  token: string,
+  owner: string,
+  repo: string,
+  sha: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Array<Reported<DeploymentStatusEvent>>> {
+  const all = await getList<DeploymentStatusEvent['deployment'] & { id: number; created_at: string }>(
+    token, owner, repo, `deployments?sha=${encodeURIComponent(sha)}&per_page=100`, fetchImpl,
+  );
+  const found = await Promise.all(
+    all.filter((deployment) => !isProduction(deployment)).slice(0, MAX_DEPLOYMENTS).map(async (deployment) => {
+      const statuses = await getList<DeploymentStatusEvent['deployment_status']>(token, owner, repo, `deployments/${deployment.id}/statuses?per_page=100`, fetchImpl);
+      const last = statuses.find(({ state }) => state !== 'inactive');
+      return last?.state === 'success' ? [{ deployment, deployment_status: last, at: deployment.created_at }] : [];
+    }),
+  );
+  return found.flat();
+}
+
+/** The newest status of each context that a commit has. */
+export async function listCommitStatuses(
+  token: string,
+  owner: string,
+  repo: string,
+  sha: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Array<Reported<CommitStatusEvent>>> {
+  const newest = new Map<string, Reported<CommitStatusEvent>>();
+  for (const status of await getList<CommitStatusEvent & { created_at: string }>(token, owner, repo, `commits/${encodeURIComponent(sha)}/statuses?per_page=100`, fetchImpl)) {
+    if (!newest.has(status.context)) newest.set(status.context, { ...status, sha, at: status.created_at });
+  }
+  return [...newest.values()];
+}
+
+/** The branches below `folder`, with the newest commit of each. */
+export async function listBranches(token: string, owner: string, repo: string, folder: string, fetchImpl: typeof fetch = fetch): Promise<Array<{ name: string; sha: string }>> {
+  const found: Array<{ name: string; sha: string }> = [];
+  for (let page = 1; ; page++) {
+    const refs = await getList<{ ref: string; object: { sha: string } }>(
+      token, owner, repo, `git/matching-refs/heads/${encodeContentsPath(folder)}/?per_page=100&page=${page}`, fetchImpl,
+    );
+    found.push(...refs.map(({ ref, object }) => ({ name: ref.replace(/^refs\/heads\//, ''), sha: object.sha })));
+    if (refs.length < 100) return found;
+  }
+}
+
+/** Whether a branch has a commit. */
+export async function hasCommit(token: string, owner: string, repo: string, branch: string, sha: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const range = `${encodeURIComponent(sha)}...${encodeURIComponent(branch)}`;
+  const res = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/compare/${range}?per_page=1`, {
+    headers: ghHeaders(token),
+    signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Failed to compare ${owner}/${repo} ${sha} with ${branch}: ${res.status}`);
+  return ['ahead', 'identical'].includes(((await res.json()) as { status?: string }).status ?? '');
 }
 
 /**

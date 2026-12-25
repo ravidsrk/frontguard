@@ -632,7 +632,10 @@ describe('GitHub App handler — check run completion callback', () => {
     [7, false],
   ])('completes the check with the link %s only if a browser can open it', async (detailsUrl, linked) => {
     const patch = vi.fn((_url: string, _init?: RequestInit) => new Response(JSON.stringify({ id: 555 })));
-    vi.stubGlobal('fetch', ghRouter([{ test: (u, i) => u.includes('/check-runs/555') && i?.method === 'PATCH', res: patch }]));
+    vi.stubGlobal('fetch', ghRouter([
+      { test: (u, i) => u.includes('/check-runs/555') && i?.method === 'PATCH', res: patch },
+      { test: (u) => /\/commits\/\w+\/check-runs/.test(u), res: () => new Response(JSON.stringify({ check_runs: [] })) },
+    ]));
     try {
       const res = await createGitHubApp().request(
         '/runs/555/complete',

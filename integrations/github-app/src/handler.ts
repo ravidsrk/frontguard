@@ -9,6 +9,7 @@
  *     - `status` / `deployment_status`: caches validated preview URLs and
  *       resumes pending PR runs.
  *     - `check_run` / `check_suite` `rerequested`: tests the commit again.
+ *     - `merge_group`: gives a commit of the merge queue the results of its pull requests.
  * - `POST /runs/:checkRunId/complete` — authenticated completion callback from
  *   the Cloud API; validates inputs + server-side checkRunId binding before
  *   updating the Check Run to `completed`.
@@ -43,7 +44,8 @@ import {
   type DeploymentStatusEvent,
 } from './preview-url.js';
 import { retried } from './retry.js';
-import { isWaiting, leaveCommit, otherPreviewsNote, startPending, startRun, sweepPending, type LeftCommit } from './run.js';
+import { carryOver, decideMergeGroup, type MergeGroupEvent } from './merge-group.js';
+import { isWaiting, leaveCommit, otherPreviewsNote, startPending, startRun, sweepPending, whatStoodBefore, type LeftCommit } from './run.js';
 import { recallCheckRunBinding, recallPreviews, rememberPreviewUrlDurable } from './state.js';
 
 export type { GitHubAppEnv, KVNamespace } from './env.js';
@@ -60,6 +62,11 @@ const MAX_CALLBACK_BODY_BYTES = 65_536; // 64 KiB
 /** Bootstrapping in the background has to end before Cloudflare stops it after 30 s. */
 const BOOTSTRAP_TIME_MS = 25_000;
 const BOOTSTRAP_CONCURRENCY = 5;
+
+/** What a run without a comparison says when the commit failed before. */
+const NOTHING_COMPARED_AFTER_FAILURE =
+  'An earlier check of this commit failed and this one compared nothing, so it blocks. ' +
+  'If the pages look right, save their screenshots as baselines. Then re-run this check.';
 
 const GITHUB_SLUG_RE = /^[a-zA-Z0-9._-]+$/;
 const COMMIT_SHA_RE = /^[0-9a-f]{40}$/i;
@@ -255,6 +262,21 @@ export function createGitHubApp() {
       return attempt ? c.json({ ...seen, ...attempt.body }, attempt.status) : c.json(seen);
     }
 
+    // ── A merge queue asks for the check of its own commit ───────────────────
+    if (event === 'merge_group' || event === 'check_run' || event === 'check_suite') {
+      let group: ReturnType<typeof decideMergeGroup>;
+      try {
+        group = decideMergeGroup(JSON.parse(raw) as MergeGroupEvent);
+      } catch {
+        return c.json({ error: 'Invalid JSON' }, 400);
+      }
+      if (group) {
+        const { status, body } = await keepAlive(c, carryOver(env, group)).work;
+        return c.json({ handled: true, ...body }, status);
+      }
+      if (event === 'merge_group') return c.json({ handled: true, triggered: false, reason: 'No check is needed' });
+    }
+
     // ── A pull request changed, or somebody asked to run its check again ─────
     let decision: PrDecision;
     let left: LeftCommit | null = null;
@@ -406,9 +428,9 @@ export function createGitHubApp() {
       : undefined;
 
     const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
-    const payload = buildCheckRunPayload({
-      commitSha: body.commitSha,
-      status: 'completed',
+    const result = {
+      commitSha,
+      status: 'completed' as const,
       conclusion,
       regressions: count(body.regressions),
       warnings: count(body.warnings),
@@ -419,9 +441,22 @@ export function createGitHubApp() {
       title: typeof body.title === 'string' && body.title ? body.title : undefined,
       summary: typeof body.summary === 'string' ? body.summary : undefined,
       note: [binding?.note, otherPreviews].filter(Boolean).join('\n\n') || undefined,
-    });
+    };
 
     try {
+      let payload = buildCheckRunPayload(result);
+      // With warnings the pages were compared. The Cloud API sends the result again when GitHub does not answer here.
+      if (payload.conclusion === 'neutral' && !result.warnings) {
+        const { compared } = await whatStoodBefore(env, { owner, repo, commitSha, installationId: body.installationId }, checkRunId);
+        if (compared === 'failure') {
+          payload = buildCheckRunPayload({
+            ...result,
+            conclusion: 'action_required',
+            title: (payload.output as { title: string }).title,
+            note: [NOTHING_COMPARED_AFTER_FAILURE, result.note].filter(Boolean).join('\n\n'),
+          });
+        }
+      }
       const token = await installationToken(env, body.installationId);
       await updateCheckRun(token, body.owner, body.repo, checkRunId, payload);
       // The binding stays until it expires: the Cloud API sends a result again when it missed this answer.

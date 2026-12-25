@@ -106,6 +106,8 @@ export interface EndingCheck extends RunRequest {
   reason: string;
   /** `neutral` when it is missing. */
   conclusion?: 'neutral' | 'action_required';
+  /** It is about the configuration that the pull request repairs. An earlier check that could not run for that must not block it. */
+  isRepair?: true;
   detailsUrl?: string;
   /** Milliseconds since the epoch. */
   since: number;
@@ -147,7 +149,7 @@ export interface CheckRunBinding {
 }
 
 /** A preview, and when the first one of its project and environment was seen. */
-type SeenPreview = ObservedPreview & { at?: number };
+export type SeenPreview = ObservedPreview & { at?: number };
 
 /** The check that a preview of a commit was tested for, and which preview that was. */
 export interface TestedPreview {
@@ -347,6 +349,20 @@ export async function rememberPreviewUrlDurable(
   const key = `${kvPreviewKey(owner, repo, sha)}:${previewId(preview)}`;
   const earlier = parseJson<SeenPreview>(await env.KV.get(key));
   await env.KV.put(key, JSON.stringify({ ...preview, at: earlier?.at ?? Date.now() }), { expirationTtl: PREVIEW_TTL_SEC });
+}
+
+/** Records previews that GitHub still knows, the oldest first. Answers with all that are known now. */
+export async function rememberPreviews(env: GitHubAppEnv, owner: string, repo: string, sha: string, found: SeenPreview[]): Promise<ObservedPreview[]> {
+  const key = previewCacheKey(owner, repo, sha);
+  const all = mergePreviews(previewUrlCache.get(key) ?? [], found);
+  if (found.length === 0) return all;
+  previewUrlCache.set(key, all);
+  for (const preview of all) {
+    await env.KV?.put(`${kvPreviewKey(owner, repo, sha)}:${previewId(preview)}`, JSON.stringify(preview), { expirationTtl: PREVIEW_TTL_SEC }).catch((err: unknown) => {
+      console.warn(`[github-app] A preview of ${owner}/${repo}@${sha} was not kept: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  }
+  return all;
 }
 
 /** Look up the first observed preview URL from the isolate cache. */

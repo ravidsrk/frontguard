@@ -5,7 +5,9 @@
  * while the cloud works, and always ends. Without a run it is completed with
  * the reason: as `action_required`, which blocks a required check, when somebody
  * has to do something first, and as `neutral` when no API key is set up yet or
- * there is no preview to test. A completed check is never opened again, and only the
+ * there is no preview to test. `neutral` lets a required check pass, so a check never
+ * ends like that when an earlier one of the same commit has a result: see
+ * {@link whatStands}. A completed check is never opened again, and only the
  * newest check of a commit waits: it replaces the ones before it.
  *
  * @module run
@@ -14,12 +16,14 @@
 import { withoutSecretParams } from '@frontguard/cloud-api/redact';
 import { readRefusal, refusalFrom, refusalForUsers, teamToSet, type Refusal } from '@frontguard/cloud-api/refusal';
 import { installationToken, resolveInstallationCredential, UNREADABLE, type Credential, type GitHubAppEnv } from './env.js';
-import { createCheckRun, getCheckRun, listCheckRuns, getChangedConfig, getOpenPullRequests, getPullRequest, getRepoConfig, updateCheckRun, type RepoConfig } from './github-api.js';
+import { createCheckRun, getCheckRun, listCheckRuns, getChangedConfig, getOpenPullRequests, getPullRequest, getRepoConfig, listCommitStatuses, listDeployments, updateCheckRun, type ListedCheck, type RepoConfig } from './github-api.js';
 import {
   assertSafePreviewUrl,
   inferPreviewUrl,
   matchesPreview,
   previewProject,
+  previewUrlFromCommitStatus,
+  previewUrlFromDeploymentStatus,
   templateProblem,
   type InferredPreviewUrl,
   type ObservedPreview,
@@ -44,6 +48,7 @@ import {
   rememberCheckRunBinding,
   rememberEnding,
   rememberPending,
+  rememberPreviews,
   rememberTested,
   takePending,
   type BegunCheck,
@@ -352,28 +357,67 @@ async function updateCheck(env: GitHubAppEnv, target: CheckTarget, input: Omit<C
 }
 
 /** How a check ends that gets no run. */
-type Ending = Pick<EndingCheck, 'reason' | 'conclusion' | 'detailsUrl'>;
+type Ending = Pick<EndingCheck, 'reason' | 'conclusion' | 'detailsUrl' | 'isRepair'>;
 
-const tellNoRun = (env: GitHubAppEnv, target: CheckTarget, { reason, conclusion = 'neutral', detailsUrl }: Ending): Promise<boolean> =>
-  updateCheck(env, target, {
+/**
+ * What the checks of a commit have said. GitHub looks at the newest check only, and lets `neutral` pass, so a check that
+ * compared nothing must not take the place of one that did, or that blocked.
+ */
+export function whatStands(checks: ListedCheck[]): { /** The last result of a comparison. */ compared?: 'success' | 'failure'; isBlocked: boolean; /** One can still get a result. */ isOpen: boolean } {
+  const said = checks.filter(({ status }) => status === 'completed').sort((a, b) => a.id - b.id).flatMap(({ conclusion }) => conclusion ?? []);
+  const compared = said.filter((conclusion): conclusion is 'success' | 'failure' => conclusion === 'success' || conclusion === 'failure').at(-1);
+  return { compared, isBlocked: said.some((conclusion) => !['success', 'neutral', 'skipped'].includes(conclusion)), isOpen: checks.some(({ status }) => status !== 'completed') };
+}
+
+/** What stood before a check. */
+export const whatStoodBefore = async (env: GitHubAppEnv, target: CheckedCommit, checkRunId: number) =>
+  whatStands((await checksOf(env, target)).filter(({ id }) => id < checkRunId));
+
+const BLOCKS_UNTIL_TESTED = 'so this one blocks until the commit is tested again: re-run this check, or push a new commit.';
+
+/** Why a check may not end as `neutral`, if it may not. Throws when GitHub does not say what the earlier ones were. */
+async function whyNotNeutral(env: GitHubAppEnv, target: CheckTarget, { isRepair }: Ending): Promise<string | undefined> {
+  if (target.checkRunId == null || target.installationId == null) return undefined;
+  const { compared, isBlocked, isOpen } = await retried(() => whatStoodBefore(env, target, target.checkRunId!));
+  if (compared === 'failure') return `An earlier check of this commit failed, ${BLOCKS_UNTIL_TESTED}`;
+  if (isOpen) return `An earlier check of this commit is still under way, ${BLOCKS_UNTIL_TESTED}`;
+  if (isRepair) return undefined;
+  if (isBlocked) return `An earlier check of this commit could not be done, ${BLOCKS_UNTIL_TESTED}`;
+  return compared ? `An earlier check of this commit has compared its pages, ${BLOCKS_UNTIL_TESTED}` : undefined;
+}
+
+/** Every check without a run ends here. False when GitHub did not take it, or did not say whether it may be `neutral`. */
+async function tellNoRun(env: GitHubAppEnv, target: CheckTarget, ending: Ending): Promise<boolean> {
+  const { reason, conclusion = 'neutral', detailsUrl } = ending;
+  let why: string | undefined;
+  try {
+    why = conclusion === 'neutral' ? await whyNotNeutral(env, target, ending) : undefined;
+  } catch (err) {
+    console.error(`[github-app] Check Run ${target.checkRunId} stays open, because the earlier ones are not known: ${errorText(err)}`);
+    return false;
+  }
+  return updateCheck(env, target, {
     status: 'completed',
-    conclusion,
+    conclusion: why ? 'action_required' : conclusion,
     title: 'Visual check did not run',
-    summary: reason,
+    summary: [reason, why].filter(Boolean).join('\n\n'),
     detailsUrl,
   });
+}
 
 /** An ending that blocks a required check until somebody has done what the reason says. */
 const mustAct = (reason: string, detailsUrl?: string): Ending => ({ reason, conclusion: 'action_required', detailsUrl });
 
 /** The pull request itself makes the settings valid. It must not be blocked by what it repairs, and only the base branch counts. */
 const REPAIRS: Ending = {
+  isRepair: true,
   reason:
     'This pull request repairs the Frontguard configuration. Nothing was tested, because the configuration of the base branch counts and it is not valid. ' +
     'The new one counts after the merge.',
 };
 
 const mayRepair = (but: string): Ending => ({
+  isRepair: true,
   reason:
     'This pull request changes the Frontguard configuration. Nothing was tested, because the configuration of the base branch counts and it is not valid. ' +
     `The new one can be read, but ${but}`,
@@ -469,7 +513,8 @@ async function checkStatus(env: GitHubAppEnv, target: CheckTarget): Promise<stri
 
 /** Ends checks that wait for a preview, unless another worker started or ended them in the meantime. */
 async function endPending(env: GitHubAppEnv, waiting: PendingRun[], reason: string): Promise<void> {
-  for (const pending of waiting) {
+  // The newest one last: as long as an older one is open, it does not end as `neutral`.
+  for (const pending of [...waiting].reverse()) {
     if (!takePending(pending)) continue;
     try {
       const hasRun = pending.checkRunId != null && Boolean((await recallCheckRunBinding(pending.checkRunId, env))?.runId);
@@ -591,14 +636,49 @@ async function changedConfig(env: GitHubAppEnv, request: RunRequest, onBase: Rep
   return getChangedConfig(await installationToken(env, installationId!), owner, repo, { baseRef, head }, onBase);
 }
 
-const ownChecks = async (env: GitHubAppEnv, { owner, repo, commitSha, installationId }: RunRequest) =>
+type CheckedCommit = Pick<RunRequest, 'owner' | 'repo' | 'commitSha' | 'installationId'>;
+
+export const checksOf = async (env: GitHubAppEnv, { owner, repo, commitSha, installationId }: CheckedCommit) =>
   listCheckRuns(await installationToken(env, installationId!), owner, repo, { commitSha, name: CHECK_NAME });
 
+/**
+ * Asks GitHub which previews a commit has. Their events are forgotten after a week, or came to another worker without KV.
+ * Answers with all that are known now. When GitHub does not say, the check waits for an event as before.
+ */
+async function findPreviews(env: GitHubAppEnv, { owner, repo, commitSha, installationId }: RunRequest): Promise<ObservedPreview[]> {
+  const ask = async <T extends { at: string }>(
+    list: (token: string, owner: string, repo: string, sha: string) => Promise<T[]>,
+    read: (event: T) => ObservedPreview | null,
+  ) => {
+    try {
+      const events = await list(await installationToken(env, installationId!), owner, repo, commitSha);
+      return events.flatMap((event) => {
+        const preview = read(event);
+        return preview ? [{ ...preview, at: Date.parse(event.at) || 0 }] : [];
+      });
+    } catch (err) {
+      console.warn(`[github-app] GitHub did not say which previews ${owner}/${repo}@${commitSha} has: ${errorText(err)}`);
+      return [];
+    }
+  };
+  const found = await Promise.all([
+    ask(listDeployments, (event) => {
+      const preview = previewUrlFromDeploymentStatus(event);
+      return preview && { ...preview, environment: event.deployment.environment };
+    }),
+    ask(listCommitStatuses, (event) => {
+      const preview = previewUrlFromCommitStatus(event);
+      return preview && { ...preview, environment: event.context };
+    }),
+  ]);
+  return rememberPreviews(env, owner, repo, commitSha, found.flat().sort((a, b) => a.at - b.at));
+}
+
 /** Creates a check once: when an answer does not come, GitHub can have created it. */
-async function createOnce(env: GitHubAppEnv, request: RunRequest, id: string, payload: Record<string, unknown>): Promise<number> {
+export async function createOnce(env: GitHubAppEnv, request: CheckedCommit, id: string, payload: Record<string, unknown>): Promise<number> {
   let isUnsure = false;
   return retried(async () => {
-    const there = isUnsure ? (await ownChecks(env, request)).find((check) => check.external_id === id) : undefined;
+    const there = isUnsure ? (await checksOf(env, request)).find((check) => check.external_id === id) : undefined;
     if (there) return there.id;
     const token = await installationToken(env, request.installationId!);
     isUnsure = true;
@@ -620,7 +700,7 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest, again?: P
     });
   }
   let previewsUnread: { err: unknown } | undefined;
-  const previews = await retried(() => recallPreviews(env, owner, repo, commitSha)).catch((err: unknown) => {
+  let previews = await retried(() => recallPreviews(env, owner, repo, commitSha)).catch((err: unknown) => {
     console.error(`[github-app] The previews of ${owner}/${repo}@${commitSha} could not be read`, err);
     previewsUnread = { err };
     return [];
@@ -664,6 +744,11 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest, again?: P
   }
 
   const match = previewMatch(env, config);
+  const isWanted = (seen: ObservedPreview) => !match || matchesPreview(match, seen);
+  if (canCheck && !ending && !previews.some(isWanted)) {
+    previews = await findPreviews(env, request);
+    if (previews.some(isWanted)) previewsUnread = undefined;
+  }
   const source = {
     event: {
       number: request.prNumber,
@@ -671,7 +756,7 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest, again?: P
       repository: { name: repo, owner: { login: owner } },
     },
     template: env.FRONTGUARD_PREVIEW_URL_TEMPLATE,
-    observed: previews.find((seen) => !match || matchesPreview(match, seen)),
+    observed: previews.find(isWanted),
   };
   const preview = inferPreviewUrl(source);
   if (problem && proposed) ending = await endRepair(env, request, { problem, proposed, preview });
@@ -713,8 +798,8 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest, again?: P
   const replaceOlder = () => endPending(env, older, REPLACED);
 
   if (ending) {
-    await endWithoutRun(env, { ...request, checkRunId, begun }, ending);
     await replaceOlder();
+    await endWithoutRun(env, { ...request, checkRunId, begun }, ending);
     return { status: 200, body: { triggered: false, reason: ending.reason, checkRunId, config: configPath } };
   }
 
@@ -726,8 +811,8 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest, again?: P
       await replaceOlder();
       return { status: 200, body: { triggered: false, reason: NO_PREVIEW, checkRunId, config: configPath } };
     }
-    const { status, body } = await launch(env, target, preview);
     await replaceOlder();
+    const { status, body } = await launch(env, target, preview);
     return {
       status,
       body: { ...body, previewUrl: withoutSecretParams(preview.url), previewSource: preview.source, config: configPath },
@@ -855,7 +940,7 @@ export async function sweepPending(env: GitHubAppEnv, now = Date.now()): Promise
 /** Goes on with a check that began, where the worker stopped. GitHub says whether it exists, and there is never a second one. */
 async function sweepBegun(env: GitHubAppEnv, { id, checkRunId, until: _until, ...request }: BegunCheck, now: number): Promise<void> {
   const { owner, repo, prNumber, commitSha, installationId } = request;
-  const checks = await ownChecks(env, request);
+  const checks = await checksOf(env, request);
   const own =
     checks.find((check) => check.id === checkRunId || check.external_id === id) ??
     // The list has the last hundred.
@@ -881,20 +966,23 @@ const LEFT = 'The pull request was closed or got a newer commit before this chec
 
 async function sweepOne(env: GitHubAppEnv, pending: PendingRun, now: number): Promise<void> {
   const { owner, repo, commitSha, since, config } = pending;
-  const previews = await recallPreviews(env, owner, repo, commitSha);
+  let previews = await recallPreviews(env, owner, repo, commitSha);
   const match = previewMatch(env, config);
-  const preview = previews.find((seen) => !match || matchesPreview(match, seen));
+  const isWanted = (seen: ObservedPreview) => !match || matchesPreview(match, seen);
+  const isOver = now - since >= PREVIEW_WAIT_MINUTES * 60_000;
+  if (isOver && pending.installationId != null && !previews.some(isWanted)) previews = await findPreviews(env, pending);
+  const preview = previews.find(isWanted);
   if (preview) {
     await startPending(env, owner, repo, commitSha, preview);
-  } else if (now - since >= PREVIEW_WAIT_MINUTES * 60_000) {
+    return;
+  }
+  const older = (await listPending(env, pending)).filter((other) => isOlder(other, pending));
+  await endPending(env, older, REPLACED);
+  if (isOver) {
     const missing = match
       ? `No preview deployment of this commit that matches ${nameMatch(match, config)} was reported within ${PREVIEW_WAIT_MINUTES} minutes. ` +
         (previews.length > 0 ? `Reported: ${[...new Set(previews.map(hostOf))].join(', ')}. ` : '')
       : `No preview deployment of this commit was reported within ${PREVIEW_WAIT_MINUTES} minutes. `;
-    await endPending(env, [pending], `${missing}Re-run this check once the preview is deployed.`);
-  }
-  if (!preview) {
-    const older = (await listPending(env, pending)).filter((other) => isOlder(other, pending));
-    await endPending(env, older, REPLACED);
+    await endPending(env, [pending], `${missing}Re-run this check once the preview is deployed. If the preview is gone, deploy this commit again first, or push a new one.`);
   }
 }

@@ -23,8 +23,8 @@ When a PR opens or its head commit changes, the app:
 | --- | --- |
 | `success` | the pages were compared and none has a regression |
 | `failure` | a page has a regression or could not be compared, or the whole run failed (the sandbox did not start, the run was cut off) and there is a baseline for one of its pages |
-| `neutral` | nothing was compared and there is no baseline yet, such as on a first run. Also when no run was started, because no API key is set up, no preview was reported, or the pull request repairs the configuration |
-| `action_required` | no run was started and somebody has to act: the limit of the plan is used up, the API key is refused or its stored entry is damaged, the configuration or the preview address is not valid, the pull request would break the configuration, or something that the run depends on could not be read in three tries: the configuration, whether the pull request changes it, the previews that were reported, or the Cloud API did not answer |
+| `neutral` | nothing was compared and there is no baseline yet, such as on a first run. Also when no run was started, because no API key is set up, no preview was reported, or the pull request repairs the configuration. Never after another check of the same commit that has a result, see [below](#checks-of-the-same-commit) |
+| `action_required` | no run was started and somebody has to act: the limit of the plan is used up, the API key is refused or its stored entry is damaged, the configuration or the preview address is not valid, the pull request would break the configuration, or something that the run depends on could not be read in three tries: the configuration, whether the pull request changes it, the previews that were reported, or the Cloud API did not answer. Also instead of `neutral` when an earlier check of the same commit has a result |
 
 GitHub lets a required check pass when it is `success`, `skipped` or `neutral`, so `failure` and
 `action_required` block it. The text says what to do. When a whole run failed, the check says that nothing was compared and why. Choose **Re-run** to try again.
@@ -43,6 +43,41 @@ and it replaces one of the same commit that still waits for its preview. When th
 branch of a pull request changes, only a check that still waits starts again, with the
 configuration of the new base branch.
 GitHub does not name the pull request for checks on forks, so those are ignored.
+
+### Checks of the same commit
+
+GitHub looks at the newest check of a commit only. So a check that compared nothing never lets a commit pass that
+was tested or blocked before:
+
+| Earlier checks of the commit | A new check that gets no run | A new run that finds no baseline |
+| --- | --- | --- |
+| none, or only `neutral` | `neutral` | `neutral` |
+| one is not finished yet | `action_required` | `neutral` |
+| the last comparison was a `failure` | `action_required` | `action_required` |
+| the last comparison was a `success` | `action_required` | `neutral` |
+| only `action_required` | `action_required` | `neutral` |
+
+A pull request that repairs the configuration is only blocked by a `failure`, or by a check that is not finished yet.
+The app reads the earlier checks from GitHub, so this also holds without `KV`. While GitHub does not list them, the new
+check stays open.
+
+A new check needs the preview again. The app asks GitHub for the deployments and statuses of the commit when it does not
+remember one. If the preview is gone, deploy the commit again and choose **Re-run**, or push a new commit.
+
+### Merge queue
+
+GitHub wants the required checks on the commits of a merge queue too. The app creates the check there at once, with what
+the newest checks of the pull requests say. It **takes no new screenshots**: it does not notice when two pull requests look right
+alone and wrong together, or when the base branch has changed what a pull request shows. The next pull request does.
+
+The check covers the pull request and all those before it in the queue, because GitHub can merge them as one group. It is
+`failure` when one of them failed, `action_required` when one has no visual check, has one that is not finished or that
+blocks, or cannot be read, `neutral` when nothing was compared for one, and `success` when all passed.
+Pull requests from forks have no check unless `FRONTGUARD_ALLOW_FORK_PRS` is set, so they are blocked in the queue if this
+check is required.
+
+An app that was registered before December 2026 needs the permission **Merge queues: read** and the event **Merge group**.
+Each installation has to accept the new permission. Until then the check never appears in the queue, which merges nothing.
 
 ### Configuration
 
@@ -153,8 +188,9 @@ Configured in [`manifest.yml`](./manifest.yml):
 | `contents`       | write  | Read the configuration (settings from `base.ref`, the file of the pull request only to check it); open the bootstrap PR. |
 | `workflows`      | write  | Plant `.github/workflows/frontguard.yml` in the bootstrap PR. |
 | `metadata`       | read   | Implicit on every GitHub App.                             |
-| `statuses`       | read   | Pick up Vercel preview URLs from `commit_status` events.  |
-| `deployments`    | read   | Pick up Netlify / Cloudflare Pages preview URLs from `deployment_status` events. |
+| `merge_queues`   | read   | Receive `merge_group` events.                             |
+| `statuses`       | read   | Pick up Vercel preview URLs from `commit_status` events, and from the commit on a re-run. |
+| `deployments`    | read   | Pick up Netlify / Cloudflare Pages preview URLs from `deployment_status` events, and from the commit on a re-run. |
 
 ### Webhook events
 
@@ -162,6 +198,7 @@ The app subscribes to:
 
 - `pull_request` (opened / synchronize / reopened / ready_for_review) — main trigger. `closed` and a changed base branch only matter while a check waits.
 - `check_run`, `check_suite` (rerequested) — test the commit again.
+- `merge_group` (checks_requested) — the check of a [merge queue](#merge-queue).
 - `installation`, `installation_repositories` — for the bootstrap PR flow.
 - `status` — Vercel posts a `success` commit status with `context: "Vercel"` and the preview URL in `target_url`.
 - `deployment_status` — Netlify and Cloudflare Pages publish here; we cache the URL keyed by head commit SHA.
@@ -172,7 +209,8 @@ The app looks for the address of the preview deployment in this order:
 
 1. **Provider-observed URL** — a `commit_status` (Vercel) or `deployment_status`
    (Netlify / Cloudflare Pages) seen earlier on the same commit SHA. Kept
-   for seven days in KV, or in the memory of the worker instance without KV. Only addresses on
+   for seven days in KV, or in the memory of the worker instance without KV. After that the app
+   asks GitHub for the deployments and statuses of the commit. Deployments to production are never used. Only addresses on
    `*.vercel.app`, `*.netlify.app` and `*.pages.dev` are used. For previews on a domain of your
    own, set `FRONTGUARD_PREVIEW_URL_TEMPLATE`.
 2. **`FRONTGUARD_PREVIEW_URL_TEMPLATE`** — rendered with the PR's
