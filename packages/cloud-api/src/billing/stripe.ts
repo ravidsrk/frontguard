@@ -169,10 +169,10 @@ export async function getSubscription(secretKey: string, id: string, fetchImpl: 
   return found?.id === id && typeof found.status === 'string' ? found : undefined;
 }
 
-/** The subscriptions of a team that are paid. The search of Stripe can be a minute behind. */
+/** The subscriptions of a team that have not ended. The search of Stripe can be a minute behind. */
 export async function findSubscriptions(secretKey: string, teamId: string, fetchImpl: typeof fetch = fetch): Promise<StripeSubscription[]> {
   const text = teamId.replace(/[\\'"]/g, '\\$&');
-  const query = new URLSearchParams({ query: `status:'active' AND metadata['team_id']:'${text}'`, limit: '10' });
+  const query = new URLSearchParams({ query: `-status:'canceled' AND metadata['team_id']:'${text}'`, limit: '10' });
   return (await readFromStripe<{ data?: StripeSubscription[] }>(secretKey, `subscriptions/search?${query}`, fetchImpl))?.data ?? [];
 }
 

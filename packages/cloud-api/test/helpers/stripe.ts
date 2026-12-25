@@ -9,7 +9,7 @@ export function answerFromStripe(url: string, init: RequestInit | undefined, sub
   const id = pathname.split('/').at(-1);
   if (id === 'search') {
     const team = /metadata\['team_id'\]:'([^']*)'/.exec(searchParams.get('query')!)![1];
-    return Response.json({ data: all.filter(({ status, metadata }) => status === 'active' && metadata?.team_id === team) });
+    return Response.json({ data: all.filter(({ status, metadata }) => status !== 'canceled' && metadata?.team_id === team) });
   }
   const found = all.find((subscription) => subscription.id === id);
   return found ? Response.json(found) : Response.json({ error: { type: 'invalid_request_error' } }, { status: 404 });

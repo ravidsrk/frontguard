@@ -49,6 +49,9 @@ const KIND: Record<string, Kind | undefined> = {
 const kindOf = (subscription: StripeSubscription): Kind => KIND[subscription.status] ?? 'late';
 const rankOf = (subscription: StripeSubscription): number => RANK.indexOf(kindOf(subscription));
 
+/** Paid, or money is owed for it. */
+const isCharged = (subscription: StripeSubscription): boolean => ['paid', 'late', 'unpaid'].includes(kindOf(subscription));
+
 /** The same one whatever the order: the one that is paid, and of several the first. */
 const best = (subscriptions: StripeSubscription[]): StripeSubscription =>
   [...subscriptions].sort((a, b) => rankOf(b) - rankOf(a) || (a.created ?? 0) - (b.created ?? 0) || a.id.localeCompare(b.id))[0]!;
@@ -91,10 +94,10 @@ export async function settleSubscription(
       );
       // The search can be a minute behind.
       const read = await Promise.all(others.map(({ id }) => getSubscription(secretKey, id)));
-      chosen = best([chosen, ...read.filter((other) => other !== undefined)]);
+      chosen = best([chosen, ...read.filter((other): other is StripeSubscription => other !== undefined && isCharged(other))]);
     }
     const second = chosen === asked ? current : asked;
-    const alsoCharged = second && ['paid', 'late', 'unpaid'].includes(kindOf(second)) ? second.id : undefined;
+    const alsoCharged = second && isCharged(second) ? second.id : undefined;
     if (chosen === current) return { outcome: 'other', alsoCharged };
 
     const next = nextBilling(team, event, chosen, planOfSubscription(chosen, priceIds));
@@ -118,6 +121,8 @@ function nextBilling(team: Team, event: BillingEvent, subscription: StripeSubscr
   if (kind === 'paid' && plan) return { ...next, plan };
   // A checkout whose payment failed can be started again.
   if (kind === 'started') return { ...next, customerId: team.stripeCustomerId, subscriptionId: team.stripeSubscriptionId, lastEventCreated: before };
+  // Another one takes the place of the one that ended, so the plan of that one is no measure.
+  if (subscription.id !== event.subscriptionId) return { ...next, plan: plan ?? 'free' };
   // The state does not say which plan was paid, so the newest event that does decides.
   if (event.plan && subscription.id === event.subscriptionId && (event.created ?? before) >= before) next.plan = event.plan;
   return next;
