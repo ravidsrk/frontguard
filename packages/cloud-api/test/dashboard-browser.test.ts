@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { PNG } from 'pngjs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { buildEmailHtml } from '../src/alerts/index.js';
 import { createSessionCookie, sessionSecret, SESSION_COOKIE } from '../src/auth/session.js';
 import { MAX_KEYS_PER_USER } from '../src/auth/keys.js';
 import { renderSpendChip } from '../src/dashboard/render.js';
@@ -20,9 +21,11 @@ import { app } from '../src/index.js';
 import { NO_COMPARISON_ERROR } from '../src/outcome.js';
 import { apiRateLimiter } from '../src/rate-limit.js';
 import { generateReportHtml } from '../src/report-html.js';
+import { buildInviteHtml } from '../src/teams/invite-email.js';
 import type { Run } from '../src/types.js';
 
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+const LONG_ROUTE = '/account/organisations/north-european-logistics-department/settings/notifications/preferences/2026-archive';
 const shots = process.env.DASHBOARD_SHOTS;
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -122,8 +125,8 @@ beforeAll(async () => {
     for (const route of ['/checkout', longRoute]) for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot(id, route, type));
     for (const route of ['/new', '/pricing']) await store.addScreenshot(shot(id, route, 'current'));
   }
-  await store.leaveOut('partly-saved', ['partly-saved-new-current', 'partly-saved-pricing-current']);
   await store.updateRun('partly-saved', { baselinesApproved: true });
+  await store.leaveOut('partly-saved', ['partly-saved-new-current', 'partly-saved-pricing-current']);
   await store.createRun(run('accepted-error', { results: [result('/', 'new', 0), { ...result('/broken', 'error', 0), error: 'HTTP 500' }], baselinesApproved: true }), 'ann');
   await store.addScreenshot(shot('accepted-error', '/', 'current'));
   // An address has no space to break at.
@@ -509,6 +512,44 @@ describe('a person with a browser', () => {
     // Browsers print no backgrounds, so what stands on film has to be dark.
     expect(await page.locator('.shots figcaption').first().evaluate((el) => getComputedStyle(el).colorScheme)).toBe('light');
     await page.context().close();
+  });
+
+  // R-734
+  it('prints each line of a report on one sheet', async () => {
+    const { page } = await open('/dashboard/runs/r1/report', { width: 718, height: 1047, scheme: 'light' });
+    await page.emulateMedia({ media: 'print' });
+    expect(await page.locator('tbody tr').first().evaluate((row) => getComputedStyle(row).breakInside)).toBe('avoid');
+    await page.context().close();
+  });
+
+  // R-738: forced colors paint a ground behind each line, and it covered the end of a "g" in the line above.
+  it.each(['/dashboard/runs/r1/report', '/dashboard/runs/mixed', '/dashboard/runs/failed'])('leaves room between the lines of a heading in forced colors: %s', async (path) => {
+    const { page } = await open(path, { width: 390, scheme: 'light', forced: true });
+    // At 1 the next line covers it. Archivo reaches 0.21 below the line and 0.878 above.
+    const { height, size } = await page.locator('h1').first().evaluate((h1) => ({ height: parseFloat(getComputedStyle(h1).lineHeight), size: parseFloat(getComputedStyle(h1).fontSize) }));
+    expect(height / size).toBeGreaterThan(1.09);
+    await page.context().close();
+  });
+
+  // R-736
+  it.each([
+    ['an alert', () => buildEmailHtml(monitor('m', 'Shop'), [{ url: 'https://shop.example', route: LONG_ROUTE, viewport: 1440, diffPercentage: 12.3, threshold: 0.05 }])],
+    ['a failed check', () => buildEmailHtml(monitor('m', 'Shop'), [{ url: 'https://shop.example', route: '/', viewport: 0, diffPercentage: 0, threshold: 0.05, kind: 'error', message: `net::ERR_TOO_MANY_REDIRECTS at https://shop.example${LONG_ROUTE}` }])],
+    ['an invitation', () => buildInviteHtml(`https://api.frontguard.dev/dashboard/invite/${'0123456789abcdef'.repeat(2)}`, 'North European logistics', 'reviewer')],
+  ])('fits %s by email on a phone', async (_what, html) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 600 } });
+    await page.setContent(`<meta name="viewport" content="width=device-width">${html()}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    // The short cells beside a long route stay in one piece.
+    for (const cell of await page.getByText(/^(Viewport|Diff|1440px|12\.30%)$/).all()) {
+      const lines = await cell.evaluate((el) => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        return text.getClientRects().length;
+      });
+      expect(lines).toBe(1);
+    }
+    await page.close();
   });
 
   it('says on paper which pictures are missing, because a browser does not wait for them', async () => {

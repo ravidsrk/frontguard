@@ -129,6 +129,9 @@ th { color: var(--mute); font-size: var(--t-xs); font-weight: 500; }
   td:first-child, td:last-child:not([data-label]), td:has(.reason) { grid-column: 1 / -1; }
   td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; color: var(--mute); font-size: var(--t-xs); }
 }
+@media print { tr { break-inside: avoid; } }
+/* A contrast theme paints a ground behind each line of text, which would cover the end of a "g" in the line above. */
+@media (forced-colors: active) { h1 { line-height: 1.2; } }
 `;
 
 /** The document that a stored run links to when the CLI sent no report of its own. */
