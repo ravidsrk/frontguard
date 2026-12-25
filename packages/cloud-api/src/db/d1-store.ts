@@ -289,15 +289,15 @@ export class D1Store implements Store {
     await this.db.prepare(`UPDATE users SET plan = ? WHERE id = ?`).bind(plan, id).run();
   }
   async updateUserIdentity(id: string, patch: { email?: string; githubLogin?: string }): Promise<void> {
-    if (patch.email !== undefined) {
-      await this.db.prepare(`UPDATE users SET email = ? WHERE id = ?`).bind(patch.email, id).run();
-    }
-    if (patch.githubLogin !== undefined) {
-      await this.db
-        .prepare(`UPDATE users SET github_login = ? WHERE id = ?`)
-        .bind(patch.githubLogin, id)
-        .run();
-    }
+    const changes = [['email', patch.email], ['github_login', patch.githubLogin]].flatMap(([column, value]) =>
+      value === undefined
+        ? []
+        : [
+            this.db.prepare(`UPDATE users SET ${column} = NULL WHERE lower(${column}) = lower(?1) AND id != ?2 AND github_id IS NOT NULL`).bind(value, id),
+            this.db.prepare(`UPDATE users SET ${column} = ?1 WHERE id = ?2`).bind(value, id),
+          ],
+    );
+    if (changes.length > 0) await this.db.batch(changes);
   }
 
   async eraseAccount(

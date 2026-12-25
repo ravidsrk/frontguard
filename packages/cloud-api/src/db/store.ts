@@ -164,6 +164,10 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   getUser(id: string): Promise<User | null>;
   getUserByGithubId(githubId: string): Promise<User | null>;
   updateUserPlan(id: string, plan: string): Promise<void>;
+  /**
+   * Sets what GitHub says about a person. Another account that signs in with GitHub loses the same address or login: it
+   * is out of date there, and an invitation or a warning would reach the wrong person.
+   */
   updateUserIdentity(id: string, patch: { email?: string; githubLogin?: string }): Promise<void>;
   /**
    * Deletes one account and the baselines, reports, and other rows it owns.
@@ -419,8 +423,12 @@ export class InMemoryStore implements Store {
   async updateUserIdentity(id: string, patch: { email?: string; githubLogin?: string }): Promise<void> {
     const u = this.users.get(id);
     if (!u) return;
-    if (patch.email !== undefined) u.email = patch.email;
-    if (patch.githubLogin !== undefined) u.githubLogin = patch.githubLogin;
+    for (const field of ['email', 'githubLogin'] as const) {
+      const value = patch[field];
+      if (value === undefined) continue;
+      for (const other of this.users.values()) if (other.githubId && other[field]?.toLowerCase() === value.toLowerCase()) delete other[field];
+      u[field] = value;
+    }
   }
 
   async eraseAccount(

@@ -81,26 +81,19 @@ export async function fetchGitHubUser(
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`GitHub user fetch failed: ${res.status}`);
-  const profile = (await res.json()) as { id: number; login: string; email: string | null };
+  const profile = (await res.json()) as { id: number; login: string };
 
-  let email = profile.email;
+  // Not the one of the profile, which GitHub does not call verified.
+  let email: string | null = null;
   try {
     const emailsRes = await fetchImpl('https://api.github.com/user/emails', {
       headers,
       signal: AbortSignal.timeout(10_000),
     });
-    if (emailsRes.ok) {
-      const emails = (await emailsRes.json()) as Array<{
-        email: string;
-        primary: boolean;
-        verified: boolean;
-      }>;
-      if (Array.isArray(emails) && emails.length > 0) {
-        const verifiedPrimary = emails.find((e) => e.primary && e.verified === true)?.email;
-        const verifiedFallback = emails.find((e) => e.verified === true)?.email;
-        // If `/user/emails` returned entries, only accept a verified address.
-        email = verifiedPrimary ?? verifiedFallback ?? null;
-      }
+    const emails = emailsRes.ok ? ((await emailsRes.json()) as Array<{ email: string; primary: boolean; verified: boolean }>) : [];
+    if (Array.isArray(emails)) {
+      const verified = emails.filter((e) => e.verified === true);
+      email = (verified.find((e) => e.primary) ?? verified[0])?.email ?? null;
     }
   } catch {
     /* email is optional */

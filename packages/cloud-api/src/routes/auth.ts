@@ -164,27 +164,15 @@ authRoutes.get('/github/callback', async (c) => {
   const store = getStore(c.env);
   const githubId = String(ghUser.id);
   let user = await store.getUserByGithubId(githubId);
-  if (!user) {
-    user = {
-      id: crypto.randomUUID(),
-      githubId,
-      githubLogin: ghUser.login,
-      email: ghUser.email ?? undefined,
-      plan: 'free',
-      createdAt: new Date().toISOString(),
-    };
-    await store.createUser(user);
+  // Without an address from GitHub, the one from the last sign-in stays.
+  const identity = { githubLogin: ghUser.login, ...(ghUser.email ? { email: ghUser.email } : {}) };
+  if (user) {
+    user = { ...user, ...identity };
   } else {
-    await store.updateUserIdentity(user.id, {
-      githubLogin: ghUser.login,
-      email: user.email ?? ghUser.email ?? undefined,
-    });
-    user = {
-      ...user,
-      githubLogin: ghUser.login,
-      email: user.email ?? ghUser.email ?? undefined,
-    };
+    user = { id: crypto.randomUUID(), githubId, ...identity, plan: 'free', createdAt: new Date().toISOString() };
+    await store.createUser(user);
   }
+  await store.updateUserIdentity(user.id, identity);
 
   // If this login was initiated for the browser dashboard, set a session cookie
   // and redirect there instead of returning JSON. The redirect target is read
