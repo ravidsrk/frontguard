@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[22:57] Phase 7 of 7: Fix until done
+Done: all checks on 3a7a447: 7572 tests pass, 144 page views, 188 with large text and 18 journeys with nothing wrong, Lighthouse 99 to 100, no known vulnerabilities
+Now: audit 34 with four fresh reviewers (hosted service, command line, docs, design)
+Next: fix what they find, then audit again until two rounds in a row find nothing
+Issues: 1049 fixed / 0 open / 3 blocked / 1053 total (1 on the roadmap)
+Checks: build, types, lint, tests, browser: all pass
+Decisions or problems: 4 tests skipped: 2 need Docker, 2 in cloud-api. Clean audits in a row: 0 of 2.
+Commit: 3a7a447 Wrap long page names in the report, and say once how to add a missing remote
+
 [22:42] Phase 7 of 7: Fix until done
 Done: audit 33 answered: 16 findings, all fixed. The worst two: a start page that redirects by itself, or needs over 10 s, hid new pages from a run that passed.
 Now: all checks on 3a7a447 (about 14 minutes)
