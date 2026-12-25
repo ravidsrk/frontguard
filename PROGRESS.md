@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[22:42] Phase 7 of 7: Fix until done
+Done: audit 33 answered: 15 findings, all fixed. The worst two: a start page that redirects by itself, or needs over 10 s, hid new pages from a run that passed.
+Now: all checks on 3a7a447 (about 14 minutes)
+Next: audit 34, on parts no reviewer has covered yet (upgrade from 0.2.x, sharding, monorepos, MCP server, sign-in and rate limits, brand pages)
+Issues: 1049 fixed / 0 open / 3 blocked / 1053 total (1 on the roadmap)
+Checks: build pass, types pass, lint pass, tests running, browser running
+Decisions or problems: a crawl waits for a quiet page before it reads links. Clean audits in a row: 0 of 2.
+Commit: 3a7a447 Wrap long page names in the report, and say once how to add a missing remote
+
 [22:09] Phase 7 of 7: Fix until done
 Done: full check on 2b2fc7b passes except 12 viewer tests that expected the old printed page; those now test the new one and pass
 Now: audit 33 with four fresh reviewers
