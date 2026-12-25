@@ -1013,3 +1013,9 @@ Paths without a package are under packages/cli/src.
 | R-767 | cli/src/render/playwright.ts | A start page with a changing token is not recognised as the answer for a missing page | audit 28 command, suspicion | low | Fixed: 3b00687 |
 | R-768 | packages/mcp/.vitest/json/output.json | A test result is committed | audit 28 command, note | cosmetic | Fixed: 3b00687 |
 | R-769 | cli/src/report/assets/report.css | A printed report leaves out the details of a shot, with its fix, when they are closed on the screen | found by the new print test | low | Fixed: 3b00687 |
+| R-770 | cli/src/cli/doctor.ts:310 | `doctor` says that AI is off when a local model works without a key | audit 29 docs 1 | low | Fixed: 5d450fd |
+| R-771 | cloud-api/src/routes/monitors.ts:71 | A mistyped alert channel is dropped without a word, so the monitor alerts nobody | audit 29 docs 2 | low | Fixed: 5d450fd |
+| R-772 | docs-content.ts:1602 | The MCP page leaves out one kind of page that `promote_baseline` does not save | audit 29 docs 3 | cosmetic | Fixed: 5d450fd |
+| R-773 | cloud-api/src/run-pictures.ts | `notSaved` leaves out a new page whose screenshot was not stored | audit 29 hosted 2, N1 | low | Open |
+| R-774 | cloud-api/src/run-pictures.ts, dashboard/render.ts | A changed page whose difference picture was not stored is treated like a new page | audit 29 hosted 3, N5 | low | Open |
+| R-775 | cloud-api/src/dashboard | After a partial yes the title of the page says "Error" (suspicion) | audit 29 hosted, unproven | cosmetic | Open |
