@@ -350,12 +350,17 @@ const REPAIRS: Ending = {
     'The new one counts after the merge.',
 };
 
-/** The same while the Cloud API does not say whether it takes the new settings, for example without an API key. */
-const MAY_REPAIR: Ending = {
+const mayRepair = (but: string): Ending => ({
   reason:
     'This pull request changes the Frontguard configuration. Nothing was tested, because the configuration of the base branch counts and it is not valid. ' +
-    'The new one can be read, but the Cloud API did not say whether it accepts it.',
-};
+    `The new one can be read, but ${but}`,
+});
+
+/** The same while the Cloud API does not say whether it takes the new settings, for example without an API key. */
+const MAY_REPAIR = mayRepair('the Cloud API did not say whether it accepts it.');
+
+/** The same while it refuses every run, because of the account of the API key. */
+const ACCOUNT_TOO = mayRepair('the account that runs Frontguard here also needs a correction before anything is tested. Ask whoever set up Frontguard here to correct that.');
 
 const breaks = (why: string): Ending =>
   mustAct(`This pull request changes the Frontguard configuration to one that is not valid: ${sentence(why)} After the merge it would stop every visual check. Correct it in this pull request.`);
@@ -376,7 +381,8 @@ async function endRepair(
   // The settings are the same for every preview, so that the answer does not have to wait for one.
   const why = credential && credential !== UNREADABLE ? await whyRefused(env, credential, request, proposed, preview ?? ANY_PREVIEW) : undefined;
   if (why === null) return REPAIRS;
-  return why?.isAboutSettings ? staysBroken(problem, why.reason) : MAY_REPAIR;
+  if (!why) return MAY_REPAIR;
+  return why.isAboutSettings ? staysBroken(problem, why.reason) : ACCOUNT_TOO;
 }
 const ANY_PREVIEW: InferredPreviewUrl = { url: 'https://example.com', source: 'template' };
 
@@ -492,7 +498,7 @@ async function launch(
     return { status: 200, body: { triggered: false, reason: result.error, checkRunId } };
   }
   if (!result.ok && result.refused === 'settings' && why) {
-    await endWithoutRun(env, target, why.isAboutSettings ? staysBroken(result.error, why.reason) : MAY_REPAIR);
+    await endWithoutRun(env, target, why.isAboutSettings ? staysBroken(result.error, why.reason) : ACCOUNT_TOO);
     return { status: 200, body: { triggered: false, reason: why.reason, checkRunId } };
   }
   if (!result.ok) {

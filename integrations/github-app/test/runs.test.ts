@@ -746,7 +746,10 @@ describe('repo configuration', () => {
           inPullRequest(after);
           await send('pull_request', pullRequest, both);
           expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion });
-          expect(checks.at(-1)!.output!.summary).not.toMatch(/Correct it in this pull request|repairs/);
+          const { summary } = checks.at(-1)!.output!;
+          expect(summary).not.toMatch(/Correct it in this pull request|repairs|did not (say|answer)/);
+          expect(summary).toContain('sk whoever set up Frontguard here');
+          if (conclusion === 'neutral') expect(summary).toContain('the account that runs Frontguard here also needs a correction');
         }
         expect(JSON.stringify(checks)).not.toMatch(/Acme|Second|teamId|\bt[12]\b/);
         expect(logged.mock.calls.join('\n')).toContain('refused a run of installation 123');
