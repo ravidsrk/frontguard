@@ -495,10 +495,13 @@ export interface CaptureExtras {
   css?: string[];
 }
 
+const TIMES = /\b\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?|\b\d{10,}\b/g;
+
 /**
  * Whether the app answers `url` with its start page, and `other`, the same address with or without a last slash,
  * with a page. Some servers, such as Vite's, answer so for an address that they do not have.
- * What differs between two answers for the start page, such as a nonce or a token, does not count.
+ * What differs between two answers for the start page, such as a nonce or a token, does not count, and no time does: a clock
+ * can stand still for two answers and go on before the third.
  */
 async function isFallback(page: Page, url: string, other: string, config: FrontguardConfig): Promise<boolean> {
   const read = async (address: string): Promise<string | null> => {
@@ -507,7 +510,7 @@ async function isFallback(page: Page, url: string, other: string, config: Frontg
   };
   try {
     const home = routeUrl(config.baseUrl, { path: '/' });
-    const [start, again, own, moved] = (await Promise.all([home, home, url, other].map(read))).map((html) => html?.split(/(["'<>\s])/));
+    const [start, again, own, moved] = (await Promise.all([home, home, url, other].map(read))).map((html) => html?.replace(TIMES, '0').split(/(["'<>\s])/));
     if (!start || !again || !own || !moved) return false;
     const isStart = (html: string[]): boolean =>
       html.length === start.length && html.every((part, i) => part === start[i] || start[i] !== again[i]);

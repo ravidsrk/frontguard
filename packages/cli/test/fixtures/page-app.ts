@@ -19,7 +19,7 @@ export interface SitePage {
   /** Where it redirects to. */
   to?: string;
   links?: string[];
-  /** `$random` is something else in every answer. */
+  /** `$random` is something else in every answer, and `$clock` in every third one. */
   text?: string;
   /** Only somebody with a login sees it. Others get a 404. */
   isPrivate?: boolean;
@@ -40,6 +40,8 @@ export const app = {
   site: undefined as Record<string, SitePage> | undefined,
   /** The Authorization headers that came in. */
   logins: [] as string[],
+  /** The answers with a clock so far. */
+  ticks: 0,
   /** What went to the terminal. */
   printed: [] as string[],
 };
@@ -60,7 +62,7 @@ beforeAll(async () => {
       const { status = 200, to, links = [], text = path, json }: SitePage = isLost ? { status: 404, text: 'Not found' } : found;
       if (to) return void res.writeHead(status === 200 ? 302 : status, { location: to }).end();
       if (json) return void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json));
-      return send(status, `<h1>${text!.replace('$random', () => String(Math.random()))}</h1>${links.map((link) => `<a style="opacity:0" href="${link}">x</a>`).join('')}`);
+      return send(status, `<h1>${text!.replace('$random', () => String(Math.random())).replace('$clock', () => `19:08:${10 + Math.floor(app.ticks++ / 3)}`)}</h1>${links.map((link) => `<a style="opacity:0" href="${link}">x</a>`).join('')}`);
     }
     if (path === '/') return send(200, `<h1>Home</h1>${app.links.map((link) => `<a style="opacity:0" href="${link}">x</a>`).join('')}`);
     const kind = /^\/(\w+)-(?:old|new)$/.exec(path!)?.[1];

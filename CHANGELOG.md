@@ -74,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A dev server that answers a missing page with its start page is noticed also when the start page shows a clock.
 - Cloud: a changed page whose difference picture could not be stored is shown as a change that you can accept or reject. Before, it looked like a new page.
 - Cloud: `notSaved` also lists new pages whose screenshot could not be stored.
 - Cloud: the page of a run says how many of its changes are the new baselines, and shows a partly counted yes as a notice, not as an error.

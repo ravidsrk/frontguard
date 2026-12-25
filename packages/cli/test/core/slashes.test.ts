@@ -375,3 +375,18 @@ it('compares the listed form when a host answers both with 404', async () => {
   setUp('routes', { routes: ['/', '/docs'] });
   expect(statusOf(await run('routes'), '/docs/')).toBe('pass');
 });
+
+it('knows the start page of a dev server by its clock standing still or not', async () => {
+  start();
+  const home = { links: ['/docs/'], text: 'Home $clock' };
+  app.site = { '/': home, '/docs': { text: 'Docs' }, '/docs/': { text: 'Docs' } };
+  setUp('crawl', { ignore: [{ selector: 'h1' }] });
+  await save('crawl');
+  app.site['/docs'] = home;
+  setUp('routes', { routes: ['/docs'] });
+  // The clock goes on at another answer each time.
+  for (const ticks of [0, 1, 2]) {
+    app.ticks = ticks;
+    expect((await run('routes')).diffs[0]!.route, String(ticks)).toMatchObject({ path: '/docs/', lastSlash: true });
+  }
+});
