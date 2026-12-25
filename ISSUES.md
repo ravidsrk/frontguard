@@ -988,3 +988,17 @@ Paths without a package are under packages/cli/src.
 | R-742 | cli/cli/aged-ignores.ts:108 | `frontguard ignores` prints an internal remark | audit 27 command 4 | cosmetic | Fixed: With tests |
 | R-743 | cli/cli/aged-ignores.ts | `frontguard ignores` without options fails with a misleading message | audit 27 command 5 | cosmetic | Fixed: With tests |
 | R-744 | cli/core/pipeline-run.ts:927 | A re-run of a job uploads its pictures to the addresses of the first try | audit 27 command, suspicion 1 | low | Fixed: With tests |
+| R-745 | cloud-api/README.md:141 | The local Cloud API steps give a key that does not belong to your account | audit 28 docs 1 | medium | Fixed: 12523ac |
+| R-746 | cloud-api/src/github-callback.ts:29, github-app/README.md | A GitHub check never ends without `GITHUB_APP_URL`, and nothing says so | audit 28 docs 2 | medium | Fixed: 12523ac |
+| R-747 | docs-content.ts:1734 | "A verified fix counts as accepted by itself" is not true | audit 28 docs 3 | low | Fixed: 12523ac |
+| R-748 | cli/diff/ai-provider.ts, docs-content.ts:1665 | The example for a local model needs a key that it does not have | audit 28 docs 4 | low | Fixed: 12523ac |
+| R-749 | .env.example:1, docs-content.ts:1042 | The preview variables are missing from the lists of all variables | audit 28 docs 5 | low | Fixed: 12523ac |
+| R-750 | docs-content.ts:2416 | The docs say that `/health` checks the database | audit 28 docs 6 | cosmetic | Fixed: 12523ac |
+| R-751 | CONTRIBUTING.md:132 | The form of the package list in the release steps is wrong | audit 28 docs 7 | cosmetic | Fixed: 12523ac |
+| R-752 | github-app/README.md:186 | A GitHub permission has a wrong reason | audit 28 docs 8 | cosmetic | Fixed: 12523ac |
+| R-753 | cloud-api/src/approve-run.ts:148 | Two reviewers who each rejected another page block each other when both accept all | audit 28 hosted 1 | low | Open |
+| R-754 | cloud-api/src/routes/teams.ts:594 | A no to a run that has not finished never counts | audit 28 hosted 2 | low | Open |
+| R-755 | cloud-api/src/approve-run.ts:225 | The API says that everything was saved when a new screenshot is missing | audit 28 hosted 3 | low | Open |
+| R-756 | cloud-api/src/approve-run.ts:277 | A page saved in the middle of a no to the whole run stays a baseline | audit 28 hosted 4 | low | Open |
+| R-757 | cloud-api/src/alerts/index.ts | The monitor link of an alert is a 404 for team members who do not own it | audit 28 hosted 5 | cosmetic | Open |
+| R-758 | cloud-api/src/db/migrations 011 | A take-back becomes a no to the whole run when 011 is undone and applied again (suspicion) | audit 28 hosted, unproven | low | Open |
