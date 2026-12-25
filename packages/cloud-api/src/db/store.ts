@@ -24,7 +24,7 @@ import { clampLimit } from '../limits.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
 import type { ScreenshotStore } from '../storage/screenshots.js';
-import type { ChangeOfMonitor, DueMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorScreenshotRef, MonitorStop, MonitorStore, PictureChange } from './monitors.js';
+import type { ChangeOfMonitor, DueMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorScreenshotRef, MonitorStop, MonitorStore, PagesOfMonitors, PictureChange } from './monitors.js';
 import { changeOfMonitor, checkedSomething, hasChannel, isMonitorDue, isOfThisAddress, newNews, newsOfStop, newStop } from './monitors.js';
 import { DELETED, roleAtLeast } from './teams.js';
 import type {
@@ -162,8 +162,10 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   // Users
   createUser(user: User): Promise<void>;
   getUser(id: string): Promise<User | null>;
+  getUsers(ids: string[]): Promise<User[]>;
   getUserByGithubId(githubId: string): Promise<User | null>;
-  updateUserPlan(id: string, plan: string): Promise<void>;
+  /** Several people can get it at once. */
+  updateUserPlan(ids: string | string[], plan: string): Promise<void>;
   /**
    * Sets what GitHub says about a person. Another account that signs in with GitHub loses the same address or login: it
    * is out of date there, and an invitation or a warning would reach the wrong person.
@@ -412,13 +414,15 @@ export class InMemoryStore implements Store {
   async getUser(id: string): Promise<User | null> {
     return this.users.get(id) ?? null;
   }
+  async getUsers(ids: string[]): Promise<User[]> {
+    return ids.flatMap((id) => this.users.get(id) ?? []);
+  }
   async getUserByGithubId(githubId: string): Promise<User | null> {
     for (const u of this.users.values()) if (u.githubId === githubId) return u;
     return null;
   }
-  async updateUserPlan(id: string, plan: string): Promise<void> {
-    const u = this.users.get(id);
-    if (u) u.plan = plan;
+  async updateUserPlan(ids: string | string[], plan: string): Promise<void> {
+    for (const u of await this.getUsers([ids].flat())) u.plan = plan;
   }
   async updateUserIdentity(id: string, patch: { email?: string; githubLogin?: string }): Promise<void> {
     const u = this.users.get(id);
@@ -1371,6 +1375,9 @@ export class InMemoryStore implements Store {
     const m = this.monitors.get(id);
     return m ? namedMonitor(m) : null;
   }
+  async getMonitors(ids: string[]): Promise<Monitor[]> {
+    return ids.flatMap((id) => this.monitors.get(id) ?? []).map(namedMonitor);
+  }
   async listMonitors(userId: string): Promise<Monitor[]> {
     return [...this.monitors.values()].filter((m) => m.userId === userId).map(namedMonitor);
   }
@@ -1422,6 +1429,9 @@ export class InMemoryStore implements Store {
     const isStopped = this.stopNow(monitor, stop, opts);
     if (!opts.staysOn) delete monitor.projectId;
     return isStopped;
+  }
+  async stopMonitors(ids: string[], stop: MonitorStop): Promise<void> {
+    for (const id of ids) await this.stopMonitor(id, stop);
   }
   /** A stop that somebody ended by a resume leaves room for another one. */
   private isStopped(id: string): boolean {
@@ -1567,25 +1577,26 @@ export class InMemoryStore implements Store {
       ),
     };
   }
-  async listMonitorsOfRun(runId: string): Promise<string[]> {
+  async listMonitorsOfRun(runId: string): Promise<Array<{ id: string; isCheck: boolean }>> {
     const projectId = this.runs.get(runId)?.run.projectId;
     const ids = this.monitorRuns.filter((r) => r.runId === runId).map((r) => r.monitorId);
     if (projectId) {
       for (const m of this.monitors.values()) if (m.projectId === projectId) ids.push(m.id);
       for (const { run, origin } of this.runs.values()) if (run.projectId === projectId && origin?.monitorId) ids.push(origin.monitorId);
     }
-    return [...new Set(ids)];
+    const isCheck = (id: string) => this.monitorRuns.some((r) => r.runId === runId && r.monitorId === id && r.screenshots);
+    return [...new Set(ids)].map((id) => ({ id, isCheck: isCheck(id) }));
   }
   async listPicturedChecks(
-    monitorId: string,
+    monitorIds: string[],
     since: string,
-    after: { createdAt: string; id: string } | undefined,
+    after: Pick<MonitorRun, 'monitorId' | 'createdAt' | 'id'> | undefined,
     limit: number,
   ): Promise<Array<{ check: MonitorRun; approved: boolean }>> {
-    const order = (a: { createdAt: string; id: string }, b: { createdAt: string; id: string }) =>
-      a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+    const order = (a: Pick<MonitorRun, 'monitorId' | 'createdAt' | 'id'>, b: typeof a) =>
+      a.monitorId.localeCompare(b.monitorId) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
     return this.monitorRuns
-      .filter((r) => r.monitorId === monitorId && r.createdAt >= since && r.screenshots)
+      .filter((r) => monitorIds.includes(r.monitorId) && r.createdAt >= since && r.screenshots)
       .filter((r) => !after || order(r, after) > 0)
       .sort(order)
       .slice(0, limit)
@@ -1602,15 +1613,24 @@ export class InMemoryStore implements Store {
       });
     }
   }
-  async awaitYes(monitorId: string, pages: string[], since: string): Promise<void> {
-    if (!this.monitors.has(monitorId)) return;
-    const waiting = this.awaitingYes.get(monitorId) ?? new Map<string, string>();
-    for (const page of pages) waiting.set(page, since);
-    this.awaitingYes.set(monitorId, waiting);
+  async awaitYes(pages: PagesOfMonitors, since: string): Promise<void> {
+    for (const [monitorId, some] of pages) {
+      if (!this.monitors.has(monitorId)) continue;
+      const waiting = this.awaitingYes.get(monitorId) ?? new Map<string, string>();
+      for (const page of some) waiting.set(page, since);
+      this.awaitingYes.set(monitorId, waiting);
+    }
   }
-  async stopAwaitingYes(monitorId: string, pages: string[], until?: string): Promise<void> {
-    const waiting = this.awaitingYes.get(monitorId);
-    for (const page of pages) if (until === undefined || (waiting?.get(page) ?? '') <= until) waiting?.delete(page);
+  async stopAwaitingYes(pages: PagesOfMonitors, until?: string): Promise<void> {
+    for (const [monitorId, some] of pages) {
+      const waiting = this.awaitingYes.get(monitorId);
+      for (const page of some) if (until === undefined || (waiting?.get(page) ?? '') <= until) waiting?.delete(page);
+    }
+  }
+  async listAllPagesAwaitingYes(userId: string): Promise<Map<string, Set<string>>> {
+    const all = new Map<string, Set<string>>();
+    for (const [id, pages] of this.awaitingYes) if (pages.size > 0 && this.monitors.get(id)?.userId === userId) all.set(id, new Set(pages.keys()));
+    return all;
   }
   async listPagesAwaitingYes(monitorId: string): Promise<Set<string>> {
     return new Set(this.awaitingYes.get(monitorId)?.keys());
@@ -1648,6 +1668,10 @@ export class InMemoryStore implements Store {
   }
   async getAlertState(monitorId: string): Promise<MonitorAlertState | null> {
     return this.alertState.get(monitorId) ?? null;
+  }
+  async getAlertStates(monitorIds: string[]): Promise<Map<string, MonitorAlertState>> {
+    const states = await Promise.all(monitorIds.map((id) => this.getAlertState(id)));
+    return new Map(states.flatMap((state) => (state ? [[state.monitorId, state]] : [])));
   }
   async setAlertState(state: MonitorAlertState): Promise<void> {
     this.alertState.set(state.monitorId, { ...this.alertState.get(state.monitorId), ...structuredClone(state) });
@@ -1809,8 +1833,8 @@ export class InMemoryStore implements Store {
   async getMember(teamId: string, userId: string): Promise<TeamMember | null> {
     return this.members.get(`${teamId}:${userId}`) ?? null;
   }
-  async listMembers(teamId: string): Promise<TeamMember[]> {
-    return [...this.members.values()].filter((m) => m.teamId === teamId);
+  async listMembers(...teamIds: string[]): Promise<TeamMember[]> {
+    return [...this.members.values()].filter((m) => teamIds.includes(m.teamId));
   }
   private isLastOwner(member: TeamMember): boolean {
     return (
@@ -1884,6 +1908,9 @@ export class InMemoryStore implements Store {
 
   async createProject(project: TeamProject): Promise<void> {
     this.projects.set(project.id, { ...project });
+  }
+  async getProjects(ids: string[]): Promise<TeamProject[]> {
+    return ids.flatMap((id) => this.projects.get(id) ?? []);
   }
   async getProjectById(id: string): Promise<TeamProject | null> {
     return this.projects.get(id) ?? null;

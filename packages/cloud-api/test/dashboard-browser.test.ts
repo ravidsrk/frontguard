@@ -96,7 +96,7 @@ beforeAll(async () => {
   await store.createRun(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/', 'pass', 0), result('/broken', 'error', 0)], reportHtml: generateReportHtml(run('r1', { results: [result('/checkout', 'regression', 4.21), result('/a-long-route/that-somebody/did-not-shorten', 'error', 0), result('/new', 'new', 0)] })) }), 'ann');
   await store.createRun(run('first', { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)] }), 'ann');
   await store.createMonitor(monitor('refused', 'Refused', { lastStatus: 'error', alerts: { email: ['ann@example.com'] } }));
-  await store.awaitYes('refused', ['1440 /', '1440 /pricing'], ago(40));
+  await store.awaitYes(new Map([['refused', ['1440 /', '1440 /pricing']]]), ago(40));
   await store.createRun(run('same', { results: ['/', '/pricing', '/checkout'].map((route) => result(route, 'pass', 0)), reportHtml: '<p>Report</p>' }), 'ann', undefined, { monitorId: 'shop' });
   await store.createRun(run('new-again', { results: [result('/', 'new', 0), result('/pricing', 'new', 0), result('/checkout', 'pass', 0)] }), 'ann', undefined, { monitorId: 'refused' });
   await store.addMonitorRun({ id: 'n0', monitorId: 'refused', userId: 'ann', runId: 'new-again', status: 'error', regressionsCount: 0, attempts: 1,

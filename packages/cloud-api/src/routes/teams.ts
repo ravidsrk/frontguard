@@ -203,9 +203,7 @@ teamRoutes.delete("/:id", async (c) => {
   if (blocked) return c.json({ deleted: false, error: blocked }, 409);
   const deleted = await store.deleteTeam(id);
   if (deleted) {
-    for (const owner of owners) {
-      await syncUserPlanFromTeams(store, owner.userId);
-    }
+    await syncUserPlanFromTeams(store, ...owners.map((owner) => owner.userId));
     await beginDeletion(c.env, store);
   }
   return c.json({ deleted });
@@ -444,11 +442,9 @@ teamRoutes.delete("/:id/members/:userId", async (c) => {
   if (removed) {
     // Stop the member's monitors of this team's projects, so that cron ticks cannot continue reading
     // team baselines. Their channels hear it at the next tick.
-    for (const m of linked) {
-      await store.stopMonitor(m.id, newStop(OWNER_NOT_IN_TEAM, new Date())).catch((err: unknown) =>
-        console.error(`[teams] monitor ${m.id} of a removed member is stopped by its next check`, err),
-      );
-    }
+    await store.stopMonitors(linked.map((m) => m.id), newStop(OWNER_NOT_IN_TEAM, new Date())).catch((err: unknown) =>
+      console.error(`[teams] the monitors of removed member ${targetUserId} are stopped by their next checks`, err),
+    );
     if (target.role === "owner") {
       await syncUserPlanFromTeams(store, targetUserId);
     }

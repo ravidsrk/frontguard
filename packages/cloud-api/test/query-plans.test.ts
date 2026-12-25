@@ -41,7 +41,7 @@ describe('the baselines of a monitor', () => {
   });
 
   it('are marked by reading its checks from the index, one part after another', async () => {
-    const [path] = await plansOf((store) => store.listPicturedChecks('m', '2026-01-01', undefined, 100));
+    const [path] = await plansOf((store) => store.listPicturedChecks(['m'], '2026-01-01', undefined, 100));
     expect(path!.at(-1)).toMatch(/^SEARCH m USING INDEX idx_monitor_runs_monitor/);
   });
 });

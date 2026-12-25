@@ -229,10 +229,14 @@ export interface PictureChange {
   to: MonitorScreenshotRef;
 }
 
+/** Pages as `pageOf` names them, by monitor id. */
+export type PagesOfMonitors = ReadonlyMap<string, readonly string[]>;
+
 /** Storage operations for monitors (implemented by both stores). */
 export interface MonitorStore {
   createMonitor(m: Monitor): Promise<void>;
   getMonitor(id: string): Promise<Monitor | null>;
+  getMonitors(ids: string[]): Promise<Monitor[]>;
   listMonitors(userId: string): Promise<Monitor[]>;
   /** What its owner changes. What follows from that for its checks and alerts, see {@link changeOfMonitor}, changes with it or not at all. */
   updateMonitor(id: string, patch: Partial<Monitor>): Promise<void>;
@@ -248,6 +252,8 @@ export interface MonitorStore {
    * only taken out of its project. False when nothing was stopped.
    */
   stopMonitor(id: string, stop: MonitorStop, opts?: { staysOn?: boolean }): Promise<boolean>;
+  /** Turns many off at once, all or none. */
+  stopMonitors(ids: string[], stop: MonitorStop): Promise<void>;
   /**
    * Together or not at all, and only if the check still has its lease: notes its result, saves what the channels have to
    * hear, ends an earlier stop and releases the lease. Whatever stops, pauses, resumes or changes a monitor takes the lease,
@@ -317,16 +323,16 @@ export interface MonitorStore {
    * They are looked up on their own, because a long outage fills the history with errors.
    */
   listMonitorBaselines(monitorId: string, fixed: boolean): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }>;
-  /** Monitors with checks that can have been compared with a run: its own and those of its project. */
-  listMonitorsOfRun(runId: string): Promise<string[]>;
+  /** Monitors with checks that can have been compared with a run: those of its project, and the one whose check it is (`isCheck`, if that has pictures). */
+  listMonitorsOfRun(runId: string): Promise<Array<{ id: string; isCheck: boolean }>>;
   /**
-   * The checks of a monitor since `since` (ISO string) that have screenshots,
+   * The checks of these monitors since `since` (ISO string) that have screenshots, one monitor after the other,
    * oldest first and after `after`, and whether their run is approved.
    */
   listPicturedChecks(
-    monitorId: string,
+    monitorIds: string[],
     since: string,
-    after: { createdAt: string; id: string } | undefined,
+    after: Pick<MonitorRun, 'monitorId' | 'createdAt' | 'id'> | undefined,
     limit: number,
   ): Promise<Array<{ check: MonitorRun; approved: boolean }>>;
   /**
@@ -334,16 +340,20 @@ export interface MonitorStore {
    * a check that has lost its pictures stays without. Older checks list only keys; they need all pictures.
    */
   setCheckScreenshots(changes: Map<string, PictureChange[]>): Promise<void>;
-  /** From `since` (ISO string) on, checks of these pages of a monitor need a yes. Nothing happens when the monitor is gone. */
-  awaitYes(monitorId: string, pages: string[], since: string): Promise<void>;
+  /** From `since` (ISO string) on, checks of these pages need a yes. They are listed by monitor id. Nothing happens when a monitor is gone. */
+  awaitYes(pages: PagesOfMonitors, since: string): Promise<void>;
   /** Ends that for these pages, or only where it began no later than `until`. */
-  stopAwaitingYes(monitorId: string, pages: string[], until?: string): Promise<void>;
+  stopAwaitingYes(pages: PagesOfMonitors, until?: string): Promise<void>;
   /** The pages of a monitor whose checks need a yes. */
   listPagesAwaitingYes(monitorId: string): Promise<Set<string>>;
+  /** The same for all monitors of a person, by monitor id. One without such pages is not in it. */
+  listAllPagesAwaitingYes(userId: string): Promise<Map<string, Set<string>>>;
 
   // Alert state (dedup + snooze, Task 6.2) ----------------------------------
   /** Returns the alert state for a monitor (or null if none recorded). */
   getAlertState(monitorId: string): Promise<MonitorAlertState | null>;
+  /** The same for many, by monitor id. */
+  getAlertStates(monitorIds: string[]): Promise<Map<string, MonitorAlertState>>;
   /** Changes the fields that `state` has. A check and a snooze can come at the same moment, and neither may undo the other. */
   setAlertState(state: MonitorAlertState): Promise<void>;
   /**

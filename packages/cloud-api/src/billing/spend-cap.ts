@@ -8,27 +8,31 @@
  * @module billing/spend-cap
  */
 
-import type { Store, User } from '../db/store.js';
+import { currentMonth, type Store, type User } from '../db/store.js';
 import { highestPlanId, type Plan, type PlanId } from './plans.js';
 import { sendUsageWarningEmail, type AlertEnv, type AlertDeliveryResult } from '../alerts/index.js';
 
 /**
- * Recomputes a user's denormalized `users.plan` from all teams they currently
+ * Recomputes the denormalized `users.plan` of these people from all teams they currently
  * own so cancelling or leaving one team never downgrades an owner who still
  * has another active paid team.
  *
  * Reads the teams again after writing: a plan that changed in between may have been
  * written before this older one.
  */
-export async function syncUserPlanFromTeams(store: Store, userId: string): Promise<PlanId> {
-  const ownedPlan = async () =>
-    highestPlanId((await store.listTeamsForUser(userId)).filter((t) => t.role === 'owner').map((t) => t.plan));
-  let effective = await ownedPlan();
+export async function syncUserPlanFromTeams(store: Store, ...userIds: string[]): Promise<void> {
+  const written = new Map<string, PlanId>();
   for (;;) {
-    await store.updateUserPlan(userId, effective);
-    const now = await ownedPlan();
-    if (now === effective) return effective;
-    effective = now;
+    const reads = await store.readPayers(userIds, [], currentMonth());
+    const outdated = new Map<PlanId, string[]>();
+    for (const id of userIds) {
+      const plan = highestPlanId((await reads.listTeamsForUser(id)).filter((t) => t.role === 'owner').map((t) => t.plan));
+      if (written.get(id) === plan) continue;
+      written.set(id, plan);
+      outdated.set(plan, [...(outdated.get(plan) ?? []), id]);
+    }
+    if (outdated.size === 0) return;
+    for (const [plan, ids] of outdated) await store.updateUserPlan(ids, plan);
   }
 }
 
@@ -89,8 +93,8 @@ export async function evaluateSpendCap(
   if (teamId && plan.id !== 'free') {
     // The pool is the team's, so its owners hear about it, once and not once per member.
     const members = await store.listMembers(teamId);
-    const owners = await Promise.all(members.filter((m) => m.role === 'owner').map((m) => store.getUser(m.userId)));
-    const emails = owners.flatMap((owner) => owner?.email ?? []);
+    const owners = await store.getUsers(members.filter((m) => m.role === 'owner').map((m) => m.userId));
+    const emails = owners.flatMap((owner) => owner.email ?? []);
     const recipients = emails.length > 0 ? emails : user.email ? [user.email] : [];
     if (recipients.length === 0) return { reason: 'no-email', tier };
     if (!(await store.claimTeamUsageWarning(teamId, month, tier))) return { reason: 'unchanged', tier };

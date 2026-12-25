@@ -164,7 +164,8 @@ export interface TeamStore {
 
   addMember(member: TeamMember): Promise<void>;
   getMember(teamId: string, userId: string): Promise<TeamMember | null>;
-  listMembers(teamId: string): Promise<TeamMember[]>;
+  /** The members of these teams. */
+  listMembers(...teamIds: string[]): Promise<TeamMember[]>;
   /** False when this would leave the team without an owner, or there is no such member. */
   updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<boolean>;
   setReviewer(teamId: string, userId: string, reviewer: boolean): Promise<void>;
@@ -187,6 +188,7 @@ export interface TeamStore {
 
   createProject(project: TeamProject): Promise<void>;
   getProjectById(id: string): Promise<TeamProject | null>;
+  getProjects(ids: string[]): Promise<TeamProject[]>;
   listProjects(teamId: string): Promise<TeamProject[]>;
   /** The same as {@link deleteTeam} for one project. */
   deleteProject(id: string, teamId: string): Promise<boolean>;

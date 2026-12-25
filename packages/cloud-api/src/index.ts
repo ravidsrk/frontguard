@@ -971,7 +971,7 @@ app.delete("/v1/account", async (c) => {
   const problem = teams.map((team) => cannotCancel(c.env, team)).find(Boolean);
   if (problem) return c.json({ ...kept, reason: "subscription-active", error: problem }, 409);
   const monitors = await store.listMonitors(userId);
-  const alertStates = await Promise.all(monitors.map((monitor) => store.getAlertState(monitor.id)));
+  const alertStates = await store.getAlertStates(monitors.map(({ id }) => id));
   const result = await store.eraseAccount(userId, blobs, async () => {
     // Read again: another owner can have left in the meantime, and then this account takes the team with it.
     for (const team of await teamsErasedWith(store, userId)) {
@@ -986,8 +986,10 @@ app.delete("/v1/account", async (c) => {
   if (result.reason === "blob-delete-failed") return c.json({ ...result, error: IMAGES_NOT_DELETED }, 503);
   if (result.erased) {
     await beginDeletion(c.env, store);
-    for (const [i, monitor] of monitors.entries()) {
-      if (!(await store.getMonitor(monitor.id))) await endIncidentsOf(monitor, alertStates[i]!);
+    const kept = new Set((await store.getMonitors([...alertStates.keys()])).map(({ id }) => id));
+    for (const monitor of monitors) {
+      const state = alertStates.get(monitor.id);
+      if (state && !kept.has(monitor.id)) await endIncidentsOf(monitor, state);
     }
   }
   return c.json(result);

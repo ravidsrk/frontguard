@@ -80,7 +80,7 @@ export async function endTeamSubscription(
 /** The teams that erasing this account would delete. None when the erasure will be refused. */
 export async function teamsErasedWith(store: Store, userId: string): Promise<Team[]> {
   const teams = await store.listTeamsForUser(userId);
-  const members = (await Promise.all(teams.map((team) => store.listMembers(team.id)))).flat();
+  const members = await store.listMembers(...teams.map((team) => team.id));
   if (erasureBlockedBySoleOwnership(userId, members)) return [];
   return teams.filter((team) => !members.some((m) => m.teamId === team.id && m.userId !== userId));
 }

@@ -288,15 +288,21 @@ async function resolveMonitorBaseline(
   return { restore: { bucket, baselines: [...found.values()], missing: notNew }, runOf };
 }
 
+/** The pages of a monitor that are in `awaiting`, as `pageOf` names them. */
+export const pagesAwaitingYes = (monitor: Monitor, awaiting: ReadonlySet<string>): MonitorPage[] =>
+  monitor.routes.flatMap((route) => monitor.viewports.map((viewport) => ({ route, viewport }))).filter((page) => awaiting.has(pageOf(page)));
+
 /**
  * The pages of a monitor that are not watched: somebody said no to them, and there is no other
  * picture to compare them with, so they wait until somebody saves one.
  */
-export async function listPagesNotCompared(env: Bindings | undefined, store: Store, monitor: Monitor): Promise<MonitorPage[]> {
-  const awaiting = await store.listPagesAwaitingYes(monitor.id);
-  const pages = monitor.routes
-    .flatMap((route) => monitor.viewports.map((viewport) => ({ route, viewport })))
-    .filter((page) => awaiting.has(pageOf(page)));
+export async function listPagesNotCompared(
+  env: Bindings | undefined,
+  store: Store,
+  monitor: Monitor,
+  awaiting?: ReadonlySet<string>,
+): Promise<MonitorPage[]> {
+  const pages = pagesAwaitingYes(monitor, awaiting ?? (await store.listPagesAwaitingYes(monitor.id)));
   if (pages.length === 0) return [];
   const baseline = await resolveMonitorBaseline(env, store, monitor);
   return pages.filter((page) => !baseline?.runOf.has(pageOf(page)));
@@ -356,7 +362,7 @@ async function attemptCheck(
 
   // The pages that look like their baseline again. A no that came meanwhile may be about that baseline.
   const unchanged = (run.results ?? []).filter((r) => r.status === 'pass').map(pageOf).filter((page) => baseline?.runOf.has(page));
-  if (unchanged.length > 0) await store.stopAwaitingYes(monitor.id, unchanged, startedAt);
+  if (unchanged.length > 0) await store.stopAwaitingYes(new Map([[monitor.id, unchanged]]), startedAt);
   const firstTime = new Set((run.results ?? []).filter(isNewPage).map(pageOf));
   const refs = buildMonitorScreenshotRefs(
     monitor.routes,
@@ -437,20 +443,16 @@ export async function whyNotChecked(store: Store, monitors: Monitor[], now = new
   const userId = monitors[0]?.userId;
   if (!userId) return {};
   const noMonitoring = await whyNoMonitoring(store, userId);
-  const byProject = new Map<string | undefined, Promise<string | undefined>>();
-  const reasonFor = async (projectId: string | undefined) => {
-    const usedUp = await whyNoMinutes(store, userId, projectId, now);
-    return usedUp && usedUp.charAt(0).toUpperCase() + usedUp.slice(1);
-  };
+  const payers = await store.readPayers([userId], [...new Set(monitors.flatMap(({ projectId }) => projectId ?? []))], currentMonth(now));
+  const states = await store.getAlertStates(monitors.flatMap(({ id, enabled }) => (enabled ? [] : [id])));
   const reasons = await Promise.all(
     monitors.map(async ({ id, projectId, enabled }) => {
       if (!enabled) {
-        const stop = (await store.getAlertState(id))?.stop;
+        const stop = states.get(id)?.stop;
         return [id, stop && !stop.isOver ? stop.reason : undefined] as const;
       }
-      if (noMonitoring) return [id, noMonitoring] as const;
-      if (!byProject.has(projectId)) byProject.set(projectId, reasonFor(projectId));
-      return [id, await byProject.get(projectId)] as const;
+      const usedUp = noMonitoring ? undefined : await whyNoMinutes(payers, userId, projectId, now);
+      return [id, noMonitoring ?? (usedUp && usedUp.charAt(0).toUpperCase() + usedUp.slice(1))] as const;
     }),
   );
   return Object.fromEntries(reasons.flatMap(([id, reason]) => (reason ? [[id, reason]] : [])));

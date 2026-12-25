@@ -234,11 +234,7 @@ billingRoutes.post('/webhook', async (c) => {
     // downgrading one team never wipes out a paid subscription on another.
     // Also for a duplicate: this step can be the one that failed the first time.
     const members = await store.listMembers(teamId);
-    for (const m of members) {
-      if (m.role === 'owner') {
-        await syncUserPlanFromTeams(store, m.userId);
-      }
-    }
+    await syncUserPlanFromTeams(store, ...members.flatMap((m) => (m.role === 'owner' ? [m.userId] : [])));
   }
 
   if (outcome === 'duplicate') {

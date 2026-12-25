@@ -61,52 +61,72 @@ const marked = (ref: MonitorScreenshotRef, rejected: boolean, answer = ref.answe
 export async function recordAnswer(store: Store, run: Run, answer: 'yes' | 'no', shots: ScreenshotRecord[], saves = false): Promise<void> {
   const approvals = (await store.listApprovals(run.id)).filter((a) => a.status === 'approved').map((a) => a.createdAt).sort();
   const approvedAt = approvals[0] ?? (run.baselinesApproved ? run.createdAt : undefined);
-  for (const monitorId of await store.listMonitorsOfRun(run.id)) {
-    const monitor = await store.getMonitor(monitorId);
+  const found = await store.listMonitorsOfRun(run.id);
+  const monitors = new Map((await store.getMonitors(found.map(({ id }) => id))).map((monitor) => [monitor.id, monitor]));
+  const histories = new Map<string, Answered>();
+  const counts = new Map<string, string[]>();
+  for (const { id, isCheck } of found) {
+    const monitor = monitors.get(id);
     const routes = monitor?.routes ?? [];
     const pagesIn = (some: ScreenshotRecord[]) =>
       new Set(buildMonitorScreenshotRefs(routes, some).filter((ref) => ref.browser === MONITOR_BROWSER).map(pageOf));
     const pages = pagesIn(shots);
     if (pages.size === 0) continue;
+    histories.set(id, { routes, pages });
     // Another run of the project says something about this monitor only as its baseline.
-    const [first] = await store.listPicturedChecks(monitorId, run.createdAt, undefined, 1);
-    const isCheck = first?.check.runId === run.id;
     const wasBaseline = pagesIn(run.baselinesApproved ? shots.filter((shot) => !shot.leftOut) : []);
     // A check of an address that the monitor had before says nothing about it any more, unless its project has the baseline.
     const isPast = isCheck && !run.projectId && !!monitor && !isOfThisAddress(monitor, run);
-    const counts = isPast ? [] : [...(isCheck || (answer === 'yes' && saves) ? pages : answer === 'no' ? wasBaseline : [])];
-    // Before the history, so that no check is taken meanwhile that would become the baseline.
-    if (counts.length > 0 && answer === 'no') await store.awaitYes(monitorId, counts, new Date().toISOString());
-    let passes = 0;
-    while (passes++ < MAX_PASSES && (await updateHistory(store, monitorId, routes, run, pages, answer, approvedAt, saves)) > 0);
-    if (counts.length > 0 && answer === 'yes') await store.stopAwaitingYes(monitorId, counts);
+    counts.set(id, isPast ? [] : [...(isCheck || (answer === 'yes' && saves) ? pages : answer === 'no' ? wasBaseline : [])]);
   }
+  if (histories.size === 0) return;
+  // Before the history, so that no check is taken meanwhile that would become the baseline.
+  if (answer === 'no') await store.awaitYes(counts, new Date().toISOString());
+  let passes = 0;
+  while (passes++ < MAX_PASSES && (await updateHistories(store, histories, run, answer, approvedAt, saves)) > 0);
+  if (answer === 'yes') await store.stopAwaitingYes(counts);
 }
 
-/** One pass through the checks of a monitor, oldest first, so that a check comes after what it was compared with. */
-async function updateHistory(
+/** A monitor, and which of its pages the answer is about. */
+interface Answered {
+  routes: string[];
+  pages: Set<string>;
+}
+
+/**
+ * One pass through the checks of these monitors, one monitor after the other and its oldest check first, so that a check
+ * comes after what it was compared with. All together, because a project can have hundreds of monitors.
+ */
+async function updateHistories(
   store: Store,
-  monitorId: string,
-  routes: string[],
+  histories: ReadonlyMap<string, Answered>,
   run: Run,
-  pages: Set<string>,
   answer: 'yes' | 'no',
   approvedAt: string | undefined,
   saves: boolean,
 ): Promise<number> {
-  /** Whether a picture is rejected, by run and page: those of the answer, and all that depend on them. */
-  const rejected = new Map([...pages].map((page) => [`${run.id} ${page}`, answer === 'no']));
-  // Checks from before December 2026 do not say what they were compared with. They count as
-  // compared with the run if they are younger than its time as a baseline.
-  let baselineSince = approvedAt;
+  const progress = new Map(
+    [...histories].map(([id, { pages }]) => [
+      id,
+      {
+        /** Whether a picture is rejected, by run and page: those of the answer, and all that depend on them. */
+        rejected: new Map([...pages].map((page) => [`${run.id} ${page}`, answer === 'no'])),
+        // Checks from before December 2026 do not say what they were compared with. They count as
+        // compared with the run if they are younger than its time as a baseline.
+        baselineSince: approvedAt,
+      },
+    ]),
+  );
   let changes = 0;
-  let after: { createdAt: string; id: string } | undefined;
+  let after: MonitorRun | undefined;
   for (;;) {
-    const checks = await store.listPicturedChecks(monitorId, run.createdAt, after, PAGE_SIZE);
+    const checks = await store.listPicturedChecks([...histories.keys()], run.createdAt, after, PAGE_SIZE);
     const changed = new Map<string, PictureChange[]>();
     for (const { check, approved } of checks) {
+      const { routes, pages } = histories.get(check.monitorId)!;
+      const history = progress.get(check.monitorId)!;
       const own = check.runId === run.id;
-      if (own && check.status !== 'regression') baselineSince = check.createdAt;
+      if (own && check.status !== 'regression') history.baselineSince = check.createdAt;
       const refs = parseMonitorScreenshots(check.screenshots, routes);
       const next = refs.map((ref) => {
         const page = pageOf(ref);
@@ -120,12 +140,12 @@ async function updateHistory(
         }
         const said = ref.answer ?? (approved && !ref.leftOut ? 'yes' : undefined);
         let { comparedWith } = ref;
-        const unknown = comparedWith === undefined && baselineSince !== undefined && check.createdAt >= baselineSince;
+        const unknown = comparedWith === undefined && history.baselineSince !== undefined && check.createdAt >= history.baselineSince;
         if (unknown && answer === 'no' && !said && !ref.rejected && pages.has(page)) comparedWith = run.id;
-        const inherited = comparedWith ? rejected.get(`${comparedWith} ${page}`) : undefined;
+        const inherited = comparedWith ? history.rejected.get(`${comparedWith} ${page}`) : undefined;
         if (inherited === undefined) return ref;
         const isRejected = said ? said !== 'yes' : inherited;
-        rejected.set(`${check.runId} ${page}`, isRejected);
+        history.rejected.set(`${check.runId} ${page}`, isRejected);
         return isRejected === Boolean(ref.rejected) ? ref : marked({ ...ref, comparedWith }, isRejected);
       });
       const pictures = refs.map((from, i) => ({ from, to: next[i]! }));
@@ -150,7 +170,7 @@ export async function dropRejectedMeanwhile(store: Store, check: MonitorRun): Pr
   for (const { comparedWith } of refs) {
     if (!comparedWith || isRejected.has(comparedWith)) continue;
     const run = await store.getRun(comparedWith);
-    const [first] = run ? await store.listPicturedChecks(check.monitorId, run.createdAt, undefined, 1) : [];
+    const [first] = run ? await store.listPicturedChecks([check.monitorId], run.createdAt, undefined, 1) : [];
     if (first?.check.runId === comparedWith) {
       const pages = new Set((first.check.screenshots as MonitorScreenshotRef[]).filter((ref) => ref.rejected).map(pageOf));
       isRejected.set(comparedWith, (ref) => pages.has(pageOf(ref)));

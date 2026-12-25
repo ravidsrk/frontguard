@@ -88,9 +88,11 @@ import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter
 import { picturesOfRun, screenshotGroupKey } from '../run-pictures.js';
 import { acceptDifferences, approveRun, EARLIER_ADDRESS, NOT_IN_HISTORY, rejectDifference, rejectRun, whyNoAnswerCounts } from '../approve-run.js';
 import type { PromotionGateResult } from '../review-policy.js';
+import { inBatches } from '../batches.js';
 import { hasFixedBaseline } from '../monitor-baselines.js';
+import type { MonitorPage } from '../monitor-screenshots.js';
 import { OUTCOMES_THAT_COUNT, type Outcomes } from '../monitor-state.js';
-import { findRunToSave, listPagesNotCompared, whyNoMonitoring, whyNotChecked } from '../scheduler.js';
+import { findRunToSave, listPagesNotCompared, pagesAwaitingYes, whyNoMonitoring, whyNotChecked } from '../scheduler.js';
 import { endIncidentsAfterToggle } from '../alerts/index.js';
 import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
 import { REPORT_CSP } from '../report-html.js';
@@ -223,6 +225,9 @@ dashboardRoutes.get('/', async (c) => {
   return renderHtmlWithCsp(c, renderDashboard(monitors, runs, new Date(), false, {}, undefined, undefined, undefined, notCompared, notChecked, undefined, waitingInRun, hasFixedBaseline(c.env), outcomes));
 });
 
+/** For so many monitors with a rejected page the list looks whether there is another picture to compare it with. For the others it does not count on one. */
+const LOOKED_AT = 50;
+
 /** How many pages of each monitor are not compared, and how many of those are the new ones of a recent run. */
 async function countNotCompared(
   env: Bindings | undefined,
@@ -230,7 +235,11 @@ async function countNotCompared(
   monitors: Monitor[],
   runs: Run[],
 ): Promise<{ notCompared: Record<string, number>; waitingInRun: Record<string, number> }> {
-  const pages = new Map(await Promise.all(monitors.map(async (m) => [m.id, await listPagesNotCompared(env, store, m)] as const)));
+  const awaiting = monitors[0] ? await store.listAllPagesAwaitingYes(monitors[0].userId) : new Map<string, Set<string>>();
+  const pages = new Map<string, MonitorPage[]>();
+  const withRejected = monitors.filter(({ id }) => awaiting.has(id));
+  await inBatches(withRejected.slice(0, LOOKED_AT), 6, async (m) => pages.set(m.id, await listPagesNotCompared(env, store, m, awaiting.get(m.id))));
+  for (const m of withRejected.slice(LOOKED_AT)) pages.set(m.id, pagesAwaitingYes(m, awaiting.get(m.id)!));
   const waiting = await Promise.all(
     runs.map(async (run) => {
       const hasNew = run.results?.some(isNewPage) && [...pages.values()].some((waits) => waits.length > 0);
@@ -1125,10 +1134,8 @@ sessionDashboardRoutes.get('/settings/masks', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? loginPage(c);
   const masks = await session.store.listVisibleMasks(session.userId);
-  const projects = await Promise.all(
-    [...new Set(masks.flatMap((m) => m.scope ?? []))].map((scope) => session.store.getProjectById(scope)),
-  );
-  const projectNames = Object.fromEntries(projects.flatMap((p) => (p ? [[p.id, p.name]] : [])));
+  const projects = await session.store.getProjects([...new Set(masks.flatMap((m) => m.scope ?? []))]);
+  const projectNames = Object.fromEntries(projects.map((p) => [p.id, p.name]));
   return renderHtmlWithCsp(c, renderMasksSettings(masks, new Date(), session, projectNames, c.req.query('done')));
 });
 

@@ -31,7 +31,7 @@ import { byteLength, clampLimit, MAX_VALUE_BYTES } from '../limits.js';
 import { countResults } from '../outcome.js';
 import { withoutSecretParams } from '../cli/utils/redact.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
-import type { ChangeOfMonitor, DueMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorStop, PictureChange, ToldRecord } from './monitors.js';
+import type { ChangeOfMonitor, DueMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorStop, PagesOfMonitors, PictureChange, ToldRecord } from './monitors.js';
 import { changeOfMonitor, MONITOR_DUE_TOLERANCE_MS, newNews, newsOfStop, newStop } from './monitors.js';
 import type {
   Team,
@@ -278,6 +278,10 @@ export class D1Store implements Store {
     const row = await this.db.prepare(`SELECT * FROM users WHERE id = ?`).bind(id).first<Record<string, unknown>>();
     return row ? userFromRow(row) : null;
   }
+  async getUsers(ids: string[]): Promise<User[]> {
+    const { results } = await this.db.prepare(`SELECT * FROM users WHERE id ${IN('?1')}`).bind(JSON.stringify(ids)).all<Record<string, unknown>>();
+    return results.map(userFromRow);
+  }
   async getUserByGithubId(githubId: string): Promise<User | null> {
     const row = await this.db
       .prepare(`SELECT * FROM users WHERE github_id = ?`)
@@ -285,8 +289,8 @@ export class D1Store implements Store {
       .first<Record<string, unknown>>();
     return row ? userFromRow(row) : null;
   }
-  async updateUserPlan(id: string, plan: string): Promise<void> {
-    await this.db.prepare(`UPDATE users SET plan = ? WHERE id = ?`).bind(plan, id).run();
+  async updateUserPlan(ids: string | string[], plan: string): Promise<void> {
+    await this.db.prepare(`UPDATE users SET plan = ?2 WHERE id ${IN('?1')}`).bind(JSON.stringify([ids].flat()), plan).run();
   }
   async updateUserIdentity(id: string, patch: { email?: string; githubLogin?: string }): Promise<void> {
     const changes = [['email', patch.email], ['github_login', patch.githubLogin]].flatMap(([column, value]) =>
@@ -1549,6 +1553,10 @@ export class D1Store implements Store {
     const row = await this.db.prepare(`SELECT * FROM monitors WHERE id = ?`).bind(id).first<Record<string, unknown>>();
     return row ? monitorFromRow(row) : null;
   }
+  async getMonitors(ids: string[]): Promise<Monitor[]> {
+    const { results } = await this.db.prepare(`SELECT * FROM monitors WHERE id ${IN('?1')}`).bind(JSON.stringify(ids)).all<Record<string, unknown>>();
+    return results.map(monitorFromRow);
+  }
   async listMonitors(userId: string): Promise<Monitor[]> {
     const { results } = await this.db
       .prepare(`SELECT * FROM monitors WHERE user_id = ? ORDER BY created_at DESC`)
@@ -1686,6 +1694,9 @@ export class D1Store implements Store {
     const [first] = (await this.db.batch(staysOn ? [history!, change!, state!] : [history!, state!, change!])) as Array<{ meta?: { changes?: number } }>;
     return (first?.meta?.changes ?? 0) > 0;
   }
+  async stopMonitors(ids: string[], stop: MonitorStop): Promise<void> {
+    if (ids.length > 0) await this.db.batch(this.stopping(`id ${IN('?1')}`, JSON.stringify(ids), stop, `${TURNED_OFF}, project_id = NULL`));
+  }
   async finishCheck(id: string, lease: string | undefined, result: { lastRunAt: string; lastStatus: MonitorRunStatus }, news: MonitorNews): Promise<boolean> {
     const hasLease = `id = ?1 AND enabled = 1 AND leased_until IS ?2`;
     const [, finished] = (await this.db.batch([
@@ -1789,31 +1800,32 @@ export class D1Store implements Store {
     ]);
     return { approved: approved.results.map(monitorRunFromRow), passed: passed.results.map(monitorRunFromRow) };
   }
-  async listMonitorsOfRun(runId: string): Promise<string[]> {
+  async listMonitorsOfRun(runId: string): Promise<Array<{ id: string; isCheck: boolean }>> {
     const { results } = await this.db
       .prepare(
-        `SELECT monitor_id AS id FROM monitor_runs WHERE run_id = ?1
-         UNION SELECT id FROM monitors WHERE project_id = (SELECT project_id FROM runs WHERE id = ?1)
-         UNION SELECT monitor_id FROM runs WHERE monitor_id IS NOT NULL AND project_id = (SELECT project_id FROM runs WHERE id = ?1)`,
+        `SELECT id, EXISTS (SELECT 1 FROM monitor_runs WHERE run_id = ?1 AND monitor_id = of_run.id AND screenshots IS NOT NULL) AS is_check FROM (
+           SELECT monitor_id AS id FROM monitor_runs WHERE run_id = ?1
+           UNION SELECT id FROM monitors WHERE project_id = (SELECT project_id FROM runs WHERE id = ?1)
+           UNION SELECT monitor_id FROM runs WHERE monitor_id IS NOT NULL AND project_id = (SELECT project_id FROM runs WHERE id = ?1)) of_run`,
       )
       .bind(runId)
-      .all<{ id: string }>();
-    return results.map(({ id }) => id);
+      .all<{ id: string; is_check: number }>();
+    return results.map((row) => ({ id: row.id, isCheck: row.is_check === 1 }));
   }
   async listPicturedChecks(
-    monitorId: string,
+    monitorIds: string[],
     since: string,
-    after: { createdAt: string; id: string } | undefined,
+    after: Pick<MonitorRun, 'monitorId' | 'createdAt' | 'id'> | undefined,
     limit: number,
   ): Promise<Array<{ check: MonitorRun; approved: boolean }>> {
     const { results } = await this.db
       .prepare(
         `SELECT m.*, ${APPROVED} AS approved FROM monitor_runs m
-         WHERE m.monitor_id = ? AND m.created_at >= ? AND (m.created_at, m.id) > (?, ?)
-           AND m.screenshots IS NOT NULL
-         ORDER BY m.created_at, m.id LIMIT ?`,
+         WHERE m.monitor_id IN (SELECT value FROM json_each(?1) WHERE value >= ?3) AND m.created_at >= ?2
+           AND (m.monitor_id, m.created_at, m.id) > (?3, ?4, ?5) AND m.screenshots IS NOT NULL
+         ORDER BY m.monitor_id, m.created_at, m.id LIMIT ?6`,
       )
-      .bind(monitorId, since, after?.createdAt ?? '', after?.id ?? '', limit)
+      .bind(JSON.stringify(monitorIds), since, after?.monitorId ?? '', after?.createdAt ?? '', after?.id ?? '', limit)
       .all<Record<string, unknown>>();
     return results.map((row) => ({ check: monitorRunFromRow(row), approved: row.approved === 1 }));
   }
@@ -1849,24 +1861,39 @@ export class D1Store implements Store {
     );
     if (parts.length > 0) await this.db.batch(parts.map((part) => update.bind(part)));
   }
-  async awaitYes(monitorId: string, pages: string[], since: string): Promise<void> {
-    await this.db
-      .prepare(
-        `INSERT INTO monitor_pages_awaiting_yes (monitor_id, page, since)
-         SELECT m.id, page.value, ?3 FROM monitors m, json_each(?2) page WHERE m.id = ?1
-         ON CONFLICT(monitor_id, page) DO UPDATE SET since = excluded.since`,
-      )
-      .bind(monitorId, JSON.stringify(pages), since)
-      .run();
+  /** Sends a statement whose `?1` has the pages, with some monitors at a time, so that it is not too large for one value. */
+  private async forPages(pages: PagesOfMonitors, statement: string, ...values: unknown[]): Promise<void> {
+    const all = [...pages].filter(([, some]) => some.length > 0);
+    const parts: D1PreparedStatement[] = [];
+    for (let i = 0; i < all.length; i += 50) parts.push(this.db.prepare(statement).bind(JSON.stringify(Object.fromEntries(all.slice(i, i + 50))), ...values));
+    if (parts.length > 0) await this.db.batch(parts);
   }
-  async stopAwaitingYes(monitorId: string, pages: string[], until?: string): Promise<void> {
-    await this.db
-      .prepare(
-        `DELETE FROM monitor_pages_awaiting_yes
-         WHERE monitor_id = ?1 AND page IN (SELECT value FROM json_each(?2)) AND (?3 IS NULL OR since <= ?3)`,
-      )
-      .bind(monitorId, JSON.stringify(pages), until ?? null)
-      .run();
+  async awaitYes(pages: PagesOfMonitors, since: string): Promise<void> {
+    await this.forPages(
+      pages,
+      `INSERT INTO monitor_pages_awaiting_yes (monitor_id, page, since)
+       SELECT m.id, page.value, ?2 FROM json_each(?1) of_monitor JOIN monitors m ON m.id = of_monitor.key, json_each(of_monitor.value) page WHERE 1
+       ON CONFLICT(monitor_id, page) DO UPDATE SET since = excluded.since`,
+      since,
+    );
+  }
+  async stopAwaitingYes(pages: PagesOfMonitors, until?: string): Promise<void> {
+    await this.forPages(
+      pages,
+      `DELETE FROM monitor_pages_awaiting_yes
+       WHERE (monitor_id, page) IN (SELECT of_monitor.key, page.value FROM json_each(?1) of_monitor, json_each(of_monitor.value) page)
+         AND (?2 IS NULL OR since <= ?2)`,
+      until ?? null,
+    );
+  }
+  async listAllPagesAwaitingYes(userId: string): Promise<Map<string, Set<string>>> {
+    const { results } = await this.db
+      .prepare(`SELECT monitor_id, page FROM monitor_pages_awaiting_yes WHERE monitor_id IN (SELECT id FROM monitors WHERE user_id = ?)`)
+      .bind(userId)
+      .all<{ monitor_id: string; page: string }>();
+    const all = new Map<string, Set<string>>();
+    for (const { monitor_id, page } of results) all.set(monitor_id, (all.get(monitor_id) ?? new Set()).add(page));
+    return all;
   }
   async listPagesAwaitingYes(monitorId: string): Promise<Set<string>> {
     const { results } = await this.db
@@ -1916,6 +1943,13 @@ export class D1Store implements Store {
       .bind(monitorId)
       .first<Record<string, unknown>>();
     return row && alertStateFromRow(row);
+  }
+  async getAlertStates(monitorIds: string[]): Promise<Map<string, MonitorAlertState>> {
+    const { results } = await this.db
+      .prepare(`SELECT * FROM monitor_alert_state WHERE monitor_id ${IN('?1')}`)
+      .bind(JSON.stringify(monitorIds))
+      .all<Record<string, unknown>>();
+    return new Map(results.map(alertStateFromRow).map((state) => [state.monitorId, state]));
   }
   async setAlertState(state: MonitorAlertState): Promise<void> {
     const changes = alertColumns(state);
@@ -2226,10 +2260,10 @@ export class D1Store implements Store {
       .first<Record<string, unknown>>();
     return row ? memberFromRow(row) : null;
   }
-  async listMembers(teamId: string): Promise<TeamMember[]> {
+  async listMembers(...teamIds: string[]): Promise<TeamMember[]> {
     const { results } = await this.db
-      .prepare(`SELECT * FROM team_members WHERE team_id = ?`)
-      .bind(teamId)
+      .prepare(`SELECT * FROM team_members WHERE team_id ${IN('?1')}`)
+      .bind(JSON.stringify(teamIds))
       .all<Record<string, unknown>>();
     return results.map(memberFromRow);
   }
@@ -2348,6 +2382,13 @@ export class D1Store implements Store {
       .bind(id)
       .first<Record<string, unknown>>();
     return row ? projectFromRow(row) : null;
+  }
+  async getProjects(ids: string[]): Promise<TeamProject[]> {
+    const { results } = await this.db
+      .prepare(`SELECT * FROM team_projects WHERE id ${IN('?1')} AND id NOT IN (${DELETED_PROJECTS})`)
+      .bind(JSON.stringify(ids))
+      .all<Record<string, unknown>>();
+    return results.map(projectFromRow);
   }
   async listProjects(teamId: string): Promise<TeamProject[]> {
     const { results } = await this.db
