@@ -348,7 +348,8 @@ CREATE INDEX IF NOT EXISTS idx_background_failures_user ON background_failures(u
 -- Set before blob deletion so a run still in flight does not put new PNGs.
 CREATE TABLE IF NOT EXISTS account_write_locks (
   user_id TEXT PRIMARY KEY,
-  closed_at TEXT NOT NULL
+  closed_at TEXT NOT NULL,
+  sweep_due TEXT                 -- when to delete the images of an erased account again
 );
 
 -- Finished runs parked while an erasure lock is held. Applied if writes reopen.

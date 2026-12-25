@@ -39,6 +39,9 @@ export const MAX_ATTACHMENTS_PER_RUN = 50;
 /** Longer than a queue consumer may run (15 minutes), so a run this old was cut off. */
 export const MAX_RUNNING_MINUTES = 20;
 
+/** So long after an erasure no Worker that began before it can still store an image. */
+export const SWEEP_AFTER_MINUTES = MAX_RUNNING_MINUTES + 10;
+
 /** Default and maximum page size for list endpoints. */
 export const DEFAULT_LIST_LIMIT = 50;
 export const MAX_LIST_LIMIT = 200;

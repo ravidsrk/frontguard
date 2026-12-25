@@ -11,6 +11,7 @@
 import { inBatches } from './batches.js';
 import { endSubscriptionsOfDeletedTeams } from './billing/cancel.js';
 import type { Bindings } from './db/factory.js';
+import { keepsImagesOf } from './db/account-erasure.js';
 import type { HiddenRun, Store } from './db/store.js';
 import { DELETED } from './db/teams.js';
 import { cancelQueuedRun, type PipelineEnv } from './run-pipeline.js';
@@ -26,6 +27,7 @@ const PER_TICK = 300;
 /** Queued runs that a request gives back. The cron tick and the queue do the others. */
 const CANCELLED_PER_REQUEST = 40;
 const TEAMS_PER_TICK = 10;
+const ACCOUNTS_PER_TICK = 3;
 /** Cloudflare keeps six connections open at once. */
 const AT_ONCE = 6;
 
@@ -71,6 +73,28 @@ export async function deleteHiddenRuns(env: Bindings | undefined, store: Store, 
   }
   await store.forgetDeletedTeams(empty);
   return deleted;
+}
+
+/**
+ * Deletes what is left in the folders of erased accounts. A Worker that was storing images during the erasure deletes them
+ * itself, but it can end before that. Runs that went over to a team keep theirs.
+ */
+export async function sweepErasedAccounts(env: Bindings | undefined, store: Store, now = new Date()): Promise<void> {
+  const blobs = getScreenshotStore(env?.SCREENSHOTS as R2Bucket | undefined);
+  for (const userId of await store.listAccountsToSweep(now.toISOString(), ACCOUNTS_PER_TICK)) {
+    try {
+      for await (const keys of blobs.list(`${userId}/`)) {
+        const runs = await store.existingRuns([...new Set(keys.map((key) => key.split('/')[1]!))]);
+        const keeps = keepsImagesOf(runs);
+        await blobs.deleteMany(keys.filter((key) => !keeps(key)));
+      }
+      await blobs.deletePrefix(`cas/${userId}/`);
+      deleteCasMemoryPrefix(`cas/${userId}/`);
+      await store.accountSwept(userId);
+    } catch (err) {
+      console.error(`[deletions] what is left of the images of the erased account ${userId} is deleted at a later tick`, err);
+    }
+  }
 }
 
 async function deleteImages(blobs: ScreenshotStore, { id, userId, elsewhere }: HiddenRun): Promise<boolean> {

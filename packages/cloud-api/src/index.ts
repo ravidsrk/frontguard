@@ -40,7 +40,7 @@ import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
 import { cannotCancel, endTeamSubscription, teamsErasedWith } from "./billing/cancel.js";
 import { refundRun } from "./billing/refund.js";
-import { beginDeletion, deleteHiddenRuns } from "./deletions.js";
+import { beginDeletion, deleteHiddenRuns, sweepErasedAccounts } from "./deletions.js";
 import { deleteRunImages, IMAGES_NOT_DELETED, purgeLateImages } from "./storage/run-images.js";
 import { billingRoutes } from "./routes/billing.js";
 import { checkLimit, getPlan } from "./billing/plans.js";
@@ -1034,8 +1034,9 @@ app.delete("/v1/runs/:id", async (c) => {
     return c.json({ deleted: false, error: IMAGES_NOT_DELETED }, 503);
   }
   await cancelQueuedRun(c.env ?? {}, store, id);
-  if ((await store.getStoredRun(id))?.isCheckDue) {
-    // The cron tick tells the check, and then deletes the run.
+  const stored = await store.getStoredRun(id);
+  if (stored?.isCheckDue || stored?.run.status === "running") {
+    // The cron tick tells the check, and then deletes the run. One that is running can still store images.
     await store.hideRun(id);
     return c.json({ deleted: true });
   }
@@ -1220,6 +1221,11 @@ export default {
     ctx.waitUntil(
       deleteHiddenRuns(env, getStore(env)).catch((err: unknown) => {
         console.error("[deletions] the rest of what was deleted is left for the next tick", err);
+      }),
+    );
+    ctx.waitUntil(
+      sweepErasedAccounts(env, getStore(env)).catch((err: unknown) => {
+        console.error("[deletions] images of erased accounts are looked for at the next tick", err);
       }),
     );
     // The planned time, because a tick that starts a moment early or late must not

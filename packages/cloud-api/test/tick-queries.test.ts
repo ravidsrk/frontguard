@@ -105,6 +105,9 @@ async function setup() {
       await store.createRun(makeRun(`hidden${i}`, { createdAt: at(-20) }), 'deleted');
       raw.prepare('UPDATE runs SET project_id = ?, status = ? WHERE id = ?').run('deleted p', i % 10 ? 'completed' : 'queued', `hidden${i}`);
     },
+    'erased accounts': async (i: number) => {
+      raw.prepare('INSERT INTO account_write_locks (user_id, closed_at, sweep_due) VALUES (?, ?, ?)').run(`gone${i}`, at(-60), at(-30));
+    },
     'deleted teams without runs': async (i: number) => {
       raw.prepare('INSERT INTO teams (id, name, created_at, deleted_at) VALUES (?, ?, ?, ?)').run(`deleted t${i}`, '', at(-10), at(-10));
     },
@@ -125,7 +128,7 @@ async function setup() {
 const THINGS = [
   'monitors without minutes, each with a payer of its own', 'monitors without minutes of one person', 'due monitors', 'monitors whose plan ended', 'monitors that wait for a plan',
   'news to tell', 'incidents of stopped monitors', 'runs that never finished', 'checks that wait for their result', 'runs of deleted monitors',
-  'runs of deleted projects', 'deleted teams without runs',
+  'runs of deleted projects', 'deleted teams without runs', 'erased accounts',
 ] as const;
 type Thing = (typeof THINGS)[number];
 

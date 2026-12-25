@@ -220,6 +220,7 @@ const IMAGES_PER_BATCH = 25;
  * An erasure of the same account in this process waits for a put or a statement that has begun, and they wait for it.
  * Nothing waits while an image is read, because the sandbox can stall. Images that were put while an erasure
  * closed writes, or after it, are deleted again: the lock stays closed after a successful one.
+ * When the Worker ends in between, `sweepErasedAccounts` finds them.
  */
 export async function persistScreenshots(
   store: Store,

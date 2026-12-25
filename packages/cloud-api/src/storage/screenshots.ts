@@ -38,6 +38,8 @@ export interface ScreenshotStore {
   get(key: string): Promise<Uint8Array | null>;
   delete(key: string): Promise<void>;
   deleteMany(keys: readonly string[]): Promise<void>;
+  /** The keys of every object under a prefix, page by page. */
+  list(prefix: string): AsyncIterable<string[]>;
   /** Deletes every object under a prefix (paginates past R2's 1,000-object cap), but for those that `keep` names. */
   deletePrefix(prefix: string, keep?: (key: string) => boolean): Promise<void>;
   /** Deletes every object under a run's prefix (scoped to the owning user). */
@@ -162,14 +164,16 @@ export class R2ScreenshotStore implements ScreenshotStore {
   async deleteMany(keys: readonly string[]): Promise<void> {
     for (let i = 0; i < keys.length; i += 1000) await this.bucket.delete(keys.slice(i, i + 1000));
   }
-  async deletePrefix(prefix: string, keep: (key: string) => boolean = () => false): Promise<void> {
+  async *list(prefix: string): AsyncGenerator<string[]> {
     let cursor: string | undefined;
     do {
       const page = await this.bucket.list(cursor ? { prefix, cursor } : { prefix });
-      const keys = page.objects.map((o) => o.key).filter((key) => !keep(key));
-      await this.deleteMany(keys);
+      yield page.objects.map((o) => o.key);
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
+  }
+  async deletePrefix(prefix: string, keep: (key: string) => boolean = () => false): Promise<void> {
+    for await (const keys of this.list(prefix)) await this.deleteMany(keys.filter((key) => !keep(key)));
   }
   async deleteRun(userId: string, runId: string): Promise<void> {
     await this.deletePrefix(runPrefix(userId, runId));
@@ -195,6 +199,9 @@ export class MemoryScreenshotStore implements ScreenshotStore {
   }
   async deleteMany(keys: readonly string[]): Promise<void> {
     for (const key of keys) this.blobs.delete(key);
+  }
+  async *list(prefix: string): AsyncGenerator<string[]> {
+    yield [...this.blobs.keys()].filter((key) => key.startsWith(prefix));
   }
   async deletePrefix(prefix: string, keep: (key: string) => boolean = () => false): Promise<void> {
     for (const key of [...this.blobs.keys()]) {

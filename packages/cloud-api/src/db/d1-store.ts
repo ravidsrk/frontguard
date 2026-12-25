@@ -27,7 +27,7 @@ import { STOPPED_WITH_ACCOUNT } from '../stop-reasons.js';
 import { withUserMutation } from './account-writes.js';
 import { historyKey, type PageHistory } from './known-pages.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
-import { byteLength, clampLimit, clampOffset, MAX_RUNNING_MINUTES, MAX_VALUE_BYTES } from '../limits.js';
+import { byteLength, clampLimit, clampOffset, MAX_RUNNING_MINUTES, MAX_VALUE_BYTES, SWEEP_AFTER_MINUTES } from '../limits.js';
 import { countResults, DELETED_RUN_ERROR, NO_COMPARISON_ERROR, STALE_RUN_ERROR } from '../outcome.js';
 import { withoutSecretParams } from '../cli/utils/redact.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
@@ -404,6 +404,20 @@ export class D1Store implements Store {
       .first<{ closed_at: string }>();
     return row?.closed_at ?? null;
   }
+  async listAccountsToSweep(now: string, limit: number): Promise<string[]> {
+    const { results } = await this.db
+      .prepare(`SELECT user_id FROM account_write_locks WHERE sweep_due <= ? ORDER BY random() LIMIT ?`)
+      .bind(now, limit)
+      .all<{ user_id: string }>();
+    return results.map(({ user_id }) => user_id);
+  }
+  async accountSwept(userId: string): Promise<void> {
+    await this.db.prepare(`UPDATE account_write_locks SET sweep_due = NULL WHERE user_id = ?`).bind(userId).run();
+  }
+  async existingRuns(ids: string[]): Promise<Set<string>> {
+    const { results } = await this.db.prepare(`SELECT id FROM runs WHERE id ${IN('?1')}`).bind(JSON.stringify(ids)).all<{ id: string }>();
+    return new Set(results.map(({ id }) => id));
+  }
   async commitFinishedRun(
     userId: string,
     run: Run,
@@ -721,6 +735,9 @@ export class D1Store implements Store {
     if (soloTeamIds.length > 0) statements.push(...this.hidingTeams(soloTeamIds));
 
     statements.push(this.db.prepare(`DELETE FROM users WHERE id = ?`).bind(userId));
+    statements.push(
+      this.db.prepare(`UPDATE account_write_locks SET sweep_due = ? WHERE user_id = ?`).bind(new Date(Date.parse(nowIso) + SWEEP_AFTER_MINUTES * 60_000).toISOString(), userId),
+    );
 
     try {
       await this.db.batch(statements);

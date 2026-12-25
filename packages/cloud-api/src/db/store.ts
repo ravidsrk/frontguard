@@ -20,7 +20,7 @@ import { STOPPED_WITH_ACCOUNT } from '../stop-reasons.js';
 import { withUserMutation } from './account-writes.js';
 import { historyKey, type KnownPageStore, type PageHistory } from './known-pages.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
-import { clampLimit, clampOffset, MAX_RUNNING_MINUTES } from '../limits.js';
+import { clampLimit, clampOffset, MAX_RUNNING_MINUTES, SWEEP_AFTER_MINUTES } from '../limits.js';
 import { DELETED_RUN_ERROR, NO_COMPARISON_ERROR, STALE_RUN_ERROR } from '../outcome.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
@@ -194,6 +194,11 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   accountWritesClosed(userId: string): Promise<boolean>;
   /** When the write lock was closed, or null while writes are open. */
   accountWriteLockClosedAt(userId: string): Promise<string | null>;
+  /** Erased accounts whose image folder is to be looked at once more, in any order. */
+  listAccountsToSweep(now: string, limit: number): Promise<string[]>;
+  accountSwept(userId: string): Promise<void>;
+  /** Those of these runs that exist. */
+  existingRuns(ids: string[]): Promise<Set<string>>;
   /**
    * Persist a finished run. While erasure has closed writes and the account
    * still exists, park the payload and apply it if writes reopen. Skip when
@@ -384,6 +389,8 @@ export class InMemoryStore implements Store {
   private users = new Map<string, User>();
   /** Accounts whose screenshot writes must no-op until erasure reopens or finishes. */
   private closedWrites = new Map<string, string>();
+  /** Erased accounts, and when their images are to be deleted again. */
+  private sweeps = new Map<string, string>();
   /** Finished runs waiting for an erasure lock to reopen. */
   private pendingRunUpdates = new Map<string, { userId: string; run: Run }>();
   private apiKeys = new Map<string, ApiKeyRecord>();
@@ -496,6 +503,15 @@ export class InMemoryStore implements Store {
   }
   async accountWriteLockClosedAt(userId: string): Promise<string | null> {
     return this.closedWrites.get(userId) ?? null;
+  }
+  async listAccountsToSweep(now: string, limit: number): Promise<string[]> {
+    return [...this.sweeps].filter(([, due]) => due <= now).slice(0, limit).map(([userId]) => userId);
+  }
+  async accountSwept(userId: string): Promise<void> {
+    this.sweeps.delete(userId);
+  }
+  async existingRuns(ids: string[]): Promise<Set<string>> {
+    return new Set(ids.filter((id) => this.runs.has(id)));
   }
   async commitFinishedRun(
     userId: string,
@@ -775,6 +791,7 @@ export class InMemoryStore implements Store {
     this.users.delete(userId);
     this.formerNames.delete(userId);
     this.forgetPages('userId', userId);
+    this.sweeps.set(userId, new Date(Date.now() + SWEEP_AFTER_MINUTES * 60_000).toISOString());
     return { erased: true, userId, runs: ownedIds.length, baselines, reports };
   }
 
@@ -2099,6 +2116,7 @@ export class InMemoryStore implements Store {
   clear(): void {
     this.users.clear();
     this.closedWrites.clear();
+    this.sweeps.clear();
     this.pendingRunUpdates.clear();
     this.apiKeys.clear();
     this.runs.clear();
