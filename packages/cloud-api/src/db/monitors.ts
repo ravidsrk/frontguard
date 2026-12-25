@@ -160,9 +160,9 @@ export interface MonitorStore {
    * Deletes monitor runs older than `cutoff` (ISO string), scoped to a single
    * user. Used to enforce per-plan history retention without touching other
    * tenants' history. What the next check is compared with stays: approved runs, and
-   * the `passed` ones of {@link listMonitorBaselines}. Returns the number of rows removed.
+   * the `passed` ones of {@link listMonitorBaselines} with the same `fixed`. Returns the number of rows removed.
    */
-  pruneMonitorRuns(userId: string, cutoff: string): Promise<number>;
+  pruneMonitorRuns(userId: string, cutoff: string, fixed: boolean): Promise<number>;
 
   /** Status and attempts of the last `perMonitor` runs of each of the user's monitors, by monitor id. */
   listRecentOutcomes(
@@ -170,18 +170,19 @@ export interface MonitorStore {
     perMonitor: number,
   ): Promise<Map<string, Array<Pick<MonitorRun, 'status' | 'attempts'>>>>;
   /**
-   * The runs a new check can be compared with, newest first and with screenshots.
+   * The runs a new check can be compared with, best first and with screenshots.
    *
    * - `approved`: those a reviewer approved.
    * - `passed`: for each page, the last run that passed with a picture of it. A run has
    *   pictures only of pages that differ, so one run is not enough. A page without any uses
    *   a run in which other pages could not be compared. Never one that found a regression,
    *   or the broken page would be what the next check expects, and never one with a
-   *   `rejected` picture of the page.
+   *   `rejected` picture of the page. With `fixed` it is the oldest of all these runs instead,
+   *   so that small changes add up until a person approves one.
    *
    * They are looked up on their own, because a long outage fills the history with errors.
    */
-  listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }>;
+  listMonitorBaselines(monitorId: string, fixed: boolean): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }>;
   /** Monitors with checks that can have been compared with a run: its own and those of its project. */
   listMonitorsOfRun(runId: string): Promise<string[]>;
   /**

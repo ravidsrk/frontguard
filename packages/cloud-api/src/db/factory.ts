@@ -62,6 +62,8 @@ export interface Bindings {
   ANTHROPIC_API_KEY?: string;
   /** Stripe secret key. Billing is off without it. */
   STRIPE_SECRET_KEY?: string;
+  /** `1` compares monitors with a picture that only a person can move. See `hasFixedBaseline`. */
+  FRONTGUARD_MONITOR_FIXED_BASELINE?: string;
   FRONTGUARD_OPENAI_KEY?: string;
   FRONTGUARD_ANTHROPIC_KEY?: string;
 }

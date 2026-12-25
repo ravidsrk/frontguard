@@ -1408,7 +1408,7 @@ export class InMemoryStore implements Store {
   private isApproved(r: MonitorRun): boolean {
     return Boolean(this.runs.get(r.runId ?? '')?.run.baselinesApproved);
   }
-  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }> {
+  async listMonitorBaselines(monitorId: string, fixed: boolean): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }> {
     const time = (r: { createdAt: string }) => new Date(r.createdAt).getTime();
     const all = this.monitorRuns.filter((r) => r.monitorId === monitorId).sort((a, b) => time(b) - time(a));
     /** The first of `checks` for each page. */
@@ -1426,7 +1426,7 @@ export class InMemoryStore implements Store {
     return {
       approved: best(all.filter((r) => this.isApproved(r)), (shot) => typeof shot === 'string' || !shot.leftOut),
       passed: best(
-        [...all].sort((a, b) => Number(b.status === 'passed') - Number(a.status === 'passed')),
+        fixed ? [...all].reverse() : [...all].sort((a, b) => Number(b.status === 'passed') - Number(a.status === 'passed')),
         (shot, r) =>
           typeof shot === 'string' ? r.status !== 'regression' : !shot.rejected && (r.status !== 'regression' || Boolean(shot.first)),
       ),
@@ -1495,12 +1495,12 @@ export class InMemoryStore implements Store {
   private forgetPages(of: 'projectId' | 'monitorId' | 'userId', id: string): void {
     for (const [key, { history }] of this.knownPages) if ((history as Record<string, string>)[of] === id) this.knownPages.delete(key);
   }
-  async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
+  async pruneMonitorRuns(userId: string, cutoff: string, fixed: boolean): Promise<number> {
     const cut = new Date(cutoff).getTime();
     const before = this.monitorRuns.length;
     const keep = new Set<MonitorRun>();
     for (const monitor of this.monitors.values()) {
-      for (const run of (await this.listMonitorBaselines(monitor.id)).passed) keep.add(run);
+      for (const run of (await this.listMonitorBaselines(monitor.id, fixed)).passed) keep.add(run);
     }
     this.monitorRuns = this.monitorRuns.filter(
       (r) =>

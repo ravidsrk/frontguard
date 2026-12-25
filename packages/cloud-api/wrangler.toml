@@ -71,3 +71,5 @@ PUBLIC_BASE_URL = "https://api.frontguard.dev"
 #   STRIPE_PRICE_BUSINESS  (billing — Stripe Price id)
 # Optional: BILLING_SUCCESS_URL and BILLING_CANCEL_URL, where Stripe sends people after they paid
 # or went back. Default: the dashboard at PUBLIC_BASE_URL.
+# Optional, under [vars]: FRONTGUARD_MONITOR_FIXED_BASELINE = "1" compares each monitored page with the
+# screenshot somebody last accepted, or else with its oldest one. Default: or else with the last check that passed.

@@ -2,7 +2,7 @@
  * Random histories of a monitor, against a model that is simple enough to be read as the rule.
  * For each page, a check is compared with the newest picture of a run a reviewer accepted, or else
  * with the newest one of a check that passed, or else of one in which another page failed. If that was a regression,
- * only the first picture of a page counts. A picture
+ * only the first picture of a page counts. With a fixed baseline it is the oldest of these instead. A picture
  * is out while its last answer is no, or while it has no answer and the one it was compared with is out.
  * After a no to a page, a picture that differs from what it was compared with, or was compared with nothing,
  * is out until somebody says yes to it. That ends with a check in which the page did not differ, or with a yes to the page.
@@ -92,7 +92,7 @@ class Model {
   /** Pages that are not new any more. The monitor of a project knows those of the project too. */
   known = new Set<Page>();
   knownInProject = new Set<Page>();
-  constructor(private readonly inProject: boolean) {}
+  constructor(private readonly inProject: boolean, private readonly fixed: boolean) {}
   isKnown(page: Page) {
     return this.known.has(page) || (this.inProject && this.knownInProject.has(page));
   }
@@ -103,6 +103,10 @@ class Model {
   private good(page: Page) {
     const usable = (counts: (kind: Taken['kind'], picture: Picture) => boolean) =>
       this.newest(({ kind, pictures: { [page]: picture } }) => picture !== undefined && counts(kind, picture) && !isOut(picture));
+    if (this.fixed) {
+      const isGood = ({ kind, pictures: { [page]: p } }: Taken) => p && !isOut(p) && (kind === 'passed' || kind === 'error' || (kind === 'regression' && p.first));
+      return this.runs.filter(isGood).sort((a, b) => a.at - b.at)[0];
+    }
     return usable((kind) => kind === 'passed') ?? usable((kind, { first }) => kind === 'error' || (kind === 'regression' && Boolean(first)));
   }
   baseline(page: Page): Picture | undefined {
@@ -176,15 +180,16 @@ async function setup(kind: 'd1' | 'memory'): Promise<App> {
   return { store, bucket, env: { SCREENSHOTS: bucket, DAYTONA_API_KEY: 'k', DASHBOARD_SESSION_SECRET: SESSION_SECRET } as unknown as App['env'] };
 }
 
-async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
+async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promise<void> {
   apiRateLimiter.reset();
   const random = randomFrom(seed);
   const pick = <T>(from: readonly T[]): T | undefined => from[Math.floor(random() * from.length)];
   const inProject = seed % 2 === 0;
   const { store, env, bucket } = await setup(kind);
+  if (fixed) env.FRONTGUARD_MONITOR_FIXED_BASELINE = '1';
   const visit = browserFor(env);
   await store.createMonitor(makeMonitor({ routes: [...PAGES], ...(inProject ? { projectId: 'p' } : {}) }));
-  const model = new Model(inProject);
+  const model = new Model(inProject, fixed);
   const log: string[] = [];
   let hour = 0;
   let byte = 0;
@@ -324,7 +329,7 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
       model.forget([any]);
     } else if (dice < 0.96) {
       const before = Math.floor(random() * (hour + 2));
-      await store.pruneMonitorRuns('ann', new Date(Date.UTC(2026, 4, 1, before)).toISOString());
+      await store.pruneMonitorRuns('ann', new Date(Date.UTC(2026, 4, 1, before)).toISOString(), fixed);
       model.prune(before);
       await deleteLeftoverMonitorRuns(env, store, new Date(Date.UTC(2028, 0, 1)));
       log.push(`history before hour ${before} goes`);
@@ -342,10 +347,10 @@ async function play(kind: 'd1' | 'memory', seed: number): Promise<void> {
   }
 }
 
-describe.each([['d1', 40], ['memory', 400]] as const)('the baseline of a monitor in any history (%s)', (kind, sequences) => {
+describe.each([['d1', 40, false], ['memory', 400, false], ['d1', 40, true], ['memory', 400, true]] as const)('the baseline of a monitor in any history (%s, %i, fixed: %s)', (kind, sequences, fixed) => {
   it(`is what the model says in ${sequences} random ones`, { timeout: 120_000 }, async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    for (let seed = 1; seed <= sequences; seed++) await play(kind, seed);
+    for (let seed = 1; seed <= sequences; seed++) await play(kind, seed, fixed);
   });
 });

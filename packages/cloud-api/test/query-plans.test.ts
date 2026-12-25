@@ -26,8 +26,10 @@ async function plansOf(use: (store: D1Store) => Promise<unknown>): Promise<strin
 
 describe('the baselines of a monitor', () => {
   it.each([
-    ['looked up', (store: D1Store) => store.listMonitorBaselines('m')],
-    ['kept when old checks go', (store: D1Store) => store.pruneMonitorRuns('u', '2026-01-01T00:00:00Z')],
+    ['looked up', (store: D1Store) => store.listMonitorBaselines('m', false)],
+    ['looked up when fixed', (store: D1Store) => store.listMonitorBaselines('m', true)],
+    ['kept when old checks go', (store: D1Store) => store.pruneMonitorRuns('u', '2026-01-01T00:00:00Z', false)],
+    ['kept when old checks go and it is fixed', (store: D1Store) => store.pruneMonitorRuns('u', '2026-01-01T00:00:00Z', true)],
   ])('are %s without going through its history again for each check', async (_what, use) => {
     const plans = await plansOf(use);
     // `m` are its checks, of which there are as many as the history is long.

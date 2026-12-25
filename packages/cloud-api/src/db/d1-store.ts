@@ -181,11 +181,15 @@ const bestChecks = (scope: 'monitor_id' | 'user_id', which: string, order: strin
     WHERE m.${scope} = ?1 AND ${which})
   WHERE position = 1`;
 
-const passedChecks = (scope: 'monitor_id' | 'user_id'): string =>
+/** Which of the checks without an approval comes first: the oldest one when the picture is `fixed`. */
+const passedOrder = (fixed: boolean, table = ''): string =>
+  fixed ? `${table}created_at ASC` : `${table}status = 'passed' DESC, ${table}created_at DESC`;
+
+const passedChecks = (scope: 'monitor_id' | 'user_id', fixed: boolean): string =>
   bestChecks(
     scope,
     `(m.status IN ('passed', 'error') OR CASE shot.type WHEN 'object' THEN json_extract(shot.value, '$.first') END = 1) AND (shot.type != 'object' OR json_extract(shot.value, '$.rejected') IS NULL)`,
-    `m.status = 'passed' DESC, m.created_at DESC`,
+    passedOrder(fixed, 'm.'),
   );
 
 /** Holds for a check `m` whose run is approved now. */
@@ -1680,7 +1684,7 @@ export class D1Store implements Store {
     }
     return byMonitor;
   }
-  async listMonitorBaselines(monitorId: string): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }> {
+  async listMonitorBaselines(monitorId: string, fixed: boolean): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }> {
     const [approved, passed] = await Promise.all([
       this.db
         .prepare(
@@ -1691,8 +1695,8 @@ export class D1Store implements Store {
         .all<Record<string, unknown>>(),
       this.db
         .prepare(
-          `SELECT * FROM monitor_runs WHERE id IN (${passedChecks('monitor_id')})
-           ORDER BY status = 'passed' DESC, created_at DESC`,
+          `SELECT * FROM monitor_runs WHERE id IN (${passedChecks('monitor_id', fixed)})
+           ORDER BY ${passedOrder(fixed)}`,
         )
         .bind(monitorId)
         .all<Record<string, unknown>>(),
@@ -1807,14 +1811,14 @@ export class D1Store implements Store {
       .all<{ page: string }>();
     return new Set(results.map(({ page }) => page));
   }
-  async pruneMonitorRuns(userId: string, cutoff: string): Promise<number> {
+  async pruneMonitorRuns(userId: string, cutoff: string, fixed: boolean): Promise<number> {
     const res = await this.db
       .prepare(
         `DELETE FROM monitor_runs WHERE user_id = ?1 AND created_at < ?2
            AND id NOT IN (
              SELECT m.id FROM monitor_runs m JOIN runs r ON r.id = m.run_id
              WHERE m.user_id = ?1 AND r.baselines_approved = 1)
-           AND id NOT IN (${passedChecks('user_id')})`,
+           AND id NOT IN (${passedChecks('user_id', fixed)})`,
       )
       .bind(userId, cutoff)
       .run();

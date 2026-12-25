@@ -51,7 +51,7 @@ import {
   type MonitorPage,
   type MonitorScreenshotRef,
 } from './monitor-screenshots.js';
-import { dropRejectedMeanwhile, holdBack } from './monitor-baselines.js';
+import { dropRejectedMeanwhile, hasFixedBaseline, holdBack } from './monitor-baselines.js';
 import { recordDeadLetter } from './dead-letter.js';
 import { masksForRun, whyNoImage } from './run-pipeline.js';
 
@@ -217,15 +217,17 @@ interface MonitorBaseline {
  *      owner is still an active team member with `run_tests` permission.
  *   2. The newest run of this monitor that a person approved.
  *   3. The last run of this monitor that passed with a picture of the page, or the one with its first picture.
+ *      With FRONTGUARD_MONITOR_FIXED_BASELINE=1, the oldest of these.
  * When there was such a picture and none is left in the bucket, the page is `missing` and not compared,
  * until somebody saves a new one. It must not start again by itself: the page can be broken by now.
  * The same goes for a page whose pictures were all rejected, and for every other one that is not new.
  */
 async function resolveMonitorBaseline(
+  env: Bindings | undefined,
   store: Store,
   monitor: Monitor,
-  bucket: R2Bucket | undefined,
 ): Promise<MonitorBaseline | undefined> {
+  const bucket = env?.SCREENSHOTS as R2Bucket | undefined;
   const pages = shotsOfRun({ routes: monitor.routes.map((path) => ({ path })), viewports: monitor.viewports, browsers: [MONITOR_BROWSER] });
   const missing = new Map<string, MissingBaseline>();
   const found = new Map<string, BaselineRestore['baselines'][number]>();
@@ -262,7 +264,7 @@ async function resolveMonitorBaseline(
   }
 
   if (!complete()) {
-    const { approved, passed } = await store.listMonitorBaselines(monitor.id);
+    const { approved, passed } = await store.listMonitorBaselines(monitor.id, hasFixedBaseline(env));
     for (const prior of approved) {
       await add(prior.runId!, parseMonitorScreenshots(prior.screenshots, monitor.routes).filter((ref) => !ref.leftOut));
     }
@@ -288,13 +290,13 @@ async function resolveMonitorBaseline(
  * The pages of a monitor that are not watched: somebody said no to them, and there is no other
  * picture to compare them with, so they wait until somebody saves one.
  */
-export async function listPagesNotCompared(store: Store, monitor: Monitor, bucket: R2Bucket | undefined): Promise<MonitorPage[]> {
+export async function listPagesNotCompared(env: Bindings | undefined, store: Store, monitor: Monitor): Promise<MonitorPage[]> {
   const awaiting = await store.listPagesAwaitingYes(monitor.id);
   const pages = monitor.routes
     .flatMap((route) => monitor.viewports.map((viewport) => ({ route, viewport })))
     .filter((page) => awaiting.has(pageOf(page)));
   if (pages.length === 0) return [];
-  const baseline = await resolveMonitorBaseline(store, monitor, bucket);
+  const baseline = await resolveMonitorBaseline(env, store, monitor);
   return pages.filter((page) => !baseline?.runOf.has(pageOf(page)));
 }
 
@@ -317,7 +319,7 @@ async function attemptCheck(
   store: Store,
 ): Promise<CheckAttempt> {
   const startedAt = new Date().toISOString();
-  const baseline = await resolveMonitorBaseline(store, monitor, env.SCREENSHOTS as R2Bucket | undefined);
+  const baseline = await resolveMonitorBaseline(env, store, monitor);
   const hasPriorBaseline = baseline !== undefined;
 
   const run: Run = {
@@ -583,12 +585,12 @@ export async function runMonitor(
  * Prunes monitor-run history for a user beyond their plan's retention window.
  * Returns the number of rows removed.
  */
-async function pruneForUser(store: Store, userId: string, now: Date): Promise<number> {
+async function pruneForUser(env: SchedulerEnv, store: Store, userId: string, now: Date): Promise<number> {
   try {
     const user = await store.getUser(userId);
     const plan = getPlan(user?.plan);
     const cutoff = new Date(now.getTime() - plan.limits.historyRetentionDays * 86_400_000).toISOString();
-    return await store.pruneMonitorRuns(userId, cutoff);
+    return await store.pruneMonitorRuns(userId, cutoff, hasFixedBaseline(env));
   } catch (err) {
     console.error(`[scheduler] old checks of user ${userId} were not deleted and are tried again`, err);
     return 0;
@@ -634,7 +636,7 @@ export async function runQueuedMonitor(
   if (!monitor) return;
   const now = new Date(message.at);
   await checkMonitor(env, store, monitor, now, fetchImpl);
-  await pruneForUser(store, monitor.userId, now);
+  await pruneForUser(env, store, monitor.userId, now);
 }
 
 /** Runs `fn` over `items` with at most `concurrency` in flight. */
@@ -752,7 +754,7 @@ export async function runScheduledChecks(
       // Prune each owner's history at most once per tick.
       if (!prunedUsers.has(monitor.userId)) {
         prunedUsers.add(monitor.userId);
-        pruned += await pruneForUser(store, monitor.userId, now);
+        pruned += await pruneForUser(env, store, monitor.userId, now);
       }
     });
   }

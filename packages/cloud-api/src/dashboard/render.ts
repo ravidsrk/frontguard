@@ -296,6 +296,7 @@ export function renderSpendChip(cap?: SpendCap): string {
  * @param notChecked - Why the scheduler does not check a monitor, for each where that is so.
  * @param done       - What the person did just now, as a key of {@link DONE}.
  * @param waitingInRun - How many new pages of a run its monitor does not compare, because somebody said no to them.
+ * @param fixedBaseline - Whether a page nobody approved is compared with its oldest picture.
  */
 export function renderDashboard(
   monitors: Monitor[],
@@ -310,6 +311,7 @@ export function renderDashboard(
   notChecked: Record<string, string> = {},
   done?: string,
   waitingInRun: Record<string, number> = {},
+  fixedBaseline = false,
 ): string {
   // What an earlier check found says nothing about a site that nobody looks at any more.
   const stopped = monitors.filter((m) => m.enabled && notChecked[m.id]);
@@ -343,7 +345,7 @@ export function renderDashboard(
   const lead =
     monitors.length === 0
       ? `A monitor takes screenshots of a live site on a schedule and tells you when it looks different.${sessioned ? '' : ' Create one with <code>POST /v1/monitors</code>.'}`
-      : `${notes.length > 0 ? `${notes.join(', ')}. ` : ''}Each site is compared with what you last accepted, or else with the last check that passed.`;
+      : `${notes.length > 0 ? `${notes.join(', ')}. ` : ''}Each site is compared with what you last accepted, or else with ${fixedBaseline ? 'the oldest screenshots it still has' : 'the last check that passed'}.`;
 
   const hiddenCsrf = csrfInput(security?.csrfToken);
   const rows = monitors.map((m) => {

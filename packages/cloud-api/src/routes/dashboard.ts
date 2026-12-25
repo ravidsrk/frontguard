@@ -88,6 +88,7 @@ import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter
 import { picturesOfRun, screenshotGroupKey } from '../run-pictures.js';
 import { acceptDifferences, approveRun, isOutsideHistory, rejectDifference, rejectRun } from '../approve-run.js';
 import type { PromotionGateResult } from '../review-policy.js';
+import { hasFixedBaseline } from '../monitor-baselines.js';
 import { findRunToSave, listPagesNotCompared, whyNotChecked } from '../scheduler.js';
 import { endIncidentsWhileStopped } from '../alerts/index.js';
 import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
@@ -214,20 +215,20 @@ dashboardRoutes.get('/', async (c) => {
     recentRuns(store, userId),
   ]);
   const [{ notCompared, waitingInRun }, notChecked] = await Promise.all([
-    countNotCompared(store, monitors, runs, c.env?.SCREENSHOTS as R2Bucket | undefined),
+    countNotCompared(c.env, store, monitors, runs),
     whyNotChecked(store, monitors),
   ]);
-  return renderHtmlWithCsp(c, renderDashboard(monitors, runs, new Date(), false, {}, undefined, undefined, undefined, notCompared, notChecked, undefined, waitingInRun));
+  return renderHtmlWithCsp(c, renderDashboard(monitors, runs, new Date(), false, {}, undefined, undefined, undefined, notCompared, notChecked, undefined, waitingInRun, hasFixedBaseline(c.env)));
 });
 
 /** How many pages of each monitor are not compared, and how many of those are the new ones of a recent run. */
 async function countNotCompared(
+  env: Bindings | undefined,
   store: Store,
   monitors: Monitor[],
   runs: Run[],
-  bucket: R2Bucket | undefined,
 ): Promise<{ notCompared: Record<string, number>; waitingInRun: Record<string, number> }> {
-  const pages = new Map(await Promise.all(monitors.map(async (m) => [m.id, await listPagesNotCompared(store, m, bucket)] as const)));
+  const pages = new Map(await Promise.all(monitors.map(async (m) => [m.id, await listPagesNotCompared(env, store, m)] as const)));
   const waiting = await Promise.all(
     runs.map(async (run) => {
       const hasNew = run.results?.some(isNewPage) && [...pages.values()].some((waits) => waits.length > 0);
@@ -482,12 +483,12 @@ async function dashboardPage(
     flakeMap(store, userId),
   ]);
   const [{ notCompared, waitingInRun }, notChecked] = await Promise.all([
-    countNotCompared(store, monitors, runs, c.env?.SCREENSHOTS as R2Bucket | undefined),
+    countNotCompared(c.env, store, monitors, runs),
     whyNotChecked(store, monitors),
   ]);
   return renderHtmlWithCsp(
     c,
-    renderDashboard(monitors, runs, new Date(), true, flakes, spend, { csrfToken }, problem, notCompared, notChecked, problem ? undefined : (c.req.query('billing') ?? c.req.query('done')), waitingInRun),
+    renderDashboard(monitors, runs, new Date(), true, flakes, spend, { csrfToken }, problem, notCompared, notChecked, problem ? undefined : (c.req.query('billing') ?? c.req.query('done')), waitingInRun, hasFixedBaseline(c.env)),
     status,
   );
 }
@@ -769,7 +770,7 @@ async function monitorPage(
     store.listMonitorRuns(monitor.id, 50),
     store.getAlertState(monitor.id),
     whyNotChecked(store, [monitor]),
-    listPagesNotCompared(store, monitor, c.env?.SCREENSHOTS as R2Bucket | undefined),
+    listPagesNotCompared(c.env, store, monitor),
   ]);
   const toSave = await findRunToSave(store, monitor, notCompared);
   return renderHtmlWithCsp(
@@ -823,7 +824,7 @@ async function runPage(
     store.getRunMonitor(runId),
   ]);
   const monitor = monitorId ? await store.getMonitor(monitorId) : null;
-  const notCompared = monitor ? await listPagesNotCompared(store, monitor, c.env?.SCREENSHOTS as R2Bucket | undefined) : [];
+  const notCompared = monitor ? await listPagesNotCompared(c.env, store, monitor) : [];
   const newest = monitor ? await findRunToSave(store, monitor, notCompared) : undefined;
   const toSave = newest && (await isRunAccessibleByUser(store, newest, userId)) ? newest : undefined;
   const outside = run ? await isOutsideHistory(store, run) : false;

@@ -95,6 +95,13 @@ services:
       SCHEDULE_SECONDS: ${SCHEDULE_SECONDS:-900}
 
       # ----------------------------------------------------------------
+      # 1 compares each monitored page with the screenshot somebody last
+      # accepted, or else with its oldest one, so that small changes add up
+      # to an alert. Empty: with the last check that passed.
+      # ----------------------------------------------------------------
+      FRONTGUARD_MONITOR_FIXED_BASELINE: ${FRONTGUARD_MONITOR_FIXED_BASELINE:-}
+
+      # ----------------------------------------------------------------
       # OpenTelemetry — point at any OTLP/HTTP collector (e.g. Honeycomb,
       # Grafana Cloud, an in-cluster Otel collector). Optional.
       # ----------------------------------------------------------------

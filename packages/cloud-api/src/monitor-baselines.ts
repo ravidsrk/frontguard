@@ -16,10 +16,18 @@
  * @module monitor-baselines
  */
 
+import type { Bindings } from './db/factory.js';
 import type { MonitorRun, PictureChange } from './db/monitors.js';
 import type { BaselineApproval, ScreenshotRecord, Store } from './db/store.js';
 import { buildMonitorScreenshotRefs, MONITOR_BROWSER, pageOf, parseMonitorScreenshots, type MonitorScreenshotRef } from './monitor-screenshots.js';
 import type { Run } from './types.js';
+
+/**
+ * Whether this installation compares a page nobody approved with its oldest picture, not with the last
+ * one that passed. A change below the threshold then does not become what the next check expects.
+ */
+export const hasFixedBaseline = (env: Bindings | undefined): boolean =>
+  String(env?.FRONTGUARD_MONITOR_FIXED_BASELINE ?? '') === '1'; // `= 1` in wrangler.toml is a number
 
 /** Checks read at once. */
 const PAGE_SIZE = 100;

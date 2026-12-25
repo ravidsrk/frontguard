@@ -52,6 +52,11 @@ and does not turn billing on.
   no difference, or with a yes. Without any other picture of the page its checks fail with the reason, and
   alert once, until somebody saves one. The cleanup keeps what is compared with. Deleting a monitor deletes its runs and
   images. Only runs whose images are baselines of a project stay.
+- **Slow changes.** A check that passes with a change below the threshold becomes what the next one is compared with, so
+  many small changes in a row never alert. Set `FRONTGUARD_MONITOR_FIXED_BASELINE=1` to compare a page nobody accepted with its
+  oldest screenshot instead, until somebody accepts a newer one. The cleanup then keeps that one. It applies to all
+  monitors from the next check, which starts from the oldest screenshot they still have. A page that changes often needs a yes
+  more often, and while it differs from its oldest screenshot each check stores new images. With `0` or without it, nothing changes.
 - **Alerts.** Each channel (Slack, email, PagerDuty) hears of a problem once and of its end once. A channel that failed is
   tried again at the next check, without telling the others twice, and one added during a problem hears of it then. While a
   monitor is snoozed nothing is sent, but PagerDuty incidents still close, and the end is told after the snooze. Pausing a
