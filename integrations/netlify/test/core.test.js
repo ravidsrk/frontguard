@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   decideRun,
   normalizeApiUrl,
@@ -178,9 +178,31 @@ describe('triggerRun', () => {
     expect(body.routes).toEqual([{ path: '/' }]);
   });
 
-  it('throws on non-ok response', async () => {
-    const fakeFetch = async () => new Response('nope', { status: 500 });
-    await expect(triggerRun({ apiUrl: 'https://api', apiKey: 'k', previewUrl: 'https://p' }, fakeFetch)).rejects.toThrow(/500/);
+  it('tries three times when the API is down, as the same run', async () => {
+    const pauses = vi.spyOn(globalThis, 'setTimeout').mockImplementation((work) => queueMicrotask(work));
+    const opts = { apiUrl: 'https://api', apiKey: 'k', previewUrl: 'https://p' };
+    const tries = async (...answers) => {
+      const keys = [];
+      const fakeFetch = async (_u, init) => {
+        const answer = answers[keys.length];
+        keys.push(init.headers['Idempotency-Key']);
+        if (!answer) throw new TypeError('connection reset');
+        return new Response('{"id":"r"}', { status: answer });
+      };
+      const said = await triggerRun(opts, fakeFetch).then(({ id }) => id, (err) => err.message);
+      return [said, keys.length, new Set(keys).size];
+    };
+    try {
+      expect(await tries(502, 202)).toEqual(['r', 2, 1]);
+      expect(await tries(408, 503, 202)).toEqual(['r', 3, 1]);
+      expect(await tries(0, 500, 202)).toEqual(['r', 3, 1]);
+      expect(pauses.mock.calls.map(([, ms]) => ms).filter((ms) => ms === 500 || ms === 2000)).toEqual([500, 500, 2000, 500, 2000]);
+      expect(await tries(500, 500, 500, 202)).toEqual(['Frontguard run request failed: 500', 3, 1]);
+      expect(await tries(0, 0, 0, 202)).toEqual(['connection reset', 3, 1]);
+      expect(await tries(429, 202)).toEqual(['Frontguard run request failed: 429', 1, 1]);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('sends a request that got no answer once more, as the same run', async () => {

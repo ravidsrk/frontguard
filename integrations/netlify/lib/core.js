@@ -57,8 +57,8 @@ const DEFAULT_POLL_REQUEST_TIMEOUT_MS = 15_000;
 const DEFAULT_GITHUB_TIMEOUT_MS = 15_000;
 /** How many pages that did not load a text names. */
 const MAX_NAMED_PAGES = 5;
-/** Pauses before the second and the third try to set a commit status. */
-const STATUS_RETRY_AFTER_MS = [500, 2_000];
+/** Pauses before the second and the third try to start a run or to set a commit status. */
+const RETRY_AFTER_MS = [500, 2_000];
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 /**
@@ -268,7 +268,7 @@ export function resolveWait(inputs = {}, env = process.env) {
 export async function triggerRun(opts, fetchImpl = fetch) {
   const baseUrl = normalizeApiUrl(opts.apiUrl);
   const team = opts.teamId ? `?teamId=${encodeURIComponent(opts.teamId)}` : '';
-  // The same key makes the second request find the run of the first, if that one arrived.
+  // The same key makes a later request find the run of the first, if that one arrived.
   const idempotencyKey = randomUUID();
   const send = () => fetchImpl(`${baseUrl}/v1/run${team}`, {
     method: 'POST',
@@ -285,7 +285,14 @@ export async function triggerRun(opts, fetchImpl = fetch) {
     }),
     signal: AbortSignal.timeout(opts.requestTimeoutMs ?? DEFAULT_TRIGGER_TIMEOUT_MS),
   });
-  const res = await send().catch(send);
+  let res = null;
+  for (const pause of RETRY_AFTER_MS) {
+    res = await send().catch(() => null);
+    if (res && res.status < 500 && res.status !== 408) break;
+    res = null;
+    await defaultSleep(pause);
+  }
+  res ??= await send();
   if (!res.ok) {
     const body = /** @type {{ error?: unknown, reason?: unknown, teams?: Array<{ id?: unknown }> }} */ (
       (await res.json().catch(() => null)) ?? {}
@@ -452,7 +459,7 @@ export async function postCommitStatus(opts, fetchImpl = fetch) {
         signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
       },
     ).catch(() => null);
-  for (const pause of STATUS_RETRY_AFTER_MS) {
+  for (const pause of RETRY_AFTER_MS) {
     const res = await send();
     // GitHub says 403 to too many requests too.
     if (res && res.status < 500 && ![403, 408, 429].includes(res.status)) return res.ok;
