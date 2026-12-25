@@ -37,9 +37,10 @@ and 1440px desktop). The repository does not run this fixture on every PR.
 ## Run the published CLI
 
 The latest registry-verified release is pinned below. In a second terminal,
-review the target, then explicitly create baselines:
+review the target and install the browser of that release (once), then explicitly create baselines:
 
 ```bash
+npm exec --yes --package="playwright@1.61.0" -- playwright install chromium
 npm exec --yes --package="@frontguard/cli@0.2.2" -- frontguard run \
   --config apps/demo/frontguard.config.ts \
   --update-baselines

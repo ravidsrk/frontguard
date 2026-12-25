@@ -191,5 +191,6 @@ the system over HTTP only:
 - The Cloud API for install registration (`POST /v1/integrations/vercel/install`,
   best-effort — install still completes if the Cloud API is unreachable)
 
-It only imports the pure SSRF helper from `@frontguard/cloud-api/render-target` and the page
-for people from `@frontguard/cloud-api/message-page`, never runtime code from `apps/web/` or other sibling workspaces.
+It only imports the pure SSRF helper from `@frontguard/cloud-api/render-target`, the page
+for people from `@frontguard/cloud-api/message-page` and the texts for a refused run from
+`@frontguard/cloud-api/refusal`, never runtime code from `apps/web/` or other sibling workspaces.

@@ -17,6 +17,17 @@ it.each([
   ['a\n\nb', 'a\nb', 'only spaces or line breaks changed'],
 ])('%j to %j', (before, after, said) => expect(textChange(before, after)).toBe(said));
 
+it.each([
+  ['Japanese', 'これは日本語の長い文章です。'.repeat(8), '千円', '二千円'],
+  ['a long address', `https://example.com/${'a1'.repeat(80)}`, 'x', 'y'],
+  ['one early space', `Price ${'9'.repeat(100)}`, '1', '2'],
+  ['emoji', '👍🏽'.repeat(40), '🟥', '🟩'],
+])('shows the change in text without spaces: %s', (_, start, old, changed) => {
+  const said = textChange(start + old, start + changed);
+  expect(said).toMatch(new RegExp(`^was \\.{3}.{0,40}${old} now \\.{3}.{0,40}${changed}$`, 'u'));
+  expect(said).not.toMatch(/\p{Surrogate}/u);
+});
+
 it('is short and never says the same twice', () => {
   for (let i = 0; i < 300; i++) {
     const words = Array.from({ length: 60 }, (_, n) => `w${(n * 7 + i) % 13}`);

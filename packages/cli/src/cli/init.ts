@@ -597,8 +597,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     return server.address;
   };
   const printPush = (purpose: string, commitCommand: string) => {
-    const first = beforePush(cwd);
-    printCommands(`${first && `${first}\n`}${purpose}, commit and push these files, then push your baselines`, [
+    printCommands(`${beforePush(cwd, '  ')}${purpose}, commit and push these files, then push your baselines`, [
       commitCommand,
       pushCommand(cwd),
     ]);

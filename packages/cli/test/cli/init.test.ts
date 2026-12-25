@@ -90,7 +90,7 @@ describe('init .gitignore entries (install-2)', () => {
     expect(exitCode).toBe(0);
 
     expect(output).toContain('frontguard update-baselines');
-    expect(output).toMatch(/no remote yet, so first add one[^]*git push origin frontguard-baselines/);
+    expect(output).toMatch(/\n {2}\S*This repository has no remote yet, so first add one with the name origin\.\n {2}To compare in CI[^]*git push origin frontguard-baselines/);
     // Without the browser, the baseline command cannot work.
     expect(output).toContain('npx -p @frontguard/cli playwright install chromium');
     expect(output.indexOf('playwright install')).toBeLessThan(output.indexOf('update-baselines'));

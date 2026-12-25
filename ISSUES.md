@@ -842,3 +842,12 @@ Paths without a package are under packages/cli/src.
 | R-596 | integrations/github-app/src/run.ts | When GitHub refuses to create the check once, the run goes on without one, and a required check never appears | audit 20 hosted, suspicion | low | Fixed |
 | R-597 | apps/web/sample/build.mjs | The sample report on the website would say that the repository has no remote (new with R-591) | found while checking the rebuilt files | low | Fixed |
 | R-598 | apps/web links to the sample report | Links to the sample report go through a redirect, which costs phones a round trip and puts its largest content at the limit of 2.5 s | own check, Lighthouse | low | Fixed |
+| R-599 | cloud-api/src/index.ts:1008 | A reviewer who deletes a colleague's accepted run is told that only a reviewer can do it | audit 21 hosted, L1 | low | Open |
+| R-600 | integrations/github-app/src/run.ts and state.ts | If the Worker dies right after a check was created or taken from the waiting list, the check stays open for ever | audit 21 hosted, fault simulation | low | Open |
+| R-601 | cloud-api/src/scheduler.ts:806 | Many monitors that wait for minutes may reach the limit of D1 queries per tick (to be measured) | audit 21 hosted, suspicion | low | Open |
+| R-602 | cli/utils/text-change.ts:9 | A changed text snapshot without spaces (Japanese, Chinese, a long address) still shows the same words for "was" and "now" | audit 21 docs, run with the command line | medium | Fixed |
+| R-603 | integrations/github-app/README.md:104 | The README promises use with GitHub Enterprise Server and without internet, which the code cannot do | audit 21 docs | low | Fixed |
+| R-604 | cli/init.ts:600 | In a repository without a remote, `init` prints a heading outside of the indent | audit 21 docs | cosmetic | Fixed |
+| R-605 | integrations/vercel/README.md:194 | The list of what the Vercel integration imports is not complete | audit 21 docs | cosmetic | Fixed |
+| R-606 | web docs-content.ts:2158 | The plugin guide leaves out bun | audit 21 docs | cosmetic | Fixed |
+| R-607 | apps/demo/README.md:38 | The steps to run the published command line do not say that a browser has to be installed | audit 21 docs | cosmetic | Fixed |

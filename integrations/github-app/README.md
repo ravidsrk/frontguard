@@ -102,8 +102,7 @@ git-orphan baselines until that App flow ships.
 ## Self-hosting
 
 The handler is a Cloudflare Worker (see [`wrangler.toml`](./wrangler.toml)).
-Self-hosting lets you keep webhooks and the Cloud API inside your own
-network — useful for private GHE servers and offline air-gapped setups.
+It works with github.com only. GitHub Enterprise Server is not supported yet.
 
 ### Deploy target
 

@@ -2155,7 +2155,7 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       `Test it with a few made-up pages and results.`,
       `Close files and connections in ${ic('teardown')}.`,
     ])}${h2('Publish it')}${p(
-      `Call the package ${ic('frontguard-plugin-')} and a name, or put that after your scope. Then this works, in a project that uses npm, pnpm or Yarn:`,
+      `Call the package ${ic('frontguard-plugin-')} and a name, or put that after your scope. Then this works, in a project that uses npm, pnpm, Yarn or bun:`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard plugin install my-plugin`)}${p(
       'We do not keep a list of plugins, and we do not check them. Read the code of one before you install it: it runs with the same rights as your own.',
     )}`,
