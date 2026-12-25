@@ -34,7 +34,7 @@ import {
 import { checkLimit, getPlan, hasFeature, PLANS } from './billing/plans.js';
 import { ownPaidTeam, planThatPays, whoCanMonitor } from './billing/usage.js';
 import { plannedScreenshotCount } from './limits.js';
-import { errorReason, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
+import { CHECK_NOT_FINISHED, errorReason, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR, TRIED_AGAIN } from './outcome.js';
 import { pagesOf } from './known-pages.js';
 import { failedStep } from './sandbox-error.js';
 import type { Run, RunResult } from './types.js';
@@ -86,7 +86,6 @@ const MAX_ATTEMPTS = 2;
  * updates it, so the first one is only tried again. That takes one lease, and then the turn says what is wrong.
  */
 const MAX_UNFINISHED = 2;
-const NOT_FINISHED = 'The check did not finish. It began twice and was interrupted each time. It is tried again at the next check.';
 
 /**
  * Maximum monitors executed per cron tick without a queue. Each run can take up to 5 minutes;
@@ -535,7 +534,7 @@ export async function runMonitor(
   const isLost = !usedUp && (monitor.unfinishedChecks ?? 0) > MAX_UNFINISHED;
   if (isLost) {
     status = 'error';
-    lastError = NOT_FINISHED;
+    lastError = CHECK_NOT_FINISHED;
   }
 
   while (!usedUp && !isLost && attempts < MAX_ATTEMPTS && !succeeded) {
@@ -580,7 +579,7 @@ export async function runMonitor(
 
   if (!succeeded && lastError) {
     // The check failed as a whole. Its text can be the end of a log, so the step says whether it is the same problem as before.
-    alerts = [notCompared ?? buildErrorAlert(monitor, lastError, usedUp ? lastError : (failedStep(lastError) ?? 'check failed'))];
+    alerts = [notCompared ?? buildErrorAlert(monitor, isLost ? `${lastError} ${TRIED_AGAIN}` : lastError, usedUp ? lastError : (failedStep(lastError) ?? 'check failed'))];
   }
 
   // Persist the run history record, linking directly to the underlying `runs.id`.

@@ -13,7 +13,7 @@ import { keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
 import { pageOf, type MonitorPage } from '../monitor-screenshots.js';
 import { isFailing, lastCheckedAt, OUTCOMES_THAT_COUNT, stateOfEntry, stateOfMonitor, type EntryState, type MonitorState, type Outcomes } from '../monitor-state.js';
-import { countResults, isNewPage, isResultError, NO_COMPARISON_ERROR, runVerdict } from '../outcome.js';
+import { CHECK_NOT_FINISHED, countResults, isNewPage, isResultError, NO_COMPARISON_ERROR, runVerdict, TRIED_AGAIN } from '../outcome.js';
 import { picturesOfRun, type PagePictures } from '../run-pictures.js';
 import type { Run, RunResult } from '../types.js';
 import { cell, count, dateTime, describeResult, escapeHtml, pagesInError, pagesNotChecked, runTitle, table, titleHtml } from './format.js';
@@ -560,6 +560,7 @@ export function renderMonitorDetail(
   // The run that the button opens is older than a check that began and has none.
   const isLatest = !lastCheck?.error || !!lastCheck.runId;
   const lastError = state === 'error' && !notCompared.length ? lastCheck?.error : undefined;
+  const triedAgain = lastError === CHECK_NOT_FINISHED && monitor.enabled && !notChecked ? ` ${TRIED_AGAIN}` : '';
   // A check that is under way has begun already, and a monitor without any says it below.
   const isLeased = !!monitor.leasedUntil && new Date(monitor.leasedUntil).getTime() > nowDate.getTime();
   const startsSoon = runs.length > 0 && !notChecked && !isLeased && monitor.enabled && (!!alertState?.stop || !checkedSomething(runs[0]!) || isMonitorDue(monitor, nowDate));
@@ -575,7 +576,7 @@ export function renderMonitorDetail(
   ${notChecked && !stop ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>` : ''}
   ${notCompared.length ? `<p class="notice">${pagesNotCompared(notCompared)} ${howToSave(toSave, !monitor.enabled)}</p>` : ''}
   ${stop ? `<p class="form-error">${escapeHtml(stopNotice(stop.reason, noMonitoring))}${noMonitoring ? ' <a href="https://frontguard.dev/pricing">Compare plans</a>' : ''}</p>` : ''}
-  ${lastError ? `<p class="form-error">The last check failed. ${escapeHtml(lastError)}${lastCheck!.runId ? ` <a href="/dashboard/runs/${encodePathSegment(lastCheck!.runId)}">Look at that run</a>` : ''}</p>` : ''}
+  ${lastError ? `<p class="form-error">The last check failed. ${escapeHtml(lastError)}${triedAgain}${lastCheck!.runId ? ` <a href="/dashboard/runs/${encodePathSegment(lastCheck!.runId)}">Look at that run</a>` : ''}</p>` : ''}
   ${snoozeBanner}
   ${hasChannel(monitor) ? '' : '<p class="notice">Nobody is alerted about this monitor. <a href="#alerts">Add an email address or a Slack webhook</a></p>'}
   <div class="head">

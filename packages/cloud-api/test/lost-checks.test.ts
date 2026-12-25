@@ -73,7 +73,7 @@ async function tick(minutes = 15, delivers = true) {
   ]);
 }
 const history = async () => (await store.listMonitorRuns('m')).map(({ status, error }) => [status, ...(error ? [error] : [])]);
-const LOST = expect.stringMatching(/^The check did not finish\b.*twice/);
+const LOST = expect.stringMatching(/^The check did not finish\b.*twice[^.]*\.$/);
 
 describe.each([['D1', true], ['D1', false], ['memory', true], ['memory', false]] as const)('a monitor whose checks never finish (%s, queue: %s)', (kind, hasQueue) => {
   beforeEach(async () => {
@@ -95,7 +95,7 @@ describe.each([['D1', true], ['D1', false], ['memory', true], ['memory', false]]
     expect((await store.listMonitorRuns('m'))[0]).toMatchObject({ attempts: 2, regressionsCount: 0 });
     expect(await store.getMonitor('m')).toMatchObject({ lastStatus: 'error', enabled: true });
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toContain('The check did not finish');
+    expect(sent[0]).toMatch(/The check did not finish\..* It is tried again at the next check\./);
 
     // It is the same problem for as long as it lasts, and checks go on at their usual time.
     for (let i = 0; i < 20; i++) await tick();
@@ -166,9 +166,21 @@ describe('a check that only waits or is slow', () => {
     const api = await (await app.request('/v1/monitors', { headers }, { ...env, ENVIRONMENT: 'production' } as never)).text();
     expect(api).toContain('"lastStatus":"error"');
     expect(api).not.toContain('unfinishedChecks');
-    const page = await (await browserFor(env as never)('ann', '/dashboard/monitors/m')).text();
+    const open = async () => (await browserFor(env as never)('ann', '/dashboard/monitors/m')).text();
+    const page = await open();
     expect(page).toContain('The check did not finish');
-    expect(page).toContain('It is tried again at the next check.');
+    // In the notice only, not in the row of the check.
+    expect(page.split('It is tried again at the next check.')).toHaveLength(2);
     expect(page).toContain('See the last finished run');
+    await store.updateMonitor('m', { enabled: false });
+    const paused = await open();
+    expect(paused).toContain('The last check failed. The check did not finish.');
+    expect(paused).not.toContain('tried again');
+    await store.updateMonitor('m', { enabled: true });
+    executeInSandbox.mockImplementation(passes);
+    for (let i = 0; i < 3; i++) await tick();
+    const later = await open();
+    expect(later).toContain('The check did not finish');
+    expect(later).not.toContain('tried again');
   });
 });

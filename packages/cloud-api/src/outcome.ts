@@ -14,6 +14,9 @@ import type { Run, RunResult } from './types.js';
 /** The error of a run that took screenshots and had no baseline for any of them. */
 export const NO_COMPARISON_ERROR = 'Run finished without a baseline comparison';
 /** The error of a run whose Worker ended before it had a result. */
+/** A check of a monitor that never had a result. {@link TRIED_AGAIN} belongs to it only while another check follows. */
+export const CHECK_NOT_FINISHED = 'The check did not finish. It began twice and was interrupted each time.';
+export const TRIED_AGAIN = 'It is tried again at the next check.';
 export const STALE_RUN_ERROR = 'The run was interrupted before it finished. It does not count against your quota.';
 /** The error of a run that somebody deleted while it was queued. */
 export const DELETED_RUN_ERROR = 'The run was deleted before it began. It does not count against your quota.';
