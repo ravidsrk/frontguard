@@ -859,3 +859,13 @@ Paths without a package are under packages/cli/src.
 | R-613 | cli/core/plugin-registry.ts run() | With pnpm, a warning in the error output still hides why an install failed | audit 21 cli, suspicion | cosmetic | Fixed |
 | R-614 | cloud-api/src/dashboard/render.ts:329 | The list of monitors says "not checked yet" in its summary and "Not checked" in the row of the same site, so the counts do not match the rows | audit 21 design, V1.png | cosmetic | Fixed |
 | R-615 | cloud-api dashboard, printed run page | A printed run page can have empty places for screenshots that were not scrolled to (to be checked) | audit 21 design, suspicion, PR2.png | cosmetic | Fixed |
+| R-616 | cloud-api/src/scheduler.ts:429 | A monitor whose checks begin but never finish shows "Passed" for ever, without an alert | audit 22 hosted F1, S1 | medium | Open |
+| R-617 | cloud-api/src/storage/purge-team-blobs.ts:32 | A project, team or account with many runs can never be deleted, because each try starts again and goes past the query limit | audit 22 hosted F2 | medium | Open |
+| R-618 | cloud-api/src/index.ts:994, routes/teams.ts:520 | Deleting a queued run or its project leaves its GitHub check open and does not give the quota back | audit 22 hosted F3, A2 | low | Open |
+| R-619 | cloud-api/src/storage/persist-screenshots.ts:209 | Each saved picture costs four database queries, so a large run with many changes can end without a result | audit 22 hosted F4, P1 and P3 | medium | Open |
+| R-620 | cloud-api/src/routes/auth.ts | A changed email address of GitHub is never taken over, so an invitation to it is refused | audit 22 hosted F5, F1.test.ts | low | Open |
+| R-621 | cloud-api/README.md:173 and DECISIONS.md:403 | The limits of Cloudflare D1 in the docs may be out of date | audit 22 hosted F4 | low | Fixed |
+| R-622 | cloud-api/src/runner/daytona-runner.ts:654 | All pictures of a run are in memory at once, which may exceed the memory of a Worker (to be measured) | audit 22 hosted, suspicion | low | Open |
+| R-623 | web docs-content.ts:1948 and cli/report/console.ts:584 | The docs and the terminal say that `review` saves a changed text of a page whose picture changed within the limit, but it does not | audit 22 docs F1, run | low | Fixed |
+| R-624 | integrations/github-app/README.md:169 | The README does not say which addresses of previews are accepted, so one on an own domain waits 30 minutes and ends neutral | audit 22 docs F2, run | low | Fixed |
+| R-625 | cloud-api/README.md:109 and openapi.json:91 | The docs do not say that an Idempotency-Key with other routes answers 409 | audit 22 docs F3 | cosmetic | Fixed |

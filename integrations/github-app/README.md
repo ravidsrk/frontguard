@@ -172,7 +172,9 @@ The app looks for the address of the preview deployment in this order:
 
 1. **Provider-observed URL** — a `commit_status` (Vercel) or `deployment_status`
    (Netlify / Cloudflare Pages) seen earlier on the same commit SHA. Kept
-   for seven days in KV, or in the memory of the worker instance without KV.
+   for seven days in KV, or in the memory of the worker instance without KV. Only addresses on
+   `*.vercel.app`, `*.netlify.app` and `*.pages.dev` are used. For previews on a domain of your
+   own, set `FRONTGUARD_PREVIEW_URL_TEMPLATE`.
 2. **`FRONTGUARD_PREVIEW_URL_TEMPLATE`** — rendered with the PR's
    `{owner}`, `{repo}`, `{prNumber}`, `{commitSha}`, `{commitShortSha}`, and
    `{branch}`.

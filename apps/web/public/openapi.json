@@ -88,7 +88,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "Makes it safe to send a request again. The same key returns the run it first created, without counting another one. With another url it answers 409.",
+            "description": "Makes it safe to send a request again. The same key returns the run it first created, without counting another one. With another url or other routes it answers 409.",
             "schema": {
               "type": "string",
               "maxLength": 200

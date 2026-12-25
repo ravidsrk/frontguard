@@ -107,7 +107,8 @@ and does not turn billing on.
   result that GitHub did not take is sent again for 24 hours. A run, project, team or account is only
   deleted once its images are, so a 503 there means: send it again. A subscription is cancelled in between.
 - **Sending a run twice.** `POST /v1/run` takes an `Idempotency-Key` header of up to 200 characters. The
-  same key and URL give the first run again and count once. The same key with another URL is a 409.
+  same key and URL give the first run again and count once. The same key with another URL or other
+  routes is a 409.
 - **Roles.** A member starts runs and creates projects. Only an admin or owner deletes a project, because its runs and
   baselines go with it, and the team activity says who did. A member can delete the runs they started, but the run behind
   approved baselines only as a reviewer. Only an owner deletes the team.
@@ -170,8 +171,9 @@ All of these are optional, and what they switch on stays off without them:
 
 ## Deploy
 
-Use a Workers Paid plan. One round of the scheduler can need several hundred D1 queries when many monitors are due. The free
-plan allows 50 for each invocation and Workers Paid 1,000. Every round stays below 1,000 (`test/tick-queries.test.ts`).
+Use a Workers Paid plan. The free plan gives a scheduled round 10 ms of CPU time and 50 requests to other services, and one
+real check needs more. Each round stays below 1,000 D1 queries (`test/tick-queries.test.ts`): the free plan allows that many,
+and Workers Paid 10,000 unless you change `limits`.
 
 Do not run `npm run deploy` or `wrangler deploy` for this package. `wrangler.toml`
 still lists a route pattern for `api.frontguard.dev`, but that hostname is not

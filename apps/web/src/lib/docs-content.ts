@@ -1945,7 +1945,7 @@ export default {
     )}${p(
       'A page without the element has no such text, and that is not an error. If a page had one and the element is gone, the report says that the text changed. If you check all pages and none has the element or a saved text, Frontguard warns you, because the selector may have a typing mistake. When you save, it names the pages without the element. If a text comes late, wait for it first.',
     )}${p(
-      `Changed text shows up in the terminal, the report and the pull request comment. If the picture changed too, ${ic('frontguard review')} saves the text with it. Otherwise save new text with ${ic('frontguard update-baselines --confirm-baselines')}. The plugin opens every page a second time, so a run takes longer.`,
+      `Changed text shows up in the terminal, the report and the pull request comment. If the page is a regression or new, ${ic('frontguard review')} saves the text with the picture. If the picture is within the limit, save the new text with ${ic('frontguard update-baselines --confirm-baselines')}. The plugin opens every page a second time, so a run takes longer.`,
     )}`,
   ),
 
