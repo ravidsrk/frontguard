@@ -470,6 +470,30 @@ describe('migrate (DM-1)', () => {
     expect(ofCheck('c2')).toEqual(['u1/x/a.png']);
   });
 
+  it('turns a standing no to a whole run into a no to each of its pages with 011, and undoes it', async () => {
+    const { db, raw } = createNodeSqliteD1();
+    await migrate(db, { migrations: MIGRATIONS.filter((m) => m.version < '011') });
+    raw.exec(`
+      INSERT INTO users (id, plan, created_at) VALUES ('ann', 'pro', '2026-01-01'), ('bob', 'pro', '2026-01-01');
+      INSERT INTO runs (id, user_id, status, config, created_at) VALUES ('r', 'ann', 'completed', '{}', '2026-01-02');
+      INSERT INTO screenshots (id, run_id, route, viewport, browser, type, r2_key, created_at) VALUES
+        ('a-old', 'r', '/a', 1440, 'chromium', 'baseline', 'k', '2026-01-02'), ('a-new', 'r', '/a', 1440, 'chromium', 'current', 'k', '2026-01-02'),
+        ('a-diff', 'r', '/a', 1440, 'chromium', 'diff', 'k', '2026-01-02'), ('b-new', 'r', '/b', 1440, 'chromium', 'current', 'k', '2026-01-02');
+      INSERT INTO baseline_approvals (id, run_id, reviewer_user_id, status, created_at) VALUES
+        ('1', 'r', 'ann', 'rejected', '2026-01-03'), ('2', 'r', 'ann', 'approved', '2026-01-04'), ('3', 'r', 'bob', 'rejected', '2026-01-03');
+      INSERT INTO screenshot_decisions (id, screenshot_id, run_id, user_id, decision, created_at) VALUES ('later', 'b-new', 'r', 'bob', 'accepted', '2026-01-05');
+    `);
+    const answers = () => raw.prepare('SELECT screenshot_id shot, user_id who, decision, created_at at FROM screenshot_decisions ORDER BY created_at, screenshot_id').all();
+    const before = answers();
+    const after = [{ shot: 'a-diff', who: 'bob', decision: 'rejected', at: '2026-01-03' }, ...before];
+    await migrate(db);
+    expect(answers()).toEqual(after);
+    expect(await rollbackLatest(db)).toBe('011');
+    expect(answers()).toEqual(before);
+    await migrate(db);
+    expect(answers()).toEqual(after);
+  });
+
   it('refuses to undo a migration that has no rollback', async () => {
     const { db } = createNodeSqliteD1();
     await runMigrations(db, { migrations: MIGRATIONS.slice(0, 9) });

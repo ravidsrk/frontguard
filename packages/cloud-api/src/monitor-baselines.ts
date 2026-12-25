@@ -18,8 +18,9 @@
 
 import type { Bindings } from './db/factory.js';
 import { isOfThisAddress, type MonitorRun, type PictureChange } from './db/monitors.js';
-import type { BaselineApproval, ScreenshotRecord, Store } from './db/store.js';
+import type { ScreenshotRecord, Store } from './db/store.js';
 import { buildMonitorScreenshotRefs, MONITOR_BROWSER, pageOf, parseMonitorScreenshots, type MonitorScreenshotRef } from './monitor-screenshots.js';
+import { answerByShot, readAnswers } from './page-answers.js';
 import type { Run } from './types.js';
 
 /**
@@ -34,18 +35,17 @@ const PAGE_SIZE = 100;
 /** A check that is stored while its history is being updated is found by another pass. */
 const MAX_PASSES = 5;
 
-/** Whether the last review of a run rejected it. */
-const lastReviewRejects = (reviews: BaselineApproval[]): boolean =>
-  [...reviews].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)?.status === 'rejected';
-
-/** The pages of a run that somebody said no to last. */
-async function rejectedPages(store: Store, runId: string): Promise<Set<string> | 'all'> {
-  const [reviews, decisions, shots] = await Promise.all([
-    store.listApprovals(runId), store.listScreenshotDecisions(runId), store.listScreenshots(runId),
+/**
+ * The rejected pages of a run. The no of a person who may not review any more counts here until somebody says yes,
+ * as it does in the history of a monitor.
+ */
+async function rejectedPages(store: Store, runId: string): Promise<Set<string>> {
+  const [{ counting }, decisions, shots] = await Promise.all([
+    readAnswers(store, runId), store.listScreenshotDecisions(runId), store.listScreenshots(runId),
   ]);
-  if (lastReviewRejects(reviews)) return 'all';
-  const isNo = (id: string) => decisions.find((d) => d.screenshotId === id)?.decision === 'rejected'; // newest first
-  return new Set(shots.filter((shot) => shot.type === 'diff' && isNo(shot.id)).map(pageOf));
+  const answers = answerByShot(counting);
+  const isNo = (id: string) => [answers.get(id), decisions.find((d) => d.screenshotId === id)].some((d) => d?.decision === 'rejected'); // newest first
+  return new Set(shots.filter(({ id }) => isNo(id)).map(pageOf));
 }
 
 /** Drops empty marks, so that a picture nobody rejected looks like one that was never asked about. */
@@ -72,9 +72,9 @@ export async function recordAnswer(store: Store, run: Run, answer: 'yes' | 'no',
       new Set(buildMonitorScreenshotRefs(routes, some).filter((ref) => ref.browser === MONITOR_BROWSER).map(pageOf));
     const pages = pagesIn(shots);
     if (pages.size === 0) continue;
-    histories.set(id, { routes, pages });
     // Another run of the project says something about this monitor only as its baseline.
     const wasBaseline = pagesIn(run.baselinesApproved ? shots.filter((shot) => !shot.leftOut) : []);
+    histories.set(id, { routes, pages, wasBaseline });
     // A check of an address that the monitor had before says nothing about it any more, unless its project has the baseline.
     const isPast = isCheck && !run.projectId && !!monitor && !isOfThisAddress(monitor, run);
     counts.set(id, isPast ? [] : [...(isCheck || (answer === 'yes' && saves) ? pages : answer === 'no' ? wasBaseline : [])]);
@@ -91,6 +91,8 @@ export async function recordAnswer(store: Store, run: Run, answer: 'yes' | 'no',
 interface Answered {
   routes: string[];
   pages: Set<string>;
+  /** Those that the approval of the run had saved before the answer. */
+  wasBaseline: Set<string>;
 }
 
 /**
@@ -123,7 +125,7 @@ async function updateHistories(
     const checks = await store.listPicturedChecks([...histories.keys()], run.createdAt, after, PAGE_SIZE);
     const changed = new Map<string, PictureChange[]>();
     for (const { check, approved } of checks) {
-      const { routes, pages } = histories.get(check.monitorId)!;
+      const { routes, pages, wasBaseline } = histories.get(check.monitorId)!;
       const history = progress.get(check.monitorId)!;
       const own = check.runId === run.id;
       if (own && check.status !== 'regression') history.baselineSince = check.createdAt;
@@ -131,10 +133,12 @@ async function updateHistories(
       const next = refs.map((ref) => {
         const page = pageOf(ref);
         if (own) {
-          if (!pages.has(page)) return saves && !run.baselinesApproved && !ref.leftOut ? { ...ref, leftOut: true } : ref;
+          // The others of the run are no baselines, except for one that somebody else saves at the same moment.
+          if (!pages.has(page)) return saves && !run.baselinesApproved && !ref.leftOut && ref.answer !== 'yes' ? { ...ref, leftOut: true } : ref;
           const { leftOut, ...rest } = ref;
           // A no takes only this picture out of what the approval saved.
-          const isLeftOut = (Boolean(leftOut) && !saves) || (answer === 'no' && Boolean(run.baselinesApproved));
+          // A yes that saves nothing yet leaves the picture out until something does.
+          const isLeftOut = !saves && (Boolean(leftOut) || (answer === 'no' ? Boolean(run.baselinesApproved) : !wasBaseline.has(page)));
           const same = ref.answer === answer && Boolean(ref.rejected) === (answer === 'no') && isLeftOut === Boolean(leftOut);
           return same ? ref : marked(isLeftOut ? { ...rest, leftOut: true } : rest, answer === 'no', answer);
         }
@@ -176,7 +180,7 @@ export async function dropRejectedMeanwhile(store: Store, check: MonitorRun): Pr
       isRejected.set(comparedWith, (ref) => pages.has(pageOf(ref)));
     } else {
       const pages = run ? await rejectedPages(store, comparedWith) : new Set<string>();
-      isRejected.set(comparedWith, (ref) => !run || pages === 'all' || pages.has(pageOf(ref)));
+      isRejected.set(comparedWith, (ref) => !run || pages.has(pageOf(ref)));
     }
   }
   const held = holdBack(refs, await store.listPagesAwaitingYes(check.monitorId));

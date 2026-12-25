@@ -164,15 +164,16 @@ export function selectApprovedBaselineScreenshots(
 
 /**
  * Ensures an approved run has `'baseline'` screenshot records corresponding to
- * its `'current'` screenshots, except for those left out, so callers filtering by `type === 'baseline'`
+ * those of its `'current'` screenshots that are saved, so callers filtering by `type === 'baseline'`
  * find the approved images.
  */
 export async function promoteRunCurrentScreenshotsToBaseline(
   store: Store,
   runId: string,
+  isSaved: (shot: ScreenshotRecord) => boolean = () => true,
   now: () => string = () => new Date().toISOString(),
 ): Promise<void> {
-  const shots = (await store.listScreenshots(runId)).filter((shot) => !shot.leftOut);
+  const shots = (await store.listScreenshots(runId)).filter(isSaved);
   const existingBaselines = new Set(
     shots
       .filter((s) => s.type === 'baseline')

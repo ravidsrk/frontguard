@@ -21,6 +21,8 @@
  * - `monitors.url`: loses a query of more than 250 characters, which was never opened and is too long to compare.
  * - `screenshots.left_out`: a picture of an approved run that nobody chose, so it is no baseline.
  *   The rollback keeps such pictures, and rejected ones, under another type, so that the older code does not compare with them.
+ * - `screenshot_decisions`: a no to a whole run is a no to each of its pages from now on, so every no to a run that was
+ *   the last review of its person gets those rows. The rollback removes them.
  * - `known_pages`: pages that were compared or answered about. They start with those of the approved runs and of the
  *   checks of monitors, and with every page that somebody answered about. A name with a query is left out, because older rows have secrets there, and so is an older run
  *   of a folder of a site. Those pages follow with their next comparison.
@@ -60,6 +62,9 @@ const hiddenShot = (type: string, where: string): string => `UPDATE monitor_runs
     FROM json_each(monitor_runs.screenshots) shot)
   WHERE json_type(screenshots, '$[0]') = 'object' AND EXISTS (SELECT 1 FROM json_each(monitor_runs.screenshots) shot WHERE ${where});`;
 const SHOT_TYPE = `json_extract(shot.value, '$.type')`;
+
+/** The ids of the answers to single pages that were made from the review of a run. */
+const OF_REVIEW = 'review:';
 
 /** A route as `shotKey` writes it. */
 const routeKey = (route: string): string => `CASE WHEN ${route} LIKE '/%' THEN '' ELSE '/' END || ${route}`;
@@ -158,6 +163,16 @@ UPDATE runs SET project_slug = substr(project_slug, 1, length(project_slug) - 4)
 UPDATE runs SET project_slug = substr(project_slug, 1, length(project_slug) - 3) WHERE project_slug LIKE 'http://%:80';
 UPDATE screenshots SET left_out = 1, type = substr(type, ${HIDDEN.length + 1}) WHERE type LIKE '${HIDDEN}%';
 ${hiddenShot(`substr(${SHOT_TYPE}, ${HIDDEN.length + 1})`, `${SHOT_TYPE} LIKE '${HIDDEN}%'`)}
+INSERT INTO screenshot_decisions (id, screenshot_id, run_id, user_id, decision, created_at)
+  SELECT '${OF_REVIEW}' || a.id || ' ' || s.id, s.id, a.run_id, a.reviewer_user_id, 'rejected', a.created_at
+  FROM baseline_approvals a JOIN screenshots s ON s.run_id = a.run_id
+  WHERE a.status = 'rejected'
+    AND NOT EXISTS (SELECT 1 FROM baseline_approvals later WHERE later.run_id = a.run_id AND later.reviewer_user_id = a.reviewer_user_id
+      AND (later.created_at > a.created_at OR (later.created_at = a.created_at AND later.rowid > a.rowid)))
+    AND NOT EXISTS (SELECT 1 FROM screenshot_decisions d WHERE d.screenshot_id = s.id AND d.user_id = a.reviewer_user_id AND d.created_at >= a.created_at)
+    AND (s.type = 'diff' OR (s.type IN ('current', 'baseline') AND NOT EXISTS (SELECT 1 FROM screenshots other
+      WHERE other.run_id = s.run_id AND other.route = s.route AND other.viewport = s.viewport AND other.browser = s.browser
+        AND (other.type = 'diff' OR (other.type = 'current' AND s.type = 'baseline')))));
 INSERT OR IGNORE INTO known_pages (history, page, project_id, user_id)
   SELECT DISTINCT coalesce(r.project_id, r.user_id || ' ' || r.project_slug), s.viewport || ' ' || s.browser || ' ' || ${routeKey('s.route')},
     r.project_id, CASE WHEN r.project_id IS NULL THEN r.user_id END
@@ -174,6 +189,7 @@ INSERT OR IGNORE INTO known_pages (history, page, monitor_id)
   WHERE shot.type = 'object' AND json_extract(shot.value, '$.route') NOT LIKE '%?%';
 `,
   down: `
+DELETE FROM screenshot_decisions WHERE id LIKE '${OF_REVIEW}%';
 UPDATE runs SET project_slug = NULL WHERE project_slug LIKE 'http%://%';
 UPDATE screenshots SET type = '${HIDDEN}' || type WHERE left_out = 1;
 ${hiddenShot(`'${HIDDEN}' || ${SHOT_TYPE}`, `(json_extract(shot.value, '$.leftOut') = 1 OR json_extract(shot.value, '$.rejected') = 1)`)}

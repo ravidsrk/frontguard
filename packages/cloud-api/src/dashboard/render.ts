@@ -14,7 +14,8 @@ import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
 import { pageOf, type MonitorPage } from '../monitor-screenshots.js';
 import { isFailing, lastCheckedAt, OUTCOMES_THAT_COUNT, stateOfEntry, stateOfMonitor, type EntryState, type MonitorState, type Outcomes } from '../monitor-state.js';
 import { CHECK_NOT_FINISHED, countResults, isNewPage, isResultError, NO_COMPARISON_ERROR, runVerdict, TRIED_AGAIN } from '../outcome.js';
-import { picturesOfRun, type PagePictures } from '../run-pictures.js';
+import { answerByShot, answerTo } from '../page-answers.js';
+import { hasNoPicture, isSaved, picturesOfRun, type PagePictures } from '../run-pictures.js';
 import type { Run, RunResult } from '../types.js';
 import { cell, count, dateTime, describeResult, escapeHtml, pagesInError, pagesNotChecked, runTitle, table, titleHtml } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
@@ -645,7 +646,10 @@ export function renderScreenshotComparison(
   screenshots: ScreenshotRecord[],
   opts: {
     sessioned?: boolean;
+    /** The answers that count, see `readAnswers`. */
     decisions?: ScreenshotDecision[];
+    /** The answers of people who may not review the run any more. */
+    lapsed?: ScreenshotDecision[];
     attachments?: RunAttachment[];
     run?: Run | null;
     csrfToken?: string;
@@ -669,12 +673,8 @@ export function renderScreenshotComparison(
   const ridPath = encodePathSegment(runId);
   const sessioned = !!opts.sessioned;
   const canAnswer = sessioned && !opts.noUse;
-  const decisions = opts.decisions ?? [];
-  // The store lists the newest first, and only that one is still true.
-  const decisionByShot = new Map<string, ScreenshotDecision>();
-  for (const d of decisions) {
-    if (!decisionByShot.has(d.screenshotId)) decisionByShot.set(d.screenshotId, d);
-  }
+  const byShot = answerByShot(opts.decisions ?? []);
+  const answerOf = (page: PagePictures) => (page.diff ? answerTo(opts.noUse ? undefined : opts.run, page, byShot) : undefined);
 
   const groups = picturesOfRun(opts.run, screenshots);
   const approved = !!opts.run?.baselinesApproved && !opts.noUse;
@@ -694,7 +694,7 @@ export function renderScreenshotComparison(
   const groupsHtml = groups.map((group) => {
     const { shots, result, diff: diffShot } = group;
     const { route, viewport, browser } = shots[0]!;
-    const decision = diffShot ? decisionByShot.get(diffShot.id) : undefined;
+    const decision = answerOf(group);
     const outcome = result && describeResult(result);
     const viewer = sessioned && diffShot ? `/dashboard/runs/${ridPath}/diffs/${encodePathSegment(diffShot.id)}` : '';
     const name = `${escapeHtml(route)} @ ${viewport}px`;
@@ -715,7 +715,7 @@ export function renderScreenshotComparison(
           ${browser ? `<span class="mute">${escapeHtml(browser)}</span>` : ''}
           ${outcome ? `${outcome.badge}${outcome.differs ? ` <span class="nums">${outcome.differs}</span>` : ''}` : ''}
           ${result?.classification ? `<span class="mute">AI answer: ${escapeHtml(result.classification)}</span>` : ''}
-          ${decision ? `<span class="group-decision ${escapeHtml(decision.decision)}">${escapeHtml(decision.decision)}</span>` : ''}
+          ${decision ? `<span class="group-decision ${decision}">${decision}</span>` : ''}
           ${canAnswer && !firstRun && group.toSave ? '<span class="mute pick-hint">Select it to save this picture as its baseline</span>' : ''}
           ${viewer ? `<a class="btn" href="${viewer}">Look closer</a>` : ''}
         </div>
@@ -723,9 +723,14 @@ export function renderScreenshotComparison(
       </section>`;
   });
 
-  const open = diffShots.filter((s) => !decisionByShot.has(s.id)).length;
+  const openGroups = groups.filter((group) => group.diff && !answerOf(group));
+  const open = openGroups.length;
+  const lapsed = openGroups.filter(({ diff }) => opts.lapsed?.some(({ screenshotId }) => screenshotId === diff!.id)).length;
+  // Nobody can save these, whatever is answered.
+  const withoutPicture = groups.filter((group) => hasNoPicture(group) && !(approved && isSaved(opts.run, group)));
   // Answered in full, but one was accepted and never saved. That can be an answer from before December 2026.
-  const forgotten = open === 0 ? groups.filter(({ diff }) => diff && decisionByShot.get(diff.id)?.decision === 'accepted' && !(approved && !diff.leftOut)).length : 0;
+  const forgotten =
+    open === 0 ? groups.filter((group) => answerOf(group) === 'accepted' && !(approved && isSaved(opts.run, group)) && !withoutPicture.includes(group)).length : 0;
   const results = opts.run?.results ?? [];
   // A first run is stored as failed, because there was nothing to compare with.
   const nothingCompared = opts.run?.error === NO_COMPARISON_ERROR;
@@ -794,6 +799,12 @@ export function renderScreenshotComparison(
       ? [`<p class="notice">${opts.noUse.lastTry ? `The monitor tried this check again, so nothing can be saved here. <a href="/dashboard/runs/${encodePathSegment(opts.noUse.lastTry)}">Look at the last try</a>` : opts.noUse.reason}</p>`]
       : []),
     ...(canAnswer && open > 0 && diffShots.length > 1 ? ['<p>Accepted changes become baselines once every change has an answer.</p>'] : []),
+    ...(canAnswer && lapsed > 0
+      ? [`<p class="notice">${lapsed === 1 ? 'One was' : `${lapsed} were`} answered by somebody who may not review any more, so ${lapsed === 1 ? 'it needs' : 'they need'} another answer.</p>`]
+      : []),
+    ...(canAnswer && !busy && withoutPicture.length > 0
+      ? [`<p class="notice">The new screenshot of ${count(withoutPicture.length, 'change')} was not stored, so it cannot become a baseline. ${opts.monitor ? again : 'Start the run again.'}</p>`]
+      : []),
     ...(canAnswer && forgotten > 0
       ? [`<p class="notice">${count(forgotten, 'accepted change')} ${forgotten === 1 ? 'is' : 'are'} not saved as a baseline. Accept ${forgotten === 1 ? 'it' : 'them'} again to save ${forgotten === 1 ? 'it' : 'them'}.</p>`]
       : []),
@@ -1010,6 +1021,10 @@ export interface DiffViewerData {
   current?: ScreenshotRecord;
   prev?: DiffNeighbour;
   next?: DiffNeighbour;
+  /** The id of the change to go to after an answer. Without one it is the run. */
+  nextOpen?: string;
+  /** What was answered about this change, as a sentence. */
+  answer?: string;
   masks: IgnoreMask[];
   /** Why no answer changes anything, if that is so. */
   noUse?: string;
@@ -1101,6 +1116,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
     ${csrfInput(data.csrfToken)}
     <span class="dock-q">Meant to look like this?</span>
     <span id="viewer-status" role="status">${doneText(data.done) && `${doneText(data.done)} This is the next change.`}</span>
+    ${data.answer ? `<span id="viewer-answer">${data.answer}</span>` : ''}
     <div class="actions">
       <button type="submit" id="reject" formaction="${changePath}/reject">No, it’s a bug <kbd>R</kbd></button>
       <button type="submit" id="approve" formaction="${changePath}/accept" class="primary">Yes, accept it <kbd>A</kbd></button>
@@ -1116,6 +1132,7 @@ ${scriptOpen(data.cspNonce)}
   var viewport = ${safeJsonForScript(data.diff.viewport)};
   var prevHref = ${data.prev ? safeJsonForScript(`/dashboard/runs/${encodeURIComponent(data.runId)}/diffs/${encodeURIComponent(data.prev.id)}`) : 'null'};
   var nextHref = ${data.next ? safeJsonForScript(`/dashboard/runs/${encodeURIComponent(data.runId)}/diffs/${encodeURIComponent(data.next.id)}`) : 'null'};
+  var openHref = ${data.nextOpen ? safeJsonForScript(`/dashboard/runs/${encodeURIComponent(data.runId)}/diffs/${encodeURIComponent(data.nextOpen)}`) : 'null'};
   var existingMasks = ${masksJson};
   var csrfToken = ${safeJsonForScript(data.csrfToken ?? '')};
   var csrfHeader = ${safeJsonForScript(CSRF_HEADER)};
@@ -1322,7 +1339,7 @@ ${scriptOpen(data.cspNonce)}
         if (!j) return;
         setBusy(true);
         setStatus('Saved');
-        location.href = (nextHref || '/dashboard/runs/' + encodeURIComponent(runId)) + '?done=answered#title';
+        location.href = (openHref || '/dashboard/runs/' + encodeURIComponent(runId)) + '?done=answered#title';
       });
   }
   function approve(){ if (answers.length) decide('accept'); }

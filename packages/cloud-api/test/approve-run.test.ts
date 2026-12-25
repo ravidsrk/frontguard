@@ -2,10 +2,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { acceptDifferences, approveRun, rejectDifference, rejectRun } from '../src/approve-run.js';
 import { allocateDemoUserId } from '../src/auth/demo-user.js';
-import { CSRF_HEADER, createCsrfToken, createSessionCookie, sessionSecret } from '../src/auth/session.js';
+import { CSRF_FIELD, CSRF_HEADER, createCsrfToken, createSessionCookie, sessionSecret } from '../src/auth/session.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import { app } from '../src/index.js';
 import { NO_COMPARISON_ERROR } from '../src/outcome.js';
+import { readAnswers } from '../src/page-answers.js';
 import type { Run } from '../src/types.js';
 import { makeRun, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
@@ -53,6 +54,19 @@ async function dashboard(path: string, body?: unknown, by = user) {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body ?? {}),
+  });
+}
+const open = async (path: string, by = user) =>
+  (await app.request(`/dashboard/runs/r1${path}`, { headers: { Cookie: `fg_session=${await createSessionCookie(by, sessionSecret({}))}` } })).text();
+const openRun = () => open('');
+/** Like the buttons without a script. */
+async function dashboardForm(path: string) {
+  const secret = sessionSecret({});
+  const cookie = await createSessionCookie(user, secret);
+  return app.request(`/dashboard/runs/r1${path}`, {
+    method: 'POST',
+    headers: { Cookie: `fg_session=${cookie}`, Accept: 'text/html', 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ [CSRF_FIELD]: await createCsrfToken(cookie, secret) }).toString(),
   });
 }
 const accept = async (route: string) =>
@@ -166,11 +180,11 @@ describe('accepting differences one by one', () => {
   ])("saves nothing and says why when another reviewer's rejection stands: %s", async (_how, send) => {
     const store = await seed({}, ['current', 'diff']);
     await addReviewer(store);
-    await store.addApproval({ id: 'a0', runId: 'r1', reviewerUserId: 'bob', status: 'rejected', createdAt: at });
+    await rejectRun(store, (await store.getRun('r1'))!, 'bob');
     const res = await send();
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ ok: false, promoted: false, error: expect.stringContaining('bob') });
-    expect(await store.listScreenshotDecisions('r1')).toEqual([]);
+    expect((await store.listScreenshotDecisions('r1')).filter(({ userId }) => userId === user)).toEqual([]);
   });
 
   it.each([
@@ -179,7 +193,7 @@ describe('accepting differences one by one', () => {
   ])('does not wait for a person who %s', async (_what, change) => {
     const store = await seed();
     await addReviewer(store);
-    await store.addApproval({ id: 'a0', runId: 'r1', reviewerUserId: 'bob', status: 'rejected', createdAt: at });
+    await rejectRun(store, (await store.getRun('r1'))!, 'bob');
     await change(store);
     expect(await (await approveAll()).json()).toMatchObject({ promoted: true });
   });
@@ -187,7 +201,7 @@ describe('accepting differences one by one', () => {
   it('names the person whose rejection stands, not their id', async () => {
     const store = await seed();
     await addReviewer(store, { githubLogin: 'bobby' });
-    await store.addApproval({ id: 'a0', runId: 'r1', reviewerUserId: 'bob', status: 'rejected', createdAt: at });
+    await rejectRun(store, (await store.getRun('r1'))!, 'bob');
     expect(await (await approveAll()).json()).toMatchObject({ error: 'Promotion blocked by rejection from: bobby.', tally: { rejections: ['bob'] } });
   });
 });
@@ -228,6 +242,86 @@ describe('yes and no of two reviewers', () => {
     expect(await saved()).toEqual(['/about']);
     expect(await (await says('bob', '/', 'accept')).json()).toMatchObject({ promoted: true });
     expect(await saved()).toEqual(['/', '/about']);
+  });
+
+  // R-726: a partly accepted run got a review of its own, and that was taken for the last word about every page.
+  it.each([
+    ['that page', async () => void (await says('bob', '/about', 'reject'))],
+    ['the whole run', async (store: SeededStore) => void (await rejectRun(store, (await store.getRun('r1'))!, 'bob'))],
+  ])('keeps a no to %s when its person accepts another page', async (_what, sayNo) => {
+    const store = await seed();
+    await addReviewer(store);
+    await sayNo(store);
+    expect((await says('bob', '/', 'accept')).status).toBe(200);
+    expect(await saved()).toEqual(['/']);
+    expect((await says(user, '/about', 'accept')).status).toBe(409);
+    expect(await approveRun(store, (await store.getRun('r1'))!, user)).toMatchObject({ approved: true, leftOut: [{ diff: { id: 'diff/about' } }] });
+    expect(await saved()).toEqual(['/']);
+    await says('bob', '/about', 'accept');
+    expect(await saved()).toEqual(['/', '/about']);
+  });
+
+  it('takes both pages out when two people reject one each at the same moment', async () => {
+    await addReviewer(await seed());
+    await approveAll();
+    await Promise.all([says(user, '/', 'reject'), says('bob', '/about', 'reject')]);
+    expect(await saved()).toEqual([]);
+    expect(await approved()).toBe(false);
+  });
+
+  const compared: Partial<Run> = { results: ['/', '/about'].map((route) => ({ route, viewport: 1440, browser: 'chromium', status: 'changed', diffPercentage: 0.1, timestamp: at })) };
+  // R-729
+  it('waits for another yes when whoever accepted a page left before it was saved, and says so', async () => {
+    const store = await seed(compared);
+    await addReviewer(store);
+    await says('bob', '/', 'accept');
+    await store.removeMember('t1', 'bob');
+    await says(user, '/about', 'reject');
+    expect(await saved()).toEqual([]);
+    const page = await openRun();
+    expect(page).toContain('1 change to look at');
+    expect(page).toContain('One was answered by somebody who may not review any more, so it needs another answer.');
+    await says(user, '/', 'accept');
+    expect(await saved()).toEqual(['/']);
+    expect(await openRun()).not.toContain('may not review any more');
+  });
+
+  it('keeps a page that was saved while its reviewer was there', async () => {
+    const store = await seed(compared);
+    await addReviewer(store);
+    await says('bob', '/', 'accept');
+    await says(user, '/about', 'reject');
+    await store.removeMember('t1', 'bob');
+    expect(await saved()).toEqual(['/']);
+    expect(await openRun()).toContain('Every change has an answer');
+    await says(user, '/about', 'accept');
+    expect(await saved()).toEqual(['/', '/about']);
+  });
+
+  // R-728: the page asked for another yes, and no yes could save it.
+  it('says that a change without its own picture cannot be saved', async () => {
+    const store = await seed({}, ['diff']);
+    await store.addScreenshot({ id: 'current/', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'c', createdAt: at });
+    await approveAll();
+    expect(await saved()).toEqual(['/']);
+    const page = await openRun();
+    expect(page).toContain('The new screenshot of 1 change was not stored, so it cannot become a baseline. Start the run again.');
+    expect(page).not.toContain('Accept it again');
+  });
+
+  // R-732
+  it('shows the answer on the page of a change, and goes on to the next one without an answer', async () => {
+    const store = await seed();
+    await addReviewer(store);
+    const press = async (route: string, decision: 'accept' | 'reject') => (await dashboardForm(`/diffs/${encodeURIComponent(`diff${route}`)}/${decision}`)).headers.get('Location');
+    const answer = async (by = user) => /id="viewer-answer">([^<]*)</.exec(await open(`/diffs/${encodeURIComponent('diff/')}`, by))?.[1];
+    expect(await answer()).toBeUndefined();
+    expect(await press('/about', 'accept')).toContain('/diffs/diff%2F?done=answered');
+    expect(await press('/', 'reject')).toBe('/dashboard/runs/r1?done=answered#title');
+    expect(await answer()).toBe('You rejected this.');
+    expect(await answer('bob')).toBe('Another reviewer rejected this.');
+    await says('bob', '/', 'reject');
+    expect(await answer()).toBe('You and another reviewer rejected this.');
   });
 
   // R-715: each waited for the other, for good.
@@ -274,7 +368,7 @@ describe('yes and no of two reviewers', () => {
           expect(((await first.json()) as { error: string }).error).toMatch(/^You took your rejection back, but another reviewer still rejects it\./);
         }
         expect(await saved()).not.toContain(page);
-        const no = (await store.listScreenshotDecisions('r1')).filter(({ screenshotId, decision }) => screenshotId === `diff${page}` && decision === 'rejected');
+        const no = (await readAnswers(store, 'r1')).counting.filter(({ screenshotId, decision }) => screenshotId === `diff${page}` && decision === 'rejected');
         expect(no.map(({ userId }) => userId)).toEqual([two]);
         expect((await store.listActivity('t1')).map(({ action }) => action)).toContain('baseline.rejection_withdrawn');
         expect((await yes(two)).ok).toBe(true);
@@ -334,7 +428,7 @@ describe('yes and no of two reviewers', () => {
       const { store, one } = await bothSayNo('page');
       await says(one, '/', 'reject');
       await says(one, page, 'accept');
-      expect((await store.listScreenshotDecisions('r1')).filter(({ userId }) => userId === one).map(({ screenshotId }) => screenshotId)).toEqual(['diff/']);
+      expect((await readAnswers(store, 'r1')).counting.filter(({ userId, decision }) => userId === one && decision === 'rejected').map(({ screenshotId }) => screenshotId)).toEqual(['diff/']);
     });
   });
 

@@ -592,7 +592,8 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
         await store.addScreenshotDecision(decision('d2', reviewerId, 'rejected', 2));
         await store.addScreenshotDecision(decision('d1', reviewerId, 'accepted', 3));
       });
-      expect(result).toMatchObject(without('d2'));
+      // Every difference has an answer by then, so d1, which its reviewer accepted, is saved also when the yes is refused.
+      expect(result).toMatchObject({ ...without('d2'), promoted: true, saved: ['d1'] });
     });
 
     it('never saves a diff that they rejected after approving the run', async () => {

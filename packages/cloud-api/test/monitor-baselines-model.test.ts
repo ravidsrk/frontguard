@@ -7,8 +7,8 @@
  * After a no to a page, a picture that differs from what it was compared with, or was compared with nothing,
  * is out until somebody says yes to it. That ends with a check in which the page did not differ, or with a yes to the page.
  * Until then a check in which nothing else is wrong is an error, when there is no other picture of that page.
- * An answer to a whole run is an answer to each of its differences. A yes counts unless a no of another reviewer to the
- * same page, or to the whole run, stands. A yes that does not count takes back the own no it is about. Once every difference has an answer, the accepted ones are saved, in any order.
+ * An answer to a whole run is an answer to each of its pages. A yes counts unless a no of another reviewer to the same
+ * page stands. A yes that does not count takes back the own no it is about. `review-model.test.ts` has more reviewers. Once every difference has an answer, the accepted ones are saved, in any order.
  * A yes saves only what it names: one to the differences saves no page without a difference, and one to the whole run
  * saves no page that was not compared unless that was asked for. The others stay as they were and can be saved later.
  * A no to one page of an approved run takes only that page back.
@@ -22,6 +22,7 @@ import { getMemoryStore, resetMemoryStore, type Bindings } from '../src/db/facto
 import type { Store } from '../src/db/store.js';
 import { app } from '../src/index.js';
 import { deleteLeftoverMonitorRuns } from '../src/monitor-cleanup.js';
+import { readAnswers } from '../src/page-answers.js';
 import { executeRun } from '../src/run-pipeline.js';
 import { apiRateLimiter } from '../src/rate-limit.js';
 import { runMonitor } from '../src/scheduler.js';
@@ -74,10 +75,8 @@ interface Taken {
   notCompared: Page[];
   /** The pages that the approval of the run made baselines. */
   saved: Set<Page>;
-  /** The answers given to single differences, oldest first. */
+  /** The answers given to single pages, oldest first. */
   decisions: Array<{ page: Page; decision: 'accepted' | 'rejected'; by: string }>;
-  /** The answers given to the whole run, oldest first. */
-  reviews: Array<{ decision: 'accepted' | 'rejected'; by: string }>;
   accepted: boolean;
 }
 
@@ -126,43 +125,33 @@ class Model {
   answerAll(run: Taken, answer: 'yes' | 'no', by: string, pages = pagesOf(run)) {
     const decision = answer === 'yes' ? 'accepted' : 'rejected';
     this.answer(run, pages, answer);
-    run.reviews.push({ decision, by });
-    for (const page of run.diffs) if (pages.includes(page)) run.decisions.push({ page, decision, by });
-    if (answer === 'yes') for (const page of pages) run.saved.add(page);
-    else run.saved.clear();
-    run.accepted = answer === 'yes';
+    for (const page of pages) run.decisions.push({ page, decision, by });
+    for (const page of pages) if (answer === 'yes') run.saved.add(page); else run.saved.delete(page);
+    run.accepted = run.saved.size > 0;
   }
-  /** Once every difference has an answer, the accepted ones that are no baselines yet are saved, for `by` or whoever accepted last. */
-  saveAccepted(run: Taken, by?: string) {
+  /** Once every difference has an answer, the accepted ones that are no baselines yet are saved. */
+  saveAccepted(run: Taken) {
     const last = (page: Page) => run.decisions.findLast((d) => d.page === page);
-    if (!run.diffs.every(last)) return;
-    const accepted = run.diffs.filter((page) => last(page)!.decision === 'accepted');
-    const unsaved = accepted.filter((page) => !run.saved.has(page));
-    if (by ? accepted.length === 0 : unsaved.length === 0) return;
-    const reviewer = by ?? run.decisions.findLast((d) => unsaved.includes(d.page) && last(d.page) === d)!.by;
-    if (!by && this.blocked(run, reviewer, accepted)) return;
+    if (!run.diffs.every((page) => run.saved.has(page) || last(page))) return;
+    const isNo = (page: Page) => this.blocked(run, '', [page]);
+    const accepted = run.diffs.filter((page) => !run.saved.has(page) && last(page) && !isNo(page));
+    if (accepted.length === 0) return;
     this.answer(run, accepted, 'yes');
-    run.reviews.push({ decision: 'accepted', by: reviewer });
     for (const page of accepted) run.saved.add(page);
     run.accepted = true;
   }
-  /** Whether a no of somebody else to the run or to one of these pages stands. */
+  /** Whether a no of somebody else to one of these pages stands. */
   blocked(run: Taken, by: string, pages: Page[]) {
-    const others = new Set([...run.decisions, ...run.reviews].map((d) => d.by).filter((other) => other !== by));
-    return [...others].some((other) =>
-      run.reviews.findLast((d) => d.by === other)?.decision === 'rejected' ||
-      pages.some((page) => run.decisions.findLast((d) => d.by === other && d.page === page)?.decision === 'rejected'));
+    return ['ann', 'bob'].some((other) => other !== by && pages.some((page) => this.saysNo(run, other, page)));
+  }
+  saysNo(run: Taken, by: string, page: Page) {
+    return run.decisions.findLast((d) => d.by === by && d.page === page)?.decision === 'rejected';
   }
   /** A yes to these pages that another no holds back still takes back what this person said. */
   takeBack(run: Taken, by: string, pages: Page[]) {
-    const saysNo = (list: Array<{ decision: string }>) => list.at(-1)?.decision === 'rejected';
-    const about = (page: Page) => run.decisions.filter((d) => d.by === by && d.page === page);
-    const held = pages.filter((page) => run.diffs.includes(page) && this.blocked(run, by, [page]));
-    const said = held.filter((page) => saysNo(about(page)));
-    const noToRun = saysNo(run.reviews.filter((d) => d.by === by));
-    if (said.length === 0 && !(noToRun && (held.length > 0 || this.blocked(run, by, [])))) return;
-    run.reviews = run.reviews.filter((d) => d.by !== by || d.decision !== 'rejected');
-    run.decisions = run.decisions.filter((d) => d.by !== by || d.decision !== 'rejected' || !said.includes(d.page));
+    for (const page of pages) {
+      if (this.blocked(run, by, [page]) && this.saysNo(run, by, page)) run.decisions.push({ page, decision: 'accepted', by });
+    }
   }
   forget(gone: Taken[]) {
     const pictures = new Set(gone.flatMap((run) => Object.values(run.pictures)));
@@ -245,7 +234,7 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
     const ended = outcome === 'passed' && lost ? 'error' : outcome;
     const taken: Taken = {
       runId: run.runId!, at: hour, kind: ended as Taken['kind'], pictures, diffs: changed.filter((page) => before[page]),
-      notCompared: changed.filter(isLost), saved: new Set(), decisions: [], reviews: [], accepted: false,
+      notCompared: changed.filter(isLost), saved: new Set(), decisions: [], accepted: false,
     };
     log.push(`${outcome}${changed.length ? ` ${nameOf(taken)}` : ''}`);
     const say = `${kind}, seed ${seed}: ${log.join(', ')}`;
@@ -266,7 +255,7 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
     executeInSandbox.mockResolvedValue(sandboxAnswer([result('/', 'new')], [image('/', 'current', byte)]));
     await store.createRun(makeRun(runId, { projectId: 'p', createdAt: now().toISOString() }), 'ann');
     await executeRun(env, runId, store);
-    model.runs.push({ runId, at: hour, kind: 'project', pictures: { '/': { byte } }, diffs: [], notCompared, saved: new Set(), decisions: [], reviews: [], accepted: false });
+    model.runs.push({ runId, at: hour, kind: 'project', pictures: { '/': { byte } }, diffs: [], notCompared, saved: new Set(), decisions: [], accepted: false });
     log.push(`project run #${byte}`);
   }
 
@@ -281,10 +270,9 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
   /** Who still says no to what. */
   async function expectSameRejections(run: Taken): Promise<void> {
     const pageOfShot = new Map((await store.listScreenshots(run.runId)).map(({ id, route }) => [id, route]));
-    const stored = (await store.listScreenshotDecisions(run.runId)).filter((d) => d.decision === 'rejected').map((d) => `${d.userId} ${pageOfShot.get(d.screenshotId)}`);
-    expect(stored.sort(), log.join(', ')).toEqual(run.decisions.filter((d) => d.decision === 'rejected').map((d) => `${d.by} ${d.page}`).sort());
-    const reviews = (await store.listApprovals(run.runId)).filter((r) => r.status === 'rejected').map((r) => r.reviewerUserId);
-    expect(reviews.sort(), log.join(', ')).toEqual(run.reviews.filter((r) => r.decision === 'rejected').map((r) => r.by).sort());
+    const stored = (await readAnswers(store, run.runId)).counting.filter((d) => d.decision === 'rejected').map((d) => `${d.userId} ${pageOfShot.get(d.screenshotId)}`);
+    const expected = pagesOf(run).flatMap((page) => ['ann', 'bob'].filter((by) => model.saysNo(run, by, page)).map((by) => `${by} ${page}`));
+    expect(stored.sort(), log.join(', ')).toEqual(expected.sort());
   }
 
   async function accept(run: Taken, by: string): Promise<void> {
@@ -293,7 +281,7 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
     const saveNotCompared = way === 'dashboard' || random() < 0.5;
     const wanted = pagesOf(run).filter((page) => saveNotCompared || !run.notCompared.includes(page));
     // The dashboard names each page, so it is refused as a whole. The others save what nobody else said no to.
-    const pages = way === 'dashboard' ? wanted : wanted.filter((page) => !model.blocked({ ...run, reviews: [] }, by, [page]));
+    const pages = way === 'dashboard' ? wanted : wanted.filter((page) => !model.blocked(run, by, [page]));
     if (way === 'store') await approveRun(store, (await store.getRun(run.runId))!, by, { saveNotCompared });
     else if (way === 'api') await api(by, `/v1/baselines/${run.runId}/approve`, { saveNotCompared });
     else if (way === 'team') await teamReview(by, run, 'approved', { saveNotCompared });
@@ -339,7 +327,7 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
       run.saved.delete(page);
       run.accepted = run.saved.size > 0;
     }
-    model.saveAccepted(run, decision === 'accepted' ? by : undefined);
+    model.saveAccepted(run);
     expect(await isApproved(run), log.join(', ')).toBe(run.accepted);
   }
 
@@ -376,7 +364,6 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
       bobIsThere = false;
       for (const run of model.runs) {
         run.decisions = run.decisions.filter((d) => d.by !== 'bob');
-        run.reviews = run.reviews.filter((d) => d.by !== 'bob');
       }
       log.push('bob is erased');
     }

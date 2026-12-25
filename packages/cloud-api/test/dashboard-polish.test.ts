@@ -432,6 +432,9 @@ describe('POST /dashboard/runs/:runId/approve (bulk)', () => {
     await store.createRun(makeRunForUser(), 'u1');
     await store.addScreenshot({ id: 'd1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt: 'now' });
     await store.addScreenshot({ id: 'd2', runId: 'r1', route: '/about', viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt: 'now' });
+    for (const route of ['/', '/about']) {
+      await store.addScreenshot({ id: `current ${route}`, runId: 'r1', route, viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: 'now' });
+    }
     const body = new URLSearchParams();
     body.append('diff_ids', 'd1');
     body.append('diff_ids', 'd2');

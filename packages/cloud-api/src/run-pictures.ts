@@ -26,6 +26,16 @@ export interface PagePictures {
   toSave?: ScreenshotRecord;
 }
 
+/** The screenshot that an answer about this page is kept with. */
+export const askedAbout = ({ diff, shots }: PagePictures): ScreenshotRecord => diff ?? shots.find(({ type }) => type === 'current') ?? shots[0]!;
+
+/** Whether the pictures of this page are baselines. */
+export const isSaved = (run: Run | null | undefined, { shots }: PagePictures): boolean =>
+  Boolean(run?.baselinesApproved) && shots.some((shot) => !shot.leftOut);
+
+/** The run's own picture of a changed page was not stored. The one it was compared with must not count as new. */
+export const hasNoPicture = ({ diff, shots }: PagePictures): boolean => diff !== undefined && !shots.some((shot) => shot.type === 'current');
+
 /** Which page, size and browser it is, for an answer of the API. */
 export const pictureName = ({ shots: [shot] }: PagePictures): Pick<ScreenshotRecord, 'route' | 'viewport' | 'browser'> => ({
   route: shot!.route, viewport: shot!.viewport, browser: shot!.browser,

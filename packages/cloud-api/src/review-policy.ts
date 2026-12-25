@@ -2,11 +2,8 @@
  * Multi-user review policy and promotion gate for the hosted review design spike (#294).
  *
  * Rules:
- * - Only each reviewer's latest review counts.
- * - One active rejection of a run from any reviewer blocks promotion. Rejecting a single screenshot blocks that
- *   screenshot and no other, also in an approved run, unless the same reviewer accepted it later. A person who may
- *   no longer review the run cannot take a rejection back, so theirs does not count. A yes takes back one's own
- *   rejection also while another reviewer's still blocks.
+ * - Only each reviewer's latest review counts, and one active rejection blocks promotion. What the reviewers of a run
+ *   say about the pages that are promoted is worked out in `page-answers.ts`.
  * - Promotion requires explicit human confirmation (`confirmHumanReview: true`, `actorKind: 'human'`).
  * - Judge mode (`judgeMode: true`) and model/agent verdicts cannot supply confirmation.
  * - `axe-core` blocking violations (`#288`) block promotion regardless of visual approvals.
@@ -14,7 +11,6 @@
  */
 
 import { isRegression } from './outcome.js';
-import type { Store } from './db/store.js';
 
 export type ReviewDecision = 'approve' | 'reject';
 export type ActorKind = 'human' | 'agent' | 'model';
@@ -23,14 +19,6 @@ export interface ShotReviewEvent {
   reviewerId: string;
   decision: ReviewDecision;
   timestampMs: number;
-  comment?: string;
-}
-
-/** A reviewer's decision about a run, as the store keeps it. */
-export interface ReviewRecord {
-  reviewerUserId: string;
-  status: 'approved' | 'rejected';
-  createdAt: string;
   comment?: string;
 }
 
@@ -184,69 +172,6 @@ export function evaluatePromotionGate(input: PromotionGateInput): PromotionGateR
     ...base,
     allowed: true,
   };
-}
-
-/**
- * Everything the reviewers have said about a run, for {@link evaluatePromotionGate}: the
- * decision that is being made now, the earlier ones, and which of the screenshots it is `about` they rejected.
- */
-export async function reviewEventsForRun(
-  store: Pick<Store, 'listApprovals' | 'listScreenshotDecisions'>,
-  runId: string,
-  decision: ReviewRecord,
-  about: ReadonlySet<string>,
-): Promise<ShotReviewEvent[]> {
-  const [earlier, screenshotDecisions] = await Promise.all([
-    store.listApprovals(runId),
-    store.listScreenshotDecisions(runId),
-  ]);
-  return approvalsToReviewEvents([decision, ...earlier, ...standingRejections(screenshotDecisions).filter(({ screenshotId }) => about.has(screenshotId))]);
-}
-
-/**
- * The rejections of single screenshots that still stand, as review records. A reviewer takes
- * one back by accepting the same screenshot later. Expects the store's order, newest first.
- */
-export function standingRejections(
-  decisions: ReadonlyArray<{
-    userId: string;
-    screenshotId: string;
-    decision: 'accepted' | 'rejected';
-    createdAt: string;
-  }>,
-): Array<ReviewRecord & { screenshotId: string }> {
-  const decided = new Set<string>();
-  const standing: Array<ReviewRecord & { screenshotId: string }> = [];
-  for (const { userId, screenshotId, decision, createdAt } of decisions) {
-    const key = `${userId}|${screenshotId}`;
-    if (decided.has(key)) continue;
-    decided.add(key);
-    if (decision === 'rejected') standing.push({ reviewerUserId: userId, screenshotId, status: 'rejected', createdAt });
-  }
-  return standing;
-}
-
-/**
- * Converts review records into chronological {@link ShotReviewEvent} entries for
- * {@link evaluatePromotionGate}. Takes one newest-first list, or several in a row.
- */
-export function approvalsToReviewEvents(approvals: readonly ReviewRecord[]): ShotReviewEvent[] {
-  // Store queries return newest-first; reverse so equal-millisecond timestamps
-  // preserve chronological write order. The sort is stable, so it keeps that.
-  const time = (a: { createdAt: string }): number => Date.parse(a.createdAt) || 0;
-  const ordered = approvals.slice().reverse().sort((a, b) => time(a) - time(b));
-  let lastMs = 0;
-  return ordered.map((a) => {
-    const parsed = Date.parse(a.createdAt);
-    const ts = Number.isFinite(parsed) ? Math.max(parsed, lastMs + 1) : lastMs + 1;
-    lastMs = ts;
-    return {
-      reviewerId: a.reviewerUserId,
-      decision: a.status === 'approved' ? 'approve' : 'reject',
-      timestampMs: ts,
-      comment: a.comment,
-    };
-  });
 }
 
 /**

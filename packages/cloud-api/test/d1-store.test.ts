@@ -171,28 +171,33 @@ describe('D1Store (SQLite-backed)', () => {
     expect((await store.listApprovals('r1')).map((a) => a.id)).toEqual(['second', 'first']);
   });
 
-  it.each(['d1', 'memory'])("withdraws one person's no to a run and to the named screenshots, and nothing else (%s)", async (kind) => {
+  // R-727: the list of what is left out was written from an older read, so one of two answers at the same moment got lost.
+  it.each(['d1', 'memory'])('saves and takes out only the named pictures of a run (%s)', async (kind) => {
     const s = kind === 'd1' ? store : new InMemoryStore();
-    const createdAt = '2026-01-02T10:01:00.000Z';
-    for (const id of ['u1', 'u2']) await s.createUser({ id, plan: 'free', createdAt });
+    await s.createUser({ id: 'u1', plan: 'free', createdAt: 'now' });
     for (const runId of ['r1', 'r2']) {
       await s.createRun(makeRun(runId), 'u1');
-      for (const shot of ['a', 'b']) {
-        const screenshotId = `${runId}-${shot}`;
-        await s.addScreenshot({ id: screenshotId, runId, route: `/${shot}`, viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt });
-        for (const userId of ['u1', 'u2']) await s.addScreenshotDecision({ id: `${screenshotId}-${userId}`, screenshotId, runId, userId, decision: 'rejected', createdAt });
+      for (const name of ['a', 'b', 'c']) {
+        await s.addScreenshot({ id: `${runId}-${name}`, runId, route: `/${name}`, viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: 'now' });
       }
-      for (const reviewerUserId of ['u1', 'u2']) await s.addApproval({ id: `${runId}-${reviewerUserId}`, runId, reviewerUserId, status: 'rejected', createdAt });
     }
-    await s.addScreenshotDecision({ id: 'yes', screenshotId: 'r1-a', runId: 'r1', userId: 'u1', decision: 'accepted', createdAt });
-    await s.addApproval({ id: 'approved', runId: 'r1', reviewerUserId: 'u1', status: 'approved', createdAt });
+    const saved = async (runId = 'r1') =>
+      (await s.getRun(runId))!.baselinesApproved ? (await s.listScreenshots(runId)).filter((shot) => !shot.leftOut).map(({ id }) => id).sort() : [];
 
-    await s.withdrawRejections('r1', 'u1', ['r1-a']);
-
-    expect((await s.listScreenshotDecisions('r1')).map((d) => d.id).sort()).toEqual(['r1-a-u2', 'r1-b-u1', 'r1-b-u2', 'yes']);
-    expect((await s.listApprovals('r1')).map((a) => a.id).sort()).toEqual(['approved', 'r1-u2']);
-    expect(await s.listScreenshotDecisions('r2')).toHaveLength(4);
-    expect(await s.listApprovals('r2')).toHaveLength(2);
+    expect(await s.leaveOut('r1', ['r1-a'])).toBe(false);
+    await s.savePictures('r1', ['r1-a']);
+    expect(await saved()).toEqual(['r1-a']);
+    await s.savePictures('r1', ['r1-b', 'r1-c']);
+    expect(await saved()).toEqual(['r1-a', 'r1-b', 'r1-c']);
+    expect(await Promise.all([s.leaveOut('r1', ['r1-a']), s.leaveOut('r1', ['r1-b'])])).toEqual([true, true]);
+    expect(await saved()).toEqual(['r1-c']);
+    expect(await s.leaveOut('r1', ['r1-a'])).toBe(false);
+    expect(await s.leaveOut('r1', ['r1-c'])).toBe(true);
+    expect((await s.getRun('r1'))!.baselinesApproved).toBe(false);
+    // What was saved before the run lost its approval does not come back with the next one.
+    await s.savePictures('r1', ['r1-b']);
+    expect(await saved()).toEqual(['r1-b']);
+    expect(await saved('r2')).toEqual([]);
   });
 
   it('Task 8.1: github invites, reviewer flag, project runs, approvals, activity, usage', async () => {

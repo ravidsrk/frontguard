@@ -262,8 +262,16 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   /** Many at once, all or none. One that is there already stays. */
   addScreenshots(records: readonly ScreenshotRecord[]): Promise<void>;
   listScreenshots(runId: string): Promise<ScreenshotRecord[]>;
-  /** Marks exactly these pictures of a run as left out of its approval. */
-  leaveOut(runId: string, ids: string[]): Promise<void>;
+  /**
+   * Makes these pictures of a run baselines, and the run approved if it has any. Those that are baselines already stay.
+   * In one step with what is stored then, because somebody else can save or reject other pages at the same moment.
+   */
+  savePictures(runId: string, ids: string[]): Promise<void>;
+  /**
+   * These pictures of an approved run are no baselines any more, and when none is left, the run is not approved either.
+   * In one step, like `savePictures`. Returns whether that changed anything.
+   */
+  leaveOut(runId: string, ids: string[]): Promise<boolean>;
 
   // Usage
   incrementUsage(userId: string, month: string, runs: number, screenshots: number): Promise<void>;
@@ -344,6 +352,8 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   // Screenshot decisions (bulk approve/reject, Task 15.4) -------------------
   /** Records a per-screenshot accept/reject decision. */
   addScreenshotDecision(d: ScreenshotDecision): Promise<void>;
+  /** Many at once, all or none. */
+  addScreenshotDecisions(decisions: readonly ScreenshotDecision[]): Promise<void>;
   /** Lists decisions for a run, newest first, also within one millisecond. */
   listScreenshotDecisions(runId: string): Promise<ScreenshotDecision[]>;
 }
@@ -1018,10 +1028,32 @@ export class InMemoryStore implements Store {
   async listScreenshots(runId: string): Promise<ScreenshotRecord[]> {
     return this.screenshots.get(runId) ?? [];
   }
-  async leaveOut(runId: string, ids: string[]): Promise<void> {
-    const shots = this.screenshots.get(runId) ?? [];
-    const next = shots.map(({ leftOut: _leftOut, ...shot }) => (ids.includes(shot.id) ? { ...shot, leftOut: true } : shot));
-    if (shots.length > 0) this.screenshots.set(runId, next);
+  async savePictures(runId: string, ids: string[]): Promise<void> {
+    const wasApproved = Boolean(this.runs.get(runId)?.run.baselinesApproved);
+    const shots = this.setLeftOut(runId, (shot) => !ids.includes(shot.id) && (!wasApproved || Boolean(shot.leftOut)));
+    this.setApproved(runId, shots.length === 0 || shots.some((shot) => !shot.leftOut));
+  }
+  async leaveOut(runId: string, ids: string[]): Promise<boolean> {
+    if (!this.runs.get(runId)?.run.baselinesApproved) return false;
+    const before = this.screenshots.get(runId) ?? [];
+    const shots = this.setLeftOut(runId, (shot) => Boolean(shot.leftOut) || ids.includes(shot.id));
+    const isApproved = shots.some((shot) => !shot.leftOut);
+    if (!isApproved) this.setApproved(runId, false);
+    return !isApproved || shots.some((shot, i) => shot.leftOut !== before[i]!.leftOut);
+  }
+  private setLeftOut(runId: string, isLeftOut: (shot: ScreenshotRecord) => boolean): ScreenshotRecord[] {
+    const next = (this.screenshots.get(runId) ?? []).map((shot) => {
+      const { leftOut: _leftOut, ...rest } = shot;
+      return isLeftOut(shot) ? { ...rest, leftOut: true } : rest;
+    });
+    if (next.length > 0) this.screenshots.set(runId, next);
+    return next;
+  }
+  private setApproved(runId: string, baselinesApproved: boolean): void {
+    const entry = this.runs.get(runId);
+    if (!entry) return;
+    entry.run.baselinesApproved = baselinesApproved;
+    this.runVersions.set(runId, (this.runVersions.get(runId) ?? 0) + 1);
   }
 
   private async withUsageLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
@@ -1430,7 +1462,10 @@ export class InMemoryStore implements Store {
 
   // Screenshot decisions -----------------------------------------------------
   async addScreenshotDecision(d: ScreenshotDecision): Promise<void> {
-    this.decisions.push({ ...d });
+    await this.addScreenshotDecisions([d]);
+  }
+  async addScreenshotDecisions(decisions: readonly ScreenshotDecision[]): Promise<void> {
+    this.decisions.push(...decisions.map((d) => ({ ...d })));
   }
   async listScreenshotDecisions(runId: string): Promise<ScreenshotDecision[]> {
     return this.decisions
@@ -2065,13 +2100,6 @@ export class InMemoryStore implements Store {
       .filter((a) => a.runId === runId)
       .reverse()
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }
-
-  async withdrawRejections(runId: string, userId: string, screenshotIds: string[]): Promise<void> {
-    this.approvals = this.approvals.filter((a) => !(a.runId === runId && a.reviewerUserId === userId && a.status === 'rejected'));
-    this.decisions = this.decisions.filter(
-      (d) => !(d.runId === runId && d.userId === userId && d.decision === 'rejected' && screenshotIds.includes(d.screenshotId)),
-    );
   }
 
   async recordActivity(activity: TeamActivity): Promise<void> {

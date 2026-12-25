@@ -1103,11 +1103,36 @@ export class D1Store implements Store {
       .all<Record<string, unknown>>();
     return results.map(screenshotFromRow);
   }
-  async leaveOut(runId: string, ids: string[]): Promise<void> {
-    await this.db
-      .prepare(`UPDATE screenshots SET left_out = id IN (SELECT value FROM json_each(?2)) WHERE run_id = ?1`)
-      .bind(runId, JSON.stringify(ids))
-      .run();
+  async savePictures(runId: string, ids: string[]): Promise<void> {
+    await this.db.batch([
+      this.db
+        .prepare(`UPDATE screenshots SET left_out = 1 WHERE run_id = ?1 AND NOT EXISTS (SELECT 1 FROM runs WHERE id = ?1 AND baselines_approved = 1)`)
+        .bind(runId),
+      this.db.prepare(`UPDATE screenshots SET left_out = 0 WHERE run_id = ?1 AND id ${IN('?2')}`).bind(runId, JSON.stringify(ids)),
+      this.db
+        .prepare(
+          `UPDATE runs SET version = version + 1, baselines_approved = NOT EXISTS (SELECT 1 FROM screenshots WHERE run_id = ?1)
+             OR EXISTS (SELECT 1 FROM screenshots WHERE run_id = ?1 AND left_out = 0) WHERE id = ?1`,
+        )
+        .bind(runId),
+    ]);
+  }
+  async leaveOut(runId: string, ids: string[]): Promise<boolean> {
+    const results = (await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE screenshots SET left_out = 1 WHERE run_id = ?1 AND left_out = 0 AND id ${IN('?2')}
+             AND EXISTS (SELECT 1 FROM runs WHERE id = ?1 AND baselines_approved = 1)`,
+        )
+        .bind(runId, JSON.stringify(ids)),
+      this.db
+        .prepare(
+          `UPDATE runs SET version = version + 1, baselines_approved = 0 WHERE id = ?1 AND baselines_approved = 1
+             AND NOT EXISTS (SELECT 1 FROM screenshots WHERE run_id = ?1 AND left_out = 0)`,
+        )
+        .bind(runId),
+    ])) as Array<{ meta?: { changes?: number } }>;
+    return results.some(({ meta }) => (meta?.changes ?? 0) > 0);
   }
 
   async incrementUsage(userId: string, month: string, runs: number, screenshots: number): Promise<void> {
@@ -1565,12 +1590,17 @@ export class D1Store implements Store {
 
   // Screenshot decisions -----------------------------------------------------
   async addScreenshotDecision(d: ScreenshotDecision): Promise<void> {
+    await this.addScreenshotDecisions([d]);
+  }
+  async addScreenshotDecisions(decisions: readonly ScreenshotDecision[]): Promise<void> {
+    if (decisions.length === 0) return;
     await this.db
       .prepare(
         `INSERT INTO screenshot_decisions (id, screenshot_id, run_id, user_id, decision, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+         SELECT ${['id', 'screenshotId', 'runId', 'userId', 'decision', 'createdAt'].map((name) => `json_extract(value, '$.${name}')`).join(', ')}
+         FROM json_each(?)`,
       )
-      .bind(d.id, d.screenshotId, d.runId, d.userId, d.decision, d.createdAt)
+      .bind(JSON.stringify(decisions))
       .run();
   }
   async listScreenshotDecisions(runId: string): Promise<ScreenshotDecision[]> {
@@ -2593,15 +2623,6 @@ export class D1Store implements Store {
       .bind(runId)
       .all<Record<string, unknown>>();
     return results.map(approvalFromRow);
-  }
-
-  async withdrawRejections(runId: string, userId: string, screenshotIds: string[]): Promise<void> {
-    await this.db.batch([
-      this.db.prepare(`DELETE FROM baseline_approvals WHERE run_id = ? AND reviewer_user_id = ? AND status = 'rejected'`).bind(runId, userId),
-      this.db
-        .prepare(`DELETE FROM screenshot_decisions WHERE run_id = ?1 AND user_id = ?2 AND decision = 'rejected' AND screenshot_id ${IN('?3')}`)
-        .bind(runId, userId, JSON.stringify(screenshotIds)),
-    ]);
   }
 
   async recordActivity(activity: TeamActivity): Promise<void> {
