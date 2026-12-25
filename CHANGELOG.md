@@ -80,7 +80,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud: pausing a monitor, or the end of its plan, closes its PagerDuty incident. It opens again if the problem is still there when checks go on.
 - Cloud: when one of two subscriptions of a team ends, the other is linked also while its payment is late or unpaid, so a later checkout does not add a third.
 - Cloud: the owner of a team gets its newest plan also when two Stripe events are handled at the same moment.
-- The check of a pull request that repairs the configuration says when the Frontguard account needs a correction too.
+- The check of a pull request that repairs the configuration says when the Frontguard account needs a correction too. It fails when the new file names a project that the API key may not use.
+- Cloud: deleting a team or account cancels all of its subscriptions, also a second one that was paid by mistake.
+- Cloud: the PagerDuty incident that says a monitor was turned off stays open until somebody resumes or deletes the monitor.
+- Cloud: checks no longer wait when PagerDuty does not answer.
 - Cloud: a run prints without the bar of buttons that covered part of it, with dark captions that stay with their pictures.
 - Report: with the keyboard, the size that has the focus is in view on a phone, with its whole ring.
 - Text snapshots and logs no longer lose the text between an address and an e-mail address. Such a change was reported as a match.

@@ -742,11 +742,11 @@ Paths without a package are under packages/cli/src.
 | R-496 | cli/core/pipeline-pages.ts:180 | A page that every run compared can answer 404 and the run passes, when `discover.exclude` matches its name only with the last slash | audit 15 cli, pB | high | Open |
 | R-497 | cli/cli/prune-baselines.ts:140 | `prune-baselines --apply` deletes the baseline of a page that every run uses: last slash (`["/docs/"]`) or start page (`["^/$"]`) | audit 15 cli, pB | high | Open |
 | R-498 | cli/core/pipeline-discover.ts:88 | The advised exclude for two pages that share a baseline file has no effect when they end in a slash | audit 15 cli, pC | medium | Open |
-| R-499 | cloud-api/billing/cancel.ts:42 | Deleting a team or account with two paid subscriptions cancels only one, and Stripe keeps charging the other | audit 15 hosted, d2 | medium | Open |
-| R-500 | cloud-api/scheduler.ts:685 | The PagerDuty incident "monitor disabled" is closed by the next cron tick | audit 15 hosted, n2 | low | Open |
+| R-499 | cloud-api/billing/cancel.ts:42 | Deleting a team or account with two paid subscriptions cancels only one, and Stripe keeps charging the other | audit 15 hosted, d2 | medium | Fixed |
+| R-500 | cloud-api/scheduler.ts:685 | The PagerDuty incident "monitor disabled" is closed by the next cron tick | audit 15 hosted, n2 | low | Fixed |
 | R-501 | cli/utils/redact.ts:98 | A token with an unencoded pipe or in braces under `key`, `code`, `auth`, `pass` or `session` stays in the page name | audit 15 hosted, n2 w2 | low | Open |
-| R-502 | cloud-api/scheduler.ts endStoppedIncidents | A hanging PagerDuty can delay all checks of a tick by minutes, because incidents are closed one after another first | audit 15 hosted, by reading | low | Open |
-| R-503 | cloud-api repair check | A pull request that repairs the config but names a project of another team blames the account and stays neutral | audit 15 hosted, by reading | low | Open |
+| R-502 | cloud-api/scheduler.ts endStoppedIncidents | A hanging PagerDuty can delay all checks of a tick by minutes, because incidents are closed one after another first | audit 15 hosted, by reading | low | Fixed |
+| R-503 | cloud-api repair check | A pull request that repairs the config but names a project of another team blames the account and stays neutral | audit 15 hosted, by reading | low | Fixed |
 | R-504 | cli/report.css:392 | On narrow screens the focus ring of the size tabs is cut off, and a tab is not scrolled into view (also: ring of code boxes on the website) | audit 15 design, F-tabs-zoom | medium | Fixed |
 | R-505 | cloud-api/dashboard/styles.ts:357 | The main links in dashboard lists are 16 px high on touch | audit 15 design | low | Fixed |
 | R-506 | cloud-api/dashboard/styles.ts:315 | "Sign out" stands between logo and navigation or before the plan at 549-560 and 674-760 px | audit 15 design, F-header | low | Fixed |

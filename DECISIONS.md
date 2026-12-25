@@ -349,3 +349,10 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **A comparison with a design is a result of its own kind.** It never fails a run, is never a baseline and never goes to an AI model.
 - **Logins of known addresses are removed as literal text.** Very short or common passwords only as part of the address, because
   removing a word such as "test" everywhere would hide real output.
+- **A team that has paid is deleted only when Stripe shows its subscriptions.** A deletion that has to be tried again is better than a
+  charge that nobody can stop.
+- **An alert about the stop of a monitor is marked as such**, because no later check can end it.
+- **A refusal about the account can name a `setting`**, for a problem that the author of the settings can also solve.
+- **Monitors can compare with a fixed picture, as an option.** Today each check that passes gives the next picture to compare with, so
+  many small changes add up unseen. Comparing with the approved or first picture finds them, but it alerts more often on pages that
+  change slowly on purpose. The old way stays the default until the owner of the installation switches.

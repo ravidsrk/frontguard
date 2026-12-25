@@ -56,7 +56,8 @@ and does not turn billing on.
   tried again at the next check, without telling the others twice, and one added during a problem hears of it then. While a
   monitor is snoozed nothing is sent, but PagerDuty incidents still close, and the end is told after the snooze. Pausing a
   monitor closes its PagerDuty incident at once, and when its plan ends the next cron tick does. Slack and email get no message
-  about that. If the problem is still there after you resume, the incident opens again.
+  about that. If the problem is still there after you resume, the incident opens again. An incident that says the monitor was turned off
+  stays open until you resume or delete the monitor.
 - **When a page is new.** Once. The table `known_pages` keeps every page that a monitor compared, or that somebody
   answered about, for each project, site and monitor. When such a page has no baseline, because of a no, a deleted run,
   old history that went, or an erased account, it is an error until somebody saves a picture of it. It is never new again,
