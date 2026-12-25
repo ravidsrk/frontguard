@@ -259,6 +259,24 @@ describe('discoverRoutes', () => {
       expect((await crawl((path) => ({ '/shop/': 'Shop', '/shop': 'Shop' })[path], '/', '/shop/')).paths).toEqual(['/shop/']);
     }, 30_000);
 
+    it('keeps the slash when the address without it shows something else', async () => {
+      const titled = (title: string, body: string): string => `<title>${title}</title>${body}`;
+      const start = titled('Home', '<a href="/nested/">x</a><a href="/app/">x</a>');
+      // A dev server for several HTML files sends the start page for `/nested`.
+      expect((await crawl((path) => ({ '/nested/': titled('Nested', '') })[path] ?? start)).paths).toEqual(['/', '/nested/', '/app']);
+      expect((await crawl((path) => ({ '/nested/': 'Nested' })[path] ?? site['/']!.replaceAll('about', 'nested'))).paths).toContain('/nested/');
+      // Something that is new in every answer does not make it another page.
+      let count = 0;
+      expect((await crawl((path) => (path === '/' ? start : titled('Page', `${count++}`)))).paths).toEqual(['/', '/nested', '/app']);
+    }, 30_000);
+
+    it('names a page that a script leaves after the one that it ends on', async () => {
+      const paths = async (link: string): Promise<string[]> =>
+        (await crawl((path) => (path === '/' ? `<a href="${link}">x</a>` : `<script>history.replaceState(0, '', '/login')</script>Login`))).paths;
+      expect(await paths('/account/')).toEqual(['/', '/login']);
+      expect(await paths('/account')).toEqual(['/', '/login']);
+    }, 30_000);
+
     it('finds a page that is linked in both ways, whatever link comes first', async () => {
       for (const links of [['/about', '/about/'], ['/about/', '/about']]) {
         const start = links.map((to) => `<a href="${to}">x</a>`).join('');

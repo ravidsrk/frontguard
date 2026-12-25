@@ -279,7 +279,9 @@ export function warnAboutRedirects(shots: readonly ScreenshotResult[], { redirec
   const said: string[] = [];
   const checked = new Set(shots.map(({ route }) => canonicalize(routeUrl(config.baseUrl, route))));
   const from = new Map<string, Set<string>>();
-  const open = (page: string, landed: string): void => void from.set(canonicalize(landed), (from.get(canonicalize(landed)) ?? new Set()).add(page));
+  // The crawl has a page as it was linked, and the shot has its name.
+  const open = (page: string, landed: string): void =>
+    void from.set(canonicalize(landed), (from.get(canonicalize(landed)) ?? new Set()).add(page.replace(/(.)\/$/, '$1')));
   for (const [page, landed] of redirects) if (!isOpen || isOpen(new URL(landed).pathname)) open(page, landed);
   for (const { route, landed } of shots) if (landed && (!isOpen || isOpen(route.path))) open(route.path, landed);
   for (const [address, pages] of from) {

@@ -623,7 +623,7 @@ export async function executeTask(
     }
 
     // An action can lead to another page on purpose, so this looks before them.
-    const landed = page.url?.();
+    let landed: string | undefined = page.url?.();
 
     for (const content of extras.css ?? []) await page.addStyleTag({ content });
 
@@ -637,6 +637,8 @@ export async function executeTask(
 
     if (task.route.actions && task.route.actions.length > 0) {
       await executeRouteActions(page, task.route.actions, config.pageTimeout ?? 30_000);
+      // They can log in, and the app then goes back to the page.
+      if (landed && canonicalize(page.url()) === canonicalize(url)) landed = undefined;
     }
 
     // --- Storybook integration: wait for play() to complete --------------------

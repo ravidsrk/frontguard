@@ -64,6 +64,11 @@ it('hears of it from the crawl, which gives such a page the name of the login', 
   setUp('crawl', auth);
   await save('crawl');
   expect(told()).toEqual([expect.stringContaining('Instead of /a1, /a2 the app showed /login.')]);
+  app.site!['/'] = { links: ['/a1/', '/a2/'] };
+  app.site!['/a1/'] = app.site!['/a2/'] = { to: '/login' };
+  app.printed = [];
+  await save('crawl');
+  expect(told()).toEqual([expect.stringContaining('Instead of /a1, /a2 the app showed /login.')]);
   app.site!['/'] = { links: ['/logout', '/a3'] };
   app.site!['/logout'] = { to: '/login' };
   app.printed = [];

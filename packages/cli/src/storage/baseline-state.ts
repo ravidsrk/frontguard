@@ -66,8 +66,12 @@ export function baselineBranch(repoDir: string, { branch = BASELINE_BRANCH, ask 
   const others = lines(git('remote'));
   const copies = others.filter((other) => commit(`refs/remotes/${other}/${branch}`));
   // Which remote has the newest baselines is only known after asking all that have some.
-  if (ask === 'always' && copies.length > 1 && !others.includes('origin')) {
-    for (const other of copies) git('fetch', '--no-tags', other, `+${ref}:refs/remotes/${other}/${branch}`);
+  let problem: string | undefined;
+  if (ask === 'always' && copies.length > 1 && !others.includes('origin') && !git('config', '--get', `branch.${branch}.remote`)) {
+    for (const other of copies) {
+      if (git('fetch', '--no-tags', other, `+${ref}:refs/remotes/${other}/${branch}`) !== undefined) continue;
+      if (git('ls-remote', '--heads', other, ref) === undefined) problem = `${other} did not answer, and its baselines may be newer`;
+    }
   }
   const found = baselineRemote(git, branch);
   const name = found ?? 'origin';
@@ -76,7 +80,6 @@ export function baselineBranch(repoDir: string, { branch = BASELINE_BRANCH, ask 
   const hasRemote = found !== undefined;
   // Without a remote, an old copy of its branch only counts when there is nothing else.
   let remote = hasRemote || !local ? commit(tracking) : undefined;
-  let problem: string | undefined;
 
   // With such a setting, a fetch or a push would have left a copy here.
   const isTracked = (): boolean => (git('config', '--get-all', `remote.${name}.fetch`) ?? '').split('\n').some((spec) => new RegExp(`^\\+?refs/heads/(?:\\*|${branch}):`).test(spec));

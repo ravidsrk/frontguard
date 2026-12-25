@@ -393,6 +393,11 @@ describe('with several remotes', () => {
     await share('/three');
     expect(await commands.run()).toEqual(['/one', '/three', '/two']);
     expect(name()).toBe('company');
+    // One that does not answer may have newer ones.
+    printed = [];
+    git('clone', 'remote', 'set-url', 'alice', join(root, 'nowhere'));
+    await commands.run();
+    expect(printed.join('\n')).toContain('alice did not answer, and its baselines may be newer');
     // Neither has all of the other: the one that main follows.
     git('clone', 'update-ref', `refs/remotes/alice/${BRANCH}`, git('clone', 'commit-tree', '-m', 'other', `company/${BRANCH}^{tree}`));
     expect(name()).toBe('company');

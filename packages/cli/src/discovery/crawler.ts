@@ -55,6 +55,8 @@ const NON_PAGE_EXTENSIONS = [
   '.txt', '.csv', '.xls', '.xlsx', '.doc', '.docx',
 ];
 
+const titleOf = (html: string): string | undefined => /<title[^>]*>([^<]*)/i.exec(html)?.[1]?.trim();
+
 /** The canonical address with its last slash, if the link has one. Some servers answer only one of the two. */
 function linkedAddress(link: string): string {
   const url = new URL(canonicalize(link));
@@ -222,13 +224,17 @@ export async function discoverRoutes(
   const missing = new Set<string>();
   const queued = new Set([resolvedStartUrl]);
   const otherLinks = new Map<string, string>();
-  /** The path that names a page. A page that answers without the last slash, too, has always been called that. */
-  const nameFor = async (address: string, path: string): Promise<string> => {
+  /** The HTML of the start page. Some dev servers send it for every address that they do not know. */
+  let startHtml = '';
+  /** The path that names a page. One that is the same without the last slash has always been called that. `html` is what it answered. */
+  const nameFor = async (address: string, path: string, html?: string): Promise<string> => {
     const plain = new URL(canonicalize(address));
     if (!new URL(address).pathname.endsWith('/') || plain.pathname === '/' || (startIsExact && address === resolvedStartUrl)) return path;
     try {
-      const answer = await context.request.get(plain.href, { maxRedirects: 0, timeout: discoveryTimeout });
+      const answer = await context.request.get(plain.href, { maxRedirects: 0, timeout: discoveryTimeout, headers: { accept: 'text/html' } });
       if (answer.status() >= 300 && answer.status() < 500) return path;
+      const other = await answer.text();
+      if (html !== undefined && (titleOf(other) !== titleOf(html) || (other === startHtml && html !== startHtml))) return path;
     } catch {
       // It does not answer, like the page.
     }
@@ -338,7 +344,11 @@ export async function discoverRoutes(
           logger.warn(`Skipping ${nameOf(currentUrl)}: it answered HTTP ${status}`);
         }
         // The path of the page that answered. An app can move `/` to `/#/home` by itself. It keeps the name that was asked for, as its baselines do.
-        const rpath = (status < 400 ? await nameFor(currentUrl, new URL(finalUrl).pathname) : new URL(finalUrl).pathname) + new URL(currentUrl).search + hashRoute(currentUrl);
+        const html = await response?.text().catch(() => undefined);
+        if (depth === 0) startHtml = html ?? '';
+        const hasStayed = status < 400 && canonicalize(finalUrl) === canonical;
+        const finalPath = new URL(finalUrl).pathname;
+        const rpath = (hasStayed ? await nameFor(currentUrl, finalPath, html) : finalPath) + new URL(currentUrl).search + hashRoute(currentUrl);
         const name = withoutSecretParams(rpath);
         if (status < 400 && canonicalize(finalUrl) !== canonical) found.redirects?.set(nameOf(currentUrl), finalUrl);
         // A link such as `/account` can lead to a page that the config leaves out. The links of the start page are followed in any case.
