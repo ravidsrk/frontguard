@@ -185,8 +185,12 @@ button, .btn { display: inline-flex; align-items: center; justify-content: cente
 :is(button, .btn):active { background: var(--line); }
 :is(button, .btn).primary { border-color: var(--ink); background: var(--ink); color: var(--on-ink); }
 @media (hover: hover) { :is(button, .btn).primary:hover { border-color: var(--body); background: var(--body); } }
+:is(button, .btn).primary:active { border-color: var(--mute); background: var(--mute); }
 :is(button, .btn).danger { border-color: var(--fail); color: var(--fail); }
+:is(button, .btn).danger:active { background: var(--fail-tint); }
 button.danger.solid { background: var(--fail); color: var(--on-ink); }
+@media (hover: hover) { button.danger.solid:hover { border-color: var(--ink); background: color-mix(in srgb, var(--fail) 80%, var(--ink)); } }
+button.danger.solid:active { background: color-mix(in srgb, var(--fail) 60%, var(--ink)); }
 :is([aria-busy=true], .busy button) { opacity: 0.55; cursor: progress; }
 button:disabled { opacity: 0.55; cursor: not-allowed; }
 kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px solid var(--line-strong); border-radius: var(--radius); font-weight: 500; line-height: 20px; text-align: center; }
@@ -205,9 +209,15 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--ink); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 form:not(.dock) > .actions { margin-top: var(--s5); }
 .sheet { padding: var(--s5); border: 1px solid var(--line); background: var(--sheet); }
-.add > summary { display: inline-flex; align-items: center; min-height: var(--target); padding: var(--s1) var(--s4); border: 1px solid var(--ink); border-radius: var(--radius); background: var(--ink); color: var(--on-ink); font-weight: 600; list-style: none; cursor: pointer; }
+.add > summary { display: inline-flex; align-items: center; min-height: var(--target); padding: var(--s1) var(--s4); border: 1px solid var(--ink); border-radius: var(--radius); background: var(--ink); color: var(--on-ink); font-weight: 600; list-style: none; cursor: pointer; transition: background-color var(--quick), border-color var(--quick); }
 .add > summary::-webkit-details-marker { display: none; }
 .add[open] > summary { background: transparent; color: var(--ink); }
+@media (hover: hover) {
+  .add > summary:hover { border-color: var(--body); background: var(--body); }
+  .add[open] > summary:hover { border-color: var(--ink); background: var(--raised); }
+}
+.add > summary:active { border-color: var(--mute); background: var(--mute); }
+.add[open] > summary:active { background: var(--line); }
 .add > .sheet { margin-top: var(--s4); }
 
 .notice { margin-bottom: var(--s5); padding: var(--s3) var(--s4); border-left: 4px solid var(--warn); background: var(--warn-tint); color: var(--ink); }
@@ -252,6 +262,7 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 
 /* ---- One run ----------------------------------------------------------- */
 .group, .same { margin-bottom: var(--s6); }
+main > p + .group { margin-top: var(--s5); }
 .group-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: var(--target); margin-bottom: var(--s2); }
 .group-title { display: flex; align-items: center; gap: var(--s4); min-width: 0; max-width: 100%; }
 .group-title h2 { min-width: 0; overflow-wrap: anywhere; font: 700 var(--t-md)/1.3 var(--mono); letter-spacing: -0.03em; }
@@ -274,7 +285,9 @@ html:has(.dock) { scroll-padding-bottom: 8rem; }
 .dock .actions { margin-left: auto; }
 
 /* ---- One change -------------------------------------------------------- */
-.viewer { max-width: none; padding: 0; }
+/* The question is at the bottom of the window from the start, so that no button moves when the pictures arrive. */
+body:has(> .viewer) { display: flex; flex-direction: column; min-height: 100vh; }
+.viewer { display: flex; flex: 1 0 auto; flex-direction: column; width: 100%; max-width: none; padding: 0; }
 .viewer-head { padding: var(--s6) var(--s5) 0; background: var(--sheet); }
 .viewer-head h1 { font: 700 var(--t-lg)/1.3 var(--mono); letter-spacing: -0.04em; }
 .viewer-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
@@ -292,27 +305,34 @@ html:has(.dock) { scroll-padding-bottom: 8rem; }
 label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--target); margin: 0; color: var(--body); font-weight: 400; cursor: pointer; }
 .no-keys kbd { display: none; }
 #region-form { margin: var(--s4) var(--s5) 0; }
-.viewer-stage { padding: var(--s5); }
-.stage-inner { color-scheme: light; position: relative; display: block; width: fit-content; max-width: 100%; margin: 0 auto; background: var(--sheet); }
-.swiping .stage-inner { display: grid; cursor: ew-resize; touch-action: pan-y; user-select: none; }
-.swiping .stage-inner > img { grid-area: 1 / 1; align-self: start; }
+.viewer-stage { position: relative; padding: var(--s5); }
+.viewer-stage.loading { min-height: 60vh; }
+.loading .stage-inner { visibility: hidden; }
+.stage-note { margin-bottom: var(--s4); text-align: center; }
+.stage-note:empty { display: none; }
+.loading .stage-note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--mute); }
+/* All pictures lie in one cell, which is as high as the highest of them. */
+.stage-inner { color-scheme: light; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); width: min(100%, var(--wide, max-content)); margin: 0 auto; background: var(--sheet); }
+.swiping .stage-inner { cursor: ew-resize; touch-action: pan-y; user-select: none; }
+.pane { grid-area: 1 / 1; }
+.pane.off { visibility: hidden; }
 .viewer-stage img { display: block; max-width: 100%; height: auto; }
 .layer { position: absolute; inset: 0; pointer-events: none; }
-.layer.diff-overlay { mix-blend-mode: multiply; }
-.layer.heatmap { filter: hue-rotate(180deg) saturate(2.5) contrast(1.5); }
+.pane.diff-overlay { mix-blend-mode: multiply; }
+.pane.heatmap { filter: hue-rotate(180deg) saturate(2.5) contrast(1.5); }
 #mask-layer { overflow: hidden; }
 /* The amber line between the baseline and what is there now. Each side has its name, which stays in view on a long page. */
 .seams { overflow: clip; }
-.seam { color-scheme: dark; position: absolute; inset: 0 auto 0 var(--seam); display: flex; flex-direction: column; justify-content: space-between; width: 4px; margin-left: -2px; border-inline: 1px solid var(--film); background: var(--amber); }
+.seam { -webkit-print-color-adjust: exact; print-color-adjust: exact; color-scheme: dark; position: absolute; inset: 0 auto 0 var(--seam); display: flex; flex-direction: column; justify-content: space-between; width: 4px; margin-left: -2px; border-inline: 1px solid var(--film); background: var(--amber); }
 .seam > div { position: sticky; top: var(--s4); height: 0; }
 .seam span { position: absolute; right: var(--s3); padding: var(--s1) var(--s3); background: var(--film); color: var(--ink); font-size: min(var(--t-sm), 4.4vw); font-weight: 600; line-height: 1.4; white-space: nowrap; }
 .seam span + span { right: auto; left: var(--s3); }
-.seam svg { position: sticky; bottom: var(--s2); flex: none; width: 44px; height: 48px; padding: var(--s2); transform: translateX(-21px); background: var(--film); }
+.seam svg { position: sticky; bottom: calc(var(--dock, 0px) + var(--s2)); flex: none; width: 44px; height: 48px; padding: var(--s2); transform: translateX(-21px); background: var(--film); }
 .viewer-stage .mask { position: absolute; border: 2px dashed var(--ink); background: color-mix(in srgb, var(--amber) 30%, transparent); }
 .viewer-stage.painting { cursor: crosshair; }
 .viewer-stage.painting .layer { pointer-events: auto; touch-action: none; }
 .viewer .shots { margin: 0 var(--s5) var(--s5); }
-.viewer .dock { margin: 0; }
+.viewer .dock { margin: auto 0 0; }
 .dock [role=status]:empty { display: none; }
 
 @media (max-width: 56.25em) {
@@ -373,6 +393,8 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 @media print {
   :root, .film { color-scheme: light; }
   .film { background: none; }
+  body:has(> .viewer), .viewer { display: block; }
+  .seam svg { position: static; }
   .group { break-inside: avoid; }
   .group-head, .shots figcaption { break-after: avoid; }
   .pick-hint, .bar nav, .bar-end, .skip-link, .back, .dock, .pick, .filters, .viewer-toolbar, .nav-arrows, .add, button, .btn { display: none; }

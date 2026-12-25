@@ -452,7 +452,7 @@ describe('a person with a browser', () => {
     const { page } = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width: 1280, scheme: 'dark' });
     await page.getByText('Swipe').click();
     expect(await page.locator('#swipe-base-img').isVisible()).toBe(true);
-    expect(await page.locator('#base-img').evaluate((el) => (el as HTMLElement).style.clipPath)).toBe('inset(0px 0px 0px 50%)');
+    expect(await page.locator('#base-pane').evaluate((el) => (el as HTMLElement).style.clipPath)).toBe('inset(0px 0px 0px 50%)');
     await page.context().close();
   });
 

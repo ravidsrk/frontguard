@@ -1153,10 +1153,11 @@ export function renderDiffViewer(data: DiffViewerData): string {
   </form>
 
   <div class="viewer-stage" id="stage">
+    <p id="stage-note" class="stage-note" role="status"></p>
     <div class="stage-inner" id="stage-inner">
-      ${canSwipe ? `<img id="swipe-base-img" hidden alt="Baseline" src="${baselineUrl}"/>` : ''}
-      <img id="base-img" alt="${stageName}" src="${stageUrl}"/>
-      ${data.diff ? `<img id="diff-overlay" class="layer diff-overlay" alt="" src="${diffUrl}"/>` : ''}
+      ${canSwipe ? `<div id="baseline-pane" class="pane off"><img id="swipe-base-img" data-name="baseline" alt="Baseline" src="${baselineUrl}"/></div>` : ''}
+      <div id="base-pane" class="pane"><img id="base-img" data-name="${stageName.toLowerCase()}" alt="${stageName}" src="${stageUrl}"/></div>
+      ${data.diff ? `<div id="diff-overlay" class="pane diff-overlay"><img data-name="difference" alt="" src="${diffUrl}"/></div>` : ''}
       ${canSwipe ? `<div id="seam" class="layer seams" aria-hidden="true" hidden><div class="seam"><div><span>Baseline</span><span>Current</span></div>${MARK}</div></div>` : ''}
       <div id="mask-layer" class="layer"></div>
     </div>
@@ -1202,32 +1203,63 @@ ${scriptOpen(data.cspNonce)}
   var overlay = document.getElementById('diff-overlay');
   var maskLayer = document.getElementById('mask-layer');
   var baseImg = document.getElementById('base-img');
-  var swipeBase = document.getElementById('swipe-base-img');
+  var basePane = document.getElementById('base-pane');
+  var baselinePane = document.getElementById('baseline-pane');
   var seam = document.getElementById('seam');
   var slider = document.getElementById('stage-slider');
   var currentMode = ${safeJsonForScript(modes[0]?.toLowerCase() ?? '')};
 
-  function syncSize(){
-    if (!baseImg || !maskLayer) return;
-    maskLayer.style.width = baseImg.clientWidth + 'px';
-    maskLayer.style.height = baseImg.clientHeight + 'px';
+  // One geometry for every way to compare: the stage is as wide as the widest picture and as high as the highest, and
+  // each picture has the same scale and starts at the top left. A page can be captured wider than its window, and the
+  // difference is as large as the larger of the two.
+  var images = Array.from(inner.querySelectorAll('img'));
+  var size = { width: viewport, height: 600 };
+  function measure(){
+    var there = images.filter(function(img){ return img.naturalWidth > 0; });
+    var failed = images.filter(function(img){ return img.complete && !img.naturalWidth; });
+    if (there.length) {
+      size.width = Math.max.apply(null, there.map(function(img){ return img.naturalWidth; }));
+      size.height = Math.max.apply(null, there.map(function(img){ return img.naturalHeight; }));
+      inner.style.setProperty('--wide', size.width + 'px');
+      there.forEach(function(img){ img.style.width = (img.naturalWidth / size.width * 100) + '%'; });
+    }
+    failed.forEach(function(img){ img.hidden = true; });
+    var isLoading = there.length + failed.length < images.length;
+    stage.classList.toggle('loading', isLoading);
+    var names = failed.map(function(img){ return img.dataset.name; }).join(' and ');
+    var text = isLoading ? 'Loading' : names && 'The ' + names + (failed.length > 1 ? ' pictures' : ' picture') + ' could not be loaded. Reload the page to try again.';
+    var note = document.getElementById('stage-note');
+    if (note.textContent !== text) note.textContent = text;
+    renderMasks();
   }
-  if (baseImg) baseImg.addEventListener('load', function(){ syncSize(); renderMasks(); });
-  window.addEventListener('resize', function(){ syncSize(); renderMasks(); });
+  images.forEach(function(img){
+    img.addEventListener('load', measure);
+    img.addEventListener('error', measure);
+  });
+  document.querySelectorAll('.shots img').forEach(function(img){
+    function say(){
+      var none = document.createElement('div');
+      none.className = 'none';
+      none.textContent = 'Not loaded';
+      img.parentNode.replaceWith(none);
+    }
+    if (img.complete && !img.naturalWidth) say();
+    else img.addEventListener('error', say);
+  });
 
-  function imgScale(){
-    if (!baseImg) return 1;
-    return baseImg.naturalWidth ? baseImg.clientWidth / baseImg.naturalWidth : 1;
-  }
+  // The handle of the seam stays above the question, whose height depends on the window and the size of the text.
+  var dock = document.querySelector('.dock');
+  new ResizeObserver(function(){
+    stage.style.setProperty('--dock', (getComputedStyle(dock).position === 'sticky' ? dock.offsetHeight : 0) + 'px');
+  }).observe(dock);
 
   function addBox(m, className){
-    var scale = imgScale();
     var d = document.createElement('div');
     d.className = className;
-    d.style.left = (m.x * scale) + 'px';
-    d.style.top = (m.y * scale) + 'px';
-    d.style.width = (m.width * scale) + 'px';
-    d.style.height = (m.height * scale) + 'px';
+    d.style.left = (m.x / size.width * 100) + '%';
+    d.style.top = (m.y / size.height * 100) + '%';
+    d.style.width = (m.width / size.width * 100) + '%';
+    d.style.height = (m.height / size.height * 100) + '%';
     if (m.label) d.title = m.label;
     maskLayer.appendChild(d);
   }
@@ -1248,17 +1280,16 @@ ${scriptOpen(data.cspNonce)}
     if (overlay) overlay.classList.remove('diff-overlay', 'heatmap');
     if (seam) seam.hidden = currentMode !== 'swipe';
     stage.classList.toggle('swiping', currentMode === 'swipe');
+    // Out of sight they keep their place, so the stage has one size for every way to compare.
+    if (overlay) overlay.classList.toggle('off', currentMode === 'swipe');
+    if (baselinePane) baselinePane.classList.toggle('off', currentMode !== 'swipe');
     if (currentMode === 'swipe') {
-      if (overlay) overlay.style.display = 'none';
-      swipeBase.hidden = false;
-      // On its own side only, or a longer one would show below the other.
-      swipeBase.style.clipPath = 'inset(0 ' + (100 - val) + '% 0 0)';
+      // Each on its own side only, or a longer one would show below the other.
+      baselinePane.style.clipPath = 'inset(0 ' + (100 - val) + '% 0 0)';
+      basePane.style.clipPath = 'inset(0 0 0 ' + val + '%)';
       seam.style.setProperty('--seam', val + '%');
-      if (baseImg) baseImg.style.cssText = 'clip-path: inset(0 0 0 ' + val + '%)';
     } else {
-      overlay.style.display = 'block';
-      if (swipeBase) swipeBase.hidden = true;
-      if (baseImg) baseImg.style.cssText = '';
+      basePane.style.clipPath = '';
       overlay.classList.add(currentMode === 'heatmap' ? 'heatmap' : 'diff-overlay');
       overlay.style.opacity = String(val / 100);
     }
@@ -1272,23 +1303,26 @@ ${scriptOpen(data.cspNonce)}
   });
   if (slider) {
     slider.addEventListener('input', applyMode);
-    // The seam follows the pointer as well.
-    var swiping = false;
+    // The seam follows the pointer as well. A finger may be about to scroll the page, so touch waits for a sideways move.
+    var drag = null;
     var follow = function(e){
-      if (!swiping) return;
       var box = inner.getBoundingClientRect();
       slider.value = String(Math.max(0, Math.min(100, (e.clientX - box.left) / box.width * 100)));
       applyMode();
     };
     inner.addEventListener('pointerdown', function(e){
       if (currentMode !== 'swipe' || painting || e.button > 0) return;
-      swiping = true;
+      drag = { x: e.clientX, y: e.clientY, isStarted: e.pointerType === 'mouse' };
       if (inner.setPointerCapture && e.pointerId !== undefined) inner.setPointerCapture(e.pointerId);
       e.preventDefault();
-      follow(e);
+      if (drag.isStarted) follow(e);
     });
-    inner.addEventListener('pointermove', follow);
-    ['pointerup', 'pointercancel'].forEach(function(type){ inner.addEventListener(type, function(){ swiping = false; }); });
+    inner.addEventListener('pointermove', function(e){
+      if (!drag) return;
+      drag.isStarted = drag.isStarted || Math.abs(e.clientX - drag.x) > Math.abs(e.clientY - drag.y);
+      if (drag.isStarted) follow(e);
+    });
+    ['pointerup', 'pointercancel'].forEach(function(type){ inner.addEventListener(type, function(){ drag = null; }); });
   }
 
   // Ignore regions. The number fields hold the region; drawing on the image fills them in.
@@ -1352,7 +1386,7 @@ ${scriptOpen(data.cspNonce)}
   // Pointer events cover mouse, pen and touch.
   function pointAt(e){
     var rect = maskLayer.getBoundingClientRect();
-    var scale = imgScale() || 1;
+    var scale = rect.width / size.width || 1;
     return {
       x: Math.max(0, Math.min(e.clientX - rect.left, rect.width || Infinity)) / scale,
       y: Math.max(0, Math.min(e.clientY - rect.top, rect.height || Infinity)) / scale,
@@ -1439,19 +1473,21 @@ ${scriptOpen(data.cspNonce)}
 
   document.addEventListener('keydown', function(e){
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
     if (keysSwitch.checked && /^[ari]$/i.test(e.key)) {
+      // After a click on a view, the slider or a box that has the focus. Only a field for text or numbers needs the letters.
+      if (e.target.matches('input:not([type=radio], [type=range], [type=checkbox]), textarea, select')) return;
       if (e.key === 'a' || e.key === 'A') approve();
       else if (e.key === 'r' || e.key === 'R') reject();
       else { e.preventDefault(); setPaintMode(!painting); }
+    } else if (/input|textarea|select/i.test(e.target.tagName)) {
+      return;
     } else if (e.key === 'ArrowLeft' && prevHref) location.href = prevHref;
     else if (e.key === 'ArrowRight' && nextHref) location.href = nextHref;
     else if (e.key === 'Escape' && painting) setPaintMode(false);
   });
 
   applyMode();
-  syncSize();
-  renderMasks();
+  measure();
 })();
 </script>`;
 
