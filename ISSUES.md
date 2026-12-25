@@ -775,3 +775,7 @@ Paths without a package are under packages/cli/src.
 | R-529 | cloud-api hosted report footer | The hosted report names the version of the service, 0.2.1, as if it were the version of Frontguard | audit 16 design, suspicion | cosmetic | Fixed |
 | R-530 | cli/cli/review | Terminal review prints a raw audit line for each accepted page | audit 16 design, suspicion | cosmetic | Fixed |
 | R-531 | web Strip.tsx | A frame of the strip that got the focus before the scripts were loaded is scrolled away | complete check run g13 | low | Fixed |
+| R-532 | cli/storage/git-orphan.ts init | `review` in a one-branch clone starts a second, unrelated baseline branch, and the documented steps never recover from it | audit 17 cli, b5 | medium | Open |
+| R-533 | cli/cli/prune-baselines.ts | Without a config file the advised prune command cannot run | audit 17 cli, n1 | low | Open |
+| R-534 | cli/storage/prune-baselines.ts | `prune-baselines --apply` succeeds on diverged baselines, and sharing the result overwrites newer ones | audit 17 cli, c2 | low | Open |
+| R-535 | cli doctor, prune texts | `doctor` says there are no baselines when origin cannot be reached; prune does not name stories that `frontguard.skip` keeps; two time limits differ | audit 17 cli, suspicions | cosmetic | Open |
