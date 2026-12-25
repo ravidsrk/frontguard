@@ -28,7 +28,7 @@
 import type { FrontguardConfig, Route } from '../core/types.js';
 import { fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
-import { matchesAny } from './story-match.js';
+import { matchesAny, warnAboutUselessPatterns } from './story-match.js';
 import type { StoryFrontguardParameters } from './storybook-parameters.js';
 import { loadFixStage } from '../sandbox/load-fix-stage.js';
 
@@ -274,6 +274,7 @@ export async function discoverStorybookStories(
   const known: string[] = [];
   let docsSkipped = 0;
   let filtered = 0;
+  warnAboutUselessPatterns('storybook', sbConfig, Object.values(entries).filter(({ type }) => !type || type === 'story'));
 
   for (const entry of Object.values(entries)) {
     // Skip docs-only entries — they aren't capturable as a story preview.

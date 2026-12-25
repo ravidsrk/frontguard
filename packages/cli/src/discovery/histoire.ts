@@ -15,7 +15,7 @@
 import type { HistoireIntegrationConfig, Route } from '../core/types.js';
 import { logger } from '../utils/logger.js';
 import { fetchJson, normalizeBase, readIndexFile } from './index-json.js';
-import { matchesAny } from './story-match.js';
+import { matchesAny, warnAboutUselessPatterns, type StoryMatchTarget } from './story-match.js';
 
 export type HistoireConfig = HistoireIntegrationConfig;
 
@@ -63,15 +63,19 @@ function histoireLabel(story: HistoireStory, variant: HistoireVariant): string {
   return `${head} › ${variantTitle}`;
 }
 
-function variantMatches(story: HistoireStory, variant: HistoireVariant, patterns: string[]): boolean {
+/** What the patterns are compared with: the id of the story, and that of the variant. */
+function targetsOf(story: HistoireStory, variant: HistoireVariant): StoryMatchTarget[] {
   const title = story.group?.trim()
     ? `${story.group.trim()} / ${story.title ?? ''}`
     : (story.title ?? '');
-  const targets = [
+  return [
     { id: story.id ?? '', title, name: variant.title },
     { id: variant.id ?? '', title, name: variant.title },
-  ];
-  return targets.some((target) => target.id.length > 0 && matchesAny(target, patterns));
+  ].filter(({ id }) => id.length > 0);
+}
+
+function variantMatches(story: HistoireStory, variant: HistoireVariant, patterns: string[]): boolean {
+  return targetsOf(story, variant).some((target) => matchesAny(target, patterns));
 }
 
 /**
@@ -123,6 +127,7 @@ export async function discoverHistoireStories(
   const known: string[] = [];
   let docsSkipped = 0;
   let filtered = 0;
+  const targets: StoryMatchTarget[] = [];
 
   for (const story of index.stories) {
     if (!story || typeof story !== 'object' || !story.id) {
@@ -140,6 +145,7 @@ export async function discoverHistoireStories(
         continue;
       }
       known.push(histoireSandboxPath(story.id, variant.id));
+      targets.push(...targetsOf(story, variant));
       if (excludes.length > 0 && variantMatches(story, variant, excludes)) {
         filtered++;
         continue;
@@ -156,6 +162,7 @@ export async function discoverHistoireStories(
     }
   }
 
+  warnAboutUselessPatterns('histoire', config, targets);
   routes.sort((a, b) => a.path.localeCompare(b.path));
   logger.info(
     `Histoire discovery: found ${routes.length} variant${routes.length === 1 ? '' : 's'}` +

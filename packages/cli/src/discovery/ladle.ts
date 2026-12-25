@@ -15,7 +15,7 @@
 import type { LadleIntegrationConfig, Route } from '../core/types.js';
 import { logger } from '../utils/logger.js';
 import { fetchJson, normalizeBase, readIndexFile } from './index-json.js';
-import { matchesAny } from './story-match.js';
+import { matchesAny, warnAboutUselessPatterns, type StoryMatchTarget } from './story-match.js';
 import {
   normalizeFrontguardParams,
   type StoryFrontguardParameters,
@@ -128,6 +128,7 @@ export async function discoverLadleStories(
   const known: string[] = [];
   let filtered = 0;
   let paramSkipped = 0;
+  const targets: StoryMatchTarget[] = [];
 
   for (const [key, entry] of Object.entries(meta.stories)) {
     if (!entry || typeof entry !== 'object') {
@@ -140,6 +141,7 @@ export async function discoverLadleStories(
       title: (entry.levels ?? []).join('/'),
       name: entry.name,
     };
+    targets.push(target);
     if (excludes.length > 0 && matchesAny(target, excludes)) {
       filtered++;
       continue;
@@ -164,6 +166,7 @@ export async function discoverLadleStories(
     routes.push(applyFrontguard(base, params));
   }
 
+  warnAboutUselessPatterns('ladle', config, targets);
   routes.sort((a, b) => a.path.localeCompare(b.path));
   logger.info(
     `Ladle discovery: found ${routes.length} stor${routes.length === 1 ? 'y' : 'ies'}` +

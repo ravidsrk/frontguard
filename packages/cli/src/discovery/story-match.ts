@@ -7,6 +7,8 @@
  * @module discovery/story-match
  */
 
+import { logger } from '../utils/logger.js';
+
 /** True if the pattern is `*` or `**` (match everything). */
 function isWildcard(pattern: string): boolean {
   return pattern === '*' || pattern === '**';
@@ -55,4 +57,18 @@ export function matchesAny(story: StoryMatchTarget, patterns: string[]): boolean
     if (title.toLowerCase().startsWith(pattern.toLowerCase())) return true;
   }
   return false;
+}
+
+/** Names the patterns of `stories` and `exclude` that match no story, because a typo there changes nothing that anybody sees. */
+export function warnAboutUselessPatterns(
+  runner: 'storybook' | 'ladle' | 'histoire',
+  config: { stories?: string[]; exclude?: string[] },
+  stories: StoryMatchTarget[],
+): void {
+  if (stories.length === 0) return;
+  for (const setting of ['stories', 'exclude'] as const) {
+    for (const pattern of config[setting] ?? []) {
+      if (!stories.some((story) => matchesAny(story, [pattern]))) logger.warn(`${runner}.${setting} has "${pattern}", but it matches no story. It can be an id, a title or its start, or a glob such as "Forms/*".`);
+    }
+  }
 }
