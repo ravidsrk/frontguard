@@ -71,7 +71,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Security: the reason why pages were not checked, which can hold the name of a git branch, is escaped in the HTML report. The release before did not have this text.
 - The report, the terminal and the pull request comment use the same words for a changed text snapshot.
 - Cloud: during an outage of the check itself, each channel is alerted once, not at every check.
 - Cloud: pausing a monitor, or the end of its plan, closes its PagerDuty incident. It opens again if the problem is still there when checks go on.

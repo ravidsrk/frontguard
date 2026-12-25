@@ -3,6 +3,17 @@
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
 ```
+[02:25] Phase 7 of 7: Fix until done
+Done: audit 14 is complete. All findings on the hosted service, the docs and the design are fixed.
+Now: one agent fixes the last 10 findings on the command line, 1 of them high.
+Next: rebuild, full check run on a quiet machine, audit 15 with fresh reviewers.
+Issues: 668 fixed / 10 open / 3 blocked / 682 total (1 more is on the roadmap)
+Checks: build pass (website), browser pass (144 page views, 188 with large text, 14 journeys), Lighthouse 98 to 100 before the last layout changes; the full test run has to be repeated
+Decisions or problems: both high findings came from fixes of the last round. New tests put markup into every text of a report, and look for text that covers its neighbour.
+Commit: 2437b48 Escape the reasons in the report, and fix what large text, print and low windows broke
+```
+
+```
 [01:50] Phase 7 of 7: Fix until done
 Done: all findings of audit 13 are fixed. Among them: a change in a text snapshot could be missed, alerts are now told once to each channel, a plan no longer depends on the order of Stripe's events.
 Now: complete check run, and audit 14 with four fresh reviewers.
