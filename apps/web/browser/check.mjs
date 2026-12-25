@@ -324,6 +324,12 @@ const JOURNEYS = {
     await page.goto(base);
     await page.getByRole('button', { name: /^Copy/ }).first().click();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'npx -p @frontguard/cli frontguard init --ci');
+    await page.goto(`${base}/docs/quick-start`);
+    await page.getByRole('button', { name: 'Copy article content' }).click();
+    await page.getByText('Copied').first().waitFor();
+    const article = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(article, /^\$ npx -p @frontguard\/cli frontguard init --ci$/m);
+    assert.match(article, /Route.*\n +─+\n/, 'the lines of a table in the terminal follow each other');
   },
   'a change in the sample report can be kept, which gives the command for it': async (browser, base, faults) => {
     const page = await open(browser, 'desktop', faults);

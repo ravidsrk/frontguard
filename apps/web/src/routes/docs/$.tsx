@@ -174,7 +174,10 @@ function readArticle(article: HTMLElement | null): string {
   if (!article) return ''
   const buttons = article.querySelectorAll('button')
   for (const button of buttons) button.hidden = true
+  // The text has a line break around everything that is a block or out of the line. Code has its own.
+  article.classList.add('is-read')
   const text = article.innerText ?? article.textContent
+  article.classList.remove('is-read')
   for (const button of buttons) button.hidden = false
   return text
 }

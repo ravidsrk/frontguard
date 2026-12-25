@@ -358,6 +358,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A subscription paid while its team is being deleted is cancelled.
 - An empty JSON body or a huge `offset` does not cause a server error.
 - After a check that did not finish, the monitor page says that it is tried again, and names the older run for what it is.
+- `/docs` and `/docs/` are one page in every command: a list of routes, `--routes`, `review`, `prune-baselines`, and a page that no link leads to any more.
+- A page of more than 50,000 px can be compared. As for other pages, only its first `maxHeight` px count.
+- `--docker` reaches your app when its address follows `-u` without a space.
+- In the report, notices leave more room for the picture on small phones and in low windows. Print keeps a page's name with its result.
 
 ## [0.3.0] - 2026-12-19
 

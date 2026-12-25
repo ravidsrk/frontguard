@@ -280,6 +280,8 @@ summary { cursor: pointer; }
 .fg-term pre { color: var(--body); white-space: pre-wrap; overflow-wrap: break-word; }
 .fg-term-row { display: block; white-space: pre; }
 .fg-term-line { display: block; padding-left: var(--indent); text-indent: calc(-1 * var(--indent)); }
+/* While "Copy article" reads it. */
+.is-read pre span { display: inline; position: static !important; }
 .t-bold { color: var(--ink); font-weight: 600; }
 .t-dim { color: var(--mute); }
 .t-red, .fg-is-regression { color: var(--fail); }
@@ -1025,7 +1027,7 @@ h1:focus { outline: none; }
   .fg-matrix tr > :is(:first-child, .fg-matrix-us, .fg-matrix-picked) { width: auto; }
   .fg-matrix tr > :nth-child(n + 3):not(.fg-matrix-picked) { display: table-cell; }
   .fg-matrix :is(th, td), .fg-matrix .fg-matrix-group th { padding: var(--s2) var(--s1); font-size: 0.6875rem; overflow-wrap: normal; }
-  .fg-frame, .fg-code, .fg-rules tr, .fg-matrix tr { break-inside: avoid; }
+  .fg-frame, .fg-code, tr { break-inside: avoid; }
   :is(h1, h2, h3) { break-after: avoid; }
 }
 
