@@ -8,7 +8,7 @@
 import type { BaselineManifest, CaptureRunnerName, FrontguardConfig, Route, RunResult, ScreenshotResult } from './types.js';
 import { resolveRouteModes } from './config.js';
 import { STORY_PATH_RE, selectedCaptureRunner } from '../discovery/capture-runner.js';
-import { isLeftOut, PATTERN_ADVICE, uselessPatterns } from '../discovery/left-out.js';
+import { isLeftOut, PATTERN_ADVICE, slashForms, uselessPatterns } from '../discovery/left-out.js';
 import { nameWithoutHash } from '../discovery/page-names.js';
 import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, startPage } from '../discovery/story-url.js';
 import { hasLogin, shotsFromManifest } from '../storage/prune-baselines.js';
@@ -201,7 +201,7 @@ function findLost(
     } else if (owner === 'app') lost.push(page);
     else found.leftOut.set(page, owner.why);
   }
-  for (const page of lost) found.leftOut.delete(page);
+  for (const page of lost) for (const name of slashForms(page)) found.leftOut.delete(name);
   if (lost.length > 0) logger.info(`Also checking ${plural(lost.length, 'page')} that ${lost.length === 1 ? 'has a baseline but was' : 'have a baseline but were'} not found: ${lost.join(', ')}`);
   return lost.map((path) => ({ path, label: path, discoveredVia: via }));
 }

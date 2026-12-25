@@ -100,6 +100,8 @@ export default defineConfig([
       'smart-filter': 'src/graph/filter.ts',
       'added-page': 'src/storage/added-page.ts',
       'filesystem': 'src/discovery/filesystem.ts',
+      'ladle': 'src/discovery/ladle.ts',
+      'histoire': 'src/discovery/histoire.ts',
     },
     format: ['esm'],
     target: 'node18',

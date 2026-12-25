@@ -15,7 +15,7 @@ import { isMissingBrowserError, MissingBrowserError, SetupError } from '../core/
 import { certificateOptions, fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { withoutSecretParams } from '../utils/redact.js';
-import { isExcluded, isLeftOut, NOTHING_LEFT } from './left-out.js';
+import { isExcluded, isLeftOut, NOTHING_LEFT, slashForms } from './left-out.js';
 import { nameRoutes } from './page-names.js';
 import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl } from './story-url.js';
 import { plural } from '../utils/text.js';
@@ -62,7 +62,7 @@ const NON_PAGE_EXTENSIONS = [
  *
  * @param url - Raw URL string
  * @param keepHash - Whether to preserve any hash
- * @returns Canonicalized URL string
+ * @returns Canonicalized URL string. It tells pages apart. What to open is {@link linkedAddress}
  */
 export function canonicalize(url: string, keepHash = false): string {
   try {
@@ -81,6 +81,13 @@ export function canonicalize(url: string, keepHash = false): string {
   } catch {
     return url;
   }
+}
+
+/** The canonical address with its last slash, if the link has one. Some servers answer only one of the two. */
+function linkedAddress(link: string): string {
+  const url = new URL(canonicalize(link));
+  url.pathname = new URL(link).pathname;
+  return url.href;
 }
 
 /**
@@ -232,15 +239,29 @@ export async function discoverRoutes(
   const visited = new Set<string>();
   const routes: Route[] = [];
 
-  // BFS queue: [canonicalUrl, depth]
+  // BFS queue: [address, depth]
   const startCanonical = canonicalize(resolvedStartUrl);
   // An app under `/shop/` starts there. At `/shop`, its links such as `about` would lead out of it.
   // One with a query or a `#/` route is a page of its own, too.
   const start = new URL(resolvedStartUrl);
   const startIsExact = start.pathname === `${folder}/` || start.search !== '' || hashRoute(start) !== '';
-  const queue: Array<[string, number]> = [
-    [startIsExact ? resolvedStartUrl : startCanonical, 0],
-  ];
+  const queue: Array<[string, number]> = [[resolvedStartUrl, 0]];
+  /** Canonical addresses that were missing as they were linked, the addresses that were queued, and other links to the same pages. */
+  const missing = new Set<string>();
+  const queued = new Set([resolvedStartUrl]);
+  const otherLinks = new Map<string, string>();
+  /** The path that names a page. A page that answers without the last slash, too, has always been called that. */
+  const nameFor = async (address: string, path: string): Promise<string> => {
+    const plain = new URL(canonicalize(address));
+    if (!new URL(address).pathname.endsWith('/') || plain.pathname === '/' || (startIsExact && address === resolvedStartUrl)) return path;
+    try {
+      const answer = await context.request.get(plain.href, { maxRedirects: 0, timeout: discoveryTimeout });
+      if (answer.status() >= 300 && answer.status() < 500) return path;
+    } catch {
+      // It does not answer, like the page.
+    }
+    return plain.pathname;
+  };
   visited.add(startCanonical);
   /** Pages on the same host, but not in the folder of `baseUrl`. They belong to something else. */
   const outside = new Set<string>();
@@ -330,15 +351,25 @@ export async function discoverRoutes(
         if (status >= 500) throw new Error(`it answered HTTP ${status}`);
 
         // A link to a missing page is not a page to check. The links of the start page are still worth following.
+        const canonical = canonicalize(currentUrl);
+        if (status >= 400 && depth > 0) {
+          missing.add(canonical);
+          const other = otherLinks.get(canonical);
+          if (other && !queued.has(other)) {
+            queued.add(other);
+            queue.unshift([other, depth]);
+            continue;
+          }
+        }
         if (status >= 400) {
           leftOut.set(nameOf(currentUrl), `the app answered HTTP ${status}`);
           logger.warn(`Skipping ${nameOf(currentUrl)}: it answered HTTP ${status}`);
         }
         // The path of the page that answered. An app can move `/` to `/#/home` by itself. It keeps the name that was asked for, as its baselines do.
-        const rpath = new URL(finalUrl).pathname + new URL(currentUrl).search + hashRoute(currentUrl);
+        const rpath = (status < 400 ? await nameFor(currentUrl, new URL(finalUrl).pathname) : new URL(finalUrl).pathname) + new URL(currentUrl).search + hashRoute(currentUrl);
         const name = withoutSecretParams(rpath);
         // A link such as `/account` can lead to a page that the config leaves out. The links of the start page are followed in any case.
-        const isLeftOutHere = isLeftOut(name, config) || (canonicalize(finalUrl) !== canonicalize(currentUrl) && isExcluded(canonicalize(finalUrl), exclude));
+        const isLeftOutHere = isLeftOut(name, config) || (canonicalize(finalUrl) !== canonical && isExcluded(canonicalize(finalUrl), exclude));
         if (isLeftOutHere) {
           logger.debug(`Excluded by pattern: ${currentUrl} -> ${finalUrl}`);
           excluded.add(name).add(nameOf(finalUrl));
@@ -395,7 +426,10 @@ export async function discoverRoutes(
           const canonical = canonicalize(link);
 
           // Skip already visited
-          if (visited.has(canonical)) continue;
+          if (visited.has(canonical) && !missing.has(canonical)) {
+            if (!queued.has(linkedAddress(link))) otherLinks.set(canonical, linkedAddress(link));
+            continue;
+          }
 
           // Only follow http(s) same-origin links
           if (!isHttpUrl(canonical)) continue;
@@ -432,8 +466,11 @@ export async function discoverRoutes(
             beyond.add(canonical);
             continue;
           }
+          const address = linkedAddress(link);
+          if (queued.has(address)) continue;
+          queued.add(address);
           visited.add(canonical);
-          queue.push([canonical, depth + 1]);
+          queue.push([address, depth + 1]);
         }
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
@@ -444,7 +481,7 @@ export async function discoverRoutes(
           continue;
         }
         logger.warn(`Failed to crawl ${currentUrl}: ${reason}`);
-        const name = nameOf(currentUrl);
+        const name = nameOf(new URL(await nameFor(currentUrl, new URL(currentUrl).pathname), baseOrigin).href + new URL(currentUrl).search + hashRoute(currentUrl));
         if (!isRead) found.failing.add(name);
         if (!isRead && !routes.some(({ path }) => path === name)) routes.push({ path: name, label: name, discoveredVia: 'crawl' });
       } finally {
@@ -484,7 +521,7 @@ export async function discoverRoutes(
     );
   }
 
-  for (const { path } of routes) leftOut.delete(path);
+  for (const { path } of routes) for (const name of slashForms(path)) leftOut.delete(name);
   if (routes.length >= maxRoutes) {
     logger.warn(
       `Route discovery hit the ${maxRoutes} route cap. ` +

@@ -11,8 +11,8 @@ import { discoverRoutes } from '../discovery/crawler.js';
 import type * as Filesystem from '../discovery/filesystem.js';
 import { excludeSetting, isLeftOut, NOTHING_LEFT } from '../discovery/left-out.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
-import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
-import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
+import type * as Ladle from '../discovery/ladle.js';
+import type * as Histoire from '../discovery/histoire.js';
 import { nameRoutes } from '../discovery/page-names.js';
 import { pageUrl, startPage } from '../discovery/story-url.js';
 import {
@@ -111,8 +111,8 @@ async function discoverStories(runner: CaptureRunnerName, config: FrontguardConf
     runner === 'storybook'
       ? await discoverStorybookRoutesForConfig(config)
       : runner === 'ladle'
-        ? await discoverLadleRoutesForConfig(config)
-        : await discoverHistoireRoutesForConfig(config);
+        ? await (await loadSibling<typeof Ladle>('ladle', 'discovery/ladle')).discoverLadleRoutesForConfig(config)
+        : await (await loadSibling<typeof Histoire>('histoire', 'discovery/histoire')).discoverHistoireRoutesForConfig(config);
   if (found) {
     seen.stories = new Set(found.known);
     seen.storiesLeftOut = found.leftOut;

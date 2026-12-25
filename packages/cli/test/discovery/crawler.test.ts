@@ -218,6 +218,66 @@ describe('discoverRoutes', () => {
     expect((await crawl('/about.html'))[0]).toBe('/about.html');
   }, 30_000);
 
+  describe('with addresses that end in a slash', () => {
+    /** `reply` gives the body of a page, `>` and an address for a redirect, a number for an error, or nothing for a 404. */
+    const crawl = async (reply: (path: string) => string | number | undefined, startUrl = '/', base = '') => {
+      const asked: string[] = [];
+      const failing = new Set<string>();
+      const leftOut = new Map<string, string>();
+      server = createServer((req, res) => {
+        asked.push(req.url!);
+        const body = reply(req.url!);
+        if (typeof body === 'string' && body.startsWith('>')) return void res.writeHead(308, { location: body.slice(1) }).end();
+        res.writeHead(typeof body === 'string' ? 200 : body ?? 404, { 'content-type': 'text/html' }).end(typeof body === 'string' ? body : 'Error');
+      });
+      await new Promise<void>((done) => server!.listen(0, '127.0.0.1', done));
+      vi.spyOn(logger, 'warn').mockImplementation(() => {});
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}${base}`;
+      const routes = await discoverRoutes({ baseUrl, discover: { startUrl } } as FrontguardConfig, { failing, leftOut });
+      server.close();
+      return { paths: routes.map(({ path }) => path), asked, failing: [...failing], leftOut: [...leftOut.keys()] };
+    };
+    const site: Record<string, string> = {
+      '/': '<a href="/about/">x</a><a href="/docs/">x</a>',
+      '/about/': 'About',
+      '/docs/': '<a href="install/">x</a><a href="../about/">x</a>',
+      '/docs/install/': 'Install',
+    };
+    const all = ['/', '/about/', '/docs/', '/docs/install/'];
+
+    it('opens them as linked, for a server that answers no other', async () => {
+      expect(await crawl((path) => site[path])).toMatchObject({ paths: all, leftOut: [] });
+      expect((await crawl((path) => site[path], '/docs/')).paths).toEqual(['/docs/', '/docs/install/', '/about/']);
+    }, 30_000);
+
+    it('keeps the names that the pages had, and follows relative links from the address of the page', async () => {
+      const without = ['/', '/about', '/docs', '/docs/install'];
+      expect((await crawl((path) => site[path] ?? site[`${path}/`])).paths).toEqual(without);
+      expect((await crawl((path) => site[path] ?? (site[`${path}/`] && `>${path}/`))).paths).toEqual(all);
+      expect((await crawl((path) => (path === '/' ? site[path] : path.endsWith('/') ? `>${path.slice(0, -1)}` : site[`${path}/`] && path))).paths).toEqual(['/', '/about', '/docs']);
+      expect((await crawl((path) => site[path] ?? site[`${path}/`], '/docs/')).paths[0]).toBe('/docs');
+      expect((await crawl((path) => ({ '/shop/': 'Shop', '/shop': 'Shop' })[path], '/', '/shop/')).paths).toEqual(['/shop/']);
+    }, 30_000);
+
+    it('finds a page that is linked in both ways, whatever link comes first', async () => {
+      for (const links of [['/about', '/about/'], ['/about/', '/about']]) {
+        const start = links.map((to) => `<a href="${to}">x</a>`).join('');
+        expect(await crawl((path) => (path === '/' ? start : path === '/about/' ? 'About' : undefined))).toMatchObject({ paths: ['/', '/about/'], leftOut: [] });
+        expect(await crawl((path) => (path === '/' ? start : path === '/about' ? 'About' : undefined))).toMatchObject({ paths: ['/', '/about'], leftOut: [] });
+        const gone = await crawl((path) => (path === '/' ? start : undefined));
+        expect(gone.asked.filter((path) => path.startsWith('/about'))).toEqual(links);
+        // The other link is on a page that is read after the first one had failed.
+        expect(await crawl((path) => ({ '/': `<a href="${links[0]}">x</a><a href="/later">x</a>`, '/later': `<a href="${links[1]}">x</a>`, '/about/': 'About' })[path]))
+          .toMatchObject({ paths: expect.arrayContaining(['/', '/about/', '/later']), leftOut: [] });
+      }
+    }, 30_000);
+
+    it('names a page that fails as before', async () => {
+      const failed = await crawl((path) => (path === '/' ? '<a href="/about/">x</a><a href="/gone/">x</a>' : path.startsWith('/about') ? 500 : undefined));
+      expect(failed).toMatchObject({ paths: ['/', '/about'], failing: ['/about'], leftOut: ['/gone/'] });
+    }, 30_000);
+  });
+
   describe('with a path in baseUrl', () => {
     const crawl = async (base: string, startUrl = '/'): Promise<string[]> => {
       const pages: Record<string, string> = {

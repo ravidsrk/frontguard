@@ -48,7 +48,7 @@ function matches(pattern: string, texts: string[]): boolean {
 /**
  * Checks if an address matches any of the patterns. One with a `*` and no other sign of a regular expression is a glob for the
  * whole address or path (`*` is any text). Every other one is a regular expression that can match anywhere in it. An address
- * with a last slash is also the one without it, because links are followed without it.
+ * with a last slash is also the one without it, because most servers answer both with one page.
  */
 export function isExcluded(url: string, patterns: readonly string[]): boolean {
   if (patterns.length === 0) return false;
@@ -62,6 +62,9 @@ export function isExcluded(url: string, patterns: readonly string[]): boolean {
   }
   return patterns.some((pattern) => matches(pattern, texts));
 }
+
+/** The name of a page and the same one with or without the last slash. A link can have either. */
+export const slashForms = (page: string): string[] => [page, page.endsWith('/') ? page.slice(0, -1) : `${page}/`];
 
 /** With nothing to check, a run would pass whatever the pages look like. */
 export const NOTHING_LEFT = 'discover.exclude leaves out every page that was found, so there is nothing to check. Take a pattern out of it, or list the pages to check under routes.';
