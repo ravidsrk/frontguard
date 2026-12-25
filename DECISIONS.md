@@ -317,3 +317,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   accepting a difference elsewhere says nothing about it.
 - **The GitHub App checks the config of a pull request but never uses its settings**, so a pull request cannot loosen its own check.
 - **An approval does not turn the GitHub check green.** The person runs it again, which compares with the new baselines.
+- **A page is new once.** Whether a page is new was worked out from the baselines that happened to exist, so every way to lose one
+  let a broken page pass. The Cloud API now keeps a list of known pages, and one function decides. The cost: a page that was removed
+  and comes back needs a yes.
+- **The data of a project belongs to its team.** When an owner or member erases their account, it goes to the other owner who joined
+  first. Nobody starts to pay by this: a monitor of a team on the free plan is paused.

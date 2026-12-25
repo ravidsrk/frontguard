@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[00:17] Phase 7 of 7: Fix until done
+Done: all 12 findings of audit 12 in the hosted service are fixed, and one more that came up while testing them. The five design findings in the report and on the website are fixed too.
+Now: the last 8 findings, all in the command line.
+Next: rebuild, all checks, and audit 13 with fresh reviewers.
+Issues: 608 fixed / 8 open / 3 blocked / 1 on the roadmap / 620 total
+Checks: hosted service 1656 of 1657 tests in one run, the last one passed after its text was corrected; report, website and browser pass; a full run follows
+Decisions or problems: the hosted service now keeps a list of known pages, so a page that lost its baseline can no longer pass as new
+Commit: b1d3f4c Expect the new words for a clean run in the test of a long report
+
 [23:16] Phase 7 of 7: Fix until done
 Done: three of the four reviewers of audit 12 are back with 23 findings, 4 of them serious. The 10 about docs are fixed.
 Now: 13 are being fixed: 7 in the hosted service, 6 in the command line. The design reviewer is still working.

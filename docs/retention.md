@@ -46,8 +46,15 @@ previously described here.
 - Deleting a monitor deletes its runs and images, except runs that are the baselines of a project.
 - General run history, screenshots, and team activity do not have automated
   time-based retention enforcement.
-- `DELETE /v1/account` marks the account's writes closed and erases user-owned
-  runs, baselines, and reports in source (`packages/cloud-api`).
+- `DELETE /v1/account` erases the account's own runs, baselines, reports, monitors
+  and keys. Finished runs, monitors and ignored regions of a project whose team
+  stays go to the other owner who joined first, and their images stay. The
+  person's uploads, approvals, answers, activity, unfinished runs and email
+  address in alerts are deleted. A monitor handed to a team on the free plan is
+  paused. The only owner of a team with other members has to name another owner
+  first.
+- The addresses of pages that were checked are kept until their project, monitor
+  or account is deleted.
 - `DELETE /v1/teams/:id` deletes the images of the team's runs and then its
   database records. There is no 30-day recovery window.
 - Images are deleted before records. When an image cannot be deleted, the answer

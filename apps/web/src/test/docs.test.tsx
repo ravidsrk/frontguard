@@ -63,9 +63,9 @@ describe("docs content store", () => {
   });
 
   it("keeps the full stop next to an option, also at the end of a line", () => {
-    for (const { slug, html } of Object.values(articles)) {
-      expect(html.match(/<\/span><\/code>[.,;:!?)]/), slug).toBeNull();
-      expect(html, slug).not.toContain("<code></code>");
+    for (const { id, html } of articles) {
+      expect(html.match(/<\/span><\/code>[.,;:!?)]/), id).toBeNull();
+      expect(html, id).not.toContain("<code></code>");
     }
   });
 

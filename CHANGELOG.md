@@ -71,6 +71,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cloud: a page that was checked once is never "new" again. Without a baseline it fails until somebody saves a picture.
+- Cloud: "No, it's a bug" takes back only that page, not everything saved in the run.
+- Cloud: a team project keeps its runs, baselines and monitors when a member erases their account. When both owners erase their accounts at once, the team and its subscription end too.
+- Cloud: Enter on a checkbox no longer takes back an approval, the title of a run counts every page that was not compared, and a run with only new pages is not green.
+- The GitHub App calls a pull request a repair only when the Cloud API accepts its settings.
+- The HTML report shows the address of your app without its login.
+- On a phone the report shows your progress above the opened list, and in a low window the list no longer hides what has the focus.
+- The MCP tools that approve a run name the pictures that were left out (`notSaved`).
 - A secret in a known format, such as a JSON Web Token or an API key, in the path of an address (`/reset/<token>`) or after its `#` (`#access_token=…`) stays out of page names, baselines and reports. The page is called `/reset/:secret`. Save its baseline once more.
 - Cloud: a page whose baseline is gone, renamed or rejected can always be saved from the page of the run, also when other pages were compared.
 - A pull request that repairs the Frontguard configuration is no longer blocked by it, and one that breaks it is told before the merge.
