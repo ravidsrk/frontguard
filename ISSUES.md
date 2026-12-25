@@ -1002,3 +1002,14 @@ Paths without a package are under packages/cli/src.
 | R-756 | cloud-api/src/approve-run.ts:277 | A page saved in the middle of a no to the whole run stays a baseline | audit 28 hosted 4 | low | Open |
 | R-757 | cloud-api/src/alerts/index.ts | The monitor link of an alert is a 404 for team members who do not own it | audit 28 hosted 5 | cosmetic | Open |
 | R-758 | cloud-api/src/db/migrations 011 | A take-back becomes a no to the whole run when 011 is undone and applied again (suspicion) | audit 28 hosted, unproven | low | Open |
+| R-759 | apps/web/src/styles.css:653 | Between 1200 and 1259 px the docs have no "On this page" at all | audit 28 design 1, C3.png | medium | Fixed: 3b00687 |
+| R-760 | cloud-api/src/dashboard/render.ts:1117 | The page of a change whose new screenshot is missing does not say so | audit 28 design 2, B5.png | low | Open |
+| R-761 | cli/src/report/assets/report.css:249 | A printed report cuts off long lines of a suggested fix | audit 28 design 3, P4.png | low | Fixed: 3b00687 |
+| R-762 | cloud-api/src/alerts/index.ts:216 | The email about a failed check has a table with the wrong headings | audit 28 design 4, MAIL.png | cosmetic | Open |
+| R-763 | cli/src/core/pipeline-update.ts | `--undo` after the first save says "changed back" for files it removed (suspicion) | audit 28 design, unproven | cosmetic | Fixed: 3b00687 |
+| R-764 | cli/src/core/pipeline-pages.ts:99 | A page saved with `--routes /docs` fails or is compared with the start page once `/docs` is in `routes` | audit 28 command 1 | medium | Fixed: 3b00687 |
+| R-765 | cli/src/cli/review-command.ts:374 | The advice for a monitored page with a secret gives an invalid config | audit 28 command 2 | low | Fixed: 3b00687 |
+| R-766 | cli/src/sandbox/verify-fix.ts | Daytona is started for addresses of a private network, which it cannot open | audit 28 command, suspicion | low | Fixed: 3b00687 |
+| R-767 | cli/src/render/playwright.ts | A start page with a changing token is not recognised as the answer for a missing page | audit 28 command, suspicion | low | Fixed: 3b00687 |
+| R-768 | packages/mcp/.vitest/json/output.json | A test result is committed | audit 28 command, note | cosmetic | Fixed: 3b00687 |
+| R-769 | cli/src/report/assets/report.css | A printed report leaves out the details of a shot, with its fix, when they are closed on the screen | found by the new print test | low | Fixed: 3b00687 |
