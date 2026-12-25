@@ -539,6 +539,22 @@ describe('frontguard review', () => {
     });
   });
 
+  // R-879
+  it('does not ask again about what an earlier review of the same report saved', async () => {
+    const [keep, other] = ['keep', 'other'].map((name) => pngBytes(name));
+    writeManifest([shot('/keep', place('keep', keep!)), shot('/other', place('other', other!))]);
+    const review = async (...answers: Array<'accept' | 'skip'>) => {
+      const asked: string[] = [];
+      const out = await runReview({ cwd: repoDir, reportDir, confirmBaselines: true, config: baseConfig(reportDir), ask: async (item) => { asked.push(item.route); return answers.shift()!; } });
+      return { asked, out };
+    };
+    expect((await review('accept', 'skip')).asked).toEqual(['/keep', '/other']);
+    expect((await review('accept')).asked).toEqual(['/other']);
+    const last = await review();
+    expect(last.asked).toEqual([]);
+    expect(last.out).toMatchObject({ exitCode: 0, message: 'Every shot of this report is saved already.', written: [] });
+  });
+
   it('saves nothing when a person stops', async () => {
     const keep = pngBytes('keep');
     writeManifest([shot('/keep', place('keep', keep)), shot('/other', place('other', keep))]);

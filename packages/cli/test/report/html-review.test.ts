@@ -381,6 +381,68 @@ describe('HTML report in a browser', () => {
     expect(await page.getByText('Regressions (1)').isVisible()).toBe(true);
   });
 
+  // R-870
+  it('says that a picture is missing, and never shows it as a white page', async () => {
+    const paint = `getComputedStyle(document.querySelector('.shot.is-active .pane-current .frame')).backgroundColor`;
+    for (const width of [1280, 390]) {
+      await open([shot('/checkout', 390)], width, 844);
+      expect(await page.locator('.lost-note').count()).toBe(0);
+      expect(await page.evaluate(paint)).toBe('rgb(255, 255, 255)');
+      await context.route('**/images/**', (route) => route.abort());
+      await page.reload();
+      await page.locator('.shot.is-active .pane-current .lost-note').waitFor();
+      expect(await page.locator('.shot.is-active .pane-current .lost-note').innerText()).toBe('This picture could not be loaded. Keep the folder images next to report.html.');
+      expect(await page.evaluate(paint)).not.toBe('rgb(255, 255, 255)');
+      expect(await page.locator('.shot.is-active .seam').isVisible()).toBe(false);
+      expect(await page.locator('.shot.is-active .ring:visible').count()).toBe(0);
+      if (process.env.REPORT_SHOTS) await page.screenshot({ path: `${process.env.REPORT_SHOTS}/lost-${width}.png` });
+      await context.close();
+    }
+  });
+
+  // R-869
+  it('shows the focus on a filter that is on', async () => {
+    await open(Array.from({ length: 9 }, (_, i) => shot(`/page-${i}`, 390)));
+    const all = page.locator('[data-list="all"]');
+    await all.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    const [ring, ground] = await all.evaluate((el) => [getComputedStyle(el).outlineColor, getComputedStyle(el).backgroundColor]);
+    expect(await all.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+    expect(ring).not.toBe(ground);
+  });
+
+  // R-874
+  it('brings the handle of the seam into view for a keyboard on a very small phone', async () => {
+    await open([shot('/checkout', 390)], 320, 568);
+    await page.locator('.shot.is-active .swipe-slider').focus();
+    const box = (await page.locator('.shot.is-active .seam svg').boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(568);
+  });
+
+  // R-872, R-873
+  it('shows every number of a table on a phone, and breaks no word on paper', async () => {
+    const place = { route: `/invitations/${'5f'.repeat(32)}`, viewport: 390, browser: 'chromium' as const };
+    const perf = [{ ...place, metrics: {}, violations: [{ metric: 'LCP', actual: 3000, budget: 2500, unit: 'ms' }], regressions: [{ metric: 'LCP', previous: 2000, current: 3000, unit: 'ms', deltaPct: 50 }] }];
+    await open([passed('/')], 390, 844, { perf } as unknown as Partial<RunResult>);
+    await page.goto(`${page.url().split('#')[0]}#perf-section`);
+    await page.locator('#perf-section').waitFor();
+    if (process.env.REPORT_SHOTS) await page.screenshot({ path: `${process.env.REPORT_SHOTS}/perf-390.png` });
+    const outside = () => page.locator('#perf-section td').evaluateAll((cells) => cells.filter((cell) => cell.getBoundingClientRect().right > innerWidth || cell.scrollWidth > cell.clientWidth + 1).length);
+    expect(await outside()).toBe(0);
+    expect(await page.locator('#perf-section table').first().getAttribute('role')).toBe('table');
+    await page.setViewportSize({ width: 718, height: 1000 });
+    await page.emulateMedia({ media: 'print' });
+    expect(await outside()).toBe(0);
+    const lines = await page.locator('#perf-section th').evaluateAll((heads) => heads.flatMap((head) => [...head.textContent!.matchAll(/\S+/g)].map((word) => {
+      const range = document.createRange();
+      range.setStart(head.firstChild!, word.index);
+      range.setEnd(head.firstChild!, word.index + word[0].length);
+      return range.getClientRects().length;
+    })));
+    expect(Math.max(...lines)).toBe(1);
+  });
+
   // R-857
   it('wraps a long page name on the pages of the checks', async () => {
     const place = { route: `/invitations/${'5f'.repeat(32)}`, viewport: 390, browser: 'chromium' as const };

@@ -124,6 +124,12 @@ export const logger = {
     console.error(chalk.blue(`  ℹ ${msg}`));
   },
 
+  /** What a person should know about this run, also while a stage is shown. */
+  note(...args: unknown[]): void {
+    if (!shouldLog('info')) return;
+    console.error(chalk.blue(`  ℹ ${formatMessage(args)}`));
+  },
+
   /**
    * Warning-level log — always shown unless errors-only.
    * Use for non-fatal issues, degraded functionality, and suggestions.

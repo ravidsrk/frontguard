@@ -585,6 +585,89 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-865 to R-867
+  it('keeps ticks on their pages after the Back button, and sends no form again', async () => {
+    const store = getMemoryStore();
+    await store.createUser({ id: 'ticks', plan: 'business', githubLogin: 'ticks', email: 'ticks@example.com', createdAt: ago(9) });
+    await store.createRun(run('ticks', { results: [...['/a', '/b', '/broken', '/c'].map((route) => result(route, 'new', 0)), result('/changed', 'regression', 4)] }), 'ticks');
+    for (const route of ['/a', '/b', '/broken', '/c', '/changed']) await store.addScreenshot({ id: `ticks${route}`, runId: 'ticks', route, type: 'current', viewport: 1440, browser: 'chromium', r2Key: `ticks${route}`, createdAt: ago(9) });
+    for (const type of ['baseline', 'diff'] as const) await store.addScreenshot({ id: `ticks-${type}`, runId: 'ticks', route: '/changed', type, viewport: 1440, browser: 'chromium', r2Key: `ticks-${type}`, createdAt: ago(9) });
+    const { page } = await open('/dashboard/runs/ticks', { user: 'ticks', width: 1280, scheme: 'light' });
+    const ticked = (): Promise<string[]> => page.locator('.diff-select:checked').evaluateAll((all) => all.map((box) => (box as HTMLInputElement).value));
+    const bar = page.locator('#bulk-count');
+    for (const name of ['/a', '/b']) await page.locator(`.diff-select[value="ticks${name}"]`).check();
+    await page.locator('a[href*="/diffs/"]').first().click();
+    await page.goBack();
+    expect([await ticked(), await bar.innerText()]).toEqual([['ticks/a', 'ticks/b'], '2 selected']);
+    await page.getByRole('button', { name: 'Accept selected' }).click();
+    await page.getByText('Your answer is saved.').waitFor();
+    await page.goBack();
+    expect([await ticked(), await bar.innerText()]).toEqual([[], '0 selected']);
+    await page.getByRole('button', { name: 'Accept selected' }).click();
+    expect(await bar.innerText()).toBe('Select a change first');
+
+    // A refused form stays as it was typed, and the page shows without a question.
+    await store.createMonitor({ ...monitor('ticks', 'Ticks'), userId: 'ticks' });
+    await page.goto(new URL('/dashboard/monitors/ticks', page.url()).href);
+    const email = page.locator('#alerts input[name=email]');
+    await email.fill('team@example.com, boss@');
+    await page.locator('#save-alerts').click();
+    await page.getByRole('alert').waitFor();
+    await page.goto(new URL('/dashboard', page.url()).href);
+    await page.goBack();
+    expect([await page.getByRole('alert').isVisible(), await email.inputValue()]).toEqual([true, 'team@example.com, boss@']);
+    await page.context().close();
+    await store.deleteMonitor('ticks', 'ticks');
+  });
+
+  // R-868
+  it('loads a kept page again only when something was sent since', async () => {
+    const { page } = await open('/dashboard/monitors/shop', { width: 390, scheme: 'light' });
+    const comesBack = async (): Promise<boolean> => {
+      await page.evaluate(() => { (window as { isOld?: boolean }).isOld = true; });
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+      await page.waitForTimeout(300);
+      await page.waitForLoadState();
+      return page.evaluate(() => (window as { isOld?: boolean }).isOld !== true);
+    };
+    expect(await comesBack()).toBe(false);
+    await page.evaluate(() => sessionStorage.setItem('fg-sent', String(Date.now())));
+    expect(await comesBack()).toBe(true);
+    await page.context().close();
+  });
+
+  // R-871, R-875
+  it('keeps the changes in their place while the pictures load, and says when one is missing', async () => {
+    const { page } = await open('/dashboard', { width: 1280, scheme: 'light' });
+    let go = (): void => {};
+    const loaded = new Promise<void>((done) => { go = done; });
+    const tall = await page.screenshot({ fullPage: true });
+    let first = true;
+    await page.route('**/raw', async (route) => {
+      const isFirst = first;
+      first = false;
+      await loaded;
+      await (isFirst ? route.abort() : route.fulfill({ body: tall, contentType: 'image/png' }));
+    });
+    await page.goto(new URL('/dashboard/runs/r1', page.url()).href, { waitUntil: 'domcontentloaded' });
+    const places = () => page.locator('.group').evaluateAll((all) => all.slice(0, 3).map((el) => Math.round(el.getBoundingClientRect().top + scrollY)));
+    const before = await places();
+    expect(await page.locator('.shots .waiting').count()).toBeGreaterThan(1);
+    go();
+    await page.getByText('Not loaded').first().waitFor();
+    await expect.poll(() => page.locator('.shots .waiting').evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().top < innerHeight).length)).toBe(0);
+    expect(await places()).toEqual(before);
+    for (const outcome of await page.locator('.outcome').all()) expect(await outcome.evaluate((el) => el.getClientRects().length)).toBe(1);
+    await page.context().close();
+  });
+
+  // R-877
+  it('tells a guest who is not signed in about the invitation', async () => {
+    const { page } = await open('/dashboard/invite/some-token', { width: 390, scheme: 'light', user: null });
+    expect(await page.locator('main').innerText()).toMatch(/You are invited to a team[^]*Sign in to see which team it is/);
+    await page.context().close();
+  });
+
   // R-842
   it('prints the versions of a change side by side at one scale, on the sheet of its name', async () => {
     const { page } = await open('/dashboard/runs/swipe/diffs/swipe-checkout-current', { width: 718, height: 1047, scheme: 'light' });
@@ -599,6 +682,12 @@ describe('a person with a browser', () => {
       expect(down).toBeCloseTo(across, 2);
     }
     expect(new Set(pictures.map(({ x }) => Math.round(x))).size).toBe(pictures.length);
+    // R-858, R-876: in line with the title, also on landscape paper.
+    for (const width of [718, 1047]) {
+      await page.setViewportSize({ width, height: 718 });
+      const [title, caption] = await page.evaluate(() => ['h1', '.shots figcaption'].map((name) => document.querySelector(name)!.getBoundingClientRect().left));
+      expect(caption).toBeCloseTo(title!, 0);
+    }
     await page.context().close();
   });
 
@@ -863,7 +952,7 @@ describe('a person with a browser', () => {
     await page.keyboard.press('Space');
     await tabTo(page, /^Save as baselines$/);
     // The answer comes back on a new page. Only then can another one be opened.
-    const answered = page.waitForEvent('framenavigated');
+    const answered = page.waitForEvent('load');
     await page.keyboard.press('Enter');
     await answered;
     expect(await savedPages(id)).toHaveLength(3);

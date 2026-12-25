@@ -14,10 +14,10 @@ Effort: S is up to two days, M up to two weeks, L more than that.
 | Idea | Value | Effort | What it takes |
 | --- | --- | --- | --- |
 | Publish 0.3.0 | High: npm still has 0.2.2, without `review`, the new report and most fixes | S | Tag it. Release needs npm credentials or trusted publishing |
-| Approvals per pull request | High: today an approval counts for every branch as soon as it is pushed | L | See [decision 306](decisions/306-pr-scoped-approvals.md). `storage/baseline-selection.ts` chooses by merge base, but no run uses it: every saved baseline first needs its branch and commit, a step that promotes it on merge, and a record of who approved |
+| Approvals per pull request | High: today an approval counts for every branch as soon as it is pushed | L | See [decision 306](decisions/306-pr-scoped-approvals.md). `storage/baseline-selection.ts` chooses by merge base, but no run uses it: it still needs a step that promotes a baseline on merge, and a record of who approved. Each baseline already has its branch and commit |
 | Measure the AI with live models | High: nobody has published numbers for this, and the default models are chosen without them | S | A provider key, then `npm run eval:ai --workspace=packages/cli`. See [AGENT_PLATFORM.md](../AGENT_PLATFORM.md) |
 | A smoke test of the packaged Action from another project | High: it is the reason the Action is still called pre-release | S | A public test repository |
-| Show the same change on many pages as one | High: a new header is one decision, not forty | M | Compare the changed areas by element and pixels. The report can already give the same answer to the other widths of a page |
+| Show the same change on many pages as one | High: a new header is one decision, not forty | M | Compare the changed areas by element and pixels. The report already gives the same answer to other pages and widths with the same changed elements. The pull request comment and the dashboard still list each one |
 
 ## Later
 

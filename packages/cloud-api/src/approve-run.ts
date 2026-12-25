@@ -179,6 +179,12 @@ async function stillRejected(store: Store, run: Run, userId: string, pages: Page
   return rejectedPages && `Your answer counts for the other pages. ${rejectedPages}`;
 }
 
+/** The same for whoever opens the run after a yes that did not count for every page. */
+export async function rejectedByOthers(store: Store, run: Run, userId: string): Promise<string | undefined> {
+  const pages = picturesOfRun(run, await store.listScreenshots(run.id));
+  return stillRejected(store, run, userId, pages.filter(await refusedByOthers(store, run, userId)));
+}
+
 /** Whether a reviewer other than this one says no to a page. */
 async function refusedByOthers(store: Store, run: Run, userId: string): Promise<(page: PagePictures) => boolean> {
   const { counting } = await readAnswers(store, run.id);

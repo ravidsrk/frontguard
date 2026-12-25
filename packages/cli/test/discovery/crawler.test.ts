@@ -10,7 +10,7 @@ import {
 } from '../../src/discovery/crawler.js';
 import { excludeOnly, isExcluded } from '../../src/discovery/left-out.js';
 import type { FrontguardConfig } from '../../src/core/types.js';
-import { logger } from '../../src/utils/logger.js';
+import { logger, setStageShown } from '../../src/utils/logger.js';
 import { chance } from '../fixtures/chance.js';
 
 const isApiRoute = (url: string): boolean => isApiRouteOf(url, new URL('https://example.com'));
@@ -314,9 +314,30 @@ describe('discoverRoutes', () => {
     };
 
     it('starts there, and stays there', async () => {
-      const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+      const printed = vi.spyOn(console, 'error').mockImplementation(() => {});
       expect(await crawl('/shop/')).toEqual(['/shop/', '/shop/cart', '/shop/about']);
-      expect(info).toHaveBeenCalledWith('Left out 1 linked page outside /shop/, the path of baseUrl: /other');
+      expect(printed.mock.calls.join('\n')).toContain('Left out 1 linked page outside /shop/, the path of baseUrl: /other');
+    }, 30_000);
+
+    it('says that the links lead back, as when nobody is signed in', async () => {
+      const printed = vi.spyOn(console, 'error').mockImplementation(() => {});
+      server = createServer((req, res) => (req.url === '/' ? res.writeHead(200, { 'content-type': 'text/html' }).end('<a href="/p1">1</a><a href="/p2">2</a>') : res.writeHead(302, { location: '/' }).end()));
+      await new Promise<void>((done) => server!.listen(0, '127.0.0.1', done));
+      const redirects = new Map<string, string>();
+      await discoverRoutes({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, discover: { startUrl: '/' } } as FrontguardConfig, { leftOut: new Map(), failing: new Set(), redirects });
+      expect(printed.mock.calls.join('\n')).toContain('2 pages that / links to lead back to it, so it is the only one. If they need a sign-in, set auth.storageState');
+    }, 30_000);
+
+    // R-862: a run shows its stages, and hides what is only progress meanwhile.
+    it('says also while a stage is shown that there is only one page', async () => {
+      const printed = vi.spyOn(console, 'error').mockImplementation(() => {});
+      setStageShown(true);
+      try {
+        expect(await crawl('/shop/', '/shop/cart')).toEqual(['/shop/cart']);
+      } finally {
+        setStageShown(false);
+      }
+      expect(printed.mock.calls.join('\n')).toContain('/shop/cart links to no other page of your app, so it is the only one');
     }, 30_000);
 
     it('takes a start page with the path or without it', async () => {

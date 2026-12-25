@@ -206,6 +206,13 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .pane figcaption { padding: var(--s3) 0 var(--s2); color: var(--ink); font-size: var(--t-xs); font-weight: 600; }
 .frame { position: relative; background: white; }
 .frame img { display: block; max-width: 100%; height: auto; }
+/* No white paper, because a page can be white. */
+.frame.is-waiting, .frame.is-lost { outline: 1px dashed var(--line-strong); outline-offset: -1px; background: var(--raised); color: var(--body); }
+.shot[data-view-mode="swipe"]:has(.is-lost) .seam { display: none; }
+.frame.is-waiting::before { content: "Loading"; position: absolute; inset: var(--s6) 0 auto; text-align: center; animation: appear 0s 0.4s both; }
+@keyframes appear { from { visibility: hidden; } }
+.frame.is-waiting .areas-layer, .frame.is-lost :is(img, .areas-layer) { display: none; }
+.lost-note { max-width: 40ch; margin: auto; padding: var(--s6) var(--s4); text-align: center; }
 .pane-diff { display: none; }
 .seam { display: none; }
 .shot[data-view-mode="diff"] .pane { display: none; }
@@ -227,7 +234,6 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .shot[data-view-mode="swipe"] .pane-current .frame { cursor: ew-resize; touch-action: pan-y; user-select: none; }
 .shot[data-view-mode="swipe"] .seam { display: flex; align-items: flex-end; position: absolute; z-index: 3; top: 0; bottom: 0; left: var(--seam); width: 4px; margin-left: -2px; border-inline: 1px solid var(--film); background: var(--amber); }
 /* At the bottom, out of the way of the change. */
-.shot[data-view-mode="swipe"] .seam { display: flex; align-items: flex-end; }
 .seam svg { position: sticky; bottom: var(--s2); flex: none; width: 44px; height: 48px; transform: translateX(-21px); padding: var(--s2); background: var(--film); }
 .shot[data-view-mode="onion"] .pane-current img { opacity: var(--mix); }
 .shot[data-view-mode="onion"] .pane-current .frame { background: none; }
@@ -300,6 +306,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .page table { margin-top: var(--s2); }
 .page :is(th, td) { border-color: var(--line-strong); }
 .table-scroll { overflow-x: auto; }
+.table-scroll code { overflow-wrap: anywhere; }
 .badge { display: inline-block; padding: 0 var(--s2); background: var(--raised); color: var(--ink); font-size: var(--t-xs); font-weight: 550; line-height: 22px; }
 .badge-critical, .badge-serious { background: var(--fail-tint); color: var(--fail); }
 .badge-warning, .badge-moderate { background: var(--warn-tint); color: var(--warn); }
@@ -328,6 +335,7 @@ h2:focus { outline: none; }
 .js .rail-list { flex: 1 0 auto; }
 /* The rail cuts off what is outside of it, so the ring goes inside. */
 .rail :focus-visible { outline-offset: -2px; }
+.seg button[aria-pressed="true"]:focus-visible { outline-color: var(--on-ink); }
 .js .rail-foot { position: sticky; bottom: 0; background: var(--sheet); }
 /* In a low window the shot you are on needs that room. */
 @media (min-width: 56.3125em) and (max-height: 43.75em) {
@@ -415,6 +423,12 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
 
 /* On a phone the picture comes first: one row for the page, one for the reason, one for the tools. */
 @media (max-width: 40em) {
+  .page thead { display: none; }
+  .page :is(table, tbody) { display: block; }
+  .page tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr)); gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--line-strong); }
+  .page td { display: block; min-width: 0; padding: 0; border: 0; }
+  .page td::before { content: attr(data-label); display: block; color: var(--mute); font-size: var(--t-xs); }
+  .page td:is([data-label="Route"], [data-label="Size"], [data-label="Element"], [data-label="What to do"]) { grid-column: 1 / -1; }
   .shot-head { padding-top: var(--s1); }
   .shot-title { flex-wrap: nowrap; justify-content: space-between; }
   .shot-title h2 { min-width: 0; font-size: var(--t-sm); line-height: 1.2; }
@@ -518,6 +532,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js .shot:not(.is-active) .area.is-current { outline: 2px solid var(--pencil); }
   /* The heading, the pictures and a few lines about them fit on one sheet of A4 or Letter. */
   .frame img { max-height: 160mm; width: auto; }
+  .frame:is(.is-waiting, .is-lost) { background: none; color: var(--ink); }
   /* Both versions at one scale, that of the taller one. "Actual size" is for a screen. */
   .panes, .zoom-full .panes { width: auto; min-width: 0; }
   .pane, .zoom-full .pane { flex-shrink: 1; }
@@ -529,8 +544,8 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .shot-head, .pane figcaption { break-after: avoid; }
   .shot-head, .pane, .fix-code, .details section, tr { break-inside: avoid; }
   /* Paper does not scroll. */
-  .fix-code, .error-stack, .table-scroll { overflow: visible; max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .table-scroll { white-space: normal; }
+  .fix-code, .error-stack { overflow: visible; max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .table-scroll { overflow: visible; }
   .js .shot:not(.show-details):has([data-action="details"]) .finding { display: block; overflow: visible; }
   :is(h1, h2, h3, h4) { break-after: avoid; }
 }

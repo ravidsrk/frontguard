@@ -969,6 +969,7 @@ h1:focus { outline: none; }
   .fg-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); border: 0; }
   .fg-tabs button { margin: 0; padding-inline: var(--s3); border-color: var(--line); text-align: left; }
   .fg-tabs button[aria-selected='true'] { border-color: var(--ink); background: var(--ink); color: var(--on-ink); box-shadow: none; }
+  .fg-tabs button[aria-selected='true']:focus-visible { outline-color: var(--on-ink); }
   .fg-more { columns: 1; }
   .fg-more li { padding-block: var(--s3); }
   .fg-tested dl > div { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }

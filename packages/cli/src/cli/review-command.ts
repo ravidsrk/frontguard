@@ -156,8 +156,10 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
   }
 
   const refused = 'Nothing was written.';
-  const open = request.ask || !(request.all || request.filter) ? await withoutNewer(reader, request.reportDir, candidates) : candidates;
-  if (open.length === 0) return { exitCode: 2, message: refused, audits: [], written: [] };
+  const current = request.ask || !(request.all || request.filter) ? await withoutNewer(reader, request.reportDir, candidates) : candidates;
+  if (current.length === 0) return { exitCode: 2, message: refused, audits: [], written: [] };
+  const open = request.ask && !request.from ? await withoutSaved(reader, request.reportDir, current) : current;
+  if (open.length === 0) return { exitCode: 0, message: 'Every shot of this report is saved already.', audits: [], written: [] };
   for (const line of manifest.otherPages) logger.warn(line);
   const selected = await selectShots(request, open);
   if (selected.exitCode) {
@@ -237,10 +239,7 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
  * looked at the change from the old one, and would remove the newer one without seeing it.
  */
 async function withoutNewer(storage: GitOrphanStorage, reportDir: string, shots: readonly ReviewShot[]): Promise<ReviewShot[]> {
-  const read = (file?: string): Buffer | null => {
-    const path = file ? readableInside(reportDir, file) : null;
-    return path ? readFileSync(path) : null;
-  };
+  const read = (file?: string): Buffer | null => readReportFile(reportDir, file);
   const newer = new Set<ReviewShot>();
   for (const shot of shots) {
     const { route, viewport, browser, mode, texts = [] } = shot;
@@ -255,6 +254,28 @@ async function withoutNewer(storage: GitOrphanStorage, reportDir: string, shots:
     logger.warn(`Not saved, because this report does not show the baselines that are saved now:\n${[...newer].map((shot) => `    ${label(shot)}`).join('\n')}\n  Run the check again and review its new report.`);
   }
   return shots.filter((shot) => !newer.has(shot));
+}
+
+/** Leaves out the shots that an earlier review of the same report has saved, so that nobody is asked twice. */
+async function withoutSaved(storage: GitOrphanStorage, reportDir: string, shots: readonly ReviewShot[]): Promise<ReviewShot[]> {
+  const open: ReviewShot[] = [];
+  for (const shot of shots) {
+    const { route, viewport, browser, mode, texts = [] } = shot;
+    const saved = await storage.readBaseline(route, viewport, browser, mode);
+    let isSaved = saved !== null && readReportFile(reportDir, shot.current)?.equals(saved) === true;
+    for (const { suffix, body } of texts) {
+      const text = isSaved ? await storage.textFile(route, viewport, browser, suffix, undefined, mode) : null;
+      isSaved &&= text !== null && redact(text) === body;
+    }
+    if (!isSaved) open.push(shot);
+  }
+  if (open.length > 0 && open.length < shots.length) logger.info(`${plural(shots.length - open.length, 'shot')} of this report ${shots.length - open.length === 1 ? 'is' : 'are'} saved already.`);
+  return open;
+}
+
+function readReportFile(reportDir: string, file?: string): Buffer | null {
+  const path = file ? readableInside(reportDir, file) : null;
+  return path ? readFileSync(path) : null;
 }
 
 interface Prepared {

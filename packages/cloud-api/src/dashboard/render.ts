@@ -154,6 +154,10 @@ export function safeJsonForScript(value: unknown): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
+/** What came out for a page, on one line. */
+const outcomeHtml = ({ badge, differs }: ReturnType<typeof describeResult>): string =>
+  differs ? `<span class="outcome">${badge} <span class="nums">${differs}</span></span>` : badge;
+
 function csrfInput(csrfToken?: string): string {
   return csrfToken ? `<input type="hidden" name="${CSRF_FIELD}" value="${escapeHtml(csrfToken)}"/>` : '';
 }
@@ -473,11 +477,11 @@ function renderCreateForm(csrfToken?: string, problem?: FormProblem): string {
 export const signInHref = (next: string): string => `/auth/github?redirect=${encodeURIComponent(next).replace(/%2F/g, '/')}`;
 
 /** Renders the login page. Signing in leads to `next`, the page the person wanted. */
-export function renderLogin(next = '/dashboard', done?: string): string {
+export function renderLogin(next = '/dashboard', done?: string, isInvited = false): string {
   return page('Sign in', `<main class="wrap ask" id="main-content">
-  <h1>See what changed on your live sites</h1>
+  <h1>${isInvited ? 'You are invited to a team' : 'See what changed on your live sites'}</h1>
   ${renderDone(done)}
-  <p>Sign in to look at your monitors and the runs of your team.</p>
+  <p>${isInvited ? 'Sign in to see which team it is and to join.' : 'Sign in to look at your monitors and the runs of your team.'}</p>
   ${actionLink(signInHref(next), 'Sign in with GitHub')}
 </main>`);
 }
@@ -704,7 +708,7 @@ export function renderScreenshotComparison(
     const { isChange, own, toSave: picture } = group;
     if (!canAnswer || firstRun || !(isChange ? own : picture)) return '';
     const box = (field: string, id: string, label: string) =>
-      `<label class="pick"><input type="checkbox" class="diff-select" name="${field}" value="${escapeHtml(id)}" form="bulk-approve-form" aria-label="${label}"/></label>`;
+      `<label class="pick"><input type="checkbox" class="diff-select" autocomplete="off" name="${field}" value="${escapeHtml(id)}" form="bulk-approve-form" aria-label="${label}"/></label>`;
     return isChange ? box('diff_ids', askedAbout(group).id, `Select ${name}`) : box('save_ids', picture!.id, `Save ${name} as its baseline`);
   };
 
@@ -736,7 +740,7 @@ export function renderScreenshotComparison(
         <div class="group-head">
           <div class="group-title">${pick(group, name)}<h2><bdi>${escapeHtml(route)}</bdi> @ ${viewport}px</h2></div>
           ${browser ? `<span class="mute">${escapeHtml(browser)}</span>` : ''}
-          ${outcome ? `${outcome.badge}${outcome.differs ? ` <span class="nums">${outcome.differs}</span>` : ''}` : ''}
+          ${outcome ? outcomeHtml(outcome) : ''}
           ${result?.classification ? `<span class="mute">AI answer: ${escapeHtml(result.classification)}</span>` : ''}
           ${decision ? `<span class="group-decision ${decision}">${decision}</span>` : ''}
           ${savedOthers.includes(group) || (open > 0 && approved && isSaved(opts.run, group)) ? `<span class="group-decision accepted">${SAVED}</span>` : ''}
@@ -892,8 +896,16 @@ export function renderScreenshotComparison(
     var el = document.getElementById('bulk-count');
     if (el) el.textContent = n + ' selected';
   }
+  // The browser would put ticks back by position, on other pages when one was saved. So they are kept by name.
+  function keep(isSent){
+    var picked = isSent ? [] : Array.from(document.querySelectorAll('.diff-select:checked')).map(function(b){ return b.value; });
+    history.replaceState({ picked: picked }, '');
+  }
+  var kept = (history.state && history.state.picked) || [];
+  document.querySelectorAll('.diff-select').forEach(function(b){ b.checked = kept.indexOf(b.value) >= 0; });
+  updateCount();
   document.addEventListener('change', function(e){
-    if (e.target && e.target.classList && e.target.classList.contains('diff-select')) updateCount();
+    if (e.target && e.target.classList && e.target.classList.contains('diff-select')) { updateCount(); keep(); }
   });
   var sa = document.getElementById('select-all');
   if (sa) sa.addEventListener('click', function(){
@@ -901,6 +913,21 @@ export function renderScreenshotComparison(
     var allOn = Array.prototype.every.call(boxes, function(b){ return b.checked; });
     boxes.forEach(function(b){ b.checked = !allOn; });
     updateCount();
+    keep();
+  });
+  // Room for each picture until it is there. Without it the boxes move away under the pointer.
+  document.querySelectorAll('.shots img').forEach(function(img){
+    var box = img.parentNode;
+    if (img.complete && img.naturalWidth) return;
+    box.classList.add('waiting');
+    img.addEventListener('load', function(){ box.classList.remove('waiting'); });
+    img.addEventListener('error', function(){
+      var none = document.createElement('div');
+      none.className = 'none';
+      none.textContent = 'Not loaded';
+      box.classList.remove('waiting');
+      box.replaceChildren(none);
+    });
   });
   var bulkForm = document.getElementById('bulk-approve-form');
   if (bulkForm) bulkForm.addEventListener('submit', function(e){
@@ -915,6 +942,7 @@ export function renderScreenshotComparison(
     if (e.defaultPrevented) return;
     if (dock.classList.contains('busy')) e.preventDefault();
     dock.classList.add('busy');
+    if (e.target === bulkForm) keep(true);
   });
   // Printing starts to load the pictures further down, but no browser waits long for them. So the paper says what is missing.
   var note = document.createElement('p'), printing = false;
@@ -1128,7 +1156,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
   const main = `<main class="wrap viewer" id="main-content">
   <div class="viewer-head">
     <a class="back" href="/dashboard/runs/${ridPath}">Back to the run</a>
-    <div class="viewer-title"><h1 id="title" tabindex="-1"><bdi>${route}</bdi></h1><span class="mute">${viewport}px, ${browser}</span>${outcome ? ` ${outcome.badge}${outcome.differs ? ` <span class="nums">${outcome.differs}</span>` : ''}` : ''}
+    <div class="viewer-title"><h1 id="title" tabindex="-1"><bdi>${route}</bdi></h1><span class="mute">${viewport}px, ${browser}</span>${outcome ? ` ${outcomeHtml(outcome)}` : ''}
     <nav class="nav-arrows" aria-label="Changes in this run">${prevLink}${nextLink}</nav></div>
   </div>
   <div class="viewer-toolbar">
@@ -1236,7 +1264,7 @@ ${scriptOpen(data.cspNonce)}
     var isLoading = there.length + failed.length < images.length;
     stage.classList.toggle('loading', isLoading);
     var names = failed.map(function(img){ return img.dataset.name; }).join(' and ');
-    var text = isLoading ? 'Loading' : names && 'The ' + names + (failed.length > 1 ? ' pictures' : ' picture') + ' could not be loaded. Reload the page to try again.';
+    var text = isLoading ? 'Loading' : names && 'The ' + (failed.length > 2 ? '' : names + ' ') + (failed.length > 1 ? 'pictures' : 'picture') + ' could not be loaded. Reload the page to try again.';
     var note = document.getElementById('stage-note');
     if (note.textContent !== text) note.textContent = text;
     renderMasks();
@@ -1439,6 +1467,7 @@ ${scriptOpen(data.cspNonce)}
     if (busy) return Promise.resolve(null);
     setBusy(true);
     setStatus('Saving');
+    try { sessionStorage.setItem('fg-sent', Date.now()); } catch (e) {}
     return fetch(path, { method: 'POST', headers: csrfHeaders(), credentials: 'same-origin', body: body })
       .then(function(r){
         return r.json().catch(function(){ return {}; }).then(function(j){

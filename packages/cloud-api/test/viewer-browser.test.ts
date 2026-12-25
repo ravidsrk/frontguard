@@ -209,6 +209,15 @@ it.each([[390, 844], [1280, 900], [320, 568]])('has every button in its place be
   }
 });
 
+// R-878
+it('says it in short when no picture loads', async () => {
+  const page = await open('', { width: 390, go: false });
+  await page.route(/\/raw$/, (route) => route.fulfill({ status: 404 }));
+  await page.goto(`${origin}/viewer/taller`);
+  await expect.poll(() => page.locator('#stage-note').textContent()).toBe('The pictures could not be loaded. Reload the page to try again.');
+  await page.context().close();
+});
+
 it.each([['baseline', 'The baseline picture could not be loaded.'], ['diff', 'The difference picture could not be loaded.'], ['(baseline|current)', 'The baseline and current pictures could not be loaded.']])('says which picture did not load: %s', async (kind, said) => {
   const page = await open('', { width: 390, go: false });
   await page.route(new RegExp(`${kind}/raw$`), (route) => route.fulfill({ status: 404 }));

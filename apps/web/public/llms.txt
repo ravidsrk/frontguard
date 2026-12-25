@@ -64,7 +64,7 @@ Playwright plugin:
 npm install -D @playwright/test @frontguard/playwright
 ```
 
-Exit codes of `frontguard run`: 0 is a match, 1 is a regression or a page without a baseline, 2 means the check could not run. Settings, options and environment variables: https://frontguard.dev/llms-full.txt
+Exit codes of `frontguard run`: 0 is a match, 1 is a regression, a page without a baseline or an exceeded performance budget, 2 means the check could not run or the accessibility plugin failed it (`failOnViolation`). Settings, options and environment variables: https://frontguard.dev/llms-full.txt
 
 GitHub Action: external consumer smoke is pending, so no public copy-ready
 Action workflow is published yet. Use the CLI flow above until the release

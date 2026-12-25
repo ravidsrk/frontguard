@@ -223,14 +223,15 @@ it('has no color codes in the reason, which can go to a file', () => {
 // R-834, R-852 to R-854: a crawl that finds too few pages looks like a run that passes.
 describe('discoverRoutes: the links of the start page', () => {
   const NEXT = '<a href="/new">New</a>';
-  const crawl = async (pages: Record<string, string>, pageTimeout = 20_000, slow: Record<string, number> = {}): Promise<string[]> => {
+  const crawl = async (pages: Record<string, string>, pageTimeout = 20_000, slow: Record<string, number> = {}, more: Partial<FrontguardConfig> = {}): Promise<string[]> => {
     const app = createHttpServer((req, res) => {
-      const body = pages[req.url!];
-      setTimeout(() => res.writeHead(body === undefined ? 404 : 200, { 'content-type': req.url!.endsWith('.js') ? 'text/javascript' : 'text/html' }).end(body), slow[req.url!] ?? 0);
+      const address = req.url!.replace(/\?.*/, '');
+      const body = pages[address];
+      setTimeout(() => res.writeHead(body === undefined ? 404 : 200, { 'content-type': req.url!.endsWith('.js') ? 'text/javascript' : 'text/html' }).end(body), slow[address] ?? 0);
     });
     await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
     try {
-      return (await discoverRoutes(testConfig({ baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, pageTimeout, discover: { startUrl: '/', maxDepth: 1, maxRoutes: 5, exclude: [] } }))).map(({ path }) => path);
+      return (await discoverRoutes(testConfig({ baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, pageTimeout, discover: { startUrl: '/', maxDepth: 1, maxRoutes: 5, exclude: [] }, ...more }))).map(({ path }) => path);
     } finally {
       app.closeAllConnections();
       app.close();
@@ -249,6 +250,39 @@ describe('discoverRoutes: the links of the start page', () => {
   ])('are read when the page %s', async (_what, html) => {
     const pages = { '/': `<body>${html}</body>`, '/en/': NEXT, '/late.js': `document.body.innerHTML = '${NEXT}'`, '/new': 'New' };
     for (let i = 0; i < 3; i++) expect(await crawl(pages, 20_000, { '/en/': 80, '/late.js': 80 })).toContain('/new');
+  }, 40_000);
+
+  // R-880, R-881, R-884
+  const POLL = "<script>(async () => { for (;;) await fetch('/poll?' + Math.random()); })()</script>";
+  it('are read without waiting for what blockUrls names', async () => {
+    const from = Date.now();
+    expect(await crawl({ '/': POLL + NEXT, '/new': POLL, '/poll': '' }, 20_000, { '/poll': 60_000 }, { blockUrls: ['/poll'] })).toEqual(['/', '/new']);
+    expect(Date.now() - from).toBeLessThan(6_000);
+  }, 40_000);
+
+  it('are read once a page has loaded for as long as a capture may take, with a warning, and later pages do not wait again', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const from = Date.now();
+    expect(await crawl({ '/': `<script>fetch('/poll')</script>${NEXT}<a href="/b">B</a>`, '/new': "<script>fetch('/poll')</script>", '/b': "<script>fetch('/poll')</script>", '/poll': '' }, 4_000, { '/poll': 60_000 })).toEqual(['/', '/new', '/b']);
+    expect(Date.now() - from).toBeLessThan(7_500);
+    expect(warn.mock.calls.map(String).filter((line) => /^\/ still loads http:.*\/poll\. Links that appear only after that are not found\. .*blockUrls/.test(line))).toHaveLength(1);
+  }, 40_000);
+
+  it('are read after a script that keeps a slow machine busy', async () => {
+    const busy = "<script>addEventListener('DOMContentLoaded', () => setTimeout(() => { const end = Date.now() + 900; while (Date.now() < end); fetch('/en/').then((r) => r.text()).then((text) => { document.body.innerHTML = text; }); }, 80))</script>";
+    expect(await crawl({ '/': '<a href="/a">A</a>', '/a': `<body>${busy}</body>`, '/en/': NEXT, '/new': 'New' }, 20_000, {}, { discover: { startUrl: '/', maxDepth: 2, maxRoutes: 5, exclude: [] } })).toContain('/new');
+  }, 40_000);
+
+  // R-883
+  it('leave out a page that a script sends to another site', async () => {
+    const other = createHttpServer((_req, res) => res.setHeader('content-type', 'text/html').end('<h1>Shop</h1>'));
+    await new Promise<void>((done) => other.listen(0, '127.0.0.1', done));
+    try {
+      expect(await crawl({ '/': `<a href="/out">Out</a>${NEXT}`, '/out': `<script>setTimeout(() => location.replace('http://127.0.0.1:${(other.address() as AddressInfo).port}/'), 50)</script>`, '/new': 'New' })).toEqual(['/', '/new']);
+    } finally {
+      other.closeAllConnections();
+      other.close();
+    }
   }, 40_000);
 
   it('are missed when the page goes to another site by itself, so that is an error', async () => {

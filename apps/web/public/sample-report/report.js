@@ -134,6 +134,11 @@
     return $$(`${pane} .area`, active);
   }
 
+  // On a small phone the slider is hidden, and its handle can be below the window.
+  $$('.swipe-slider').forEach((slider) => slider.addEventListener('focus', () => {
+    if (slider.matches(':focus-visible')) $('.seam svg', active)?.scrollIntoView({ block: 'nearest' });
+  }));
+
   function centerSeamOn(area) {
     // The seam counts in the wider version.
     const share = Number(area?.closest('.pane').style.getPropertyValue('--share')) || 1;
@@ -160,6 +165,27 @@
   }
 
   let waitingFor = null;
+
+  /** A picture that is not there would look like a white page, and somebody would judge it. */
+  $$('.frame img').forEach((img) => {
+    const frame = img.closest('.frame');
+    const done = () => {
+      frame.classList.remove('is-waiting');
+      if (img.naturalWidth > 0 || frame.classList.contains('is-lost')) return;
+      frame.classList.add('is-lost');
+      const note = document.createElement('p');
+      note.className = 'lost-note';
+      note.setAttribute('role', 'status');
+      note.textContent = `This picture could not be loaded. ${location.protocol === 'file:' ? 'Keep the folder images next to report.html.' : 'Reload the page to try again.'}`;
+      frame.append(note);
+    };
+    if (img.complete && img.getAttribute('src') && img.naturalWidth > 0) return;
+    frame.classList.add('is-waiting');
+    img.addEventListener('load', done);
+    img.addEventListener('error', done);
+    // It can have failed before this script ran. A lazy one that has not started is not complete.
+    if (img.complete && img.loading !== 'lazy') done();
+  });
 
   /** Goes to the first change once the pictures are on screen, so that it is clear where on the page it is. */
   async function jumpWhenSeen(shot) {

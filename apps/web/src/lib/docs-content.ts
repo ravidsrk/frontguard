@@ -148,8 +148,8 @@ const exitCodes = table(
   ['Exit code', 'What it means'],
   [
     ['0', 'Every page matches its baseline, or changed too little to fail.'],
-    ['1', 'Something regressed, or a page has no baseline yet.'],
-    ['2', 'The check itself could not run. Read the message, fix that and run it again.'],
+    ['1', `Something regressed, a page has no baseline yet, or a performance budget with ${ic('failOnBudgetExceeded')} was exceeded.`],
+    ['2', `The check itself could not run, or the accessibility plugin with ${ic('failOnViolation')} found a problem. Read the message, fix that and run it again.`],
   ],
 )
 
@@ -1812,7 +1812,7 @@ export default {
         [
           'failOnViolation',
           'false',
-          `Makes the run fail on what it reports. Without ${ic('impact')} it fails on serious and critical problems only.`,
+          `Makes the run fail, with exit code 2, on what it reports. Without ${ic('impact')} it fails on serious and critical problems only.`,
         ],
         ['rules', 'all', `Runs only these axe rules, by id, such as ${ic('color-contrast')}.`],
         ['excludeRules', 'none', 'Skips these axe rules. There is no way to skip an element.'],

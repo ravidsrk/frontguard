@@ -101,6 +101,7 @@ p, li, dd, label, [role=alert], [role=status], td:last-child .mute, .reason { ov
 .wrap { max-width: 1080px; margin: 0 auto; padding: var(--s7) var(--s5) var(--s8); }
 .mute { color: var(--mute); }
 .nums { font-variant-numeric: tabular-nums; }
+.outcome { white-space: nowrap; }
 
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: var(--s3) var(--s4) var(--s3) 0; border-bottom: 1px solid var(--line-strong); text-align: left; vertical-align: middle; }
@@ -274,6 +275,9 @@ main > p + .group { margin-top: var(--s5); }
 .shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); padding: var(--s4); }
 .shots figcaption { margin-bottom: var(--s2); overflow-wrap: anywhere; color: var(--ink); font-size: var(--t-xs); font-weight: 600; }
 .shots :is(a, .pic) { display: block; max-height: 460px; overflow: hidden; }
+.shots .waiting { display: grid; place-items: center; height: 460px; }
+.shots .waiting::before { content: "Loading"; grid-area: 1 / 1; color: var(--mute); }
+.shots .waiting img { grid-area: 1 / 1; align-self: start; }
 .shots img { display: block; width: 100%; height: auto; background: var(--film-line); }
 .shots .none { display: grid; place-items: center; min-height: 120px; border: 1px dashed var(--film-line); color: var(--mute); }
 
@@ -398,6 +402,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .viewer-stage { display: none; }
   .viewer .shots { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: var(--s4); }
   .viewer .shots .pic { max-height: none; }
+  .viewer-head { padding: var(--s4) var(--s4) 0; }
   .viewer .shots img { width: calc(var(--share, 1) * min(100%, var(--wide, 100%), 200mm * var(--slim, 99))); }
   .group { break-inside: avoid; }
   .group-head, .shots figcaption { break-after: avoid; }

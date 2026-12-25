@@ -51,11 +51,12 @@ const sizeOf = ({ viewport, browser, mode }: { viewport: number; browser?: strin
 
 const where = (row: { route: string } & Parameters<typeof sizeOf>[0]): string => `<h3><code>${escapeHtml(row.route)}</code> at ${sizeOf(row)}</h3>`;
 
+/** A phone shows it as rows of their own. The roles keep it a table for screen readers there. */
 function table(headings: string[], rows: string[][]): string {
-  return `<div class="table-scroll" tabindex="0" role="region" aria-label="${headings.join(', ')}"><table><thead><tr>${headings
-    .map((h) => `<th scope="col">${h}</th>`)
-    .join('')}</tr></thead><tbody>${rows
-    .map((cells) => `<tr>${cells.map((cell) => `<td>${cell}</td>`).join('')}</tr>`)
+  return `<div class="table-scroll" tabindex="0" role="region" aria-label="${headings.join(', ')}"><table role="table"><thead role="rowgroup"><tr role="row">${headings
+    .map((h) => `<th role="columnheader" scope="col">${h}</th>`)
+    .join('')}</tr></thead><tbody role="rowgroup">${rows
+    .map((cells) => `<tr role="row">${cells.map((cell, i) => `<td role="cell" data-label="${headings[i]}">${cell}</td>`).join('')}</tr>`)
     .join('')}</tbody></table></div>`;
 }
 

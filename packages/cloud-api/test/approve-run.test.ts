@@ -69,6 +69,13 @@ async function dashboardForm(path: string, fields: Array<[string, string]> = [])
     body: new URLSearchParams([[CSRF_FIELD, await createCsrfToken(cookie, secret)], ...fields]).toString(),
   });
 }
+/** Sends the form and opens the page that it leads to. */
+async function pageAfter(...form: Parameters<typeof dashboardForm>): Promise<string> {
+  const res = await dashboardForm(...form);
+  // R-866: a page that answers the form itself would send it again after the Back button.
+  expect([res.status, res.headers.get('Location')]).toEqual([302, '/dashboard/runs/r1?done=partly']);
+  return open('?done=partly');
+}
 const accept = async (route: string) =>
   (await dashboard(`/diffs/${encodeURIComponent(`diff${route}`)}/accept`)).json() as Promise<Record<string, unknown>>;
 /** The pages of the run that later runs are compared with. */
@@ -328,9 +335,7 @@ describe('yes and no of two reviewers', () => {
   it('shows on the page of the run what is still rejected and by whom, without a script', async () => {
     await addReviewer(await seed());
     await says('bob', '/about', 'reject');
-    const page = await dashboardForm('/approve', [['diff_ids', 'diff/'], ['diff_ids', 'diff/about']]);
-    expect(page.status).toBe(200);
-    const html = await page.text();
+    const html = await pageAfter('/approve', [['diff_ids', 'diff/'], ['diff_ids', 'diff/about']]);
     // R-775: it is no error, because the yes counted.
     expect(html).not.toMatch(/<title>Error|role="alert"/);
     expect(html).toMatch(/class="notice" role="status"[^>]*>Your answer counts for the other pages\. Still rejected: \/about @ 1440px chromium by bob\./);

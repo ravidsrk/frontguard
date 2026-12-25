@@ -22,6 +22,7 @@ import { isExcluded, isLeftOut, NOTHING_LEFT } from './left-out.js';
 import { nameRoutes } from './page-names.js';
 import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl, readableName, slashForms } from './story-url.js';
 import { plural } from '../utils/text.js';
+import { matchesBlockedUrl } from '../render/chromium-args.js';
 import { launchBrowser } from '../render/launch.js';
 
 export { canonicalize };
@@ -93,19 +94,22 @@ function nameOf(url: string): string {
   return readableName(withoutSecretParams(pathname + search + hashRoute(url)));
 }
 
-/** Waits until a page has stopped loading what can add links to it. */
-type Settling = (isStart: boolean) => Promise<void>;
+/** Waits until a page has stopped loading what can add links to it. Returns what it still loads after `limit` milliseconds. */
+type Settling = (quiet: number, limit: number) => Promise<string[]>;
 
 const ADDS_LINKS = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
 
-/** Follows the requests of a page from the start, for {@link Settling}. Pictures and frames add no links. */
-function settling(page: Page): Settling {
-  if (typeof page.on !== 'function') return async () => {};
+/**
+ * Follows the requests of a page from the start, for {@link Settling}. Pictures and frames add no links.
+ * `endless` has the addresses that kept an earlier page loading. No page waits for them again.
+ */
+function settling(page: Page, endless: Set<string>): Settling {
+  if (typeof page.on !== 'function') return async () => [];
   const open = new Set<Request>();
   let last = Date.now();
   const isOwn = (request: Request): boolean => {
     try {
-      return ADDS_LINKS.has(request.resourceType()) && request.frame() === page.mainFrame();
+      return ADDS_LINKS.has(request.resourceType()) && !endless.has(withoutQuery(request.url())) && request.frame() === page.mainFrame();
     } catch {
       return false; // Of a service worker, which has no frame.
     }
@@ -120,16 +124,24 @@ function settling(page: Page): Settling {
   };
   page.on('requestfinished', ends);
   page.on('requestfailed', ends);
-  return async (isStart) => {
-    // Everything depends on the start page. Of the others there can be hundreds.
-    const [quiet, limit] = isStart ? [500, 10_000] : [100, 3_000];
+  return async (quiet, limit) => {
     const from = Date.now();
-    while (Date.now() - from < limit && (open.size > 0 || Date.now() - Math.max(last, from) < quiet)) await sleep(25);
+    const isBusy = (): boolean => open.size > 0 || Date.now() - Math.max(last, from) < quiet;
+    while (Date.now() - from < limit && isBusy()) {
+      await sleep(25);
+      // A script that still runs can send the next request, and on a slow machine that takes a while.
+      if (!isBusy()) await page.evaluate(() => new Promise<void>((done) => ('requestIdleCallback' in window ? requestIdleCallback(() => done(), { timeout: 1000 }) : setTimeout(done)))).catch(() => {});
+    }
+    const waiting = [...new Set([...open].map((request) => withoutQuery(request.url())))];
+    for (const address of waiting) endless.add(address);
+    return waiting;
   };
 }
 
+const withoutQuery = (address: string): string => address.replace(/[?#].*/, '');
+
 /** The title and the links of a page. When it goes on to another page meanwhile, those of that one. */
-async function readPage(page: Page, settled: () => Promise<void>): Promise<{ title: string; links: string[] }> {
+async function readPage(page: Page, settled: () => Promise<unknown>): Promise<{ title: string; links: string[] }> {
   for (let tries = 1; ; tries++) {
     try {
       const title = await page.title().catch(() => '');
@@ -263,6 +275,12 @@ export async function discoverRoutes(
   }
 
   const context = await browser.newContext(contextOptions);
+  // As in the capture. A request that never ends would keep each page waiting here too.
+  const { blockUrls = [] } = config;
+  if (blockUrls.length > 0) {
+    await context.route((url) => matchesBlockedUrl(url.href, blockUrls), (route) => route.abort('blockedbyclient').catch(() => {}));
+  }
+  const endless = new Set<string>();
 
   const visited = new Set<string>();
   const routes: Route[] = [];
@@ -291,7 +309,7 @@ export async function discoverRoutes(
     // The crawl goes on with this page. A slow one would take as long again, and could fail then.
     let start: { page: Page; response: Response; waits: Settling } | undefined;
     try {
-      const waits = settling(testPage);
+      const waits = settling(testPage, endless);
       const testResponse = await testPage.goto(resolvedStartUrl, {
         waitUntil: 'domcontentloaded',
         timeout: config.pageTimeout ?? 30_000,
@@ -346,7 +364,7 @@ export async function discoverRoutes(
         const first = start;
         start = undefined;
         page = first?.page ?? (await context.newPage());
-        const waits = first?.waits ?? settling(page);
+        const waits = first?.waits ?? settling(page, endless);
         page.on?.('request', (request) => {
           if (request.isNavigationRequest() && !request.frame().parentFrame()) opened = request.url();
         });
@@ -409,10 +427,22 @@ export async function discoverRoutes(
         visited.add(canonicalize(finalUrl));
 
         // An app can draw its links a moment later, or go on to another page by itself.
-        await waits(depth === 0);
-        const { title, links } = await readPage(page, () => waits(depth === 0));
-        const isGone = !isHttpUrl(page.url()) || new URL(page.url()).origin !== baseOrigin;
-        if (isGone && depth === 0) throw new Error(`Start URL redirected off-origin to "${page.url()}"`);
+        // Everything depends on the start page, so it gets as long as in the capture. Of the others there can be hundreds.
+        const settled = (): Promise<string[]> => (depth === 0 ? waits(500, config.pageTimeout ?? 30_000) : waits(100, discoveryTimeout));
+        const waiting = await settled();
+        if (waiting.length > 0) {
+          logger.warn(
+            `${nameOf(currentUrl)} still loads ${waiting.slice(0, 3).map((address) => withoutSecretParams(address)).join(', ')}${waiting.length > 3 ? ', …' : ''}. ` +
+              'Links that appear only after that are not found. If the page does not need it, add it to blockUrls. If it does, list your pages under routes',
+          );
+        }
+        const { title, links } = await readPage(page, settled);
+        if (!isHttpUrl(page.url()) || new URL(page.url()).origin !== baseOrigin) {
+          if (depth === 0) throw new Error(`Start URL redirected off-origin to "${page.url()}"`);
+          logger.debug(`Skipping off-origin redirect: ${currentUrl} -> ${page.url()}`);
+          await page.close();
+          continue;
+        }
 
         // Add to discovered routes (deduplicate by path)
         isRead = true;
@@ -511,14 +541,20 @@ export async function discoverRoutes(
   }
 
   if (outside.size > 0) {
-    logger.info(
+    logger.note(
       `Left out ${plural(outside.size, 'linked page')} outside ${folder}/, the path of baseUrl: ` +
         [...outside].slice(0, 3).join(', ') + (outside.size > 3 ? ', …' : ''),
     );
   }
 
   if (routes.length === 1 && leftOut.size + excluded.size + outside.size === 0 && maxDepth > 0 && maxRoutes > 1) {
-    logger.info(`${nameOf(startCanonical)} links to no other page of your app, so it is the only one. List pages under routes to check more`);
+    const start = nameOf(startCanonical);
+    const ledBack = [...(found.redirects?.keys() ?? [])].filter((page) => page !== start).length;
+    logger.note(
+      ledBack > 0
+        ? `${plural(ledBack, 'page')} that ${start} links to lead${ledBack === 1 ? 's' : ''} back to it, so it is the only one. If they need a sign-in, set auth.storageState`
+        : `${start} links to no other page of your app, so it is the only one. List pages under routes to check more`,
+    );
   }
 
   // Validate results

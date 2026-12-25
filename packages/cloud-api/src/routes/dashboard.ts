@@ -92,7 +92,7 @@ import { wantsHtml } from '../message-page.js';
 import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter } from '../rate-limit.js';
 import { answerByShot, answerTo, nextToAnswer, readAnswers, type PageAnswers } from '../page-answers.js';
 import { askedAbout, pictureOf, picturesOfRun, type PagePictures } from '../run-pictures.js';
-import { acceptDifferences, approveRun, EARLIER_ADDRESS, NOT_FINISHED, NOT_IN_HISTORY, rejectDifference, rejectRun, whyNoAnswerCounts } from '../approve-run.js';
+import { acceptDifferences, approveRun, EARLIER_ADDRESS, NOT_FINISHED, NOT_IN_HISTORY, rejectDifference, rejectedByOthers, rejectRun, whyNoAnswerCounts } from '../approve-run.js';
 import type { PromotionGateResult } from '../review-policy.js';
 import { inBatches } from '../batches.js';
 import { hasFixedBaseline } from '../monitor-baselines.js';
@@ -139,10 +139,14 @@ function renderHtmlWithCsp(
   status: ContentfulStatusCode = 200,
   cspNonce?: string,
 ): Response {
-  // The Back button must not show a page from before an answer. Safari keeps the page itself, so there it loads again.
-  c.header('Cache-Control', 'no-store');
-  const nonce = cspNonce ?? (html.includes('<nav ') ? generateCspNonce() : undefined);
-  const again = nonce ? `<script nonce="${nonce}">addEventListener('pageshow', function(e){ if (e.persisted) location.reload(); });</script>` : '';
+  // The Back button must not show a page from before an answer. A browser that keeps the page itself loads it again
+  // when something was sent since. A page that answers a form stays as it is: loading it would send the form once more.
+  const isOpened = c.req.method === 'GET';
+  if (isOpened) c.header('Cache-Control', 'no-store');
+  const nonce = cspNonce ?? (isOpened && html.includes('<nav ') ? generateCspNonce() : undefined);
+  const again = nonce && isOpened
+    ? `<script nonce="${nonce}">(function(){ var shown = Date.now(); addEventListener('submit', function(){ try { sessionStorage.setItem('fg-sent', Date.now()); } catch (e) {} }, true); addEventListener('pageshow', function(e){ var sent = 0; try { sent = Number(sessionStorage.getItem('fg-sent')); } catch (e) {} if (e.persisted && sent >= shown) location.reload(); }); })();</script>`
+    : '';
   c.header('Content-Security-Policy', buildDashboardCsp(nonce));
   return c.html(again ? html.replace(/<\/body>(?![\s\S]*<\/body>)/, `${again}</body>`) : html, status);
 }
@@ -529,7 +533,7 @@ sessionDashboardRoutes.get('/', async (c) => {
 // GET /dashboard/invite/:token — asks an invited person whether to join.
 sessionDashboardRoutes.get('/invite/:token', async (c) => {
   const session = await resolveDashboardSession(c);
-  if (!session.ok) return session.rateLimited ?? loginPage(c);
+  if (!session.ok) return session.rateLimited ?? renderHtmlWithCsp(c, renderLogin(c.req.path, undefined, true));
   const token = c.req.param('token');
   const found = await findInvitation(session.store, session.userId, token);
   if (!found.ok) return invitationRefused(c, found);
@@ -838,7 +842,6 @@ async function runPage(
   runId: string,
   status: ContentfulStatusCode = 200,
   problem?: FormProblem,
-  notice?: string,
 ): Promise<Response> {
   const [shots, { counting, lapsed }, attachments, run, monitorId] = await Promise.all([
     store.listScreenshots(runId),
@@ -853,6 +856,8 @@ async function runPage(
   const toSave = newest && (await isRunAccessibleByUser(store, newest, userId)) ? newest : undefined;
   const noUse = run ? await whyNoAnswerCounts(store, run) : undefined;
   const lastTry = run && noUse === NOT_IN_HISTORY && monitor ? (await store.listMonitorRuns(monitor.id, 100)).find((check) => check.createdAt === run.createdAt)?.runId : undefined;
+  const done = problem ? undefined : c.req.query('done');
+  const notice = run && done === 'partly' ? await rejectedByOthers(store, run, userId) : undefined;
   const cspNonce = generateCspNonce();
   return renderHtmlWithCsp(
     c,
@@ -870,7 +875,7 @@ async function runPage(
       cspNonce,
       problem,
       notice,
-      done: problem ? undefined : c.req.query('done'),
+      done: done === 'partly' && !notice ? 'answered' : done,
       monitor: monitor?.userId === userId ? monitor : undefined,
     }),
     status,
@@ -1089,8 +1094,8 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
     const ids = given(accepted);
     return c.json({ ok: true, accepted: ids.length, ids, saved: given(alsoSave), promoted, ...(stillRejected ? { stillRejected } : {}) });
   }
-  if (stillRejected) return runPage(c, session, runId, 200, undefined, stillRejected);
-  return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}?done=answered#title`, 302);
+  // The notice takes the focus, which it cannot when the address names another place on the page.
+  return c.redirect(`/dashboard/runs/${encodeURIComponent(runId)}?done=${stillRejected ? 'partly' : 'answered#title'}`, 302);
 });
 
 // POST /dashboard/runs/:runId/take-back — the screenshots of an approved run are no baselines any more.
@@ -1221,6 +1226,7 @@ async function keysPage(
   about: { created?: { name: string; apiKey: string }; problem?: FormProblem; done?: string } = {},
 ): Promise<Response> {
   const cspNonce = about.created && generateCspNonce();
+  if (about.created) c.header('Cache-Control', 'no-store');
   const html = renderApiKeys(await store.listApiKeys(userId), new Date(), { csrfToken, cspNonce }, about);
   return renderHtmlWithCsp(c, html, status, cspNonce);
 }

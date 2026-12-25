@@ -205,8 +205,8 @@ Only `baseUrl` is required. Details: https://frontguard.dev/docs/cli/configurati
 ### Exit codes
 
 - `0`: every page matches its baseline, or changed too little to fail
-- `1`: something regressed, or a page has no baseline yet
-- `2`: the check could not run; read the message, fix that and run it again
+- `1`: something regressed, a page has no baseline yet, or a performance budget with `failOnBudgetExceeded` was exceeded
+- `2`: the check could not run, or the accessibility plugin with `failOnViolation` found a problem; read the message, fix that and run it again
 
 ### Environment variables
 
