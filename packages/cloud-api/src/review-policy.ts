@@ -3,9 +3,9 @@
  *
  * Rules:
  * - Only each reviewer's latest review counts.
- * - One active rejection from any reviewer blocks promotion. Rejecting a single screenshot
- *   counts too, also in an approved run, unless the same reviewer accepted it later. A person who may no longer
- *   review the run cannot take a rejection back, so theirs does not count.
+ * - One active rejection of a run from any reviewer blocks promotion. Rejecting a single screenshot blocks that
+ *   screenshot and no other, also in an approved run, unless the same reviewer accepted it later. A person who may
+ *   no longer review the run cannot take a rejection back, so theirs does not count.
  * - Promotion requires explicit human confirmation (`confirmHumanReview: true`, `actorKind: 'human'`).
  * - Judge mode (`judgeMode: true`) and model/agent verdicts cannot supply confirmation.
  * - `axe-core` blocking violations (`#288`) block promotion regardless of visual approvals.
@@ -184,39 +184,40 @@ export function evaluatePromotionGate(input: PromotionGateInput): PromotionGateR
 
 /**
  * Everything the reviewers have said about a run, for {@link evaluatePromotionGate}: the
- * decision that is being made now, the earlier ones, and the screenshots they rejected.
+ * decision that is being made now, the earlier ones, and which of the screenshots it is `about` they rejected.
  */
 export async function reviewEventsForRun(
   store: Pick<Store, 'listApprovals' | 'listScreenshotDecisions'>,
   runId: string,
   decision: ReviewRecord,
+  about: ReadonlySet<string>,
 ): Promise<ShotReviewEvent[]> {
   const [earlier, screenshotDecisions] = await Promise.all([
     store.listApprovals(runId),
     store.listScreenshotDecisions(runId),
   ]);
-  return approvalsToReviewEvents([decision, ...earlier, ...standingRejections(screenshotDecisions)]);
+  return approvalsToReviewEvents([decision, ...earlier, ...standingRejections(screenshotDecisions).filter(({ screenshotId }) => about.has(screenshotId))]);
 }
 
 /**
  * The rejections of single screenshots that still stand, as review records. A reviewer takes
  * one back by accepting the same screenshot later. Expects the store's order, newest first.
  */
-function standingRejections(
+export function standingRejections(
   decisions: ReadonlyArray<{
     userId: string;
     screenshotId: string;
     decision: 'accepted' | 'rejected';
     createdAt: string;
   }>,
-): ReviewRecord[] {
+): Array<ReviewRecord & { screenshotId: string }> {
   const decided = new Set<string>();
-  const standing: ReviewRecord[] = [];
+  const standing: Array<ReviewRecord & { screenshotId: string }> = [];
   for (const { userId, screenshotId, decision, createdAt } of decisions) {
     const key = `${userId}|${screenshotId}`;
     if (decided.has(key)) continue;
     decided.add(key);
-    if (decision === 'rejected') standing.push({ reviewerUserId: userId, status: 'rejected', createdAt });
+    if (decision === 'rejected') standing.push({ reviewerUserId: userId, screenshotId, status: 'rejected', createdAt });
   }
   return standing;
 }

@@ -7,8 +7,8 @@
  * After a no to a page, a picture that differs from what it was compared with, or was compared with nothing,
  * is out until somebody says yes to it. That ends with a check in which the page did not differ, or with a yes to the page.
  * Until then a check in which nothing else is wrong is an error, when there is no other picture of that page.
- * An answer to a whole run is an answer to each of its differences. A yes counts unless a no of another reviewer stands,
- * and the last open difference approves the run.
+ * An answer to a whole run is an answer to each of its differences. A yes counts unless a no of another reviewer to the
+ * same page, or to the whole run, stands. Once every difference has an answer, the accepted ones are saved, in any order.
  * A yes saves only what it names: one to the differences saves no page without a difference, and one to the whole run
  * saves no page that was not compared unless that was asked for. The others stay as they were and can be saved later.
  * A no to one page of an approved run takes only that page back.
@@ -132,16 +132,26 @@ class Model {
     else run.saved.clear();
     run.accepted = answer === 'yes';
   }
-  allAccepted(run: Taken) {
-    return run.diffs.length > 0 && run.diffs.every((page) => run.decisions.findLast((d) => d.page === page)?.decision === 'accepted');
+  /** Once every difference has an answer, the accepted ones that are no baselines yet are saved, for `by` or whoever accepted last. */
+  saveAccepted(run: Taken, by?: string) {
+    const last = (page: Page) => run.decisions.findLast((d) => d.page === page);
+    if (!run.diffs.every(last)) return;
+    const accepted = run.diffs.filter((page) => last(page)!.decision === 'accepted');
+    const unsaved = accepted.filter((page) => !run.saved.has(page));
+    if (by ? accepted.length === 0 : unsaved.length === 0) return;
+    const reviewer = by ?? run.decisions.findLast((d) => unsaved.includes(d.page) && last(d.page) === d)!.by;
+    if (!by && this.blocked(run, reviewer, accepted)) return;
+    this.answer(run, accepted, 'yes');
+    run.reviews.push({ decision: 'accepted', by: reviewer });
+    for (const page of accepted) run.saved.add(page);
+    run.accepted = true;
   }
-  /** Whether a no of somebody else stands. */
-  blocked(run: Taken, by: string) {
+  /** Whether a no of somebody else to the run or to one of these pages stands. */
+  blocked(run: Taken, by: string, pages: Page[]) {
     const others = new Set([...run.decisions, ...run.reviews].map((d) => d.by).filter((other) => other !== by));
     return [...others].some((other) =>
-      run.diffs.length > 0
-        ? run.diffs.some((page) => run.decisions.findLast((d) => d.by === other && d.page === page)?.decision === 'rejected')
-        : run.reviews.findLast((d) => d.by === other)?.decision === 'rejected');
+      run.reviews.findLast((d) => d.by === other)?.decision === 'rejected' ||
+      pages.some((page) => run.decisions.findLast((d) => d.by === other && d.page === page)?.decision === 'rejected'));
   }
   forget(gone: Taken[]) {
     const pictures = new Set(gone.flatMap((run) => Object.values(run.pictures)));
@@ -261,12 +271,14 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
     const ways = ['store', 'dashboard', ...(kind === 'd1' ? ['api', ...(inProject ? ['team'] : [])] : [])] as const;
     const way = pick(ways)!;
     const saveNotCompared = way === 'dashboard' || random() < 0.5;
-    const pages = pagesOf(run).filter((page) => saveNotCompared || !run.notCompared.includes(page));
+    const wanted = pagesOf(run).filter((page) => saveNotCompared || !run.notCompared.includes(page));
+    // The dashboard names each page, so it is refused as a whole. The others save what nobody else said no to.
+    const pages = way === 'dashboard' ? wanted : wanted.filter((page) => !model.blocked({ ...run, reviews: [] }, by, [page]));
     if (way === 'store') await approveRun(store, (await store.getRun(run.runId))!, by, { saveNotCompared });
     else if (way === 'api') await api(by, `/v1/baselines/${run.runId}/approve`, { saveNotCompared });
     else if (way === 'team') await teamReview(by, run, 'approved', { saveNotCompared });
     else await press(visit, by, `/dashboard/runs/${run.runId}`, run.diffs.length ? 'Accept selected' : 'Save as baselines');
-    const allowed = pages.length > 0 && !model.blocked(run, by);
+    const allowed = pages.length > 0 && !model.blocked(run, by, pages);
     log.push(`${by} ${allowed ? 'accepts' : 'may not accept'} ${pages.join('+')} of ${nameOf(run)} (${way})`);
     expect(await isApproved(run), log.join(', ')).toBe(run.accepted || allowed);
     if (allowed) model.answerAll(run, 'yes', by, pages);
@@ -293,7 +305,7 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
       ? visit(by, `${path}/approve`, { diff_ids: id })
       : visit(by, `${path}/diffs/${id}/${decision === 'accepted' ? 'accept' : 'reject'}`, {}));
     log.push(`${by} says ${decision} to ${page} of ${nameOf(run)}`);
-    const refused = decision === 'accepted' && model.blocked(run, by);
+    const refused = decision === 'accepted' && model.blocked(run, by, [page]);
     expect(refused ? [409] : [200, 302], log.join(', ')).toContain(res.status);
     if (refused) return;
     run.decisions.push({ page, decision, by });
@@ -301,7 +313,8 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
     if (decision === 'rejected' && run.saved.has(page)) {
       run.saved.delete(page);
       run.accepted = run.saved.size > 0;
-    } else if (decision === 'accepted' && model.allAccepted(run)) model.answerAll(run, 'yes', by, run.diffs);
+    }
+    model.saveAccepted(run, decision === 'accepted' ? by : undefined);
     expect(await isApproved(run), log.join(', ')).toBe(run.accepted);
   }
 

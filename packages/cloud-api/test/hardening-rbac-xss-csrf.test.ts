@@ -531,24 +531,33 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
           body: JSON.stringify({ status: 'approved' }),
         }),
     ],
-  ])('approving a whole run through %s after a reviewer spoke', (_route, approve) => {
+  ])('approving a whole run through %s after a reviewer spoke', (route, approve) => {
     async function approveAfter(
       speak: (store: Awaited<ReturnType<typeof seedTeamProject>>['store'], reviewerId: string) => Promise<void>,
       token = 'owner',
     ) {
       const { store, reviewerId } = await seedTeamProject();
+      for (const route of ['/', '/about']) {
+        await store.addScreenshot({ id: `current${route}`, runId: 'run-proj-1', route, viewport: 1440, browser: 'chromium', type: 'current', r2Key: route, createdAt: 'now' });
+      }
       await speak(store, reviewerId);
       const res = await approve(token);
       const { error } = (await res.json()) as { error?: string };
       const run = await store.getRun('run-proj-1');
-      return { ok: res.ok, status: res.status, error, promoted: Boolean(run?.baselinesApproved) };
+      const shots = await store.listScreenshots('run-proj-1');
+      const saved = run?.baselinesApproved ? shots.filter((shot) => shot.type === 'diff' && !shot.leftOut).map(({ id }) => id).sort() : [];
+      return { ok: res.ok, status: res.status, error, promoted: Boolean(run?.baselinesApproved), saved };
     }
-    const allowed = { ok: true, promoted: true };
+    const allowed = { ok: true, promoted: true, saved: ['d1', 'd2'] };
     const blocked = {
       status: 409,
       error: `Promotion blocked by rejection from: ${demoId('reviewer')}.`,
       promoted: false,
+      saved: [],
     };
+    /** The dashboard names each difference, so a yes to a rejected one is refused. The API is about the rest of the run (R-701). */
+    const without = (rejected: string) =>
+      route === 'the dashboard' ? blocked : { ok: true, promoted: true, saved: ['d1', 'd2'].filter((id) => id !== rejected) };
 
     const decision = (screenshotId: string, userId: string, said: 'accepted' | 'rejected', minute: number) => ({
       id: `${screenshotId}-${minute}`,
@@ -577,16 +586,16 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
       expect(result).toMatchObject(allowed);
     });
 
-    it('stays blocked while another diff of theirs is rejected', async () => {
+    it('never saves another diff of theirs that is still rejected', async () => {
       const result = await approveAfter(async (store, reviewerId) => {
         await store.addScreenshotDecision(decision('d1', reviewerId, 'rejected', 1));
         await store.addScreenshotDecision(decision('d2', reviewerId, 'rejected', 2));
         await store.addScreenshotDecision(decision('d1', reviewerId, 'accepted', 3));
       });
-      expect(result).toMatchObject(blocked);
+      expect(result).toMatchObject(without('d2'));
     });
 
-    it('stays blocked when they reject a diff after approving the run', async () => {
+    it('never saves a diff that they rejected after approving the run', async () => {
       const result = await approveAfter(async (store, reviewerId) => {
         await store.addApproval({
           id: 'approved-first',
@@ -598,7 +607,19 @@ describe('#412 — governance, active-team revocation, diff_ids dedup, review-po
         });
         await store.addScreenshotDecision(decision('d1', reviewerId, 'rejected', 2));
       });
-      expect(result).toMatchObject(blocked);
+      expect(result).toMatchObject(without('d1'));
+    });
+
+    it('stays blocked while every diff, or the run, is rejected', async () => {
+      const each = await approveAfter(async (store, reviewerId) => {
+        await store.addScreenshotDecision(decision('d1', reviewerId, 'rejected', 1));
+        await store.addScreenshotDecision(decision('d2', reviewerId, 'rejected', 2));
+      });
+      expect(each).toMatchObject(blocked);
+      const whole = await approveAfter((store, reviewerId) =>
+        store.addApproval({ id: 'no', runId: 'run-proj-1', reviewerUserId: reviewerId, status: 'rejected', createdAt: '2026-01-02T10:01:00.000Z' }),
+      );
+      expect(whole).toMatchObject(blocked);
     });
   });
 

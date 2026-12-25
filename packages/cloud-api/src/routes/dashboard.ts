@@ -967,7 +967,7 @@ async function decideDiff(c: Context<{ Bindings: Bindings }>, decision: 'accepte
     const error = await whyNoAnswerCounts(store, run);
     // A no to a run that left the history can still take back what was saved from it.
     if (error === EARLIER_ADDRESS) return refuse(c, 409, { ok: false, error }, () => runPage(c, session, runId, 409, { error }));
-    return answer({ ok: true, rejected: 1, revoked: await rejectDifference(store, run, diffs[index]!, userId) });
+    return answer({ ok: true, rejected: 1, ...(await rejectDifference(store, run, diffs[index]!, userId)) });
   }
   const result = await acceptDifferences(store, run, [diffs[index]!], userId);
   return result.accepted ? answer({ ok: true, accepted: 1, promoted: result.promoted }) : notAccepted(c, session, runId, result);

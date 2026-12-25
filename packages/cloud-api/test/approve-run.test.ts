@@ -55,6 +55,13 @@ async function dashboard(path: string, body?: unknown, by = user) {
 }
 const accept = async (route: string) =>
   (await dashboard(`/diffs/${encodeURIComponent(`diff${route}`)}/accept`)).json() as Promise<Record<string, unknown>>;
+/** The pages of the run that later runs are compared with. */
+async function savedPages(): Promise<string[]> {
+  const run = await getMemoryStore().getRun('r1');
+  if (!run?.baselinesApproved) return [];
+  const shots = await getMemoryStore().listScreenshots('r1');
+  return [...new Set(shots.filter((shot) => !shot.leftOut).map(({ route }) => route))].sort();
+}
 const approveAll = () => dashboard('/approve', { diff_ids: ['diff/', 'diff/about'] });
 
 beforeEach(() => resetMemoryStore());
@@ -98,12 +105,56 @@ describe('accepting differences one by one', () => {
     expect((await store.getRun('r1'))?.baselinesApproved).toBe(true);
   });
 
-  it('does not approve while the latest decision on another one is a reject', async () => {
+  it('leaves out one whose latest decision is a reject', async () => {
     const store = await seed();
     await accept('/');
     await dashboard(`/diffs/${encodeURIComponent('diff/')}/reject`);
-    expect(await accept('/about')).toMatchObject({ promoted: false });
     expect((await store.getRun('r1'))?.baselinesApproved).toBeFalsy();
+    expect(await accept('/about')).toMatchObject({ promoted: true });
+    expect(await savedPages()).toEqual(['/about']);
+  });
+
+  // R-701: a yes was lost when another change got a no after it.
+  const no = async (route: string) => (await dashboard(`/diffs/${encodeURIComponent(`diff${route}`)}/reject`)).json();
+  it.each<[string, Array<() => Promise<unknown>>]>([
+    ['yes, no', [() => accept('/'), () => no('/about')]],
+    ['no, yes', [() => no('/about'), () => accept('/')]],
+    ['yes to both, then no', [() => accept('/'), () => accept('/about'), () => no('/about')]],
+    ['no to both, then yes', [() => no('/about'), () => no('/'), () => accept('/')]],
+    ['yes with a tick, then no', [() => dashboard('/approve', { diff_ids: ['diff/'] }), () => no('/about')]],
+    ['both at the same moment', [() => Promise.all([accept('/'), no('/about')])]],
+  ])('saves the accepted one and leaves the rejected one out: %s', async (_order, answers) => {
+    const store = await seed();
+    for (const answer of answers) await answer();
+    expect(await savedPages()).toEqual(['/']);
+    expect((await store.listApprovals('r1'))[0]).toMatchObject({ reviewerUserId: user, status: 'approved' });
+    // Both answers can still be changed.
+    await no('/');
+    expect(await savedPages()).toEqual([]);
+    await accept('/about');
+    expect(await savedPages()).toEqual(['/about']);
+  });
+
+  it('says that accepted ones wait for the other answers', async () => {
+    await seed();
+    const read = async () => (await app.request('/dashboard/runs/r1', { headers: { Cookie: `fg_session=${await createSessionCookie(user, sessionSecret({}))}` } })).text();
+    const waits = 'Accepted changes become baselines once every change has an answer.';
+    expect(await read()).toContain(waits);
+    await accept('/');
+    expect(await read()).toContain(waits);
+    await no('/about');
+    expect(await read()).not.toContain(waits);
+  });
+
+  it('offers to save one that was accepted before a no and never became a baseline', async () => {
+    const store = await seed();
+    const [yes, reject] = [['d1', 'diff/', 'accepted'], ['d2', 'diff/about', 'rejected']] as const;
+    for (const [id, screenshotId, decision] of [yes, reject]) await store.addScreenshotDecision({ id, screenshotId, runId: 'r1', userId: user, decision, createdAt: at });
+    const read = async () => (await app.request('/dashboard/runs/r1', { headers: { Cookie: `fg_session=${await createSessionCookie(user, sessionSecret({}))}` } })).text();
+    expect(await read()).toContain('1 accepted change is not saved as a baseline. Accept it again to save it.');
+    await accept('/');
+    expect(await savedPages()).toEqual(['/']);
+    expect(await read()).not.toContain('not saved as a baseline');
   });
 
   it.each([
@@ -143,10 +194,7 @@ describe('yes and no of two reviewers', () => {
   const says = (by: string, route: string, decision: 'accept' | 'reject') => dashboard(`/diffs/${encodeURIComponent(`diff${route}`)}/${decision}`, {}, by);
   const approved = async () => Boolean((await getMemoryStore().getRun('r1'))!.baselinesApproved);
 
-  const saved = async () => {
-    const shots = await getMemoryStore().listScreenshots('r1');
-    return [...new Set(shots.filter((shot) => !shot.leftOut).map(({ route }) => route))].sort();
-  };
+  const saved = savedPages;
 
   it.each([
     ['all at once', () => dashboard('/approve', { diff_ids: ['diff/', 'diff/about'] })],
@@ -158,7 +206,10 @@ describe('yes and no of two reviewers', () => {
     // Only that page is taken back.
     expect(await approved()).toBe(true);
     expect(await saved()).toEqual(['/about']);
-    expect((await says(user, '/about', 'accept')).status).toBe(409);
+    expect((await says(user, '/', 'accept')).status).toBe(409);
+    // Their no is about that page and stops no yes to another.
+    expect((await says(user, '/about', 'accept')).status).toBe(200);
+    expect(await saved()).toEqual(['/about']);
     expect(await (await says('bob', '/', 'accept')).json()).toMatchObject({ promoted: true });
     expect(await approved()).toBe(true);
     expect(await saved()).toEqual(['/', '/about']);
@@ -169,8 +220,31 @@ describe('yes and no of two reviewers', () => {
     await addReviewer(store);
     await says(user, '/', 'accept');
     await rejectRun(store, (await store.getRun('r1'))!, 'bob');
-    expect(await (await says('bob', '/about', 'accept')).json()).toMatchObject({ promoted: false });
+    expect(await saved()).toEqual([]);
+    expect((await says(user, '/about', 'accept')).status).toBe(409);
+    expect(await (await says('bob', '/about', 'accept')).json()).toMatchObject({ promoted: true });
+    expect(await saved()).toEqual(['/about']);
     expect(await (await says('bob', '/', 'accept')).json()).toMatchObject({ promoted: true });
+    expect(await saved()).toEqual(['/', '/about']);
+  });
+
+  it("saves one person's yes when the other's no was the last answer, in the name of the first", async () => {
+    const store = await seed();
+    await addReviewer(store);
+    await says(user, '/', 'accept');
+    expect(await (await says('bob', '/about', 'reject')).json()).toEqual({ ok: true, rejected: 1, revoked: false, promoted: true });
+    expect(await saved()).toEqual(['/']);
+    expect(await store.listApprovals('r1')).toEqual([expect.objectContaining({ reviewerUserId: user, status: 'approved' })]);
+  });
+
+  it.each([['before', true], ['after', false]])('gives the same when one approves the run by the API %s the other says no to a page', async (_when, first) => {
+    const store = await seed();
+    await addReviewer(store);
+    const approve = async () => approveRun(store, (await store.getRun('r1'))!, user);
+    if (first) await approve();
+    await says('bob', '/about', 'reject');
+    if (!first) expect(await approve()).toMatchObject({ approved: true, leftOut: [{ diff: { id: 'diff/about' } }] });
+    expect(await saved()).toEqual(['/']);
   });
 });
 

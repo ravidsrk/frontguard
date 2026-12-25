@@ -724,6 +724,8 @@ export function renderScreenshotComparison(
   });
 
   const open = diffShots.filter((s) => !decisionByShot.has(s.id)).length;
+  // Answered in full, but one was accepted and never saved. That can be an answer from before December 2026.
+  const forgotten = open === 0 ? groups.filter(({ diff }) => diff && decisionByShot.get(diff.id)?.decision === 'accepted' && !(approved && !diff.leftOut)).length : 0;
   const results = opts.run?.results ?? [];
   // A first run is stored as failed, because there was nothing to compare with.
   const nothingCompared = opts.run?.error === NO_COMPARISON_ERROR;
@@ -790,6 +792,10 @@ export function renderScreenshotComparison(
   const notes = [
     ...(opts.noUse && !busy
       ? [`<p class="notice">${opts.noUse.lastTry ? `The monitor tried this check again, so nothing can be saved here. <a href="/dashboard/runs/${encodePathSegment(opts.noUse.lastTry)}">Look at the last try</a>` : opts.noUse.reason}</p>`]
+      : []),
+    ...(canAnswer && open > 0 && diffShots.length > 1 ? ['<p>Accepted changes become baselines once every change has an answer.</p>'] : []),
+    ...(canAnswer && forgotten > 0
+      ? [`<p class="notice">${count(forgotten, 'accepted change')} ${forgotten === 1 ? 'is' : 'are'} not saved as a baseline. Accept ${forgotten === 1 ? 'it' : 'them'} again to save ${forgotten === 1 ? 'it' : 'them'}.</p>`]
       : []),
     ...(approved && checks && runVerdict(opts.run!).conclusion === 'failure'
       ? [`<p class="notice">The result on GitHub stays as it was. <a href="${escapeHtml(checks)}" rel="noreferrer">Run the check again on GitHub</a> to compare with the baselines you saved.</p>`]
