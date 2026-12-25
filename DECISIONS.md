@@ -360,3 +360,5 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   check is compared with, so slow drift never alerts. `FRONTGUARD_MONITOR_FIXED_BASELINE=1` compares with the last accepted picture, or
   else with the oldest one kept. Pages that change on purpose then ask for a yes more often, so the owner of the installation decides.
   History clean-up keeps the picture that the active setting compares with.
+- **Prune treats stories like pages**: what the config leaves out for good loses its baseline, with the reason in the dry run. Stories with
+  `frontguard.skip` keep theirs, because a skip is often meant for a while.

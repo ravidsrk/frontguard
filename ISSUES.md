@@ -754,5 +754,5 @@ Paths without a package are under packages/cli/src.
 | R-508 | web/styles.css .fg-split | With large text the label "This change" is cut on phones | audit 15 design | cosmetic | Fixed |
 | R-509 | cli/report/html.ts | `--all-routes` breaks over two lines in the notice | audit 15 design | cosmetic | Fixed |
 | R-510 | web SiteHeader | Tab goes on behind the open menu of the website | audit 15 design, F-menu-568 | low | Fixed |
-| R-511 | cli stories | A story with a baseline that `storybook.exclude` leaves out is not named as not checked | found while fixing R-496 | low | Open |
-| R-512 | cli judge mode | Judge mode says nothing about a `discover.exclude` pattern that matches no page | found while fixing R-491 | low | Open |
+| R-511 | cli stories | A story with a baseline that `storybook.exclude` leaves out is not named as not checked | found while fixing R-496 | low | Fixed |
+| R-512 | cli judge mode | Judge mode says nothing about a `discover.exclude` pattern that matches no page | found while fixing R-491 | low | Fixed |
