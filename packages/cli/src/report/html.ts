@@ -32,6 +32,7 @@ import {
   statusIcon,
 } from './html-util.js';
 import { cutPagesNote, designNote, notCheckedGroups, runFailed, tally, verdict, verdictNote } from './verdict.js';
+import { pushCommand } from '../storage/baseline-state.js';
 
 // ---------------------------------------------------------------------------
 // HTML Reporter
@@ -341,7 +342,7 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
     const elsewhere = differsFromCi()
       ? ` CI usually runs Linux, where text looks a little different. <a href="${approveInCiUrl(result)}">Here is how to make them there instead</a>.`
       : '';
-    notices.push(`<div class="notice"><strong>These screenshots are now your baselines.</strong> They are committed on this machine only. To use them in CI, run <code>git push origin frontguard-baselines</code>.${elsewhere}</div>`);
+    notices.push(`<div class="notice"><strong>These screenshots are now your baselines.</strong> They are committed on this machine only. To use them in CI, run <code>${escapeHtml(pushCommand())}</code>.${elsewhere}</div>`);
   }
   const cut = cutPagesNote(result);
   if (cut) notices.push(`<div class="notice"><strong>Not every page was checked to its end.</strong> ${escapeHtml(cut)}</div>`);

@@ -633,7 +633,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
         [
           ic('frontguard prune-baselines'),
-          `Finds baselines your config no longer uses. It only prints a plan until you add ${ic('--apply')}. Without ${ic('routes')} in the config it asks your running app, and lists pages that answer 404 or 410. It removes nothing when the config lists ${ic('routes')} and sets ${ic('discover.startUrl')} or uses a plugin that adds pages.`,
+          `Finds baselines your config no longer uses. It only prints a plan until you add ${ic('--apply')}. Without ${ic('routes')} in the config it asks your running app, and lists pages that answer 404 or 410. It removes no page when the config lists ${ic('routes')} and uses a plugin that adds pages, and it keeps what another config in the same folder compares.`,
         ],
         [
           ic('frontguard plugin'),
@@ -1273,7 +1273,7 @@ $ git push origin frontguard-baselines`,
       'Does your computer have the same system and browser as your CI? Then you can save single pages from the report you downloaded, without that job:',
     )}${code(
       'terminal',
-      `$ git fetch origin
+      `$ git fetch origin +refs/heads/frontguard-baselines:refs/remotes/origin/frontguard-baselines
 $ npx -p @frontguard/cli frontguard review --from frontguard-report --confirm-baselines
 $ git push origin frontguard-baselines`,
     )}${p(

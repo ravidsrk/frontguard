@@ -668,7 +668,11 @@ export function mergeBaseCommit(repoDir: string): string {
       // Try the next default-branch name.
     }
   }
-  return gitText(repoDir, ['rev-parse', 'HEAD']);
+  try {
+    return gitText(repoDir, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+  } catch {
+    throw new Error('This branch has no commit yet, so Frontguard cannot tell which baselines are still in use. Commit your project once, then run this again.');
+  }
 }
 
 function repositoryIsShallow(repoDir: string): boolean {

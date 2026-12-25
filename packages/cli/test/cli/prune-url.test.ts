@@ -39,3 +39,10 @@ it('a broken config is not taken for a missing one', async () => {
   await expect(prune({ url: app.baseUrl })).rejects.toThrow('Invalid Frontguard config');
   rmSync(join(app.dir, 'frontguard.config.json'));
 });
+
+it('says what to do in a project without a commit', { timeout: 60_000 }, async () => {
+  app.site = { '/': {} };
+  await updateBaselines(await buildConfig({ url: app.baseUrl }), quiet);
+  git('checkout', '-q', '--orphan', 'fresh');
+  await expect(prune({ url: app.baseUrl })).rejects.toThrow('Commit your project once, then run this again.');
+});

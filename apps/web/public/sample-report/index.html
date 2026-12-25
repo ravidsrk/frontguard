@@ -160,7 +160,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .rail-foot .btn { width: 100%; margin-bottom: var(--s2); font-size: var(--t-sm); }
 
 /* ---- Notices ----------------------------------------------------------- */
-.notice { padding: var(--s3) var(--gap); border-bottom: 1px solid var(--line-strong); background: var(--warn-tint); color: var(--ink); }
+.notice { padding: var(--s3) var(--gap); border-bottom: 1px solid var(--line-strong); background: var(--warn-tint); color: var(--ink); overflow-wrap: anywhere; }
 .notice ul { margin-top: var(--s2); padding-left: var(--s4); }
 .notice .names { columns: 20rem; overflow-wrap: anywhere; }
 .notice-fail { background: var(--fail-tint); }
@@ -317,6 +317,8 @@ h2:focus { outline: none; }
 /* One scroll for the whole rail: next to a long headline, a list with its own scroll shrinks to nothing in a low window. */
 .js .rail { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; scroll-padding-bottom: 170px; }
 .js .rail-list { flex: 1 0 auto; }
+/* The rail cuts off what is outside of it, so the ring goes inside. */
+.rail :focus-visible { outline-offset: -2px; }
 .js .rail-foot { position: sticky; bottom: 0; background: var(--sheet); }
 /* In a low window the shot you are on needs that room. */
 @media (min-width: 56.3125em) and (max-height: 43.75em) {
@@ -441,6 +443,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js .rail-top .brand { display: none; }
 }
 @media (max-width: 13em) {
+  .btn { white-space: normal; }
   .js .rail-top { grid-template-columns: minmax(0, 1fr); padding-block: var(--s2); }
 }
 

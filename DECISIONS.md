@@ -374,3 +374,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   sends the message, so no failure in between leaves a monitor off in silence. The end of a plan is told too, once, and has no setting:
   somebody who thinks that a page is watched has to know when it is not. That monitor stays on and goes on by itself when the plan is
   back. Plans that ended more than two days ago get no message, so that a deploy does not write to people who left long ago.
+- **A config removes only baselines of the kind that it compares.** Prune reads the other configs in the folder and keeps what they need,
+  even with `--confirm-gone`. Stories that no config there compares need `--confirm-gone`, because the config that saved them may have a
+  name that Frontguard does not know. Reading another config runs its code, as `--config` does.
+- **One function names the state of the baselines branch** (`packages/cli/src/storage/baseline-state.ts`), and every command uses it: one
+  answer to "is origin newer, older, different, unknown?" in full, shallow and one-branch clones.
