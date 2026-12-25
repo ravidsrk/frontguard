@@ -2,6 +2,13 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[19:09] Phase 7 of 7: Fix until done
+Done: audit 29 (18 findings with my own additions), all fixed; page names in every script, print, comparison table without scripts, results of pages in the hosted service
+Now: the hosted service learns to read page names saved in the older spelling (needed before the copied files of the CLI are committed)
+Next: rebuild with the sample report, bundle sizes, full gate, audit 30 (briefs are written)
+Issues: 975 fixed / 0 open / 3 blocked / 979 total, 1 on the roadmap
+Checks: CLI 3,696 tests pass, website browser check passes, types pass
+
 [18:20] Phase 7 of 7: Fix until done
 Done: audit 28 (25 issues) fixed; full check run g26 on 99e6863 (7,171 tests, 332 page views, 18 journeys)
 Now: audit 29 with four fresh reviewers
