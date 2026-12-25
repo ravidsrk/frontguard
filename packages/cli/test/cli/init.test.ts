@@ -551,7 +551,7 @@ describe('init --ci in a project that is already set up', () => {
     writeFileSync(join(dir, 'src/page.tsx'), '');
     execFileSync('git', ['add', 'src'], { cwd: dir });
     writeFileSync(join(dir, 'new/page.tsx'), '');
-    writeFileSync(join(dir, 'shots-report/review.json'), '{"schemaVersion":1,"shots":[]}');
+    writeFileSync(join(dir, 'shots-report/review.json'), '{"shots":[]}');
     writeFileSync(join(dir, 'shots-report/report.html'), '');
     writeFileSync(join(dir, 'shots-report/images/0__root_400_current.png'), '');
     writeFileSync(join(dir, '.gitignore'), 'ignored/');

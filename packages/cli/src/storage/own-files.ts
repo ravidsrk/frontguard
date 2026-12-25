@@ -21,7 +21,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 
 /** Names that other tools use too, and what is in the ones of Frontguard. */
 const BY_CONTENT: Record<string, (data: Record<string, unknown>) => boolean> = {
-  'review.json': ({ schemaVersion, shots }) => schemaVersion !== undefined && Array.isArray(shots),
+  'review.json': ({ shots }) => Array.isArray(shots) && shots.every((shot) => isObject(shot) && 'route' in shot && 'viewport' in shot && 'browser' in shot),
   'last-run.json': ({ timestamp, alerts }) => typeof timestamp === 'string' && Array.isArray(alerts),
   'inventory.json': (data) => Object.values(data).every((value) => Array.isArray(value) && value.every((origin) => /^https?:\/\//.test(String(origin)))),
   'metrics.json': (data) => Object.values(data).every((value) => isObject(value) && ('lcp' in value || 'ttfb' in value || 'pageWeight' in value)),

@@ -357,7 +357,7 @@ describe('work that is not committed', () => {
     }
   };
   const report = (folder: string): Record<string, string> => ({
-    [`${folder}/report.html`]: '<html>', [`${folder}/review.json`]: '{"schemaVersion":1,"shots":[]}', [`${folder}/report.json`]: '{}',
+    [`${folder}/report.html`]: '<html>', [`${folder}/review.json`]: '{"shots":[{"route":"/","viewport":400,"browser":"chromium"}]}', [`${folder}/report.json`]: '{}',
     [`${folder}/images/0__root_400_chromium_0_current.png`]: 'x', [`${folder}/images/12_a_b_1440_firefox_1_baseline.png`]: 'x',
   });
   const isUncommitted = (cwd = repo): boolean => currentSource(cwd)!.uncommitted === true;
@@ -365,7 +365,7 @@ describe('work that is not committed', () => {
   it.each([
     ['a report', report('shots-report')],
     ['the reports of two configs', { ...report('shots/pages'), ...report('shots/stories') }],
-    ['a report at the top', { 'report.html': '<html>', 'review.json': '{"schemaVersion":1,"shots":[]}', 'images/0__root_400_chromium_0_diff.png': 'x' }],
+    ['a report at the top', { 'report.html': '<html>', 'review.json': '{"shots":[{"route":"/","viewport":400,"browser":"chromium"}]}', 'images/0__root_400_chromium_0_diff.png': 'x' }],
     ['the history of a monitor', { 'history/example-com/1766650000000.json': '{}', 'history/last-run.json': '{"timestamp":"2026-01-01","alerts":[]}' }],
     ['the state of plugins', { 'state/inventory.json': '{"/":["https://cdn.example"]}', 'state/metrics.json': '{"/@400":{"ttfb":1,"pageWeight":2}}' }],
     ['our own folder', { '.frontguard/fix-patterns.db': 'x', 'app/.frontguard-debug/ai/1.txt': 'x' }],
@@ -381,7 +381,7 @@ describe('work that is not committed', () => {
     ['a new page in the folder of the reports', { ...report('src'), 'src/page.tsx': '' }],
     ['a picture of the project next to those of a report', { ...report('src'), 'src/images/logo.png': 'x' }],
     ['a page of the project with the name of the report', { 'public/report.html': '<html>' }],
-    ['data of the project with one of our names', { 'data/inventory.json': '{"shoes":[1]}', 'data/metrics.json': '[]', 'data/review.json': '{"stars":5}' }],
+    ['data of the project with one of our names', { 'data/inventory.json': '{"shoes":[1]}', 'data/metrics.json': '[]', 'data/review.json': '{"shots":["a.png"]}' }],
     ['a changed file', { ...report('shots'), start: 'changed' }],
   ])('is %s', (_name, files) => {
     put(files);

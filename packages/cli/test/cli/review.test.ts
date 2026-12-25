@@ -410,7 +410,7 @@ describe('frontguard review', () => {
       writeFileSync(join(repoDir, 'frontguard-report', 'review.json'), JSON.stringify({ shots: [shot('/live', 'images/live.png')] }));
       expect(await reviewCli({ all: true, confirmBaselines: true }, buildConfig)).toBe(0);
       expect(await stored('/live')).toEqual(png);
-      expect(stderr.mock.calls.flat().join('\n')).toContain('Accepted 1 shot. Share it with CI:\n    git push origin frontguard-baselines');
+      expect(stderr.mock.calls.flat().join('\n')).toContain('Accepted 1 shot. This repository has no remote yet, so first add one with the name origin.\nShare it with CI:\n    git push origin frontguard-baselines');
     } finally {
       process.chdir(previous);
       stderr.mockRestore();
