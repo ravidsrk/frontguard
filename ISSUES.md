@@ -808,3 +808,8 @@ Paths without a package are under packages/cli/src.
 | R-562 | cli/report.css:350 | The focus ring of a notice that opens cuts through its text | audit 18 design, Z-notice | cosmetic | Fixed |
 | R-563 | cli/doctor.ts | `doctor` says "run the line below", but prints all on one line | audit 18 design, D5 | cosmetic | Fixed |
 | R-564 | cli/review-command.ts:129 | `review` without an earlier run gives no next step | audit 18 design, D6 | cosmetic | Fixed |
+| R-565 | cloud-api/scheduler.ts runMonitor, alerts/index.ts | One failed step while an alert is sent delays a real alert by a whole interval, up to 7 days, or skips metering | audit 19 hosted, F1 F2 F3 | medium | Open |
+| R-566 | cloud-api/routes/monitors.ts PATCH | After its address or pages change, a monitor says "Passed" for something it never opened, up to 7 days | audit 19 hosted, P1 | medium | Open |
+| R-567 | cloud-api/routes/monitors.ts shown | The API reports a monitor that is not checked because of its plan as on and passed | audit 19 hosted, P1 | low | Open |
+| R-568 | cloud-api/stop-reasons.ts:16 | The notice about a stopped monitor advises a resume that does not help, and is wrong after an account deletion | audit 19 hosted, E1 F1 | cosmetic | Open |
+| R-569 | cloud-api endAlertsAfterToggle, checkMonitor | A failed call during a pause leaves the record of a stop; a lease is cleared without looking whose it is | audit 19 hosted, suspicions | low | Open |
