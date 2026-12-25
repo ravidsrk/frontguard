@@ -86,7 +86,7 @@ const MAX_ATTEMPTS = 2;
  * updates it, so the first one is only tried again. That takes one lease, and then the turn says what is wrong.
  */
 const MAX_UNFINISHED = 2;
-const NOT_FINISHED = 'The check did not finish. It began twice and was interrupted each time.';
+const NOT_FINISHED = 'The check did not finish. It began twice and was interrupted each time. It is tried again at the next check.';
 
 /**
  * Maximum monitors executed per cron tick without a queue. Each run can take up to 5 minutes;

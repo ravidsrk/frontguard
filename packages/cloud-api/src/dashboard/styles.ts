@@ -208,6 +208,7 @@ form:not(.dock) > .actions { margin-top: var(--s5); }
 .add > .sheet { margin-top: var(--s4); }
 
 .notice { margin-bottom: var(--s5); padding: var(--s3) var(--s4); border-left: 4px solid var(--warn); background: var(--warn-tint); color: var(--ink); }
+main > p + .notice { margin-top: var(--s5); }
 .notice.done { border-color: var(--pass); background: var(--pass-tint); }
 .form-error { margin-bottom: var(--s5); padding: var(--s3) var(--s4); border-left: 4px solid var(--fail); background: var(--fail-tint); color: var(--ink); }
 .ask { max-width: 560px; padding-block: var(--s8); }

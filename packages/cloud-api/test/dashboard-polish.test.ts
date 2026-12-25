@@ -647,6 +647,15 @@ describe('checks that never started', () => {
     expect(renderMonitorDetail(makeMonitor(), runs)).toMatch(/href="\/dashboard\/runs\/run1">See the latest run/);
     expect(renderMonitorDetail(makeMonitor(), runs.slice(0, 1))).not.toContain('See the latest run');
   });
+
+  it('are not passed over by a button to an older run, when one began and did not finish', () => {
+    const lost: MonitorRun = { ...runs[0]!, attempts: 2, error: 'The check did not finish.' };
+    const html = renderMonitorDetail(makeMonitor(), [lost, runs[1]!]);
+    expect(html).toMatch(/href="\/dashboard\/runs\/run1">See the last finished run/);
+    expect(html).not.toContain('See the latest run');
+    // One that never began changes nothing about that.
+    expect(renderMonitorDetail(makeMonitor(), [runs[0]!, lost, runs[1]!])).toContain('See the last finished run');
+  });
 });
 
 describe('the result of a run', () => {

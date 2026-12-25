@@ -659,6 +659,18 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  it.each([390, 1280])('sees a space between a line of text and the notice below it, at %i px', async (width) => {
+    await getMemoryStore().createRun(run('no-pictures', { results: [result('/', 'regression', 0.2), { ...result('/pricing', 'error', 0), error: 'Timeout' }] as never }), 'ann');
+    const { page } = await open('/dashboard/runs/no-pictures', { width, scheme: 'light' });
+    const gap = await page.locator('.notice').evaluate((notice) => {
+      const above = notice.previousElementSibling!;
+      return { text: above.textContent, space: notice.getBoundingClientRect().top - above.getBoundingClientRect().bottom };
+    });
+    expect(gap.text).toContain('No screenshots of this run are stored');
+    expect(gap.space).toBeGreaterThanOrEqual(16);
+    await page.context().close();
+  });
+
   it.each([390, 1280])('sees the title of a run first when a whole site is down, at %i px', async (width) => {
     const { page } = await open('/dashboard/runs/down', { width, scheme: 'light' });
     expect(await page.locator('h1').innerText()).toBe('45 not compared');

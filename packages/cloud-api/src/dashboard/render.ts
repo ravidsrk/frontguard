@@ -557,6 +557,8 @@ export function renderMonitorDetail(
   // Frontguard turned it off, and says why in its own notice. So does a page that waits for a picture.
   const stop = monitor.enabled || !notChecked ? undefined : alertState?.stop;
   const lastCheck = ofThisAddress.find(checkedSomething);
+  // The run that the button opens is older than a check that began and has none.
+  const isLatest = !lastCheck?.error || !!lastCheck.runId;
   const lastError = state === 'error' && !notCompared.length ? lastCheck?.error : undefined;
   // A check that is under way has begun already, and a monitor without any says it below.
   const isLeased = !!monitor.leasedUntil && new Date(monitor.leasedUntil).getTime() > nowDate.getTime();
@@ -579,7 +581,7 @@ export function renderMonitorDetail(
   <div class="head">
     <div><h1>${escapeHtml(monitor.name)}</h1><p><a class="mono site" href="${escapeHtml(monitor.url)}" rel="noreferrer">${escapeHtml(monitor.url)}</a></p></div>
     <form class="inline" method="post" action="/dashboard/monitors/${id}/toggle">${hiddenCsrf}<input type="hidden" name="from" value="monitor"/><button type="submit" id="toggle-${id}">${monitor.enabled ? 'Pause' : 'Resume'}</button></form>
-    ${latest ? `<a class="btn primary" href="/dashboard/runs/${encodePathSegment(latest.runId!)}">See the latest run</a>` : ''}
+    ${latest ? `<a class="btn primary" href="/dashboard/runs/${encodePathSegment(latest.runId!)}">See the ${isLatest ? 'latest' : 'last finished'} run</a>` : ''}
   </div>
   <dl class="facts">
     <div><dt>Result</dt><dd>${monitorResult(state, notCompared.length)}</dd></div>

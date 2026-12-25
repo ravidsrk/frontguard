@@ -168,5 +168,7 @@ describe('a check that only waits or is slow', () => {
     expect(api).not.toContain('unfinishedChecks');
     const page = await (await browserFor(env as never)('ann', '/dashboard/monitors/m')).text();
     expect(page).toContain('The check did not finish');
+    expect(page).toContain('It is tried again at the next check.');
+    expect(page).toContain('See the last finished run');
   });
 });
