@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[16:16] Phase 7 of 7: Fix until done
+Done: all findings of audit 26 fixed; full check run g23 on 8efa15b passes (7,118 tests, 332 page views, 18 journeys)
+Now: audit 27 with four fresh reviewers
+Next: fix what it finds, then audit 28. Clean audits in a row: 0 of 2
+Issues: 904 fixed / 0 open / 3 blocked / 908 total, 1 on the roadmap
+Checks: build, types, lint, tests, browser: pass; Lighthouse 99 to 100; AI eval with a fake provider passes; npm audit 0
+Commit: 8efa15b
+
 [15:06] Phase 7 of 7: Fix until done
 Done: all of audit 25 is fixed: 25 findings and one more problem that the reviewer only suspected. The full run passes except one website test, which wanted an internal setting documented; fixed, and all website tests pass again.
 Now: audit 26, with four fresh reviewers.
