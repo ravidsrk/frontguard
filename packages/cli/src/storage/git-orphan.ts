@@ -288,7 +288,7 @@ export class GitOrphanStorage implements BaselineStorage {
     if (this.mode === 'update' && !this.branchExists()) {
       if (!create) return;
       logger.info(`Creating orphan branch "${this.branch}" for baseline storage`);
-      await this.createOrphanBranch();
+      this.createOrphanBranch();
       this.readRef = this.branch;
     }
 
@@ -574,70 +574,23 @@ export class GitOrphanStorage implements BaselineStorage {
     this.readRef = this.branch;
   }
 
-  /**
-   * Creates the initial orphan branch with an empty manifest.
-   *
-   * Strategy: use a temporary worktree to avoid disturbing the current
-   * working directory. Falls back to checkout-based approach if worktree
-   * is not available (very old git).
-   */
-  private async createOrphanBranch(): Promise<void> {
-    // A newly initialized repository has no HEAD for `git worktree add` to
-    // detach from. Seed the orphan commit in an isolated temporary repository.
-    if (!this.gitCheck('rev-parse', '--verify', 'HEAD')) {
-      await this.createOrphanFromTemporaryRepository();
-      return;
-    }
-
-    // Try worktree approach first (safer — never touches main working tree)
-    if (this.supportsWorktree()) {
-      await this.createOrphanViaWorktree();
-    } else {
-      // The legacy checkout fallback touches the main working tree and cannot
-      // safely preserve uncommitted changes. Modern Git takes the path above.
-      const status = this.git('status', '--porcelain');
-      if (status.length > 0) {
-        throw new Error(
-          'Working tree has uncommitted changes. Commit or stash before updating baselines.'
-        );
-      }
-      // Get the current branch/ref to restore after checkout-based fallback
-      let originalRef: string;
+  /** Creates the branch with an empty manifest. It only adds git objects, so it touches no file, and it needs no commit in the project. */
+  private createOrphanBranch(): void {
+    const write = (input: string, ...args: string[]): string => {
       try {
-        originalRef = this.git('symbolic-ref', '--short', 'HEAD');
-      } catch {
-        // Detached HEAD
-        originalRef = this.git('rev-parse', 'HEAD');
+        return execFileSync('git', args, { cwd: this.repoDir, encoding: 'utf8', input, env: gitEnv() }).trim();
+      } catch (err) {
+        throw new Error(gitSpawnErrorMessage(args[0]!, err, this.repoDir), { cause: err });
       }
-      await this.createOrphanViaCheckout(originalRef);
-    }
-  }
-
-  /** Creates the initial branch without requiring a commit in the user's repo. */
-  private async createOrphanFromTemporaryRepository(): Promise<void> {
-    const tmpDir = mkdtempSync(join(tmpdir(), 'frontguard-seed-'));
-
+    };
+    const manifest = write(JSON.stringify(emptyBaselineManifest(), null, 2) + '\n', 'hash-object', '-w', '--stdin');
+    const tree = write(`100644 blob ${manifest}\tmanifest.json\n`, 'mktree');
+    const commit = this.git('-c', 'user.name=Frontguard', '-c', 'user.email=frontguard@local', '-c', 'commit.gpgsign=false', 'commit-tree', tree, '-m', 'Initialize frontguard baselines');
     try {
-      this.gitIn(tmpDir, 'init', '--quiet', `--initial-branch=${this.branch}`);
-      this.gitIn(tmpDir, 'config', 'user.name', 'Frontguard');
-      this.gitIn(tmpDir, 'config', 'user.email', 'frontguard@users.noreply.github.com');
-      this.gitIn(tmpDir, 'config', 'commit.gpgsign', 'false');
-
-      const manifest: BaselineManifest = emptyBaselineManifest();
-      writeFileSync(
-        join(tmpDir, 'manifest.json'),
-        JSON.stringify(manifest, null, 2) + '\n',
-      );
-      this.gitIn(tmpDir, 'add', '--force', 'manifest.json');
-      this.gitIn(tmpDir, 'commit', '--quiet', '-m', 'Initialize frontguard baselines');
-
-      this.git(
-        'fetch',
-        tmpDir,
-        `refs/heads/${this.branch}:refs/heads/${this.branch}`,
-      );
-    } finally {
-      rmSync(tmpDir, { recursive: true, force: true });
+      this.git('update-ref', `refs/heads/${this.branch}`, commit, NULL_OID);
+    } catch (err) {
+      // Another command was faster.
+      if (!this.branchExists()) throw err;
     }
   }
 
@@ -662,91 +615,6 @@ export class GitOrphanStorage implements BaselineStorage {
       rmSync(scratch, { recursive: true, force: true });
     } catch {
       // Best-effort cleanup
-    }
-  }
-
-  /**
-   * Create orphan branch using a detached worktree + atomic ref creation so
-   * `this.branch` is never checked out or locked out across crashes.
-   */
-  private async createOrphanViaWorktree(): Promise<void> {
-    const scratch = mkdtempSync(join(tmpdir(), 'frontguard-init-'));
-    chmodSync(scratch, 0o700);
-    const wt = join(scratch, 'wt');
-
-    try {
-      this.git('worktree', 'add', '--detach', '--no-checkout', wt);
-      this.gitIn(wt, 'read-tree', '--empty');
-
-      const manifest: BaselineManifest = emptyBaselineManifest();
-      writeFileSync(
-        join(wt, 'manifest.json'),
-        JSON.stringify(manifest, null, 2) + '\n',
-      );
-
-      this.gitIn(wt, 'add', '--force', 'manifest.json');
-      const tree = this.gitIn(wt, 'write-tree');
-      const commit = this.gitIn(
-        wt,
-        '-c',
-        'user.name=Frontguard',
-        '-c',
-        'user.email=frontguard@local',
-        '-c',
-        'commit.gpgsign=false',
-        'commit-tree',
-        tree,
-        '-m',
-        'Initialize frontguard baselines',
-      );
-      try {
-        this.git('update-ref', `refs/heads/${this.branch}`, commit, NULL_OID);
-      } catch (err) {
-        if (!this.branchExists()) throw err;
-      }
-    } finally {
-      this.cleanupWorktree(scratch, wt);
-    }
-  }
-
-  /**
-   * Create orphan branch via checkout (fallback for old git versions).
-   *
-   * ⚠️  This touches the main working tree. Used only when git worktree
-   * is unavailable. The working tree is restored to originalRef after.
-   */
-  private async createOrphanViaCheckout(originalRef: string): Promise<void> {
-    try {
-      this.git('checkout', '--orphan', this.branch);
-      this.git('rm', '-rf', '.');
-
-      const manifest: BaselineManifest = emptyBaselineManifest();
-      writeFileSync(
-        join(this.repoDir, 'manifest.json'),
-        JSON.stringify(manifest, null, 2) + '\n'
-      );
-
-      this.git('add', '--force', 'manifest.json');
-      this.git(
-        '-c',
-        'user.name=Frontguard',
-        '-c',
-        'user.email=frontguard@local',
-        '-c',
-        'commit.gpgsign=false',
-        'commit',
-        '-m',
-        'Initialize frontguard baselines',
-      );
-      this.git('checkout', originalRef);
-    } catch (err) {
-      // Attempt recovery
-      try {
-        this.git('checkout', originalRef);
-      } catch {
-        logger.warn('Could not switch back to original branch automatically');
-      }
-      throw err;
     }
   }
 
@@ -855,13 +723,6 @@ export class GitOrphanStorage implements BaselineStorage {
         cleanup();
       }
     }
-  }
-
-  /**
-   * Checks if `git worktree` is supported.
-   */
-  private supportsWorktree(): boolean {
-    return this.gitCheck('worktree', 'list');
   }
 
   /**
