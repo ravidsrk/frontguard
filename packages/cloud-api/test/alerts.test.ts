@@ -47,7 +47,20 @@ const alerts: MonitorAlert[] = [
   { url: 'https://example.com', route: '/', viewport: 1440, diffPercentage: 12, threshold: 0.05 },
 ];
 
+const failed: MonitorAlert[] = [{ ...alerts[0]!, kind: 'error', message: 'down <now>' }];
+
 describe('alert payload builders', () => {
+  // R-762
+  it('has a table in the email only for changes, and a paragraph for what failed', () => {
+    const only = buildEmailHtml(monitor, failed);
+    expect(only).toContain('<p>down &lt;now&gt;</p>');
+    expect(only).not.toMatch(/<table|Viewport/);
+    const both = buildEmailHtml(monitor, [...alerts, ...failed]);
+    expect(both).toContain('<p>down &lt;now&gt;</p>');
+    expect(both.match(/<tr>/g)).toHaveLength(2);
+    expect(both).not.toContain('colspan');
+  });
+
   it('builds a Slack Block Kit payload', () => {
     const p = buildSlackPayload(monitor, alerts) as { text: string; blocks: unknown[] };
     expect(p.text).toContain('1 visual regression');
@@ -58,11 +71,13 @@ describe('alert payload builders', () => {
   // R-733: nothing in a message said where to look.
   it.each([
     ['the changes', alerts, 'r 1', 'https://app.test/dashboard/runs/r%201', 'Look at the changes'],
-    ['the monitor when no page changed', [{ ...alerts[0]!, kind: 'error' as const, message: 'down' }], 'r1', 'https://app.test/dashboard/monitors/m1', 'Look at the monitor'],
-    ['the monitor without a run', alerts, undefined, 'https://app.test/dashboard/monitors/m1', 'Look at the monitor'],
-  ])('links to %s in every channel', async (_what, found, runId, href, text) => {
+    ['the run when no page changed', failed, 'r1', 'https://app.test/dashboard/runs/r1', 'Look at the run'],
+    ['the monitor without a run', failed, undefined, 'https://app.test/dashboard/monitors/m1', 'Look at the monitor'],
+    // R-757: for the others of the team it was a page that does not exist.
+    ['the monitor of a project without a run', failed, undefined, 'https://app.test/dashboard/monitors/m1', 'Look at the monitor (only its owner can open it)', 'p'],
+  ] as Array<[string, MonitorAlert[], string | undefined, string, string, string?]>)('links to %s in every channel', async (_what, found, runId, href, text, projectId) => {
     const store = new InMemoryStore();
-    await store.createMonitor({ ...monitor, alerts: { ...monitor.alerts, pagerduty: 'rk' } });
+    await store.createMonitor({ ...monitor, projectId, alerts: { ...monitor.alerts, pagerduty: 'rk' } });
     await store.setAlertState({ monitorId: 'm1', news: newsOfCheck(found, new Date(0), runId) });
     const bodies: string[] = [];
     const send = async (_url: unknown, init?: RequestInit) => (bodies.push(String(init?.body)), new Response('{}'));
@@ -74,7 +89,7 @@ describe('alert payload builders', () => {
   });
 
   it('has no link when nobody said where the dashboard is, and escapes the one it has', () => {
-    expect(linkOfAlerts({}, 'm1', alerts, 'r1')).toBeUndefined();
+    expect(linkOfAlerts({}, monitor, alerts, 'r1')).toBeUndefined();
     expect(JSON.stringify([buildSlackPayload(monitor, alerts), buildEmailHtml(monitor, alerts), buildPagerDutyPayload('k', monitor, alerts, 'k')])).not.toMatch(/Look at|"links"/);
     const link = { text: 'Look', href: 'https://x.test/?a=1&b="|<' };
     expect(JSON.stringify(buildSlackPayload(monitor, alerts, link))).toContain('<https://x.test/?a=1&amp;b=\\"%7C&lt;|Look>');

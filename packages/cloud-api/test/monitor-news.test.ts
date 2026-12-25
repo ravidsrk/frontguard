@@ -172,6 +172,22 @@ describeBase.each(stores)('what a check found (%s)', (kind) => {
     expect(links).toEqual([`https://app.test/dashboard/runs/${check!.runId}`]);
   });
 
+  // R-757
+  it('links to a run that everybody in the team of the project can open, also when the check failed', async () => {
+    if (kind !== 'd1') return;
+    await setup(kind, { projectId: 'p' });
+    Object.assign(env, { PUBLIC_BASE_URL: 'https://app.test' });
+    await breakPage();
+    executeInSandbox.mockRejectedValue(new Error('the site is down'));
+    await tick(WEEK);
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toContain('https://app.test/dashboard/runs/');
+      for (const who of ['ann', 'bob']) expect((await browserFor(env)(who, new URL(link!).pathname)).status, who).toBe(200);
+      expect((await browserFor(env)('eve', new URL(link!).pathname)).status).toBe(404);
+    }
+  });
+
   it('is told after any one call to the store failed, once, and the check is paid for', async () => {
     const positions = { from: 1, to: 200 };
     for (let at = positions.from; at < positions.to; at++) {

@@ -151,13 +151,15 @@ export interface AlertLink {
   href: string;
 }
 
-/** The run with the changes, or else the monitor. Undefined when nobody said at which address people open the dashboard. */
-export function linkOfAlerts({ PUBLIC_BASE_URL: base }: AlertEnv, monitorId: string, alerts: MonitorAlert[], runId?: string): AlertLink | undefined {
+/**
+ * The run of the check, or else the monitor. The whole team of a project may see its runs, but only the owner a monitor.
+ * Undefined when nobody said at which address people open the dashboard.
+ */
+export function linkOfAlerts({ PUBLIC_BASE_URL: base }: AlertEnv, monitor: Pick<Monitor, 'id' | 'projectId'>, alerts: MonitorAlert[], runId?: string): AlertLink | undefined {
   if (!base) return undefined;
   const open = (path: string) => `${base.replace(/\/+$/, '')}/dashboard/${path}`;
-  return runId && alerts.some((alert) => alert.kind !== 'error')
-    ? { text: 'Look at the changes', href: open(`runs/${encodeURIComponent(runId)}`) }
-    : { text: 'Look at the monitor', href: open(`monitors/${encodeURIComponent(monitorId)}`) };
+  if (runId) return { text: alerts.some((alert) => alert.kind !== 'error') ? 'Look at the changes' : 'Look at the run', href: open(`runs/${encodeURIComponent(runId)}`) };
+  return { text: `Look at the monitor${monitor.projectId ? ' (only its owner can open it)' : ''}`, href: open(`monitors/${encodeURIComponent(monitor.id)}`) };
 }
 
 /** Slack reads only `&`, `<` and `>` as markup that text must escape. */
@@ -210,21 +212,18 @@ const WHOLE = 'style="white-space:nowrap"';
  * Builds an HTML email body for a set of alerts. Exposed for testing.
  */
 export function buildEmailHtml(monitor: Monitor, alerts: MonitorAlert[], link?: AlertLink): string {
+  const errors = alerts.filter((a) => a.kind === 'error').map((a) => `\n<p>${escapeHtml(a.message ?? 'Check failed')}</p>`);
   const rows = alerts
-    .map((a) => {
-      if (a.kind === 'error') {
-        return `<tr><td colspan="3">${escapeHtml(a.message ?? 'Check failed')}</td></tr>`;
-      }
-      return `<tr><td>${escapeHtml(a.route)}</td><td ${WHOLE}>${a.viewport}px</td><td ${WHOLE}>${a.diffPercentage.toFixed(2)}%</td></tr>`;
-    })
-    .join('');
+    .filter((a) => a.kind !== 'error')
+    .map((a) => `<tr><td>${escapeHtml(a.route)}</td><td ${WHOLE}>${a.viewport}px</td><td ${WHOLE}>${a.diffPercentage.toFixed(2)}%</td></tr>`);
+  const table = `
+<table border="1" cellpadding="6" cellspacing="0">
+<thead><tr><th>Route</th><th ${WHOLE}>Viewport</th><th ${WHOLE}>Diff</th></tr></thead>
+<tbody>${rows.join('')}</tbody></table>`;
   return `<div style="${BREAK_ANYWHERE}">
 <h2>🚨 Frontguard — ${describeAlerts(alerts)}</h2>
 <p><strong>Monitor:</strong> ${escapeHtml(monitor.name)}<br/>
-<strong>URL:</strong> ${escapeHtml(monitor.url)}</p>${link ? `\n<p><a href="${escapeHtml(link.href)}">${link.text}</a></p>` : ''}
-<table border="1" cellpadding="6" cellspacing="0">
-<thead><tr><th>Route</th><th ${WHOLE}>Viewport</th><th ${WHOLE}>Diff</th></tr></thead>
-<tbody>${rows}</tbody></table>
+<strong>URL:</strong> ${escapeHtml(monitor.url)}</p>${link ? `\n<p><a href="${escapeHtml(link.href)}">${link.text}</a></p>` : ''}${errors.join('')}${rows.length > 0 ? table : ''}
 </div>`;
 }
 
@@ -580,7 +579,7 @@ export async function sendTestAlert(
 ): Promise<AlertDeliveryResult[]> {
   // With an id of its own, so that it is never the incident of a real problem.
   const test = { ...monitor, id: `${monitor.id}:test:${crypto.randomUUID()}`, name: `${monitor.name} (test alert)` };
-  const deliveries = await dispatchAlerts(env, test, sample, fetchImpl, { link: linkOfAlerts(env, monitor.id, sample) });
+  const deliveries = await dispatchAlerts(env, test, sample, fetchImpl, { link: linkOfAlerts(env, monitor, sample) });
   const routingKey = monitor.alerts?.pagerduty;
   if (routingKey) await endIncident({ routingKey, key: await problemKey(test, alertFingerprint(sample)) }, fetchImpl);
   return deliveries;
@@ -663,7 +662,7 @@ async function tellChannels(
   const { isAboutStop, id: about } = news;
   if (isAboutStop && !state.stop) return { reason: 'duplicate', deliveries: [] };
   const alerts = isAboutStop ? [stopAlert(monitor, state.stop!)] : news.alerts;
-  const link = linkOfAlerts(env, monitor.id, alerts, news.runId);
+  const link = linkOfAlerts(env, monitor, alerts, news.runId);
   const isSnoozed = !isAboutStop && !!state.snoozedUntil && new Date(state.snoozedUntil).getTime() > now.getTime();
   const isOver = alerts.length === 0;
   const fingerprint = isOver ? undefined : alertFingerprint(alerts);
