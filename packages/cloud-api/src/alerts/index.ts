@@ -145,6 +145,21 @@ export function describeAlerts(alerts: MonitorAlert[]): string {
   return `${count(regressions, 'visual regression')}, ${count(failed, 'failed check')}`;
 }
 
+/** Where the alerts of a monitor can be looked at. */
+export interface AlertLink {
+  text: string;
+  href: string;
+}
+
+/** The run with the changes, or else the monitor. Undefined when nobody said at which address people open the dashboard. */
+export function linkOfAlerts({ PUBLIC_BASE_URL: base }: AlertEnv, monitorId: string, alerts: MonitorAlert[], runId?: string): AlertLink | undefined {
+  if (!base) return undefined;
+  const open = (path: string) => `${base.replace(/\/+$/, '')}/dashboard/${path}`;
+  return runId && alerts.some((alert) => alert.kind !== 'error')
+    ? { text: 'Look at the changes', href: open(`runs/${encodeURIComponent(runId)}`) }
+    : { text: 'Look at the monitor', href: open(`monitors/${encodeURIComponent(monitorId)}`) };
+}
+
 /** Slack reads only `&`, `<` and `>` as markup that text must escape. */
 function escapeSlack(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -154,7 +169,7 @@ function escapeSlack(text: string): string {
  * Builds a Slack message payload (Block Kit) for a set of alerts.
  * Exposed for testing.
  */
-export function buildSlackPayload(monitor: Monitor, alerts: MonitorAlert[]): unknown {
+export function buildSlackPayload(monitor: Monitor, alerts: MonitorAlert[], link?: AlertLink): unknown {
   const { shown, more } = capAlerts(alerts);
   const lines = shown.map((a) => {
     if (a.kind === 'error') {
@@ -180,28 +195,37 @@ export function buildSlackPayload(monitor: Monitor, alerts: MonitorAlert[]): unk
       },
       // 20 escaped rows can still pass Slack's 3000-character limit for one section.
       { type: 'section', text: { type: 'mrkdwn', text: truncate(lines.join('\n'), 3000) } },
+      // In a link Slack also reads `|`, which stands before its text.
+      ...(link ? [{ type: 'section', text: { type: 'mrkdwn', text: `<${escapeSlack(link.href).replaceAll('|', '%7C')}|${link.text}>` } }] : []),
     ],
   };
 }
 
+/** For the text of an email: a long address or route is cut, so that a phone does not have to scroll sideways. Mail programs know one or the other. */
+export const BREAK_ANYWHERE = 'overflow-wrap:anywhere;word-break:break-word';
+/** For the short cells next to a long route, which would be cut in its place. */
+const WHOLE = 'style="white-space:nowrap"';
+
 /**
  * Builds an HTML email body for a set of alerts. Exposed for testing.
  */
-export function buildEmailHtml(monitor: Monitor, alerts: MonitorAlert[]): string {
+export function buildEmailHtml(monitor: Monitor, alerts: MonitorAlert[], link?: AlertLink): string {
   const rows = alerts
     .map((a) => {
       if (a.kind === 'error') {
         return `<tr><td colspan="3">${escapeHtml(a.message ?? 'Check failed')}</td></tr>`;
       }
-      return `<tr><td>${escapeHtml(a.route)}</td><td>${a.viewport}px</td><td>${a.diffPercentage.toFixed(2)}%</td></tr>`;
+      return `<tr><td>${escapeHtml(a.route)}</td><td ${WHOLE}>${a.viewport}px</td><td ${WHOLE}>${a.diffPercentage.toFixed(2)}%</td></tr>`;
     })
     .join('');
-  return `<h2>🚨 Frontguard — ${describeAlerts(alerts)}</h2>
+  return `<div style="${BREAK_ANYWHERE}">
+<h2>🚨 Frontguard — ${describeAlerts(alerts)}</h2>
 <p><strong>Monitor:</strong> ${escapeHtml(monitor.name)}<br/>
-<strong>URL:</strong> ${escapeHtml(monitor.url)}</p>
+<strong>URL:</strong> ${escapeHtml(monitor.url)}</p>${link ? `\n<p><a href="${escapeHtml(link.href)}">${link.text}</a></p>` : ''}
 <table border="1" cellpadding="6" cellspacing="0">
-<thead><tr><th>Route</th><th>Viewport</th><th>Diff</th></tr></thead>
-<tbody>${rows}</tbody></table>`;
+<thead><tr><th>Route</th><th ${WHOLE}>Viewport</th><th ${WHOLE}>Diff</th></tr></thead>
+<tbody>${rows}</tbody></table>
+</div>`;
 }
 
 function escapeHtml(s: string): string {
@@ -231,6 +255,7 @@ export function buildPagerDutyPayload(
   monitor: Monitor,
   alerts: MonitorAlert[],
   dedupKey: string,
+  link?: AlertLink,
 ): unknown {
   const { shown, more } = capAlerts(alerts);
   const errors = shown.filter((a) => a.kind === 'error');
@@ -238,6 +263,7 @@ export function buildPagerDutyPayload(
     routing_key: routingKey,
     event_action: 'trigger',
     dedup_key: dedupKey,
+    ...(link ? { links: [link] } : {}),
     payload: {
       summary: truncate(`Frontguard: ${describeAlerts(alerts)} on ${monitor.name}`, 1024),
       source: monitor.url,
@@ -268,8 +294,8 @@ export const sendSlackAlert = (
   monitor: Monitor,
   alerts: MonitorAlert[],
   fetchImpl: typeof fetch = fetch,
-  opts?: { resolveHost?: HostResolver },
-): Promise<AlertDeliveryResult> => postToSlack(webhookUrl, buildSlackPayload(monitor, alerts), fetchImpl, opts);
+  opts?: { resolveHost?: HostResolver; link?: AlertLink },
+): Promise<AlertDeliveryResult> => postToSlack(webhookUrl, buildSlackPayload(monitor, alerts, opts?.link), fetchImpl, opts);
 
 async function postToSlack(
   webhookUrl: string,
@@ -318,9 +344,10 @@ export async function sendPagerDutyAlert(
   monitor: Monitor,
   alerts: MonitorAlert[],
   fetchImpl: typeof fetch = fetch,
+  link?: AlertLink,
 ): Promise<AlertDeliveryResult> {
   const dedupKey = await problemKey(monitor, alertFingerprint(alerts));
-  return sendPagerDutyEvent(buildPagerDutyPayload(routingKey, monitor, alerts, dedupKey), fetchImpl);
+  return sendPagerDutyEvent(buildPagerDutyPayload(routingKey, monitor, alerts, dedupKey, link), fetchImpl);
 }
 
 /** Closes a PagerDuty incident with the key that it was opened with. */
@@ -486,10 +513,11 @@ export const sendEmailAlert = (
   alerts: MonitorAlert[],
   fetchImpl: typeof fetch = fetch,
   about?: string,
+  link?: AlertLink,
 ): Promise<AlertDeliveryResult> =>
   postEmail(
     env,
-    { to: recipients, subject: `🚨 Frontguard: ${describeAlerts(alerts)} on ${monitor.name}`, html: buildEmailHtml(monitor, alerts) },
+    { to: recipients, subject: `🚨 Frontguard: ${describeAlerts(alerts)} on ${monitor.name}`, html: buildEmailHtml(monitor, alerts, link) },
     fetchImpl,
     about,
   );
@@ -510,7 +538,7 @@ const recoverySlackPayload = (monitor: Monitor): unknown => {
 const recoveryEmail = (monitor: Monitor) => ({
   subject: `✅ Frontguard: ${monitor.name} is fine again`,
   html: `<h2>✅ Frontguard — fine again</h2>
-<p><strong>Monitor:</strong> ${escapeHtml(monitor.name)}<br/>
+<p style="${BREAK_ANYWHERE}"><strong>Monitor:</strong> ${escapeHtml(monitor.name)}<br/>
 <strong>URL:</strong> ${escapeHtml(monitor.url)}</p>
 <p>${RECOVERED}</p>`,
 });
@@ -524,7 +552,7 @@ export async function dispatchAlerts(
   monitor: Monitor,
   alerts: MonitorAlert[],
   fetchImpl: typeof fetch = fetch,
-  opts?: { resolveHost?: HostResolver },
+  opts?: { resolveHost?: HostResolver; link?: AlertLink },
 ): Promise<AlertDeliveryResult[]> {
   if (alerts.length === 0) return [];
   const results: AlertDeliveryResult[] = [];
@@ -532,10 +560,10 @@ export async function dispatchAlerts(
     results.push(await sendSlackAlert(monitor.alerts.slack, monitor, alerts, fetchImpl, opts));
   }
   if (monitor.alerts?.email && monitor.alerts.email.length > 0) {
-    results.push(await sendEmailAlert(env, monitor.alerts.email, monitor, alerts, fetchImpl));
+    results.push(await sendEmailAlert(env, monitor.alerts.email, monitor, alerts, fetchImpl, undefined, opts?.link));
   }
   if (monitor.alerts?.pagerduty) {
-    results.push(await sendPagerDutyAlert(monitor.alerts.pagerduty, monitor, alerts, fetchImpl));
+    results.push(await sendPagerDutyAlert(monitor.alerts.pagerduty, monitor, alerts, fetchImpl, opts?.link));
   }
   return results;
 }
@@ -552,7 +580,7 @@ export async function sendTestAlert(
 ): Promise<AlertDeliveryResult[]> {
   // With an id of its own, so that it is never the incident of a real problem.
   const test = { ...monitor, id: `${monitor.id}:test:${crypto.randomUUID()}`, name: `${monitor.name} (test alert)` };
-  const deliveries = await dispatchAlerts(env, test, sample, fetchImpl);
+  const deliveries = await dispatchAlerts(env, test, sample, fetchImpl, { link: linkOfAlerts(env, monitor.id, sample) });
   const routingKey = monitor.alerts?.pagerduty;
   if (routingKey) await endIncident({ routingKey, key: await problemKey(test, alertFingerprint(sample)) }, fetchImpl);
   return deliveries;
@@ -635,6 +663,7 @@ async function tellChannels(
   const { isAboutStop, id: about } = news;
   if (isAboutStop && !state.stop) return { reason: 'duplicate', deliveries: [] };
   const alerts = isAboutStop ? [stopAlert(monitor, state.stop!)] : news.alerts;
+  const link = linkOfAlerts(env, monitor.id, alerts, news.runId);
   const isSnoozed = !isAboutStop && !!state.snoozedUntil && new Date(state.snoozedUntil).getTime() > now.getTime();
   const isOver = alerts.length === 0;
   const fingerprint = isOver ? undefined : alertFingerprint(alerts);
@@ -690,18 +719,18 @@ async function tellChannels(
     const webhook = monitor.alerts!.slack!;
     settle(slack, isOver
       ? await postToSlack(webhook, recoverySlackPayload(monitor), fetchImpl, opts)
-      : await sendSlackAlert(webhook, monitor, alerts, fetchImpl, opts));
+      : await sendSlackAlert(webhook, monitor, alerts, fetchImpl, { ...opts, link }));
   }
   const emails = due.filter(({ email }) => email);
   if (emails.length > 0) {
     const to = emails.map(({ email }) => email!);
     settle(emails, isOver
       ? await postEmail(env, { to, ...recoveryEmail(monitor) }, fetchImpl, about)
-      : await sendEmailAlert(env, to, monitor, alerts, fetchImpl, about));
+      : await sendEmailAlert(env, to, monitor, alerts, fetchImpl, about, link));
   }
 
   if (pages) {
-    const delivery = note(await sendPagerDutyAlert(opens.routingKey, monitor, alerts, fetchImpl));
+    const delivery = note(await sendPagerDutyAlert(opens.routingKey, monitor, alerts, fetchImpl, link));
     deliveries.push(delivery);
     isPaged = delivery.ok;
     if (delivery.ok || isRefused(delivery)) {

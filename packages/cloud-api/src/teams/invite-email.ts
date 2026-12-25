@@ -8,7 +8,7 @@
  * @module teams/invite-email
  */
 
-import type { AlertEnv } from '../alerts/index.js';
+import { BREAK_ANYWHERE, type AlertEnv } from '../alerts/index.js';
 import type { TeamInvitation } from '../db/teams.js';
 
 /** Result of an invite-email send attempt. */
@@ -29,10 +29,12 @@ export function buildAcceptUrl(env: AlertEnv, token: string): string {
 
 /** Builds the HTML body for an invitation email. Exposed for testing. */
 export function buildInviteHtml(acceptUrl: string, teamName: string, role: string): string {
-  return `<h2>You've been invited to join ${escapeHtml(teamName)} on Frontguard</h2>
+  return `<div style="${BREAK_ANYWHERE}">
+<h2>You've been invited to join ${escapeHtml(teamName)} on Frontguard</h2>
 <p>You've been invited as a <strong>${escapeHtml(role)}</strong>.</p>
 <p><a href="${escapeHtml(acceptUrl)}">Accept your invitation</a></p>
-<p>Or paste this link into your browser:<br/>${escapeHtml(acceptUrl)}</p>`;
+<p>Or paste this link into your browser:<br/>${escapeHtml(acceptUrl)}</p>
+</div>`;
 }
 
 /**

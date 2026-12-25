@@ -34,6 +34,8 @@ let answers: Partial<Record<Kind, number>>;
 /** What each channel heard, and the incidents that are open. */
 let heard: Record<Kind, string[]>;
 let open: Map<string, string>;
+/** Where each email links to. */
+let links: (string | undefined)[];
 /** How many checks somebody pays for. */
 let usage: () => Promise<number>;
 
@@ -64,6 +66,7 @@ async function setup(kind: string, monitor: Partial<Monitor> = {}): Promise<void
   }
   Object.assign(env, { RESEND_API_KEY: 'only-for-tests' });
   [site, opened, answers, heard, open] = [new Map(), [], {}, { slack: [], email: [], pagerduty: [] }, new Map()];
+  links = [];
   usage = async () => (kind === 'd1' ? await store.getTeamUsage('t', '2026-05') : await store.getUsage('ann', '2026-05')).runsCount;
   await store.createApiKey({ keyHash: await hashKey('fg_ann'), userId: 'ann', name: 'k', createdAt: '2026-01-01T00:00:00Z' });
   await store.createMonitor(makeMonitor({ url: SHOP, alerts: ALERTS, intervalMinutes: WEEK, createdAt: new Date(clock).toISOString(), ...monitor }));
@@ -101,6 +104,7 @@ beforeEach(() => {
     const key = new Headers(init.headers).get('Idempotency-Key');
     if (key && mails.has(key)) return new Response('', { status: mails.get(key) === text ? 200 : 409 });
     if (key) mails.set(key, text);
+    if (kind === 'email') links.push(/href="([^"]*)"/.exec(body.html)?.[1]);
     const address = text.includes(OTHER) ? 'other' : 'shop';
     const what = body.event_action === 'resolve' ? 'resolve'
       : text.includes('fine again') ? 'fine' : text.includes('monitor disabled') || text.includes('is not available on the') ? 'stopped' : `${address} broken`;
@@ -154,6 +158,18 @@ describeBase.each(stores)('what a check found (%s)', (kind) => {
     answers = {};
     for (let i = 0; i < 4; i++) await tick();
     expect(heard).toEqual({ slack: ['shop broken', 'fine'], email: ['shop broken', 'fine'], pagerduty: ['shop broken', 'resolve'] });
+  });
+
+  // R-733
+  it('links to the run of the check, also when it is told by a later tick', async () => {
+    await setup(kind);
+    Object.assign(env, { PUBLIC_BASE_URL: 'https://app.test' });
+    await breakPage(async () => void (answers = { email: 503 }));
+    answers = {};
+    for (let i = 0; i < 4; i++) await tick();
+    const [check] = await store.listMonitorRuns('m', 1);
+    expect(check!.runId).toBeTruthy();
+    expect(links).toEqual([`https://app.test/dashboard/runs/${check!.runId}`]);
   });
 
   it('is told after any one call to the store failed, once, and the check is paid for', async () => {

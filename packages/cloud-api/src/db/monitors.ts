@@ -118,6 +118,8 @@ export interface MonitorNews {
   id: string;
   /** Empty when the check found no problem. */
   alerts: MonitorAlert[];
+  /** The run of the check, if it made one. */
+  runId?: string;
   /** It is about `stop`, which says why, so it has no alerts of its own. */
   isAboutStop?: boolean;
   /** How often the channels were told, or were not reached. */
@@ -162,7 +164,7 @@ export const newNews = (now: Date): Pick<MonitorNews, 'id' | 'tries' | 'nextTryA
 });
 
 /** What a check that ended `now` found. */
-export const newsOfCheck = (alerts: MonitorAlert[], now: Date): MonitorNews => ({ ...newNews(now), alerts });
+export const newsOfCheck = (alerts: MonitorAlert[], now: Date, runId?: string): MonitorNews => ({ ...newNews(now), alerts, ...(runId ? { runId } : {}) });
 
 export const newsOfStop = ({ since }: MonitorStop): MonitorNews => ({ ...newsOfCheck([], new Date(since)), isAboutStop: true });
 

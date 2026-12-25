@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   buildSlackPayload,
+  linkOfAlerts,
   buildEmailHtml,
   buildPagerDutyPayload,
   sendSlackAlert,
@@ -52,6 +53,32 @@ describe('alert payload builders', () => {
     expect(p.text).toContain('1 visual regression');
     expect(p.blocks.length).toBeGreaterThanOrEqual(3);
     expect(JSON.stringify(p)).toContain('12.00%');
+  });
+
+  // R-733: nothing in a message said where to look.
+  it.each([
+    ['the changes', alerts, 'r 1', 'https://app.test/dashboard/runs/r%201', 'Look at the changes'],
+    ['the monitor when no page changed', [{ ...alerts[0]!, kind: 'error' as const, message: 'down' }], 'r1', 'https://app.test/dashboard/monitors/m1', 'Look at the monitor'],
+    ['the monitor without a run', alerts, undefined, 'https://app.test/dashboard/monitors/m1', 'Look at the monitor'],
+  ])('links to %s in every channel', async (_what, found, runId, href, text) => {
+    const store = new InMemoryStore();
+    await store.createMonitor({ ...monitor, alerts: { ...monitor.alerts, pagerduty: 'rk' } });
+    await store.setAlertState({ monitorId: 'm1', news: newsOfCheck(found, new Date(0), runId) });
+    const bodies: string[] = [];
+    const send = async (_url: unknown, init?: RequestInit) => (bodies.push(String(init?.body)), new Response('{}'));
+    await tellNews({ RESEND_API_KEY: 'k', PUBLIC_BASE_URL: 'https://app.test/' }, store, 'm1', new Date(1000), send as typeof fetch, { resolveHost: async () => ['93.184.216.34'] });
+    const [slack, email, pagerduty] = bodies.map((body) => JSON.parse(body));
+    expect(slack.blocks.at(-1)).toEqual({ type: 'section', text: { type: 'mrkdwn', text: `<${href}|${text}>` } });
+    expect(email.html).toContain(`<a href="${href}">${text}</a>`);
+    expect(pagerduty.links).toEqual([{ href, text }]);
+  });
+
+  it('has no link when nobody said where the dashboard is, and escapes the one it has', () => {
+    expect(linkOfAlerts({}, 'm1', alerts, 'r1')).toBeUndefined();
+    expect(JSON.stringify([buildSlackPayload(monitor, alerts), buildEmailHtml(monitor, alerts), buildPagerDutyPayload('k', monitor, alerts, 'k')])).not.toMatch(/Look at|"links"/);
+    const link = { text: 'Look', href: 'https://x.test/?a=1&b="|<' };
+    expect(JSON.stringify(buildSlackPayload(monitor, alerts, link))).toContain('<https://x.test/?a=1&amp;b=\\"%7C&lt;|Look>');
+    expect(buildEmailHtml(monitor, alerts, link)).toContain('href="https://x.test/?a=1&amp;b=&quot;|&lt;"');
   });
 
   it('builds an HTML email with escaped content', () => {

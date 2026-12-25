@@ -65,6 +65,8 @@ and does not turn billing on.
   While a monitor is snoozed nothing is sent, but PagerDuty incidents still close. The channels hear the rest once it ends. Pausing a
   monitor closes its PagerDuty incident at once, without a message. If the problem is still there after you resume, the incident
   opens again.
+  With `PUBLIC_BASE_URL` set, each message about a problem links to the run with the changes, or to the monitor when no page changed
+  or there is no run: a line in Slack, a link in the email and an entry in `links` of the PagerDuty event.
 - **When a monitor changes.** A new address, page list, viewport or project makes its next check due at the next cron tick.
   Until then it has no result, and a check under way does not count. A new address also starts without the pictures, the
   known pages and the open problems of the earlier one: they are over, and the same problem at the new address is told
@@ -95,7 +97,12 @@ and does not turn billing on.
   `src/expected-pages.ts` is the one place that decides this.
 - **What an approval saves.** Only the pictures it names. Accepting the differences of a run leaves out its other
   pages. A page whose baseline is gone, renamed or rejected is an error until somebody selects its new picture on the
-  page of the run, alone or with the differences. A no takes back the picture of its own page only. Answers to single differences
+  page of the run, alone or with the differences. A no takes back the picture of its own page only.
+- **Who said what.** Every answer is an answer to one page (`src/page-answers.ts`). Accepting or rejecting a whole run answers each of
+  its pages. The newest answer of each person counts, as long as they may review. One no is enough to reject a page. Without a no, one
+  yes accepts it. An accepted page waits for a new yes when whoever accepted it may not review any more, and the page of the run says
+  so. A picture that is already saved stays saved until somebody rejects it. The list of
+  reviews of a run (`GET …/runs/:runId/reviews`) is a record for people. No rule reads it. Answers to single differences
   are saved together once every difference has one: the accepted pictures become baselines and the rejected ones are left
   out, in any order. A yes takes back that person's own no, also while another reviewer still rejects the page: it is
   then not saved, and the answer says so. `POST /v1/baselines/:runId/approve` approves the compared and new pages that no other reviewer rejected,

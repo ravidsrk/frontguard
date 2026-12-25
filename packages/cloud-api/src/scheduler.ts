@@ -469,6 +469,7 @@ async function finishAndTell(
   alerts: MonitorAlert[],
   now: Date,
   fetchImpl: typeof fetch,
+  runId?: string,
 ): Promise<void> {
   // The tick can have begun just before the last change, and this is the check that it asked for.
   const lastRunAt = [now.toISOString(), monitor.changedAt ?? ''].sort().at(-1)!;
@@ -476,7 +477,7 @@ async function finishAndTell(
   const finish = async (): Promise<boolean> => {
     const isStopped = !!(await store.getAlertState(monitor.id))?.stop;
     if (isStopped && !planMonitors((await store.getUser(monitor.userId))?.plan)) return false;
-    return store.finishCheck(monitor.id, monitor.leasedUntil, result, newsOfCheck(alerts, now));
+    return store.finishCheck(monitor.id, monitor.leasedUntil, result, newsOfCheck(alerts, now, runId));
   };
   const failures: unknown[] = [];
   // Again when it fails, because nothing is told before it is saved, and the whole check would be done and paid for again.
@@ -604,7 +605,7 @@ export async function runMonitor(
   // None of these may keep another from being done. What failed is recorded by the caller.
   const failures: unknown[] = [];
   const attempt = (work: Promise<unknown>) => work.catch((err: unknown) => void failures.push(err));
-  await attempt(finishAndTell(env, store, monitor, status, alerts, now, fetchImpl));
+  await attempt(finishAndTell(env, store, monitor, status, alerts, now, fetchImpl, lastRunId));
   await attempt(dropRejectedMeanwhile(store, monitorRun));
   if (attempts > 0) await attempt(countCheck(store, monitor, meterTeamId, month, totalDurationMs));
   for (const err of failures.slice(1)) console.error(`[scheduler] a check of monitor ${monitor.id} was not finished`, err);
