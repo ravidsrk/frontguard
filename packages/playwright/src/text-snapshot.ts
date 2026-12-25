@@ -12,7 +12,7 @@ export function diffTextSnapshot(baseline: string | null, current: string): Text
 }
 
 function clipText(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
+  const flat = text.replace(/\s+/g, ' ').trim() || 'nothing';
   return flat.length > 80 ? `${flat.slice(0, 77)}...` : flat;
 }
 

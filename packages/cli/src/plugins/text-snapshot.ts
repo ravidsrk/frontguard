@@ -25,7 +25,7 @@ import {
 import { executeRouteActions } from '../render/route-actions.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { certificateOptions } from '../utils/local-https.js';
-import { textSuffix, type TextFile } from '../storage/text-files.js';
+import { textSuffix, warnMissing, type SavedState, type TextFile } from '../storage/text-files.js';
 import { logger } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { elementText, firstLine } from './page-text.js';
@@ -51,7 +51,7 @@ export function normalizeTextSnapshot(text: string): string {
 }
 
 function clipText(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
+  const flat = text.replace(/\s+/g, ' ').trim() || 'nothing';
   return flat.length > 80 ? `${flat.slice(0, 77)}...` : flat;
 }
 
@@ -60,7 +60,7 @@ function textExcerpt(baseline: string, current: string): string {
 }
 
 type Captured =
-  | { kind: TextSnapshotReport['kind']; body: string; isMissing?: true }
+  | { kind: TextSnapshotReport['kind']; body: string; missing?: string }
   | { kind: TextSnapshotReport['kind']; error: string };
 
 type PlaywrightEngines = Partial<Record<BrowserEngine, { launch?: (opts: { headless: boolean; args?: string[] }) => Promise<Browser> }>>;
@@ -98,16 +98,9 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
         });
         await storage.init();
       }
-      const pending: Array<{
-        shot: ScreenshotResult;
-        kind: TextSnapshotReport['kind'];
-        suffix: string;
-        body: string;
-        isMissing?: true;
-        mode?: string;
-      }> = [];
-      /** The selectors that every page was asked for, until one has the element. */
-      const unseen = new Map(kinds.map(({ kind, selector }) => [kind, selector]));
+      const texts: PendingTextSnapshot[] = [];
+      const states: (SavedState | 'mismatch')[] = [];
+      let isPartial = false;
       const groups = new Map<BrowserEngine, ScreenshotResult[]>();
       for (const shot of shots) {
         const list = groups.get(shot.browser);
@@ -115,7 +108,7 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
         else groups.set(shot.browser, [shot]);
       }
       const markFailed = (shot: ScreenshotResult, kind: TextSnapshotReport['kind'], why: string): void => {
-        unseen.delete(kind);
+        isPartial = true;
         reports.push({ ...shotKey(shot), kind, status: 'error', excerpt: redact(why) });
       };
       for (const [name, groupedShots] of groups) {
@@ -146,11 +139,11 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
                 markFailed(shot, item.kind, item.error);
                 continue;
               }
-              const { isMissing } = item;
-              if (!isMissing) unseen.delete(item.kind);
+              const { missing } = item;
               const body = normalizeTextSnapshot(item.body);
-              if (writing) {
-                pending.push({ shot, kind: item.kind, suffix, body, ...(isMissing ? { isMissing } : {}), mode: shotMode });
+              texts.push({ route: shot.route.path, viewport: shot.viewport, browser: shot.browser, ...(shotMode ? { mode: shotMode } : {}), suffix, body, ...(missing ? { missing } : {}) });
+              if (batchWrites) {
+                reports.push({ ...shotKey(shot), kind: item.kind, status: 'new' });
                 continue;
               }
               // One of an older version can still have a secret.
@@ -163,14 +156,19 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
                 shotMode,
               );
               const previous = saved === null ? null : redact(saved);
-              if (isMissing && previous === null) continue;
               const status = previous === null ? 'new' : previous === body ? 'match' : 'mismatch';
+              states.push(missing && previous === null ? 'none' : status);
+              if (missing && previous === null) continue;
+              if (writing) {
+                reports.push({ ...shotKey(shot), kind: item.kind, status: 'new' });
+                continue;
+              }
               reports.push({
                 ...shotKey(shot),
                 kind: item.kind,
                 status,
                 ...(status === 'match' ? {} : { body }),
-                ...(status === 'mismatch' && previous !== null ? { excerpt: isMissing ? `was ${clipText(previous)} now nothing, because the page has no ${kinds.find(({ kind }) => kind === item.kind)!.selector}` : textExcerpt(previous, body) } : {}),
+                ...(status === 'mismatch' && previous !== null ? { excerpt: missing ? `was ${clipText(previous)} now nothing, because the page has no ${missing}` : textExcerpt(previous, body) } : {}),
               });
             }
           }
@@ -178,36 +176,13 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
           await browser.close();
         }
       }
-      for (const selector of shots.length > 0 ? unseen.values() : []) {
-        if (selector) logger.warn(`None of the checked pages has an element for the text snapshot selector ${selector}. Look for a typing mistake in it.`);
-      }
       if (batchWrites) {
-        const staged: PendingTextSnapshot[] = pending.map((item) => ({
-          route: item.shot.route.path,
-          viewport: item.shot.viewport,
-          browser: item.shot.browser,
-          ...(item.mode ? { mode: item.mode } : {}),
-          suffix: item.suffix,
-          body: item.body,
-          ...(item.isMissing ? { isMissing: true as const } : {}),
-        }));
-        ctx.metadata.set(TEXT_SNAPSHOT_PENDING_KEY, staged);
-        for (const item of pending) {
-          reports.push({ ...shotKey(item.shot), kind: item.kind, status: 'new' });
-        }
+        // Only the pipeline knows which of them are new.
+        ctx.metadata.set(TEXT_SNAPSHOT_PENDING_KEY, texts);
       } else {
-        for (const item of pending) {
-          const { route, viewport, browser: name } = item.shot;
-          if (item.isMissing && (await storage!.textFile(route.path, viewport, name, item.suffix, undefined, item.mode)) === null) continue;
-          await storage!.textFile(
-            item.shot.route.path,
-            item.shot.viewport,
-            item.shot.browser,
-            item.suffix,
-            item.body,
-            item.mode,
-          );
-          reports.push({ ...shotKey(item.shot), kind: item.kind, status: 'new' });
+        warnMissing(texts, states, { isPartial: isPartial || ctx.config.somePages === true || ctx.metadata.get('partial') === true, isSaving: writing });
+        for (const [i, { route, viewport, browser: name, mode, suffix, body }] of texts.entries()) {
+          if (writing && states[i] !== 'none') await storage!.textFile(route, viewport, name, suffix, body, mode);
         }
       }
       ctx.metadata.set('text-snapshot:reports', reports);
@@ -326,7 +301,7 @@ async function readAria(page: Page): Promise<Captured> {
 async function readText(page: Page, kind: 'json' | 'markdown', selector: string): Promise<Captured> {
   try {
     const body = await elementText(page, selector);
-    return body === undefined ? { kind, body: '', isMissing: true } : { kind, body };
+    return body === undefined ? { kind, body: '', missing: selector } : { kind, body };
   } catch (err) {
     return { kind, error: `${selector}: ${firstLine(err)}` };
   }

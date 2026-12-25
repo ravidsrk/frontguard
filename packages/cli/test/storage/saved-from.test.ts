@@ -348,3 +348,53 @@ describe('a page that is gone', () => {
     expect(await gone(from, '/other.html')).toContain('nothing proves');
   });
 });
+
+describe('work that is not committed', () => {
+  const put = (files: Record<string, string>): void => {
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, name)), { recursive: true });
+      writeFileSync(join(repo, name), text);
+    }
+  };
+  const report = (folder: string): Record<string, string> => ({
+    [`${folder}/report.html`]: '<html>', [`${folder}/review.json`]: '{"schemaVersion":1,"shots":[]}', [`${folder}/report.json`]: '{}',
+    [`${folder}/images/0__root_400_chromium_0_current.png`]: 'x', [`${folder}/images/12_a_b_1440_firefox_1_baseline.png`]: 'x',
+  });
+  const isUncommitted = (cwd = repo): boolean => currentSource(cwd)!.uncommitted === true;
+
+  it.each([
+    ['a report', report('shots-report')],
+    ['the reports of two configs', { ...report('shots/pages'), ...report('shots/stories') }],
+    ['a report at the top', { 'report.html': '<html>', 'review.json': '{"schemaVersion":1,"shots":[]}', 'images/0__root_400_chromium_0_diff.png': 'x' }],
+    ['the history of a monitor', { 'history/example-com/1766650000000.json': '{}', 'history/last-run.json': '{"timestamp":"2026-01-01","alerts":[]}' }],
+    ['the state of plugins', { 'state/inventory.json': '{"/":["https://cdn.example"]}', 'state/metrics.json': '{"/@400":{"ttfb":1,"pageWeight":2}}' }],
+    ['our own folder', { '.frontguard/fix-patterns.db': 'x', 'app/.frontguard-debug/ai/1.txt': 'x' }],
+    ['a name with a space and an umlaut', report('m\u00fc report')],
+  ])('is not %s that git does not ignore', (_name, files) => {
+    put(files);
+    expect(isUncommitted()).toBe(false);
+    mkdirSync(join(repo, 'deep/er'), { recursive: true });
+    expect(isUncommitted(join(repo, 'deep/er'))).toBe(false);
+  });
+
+  it.each([
+    ['a new page in the folder of the reports', { ...report('src'), 'src/page.tsx': '' }],
+    ['a picture of the project next to those of a report', { ...report('src'), 'src/images/logo.png': 'x' }],
+    ['a page of the project with the name of the report', { 'public/report.html': '<html>' }],
+    ['data of the project with one of our names', { 'data/inventory.json': '{"shoes":[1]}', 'data/metrics.json': '[]', 'data/review.json': '{"stars":5}' }],
+    ['a changed file', { ...report('shots'), start: 'changed' }],
+  ])('is %s', (_name, files) => {
+    put(files);
+    expect(isUncommitted()).toBe(true);
+  });
+
+  it('is a file that is staged, removed or renamed', () => {
+    put(report('shots'));
+    git(repo, 'add', 'shots/report.html');
+    expect(isUncommitted()).toBe(true);
+    git(repo, 'rm', '-q', '--cached', 'shots/report.html');
+    expect(isUncommitted()).toBe(false);
+    rmSync(join(repo, 'start'));
+    expect(isUncommitted()).toBe(true);
+  });
+});

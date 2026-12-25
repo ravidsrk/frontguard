@@ -178,6 +178,40 @@ describe.each([['/', ''], ['//localhost', ''], ['?a=1', '/x/']])('two configs th
   });
 });
 
+const LOGINS = ['none', 'cookie', 'password'] as const;
+describe.each(LOGINS.flatMap((mine) => LOGINS.map((theirs) => [mine, theirs] as const)))('with the login %s here and %s in the other config', (mine, theirs) => {
+  it('a page that only some logins see goes only when no config can see it', async () => {
+    app.site!['/private'] = { isPrivate: true };
+    const settings = (login: (typeof LOGINS)[number]): object => ({
+      discover: { startUrl: '/' },
+      ...(login === 'cookie' ? { auth: { storageState: 'state.json' } } : {}),
+      ...(login === 'password' ? { baseUrl: app.baseUrl.replace('//', '//me:word@') } : {}),
+    });
+    writeFiles(app.dir, { 'state.json': JSON.stringify({ cookies: [{ name: 's', value: '1', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }) });
+    write(DEFAULT, settings(mine));
+    write('frontguard.other.config.json', settings(theirs));
+    await saveShots([['/', 400, 'routes'], ['/a', 400, 'routes'], ['/private', 400, 'routes']]);
+    const text = await prune(DEFAULT);
+    const [isSeen, isSeenThere] = [mine !== 'none', theirs !== 'none'];
+    expect(saved().includes('/private 400'), text).toBe(isSeen || isSeenThere);
+    if (!isSeen && isSeenThere) {
+      expect(text).toContain('frontguard.other.config.json looks for pages by itself');
+      await typed(commandsIn(text)[0]!);
+      expect(saved()).toEqual(['/ 400', '/a 400']);
+    }
+  });
+});
+
+it('a plugin of the other config can sign in, so a page that is gone here stays until a person says so', async () => {
+  write(DEFAULT, { discover: { startUrl: '/' } });
+  writeFiles(app.dir, { 'frontguard.other.config.mjs': `export default { baseUrl: '${app.baseUrl}', viewports: [400], browsers: ['chromium'], discover: { startUrl: '/' }, plugins: [{ name: 'login', beforeDiscover: (config) => config }] };` });
+  await saveShots([['/', 400, 'routes'], ['/a', 400, 'routes'], ['/gone', 400, 'routes']]);
+  expect(await prune(DEFAULT)).toContain('frontguard.other.config.mjs looks for pages by itself');
+  expect(saved()).toContain('/gone 400');
+  await prune(DEFAULT, true);
+  expect(saved()).toEqual(['/ 400', '/a 400']);
+});
+
 it('a file with the address of a site is not another config', async () => {
   // The other file has no settings, so it would be read with the usual sizes.
   write(DEFAULT, { discover: { startUrl: '/' }, viewports: [1440] });

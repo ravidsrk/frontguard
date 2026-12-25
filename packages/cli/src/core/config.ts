@@ -611,6 +611,8 @@ export const configSchema = z.object({
   explicitBaseUrl: z.boolean().optional(),
   /** Set by the CLI, not by people: there is no config file. */
   noConfigFile: z.boolean().optional(),
+  /** Set by the CLI: `--routes` picked these pages. */
+  somePages: z.boolean().optional(),
   configDir: z.string().optional(),
   configFile: z.string().optional(),
 

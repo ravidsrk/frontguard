@@ -102,7 +102,7 @@ describe('text snapshot reports', () => {
     const comment = new GitHubPRReporter().generateComment(result('pass', 'mismatch'));
 
     expect(comment).toContain('### ✅ Frontguard: everything matches');
-    expect(comment).toContain('<summary>Text snapshots: 1 different</summary>');
+    expect(comment).toContain('<summary>Text snapshots: 1 changed</summary>');
     expect(comment).toContain('They do not change the pixel result.');
     expect(comment).toContain('| Accessibility tree changed | `was Save now Cancel` |');
   });

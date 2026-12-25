@@ -542,6 +542,28 @@ describe('init --ci in a project that is already set up', () => {
     expect(readFileSync(workflow(), 'utf-8')).toContain("const u='http://localhost:7100'");
   });
 
+  it.each([
+    ['./shots-report', '/shots-report/'], ['reports/visual/', '/reports/visual/'], ['./frontguard-report', undefined], ['.', undefined], ['..', undefined], ['../out', undefined],
+    ['./src', undefined], ['./new', undefined], ['ignored', undefined],
+  ])('puts the folder of the reports in .gitignore when a config names another one: %s', async (outputDir, entry) => {
+    execFileSync('git', ['init', '-q', dir]);
+    for (const name of ['src', 'new', 'shots-report/images']) mkdirSync(join(dir, name), { recursive: true });
+    writeFileSync(join(dir, 'src/page.tsx'), '');
+    execFileSync('git', ['add', 'src'], { cwd: dir });
+    writeFileSync(join(dir, 'new/page.tsx'), '');
+    writeFileSync(join(dir, 'shots-report/review.json'), '{"schemaVersion":1,"shots":[]}');
+    writeFileSync(join(dir, 'shots-report/report.html'), '');
+    writeFileSync(join(dir, 'shots-report/images/0__root_400_current.png'), '');
+    writeFileSync(join(dir, '.gitignore'), 'ignored/');
+    writeFileSync(join(dir, 'frontguard.config.json'), JSON.stringify({ baseUrl: 'http://localhost:3000', outputDir }));
+
+    for (let time = 0; time < 2; time++) {
+      const { output } = await initWithOutput({ cwd: dir });
+      expect(output).toContain(`already exists, so ${entry && time === 0 ? 'nothing else' : 'nothing'} was written`);
+      expect(readFileSync(join(dir, '.gitignore'), 'utf-8')).toBe(entry ? `ignored/\n\n# Frontguard\n${entry}\n` : 'ignored/');
+    }
+  });
+
   it('does not write a second config next to one in another format', async () => {
     writeFileSync(join(dir, 'frontguard.config.mjs'), "export default { baseUrl: 'http://localhost:3000' }\n");
 

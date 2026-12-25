@@ -30,6 +30,8 @@ describe('a page without the element', () => {
     expect(files()).toHaveLength(2);
     expect(rows(await run({ markdown: '#notes' }))).toEqual(['/ markdown match']);
     expect(app.printed.join('\n')).not.toContain('typing mistake');
+    const told = app.printed.filter((line) => line.includes('No text of #notes is saved for /b, because'));
+    expect(told).toHaveLength(1);
   });
 
   it('is a change when it had one, until that is saved', { timeout: 60_000 }, async () => {
@@ -42,6 +44,8 @@ describe('a page without the element', () => {
     expect(rows(await update({ markdown: '#notes' }))).toEqual(['/ markdown replaced', '/b markdown new']);
     expect(rows(await run({ markdown: '#notes' }))).toEqual(['/ markdown match', '/b markdown match']);
     app.site!['/'] = { text: NOTES };
+    const back = await run({ markdown: '#notes' });
+    expect(back.textSnapshots!.find(({ route }) => route === '/')!.excerpt).toBe('was nothing now first');
     expect(rows(await run({ markdown: '#notes' }))).toEqual(['/ markdown mismatch', '/b markdown match']);
   });
 });
@@ -52,6 +56,22 @@ it('warns once about a selector that is on no page', { timeout: 60_000 }, async 
   const told = app.printed.filter((line) => line.includes('typing mistake'));
   expect(told).toHaveLength(1);
   expect(told[0]).toContain('#ntoes');
+});
+
+it('does not take a selector for a mistake when a text was saved for it, or when not every page was checked', { timeout: 90_000 }, async () => {
+  await update({ markdown: '#notes' });
+  app.site!['/'] = {};
+  expect(rows(await run({ markdown: '#notes' }))).toEqual(['/ markdown mismatch']);
+  await update({ markdown: '#notes' });
+  expect(rows(await run({ markdown: '#notes' }))).toEqual(['/ markdown match']);
+  const some = { ...(await buildConfig({ routes: '/b' })), pageTimeout: 20_000, plugins: [createTextSnapshotPlugin({ markdown: '#ntoes' })] };
+  await runPipeline(some, quiet);
+  expect(app.printed.join('\n')).not.toContain('typing mistake');
+  await updateBaselines(some, quiet);
+  expect(app.printed.join('\n')).not.toContain('typing mistake');
+  expect(app.printed.join('\n')).toContain('No text of #ntoes is saved for /b, because');
+  expect(rows(await run({ markdown: '#ntoes' }))).toEqual(['/ markdown match']);
+  expect(app.printed.join('\n')).not.toContain('typing mistake');
 });
 
 it('refuses to save when a selector is wrong, and names it and the page', { timeout: 60_000 }, async () => {

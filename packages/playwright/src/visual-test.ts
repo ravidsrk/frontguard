@@ -630,6 +630,12 @@ async function compareVisual(
   const recorded = textItems.length
     ? recordTextSnapshots(storage, baselineKey, textItems, writing)
     : [];
+  for (const { kind, missing } of writing ? textItems : []) {
+    // A text that comes late looks the same as none, so a person has to see this.
+    if (missing && !recorded.some((row) => row.kind === kind)) {
+      console.warn(`[frontguard] No text of ${missing} is saved for "${name}", because there was no such element after 2 seconds. If it should be there, look for a typing mistake, or wait for it before this check.`);
+    }
+  }
   const failed = textErrors.map((item) => ({
     kind: item.kind,
     status: 'error' as const,
@@ -840,8 +846,6 @@ async function compareVisual(
   return result;
 }
 
-const toldMissing = new Set<string>();
-
 async function readOptionalPageText(
   page: Page,
   selector: string,
@@ -850,10 +854,6 @@ async function readOptionalPageText(
   try {
     const body = await elementText(page, selector);
     if (body !== undefined) return { body };
-    if (!toldMissing.has(selector)) {
-      toldMissing.add(selector);
-      console.warn(`[frontguard] This page has no element for the text snapshot selector ${selector}. If every page should have one, look for a typing mistake in it.`);
-    }
     return { body: '', missing: selector };
   } catch (err) {
     return { error: `The text of ${selector} could not be read. ${firstLine(err)}` };

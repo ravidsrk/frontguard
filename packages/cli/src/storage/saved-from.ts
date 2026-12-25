@@ -18,6 +18,7 @@ import { withoutSecretParams } from '../utils/redact.js';
 import { CLI_COMMAND } from '../utils/text.js';
 import type * as AddedPage from './added-page.js';
 import type { FilesByCommit } from './added-page.js';
+import { isOwnFile } from './own-files.js';
 
 /** What git prints, or nothing when it fails. */
 export function gitIn(cwd: string): (...args: string[]) => string | undefined {
@@ -37,6 +38,15 @@ export function gitIn(cwd: string): (...args: string[]) => string | undefined {
   };
 }
 
+/** The remote that this project shares its baselines on. Nothing when there is no remote. */
+export function baselineRemote(git: (...args: string[]) => string | undefined, branch = 'frontguard-baselines'): string | undefined {
+  const names = lines(git('remote'));
+  if (names.includes('origin')) return 'origin';
+  if (names.length < 2) return names[0];
+  const upstream = git('config', '--get', `branch.${git('branch', '--show-current')}.remote`);
+  return names.find((name) => name === upstream) ?? names.find((name) => git('rev-parse', '--verify', '--quiet', `refs/remotes/${name}/${branch}`)) ?? names[0];
+}
+
 const isCommit = (id: string | undefined): id is string => /^[0-9a-f]{40,64}$/.test(id ?? '');
 /** The branches among these refs. `origin/HEAD` is another name for one, and a pull request is not one. */
 const branchesIn = (refs = ''): string[] => refs.split('\n').filter((ref) => ref && !/\/HEAD$|^refs\/remotes\/pull\//.test(ref));
@@ -53,6 +63,16 @@ function pullHead(git: ReturnType<typeof gitIn>): string | undefined {
   return isCommit(parents[1]?.[1]) ? parents[1][1] : undefined;
 }
 
+/** Whether there is work that is not committed yet. A report that `.gitignore` does not name is no such work. */
+function hasOwnWork(git: ReturnType<typeof gitIn>): boolean {
+  const status = git('status', '--porcelain');
+  if (!status) return status === undefined;
+  if (lines(status).some((line) => !line.startsWith('?? '))) return true;
+  const top = git('rev-parse', '--show-toplevel');
+  const files = git('ls-files', '-z', '--others', '--exclude-standard', '--full-name', ':/');
+  return !top || !files || files.split('\0').some((file) => file !== '' && !isOwnFile(top, file));
+}
+
 /** The commit to write next to a new baseline. Nothing outside of a repository, or before its first commit. */
 export function currentSource(cwd = process.cwd()): SavedFrom | undefined {
   const git = gitIn(cwd);
@@ -62,8 +82,7 @@ export function currentSource(cwd = process.cwd()): SavedFrom | undefined {
   const isPull = isPullMerge();
   commit = pullHead(git) ?? commit;
   const branch = git('symbolic-ref', '--short', '--quiet', 'HEAD') || (isPull ? GITHUB_HEAD_REF : GITHUB_REF && GITHUB_REF_NAME);
-  const isUncommitted = git('status', '--porcelain') !== '';
-  return { commit, ...(branch ? { branch } : {}), ...(isUncommitted ? { uncommitted: true as const } : {}) };
+  return { commit, ...(branch ? { branch } : {}), ...(hasOwnWork(git) ? { uncommitted: true as const } : {}) };
 }
 
 /**
@@ -232,7 +251,7 @@ export class Origins {
     if (this.isIn(commit, this.tip)) {
       if (!from.uncommitted || !branch) return { at: 'here' };
       // The page was not in this commit yet, but in the next one of its branch.
-      for (const tip of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]) {
+      for (const tip of [`refs/heads/${branch}`, `refs/remotes/${baselineRemote(this.git) ?? 'origin'}/${branch}`]) {
         const next = lines(this.git('rev-list', '--first-parent', '--reverse', `${commit}..${tip}`, '--'))[0];
         if (next && this.isIn(commit, tip) && !this.isIn(next, this.tip) && !this.wasMerged(tip)) return this.elsewhere(from, branch, [tip]);
       }
@@ -264,7 +283,7 @@ export class Origins {
 
   /** Names that the main branch of this repository can have. Any of them that exists counts. */
   private defaultBranches(): string[] {
-    const remote = this.git('symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD');
+    const remote = this.git('symbolic-ref', '--quiet', `refs/remotes/${baselineRemote(this.git) ?? 'origin'}/HEAD`);
     return [remote && shortName(remote), this.git('config', 'init.defaultBranch'), 'main', 'master'].filter((name): name is string => Boolean(name));
   }
 

@@ -25,8 +25,8 @@ import { browserInstallCommand } from '../core/pipeline-errors.js';
 import { comparedAddress, selectedCaptureRunner } from '../discovery/capture-runner.js';
 import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
 import { PATTERN_ADVICE, uselessPatterns } from '../discovery/left-out.js';
-import { DivergedBaselinesError, ElsewhereBaselinesError } from '../core/pipeline-errors.js';
-import { BASELINE_BRANCH, baselineBranch } from '../storage/baseline-state.js';
+import { DivergedBaselinesError } from '../core/pipeline-errors.js';
+import { BASELINE_BRANCH, baselineBranch, elsewhereHint } from '../storage/baseline-state.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { getLogLevel, setLogLevel } from '../utils/logger.js';
 import { GIT_TIMEOUT, gitEnv } from '../utils/git.js';
@@ -367,7 +367,7 @@ export function checkGitRepo(cwd: string = process.cwd()): CheckResult {
 }
 
 /**
- * Checks whether the baseline branch exists (locally or on origin).
+ * Checks whether the baseline branch exists (locally or on the remote).
  * Advisory only — `frontguard update-baselines` creates and populates it.
  */
 export function checkBaselineBranch(
@@ -384,27 +384,24 @@ export function checkBaselineBranch(
     };
   }
 
-  const { state, hasOrigin, problem, elsewhere } = baselineBranch(cwd, { branch });
+  const found = baselineBranch(cwd, { branch });
+  const { state, name, hasRemote, problem } = found;
   const say = (status: 'pass' | 'warn', message: string, fix?: string): CheckResult => ({ name: 'Baseline branch', status, message, ...(fix ? { fix } : {}), critical: false });
-  const old = problem ? `. Could not refresh it from origin: ${problem}` : '';
+  const old = problem ? `. Could not refresh it from ${name}: ${problem}` : '';
   switch (state) {
     case 'none':
-      return say('warn', `'${branch}' not found`, `Save the first baselines with ${CLI_COMMAND} update-baselines --confirm-baselines, then push the branch for CI.`);
-    case 'elsewhere': {
-      const [what = '', how] = new ElsewhereBaselinesError(elsewhere!, branch).message.split('\n');
-      return say('warn', what.split('. ')[0]!, how);
-    }
+      return say('warn', `'${branch}' not found`, `Save the first baselines with ${CLI_COMMAND} update-baselines --confirm-baselines, then push the branch for CI.${found.elsewhere ? `\n${elsewhereHint(found, branch)}` : ''}`);
     case 'unknown':
-      return say('warn', `it is not known whether '${branch}' exists: ${problem}`, 'Check your connection and your access to origin.');
+      return say('warn', `it is not known whether '${branch}' exists: ${problem}`, `Check your connection and your access to ${name}.`);
     case 'diverged':
-      return say('warn', `your '${branch}' and that of origin have diverged${old}`, new DivergedBaselinesError(branch).message.split('\n').slice(1).join('\n'));
-    case 'only-origin':
-      return say('pass', `'${branch}' exists (origin)${old}`);
+      return say('warn', `your '${branch}' and that of ${name} have diverged${old}`, new DivergedBaselinesError(branch, name).message.split('\n').slice(1).join('\n'));
+    case 'only-remote':
+      return say('pass', `'${branch}' exists (${name})${old}`);
     case 'behind':
-      return say('pass', `'${branch}' exists (local, and origin has newer ones, which a run uses)${old}`);
+      return say('pass', `'${branch}' exists (local, and ${name} has newer ones, which a run uses)${old}`);
     case 'ahead':
     case 'pruned':
-      return say('pass', `'${branch}' exists (local${hasOrigin && !problem ? ', with changes that are not pushed' : ''})${old}`);
+      return say('pass', `'${branch}' exists (local${hasRemote && !problem ? ', with changes that are not pushed' : ''})${old}`);
     default:
       return say('pass', `'${branch}' exists (local)${old}`);
   }

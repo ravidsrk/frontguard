@@ -32,10 +32,16 @@ export function listedKeys(config: FrontguardConfig): { keys: Set<string>; compl
   });
 }
 
-/** Where a config looks, without what does not change that: a login, a query or a last slash. */
-function placeOf(config: FrontguardConfig): string {
-  const { origin, pathname } = new URL(comparedAddress(config));
-  return origin + pathname.replace(/\/+$/, '');
+/** A plugin can sign in, or look at another address. */
+const canChange = ({ plugins }: FrontguardConfig): boolean => plugins?.some((plugin) => plugin.setup ?? plugin.beforeDiscover ?? plugin.beforeRender) === true;
+
+/** Whether two configs look at the same place with the same login, so that they see the same pages. A query or a last slash does not count. */
+function seesTheSame(one: FrontguardConfig, other: FrontguardConfig): boolean {
+  const viewOf = (config: FrontguardConfig): string => {
+    const { origin, pathname, username, password } = new URL(comparedAddress(config));
+    return JSON.stringify([origin, pathname.replace(/\/+$/, ''), username, password, config.auth?.storageState ? resolve(config.auth.storageState) : '']);
+  };
+  return viewOf(one) === viewOf(other) && !canChange(one) && !canChange(other);
 }
 
 interface Other {
@@ -153,11 +159,11 @@ export class OtherConfigs {
 
   /**
    * The config that can find this page or story by itself. `isGone` is set when the app was asked and does not have it any
-   * more. Then a config with the same address cannot find it either.
+   * more. Then a config with the same address and login cannot find it either.
    */
   foundBy(shot: PruneShot, kind: string, isGone: boolean): string | undefined {
     const canFind = ({ config }: Other): boolean => {
-      if (!config || kindOf(config) !== kind || (isGone && placeOf(config) === placeOf(this.mine))) return false;
+      if (!config || kindOf(config) !== kind || (isGone && seesTheSame(config, this.mine))) return false;
       if (config.routes?.length && !config.plugins?.some((plugin) => plugin.beforeDiscover ?? plugin.afterDiscover ?? plugin.beforeRender)) return false;
       if (kind !== 'routes' || config.plugins?.length) return true;
       return config.viewports.includes(shot.viewport) && config.browsers.some((name) => name === shot.browser) &&

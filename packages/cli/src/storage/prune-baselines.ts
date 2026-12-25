@@ -19,6 +19,7 @@ import { isHttpUrl } from '../discovery/story-url.js';
 import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
 import { baselineStoragePath, projectPrefix } from './baseline-path.js';
 import { BASELINE_BRANCH } from './baseline-state.js';
+import { baselineRemote, gitIn } from './saved-from.js';
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 const BRANCH = BASELINE_BRANCH;
@@ -655,11 +656,11 @@ export function readBaselineCommits(
 }
 
 export function mergeBaseCommit(repoDir: string): string {
-  const ks = ['origin/HEAD', 'origin/main', 'main', 'origin/master', 'master'];
-  for (const name of ks) {
+  const remote = baselineRemote(gitIn(repoDir)) ?? 'origin';
+  for (const name of [`${remote}/HEAD`, `${remote}/main`, 'main', `${remote}/master`, 'master']) {
     try {
-      if (name === 'origin/HEAD') {
-        const ref = gitText(repoDir, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
+      if (name === `${remote}/HEAD`) {
+        const ref = gitText(repoDir, ['symbolic-ref', '--short', `refs/remotes/${name}`]);
         return gitText(repoDir, ['merge-base', 'HEAD', ref]);
       }
       gitText(repoDir, ['rev-parse', '--verify', '--quiet', name]);

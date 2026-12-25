@@ -12,6 +12,7 @@
 
 import type { AccessibilityViolation, DiffResult, DiffStatus, RunResult } from '../core/types.js';
 import { isHttpUrl } from '../discovery/story-url.js';
+import { beforePush, pushCommand } from '../storage/baseline-state.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, setupNote } from '../utils/approve.js';
 import { formatDeltaPct, formatPerfValue, oneLineError, plural } from '../utils/text.js';
@@ -352,7 +353,7 @@ function nextSteps(result: RunResult, key: string): string {
   const steps = newPages === total
     ? [
         `**Look at the screenshots.** ${look}`,
-        `**Save them as your baselines.** If you already did that on your machine, share them with \`git push origin frontguard-baselines\`. If not, [here is how to make them in CI](${approveInCiUrl(result)}).`,
+        `**Save them as your baselines.** If you already did that on your machine, share them with \`${pushCommand()}\`. If not, [here is how to make them in CI](${approveInCiUrl(result)}).`,
         '**Run this check again.**',
       ]
     : [
@@ -447,8 +448,12 @@ function scripts(result: RunResult): string {
 function textSnapshots(result: RunResult): string {
   const rows = (result.textSnapshots ?? []).filter((row) => row.status !== 'match');
   if (rows.length === 0) return '';
+  const count = (status: string, what: string): string[] => {
+    const { length } = rows.filter((row) => row.status === status);
+    return length > 0 ? [`${length} ${what}`] : [];
+  };
   return fold(
-    `Text snapshots: ${rows.length} different`,
+    `Text snapshots: ${[...count('mismatch', 'changed'), ...count('replaced', 'changed and saved'), ...count('new', 'new'), ...count('error', 'not compared')].join(', ')}`,
     `They do not change the pixel result.\n\n${table(
       ['Page', 'Size', 'Snapshot', 'Difference'],
       rows.map((row) => [code(row.route), `${row.viewport} px, ${words(row.browser)}`, textSnapshotNote(row), row.excerpt ? code(row.excerpt) : '']),
@@ -480,7 +485,7 @@ function introduction(result: RunResult, reason: string | undefined): string {
   const makeInCi = `[Here is how to make new baselines in CI](${approveInCiUrl(result)}).`;
   if (reason) return explain(shorten(reason, 1000));
   if (result.baselineRefusal) return quote(shorten(result.baselineRefusal, 1000));
-  if (result.baselineUpdate) return 'They are on this machine only. To use them in CI, run `git push origin frontguard-baselines`.';
+  if (result.baselineUpdate) return `They are on this machine only. ${beforePush()}To use them in CI, run \`${pushCommand()}\`.`;
   if (result.fingerprintCheck?.strictFailure) {
     const lines = result.fingerprintCheck.lines.slice(0, 10).map((line) => `- ${code(line)}`);
     return `Your config has \`fingerprint: 'strict'\`, so this run does not count. ${makeInCi}\n\n${lines.join('\n')}`;

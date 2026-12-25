@@ -16,10 +16,11 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import chalk from 'chalk';
 import { CONFIG_FILES, detectFramework, generateDefaultConfig, loadConfigFrom } from '../core/config.js';
 import { browserInstallCommand } from '../core/pipeline-errors.js';
@@ -32,6 +33,9 @@ import {
 } from '../templates/github-actions.js';
 import { getFrameworkInfo } from '../templates/index.js';
 import { APPROVE_ON_GITHUB, differsFromCi, MAKE_THEM_IN_CI } from '../utils/approve.js';
+import { pushCommand } from '../storage/baseline-state.js';
+import { isOwnFile } from '../storage/own-files.js';
+import { gitIn } from '../storage/saved-from.js';
 import { gitEnv } from '../utils/git.js';
 import { isLocalHost } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
@@ -347,12 +351,12 @@ async function asInCi<T>(load: () => Promise<T>): Promise<T> {
 }
 
 /** Reads the config the way `run` does. Its text has to do when it does not load, for example before an install. */
-async function readCompared(cwd: string, configFile: string): Promise<Compared & { problem?: string; needsInstall?: boolean }> {
+async function readCompared(cwd: string, configFile: string): Promise<Compared & { outputDir?: string; problem?: string; needsInstall?: boolean }> {
   try {
     const config = await asInCi(() => loadConfigFrom(cwd));
     const target = comparedRunner(config) ?? 'app';
     const stories = target === 'ladle' || target === 'histoire' ? config[target] : undefined;
-    return { target, address: comparedAddress(config), ...(stories?.dir && !stories.url ? { dir: stories.dir } : {}) };
+    return { target, outputDir: config.outputDir, address: comparedAddress(config), ...(stories?.dir && !stories.url ? { dir: stories.dir } : {}) };
   } catch (err) {
     const source = readFileSync(join(cwd, configFile), 'utf-8').replace(/^\s*(?:\/\/.*$|\/\*[\s\S]*?\*\/)/gm, '');
     const has = (key: string): boolean => new RegExp(`\\b${key}['"]?\\s*:`).test(source);
@@ -362,14 +366,33 @@ async function readCompared(cwd: string, configFile: string): Promise<Compared &
     const stories = target === 'app' ? undefined : setting('url', 'https?:\\/\\/');
     const dir = target === 'app' || stories ? undefined : setting('dir', '');
     const baseUrl = /\bbaseUrl['"]?\s*:\s*['"`](https?:\/\/[^'"`]+)/.exec(source)?.[1];
+    const outputDir = /\boutputDir['"]?\s*:\s*['"`]([^'"`$]+)/.exec(source)?.[1];
     return {
       target,
+      ...(outputDir ? { outputDir } : {}),
       address: stories ?? (target === 'app' || dir ? baseUrl : undefined),
       ...(dir ? { dir } : {}),
       problem: errorText(err instanceof Error ? err.message : String(err)).trim(),
       needsInstall: /\bCannot find (?:module|package)\b|\bERR_MODULE_NOT_FOUND\b/.test(String(err)),
     };
   }
+}
+
+/** Adds the folder of the reports to `.gitignore`, unless git ignores it already or it has files of the project. */
+function ignoreReports(cwd: string, outputDir = ''): string | undefined {
+  const path = relative(cwd, resolve(cwd, outputDir)).replaceAll('\\', '/');
+  if (!path || path === 'frontguard-report' || /^(?:\.\.(?:\/|$)|\/|[a-z]:)/i.test(path)) return undefined;
+  const git = gitIn(cwd);
+  if (git('check-ignore', '-q', `${path}/report.html`) !== undefined) return undefined;
+  const folder = join(cwd, path);
+  const files = existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => !entry.isDirectory()) : [];
+  if (git('ls-files', '--', `:(literal)${path}`) || files.some((file) => !isOwnFile(folder, relative(folder, join(file.parentPath, file.name)).replaceAll('\\', '/')))) return undefined;
+  const entry = `/${path.replace(/[\\*?[\]]/g, '\\$&')}/`;
+  const file = join(cwd, '.gitignore');
+  const before = existsSync(file) ? readFileSync(file, 'utf-8') : '';
+  if (before.split('\n').some((line) => line.trim() === entry)) return undefined;
+  appendFileSync(file, `${before === '' || before.endsWith('\n') ? '' : '\n'}\n# Frontguard\n${entry}\n`, 'utf-8');
+  return entry;
 }
 
 /**
@@ -576,7 +599,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   const printPush = (purpose: string, commitCommand: string) => {
     printCommands(`${purpose}, commit and push these files, then push your baselines`, [
       commitCommand,
-      'git push origin frontguard-baselines',
+      pushCommand(cwd),
     ]);
     if (differsFromCi()) printCommands(MAKE_THEM_IN_CI, [APPROVE_ON_GITHUB]);
   };
@@ -586,22 +609,25 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   const existingConfig = CONFIG_FILES.find((name) => existsSync(join(cwd, name)));
   if (existingConfig) {
     const stopped = { exitCode: 1, framework, storybookConfig, storybookScaffolded: false };
+    const { problem, needsInstall, outputDir, ...compared } = await readCompared(cwd, existingConfig);
+    const ignored = ignoreReports(cwd, outputDir);
+    if (ignored) done(`Added to .gitignore: ${ignored}`);
+    const nothing = ignored ? 'nothing else' : 'nothing';
     if (!opts.ci) {
-      logger.warn(`${existingConfig} already exists, so nothing was written. Delete it first to start over.`);
+      logger.warn(`${existingConfig} already exists, so ${nothing} was written. Delete it first to start over.`);
       if (!existsSync(workflowPath)) addWorkflow();
       logger.newline();
       return stopped;
     }
     if (existsSync(workflowPath)) {
       logger.warn(
-        `${existingConfig} and ${workflowFile} already exist, so nothing was written. ` +
+        `${existingConfig} and ${workflowFile} already exist, so ${nothing} was written. ` +
           'Delete the one you want to write again.',
       );
       return stopped;
     }
 
     // The project is set up already and only misses the workflow.
-    const { problem, needsInstall, ...compared } = await readCompared(cwd, existingConfig);
     const resolution = resolveCiWorkflowConfig(cwd, place, framework, compared);
     if ('error' in resolution) {
       logger.error(resolution.error);

@@ -20,6 +20,8 @@ export interface SitePage {
   to?: string;
   links?: string[];
   text?: string;
+  /** Only somebody with a login sees it. Others get a 404. */
+  isPrivate?: boolean;
   /** The body of a file with data. */
   json?: object;
 }
@@ -52,7 +54,9 @@ beforeAll(async () => {
     const path = req.url!.split('?')[0];
     if (req.headers.authorization) app.logins.push(req.headers.authorization);
     if (app.site) {
-      const { status = 200, to, links = [], text = path, json } = app.site[req.url!] ?? app.site[path!] ?? { status: 404, text: 'Not found' };
+      const found = app.site[req.url!] ?? app.site[path!];
+      const isLost = !found || (found.isPrivate && !req.headers.authorization && !req.headers.cookie);
+      const { status = 200, to, links = [], text = path, json }: SitePage = isLost ? { status: 404, text: 'Not found' } : found;
       if (to) return void res.writeHead(status === 200 ? 302 : status, { location: to }).end();
       if (json) return void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json));
       return send(status, `<h1>${text}</h1>${links.map((link) => `<a style="opacity:0" href="${link}">x</a>`).join('')}`);

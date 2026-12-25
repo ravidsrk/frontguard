@@ -32,7 +32,8 @@ import {
   statusIcon,
 } from './html-util.js';
 import { cutPagesNote, designNote, notCheckedGroups, runFailed, tally, verdict, verdictNote } from './verdict.js';
-import { pushCommand } from '../storage/baseline-state.js';
+import { beforePush, pushCommand } from '../storage/baseline-state.js';
+import { baselineRemote, gitIn } from '../storage/saved-from.js';
 
 // ---------------------------------------------------------------------------
 // HTML Reporter
@@ -97,7 +98,7 @@ export class HTMLReporter implements Reporter {
 <title>${escapeHtml(verdict(result))} · Frontguard</title>
 <style>${fontFace()}${readAsset('report.css')}</style>
 </head>
-<body data-run="${result.baselineUpdate ? 'update' : 'compare'}" data-run-id="${runId(result)}" data-base-url="${escapeHtml(result.config.baseUrl)}"${approve ? ` data-approve-url="${approve}"` : ''}${isCi() ? ' data-from-ci="true"' : ''}>
+<body data-run="${result.baselineUpdate ? 'update' : 'compare'}" data-run-id="${runId(result)}" data-base-url="${escapeHtml(result.config.baseUrl)}"${approve ? ` data-approve-url="${approve}"` : ''}${isCi() ? ' data-from-ci="true"' : ''} data-remote="${escapeHtml(baselineRemote(gitIn(process.cwd())) ?? 'origin')}">
 ${renderNotices(result, this.errors)}
 <div class="layout">
   <nav class="rail" id="rail" aria-label="Report">
@@ -342,7 +343,7 @@ function renderNotices(result: RunResult, errors: readonly Error[]): string {
     const elsewhere = differsFromCi()
       ? ` CI usually runs Linux, where text looks a little different. <a href="${approveInCiUrl(result)}">Here is how to make them there instead</a>.`
       : '';
-    notices.push(`<div class="notice"><strong>These screenshots are now your baselines.</strong> They are committed on this machine only. To use them in CI, run <code>${escapeHtml(pushCommand())}</code>.${elsewhere}</div>`);
+    notices.push(`<div class="notice"><strong>These screenshots are now your baselines.</strong> They are committed on this machine only. ${beforePush()}To use them in CI, run <code>${escapeHtml(pushCommand())}</code>.${elsewhere}</div>`);
   }
   const cut = cutPagesNote(result);
   if (cut) notices.push(`<div class="notice"><strong>Not every page was checked to its end.</strong> ${escapeHtml(cut)}</div>`);

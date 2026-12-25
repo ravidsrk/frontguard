@@ -48,7 +48,7 @@ import { knowLogins } from '../utils/known-logins.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, fromAnotherSystem, isCi } from '../utils/approve.js';
 import { CLI_COMMAND, plural, withoutLogs } from '../utils/text.js';
-import { pushCommand } from '../storage/baseline-state.js';
+import { beforePush, pushCommand } from '../storage/baseline-state.js';
 import { FixPatternDB } from '../storage/fix-patterns.js';
 import {
   applyAlertThreshold,
@@ -134,6 +134,7 @@ export async function buildConfig(
       return entries.length > 0 ? entries : [{ entry: page }];
     });
     config.routes = picked.map(({ entry }) => entry);
+    config.somePages = true;
     const names = routeNames(config.routes, config.baseUrl);
     if (picked.some(({ name }, i) => name !== undefined && name !== names[i])) {
       throw new SetupError('Only a token tells some of these pages apart, so --routes cannot pick one of them. List all of them.');
@@ -281,7 +282,7 @@ async function undoBaselines(configPath?: string): Promise<void> {
   logger.info(`Took back “${undone.subject}” of ${undone.date}. ${plural(shown.length, 'screenshot')} changed back:`);
   for (const file of shown.slice(0, 10)) logger.info(`  ${file}`);
   if (shown.length > 10) logger.info(`  and ${shown.length - 10} more`);
-  logger.info('If you had shared them, share this too: ' + pushCommand());
+  logger.info(`${beforePush()}If you had shared them, share this too: ${pushCommand()}`);
 }
 
 function formatFatalError(err: unknown): string {
@@ -420,7 +421,7 @@ export async function main(argv?: string[]): Promise<number> {
         if (opts.updateBaselines) {
           await stoppable(STOPPED_SAVE, () => updateBaselines(config, new HTMLReporter(rp)));
           if (opts.output === 'json') {
-            logger.info('Baselines saved. Share them with CI: ' + pushCommand());
+            logger.info(`Baselines saved. ${beforePush()}Share them with CI: ${pushCommand()}`);
           }
           exitCode = 0;
           return;

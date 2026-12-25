@@ -334,12 +334,16 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
       }
       expect(Date.now() - began).toBeLessThan(15_000);
       expect(told.mock.calls.filter(([line]) => String(line).includes('#notes'))).toHaveLength(1);
+      expect(told.mock.calls.flat().join('\n')).toMatch(/No text of #notes is saved for "without-notes"/);
 
       await page.setContent('<p id="notes" style="opacity:0">first</p>');
       await visualTest(page, 'with-notes', { ...options, update: true });
       await page.setContent('<p style="opacity:0">first</p>');
       const { textSnapshots } = await visualTest(page, 'with-notes', options);
       expect(textSnapshots).toEqual([expect.objectContaining({ kind: 'markdown', status: 'mismatch', excerpt: 'was first now nothing, because the page has no #notes' })]);
+      await visualTest(page, 'with-notes', { ...options, update: true });
+      await page.setContent('<p id="notes" style="opacity:0">first</p>');
+      expect((await visualTest(page, 'with-notes', options)).textSnapshots![0]!.excerpt).toBe('was nothing now first');
       await expect(visualTest(page, 'wrong', { ...options, update: true, textSnapshot: { markdown: 'p[[' } })).rejects.toThrow('The text of p[[ could not be read');
     } finally {
       told.mockRestore();

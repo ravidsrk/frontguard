@@ -7,14 +7,16 @@ import { checkBaselineBranch } from '../../src/cli/doctor.js';
 import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
 import { runReview } from '../../src/cli/review-command.js';
 import type { FrontguardConfig } from '../../src/core/types.js';
-import { baselineBranch, notePruned, pushCommand } from '../../src/storage/baseline-state.js';
+import { baselineBranch, beforePush, notePruned, pushCommand } from '../../src/storage/baseline-state.js';
 import { GitOrphanStorage } from '../../src/storage/git-orphan.js';
 import { undoLastBaselines } from '../../src/storage/undo-baselines.js';
 import { setLogLevel } from '../../src/utils/logger.js';
 import { createTempDir } from '../fixtures/helpers.js';
 
 const BRANCH = 'frontguard-baselines';
-const FETCH = `git fetch origin +refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}`;
+/** What the clones call their remote. */
+let remote = 'origin';
+const fetchLine = (): string => `git fetch ${remote} +refs/heads/${BRANCH}:refs/remotes/${remote}/${BRANCH}`;
 const pngBytes = (tag: string): Buffer => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(tag)]);
 let root: string;
 let cleanup: () => void;
@@ -39,6 +41,7 @@ beforeEach(async () => {
   root = temp.dir;
   cleanup = temp.cleanup;
   printed = [];
+  remote = 'origin';
   for (const [name, value] of Object.entries({ CI: '', GITHUB_ACTIONS: '', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' })) vi.stubEnv(name, value);
   setLogLevel('warn');
   vi.spyOn(console, 'error').mockImplementation((...args) => void printed.push(args.join(' ')));
@@ -59,17 +62,17 @@ afterEach(() => {
 
 const CLONES = { full: [], 'one branch': ['--single-branch'], 'depth 1': ['--depth=1'], 'depth 1, all branches': ['--depth=1', '--no-single-branch'] } as const;
 type Clone = keyof typeof CLONES;
-const clone = (kind: Clone): void => void git('.', 'clone', '-q', '-b', 'main', ...CLONES[kind], `file://${join(root, 'origin.git')}`, 'clone');
+const clone = (kind: Clone): void => void git('.', 'clone', '-q', '-o', remote, '-b', 'main', ...CLONES[kind], `file://${join(root, 'origin.git')}`, 'clone');
 async function share(page: string): Promise<void> {
   await save('first', page);
   git('first', 'push', '-q', 'origin', BRANCH);
 }
-const cutOff = (): void => void git('clone', 'remote', 'set-url', 'origin', join(root, 'nowhere'));
+const cutOff = (): void => void git('clone', 'remote', 'set-url', remote, join(root, 'nowhere'));
 
 /** What each state is made of. The pages say which baselines a command must see. */
 const STATES = {
   none: async (kind: Clone) => clone(kind),
-  'only-origin': async (kind: Clone) => {
+  'only-remote': async (kind: Clone) => {
     await share('/one');
     clone(kind);
   },
@@ -107,12 +110,12 @@ function rewrite(): void {
 /** The same folders again, because making them takes longer than a command. */
 const made = new Map<string, string>();
 async function inState(kind: Clone, state: State): Promise<void> {
-  const name = `${kind} ${state}`;
+  const name = `${remote} ${kind} ${state}`;
   const copy = made.get(name);
   if (copy) {
     rmSync(root, { recursive: true, force: true });
     cpSync(copy, root, { recursive: true });
-    for (const dir of ['first', 'clone']) git(dir, 'remote', 'set-url', 'origin', `file://${join(root, 'origin.git')}`);
+    for (const [dir, name] of [['first', 'origin'], ['clone', remote]] as const) git(dir, 'remote', 'set-url', name, `file://${join(root, 'origin.git')}`);
     return;
   }
   await STATES[state](kind);
@@ -165,7 +168,7 @@ type Command = keyof typeof commands;
 /** What a command does in a state: the pages that it reads or leaves behind, or what it says when it refuses. */
 const EXPECTED: Record<State, Record<Command, unknown>> = {
   none: { run: [], update: ['/new'], review: ['/new'], undo: ['nothing to take back'], prune: ['nothing to prune'], doctor: ['warn', /not found/, /Save the first/] },
-  'only-origin': { run: ['/one'], update: ['/new', '/one'], review: ['/new', '/one'], undo: [], prune: /Refusing.*exists only as origin/s, doctor: ['pass', /\(origin\)/] },
+  'only-remote': { run: ['/one'], update: ['/new', '/one'], review: ['/new', '/one'], undo: [], prune: /Refusing.*exists only as origin/s, doctor: ['pass', /\(origin\)/] },
   same: { run: ['/one'], update: ['/new', '/one'], review: ['/new', '/one'], undo: [], prune: ['nothing to prune'], doctor: ['pass', /\(local\)/] },
   ahead: { run: ['/mine', '/one'], update: ['/mine', '/new', '/one'], review: ['/mine', '/new', '/one'], undo: ['/one'], prune: ['/one'], doctor: ['pass', /not pushed/] },
   behind: { run: ['/one', '/theirs'], update: ['/new', '/one', '/theirs'], review: 'old', undo: ['/one'], prune: /Refusing.*newer baselines/s, doctor: ['pass', /newer ones, which a run uses/] },
@@ -173,18 +176,26 @@ const EXPECTED: Record<State, Record<Command, unknown>> = {
   pruned: { run: ['/one', '/zero'], update: ['/new', '/one', '/zero'], review: ['/new', '/one', '/zero'], undo: ['nothing to take back'], prune: ['/one'], doctor: ['pass', /not pushed/] },
 };
 
-describe.each(Object.keys(CLONES) as Clone[])('in a clone: %s', (kind) => {
+const named = (text: RegExp): RegExp => new RegExp(text.source.replaceAll('origin', remote), text.flags);
+
+describe.each((Object.keys(CLONES) as Clone[]).flatMap((kind) => [['origin', kind], ['gitlab', kind]] as const))('with the remote %s, in a clone: %s', (name, kind) => {
+  beforeEach(() => {
+    remote = name;
+  });
+
+
   describe.each(Object.keys(STATES) as State[])('with baselines: %s', (state) => {
     it.each(Object.keys(commands) as Command[])('%s', async (command) => {
       await inState(kind, state);
       // `review` asks origin only when this clone cannot know.
-      const isBlind = !git('clone', 'for-each-ref', `refs/remotes/origin/${BRANCH}`);
+      const isBlind = !git('clone', 'for-each-ref', `refs/remotes/${remote}/${BRANCH}`);
       const had = git('clone', 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads');
       let expected = EXPECTED[state][command];
-      if (command === 'review' && isBlind && state === 'only-origin') expected = new RegExp(FETCH.replaceAll('+', '\\+'));
+      if (command === 'review' && isBlind && state === 'only-remote') expected = new RegExp(fetchLine().replaceAll('+', '\\+'));
       if (expected === 'old') expected = state === 'behind' ? ['/new', '/one'] : ['/mine', '/new', '/one'];
       // This clone has the last commit of every branch and nothing before it.
-      if (command === 'undo' && kind === 'depth 1, all branches' && (state === 'only-origin' || state === 'same')) expected = /git fetch --unshallow origin \+refs/;
+      if (command === 'undo' && kind === 'depth 1, all branches' && (state === 'only-remote' || state === 'same')) expected = /git fetch --unshallow origin \+refs/;
+      if (expected instanceof RegExp) expected = named(expected);
       const call = commands[command]();
       if (expected instanceof RegExp) {
         await expect(call).rejects.toThrow(expected);
@@ -194,7 +205,7 @@ describe.each(Object.keys(CLONES) as Clone[])('in a clone: %s', (kind) => {
         return;
       }
       const result = await call;
-      expect(result).toEqual((expected as unknown[]).map((part) => (part instanceof RegExp ? expect.stringMatching(part) : part)));
+      expect(result).toEqual((expected as unknown[]).map((part) => (part instanceof RegExp ? expect.stringMatching(named(part)) : part)));
       if (command === 'doctor' || command === 'run' || !tipExists() || state === 'behind' || state === 'diverged') return;
       // What was saved can be shared with the command that is printed.
       type('clone', pushCommand(join(root, 'clone')));
@@ -206,39 +217,39 @@ describe.each(Object.keys(CLONES) as Clone[])('in a clone: %s', (kind) => {
     await STATES.none(kind);
     await share('/one');
     const message = await commands.review().then(() => '', (err: Error) => err.message);
-    expect(message).toContain(FETCH);
+    expect(message).toContain(fetchLine());
     expect(git('clone', 'branch', '--list', BRANCH)).toBe('');
-    type('clone', FETCH);
+    type('clone', fetchLine());
     expect(await commands.review()).toEqual(['/new', '/one']);
-    git('clone', 'push', '-q', 'origin', BRANCH);
+    git('clone', 'push', '-q', remote, BRANCH);
   });
 
   it('a refused push can be repaired with the commands that are printed', async () => {
     await STATES.none(kind);
     await commands.review();
     await share('/one');
-    expect(() => git('clone', 'push', '-q', 'origin', BRANCH)).toThrow();
+    expect(() => git('clone', 'push', '-q', remote, BRANCH)).toThrow();
     // A push from a clone of one branch leaves no copy of what origin has, so `review` asks.
-    if (kind === 'one branch' || kind === 'depth 1') await expect(commands.review()).rejects.toThrow(FETCH);
-    type('clone', FETCH);
+    if (kind === 'one branch' || kind === 'depth 1') await expect(commands.review()).rejects.toThrow(fetchLine());
+    type('clone', fetchLine());
     const message = await commands.review().then(() => '', (err: Error) => err.message);
     type('clone', message.split('\n').at(-1)!);
     expect(await commands.review()).toEqual(['/new', '/one']);
-    git('clone', 'push', '-q', 'origin', BRANCH);
+    git('clone', 'push', '-q', remote, BRANCH);
   });
 
   it('without a connection, the last fetch counts, and nothing is taken for absent that is not', async () => {
-    await STATES['only-origin'](kind);
-    const knows = git('clone', 'for-each-ref', `refs/remotes/origin/${BRANCH}`) !== '';
+    await STATES['only-remote'](kind);
+    const knows = git('clone', 'for-each-ref', `refs/remotes/${remote}/${BRANCH}`) !== '';
     cutOff();
     if (knows) {
       expect(await commands.run()).toEqual(['/one']);
-      expect(printed.join('\n')).toContain(`Could not refresh origin/${BRANCH}`);
-      expect((await commands.doctor())[1]).toMatch(/exists \(origin\)\. Could not refresh/);
+      expect(printed.join('\n')).toContain(`Could not refresh ${remote}/${BRANCH}`);
+      expect((await commands.doctor())[1]).toMatch(named(/exists \(origin\)\. Could not refresh/));
     } else {
-      for (const command of ['run', 'update', 'review', 'undo', 'prune'] as const) await expect(commands[command](), command).rejects.toThrow(/not known whether this project has baselines[\s\S]*git fetch origin \+refs/);
+      for (const command of ['run', 'update', 'review', 'undo', 'prune'] as const) await expect(commands[command](), command).rejects.toThrow(named(/not known whether this project has baselines[\s\S]*git fetch origin \+refs/));
       const [status, message, fix] = await commands.doctor();
-      expect([status, fix]).toEqual(['warn', 'Check your connection and your access to origin.']);
+      expect([status, fix]).toEqual(['warn', `Check your connection and your access to ${remote}.`]);
       expect(message).toMatch(/it is not known whether/);
       expect(git('clone', 'branch', '--list', BRANCH)).toBe('');
     }
@@ -295,49 +306,87 @@ it('says so when git was cut off', async () => {
   expect(readFileSync(join(root, 'clone/frontguard.config.json'), 'utf8')).toContain('/one');
 });
 
-describe.each([
-  ['a clone with another name for its remote', 'fetched'],
-  ['a clone with another name for its remote', 'not fetched'],
-  ['a fork', 'fetched'],
-] as const)('baselines on another remote, in %s, %s', (kind, when) => {
-  const COMMAND = when === 'fetched' ? `git branch ${BRANCH} upstream/${BRANCH}` : `git fetch upstream ${BRANCH}:${BRANCH}`;
-  beforeEach(async () => {
+describe('with several remotes', () => {
+  const HINT = `The remote upstream has baselines. If they belong to this project, get them with:`;
+  const COMMAND = `git branch ${BRANCH} upstream/${BRANCH}`;
+  const said = (): number => printed.join('\n').split(HINT).length - 1;
+  /** A fork without baselines, next to the project that has some. The same is true for a project next to one it has nothing to do with. */
+  const fork = async (): Promise<void> => {
     await share('/one');
-    if (kind === 'a fork') {
-      git('.', 'clone', '-q', '--bare', '--single-branch', '-b', 'main', `file://${join(root, 'origin.git')}`, 'fork.git');
-      git('.', 'clone', '-q', `file://${join(root, 'fork.git')}`, 'clone');
-      git('clone', 'remote', 'add', 'upstream', `file://${join(root, 'origin.git')}`);
-      git('clone', 'fetch', '-q', 'upstream');
-    } else {
-      git('.', 'clone', '-q', '-o', 'upstream', '-b', 'main', ...(when === 'fetched' ? [] : ['--single-branch']), `file://${join(root, 'origin.git')}`, 'clone');
-    }
-  });
+    git('.', 'clone', '-q', '--bare', '--single-branch', '-b', 'main', `file://${join(root, 'origin.git')}`, 'fork.git');
+    git('.', 'clone', '-q', `file://${join(root, 'fork.git')}`, 'clone');
+    git('clone', 'remote', 'add', 'upstream', `file://${join(root, 'origin.git')}`);
+    git('clone', 'fetch', '-q', 'upstream');
+  };
 
-  it.each(['update', 'review', 'undo', 'prune'] as const)('%s stops, and works after the command that it prints', async (command) => {
-    const message = await commands[command]().then(() => '', (err: Error) => err.message);
-    expect(message).toContain('on the remote upstream');
-    expect(message.split('\n').at(-1)).toBe(COMMAND);
-    expect(tipExists()).toBe(false);
-    type('clone', COMMAND);
-    const after = { update: ['/new', '/one'], review: ['/new', '/one'], undo: [], prune: ['nothing to prune'] };
-    expect(await commands[command]()).toEqual(after[command]);
-    // The command to share them names a remote that exists.
-    const push = pushCommand(join(root, 'clone'));
-    expect(push).toBe(`git push ${kind === 'a fork' ? 'origin' : 'upstream'} ${BRANCH}`);
-    type('clone', push);
-  });
-
-  it('a run warns, and doctor too', async () => {
-    expect(await commands.run()).toEqual([]);
+  it.each([
+    ['run', []], ['update', ['/new']], ['review', ['/new']], ['undo', ['nothing to take back']], ['prune', ['nothing to prune']],
+  ] as const)('%s works, and says once that another remote has baselines', async (command, expected) => {
+    await fork();
+    expect(await commands[command]()).toEqual(expected);
+    expect(said()).toBe(1);
     expect(printed.join('\n')).toContain(COMMAND);
-    expect(await commands.doctor()).toEqual(['warn', expect.stringContaining('on the remote upstream'), COMMAND]);
+  });
+
+  it('go on as if the other remote was not there once there are baselines', async () => {
+    await fork();
+    const [status, , fix] = await commands.doctor();
+    expect(status).toBe('warn');
+    expect(fix).toContain(`${HINT}\n${COMMAND}`);
+    await commands.update();
+    printed = [];
+    expect(await commands.review()).toEqual(['/new']);
+    // The config does not list the page of this test.
+    expect(await commands.prune()).toEqual([]);
+    expect((await commands.doctor())[0]).toBe('pass');
+    expect(said()).toBe(0);
+    type('clone', pushCommand(join(root, 'clone')));
+    expect(git('fork.git', 'rev-parse', BRANCH)).toBe(tip('clone'));
+  });
+
+  it('the command of the hint gets the baselines', async () => {
+    await fork();
+    type('clone', COMMAND);
+    expect(await commands.run()).toEqual(['/one']);
+    expect(pushCommand(join(root, 'clone'))).toBe(`git push origin ${BRANCH}`);
+  });
+
+  it('take origin, then the only one, then the one of this branch, then the one that has the baselines', async () => {
+    await share('/one');
+    remote = 'gitlab';
+    clone('full');
+    const dir = join(root, 'clone');
+    const name = (): string => baselineBranch(dir, { ask: 'never' }).name;
+    expect(name()).toBe('gitlab');
+    git('clone', 'remote', 'add', 'backup', join(root, 'nowhere'));
+    expect(name()).toBe('gitlab');
+    git('clone', 'branch', '--unset-upstream');
+    expect(name()).toBe('gitlab');
+    git('clone', 'update-ref', '-d', `refs/remotes/gitlab/${BRANCH}`);
+    git('clone', 'update-ref', `refs/remotes/backup/${BRANCH}`, 'HEAD');
+    expect(name()).toBe('backup');
+    git('clone', 'remote', 'add', 'origin', join(root, 'nowhere'));
+    expect(name()).toBe('origin');
+    expect(pushCommand(dir)).toBe(`git push origin ${BRANCH}`);
   });
 });
 
-it('says that there is no remote to push to', async () => {
+it('says on a line of its own that there is no remote to push to', async () => {
   await save('first', '/one');
+  expect(beforePush(join(root, 'first'))).toBe('');
   git('first', 'remote', 'remove', 'origin');
-  expect(pushCommand(join(root, 'first'))).toMatch(/^git push origin \S+ +# first add a remote/);
+  expect(beforePush(join(root, 'first'))).toMatch(/no remote yet.*\n$/);
+  expect(pushCommand(join(root, 'first'))).toBe(`git push origin ${BRANCH}`);
+});
+
+it('CI compares with the baselines of the only remote', async () => {
+  await share('/one');
+  remote = 'gitlab';
+  clone('one branch');
+  vi.stubEnv('CI', 'true');
+  expect(await commands.run()).toEqual(['/one']);
+  git('origin.git', 'update-ref', '-d', `refs/heads/${BRANCH}`);
+  await expect(commands.run()).rejects.toThrow(`git push gitlab ${BRANCH}`);
 });
 
 it('review says that there is no finished run, and what is wrong with one that cannot be read', async () => {

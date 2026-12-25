@@ -22,7 +22,7 @@ import { overflowReports } from '../render/horizontal-overflow.js';
 import { createNewPageResult } from '../diff/pixel.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { ProjectFolder } from '../storage/project-folder.js';
-import { noteSavedTexts, savedStates, type TextFile } from '../storage/text-files.js';
+import { noteSavedTexts, savedStates, warnMissing, type TextFile } from '../storage/text-files.js';
 import { logger } from '../utils/logger.js';
 import { knowLogins } from '../utils/known-logins.js';
 import { plural } from '../utils/text.js';
@@ -200,6 +200,7 @@ async function captureAndSave(
     const writeStart = performance.now();
     await storage.init();
     textStates = await savedStates(storage, stagedTexts);
+    warnMissing(stagedTexts, textStates, { isPartial: config.somePages === true || found.leftOut.size > 0, isSaving: true });
     const pendingTextFiles = stagedTexts.filter((_, i) => textStates[i] !== 'none');
 
     let written = 0;

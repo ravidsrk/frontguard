@@ -334,6 +334,7 @@ async function runCapturedPipeline(
 
   // Plugin hook: afterRender — can modify screenshots before comparison
   if (shots.length > 0) {
+    if (notChecked.length + found.leftOut.size > 0) plugins.metadata.set('partial', true);
     shots = await plugins.afterRender(shots);
   }
 

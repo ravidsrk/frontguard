@@ -258,7 +258,7 @@ describe('runPipeline: no baselines in CI', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('stops with one error before it takes screenshots', async () => {
-    const missing = new MissingBaselinesError('frontguard-baselines');
+    const missing = new MissingBaselinesError('frontguard-baselines', 'origin');
     vi.spyOn(GitOrphanStorage.prototype, 'init').mockRejectedValue(missing);
     const launch = vi.spyOn(chromium, 'launch');
     const reporter = recordingReporter();
@@ -314,7 +314,7 @@ describe('runPipeline: a run that cannot start, when someone waits for the resul
   });
 
   it('gives missing baselines as the reason for every shot', async () => {
-    vi.spyOn(GitOrphanStorage.prototype, 'init').mockRejectedValue(new MissingBaselinesError('frontguard-baselines'));
+    vi.spyOn(GitOrphanStorage.prototype, 'init').mockRejectedValue(new MissingBaselinesError('frontguard-baselines', 'origin'));
     const launch = vi.spyOn(chromium, 'launch');
     const reporter = { ...recordingReporter(), needsResult: true, onComplete: vi.fn() };
 

@@ -2,6 +2,10 @@
  * The pull request comment: what it says in each situation, and that nothing
  * from the app under test can break out of it.
  */
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MissingBaselinesError } from '../../src/core/pipeline-errors.js';
 import { createMonitorPlugin } from '../../src/plugins/monitor.js';
@@ -228,7 +232,7 @@ describe('what changed', () => {
 
   it('turns the first-time error into steps with a link and commands to copy', () => {
     environment(GITHUB);
-    const { message } = new MissingBaselinesError('frontguard-baselines');
+    const { message } = new MissingBaselinesError('frontguard-baselines', 'origin');
     const comment = renderComment(run([shot('/', { status: 'error', error: message })]));
     expect(comment).toContain('This repository has no baselines yet, so there is nothing to compare with.');
     expect(comment).toContain('[Here is how](https://frontguard.dev/docs/guides/github-actions#approve-from-github).');
@@ -464,4 +468,30 @@ describe('limits and untrusted text', () => {
     expect(comment).not.toContain('<img>');
     expect(comment).not.toContain('@team');
   });
+});
+
+describe('with a remote that is not called origin', () => {
+  it('names that one, and says first that there is none', () => {
+    const home = process.cwd();
+    const dir = mkdtempSync(join(tmpdir(), 'fg-comment-'));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir });
+    try {
+      git('init', '-q');
+      process.chdir(dir);
+      const saved = run([shot('/', { status: 'new' })], { baselineUpdate: true });
+      expect(renderComment(saved)).toMatch(/no remote yet[^`]*`git push origin frontguard-baselines`/);
+      git('remote', 'add', 'gitlab', '/nowhere');
+      expect(renderComment(saved)).toContain('on this machine only. To use them in CI, run `git push gitlab frontguard-baselines`');
+      expect(renderComment(run([shot('/', { status: 'new' })]))).toContain('share them with `git push gitlab frontguard-baselines`');
+    } finally {
+      process.chdir(home);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+it('counts the texts by what happened to them', () => {
+  const text = (status: 'match' | 'mismatch' | 'new' | 'error', i: number) => ({ route: `/${i}`, viewport: 400, browser: 'chromium' as const, kind: 'markdown' as const, status });
+  const comment = renderComment(run([shot('/')], { textSnapshots: (['mismatch', 'mismatch', 'new', 'error', 'match'] as const).map(text) }));
+  expect(comment).toContain('Text snapshots: 2 changed, 1 new, 1 not compared');
 });

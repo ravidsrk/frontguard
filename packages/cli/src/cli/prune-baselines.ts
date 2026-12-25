@@ -7,7 +7,7 @@
 
 import { loadConfigOr } from '../core/config.js';
 import { RUNNER_NAMES, hadSecret, LEFT_OUT_BY_CONFIG, lostStories, noStoryLeft, ownerOf, savedRunner } from '../core/pipeline-pages.js';
-import { DivergedBaselinesError, ElsewhereBaselinesError, UnknownBaselinesError } from '../core/pipeline-errors.js';
+import { DivergedBaselinesError, UnknownBaselinesError } from '../core/pipeline-errors.js';
 import type { FrontguardPlugin } from '../core/plugins.js';
 import type { BaselineManifest, FrontguardConfig } from '../core/types.js';
 import { comparedRunner, selectedCaptureRunner, STORY_PATH_RE } from '../discovery/capture-runner.js';
@@ -34,7 +34,7 @@ import {
   type PruneShot,
 } from '../storage/prune-baselines.js';
 import { kindOf, listedKeys, OtherConfigs } from '../storage/other-configs.js';
-import { BASELINE_BRANCH, baselineBranch, notePruned, pushCommand } from '../storage/baseline-state.js';
+import { BASELINE_BRANCH, baselineBranch, beforePush, elsewhereHint, notePruned, pushCommand } from '../storage/baseline-state.js';
 import { ProjectFolder } from '../storage/project-folder.js';
 import { addsPage, type FilesByCommit } from '../storage/added-page.js';
 import { elsewhereReason, Origins } from '../storage/saved-from.js';
@@ -272,16 +272,19 @@ export async function runPruneBaselines(options: {
     config.explicitBaseUrl = true;
   }
 
-  const { state, remote, problem, elsewhere } = baselineBranch(options.cwd);
-  if (state === 'unknown' || state === 'diverged' || state === 'elsewhere') {
-    write(`Refusing to prune: ${(state === 'elsewhere' ? new ElsewhereBaselinesError(elsewhere!) : state === 'unknown' ? new UnknownBaselinesError(BASELINE_BRANCH, problem!) : new DivergedBaselinesError(BASELINE_BRANCH)).message}`);
+  const found = baselineBranch(options.cwd);
+  const { state, remote, name, problem } = found;
+  if (state === 'unknown' || state === 'diverged') {
+    write(`Refusing to prune: ${(state === 'unknown' ? new UnknownBaselinesError(BASELINE_BRANCH, name, problem!) : new DivergedBaselinesError(BASELINE_BRANCH, name)).message}`);
     return 2;
   }
-  if (problem) write(`Could not refresh origin/${BASELINE_BRANCH}, so this goes by what the last fetch brought: ${problem}`);
-  if (state === 'only-origin' || state === 'behind') {
+  const hint = elsewhereHint(found);
+  if (hint) write(hint);
+  if (problem) write(`Could not refresh ${name}/${BASELINE_BRANCH}, so this goes by what the last fetch brought: ${problem}`);
+  if (state === 'only-remote' || state === 'behind') {
     write(
-      `Refusing to prune: ${state === 'behind' ? 'origin/frontguard-baselines has newer baselines than your branch' : 'frontguard-baselines exists only as origin/frontguard-baselines'}. ` +
-        'Get it first, with `git fetch origin frontguard-baselines:frontguard-baselines`. This command does not rewrite the remote.',
+      `Refusing to prune: ${state === 'behind' ? `${name}/frontguard-baselines has newer baselines than your branch` : `frontguard-baselines exists only as ${name}/frontguard-baselines`}. ` +
+        `Get it first, with \`git fetch ${name} frontguard-baselines:frontguard-baselines\`. This command does not rewrite the remote.`,
     );
     return 2;
   }
@@ -372,7 +375,7 @@ export async function runPruneBaselines(options: {
   if (options.apply && plan.staleShots.length + plan.dropCommitIds.length > 0) {
     applyBaselinePrune(options.cwd, plan, undefined, config.project);
     notePruned(options.cwd, remote);
-    write(`To share this with CI: ${pushCommand(options.cwd)}`);
+    write(`${beforePush(options.cwd)}To share this with CI: ${pushCommand(options.cwd)}`);
   }
   return 0;
 }

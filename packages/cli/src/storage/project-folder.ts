@@ -13,9 +13,7 @@ import type { BaselineManifest, FrontguardConfig } from '../core/types.js';
 import { SetupError } from '../core/pipeline-errors.js';
 import { isHttpUrl } from '../discovery/story-url.js';
 import { gitEnv } from '../utils/git.js';
-
-/** Where other people's apps are, when this branch does not have them yet. */
-const DEFAULT_BRANCHES = ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master'];
+import { baselineRemote } from './saved-from.js';
 
 export class ProjectFolder {
   private readonly others = new Map<string, boolean>();
@@ -71,7 +69,8 @@ export class ProjectFolder {
     if (this.isLeftOut([folder])) return true;
     // It can be on the default branch only. If it was there when this branch began, it was
     // renamed or removed here. If that branch no longer has this app, it was moved there.
-    return DEFAULT_BRANCHES.some((branch) => {
+    const remote = baselineRemote((...args) => this.git(...args)) ?? 'origin';
+    return [`${remote}/HEAD`, `${remote}/main`, `${remote}/master`, 'main', 'master'].some((branch) => {
       if (!this.has(branch, folder)) return false;
       const start = this.git('merge-base', 'HEAD', branch);
       return !start || !(this.has(start, folder) || this.leftBetween(start, branch));

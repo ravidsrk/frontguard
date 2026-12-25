@@ -409,6 +409,8 @@ export interface FrontguardConfig {
   explicitBaseUrl?: boolean;
   /** Set when no config file was found, so advice about a setting has to say where it goes. */
   noConfigFile?: boolean;
+  /** Set by `--routes`, because then a run does not see every page. */
+  somePages?: boolean;
   /** Folder of the file passed with `--config`. Set by the loader, not by people. */
   configDir?: string;
   /** The file that the config came from. Set by the loader, not by people. */
