@@ -104,6 +104,8 @@ export interface DeploymentStatusEvent {
     ref?: string;
     /** GitHub Deployments environment label (e.g. `Preview`, `production`). */
     environment?: string;
+    /** Whether GitHub was told that people use this environment. */
+    production_environment?: boolean;
     /** Provider-supplied payload — Netlify / CF sometimes nest data here. */
     payload?: unknown;
   };
@@ -134,6 +136,13 @@ export function classifyCommitStatus(event: CommitStatusEvent): 'vercel' | null 
 }
 
 /**
+ * Whether a deployment is no preview but the site itself. Vercel calls it "Production", or "Production – web" when the
+ * repository has several projects, and Cloudflare Pages "web (Production)".
+ */
+export const isProduction = ({ environment, production_environment }: DeploymentStatusEvent['deployment']): boolean =>
+  production_environment === true || /^production(?:$|\s|:)|\(production\)$/i.test((environment ?? '').trim());
+
+/**
  * Identifies the deployment provider for a `deployment_status` payload.
  *
  * Matches strictly against the parsed `URL.hostname` of the validated `https:`
@@ -143,9 +152,7 @@ export function classifyCommitStatus(event: CommitStatusEvent): 'vercel' | null 
 export function classifyDeploymentStatus(
   event: DeploymentStatusEvent,
 ): 'netlify' | 'cloudflare-pages' | 'vercel' | null {
-  const env = (event.deployment.environment ?? '').trim().toLowerCase();
-  // Exclude production deployments outright — they are not PR previews.
-  if (env === 'production') return null;
+  if (isProduction(event.deployment)) return null;
 
   const rawUrl = (event.deployment_status.environment_url || event.deployment_status.target_url || '').trim();
   const parsed = parseSafePreviewUrl(rawUrl);

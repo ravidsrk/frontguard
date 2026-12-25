@@ -132,6 +132,16 @@ describe('previewUrlFromCommitStatus', () => {
 });
 
 describe('classifyDeploymentStatus', () => {
+  it.each([
+    ['production', false], ['Production', false], ['Production – web', false], ['production: web', false], ['web (Production)', false],
+    ['Preview – web', true], ['web (Preview)', true], ['Preview – production', true], ['production-fixes', true], ['', true],
+  ])('takes a deployment to "%s" for a preview: %s', (environment, isPreview) => {
+    const event = { deployment: { sha: 'a', environment }, deployment_status: { state: 'success' as const, environment_url: 'https://web-abc.vercel.app' } };
+    expect(classifyDeploymentStatus(event) !== null).toBe(isPreview);
+    // GitHub can know it whatever the name is.
+    expect(classifyDeploymentStatus({ ...event, deployment: { ...event.deployment, production_environment: true } })).toBeNull();
+  });
+
   it('classifies Netlify by URL host', () => {
     const ev: DeploymentStatusEvent = {
       deployment: { sha: 'a', environment: 'Deploy Preview' },
