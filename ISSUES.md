@@ -818,3 +818,6 @@ Paths without a package are under packages/cli/src.
 | R-572 | cli/storage/baseline-state.ts:96,119 | Without a remote called origin, newer baselines there go unnoticed, and an unreachable remote counts as "no baselines" | audit 19 cli, b5 p11 | low | Open |
 | R-573 | cli/storage/baseline-state.ts:137 | The push command with a comment behind it fails in zsh | audit 19 cli; new in audit 18 | low | Open |
 | R-574 | cli+playwright text-snapshot.ts | A text that comes back reads "was  now …"; late texts and partial runs get no or a wrong hint | audit 19 cli, p4 pw1 | cosmetic | Open |
+| R-575 | cli/storage/saved-from.ts:65 | A custom `outputDir` counts as uncommitted work, so a page saved on a branch can fail other branches | audit 19 docs, t4 | medium | Open |
+| R-576 | packages/playwright/README.md textSnapshot | The README of the Playwright plugin does not say what happens when the element of a text snapshot is not on the page | audit 19 docs, pwt | low | Fixed |
+| R-577 | integrations/github-app/manifest.yml | The app manifest leads to a setup page that does not exist, and may list events that GitHub refuses there | audit 19 docs | low | Fixed |

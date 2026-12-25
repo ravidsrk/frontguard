@@ -1,5 +1,7 @@
-# Frontguard GitHub App manifest (Task 7.2 / IN-3b)
-# Used with the GitHub App manifest flow for one-click creation:
+# The settings of the Frontguard GitHub App.
+# Copy them by hand into a new app (GitHub: Settings, Developer settings, GitHub Apps). The manifest flow of
+# GitHub takes the same names as JSON, and also needs a page of your own as `redirect_url`, which trades the
+# code it gets for the private key within an hour:
 #   https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest
 #
 # The `hook_attributes.url` below MUST match the public webhook URL of the
@@ -11,18 +13,16 @@ name: Frontguard
 url: https://frontguard.dev
 hook_attributes:
   url: https://github-app.frontguard.dev/webhook
-redirect_url: https://frontguard.dev/github/setup
 # Default to private (single-tenant) for self-hosted deployments. Enable public
 # installs only when per-installation credentials are configured in KV
 # (`installation:<id>:credentials`) or `FRONTGUARD_INSTALLATION_KEYS`.
 public: false
+# Every app also gets `installation` and `installation_repositories`. Nobody can subscribe to those.
 default_events:
   - pull_request
   # "Re-run" on a check, and "Re-run all checks".
   - check_run
   - check_suite
-  - installation
-  - installation_repositories
   # Vercel posts a commit_status to GitHub when a preview deployment finishes;
   # subscribing here lets us pick up the preview URL automatically.
   - status

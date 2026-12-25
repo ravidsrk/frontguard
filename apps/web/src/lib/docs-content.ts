@@ -952,7 +952,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ['workers', '4 to 8', 'Pages open at the same time, up to 16. Without it: two for each core, and fewer when memory is short.'],
         ['pageTimeout', '30000', 'How long a page may take to load, in milliseconds.'],
         ['renderRetries', '0', 'Tries a page again when it fails to load, up to 3 times.'],
-        ['outputDir', './frontguard-report', 'Where the report goes.'],
+        ['outputDir', './frontguard-report', `Where the report goes. Add a folder of your own to ${ic('.gitignore')}.`],
         [
           'imageUpload',
           'off',
@@ -2266,7 +2266,7 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
   threshold: 0.01,
   outputDir: './frontguard-stories-report',
 }`,
-    )}${p(`Pick the second one with ${ic('--config frontguard.stories.config.ts')}. With ${ic('project')}, the stories have baselines of their own, which nothing done with the first config can change.`)}${h2(
+    )}${p(`Pick the second one with ${ic('--config frontguard.stories.config.ts')}, and add ${ic('frontguard-stories-report')} to ${ic('.gitignore')}. With ${ic('project')}, the stories have baselines of their own, which nothing done with the first config can change.`)}${h2(
       'Make new baselines',
     )}${p(
       `Do not copy the pictures from ${ic('.lostpixel/baseline')}. ${a('/docs/quick-start#approve-your-pages', 'Save new ones')} while your app looks right. Frontguard cannot take over approvals from Lost Pixel.`,
