@@ -394,7 +394,7 @@ async function runCapturedPipeline(
 
   const fingerprintAccum = createFingerprintAccum();
   const schemeNotes: string[] = [];
-  const origins = new Origins();
+  const origins = new Origins(process.cwd(), config.baseUrl);
   const seenSchemes = new Set<string>();
 
   try {
@@ -512,6 +512,11 @@ async function runCapturedPipeline(
                 diff = { ...diff, mode: shotMode };
               }
               if (problem && diff.status === 'regression') diff = isBroken;
+              else if (diff.status === 'regression' && lost.some(({ path }) => path === shot.route.path)) {
+                // An app with its pages in code shows its first page, or "not found", for a page that it does not have.
+                const note = await origins.elsewhereNote(baselineManifest, shot.route.path);
+                if (note) diff.dimensionNote = [diff.dimensionNote, note].filter(Boolean).join(' ');
+              }
               else if (problem) logger.warn(`${shot.route.path} looks like its baseline, but it answered HTTP ${shot.httpStatus}`);
             }
           }

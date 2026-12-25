@@ -268,17 +268,20 @@ export async function runPruneBaselines(options: {
       : comparesStories
         ? await stillStories(shots, manifest, config, folder)
         : await stillThere(shots, manifest, config, options.cwd, folder, options.confirmGone === true);
-  const origins = new Origins(options.cwd);
+  const origins = new Origins(options.cwd, config.baseUrl);
   const branchFiles: FilesByCommit = new Map();
   /** All branches share the baselines, so one that this branch does not need can be another's. */
   const keepReason = (shot: PruneShot): string | undefined => {
     const why = declared.kept?.get(shot.route);
     if (why) return why;
     const origin = origins.of(shot.savedFrom);
-    if (origin.at === 'elsewhere' || (origin.at === 'unknown' && origin.branch && addsPage(options.cwd, shot.savedFrom!.commit, shot.route, branchFiles))) {
-      return elsewhereReason(origin.branch!);
-    }
-    if (origin.at === 'here' || !origin.from || options.confirmGone) return undefined;
+    if (!origins.needsConfirm(origin)) return undefined;
+    const main = origins.mainOf(origin);
+    if (main) return `its baseline was saved on ${main} after this branch began. Merge ${main} into this branch first`;
+    if (origin.at !== 'here' && origin.branch && addsPage(options.cwd, shot.savedFrom!.commit, shot.route, branchFiles)) return elsewhereReason(origin.branch);
+    if (options.confirmGone) return undefined;
+    if (origin.at === 'elsewhere') return `${elsewhereReason(origin.branch)}. Add --confirm-gone when the page is gone for good`;
+    if (origin.at === 'here' || !origin.from) return undefined;
     if (origin.branch) return `they were saved on branch ${origin.branch}, and it is not known whether all of it was merged. Add --confirm-gone when it was`;
     const { branch, commit } = origin.from;
     return `it is not known whether the branch they were saved on${branch ? `, ${branch},` : ''} was merged: this clone does not have commit ${commit.slice(0, 7)}, or not all of its history. Run git fetch first, or add --confirm-gone`;

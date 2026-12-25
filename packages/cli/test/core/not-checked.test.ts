@@ -77,6 +77,101 @@ describe('the folder of a crawl', () => {
   });
 });
 
+/** Everything that an error tells people to do has to work as it is written. */
+describe('the advice for a page that is gone', () => {
+  /** A page `/new` of the branch feat, and what main and the app look like then. */
+  async function newOnFeat(answer: object = { status: 404 }): Promise<void> {
+    app.site = { '/': { links: ['/a'] }, '/a': {} };
+    git('checkout', '-qb', 'main');
+    writeFiles(app.dir, { 'package.json': '{"dependencies":{"express":"5"}}', 'server.js': 'one\n' });
+    setUp('crawl');
+    await save('crawl');
+    git('checkout', '-qb', 'feat');
+    commit({ 'routes/new.js': 'the page' });
+    app.site = { '/': { links: ['/a', '/new'] }, '/a': {}, '/new': {} };
+    await save('crawl');
+    git('checkout', '-q', 'main');
+    app.site = { '/': { links: ['/a'] }, '/a': {}, '/new': answer };
+  }
+  /** Runs the command that the text names, with the options that it names. */
+  async function type(text: string): Promise<void> {
+    const command = /`npx -p @frontguard\/cli frontguard prune-baselines((?: --[a-z-]+)+)`/.exec(text);
+    expect(command, text).not.toBeNull();
+    const options = command![1]!.trim().split(' ');
+    expect(options.filter((option) => !['--apply', '--confirm-gone'].includes(option))).toEqual([]);
+    expect((await prune({ apply: options.includes('--apply'), confirmGone: options.includes('--confirm-gone') })).exit).toBe(0);
+  }
+
+  it('works for a page of another branch, when no file proves that it is new there', async () => {
+    await newOnFeat();
+    const error = errorOf(await run('crawl'), '/new');
+    expect(error).toContain('saved on branch feat, which is not merged');
+    // A prune without the option keeps it, and says which option it needs.
+    expect((await prune()).text).toContain('Add --confirm-gone');
+    expect(pages()).toContain('/new');
+    const named = /discover\.exclude: (\[.*?\])/.exec(error!)!;
+    settings({ discover: { startUrl: '/', exclude: JSON.parse(named[1]!) } });
+    expect((await run('crawl')).exit).toBe(0);
+    settings({});
+    expect((await run('crawl')).exit).toBe(2);
+    await type(error!);
+    expect(pages()).toEqual(['/', '/a']);
+    expect((await run('crawl')).exit).toBe(0);
+  });
+
+  it('works when that branch is merged', async () => {
+    await newOnFeat();
+    expect(errorOf(await run('crawl'), '/new')).toContain('merge feat');
+    git('merge', '-q', '--no-edit', 'feat');
+    app.site = { '/': { links: ['/a', '/new'] }, '/a': {}, '/new': {} };
+    await save('crawl');
+    expect((await run('crawl')).exit).toBe(0);
+  });
+
+  it.each([
+    ['both branches changed a file', () => { commit({ 'routes/new.js': 'another' }); }, 'can be merged in part'],
+    ['the commit is not here', () => { git('branch', '-qD', 'feat'); git('reflog', 'expire', '--expire=now', '--all'); git('gc', '-q', '--prune=now'); }, 'fetch-depth: 0'],
+    ['its branch is merged', () => { git('merge', '-q', '--no-edit', 'feat'); }, 'If it is gone on purpose'],
+  ])('works when %s', async (_name, change, words) => {
+    await newOnFeat();
+    change();
+    const error = errorOf(await run('crawl'), '/new');
+    expect(error).toContain(words);
+    await type(error!);
+    expect(pages()).toEqual(['/', '/a']);
+    expect((await run('crawl')).exit).toBe(0);
+  });
+
+  it('works for a page that main got after this branch began', async () => {
+    await newOnFeat();
+    git('checkout', '-qb', 'work');
+    git('checkout', '-q', 'main');
+    git('merge', '-q', '--ff-only', 'feat');
+    git('branch', '-qD', 'feat');
+    git('checkout', '-q', 'work');
+    commit({ 'mine.txt': 'x' });
+    const error = errorOf(await run('crawl'), '/new');
+    expect(error).toContain('Merge main into this branch.');
+    expect(error).not.toContain('prune-baselines');
+    expect((await prune({ confirmGone: true })).text).toContain('Merge main into this branch first');
+    expect(pages()).toContain('/new');
+    git('merge', '-q', '--no-edit', 'main');
+    app.site = { '/': { links: ['/a', '/new'] }, '/a': {}, '/new': {} };
+    await save('crawl');
+    expect((await run('crawl')).exit).toBe(0);
+  });
+
+  it('is in the note of a regression too, when the app answers for a page that it does not have', async () => {
+    await newOnFeat({ text: 'Nothing here '.repeat(30) });
+    const result = await run('crawl');
+    expect(statusOf(result, '/new')).toBe('regression');
+    const note = result.diffs.find(({ route }) => route.path === '/new')!.dimensionNote!;
+    expect(note).toContain('Nothing here leads to this page.');
+    expect(note).toContain('merge feat');
+    expect(result.diffs.filter(({ dimensionNote }) => dimensionNote)).toHaveLength(1);
+  });
+});
+
 describe('a page of a branch that is not merged', () => {
   beforeEach(async () => {
     app.site = { '/': {}, '/a': {} };

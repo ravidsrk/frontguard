@@ -11,6 +11,8 @@ import { execFileSync } from 'node:child_process';
 import type { BaselineManifest, SavedFrom } from '../core/types.js';
 import { loadSibling } from '../cli/load-sibling.js';
 import { gitEnv } from '../utils/git.js';
+import { isLocalHost } from '../utils/local-https.js';
+import { CLI_COMMAND } from '../utils/text.js';
 import type * as AddedPage from './added-page.js';
 import type { FilesByCommit } from './added-page.js';
 
@@ -37,19 +39,25 @@ const isCommit = (id: string | undefined): id is string => /^[0-9a-f]{40,64}$/.t
 const branchesIn = (refs = ''): string[] => refs.split('\n').filter((ref) => ref && !/\/HEAD$|^refs\/remotes\/pull\//.test(ref));
 const shortName = (ref: string): string => ref.replace(/^refs\/(?:heads|remotes\/[^/]+)\//, '');
 
+/** GitHub tests a pull request on a merge that no branch ever gets. */
+const isPullMerge = (): boolean => /^refs\/pull\/\d+\/merge$/.test(process.env.GITHUB_REF ?? '');
+
+/** The work of the pull request: the second parent of that merge. */
+function pullHead(git: ReturnType<typeof gitIn>): string | undefined {
+  if (!isPullMerge()) return undefined;
+  // A shallow clone does not have the parent, but the commit still names it.
+  const parents = [...(git('cat-file', '-p', 'HEAD') ?? '').split('\n\n', 1)[0]!.matchAll(/^parent (\w+)$/gm)];
+  return isCommit(parents[1]?.[1]) ? parents[1][1] : undefined;
+}
+
 /** The commit to write next to a new baseline. Nothing outside of a repository, or before its first commit. */
 export function currentSource(cwd = process.cwd()): SavedFrom | undefined {
   const git = gitIn(cwd);
   let commit = git('rev-parse', '--verify', '--quiet', 'HEAD^{commit}');
   if (!isCommit(commit)) return undefined;
   const { GITHUB_REF = '', GITHUB_REF_NAME, GITHUB_HEAD_REF } = process.env;
-  // GitHub tests a pull request on a merge that no branch ever gets. Its second parent is the work.
-  const isPull = /^refs\/pull\/\d+\/merge$/.test(GITHUB_REF);
-  if (isPull) {
-    // A shallow clone does not have the parent, but the commit still names it.
-    const parents = [...(git('cat-file', '-p', commit) ?? '').split('\n\n', 1)[0]!.matchAll(/^parent (\w+)$/gm)];
-    if (isCommit(parents[1]?.[1])) commit = parents[1]![1]!;
-  }
+  const isPull = isPullMerge();
+  commit = pullHead(git) ?? commit;
   const branch = git('symbolic-ref', '--short', '--quiet', 'HEAD') || (isPull ? GITHUB_HEAD_REF : GITHUB_REF && GITHUB_REF_NAME);
   const isUncommitted = git('status', '--porcelain') !== '';
   return { commit, ...(branch ? { branch } : {}), ...(isUncommitted ? { uncommitted: true as const } : {}) };
@@ -61,8 +69,16 @@ export function currentSource(cwd = process.cwd()): SavedFrom | undefined {
  */
 export type Origin = { at: 'here' } | { at: 'elsewhere'; branch: string; tips: string[] } | { at: 'unknown'; from?: SavedFrom; branch?: string };
 
-/** What is known about a page that is gone: it was never here, or this note for the error. */
+/** What is known about a page that is gone: it was never here, or what to say in the error. */
 export type Gone = { leftOut: string } | { note: string };
+
+/** The command that removes the baselines of a page which is gone for good. */
+const prune = (needsConfirm: boolean): string => `run \`${CLI_COMMAND} prune-baselines --apply${needsConfirm ? ' --confirm-gone' : ''}\``;
+
+/** An app at another address, such as a preview, was built from the branch and not from the merge that GitHub checks out. */
+function isBuiltElsewhere(baseUrl: string | undefined): boolean {
+  return baseUrl !== undefined && URL.canParse(baseUrl) && !isLocalHost(new URL(baseUrl).hostname);
+}
 
 export const lines = (text = ''): string[] => text.split('\n').filter(Boolean);
 
@@ -77,8 +93,26 @@ export class Origins {
   private readonly seen = new Map<string, Origin>();
   private readonly branchFiles: FilesByCommit = new Map();
 
-  constructor(private readonly cwd = process.cwd()) {
+  /** The commit that the app was built from. */
+  private readonly tip: string;
+  /** The branch without what the merge of a pull request adds, when the app does not have that. */
+  private readonly merged?: Origins;
+
+  constructor(private readonly cwd = process.cwd(), baseUrl?: string, tip?: string) {
     this.git = gitIn(cwd);
+    const head = isBuiltElsewhere(baseUrl) ? pullHead(this.git) : undefined;
+    this.tip = tip ?? head ?? 'HEAD';
+    if (head) this.merged = new Origins(cwd, undefined, 'HEAD');
+  }
+
+  /** The branch that the pull request goes to. */
+  private get target(): string {
+    return process.env.GITHUB_BASE_REF || this.defaultBranches()[0]!;
+  }
+
+  /** Whether the app that was asked can have less than the files here. */
+  get isBehindFiles(): boolean {
+    return this.merged !== undefined;
   }
 
   /**
@@ -86,19 +120,63 @@ export class Origins {
    * added it. Everything else, such as a page that nobody had saved before, could have been lost here.
    */
   async gone(manifest: BaselineManifest | null, page: string): Promise<Gone> {
-    const all = Object.values(manifest?.routes?.[page]?.snapshots ?? {}).map(({ savedFrom }) => ({ savedFrom, origin: this.of(savedFrom) }));
+    const addedPage = () => loadSibling<typeof AddedPage>('added-page', 'storage/added-page');
+    if (this.merged && (await addedPage()).mergeAddsPage(this.cwd, this.tip, page)) return { note: this.mergeFirst(this.target, `${this.target} has a file for it that this branch does not have`) };
+    const all = this.savedFrom(manifest, page);
     // Any baseline that is from here is enough: then the page was here.
-    if (all.some(({ origin }) => origin.at === 'here')) return { note: '' };
+    if (all.some(({ origin }) => origin.at === 'here')) return { note: this.goneHere(manifest, page) };
+    const main = all.map(({ origin }) => this.mainOf(origin)).find(Boolean);
+    if (main) return { note: this.mergeFirst(main) };
     const doubt = all.find(({ origin }) => origin.at === 'unknown')?.origin;
-    if (doubt || !all[0]) return { note: unknownOriginNote(doubt ?? { at: 'unknown' }) };
-    const { branch, tips } = all[0].origin as Extract<Origin, { at: 'elsewhere' }>;
-    const main = tips.map(shortName).find((name) => this.defaultBranches().includes(name));
-    if (main) return { note: ` Its baseline was saved on ${main} after this branch began. If the page is new there, merge ${main} into this branch.` };
+    if (doubt || !all[0]) return { note: `${unknownOriginNote(doubt ?? { at: 'unknown' })}${this.wayOut(page, doubt)}` };
+    const { branch } = all[0].origin as Extract<Origin, { at: 'elsewhere' }>;
     if (all.every(({ savedFrom }) => savedFrom!.addedLater && !savedFrom!.uncommitted)) {
-      const { addsPage } = await loadSibling<typeof AddedPage>('added-page', 'storage/added-page');
+      const { addsPage } = await addedPage();
       if (all.every(({ savedFrom }) => addsPage(this.cwd, savedFrom!.commit, page, this.branchFiles))) return { leftOut: elsewhereReason(branch) };
     }
-    return { note: ` Its baseline was saved on branch ${branch}, which is not merged, but nothing proves that the page is new there.` };
+    return { note: ` Its baseline was saved on branch ${branch}, which is not merged, but nothing proves that the page is new there.${this.wayOut(page, all[0].origin)}` };
+  }
+
+  /** For a page that answers here, but that no link or file of this run leads to. Nothing when it is from here. */
+  async elsewhereNote(manifest: BaselineManifest | null, page: string): Promise<string | undefined> {
+    if (this.savedFrom(manifest, page).every(({ origin }) => origin.at === 'here' || (origin.at === 'unknown' && !origin.branch))) return undefined;
+    const gone = await this.gone(manifest, page);
+    return `Nothing here leads to this page.${'note' in gone ? gone.note : ` Most likely it does not exist here: ${gone.leftOut}.${this.wayOut(page, this.savedFrom(manifest, page)[0]!.origin)}`}`;
+  }
+
+  /** What to say about a page that was here for sure. */
+  goneHere(manifest: BaselineManifest | null, page: string): string {
+    return ` If it is gone on purpose, ${prune(this.savedFrom(manifest, page).some(({ origin }) => this.needsConfirm(origin)))}.`;
+  }
+
+  private savedFrom(manifest: BaselineManifest | null, page: string): { savedFrom?: SavedFrom; origin: Origin }[] {
+    return Object.values(manifest?.routes?.[page]?.snapshots ?? {}).map(({ savedFrom }) => ({ savedFrom, origin: this.of(savedFrom) }));
+  }
+
+  private mergeFirst(main: string, why = `Its baseline was saved on ${main} after this branch began`): string {
+    const built = this.merged ? ', and the address that was checked shows only this branch' : '';
+    return ` ${why}${built}. Merge ${main} into this branch.`;
+  }
+
+  /** What a person can do now about a page that can be another branch's. */
+  private wayOut(page: string, origin: Origin | undefined): string {
+    const branch = origin && 'branch' in origin ? origin.branch : undefined;
+    const isNew = branch
+      ? ` If it is, merge ${branch}, or leave the page out here until then: discover.exclude: ${JSON.stringify([page])}.`
+      : '';
+    return `${isNew} If the page is gone for good, ${prune(origin !== undefined && this.needsConfirm(origin))}.`;
+  }
+
+  /** Whether `prune-baselines` asks for `--confirm-gone` before it removes a baseline from there. */
+  needsConfirm(origin: Origin): boolean {
+    return origin.at === 'elsewhere' || (origin.at === 'unknown' && origin.from !== undefined);
+  }
+
+  /** The main branch, when it is the one that has the work behind a baseline. */
+  mainOf(origin: Origin): string | undefined {
+    const names = origin.at === 'elsewhere' ? [origin.branch, ...origin.tips.map(shortName)] : origin.at === 'unknown' && origin.branch ? [origin.branch] : [];
+    const main = [...(this.merged ? [this.target] : []), ...this.defaultBranches()];
+    return names.find((name) => main.includes(name));
   }
 
   /** Where the work behind a baseline is. A cautious reading: a baseline that can be another branch's is not 'here'. */
@@ -107,7 +185,12 @@ export class Origins {
     if (!from || !isCommit(from.commit)) return { at: 'unknown' };
     const key = JSON.stringify(from);
     let origin = this.seen.get(key);
-    if (!origin) this.seen.set(key, (origin = this.find(from)));
+    if (!origin) {
+      origin = this.find(from);
+      // The merge of the pull request brought it, so it is on the branch that the request goes to.
+      if (origin.at !== 'here' && this.merged?.of(from).at === 'here') origin = { at: 'elsewhere', branch: this.target, tips: [] };
+      this.seen.set(key, origin);
+    }
     return origin;
   }
 
@@ -115,12 +198,12 @@ export class Origins {
     const { commit, branch } = from;
     const unknown: Origin = { at: 'unknown', from };
     if (this.git('cat-file', '-e', `${commit}^{commit}`) === undefined) return unknown;
-    if (this.isIn(commit, 'HEAD')) {
+    if (this.isIn(commit, this.tip)) {
       if (!from.uncommitted || !branch) return { at: 'here' };
       // The page was not in this commit yet, but in the next one of its branch.
       for (const tip of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]) {
         const next = lines(this.git('rev-list', '--first-parent', '--reverse', `${commit}..${tip}`, '--'))[0];
-        if (next && this.isIn(commit, tip) && !this.isIn(next, 'HEAD') && !this.wasMerged(tip)) return this.elsewhere(from, branch, [tip]);
+        if (next && this.isIn(commit, tip) && !this.isIn(next, this.tip) && !this.wasMerged(tip)) return this.elsewhere(from, branch, [tip]);
       }
       return { at: 'here' };
     }
@@ -136,9 +219,9 @@ export class Origins {
 
   /** A squash of a branch has other changes than the branch when somebody changed lines close to them, or when the branch went on. */
   private elsewhere(from: SavedFrom, branch: string, tips: string[]): Origin {
-    const base = this.git('merge-base', 'HEAD', tips[0]!);
+    const base = this.git('merge-base', this.tip, tips[0]!);
     const theirs = base && touched(this.git, base, tips[0]!);
-    const ours = base && touched(this.git, base, 'HEAD');
+    const ours = base && touched(this.git, base, this.tip);
     const here = new Set(ours);
     if (!theirs || !ours || theirs.some((file) => here.has(file))) return { at: 'unknown', from, branch };
     return { at: 'elsewhere', branch, tips };
@@ -156,11 +239,11 @@ export class Origins {
 
   /** True when HEAD has the changes of a branch, but as other commits: after a rebase, or a squash into one. */
   private wasMerged(tip: string): boolean {
-    const base = this.git('merge-base', 'HEAD', tip);
+    const base = this.git('merge-base', this.tip, tip);
     // A branch without a change, such as one with an empty commit, leaves no trace that tells.
     if (!base || this.git('diff', '--quiet', base, tip) !== undefined) return false;
     const isHere = (commit: string): boolean => {
-      const found = lines(this.git('cherry', 'HEAD', commit));
+      const found = lines(this.git('cherry', this.tip, commit));
       return found.length > 0 && found.every((line) => line.startsWith('- '));
     };
     if (isHere(tip)) return true;

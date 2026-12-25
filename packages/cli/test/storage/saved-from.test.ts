@@ -148,6 +148,46 @@ describe('a pull request in GitHub Actions', () => {
     expect(originOf(onFeat, checkout(0, 'feat'))).toBe('here');
   });
 
+  describe('with a preview, which has the branch without main', () => {
+    const PREVIEW = 'https://preview.example.com';
+    let work: string;
+    let onMain: SavedFrom;
+    beforeEach(() => {
+      git(repo, 'switch', '-qc', 'fix');
+      commit('fix');
+      git(repo, 'switch', '-q', 'main');
+      commit('team.html');
+      onMain = currentSource(repo)!;
+      work = checkout(0, 'fix');
+      vi.stubEnv('GITHUB_REF', 'refs/pull/1/merge');
+      vi.stubEnv('GITHUB_BASE_REF', 'main');
+    });
+    const note = async (from: SavedFrom | undefined, url: string, page = '/x'): Promise<string> => {
+      const manifest = { routes: { [page]: { snapshots: { '400/chromium': { savedFrom: from } } } } } as unknown as BaselineManifest;
+      const gone = await new Origins(work, url).gone(manifest, page);
+      return 'leftOut' in gone ? 'excused' : gone.note;
+    };
+
+    it('asks to merge main for a page that is new there, and does not advise to prune it', async () => {
+      const text = await note(onMain, PREVIEW);
+      expect(text).toContain('Merge main into this branch.');
+      expect(text).not.toContain('prune-baselines');
+      expect(new Origins(work, PREVIEW).of(onMain)).toMatchObject({ at: 'elsewhere', branch: 'main' });
+      // The app that was built from the checkout has all of it.
+      expect(await note(onMain, 'http://localhost:3000')).toContain('If it is gone on purpose');
+    });
+
+    it('sees from the files that main has the page, also when nothing says where its baseline is from', async () => {
+      expect(await note(undefined, PREVIEW, '/team')).toMatch(/main has a file for it .*Merge main into this branch\.$/);
+      expect(await note(undefined, 'http://localhost:3000', '/team')).not.toContain('Merge main');
+    });
+
+    it('keeps what is from the branch itself', async () => {
+      const own = { commit: git(repo, 'rev-parse', 'fix'), branch: 'fix' };
+      expect(await note(own, PREVIEW)).toMatch(/^ If it is gone on purpose, run `.* prune-baselines --apply`\.$/);
+    });
+  });
+
   it('takes a page that main got after the branch began for one of main', () => {
     git(repo, 'switch', '-qc', 'behind', 'main~1');
     commit('behind');
@@ -230,7 +270,7 @@ describe('a page that is gone', () => {
     save(PAGE);
     const onMain = later();
     git(repo, 'switch', '-q', 'work');
-    expect(await gone(onMain)).toContain('merge main into this branch');
+    expect(await gone(onMain)).toContain('Merge main into this branch');
   });
 
   it('is not excused after a squash next to lines that main changed', async () => {

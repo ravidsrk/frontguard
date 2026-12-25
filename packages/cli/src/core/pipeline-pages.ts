@@ -209,7 +209,7 @@ export function isDeadLink({ httpStatus, route }: ScreenshotResult, hasBaseline:
 
 /**
  * What to do about a page with a baseline that is gone. With `leftOut`, the reason, it is a page of another
- * branch, so nothing is wrong here. A `note` goes to the error, and says what is not known.
+ * branch, so nothing is wrong here. A `note` goes to the error, and says what is known and what to do.
  */
 export async function goneProblem(
   { httpStatus, route }: ScreenshotResult,
@@ -217,8 +217,9 @@ export async function goneProblem(
   found: Discovery,
   origins: Origins,
 ): Promise<{ leftOut?: string; note?: string }> {
-  if (httpStatus === undefined || !isGone(httpStatus) || !wasFound(route) || found.withFile.has(route.path)) return {};
-  return origins.gone(manifest, route.path);
+  if (httpStatus === undefined || !isGone(httpStatus) || !wasFound(route)) return {};
+  // With its file here, it is not a page of another branch.
+  return found.withFile.has(route.path) && !origins.isBehindFiles ? { note: origins.goneHere(manifest, route.path) } : origins.gone(manifest, route.path);
 }
 
 /** What is wrong with a page that answered, but not with the status that it should have. */
@@ -227,8 +228,9 @@ export function statusProblem(route: Route, status: number): string {
   if (route.status !== undefined) return `The page answered HTTP ${status}, and its route has status: ${route.status}.`;
   if (status === 401 || status === 403) return `${what} If it needs a login, set auth.storageState.`;
   if (route.discoveredVia === 'monitor') return what;
+  // `goneProblem` has more to say.
+  if (wasFound(route)) return what;
   const prune = `run \`${CLI_COMMAND} prune-baselines --apply\``;
-  if (wasFound(route)) return isGone(status) ? `${what} If it is gone on purpose, ${prune}.` : what;
   const gone = isGone(status) ? ` If it is gone on purpose, take it out of routes and ${prune}.` : '';
   return `${what}${gone} If it should answer like this, set status: ${status} on its route.`;
 }

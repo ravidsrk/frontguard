@@ -104,6 +104,15 @@ function filesOf(git: ReturnType<typeof gitIn>, commit: string): BranchFiles | u
   return added && atBase && since && now && { added, before: [...atBase, ...since, ...now] };
 }
 
+/** Whether the merge of a pull request has the file of a page that its branch, `head`, does not have. */
+export function mergeAddsPage(cwd: string, head: string, page: string): boolean {
+  const git = gitIn(cwd);
+  const added = git('diff', '--diff-filter=A', '--no-renames', '--name-only', '-z', head, 'HEAD', '--');
+  const before = git('ls-tree', '-r', '--name-only', '--full-tree', '-z', head);
+  const project = git('rev-parse', '--show-prefix');
+  return added !== undefined && before !== undefined && project !== undefined && isAddedPage(page, project, added.split('\0'), before.split('\0'));
+}
+
 /** Whether the way to `commit` added the file of a page that nothing here ever had, by a rule that cannot be wrong. */
 export function addsPage(cwd: string, commit: string, page: string, known: FilesByCommit): boolean {
   const git = gitIn(cwd);
