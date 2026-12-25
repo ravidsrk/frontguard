@@ -400,3 +400,9 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   app tries again every 5 minutes for 24 hours, while the pull request is open on the same commit.
 - **A monitor skipped for minutes is due as soon as there are minutes**, like one whose plan is back. While they are used up it has one entry
   in its history per interval, not one per tick.
+- **One cron tick stays below 1,000 D1 queries**, the limit of Workers Paid. Its four jobs share one invocation, so nothing may send a query for
+  each monitor or account, and work for each item has a limit per tick. `test/tick-queries.test.ts` checks the total. The free plan allows 50,
+  which is not enough for a backlog.
+- **A begun GitHub check is written down first and removed last.** The sweep goes on with the same id, so repeating it is safe.
+- **Screenshots on a run page stay lazy.** Browsers do not wait for pictures when they print, so the paper names what is missing, and not
+  every picture is loaded on every visit.

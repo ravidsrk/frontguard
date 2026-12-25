@@ -114,6 +114,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud: `GET /v1/monitors` and `GET /v1/monitors/{id}` say in `notChecked` why Frontguard does not check a monitor.
 - Cloud: a monitor that Frontguard stopped is called "Not checked" on every page, not "Error". The history has a filter for it, and paused monitors no longer count as problems in the list.
 - Cloud: stability is the same in the list, on the page and in the history: the last 30 real checks.
+- Cloud: with many monitors, one round of the scheduler no longer goes past Cloudflare's limit of database queries. The monitor that has waited longest goes first.
+- Cloud: a team member who may not delete a colleague's run of baselines is told who can.
+- Cloud: a monitor that waits for its next check is "Not checked yet" on every page of the dashboard.
+- Cloud: a printed run says how many screenshots had not loaded yet, and has them all the next time.
 - Cloud: monitors that were not checked because the minutes were used up are checked as soon as there are minutes again. Before, they waited for their next interval.
 - Cloud: the dashboard no longer says "Your site looks right" or "No problems so far" when none of the watched sites has been checked.
 - Cloud: a check of an earlier address of a monitor no longer offers "Save as baselines", which had no effect. The API answers 409.
@@ -198,6 +202,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The dashboard overview shows which sites have pages that are not compared, and links the run whose pictures can be saved.
 - GitHub App: when the configuration, the preview address or the Cloud API cannot be read, no run starts, and the check asks to be run again. Before, a required check could pass with the default settings.
 - GitHub App: when GitHub does not create a check, the app tries again for up to 24 hours. Before, the run went on and the required check never appeared.
+- GitHub App: a check no longer stays queued when the Worker stops before the run starts. It goes on within minutes, without a second check or a second run.
 - Netlify: the commit status is set again when GitHub does not take it.
 - Vercel: a damaged project setting in a credential stops the run. Before, the run could use other baselines.
 - GitHub App: a check that waits for a preview ends when its pull request is closed, gets a newer commit or gets a newer check. A finished check is never opened again. A closed setup pull request is not opened again when its branch was deleted.

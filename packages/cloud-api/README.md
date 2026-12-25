@@ -170,6 +170,9 @@ All of these are optional, and what they switch on stays off without them:
 
 ## Deploy
 
+Use a Workers Paid plan. One round of the scheduler can need several hundred D1 queries when many monitors are due. The free
+plan allows 50 for each invocation and Workers Paid 1,000. Every round stays below 1,000 (`test/tick-queries.test.ts`).
+
 Do not run `npm run deploy` or `wrangler deploy` for this package. `wrangler.toml`
 still lists a route pattern for `api.frontguard.dev`, but that hostname is not
 live and the D1 database id is a placeholder. Deploy stays blocked until the

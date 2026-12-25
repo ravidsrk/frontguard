@@ -842,9 +842,9 @@ Paths without a package are under packages/cli/src.
 | R-596 | integrations/github-app/src/run.ts | When GitHub refuses to create the check once, the run goes on without one, and a required check never appears | audit 20 hosted, suspicion | low | Fixed |
 | R-597 | apps/web/sample/build.mjs | The sample report on the website would say that the repository has no remote (new with R-591) | found while checking the rebuilt files | low | Fixed |
 | R-598 | apps/web links to the sample report | Links to the sample report go through a redirect, which costs phones a round trip and puts its largest content at the limit of 2.5 s | own check, Lighthouse | low | Fixed |
-| R-599 | cloud-api/src/index.ts:1008 | A reviewer who deletes a colleague's accepted run is told that only a reviewer can do it | audit 21 hosted, L1 | low | Open |
-| R-600 | integrations/github-app/src/run.ts and state.ts | If the Worker dies right after a check was created or taken from the waiting list, the check stays open for ever | audit 21 hosted, fault simulation | low | Open |
-| R-601 | cloud-api/src/scheduler.ts:806 | Many monitors that wait for minutes may reach the limit of D1 queries per tick (to be measured) | audit 21 hosted, suspicion | low | Open |
+| R-599 | cloud-api/src/index.ts:1008 | A reviewer who deletes a colleague's accepted run is told that only a reviewer can do it | audit 21 hosted, L1 | low | Fixed |
+| R-600 | integrations/github-app/src/run.ts and state.ts | If the Worker dies right after a check was created or taken from the waiting list, the check stays open for ever | audit 21 hosted, fault simulation | low | Fixed |
+| R-601 | cloud-api/src/scheduler.ts:806 | Many monitors that wait for minutes may reach the limit of D1 queries per tick (to be measured) | audit 21 hosted, suspicion | low | Fixed |
 | R-602 | cli/utils/text-change.ts:9 | A changed text snapshot without spaces (Japanese, Chinese, a long address) still shows the same words for "was" and "now" | audit 21 docs, run with the command line | medium | Fixed |
 | R-603 | integrations/github-app/README.md:104 | The README promises use with GitHub Enterprise Server and without internet, which the code cannot do | audit 21 docs | low | Fixed |
 | R-604 | cli/init.ts:600 | In a repository without a remote, `init` prints a heading outside of the indent | audit 21 docs | cosmetic | Fixed |
@@ -857,5 +857,5 @@ Paths without a package are under packages/cli/src.
 | R-611 | cli capture and update-baselines | An expired login is saved as the baseline of every protected page without a warning | audit 21 cli, ex | low | Open |
 | R-612 | cli/core/config.ts:1150 | The config that `init` writes for Astro says that route files name the pages, but links are followed | audit 21 cli | cosmetic | Open |
 | R-613 | cli/core/plugin-registry.ts run() | With pnpm, a warning in the error output still hides why an install failed | audit 21 cli, suspicion | cosmetic | Open |
-| R-614 | cloud-api/src/dashboard/render.ts:329 | The list of monitors says "not checked yet" in its summary and "Not checked" in the row of the same site, so the counts do not match the rows | audit 21 design, V1.png | cosmetic | Open |
-| R-615 | cloud-api dashboard, printed run page | A printed run page can have empty places for screenshots that were not scrolled to (to be checked) | audit 21 design, suspicion, PR2.png | cosmetic | Open |
+| R-614 | cloud-api/src/dashboard/render.ts:329 | The list of monitors says "not checked yet" in its summary and "Not checked" in the row of the same site, so the counts do not match the rows | audit 21 design, V1.png | cosmetic | Fixed |
+| R-615 | cloud-api dashboard, printed run page | A printed run page can have empty places for screenshots that were not scrolled to (to be checked) | audit 21 design, suspicion, PR2.png | cosmetic | Fixed |
