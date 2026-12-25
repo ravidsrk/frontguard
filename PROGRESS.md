@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[13:40] Phase 7 of 7: Fix until done
+Done: audit 24 is in: 16 new issues, 3 high. 13 are fixed: 5 docs, 4 command line, 4 design.
+Now: 3 are left in the hosted service. The high one: testing a failed commit again after 7 days ended in a neutral check, so a known regression could be merged.
+Next: all checks, then audit 25. Clean audits in a row are still 0.
+Issues: 855 fixed / 3 open / 3 blocked / 862 total (1 more is on the roadmap)
+Checks: types and lint pass; 332 page views and 18 browser journeys pass; tests of the changed command-line parts pass; the full run follows
+Decisions or problems: two high ones were left over from my change to names with a last slash. `prune-baselines` could remove a baseline that runs still use. `/docs` and `/docs/` are now one page in every command. The container restarted at 13:33; nothing was lost.
+Commit: 7e71da2 Copy articles without broken commands, and print whole table rows
+
 [13:18] Phase 7 of 7: Fix until done
 Done: all 20 issues of audit 23 are fixed, and all checks pass on a quiet machine.
 Now: audit 24, with four fresh reviewers: hosted service, command line, docs, design.
