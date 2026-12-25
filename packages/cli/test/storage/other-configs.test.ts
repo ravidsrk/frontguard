@@ -179,11 +179,12 @@ describe.each([['/', ''], ['//localhost', ''], ['?a=1', '/x/']])('two configs th
 });
 
 it('a file with the address of a site is not another config', async () => {
-  write(DEFAULT, { discover: { startUrl: '/' } });
+  // The other file has no settings, so it would be read with the usual sizes.
+  write(DEFAULT, { discover: { startUrl: '/' }, viewports: [1440] });
   writeFiles(app.dir, { 'site.config.ts': "export default { baseUrl: 'https://acme.example', name: 'Acme' }" });
-  await saveShots([['/', 400, 'routes'], ['/a', 400, 'routes'], ['/gone', 400, 'routes']]);
+  await saveShots([['/', 1440, 'routes'], ['/a', 1440, 'routes'], ['/gone', 1440, 'routes']]);
   await prune(DEFAULT);
-  expect(saved()).toEqual(['/ 400', '/a 400']);
+  expect(saved()).toEqual(['/ 1440', '/a 1440']);
 });
 
 it('the printed commands get rid of a page that is gone everywhere, for random pairs', { timeout: 180_000 }, async () => {

@@ -397,7 +397,7 @@ export function checkBaselineBranch(
     case 'unknown':
       return say('warn', `it is not known whether '${branch}' exists: ${problem}`, 'Check your connection and your access to origin.');
     case 'diverged':
-      return say('warn', `your '${branch}' and that of origin have diverged${old}`, new DivergedBaselinesError(branch).message.split('\n').slice(1).join(' '));
+      return say('warn', `your '${branch}' and that of origin have diverged${old}`, new DivergedBaselinesError(branch).message.split('\n').slice(1).join('\n'));
     case 'only-origin':
       return say('pass', `'${branch}' exists (origin)${old}`);
     case 'behind':
@@ -457,7 +457,7 @@ export function formatReport(results: CheckResult[]): string {
   for (const r of results) {
     lines.push(`${statusIcon(r.status)} ${r.name}: ${r.message}`);
     if (r.status !== 'pass' && r.fix) {
-      lines.push(`   → ${r.fix}`);
+      lines.push(`   → ${r.fix.replaceAll('\n', '\n     ')}`);
     }
   }
 

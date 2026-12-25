@@ -303,6 +303,12 @@ describe('doctor: checkConfig', () => {
 });
 
 describe('doctor: formatReport', () => {
+  it('keeps each line of an advice on its own line, in its order', () => {
+    const fix = 'Run the line below, and then save again:\ngit fetch origin';
+    const out = formatReport([{ name: 'Baseline branch', status: 'warn', message: 'old', fix, critical: false }]);
+    expect(out).toContain('   → Run the line below, and then save again:\n     git fetch origin\n');
+  });
+
   const passing: CheckResult[] = [
     { name: 'A', status: 'pass', message: 'ok', critical: true },
     { name: 'B', status: 'pass', message: 'ok', critical: false },

@@ -126,7 +126,9 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
   if (!manifest) {
     return {
       exitCode: 2,
-      message: `Review manifest at ${request.reportDir}/review.json is missing or invalid. Nothing was written.`,
+      message: existsSync(resolve(request.reportDir, 'review.json'))
+        ? `Review manifest at ${request.reportDir}/review.json is invalid. Nothing was written.`
+        : `There is no finished run to review in ${request.reportDir}. Run \`${CLI_COMMAND} run\` first.`,
       audits: [],
       written: [],
     };

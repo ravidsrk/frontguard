@@ -169,7 +169,7 @@ const EXPECTED: Record<State, Record<Command, unknown>> = {
   same: { run: ['/one'], update: ['/new', '/one'], review: ['/new', '/one'], undo: [], prune: ['nothing to prune'], doctor: ['pass', /\(local\)/] },
   ahead: { run: ['/mine', '/one'], update: ['/mine', '/new', '/one'], review: ['/mine', '/new', '/one'], undo: ['/one'], prune: ['/one'], doctor: ['pass', /not pushed/] },
   behind: { run: ['/one', '/theirs'], update: ['/new', '/one', '/theirs'], review: 'old', undo: ['/one'], prune: /Refusing.*newer baselines/s, doctor: ['pass', /newer ones, which a run uses/] },
-  diverged: { run: ['/mine', '/one'], update: /have diverged/, review: 'old', undo: /have diverged/, prune: /Refusing.*have diverged/s, doctor: ['warn', /have diverged/, /git branch -f/] },
+  diverged: { run: ['/mine', '/one'], update: /have diverged/, review: 'old', undo: /have diverged/, prune: /Refusing.*have diverged/s, doctor: ['warn', /have diverged/, /run the line below\..*afterwards:\ngit branch -f \S+ \S+$/] },
   pruned: { run: ['/one', '/zero'], update: ['/new', '/one', '/zero'], review: ['/new', '/one', '/zero'], undo: ['nothing to take back'], prune: ['/one'], doctor: ['pass', /not pushed/] },
 };
 
@@ -338,4 +338,15 @@ it('says that there is no remote to push to', async () => {
   await save('first', '/one');
   git('first', 'remote', 'remove', 'origin');
   expect(pushCommand(join(root, 'first'))).toMatch(/no remote yet/);
+});
+
+it('review says that there is no finished run, and what is wrong with one that cannot be read', async () => {
+  clone('full');
+  const cwd = join(root, 'clone');
+  const reportDir = join(cwd, 'report');
+  const review = () => runReview({ cwd, reportDir, all: true, confirmBaselines: true, config: { version: 1, baseUrl: 'http://127.0.0.1:1' } as unknown as FrontguardConfig });
+  expect(await review()).toMatchObject({ exitCode: 2, message: `There is no finished run to review in ${reportDir}. Run \`npx -p @frontguard/cli frontguard run\` first.` });
+  mkdirSync(reportDir);
+  writeFileSync(join(reportDir, 'review.json'), '{');
+  expect(await review()).toMatchObject({ exitCode: 2, message: expect.stringMatching(/review\.json .*invalid/) });
 });
