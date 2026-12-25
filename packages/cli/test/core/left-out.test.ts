@@ -102,6 +102,10 @@ it('a run with nothing left to check fails', async () => {
     expect(result.exit).toBe(2);
     expect(result.diffs[0]!.error).toContain('discover.exclude leaves out every page');
     await expect(save(source)).rejects.toThrow('leaves out every page');
+    if (source !== 'crawl') continue;
+    const before = pages();
+    expect(await prune()).toContain('To remove the baselines of all of them, add --confirm-gone');
+    expect(pages()).toEqual(before);
   }
 });
 
