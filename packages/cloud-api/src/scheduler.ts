@@ -19,10 +19,10 @@
 
 import { count } from './count.js';
 import { getStore, type Bindings, type RunQueueMessage } from './db/factory.js';
-import { isMonitorDue, isOfThisAddress, newsOfCheck, newStop, type Monitor, type MonitorRun, type MonitorRunStatus } from './db/monitors.js';
+import { isOfThisAddress, newsOfCheck, newStop, type DueMonitor, type Monitor, type MonitorRun, type MonitorRunStatus } from './db/monitors.js';
 import type { Store } from './db/store.js';
 import { currentMonth } from './db/store.js';
-import { can } from './db/teams.js';
+import { can, type PayerReads } from './db/teams.js';
 import { processRun, type ProcessorEnv } from './processor.js';
 import {
   endIncidentsWhileStopped,
@@ -32,7 +32,7 @@ import {
   type MonitorAlert,
 } from './alerts/index.js';
 import { checkLimit, getPlan, hasFeature, PLANS } from './billing/plans.js';
-import { ownPaidTeam, usageOfPlan, whoCanMonitor } from './billing/usage.js';
+import { ownPaidTeam, planThatPays, whoCanMonitor } from './billing/usage.js';
 import { plannedScreenshotCount } from './limits.js';
 import { errorReason, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
 import { pagesOf } from './known-pages.js';
@@ -87,6 +87,9 @@ const MAX_ATTEMPTS = 2;
  * drops late monitors when the Worker is killed (REL-4).
  */
 export const MONITORS_PER_TICK = 3;
+
+/** So often a tick looks for other monitors when somebody else took those that it wanted. */
+const CLAIM_ROUNDS = 3;
 
 /** Monitors handed to the queue per cron tick, when there is one. */
 export const MONITORS_QUEUED_PER_TICK = 200;
@@ -387,21 +390,21 @@ async function countCheck(
  * count against the team of the project, or else a team the owner of the monitor owns, or else the owner.
  */
 async function allowanceOf(
-  store: Store,
+  store: PayerReads,
   userId: string,
   projectTeamId: string | undefined,
   month: string,
 ): Promise<{ teamId?: string; usedUp?: string }> {
   const team = projectTeamId ? await store.getTeam(projectTeamId) : null;
   const paying = team && getPlan(team.plan).id !== 'free' ? team : await ownPaidTeam(store, await store.getUser(userId));
-  const { plan, teamId } = await usageOfPlan(store, userId, paying);
+  const { plan, teamId } = await planThatPays(store, userId, paying);
   const usage = teamId ? await store.getTeamUsage(teamId, month) : await store.getUsage(userId, month);
   const { allowed, limit } = checkLimit(plan, 'sandboxMinutesPerMonth', usage.sandboxMinutesUsed ?? 0);
   return { teamId, ...(allowed ? {} : { usedUp: `the ${plan.name} plan's ${limit} sandbox minutes for this month are used up.` }) };
 }
 
 /** Why the monitors of this person and project have no minutes left this month, if that is so. */
-async function whyNoMinutes(store: Store, userId: string, projectId: string | undefined, now: Date): Promise<string | undefined> {
+async function whyNoMinutes(store: PayerReads, userId: string, projectId: string | undefined, now: Date): Promise<string | undefined> {
   const project = projectId ? await store.getProjectById(projectId) : null;
   return (await allowanceOf(store, userId, project?.teamId, currentMonth(now))).usedUp;
 }
@@ -697,17 +700,24 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-/** Stopped monitors whose incidents are closed per cron tick. */
-const STOPPED_PER_TICK = 50;
+/**
+ * Monitors per cron tick that are stopped because their plan ended, whose incidents are closed, and whose news are told.
+ * Each takes about four statements, and D1 takes 1000 from everything that a tick does, see `test/tick-queries.test.ts`.
+ */
+const STOPPED_PER_TICK = 30;
 /** No other one is begun after that time. */
 const STOPPED_TIME_MS = 20_000;
 
 /** Stops the monitors whose plan ended. They stay on, so that they go on by themselves when the plan is back. */
 async function stopMonitorsWithoutPlan(store: Store, now: Date): Promise<void> {
   try {
-    for (const monitor of await store.listMonitorsWithoutPlan(plansWithMonitors(), now, STOPPED_PER_TICK)) {
-      const plan = getPlan((await store.getUser(monitor.userId))?.plan);
-      if (planMonitors(plan.id)) continue;
+    const withoutPlan = await store.listMonitorsWithoutPlan(plansWithMonitors(), now, STOPPED_PER_TICK);
+    if (withoutPlan.length === 0) return;
+    const plans = await store.listPlansOf(unique(withoutPlan.map(({ userId }) => userId)));
+    for (const monitor of withoutPlan) {
+      // Without an answer the account is being erased.
+      const plan = plans.has(monitor.userId) ? getPlan(plans.get(monitor.userId)) : undefined;
+      if (!plan || planMonitors(plan.id)) continue;
       const reason = `Not checked: production monitoring is not available on the ${plan.name} plan.`;
       await store.stopMonitor(monitor.id, newStop(reason, now), { staysOn: true });
     }
@@ -775,6 +785,21 @@ export async function runScheduledChecks(
   }
 }
 
+const unique = (ids: string[]): string[] => [...new Set(ids)];
+
+/**
+ * Leaves out the monitors whose last turn was no check while they still have no minutes. They get another turn as soon
+ * as there are some, and until then an entry for each interval.
+ */
+async function withMinutes(store: Store, due: DueMonitor[], now: Date): Promise<Monitor[]> {
+  const skipped = due.filter(({ wasSkipped }) => wasSkipped);
+  if (skipped.length === 0) return due;
+  const payers = await store.readPayers(unique(skipped.map(({ userId }) => userId)), unique(skipped.flatMap(({ projectId }) => projectId ?? [])), currentMonth(now));
+  const usedUp = new Set<Monitor>();
+  for (const monitor of skipped) if (await whyNoMinutes(payers, monitor.userId, monitor.projectId, now)) usedUp.add(monitor);
+  return due.filter((monitor) => !usedUp.has(monitor));
+}
+
 /** Calls `onClaimed` when it is known which monitors are checked. */
 async function checkDueMonitors(
   env: SchedulerEnv,
@@ -790,56 +815,36 @@ async function checkDueMonitors(
   const prunedUsers = new Set<string>();
   let pruned = 0;
 
-  // Cache plan eligibility + erasure state per user across the tick.
-  const monitoringAllowed = new Map<string, boolean>();
-  const minutesUsedUp = new Map<string, boolean>();
-
-  let skipped = 0;
-  const eligible: Monitor[] = [];
-  for (const monitor of due) {
-    const { userId } = monitor;
-    if (!monitoringAllowed.has(userId)) monitoringAllowed.set(userId, await canMonitor(store, userId));
-    if (!monitoringAllowed.get(userId)) {
-      skipped++;
-      continue;
-    }
-    // Its last turn was no check, so it gets another one as soon as there are minutes. Until then it has an entry for each interval.
-    if (!isMonitorDue(monitor, now) && !(await store.getAlertState(monitor.id))?.stop) {
-      const payer = JSON.stringify([userId, monitor.projectId]);
-      if (!minutesUsedUp.has(payer)) minutesUsedUp.set(payer, Boolean(await whyNoMinutes(store, userId, monitor.projectId, now)));
-      if (minutesUsedUp.get(payer)) {
-        skipped++;
-        continue;
-      }
-    }
-    eligible.push(monitor);
-  }
+  // D1 takes a limited number of statements from one tick, so none of this may be asked for each monitor.
+  const plans = due.length > 0 ? await store.listPlansOf(unique(due.map(({ userId }) => userId))) : new Map<string, string>();
+  const allowed = due.filter(({ userId }) => planMonitors(plans.get(userId)));
+  const eligible = await withMinutes(store, allowed, now);
+  const skipped = due.length - eligible.length;
 
   const queue = env.RUN_QUEUE;
-  const ordered = sortMonitorsByDuePriority(eligible);
+  const waiting = sortMonitorsByDuePriority(eligible).map(({ id }) => id);
+  const [most, lease] = queue ? [MONITORS_QUEUED_PER_TICK, QUEUED_MONITOR_LEASE_TTL_MS] : [MONITORS_PER_TICK, MONITOR_LEASE_TTL_MS];
   const toProcess: Monitor[] = [];
-  for (const monitor of ordered) {
-    if (toProcess.length >= (queue ? MONITORS_QUEUED_PER_TICK : MONITORS_PER_TICK)) break;
-    const claimed = await store.tryClaimDueMonitor(
-      monitor.id,
-      now,
-      queue ? QUEUED_MONITOR_LEASE_TTL_MS : MONITOR_LEASE_TTL_MS,
-    );
-    if (claimed) toProcess.push(claimed);
+  // Another tick can have taken some of them a moment ago.
+  for (let round = 0; round < CLAIM_ROUNDS && toProcess.length < most && waiting.length > 0; round++) {
+    const claimed = await store.tryClaimDueMonitors(waiting.splice(0, most - toProcess.length), now, lease);
+    toProcess.push(...sortMonitorsByDuePriority(claimed));
   }
   const deferred = eligible.length - toProcess.length;
   onClaimed();
 
   if (queue) {
+    const notQueued: Monitor[] = [];
     for (const monitor of toProcess) {
       try {
         await queue.send({ monitorId: monitor.id, leasedUntil: monitor.leasedUntil!, at: now.toISOString() });
       } catch (err) {
         errors++;
         console.error(`[scheduler] monitor ${monitor.id} was not queued`, err);
-        await store.releaseLease(monitor.id, monitor.leasedUntil);
+        notQueued.push(monitor);
       }
     }
+    if (notQueued.length > 0) await store.releaseLeases(notQueued.map(({ id }) => id), notQueued[0]!.leasedUntil);
   } else {
     await mapWithConcurrency(toProcess, MONITOR_CONCURRENCY, async (monitor) => {
       const outcome = await checkMonitor(env, store, monitor, now, fetchImpl);

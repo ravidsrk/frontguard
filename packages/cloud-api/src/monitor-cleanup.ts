@@ -18,7 +18,7 @@ import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
 /** Runs deleted together with the monitor. */
 const PER_REQUEST = 25;
 /** Runs deleted per cron tick, which keeps it well below Cloudflare's limit of calls per request. */
-const PER_TICK = 100;
+const PER_TICK = 40;
 
 /** No plan keeps the history of a monitor for a shorter time. */
 const SHORTEST_HISTORY_MS = Math.min(...Object.values(PLANS).map((plan) => plan.limits.historyRetentionDays)) * 86_400_000;

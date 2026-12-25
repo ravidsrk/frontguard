@@ -5,11 +5,11 @@
  */
 
 import { currentMonth, type Store, type User } from '../db/store.js';
-import { can, type Team } from '../db/teams.js';
+import { can, type PayerReads, type Team } from '../db/teams.js';
 import { getPlan, hasFeature, highestPlanId, type Plan } from './plans.js';
 
 /** The paid teams the user may run tests for. */
-async function paidTeamsOf(store: Store, userId: string): Promise<Team[]> {
+async function paidTeamsOf(store: Pick<PayerReads, 'listTeamsForUser'>, userId: string): Promise<Team[]> {
   return (await store.listTeamsForUser(userId)).filter(
     (team) => getPlan(team.plan).id !== 'free' && can(team.role, 'run_tests'),
   );
@@ -19,7 +19,7 @@ async function paidTeamsOf(store: Store, userId: string): Promise<Team[]> {
  * The teams that may pay for a run that names none. Only a user with a paid plan of their own
  * has any: everybody else uses their personal quota until they name a team.
  */
-export async function listBillableTeams(store: Store, user: Pick<User, 'id' | 'plan'>): Promise<Team[]> {
+export async function listBillableTeams(store: Pick<PayerReads, 'listTeamsForUser'>, user: Pick<User, 'id' | 'plan'>): Promise<Team[]> {
   return getPlan(user.plan).id === 'free' ? [] : paidTeamsOf(store, user.id);
 }
 
@@ -27,7 +27,7 @@ export async function listBillableTeams(store: Store, user: Pick<User, 'id' | 'p
  * The team that pays for what a user does on their own, such as a monitor without a project: the
  * best paid team they own, then the oldest. Never the team of somebody else, who did not ask for it.
  */
-export async function ownPaidTeam(store: Store, user: Pick<User, 'id' | 'plan'> | null): Promise<Team | null> {
+export async function ownPaidTeam(store: Pick<PayerReads, 'listTeamsForUser'>, user: Pick<User, 'id' | 'plan'> | null): Promise<Team | null> {
   const teams = user ? (await store.listTeamsForUser(user.id)).filter((team) => team.role === 'owner') : [];
   const best = highestPlanId(teams.map((team) => team.plan));
   return best === 'free' ? null : teams.find((team) => getPlan(team.plan).id === best)!;
@@ -87,6 +87,18 @@ export async function usageOfPlan(
   userId: string,
   team?: Team | null,
 ): Promise<{ plan: Plan; runs: number; screenshots: number; teamId?: string }> {
+  const { plan, teamId } = await planThatPays(store, userId, team);
+  const month = currentMonth();
+  const usage = teamId ? await store.getTeamUsage(teamId, month) : await store.getUsage(userId, month);
+  return { plan, runs: usage.runsCount, screenshots: usage.screenshotsCount, teamId };
+}
+
+/** The same without what is used. */
+export async function planThatPays(
+  store: Pick<PayerReads, 'getUser' | 'listTeamsForUser'>,
+  userId: string,
+  team?: Team | null,
+): Promise<{ plan: Plan; teamId?: string }> {
   const user = team ? null : await store.getUser(userId);
   let paying = team;
   if (user && team === undefined) {
@@ -94,8 +106,5 @@ export async function usageOfPlan(
     paying = teams.length === 1 ? teams[0] : await ownPaidTeam(store, user);
   }
   const plan = getPlan(paying ? paying.plan : user?.plan);
-  const pool = paying && plan.id !== 'free' ? paying.id : undefined;
-  const month = currentMonth();
-  const usage = pool ? await store.getTeamUsage(pool, month) : await store.getUsage(userId, month);
-  return { plan, runs: usage.runsCount, screenshots: usage.screenshotsCount, teamId: pool };
+  return { plan, teamId: paying && plan.id !== 'free' ? paying.id : undefined };
 }

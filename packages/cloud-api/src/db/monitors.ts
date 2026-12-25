@@ -236,6 +236,8 @@ export interface MonitorStore {
   updateMonitor(id: string, patch: Partial<Monitor>): Promise<void>;
   /** Gives back the lease of a check that did not begin, if it still has the lease. */
   releaseLease(id: string, lease: string | undefined): Promise<void>;
+  /** The same for many monitors that were claimed at once. */
+  releaseLeases(ids: string[], lease: string | undefined): Promise<void>;
   /**
    * The only way in which Frontguard itself stops a monitor that is on. Together or not at all: it is turned off and
    * taken out of its project, its history says why, and its channels hear it from the cron tick. A check under way loses
@@ -262,15 +264,18 @@ export interface MonitorStore {
   /**
    * Returns enabled monitors that are due to run — i.e. `lastRunAt` is null, before `changedAt` or
    * older than `intervalMinutes` relative to `now` — and those with a stop, which only a check ends, or whose last
-   * turn was no check. The scheduler leaves out those whose plan or minutes are not back yet.
+   * turn was no check. Not those that a check has a lease for. The scheduler leaves out those whose plan or minutes
+   * are not back yet.
    */
-  listDueMonitors(now: Date): Promise<Monitor[]>;
+  listDueMonitors(now: Date): Promise<DueMonitor[]>;
   /**
    * Atomically claims a due monitor for execution (CONC-3). Returns the monitor
    * when the lease was acquired; null when another tick holds a valid lease or
    * the monitor is not due.
    */
   tryClaimDueMonitor(id: string, now: Date, leaseTtlMs: number): Promise<Monitor | null>;
+  /** The same for many at once, in any order. Answers with those that it got. */
+  tryClaimDueMonitors(ids: string[], now: Date, leaseTtlMs: number): Promise<Monitor[]>;
 
   /**
    * Atomically replaces the lease of a queued monitor when its turn comes. Null when the lease
@@ -371,6 +376,12 @@ export const hasChannel = ({ alerts }: Pick<Monitor, 'alerts'>): boolean =>
 
 /** Without an attempt nothing was looked at: the monitor was stopped, or its minutes were used up. */
 export const checkedSomething = ({ attempts }: Pick<MonitorRun, 'attempts'>): boolean => attempts > 0;
+
+/** A monitor whose turn it is. */
+export interface DueMonitor extends Monitor {
+  /** Its interval is not over, but its last turn was no check, see {@link checkedSomething}. */
+  wasSkipped?: true;
+}
 
 /** Cron ticks do not start to the second, so a check may come this much early. */
 export const MONITOR_DUE_TOLERANCE_MS = 60_000;

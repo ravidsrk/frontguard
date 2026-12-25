@@ -23,7 +23,7 @@ import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
-import type { ChangeOfMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorScreenshotRef, MonitorStop, MonitorStore, PictureChange } from './monitors.js';
+import type { ChangeOfMonitor, DueMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorScreenshotRef, MonitorStop, MonitorStore, PictureChange } from './monitors.js';
 import { changeOfMonitor, checkedSomething, hasChannel, isMonitorDue, isOfThisAddress, newNews, newsOfStop, newStop } from './monitors.js';
 import { roleAtLeast } from './teams.js';
 import type {
@@ -36,6 +36,7 @@ import type {
   BaselineApproval,
   TeamActivity,
   TeamUsage,
+  PayerReads,
 } from './teams.js';
 import type { IgnoreMask, MaskStore } from './masks.js';
 import type { RunAttachment, AttachmentStore } from './attachments.js';
@@ -1351,6 +1352,9 @@ export class InMemoryStore implements Store {
     delete monitor.leasedUntil;
     this.monitorVersions.set(id, (this.monitorVersions.get(id) ?? 0) + 1);
   }
+  async releaseLeases(ids: string[], lease: string | undefined): Promise<void> {
+    for (const id of ids) await this.releaseLease(id, lease);
+  }
   async stopMonitor(id: string, stop: MonitorStop, opts: { staysOn?: boolean } = {}): Promise<boolean> {
     const monitor = this.monitors.get(id);
     if (!monitor || (opts.staysOn && this.isStopped(id))) return false;
@@ -1415,8 +1419,10 @@ export class InMemoryStore implements Store {
   async detachRunFromMonitor(runId: string): Promise<void> {
     delete this.runs.get(runId)?.origin?.monitorId;
   }
-  async listDueMonitors(now: Date): Promise<Monitor[]> {
-    return [...this.monitors.values()].filter((m) => this.isDue(m, now)).map(namedMonitor);
+  async listDueMonitors(now: Date): Promise<DueMonitor[]> {
+    return [...this.monitors.values()]
+      .filter((m) => this.isDue(m, now) && !(m.leasedUntil && m.leasedUntil > now.toISOString()))
+      .map((m) => ({ ...namedMonitor(m), ...(isMonitorDue(m, now) || this.alertState.get(m.id)?.stop ? {} : { wasSkipped: true as const }) }));
   }
   private isDue(m: Monitor, now: Date): boolean {
     if (isMonitorDue(m, now)) return true;
@@ -1434,6 +1440,9 @@ export class InMemoryStore implements Store {
       this.monitorVersions.set(id, version + 1);
       return namedMonitor(m);
     });
+  }
+  async tryClaimDueMonitors(ids: string[], now: Date, leaseTtlMs: number): Promise<Monitor[]> {
+    return (await Promise.all(ids.map((id) => this.tryClaimDueMonitor(id, now, leaseTtlMs)))).flatMap((monitor) => monitor ?? []);
   }
   async startQueuedMonitor(id: string, lease: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
     return this.withMonitorClaimLock(id, async () => {
@@ -1705,6 +1714,17 @@ export class InMemoryStore implements Store {
     for (const [key, inv] of this.invitations) if (inv.teamId === id) this.invitations.delete(key);
     this.teamVersions.delete(id);
     return this.teams.delete(id);
+  }
+  async listPlansOf(userIds: string[]): Promise<Map<string, string>> {
+    const plans = new Map<string, string>();
+    for (const id of userIds) {
+      const user = await this.getUser(id);
+      if (user && !(await this.accountWritesClosed(id))) plans.set(id, user.plan);
+    }
+    return plans;
+  }
+  async readPayers(): Promise<PayerReads> {
+    return this;
   }
   async listTeamsForUser(userId: string): Promise<Array<Team & { role: TeamRole }>> {
     const out: Array<Team & { role: TeamRole }> = [];

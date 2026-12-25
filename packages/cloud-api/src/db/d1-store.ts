@@ -30,8 +30,8 @@ import { byteLength, clampLimit, MAX_VALUE_BYTES } from '../limits.js';
 import { countResults } from '../outcome.js';
 import { withoutSecretParams } from '../cli/utils/redact.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
-import type { ChangeOfMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorStop, PictureChange, ToldRecord } from './monitors.js';
-import { changeOfMonitor, isMonitorDue, MONITOR_DUE_TOLERANCE_MS, newNews, newsOfStop, newStop } from './monitors.js';
+import type { ChangeOfMonitor, DueMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorStop, PictureChange, ToldRecord } from './monitors.js';
+import { changeOfMonitor, MONITOR_DUE_TOLERANCE_MS, newNews, newsOfStop, newStop } from './monitors.js';
 import type {
   Team,
   TeamMember,
@@ -41,6 +41,7 @@ import type {
   BaselineApproval,
   TeamActivity,
   TeamUsage,
+  PayerReads,
 } from './teams.js';
 import type { IgnoreMask } from './masks.js';
 import type { RunAttachment, AttachmentKind } from './attachments.js';
@@ -216,6 +217,11 @@ const IS_STOPPED = `s.stop IS NOT NULL AND json_extract(s.stop, '$.isOver') IS N
 const HAS_STOP = `EXISTS (SELECT 1 FROM monitor_alert_state s WHERE s.monitor_id = monitors.id AND s.stop IS NOT NULL)`;
 /** Its last turn was no check, see `checkedSomething`. */
 const WAS_SKIPPED = `(SELECT r.attempts FROM monitor_runs r WHERE r.monitor_id = monitors.id ORDER BY r.created_at DESC LIMIT 1) = 0`;
+/** The same as `isMonitorDue`. `?1` is the time, and `?2` how many seconds a check may come early. */
+const INTERVAL_IS_OVER = `(last_run_at IS NULL OR last_run_at < coalesce(changed_at, '') OR unixepoch(?1) - unixepoch(last_run_at) >= interval_minutes * 60 - ?2)`;
+const IS_FREE = `(leased_until IS NULL OR leased_until < ?1)`;
+/** The ids in a parameter. D1 takes a hundred parameters, but a long text in one. */
+const IN = (parameter: string): string => `IN (SELECT value FROM json_each(${parameter}))`;
 /** What changes in a monitor that Frontguard turns off. */
 const TURNED_OFF = `last_status = CASE WHEN enabled = 1 THEN 'error' ELSE last_status END, enabled = 0, leased_until = NULL`;
 /** What a change by the owner does to a row of monitor_alert_state, see `changeOfMonitor`. */
@@ -829,10 +835,12 @@ export class D1Store implements Store {
   async listStaleRuns(queuedBefore: string, startedBefore: string, limit: number): Promise<string[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT id FROM runs WHERE status = 'queued' AND created_at < ?
-         UNION ALL
-         SELECT id FROM runs WHERE status = 'running' AND COALESCE(started_at, created_at) < ?
-         LIMIT ?`,
+        // In any order, so that some that cannot be failed do not keep the others from their turn.
+        `SELECT id FROM (
+           SELECT id FROM runs WHERE status = 'queued' AND created_at < ?
+           UNION ALL
+           SELECT id FROM runs WHERE status = 'running' AND COALESCE(started_at, created_at) < ?
+         ) ORDER BY random() LIMIT ?`,
       )
       .bind(queuedBefore, startedBefore, limit)
       .all<{ id: string }>();
@@ -1590,9 +1598,12 @@ export class D1Store implements Store {
     throw new OptimisticConflictError('monitor', id);
   }
   async releaseLease(id: string, lease: string | undefined): Promise<void> {
+    await this.releaseLeases([id], lease);
+  }
+  async releaseLeases(ids: string[], lease: string | undefined): Promise<void> {
     await this.db
-      .prepare(`UPDATE monitors SET leased_until = NULL, version = version + 1 WHERE id = ? AND leased_until IS ?`)
-      .bind(id, lease ?? null)
+      .prepare(`UPDATE monitors SET leased_until = NULL, version = version + 1 WHERE id ${IN('?1')} AND leased_until IS ?2`)
+      .bind(JSON.stringify(ids), lease ?? null)
       .run();
   }
   async deleteMonitor(id: string, userId: string): Promise<boolean> {
@@ -1614,7 +1625,7 @@ export class D1Store implements Store {
            AND (NOT EXISTS (SELECT 1 FROM monitors m WHERE m.id = runs.monitor_id)
              OR (created_at < ? AND baselines_approved = 0
                AND NOT EXISTS (SELECT 1 FROM monitor_runs h WHERE h.run_id = runs.id)))
-         LIMIT ?`,
+         ORDER BY random() LIMIT ?`,
       )
       .bind(before, limit)
       .all<RunRow>();
@@ -1623,32 +1634,29 @@ export class D1Store implements Store {
   async detachRunFromMonitor(runId: string): Promise<void> {
     await this.db.prepare(`UPDATE runs SET monitor_id = NULL WHERE id = ?`).bind(runId).run();
   }
-  async listDueMonitors(now: Date): Promise<Monitor[]> {
-    // Fetch enabled monitors and filter in JS (interval comparison is awkward
-    // in portable SQL). Monitor counts are small, so this is fine.
+  async listDueMonitors(now: Date): Promise<DueMonitor[]> {
     const { results } = await this.db
-      .prepare(`SELECT *, (${HAS_STOP} OR coalesce(${WAS_SKIPPED}, 0)) AS is_due FROM monitors WHERE enabled = 1`)
+      .prepare(
+        `SELECT *, NOT (${INTERVAL_IS_OVER} OR ${HAS_STOP}) AS was_skipped FROM monitors
+         WHERE enabled = 1 AND ${IS_FREE} AND (${INTERVAL_IS_OVER} OR ${HAS_STOP} OR ${WAS_SKIPPED})`,
+      )
+      .bind(now.toISOString(), MONITOR_DUE_TOLERANCE_MS / 1000)
       .all<Record<string, unknown>>();
-    return results.filter((row) => row.is_due || isMonitorDue(monitorFromRow(row), now)).map(monitorFromRow);
+    return results.map((row) => ({ ...monitorFromRow(row), ...(row.was_skipped ? { wasSkipped: true as const } : {}) }));
   }
   async tryClaimDueMonitor(id: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
-    const nowIso = now.toISOString();
-    const leasedUntil = new Date(now.getTime() + leaseTtlMs).toISOString();
-    const result = await this.db
+    return (await this.tryClaimDueMonitors([id], now, leaseTtlMs))[0] ?? null;
+  }
+  async tryClaimDueMonitors(ids: string[], now: Date, leaseTtlMs: number): Promise<Monitor[]> {
+    const { results } = await this.db
       .prepare(
-        `UPDATE monitors SET leased_until = ?, version = version + 1
-         WHERE id = ? AND enabled = 1
-           AND (leased_until IS NULL OR leased_until < ?)
-           AND (
-             last_run_at IS NULL OR last_run_at < changed_at
-             OR unixepoch(?) - unixepoch(last_run_at) >= interval_minutes * 60 - ?
-             OR ${HAS_STOP} OR ${WAS_SKIPPED}
-           )`,
+        `UPDATE monitors SET leased_until = ?3, version = version + 1
+         WHERE id ${IN('?4')} AND enabled = 1 AND ${IS_FREE} AND (${INTERVAL_IS_OVER} OR ${HAS_STOP} OR ${WAS_SKIPPED})
+         RETURNING *`,
       )
-      .bind(leasedUntil, id, nowIso, nowIso, MONITOR_DUE_TOLERANCE_MS / 1000)
-      .run();
-    if ((result.meta?.changes ?? 0) === 0) return null;
-    return this.getMonitor(id);
+      .bind(now.toISOString(), MONITOR_DUE_TOLERANCE_MS / 1000, new Date(now.getTime() + leaseTtlMs).toISOString(), JSON.stringify(ids))
+      .all<Record<string, unknown>>();
+    return results.map(monitorFromRow);
   }
   async startQueuedMonitor(id: string, lease: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
     const result = await this.db
@@ -2101,6 +2109,50 @@ export class D1Store implements Store {
     ]);
     const deleteRes = results.at(-1) as { meta?: { changes?: number } } | undefined;
     return (deleteRes?.meta?.changes ?? 0) > 0;
+  }
+  async listPlansOf(userIds: string[]): Promise<Map<string, string>> {
+    const { results } = await this.db
+      .prepare(`SELECT id, plan FROM users WHERE id ${IN('?1')} AND NOT EXISTS (SELECT 1 FROM account_write_locks WHERE user_id = users.id)`)
+      .bind(JSON.stringify(userIds))
+      .all<{ id: string; plan: string }>();
+    return new Map(results.map(({ id, plan }) => [id, plan]));
+  }
+  async readPayers(userIds: string[], projectIds: string[], month: string): Promise<PayerReads> {
+    const [ofUsers, ofProjects] = [JSON.stringify(userIds), JSON.stringify(projectIds)];
+    const read = async (query: string, ...values: string[]) =>
+      (await this.db.prepare(query).bind(...values).all<Record<string, unknown>>()).results;
+    const teamsOf = `SELECT team_id FROM team_members WHERE user_id ${IN('?1')} UNION SELECT team_id FROM team_projects WHERE id ${IN('?2')}`;
+    const [users, members, projects, teams, usage, teamUsage] = await Promise.all([
+      read(`SELECT id, plan FROM users WHERE id ${IN('?1')}`, ofUsers),
+      read(
+        `SELECT t.*, m.role AS member_role, m.user_id AS member_id FROM teams t
+         JOIN team_members m ON m.team_id = t.id WHERE m.user_id ${IN('?1')} ORDER BY t.created_at, t.id`,
+        ofUsers,
+      ),
+      read(`SELECT * FROM team_projects WHERE id ${IN('?1')}`, ofProjects),
+      read(`SELECT * FROM teams WHERE id IN (SELECT team_id FROM team_projects WHERE id ${IN('?1')})`, ofProjects),
+      read(`SELECT user_id AS id, sandbox_minutes_used FROM usage WHERE user_id ${IN('?1')} AND month = ?2`, ofUsers, month),
+      read(`SELECT team_id AS id, sandbox_minutes_used FROM team_usage WHERE team_id IN (${teamsOf}) AND month = ?3`, ofUsers, ofProjects, month),
+    ]);
+    const byId = <T>(rows: Record<string, unknown>[], from: (row: Record<string, unknown>) => T) => new Map(rows.map((row) => [String(row.id), from(row)]));
+    const plans = byId(users, (row) => ({ id: String(row.id), plan: String(row.plan) }));
+    const projectOf = byId(projects, projectFromRow);
+    const teamOf = byId(teams, teamFromRow);
+    const teamsOfUser = new Map<string, Array<Team & { role: TeamRole }>>();
+    for (const row of members) {
+      const id = String(row.member_id);
+      teamsOfUser.set(id, [...(teamsOfUser.get(id) ?? []), { ...teamFromRow(row), role: String(row.member_role) as TeamRole }]);
+    }
+    const minutes = (rows: Record<string, unknown>[]) => byId(rows, (row) => ({ sandboxMinutesUsed: Number(row.sandbox_minutes_used ?? 0) }));
+    const [usageOf, usageOfTeam] = [minutes(usage), minutes(teamUsage)];
+    return {
+      getUser: async (id) => plans.get(id) ?? null,
+      getProjectById: async (id) => projectOf.get(id) ?? null,
+      getTeam: async (id) => teamOf.get(id) ?? null,
+      listTeamsForUser: async (id) => teamsOfUser.get(id) ?? [],
+      getUsage: async (id) => usageOf.get(id) ?? {},
+      getTeamUsage: async (id) => usageOfTeam.get(id) ?? {},
+    };
   }
   async listTeamsForUser(userId: string): Promise<Array<Team & { role: TeamRole }>> {
     const { results } = await this.db

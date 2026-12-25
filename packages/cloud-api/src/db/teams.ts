@@ -87,6 +87,16 @@ export interface TeamActivity {
   createdAt: string;
 }
 
+/** What says who pays for somebody, and how many minutes are used. */
+export interface PayerReads {
+  getUser(id: string): Promise<{ id: string; plan: string } | null>;
+  getProjectById(id: string): Promise<TeamProject | null>;
+  getTeam(id: string): Promise<Team | null>;
+  listTeamsForUser(userId: string): Promise<Array<Team & { role: TeamRole }>>;
+  getUsage(userId: string, month: string): Promise<{ sandboxMinutesUsed?: number }>;
+  getTeamUsage(teamId: string, month: string): Promise<{ sandboxMinutesUsed?: number }>;
+}
+
 /**
  * Aggregated team usage for a month. `perMember` says what each member used of the pool of a
  * paid team. A free team has no pool, so there it is their personal usage.
@@ -188,6 +198,10 @@ export interface TeamStore {
 
   // Aggregated usage
   getTeamUsage(teamId: string, month: string): Promise<TeamUsage>;
+  /** The plans of those of these people who have an account that is not being erased. */
+  listPlansOf(userIds: string[]): Promise<Map<string, string>>;
+  /** Reads at once what {@link PayerReads} answers for these people and projects in this month, and nothing else. */
+  readPayers(userIds: string[], projectIds: string[], month: string): Promise<PayerReads>;
   /** Adds to what a member used of the team's pool. Negative amounts give back, never below zero. */
   addTeamMemberUsage(teamId: string, userId: string, month: string, runs: number, screenshots: number): Promise<void>;
   /** Marks a usage warning as sent. False when this one, or a higher one, already was this month. */

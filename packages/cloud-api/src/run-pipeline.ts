@@ -33,13 +33,13 @@ const MAX_QUEUED_MS = 60 * 60_000;
 /** Longer than a queue consumer may run (15 minutes), so a run this old was cut off. */
 const MAX_RUNNING_MS = 20 * 60_000;
 /** Results of GitHub checks sent again per cron tick. */
-const CHECKS_PER_TICK = 50;
+const CHECKS_PER_TICK = 40;
 /** The GitHub App knows for this long which run belongs to a check. */
 const CHECK_WAITS_MS = 24 * 60 * 60_000;
 /** A check that was not told its result is told again after these pauses, and then by the cron trigger. */
 const CHECK_RETRY_AFTER_MS = [500, 2_000];
 /** Stale runs handled per cron tick. */
-const STALE_BATCH = 50;
+const STALE_BATCH = 20;
 
 export const STALE_RUN_ERROR = 'The run was interrupted before it finished. It does not count against your quota.';
 
