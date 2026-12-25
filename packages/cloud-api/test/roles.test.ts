@@ -64,6 +64,14 @@ describe('deleting a run of a project', () => {
     expect((await remove('bob', '/v1/runs/r')).body).toEqual({ deleted: true });
   });
 
+  it.each([true, false])('of somebody else says who can delete it, also to a reviewer (%s)', async (reviewer) => {
+    await ctx.store.setReviewer('t', 'bob', reviewer);
+    await ctx.store.createRun(makeRun('of-ann', { projectId: 'p', status: 'completed', baselinesApproved: true }), 'ann');
+    const error = 'The screenshots of this run are baselines. Only the person who started it, or an admin or owner of the team, can delete it.';
+    expect(await remove('bob', '/v1/runs/of-ann')).toEqual({ status: 403, body: { error } });
+    expect(await ctx.store.getRun('of-ann')).not.toBeNull();
+  });
+
   it('is allowed to that member while nobody approved it, and to an admin always', async () => {
     expect((await remove('bob', '/v1/runs/r')).body).toEqual({ deleted: true });
     await ctx.store.createRun(makeRun('r2', { projectId: 'p', status: 'completed', baselinesApproved: true }), 'bob');

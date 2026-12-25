@@ -1006,7 +1006,11 @@ app.delete("/v1/runs/:id", async (c) => {
       ownerId === userId || (await isRunAccessibleByUser(store, id, userId));
     if (visibleOrFormerOwner) {
       const error = run.baselinesApproved && (await canUserMutateRun(store, id, userId))
-        ? "The screenshots of this run are baselines. Only a reviewer, admin or owner of the team can remove them."
+        ? `The screenshots of this run are baselines. ${
+            ownerId === userId
+              ? "Only a reviewer, admin or owner of the team can remove them."
+              : "Only the person who started it, or an admin or owner of the team, can delete it."
+          }`
         : "Forbidden";
       return c.json({ error }, 403);
     }
