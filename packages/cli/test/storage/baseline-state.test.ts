@@ -337,7 +337,7 @@ describe.each([
 it('says that there is no remote to push to', async () => {
   await save('first', '/one');
   git('first', 'remote', 'remove', 'origin');
-  expect(pushCommand(join(root, 'first'))).toMatch(/no remote yet/);
+  expect(pushCommand(join(root, 'first'))).toMatch(/^git push origin \S+ +# first add a remote/);
 });
 
 it('review says that there is no finished run, and what is wrong with one that cannot be read', async () => {

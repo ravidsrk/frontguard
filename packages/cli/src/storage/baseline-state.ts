@@ -134,5 +134,5 @@ export function pushCommand(repoDir = process.cwd(), branch = BASELINE_BRANCH): 
   const git = gitIn(repoDir);
   const others = (git('remote') ?? '').split('\n').filter(Boolean);
   if (!hasOrigin && others.length > 0) return `git push ${others.length > 1 ? (git('config', '--get', `branch.${branch}.remote`) ?? others[0]) : others[0]} ${branch}`;
-  return `git push ${state === 'pruned' ? `--force-with-lease=${branch}:${remote} ` : ''}origin ${branch}${hasOrigin ? '' : ' (this repository has no remote yet, so add one first)'}`;
+  return `git push ${state === 'pruned' ? `--force-with-lease=${branch}:${remote} ` : ''}origin ${branch}${hasOrigin ? '' : '  # first add a remote named origin, because this repository has none'}`;
 }
