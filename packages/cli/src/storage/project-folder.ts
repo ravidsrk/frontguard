@@ -25,10 +25,12 @@ export class ProjectFolder {
     readonly path: string,
     private readonly top: string,
     private readonly project: string | undefined,
+    /** Relative to the top. Only for a file with a name that nobody would look for. */
+    private readonly configFile: string | undefined,
   ) {}
 
   /** The folder of the config file, or `cwd` when the file is outside the repository. */
-  static of(config: Pick<FrontguardConfig, 'configDir' | 'project'>, cwd = process.cwd()): ProjectFolder | undefined {
+  static of(config: Pick<FrontguardConfig, 'configDir' | 'configFile' | 'project'>, cwd = process.cwd()): ProjectFolder | undefined {
     for (const dir of [config.configDir, cwd]) {
       if (!dir) continue;
       try {
@@ -39,7 +41,10 @@ export class ProjectFolder {
             stdio: ['ignore', 'pipe', 'ignore'],
             env: gitEnv(),
           }).replace(/\r?\n$/, '');
-        return new ProjectFolder(git('--show-prefix').replace(/\/$/, '') || '.', git('--show-toplevel'), config.project);
+        const path = git('--show-prefix').replace(/\/$/, '') || '.';
+        const file = dir === config.configDir && config.configFile ? basename(config.configFile) : undefined;
+        const isKnown = !file || (CONFIG_FILES as readonly string[]).includes(file);
+        return new ProjectFolder(path, git('--show-toplevel'), config.project, isKnown ? undefined : path === '.' ? file : `${path}/${file}`);
       } catch {
         // Not in a repository.
       }
@@ -143,14 +148,16 @@ export class ProjectFolder {
     if (conflict) throw new SetupError(`${conflict}\nNothing was saved.`);
   }
 
-  /** `next` with this folder on the routes that were saved from it. */
+  /** `next` with this folder on the routes that were saved from it, and with the name of this config. */
   stamp(next: BaselineManifest, routes: Iterable<string>): BaselineManifest {
     const stamped = { ...next.routes };
     for (const route of routes) {
       const entry = stamped[route];
       if (entry && entry.folder !== this.path && !isHttpUrl(route)) stamped[route] = { ...entry, folder: this.path };
     }
-    return { ...next, routes: stamped };
+    const { configFile } = this;
+    const configs = Array.isArray(next.configs) ? next.configs : [];
+    return { ...next, routes: stamped, ...(configFile && !configs.includes(configFile) ? { configs: [...configs, configFile] } : {}) };
   }
 }
 

@@ -411,6 +411,8 @@ export interface FrontguardConfig {
   noConfigFile?: boolean;
   /** Folder of the file passed with `--config`. Set by the loader, not by people. */
   configDir?: string;
+  /** The file that the config came from. Set by the loader, not by people. */
+  configFile?: string;
   /**
    * Gives this app baselines of its own. Set it when two apps in one repository have the
    * same pages. Lowercase letters, digits, dots, dashes and underscores.
@@ -1244,6 +1246,8 @@ export interface BaselineManifest {
   sourceCommitSha?: string;
   /** Source branch name when baselines were captured. */
   sourceBranch?: string;
+  /** Configs with a name that Frontguard does not look for, which saved baselines here. Paths from the top of the repository. */
+  configs?: string[];
   /** Route-keyed map of baseline metadata. */
   routes: Record<string, BaselineRouteInfo>;
 }

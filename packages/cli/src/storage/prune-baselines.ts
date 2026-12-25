@@ -392,7 +392,7 @@ export function planBaselinePrune(input: {
   let keptShots: { shot: PruneShot; why: string }[] = [];
   if (input.discoveryIncomplete) {
     staleSkippedReason =
-      'Stale-shot removal skipped: route discovery or a plugin can add pages, so this command cannot see every declared target.';
+      'Stale-shot removal skipped: a plugin can add pages to the discovery, so this command cannot see every declared target.';
   } else if (!input.declaredComplete) {
     staleSkippedReason =
       input.staleUnknownReason ?? 'Stale-shot removal skipped: the config has no complete route and viewport list, so missing entries are not treated as deleted.';
@@ -437,6 +437,8 @@ export function planBaselinePrune(input: {
 /** Whether the name of a page is an address with a login. No page is called that any more. */
 export const hasLogin = (page: string): boolean => /^https?:\/\/[^/?#]*@/i.test(page);
 
+const MAX_KEPT = 20;
+
 export function formatPrunePlan(plan: PrunePlan, apply: boolean): string {
   const lines: string[] = [];
   if (plan.blockedReason) {
@@ -469,8 +471,9 @@ export function formatPrunePlan(plan: PrunePlan, apply: boolean): string {
   }
 
   for (const why of new Set(plan.keptShots?.map((kept) => kept.why))) {
-    const pages = new Set(plan.keptShots!.filter((kept) => kept.why === why).map(({ shot }) => `  ${shot.route}`));
-    lines.push(`Kept, because ${why}:`, ...pages);
+    const pages = [...new Set(plan.keptShots!.filter((kept) => kept.why === why).map(({ shot }) => `  ${shot.route}`))];
+    // The stories of another config can be hundreds.
+    lines.push(`Kept, because ${why}:`, ...pages.slice(0, MAX_KEPT), ...(pages.length > MAX_KEPT ? [`  and ${pages.length - MAX_KEPT} more`] : []));
   }
 
   if (plan.dropCommitIds.length === 0) {

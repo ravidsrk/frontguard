@@ -6,18 +6,17 @@
  */
 
 import { loadConfig } from '../core/config.js';
-import { RUNNER_NAMES, hadSecret, LEFT_OUT_BY_CONFIG, lostStories, noStoryLeft, ownerOf } from '../core/pipeline-pages.js';
+import { RUNNER_NAMES, hadSecret, LEFT_OUT_BY_CONFIG, lostStories, noStoryLeft, ownerOf, savedRunner } from '../core/pipeline-pages.js';
 import type { FrontguardPlugin } from '../core/plugins.js';
 import type { BaselineManifest, FrontguardConfig } from '../core/types.js';
-import { comparedRunner, selectedCaptureRunner } from '../discovery/capture-runner.js';
+import { comparedRunner, selectedCaptureRunner, STORY_PATH_RE } from '../discovery/capture-runner.js';
 import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
 import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
 import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
 import { isLeftOut, NOTHING_LEFT } from '../discovery/left-out.js';
 import { whyLeftOut } from '../discovery/story-match.js';
-import { routeNames } from '../discovery/page-names.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
-import { assertHttpUrl, baseFolder, isInFolder, isOriginBoundPath, pageUrl } from '../discovery/story-url.js';
+import { assertHttpUrl, baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl } from '../discovery/story-url.js';
 import { certificateOptions, fetchFrom, signedIn } from '../utils/local-https.js';
 import { getLogLevel, setLogLevel } from '../utils/logger.js';
 import { decoded, redact } from '../utils/redact.js';
@@ -25,7 +24,6 @@ import { plural } from '../utils/text.js';
 import {
   applyBaselinePrune,
   baselineBranchState,
-  declaredTargetKeys,
   formatPrunePlan,
   isMergeBaseAncestor,
   mergeBaseCommit,
@@ -36,6 +34,7 @@ import {
   tipManifest,
   type PruneShot,
 } from '../storage/prune-baselines.js';
+import { kindOf, listedKeys, OtherConfigs } from '../storage/other-configs.js';
 import { ProjectFolder } from '../storage/project-folder.js';
 import { addsPage, type FilesByCommit } from '../storage/added-page.js';
 import { elsewhereReason, Origins } from '../storage/saved-from.js';
@@ -286,29 +285,46 @@ export async function runPruneBaselines(options: {
   const folder = ProjectFolder.of(config, options.cwd);
   const isListed = (config.routes?.length ?? 0) > 0;
   const comparesStories = selectedCaptureRunner(config) !== null;
-  const incomplete = isListed && (comparesStories || Boolean(config.discover?.startUrl || config.plugins?.some(pluginCanAddPages)));
-  const names = routeNames(config.routes ?? [], config.baseUrl);
+  // A run with `routes` checks those and nothing else, unless a plugin adds a page.
+  const incomplete = isListed && config.plugins?.some(pluginCanAddPages) === true;
   const manifest = tipManifest(options.cwd, config.project);
   const shots = commits[0]?.shots ?? [];
   const declared: Declared = isListed
-    ? declaredTargetKeys({
-        // The names that runs save the baselines under, not the paths in the config.
-        routes: (config.routes ?? []).map((entry, i) => (typeof entry === 'string' ? names[i]! : { ...entry, path: names[i]! })),
-        viewports: config.viewports,
-        browsers: config.browsers,
-        modes: config.modes,
-      })
+    ? listedKeys(config)
     : !manifest
       ? { keys: new Set<string>(), complete: false }
       : comparesStories
         ? await stillStories(shots, manifest, config, folder, options.confirmGone === true)
         : await stillThere(shots, manifest, config, options.cwd, folder, options.confirmGone === true);
+  const others = await OtherConfigs.of(config, options.cwd, manifest);
+  const myKind = kindOf(config);
+  const kindOfPage = (page: string): string => (manifest ? savedRunner(page, manifest) : 'routes');
+  /** Not what this config compares: stories for a config of pages, and the other way around. A listed story can be saved as a page. */
+  const isForeign = (page: string): boolean => {
+    const kind = kindOfPage(page);
+    return kind !== myKind && !(kind === 'routes' && STORY_PATH_RE.test(page));
+  };
+  const foreignName = (page: string): string => {
+    const kind = kindOfPage(page);
+    return kind === 'routes' ? 'they are pages, and this config compares stories' : `they are stories of ${RUNNER_NAMES[kind as keyof typeof RUNNER_NAMES] ?? kind}, and this config does not compare those`;
+  };
+  // What is not listed as declared needs a reason to stay, and that names it.
+  if (!isListed) for (const shot of shots) if (!isHttpUrl(shot.route) && isForeign(shot.route)) declared.keys.delete(targetKey(shot));
   const origins = new Origins(options.cwd, config);
   const branchFiles: FilesByCommit = new Map();
   /** All branches share the baselines, so one that this branch does not need can be another's. */
   const keepReason = (shot: PruneShot): string | undefined => {
     const why = declared.kept?.get(shot.route);
     if (why) return why;
+    const kind = kindOfPage(shot.route);
+    const need = others.needs(shot, kind, declared.answered?.gone.includes(shot.route) === true);
+    if (need) return need;
+    if (isForeign(shot.route)) {
+      if (kind === 'routes') return `${foreignName(shot.route)}. Prune them with the config of the pages`;
+      if (!options.confirmGone) return `${foreignName(shot.route)}. If no other config does, add --confirm-gone`;
+      return undefined;
+    }
+    if (others.unknown && !options.confirmGone) return others.unknown;
     const origin = origins.of(shot.savedFrom);
     if (!origins.needsConfirm(origin)) return undefined;
     const main = origins.mainOf(origin);
@@ -331,7 +347,7 @@ export async function runPruneBaselines(options: {
     isMergeBaseAncestor: (source) =>
       mergeBase.length > 0 ? isMergeBaseAncestor(options.cwd, source, mergeBase) : 'unknown',
     keepReason,
-    staleReason: (shot) => declared.excluded?.get(shot.route),
+    staleReason: (shot) => declared.excluded?.get(shot.route) ?? (isForeign(shot.route) ? foreignName(shot.route) : undefined),
     isElsewhere: (shot) => folder?.isElsewhere(shot.folder) === true,
     filtered: false,
     sharded: false,

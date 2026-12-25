@@ -1,0 +1,186 @@
+/** Two configs in one folder share the baselines. What the other one compares is never removed by accident. */
+import { beforeEach, describe, expect, it } from 'vitest';
+import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
+import { buildConfig } from '../../src/cli/index.js';
+import { runPipeline, updateBaselines } from '../../src/core/pipeline.js';
+import { GitOrphanStorage } from '../../src/storage/git-orphan.js';
+import { chance } from '../fixtures/chance.js';
+import { writeFiles } from '../fixtures/helpers.js';
+import { app, git, quiet, start } from '../fixtures/page-app.js';
+
+const STORIES = {
+  storybook: (id: string) => `/iframe.html?id=${id}&viewMode=story`,
+  ladle: (id: string) => `/?story=${id}&mode=preview`,
+  histoire: (id: string) => `/__sandbox.html?storyId=${id.split('--')[0]}&variantId=${id}`,
+};
+type Runner = keyof typeof STORIES;
+const RUNNERS = Object.keys(STORIES) as Runner[];
+const IDS = ['button--one', 'button--two', 'card--one'];
+const PAGES = ['/', '/a', '/b', '/c'];
+
+beforeEach(() => {
+  start();
+  const all = IDS.map((id) => ({ id, title: id.startsWith('b') ? 'Button' : 'Card', name: id.split('--')[1]! }));
+  app.site = {
+    '/': { text: '<b data-storyloaded>home</b>', links: ['/a', '/b', '/c'] }, '/a': {}, '/b': {}, '/c': {},
+    '/iframe.html': { text: '<p id="storybook-root">story</p>' },
+    '/__sandbox.html': { text: 'story' },
+    '/index.json': { json: { v: 5, entries: Object.fromEntries(all.map((story) => [story.id, { ...story, type: 'story', importPath: './b.stories.ts' }])) } },
+    '/meta.json': { json: { stories: Object.fromEntries(all.map(({ id, title, name }) => [id, { name, levels: [title] }])) } },
+    '/histoire.json': { json: { stories: ['Button', 'Card'].map((title) => ({ id: title.toLowerCase(), title, variants: all.filter((story) => story.title === title).map(({ id, name }) => ({ id, title: name })) })) } },
+  };
+});
+const DEFAULT = 'frontguard.config.json';
+const write = (file: string, settings: object): void => {
+  writeFiles(app.dir, { [file]: file.endsWith('.json') ? JSON.stringify({ baseUrl: app.baseUrl, viewports: [400], browsers: ['chromium'], pageTimeout: 1500, ...settings }) : `export default ${JSON.stringify({ baseUrl: app.baseUrl, viewports: [400], browsers: ['chromium'], pageTimeout: 1500, ...settings })}` });
+  git('add', '-A');
+  git('commit', '-qm', 'config');
+};
+type Shot = readonly [page: string, viewport: number, kind: string];
+const keyOf = ([page, viewport]: Shot): string => `${page} ${viewport}`;
+async function saveShots(shots: readonly Shot[], configs: string[] = []): Promise<void> {
+  const routes: Record<string, { viewports: number[]; browsers: 'chromium'[]; lastUpdated: string; folder: string; snapshots: Record<string, object> }> = {};
+  for (const [page, viewport, kind] of shots) {
+    const entry = (routes[page] ??= { viewports: [], browsers: ['chromium'], lastUpdated: '', folder: '.', snapshots: {} });
+    entry.viewports.push(viewport);
+    entry.snapshots[`${viewport}/chromium`] = { sha256: 'a'.repeat(64), updatedAt: '', fingerprint: { captureRunner: kind } };
+  }
+  const storage = new GitOrphanStorage(app.dir, { mode: 'update' });
+  await storage.init();
+  await storage.writeManifest({ schemaVersion: 2, createdBy: 't', updatedAt: '', routes, ...(configs.length > 0 ? { configs } : {}) } as never);
+}
+const saved = (): string[] => {
+  const { routes } = JSON.parse(git('show', 'frontguard-baselines:manifest.json')) as { routes: Record<string, { snapshots: object }> };
+  return Object.entries(routes).flatMap(([page, { snapshots }]) => Object.keys(snapshots).map((key) => `${page} ${key.split('/')[0]}`)).sort();
+};
+async function prune(file: string, confirmGone = false): Promise<string> {
+  const text: string[] = [];
+  await runPruneBaselines({ cwd: app.dir, apply: true, confirmGone, ...(file === DEFAULT ? {} : { configPath: file }), stdout: (line) => text.push(line) });
+  return text.join('\n');
+}
+
+describe.each(RUNNERS)('pages and stories of %s', (runner) => {
+  const story = STORIES[runner];
+  const stories = IDS.map((id): Shot => [story(id), 400, runner]);
+  const pages = ['/', '/a'].map((page): Shot => [page, 400, 'routes']);
+
+  it('do not remove each other', async () => {
+    write(DEFAULT, { routes: ['/'] });
+    write('frontguard.stories.config.json', { [runner]: { url: app.baseUrl } });
+    await saveShots([...stories, ...pages]);
+    for (const confirm of [false, true]) {
+      const text = await prune(DEFAULT, confirm);
+      expect(saved()).toEqual([...stories, pages[0]!].map(keyOf).sort());
+      expect(text).toContain('frontguard.stories.config.json compares the stories');
+    }
+    for (const confirm of [false, true]) {
+      expect(await prune('frontguard.stories.config.json', confirm)).toContain('frontguard.config.json lists the page');
+      expect(saved()).toEqual([...stories, pages[0]!].map(keyOf).sort());
+    }
+  });
+
+  it('go when the stories are given up, and a person says so', async () => {
+    for (const settings of [{ routes: ['/', '/a'] }, { discover: { startUrl: '/' } }]) {
+      write(DEFAULT, settings);
+      await saveShots([...stories, ...pages]);
+      const text = await prune(DEFAULT);
+      expect(text).toMatch(/Kept, because they are stories of \w+, and this config does not compare those\. If no other config does, add --confirm-gone/);
+      expect(saved()).toHaveLength(5);
+      expect(await prune(DEFAULT, true)).toMatch(/because they are stories of \w+, and this config does not compare those/);
+      expect(saved()).toEqual(pages.map(keyOf).sort());
+    }
+  });
+
+  it('are told apart in a config that lists pages and has a story runner too', async () => {
+    write(DEFAULT, { routes: ['/'], [runner]: { url: app.baseUrl } });
+    await saveShots([...stories, ...pages]);
+    const text = await prune(DEFAULT);
+    expect(text).toMatch(/Stale shots removed from the tip:\n {2}\/a 400/);
+    expect(saved()).toEqual([...stories, pages[0]!].map(keyOf).sort());
+  });
+
+  it('are not named by a run of the other config', { timeout: 90_000 }, async () => {
+    write('one.config.mjs', { discover: { startUrl: '/' } });
+    write('two.config.mjs', { [runner]: { url: app.baseUrl } });
+    const load = (config: string) => buildConfig({ config });
+    await updateBaselines(await load('one.config.mjs'), quiet);
+    await updateBaselines(await load('two.config.mjs'), quiet);
+    const { configs } = JSON.parse(git('show', 'frontguard-baselines:manifest.json')) as { configs: string[] };
+    expect(configs).toEqual(['one.config.mjs', 'two.config.mjs']);
+    for (const config of ['one.config.mjs', 'two.config.mjs']) {
+      const result = await runPipeline(await load(config), quiet);
+      expect(result.notChecked ?? []).toEqual([]);
+      expect(result.diffs.map(({ status }) => status)).toEqual(result.diffs.map(() => 'pass'));
+    }
+  });
+});
+
+describe('two configs of pages', () => {
+  const shots: Shot[] = [['/', 400, 'routes'], ['/', 900, 'routes'], ['/a', 400, 'routes'], ['/b', 900, 'routes']];
+
+  it('keep what the other one lists, and say which one that is', async () => {
+    write(DEFAULT, { routes: ['/'] });
+    write('frontguard.wide.config.json', { routes: ['/', '/b'], viewports: [900] });
+    await saveShots(shots);
+    expect(await prune(DEFAULT)).toContain('frontguard.wide.config.json lists the page');
+    expect(saved()).toEqual(['/ 400', '/ 900', '/b 900']);
+  });
+
+  it('ask when the other one cannot be read, or is not on this branch', async () => {
+    write(DEFAULT, { routes: ['/'] });
+    writeFiles(app.dir, { 'frontguard.wide.config.json': '{ broken' });
+    await saveShots(shots);
+    expect(await prune(DEFAULT)).toContain('frontguard.wide.config.json could not be read');
+    expect(saved()).toHaveLength(4);
+    writeFiles(app.dir, { 'frontguard.wide.config.json': '{"project":"wide","baseUrl":"http://x.example"}' });
+    await saveShots(shots, ['wide.json']);
+    expect(await prune(DEFAULT)).toContain('wide.json saved baselines too, is not on this branch');
+    expect(saved()).toHaveLength(4);
+    await prune(DEFAULT, true);
+    expect(saved()).toEqual(['/ 400']);
+    // Removed on purpose, in this branch.
+    write('wide.json', { routes: ['/b'] });
+    git('rm', '-q', 'wide.json');
+    git('commit', '-qm', 'gone');
+    await saveShots(shots, ['wide.json']);
+    await prune(DEFAULT);
+    expect(saved()).toEqual(['/ 400']);
+  });
+});
+
+it('never removes what the other config of a random pair compares', { timeout: 90_000 }, async () => {
+  let removed = 0;
+  for (let seed = 1; seed <= 25; seed++) {
+    const { is, some, one } = chance(seed);
+    git('rm', '-rq', '--ignore-unmatch', '.');
+    /** Settings, and the shots that a run with them compares. */
+    const makeConfig = (): { settings: object; shots: Shot[] } => {
+      const viewports = one([[400], [900], [400, 900]]);
+      const kind = one(['listed', 'listed', 'crawl', ...RUNNERS] as const);
+      const at = (names: string[], runner: string): Shot[] => names.flatMap((name) => viewports.map((width): Shot => [name, width, runner]));
+      if (kind === 'listed') {
+        const routes = ['/', ...some(PAGES.slice(1), 0.5)];
+        return { settings: { viewports, routes, ...(is(0.3) ? { storybook: { url: app.baseUrl } } : {}) }, shots: at(routes, 'routes') };
+      }
+      if (kind === 'crawl') {
+        const exclude = some(['^/b$', '^/c$'], 0.4);
+        return { settings: { viewports, discover: { startUrl: '/', exclude } }, shots: at(PAGES.filter((page) => !exclude.includes(`^${page}$`)), 'routes') };
+      }
+      return { settings: { viewports, [kind]: { url: app.baseUrl } }, shots: at(IDS.map(STORIES[kind]), kind) };
+    };
+    const names = one([[DEFAULT, 'frontguard.b.config.json'], [DEFAULT, 'other.config.json'], ['one.json', 'two.json'], ['one.json', DEFAULT]] as const);
+    const [mine, theirs] = [makeConfig(), makeConfig()];
+    write(names[0], mine.settings);
+    write(names[1], theirs.settings);
+    const gone: Shot[] = [['/gone', 400, 'routes'], ['/gone', 900, 'routes']];
+    const all = new Map([...mine.shots, ...theirs.shots, ...gone].map((shot) => [keyOf(shot), shot]));
+    await saveShots([...all.values()], names.filter((name) => !name.startsWith('frontguard.config')));
+    const confirm = is(0.5);
+    const text = await prune(names[0], confirm);
+    const left = saved();
+    const story = `seed ${seed}\n${JSON.stringify([names, mine.settings, theirs.settings, confirm])}\n${text}`;
+    for (const shot of [...mine.shots, ...theirs.shots]) expect(left, story).toContain(keyOf(shot));
+    removed += all.size - left.length;
+  }
+  expect(removed).toBeGreaterThan(8);
+});

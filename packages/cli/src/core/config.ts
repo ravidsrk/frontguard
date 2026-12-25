@@ -612,6 +612,7 @@ export const configSchema = z.object({
   /** Set by the CLI, not by people: there is no config file. */
   noConfigFile: z.boolean().optional(),
   configDir: z.string().optional(),
+  configFile: z.string().optional(),
 
   /** Gives this app baselines of its own. Needed when two apps in one repository have the same pages. */
   project: z
@@ -975,6 +976,7 @@ export async function loadConfig(
 ): Promise<FrontguardConfig> {
   let rawConfig: unknown = null;
   const cwd = process.cwd();
+  let configFile = resolve(cwd, configPath ?? "package.json");
 
   // 1. Explicit path ---------------------------------------------------
   if (configPath) {
@@ -1002,6 +1004,7 @@ export async function loadConfig(
         } else {
           rawConfig = await loadConfigFile(fullPath);
         }
+        configFile = fullPath;
         break;
       }
     }
@@ -1034,7 +1037,8 @@ export async function loadConfig(
   }
 
   const config = result.data as FrontguardConfig;
-  if (configPath) config.configDir = dirname(resolve(cwd, configPath));
+  if (configPath) config.configDir = dirname(configFile);
+  config.configFile = configFile;
   config.baseUrl = reachableUrl(config.baseUrl);
   for (const runner of [config.storybook, config.ladle, config.histoire]) {
     if (runner?.url) runner.url = reachableUrl(runner.url);
