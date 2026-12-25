@@ -186,7 +186,10 @@ export function planOfSubscription(
   return isUnknown ? undefined : (planFromPriceId(priceId, priceIds) ?? parsePlanId(metadata?.plan));
 }
 
-/** Cancels a subscription now. False when it had ended already: Stripe does not know it any more then. */
+/** Whether a subscription has ended for good. Stripe refuses to cancel one that was never paid and has expired. */
+export const hasEnded = ({ status }: Pick<StripeSubscription, 'status'>): boolean => status === 'canceled' || status === 'incomplete_expired';
+
+/** Cancels a subscription now. False when it had ended already. */
 export async function cancelSubscription(
   secretKey: string,
   subscriptionId: string,
@@ -197,8 +200,13 @@ export async function cancelSubscription(
     headers: { Authorization: `Bearer ${secretKey}`, 'Stripe-Version': STRIPE_API_VERSION },
     signal: AbortSignal.timeout(STRIPE_FETCH_TIMEOUT_MS),
   });
-  if (!res.ok && res.status !== 404) throw new Error(`Stripe cancellation failed: ${res.status}`);
-  return res.ok;
+  if (res.ok) return true;
+  if (res.status === 404) return false;
+  if (res.status === 400) {
+    const found = await getSubscription(secretKey, subscriptionId, fetchImpl);
+    if (found && hasEnded(found)) return false;
+  }
+  throw new Error(`Stripe cancellation failed: ${res.status}`);
 }
 
 /**

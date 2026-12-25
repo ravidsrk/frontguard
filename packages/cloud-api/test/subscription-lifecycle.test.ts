@@ -215,6 +215,25 @@ describe('a payment for a team that was deleted', () => {
     expect(calls.map((c) => c.init.method)).toEqual(['DELETE']);
   });
 
+  // Such an event changes no plan, but the money is owed all the same.
+  it.each([
+    ['a checkout with a price that is not configured', { type: 'checkout.session.completed', object: { subscription: 'sub_1', payment_status: 'paid', line_items: { data: [{ price: { id: 'price_new' } }] } } }],
+    ['a checkout that is paid in some days', { type: 'checkout.session.completed', object: { subscription: 'sub_1', payment_status: 'unpaid' } }],
+    ['a subscription with a price that is not configured', { type: 'customer.subscription.updated', object: { id: 'sub_1', status: 'active', items: { data: [{ price: { id: 'price_new' } }] } } }],
+    ['a subscription whose payment is late', { type: 'customer.subscription.updated', object: { id: 'sub_1', status: 'past_due' } }],
+  ])('ends it also after %s', async (_what, { type, object }) => {
+    const calls = stripe();
+    const send = async (metadata: object) =>
+      (await signed({ id: 'evt_7', created: 7, type, data: { object: { ...object, customer: 'cus_1', metadata: { plan: 'pro', installation: await getMemoryStore().getInstallationId(), ...metadata } } } })).json();
+    expect(await send({ team_id: 'gone' })).toMatchObject({ handled: true, cancelled: true, reason: 'team_deleted' });
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(['DELETE https://api.stripe.com/v1/subscriptions/sub_1']);
+    // Not one of another installation, and not that of a team that is there.
+    await seedTeam();
+    expect(await send({ team_id: 'gone', installation: 'other' })).toMatchObject({ handled: false });
+    expect(await send({ team_id: 't1' })).toMatchObject({ handled: false, reason: expect.stringMatching(/^(unknown_price|payment_status|subscription_status):/) });
+    expect(calls).toHaveLength(1);
+  });
+
   it('asks Stripe to send the event again when that fails', async () => {
     stripe(500);
     expect((await paid({ installation: await getMemoryStore().getInstallationId() })).status).toBe(503);
@@ -438,6 +457,34 @@ describe.each([
     await seedTeam(subscribed);
     const { error } = (await (await remove()).json()) as { error: string };
     expect(error).toMatch(/could not be cancelled.*Its screenshots are deleted already.*Try again/);
+  });
+
+  it('goes on when a checkout was never paid and has expired, which Stripe does not cancel', async () => {
+    const { store } = await seedTeam(subscribed);
+    const metadata = { team_id: 't1', installation: await store.getInstallationId() };
+    atStripe = [{ id: 'sub_2', status: 'incomplete_expired', metadata }];
+    const cancelled: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      const read = answerFromStripe(url, init, atStripe);
+      if (read) return read;
+      if (init.method !== 'DELETE') return Response.json({ data: [] });
+      const id = url.split('/').at(-1)!;
+      if (atStripe.find((s) => s.id === id)?.status === 'incomplete_expired') return Response.json({ error: {} }, { status: 400 });
+      cancelled.push(id);
+      return Response.json({});
+    });
+    expect((await remove()).status).toBe(200);
+    expect(cancelled).toEqual(['sub_1']);
+    expect(await store.getTeam('t1')).toBeNull();
+  });
+
+  it('goes on when the subscription that the team is linked to has expired unpaid', async () => {
+    const { store } = await seedTeam(subscribed);
+    atStripe = [{ id: 'sub_1', status: 'incomplete_expired' }]; // the search does not show it
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
+      answerFromStripe(url, init, atStripe) ?? (init.method === 'DELETE' ? Response.json({ error: {} }, { status: 400 }) : Response.json({ data: [] })));
+    expect((await remove()).status).toBe(200);
+    expect(await store.getTeam('t1')).toBeNull();
   });
 
   it('goes on when Stripe no longer has the subscription', async () => {

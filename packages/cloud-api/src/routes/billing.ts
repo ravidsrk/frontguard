@@ -90,6 +90,30 @@ async function resolveBillingTeamId(store: Store, billing: BillingEvent): Promis
   return undefined;
 }
 
+/**
+ * Somebody paid, or will, while the team was being deleted: ends what is charged for it. Undefined when there is nothing
+ * to end. A subscription of another installation is not ours.
+ */
+async function cancelForDeletedTeam(
+  env: BillingEnv | undefined,
+  store: Store,
+  { teamId, subscriptionId, installation, cancel, type }: BillingEvent,
+): Promise<{ status: 200 | 503; body: Record<string, unknown> } | undefined> {
+  if (!teamId || !subscriptionId || !env?.STRIPE_SECRET_KEY || installation !== (await store.getInstallationId())) return undefined;
+  let cancelled: string[];
+  try {
+    // Also others: the search did not have to know them yet when the team was deleted.
+    cancelled = await cancelSubscriptionsOf(env.STRIPE_SECRET_KEY, store, teamId, { known: cancel ? undefined : subscriptionId });
+  } catch (err) {
+    console.error(`[billing/webhook] the subscriptions of team ${teamId}, which is deleted, were not all cancelled`, err);
+    // Stripe sends the event again.
+    return { status: 503, body: { error: 'The subscription of a deleted team could not be cancelled' } };
+  }
+  if (cancelled.length === 0) return undefined;
+  console.error(`[billing/webhook] cancelled ${cancelled.join(', ')}: team ${teamId} is deleted. Refund a payment at Stripe by hand.`);
+  return { status: 200, body: { handled: true, cancelled: true, reason: 'team_deleted', type } };
+}
+
 /** Resolves the caller's userId (mirrors the main guard, dev + prod). */
 async function resolveUser(env: BillingEnv | undefined, apiKey: string | undefined): Promise<string | null> {
   if (!apiKey) return null;
@@ -139,11 +163,13 @@ billingRoutes.post('/webhook', async (c) => {
   const priceIds = { pro: c.env?.STRIPE_PRICE_PRO, business: c.env?.STRIPE_PRICE_BUSINESS };
   const billing = interpretStripeEvent(event, priceIds);
   if (!billing) return c.json({ handled: false });
+  const store = getStore(c.env);
   if (billing.ignoredReason) {
+    const cancelled = (await resolveBillingTeamId(store, billing)) ? undefined : await cancelForDeletedTeam(c.env, store, billing);
+    if (cancelled) return c.json(cancelled.body, cancelled.status);
     return c.json({ handled: false, reason: billing.ignoredReason, type: billing.type });
   }
 
-  const store = getStore(c.env);
   const teamId = await resolveBillingTeamId(store, billing);
 
   if (!teamId) {
@@ -152,26 +178,8 @@ billingRoutes.post('/webhook', async (c) => {
       metadataTeamId: billing.teamId,
       subscriptionId: billing.subscriptionId,
     });
-    // Somebody paid while the team was being deleted. A subscription of another installation is not ours to end.
-    const ours = billing.teamId && billing.installation === (await store.getInstallationId());
-    if (ours && billing.teamId && billing.subscriptionId && billing.plan && c.env?.STRIPE_SECRET_KEY) {
-      let cancelled: string[];
-      try {
-        // Also others: the search did not have to know them yet when the team was deleted.
-        const known = billing.cancel ? undefined : billing.subscriptionId;
-        cancelled = await cancelSubscriptionsOf(c.env.STRIPE_SECRET_KEY, store, billing.teamId, { known });
-      } catch (err) {
-        console.error(`[billing/webhook] the subscriptions of team ${billing.teamId}, which is deleted, were not all cancelled`, err);
-        // Stripe sends the event again.
-        return c.json({ error: 'The subscription of a deleted team could not be cancelled' }, 503);
-      }
-      if (cancelled.length > 0) {
-        console.error(
-          `[billing/webhook] cancelled ${cancelled.join(', ')}: team ${billing.teamId} is deleted. Refund a payment at Stripe by hand.`,
-        );
-        return c.json({ handled: true, cancelled: true, reason: 'team_deleted', type: billing.type });
-      }
-    }
+    const cancelled = await cancelForDeletedTeam(c.env, store, billing);
+    if (cancelled) return c.json(cancelled.body, cancelled.status);
     return c.json({ handled: false, reason: 'team_not_resolved', type: billing.type });
   }
 

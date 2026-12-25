@@ -8,7 +8,7 @@
 import { erasureBlockedBySoleOwnership } from '../db/account-erasure.js';
 import type { Store } from '../db/store.js';
 import type { Team } from '../db/teams.js';
-import { cancelSubscription, expireCheckoutSessions, findSubscriptions } from './stripe.js';
+import { cancelSubscription, expireCheckoutSessions, findSubscriptions, hasEnded } from './stripe.js';
 
 type StripeEnv = { STRIPE_SECRET_KEY?: string } | undefined;
 
@@ -34,7 +34,8 @@ export async function cancelSubscriptionsOf(
   if (!found && mustFind) throw new Error(`Stripe did not show the subscriptions of team ${teamId}`);
   const installation = await store.getInstallationId();
   const ours = (found ?? []).filter(({ metadata }) => (metadata?.installation ?? installation) === installation);
-  const ids = [...new Set([...(known ? [known] : []), ...ours.map(({ id }) => id)])];
+  const ended = ours.filter(hasEnded).map(({ id }) => id);
+  const ids = [...new Set([...(known ? [known] : []), ...ours.map(({ id }) => id)])].filter((id) => !ended.includes(id));
   const cancelled: string[] = [];
   for (const id of ids) if (await cancelSubscription(secretKey, id, fetchImpl)) cancelled.push(id);
   return cancelled;
