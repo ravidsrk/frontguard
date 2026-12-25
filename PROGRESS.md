@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[11:39] Phase 7 of 7: Fix until done
+Done: audit 22 is complete: 19 new issues in all, one high. 11 are fixed. The high one: with a Vite dev server for several HTML pages, a link to /nested/ was checked as /nested, which shows the home page, so a broken page passed. Reproduced with real Vite before, and it fails the run now.
+Now: the hosted service fixes (8 open), among them monitors that show Passed although their checks never finish.
+Next: all checks, then audit 23. Clean audits in a row are still 0.
+Issues: 814 fixed / 8 open / 3 blocked / 826 total (1 more is on the roadmap)
+Checks: types and lint pass; tests of the changed areas pass (command line 885, website 212); the full run follows
+Commit: 399325f Open a page as it is linked when the address without the slash shows another one
+
 [11:17] Phase 7 of 7: Fix until done
 Done: all 17 issues of audit 21 are fixed, and all checks pass on a quiet machine.
 Now: audit 22 with four fresh reviewers. The design reviewer also judges every main screen with fresh eyes.
