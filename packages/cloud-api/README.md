@@ -124,6 +124,7 @@ All of these are optional, and what they switch on stays off without them:
   Each of them makes the Worker read the subscription at Stripe, because events come in any order. A restricted
   `STRIPE_SECRET_KEY` therefore needs the permission to read subscriptions, next to writing subscriptions,
   checkout sessions and portal sessions. Without it the log says so, and the events count in the order of their times.
+  A team that has paid can then not be deleted either, because the Worker first cancels every subscription it finds for it.
   After a payment people come back to `<PUBLIC_BASE_URL>/dashboard`, which says whether the
   checkout was completed or cancelled. To use pages of your own, set `BILLING_SUCCESS_URL` and
   `BILLING_CANCEL_URL`. The billing portal always leads back to the dashboard.
