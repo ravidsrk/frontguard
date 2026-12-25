@@ -53,7 +53,8 @@ other settings in the file, because cloud runs do not use them.
 A pull request is always tested with the settings of its base branch. When it changes the file, the app
 reads the new one too, but only to check it: the Cloud API says at `POST /v1/run/validate` whether it accepts the settings.
 A pull request that would break the file is blocked before the merge. One that repairs a broken file is not
-blocked by the broken one, is not tested, and counts after the merge.
+blocked by the broken one, is not tested, and counts after the merge. It is only called a repair when the Cloud API
+accepts the new settings. One that replaces a mistake with another one is blocked, with both reasons.
 
 `frontguard.config.ts`, `.js` and `.mjs` are code. The app does not execute code
 from a repository, so the check then says that the file was not read and that the

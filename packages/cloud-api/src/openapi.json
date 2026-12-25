@@ -2772,7 +2772,7 @@
         "operationId": "eraseAccount",
         "tags": ["Account"],
         "summary": "Erase the authenticated account and all owned data",
-        "description": "Permanently deletes the calling user, their runs, baselines, reports, screenshots, CAS blobs, attachments, masks, monitors, API keys, solo teams, and related personal identifiers. Returns erased: false with soleOwnerTeamIds when the user is the sole owner of a multi-member team. Images are deleted first, then paid subscriptions of solo teams are cancelled at Stripe, then everything else goes. If a step fails, the account stays, `error` says why, and the request can be sent again.",
+        "description": "Permanently deletes the calling user, their runs, baselines, reports, screenshots, CAS blobs, attachments, masks, monitors, API keys, solo teams, and related personal identifiers. Finished runs, monitors and masks of the projects of a team that stays belong to the team: they go over to the other owner who joined first, without the person's attachments, answers and email address. A monitor is paused then if the team has no paid plan. Returns erased: false with the reason sole-owner when the user is the only owner of a team with other members. Images are deleted first, then paid subscriptions of solo teams are cancelled at Stripe, then everything else goes. If a step fails, the account stays, `error` says why, and the request can be sent again.",
         "security": [
           {
             "bearerAuth": []
@@ -4846,13 +4846,7 @@
           "reports": { "type": "integer", "minimum": 0 },
           "reason": {
             "type": "string",
-            "description": "Why the account was not erased, for example sole-owner, subscription-active or blob-delete-failed."
-          },
-          "soleOwnerTeamIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+            "description": "Why the account was not erased: sole-owner, subscription-active or blob-delete-failed."
           },
           "error": {
             "type": "string"

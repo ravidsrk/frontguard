@@ -11,7 +11,7 @@ and does not turn billing on.
 
 `cloud-api` stays undeployed until all three are true:
 
-1. A user-data erasure path exists (`DELETE /v1/account`), including baselines and reports that account owns.
+1. A user-data erasure path exists (`DELETE /v1/account`), including baselines and reports that account owns. What belongs to a project of a team that stays goes over to another owner of the team.
 2. A backup has been restored and compared to its source. The check in this repo is the local fixture drill `test/backup-restore-drill.test.ts`. Production `wrangler d1 time-travel restore` and `wrangler d1 export` were not run.
 3. A run never reports `completed` without a baseline comparison.
 
@@ -52,9 +52,14 @@ and does not turn billing on.
   no difference, or with a yes. Without any other picture of the page its checks fail with the reason, and
   alert once, until somebody saves one. The cleanup keeps what is compared with. Deleting a monitor deletes its runs and
   images. Only runs whose images are baselines of a project stay.
+- **When a page is new.** Once. The table `known_pages` keeps every page that a monitor compared, or that somebody
+  answered about, for each project, site and monitor. When such a page has no baseline, because of a no, a deleted run,
+  old history that went, or an erased account, it is an error until somebody saves a picture of it. It is never new again,
+  and never becomes its own baseline. Only deleting the project, the monitor or the account forgets a page. `pagesNotNew` in
+  `src/expected-pages.ts` is the one place that decides this.
 - **What an approval saves.** Only the pictures it names. Accepting the differences of a run leaves out its other
   pages. A page whose baseline is gone, renamed or rejected is an error until somebody selects its new picture on the
-  page of the run, alone or with the differences. `POST /v1/baselines/:runId/approve` approves the compared and new pages,
+  page of the run, alone or with the differences. A no takes back the picture of its own page only. `POST /v1/baselines/:runId/approve` approves the compared and new pages,
   lists the others in `notSaved`, and saves those too with `"saveNotCompared": true`. An approval changes no check
   that has ended: run it again on GitHub.
 - **Ignored regions** apply to the project or site they were drawn on, and the whole team sees those
