@@ -383,6 +383,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   :is(.bar nav, .filters) a[aria-current], .seg label:has(:checked) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .bar nav a:not([aria-current]) { border-color: Canvas; }
   :is(.primary, .add > summary) { border-width: 3px; }
+  .dock { border-top: 1px solid CanvasText; }
   .brand svg, .viewer-stage .mask { forced-color-adjust: none; }
   .spend progress { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; }
   .spend ::-webkit-progress-bar { background: Canvas; }

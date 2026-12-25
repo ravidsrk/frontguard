@@ -293,7 +293,7 @@ describe('yes and no of two reviewers', () => {
     await says(user, '/about', 'reject');
     await store.removeMember('t1', 'bob');
     expect(await saved()).toEqual(['/']);
-    expect(await openRun()).toContain('Every change has an answer');
+    expect(await openRun()).toContain('1 of 2 changes is the new baseline');
     await says(user, '/about', 'accept');
     expect(await saved()).toEqual(['/', '/about']);
   });
@@ -369,9 +369,9 @@ describe('yes and no of two reviewers', () => {
     expect(await store.listScreenshotDecisions('r1')).toEqual([]);
     expect((await dashboardForm(`/diffs/${encodeURIComponent('diff/')}/accept`)).headers.get('Location')).toBe('/dashboard/runs/r1?done=answered#title');
     expect(await saved()).toEqual(['/']);
-    expect(await openRun()).toContain('Every other change has an answer');
+    expect(await openRun()).toContain('1 of 2 changes is the new baseline');
     expect((await says(user, '/about', 'reject')).status).toBe(200);
-    expect(await openRun()).toContain('Every change has an answer');
+    expect(await openRun()).toContain('1 of 2 changes is the new baseline');
   });
 
   // R-755

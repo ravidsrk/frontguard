@@ -856,6 +856,8 @@ describe('a person with a browser', () => {
     await history.page.context().close();
     const viewer = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width: 1280, scheme: 'light', forced: true });
     expect(await colors(viewer.page, '.seg label:has(:checked)')).not.toBe(await colors(viewer.page, '.seg label:not(:has(:checked))'));
+    // R-786: without an edge the dock runs into the page behind it.
+    expect(await viewer.page.locator('.dock').evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('1px');
     if (shots) await viewer.page.screenshot({ path: join(shots, 'viewer-forced.png') });
     await viewer.page.context().close();
   });

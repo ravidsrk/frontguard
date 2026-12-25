@@ -13,7 +13,7 @@ import { keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
 import { pageOf, type MonitorPage } from '../monitor-screenshots.js';
 import { isFailing, lastCheckedAt, OUTCOMES_THAT_COUNT, stateOfEntry, stateOfMonitor, type EntryState, type MonitorState, type Outcomes } from '../monitor-state.js';
-import { CHECK_NOT_FINISHED, countResults, isNewPage, isResultError, NO_COMPARISON_ERROR, runVerdict, TRIED_AGAIN } from '../outcome.js';
+import { CHECK_NOT_FINISHED, countResults, isChange, isNewPage, isResultError, NO_COMPARISON_ERROR, runVerdict, TRIED_AGAIN } from '../outcome.js';
 import { answerByShot, answerTo } from '../page-answers.js';
 import { askedAbout, isSaved, nameOfResult, pictureName, picturesOfRun, resultsWithoutPictures, type PagePictures } from '../run-pictures.js';
 import type { Run, RunResult } from '../types.js';
@@ -219,6 +219,10 @@ function pagesNotCompared(pages: MonitorPage[]): string {
   const more = pages.length > 3 ? ` and ${pages.length - 3} more` : '';
   return `${count(pages.length, 'page')} ${are} not compared until you save a picture of ${them}: ${named}${more}.`;
 }
+
+/** "3 of 4 changes are the new baselines", "The change is rejected". */
+const ofChanges = (some: number, total: number, one: string, more = one): string =>
+  total === 1 ? `The change is ${one}` : `${some} of ${total} changes ${some === 1 ? `is ${one}` : `are ${more}`}`;
 
 /** How such a page gets a picture: from a run that has one, or from the next check. */
 const howToSave = (toSave: string | undefined, paused: boolean): string =>
@@ -782,12 +786,21 @@ export function renderScreenshotComparison(
 
   const busy = opts.run?.status === 'queued' || opts.run?.status === 'running';
   const unsaved = approved && toSave.length > 0 && open === 0;
+  // Of a change without any picture there is only a result.
+  const total = changes.length + lostResults.filter(isChange).length;
+  const saved = approved ? changes.filter((group) => isSaved(opts.run, group)).length : 0;
+  const rejected = changes.filter((group) => answerOf(group) === 'rejected').length;
   let lead: string | undefined;
-  if (unsaved) lead = `${count(toSave.length, 'page')} without a saved baseline`;
-  else if (approved && screenshots.length > 0 && toSave.length === 0 && changes.every((group) => isSaved(opts.run, group))) lead = 'Accepted as the new baselines';
-  else if (open > 0) lead = `${count(open, 'change')} to look at`;
-  else if (toAccept.length > 0) lead = `Every ${withoutPicture.some((group) => group.isChange && !answerOf(group)) ? 'other ' : ''}change has an answer`;
-  else if (changes.length > 0) lead = `${count(changes.length, 'change')} without a new screenshot`;
+  if (open > 0) lead = `${count(open, 'change')} to look at`;
+  else if (approved && screenshots.length > 0 && !unsaved && saved === total) lead = 'Accepted as the new baselines';
+  else if (saved > 0 || unsaved) {
+    lead = [
+      ...(saved > 0 ? [ofChanges(saved, total, 'the new baseline', 'the new baselines')] : []),
+      ...(unsaved ? [`${count(toSave.length, 'page')} without a saved baseline`] : []),
+    ].join(', ');
+  } else if (rejected > 0 && forgotten === 0) lead = ofChanges(rejected, total, 'rejected');
+  else if (toAccept.length > 0) lead = 'Every change has an answer';
+  else if (total > 0 && !missing) lead = `${count(total, 'change')} without a new screenshot`;
   // Every page that was not compared counts, unless its picture was saved since or the title has it already.
   const isDone = (result: RunResult) => {
     const group = groups.find((other) => other.result === result);
