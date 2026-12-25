@@ -1046,6 +1046,30 @@ export async function loadConfig(
   return config;
 }
 
+/** Loads the config. Without a file, `url` is enough. It never hides a config that exists and is not valid. */
+export async function loadConfigOr(configPath: string | undefined, url: string | undefined): Promise<FrontguardConfig> {
+  try {
+    return await loadConfig(configPath);
+  } catch (err) {
+    const isMissing = !configPath && err instanceof Error && err.message.startsWith("No Frontguard config found.");
+    if (!url || !isMissing) throw err;
+  }
+  return {
+    version: 1,
+    baseUrl: url,
+    viewports: [375, 768, 1440],
+    browsers: ["chromium"],
+    threshold: 0.1,
+    ignore: [],
+    smartRender: true,
+    workers: defaultWorkers(),
+    pageTimeout: 30_000,
+    maxHeight: 5_000,
+    outputDir: "./frontguard-report",
+    noConfigFile: true,
+  };
+}
+
 /** Loads the config of a project in another folder. */
 export async function loadConfigFrom(cwd: string): Promise<FrontguardConfig> {
   const originalCwd = process.cwd();

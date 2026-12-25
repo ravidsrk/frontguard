@@ -5,8 +5,9 @@
  * Dry run unless `--apply` is set. `--routes` and `--shard` refuse.
  */
 
-import { loadConfig } from '../core/config.js';
+import { loadConfigOr } from '../core/config.js';
 import { RUNNER_NAMES, hadSecret, LEFT_OUT_BY_CONFIG, lostStories, noStoryLeft, ownerOf, savedRunner } from '../core/pipeline-pages.js';
+import { DivergedBaselinesError, UnknownBaselinesError } from '../core/pipeline-errors.js';
 import type { FrontguardPlugin } from '../core/plugins.js';
 import type { BaselineManifest, FrontguardConfig } from '../core/types.js';
 import { comparedRunner, selectedCaptureRunner, STORY_PATH_RE } from '../discovery/capture-runner.js';
@@ -23,18 +24,17 @@ import { decoded, redact } from '../utils/redact.js';
 import { plural } from '../utils/text.js';
 import {
   applyBaselinePrune,
-  baselineBranchState,
   formatPrunePlan,
   isMergeBaseAncestor,
   mergeBaseCommit,
   planBaselinePrune,
   readBaselineCommits,
-  refreshOrigin,
   targetKey,
   tipManifest,
   type PruneShot,
 } from '../storage/prune-baselines.js';
 import { kindOf, listedKeys, OtherConfigs } from '../storage/other-configs.js';
+import { BASELINE_BRANCH, baselineBranch, notePruned, pushCommand } from '../storage/baseline-state.js';
 import { ProjectFolder } from '../storage/project-folder.js';
 import { addsPage, type FilesByCommit } from '../storage/added-page.js';
 import { elsewhereReason, Origins } from '../storage/saved-from.js';
@@ -222,7 +222,7 @@ async function stillStories(
   if (!isAnyLeft && !isConfirmed) return { keys: new Set(), complete: false, reason: `${noStoryLeft(runner)} To remove the baselines of all of them, add --confirm-gone.` };
   const where = config[runner]?.url ?? `${name} (${plural(found.known.length, 'story', 'stories')})`;
   const isGoing = ({ route }: PruneShot): boolean => gone.includes(route) || excluded.has(route) || kept.has(route);
-  return { keys: new Set(shots.filter((shot) => !isGoing(shot)).map(targetKey)), complete: true, kept, excluded, answered: { where, asked: all.filter((story) => !excluded.has(story)), gone } };
+  return { keys: new Set(shots.filter((shot) => !isGoing(shot)).map(targetKey)), complete: true, kept, excluded, answered: { where, asked: all.filter((story) => !excluded.has(story)), gone }, note: 'Stories with frontguard.skip are in the index too, so their baselines stay.' };
 }
 
 export async function runPruneBaselines(options: {
@@ -261,7 +261,7 @@ export async function runPruneBaselines(options: {
   let config: FrontguardConfig;
   try {
     process.chdir(options.cwd);
-    config = await loadConfig(options.configPath);
+    config = await loadConfigOr(options.configPath, options.url);
   } finally {
     process.chdir(previous);
   }
@@ -271,9 +271,13 @@ export async function runPruneBaselines(options: {
     if (runner && config[runner]?.url) config[runner].url = config.baseUrl;
   }
 
-  refreshOrigin(options.cwd);
-  const state = baselineBranchState(options.cwd);
-  if (state === 'remote-only' || state === 'behind') {
+  const { state, remote, problem } = baselineBranch(options.cwd);
+  if (state === 'unknown' || state === 'diverged') {
+    write(`Refusing to prune: ${(state === 'unknown' ? new UnknownBaselinesError(BASELINE_BRANCH, problem!) : new DivergedBaselinesError(BASELINE_BRANCH)).message}`);
+    return 2;
+  }
+  if (problem) write(`Could not refresh origin/${BASELINE_BRANCH}, so this goes by what the last fetch brought: ${problem}`);
+  if (state === 'only-origin' || state === 'behind') {
     write(
       `Refusing to prune: ${state === 'behind' ? 'origin/frontguard-baselines has newer baselines than your branch' : 'frontguard-baselines exists only as origin/frontguard-baselines'}. ` +
         'Get it first, with `git fetch origin frontguard-baselines:frontguard-baselines`. This command does not rewrite the remote.',
@@ -362,6 +366,10 @@ export async function runPruneBaselines(options: {
   if (doubt && options.apply) return 2;
   write(formatPrunePlan(plan, options.apply));
   if (plan.blockedReason || plan.unreachableApprovalHashes.length > 0) return 2;
-  if (options.apply) applyBaselinePrune(options.cwd, plan, undefined, config.project);
+  if (options.apply && plan.staleShots.length + plan.dropCommitIds.length > 0) {
+    applyBaselinePrune(options.cwd, plan, undefined, config.project);
+    notePruned(options.cwd, remote);
+    if (remote) write(`To share this with CI: ${pushCommand(options.cwd)}`);
+  }
   return 0;
 }

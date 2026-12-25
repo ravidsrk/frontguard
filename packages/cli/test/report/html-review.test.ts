@@ -270,7 +270,7 @@ describe('HTML report in a browser', () => {
     );
     expect(await steps.getByRole('link', { name: 'Here is how' }).getAttribute('href')).toBe('https://frontguard.dev/docs/guides/github-actions#approve-from-github');
     expect((await nextSteps()).slice(0, 2)).toEqual([
-      'git fetch origin\nnpx -p @frontguard/cli frontguard review --from frontguard-report --filter /checkout --confirm-baselines',
+      'git fetch origin +refs/heads/frontguard-baselines:refs/remotes/origin/frontguard-baselines\nnpx -p @frontguard/cli frontguard review --from frontguard-report --filter /checkout --confirm-baselines',
       'git push origin frontguard-baselines',
     ]);
   });

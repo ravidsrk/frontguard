@@ -16,6 +16,9 @@ const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null'] as const;
  */
 const FULL_CHECKOUT = ['-c', 'core.sparseCheckout=false'] as const;
 
+/** How long one git command may take. Origin can be slow, or not answer at all. */
+export const GIT_TIMEOUT = 30_000;
+
 /** Goes in front of every git command that writes to the baseline branch. */
 export const BASELINE_GIT_ARGS = [...NO_HOOKS, ...FULL_CHECKOUT] as const;
 

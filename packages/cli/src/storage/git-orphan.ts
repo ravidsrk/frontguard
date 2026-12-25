@@ -14,11 +14,12 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { BaselineStorage, BaselineManifest, BrowserEngine } from '../core/types.js';
 import { emptyBaselineManifest, isNamedMode, parseBaselineManifest } from '../core/fingerprint.js';
-import { DivergedBaselinesError, MissingBaselinesError, SetupError } from '../core/pipeline-errors.js';
+import { DivergedBaselinesError, MissingBaselinesError, SetupError, UnfetchedBaselinesError, UnknownBaselinesError } from '../core/pipeline-errors.js';
 export { isNamedMode };
 import { isCi } from '../utils/approve.js';
-import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
+import { BASELINE_GIT_ARGS, GIT_TIMEOUT, gitEnv } from '../utils/git.js';
 import { logger } from '../utils/logger.js';
+import { baselineBranch, type BaselineBranch } from './baseline-state.js';
 import { baselineStoragePath, projectPrefix, sanitizeRoutePath } from './baseline-path.js';
 
 const NULL_OID = '0000000000000000000000000000000000000000';
@@ -69,14 +70,17 @@ export function gitSpawnErrorMessage(
   return `git ${command} failed: ${raw}`;
 }
 
+/** The repositories whose origin did not answer in this process. */
+const couldNotRefresh = new Set<string>();
+
 export type GitOrphanStorageMode = 'compare' | 'update';
 
 export interface GitOrphanStorageOptions {
   branch?: string;
   mode?: GitOrphanStorageMode;
   /**
-   * Do not fetch origin. `frontguard review` must not make network calls.
-   * It goes on from the baselines that the last fetch or clone brought.
+   * Do not fetch origin. `frontguard review` goes on from the baselines that the last fetch
+   * or clone brought. It asks origin only when this clone cannot know whether there are some.
    */
   offline?: boolean;
   /**
@@ -123,7 +127,6 @@ export class GitOrphanStorage implements BaselineStorage {
   private readonly prefix: string;
   private readRef: string | null;
   private initialized = false;
-  private couldNotRefresh = false;
 
   constructor(
     repoDir: string,
@@ -161,7 +164,7 @@ export class GitOrphanStorage implements BaselineStorage {
         encoding: 'utf-8',
         // Without this, git's stderr goes straight to the user's terminal. It is still in the thrown error.
         stdio: ['pipe', 'pipe', 'pipe'],
-        timeout: 30_000,
+        timeout: GIT_TIMEOUT,
         maxBuffer: GIT_MAX_BUFFER,
         env: gitEnv(),
       }).trim();
@@ -179,7 +182,7 @@ export class GitOrphanStorage implements BaselineStorage {
     return execFileSync('git', args, {
       cwd: this.repoDir,
       stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 30_000,
+      timeout: GIT_TIMEOUT,
       maxBuffer: GIT_MAX_BUFFER,
       env: gitEnv(),
     });
@@ -249,58 +252,30 @@ export class GitOrphanStorage implements BaselineStorage {
       );
     }
 
-    // Refresh/adopt the remote branch before reading. A stale or missing local
-    // ref silently turns accepted screenshots into CHANGED or NEW results.
-    const hasLocalBranch = this.branchExists();
+    // A stale or missing local ref silently turns accepted screenshots into CHANGED or NEW results.
+    const found = baselineBranch(this.repoDir, { branch: this.branch, ask: this.offline ? 'if-needed' : 'always' });
     const strictCIComparison = isCi() && this.mode === 'compare' && !this.offline;
-    const hasOrigin = this.gitCheck('remote', 'get-url', 'origin');
-    if (strictCIComparison && !hasOrigin) {
+    if (strictCIComparison && !found.hasOrigin) {
       throw new Error(
         `CI comparison requires origin/${this.branch}; no "origin" remote is configured.`,
       );
     }
-
-    if (hasOrigin && !this.offline) {
-      try {
-        if (this.remoteBranchExists()) {
-          this.goOnFrom(this.fetchRemoteBranch(), strictCIComparison);
-        } else if (strictCIComparison && !this.mayBeEmpty) {
-          throw new MissingBaselinesError(this.branch);
-        }
-      } catch (err) {
-        // Local development can continue offline with an existing baseline.
-        // CI must fail closed rather than compare against stale screenshots.
-        if (!hasLocalBranch || isCi()) throw err;
-        if (!(err instanceof DivergedBaselinesError)) {
-          // An update opens the storage before and after the screenshots. Saying this once is enough.
-          if (!this.couldNotRefresh) {
-            logger.warn(
-              `Could not refresh origin/${this.branch}; using the existing local baseline branch`
-            );
-          }
-          this.couldNotRefresh = true;
-        } else if (this.mode === 'update') {
-          // Origin would refuse what is saved now.
-          throw err;
-        } else {
-          logger.warn(`${err.message.replace(/\n/g, '\n    ')}\n    This run compares with yours.`);
-        }
-        this.readRef = this.mode === 'update'
-          ? this.branch
-          : this.git('rev-parse', this.branch);
+    if (found.problem) {
+      // Local development can continue offline with an existing baseline.
+      // CI must fail closed rather than compare against stale screenshots.
+      if (found.state === 'unknown' || (isCi() && !this.offline)) throw new UnknownBaselinesError(this.branch, found.problem);
+      // A command opens the storage more than once. Saying this once is enough.
+      if (!couldNotRefresh.has(this.repoDir)) {
+        logger.warn(
+          found.local || found.remote
+            ? `Could not refresh origin/${this.branch}; using the baselines that are here already: ${found.problem}`
+            : `Could not check origin/${this.branch}, and the last fetch found no baselines, so new ones are the first: ${found.problem}`,
+        );
       }
-    } else if (hasOrigin && this.gitCheck('rev-parse', '--verify', '--quiet', this.remoteRef)) {
-      // Without this, a clone that never saved a baseline would start a branch of its own,
-      // which origin then refuses.
-      this.goOnFrom(this.git('rev-parse', this.remoteRef), false);
+      couldNotRefresh.add(this.repoDir);
     }
-
-    // A local branch may be stale, so CI compares with what was pushed or with nothing.
-    if (this.readRef === null && !strictCIComparison && this.branchExists()) {
-      this.readRef = this.mode === 'update'
-        ? this.branch
-        : this.git('rev-parse', this.branch);
-    }
+    if (this.mode === 'update') this.openForUpdate(found);
+    else this.readRef = this.comparisonReadRef(found, strictCIComparison);
 
     // Comparison mode is read-only. A missing branch means every capture is
     // new, but must not create or commit baseline state.
@@ -549,108 +524,48 @@ export class GitOrphanStorage implements BaselineStorage {
     return this.gitCheck('rev-parse', '--verify', this.branch);
   }
 
-  /** Checks for the branch without confusing network/auth failures with absence. */
-  private remoteBranchExists(): boolean {
-    try {
-      execFileSync(
-        'git',
-        ['ls-remote', '--exit-code', '--heads', 'origin', this.branch],
-        {
-          cwd: this.repoDir,
-          stdio: ['pipe', 'pipe', 'pipe'],
-          timeout: 30_000,
-          maxBuffer: GIT_MAX_BUFFER,
-          env: gitEnv(),
-        },
-      );
-      return true;
-    } catch (err) {
-      if ((err as { status?: number }).status === 2) return false;
+  /** Chooses an immutable comparison ref while preserving unpublished local work. Nothing means that every page is new. */
+  private comparisonReadRef({ state, local, remote, isFetched }: BaselineBranch, strictCIComparison: boolean): string | null {
+    // A local branch may be stale, so CI compares with what was pushed or with nothing.
+    if (strictCIComparison && !remote) {
+      if (this.mayBeEmpty) return null;
+      throw new MissingBaselinesError(this.branch);
+    }
+    if (remote && !isFetched) throw new UnfetchedBaselinesError(this.branch);
+    if (state === 'only-origin' || state === 'same' || state === 'behind') return remote!;
+    if (strictCIComparison && (state === 'ahead' || state === 'pruned')) {
       throw new Error(
-        `Could not check origin/${this.branch}: ${gitSpawnErrorMessage('ls-remote', err, this.repoDir)}`
+        `Local baseline branch "${this.branch}" is ahead of origin/${this.branch}. ` +
+          'CI comparison refuses unpublished baseline commits.',
       );
     }
-  }
-
-  /** What the last fetch or clone brought. */
-  private get remoteRef(): string {
-    return `refs/remotes/origin/${this.branch}`;
-  }
-
-  /** Fetches the remote tip into its tracking ref without moving a local branch. */
-  private fetchRemoteBranch(): string {
-    this.git(
-      'fetch',
-      '--no-tags',
-      'origin',
-      `+refs/heads/${this.branch}:${this.remoteRef}`,
-    );
-
-    return this.git('rev-parse', this.remoteRef);
-  }
-
-  /** Reads from origin's baselines, or puts new ones on top of them. */
-  private goOnFrom(remoteCommit: string, strictCIComparison: boolean): void {
-    if (this.mode === 'update') {
-      this.syncLocalBranch(remoteCommit);
-      this.readRef = this.branch;
-    } else {
-      this.readRef = this.comparisonReadRef(remoteCommit, strictCIComparison);
+    if (state === 'diverged') {
+      const error = new DivergedBaselinesError(this.branch);
+      if (strictCIComparison || this.offline) throw error;
+      logger.warn(`${error.message.replace(/\n/g, '\n    ')}\n    This run compares with yours.`);
     }
-  }
-
-  /** Chooses an immutable comparison ref while preserving unpublished local work. */
-  private comparisonReadRef(remoteCommit: string, strictCIComparison: boolean): string {
-    if (!this.branchExists()) return remoteCommit;
-
-    const localCommit = this.git('rev-parse', this.branch);
-    if (localCommit === remoteCommit) return remoteCommit;
-
-    if (this.gitCheck('merge-base', '--is-ancestor', this.branch, this.remoteRef)) {
-      return remoteCommit;
-    }
-
-    if (this.gitCheck('merge-base', '--is-ancestor', this.remoteRef, this.branch)) {
-      if (strictCIComparison) {
-        throw new Error(
-          `Local baseline branch "${this.branch}" is ahead of origin/${this.branch}. ` +
-            'CI comparison refuses unpublished baseline commits.',
-        );
-      }
-      logger.debug(`Using unpublished local baseline branch "${this.branch}"`);
-      return localCommit;
-    }
-
-    throw new DivergedBaselinesError(this.branch);
+    return local ?? null;
   }
 
   /** Adopts or fast-forwards the local branch for an explicit update. */
-  private syncLocalBranch(remoteCommit: string): void {
-    if (!this.branchExists()) {
+  private openForUpdate({ state, local, remote, isFetched }: BaselineBranch): void {
+    if (remote && !isFetched) throw new UnfetchedBaselinesError(this.branch);
+    // Origin would refuse what is saved now.
+    if (state === 'diverged') throw new DivergedBaselinesError(this.branch);
+    if (state === 'only-origin') {
       // `git branch --track` rejects explicitly fetched refs in single-branch
       // shallow clones, so create the branch directly and configure tracking.
-      this.git('branch', this.branch, this.remoteRef);
+      this.git('branch', this.branch, remote!);
       this.git('config', `branch.${this.branch}.remote`, 'origin');
       this.git('config', `branch.${this.branch}.merge`, `refs/heads/${this.branch}`);
       logger.debug(`Adopted baseline branch from origin/${this.branch}`);
-      return;
-    }
-
-    const localCommit = this.git('rev-parse', this.branch);
-    if (localCommit === remoteCommit) return;
-
-    if (this.gitCheck('merge-base', '--is-ancestor', this.branch, this.remoteRef)) {
-      this.git('branch', '--force', this.branch, this.remoteRef);
+    } else if (state === 'behind') {
+      this.git('branch', '--force', this.branch, remote!);
       logger.debug(`Fast-forwarded baseline branch from origin/${this.branch}`);
+    } else if (!local) {
       return;
     }
-
-    if (this.gitCheck('merge-base', '--is-ancestor', this.remoteRef, this.branch)) {
-      logger.debug(`Local baseline branch is ahead of origin/${this.branch}`);
-      return;
-    }
-
-    throw new DivergedBaselinesError(this.branch);
+    this.readRef = this.branch;
   }
 
   /**

@@ -15,6 +15,7 @@ import { setStageShown } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
 import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError, plural, shortId, withoutLogs } from '../utils/text.js';
+import { pushCommand } from '../storage/baseline-state.js';
 import { captureVariant } from './html-shot.js';
 import { countPages, cutPagesNote, limitOf, notCheckedNote, sharedError, tally, textSnapshotNote } from './verdict.js';
 
@@ -706,7 +707,7 @@ export class ConsoleReporter implements Reporter {
       console.log(saved + replaced + newTexts(result) > 0
         ? '  Next: open the report and check the screenshots, then share them with CI:'
         : '  If you have not shared them with CI yet:');
-      console.log(`    ${chalk.cyan('git push origin frontguard-baselines')}`);
+      console.log(`    ${chalk.cyan(pushCommand())}`);
       if (differsFromCi()) {
         console.log(`  ${MAKE_THEM_IN_CI}:`);
         console.log(`    ${chalk.cyan(approveInCiUrl())}`);

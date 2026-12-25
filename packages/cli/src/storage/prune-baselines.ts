@@ -18,10 +18,10 @@ import type { BaselineManifest, CaptureModeConfig, RouteEntry, SavedFrom } from 
 import { isHttpUrl } from '../discovery/story-url.js';
 import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
 import { baselineStoragePath, projectPrefix } from './baseline-path.js';
-import { gitIn } from './saved-from.js';
+import { BASELINE_BRANCH } from './baseline-state.js';
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
-const BRANCH = 'frontguard-baselines';
+const BRANCH = BASELINE_BRANCH;
 const VALID_BROWSERS = new Set(['chromium', 'firefox', 'webkit']);
 const SAFE_MODE_RE = /^[a-zA-Z0-9_-]+$/;
 
@@ -540,30 +540,6 @@ function refExists(repoDir: string, ref: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** Gets what origin has now, for the answer of {@link baselineBranchState}. Without a connection, what the last fetch brought counts. */
-export function refreshOrigin(repoDir: string, branch = BRANCH): void {
-  if (!gitIn(repoDir)('remote', 'get-url', 'origin')) return;
-  gitIn(repoDir)('fetch', '--no-tags', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`);
-}
-
-/**
- * Local branch, remote-tracking ref only, or neither. `behind`: origin has all of the local branch, and more. Prune never
- * creates the branch, and does not begin from an old one: what it writes then could only be shared by overwriting the newer baselines.
- */
-export function baselineBranchState(
-  repoDir: string,
-  branch = BRANCH,
-): 'local' | 'behind' | 'remote-only' | 'absent' {
-  const git = gitIn(repoDir);
-  const [local, remote] = [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`];
-  if (refExists(repoDir, local)) {
-    const isBehind = refExists(repoDir, remote) && git('merge-base', '--is-ancestor', local, remote) !== undefined && git('rev-parse', local) !== git('rev-parse', remote);
-    return isBehind ? 'behind' : 'local';
-  }
-  if (refExists(repoDir, `refs/remotes/origin/${branch}`)) return 'remote-only';
-  return 'absent';
 }
 
 /**

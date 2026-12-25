@@ -9,6 +9,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
+import { SetupError } from '../core/pipeline-errors.js';
 import { GitOrphanStorage } from './git-orphan.js';
 
 export interface UndoneBaselines {
@@ -75,6 +76,10 @@ export async function undoLastBaselines(
     save = lastSave(broughtBack(save, undid[1]!));
   }
   const before = save && find(`${save}^`);
+  // A clone with `--depth 1` has the last commit only, and that commit still names the one before it.
+  if (save && !before && /^parent /m.test(git('cat-file', '-p', save).split('\n\n', 1)[0]!)) {
+    throw new SetupError(`This clone does not have the older baselines, so it cannot bring them back. Get them, and then run the same command again:\ngit fetch --unshallow origin +refs/heads/${branch}:refs/remotes/origin/${branch}`);
+  }
   if (!tip || !save || !before) return null;
 
   /** `tree` with the entry `name` as it is in `source`, or without it. */

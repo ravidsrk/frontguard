@@ -11,8 +11,9 @@ import { execFileSync } from 'node:child_process';
 import type { BaselineManifest, FrontguardConfig, SavedFrom } from '../core/types.js';
 import { excludeSetting } from '../discovery/left-out.js';
 import { loadSibling } from '../cli/load-sibling.js';
-import { gitEnv } from '../utils/git.js';
+import { GIT_TIMEOUT, gitEnv } from '../utils/git.js';
 import { isLocalHost } from '../utils/local-https.js';
+import { withoutSecretParams } from '../utils/redact.js';
 import { CLI_COMMAND } from '../utils/text.js';
 import type * as AddedPage from './added-page.js';
 import type { FilesByCommit } from './added-page.js';
@@ -27,7 +28,7 @@ export function gitIn(cwd: string): (...args: string[]) => string | undefined {
         stdio: ['ignore', 'pipe', 'ignore'],
         env: gitEnv(),
         maxBuffer: 64 * 1024 * 1024,
-        timeout: 20_000,
+        timeout: GIT_TIMEOUT,
       }).trim();
     } catch {
       return undefined;
@@ -73,8 +74,13 @@ export type Origin = { at: 'here' } | { at: 'elsewhere'; branch: string; tips: s
 /** What is known about a page that is gone: it was never here, or what to say in the error. */
 export type Gone = { leftOut: string } | { note: string };
 
-/** The command that removes the baselines of a page which is gone for good. */
-const prune = (needsConfirm: boolean): string => `run \`${CLI_COMMAND} prune-baselines --apply${needsConfirm ? ' --confirm-gone' : ''}\``;
+/** Says how to remove the baselines of a page which is gone for good. Without a config file, the command needs the address too. */
+export function pruneAdvice({ baseUrl = '', noConfigFile }: Partial<Pick<FrontguardConfig, 'baseUrl' | 'noConfigFile'>> = {}, needsConfirm = false): string {
+  const address = withoutSecretParams(baseUrl);
+  const url = noConfigFile && address ? ` --url ${/^[\w:/.@%-]+$/.test(address) ? address : `'${address.replaceAll("'", '%27')}'`}` : '';
+  const secret = url && address !== baseUrl ? ' (put the secret back into the address, it is left out here)' : '';
+  return `run \`${CLI_COMMAND} prune-baselines --apply${needsConfirm ? ' --confirm-gone' : ''}${url}\`${secret}`;
+}
 
 /**
  * An app at another address, such as a preview, was built from the branch and not from the merge that GitHub checks out.
@@ -161,7 +167,7 @@ export class Origins {
 
   /** What to say about a page that was here for sure. */
   goneHere(manifest: BaselineManifest | null, page: string, answers = false): string {
-    return ` If it is gone on purpose, ${answers ? `leave it out with ${this.exclude(manifest, page)}, and then ` : ''}${prune(this.savedFrom(manifest, page).some(({ origin }) => this.needsConfirm(origin)))}.`;
+    return ` If it is gone on purpose, ${answers ? `leave it out with ${this.exclude(manifest, page)}, and then ` : ''}${pruneAdvice(this.config, this.savedFrom(manifest, page).some(({ origin }) => this.needsConfirm(origin)))}.`;
   }
 
   private savedFrom(manifest: BaselineManifest | null, page: string): { savedFrom?: SavedFrom; origin: Origin }[] {
@@ -183,7 +189,7 @@ export class Origins {
   private wayOut(manifest: BaselineManifest | null, page: string, origin: Origin | undefined, answers: boolean): string {
     const until = this.untilMerged(manifest, page, origin);
     const first = answers ? `leave it out with ${until ? 'that setting' : this.exclude(manifest, page)}, and then ` : '';
-    return `${until} If the page is gone for good, ${first}${prune(origin !== undefined && this.needsConfirm(origin))}.`;
+    return `${until} If the page is gone for good, ${first}${pruneAdvice(this.config, origin !== undefined && this.needsConfirm(origin))}.`;
   }
 
   /** Whether `prune-baselines` asks for `--confirm-gone` before it removes a baseline from there. */

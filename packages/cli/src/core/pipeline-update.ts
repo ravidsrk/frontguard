@@ -152,7 +152,7 @@ async function captureAndSave(
     const gone = hasBaseline ? await goneProblem(shot, before, found, origins) : {};
     found.leftOut.set(route.path, gone.leftOut ?? `the app answered HTTP ${httpStatus}`);
     if (gone.leftOut) logger.warn(`Kept the baseline of ${route.path}, because ${gone.leftOut}.`);
-    else logger.warn(`${hasBaseline ? 'Kept the old baseline' : 'Saved no baseline'} of ${route.path}. ${statusProblem(route, httpStatus!)}${gone.note ?? ''}`);
+    else logger.warn(`${hasBaseline ? 'Kept the old baseline' : 'Saved no baseline'} of ${route.path}. ${statusProblem(route, httpStatus!, config)}${gone.note ?? ''}`);
   }
   const isFailed = (shot: ScreenshotResult): boolean =>
     !Buffer.isBuffer(shot.buffer) || shot.buffer.length === 0 || shot.httpStatus !== undefined;
@@ -171,7 +171,7 @@ async function captureAndSave(
     );
     const answers = new Set(
       failedCaptures.flatMap(({ route, httpStatus }) =>
-        httpStatus === undefined ? [] : [`${route.path}: ${statusProblem(route, httpStatus)}`],
+        httpStatus === undefined ? [] : [`${route.path}: ${statusProblem(route, httpStatus, config)}`],
       ),
     );
     throw new (answers.size > 0 ? SetupError : Error)(

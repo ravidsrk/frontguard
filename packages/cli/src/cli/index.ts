@@ -14,9 +14,8 @@
  */
 
 import { Command, CommanderError, Option } from 'commander';
-import { configError, configSchema, duplicateBaselineKeyMessage, loadConfig } from '../core/config.js';
+import { configError, configSchema, duplicateBaselineKeyMessage, loadConfig, loadConfigOr } from '../core/config.js';
 import { runPipeline, runJudgePipeline, updateBaselines } from '../core/pipeline.js';
-import { defaultWorkers } from '../core/default-workers.js';
 import { SetupError } from '../core/pipeline-errors.js';
 import {
   installPlugin,
@@ -49,6 +48,7 @@ import { knowLogins } from '../utils/known-logins.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, fromAnotherSystem, isCi } from '../utils/approve.js';
 import { CLI_COMMAND, plural, withoutLogs } from '../utils/text.js';
+import { pushCommand } from '../storage/baseline-state.js';
 import { FixPatternDB } from '../storage/fix-patterns.js';
 import {
   applyAlertThreshold,
@@ -108,36 +108,8 @@ export async function buildConfig(
   oneOf('--mode', opts.mode, ['compare', 'judge']);
   oneOf('--output', opts.output, ['console', 'json']);
 
-  // Load base config from file (or defaults)
-  let config: FrontguardConfig;
-  try {
-    config = await loadConfig(opts.config as string | undefined);
-  } catch (err) {
-    const noConfigFound =
-      !opts.config &&
-      err instanceof Error &&
-      err.message.startsWith('No Frontguard config found.');
-    // A URL or a finished report can replace an absent config, but must never
-    // mask a config that exists and failed to load or validate.
-    if ((opts.url || opts.previewUrl || opts.hasReport) && noConfigFound) {
-      config = {
-        version: 1,
-        baseUrl: ((opts.url ?? opts.previewUrl) as string | undefined) ?? 'http://localhost:3000',
-        viewports: [375, 768, 1440],
-        browsers: ['chromium'],
-        threshold: 0.1,
-        ignore: [],
-        smartRender: true,
-        workers: defaultWorkers(),
-        pageTimeout: 30_000,
-        maxHeight: 5_000,
-        outputDir: './frontguard-report',
-        noConfigFile: true,
-      };
-    } else {
-      throw err;
-    }
-  }
+  // Load base config from file (or defaults). A finished report can replace an absent one too.
+  let config = await loadConfigOr(opts.config as string | undefined, ((opts.url || opts.previewUrl) as string | undefined) || (opts.hasReport ? 'http://localhost:3000' : undefined));
 
   // Merge CLI overrides
 
@@ -309,7 +281,7 @@ async function undoBaselines(configPath?: string): Promise<void> {
   logger.info(`Took back “${undone.subject}” of ${undone.date}. ${plural(shown.length, 'screenshot')} changed back:`);
   for (const file of shown.slice(0, 10)) logger.info(`  ${file}`);
   if (shown.length > 10) logger.info(`  and ${shown.length - 10} more`);
-  logger.info('If you had shared them, share this too: git push origin frontguard-baselines');
+  logger.info('If you had shared them, share this too: ' + pushCommand());
 }
 
 function formatFatalError(err: unknown): string {
@@ -448,7 +420,7 @@ export async function main(argv?: string[]): Promise<number> {
         if (opts.updateBaselines) {
           await stoppable(STOPPED_SAVE, () => updateBaselines(config, new HTMLReporter(rp)));
           if (opts.output === 'json') {
-            logger.info('Baselines saved. Share them with CI: git push origin frontguard-baselines');
+            logger.info('Baselines saved. Share them with CI: ' + pushCommand());
           }
           exitCode = 0;
           return;

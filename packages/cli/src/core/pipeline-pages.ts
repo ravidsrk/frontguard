@@ -13,7 +13,7 @@ import { nameWithoutHash } from '../discovery/page-names.js';
 import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, startPage } from '../discovery/story-url.js';
 import { hasLogin, shotsFromManifest } from '../storage/prune-baselines.js';
 import type { ProjectFolder } from '../storage/project-folder.js';
-import type { Origins } from '../storage/saved-from.js';
+import { pruneAdvice, type Origins } from '../storage/saved-from.js';
 import { CLI_COMMAND, plural } from '../utils/text.js';
 import { logger } from '../utils/logger.js';
 
@@ -122,12 +122,12 @@ export function renamedPages(routes: readonly Route[], manifest: BaselineManifes
 }
 
 /** Older versions saved a monitored page under its whole address, with the login in it. */
-export function warnAboutLogins(manifest: BaselineManifest | null): void {
+export function warnAboutLogins(manifest: BaselineManifest | null, config?: FrontguardConfig): void {
   const old = Object.keys(manifest?.routes ?? {}).filter(hasLogin);
   if (old.length === 0) return;
   logger.warn(
     `${plural(old.length, 'page')} in the baselines ${old.length === 1 ? 'has' : 'have'} a name and password in the address: ${old.join(', ')}. ` +
-    `They are not used any more, so the same pages are new now. Save them again, run \`${CLI_COMMAND} prune-baselines --apply\`, and change the password: it is in the git history.`,
+    `They are not used any more, so the same pages are new now. Save them again, ${pruneAdvice(config)}, and change the password: it is in the git history.`,
   );
 }
 
@@ -243,15 +243,14 @@ export async function goneProblem(
 }
 
 /** What is wrong with a page that answered, but not with the status that it should have. */
-export function statusProblem(route: Route, status: number): string {
+export function statusProblem(route: Route, status: number, config?: FrontguardConfig): string {
   const what = `The page answered HTTP ${status}.`;
   if (route.status !== undefined) return `The page answered HTTP ${status}, and its route has status: ${route.status}.`;
   if (status === 401 || status === 403) return `${what} If it needs a login, set auth.storageState.`;
   if (route.discoveredVia === 'monitor') return what;
   // `goneProblem` has more to say.
   if (wasFound(route)) return what;
-  const prune = `run \`${CLI_COMMAND} prune-baselines --apply\``;
-  const gone = isGone(status) ? ` If it is gone on purpose, take it out of routes and ${prune}.` : '';
+  const gone = isGone(status) ? ` If it is gone on purpose, take it out of routes and ${pruneAdvice(config)}.` : '';
   return `${what}${gone} If it should answer like this, set status: ${status} on its route.`;
 }
 

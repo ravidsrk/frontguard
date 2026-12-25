@@ -25,9 +25,11 @@ import { browserInstallCommand } from '../core/pipeline-errors.js';
 import { comparedAddress, selectedCaptureRunner } from '../discovery/capture-runner.js';
 import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
 import { PATTERN_ADVICE, uselessPatterns } from '../discovery/left-out.js';
+import { DivergedBaselinesError } from '../core/pipeline-errors.js';
+import { BASELINE_BRANCH, baselineBranch } from '../storage/baseline-state.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { getLogLevel, setLogLevel } from '../utils/logger.js';
-import { gitEnv } from '../utils/git.js';
+import { GIT_TIMEOUT, gitEnv } from '../utils/git.js';
 import { PROVIDER_ENV, type AIProviderName } from '../diff/ai-provider.js';
 import type { BrowserEngine, FrontguardConfig } from '../core/types.js';
 import { CLI_COMMAND, oneLineError } from '../utils/text.js';
@@ -61,7 +63,7 @@ const MIN_NODE_MAJOR = 22;
 const DEFAULT_BROWSERS: BrowserEngine[] = ['chromium'];
 
 /** Default baseline branch name (matches git-orphan storage default). */
-const DEFAULT_BASELINE_BRANCH = 'frontguard-baselines';
+const DEFAULT_BASELINE_BRANCH = BASELINE_BRANCH;
 
 // ---------------------------------------------------------------------------
 // Individual checks
@@ -336,7 +338,7 @@ function git(cwd: string, args: string[]): string | null {
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'ignore'],
       env: gitEnv(),
-      timeout: 30_000,
+      timeout: GIT_TIMEOUT,
     }).trim();
   } catch {
     return null;
@@ -382,34 +384,26 @@ export function checkBaselineBranch(
     };
   }
 
-  const localRef = git(cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
-  const remoteRef = git(cwd, [
-    'rev-parse',
-    '--verify',
-    '--quiet',
-    `refs/remotes/origin/${branch}`,
-  ]);
-
-  // A clone of one branch does not have it, but a run gets it from there.
-  const isThere = Boolean(localRef || remoteRef || git(cwd, ['ls-remote', '--exit-code', '--heads', 'origin', branch]));
-
-  if (isThere) {
-    const where = localRef ? 'local' : 'origin';
-    return {
-      name: 'Baseline branch',
-      status: 'pass',
-      message: `'${branch}' exists (${where})`,
-      critical: false,
-    };
+  const { state, hasOrigin, problem } = baselineBranch(cwd, { branch });
+  const say = (status: 'pass' | 'warn', message: string, fix?: string): CheckResult => ({ name: 'Baseline branch', status, message, ...(fix ? { fix } : {}), critical: false });
+  const old = problem ? `. Could not refresh it from origin: ${problem}` : '';
+  switch (state) {
+    case 'none':
+      return say('warn', `'${branch}' not found`, `Save the first baselines with ${CLI_COMMAND} update-baselines --confirm-baselines, then push the branch for CI.`);
+    case 'unknown':
+      return say('warn', `it is not known whether '${branch}' exists: ${problem}`, 'Check your connection and your access to origin.');
+    case 'diverged':
+      return say('warn', `your '${branch}' and that of origin have diverged${old}`, new DivergedBaselinesError(branch).message.split('\n').slice(1).join(' '));
+    case 'only-origin':
+      return say('pass', `'${branch}' exists (origin)${old}`);
+    case 'behind':
+      return say('pass', `'${branch}' exists (local, and origin has newer ones, which a run uses)${old}`);
+    case 'ahead':
+    case 'pruned':
+      return say('pass', `'${branch}' exists (local${hasOrigin && !problem ? ', with changes that are not pushed' : ''})${old}`);
+    default:
+      return say('pass', `'${branch}' exists (local)${old}`);
   }
-
-  return {
-    name: 'Baseline branch',
-    status: 'warn',
-    message: `'${branch}' not found`,
-    fix: `Save the first baselines with ${CLI_COMMAND} update-baselines --confirm-baselines, then push the branch for CI.`,
-    critical: false,
-  };
 }
 
 // ---------------------------------------------------------------------------

@@ -68,6 +68,7 @@ describe.each(runners)('a story of %s', (runner) => {
     expect(text).toMatch(new RegExp(`button--two\\S* 400 chromium \\w+, because ${runner}\\.exclude leaves it out`));
     expect(text).toMatch(new RegExp(`card--one\\S* 400 chromium \\w+, because ${runner}\\.stories does not name it`));
     expect(pages()).toEqual([path('button--one')]);
+    expect(text).toContain('Stories with frontguard.skip are in the index too, so their baselines stay.');
   });
 
   it('is an error when none is left, and then nothing is pruned', async () => {

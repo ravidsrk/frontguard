@@ -160,7 +160,7 @@ async function judgeCapturedPages(
 
   const [judgeOutcomes, judgeDuration] = await timed(async () => {
     return processBatched(shots, AI_BATCH_SIZE, async (shot, index) => {
-      if (shot.httpStatus !== undefined) throw new Error(statusProblem(shot.route, shot.httpStatus));
+      if (shot.httpStatus !== undefined) throw new Error(statusProblem(shot.route, shot.httpStatus, config));
       if (shot.buffer.length === 0) throw new Error(shot.consoleErrors[0] ?? 'There is no screenshot of this page.');
       if (!aiUsage.tryReserve()) {
         judgements.push({

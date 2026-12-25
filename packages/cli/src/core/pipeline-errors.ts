@@ -71,6 +71,28 @@ export class DivergedBaselinesError extends SetupError {
   }
 }
 
+/** Origin has baselines that this clone does not have. New ones that do not go on from those could never be shared. */
+export class UnfetchedBaselinesError extends SetupError {
+  constructor(branch: string) {
+    super(`origin/${branch} has baselines that this clone does not have yet. Get them, and then run the same command again:\n${fetchBaselines(branch)}`);
+    this.name = 'UnfetchedBaselinesError';
+  }
+}
+
+/** Origin did not answer, and there are no baselines here. */
+export class UnknownBaselinesError extends SetupError {
+  constructor(branch: string, problem: string) {
+    super(
+      `Could not check origin/${branch}, so it is not known whether this project has baselines: ${problem}.\n` +
+        `Check your connection and your access to origin. To get the baselines by yourself, which may take longer:\n${fetchBaselines(branch)}`,
+    );
+    this.name = 'UnknownBaselinesError';
+  }
+}
+
+/** Gets the baselines of origin in every kind of clone. `git fetch origin` alone leaves them out in a clone of one branch. */
+export const fetchBaselines = (branch = 'frontguard-baselines'): string => `git fetch origin +refs/heads/${branch}:refs/remotes/origin/${branch}`;
+
 /** True when the system stopped a browser to free memory. That is exit code 137, but a port or a page can have a 137 too. */
 export function isOutOfMemoryError(err: unknown): boolean {
   return /exit(?:ed with)?[ _]?(?:code|status)\W{0,3}137\b|\bOOM\b|out[ _]of[ _]memory/i.test(

@@ -44,6 +44,7 @@ import type {
 } from '../core/types.js';
 import { entriesNamed, routeNames } from '../discovery/page-names.js';
 import { hasPngMagicBytes } from '../diff/png-safe.js';
+import { pushCommand } from '../storage/baseline-state.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { approveInCiUrl } from '../utils/approve.js';
 import { gitEnv } from '../utils/git.js';
@@ -639,7 +640,7 @@ export async function reviewCli(
   else if (out.written.length === 0) logger.info(out.message);
   else {
     const them = out.written.length === 1 ? 'it' : 'them';
-    logger.info(`${out.message} Share ${them} with CI:\n    git push origin frontguard-baselines`);
+    logger.info(`${out.message} Share ${them} with CI:\n    ${pushCommand()}`);
   }
   return out.exitCode;
 }
