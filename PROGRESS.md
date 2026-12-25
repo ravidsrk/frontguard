@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[20:49] Phase 7 of 7: Fix until done
+Done: audit 31 found 25 issues. 13 are fixed, two of them serious: the Playwright plugin and text snapshots could save parts of secrets marked for redaction. The CLI and the plugin now share one implementation.
+Now: the hosted dashboard's change viewer and the Slack and API findings (12 left).
+Next: rebuild everything, run all checks, then audit 32.
+Issues: 1002 fixed / 12 open / 3 blocked / 1 on the roadmap / 1018 total
+Checks: types, lint and the tests of changed parts pass; the full suite and browser runs are not rerun since 20:22.
+Commit: 681caa5 Load the crawler on demand, to keep the library in its size budget
+
 [20:22] Phase 7 of 7: Fix until done
 Done: audit 30 closed (14 issues, all fixed); full check on 2e49359
 Now: audit 31 with four fresh reviewers
