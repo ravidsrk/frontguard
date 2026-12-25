@@ -880,7 +880,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       [
         ['path', 'required', `The page, starting with ${ic('/')}.`],
         ['label', 'the path', 'A name for the page in the JSON result.'],
-        ['status', 'none', 'The HTTP status this page answers with on purpose, such as 404 for your “not found” page. Without it, an answer of 400 or more is an error.'],
+        ['status', 'none', 'The HTTP status this page answers with on purpose, such as 404 for your “not found” page. Without it, an answer of 400 or more is an error, unless a page that you listed still looks like its baseline. That passes with a warning.'],
         ['viewport', 'viewports', 'A list of widths.'],
         ['threshold', 'threshold', 'How much of this page may change.'],
         ['ignore', 'none', `Added to the ${ic('ignore')} of the whole config.`],

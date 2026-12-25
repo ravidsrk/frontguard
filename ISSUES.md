@@ -779,3 +779,7 @@ Paths without a package are under packages/cli/src.
 | R-533 | cli/cli/prune-baselines.ts | Without a config file the advised prune command cannot run | audit 17 cli, n1 | low | Open |
 | R-534 | cli/storage/prune-baselines.ts | `prune-baselines --apply` succeeds on diverged baselines, and sharing the result overwrites newer ones | audit 17 cli, c2 | low | Open |
 | R-535 | cli doctor, prune texts | `doctor` says there are no baselines when origin cannot be reached; prune does not name stories that `frontguard.skip` keeps; two time limits differ | audit 17 cli, suspicions | cosmetic | Open |
+| R-536 | cloud-api/routes/teams.ts:462 | When a member is removed or leaves, the monitors of that person in the team's project stop, open incidents close, and nobody is told | audit 17 hosted, A1 I1 | medium | Open |
+| R-537 | cloud-api/scheduler.ts:126 | One failed database call while a monitor is turned off leaves it off for good, and no channel is told | audit 17 hosted, A1 | low | Open |
+| R-538 | cloud-api alerts, redact.ts | A stop email after a rename may count as refused; `redact` overflows the stack on very long queries | audit 17 hosted, suspicions | low | Open |
+| R-539 | docs-content.ts:883 | The docs say an answer of 400 or more is always an error, but a page that answers so and looks like its baseline passes with a warning | audit 17 hosted, F1 | low | Fixed |
