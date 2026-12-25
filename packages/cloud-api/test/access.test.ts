@@ -239,6 +239,7 @@ describe('a refused run', () => {
     ['the account, with several paid teams', 'ann', '', { projectId: undefined }, 400, 'account', /not set which team pays\.$/],
     ['the account, for a team without the caller', 'eve', '?teamId=t', { projectId: undefined }, 403, 'account', /no access to the team/],
     ['the account, for a project of such a team', 'eve', '', {}, 403, 'account', /the team of this project/],
+    ['the account, for a project of another team than the one that pays', 'ann', '?teamId=second-id', {}, 400, 'account', /^The project belongs to another team/],
   ])('says that it is about %s', async (_what, user, query, body, status, about, reason) => {
     await ctx.store.createTeam({ id: 'second-id', name: 'Second', plan: 'business', createdAt: 'x' }, 'ann');
     const { apiKey } = await newKey(user);
@@ -251,7 +252,7 @@ describe('a refused run', () => {
     expect(said.reason ?? said.error).toMatch(reason);
     expect(said.reason ?? '').not.toMatch(/Acme|Second|second-id|teamId/);
     // Whoever wrote the settings can change that one, whatever the account may do.
-    expect(said.setting).toBe(/of this project/.test(said.reason ?? '') ? 'projectId' : undefined);
+    expect(said.setting).toBe(/of this project|^The project /.test(said.reason ?? '') ? 'projectId' : undefined);
   });
 });
 

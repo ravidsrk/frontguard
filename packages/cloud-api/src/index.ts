@@ -537,6 +537,7 @@ async function submitRun(
         error: "teamId does not match the project's team",
         reason: "The project belongs to another team than the one that is set to pay.",
         about: "account",
+        setting: "projectId",
       },
       400,
     );

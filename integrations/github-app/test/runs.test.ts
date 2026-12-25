@@ -756,23 +756,34 @@ describe('repo configuration', () => {
         logged.mockRestore();
       });
 
-      it('names the project of the new file when the key may not test it, as the pull request can change that', async () => {
+      it.each([
+        [403, 'The API key may not run tests for the team of this project.'],
+        [400, 'The project belongs to another team than the one that is set to pay.'],
+      ])('names the project of the new file when it cannot be tested here, as the pull request can change that (%i)', async (status, reason) => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
-        refuse(403, { error: 'Not a member of the project team', reason: 'The API key may not run tests for the team of this project.', about: 'account', setting: 'projectId' });
+        refuse(status, { error: 'x', reason, about: 'account', setting: 'projectId' });
         for (const before of ['routes: [', 'threshold: 5']) {
           base(before);
           inPullRequest('projectId: p-of-others');
           await send('pull_request', pullRequest, both);
           expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion: 'action_required' });
           const { summary } = checks.at(-1)!.output!;
-          expect(summary).toContain('`projectId`');
-          expect(summary).toMatch(/Correct it in this pull request, or ask whoever set up Frontguard here to give its API key access to that project\.$/);
+          expect(summary).toContain(`a \`projectId\` that cannot be tested here: ${reason}`);
+          expect(summary).toMatch(/Correct it in this pull request, or ask whoever set up Frontguard here to make that project available\.$/);
         }
         // Without a project in the file it is nothing that the pull request can change.
         base('routes: [');
         inPullRequest('threshold: 0.2');
         await send('pull_request', pullRequest, both);
         expect(checks.at(-1)).toMatchObject({ conclusion: 'neutral' });
+        // After the merge the file is what can be corrected, too.
+        base('projectId: p-of-others');
+        inPullRequest('projectId: p-of-others');
+        await send('pull_request', pullRequest, both);
+        expect(checks.at(-1)).toMatchObject({ conclusion: 'action_required' });
+        expect(checks.at(-1)!.output!.summary).toBe(
+          `${reason} Correct \`projectId\` in the Frontguard configuration of this repository, or ask whoever set up Frontguard here to make that project available, then re-run this check.`,
+        );
         vi.restoreAllMocks();
       });
 

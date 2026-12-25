@@ -107,6 +107,8 @@ export function otherPreviewsNote(tested: ObservedPreview, seen: ObservedPreview
 /** A reason as a sentence. */
 const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
 
+const ASK_FOR_PROJECT = 'ask whoever set up Frontguard here to make that project available';
+
 /** What to do about an answer other than a run. */
 function adviceFor(status: number, refusal: Refusal): string {
   const reason = sentence(refusalForUsers(refusal) || `The Frontguard Cloud API returned HTTP ${status}`);
@@ -114,6 +116,7 @@ function adviceFor(status: number, refusal: Refusal): string {
   if (status === 401) return `${reason} The Frontguard Cloud API does not accept the API key of this installation. Ask whoever set up Frontguard here to replace it, then re-run this check.`;
   if (status === 402) return `${reason} Ask whoever set up Frontguard here to raise the limit, or wait until it starts again, then re-run this check.`;
   if (status === 429) return `${reason} Re-run this check in a few minutes.`;
+  if (refusal.setting === 'projectId') return `${reason} Correct \`projectId\` in the Frontguard configuration of this repository, or ${ASK_FOR_PROJECT}, then re-run this check.`;
   if (refusal.about === 'account') return `${reason} Ask whoever set up Frontguard here to correct that, then re-run this check.`;
   return `${reason} Correct that in the Frontguard configuration of this repository, or ask whoever set up Frontguard here, then re-run this check.`;
 }
@@ -372,16 +375,17 @@ const staysBroken = (before: string, why: string): Ending =>
       `This pull request changes it to one that is not valid either: ${sentence(why)} Correct it in this pull request.`,
   );
 
-/** The project of the new settings belongs to a team that the API key may not test for. The file can name another one. */
-const NOT_ITS_PROJECT = mustAct(
-  'The Frontguard configuration of the base branch is not valid. This pull request changes it to one whose `projectId` is a project that the API key of this installation may not run tests for. ' +
-    'After the merge it would stop every visual check. Correct it in this pull request, or ask whoever set up Frontguard here to give its API key access to that project.',
-);
+/** The project of the new settings belongs to a team that the API key may not test for, or that does not pay here. The file can name another one. */
+const notItsProject = (why: string): Ending =>
+  mustAct(
+    `The Frontguard configuration of the base branch is not valid. This pull request changes it to one with a \`projectId\` that cannot be tested here: ${sentence(why)} ` +
+      `After the merge it would stop every visual check. Correct it in this pull request, or ${ASK_FOR_PROJECT}.`,
+  );
 
 /** How the check ends when neither the configuration of the base branch nor the new one gets a run. */
 const endOfBoth = (before: string, why: SettingsRefusal, proposed: CloudRunConfig['settings']): Ending => {
   if (why.isAboutSettings) return staysBroken(before, why.reason);
-  return why.setting === 'projectId' && proposed.projectId ? NOT_ITS_PROJECT : ACCOUNT_TOO;
+  return why.setting === 'projectId' && proposed.projectId ? notItsProject(why.reason) : ACCOUNT_TOO;
 };
 
 /** How the check of a pull request ends that changes a configuration nobody can read to one that can be read. */
