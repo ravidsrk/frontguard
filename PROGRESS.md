@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[07:33] Phase 7 of 7: Fix until done
+Done: all 13 findings of audit 18 are fixed (4 medium, none high or critical), and all checks pass on a quiet machine.
+Now: audit 19 with four fresh reviewers.
+Next: fix what it finds, then the next audit. Clean audits in a row are still 0.
+Issues: 752 fixed / 0 open / 3 blocked / 756 total (1 more is on the roadmap)
+Checks: build, types, lint pass; tests pass (6,384; 2 more need Docker and are skipped); browser pass (332 page views, 18 journeys); Lighthouse 98 to 100; npm audit 0 vulnerabilities
+Decisions or problems: a reviewer sent two requests to the real Anthropic API by a wrong setting name, with a made-up key; both were refused. AI tries now also block outside connections.
+Commit: 14caa2b Describe the fixes of audit 18 and rebuild the sample report
+
 [06:36] Phase 7 of 7: Fix until done
 Done: all 20 findings of audit 17 are fixed, and all checks ran on a quiet machine.
 Now: audit 18 with four fresh reviewers.
