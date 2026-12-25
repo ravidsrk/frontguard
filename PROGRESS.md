@@ -2,6 +2,17 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+```
+[01:08] Phase 7 of 7: Fix until done
+Done: audit 13 finished (nothing critical or high). All 4 docs findings and 6 of 7 of my design findings are fixed: larger browser text now gets the small-screen layout everywhere.
+Now: two agents finish the 14 findings on the command line, the hosted service and page titles.
+Next: rebuild, full check run, audit 14 with fresh reviewers.
+Issues: 628 fixed / 14 open / 3 blocked / 646 total (1 more is on the roadmap)
+Checks: build pass (website), types pass (cloud), lint not run in full, tests pass (website 211, dashboard 405, report 49), browser pass (144 page views, 141 with large text, 13 journeys)
+Decisions or problems: the docs understated what the AI review sends: it also sends pages whose change is under the limit. The docs now say so.
+Commit: 2de7e23 Test that media queries follow the size of the text
+```
+
 [00:39] Phase 7 of 7: Fix until done
 Done: all checks pass after the fixes of audit 12.
 Now: audit 13 with four fresh reviewers: hosted service, command line, docs, design.
