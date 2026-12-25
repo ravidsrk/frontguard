@@ -94,6 +94,10 @@ export interface MaskRegion {
 }
 
 type ReadImage = () => Promise<Uint8Array>;
+/** How long one image may take, in seconds. The SDK would wait for half an hour. */
+const IMAGE_TIMEOUT_S = 30;
+/** How long all images of a run may take together. Then the others count as not read, so that a sandbox that stalls cannot use up the time of the Worker. */
+const ALL_IMAGES_TIMEOUT_MS = 5 * 60_000;
 
 /** A screenshot PNG in the sandbox, awaiting persistence. */
 export interface SandboxScreenshot {
@@ -474,6 +478,7 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
       ...image,
       route: routeOfImage(image.name, results),
       bytes: async () => {
+        if (readingMs > ALL_IMAGES_TIMEOUT_MS) throw new Error('The sandbox took too long to send the images');
         const start = Date.now();
         return bytes().finally(() => (readingMs += Date.now() - start));
       },
@@ -689,6 +694,6 @@ async function imagesIn(sandbox: SandboxFs, imagesDir: string): Promise<Array<Sa
     const name = entry.name.slice(0, -4);
     const type = entry.name.endsWith('.png') && screenshotTypeFromName(name);
     if (!type) return [];
-    return { name, type, bytes: async () => new Uint8Array(await withRetry(() => sandbox.fs.downloadFile(`${imagesDir}/${entry.name}`))) };
+    return { name, type, bytes: async () => new Uint8Array(await withRetry(() => sandbox.fs.downloadFile(`${imagesDir}/${entry.name}`, IMAGE_TIMEOUT_S))) };
   });
 }

@@ -412,7 +412,8 @@ describe('eraseAccount — refusal', () => {
     const erasing = store.eraseAccount('fixture-a', blobs);
     releasePut();
     const [count, result] = await Promise.all([pending, erasing]);
-    expect(count).toBe(1);
+    // The erasure has its turn after the put and before the row, so the image is not kept.
+    expect([count, await store.listScreenshots('run-a')]).toEqual([0, []]);
     expect(result.erased).toBe(true);
     expect(blobs.size()).toBe(0);
     expect(await store.getUser('fixture-a')).toBeNull();

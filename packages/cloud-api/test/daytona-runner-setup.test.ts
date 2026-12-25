@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   images: [] as string[],
   unreadable: 'no image',
   onDownload: () => {},
+  /** The time limit in seconds of each download of an image. */
+  limits: [] as unknown[],
   deleted: 0,
   exec: (_command: string): { exitCode: number; result: string } | Promise<never> => ({ exitCode: 0, result: '' }),
 }));
@@ -32,8 +34,9 @@ vi.mock('@daytona/sdk', () => ({
           getUserHomeDir: async () => '/home/daytona',
           fs: {
             uploadFile: async (bytes: Buffer, path: string) => void h.uploads.set(path, Buffer.from(bytes)),
-            downloadFile: async (path: string) => {
+            downloadFile: async (path: string, limit?: number) => {
               if (path.includes('/images/')) {
+                h.limits.push(limit);
                 if (path.includes(h.unreadable)) throw new Error('connection lost');
                 h.onDownload();
                 return Buffer.from(path);
@@ -233,6 +236,39 @@ describe('sandbox setup', () => {
       expect(Buffer.from((await blobs.get(shots[0]!.r2Key))!).toString()).toContain('/images/0_p0_');
       expect(run).toMatchObject({ status: 'completed', duration: 29 * 10 + 1200 });
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits half a minute for an image, and does not wait for hundreds of them when the sandbox stalls', async () => {
+    vi.useFakeTimers();
+    try {
+      const paths = Array.from({ length: 100 }, (_, i) => `/p${i}`);
+      h.exec = (command) => (command.startsWith('frontguard run') ? report(...paths.map((path) => row(path))) : { exitCode: 0, result: '' });
+      h.images = paths.map((path, i) => `${i}_${path.slice(1)}_1440_chromium_0_current.png`);
+      [h.limits, h.unreadable] = [[], 'no image'];
+      h.onDownload = () => {
+        vi.setSystemTime(Date.now() + 30_000);
+        throw new Error('timeout of 30000ms exceeded');
+      };
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const failures: unknown[] = [];
+      const running = executeInSandbox({
+        ...request,
+        daytonaApiKey: 'dt_key',
+        routes: paths.map((path) => ({ path })),
+        onImages: async (images) => {
+          for (const { bytes } of images) await (bytes as () => Promise<Uint8Array>)().catch((err: Error) => failures.push(err.message));
+        },
+      } as never);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await running;
+      expect(new Set(h.limits)).toEqual(new Set([30]));
+      expect(h.limits.length).toBeLessThanOrEqual(15);
+      expect(failures).toHaveLength(100);
+      expect(failures.at(-1)).toBe('The sandbox took too long to send the images');
+    } finally {
+      h.onDownload = () => {};
       vi.useRealTimers();
     }
   });

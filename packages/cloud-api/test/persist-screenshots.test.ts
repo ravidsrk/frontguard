@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { InMemoryStore } from '../src/db/store.js';
-import { getMemoryScreenshotStore, resetMemoryScreenshotStore } from '../src/storage/screenshots.js';
+import { getMemoryScreenshotStore, resetMemoryScreenshotStore, screenshotKey } from '../src/storage/screenshots.js';
 import {
   parseScreenshotName,
   persistScreenshots,
@@ -81,6 +81,20 @@ describe('persistScreenshots', () => {
     }
     expect(records.find((r) => r.type === 'baseline')?.sizeBytes).toBe(3);
   });
+
+  it('holds up nothing else of the person while an image is read', async () => {
+    let arrive = (_bytes: Uint8Array) => {};
+    const slow: PendingScreenshot = { name: 'home_1440_chromium_0_current', type: 'current', bytes: () => new Promise((resolve) => (arrive = resolve)) };
+    const first = persistScreenshots(store, getMemoryScreenshotStore(), 'u', 'slow', [slow]);
+    const other: PendingScreenshot = { name: 'home_1440_chromium_0_current', type: 'current', bytes: new Uint8Array([1]) };
+    expect(await persistScreenshots(store, getMemoryScreenshotStore(), 'u', 'other', [other])).toBe(1);
+    // Erasing the account does not wait either, and the image that arrives later is not kept.
+    expect(await store.eraseAccount('u', getMemoryScreenshotStore())).toMatchObject({ erased: true });
+    arrive(new Uint8Array([2]));
+    expect([await first, slow.id]).toEqual([0, undefined]);
+    expect(await getMemoryScreenshotStore().get(screenshotKey('u', 'slow', 'current', '/home', 1440, 'chromium'))).toBeNull();
+    expect(await store.listScreenshots('slow')).toEqual([]);
+  }, 3_000);
 
   it('skips screenshots whose names do not parse and still persists the rest', async () => {
     const blobs = getMemoryScreenshotStore();
