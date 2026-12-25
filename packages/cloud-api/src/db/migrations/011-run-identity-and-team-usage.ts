@@ -22,7 +22,8 @@
  * - `screenshots.left_out`: a picture of an approved run that nobody chose, so it is no baseline.
  *   The rollback keeps such pictures, and rejected ones, under another type, so that the older code does not compare with them.
  * - `screenshot_decisions`: a no to a whole run is a no to each of its pages from now on, so every no to a run that was
- *   the last review of its person gets those rows. The rollback removes them.
+ *   the last review of its person gets those rows. The rollback keeps them, so that the next upgrade makes no new ones, neither for
+ *   pages that the person accepted since, nor for reviews that were about some of the pages only.
  * - `known_pages`: pages that were compared or answered about. They start with those of the approved runs and of the
  *   checks of monitors, and with every page that somebody answered about. A name with a query is left out, because older rows have secrets there, and so is an older run
  *   of a folder of a site. Those pages follow with their next comparison.
@@ -65,6 +66,10 @@ const SHOT_TYPE = `json_extract(shot.value, '$.type')`;
 
 /** The ids of the answers to single pages that were made from the review of a run. */
 const OF_REVIEW = 'review:';
+/** The review `a` has its answers to pages: this migration made them before it was undone, or the review was written since. */
+const hasAnswers = (a: string): string =>
+  `EXISTS (SELECT 1 FROM screenshot_decisions own WHERE own.run_id = ${a}.run_id AND own.user_id = ${a}.reviewer_user_id
+        AND own.decision = 'rejected' AND own.created_at = ${a}.created_at)`;
 
 /** A route as `shotKey` writes it. */
 const routeKey = (route: string): string => `CASE WHEN ${route} LIKE '/%' THEN '' ELSE '/' END || ${route}`;
@@ -150,7 +155,7 @@ UPDATE monitor_runs SET screenshots = (
       FROM baseline_approvals rejection
         JOIN runs ON runs.id = rejection.run_id AND runs.baselines_approved = 0
         JOIN monitor_runs base ON base.run_id = rejection.run_id
-      WHERE rejection.status = 'rejected' AND (base.status != 'regression' OR EXISTS (
+      WHERE rejection.status = 'rejected' AND NOT ${hasAnswers('rejection')} AND (base.status != 'regression' OR EXISTS (
         SELECT 1 FROM baseline_approvals a WHERE a.run_id = base.run_id AND a.status = 'approved')))
     SELECT m.id FROM rejected JOIN monitor_runs m ON m.monitor_id = rejected.monitor_id AND m.created_at BETWEEN since AND until
     WHERE m.status != 'regression' AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.id = m.run_id AND runs.baselines_approved = 1));
@@ -166,7 +171,7 @@ ${hiddenShot(`substr(${SHOT_TYPE}, ${HIDDEN.length + 1})`, `${SHOT_TYPE} LIKE '$
 INSERT INTO screenshot_decisions (id, screenshot_id, run_id, user_id, decision, created_at)
   SELECT '${OF_REVIEW}' || a.id || ' ' || s.id, s.id, a.run_id, a.reviewer_user_id, 'rejected', a.created_at
   FROM baseline_approvals a JOIN screenshots s ON s.run_id = a.run_id
-  WHERE a.status = 'rejected'
+  WHERE a.status = 'rejected' AND NOT ${hasAnswers('a')}
     AND NOT EXISTS (SELECT 1 FROM baseline_approvals later WHERE later.run_id = a.run_id AND later.reviewer_user_id = a.reviewer_user_id
       AND (later.created_at > a.created_at OR (later.created_at = a.created_at AND later.rowid > a.rowid)))
     AND NOT EXISTS (SELECT 1 FROM screenshot_decisions d WHERE d.screenshot_id = s.id AND d.user_id = a.reviewer_user_id AND d.created_at >= a.created_at)
@@ -189,7 +194,6 @@ INSERT OR IGNORE INTO known_pages (history, page, monitor_id)
   WHERE shot.type = 'object' AND json_extract(shot.value, '$.route') NOT LIKE '%?%';
 `,
   down: `
-DELETE FROM screenshot_decisions WHERE id LIKE '${OF_REVIEW}%';
 UPDATE runs SET project_slug = NULL WHERE project_slug LIKE 'http%://%';
 UPDATE screenshots SET type = '${HIDDEN}' || type WHERE left_out = 1;
 ${hiddenShot(`'${HIDDEN}' || ${SHOT_TYPE}`, `(json_extract(shot.value, '$.leftOut') = 1 OR json_extract(shot.value, '$.rejected') = 1)`)}

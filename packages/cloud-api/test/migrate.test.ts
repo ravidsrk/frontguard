@@ -1,8 +1,11 @@
 import { describe as describeBase, it, expect } from 'vitest';
+import { acceptDifferences, rejectDifference, rejectRun } from '../src/approve-run.js';
 import { migrate, rollbackLatest, runMigrations, splitStatements, type Migration } from '../src/db/migrate.js';
 import { MIGRATIONS } from '../src/db/migrations/index.js';
 import { readFileSync } from 'node:fs';
 import { SCHEMA_SQL } from '../src/db/schema.js';
+import { readAnswers } from '../src/page-answers.js';
+import { makeMonitor, makeRun, setupApp } from './helpers/d1-app.js';
 import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 // node:sqlite is absent on Node 20 (CI matrix); skip this shim-backed suite there.
 const describe = nodeSqliteAvailable ? describeBase : describeBase.skip;
@@ -470,7 +473,7 @@ describe('migrate (DM-1)', () => {
     expect(ofCheck('c2')).toEqual(['u1/x/a.png']);
   });
 
-  it('turns a standing no to a whole run into a no to each of its pages with 011, and undoes it', async () => {
+  it('turns a standing no to a whole run into a no to each of its pages with 011, once', async () => {
     const { db, raw } = createNodeSqliteD1();
     await migrate(db, { migrations: MIGRATIONS.filter((m) => m.version < '011') });
     raw.exec(`
@@ -483,15 +486,51 @@ describe('migrate (DM-1)', () => {
         ('1', 'r', 'ann', 'rejected', '2026-01-03'), ('2', 'r', 'ann', 'approved', '2026-01-04'), ('3', 'r', 'bob', 'rejected', '2026-01-03');
       INSERT INTO screenshot_decisions (id, screenshot_id, run_id, user_id, decision, created_at) VALUES ('later', 'b-new', 'r', 'bob', 'accepted', '2026-01-05');
     `);
+    // Undone, the rows stay, because they say which reviews have their answers already. The older code reads them like any other.
     const answers = () => raw.prepare('SELECT screenshot_id shot, user_id who, decision, created_at at FROM screenshot_decisions ORDER BY created_at, screenshot_id').all();
     const before = answers();
     const after = [{ shot: 'a-diff', who: 'bob', decision: 'rejected', at: '2026-01-03' }, ...before];
     await migrate(db);
     expect(answers()).toEqual(after);
     expect(await rollbackLatest(db)).toBe('011');
-    expect(answers()).toEqual(before);
+    expect(answers()).toEqual(after);
+    // A yes to one page afterwards takes back the no to that page and to no other, and it can write a review.
+    raw.exec("INSERT INTO baseline_approvals (id, run_id, reviewer_user_id, status, created_at) VALUES ('4', 'r', 'bob', 'approved', '2026-01-05')");
     await migrate(db);
     expect(answers()).toEqual(after);
+  });
+
+  // R-758: the review was about the saved page only, and another upgrade made it a no to every page.
+  it('makes no new answers when 011 is undone and applied again', async () => {
+    const { store, db, raw } = await setupApp();
+    await store.setReviewer('t', 'bob', true);
+    await store.createRun(makeRun('r', { status: 'completed', projectId: 'p' }), 'ann');
+    for (const route of ['/a', '/b', '/c']) {
+      for (const type of ['baseline', 'current', 'diff'] as const) {
+        await store.addScreenshot({ id: `${type}${route}`, runId: 'r', route, viewport: 1440, browser: 'chromium', type, r2Key: route, createdAt: '2026-05-01' });
+      }
+    }
+    const run = async () => (await store.getRun('r'))!;
+    const diffs = async (...routes: string[]) => (await store.listScreenshots('r')).filter((shot) => shot.type === 'diff' && routes.includes(shot.route));
+    // Bob rejects /c, so /a and /b are saved, and Ann takes those two back. Bob rejects all, and takes back his no to /b.
+    await rejectDifference(store, await run(), (await diffs('/c'))[0]!, 'bob');
+    await acceptDifferences(store, await run(), await diffs('/a', '/b'), 'bob');
+    expect((await run()).baselinesApproved).toBe(true);
+    await rejectRun(store, await run(), 'ann', { onlySaved: true });
+    await rejectRun(store, await run(), 'bob');
+    await acceptDifferences(store, await run(), await diffs('/b'), 'bob');
+    await store.createMonitor(makeMonitor({ projectId: 'p' }));
+    const check = { monitorId: 'm', userId: 'ann', regressionsCount: 0, attempts: 1, status: 'passed' as const };
+    const picture = { r2Key: 'k', route: '/x', viewport: 1440, browser: 'chromium', type: 'baseline' as const };
+    await store.addMonitorRun({ ...check, id: 'own', runId: 'r', screenshots: [picture], createdAt: '2026-05-01T00:00:00Z' });
+    await store.addMonitorRun({ ...check, id: 'next', screenshots: [picture], createdAt: '2026-05-02T00:00:00Z' });
+    const said = async () => [(await readAnswers(store, 'r')).counting.map((d) => `${d.userId} ${d.decision} ${d.screenshotId}`).sort(), raw.prepare('SELECT id, screenshots FROM monitor_runs ORDER BY id').all()];
+    const before = await said();
+    for (let i = 0; i < 2; i++) {
+      expect(await rollbackLatest(db)).toBe('011');
+      await migrate(db);
+    }
+    expect(await said()).toEqual(before);
   });
 
   it('refuses to undo a migration that has no rollback', async () => {
