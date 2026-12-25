@@ -795,3 +795,6 @@ Paths without a package are under packages/cli/src.
 | R-549 | cli/report.css:95,155 | With very large text a button and a long branch name leave the report page | audit 17 design, F-diffbtn-32 | cosmetic | Fixed |
 | R-550 | web/styles.css:756 | With very large text the status dots on /status stand above their text | audit 17 design, F-status | cosmetic | Fixed |
 | R-551 | cli prune-baselines | `prune-baselines` shows a raw git error in a repository without a commit | audit 17 design, F8 | cosmetic | Fixed |
+| R-552 | cloud-api/alerts/index.ts tellChannels | A check that is under way when the plan ends says "fine again", and the stop is told a second time | audit 18 hosted, H1 T1; new in audit 17 | medium | Open |
+| R-553 | cloud-api/scheduler.ts, render.ts:537 | After the plan is back, the reason and the incident of the stop stay until the next check, up to 7 days | audit 18 hosted, H2 | low | Open |
+| R-554 | cloud-api monitor page | A result saved after a stop shows "Passed" beside "turned off", and stops count as failed checks in the stability score | audit 18 hosted, suspicions | cosmetic | Open |
