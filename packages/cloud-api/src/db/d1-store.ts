@@ -27,7 +27,7 @@ import { STOPPED_WITH_ACCOUNT } from '../stop-reasons.js';
 import { withUserMutation } from './account-writes.js';
 import { historyKey, type PageHistory } from './known-pages.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
-import { byteLength, clampLimit, MAX_RUNNING_MINUTES, MAX_VALUE_BYTES } from '../limits.js';
+import { byteLength, clampLimit, clampOffset, MAX_RUNNING_MINUTES, MAX_VALUE_BYTES } from '../limits.js';
 import { countResults, DELETED_RUN_ERROR, NO_COMPARISON_ERROR, STALE_RUN_ERROR } from '../outcome.js';
 import { withoutSecretParams } from '../cli/utils/redact.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
@@ -2462,7 +2462,7 @@ export class D1Store implements Store {
 
   async listProjectRuns(projectId: string, limit = 50, offset = 0, userId?: string): Promise<Run[]> {
     const safeLimit = clampLimit(limit, 50, 200);
-    const safeOffset = Math.max(0, Math.floor(Number.isFinite(offset) ? offset : 0));
+    const safeOffset = clampOffset(offset);
     const { where, binds } = await this.projectRunsFilter(projectId, userId);
     const { results } = await this.db
       .prepare(

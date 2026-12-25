@@ -41,7 +41,7 @@ import { OWNER_NOT_IN_TEAM } from "../stop-reasons.js";
 import { beginDeletion } from "../deletions.js";
 import { approveRun, rejectRun } from "../approve-run.js";
 import { pictureName } from "../run-pictures.js";
-import { MAX_PROJECTS_PER_TEAM, clampLimit } from "../limits.js";
+import { MAX_PROJECTS_PER_TEAM, clampLimit, clampOffset } from "../limits.js";
 
 type Variables = { store: Store; userId: string };
 
@@ -525,9 +525,7 @@ teamRoutes.get("/:teamId/projects/:projectId/runs", async (c) => {
   if (!project || project.teamId !== teamId)
     return c.json({ error: "Project not found" }, 404);
   const limit = clampLimit(c.req.query("limit"), 50, 200);
-  const rawOffset = Number(c.req.query("offset") ?? 0);
-  const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
-  const runs = await store.listProjectRuns(projectId, limit, offset);
+  const runs = await store.listProjectRuns(projectId, limit, clampOffset(c.req.query("offset")));
   return c.json({ runs, total: runs.length });
 });
 

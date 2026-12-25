@@ -20,7 +20,7 @@ import { STOPPED_WITH_ACCOUNT } from '../stop-reasons.js';
 import { withUserMutation } from './account-writes.js';
 import { historyKey, type KnownPageStore, type PageHistory } from './known-pages.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
-import { clampLimit, MAX_RUNNING_MINUTES } from '../limits.js';
+import { clampLimit, clampOffset, MAX_RUNNING_MINUTES } from '../limits.js';
 import { DELETED_RUN_ERROR, NO_COMPARISON_ERROR, STALE_RUN_ERROR } from '../outcome.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
@@ -1989,7 +1989,7 @@ export class InMemoryStore implements Store {
 
   async listProjectRuns(projectId: string, limit = 50, offset = 0, userId?: string): Promise<Run[]> {
     const safeLimit = clampLimit(limit, 50, 500);
-    const safeOffset = Math.max(0, Math.floor(offset));
+    const safeOffset = clampOffset(offset);
     return this.projectRuns(projectId, userId).slice(safeOffset, safeOffset + safeLimit);
   }
   async getProjectBaseline(projectId: string, userId?: string): Promise<Run | null> {

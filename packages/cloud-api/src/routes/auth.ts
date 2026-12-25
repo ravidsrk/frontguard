@@ -36,6 +36,7 @@ import {
 } from '../auth/session.js';
 import { actionLink, escapeHtml, messagePage, noticePage, wantsHtml } from '../message-page.js';
 import { signInHref } from '../dashboard/render.js';
+import { jsonFields } from '../limits.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 
 type Variables = { store: Store };
@@ -267,7 +268,7 @@ authRoutes.post('/logout', async (c) => {
           const raw = (body as Record<string, unknown>)[CSRF_FIELD];
           if (typeof raw === 'string') csrfToken = raw;
         } else if (ct.includes('application/json')) {
-          const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+          const body = await jsonFields(c.req);
           if (typeof body[CSRF_FIELD] === 'string') csrfToken = body[CSRF_FIELD];
         }
       }

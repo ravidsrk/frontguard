@@ -81,6 +81,7 @@ import {
   MAX_MONITORS_PER_USER,
   MAX_ROUTES,
   MIN_MONITOR_INTERVAL_MINUTES,
+  jsonFields,
 } from '../limits.js';
 import { assertComparable, distinct } from '../page-selection.js';
 import { wantsHtml } from '../message-page.js';
@@ -999,13 +1000,8 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   let wholeRun = false; // a first run has no differences to choose from
   let bodyCsrf: unknown;
   if (contentType.includes('application/json')) {
-    const body = (await c.req.json().catch(() => ({}))) as {
-      diff_ids?: unknown;
-      diffIds?: unknown;
-      save_ids?: unknown;
-      _csrf?: unknown;
-    };
-    bodyCsrf = body._csrf;
+    const body = await jsonFields(c.req);
+    bodyCsrf = body[CSRF_FIELD];
     const raw = body.diff_ids ?? body.diffIds;
     if (Array.isArray(raw)) diffIds = raw.map(String);
     if (Array.isArray(body.save_ids)) saveIds = body.save_ids.map(String);

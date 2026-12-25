@@ -56,6 +56,18 @@ export function clampLimit(
   return Math.min(Math.floor(n), max);
 }
 
+/** Reads a user-supplied `offset`. The database refuses numbers that it cannot count to. */
+export function clampOffset(raw: string | number | undefined): number {
+  const n = Number(raw ?? 0);
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), Number.MAX_SAFE_INTEGER) : 0;
+}
+
+/** The fields of a JSON body. None when it is no object, for example `null`. */
+export async function jsonFields(req: { json(): Promise<unknown> }): Promise<Record<string, unknown>> {
+  const body = await req.json().catch(() => undefined);
+  return body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+}
+
 /** Planned screenshot count for a run config. */
 export function plannedScreenshotCount(
   routes: unknown[],
