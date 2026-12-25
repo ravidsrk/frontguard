@@ -344,3 +344,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   Failures without a step count as one problem: a missed change of the cause is better than an alert at every check.
 - **Incidents of stopped monitors are closed by the cron tick too**, because no check of such a monitor would try again.
 - **A subscription that takes the place of one that ended brings its own plan.**
+- **`discover.exclude` keeps its meaning**, a regular expression found anywhere in the address, because existing configs may rely on it.
+  The advice prints an anchored pattern, and a run names what the setting leaves out.
+- **A comparison with a design is a result of its own kind.** It never fails a run, is never a baseline and never goes to an AI model.
+- **Logins of known addresses are removed as literal text.** Very short or common passwords only as part of the address, because
+  removing a word such as "test" everywhere would hide real output.

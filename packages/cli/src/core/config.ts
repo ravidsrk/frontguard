@@ -828,13 +828,15 @@ export const CONFIG_FILES = [
 // Secret Detection
 // ---------------------------------------------------------------------------
 
+const warnedAt = new Set<string>();
+
 /**
  * Recursively scans all string values in a configuration object for
  * patterns that look like hardcoded API keys or tokens, guarding against
  * circular object graphs.
  *
  * Issues `console.warn` for every match found so the user can migrate
- * to environment variables.
+ * to environment variables. A command that loads the config twice says it once.
  */
 export function detectSecrets(
   obj: unknown,
@@ -842,7 +844,8 @@ export function detectSecrets(
   seen = new WeakSet<object>(),
 ): void {
   if (typeof obj === "string") {
-    if (containsSecret(obj) || loginOf(obj)) {
+    if ((containsSecret(obj) || loginOf(obj)) && !warnedAt.has(path)) {
+      warnedAt.add(path);
       console.warn(
         `⚠  Possible API key detected at \`${path}\`. ` +
           "Use environment variables instead of hardcoding secrets in config files.",

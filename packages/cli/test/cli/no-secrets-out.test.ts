@@ -150,7 +150,7 @@ it('gives nothing away in any command', async () => {
   const urls = PAGES.map((page) => `${address(appUrl)}${page}`).join(',');
 
   settings();
-  expect(await check(['doctor'], 0)).toContain('Possible API key detected at `config.baseUrl`');
+  expect((await check(['doctor'], 0)).split('Possible API key detected at `config.baseUrl`')).toHaveLength(2);
   await check(['run', '--debug'], 1);
   await check(['update-baselines', '--confirm-baselines', '--debug'], 0);
   await check(['run'], 0);

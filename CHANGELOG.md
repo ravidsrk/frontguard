@@ -71,6 +71,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A run names pages with a baseline that `discover.exclude` leaves out, and `prune-baselines` says when that is why a page is stale. The pattern that Frontguard suggests matches only the page it names.
+- A login in an address is removed from all output, also with characters such as `(`, `)` and `'`. All of a token with a `|` is removed.
+- Comparisons with a Figma design are named as such in every output, use the tolerance of the plugin, cannot be approved as baselines and are not sent to the AI provider.
+- Plugins made with `create-frontguard-plugin` build with TypeScript 6, and their hooks get what they declare.
 - The report, the terminal and the pull request comment use the same words for a changed text snapshot.
 - Cloud: during an outage of the check itself, each channel is alerted once, not at every check.
 - Cloud: pausing a monitor, or the end of its plan, closes its PagerDuty incident. It opens again if the problem is still there when checks go on.

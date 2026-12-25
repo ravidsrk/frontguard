@@ -867,7 +867,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         [
           'discover',
           'off',
-          `Finds pages by following links from ${ic('startUrl')}. ${ic('maxDepth')} is 3 and ${ic('maxRoutes')} is 50. ${ic('exclude')} takes patterns to leave out.`,
+          `Finds pages by following links from ${ic('startUrl')}. ${ic('maxDepth')} is 3 and ${ic('maxRoutes')} is 50. ${ic('exclude')} takes patterns to leave out. Each one is a regular expression that may match anywhere in the address, so ${ic('/product')} also leaves out ${ic('/products/lamp')}. Write ${ic('^/product$')} for one page. A run names the pages with a baseline that this leaves out.`,
         ],
         ['storybook', 'off', `Checks your stories. ${a('/docs/integrations/storybook', 'Storybook')}`],
         ['ladle, histoire', 'off', `The same for Ladle and Histoire, with ${ic('url')} or ${ic('dir')}. A ${ic('dir')} has to be served at ${ic('baseUrl')}.`],
@@ -1918,7 +1918,7 @@ export default {
         ['scale', '2', 'The size Figma exports the frame at.'],
       ],
     )}${p(
-      `Each page gets a second result, marked ${ic('design-compliance')}. A page over the limit is listed as a small change, not as a regression. The design is stretched to the size of the screenshot, so make the frame as wide as the page you check. Browsers and Figma draw text differently, so expect some difference on every page.`,
+      `Each page gets a second result beside its own, a comparison with the design. A page over the limit is listed as different from the design. It does not fail the run, cannot be saved as a baseline and is not sent to an AI model. In the JSON it has ${ic('design.tolerance')}. The design is stretched to the size of the screenshot, so make the frame as wide as the page you check. Browsers and Figma draw text differently, so expect some difference on every page.`,
     )}${h2('Notice changed text')}${p(
       'This plugin saves text next to your baselines and compares it on every run. Turn on at least one of the three:',
     )}${code(

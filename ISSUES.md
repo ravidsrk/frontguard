@@ -703,24 +703,24 @@ Paths without a package are under packages/cli/src.
 | R-457 | cloud-api/billing | When one of two subscriptions ends while the other is unpaid, the team has no linked subscription, and a checkout could add one more | audit 14 hosted, 4 of 4000 histories | low | Fixed |
 | R-458 | cloud-api/alerts | A PagerDuty incident stays open when its monitor is paused or its plan ends | audit 14 hosted, from reading | low | Fixed |
 | R-459 | cloud-api/billing | Ten tests of the billing order gave the wrong plan on a machine under load | gate g10, logs/g10/t-cloud-api.txt | high | Fixed |
-| R-460 | cli/plugins/figma.ts:366 | Results of the Figma plugin look like a second result of the page in terminal, report and comment, with the wrong limit | audit 14 docs, figma.png | medium | Open |
-| R-461 | cli/core/pipeline-run.ts:629 | With AI on, the Figma design is sent to the provider as if it were a baseline, and the docs do not say so | audit 14 docs, fake provider | medium | Open |
-| R-462 | create-frontguard-plugin/templates.ts:149 | The scaffold declares a ctx argument that four hooks never get, so using it stops the run | audit 14 docs, repro | medium | Open |
+| R-460 | cli/plugins/figma.ts:366 | Results of the Figma plugin look like a second result of the page in terminal, report and comment, with the wrong limit | audit 14 docs, figma.png | medium | Fixed |
+| R-461 | cli/core/pipeline-run.ts:629 | With AI on, the Figma design is sent to the provider as if it were a baseline, and the docs do not say so | audit 14 docs, fake provider | medium | Fixed |
+| R-462 | create-frontguard-plugin/templates.ts:149 | The scaffold declares a ctx argument that four hooks never get, so using it stops the run | audit 14 docs, repro | medium | Fixed |
 | R-463 | cli/cli/guide.ts:193 | `guide ci` does not ask for the whole history, and `guide diffing` describes old pruning | audit 14 docs | low | Fixed |
 | R-464 | cli/cli/guide.ts:30 | The config of `guide setup` needs the package in the project, and the guide does not say so | audit 14 docs, repro | low | Fixed |
 | R-465 | web/docs-content.ts:1675 | maxCalls counts requests, also for fixes, not pages | audit 14 docs | low | Fixed |
 | R-466 | web/docs-content.ts:259 | The Playwright API page misses the status `replaced` | audit 14 docs | low | Fixed |
 | R-467 | web/docs-content.ts:1943 | The text-snapshot page names only the command that saves every page, not `review` | audit 14 docs | cosmetic | Fixed |
 | R-468 | web/docs-content.ts:965 | The settings table says that AI describes regressions only | audit 14 docs | cosmetic | Fixed |
-| R-469 | cli/plugins/performance | With the Figma plugin before it, the performance plugin lists a page twice | audit 14 docs, terminal | cosmetic | Open |
+| R-469 | cli/plugins/performance | With the Figma plugin before it, the performance plugin lists a page twice | audit 14 docs, terminal | cosmetic | Fixed |
 | R-470 | web/docs-content.ts:1406 | The documented prune job cannot confirm that most pages are gone without an edit of the workflow | audit 14 docs | low | Fixed |
 | R-471 | web/docs-content.ts:1854 | trackRegressions is described for every metric, but covers four | audit 14 docs | cosmetic | Fixed |
-| R-472 | cli/storage/saved-from.ts wayOut | The advised `discover.exclude: ["/product"]` also leaves out `/products`, and prune then removes their baselines | audit 14 command line, folder X | high | Open |
-| R-473 | cli/utils/redact.ts | A password with a bracket or quote in `baseUrl` is printed, and doctor no longer warns | audit 14 command line, folder R | medium | Open |
-| R-474 | cli/utils/redact.ts PARAM_RE | A token with a pipe, such as of Laravel Sanctum, is cut at the pipe, and the secret part goes into git | audit 14 command line, folder Z | medium | Open |
-| R-475 | cli/storage/saved-from.ts elsewhereNote | For an app that answers 200 for every page the advised prune command finds nothing | audit 14 command line, folder V | low | Open |
-| R-476 | create-frontguard-plugin/tsconfig | The scaffold does not build with TypeScript 6, because `rootDir` is missing | audit 14 command line, TS5011 | low | Open |
-| R-477 | cli/storage/saved-from.ts isBuiltElsewhere | A CI service name such as `http://web:3000` counts as a preview and gets the advice to merge main | audit 14 command line, from reading | low | Open |
+| R-472 | cli/storage/saved-from.ts wayOut | The advised `discover.exclude: ["/product"]` also leaves out `/products`, and prune then removes their baselines | audit 14 command line, folder X | high | Fixed |
+| R-473 | cli/utils/redact.ts | A password with a bracket or quote in `baseUrl` is printed, and doctor no longer warns | audit 14 command line, folder R | medium | Fixed |
+| R-474 | cli/utils/redact.ts PARAM_RE | A token with a pipe, such as of Laravel Sanctum, is cut at the pipe, and the secret part goes into git | audit 14 command line, folder Z | medium | Fixed |
+| R-475 | cli/storage/saved-from.ts elsewhereNote | For an app that answers 200 for every page the advised prune command finds nothing | audit 14 command line, folder V | low | Fixed |
+| R-476 | create-frontguard-plugin/tsconfig | The scaffold does not build with TypeScript 6, because `rootDir` is missing | audit 14 command line, TS5011 | low | Fixed |
+| R-477 | cli/storage/saved-from.ts isBuiltElsewhere | A CI service name such as `http://web:3000` counts as a preview and gets the advice to merge main | audit 14 command line, from reading | low | Fixed |
 | R-478 | cli/report/html.ts:351 | A shared reason with "it" goes into the report unescaped, so a branch name can run a script, and the notice ends in ". ." | audit 14 design, dot-1280.png and rep/inj | high | Fixed |
 | R-479 | cloud-api/dashboard/styles.ts:126 | "2 pages not compared" covers the stability score between 601 and 900 px | audit 14 design, F-overlap-768.png | medium | Fixed |
 | R-480 | web/styles.css:334 | The menu does not scroll, so its last link is out of reach in a low window | audit 14 design, F-menu-568x320.png | medium | Fixed |
