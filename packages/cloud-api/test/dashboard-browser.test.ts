@@ -112,6 +112,20 @@ beforeAll(async () => {
   for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot('gone-baseline', '/checkout', type));
   await store.addScreenshot(shot('gone-baseline', '/pricing', 'current'));
   for (const id of ['first', 'accepted']) await store.addScreenshot(shot(id, '/', 'current'));
+  // Something of everything: a change, a new page, one that failed and one whose baseline is gone, at a long address.
+  const longRoute = '/account/organisations/north-european-logistics-department/settings/notifications/preferences/2026-archive';
+  const mixed = [result('/checkout', 'regression', 4.21), result(longRoute, 'changed', 0.4), result('/new', 'new', 0), { ...result('/broken', 'error', 0), error: 'HTTP 500' }, { ...result('/pricing', 'error', 0), error: BASELINE_GONE }, result('/', 'pass', 0)];
+  for (const id of ['mixed', 'keyboard', 'partly-saved']) {
+    await store.createRun(run(id, { results: mixed, notChecked: ['/old', '21 more linked pages'], notCheckedReasons: { '/old': 'a plugin took it out', '21 more linked pages': 'the crawl stops after 5 addresses' }, reportHtml: generateReportHtml(run(id, { results: mixed })) }), 'ann');
+    for (const route of ['/checkout', longRoute]) for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot(id, route, type));
+    for (const route of ['/new', '/pricing']) await store.addScreenshot(shot(id, route, 'current'));
+  }
+  await store.leaveOut('partly-saved', ['partly-saved-new-current', 'partly-saved-pricing-current']);
+  await store.updateRun('partly-saved', { baselinesApproved: true });
+  await store.createRun(run('accepted-error', { results: [result('/', 'new', 0), { ...result('/broken', 'error', 0), error: 'HTTP 500' }], baselinesApproved: true }), 'ann');
+  await store.addScreenshot(shot('accepted-error', '/', 'current'));
+  const down = Array.from({ length: 45 }, (_, i) => `/products/category-${i}`);
+  await store.createRun(run('down', { results: down.map((route) => ({ ...result(route, 'error', 0), error: `net::ERR_CONNECTION_REFUSED at https://shop.example${route}` })) }), 'ann');
   const many = ['/', '/pricing', '/checkout', '/blog', '/about', '/contact'];
   await store.createRun(run('many', { results: many.map((route) => result(route, 'regression', 4.21)), createdAt: ago(9000), completedAt: ago(9000) }), 'ann');
   for (const route of many) for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot(shot('many', route, type));
@@ -174,6 +188,11 @@ const PAGES: [name: string, path: string, user?: string | null][] = [
   ['refused-run', '/dashboard/runs/new-again'],
   ['refused-monitor', '/dashboard/monitors/refused'],
   ['queued-run', '/dashboard/runs/queued'],
+  ['mixed-run', '/dashboard/runs/mixed'],
+  ['partly-saved-run', '/dashboard/runs/partly-saved'],
+  ['accepted-error-run', '/dashboard/runs/accepted-error'],
+  ['down-run', '/dashboard/runs/down'],
+  ['mixed-report', '/dashboard/runs/mixed/report'],
   ['report', '/dashboard/runs/r1/report'],
   ['change', '/dashboard/runs/r1/diffs/r1-checkout-diff'],
   ['regions', '/dashboard/settings/masks'],
@@ -554,6 +573,104 @@ describe('a person with a browser', () => {
     await page.goto(`${origin}/dashboard/runs/many`);
     expect(await page.locator('#select-all').isVisible()).toBe(false);
     expect(await page.locator('#bulk-count').isVisible()).toBe(false);
+    await page.context().close();
+  });
+
+  it.each([390, 1280])('sees the title of a run first when a whole site is down, at %i px', async (width) => {
+    const { page } = await open('/dashboard/runs/down', { width, scheme: 'light' });
+    expect(await page.locator('h1').innerText()).toBe('45 not compared');
+    expect(await page.locator('.notice').count()).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(1700);
+    await page.context().close();
+  });
+
+  it.each([320, 390, 768, 1280])('finds the box of a page beside its address, however long that is, at %i px', async (width) => {
+    const { page } = await open('/dashboard/runs/mixed', { width, scheme: 'light' });
+    const apart = await page.locator('.group-title').evaluateAll((all) => all.map((el) => {
+      const [box, title] = [el.querySelector('.pick')!.getBoundingClientRect(), el.querySelector('h2')!.getBoundingClientRect()];
+      return box.right <= title.left + 1 && box.top < title.bottom && box.bottom > title.top;
+    }));
+    expect(apart).toEqual([true, true, true, true]);
+    await page.context().close();
+  });
+
+  /** Goes on with Tab until `name` has the focus. */
+  async function tabTo(page: Page, name: RegExp): Promise<void> {
+    for (let i = 0; i < 80; i++) {
+      await page.keyboard.press('Tab');
+      const label = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '');
+      if (name.test(label)) return;
+    }
+    throw new Error(`Tab never reaches ${name}`);
+  }
+  const savedPages = async (id: string) => {
+    const shots = await getMemoryStore().listScreenshots(id);
+    return (await getMemoryStore().getRun(id))!.baselinesApproved ? [...new Set(shots.filter((shot) => !shot.leftOut).map(({ route }) => route))] : [];
+  };
+
+  it.each([['with', true], ['without', false]] as const)('saves a picture with the keyboard only, and Enter never takes anything back, %s scripts', async (_how, script) => {
+    const id = `keyboard-${script}`;
+    const store = getMemoryStore();
+    await store.createRun(run(id, { results: [result('/', 'new', 0), result('/new', 'new', 0), result('/later', 'new', 0)], baselinesApproved: true }), 'ann');
+    for (const route of ['/', '/new', '/later']) await store.addScreenshot({ id: `${id}${route}`, runId: id, route, viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'x', createdAt: ago(9) });
+    await store.leaveOut(id, [`${id}/new`, `${id}/later`]);
+    const { page } = await open(`/dashboard/runs/${id}`, { width: 1280, scheme: 'light', script });
+    await tabTo(page, /^Save \/new @/);
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Enter');
+    await page.getByText('Your answer is saved.').waitFor();
+    expect((await savedPages(id)).sort()).toEqual(['/', '/new']);
+    await tabTo(page, /^Save \/later @/);
+    await page.keyboard.press('Space');
+    await tabTo(page, /^Save as baselines$/);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => savedPages(id)).toHaveLength(3);
+    // The button is still there for who means it.
+    await page.goto(`${origin}/dashboard/runs/${id}`);
+    await tabTo(page, /^Take back$/);
+    await page.keyboard.press('Space');
+    await page.getByText(/^Taken back/).waitFor();
+    expect(await savedPages(id)).toEqual([]);
+    await page.context().close();
+  });
+
+  it('selects all changes with the keyboard and accepts them', async () => {
+    const { page } = await open('/dashboard/runs/keyboard', { width: 1280, scheme: 'light' });
+    await tabTo(page, /^Select all$/);
+    await page.keyboard.press('Enter');
+    expect(await page.locator('#bulk-count').textContent()).toBe('4 selected');
+    await tabTo(page, /^Accept selected$/);
+    await page.keyboard.press('Enter');
+    await page.getByText('Your answer is saved.').waitFor();
+    expect(await page.locator('h1').innerText()).toBe('Accepted as the new baselines, 1 not compared');
+    await page.context().close();
+  });
+
+  it.each([[320, 568], [390, 844], [1280, 900]])('reads everything with text of twice the size, at %i by %ipx', async (width, height) => {
+    for (const [name, path, user] of PAGES) {
+      const { page } = await open(path, { user, width, height, scheme: 'light' });
+      await page.addStyleTag({ content: 'html { font-size: 200% !important; }' }).catch(() => page.evaluate(() => (document.documentElement.style.fontSize = '200%')));
+      if (shots) await page.screenshot({ path: join(shots, `${name}-${width}-large-text.png`), fullPage: true });
+      const found = await page.evaluate(() => ({
+        sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        cut: [...document.querySelectorAll('main :is(h1, h2, p, dd, .badge, button, .btn, label)')]
+          .filter((el) => el.checkVisibility() && !el.closest('.sr, .strip') && (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) && getComputedStyle(el).overflowX !== 'visible')
+          .map((el) => el.outerHTML.slice(0, 80)),
+      }));
+      expect(found, name).toEqual({ sideways: 0, cut: [] });
+      await page.context().close();
+    }
+  });
+
+  it.each(PAGES.map(([name, path, user]) => ({ name, path, user })))('reads $name in a contrast theme', async ({ name, path, user }) => {
+    const { page, problems } = await open(path, { user, width: 390, scheme: 'dark', forced: true });
+    if (shots) await page.screenshot({ path: join(shots, `${name}-forced.png`), fullPage: true });
+    // The system draws no background, so a button and a box need an edge of their own.
+    const bare = await page.locator('main :is(button, .btn, input, select)').evaluateAll((all) =>
+      all.filter((el) => el.checkVisibility() && !el.closest('.sr') && !['checkbox', 'radio', 'range', 'hidden'].includes((el as HTMLInputElement).type))
+        .filter((el) => parseFloat(getComputedStyle(el).borderTopWidth) === 0).map((el) => el.outerHTML.slice(0, 90)));
+    expect(bare).toEqual([]);
+    expect(problems).toEqual([]);
     await page.context().close();
   });
 

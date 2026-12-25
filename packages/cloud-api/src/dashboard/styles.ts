@@ -247,14 +247,15 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 /* ---- One run ----------------------------------------------------------- */
 .group, .same { margin-bottom: var(--s6); }
 .group-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: var(--target); margin-bottom: var(--s2); }
-.group-head h2 { font: 700 var(--t-md)/1.3 var(--mono); letter-spacing: -0.03em; }
+.group-title { display: flex; align-items: center; gap: var(--s4); min-width: 0; max-width: 100%; }
+.group-title h2 { min-width: 0; overflow-wrap: anywhere; font: 700 var(--t-md)/1.3 var(--mono); letter-spacing: -0.03em; }
 .group-head .btn { margin-left: auto; }
-.pick { display: grid; place-items: center; width: var(--target); height: var(--target); margin: 0 calc(-1 * var(--s3)); cursor: pointer; }
+.pick { display: grid; flex: none; place-items: center; width: var(--target); height: var(--target); margin: 0 calc(-1 * var(--s3)); cursor: pointer; }
 .group-decision { font-weight: 650; }
 .group-decision.accepted { color: var(--pass); }
 .group-decision.rejected { color: var(--fail); }
 .shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); padding: var(--s4); }
-.shots figcaption { margin-bottom: var(--s2); color: var(--ink); font-size: var(--t-xs); font-weight: 600; }
+.shots figcaption { margin-bottom: var(--s2); overflow-wrap: anywhere; color: var(--ink); font-size: var(--t-xs); font-weight: 600; }
 .shots :is(a, .pic) { display: block; max-height: 460px; overflow: hidden; }
 .shots img { display: block; width: 100%; height: auto; background: var(--film-line); }
 .shots .none { display: grid; place-items: center; min-height: 120px; border: 1px dashed var(--film-line); color: var(--mute); }
@@ -310,7 +311,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .bar { padding-top: var(--s2); }
   .bar-end { display: contents; }
   .bar-end form { order: 1; margin-left: auto; }
-  .bar nav { order: 2; gap: var(--s4); }
+  .bar nav { order: 2; flex-wrap: wrap; gap: 0 var(--s4); max-width: 100%; }
   .spend { order: 3; margin-left: auto; }
   .head > .btn, .head > form, .head > form button { width: 100%; }
   .viewer { padding: 0; }

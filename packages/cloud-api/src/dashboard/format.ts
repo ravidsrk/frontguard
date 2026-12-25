@@ -4,7 +4,7 @@
  * @module dashboard/format
  */
 
-import { isNewPage, isRegression, isResultError } from '../outcome.js';
+import { countResults, errorReason, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR } from '../outcome.js';
 import { count } from '../count.js';
 import type { Run, RunResult } from '../types.js';
 
@@ -26,19 +26,61 @@ export function dateTime(iso: string): string {
   return `${date.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC`;
 }
 
-/** How many of the pages that were not checked are named for each reason. */
+/** How many pages are named for each reason. */
 const MAX_NAMED = 20;
+
+/** One entry can stand for the links that the crawl had no room for, such as "21 more linked pages". Counts like the CLI. */
+export const countPages = (pages: readonly string[]): number =>
+  pages.reduce((sum, page) => sum + Number(/^(\d+) more linked pages?$/.exec(page)?.[1] ?? 1), 0);
+
+const byReason = <T>(entries: readonly T[], reasonOf: (entry: T) => string): Map<string, T[]> => {
+  const groups = new Map<string, T[]>();
+  for (const entry of entries) groups.set(reasonOf(entry), [...(groups.get(reasonOf(entry)) ?? []), entry]);
+  return groups;
+};
+const andMore = (more: number): string => (more > 0 ? ` and ${more} more` : '');
+/** Reasons are about one page. */
+const isAboutOne = (reason: string): boolean => /\b(it|its|this page)\b/i.test(reason);
+
+/** What a dashboard page and the hosted report have as their title: what became of the run, or what it found. */
+export function runTitle(run: Run, { lead, errors, added }: { lead?: string; errors?: number; added?: number } = {}): string {
+  const results = run.results ?? [];
+  const isFirstRun = run.error === NO_COMPARISON_ERROR;
+  if (run.status === 'queued') return 'Waiting to start';
+  if (run.status === 'running') return 'Taking screenshots';
+  if (run.status === 'failed' && !isFirstRun) return 'This run failed';
+  if (results.length === 0) return 'No results';
+  const counts = countResults(results);
+  const [notCompared, isNew] = [errors ?? counts.errors, added ?? results.filter(isNewPage).length];
+  if (!lead && isFirstRun && notCompared === 0) return 'Nothing to compare with yet';
+  const found = [
+    ...(lead ? [lead] : counts.regressions ? [`${counts.regressions} of ${count(counts.total, 'screenshot')} changed`] : []),
+    ...(notCompared ? [`${notCompared} not compared`] : []),
+    ...(isNew ? [`${isNew} new`] : []),
+    ...(!lead && counts.warnings && !counts.regressions ? [`${counts.warnings} changed, but not enough to fail`] : []),
+  ];
+  if (found.length > 0) return found.join(', ');
+  return run.notChecked?.length ? `Nothing failed, ${count(countPages(run.notChecked), 'page')} not checked` : 'Everything looks the same';
+}
+
+/** The pages that were not compared, one sentence of HTML for each reason. */
+export function pagesInError(errors: readonly RunResult[]): string[] {
+  // The browser ends its reason with the address of the page, which is named already.
+  const reasonOf = (result: RunResult) => errorReason(result).replace(/ at https?:\/\/\S+$/, '').replace(/([^.!?])$/, '$1.');
+  return [...byReason(errors, reasonOf)].map(([reason, pages]) => {
+    const named = pages.slice(0, MAX_NAMED).map(({ route, viewport }) => `<span class="mono">${escapeHtml(route)}</span> at ${viewport}px`).join(', ');
+    const why = reason && ` ${pages.length > 1 && isAboutOne(reason) ? 'The same for each: ' : ''}${escapeHtml(reason)}`;
+    return `${pages.length > 1 ? `${pages.length} not compared` : 'Not compared'}: ${named}${andMore(pages.length - MAX_NAMED)}.${why}`;
+  });
+}
 
 /** The pages that the CLI did not check, one sentence of HTML for each reason, in the words of the local report. */
 export function pagesNotChecked({ notChecked = [], notCheckedReasons = {} }: Pick<Run, 'notChecked' | 'notCheckedReasons'>): string[] {
-  const groups = new Map<string, string[]>();
-  for (const page of notChecked) {
-    const reason = (Object.hasOwn(notCheckedReasons, page) && notCheckedReasons[page]) || 'the CLI left it out';
-    groups.set(reason, [...(groups.get(reason) ?? []), page]);
-  }
-  return [...groups].map(([reason, pages]) => {
+  const reasonOf = (page: string) => (Object.hasOwn(notCheckedReasons, page) && notCheckedReasons[page]) || 'the CLI left it out';
+  return [...byReason(notChecked, reasonOf)].map(([reason, pages]) => {
     const named = pages.slice(0, MAX_NAMED).map((page) => `<span class="mono">${escapeHtml(page)}</span>`).join(', ');
-    return `${count(pages.length, 'page')} not checked, because ${escapeHtml(reason)}: ${named}${pages.length > MAX_NAMED ? ` and ${pages.length - MAX_NAMED} more` : ''}.`;
+    const each = pages.length > 1 && isAboutOne(reason) ? 'each ' : '';
+    return `${count(countPages(pages), 'page')} not checked, ${each}because ${escapeHtml(reason)}: ${named}${andMore(countPages(pages.slice(MAX_NAMED)))}.`;
   });
 }
 

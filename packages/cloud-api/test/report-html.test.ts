@@ -69,7 +69,7 @@ describe('generateReportHtml (SEC-7)', () => {
       expect(html).toContain(`<span class="badge ${badge}</span>`);
     }
     expect(html.match(/0\.00%/g)).toHaveLength(1); // only the page that matches
-    expect(generateReportHtml(makeRun([result('pass')]))).toContain('<h1>No visual changes</h1>');
+    expect(generateReportHtml(makeRun([result('pass')]))).toContain('<h1>Everything looks the same</h1>');
   });
 
   it('says why a page was not compared', () => {

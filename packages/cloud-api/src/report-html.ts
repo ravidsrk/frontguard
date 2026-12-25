@@ -1,8 +1,8 @@
 import type { Run } from './types.js';
 import { REPORT_STYLES } from './dashboard/styles.js';
 import { PACKAGE_VERSION } from './version.js';
-import { cell, count, dateTime, describeResult, escapeHtml, pagesNotChecked, table } from './dashboard/format.js';
-import { countResults, errorReason, isNewPage, isResultError } from './outcome.js';
+import { cell, dateTime, describeResult, escapeHtml, pagesNotChecked, runTitle, table } from './dashboard/format.js';
+import { errorReason, isResultError } from './outcome.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 
 /** A report is a document: it runs no scripts, and shows images of this host only. */
@@ -26,20 +26,7 @@ export function linkReportImages(html: string, runId: string, screenshots: reado
 /** The report of a run whose CLI sent none: the numbers, without pictures. */
 export function generateReportHtml(run: Run): string {
   const results = run.results ?? [];
-  const { regressions, warnings, errors } = countResults(results);
-  const added = results.filter(isNewPage).length;
-  const found = [
-    ...(regressions ? [`${regressions} of ${count(results.length, 'screenshot')} changed`] : []),
-    ...(errors ? [`${errors} not compared`] : []),
-    ...(added ? [`${added} new`] : []),
-    ...(warnings && !regressions ? [`${warnings} changed, but not enough to fail`] : []),
-  ];
-  const title =
-    run.status !== 'completed'
-      ? `This run is ${run.status}`
-      : results.length === 0
-        ? 'No results yet'
-        : found.join(', ') || (run.notChecked?.length ? `Nothing failed, ${count(run.notChecked.length, 'page')} not checked` : 'No visual changes');
+  const title = runTitle(run);
   const facts: [string, string][] = [
     ['Site', run.url],
     ['Started', dateTime(run.createdAt)],

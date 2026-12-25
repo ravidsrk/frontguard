@@ -1,8 +1,13 @@
 /** Runs in the browser dashboard, on the real database: what is listed, accepted and rejected. */
 import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 'vitest';
-import { approveRun } from '../src/approve-run.js';
+import { approveRun, rejectRun } from '../src/approve-run.js';
 import { executeRun } from '../src/run-pipeline.js';
 import { runMonitor } from '../src/scheduler.js';
+import { pagesNotChecked } from '../src/dashboard/format.js';
+import { renderScreenshotComparison } from '../src/dashboard/render.js';
+import { BASELINE_GONE } from '../src/expected-pages.js';
+import { NO_COMPARISON_ERROR } from '../src/outcome.js';
+import { generateReportHtml } from '../src/report-html.js';
 import { hashKey } from '../src/auth/keys.js';
 import { app } from '../src/index.js';
 import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
@@ -163,13 +168,94 @@ describe('results on the run page', () => {
     expect(second).not.toContain('Save as baselines');
   });
 
+  const mixed = async (results: Array<ReturnType<typeof result>>, over = {}) => {
+    await finishedRun('r1', 'regression', pictures);
+    await ctx.store.updateRun('r1', { status: 'completed', error: undefined, results, ...over });
+    return (await ctx.visit('ann', '/dashboard/runs/r1')).text();
+  };
+  const titleOf = (html: string) => /<h1[^>]*>([^<]*)/.exec(html)![1];
+
+  it('counts every page that was not compared, whatever else is in the title', async () => {
+    const results = [result('/', 'regression'), result('/broken', 'error'), result('/lost', 'error'), result('/later', 'new')];
+    expect(titleOf(await mixed(results))).toBe('1 change to look at, 2 not compared, 1 new');
+    await press(ctx.visit, 'ann', '/dashboard/runs/r1', 'Accept selected');
+    const html = await (await ctx.visit('ann', '/dashboard/runs/r1')).text();
+    expect(titleOf(html)).toBe('Accepted as the new baselines, 2 not compared');
+  });
+
+  it('has the same words for a title as the report', () => {
+    const run = (results: Array<ReturnType<typeof result>>, over = {}) => ({ ...makeRun('r'), status: 'completed' as const, results, ...over });
+    const cases: Array<[ReturnType<typeof run>, string]> = [
+      [run([result('/', 'error'), result('/x', 'new')]), '1 not compared, 1 new'],
+      [run([result('/', 'new')], { status: 'failed', error: NO_COMPARISON_ERROR }), 'Nothing to compare with yet'],
+      [run([result('/', 'pass')], { notChecked: ['/old', '21 more linked pages'] }), 'Nothing failed, 22 pages not checked'],
+      [run([result('/', 'pass')]), 'Everything looks the same'],
+      [run([], { status: 'failed', error: 'x', results: null }), 'This run failed'],
+      [run([], { status: 'running', results: null }), 'Taking screenshots'],
+    ];
+    for (const [it, title] of cases) {
+      const picture = it.error === NO_COMPARISON_ERROR || it.results?.[1] ? [{ id: 's', runId: 'r', route: it.results!.at(-1)!.route, viewport: 1440, browser: 'chromium', type: 'current' as const, r2Key: 'k', createdAt: '' }] : [];
+      expect(titleOf(renderScreenshotComparison('r', picture, { sessioned: true, run: it }))).toBe(title);
+      expect(titleOf(generateReportHtml(it))).toBe(title);
+    }
+  });
+
+  it('is not green when every page is new', async () => {
+    const html = await mixed([result('/', 'new'), result('/x', 'new')]);
+    expect(html).toContain('<span class="badge new">2 new</span>');
+    expect(html).not.toContain('No regressions');
+  });
+
+  it('says a reason once for all its pages, and names some of them', async () => {
+    const down = Array.from({ length: 45 }, (_, i) => ({ ...result(`/p${i}`, 'error'), error: `page.goto: net::ERR_CONNECTION_REFUSED at https://example.com/p${i}\nCall log: x` }));
+    const gone = ['/a', '/b'].map((route) => ({ ...result(route, 'error'), error: BASELINE_GONE }));
+    const html = await mixed([...down, ...gone, { ...result('/c', 'error'), error: 'HTTP 500' }]);
+    const notices = [...html.matchAll(/<p class="notice">(.*?)<\/p>/g)].map(([, text]) => text!.replace(/<[^>]+>/g, ''));
+    expect(notices).toEqual([
+      expect.stringMatching(/^45 not compared: \/p0 at 1440px, .*\/p19 at 1440px and 25 more\. page\.goto: net::ERR_CONNECTION_REFUSED\.$/),
+      `2 not compared: /a at 1440px, /b at 1440px. The same for each: ${BASELINE_GONE}`,
+      'Not compared: /c at 1440px. HTTP 500.',
+    ]);
+  });
+
+  it('counts the pages that one entry stands for, and gives a reason that is about one page to each', () => {
+    const reasons = { '/a': 'a plugin took it out', '/b': 'a plugin took it out', '/c': 'the crawl stops after 5 addresses', '21 more linked pages': 'the crawl stops after 5 addresses' };
+    const notes = pagesNotChecked({ notChecked: Object.keys(reasons), notCheckedReasons: reasons }).map((note) => note.replace(/<[^>]+>/g, ''));
+    expect(notes).toEqual([
+      '2 pages not checked, each because a plugin took it out: /a, /b.',
+      '22 pages not checked, because the crawl stops after 5 addresses: /c, 21 more linked pages.',
+    ]);
+  });
+
+  it('offers nothing to save on the first try of a check, and leads to the last one', async () => {
+    await ctx.store.createMonitor(makeMonitor({ routes: ['/', '/c'] }));
+    const check = async (day: number) => (await runMonitor(ctx.env, ctx.store, (await ctx.store.getMonitor('m'))!, new Date(Date.UTC(2026, 4, day)), async () => new Response('ok'))).run;
+    executeInSandbox.mockResolvedValueOnce(sandboxAnswer([result('/', 'new'), result('/c', 'new')], ['/', '/c'].map((page) => image(page, 'current', 1))));
+    const { runId: good } = await check(1);
+    await rejectRun(ctx.store, (await ctx.store.getRun(good!))!, 'ann');
+    executeInSandbox.mockImplementation(async () => sandboxAnswer([result('/', 'new'), { ...result('/c', 'error'), error: 'HTTP 404' }], [image('/', 'current', 1)]));
+    const run = await check(2);
+    const [first] = (await ctx.store.listRuns('ann')).filter(({ id }) => id !== run.runId && id !== good);
+    const html = await (await ctx.visit('ann', `/dashboard/runs/${first!.id}`)).text();
+    expect(html).toContain(`nothing can be saved here. <a href="/dashboard/runs/${run.runId}">Look at the last try</a>`);
+    expect(formsOf(html)).toEqual([]);
+    expect(html).not.toContain('Select it to save');
+    expect(await approveRun(ctx.store, first!, 'ann')).toMatchObject({ approved: false, reason: expect.stringContaining('not in the history of its monitor') });
+    expect(formsOf(await (await ctx.visit('ann', `/dashboard/runs/${run.runId}`)).text())).toHaveLength(1);
+    // In a project its pictures are baselines like those of any other run.
+    await ctx.store.updateMonitor('m', { projectId: 'p' });
+    const next = await check(3);
+    const [tried] = (await ctx.store.listProjectRuns('p')).filter(({ id }) => id !== next.runId);
+    expect(await approveRun(ctx.store, tried!, 'ann', { saveNotCompared: true })).toMatchObject({ approved: true });
+  });
+
   it('puts a page that did not load before new ones, with the reason, and still offers to save those', async () => {
     const down = { ...result('/broken', 'error'), error: 'page.goto: <Timeout>\nCall log: x' };
     executeInSandbox.mockResolvedValueOnce(sandboxAnswer([down, result('/', 'new')], [image('/', 'current', 1)]));
     await ctx.store.createRun(makeRun('r1', { projectId: 'p' }), 'ann');
     await executeRun(ctx.env, 'r1', ctx.store);
     const html = await (await ctx.visit('ann', '/dashboard/runs/r1')).text();
-    expect(html).toContain('tabindex="-1">1 not compared</h1>');
+    expect(html).toContain('tabindex="-1">1 not compared, 1 new</h1>');
     expect(html).toContain('<span class="badge err">1 not compared</span>');
     expect(html).toContain('<span class="mono">/broken</span> at 1440px. page.goto: &lt;Timeout&gt;.');
     expect(html).not.toContain('First run');

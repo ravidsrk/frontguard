@@ -84,7 +84,7 @@ import { assertComparable, distinct } from '../page-selection.js';
 import { wantsHtml } from '../message-page.js';
 import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter } from '../rate-limit.js';
 import { picturesOfRun, screenshotGroupKey } from '../run-pictures.js';
-import { acceptDifferences, approveRun, rejectDifference, rejectRun } from '../approve-run.js';
+import { acceptDifferences, approveRun, isOutsideHistory, rejectDifference, rejectRun } from '../approve-run.js';
 import type { PromotionGateResult } from '../review-policy.js';
 import { findRunToSave, listPagesNotCompared, whyNotChecked } from '../scheduler.js';
 import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
@@ -814,10 +814,13 @@ async function runPage(
   const notCompared = monitor ? await listPagesNotCompared(store, monitor, c.env?.SCREENSHOTS as R2Bucket | undefined) : [];
   const newest = monitor ? await findRunToSave(store, monitor, notCompared) : undefined;
   const toSave = newest && (await isRunAccessibleByUser(store, newest, userId)) ? newest : undefined;
+  const outside = run ? await isOutsideHistory(store, run) : false;
+  const lastTry = run && outside && monitor ? (await store.listMonitorRuns(monitor.id, 100)).find((check) => check.createdAt === run.createdAt)?.runId : undefined;
   const cspNonce = generateCspNonce();
   return renderHtmlWithCsp(
     c,
     renderScreenshotComparison(runId, shots, {
+      ...(outside ? { outsideHistory: { lastTry } } : {}),
       notCompared,
       toSave,
       paused: monitor?.enabled === false,

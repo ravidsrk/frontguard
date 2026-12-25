@@ -17,10 +17,11 @@ const attributesOf = (tag: string): Record<string, string> =>
 export function formsOf(html: string): OfferedForm[] {
   const main = html.slice(html.indexOf('<main'), html.indexOf('</main>')).replace(/<script[\s\S]*?<\/script>/g, '');
   const boxes = [...main.matchAll(/<input\b[^>]*type="checkbox"[^>]*>/g)].map(([tag]) => attributesOf(tag));
+  const allButtons = (html: string) => [...html.matchAll(/<button\b([^>]*)>([^<]*)<\/button>/g)].map(([, button, text]) => ({ ...attributesOf(button!), text: text! }) as Record<string, string>);
   return [...main.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g)].map(([, tag, body]) => {
     const { id, action = '' } = attributesOf(tag!);
     const inputs = [...body!.matchAll(/<input\b[^>]*>/g)].map(([input]) => attributesOf(input));
-    const buttons = [...body!.matchAll(/<button\b([^>]*)>([^<]*)<\/button>/g)].map(([, button, text]) => ({ ...attributesOf(button!), text: text! }) as Record<string, string>);
+    const buttons = [...allButtons(body!).filter((button) => !button.form || button.form === id), ...(id ? allButtons(main.replace(body!, '')).filter((button) => button.form === id) : [])];
     return {
       hidden: inputs.filter((input) => input.type === 'hidden').map(({ name, value }): [string, string] => [name!, value ?? '']),
       choices: [...inputs.filter((input) => input.type === 'checkbox'), ...boxes.filter((box) => id && box.form === id)].map((box) => ({

@@ -12,10 +12,11 @@ import { attachmentLabel } from '../db/attachments.js';
 import { keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
 import type { MonitorPage } from '../monitor-screenshots.js';
-import { countResults, errorReason, isResultError, NO_COMPARISON_ERROR, runVerdict, isNewPage } from '../outcome.js';
+import { countResults, isNewPage, isResultError, NO_COMPARISON_ERROR, runVerdict } from '../outcome.js';
+import { NOT_IN_HISTORY } from '../approve-run.js';
 import { picturesOfRun, type PagePictures } from '../run-pictures.js';
-import type { Run } from '../types.js';
-import { cell, count, dateTime, describeResult, escapeHtml, pagesNotChecked, table } from './format.js';
+import type { Run, RunResult } from '../types.js';
+import { cell, count, dateTime, describeResult, escapeHtml, pagesInError, pagesNotChecked, runTitle, table } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
 import { actionLink, renderDocument, renderNotice } from './page.js';
 
@@ -457,6 +458,8 @@ function runOutcomeBadge(run: Run): string {
   if ((run.status !== 'completed' && !nothingCompared) || !run.results) return statusBadge(run.status);
   if (regressions > 0) return `<span class="badge err">${count(regressions, 'regression')}</span>`;
   if (errors > 0) return `<span class="badge err">${errors} not compared</span>`;
+  const added = run.results.filter(isNewPage).length;
+  if (added > 0 && added === run.results.length) return `<span class="badge new">${added} new</span>`;
   return '<span class="badge ok">No regressions</span>';
 }
 
@@ -609,6 +612,8 @@ export function renderScreenshotComparison(
     notCompared?: MonitorPage[];
     /** The run that has such pictures, if this person can open it. */
     toSave?: string;
+    /** The history of that monitor does not have this run, so nothing can be saved here. `lastTry` is the run it has instead. */
+    outsideHistory?: { lastTry?: string };
     /** Whether that monitor is paused. */
     paused?: boolean;
   } = {},
@@ -616,6 +621,7 @@ export function renderScreenshotComparison(
   const rid = escapeHtml(runId);
   const ridPath = encodePathSegment(runId);
   const sessioned = !!opts.sessioned;
+  const canAnswer = sessioned && !opts.outsideHistory;
   const decisions = opts.decisions ?? [];
   // The store lists the newest first, and only that one is still true.
   const decisionByShot = new Map<string, ScreenshotDecision>();
@@ -632,7 +638,7 @@ export function renderScreenshotComparison(
 
   /** What this page can be answered with: its difference, or its picture when it has nothing to be compared with. */
   const pick = ({ diff, toSave: picture }: PagePictures, name: string): string => {
-    if (!sessioned || firstRun || !(diff || picture)) return '';
+    if (!canAnswer || firstRun || !(diff || picture)) return '';
     const box = (field: string, id: string, label: string) =>
       `<label class="pick"><input type="checkbox" class="diff-select" name="${field}" value="${escapeHtml(id)}" form="bulk-approve-form" aria-label="${label}"/></label>`;
     return diff ? box('diff_ids', diff.id, `Select ${name}`) : box('save_ids', picture!.id, `Save ${name} as its baseline`);
@@ -657,13 +663,12 @@ export function renderScreenshotComparison(
 
     return `<section class="group">
         <div class="group-head">
-          ${pick(group, name)}
-          <h2>${name}</h2>
+          <div class="group-title">${pick(group, name)}<h2>${name}</h2></div>
           ${browser ? `<span class="mute">${escapeHtml(browser)}</span>` : ''}
           ${outcome ? `${outcome.badge}${outcome.differs ? ` <span class="nums">${outcome.differs}</span>` : ''}` : ''}
           ${result?.classification ? `<span class="mute">AI answer: ${escapeHtml(result.classification)}</span>` : ''}
           ${decision ? `<span class="group-decision ${escapeHtml(decision.decision)}">${escapeHtml(decision.decision)}</span>` : ''}
-          ${sessioned && !firstRun && group.toSave ? '<span class="mute">Select it to save this picture as its baseline</span>' : ''}
+          ${canAnswer && !firstRun && group.toSave ? '<span class="mute">Select it to save this picture as its baseline</span>' : ''}
           ${viewer ? `<a class="btn" href="${viewer}">Look closer</a>` : ''}
         </div>
         <div class="film shots">${pictures.join('')}</div>
@@ -674,7 +679,6 @@ export function renderScreenshotComparison(
   const results = opts.run?.results ?? [];
   // A first run is stored as failed, because there was nothing to compare with.
   const nothingCompared = opts.run?.error === NO_COMPARISON_ERROR;
-  const added = results.filter(isNewPage).length;
   const errors = results.filter(isResultError);
   const failed = opts.run?.status === 'failed' && !nothingCompared;
   // The CLI keeps pictures only of pages that differ.
@@ -682,7 +686,7 @@ export function renderScreenshotComparison(
     (r) => r.status === 'pass' && !screenshots.some((s) => s.route === r.route && s.viewport === r.viewport && (!r.browser || s.browser === r.browser)),
   ).length;
   const missing = !screenshots.length && (results.length === 0 || alike + errors.length < results.length);
-  const dock = !sessioned
+  const dock = !canAnswer
     ? ''
     : diffShots.length || (toSave.length && !firstRun)
       ? `<form id="bulk-approve-form" class="film dock" method="post" action="/dashboard/runs/${ridPath}/approve">
@@ -690,11 +694,11 @@ export function renderScreenshotComparison(
     <span class="dock-q">${diffShots.length ? 'Meant to look like this?' : 'Which ones look right?'}</span>
     <span id="bulk-count" role="status">0 selected</span>
     <div class="actions">
-      ${approved ? `<button type="submit" formaction="/dashboard/runs/${ridPath}/take-back">Take back</button>` : ''}
+      ${approved ? `<button type="submit" form="take-back-form">Take back</button>` : ''}
       <button type="button" id="select-all">Select all</button>
       <button type="submit" class="primary">${diffShots.length ? 'Accept selected' : 'Save as baselines'}</button>
     </div>
-  </form>`
+  </form>${approved ? `<form id="take-back-form" method="post" action="/dashboard/runs/${ridPath}/take-back">${csrfInput(opts.csrfToken)}</form>` : ''}`
       : firstRun
         ? `<form class="film dock" method="post" action="/dashboard/runs/${ridPath}/approve">
     ${csrfInput(opts.csrfToken)}<input type="hidden" name="whole_run" value="1"/>
@@ -711,33 +715,23 @@ export function renderScreenshotComparison(
           : '';
 
   const busy = opts.run?.status === 'queued' || opts.run?.status === 'running';
-  const verdict = opts.run?.status === 'queued'
-    ? 'Waiting to start'
-    : busy
-      ? 'Taking screenshots'
-      : failed
-        ? 'This run failed'
-        : missing
-          ? 'No screenshots'
-          : approved && screenshots.length > 0 && toSave.length === 0 && !diffShots.some((shot) => shot.leftOut)
-            ? 'Accepted as the new baselines'
-            : open > 0
-              ? `${count(open, 'change')} to look at${toSave.length > 0 && !approved ? `, ${toSave.length} not compared` : ''}`
-              : diffShots.length && toSave.length === 0
-                ? 'Every change has an answer'
-                : approved && toSave.length > 0
-                  ? `${count(toSave.length, 'page')} without a saved baseline`
-                  : errors.length > 0
-                    ? `${errors.length} not compared`
-                  : nothingCompared
-                    ? 'Nothing to compare with yet'
-                    : added > 0
-                      ? `${count(added, 'new page')} to look at`
-                      : opts.run?.notChecked?.length
-                        ? `Nothing failed, ${count(opts.run.notChecked.length, 'page')} not checked`
-                        : opts.run
-                          ? 'Everything looks the same'
-                          : count(groups.length, 'page');
+  const unsaved = approved && toSave.length > 0 && open === 0;
+  let lead: string | undefined;
+  if (unsaved) lead = `${count(toSave.length, 'page')} without a saved baseline`;
+  else if (approved && screenshots.length > 0 && toSave.length === 0 && !diffShots.some((shot) => shot.leftOut)) lead = 'Accepted as the new baselines';
+  else if (open > 0) lead = `${count(open, 'change')} to look at`;
+  else if (diffShots.length > 0) lead = 'Every change has an answer';
+  // Every page that was not compared counts, unless its picture was saved since or the title has it already.
+  const isDone = (result: RunResult) => {
+    const group = groups.find((other) => other.result === result);
+    return approved && group?.shots.some((shot) => shot.type === 'current') && (unsaved || !group.toSave);
+  };
+  const verdict =
+    missing && !busy && !failed
+      ? 'No screenshots'
+      : opts.run
+        ? runTitle(opts.run, { lead, errors: errors.filter((result) => !isDone(result)).length, ...(approved ? { added: 0 } : {}) })
+        : (lead ?? count(groups.length, 'page'));
   // What happened, when the pictures do not say it, and how to go on.
   let again = 'Then start the run again.';
   if (opts.monitor) again = opts.monitor.enabled ? 'The monitor tries again at its next check.' : 'The monitor is paused, so resume it to try again.';
@@ -745,7 +739,11 @@ export function renderScreenshotComparison(
   // An answer changes no check that has ended, so the pull request stays blocked until the check runs again.
   const { github } = opts.run ?? {};
   const checks = github && `https://github.com/${encodeURIComponent(github.owner)}/${encodeURIComponent(github.repo)}/${github.prNumber ? `pull/${github.prNumber}/checks` : `commit/${encodeURIComponent(github.commitSha ?? '')}`}`;
+  const { lastTry } = opts.outsideHistory ?? {};
   const notes = [
+    ...(opts.outsideHistory && !busy
+      ? [`<p class="notice">${lastTry ? `The monitor tried this check again, so nothing can be saved here. <a href="/dashboard/runs/${encodePathSegment(lastTry)}">Look at the last try</a>` : NOT_IN_HISTORY}</p>`]
+      : []),
     ...(approved && checks && runVerdict(opts.run!).conclusion === 'failure'
       ? [`<p class="notice">The result on GitHub stays as it was. <a href="${escapeHtml(checks)}" rel="noreferrer">Run the check again on GitHub</a> to compare with the baselines you saved.</p>`]
       : []),
@@ -762,10 +760,7 @@ export function renderScreenshotComparison(
     ...(opts.notCompared?.length
       ? [`<p class="notice">${pagesNotCompared(opts.notCompared)}${firstRun ? '' : ` ${opts.toSave === runId ? 'Select the pictures below that look right and save them.' : howToSave(opts.toSave, !!opts.paused)}`}</p>`]
       : []),
-    ...(errors.length
-      ? [`<p class="notice">Not compared: ${errors.map((r) => `<span class="mono">${escapeHtml(r.route)}</span> at ${r.viewport}px${errorReason(r) ? `. ${escapeHtml(errorReason(r)).replace(/[.!?]?$/, '.')}` : '.'}`).join(' ')}</p>`]
-      : []),
-    ...pagesNotChecked(opts.run ?? {}).map((note) => `<p class="notice">${note}</p>`),
+    ...[...pagesInError(errors), ...pagesNotChecked(opts.run ?? {})].map((note) => `<p class="notice">${note}</p>`),
     ...(alike > 0 && !missing
       ? [`<p class="same">${alike < results.length ? `${count(alike, 'page')} look${alike === 1 ? 's' : ''} the same. ` : ''}Pages without a difference keep no screenshots.</p>`]
       : []),
@@ -806,13 +801,13 @@ export function renderScreenshotComparison(
   var bulkForm = document.getElementById('bulk-approve-form');
   if (bulkForm) bulkForm.addEventListener('submit', function(e){
     var n = document.querySelectorAll('.diff-select:checked').length;
-    if (n > 0 || (e.submitter && e.submitter.hasAttribute('formaction'))) return;
+    if (n > 0) return;
     e.preventDefault();
     document.getElementById('bulk-count').textContent = 'Select a ${diffShots.length ? 'change' : 'screenshot'} first';
   });
-  // One press sends one answer.
+  // One press sends one answer. The other button has a form of its own, so that Enter in a box never presses it.
   var dock = document.querySelector('form.dock');
-  if (dock) dock.addEventListener('submit', function(e){
+  if (dock) document.addEventListener('submit', function(e){
     if (e.defaultPrevented) return;
     if (dock.classList.contains('busy')) e.preventDefault();
     dock.classList.add('busy');

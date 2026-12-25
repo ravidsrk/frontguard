@@ -43,8 +43,20 @@ const NOTHING_COMPARED =
   'No page of this run was compared, so the approval would save nothing. Choose the screenshots to save on the page of the run in the dashboard, or send saveNotCompared.';
 
 /** Why a run has nothing to approve, whoever asks. */
+/** Why nothing can be saved from a run that {@link isOutsideHistory}. */
+export const NOT_IN_HISTORY = 'This run is not in the history of its monitor, so nothing would be compared with its pictures.';
+
+/**
+ * Whether a run was made by a monitor whose history does not have it. When a check fails, it is tried again, and the
+ * history has only the last try. A run of a project counts anyway.
+ */
+export async function isOutsideHistory(store: Store, run: Run): Promise<boolean> {
+  return Boolean(await store.getRunMonitor(run.id)) && (await store.listMonitorsOfRun(run.id)).length === 0;
+}
+
 async function nothingToApprove(store: Store, run: Run): Promise<string | undefined> {
   if (run.status === 'queued' || run.status === 'running') return 'The run has not finished yet.';
+  if (await isOutsideHistory(store, run)) return NOT_IN_HISTORY;
   if (run.status !== 'failed' || run.error !== NO_COMPARISON_ERROR) return undefined;
   // A first run is stored as failed, because there was nothing to compare with.
   const shots = await store.listScreenshots(run.id);
