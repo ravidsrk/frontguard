@@ -35,9 +35,15 @@ export class Discovery {
   readonly withFile = new Set<string>();
   /** The paths of all stories in the index, also of the ones that the config leaves out. Absent when it could not be read. */
   stories?: ReadonlySet<string>;
+  /** Stories that are in the index, but that this run does not compare, and why. */
+  storiesLeftOut?: ReadonlyMap<string, string>;
 }
 
 export const RUNNER_NAMES: Record<CaptureRunnerName, string> = { storybook: 'Storybook', ladle: 'Ladle', histoire: 'Histoire' };
+
+/** Then another search would compare the app in place of the stories, and a prune would remove all of their baselines. */
+export const noStoryLeft = (runner: CaptureRunnerName): string =>
+  `The settings leave out every story of ${RUNNER_NAMES[runner]}, so there is nothing to check. Check ${runner}.stories and ${runner}.exclude.`;
 
 const isGone = (status: number): boolean => status === 404 || status === 410;
 
@@ -74,7 +80,7 @@ export function ownerOf(
   return isInFolder(new URL(page, config.baseUrl).pathname, scope) ? 'app' : { why: `it is outside ${scope}/, where the crawl looks for pages` };
 }
 
-/** The stories with a baseline that the index of the runner does not have. */
+/** The stories of the runner that have a baseline, but are not in `stories`. */
 export function lostStories(manifest: BaselineManifest, config: FrontguardConfig, stories: ReadonlySet<string>, folder?: ProjectFolder): string[] {
   const runner = selectedCaptureRunner(config);
   return Object.keys(manifest.routes ?? {}).filter(
@@ -129,6 +135,14 @@ export const RENAMED =
   'Only a secret in its address tells this page from another one, so its name can change with that secret and with the list of pages. ' +
   `This run has no baseline that is surely of this page. If it looks right, run \`${CLI_COMMAND} update-baselines\`.`;
 
+/** Names the patterns of `discover.exclude` that match no page, because a typo there changes nothing that anybody sees. */
+export function warnAboutUselessExclude({ excluded }: Discovery, config: FrontguardConfig, manifest: BaselineManifest | null = null): void {
+  if (!excluded) return;
+  for (const pattern of uselessPatterns([...excluded, ...Object.keys(manifest?.routes ?? {})], config)) {
+    logger.warn(`discover.exclude has "${pattern}", but no page that was found is called that, so it leaves out nothing. Check it, or remove it.`);
+  }
+}
+
 /**
  * The pages with a baseline for the sizes, browsers and modes of this run that the search did not find.
  * Also completes the pages that are left out.
@@ -136,11 +150,7 @@ export const RENAMED =
 export function lostPages(...given: Parameters<typeof findLost>): Route[] {
   const [, manifest, config, found] = given;
   const lost = findLost(...given);
-  if (found.excluded) {
-    for (const pattern of uselessPatterns([...found.excluded, ...Object.keys(manifest?.routes ?? {})], config)) {
-      logger.warn(`discover.exclude has "${pattern}", but no page that was found is called that, so it leaves out nothing. Check it, or remove it.`);
-    }
-  }
+  warnAboutUselessExclude(found, config, manifest);
   const { pages = new Set<string>(), limit } = found.beyond ?? {};
   for (const { path } of lost) pages.delete(path);
   // Their names would fill the report, so only their number is in it.
@@ -161,7 +171,8 @@ function findLost(
   if (runner) {
     const name = RUNNER_NAMES[runner];
     const why = found.stories ? `it is not in the ${name} any more` : `the ${name} could not be read`;
-    for (const story of lostStories(manifest, config, found.stories ?? new Set(), folder())) found.leftOut.set(story, why);
+    const compared = new Set([...(found.stories ?? [])].filter((story) => !found.storiesLeftOut?.has(story)));
+    for (const story of lostStories(manifest, config, compared, folder())) found.leftOut.set(story, found.storiesLeftOut?.get(story) ?? why);
   }
   if (!via) return [];
   const known = new Set(routes.map(({ path }) => path));

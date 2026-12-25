@@ -15,7 +15,7 @@
 import type { LadleIntegrationConfig, Route } from '../core/types.js';
 import { logger } from '../utils/logger.js';
 import { fetchJson, normalizeBase, readIndexFile } from './index-json.js';
-import { matchesAny, warnAboutUselessPatterns, type StoryMatchTarget } from './story-match.js';
+import { SKIPPED, warnAboutUselessPatterns, whyLeftOut, type StoryIndex } from './story-match.js';
 import {
   normalizeFrontguardParams,
   type StoryFrontguardParameters,
@@ -43,7 +43,7 @@ interface LadleMetaJson {
   stories?: Record<string, LadleStoryEntry>;
 }
 
-export interface LadleDiscoveryResult {
+export interface LadleDiscoveryResult extends StoryIndex {
   routes: Route[];
   /** The paths of all stories in the index, also of the ones that are left out. */
   known: string[];
@@ -122,43 +122,40 @@ export async function discoverLadleStories(
     return null;
   }
 
-  const includes = config.stories ?? [];
-  const excludes = config.exclude ?? [];
   const routes: Route[] = [];
-  const known: string[] = [];
+  const targets: StoryIndex['targets'] = new Map();
+  const leftOut: StoryIndex['leftOut'] = new Map();
   let filtered = 0;
   let paramSkipped = 0;
-  const targets: StoryMatchTarget[] = [];
 
   for (const [key, entry] of Object.entries(meta.stories)) {
     if (!entry || typeof entry !== 'object') {
       filtered++;
       continue;
     }
-    known.push(ladlePreviewPath(key));
+    const path = ladlePreviewPath(key);
     const target = {
       id: key,
       title: (entry.levels ?? []).join('/'),
       name: entry.name,
     };
-    targets.push(target);
-    if (excludes.length > 0 && matchesAny(target, excludes)) {
-      filtered++;
-      continue;
-    }
-    if (includes.length > 0 && !matchesAny(target, includes)) {
+    targets.set(path, [target]);
+    const why = whyLeftOut('ladle', config, [target]);
+    if (why) {
+      leftOut.set(path, why);
       filtered++;
       continue;
     }
 
     const params = normalizeFrontguardParams(entry.meta?.frontguard);
     if (params?.skip) {
+      leftOut.set(path, SKIPPED);
       paramSkipped++;
       continue;
     }
 
     const base: Route = {
-      path: ladlePreviewPath(key),
+      path,
       label: ladleLabel(key, entry),
       discoveredVia: 'ladle',
       waitForSelector: '[data-storyloaded]',
@@ -166,14 +163,14 @@ export async function discoverLadleStories(
     routes.push(applyFrontguard(base, params));
   }
 
-  warnAboutUselessPatterns('ladle', config, targets);
+  warnAboutUselessPatterns('ladle', config, [...targets.values()].flat());
   routes.sort((a, b) => a.path.localeCompare(b.path));
   logger.info(
     `Ladle discovery: found ${routes.length} stor${routes.length === 1 ? 'y' : 'ies'}` +
       (filtered ? ` (filtered ${filtered})` : '') +
       (paramSkipped ? ` (skipped ${paramSkipped} via meta.frontguard.skip)` : ''),
   );
-  return { routes, known, filtered, paramSkipped };
+  return { routes, known: [...targets.keys()], targets, leftOut, filtered, paramSkipped };
 }
 
 /**
@@ -182,10 +179,11 @@ export async function discoverLadleStories(
  */
 export async function discoverLadleRoutesForConfig(
   config: { ladle?: LadleConfig },
-): Promise<{ routes: Route[]; known: string[]; baseUrl?: string } | null> {
+): Promise<({ routes: Route[]; known: string[]; baseUrl?: string } & StoryIndex) | null> {
   if (!config.ladle?.url && !config.ladle?.dir) return null;
   const result = await discoverLadleStories(config.ladle);
   if (!result) return null;
   const baseUrl = config.ladle.url ? normalizeBase(config.ladle.url) : undefined;
-  return { routes: result.routes, known: result.known, ...(baseUrl ? { baseUrl } : {}) };
+  const { routes, known, targets, leftOut } = result;
+  return { routes, known, targets, leftOut, ...(baseUrl ? { baseUrl } : {}) };
 }

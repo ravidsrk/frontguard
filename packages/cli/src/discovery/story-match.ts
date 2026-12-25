@@ -59,10 +59,32 @@ export function matchesAny(story: StoryMatchTarget, patterns: string[]): boolean
   return false;
 }
 
+type StorySettings = { stories?: string[]; exclude?: string[] };
+type Runner = 'storybook' | 'ladle' | 'histoire';
+
+/**
+ * Why the settings leave a story out, or nothing when a run compares it. Discovery and `prune-baselines` both ask here.
+ * `targets` are all the names of the story.
+ */
+export function whyLeftOut(runner: Runner, { stories = [], exclude = [] }: StorySettings, targets: readonly StoryMatchTarget[]): string | undefined {
+  if (targets.some((target) => matchesAny(target, exclude))) return `${runner}.exclude leaves it out`;
+  if (stories.length > 0 && !targets.some((target) => matchesAny(target, stories))) return `${runner}.stories does not name it`;
+  return undefined;
+}
+
+/** Why a story with this setting of its own is not checked. */
+export const SKIPPED = 'frontguard.skip is set on it';
+
+/** The stories of an index by path, with the names that patterns are compared with, and why some are not compared. */
+export interface StoryIndex {
+  targets: Map<string, StoryMatchTarget[]>;
+  leftOut: Map<string, string>;
+}
+
 /** Names the patterns of `stories` and `exclude` that match no story, because a typo there changes nothing that anybody sees. */
 export function warnAboutUselessPatterns(
-  runner: 'storybook' | 'ladle' | 'histoire',
-  config: { stories?: string[]; exclude?: string[] },
+  runner: Runner,
+  config: StorySettings,
   stories: StoryMatchTarget[],
 ): void {
   if (stories.length === 0) return;

@@ -28,7 +28,7 @@
 import type { FrontguardConfig, Route } from '../core/types.js';
 import { fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
-import { matchesAny, warnAboutUselessPatterns } from './story-match.js';
+import { SKIPPED, warnAboutUselessPatterns, whyLeftOut, type StoryIndex } from './story-match.js';
 import type { StoryFrontguardParameters } from './storybook-parameters.js';
 import { loadFixStage } from '../sandbox/load-fix-stage.js';
 
@@ -222,7 +222,7 @@ function applyStoryParameters(route: Route, params: StoryFrontguardParameters | 
 /**
  * Result of a Storybook discovery pass.
  */
-export interface StorybookDiscoveryResult {
+export interface StorybookDiscoveryResult extends StoryIndex {
   /** All routes corresponding to capturable stories. */
   routes: Route[];
   /** The paths of all stories in the index, also of the ones that are left out. */
@@ -267,11 +267,9 @@ export async function discoverStorybookStories(
   }
 
   const { entries, storybookMajor } = fetched;
-  const includes = sbConfig.stories ?? [];
-  const excludes = sbConfig.exclude ?? [];
-
   const candidateEntries: Array<(typeof entries)[string]> = [];
-  const known: string[] = [];
+  const targets: StoryIndex['targets'] = new Map();
+  const leftOut: StoryIndex['leftOut'] = new Map();
   let docsSkipped = 0;
   let filtered = 0;
   warnAboutUselessPatterns('storybook', sbConfig, Object.values(entries).filter(({ type }) => !type || type === 'story'));
@@ -283,16 +281,11 @@ export async function discoverStorybookStories(
       continue;
     }
 
-    known.push(storyIframePath(entry.id));
-
-    // Apply explicit exclude first.
-    if (excludes.length > 0 && matchesAny(entry, excludes)) {
-      filtered++;
-      continue;
-    }
-
-    // Apply include filter when present.
-    if (includes.length > 0 && !matchesAny(entry, includes)) {
+    const path = storyIframePath(entry.id);
+    targets.set(path, [entry]);
+    const why = whyLeftOut('storybook', sbConfig, [entry]);
+    if (why) {
+      leftOut.set(path, why);
       filtered++;
       continue;
     }
@@ -317,6 +310,7 @@ export async function discoverStorybookStories(
   for (const entry of candidateEntries) {
     const params = paramMap.get(entry.id) ?? entry.parameters?.frontguard;
     if (params?.skip) {
+      leftOut.set(storyIframePath(entry.id), SKIPPED);
       paramSkipped++;
       continue;
     }
@@ -341,7 +335,7 @@ export async function discoverStorybookStories(
       (paramSkipped ? ` (skipped ${paramSkipped} via parameters.frontguard.skip)` : ''),
   );
 
-  return { routes, known, storybookMajor, docsSkipped, filtered, paramSkipped };
+  return { routes, known: [...targets.keys()], targets, leftOut, storybookMajor, docsSkipped, filtered, paramSkipped };
 }
 
 /**
@@ -355,11 +349,12 @@ export async function discoverStorybookStories(
  */
 export async function discoverStorybookRoutesForConfig(
   config: FrontguardConfig & { storybook?: StorybookConfig },
-): Promise<{ routes: Route[]; known: string[]; baseUrl: string } | null> {
+): Promise<({ routes: Route[]; known: string[]; baseUrl: string } & StoryIndex) | null> {
   if (!config.storybook?.url) return null;
   const result = await discoverStorybookStories(config.storybook);
   if (!result) return null;
-  return { routes: result.routes, known: result.known, baseUrl: normalizeBase(config.storybook.url) };
+  const { routes, known, targets, leftOut } = result;
+  return { routes, known, targets, leftOut, baseUrl: normalizeBase(config.storybook.url) };
 }
 
 // ---------------------------------------------------------------------------

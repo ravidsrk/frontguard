@@ -15,7 +15,7 @@
 import type { HistoireIntegrationConfig, Route } from '../core/types.js';
 import { logger } from '../utils/logger.js';
 import { fetchJson, normalizeBase, readIndexFile } from './index-json.js';
-import { matchesAny, warnAboutUselessPatterns, type StoryMatchTarget } from './story-match.js';
+import { warnAboutUselessPatterns, whyLeftOut, type StoryIndex, type StoryMatchTarget } from './story-match.js';
 
 export type HistoireConfig = HistoireIntegrationConfig;
 
@@ -41,7 +41,7 @@ interface HistoireIndex {
   markdownFiles?: unknown[];
 }
 
-export interface HistoireDiscoveryResult {
+export interface HistoireDiscoveryResult extends StoryIndex {
   routes: Route[];
   /** The paths of all variants in the index, also of the ones that are left out. */
   known: string[];
@@ -72,10 +72,6 @@ function targetsOf(story: HistoireStory, variant: HistoireVariant): StoryMatchTa
     { id: story.id ?? '', title, name: variant.title },
     { id: variant.id ?? '', title, name: variant.title },
   ].filter(({ id }) => id.length > 0);
-}
-
-function variantMatches(story: HistoireStory, variant: HistoireVariant, patterns: string[]): boolean {
-  return targetsOf(story, variant).some((target) => matchesAny(target, patterns));
 }
 
 /**
@@ -121,13 +117,11 @@ export async function discoverHistoireStories(
     return null;
   }
 
-  const includes = config.stories ?? [];
-  const excludes = config.exclude ?? [];
   const routes: Route[] = [];
-  const known: string[] = [];
+  const targets: StoryIndex['targets'] = new Map();
+  const leftOut: StoryIndex['leftOut'] = new Map();
   let docsSkipped = 0;
   let filtered = 0;
-  const targets: StoryMatchTarget[] = [];
 
   for (const story of index.stories) {
     if (!story || typeof story !== 'object' || !story.id) {
@@ -144,32 +138,31 @@ export async function discoverHistoireStories(
         filtered++;
         continue;
       }
-      known.push(histoireSandboxPath(story.id, variant.id));
-      targets.push(...targetsOf(story, variant));
-      if (excludes.length > 0 && variantMatches(story, variant, excludes)) {
-        filtered++;
-        continue;
-      }
-      if (includes.length > 0 && !variantMatches(story, variant, includes)) {
+      const path = histoireSandboxPath(story.id, variant.id);
+      const names = targetsOf(story, variant);
+      targets.set(path, names);
+      const why = whyLeftOut('histoire', config, names);
+      if (why) {
+        leftOut.set(path, why);
         filtered++;
         continue;
       }
       routes.push({
-        path: histoireSandboxPath(story.id, variant.id),
+        path,
         label: histoireLabel(story, variant),
         discoveredVia: 'histoire',
       });
     }
   }
 
-  warnAboutUselessPatterns('histoire', config, targets);
+  warnAboutUselessPatterns('histoire', config, [...targets.values()].flat());
   routes.sort((a, b) => a.path.localeCompare(b.path));
   logger.info(
     `Histoire discovery: found ${routes.length} variant${routes.length === 1 ? '' : 's'}` +
       (docsSkipped ? ` (skipped ${docsSkipped} docs)` : '') +
       (filtered ? ` (filtered ${filtered})` : ''),
   );
-  return { routes, known, docsSkipped, filtered };
+  return { routes, known: [...targets.keys()], targets, leftOut, docsSkipped, filtered };
 }
 
 /**
@@ -178,10 +171,11 @@ export async function discoverHistoireStories(
  */
 export async function discoverHistoireRoutesForConfig(
   config: { histoire?: HistoireConfig },
-): Promise<{ routes: Route[]; known: string[]; baseUrl?: string } | null> {
+): Promise<({ routes: Route[]; known: string[]; baseUrl?: string } & StoryIndex) | null> {
   if (!config.histoire?.url && !config.histoire?.dir) return null;
   const result = await discoverHistoireStories(config.histoire);
   if (!result) return null;
   const baseUrl = config.histoire.url ? normalizeBase(config.histoire.url) : undefined;
-  return { routes: result.routes, known: result.known, ...(baseUrl ? { baseUrl } : {}) };
+  const { routes, known, targets, leftOut } = result;
+  return { routes, known, targets, leftOut, ...(baseUrl ? { baseUrl } : {}) };
 }

@@ -6,14 +6,15 @@
  */
 
 import { loadConfig } from '../core/config.js';
-import { RUNNER_NAMES, hadSecret, LEFT_OUT_BY_CONFIG, lostStories, ownerOf } from '../core/pipeline-pages.js';
+import { RUNNER_NAMES, hadSecret, LEFT_OUT_BY_CONFIG, lostStories, noStoryLeft, ownerOf } from '../core/pipeline-pages.js';
 import type { FrontguardPlugin } from '../core/plugins.js';
 import type { BaselineManifest, FrontguardConfig } from '../core/types.js';
 import { comparedRunner, selectedCaptureRunner } from '../discovery/capture-runner.js';
 import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
 import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
 import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
-import { isLeftOut } from '../discovery/left-out.js';
+import { isLeftOut, NOTHING_LEFT } from '../discovery/left-out.js';
+import { whyLeftOut } from '../discovery/story-match.js';
 import { routeNames } from '../discovery/page-names.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
 import { assertHttpUrl, baseFolder, isInFolder, isOriginBoundPath, pageUrl } from '../discovery/story-url.js';
@@ -87,8 +88,8 @@ interface Declared {
   reason?: string;
   /** Pages that stay although this config does not check them, and why. */
   kept?: Map<string, string>;
-  /** Pages that the config leaves out. They can be fine, so the plan says it. */
-  excluded?: Set<string>;
+  /** Pages that the config leaves out, and why. They can be fine, so the plan says it. */
+  excluded?: Map<string, string>;
   /** What was asked, and which pages it does not have. */
   answered?: { where: string; asked: string[]; gone: string[] };
   /** What was asked. */
@@ -101,6 +102,21 @@ function doubtAbout(asked: readonly string[], gone: readonly string[], where: st
   const isAllButStart = gone.length > 0 && asked.filter((page) => !gone.includes(page)).every((page) => page === '/');
   if (!isMost && !isAllButStart) return undefined;
   return `${gone.length} of ${plural(asked.length, 'page')} with a baseline ${gone.length === 1 ? 'is' : 'are'} gone at ${where}. If that is the right app, and they are gone on purpose, add --confirm-gone.`;
+}
+
+/** Collects the pages that the config leaves out. A plugin can put one back into every run, so then its baseline stays. */
+function leftOutPages(config: FrontguardConfig, isConfirmed: boolean): { excluded: Map<string, string>; kept: Map<string, string>; leaveOut(page: string, why: string): void } {
+  const excluded = new Map<string, string>();
+  const kept = new Map<string, string>();
+  const pluginMayAdd = !isConfirmed && config.plugins?.some(pluginCanAddPages);
+  return {
+    excluded,
+    kept,
+    leaveOut(page, why) {
+      if (pluginMayAdd) kept.set(page, `${why.replace(/\bit\b/, 'them')}, but a plugin can add them again. If none does, add --confirm-gone`);
+      else excluded.set(page, why);
+    },
+  };
 }
 
 /**
@@ -132,21 +148,18 @@ async function stillThere(
     const scope = start && !isInFolder(new URL(start.url).pathname, base) ? '' : base;
 
     const gone = new Set<string>();
-    const excluded = new Set<string>();
-    const kept = new Map<string, string>();
+    const { excluded, kept, leaveOut } = leftOutPages(config, isConfirmed);
     const asked: string[] = [];
-    const pluginMayAdd = config.plugins?.some(pluginCanAddPages);
     for (const page of new Set(shots.map(({ route }) => route))) {
       const owner = ownerOf(page, manifest, config, { via, scope }, folder);
       if (owner === 'other') continue;
-      if (isLeftOut(page, config)) {
-        if (pluginMayAdd && !isConfirmed) kept.set(page, 'discover.exclude leaves them out, but a plugin can add them again. If none does, add --confirm-gone');
-        else excluded.add(page);
-      }
+      if (isLeftOut(page, config)) leaveOut(page, LEFT_OUT_BY_CONFIG);
       else if (owner === 'app' && !isConfirmed && hadSecret(page, manifest)) kept.set(page, 'their address has a secret that is not saved, so this command cannot open them. If they are gone, add --confirm-gone');
       else if (owner === 'app' || (isConfirmed && isOriginBoundPath(page, config.baseUrl))) asked.push(page);
       else kept.set(page, owner.why);
     }
+
+    if (asked.length === 0 && excluded.size > 0 && !isConfirmed) return { keys: new Set(), complete: false, reason: `${NOTHING_LEFT} To remove the baselines of all of them, add --confirm-gone.` };
 
     let answers = 0;
     const missing: string[] = [];
@@ -178,12 +191,13 @@ async function stillThere(
   }
 }
 
-/** The shots that stay when the config compares stories: all, but for the stories that the index does not have. */
+/** The shots that stay when the config compares stories: all, but for the stories that the index does not have or that the settings leave out. */
 async function stillStories(
   shots: readonly PruneShot[],
   manifest: BaselineManifest,
   config: FrontguardConfig,
   folder: ProjectFolder | undefined,
+  isConfirmed: boolean,
 ): Promise<Declared> {
   const runner = selectedCaptureRunner(config)!;
   // The index is enough. Leaving all stories out keeps their settings from being read in a browser.
@@ -198,8 +212,17 @@ async function stillStories(
   }
   const gone = lostStories(manifest, config, new Set(found.known), folder);
   const all = lostStories(manifest, config, new Set(), folder);
+  const { excluded, kept, leaveOut } = leftOutPages(config, isConfirmed);
+  let isAnyLeft = false;
+  for (const [story, targets] of found.targets) {
+    const why = whyLeftOut(runner, config[runner]!, targets);
+    if (!why) isAnyLeft = true;
+    else if (all.includes(story)) leaveOut(story, why);
+  }
+  if (!isAnyLeft && !isConfirmed) return { keys: new Set(), complete: false, reason: `${noStoryLeft(runner)} To remove the baselines of all of them, add --confirm-gone.` };
   const where = config[runner]?.url ?? `${name} (${plural(found.known.length, 'story', 'stories')})`;
-  return { keys: new Set(shots.filter(({ route }) => !gone.includes(route)).map(targetKey)), complete: true, answered: { where, asked: all, gone } };
+  const isGoing = ({ route }: PruneShot): boolean => gone.includes(route) || excluded.has(route) || kept.has(route);
+  return { keys: new Set(shots.filter((shot) => !isGoing(shot)).map(targetKey)), complete: true, kept, excluded, answered: { where, asked: all.filter((story) => !excluded.has(story)), gone } };
 }
 
 export async function runPruneBaselines(options: {
@@ -274,7 +297,7 @@ export async function runPruneBaselines(options: {
     : !manifest
       ? { keys: new Set<string>(), complete: false }
       : comparesStories
-        ? await stillStories(shots, manifest, config, folder)
+        ? await stillStories(shots, manifest, config, folder, options.confirmGone === true)
         : await stillThere(shots, manifest, config, options.cwd, folder, options.confirmGone === true);
   const origins = new Origins(options.cwd, config);
   const branchFiles: FilesByCommit = new Map();
@@ -304,7 +327,7 @@ export async function runPruneBaselines(options: {
     isMergeBaseAncestor: (source) =>
       mergeBase.length > 0 ? isMergeBaseAncestor(options.cwd, source, mergeBase) : 'unknown',
     keepReason,
-    staleReason: (shot) => (declared.excluded?.has(shot.route) ? LEFT_OUT_BY_CONFIG : undefined),
+    staleReason: (shot) => declared.excluded?.get(shot.route),
     isElsewhere: (shot) => folder?.isElsewhere(shot.folder) === true,
     filtered: false,
     sharded: false,

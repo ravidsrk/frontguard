@@ -62,6 +62,9 @@ export function isExcluded(url: string, patterns: readonly string[]): boolean {
   return patterns.some((pattern) => matches(pattern, texts));
 }
 
+/** With nothing to check, a run would pass whatever the pages look like. */
+export const NOTHING_LEFT = 'discover.exclude leaves out every page that was found, so there is nothing to check. Take a pattern out of it, or list the pages to check under routes.';
+
 type Settings = Pick<FrontguardConfig, 'baseUrl' | 'discover' | 'noConfigFile'>;
 
 /** True when `discover.exclude` leaves out the page with this name. */

@@ -7,9 +7,9 @@ import type {
   RouteEntry,
 } from './types.js';
 import { loadSibling } from '../cli/load-sibling.js';
-import { discoverRoutes, NOTHING_LEFT } from '../discovery/crawler.js';
+import { discoverRoutes } from '../discovery/crawler.js';
 import type * as Filesystem from '../discovery/filesystem.js';
-import { excludeSetting, isLeftOut } from '../discovery/left-out.js';
+import { excludeSetting, isLeftOut, NOTHING_LEFT } from '../discovery/left-out.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
 import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
 import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
@@ -22,7 +22,7 @@ import {
 } from '../discovery/capture-runner.js';
 import { sharedBaselineFile } from './config.js';
 import { SetupError } from './pipeline-errors.js';
-import { Discovery, RUNNER_NAMES } from './pipeline-pages.js';
+import { Discovery, noStoryLeft, RUNNER_NAMES } from './pipeline-pages.js';
 import { fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
@@ -113,7 +113,10 @@ async function discoverStories(runner: CaptureRunnerName, config: FrontguardConf
       : runner === 'ladle'
         ? await discoverLadleRoutesForConfig(config)
         : await discoverHistoireRoutesForConfig(config);
-  if (found) seen.stories = new Set(found.known);
+  if (found) {
+    seen.stories = new Set(found.known);
+    seen.storiesLeftOut = found.leftOut;
+  }
   if (!found?.routes.length) return [];
   if (found.baseUrl) config.baseUrl = found.baseUrl;
   logger.info(
@@ -222,6 +225,7 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
       if (config.discover?.exclude.length && !config.discover.startUrl) logger.warn(`discover.exclude does not leave out stories. Use ${runner}.exclude`);
       return stories;
     }
+    if (found.storiesLeftOut?.size) throw new SetupError(noStoryLeft(runner));
     // Whatever else answers there is not what the config asks for, and comparing it would hide that.
     if (config.explicitBaseUrl && config[runner]?.url) {
       throw new SetupError(

@@ -30,7 +30,7 @@ import {
 } from './pipeline-errors.js';
 import { discoverAllRoutes } from './pipeline-discover.js';
 import { withPreviewUrl } from './pipeline-plugins.js';
-import { statusProblem } from './pipeline-pages.js';
+import { Discovery, statusProblem, warnAboutUselessExclude } from './pipeline-pages.js';
 import { buildJudgeResult } from './pipeline-result.js';
 
 /**
@@ -65,9 +65,12 @@ async function judgeCapturedPages(
   // Stage 1: DISCOVER ------------------------------------------------------
   rp.onStageStart('discover', 'Determining routes to judge…');
   let routes: Route[] = [];
+  let cannotJudge: SetupError | undefined;
   try {
-    const [discovered, duration] = await timed(() => discoverAllRoutes(config));
+    const found = new Discovery();
+    const [discovered, duration] = await timed(() => discoverAllRoutes(config, found));
     routes = discovered;
+    warnAboutUselessExclude(found, config);
     timing.discovery = duration;
     rp.onStageComplete('discover', `Found ${plural(routes.length, 'route')}`);
   } catch (err) {
@@ -81,6 +84,7 @@ async function judgeCapturedPages(
     } else if (err instanceof SetupError) {
       rp.onStageComplete('discover', 'Failed');
       if (!rp.needsResult) throw err;
+      cannotJudge = err;
     } else {
       logger.error(`Discovery failed: ${msg}`);
       rp.onStageComplete('discover', 'Failed — falling back to /');
@@ -98,6 +102,7 @@ async function judgeCapturedPages(
   const captureSpan = trace.start('frontguard.capture');
   rp.onStageStart('render', `Capturing ${plural(totalCombinations, 'screenshot')}…`);
   try {
+    if (cannotJudge) throw cannotJudge;
     const [captured, duration] = await timed(() => renderPages(routes, config, reportCaptures(rp)));
     shots = captured;
     timing.render = duration;
@@ -156,6 +161,7 @@ async function judgeCapturedPages(
   const [judgeOutcomes, judgeDuration] = await timed(async () => {
     return processBatched(shots, AI_BATCH_SIZE, async (shot, index) => {
       if (shot.httpStatus !== undefined) throw new Error(statusProblem(shot.route, shot.httpStatus));
+      if (shot.buffer.length === 0) throw new Error(shot.consoleErrors[0] ?? 'There is no screenshot of this page.');
       if (!aiUsage.tryReserve()) {
         judgements.push({
           route: shot.route,

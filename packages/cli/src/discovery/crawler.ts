@@ -15,7 +15,7 @@ import { isMissingBrowserError, MissingBrowserError, SetupError } from '../core/
 import { certificateOptions, fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { withoutSecretParams } from '../utils/redact.js';
-import { isExcluded, isLeftOut } from './left-out.js';
+import { isExcluded, isLeftOut, NOTHING_LEFT } from './left-out.js';
 import { nameRoutes } from './page-names.js';
 import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl } from './story-url.js';
 import { plural } from '../utils/text.js';
@@ -40,9 +40,6 @@ const API_PATTERNS = [
   /\/favicon\.ico$/i,
   /\/manifest\.json$/i,
 ];
-
-/** With nothing to check, a run would pass whatever the pages look like. */
-export const NOTHING_LEFT = 'discover.exclude leaves out every page that was found, so there is nothing to check. Take a pattern out of it, or list the pages to check under routes.';
 
 /** File extensions that are definitely not renderable pages */
 const NON_PAGE_EXTENSIONS = [
