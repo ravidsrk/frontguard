@@ -15,7 +15,7 @@ export const OUTCOMES_THAT_COUNT = 30;
 /** `not-checked`: nothing was opened, because Frontguard stopped the monitor or its minutes were used up. */
 export type EntryState = MonitorRunStatus | 'not-checked';
 
-/** `waiting`: there was no check yet, or none since its address or its pages changed. */
+/** `waiting`: there was no check yet, or none since its address or its pages changed. `not-checked` is only what Frontguard stopped. */
 export type MonitorState = EntryState | 'waiting';
 
 export const stateOfEntry = (entry: Pick<MonitorRun, 'status' | 'attempts'>): EntryState => (checkedSomething(entry) ? entry.status : 'not-checked');
@@ -29,7 +29,7 @@ export function stateOfMonitor(monitor: Monitor, notChecked?: string, outcomes?:
   if (!monitor.lastStatus || (monitor.changedAt && !monitor.lastRunAt)) return 'waiting';
   if (monitor.lastStatus === 'passed' || monitor.lastStatus === 'regression') return monitor.lastStatus;
   // A stop is noted as an error too, so only the history tells what the last check found.
-  return outcomes ? (outcomes[0]?.status ?? 'not-checked') : 'error';
+  return outcomes ? (outcomes[0]?.status ?? 'waiting') : 'error';
 }
 
 export const isFailing = (state: MonitorState): boolean => state === 'regression' || state === 'error';

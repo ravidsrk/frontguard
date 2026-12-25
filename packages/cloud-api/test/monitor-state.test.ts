@@ -133,7 +133,14 @@ describe('the title of the list', () => {
     await ctx.store.addMonitorRun(skipped('m'));
     const title = async () => text((await visit('/dashboard')).querySelector('h1'));
     expect(await title()).toBe('1 site, not checked yet');
-    expect(facts(await page()).Checks).toBe('Every 7 days. The next check starts within 15 minutes.');
+    // "Not checked" alone is what Frontguard stopped. The entry in the history had no check, and never gets one.
+    expect(resultIn(await visit('/dashboard'))).toMatch(/^Not checked yet/);
+    expect(facts(await page())).toMatchObject({ Result: 'Not checked yet', Checks: 'Every 7 days. The next check starts within 15 minutes.' });
+    expect(frames(await page())).toEqual([['idle', '–', 'Not checked']]);
+    await toggle();
+    expect(resultIn(await visit('/dashboard'))).toMatch(/^Not checked yet paused/);
+    expect(facts(await page())).toMatchObject({ Result: 'Not checked yet', Checks: 'Paused' });
+    await toggle();
     await add(['passed'], { id: 'b', name: 'B' });
     expect(await title()).toBe('No problems so far');
     expect(text((await visit('/dashboard')).querySelector('.head p'))).toMatch(/^1 not checked yet\./);

@@ -325,8 +325,7 @@ export function renderDashboard(
   const paused = monitors.filter((m) => !m.enabled && !notChecked[m.id]).length;
   const watched = monitors.filter((m) => m.enabled && !notChecked[m.id]);
   const failing = watched.filter((m) => isFailing(states.get(m.id)!) || (notCompared[m.id] ?? 0) > 0).length;
-  // Its minutes were used up at its first turn, and there are some again.
-  const waiting = watched.filter((m) => ['waiting', 'not-checked'].includes(states.get(m.id)!)).length;
+  const waiting = watched.filter((m) => states.get(m.id) === 'waiting').length;
   const sites = count(monitors.length, 'site');
   const verdict =
     monitors.length === 0
