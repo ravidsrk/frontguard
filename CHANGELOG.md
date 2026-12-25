@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cloud: two reviewers who rejected the same page can both take it back. A yes withdraws your own rejection, also while another reviewer's stands.
+- Cloud: when the owner of a monitor leaves the team and loses their plan with it, the monitor says that they left the team, not that the plan is missing.
 - Cloud: a yes to one change is no longer lost when another change of the run gets a no. Once every change has an answer, the accepted ones become baselines, in any order.
 - Cloud: one reviewer's no to a page no longer blocks the other pages of a run. Approving a whole run over the API saves the rest and lists the rejected page in `notSaved`.
 - Cloud: a person's plan changes together with the team or role it comes from, also when the database fails.

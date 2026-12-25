@@ -444,3 +444,7 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   failure is seen.
 - **Answers to single changes are saved together, once each change has one.** A no to one page is about that page, and a no to the run is
   about all of it. Approving a whole run leaves out what another reviewer rejected, and says so.
+- **A yes withdraws the person's own no, also when another reviewer's no still blocks it.** The no is deleted, not overruled by a stored yes:
+  the newest answer decides what a page shows, so a stored yes would hide the other no. The team activity records it as
+  `baseline.rejection_withdrawn`.
+- **When a monitor stops, lost access to its project is named before a missing plan**, because a new plan would not bring that monitor back.

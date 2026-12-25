@@ -355,7 +355,7 @@ h2:focus { outline: none; }
   .dock-actions, .dock-same { order: 2; }
 }
 /* All of them together, so that the picture always has room. */
-.js .notices { flex: none; max-height: clamp(5.5rem, 100vh - 34rem, 34vh); overflow-y: auto; }
+.js .notices { flex: none; max-height: clamp(5.5rem, 100vh - 34rem, 34vh); overflow-y: auto; scroll-padding-bottom: 1.75rem; }
 /* Over the last line, so that the box never looks complete when it is not. */
 .js .notices.has-more::after { content: "More below"; display: block; position: sticky; bottom: 0; height: 1.375rem; margin-top: -1.375rem; padding-inline: var(--s4); border-block: 1px solid var(--line); background: var(--raised); font-size: var(--t-xs); line-height: 1.25rem; text-align: right; }
 .notices:focus-visible { outline-offset: -2px; }
@@ -565,7 +565,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 2.1s. Discovery 0.0s, Render 1.3s, Compare 0.7s.</p>
+      <p class="timing">Completed in 2.4s. Discovery 0.0s, Render 1.4s, Compare 0.9s.</p>
     </div>
   </nav>
   <main class="main" id="main">

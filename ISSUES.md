@@ -958,5 +958,5 @@ Paths without a package are under packages/cli/src.
 | R-712 | cli/report/assets/report.css:350 | "More below" covers the note that has keyboard focus | audit 26 design 1 | medium | Fixed: with tests |
 | R-713 | cloud-api/src/report-html.ts:42 | On phones the hosted report scrolls sideways when a page has a long error | audit 26 design 2 | low | Fixed: a3062db |
 | R-714 | cli/cli/doctor.ts:434 | `doctor` prints emoji instead of the marks of `run` | audit 26 design 3 | cosmetic | Fixed: with tests |
-| R-715 | cloud-api/src/approve-run.ts | Two reviewers who reject the same page can never take it back | cloud agent, while fixing R-701 | medium | Open |
-| R-716 | cloud-api/src/scheduler.ts | A monitor of a removed member can stop with the wrong reason | cloud agent, while fixing R-702 | cosmetic | Open |
+| R-715 | cloud-api/src/approve-run.ts | Two reviewers who reject the same page can never take it back | cloud agent, while fixing R-701 | medium | Fixed: 8c586b7 |
+| R-716 | cloud-api/src/scheduler.ts | A monitor of a removed member can stop with the wrong reason | cloud agent, while fixing R-702 | cosmetic | Fixed: c5611ae |
