@@ -1,7 +1,7 @@
 import type { Run } from './types.js';
 import { REPORT_STYLES } from './dashboard/styles.js';
 import { PACKAGE_VERSION } from './version.js';
-import { cell, dateTime, describeResult, escapeHtml, pagesNotChecked, runTitle, table } from './dashboard/format.js';
+import { cell, dateTime, describeResult, escapeHtml, pagesNotChecked, runTitle, table, titleHtml } from './dashboard/format.js';
 import { errorReason, isResultError } from './outcome.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
 
@@ -65,7 +65,7 @@ footer { margin-top: var(--s6); color: var(--mute); font-size: var(--t-xs); }
 <body>
   <main class="wrap">
     <a class="back" href="/dashboard/runs/${escapeHtml(encodeURIComponent(run.id))}">Back to the run</a>
-    <h1>${escapeHtml(title)}</h1>
+    <h1>${titleHtml(title)}</h1>
     <dl class="facts">${facts.map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl>
     ${pagesNotChecked(run).map((note) => `<p class="note">${note}</p>`).join('')}
     ${rows.length ? table(['Page', 'Result', 'Width', 'Differs', 'AI answer'], rows) : ''}

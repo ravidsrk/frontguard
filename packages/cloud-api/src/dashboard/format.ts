@@ -63,6 +63,12 @@ export function runTitle(run: Run, { lead, errors, added }: { lead?: string; err
   return run.notChecked?.length ? `Nothing failed, ${count(countPages(run.notChecked), 'page')} not checked` : 'Everything looks the same';
 }
 
+/** A title as HTML. A line can break between its parts, such as "2 changes to look at" and "2 not compared", and inside one only when it has no room. */
+export function titleHtml(title: string): string {
+  const parts = title.split(/(?<=,) /).map(escapeHtml);
+  return parts.length === 1 ? parts[0]! : parts.map((part) => `<span style="display:inline-block">${part}</span>`).join(' ');
+}
+
 /** The pages that were not compared, one sentence of HTML for each reason. */
 export function pagesInError(errors: readonly RunResult[]): string[] {
   // The browser ends its reason with the address of the page, which is named already.

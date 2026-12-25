@@ -146,8 +146,8 @@ describe('pages that the CLI did not check', () => {
       expect(html).toContain('1 page not checked, because a plugin took it out: <span class="mono">/&lt;b&gt;</span>.');
       expect(html).not.toContain('abc');
     }
-    expect(report).toContain('<h1>Nothing failed, 3 pages not checked</h1>');
-    expect(page).toContain('Nothing failed, 3 pages not checked');
+    expect(report).toMatch(/<h1><span[^>]*>Nothing failed,<\/span> <span[^>]*>3 pages not checked<\/span><\/h1>/);
+    expect(page.replace(/<[^>]*>/g, '')).toContain('Nothing failed, 3 pages not checked');
     const run = (await ctx.store.getRun('r'))!;
     expect(run.notChecked).toHaveLength(3);
     expect(run.notCheckedReasons).toMatchObject({ '/old': 'the app answered HTTP 404' });
@@ -173,7 +173,7 @@ describe('results on the run page', () => {
     await ctx.store.updateRun('r1', { status: 'completed', error: undefined, results, ...over });
     return (await ctx.visit('ann', '/dashboard/runs/r1')).text();
   };
-  const titleOf = (html: string) => /<h1[^>]*>([^<]*)/.exec(html)![1];
+  const titleOf = (html: string) => /<h1[^>]*>(.*?)<\/h1>/.exec(html)![1]!.replace(/<[^>]*>/g, '');
 
   it('counts every page that was not compared, whatever else is in the title', async () => {
     const results = [result('/', 'regression'), result('/broken', 'error'), result('/lost', 'error'), result('/later', 'new')];
@@ -255,8 +255,8 @@ describe('results on the run page', () => {
     await ctx.store.createRun(makeRun('r1', { projectId: 'p' }), 'ann');
     await executeRun(ctx.env, 'r1', ctx.store);
     const html = await (await ctx.visit('ann', '/dashboard/runs/r1')).text();
-    expect(html).toContain('tabindex="-1">1 not compared, 1 new</h1>');
-    expect(html).toContain('<span class="badge err">1 not compared</span>');
+    expect(titleOf(html)).toBe('1 not compared, 1 new');
+    expect(html).toContain('<dt>Run</dt><dd><span><span class="badge err">1 not compared</span> <span class="badge new">1 new</span></span></dd>');
     expect(html).toContain('<span class="mono">/broken</span> at 1440px. page.goto: &lt;Timeout&gt;.');
     expect(html).not.toContain('First run');
     expect(html).toContain('Save as baselines');
@@ -380,5 +380,22 @@ describe('a page that was not compared, beside one that was', () => {
     expect(await baselines()).toEqual({ '/': 2 });
     await press(ctx.visit, 'ann', page, 'Accept selected', (label) => label.startsWith('Save'));
     expect(await baselines()).toEqual({ '/': 2, '/cart': 9 });
+  });
+});
+
+describe('a run of a monitor with pages that somebody said no to', () => {
+  it('says "not compared" in the list of recent runs and on its page', async () => {
+    await ctx.store.createMonitor(makeMonitor({ routes: ['/', '/later'] }));
+    executeInSandbox.mockResolvedValue(sandboxAnswer([result('/', 'new'), result('/later', 'new')], [image('/', 'current', 1), image('/later', 'current', 1)]));
+    await runMonitor(ctx.env, ctx.store, (await ctx.store.getMonitor('m'))!, new Date('2026-05-01T00:00:00Z'));
+    const runId = (await ctx.store.listMonitorRuns('m'))[0]!.runId!;
+    const badges = async () => {
+      const list = await (await ctx.visit('ann', '/dashboard')).text();
+      const page = await (await ctx.visit('ann', `/dashboard/runs/${runId}`)).text();
+      return [/<ul class="lines">.*?(<span class="badge.*?)<\/li>/s.exec(list)![1]!, /<dt>Run<\/dt><dd>(.*?)<\/dd>/s.exec(page)![1]!].map((html) => html.replace(/<[^>]*>/g, '').trim());
+    };
+    expect(await badges()).toEqual(['First run', 'First run']);
+    await rejectRun(ctx.store, (await ctx.store.getRun(runId))!, 'ann');
+    expect(await badges()).toEqual(['2 not compared', '2 not compared']);
   });
 });

@@ -58,13 +58,14 @@ describe('generateReportHtml (SEC-7)', () => {
 
     expect(html).toContain('<span class="badge warn">Changed, passes</span>');
     expect(html).toContain('29.00%');
-    expect(html).toContain('<h1>1 changed, but not enough to fail</h1>');
+    expect(html).toContain('<h1><span style="display:inline-block">1 changed,</span> <span style="display:inline-block">but not enough to fail</span></h1>');
   });
 
   const result = (status: string, diffPercentage = 0) => ({ route: '/', viewport: 390, status, diffPercentage, timestamp: '' });
   it('says what was found: regressions under the limit in percent, errors and new pages', () => {
     const html = generateReportHtml(makeRun([result('regression', 3.86), result('error'), result('new'), result('pass')], 0.1));
-    expect(html).toContain('<h1>1 of 4 screenshots changed, 1 not compared, 1 new</h1>');
+    expect(/<h1>(.*?)<\/h1>/.exec(html)![1]!.replace(/<[^>]*>/g, '')).toBe('1 of 4 screenshots changed, 1 not compared, 1 new');
+    expect(html).toContain('<title>1 of 4 screenshots changed, 1 not compared, 1 new ·');
     for (const badge of ['err">Regression', 'err">Not compared', 'new">New', 'ok">Match']) {
       expect(html).toContain(`<span class="badge ${badge}</span>`);
     }

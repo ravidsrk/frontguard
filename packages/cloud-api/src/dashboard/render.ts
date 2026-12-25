@@ -4,19 +4,19 @@
  * @module dashboard/render
  */
 
-import type { Monitor, MonitorRun, MonitorAlertState } from '../db/monitors.js';
+import { hasChannel, type Monitor, type MonitorRun, type MonitorAlertState } from '../db/monitors.js';
 import type { ApiKeyRecord, ScreenshotRecord, ScreenshotDecision } from '../db/store.js';
 import type { IgnoreMask } from '../db/masks.js';
 import type { RunAttachment } from '../db/attachments.js';
 import { attachmentLabel } from '../db/attachments.js';
 import { keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
 import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
-import type { MonitorPage } from '../monitor-screenshots.js';
+import { pageOf, type MonitorPage } from '../monitor-screenshots.js';
 import { countResults, isNewPage, isResultError, NO_COMPARISON_ERROR, runVerdict } from '../outcome.js';
 import { NOT_IN_HISTORY } from '../approve-run.js';
 import { picturesOfRun, type PagePictures } from '../run-pictures.js';
 import type { Run, RunResult } from '../types.js';
-import { cell, count, dateTime, describeResult, escapeHtml, pagesInError, pagesNotChecked, runTitle, table } from './format.js';
+import { cell, count, dateTime, describeResult, escapeHtml, pagesInError, pagesNotChecked, runTitle, table, titleHtml } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
 import { actionLink, renderDocument, renderNotice } from './page.js';
 
@@ -219,6 +219,12 @@ const howToSave = (toSave: string | undefined, paused: boolean): string =>
       ? 'Resume the monitor to take a new picture.'
       : 'The next check takes a new picture.';
 
+/** The new pages of a run that its monitor does not compare since: somebody said no to them. */
+export function countWaiting(run: Run, notCompared: MonitorPage[]): number {
+  const waiting = new Set(notCompared.map(pageOf));
+  return (run.results ?? []).filter((result) => isNewPage(result) && waiting.has(pageOf(result))).length;
+}
+
 /** The result of the last check. It fails while a page is not compared, so then the number of those says enough. */
 function monitorResult(monitor: Monitor, notCompared: number): string {
   if (notCompared === 0) return statusBadge(monitor.lastStatus);
@@ -289,6 +295,7 @@ export function renderSpendChip(cap?: SpendCap): string {
  * @param notCompared - How many pages of each monitor wait until somebody saves a picture of them.
  * @param notChecked - Why the scheduler does not check a monitor, for each where that is so.
  * @param done       - What the person did just now, as a key of {@link DONE}.
+ * @param waitingInRun - How many new pages of a run its monitor does not compare, because somebody said no to them.
  */
 export function renderDashboard(
   monitors: Monitor[],
@@ -302,6 +309,7 @@ export function renderDashboard(
   notCompared: Record<string, number> = {},
   notChecked: Record<string, string> = {},
   done?: string,
+  waitingInRun: Record<string, number> = {},
 ): string {
   // What an earlier check found says nothing about a site that nobody looks at any more.
   const stopped = monitors.filter((m) => m.enabled && notChecked[m.id]);
@@ -352,7 +360,7 @@ export function renderDashboard(
           'Site',
           `${sessioned ? `<a href="/dashboard/monitors/${mid}" class="mname">${name}</a>` : `<span class="mname">${name}</span>`}<br/><span class="mono mute">${escapeHtml(m.url)}</span>`,
         )}
-        ${cell('Result', `${stopped.includes(m) ? NOT_CHECKED : monitorResult(m, notCompared[m.id] ?? 0)}${m.enabled ? '' : ' <span class="mute">paused</span>'}`)}
+        ${cell('Result', `${stopped.includes(m) ? NOT_CHECKED : monitorResult(m, notCompared[m.id] ?? 0)}${m.enabled ? '' : ' <span class="mute">paused</span>'}${hasChannel(m) ? '' : `<br/>${sessioned ? `<a href="/dashboard/monitors/${mid}#alerts" aria-label="Nobody is alerted about ${name}. Add an alert">Nobody is alerted</a>` : 'Nobody is alerted'}`}`)}
         ${cell('Stability', flakeByMonitor[m.id] === undefined ? '<span class="mute">Not known yet</span>' : renderFlakeBadge(flakeByMonitor[m.id]))}
         ${cell('Checks', `${count(m.routes.length, 'page')}, ${stopped.includes(m) ? 'stopped' : `every ${interval(m.intervalMinutes)}`}`)}
         ${cell('Last run', relativeTime(m.lastRunAt, now))}
@@ -368,7 +376,7 @@ export function renderDashboard(
     return `<li>
           <span class="when">${relativeTime(r.completedAt ?? r.createdAt, now)}</span>
           <span class="what">${sessioned && r.id ? `<a href="/dashboard/runs/${encodePathSegment(r.id)}">${url}</a>` : url}</span>
-          ${runOutcomeBadge(r)}
+          ${runOutcomeBadge(r, waitingInRun[r.id])}
         </li>`;
   });
 
@@ -450,17 +458,25 @@ export function renderLogin(next = '/dashboard', done?: string): string {
 </main>`);
 }
 
-/** Badge for a run: how it ended, or what a completed run found. */
-function runOutcomeBadge(run: Run): string {
-  const { regressions, errors } = countResults(run.results);
+/**
+ * How a run ended, or what a completed run found: everything that somebody has to look at, in the order of its title.
+ * `waiting` are the new pages that its monitor does not compare, because somebody said no to them.
+ */
+function runOutcomeBadge(run: Run, waiting = 0): string {
+  const counts = countResults(run.results);
+  const { regressions } = counts;
+  const errors = counts.errors + waiting;
   const nothingCompared = run.error === NO_COMPARISON_ERROR;
   if (nothingCompared && errors === 0) return '<span class="badge new">First run</span>';
   if ((run.status !== 'completed' && !nothingCompared) || !run.results) return statusBadge(run.status);
-  if (regressions > 0) return `<span class="badge err">${count(regressions, 'regression')}</span>`;
-  if (errors > 0) return `<span class="badge err">${errors} not compared</span>`;
-  const added = run.results.filter(isNewPage).length;
-  if (added > 0 && added === run.results.length) return `<span class="badge new">${added} new</span>`;
-  return '<span class="badge ok">No regressions</span>';
+  const added = run.results.filter(isNewPage).length - waiting;
+  const found = [
+    ...(regressions > 0 ? [`<span class="badge err">${count(regressions, 'regression')}</span>`] : []),
+    ...(errors > 0 ? [`<span class="badge err">${errors} not compared</span>`] : []),
+    ...(added > 0 ? [`<span class="badge new">${added} new</span>`] : []),
+  ];
+  if (found.length === 0) return '<span class="badge ok">No regressions</span>';
+  return found.length === 1 ? found[0]! : `<span>${found.join(' ')}</span>`;
 }
 
 /**
@@ -532,6 +548,7 @@ export function renderMonitorDetail(
   ${notCompared.length ? `<p class="notice">${pagesNotCompared(notCompared)} ${howToSave(toSave, !monitor.enabled)}</p>` : ''}
   ${lastError ? `<p class="form-error">The last check failed. ${escapeHtml(lastError)}${runs[0]!.runId ? ` <a href="/dashboard/runs/${encodePathSegment(runs[0]!.runId)}">Look at that run</a>` : ''}</p>` : ''}
   ${snoozeBanner}
+  ${hasChannel(monitor) ? '' : '<p class="notice">Nobody is alerted about this monitor. <a href="#alerts">Add an email address or a Slack webhook</a></p>'}
   <div class="head">
     <div><h1>${escapeHtml(monitor.name)}</h1><p><a class="mono" href="${escapeHtml(monitor.url)}" rel="noreferrer">${escapeHtml(monitor.url)}</a></p></div>
     <form class="inline" method="post" action="/dashboard/monitors/${id}/toggle">${hiddenCsrf}<input type="hidden" name="from" value="monitor"/><button type="submit" id="toggle-${id}">${monitor.enabled ? 'Pause' : 'Resume'}</button></form>
@@ -549,7 +566,7 @@ export function renderMonitorDetail(
   ${timeline.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], timeline) : `<p class="empty">${waiting}</p>`}
   ${runs.length ? `<p><a class="back" style="margin-top:0" href="/dashboard/monitors/${id}/history">Filter the last 30 runs</a></p>` : ''}</section>
 
-  <section class="section"><h2>Alerts</h2>
+  <section class="section" id="alerts"><h2>Alerts</h2>
     <form class="sheet" method="post" action="/dashboard/monitors/${id}/alerts">
       ${hiddenCsrf}
       <div class="fields">${alertFields('alert', value, problem)}</div>
@@ -774,7 +791,7 @@ export function renderScreenshotComparison(
   const facts = opts.run
     ? `<dl class="facts">
     <div><dt>Site</dt><dd class="mono">${escapeHtml(opts.run.url)}</dd></div>
-    <div><dt>Run</dt><dd>${runOutcomeBadge(opts.run)}</dd></div>
+    <div><dt>Run</dt><dd>${runOutcomeBadge(opts.run, countWaiting(opts.run, opts.notCompared ?? []))}</dd></div>
     <div><dt>Started</dt><dd><time datetime="${escapeHtml(opts.run.createdAt)}">${escapeHtml(dateTime(opts.run.createdAt))}</time></dd></div>
     <div><dt>Name</dt><dd class="mono">${rid}</dd></div>
   </dl>`
@@ -822,7 +839,7 @@ export function renderScreenshotComparison(
     `<main class="wrap" id="main-content">
   ${opts.monitor ? `<a class="back" href="/dashboard/monitors/${encodePathSegment(opts.monitor.id)}">${escapeHtml(opts.monitor.name)}</a>` : '<a class="back" href="/dashboard">All monitors</a>'}
   ${renderProblem(opts.problem)}
-  <div class="head"><div><h1 id="title" tabindex="-1">${verdict}</h1></div>${links.length ? `<div class="actions" style="flex:0 1 auto">${links.join('')}</div>` : ''}</div>
+  <div class="head"><div><h1 id="title" tabindex="-1">${titleHtml(verdict)}</h1></div>${links.length ? `<div class="actions" style="flex:0 1 auto">${links.join('')}</div>` : ''}</div>
   ${renderDone(opts.done)}
   ${facts || `<p class="mute">Run <code>${rid}</code></p>`}
   ${notes.join('\n')}

@@ -24,9 +24,11 @@ import type { Monitor } from '../db/monitors.js';
 import type { IgnoreMask } from '../db/masks.js';
 import { can } from '../db/teams.js';
 import { listPages, namePages, pagePath, runIdentity } from '../run-identity.js';
+import { isNewPage } from '../outcome.js';
 import { masksOfPage } from '../run-pipeline.js';
 import type { Run } from '../types.js';
 import {
+  countWaiting,
   renderApiKeys,
   renderConfirmDelete,
   renderDashboard,
@@ -210,18 +212,32 @@ dashboardRoutes.get('/', async (c) => {
     store.listMonitors(userId),
     recentRuns(store, userId),
   ]);
-  const [notCompared, notChecked] = await Promise.all([
-    countNotCompared(store, monitors, c.env?.SCREENSHOTS as R2Bucket | undefined),
+  const [{ notCompared, waitingInRun }, notChecked] = await Promise.all([
+    countNotCompared(store, monitors, runs, c.env?.SCREENSHOTS as R2Bucket | undefined),
     whyNotChecked(store, monitors),
   ]);
-  return renderHtmlWithCsp(c, renderDashboard(monitors, runs, new Date(), false, {}, undefined, undefined, undefined, notCompared, notChecked));
+  return renderHtmlWithCsp(c, renderDashboard(monitors, runs, new Date(), false, {}, undefined, undefined, undefined, notCompared, notChecked, undefined, waitingInRun));
 });
 
-/** How many pages of each monitor are not compared. */
-async function countNotCompared(store: Store, monitors: Monitor[], bucket: R2Bucket | undefined): Promise<Record<string, number>> {
-  return Object.fromEntries(
-    await Promise.all(monitors.map(async (m) => [m.id, (await listPagesNotCompared(store, m, bucket)).length] as const)),
+/** How many pages of each monitor are not compared, and how many of those are the new ones of a recent run. */
+async function countNotCompared(
+  store: Store,
+  monitors: Monitor[],
+  runs: Run[],
+  bucket: R2Bucket | undefined,
+): Promise<{ notCompared: Record<string, number>; waitingInRun: Record<string, number> }> {
+  const pages = new Map(await Promise.all(monitors.map(async (m) => [m.id, await listPagesNotCompared(store, m, bucket)] as const)));
+  const waiting = await Promise.all(
+    runs.map(async (run) => {
+      const hasNew = run.results?.some(isNewPage) && [...pages.values()].some((waits) => waits.length > 0);
+      const monitorId = hasNew ? await store.getRunMonitor(run.id) : null;
+      return [run.id, countWaiting(run, (monitorId && pages.get(monitorId)) || [])] as const;
+    }),
   );
+  return {
+    notCompared: Object.fromEntries([...pages].map(([id, waits]) => [id, waits.length])),
+    waitingInRun: Object.fromEntries(waiting),
+  };
 }
 
 /** The newest runs of the user and of the projects of their teams. */
@@ -464,13 +480,13 @@ async function dashboardPage(
     spendCapFor(store, userId),
     flakeMap(store, userId),
   ]);
-  const [notCompared, notChecked] = await Promise.all([
-    countNotCompared(store, monitors, c.env?.SCREENSHOTS as R2Bucket | undefined),
+  const [{ notCompared, waitingInRun }, notChecked] = await Promise.all([
+    countNotCompared(store, monitors, runs, c.env?.SCREENSHOTS as R2Bucket | undefined),
     whyNotChecked(store, monitors),
   ]);
   return renderHtmlWithCsp(
     c,
-    renderDashboard(monitors, runs, new Date(), true, flakes, spend, { csrfToken }, problem, notCompared, notChecked, problem ? undefined : (c.req.query('billing') ?? c.req.query('done'))),
+    renderDashboard(monitors, runs, new Date(), true, flakes, spend, { csrfToken }, problem, notCompared, notChecked, problem ? undefined : (c.req.query('billing') ?? c.req.query('done')), waitingInRun),
     status,
   );
 }
@@ -733,15 +749,9 @@ sessionDashboardRoutes.post('/monitors/:id/snooze', async (c) => {
       const error = 'Hours must be between 0 and 720';
       return refuse(c, 400, { error }, () => monitorPage(c, session, m, 400, { error, field: 'hours', values: typedValues(form) }));
     }
-    const existing = await store.getAlertState(id);
     const snoozedUntil =
       hours === 0 ? undefined : new Date(Date.now() + hours * 3_600_000).toISOString();
-    await store.setAlertState({
-      monitorId: id,
-      lastFingerprint: existing?.lastFingerprint,
-      lastAlertAt: existing?.lastAlertAt,
-      snoozedUntil,
-    });
+    await store.setAlertState({ monitorId: id, snoozedUntil });
   }
   return c.redirect(`/dashboard/monitors/${encodeURIComponent(id)}?saved=snooze#snooze`, 302);
 });

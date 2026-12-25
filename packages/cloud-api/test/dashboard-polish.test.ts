@@ -659,6 +659,22 @@ describe('the result of a run', () => {
     expect(finished([result('pass')])).toContain('<dt>Run</dt><dd><span class="badge ok">No regressions</span>');
   });
 
+  it('says that pages are new, also beside others that passed or not', () => {
+    const run = (...results: Run['results'] & object) => /<dt>Run<\/dt><dd>(.*?)<\/dd>/.exec(finished(results))![1]!.replace(/<[^>]*>/g, '');
+    expect(run(result('pass'), result('new'))).toBe('1 new');
+    expect(run(result('regression'), result('error'), result('new'), result('pass'))).toBe('1 regression 1 not compared 1 new');
+  });
+
+  it('says that a new page is not compared once somebody said no to it, on the run and in the list', () => {
+    const shot = { ...(result('new') as object), route: '/later' } as never;
+    const run = { ...makeRun('r1'), status: 'completed' as const, results: [result('pass'), shot] };
+    const page = renderScreenshotComparison('r1', [], { sessioned: true, run, notCompared: [{ route: '/later', viewport: 1440 }] });
+    expect(page).toContain('<dt>Run</dt><dd><span class="badge err">1 not compared</span></dd>');
+    const list = renderDashboard([], [run], new Date(), true, {}, undefined, undefined, undefined, {}, {}, undefined, { r1: 1 });
+    expect(list).toContain('<span class="badge err">1 not compared</span>');
+    expect(list).not.toMatch(/No regressions|1 new/);
+  });
+
   it('has no green sign when nothing is known about it', () => {
     expect(finished(null)).toContain('<dt>Run</dt><dd><span class="badge idle">Completed</span>');
   });
@@ -708,5 +724,20 @@ describe('a form that was refused', () => {
     expect(described.join(' ')).not.toMatch(/\burl\b|scheme|loopback|origin-bound|no #/);
     expect(page.querySelectorAll('[autofocus]')).toHaveLength(1);
     expect(page.title).toMatch(/^Error: /);
+  });
+});
+
+describe('a monitor that nobody hears from', () => {
+  it('says so in the list and on its page, with the way to change it', () => {
+    for (const alerts of [undefined, {}, { email: [] }]) {
+      const page = renderMonitorDetail(makeMonitor({ alerts }), []);
+      expect(page).toMatch(/class="notice">Nobody is alerted about this monitor\. <a href="#alerts">/);
+      expect(page).toContain('id="alerts"');
+      expect(renderDashboard([makeMonitor({ alerts })], [], new Date(), true)).toContain('href="/dashboard/monitors/m1#alerts"');
+    }
+    for (const alerts of [{ email: ['a@b.test'] }, { slack: 'https://hooks.slack.com/x' }, { pagerduty: 'k' }]) {
+      expect(renderMonitorDetail(makeMonitor({ alerts }), [])).not.toContain('Nobody is alerted');
+      expect(renderDashboard([makeMonitor({ alerts })], [], new Date(), true)).not.toContain('Nobody is alerted');
+    }
   });
 });
