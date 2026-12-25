@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[14:38] Phase 7 of 7: Fix until done
+Done: audit 25 is in: 25 new issues, 2 high. 21 are fixed. The high ones were left over from the change to names with a last slash: plugins could check the "not found" page, and `--routes /docs` could save the start page as another baseline.
+Now: four are left in the hosted service.
+Next: rebuild, all checks, audit 26. Clean audits in a row are still 0.
+Issues: 879 fixed / 4 open / 3 blocked / 887 total (1 more is on the roadmap)
+Checks: types and lint pass; tests of the changed parts pass; the full run follows
+Decisions or problems: a new test compares the API contract with the limits in the code; 6 of 13 requests differed. Commit cc3e9ef has one failing test, corrected in 7d34518.
+Commit: 7d34518 Give the test about fixes a config of its own
+
 [14:14] Phase 7 of 7: Fix until done
 Done: the full run after audit 24. It had 2 failures, both tests that read the source of the capture code. They now check the new rule: only pages too tall for one picture are clipped. All three test files around it pass.
 Now: audit 25, with four fresh reviewers: hosted service, command line, docs, design.

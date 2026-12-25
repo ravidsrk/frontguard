@@ -349,7 +349,7 @@ h2:focus { outline: none; }
 /* All of them together, so that the picture always has room. */
 .js .notices { flex: none; max-height: clamp(5.5rem, 100vh - 34rem, 34vh); overflow-y: auto; }
 /* Over the last line, so that the box never looks complete when it is not. */
-.js .notices.has-more::after { content: "More below"; display: block; position: sticky; bottom: 0; height: 1.25rem; margin-top: -1.25rem; padding-inline: var(--s4); border-top: 1px solid var(--line); background: var(--sheet); font-size: var(--t-xs); line-height: 1.25rem; text-align: right; }
+.js .notices.has-more::after { content: "More below"; display: block; position: sticky; bottom: 0; height: 1.375rem; margin-top: -1.375rem; padding-inline: var(--s4); border-block: 1px solid var(--line); background: var(--raised); font-size: var(--t-xs); line-height: 1.25rem; text-align: right; }
 .notices:focus-visible { outline-offset: -2px; }
 /* The box cuts off what is outside of it, so the ring goes inside. */
 .notice > summary { margin-inline: calc(-1 * var(--s1)); padding-inline: var(--s1); }
