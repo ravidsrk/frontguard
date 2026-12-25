@@ -65,12 +65,6 @@ export function clampOffset(raw: string | number | undefined): number {
   return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), Number.MAX_SAFE_INTEGER) : 0;
 }
 
-/** The fields of a JSON body. None when it is no object, for example `null`. */
-export async function jsonFields(req: { json(): Promise<unknown> }): Promise<Record<string, unknown>> {
-  const body = await req.json().catch(() => undefined);
-  return body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
-}
-
 /** Planned screenshot count for a run config. */
 export function plannedScreenshotCount(
   routes: unknown[],

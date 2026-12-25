@@ -19,6 +19,7 @@ import { getStore, isProduction } from '../db/factory.js';
 import type { Store } from '../db/store.js';
 import { allocateDemoUserId } from '../auth/demo-user.js';
 import { hashKey, issueApiKey, keyId, MAX_KEYS_PER_USER } from '../auth/keys.js';
+import { readJson } from '../json-body.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 
 type Variables = { store: Store; userId: string };
@@ -29,14 +30,6 @@ const createKeySchema = z.object({
     .transform((name) => name.trim().slice(0, 100) || 'API key')
     .default('API key'),
 });
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
 
 export const keyRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
@@ -99,9 +92,8 @@ keyRoutes.post('/', async (c) => {
     return c.json({ error: 'Account erasure is in progress' }, 409);
   }
   // A body is optional, but one that is sent must make sense.
-  const raw = await c.req.text();
-  const parsed = createKeySchema.safeParse(raw.trim() ? parseJson(raw) : {});
-  if (!parsed.success) return c.json({ error: 'The body must be JSON, with an optional name as text' }, 400);
+  const parsed = createKeySchema.safeParse(await readJson(c.req));
+  if (!parsed.success) return c.json({ error: 'The body must be an object, with an optional name as text' }, 400);
   const { name } = parsed.data;
 
   const issued = await issueApiKey(store, userId, name);

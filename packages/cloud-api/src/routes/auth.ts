@@ -36,7 +36,7 @@ import {
 } from '../auth/session.js';
 import { actionLink, escapeHtml, messagePage, noticePage, wantsHtml } from '../message-page.js';
 import { signInHref } from '../dashboard/render.js';
-import { jsonFields } from '../limits.js';
+import { jsonFields } from '../json-body.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
 
 type Variables = { store: Store };

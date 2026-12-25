@@ -20,6 +20,7 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
+import { readJson } from "../json-body.js";
 import { fieldErrorsOf } from "../request-schemas.js";
 import type { Bindings } from "../db/factory.js";
 import type { Store } from "../db/store.js";
@@ -129,7 +130,7 @@ export const projectSchema = z.strictObject({
 
 teamRoutes.post("/", async (c) => {
   const parsed = createTeamSchema.safeParse(
-    await c.req.json().catch(() => ({})),
+    await readJson(c.req),
   );
   if (!parsed.success)
     return c.json(
@@ -182,7 +183,7 @@ teamRoutes.patch("/:id", async (c) => {
   if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
   const parsed = createTeamSchema
     .partial()
-    .safeParse(await c.req.json().catch(() => ({})));
+    .safeParse(await readJson(c.req));
   if (!parsed.success) return c.json({ error: "Invalid update", details: fieldErrorsOf(parsed.error) }, 400);
   await store.updateTeam(id, parsed.data);
   return c.json(await store.getTeam(id));
@@ -236,7 +237,7 @@ teamRoutes.post("/:id/invitations", async (c) => {
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_members");
   if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
-  const parsed = inviteSchema.safeParse(await c.req.json().catch(() => ({})));
+  const parsed = inviteSchema.safeParse(await readJson(c.req));
   if (!parsed.success)
     return c.json(
       {
@@ -324,7 +325,7 @@ teamRoutes.post("/:id/invitations", async (c) => {
 teamRoutes.post("/invitations/accept", async (c) => {
   const store = c.get("store");
   const userId = c.get("userId");
-  const parsed = acceptSchema.safeParse(await c.req.json().catch(() => null));
+  const parsed = acceptSchema.safeParse(await readJson(c.req));
   if (!parsed.success) return c.json({ error: "Missing token", details: fieldErrorsOf(parsed.error) }, 400);
   const result = await acceptInvitation(store, userId, parsed.data.token);
   if (!result.ok) return c.json({ error: result.error }, result.status);
@@ -337,7 +338,7 @@ teamRoutes.patch("/:id/members/:userId", async (c) => {
   const actorId = c.get("userId");
   const guard = await requireCap(store, id, actorId, "manage_members");
   if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
-  const parsed = roleSchema.safeParse(await c.req.json().catch(() => ({})));
+  const parsed = roleSchema.safeParse(await readJson(c.req));
   if (!parsed.success) return c.json({ error: "Invalid role", details: fieldErrorsOf(parsed.error) }, 400);
   const targetUserId = c.req.param("userId");
   const newRole = parsed.data.role as TeamRole;
@@ -378,7 +379,7 @@ teamRoutes.patch("/:id/members/:userId/reviewer", async (c) => {
   const id = c.req.param("id");
   const guard = await requireCap(store, id, c.get("userId"), "manage_members");
   if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
-  const parsed = reviewerSchema.safeParse(await c.req.json().catch(() => ({})));
+  const parsed = reviewerSchema.safeParse(await readJson(c.req));
   if (!parsed.success) return c.json({ error: "Invalid reviewer flag", details: fieldErrorsOf(parsed.error) }, 400);
   const targetUserId = c.req.param("userId");
   const member = await store.getMember(id, targetUserId);
@@ -460,7 +461,7 @@ teamRoutes.post("/:id/projects", async (c) => {
   }
   const guard = await requireCap(store, id, userId, "run_tests");
   if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
-  const parsed = projectSchema.safeParse(await c.req.json().catch(() => ({})));
+  const parsed = projectSchema.safeParse(await readJson(c.req));
   if (!parsed.success)
     return c.json(
       {
@@ -562,7 +563,7 @@ teamRoutes.post(
       );
     }
 
-    const parsed = reviewSchema.safeParse(await c.req.json().catch(() => ({})));
+    const parsed = reviewSchema.safeParse(await readJson(c.req));
     if (!parsed.success)
       return c.json(
         {

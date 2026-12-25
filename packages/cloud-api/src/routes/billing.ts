@@ -29,6 +29,7 @@ import {
 } from '../billing/stripe.js';
 import { cancelSubscriptionsOf } from '../billing/cancel.js';
 import { settleSubscription, type SettledEvent } from '../billing/subscription.js';
+import { readJson } from '../json-body.js';
 import { usageOfPlan } from '../billing/usage.js';
 import type { Store } from '../db/store.js';
 import { clientIpFromHeaders, enforceRateLimit } from '../rate-limit.js';
@@ -268,7 +269,7 @@ billingRoutes.post('/checkout', async (c) => {
   const config = stripeConfig(c.env, c.req.url);
   if (!config) return c.json({ error: 'Billing is not configured' }, 501);
 
-  const parsed = checkoutSchema.safeParse(await c.req.json().catch(() => null));
+  const parsed = checkoutSchema.safeParse(await readJson(c.req));
   if (!parsed.success) return c.json({ error: parsed.error.issues[0]!.message }, 400);
   const body = parsed.data;
 

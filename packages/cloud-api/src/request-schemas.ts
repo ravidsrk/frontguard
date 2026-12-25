@@ -71,13 +71,11 @@ export const runRequestSchema = z.object({
   installationId: z.number().int().optional(),
 });
 
-export const approveBaselineOptionsSchema = z
-  .object({
-    actorKind: z.enum(["human", "agent", "model"]).optional(),
-    confirmHumanReview: z.boolean().optional(),
-    judgeMode: z.boolean().optional(),
-    axeBlocked: z.boolean().optional(),
-    axeViolationSummary: z.string().max(500).optional(),
-    saveNotCompared: z.boolean().optional(),
-  })
-  .optional();
+export const approveBaselineOptionsSchema = z.strictObject({
+  actorKind: z.enum(["human", "agent", "model"]).optional(),
+  confirmHumanReview: z.boolean().optional(),
+  judgeMode: z.boolean().optional(),
+  axeBlocked: z.boolean().optional(),
+  axeViolationSummary: z.string().max(500).optional(),
+  saveNotCompared: z.boolean().optional(),
+});

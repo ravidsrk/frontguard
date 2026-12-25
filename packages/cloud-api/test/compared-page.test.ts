@@ -152,6 +152,38 @@ describe('the pages of a monitor', () => {
     expect((await ctx.visit('ann', '/dashboard/monitors', { name: 'Form', url: site, routes: path })).status).toBe(302);
   });
 
+  // R-808: it was measured as it was typed here, and as it is opened after the run was charged.
+  it.each([
+    ['as typed', (path: string) => path],
+    ['encoded', encodeURI],
+  ])('are refused at the door when their path is too long for the browser, %s', async (_how, write) => {
+    const path = (letters: number) => write(`/${'ф'.repeat(letters)}`);
+    const [fits, tooLong] = [path(341), path(342)];
+    expect(encodeURI(`/${'ф'.repeat(341)}`)).toHaveLength(2047);
+    const said = expect.stringMatching(/^The path \S+…\S* is too long\. It takes 2053 characters in an address, and the limit is 2048\.$/);
+    const env = { ...ctx.env, ENVIRONMENT: 'production', RUN_QUEUE: { send: async () => {} } };
+    const run = async (at: string, body: object) => {
+      const res = await app.request(at, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, env);
+      return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+    };
+    for (const project of [{}, { projectId: 'p' }]) {
+      const body = (route: string) => ({ url: site, ...project, routes: [{ path: route }] });
+      expect(await run('/v1/run', body(tooLong))).toMatchObject({ status: 400, body: { error: said } });
+      expect(await run('/v1/run/validate', body(tooLong))).toMatchObject({ status: 200, body: { valid: false, error: said } });
+      expect(await run('/v1/run/validate', body(fits))).toMatchObject({ body: { valid: true } });
+    }
+    // The folder of the address and a secret are opened too.
+    expect(await run('/v1/run', { url: `${site}/shop`, routes: [{ path: fits }] })).toMatchObject({ status: 400 });
+    expect(await run('/v1/run', { url: site, routes: [{ path: `/?token=${'a'.repeat(2050)}` }] })).toMatchObject({ status: 400 });
+    expect((await ctx.store.listRuns('ann')).length).toBe(0);
+
+    expect(await call('POST', '', { name: 'M', url: site, routes: [tooLong] })).toMatchObject({ status: 400, monitor: { error: said } });
+    const { monitor } = await call('POST', '', { name: 'M', url: site, routes: [fits] });
+    expect(await call('PATCH', `/${monitor.id}`, { routes: [tooLong] })).toMatchObject({ status: 400, monitor: { error: said } });
+    const form = await ctx.visit('ann', '/dashboard/monitors', { name: 'M', url: site, routes: tooLong });
+    expect([form.status, await form.text()]).toEqual([400, expect.stringContaining('It takes 2053 characters in an address, and the limit is 2048.')]);
+  });
+
   it('can have a long query', async () => {
     const { status, monitor } = await call('POST', '', { name: 'Shop', url: `${site}/?q=${'a'.repeat(300)}` });
     expect([status, monitor.routes]).toEqual([201, [`/?q=${'a'.repeat(300)}`]]);

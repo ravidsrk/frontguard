@@ -13,6 +13,7 @@
 
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
+import { readJson } from '../json-body.js';
 import { getPlan } from '../billing/plans.js';
 import { teamsToName, teamThatPays } from '../billing/usage.js';
 import type { Bindings } from '../db/factory.js';
@@ -201,12 +202,7 @@ export const casCheckSchema = z.strictObject({ hashes: z.array(z.string()) });
 
 // POST /v1/cas/check — batch check which SHA-256 blobs already exist.
 casRoutes.post('/check', async (c) => {
-  let body: { hashes?: unknown };
-  try {
-    body = (await c.req.json()) as { hashes?: unknown };
-  } catch {
-    return c.json({ error: 'Invalid JSON body' }, 400);
-  }
+  const body = (await readJson(c.req)) as { hashes?: unknown } | null;
 
   const { error } = casCheckSchema.safeParse(body);
   if (error?.issues.some(({ code }) => code === 'unrecognized_keys')) {

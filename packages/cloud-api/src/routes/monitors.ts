@@ -15,6 +15,7 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
+import { readJson } from "../json-body.js";
 import { fieldErrorsOf } from "../request-schemas.js";
 import type { Bindings } from "../db/factory.js";
 import type { Store } from "../db/store.js";
@@ -110,7 +111,7 @@ monitorRoutes.get("/", async (c) => {
 });
 
 monitorRoutes.post("/", async (c) => {
-  const parsed = createSchema.safeParse(await c.req.json().catch(() => ({})));
+  const parsed = createSchema.safeParse(await readJson(c.req));
   if (!parsed.success) {
     return c.json(
       {
@@ -222,7 +223,7 @@ monitorRoutes.patch("/:id", async (c) => {
   if (!m || m.userId !== userId)
     return c.json({ error: "Monitor not found" }, 404);
 
-  const parsed = updateSchema.safeParse(await c.req.json().catch(() => ({})));
+  const parsed = updateSchema.safeParse(await readJson(c.req));
   if (!parsed.success) {
     return c.json(
       {
@@ -365,7 +366,7 @@ monitorRoutes.post("/:id/snooze", async (c) => {
   if (!m || m.userId !== c.get("userId"))
     return c.json({ error: "Monitor not found" }, 404);
 
-  const parsed = snoozeSchema.safeParse(await c.req.json().catch(() => ({})));
+  const parsed = snoozeSchema.safeParse(await readJson(c.req));
   if (!parsed.success) {
     return c.json(
       {

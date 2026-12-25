@@ -73,6 +73,7 @@ import {
   assertSafeRenderTarget,
   assertSafeSlackWebhookUrl,
   isSafeRelativeRoutePath,
+  pathTooLong,
 } from '../security/render-target.js';
 import {
   MAX_ALERT_EMAILS,
@@ -83,8 +84,8 @@ import {
   MAX_MONITORS_PER_USER,
   MAX_ROUTES,
   MIN_MONITOR_INTERVAL_MINUTES,
-  jsonFields,
 } from '../limits.js';
+import { jsonFields } from '../json-body.js';
 import { assertSeparateBaselines, distinct } from '../page-selection.js';
 import { wantsHtml } from '../message-page.js';
 import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter } from '../rate-limit.js';
@@ -624,6 +625,8 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
   } catch (err) {
     return sendBack(400, { error: addressProblem(err) }, 'url');
   }
+  const tooLong = routes.map((path) => pathTooLong(path, url)).find(Boolean);
+  if (tooLong) return sendBack(400, { error: tooLong }, 'routes');
   const notAPath = routes.find((path) => !isSafeRelativeRoutePath(path, url));
   if (notAPath !== undefined) {
     return sendBack(400, { error: `Each path has to start with /, such as /pricing. This one does not work: ${notAPath}` }, 'routes');

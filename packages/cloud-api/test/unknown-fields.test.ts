@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { app } from '../src/index.js';
-import { fieldErrorsOf, runRequestSchema } from '../src/request-schemas.js';
+import { approveBaselineOptionsSchema, fieldErrorsOf, runRequestSchema } from '../src/request-schemas.js';
 import { casCheckSchema } from '../src/routes/cas.js';
 import { createSchema, snoozeSchema, updateSchema } from '../src/routes/monitors.js';
 import { acceptSchema, createTeamSchema, inviteSchema, projectSchema, reviewerSchema, reviewSchema, roleSchema } from '../src/routes/teams.js';
@@ -31,7 +31,7 @@ describe('a field that the API does not know', () => {
       MonitorCreateRequest: createSchema, MonitorUpdateRequest: updateSchema, SnoozeRequest: snoozeSchema,
       TeamCreateRequest: createTeamSchema, TeamUpdateRequest: createTeamSchema.partial(), AcceptInvitationRequest: acceptSchema,
       TeamInvitationCreateRequest: inviteSchema, MemberRoleUpdateRequest: roleSchema, ReviewerUpdateRequest: reviewerSchema,
-      ProjectCreateRequest: projectSchema, BaselineReviewRequest: reviewSchema, CasCheckRequest: casCheckSchema,
+      ProjectCreateRequest: projectSchema, BaselineReviewRequest: reviewSchema, 'post /v1/baselines/{runId}/approve': approveBaselineOptionsSchema, CasCheckRequest: casCheckSchema,
     };
     const closed = closedRequests();
     // R-798: found in the contract, so that none can be left out here.

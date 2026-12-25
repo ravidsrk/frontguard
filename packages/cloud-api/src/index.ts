@@ -56,6 +56,7 @@ import { runVerdict } from "./outcome.js";
 import { pagesOfRun } from "./run-identity.js";
 import { cancelQueuedRun, executeRun, failStaleRuns, giveUpRun, tellChecksOfErasedRuns, tellWaitingChecks } from "./run-pipeline.js";
 import { assertSeparateBaselines } from "./page-selection.js";
+import { readJson } from "./json-body.js";
 import { approveBaselineOptionsSchema, fieldErrorsOf, runRequestSchema } from "./request-schemas.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { deleteLeftoverMonitorRuns } from "./monitor-cleanup.js";
@@ -307,7 +308,10 @@ app.post("/v1/run", (c) => submitRun(c));
 // POST /v1/run/validate — Whether POST /v1/run would accept these settings. Starts nothing and costs nothing
 // ---------------------------------------------------------------------------
 app.post("/v1/run/validate", async (c) => {
-  const res = await submitRun(c, true);
+  const res = await submitRun(c, true).catch((err: unknown) => {
+    if (err instanceof HTTPException) return err.getResponse();
+    throw err;
+  });
   if (res.ok) return c.json({ valid: true });
   if (res.status >= 500) return res;
   const { error, reason, about, setting, teams } = (await res.json()) as Record<string, unknown>;
@@ -319,7 +323,7 @@ async function submitRun(
   c: Context<{ Bindings: Bindings; Variables: Variables }>,
   onlyValidate = false,
 ): Promise<Response> {
-  const body = await c.req.json().catch(() => ({}));
+  const body = await readJson(c.req, { about: "settings" });
 
   const parsed = runRequestSchema.safeParse(body);
   if (!parsed.success) {
@@ -371,7 +375,8 @@ async function submitRun(
     about = "settings";
     assertSafeRoutePaths(data.url, data.routes ?? []);
     ({ url, routes, opens } = pagesOfRun(asked, data.routes));
-    assertSafeRoutePaths(url, routes);
+    // What is opened can be longer than its name, which leaves out secrets.
+    assertSafeRoutePaths(url, opens?.paths ?? routes);
     assertSeparateBaselines(routes.map((route) => route.path));
   } catch (err) {
     if (err instanceof SafeRenderTargetError) {
@@ -876,10 +881,9 @@ app.post("/v1/baselines/:runId/approve", async (c) => {
     );
   }
 
-  const rawBody = await c.req.json().catch(() => undefined);
-  const parsedOpts = approveBaselineOptionsSchema.safeParse(rawBody);
+  const parsedOpts = approveBaselineOptionsSchema.safeParse(await readJson(c.req));
   if (!parsedOpts.success) {
-    return c.json({ error: "Invalid approval options" }, 400);
+    return c.json({ error: "Invalid approval options", details: fieldErrorsOf(parsedOpts.error) }, 400);
   }
   const result = await approveRun(store, run, userId, parsedOpts.data);
   if (!result.approved) {
@@ -1044,10 +1048,8 @@ app.post("/v1/integrations/vercel/install", async (c) => {
 
   const store = c.get("store");
   const userId = c.get("userId");
-  const parsed = vercelInstallSchema.safeParse(
-    await c.req.json().catch(() => null),
-  );
-  if (!parsed.success) return c.json({ error: "Invalid JSON body" }, 400);
+  const parsed = vercelInstallSchema.safeParse(await readJson(c.req));
+  if (!parsed.success) return c.json({ error: "Invalid installation", details: fieldErrorsOf(parsed.error) }, 400);
   const body = parsed.data;
   if (!body.configurationId || !VERCEL_ID_RE.test(body.configurationId)) {
     return c.json({ error: "configurationId is required and must be valid" }, 400);
