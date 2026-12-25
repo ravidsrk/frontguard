@@ -101,6 +101,7 @@ export default defineConfig([
       'added-page': 'src/storage/added-page.ts',
       'github-pr': 'src/report/github-pr.ts',
       'filesystem': 'src/discovery/filesystem.ts',
+      'preview-url': 'src/utils/preview-url.ts',
       'ladle': 'src/discovery/ladle.ts',
       'histoire': 'src/discovery/histoire.ts',
     },

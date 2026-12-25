@@ -9,7 +9,8 @@ import { PluginManager, type FrontguardPlugin, type PluginContext } from './plug
 import { baseFolder, isHttpUrl, startPage, startUrl } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
 import { comparedRunner } from '../discovery/capture-runner.js';
-import { detectPreviewUrl, waitForUrl } from '../utils/preview-url.js';
+import { loadSibling } from '../cli/load-sibling.js';
+import type * as PreviewUrl from '../utils/preview-url.js';
 import { logger } from '../utils/logger.js';
 import { named } from './pipeline-discover.js';
 
@@ -145,6 +146,7 @@ export async function withPreviewUrl(config: FrontguardConfig): Promise<Frontgua
       DEFAULT_URL_PATTERNS.some((pattern) => config.baseUrl.startsWith(reachableUrl(pattern))));
   if (!isDefaultUrl) return config;
 
+  const { detectPreviewUrl, waitForUrl } = await loadSibling<typeof PreviewUrl>('preview-url', 'utils/preview-url');
   // The preview is of the app. Only a person can say that it is of the stories.
   const detected = detectPreviewUrl(comparedRunner(config) !== null);
   const previewUrl = detected && inPreview(detected, config.baseUrl);
