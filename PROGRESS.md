@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[23:46] Phase 7 of 7: Fix until done
+Done: the checks found 2 problems in my last changes to the dashboard, both fixed; the whole test suite of the hosted service passes again
+Now: audit 35 with four fresh reviewers (hosted service, command line, docs, design)
+Next: fix what they find, then audit again until two rounds in a row find nothing
+Issues: 1072 fixed / 0 open / 3 blocked / 1076 total (1 on the roadmap)
+Checks: build, types, lint, tests, browser: all pass (7588 tests)
+Decisions or problems: the 41-page site that kept loading is searched in 9 s, 135 s before the fix. Clean audits in a row: 0 of 2.
+Commit: bf3619a Let a result wrap with very large text, and count failed pictures on paper
+
 [23:27] Phase 7 of 7: Fix until done
 Done: audit 34 answered: 23 findings, all fixed. The worst one came from my own fix an hour earlier: after Back, ticks could move to other pages, and the button would save those.
 Now: all checks on 9a6bf31 (about 14 minutes)
