@@ -4094,7 +4094,7 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "The site. The route `/` is exactly this address, and is named after its file, its query and a page behind its hash: `/about.html`, `/?plan=pro` or `/#/pricing`. Other hashes are left out. Parameters that carry a secret, such as `token`, are opened, and left out of every answer and alert. A query can have up to 255 characters without them."
+            "description": "The site. The route `/` is exactly this address, and is named after its file, its query and a page behind its hash: `/about.html`, `/?plan=pro` or `/#/pricing`. Other hashes are left out. Parameters that carry a secret, such as `token`, are opened, and left out of every answer and alert."
           },
           "projectId": {
             "type": "string",

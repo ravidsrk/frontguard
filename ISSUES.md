@@ -1094,3 +1094,4 @@ Paths without a package are under packages/cli/src.
 | R-848 | apps/web/src/lib/docs-content.ts:338 | The quick start does not say that the workflow has the address of the app written into it | audit 33 docs, weak 1 | low | Fixed: The quick start says it |
 | R-849 | cli/src/core/pipeline-errors.ts | The error for a start page that times out has color codes in the JSON | audit 33 docs, weak 2 | cosmetic | Fixed: Taken out, with a test |
 | R-850 | cli generateFixes | `generateFixes: true` without a model says nothing, unlike the option | audit 33 docs, weak 3 | low | Fixed: A run says it too; test in guide.test.ts |
+| R-851 | apps/web/public/openapi.json:4097 | The API reference names a limit of 255 characters for a query, which no longer exists | audit 33 hosted 1 | cosmetic | Fixed: The sentence is gone |
