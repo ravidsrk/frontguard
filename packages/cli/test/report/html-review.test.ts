@@ -491,6 +491,25 @@ describe('HTML report in a browser', () => {
     expect(await page.locator('.toolbar:visible, .dock:visible, .rail-list:visible, button:visible').count()).toBe(0);
   });
 
+  it.each(['swipe', 'flip', 'diff', 'onion'])('prints both pictures side by side after %s, and then shows that view again', async (view) => {
+    await open([shot('/a', 390)], 1280, 900);
+    await page.click(`.view-mode-btn[data-view-mode="${view}"]`);
+    if (view === 'flip') await page.click('.flip-btn');
+    const state = (): Promise<unknown> => page.evaluate(() => {
+      const active = document.querySelector<HTMLElement>('.shot.is-active')!;
+      const boxes = ['.pane-baseline', '.pane-current'].map((name) => active.querySelector(`${name} .frame`)!);
+      return {
+        view: active.dataset.viewMode, isFlipped: active.classList.contains('is-flipped'),
+        seen: boxes.map((box) => box.checkVisibility() && getComputedStyle(box).clipPath === 'none'), seam: active.querySelector('.seam')?.checkVisibility() ?? false,
+      };
+    });
+    const before = await state();
+    await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
+    await expect.poll(state).toMatchObject({ view: 'side-by-side', seen: [true, true], seam: false });
+    await page.emulateMedia({ media: 'screen', reducedMotion: 'reduce' });
+    await expect.poll(state).toEqual(before);
+  });
+
   it('prints a long fix, a long error and a long finding in full', async () => {
     const patch = `.a { box-shadow: inset 0 0 0 1px var(--color-${'very-long-name-'.repeat(12)}); }`;
     const suggestedFix = { fixType: 'css', category: 'other', patch, confidence: 0.8, explanation: 'Put it back.' } as DiffResult['suggestedFix'];

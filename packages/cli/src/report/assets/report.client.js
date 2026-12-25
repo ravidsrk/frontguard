@@ -656,6 +656,21 @@
     if (target && target !== active && target.matches('.shot, .page')) show(target);
   });
 
+  // Paper has no slider, so it gets the pictures side by side, whatever the screen shows.
+  let onScreen;
+  const toPaper = (isPaper) => {
+    if (isPaper && !onScreen && active?.dataset.viewMode) {
+      onScreen = { shot: active, view: active.dataset.viewMode };
+      active.dataset.viewMode = 'side-by-side';
+    } else if (!isPaper && onScreen) {
+      onScreen.shot.dataset.viewMode = onScreen.view;
+      onScreen = undefined;
+    }
+  };
+  window.addEventListener('beforeprint', () => toPaper(true));
+  window.addEventListener('afterprint', () => toPaper(false));
+  matchMedia('print').addEventListener('change', (event) => toPaper(event.matches));
+
   // What scrolls has to be reachable by keyboard.
   const notices = $('.notices');
   if (notices) {
