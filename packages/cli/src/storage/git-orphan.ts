@@ -293,8 +293,10 @@ export class GitOrphanStorage implements BaselineStorage {
       logger.warn(hint.replace('\n', '\n    '));
     }
     if (strictCIComparison && !found.hasRemote) {
-      throw new Error(
-        `CI comparison requires origin/${this.branch}; no "origin" remote is configured.`,
+      throw new SetupError(
+        `This checkout has no remote with the name origin, so the baselines on ${this.branch} cannot be read.\n` +
+          'Check the repository out from where it is hosted, or add it first:\n' +
+          'git remote add origin <address of the repository>',
       );
     }
     if (found.problem) {

@@ -376,9 +376,8 @@ async function runCapturedPipeline(
       await storage.init();
       comparisonStorageReady = true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      logger.error(`Baseline storage init failed: ${msg}`);
-      rp.onStageComplete('compare', `Failed: ${msg}`);
+      // The command prints the error that is thrown.
+      rp.onStageComplete('compare', 'Failed');
       compareSpan.end('error', { 'frontguard.shots': 0 });
       throw err;
     }

@@ -1099,9 +1099,9 @@ Paths without a package are under packages/cli/src.
 | R-853 | cli/src/discovery/crawler.ts | A start page that needs more than 10 s is found, but its links are not | audit 33 command 2 | high | Fixed: The page of the first check is used again; tried and tested |
 | R-854 | cli/src/discovery/crawler.ts | The crawl reads links before an app with lazy routes has drawn them | audit 33 command 3 | medium | Fixed: Waits until the page is quiet; tried and tested |
 | R-855 | cli/src/core/pipeline-plugins.ts | A full discover.startUrl does not follow --url into another folder | audit 33 command 4 | low | Fixed: Only the part below the folder goes along; test in preview-url-path.test.ts |
-| R-856 | cloud-api/src/routes/dashboard.ts:137 | After an answer, the Back button shows the dashboard as it was before it | audit 33 design 1 | medium | Open |
-| R-857 | cli/src/report/assets/report.css:285 | A long page name is cut off on the check pages, and shrinks a printed report | audit 33 design 2 | low | Open |
-| R-858 | cloud-api/src/dashboard/styles.ts | A printed change is not in line with its title | audit 33 design 3 | cosmetic | Open |
-| R-859 | apps/web/src/styles.css | With wider text spacing the Menu button leaves the screen of common phones | audit 33 design 4 | cosmetic | Open |
-| R-860 | cli/src/core/pipeline-run.ts:380 | In CI without a remote the same error is printed three times, without a next step | audit 33 design 5 | cosmetic | Open |
-| R-861 | cloud-api/src/dashboard/render.ts | A change and its printout do not say how much changed | audit 33 design, suspicion 2 | low | Open |
+| R-856 | cloud-api/src/routes/dashboard.ts:137 | After an answer, the Back button shows the dashboard as it was before it | audit 33 design 1 | medium | Fixed: Dashboard pages are not kept by the browser and load again when it shows a kept page; browser test in dashboard-browser.test.ts |
+| R-857 | cli/src/report/assets/report.css:285 | A long page name is cut off on the check pages, and shrinks a printed report | audit 33 design 2 | low | Fixed: The heading wraps; browser test in html-review.test.ts |
+| R-858 | cloud-api/src/dashboard/styles.ts | A printed change is not in line with its title | audit 33 design 3 | cosmetic | Fixed: Same side padding as the title, and space above |
+| R-859 | apps/web/src/styles.css | With wider text spacing the Menu button leaves the screen of common phones | audit 33 design 4 | cosmetic | Fixed: The name of a button takes two lines there; measured at 320 to 600 px |
+| R-860 | cli/src/core/pipeline-run.ts:380 | In CI without a remote the same error is printed three times, without a next step | audit 33 design 5 | cosmetic | Fixed: One message with the command that adds the remote; test in git-orphan.test.ts |
+| R-861 | cloud-api/src/dashboard/render.ts | A change and its printout do not say how much changed | audit 33 design, suspicion 2 | low | Fixed: The page of a change shows the result and the percentage; same browser test as R-856 |

@@ -282,7 +282,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .page { padding: var(--s7) var(--gap); }
 .page > * { max-width: 860px; }
 .page h2 { font-size: var(--t-2xl); font-weight: 700; font-stretch: 80%; line-height: 1; letter-spacing: -0.015em; }
-.page h3 { margin: var(--s6) 0 var(--s2); font-size: var(--t-lg); }
+.page h3 { margin: var(--s6) 0 var(--s2); font-size: var(--t-lg); overflow-wrap: anywhere; }
 .page p { max-width: 68ch; }
 .page p + p { margin-top: var(--s3); }
 .page p + .btn { margin-top: var(--s5); }

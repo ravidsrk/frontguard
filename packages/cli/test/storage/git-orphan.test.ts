@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DivergedBaselinesError, MissingBaselinesError } from '../../src/core/pipeline-errors.js';
+import { DivergedBaselinesError, MissingBaselinesError, SetupError } from '../../src/core/pipeline-errors.js';
 import type { BaselineManifest } from '../../src/core/types.js';
 import { logger } from '../../src/utils/logger.js';
 import {
@@ -444,6 +444,16 @@ describe('GitOrphanStorage remote branch adoption', () => {
     const refreshed = new GitOrphanStorage(cloneDir, { mode: 'update' });
     await refreshed.init();
     expect(await refreshed.readBaseline('/home', 1440, 'chromium')).toEqual(local);
+  });
+
+  // R-860
+  it('says how to add the remote that CI compares with', async () => {
+    const dir = join(rootDir, 'no-remote');
+    git(rootDir, 'init', '--quiet', dir);
+    vi.stubEnv('CI', 'true');
+    const failed = new GitOrphanStorage(dir).init();
+    await expect(failed).rejects.toBeInstanceOf(SetupError);
+    await expect(failed).rejects.toThrow('git remote add origin <address of the repository>');
   });
 
   it('rejects unpublished local baseline commits during CI comparison', async () => {

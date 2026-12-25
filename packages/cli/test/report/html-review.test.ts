@@ -381,6 +381,16 @@ describe('HTML report in a browser', () => {
     expect(await page.getByText('Regressions (1)').isVisible()).toBe(true);
   });
 
+  // R-857
+  it('wraps a long page name on the pages of the checks', async () => {
+    const place = { route: `/invitations/${'5f'.repeat(32)}`, viewport: 390, browser: 'chromium' as const };
+    await open([passed('/')], 390, 844, { horizontalOverflow: [{ ...place, flagged: true, scrollWidth: 400, innerWidth: 390, elements: [{ selector: 'main', overflowPx: 10 }] }] } as unknown as Partial<RunResult>);
+    await page.goto(`${page.url().split('#')[0]}#overflow-section`);
+    await page.getByRole('heading', { name: place.route }).waitFor();
+    expect(await page.evaluate(() => document.querySelector('#overflow-section')!.scrollWidth)).toBeLessThanOrEqual(390);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  });
+
   it('leaves room for the picture at 200% zoom and on a phone on its side', async () => {
     for (const [width, height] of [[640, 400], [844, 390], [320, 256]] as const) {
       await open([shot('/checkout', 390), shot('/a/very/long/route/that/does/not/fit', 390)], width, height);
