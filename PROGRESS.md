@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[06:36] Phase 7 of 7: Fix until done
+Done: all 20 findings of audit 17 are fixed, and all checks ran on a quiet machine.
+Now: audit 18 with four fresh reviewers.
+Next: fix what it finds, then the next audit. Clean audits in a row are still 0.
+Issues: 739 fixed / 0 open / 3 blocked / 743 total (1 more is on the roadmap)
+Checks: build, types, lint pass; tests pass (6,329; 2 more need Docker and are skipped); browser pass (332 page views, 18 journeys); Lighthouse 98 to 100; npm audit 0 vulnerabilities
+Decisions or problems: one test failed in the complete run, because a new internal setting was not on its list; corrected, and that suite passes again. The prune command now reads other configs in the same folder, so that it cannot delete what they need.
+Commit: 76eb611 Finish the fixes of audit 17
+
 [05:56] Phase 7 of 7: Fix until done
 Done: audit 17 is in. It found 20 issues: 1 high, 3 medium, the rest low or cosmetic. 13 are fixed.
 Now: the 7 open ones, all in the command line. The high one: pruning with the config for pages also deleted the baselines of stories.
