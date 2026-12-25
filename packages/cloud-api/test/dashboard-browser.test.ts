@@ -126,6 +126,10 @@ beforeAll(async () => {
   await store.updateRun('partly-saved', { baselinesApproved: true });
   await store.createRun(run('accepted-error', { results: [result('/', 'new', 0), { ...result('/broken', 'error', 0), error: 'HTTP 500' }], baselinesApproved: true }), 'ann');
   await store.addScreenshot(shot('accepted-error', '/', 'current'));
+  // An address has no space to break at.
+  const longError = 'page.goto: net::ERR_TOO_MANY_REDIRECTS at https://shop.example/account/organisations/settings/notifications/preferences?tab=email';
+  const looping = [result('/checkout', 'regression', 4.21), { ...result('/broken', 'error', 0), error: longError }, { ...result('/slow', 'error', 0), error: 'page.goto: Timeout 30000ms exceeded.' }];
+  await store.createRun(run('long-error', { results: looping, reportHtml: generateReportHtml(run('long-error', { results: looping })) }), 'ann');
   const down = Array.from({ length: 45 }, (_, i) => `/products/category-${i}`);
   await store.createRun(run('down', { results: down.map((route) => ({ ...result(route, 'error', 0), error: `net::ERR_CONNECTION_REFUSED at https://shop.example${route}` })) }), 'ann');
   const many = ['/', '/pricing', '/checkout', '/blog', '/about', '/contact'];
@@ -198,6 +202,8 @@ const PAGES: [name: string, path: string, user?: string | null][] = [
   ['down-run', '/dashboard/runs/down'],
   ['mixed-report', '/dashboard/runs/mixed/report'],
   ['report', '/dashboard/runs/r1/report'],
+  ['long-error-run', '/dashboard/runs/long-error'],
+  ['long-error-report', '/dashboard/runs/long-error/report'],
   ['change', '/dashboard/runs/r1/diffs/r1-checkout-diff'],
   ['regions', '/dashboard/settings/masks'],
   ['attachments', '/dashboard/runs/r1/attachments'],
@@ -281,6 +287,15 @@ describe.each([['with', true], ['without', false]] as const)('a person %s script
 });
 
 describe('a person with a browser', () => {
+  it.each([[390, 'screen'], [768, 'screen'], [718, 'print']] as const)('reads a long error across the whole report, at %i px on %s', async (width, media) => {
+    const { page } = await open('/dashboard/runs/long-error/report', { width, scheme: 'light' });
+    await page.emulateMedia({ media });
+    if (shots) await page.screenshot({ path: join(shots, `long-error-report-${media}-${width}.png`), fullPage: true });
+    const [error, table] = await page.evaluate(() => ['td:has(.reason)', 'table'].map((selector) => document.querySelector(selector)!.getBoundingClientRect().width));
+    expect(error).toBe(table);
+    await page.context().close();
+  });
+
   it('sees on the overview which site has pages that are not compared', async () => {
     const { page } = await open('/dashboard', { width: 1280, scheme: 'light' });
     const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Refused', exact: true }) });

@@ -93,7 +93,7 @@ ul, ol { list-style: none; }
 strong { color: var(--ink); font-weight: 650; }
 code, kbd, .mono { font-family: var(--mono); font-size: var(--t-xs); overflow-wrap: anywhere; }
 /* Text can hold an id or an error of another service, which has no spaces to break at. */
-p, li, dd, label, [role=alert], [role=status], td:last-child .mute { overflow-wrap: anywhere; }
+p, li, dd, label, [role=alert], [role=status], td:last-child .mute, .reason { overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -126,7 +126,7 @@ th { color: var(--mute); font-size: var(--t-xs); font-weight: 500; }
   tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--line-strong); }
   td { display: block; min-width: 0; padding: 0; border: 0; }
   .badge { white-space: normal; }
-  td:first-child, td:last-child:not([data-label]) { grid-column: 1 / -1; }
+  td:first-child, td:last-child:not([data-label]), td:has(.reason) { grid-column: 1 / -1; }
   td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; color: var(--mute); font-size: var(--t-xs); }
 }
 `;

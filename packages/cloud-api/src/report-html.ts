@@ -39,7 +39,7 @@ export function generateReportHtml(run: Run): string {
     const { badge, differs } = describeResult(r);
     return `<tr role="row">
         ${cell('Page', `<span class="mono">${escapeHtml(r.route)}</span>`)}
-        ${cell('Result', isResultError(r) && errorReason(r) ? `${badge}<br/><span class="mute">${escapeHtml(errorReason(r))}</span>` : badge)}
+        ${cell('Result', isResultError(r) && errorReason(r) ? `${badge}<br/><span class="mute reason">${escapeHtml(errorReason(r))}</span>` : badge)}
         ${cell('Width', `${r.viewport}px`)}
         ${cell('Differs', differs ?? '<span class="mute">Nothing to compare</span>')}
         ${cell('AI answer', escapeHtml(r.classification ?? 'None'))}
