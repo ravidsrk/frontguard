@@ -15,6 +15,7 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
+import { fieldErrorsOf } from "../request-schemas.js";
 import type { Bindings } from "../db/factory.js";
 import type { Store } from "../db/store.js";
 import { hasChannel, type Monitor } from "../db/monitors.js";
@@ -69,7 +70,7 @@ const baseShape = {
   intervalMinutes: z.number().int().min(MIN_MONITOR_INTERVAL_MINUTES).max(10_080),
   alertThreshold: z.number().min(0).max(1),
   alerts: z
-    .object({
+    .strictObject({
       slack: z.url().optional(),
       email: z.array(z.email()).max(MAX_ALERT_EMAILS).optional(),
       pagerduty: z.string().min(1).optional(),
@@ -78,7 +79,7 @@ const baseShape = {
   enabled: z.boolean(),
 };
 
-export const createSchema = z.object({
+export const createSchema = z.strictObject({
   ...baseShape,
   routes: baseShape.routes.default(["/"]),
   viewports: baseShape.viewports.default([1440]),
@@ -100,7 +101,7 @@ async function shownWithReason(store: Store, monitors: Monitor[]) {
   return monitors.map((monitor) => ({ ...shown(monitor), ...(notChecked[monitor.id] ? { notChecked: notChecked[monitor.id] } : {}) }));
 }
 
-export const updateSchema = z.object(baseShape).partial();
+export const updateSchema = z.strictObject(baseShape).partial();
 
 monitorRoutes.get("/", async (c) => {
   const store = c.get("store");
@@ -114,7 +115,7 @@ monitorRoutes.post("/", async (c) => {
     return c.json(
       {
         error: "Invalid monitor",
-        details: z.flattenError(parsed.error).fieldErrors,
+        details: fieldErrorsOf(parsed.error),
       },
       400,
     );
@@ -226,7 +227,7 @@ monitorRoutes.patch("/:id", async (c) => {
     return c.json(
       {
         error: "Invalid update",
-        details: z.flattenError(parsed.error).fieldErrors,
+        details: fieldErrorsOf(parsed.error),
       },
       400,
     );
@@ -354,7 +355,7 @@ monitorRoutes.post("/:id/test-alert", async (c) => {
 });
 
 // POST /v1/monitors/:id/snooze — suppress alerts for N hours (Task 6.2).
-export const snoozeSchema = z.object({
+export const snoozeSchema = z.strictObject({
   hours: z.number().min(0).max(720).default(24),
 });
 monitorRoutes.post("/:id/snooze", async (c) => {
@@ -369,7 +370,7 @@ monitorRoutes.post("/:id/snooze", async (c) => {
     return c.json(
       {
         error: "Invalid snooze",
-        details: z.flattenError(parsed.error).fieldErrors,
+        details: fieldErrorsOf(parsed.error),
       },
       400,
     );

@@ -31,8 +31,8 @@ import { BASELINE_BRANCH, baselineBranch, elsewhereHint } from '../storage/basel
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { getLogLevel, setLogLevel } from '../utils/logger.js';
 import { GIT_TIMEOUT, gitEnv } from '../utils/git.js';
-import { PROVIDER_ENV, type AIProviderName } from '../diff/ai-provider.js';
-import type { BrowserEngine, FrontguardConfig } from '../core/types.js';
+import { PROVIDER_ENV, resolveApiKey, type AIProviderName } from '../diff/ai-provider.js';
+import type { AIConfig, BrowserEngine, FrontguardConfig } from '../core/types.js';
 import { CLI_COMMAND, oneLineError } from '../utils/text.js';
 import { launchBrowser, sandboxOffReason } from '../render/launch.js';
 import { redact } from '../utils/redact.js';
@@ -307,7 +307,7 @@ export async function checkConfig(cwd: string = process.cwd()): Promise<CheckRes
  * Reads the variables listed in `diff/ai-provider.ts`, which a run reads too,
  * so doctor and a run never disagree about whether AI is configured.
  */
-export function checkAiKeys(env: NodeJS.ProcessEnv = process.env): CheckResult {
+export function checkAiKeys(env: NodeJS.ProcessEnv = process.env, ai?: Pick<AIConfig, 'provider' | 'baseUrl'>): CheckResult {
   const names = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini' } as const;
   const present = (Object.keys(names) as AIProviderName[])
     .filter((id) => env[PROVIDER_ENV[id].key] || env[PROVIDER_ENV[id].fallbackKey])
@@ -322,6 +322,10 @@ export function checkAiKeys(env: NodeJS.ProcessEnv = process.env): CheckResult {
     };
   }
 
+  if (ai && isKeyless(ai, env)) {
+    return { name: 'AI provider keys', status: 'pass', message: 'not needed, the model runs on this computer', critical: false };
+  }
+
   return {
     name: 'AI provider keys',
     status: 'warn',
@@ -329,6 +333,14 @@ export function checkAiKeys(env: NodeJS.ProcessEnv = process.env): CheckResult {
     fix: 'Set FRONTGUARD_OPENAI_KEY, FRONTGUARD_ANTHROPIC_KEY, or FRONTGUARD_GEMINI_KEY, and add ai with a provider to your config, to enable AI analysis.',
     critical: false,
   };
+}
+
+function isKeyless(ai: Pick<AIConfig, 'provider' | 'baseUrl'>, env: NodeJS.ProcessEnv): boolean {
+  try {
+    return resolveApiKey(ai.provider, env, ai.baseUrl) !== '';
+  } catch {
+    return false;
+  }
 }
 
 /** Runs a git command, returning trimmed stdout or null on failure. */
@@ -422,7 +434,7 @@ export async function runChecks(cwd: string = process.cwd()): Promise<CheckResul
     browsers,
     ...(browsers.status === 'pass' && requiredBrowsers.includes('chromium') ? [await checkSandbox()] : []),
     await checkConfig(cwd),
-    checkAiKeys(),
+    checkAiKeys(process.env, await loadConfigFrom(cwd).then((config) => config.ai, () => undefined)),
     checkGitRepo(cwd),
     checkBaselineBranch(cwd),
   ];

@@ -138,6 +138,13 @@ describe('doctor: getRequiredBrowsers', () => {
 });
 
 describe('doctor: checkAiKeys', () => {
+  it('asks for no key when the model runs on this computer', () => {
+    const none = {} as NodeJS.ProcessEnv;
+    expect(checkAiKeys(none, { provider: 'openai', baseUrl: 'http://localhost:11434/v1' })).toMatchObject({ status: 'pass', message: expect.stringContaining('not needed') });
+    expect(checkAiKeys({ FRONTGUARD_OPENAI_BASE_URL: 'http://127.0.0.1:8000' } as NodeJS.ProcessEnv, { provider: 'openai' })).toMatchObject({ status: 'pass' });
+    expect(checkAiKeys(none, { provider: 'openai' })).toMatchObject({ status: 'warn' });
+  });
+
   it('passes when FRONTGUARD_OPENAI_KEY is present', () => {
     const r = checkAiKeys({ FRONTGUARD_OPENAI_KEY: 'sk-test' } as NodeJS.ProcessEnv);
     expect(r.status).toBe('pass');

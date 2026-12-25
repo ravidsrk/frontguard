@@ -1599,7 +1599,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
         [
           'promote_baseline',
           'run_id, confirm_reviewed: true; optional routes',
-          'Approves a whole run in a Cloud API and makes its screenshots the baselines there, except of pages that were not compared or that another reviewer rejected. It never changes your git baselines. Off by default.',
+          'Approves a whole run in a Cloud API and makes its screenshots the baselines there, except of pages that were not compared, that another reviewer rejected or whose new screenshot was not stored. It never changes your git baselines. Off by default.',
         ],
         [
           'accept_baseline',

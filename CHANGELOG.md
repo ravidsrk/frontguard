@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `frontguard doctor` no longer asks for a key when your model runs on your own computer.
+- Cloud: a monitor or team request with a field that does not exist answers 400 and names it. A mistyped alert channel was dropped, and the monitor alerted nobody.
 - Cloud: two reviewers who each rejected a page can now accept the run one after the other. A yes counts for every page that nobody else rejects, and the message names the pages that are still rejected and by whom.
 - Cloud: a run that has not finished no longer takes a rejection, which never counted. The answer is 409.
 - Cloud: a change whose new screenshot was not stored can no longer be accepted, and the other changes do not wait for it. The API lists it in `notSaved`.

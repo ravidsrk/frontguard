@@ -452,6 +452,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **A yes to several pages counts for those that nobody else rejects.** The dashboard refused it as a whole, so two people could block each other.
 - **A change whose new screenshot was not stored needs no answer and cannot be accepted.** Only a new run can help. A no to it is kept.
 - **Alerts link to the run**, because only its owner may open a monitor.
+- **Requests for monitors and teams refuse fields that do not exist; `POST /v1/run` ignores them.** People type the first, and a mistyped
+  alert channel means no alert. Integrations send the second, and one that is older or newer than the API must not block every check.
 - **A saved page stays saved until somebody rejects it**, also when whoever accepted it leaves. Before it is saved, their yes stops counting,
   like their no.
 - **When a monitor stops, lost access to its project is named before a missing plan**, because a new plan would not bring that monitor back.

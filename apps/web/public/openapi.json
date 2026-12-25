@@ -3340,6 +3340,7 @@
       },
       "RunRequest": {
         "type": "object",
+        "description": "What to check. Fields that are not listed here are ignored.",
         "required": ["url"],
         "properties": {
           "url": {
@@ -3406,8 +3407,7 @@
           "installationId": {
             "type": "integer"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "RunRouteRequest": {
         "type": "object",
@@ -3422,8 +3422,7 @@
             "type": "string",
             "example": "Pricing"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "Browser": {
         "type": "string",
@@ -3445,8 +3444,7 @@
             "minLength": 1,
             "description": "Leave it out for the default model of the provider."
           }
-        },
-        "additionalProperties": false
+        }
       },
       "GitHubLinkage": {
         "type": "object",
@@ -3464,8 +3462,7 @@
           "commitSha": {
             "type": "string"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "RunQueuedResponse": {
         "type": "object",

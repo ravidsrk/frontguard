@@ -55,7 +55,7 @@ import { runVerdict } from "./outcome.js";
 import { pagesOfRun } from "./run-identity.js";
 import { cancelQueuedRun, executeRun, failStaleRuns, giveUpRun, tellChecksOfErasedRuns, tellWaitingChecks } from "./run-pipeline.js";
 import { assertComparable } from "./page-selection.js";
-import { approveBaselineOptionsSchema, runRequestSchema } from "./request-schemas.js";
+import { approveBaselineOptionsSchema, fieldErrorsOf, runRequestSchema } from "./request-schemas.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { deleteLeftoverMonitorRuns } from "./monitor-cleanup.js";
 import { runScheduledChecks } from "./scheduler.js";
@@ -322,7 +322,7 @@ async function submitRun(
 
   const parsed = runRequestSchema.safeParse(body);
   if (!parsed.success) {
-    const fieldErrors = z.flattenError(parsed.error).fieldErrors;
+    const fieldErrors = fieldErrorsOf(parsed.error);
     const fields = Object.keys(fieldErrors);
     return c.json(
       {

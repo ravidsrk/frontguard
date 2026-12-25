@@ -7,6 +7,16 @@ import { z } from "zod";
 import { MAX_BROWSERS, MAX_ROUTES, MAX_VIEWPORTS } from "./limits.js";
 import { distinct } from "./page-selection.js";
 
+/**
+ * What is wrong with a request, by field. A name that the API does not know counts as a field too, because
+ * a mistyped one would otherwise change nothing and say nothing.
+ */
+export function fieldErrorsOf(error: z.ZodError): Record<string, string[] | undefined> {
+  const unknown = error.issues.flatMap((issue) => (issue.code === "unrecognized_keys" && issue.path.length === 0 ? issue.keys : []));
+  return { ...z.flattenError(error).fieldErrors, ...Object.fromEntries(unknown.map((name) => [name, ["There is no such field"]])) };
+}
+
+/** Unknown fields are ignored here: an older or newer integration may send more, and refusing that would block every check. */
 export const runRequestSchema = z.object({
   url: z.url("url must be a valid URL"),
   routes: z

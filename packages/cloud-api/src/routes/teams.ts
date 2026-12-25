@@ -20,6 +20,7 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
+import { fieldErrorsOf } from "../request-schemas.js";
 import type { Bindings } from "../db/factory.js";
 import type { Store } from "../db/store.js";
 import { currentMonth } from "../db/store.js";
@@ -95,9 +96,9 @@ async function requireCap(
   return { ok: true, role };
 }
 
-export const createTeamSchema = z.object({ name: z.string().min(1).max(100) });
+export const createTeamSchema = z.strictObject({ name: z.string().min(1).max(100) });
 export const inviteSchema = z
-  .object({
+  .strictObject({
     email: z.email().optional(),
     githubLogin: z.string().min(1).max(100).optional(),
     role: z.enum(["admin", "member", "viewer"]).default("member"),
@@ -105,12 +106,12 @@ export const inviteSchema = z
   .refine((d) => !!d.email || !!d.githubLogin, {
     message: "Either email or githubLogin is required",
   });
-export const acceptSchema = z.object({ token: z.string().min(1) });
-export const roleSchema = z.object({
+export const acceptSchema = z.strictObject({ token: z.string().min(1) });
+export const roleSchema = z.strictObject({
   role: z.enum(["owner", "admin", "member", "viewer"]),
 });
-export const reviewerSchema = z.object({ reviewer: z.boolean() });
-export const reviewSchema = z.object({
+export const reviewerSchema = z.strictObject({ reviewer: z.boolean() });
+export const reviewSchema = z.strictObject({
   status: z.enum(["approved", "rejected"]),
   comment: z.string().max(2000).optional(),
   actorKind: z.enum(["human", "agent", "model"]).optional(),
@@ -120,7 +121,7 @@ export const reviewSchema = z.object({
   axeViolationSummary: z.string().max(500).optional(),
   saveNotCompared: z.boolean().optional(),
 });
-export const projectSchema = z.object({
+export const projectSchema = z.strictObject({
   name: z.string().min(1).max(100),
   repoUrl: z.url().optional(),
   config: z.string().optional(),
@@ -134,7 +135,7 @@ teamRoutes.post("/", async (c) => {
     return c.json(
       {
         error: "Invalid team",
-        details: z.flattenError(parsed.error).fieldErrors,
+        details: fieldErrorsOf(parsed.error),
       },
       400,
     );
@@ -182,7 +183,7 @@ teamRoutes.patch("/:id", async (c) => {
   const parsed = createTeamSchema
     .partial()
     .safeParse(await c.req.json().catch(() => ({})));
-  if (!parsed.success) return c.json({ error: "Invalid update" }, 400);
+  if (!parsed.success) return c.json({ error: "Invalid update", details: fieldErrorsOf(parsed.error) }, 400);
   await store.updateTeam(id, parsed.data);
   return c.json(await store.getTeam(id));
 });
@@ -240,7 +241,7 @@ teamRoutes.post("/:id/invitations", async (c) => {
     return c.json(
       {
         error: "Invalid invitation",
-        details: z.flattenError(parsed.error).fieldErrors,
+        details: fieldErrorsOf(parsed.error),
       },
       400,
     );
@@ -324,7 +325,7 @@ teamRoutes.post("/invitations/accept", async (c) => {
   const store = c.get("store");
   const userId = c.get("userId");
   const parsed = acceptSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "Missing token" }, 400);
+  if (!parsed.success) return c.json({ error: "Missing token", details: fieldErrorsOf(parsed.error) }, 400);
   const result = await acceptInvitation(store, userId, parsed.data.token);
   if (!result.ok) return c.json({ error: result.error }, result.status);
   return c.json({ joined: true, teamId: result.team.id, role: result.role });
@@ -337,7 +338,7 @@ teamRoutes.patch("/:id/members/:userId", async (c) => {
   const guard = await requireCap(store, id, actorId, "manage_members");
   if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
   const parsed = roleSchema.safeParse(await c.req.json().catch(() => ({})));
-  if (!parsed.success) return c.json({ error: "Invalid role" }, 400);
+  if (!parsed.success) return c.json({ error: "Invalid role", details: fieldErrorsOf(parsed.error) }, 400);
   const targetUserId = c.req.param("userId");
   const newRole = parsed.data.role as TeamRole;
 
@@ -378,7 +379,7 @@ teamRoutes.patch("/:id/members/:userId/reviewer", async (c) => {
   const guard = await requireCap(store, id, c.get("userId"), "manage_members");
   if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
   const parsed = reviewerSchema.safeParse(await c.req.json().catch(() => ({})));
-  if (!parsed.success) return c.json({ error: "Invalid reviewer flag" }, 400);
+  if (!parsed.success) return c.json({ error: "Invalid reviewer flag", details: fieldErrorsOf(parsed.error) }, 400);
   const targetUserId = c.req.param("userId");
   const member = await store.getMember(id, targetUserId);
   if (!member) return c.json({ error: "Member not found" }, 404);
@@ -464,7 +465,7 @@ teamRoutes.post("/:id/projects", async (c) => {
     return c.json(
       {
         error: "Invalid project",
-        details: z.flattenError(parsed.error).fieldErrors,
+        details: fieldErrorsOf(parsed.error),
       },
       400,
     );
@@ -566,7 +567,7 @@ teamRoutes.post(
       return c.json(
         {
           error: "Invalid review",
-          details: z.flattenError(parsed.error).fieldErrors,
+          details: fieldErrorsOf(parsed.error),
         },
         400,
       );
