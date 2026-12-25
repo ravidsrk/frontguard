@@ -507,7 +507,7 @@ describe('frontguard review', () => {
       expect(text).toContain('/newer @ 800px [chromium]');
       expect(text).toContain('/first @ 800px [chromium]');
       expect(text).not.toContain('/same');
-      expect(text).toMatch(/baselines are newer than this report.*\n[^]*Run the check again/);
+      expect(text).toMatch(/this report does not show the baselines that are saved now.*\n[^]*Run the check again/);
     });
 
     it.each([['--all', {}], ['--filter', { filter: '/newer' }], ['--from', { from: true }], ['questions', { all: false, ask: async () => 'accept' as const }]])(

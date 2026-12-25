@@ -247,7 +247,7 @@ async function withoutNewer(storage: GitOrphanStorage, reportDir: string, shots:
     }
   }
   if (newer.size > 0) {
-    logger.warn(`Not saved, because the baselines are newer than this report:\n${[...newer].map((shot) => `    ${label(shot)}`).join('\n')}\n  Run the check again and review its new report.`);
+    logger.warn(`Not saved, because this report does not show the baselines that are saved now:\n${[...newer].map((shot) => `    ${label(shot)}`).join('\n')}\n  Run the check again and review its new report.`);
   }
   return shots.filter((shot) => !newer.has(shot));
 }
