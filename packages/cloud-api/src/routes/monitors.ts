@@ -45,6 +45,7 @@ import {
 } from "../limits.js";
 import { assertComparable, distinct } from "../page-selection.js";
 import { listPages, namePages } from "../run-identity.js";
+import { whyNotChecked } from "../scheduler.js";
 import { enforceRateLimit, testAlertRateLimiter } from "../rate-limit.js";
 
 type Variables = { store: Store; userId: string };
@@ -93,11 +94,18 @@ const shown = (monitor: Monitor | null): Omit<Monitor, "opens" | "changedAt" | "
   return rest;
 };
 
+/** With `notChecked`, because `enabled` and `lastStatus` do not tell when Frontguard does not check a monitor. */
+async function shownWithReason(store: Store, monitors: Monitor[]) {
+  const notChecked = await whyNotChecked(store, monitors);
+  return monitors.map((monitor) => ({ ...shown(monitor), ...(notChecked[monitor.id] ? { notChecked: notChecked[monitor.id] } : {}) }));
+}
+
 const updateSchema = z.object(baseShape).partial();
 
 monitorRoutes.get("/", async (c) => {
-  const monitors = await c.get("store").listMonitors(c.get("userId"));
-  return c.json({ monitors: monitors.map(shown), total: monitors.length });
+  const store = c.get("store");
+  const monitors = await store.listMonitors(c.get("userId"));
+  return c.json({ monitors: await shownWithReason(store, monitors), total: monitors.length });
 });
 
 monitorRoutes.post("/", async (c) => {
@@ -198,10 +206,11 @@ monitorRoutes.post("/", async (c) => {
 });
 
 monitorRoutes.get("/:id", async (c) => {
-  const m = await c.get("store").getMonitor(c.req.param("id"));
+  const store = c.get("store");
+  const m = await store.getMonitor(c.req.param("id"));
   if (!m || m.userId !== c.get("userId"))
     return c.json({ error: "Monitor not found" }, 404);
-  return c.json(shown(m));
+  return c.json((await shownWithReason(store, [m]))[0]);
 });
 
 monitorRoutes.patch("/:id", async (c) => {
@@ -263,7 +272,7 @@ monitorRoutes.patch("/:id", async (c) => {
   await store.updateMonitor(id, { ...parsed.data, ...pages });
   const changed = await store.getMonitor(id);
   if (changed && changed.enabled !== m.enabled) await endIncidentsAfterToggle(store, changed, changed.enabled);
-  return c.json(shown(changed));
+  return c.json(changed && (await shownWithReason(store, [changed]))[0]);
 });
 
 monitorRoutes.delete("/:id", async (c) => {

@@ -406,23 +406,34 @@ const planMonitors = (planId: string | undefined): boolean => hasFeature(getPlan
 /** The plans whose monitors are checked. */
 const plansWithMonitors = (): string[] => Object.keys(PLANS).filter(planMonitors);
 
-/** Why the scheduler does not check these monitors of one owner although they are on: by monitor id. */
+/** Why no monitor of this person is checked, whatever it is. Undefined when their plan has monitoring. */
+export async function whyNoMonitoring(store: Store, userId: string): Promise<string | undefined> {
+  const user = await store.getUser(userId);
+  if (!user || planMonitors(user.plan)) return undefined;
+  return `Production monitoring is not available on the ${getPlan(user.plan).name} plan.${await whoCanMonitor(store, user.id)}`;
+}
+
+/**
+ * Why Frontguard does not check these monitors of one owner, by monitor id: because of the plan or its minutes, or because
+ * it turned the monitor off. One that somebody paused is not in the answer.
+ */
 export async function whyNotChecked(store: Store, monitors: Monitor[], now = new Date()): Promise<Record<string, string>> {
-  const owner = monitors[0] && (await store.getUser(monitors[0].userId));
-  if (!owner) return {};
-  if (!planMonitors(owner.plan)) {
-    const help = await whoCanMonitor(store, owner.id);
-    const reason = `Production monitoring is not available on the ${getPlan(owner.plan).name} plan.${help}`;
-    return Object.fromEntries(monitors.map((m) => [m.id, reason]));
-  }
+  const userId = monitors[0]?.userId;
+  if (!userId) return {};
+  const noMonitoring = await whyNoMonitoring(store, userId);
   const byProject = new Map<string | undefined, Promise<string | undefined>>();
   const reasonFor = async (projectId: string | undefined) => {
     const project = projectId ? await store.getProjectById(projectId) : null;
-    const { usedUp } = await allowanceOf(store, owner.id, project?.teamId, currentMonth(now));
+    const { usedUp } = await allowanceOf(store, userId, project?.teamId, currentMonth(now));
     return usedUp && usedUp.charAt(0).toUpperCase() + usedUp.slice(1);
   };
   const reasons = await Promise.all(
-    monitors.map(async ({ id, projectId }) => {
+    monitors.map(async ({ id, projectId, enabled }) => {
+      if (!enabled) {
+        const stop = (await store.getAlertState(id))?.stop;
+        return [id, stop && !stop.isOver ? stop.reason : undefined] as const;
+      }
+      if (noMonitoring) return [id, noMonitoring] as const;
       if (!byProject.has(projectId)) byProject.set(projectId, reasonFor(projectId));
       return [id, await byProject.get(projectId)] as const;
     }),

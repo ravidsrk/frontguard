@@ -1137,6 +1137,7 @@
         "operationId": "updateMonitor",
         "tags": ["Monitors"],
         "summary": "Update a monitor",
+        "description": "Fields that are left out stay as they are. When the address, the pages, the viewports or the project change, the last result is taken back and the next check is due within 15 minutes, whatever the interval. A new address is not compared with screenshots of the earlier one, unless somebody approved them for its project.",
         "security": [
           {
             "bearerAuth": []
@@ -4018,7 +4019,12 @@
             "format": "date-time"
           },
           "lastStatus": {
-            "type": "string"
+            "type": "string",
+            "description": "What the last check found: `passed`, `regression` or `error`. Missing, like `lastRunAt`, before the first check and after the address, the pages, the viewports or the project changed, until a check has ended."
+          },
+          "notChecked": {
+            "type": "string",
+            "description": "Why Frontguard does not check this monitor now: the plan has no monitoring, its sandbox minutes for this month are used up, or Frontguard turned the monitor off. `lastStatus` is then not up to date. Missing when the monitor is checked, and when somebody paused it."
           },
           "leasedUntil": {
             "type": "string",
