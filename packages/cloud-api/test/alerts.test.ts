@@ -432,6 +432,56 @@ describe('payload limits and wording', () => {
     expect(JSON.stringify(slack)).toContain('and 40 more');
   });
 
+  // R-807: Slack refused every alert of a monitor with a long address.
+  it.each([
+    ['signs that are escaped', '&'],
+    ['letters', 'a'],
+    ['emoji', '🚨'],
+    ['line breaks', 'a\nb '],
+  ])('stays inside the limits of every receiver with the longest texts, of %s', async (_what, sign) => {
+    const long = (length: number) => sign.repeat(length).slice(0, length);
+    const biggest: Monitor = { ...monitor, name: `${long(100)} (test alert)`, url: `https://example.com/?${long(20_000)}`, alerts: { slack: 'https://hooks.slack.com/x', email: ['a@b.com'], pagerduty: 'rk' } };
+    const found: MonitorAlert[] = [
+      ...Array.from({ length: 5 }, () => ({ ...failed[0]!, message: long(50_000) })),
+      ...Array.from({ length: 100 }, (_, i) => ({ ...alerts[0]!, route: `/${i}${long(2000)}` })),
+    ];
+    const sent: Array<{ to: string; body: string }> = [];
+    const send = (async (url: unknown, init?: RequestInit) => (sent.push({ to: new URL(String(url)).hostname, body: String(init?.body) }), new Response('{}'))) as typeof fetch;
+    const env = { RESEND_API_KEY: 'k', PUBLIC_BASE_URL: 'https://app.test' };
+    const opts = { resolveHost: async () => ['93.184.216.34'] };
+    const store = new InMemoryStore();
+    await tellAfterCheck(env, store, biggest, found, new Date(1000), send, opts);
+    await store.setAlertState({ ...(await store.getAlertState(biggest.id))!, news: newsOfCheck([], new Date(2000)) });
+    await tellNews(env, store, biggest.id, new Date(3000), send, opts);
+
+    const to = (host: string) => sent.filter((message) => message.to === host).map(({ body }) => JSON.parse(body));
+    const [slack, email, pagerduty] = [to('hooks.slack.com'), to('api.resend.com'), to('events.pagerduty.com')];
+    expect([slack.length, email.length, pagerduty.length]).toEqual([2, 2, 2]);
+    for (const { text, blocks } of slack) {
+      expect(text.length).toBeLessThanOrEqual(4000);
+      expect(blocks.length).toBeLessThanOrEqual(50);
+      for (const block of blocks) {
+        expect(block.text.text.length).toBeLessThanOrEqual(block.type === 'header' ? 150 : 3000);
+        // Nothing is cut in the middle: no `&am`, and no backtick without its other half.
+        expect(block.text.text).not.toMatch(/&(?!amp;|lt;|gt;)/);
+        expect(block.text.text.split('`').length % 2).toBe(1);
+      }
+    }
+    expect(slack[0].blocks[2].text.text).toMatch(/…and \d+ more$/);
+    for (const { subject } of email) {
+      expect(subject.length).toBeLessThanOrEqual(300);
+      expect(subject).not.toMatch(/[\r\n]/);
+    }
+    for (const event of pagerduty) {
+      expect(event.dedup_key.length).toBeLessThanOrEqual(255);
+      expect(new TextEncoder().encode(JSON.stringify(event)).length).toBeLessThan(512_000);
+      expect((event.payload?.summary ?? '').length).toBeLessThanOrEqual(1024);
+      expect((event.payload?.source ?? '').length).toBeLessThanOrEqual(1024);
+    }
+    // Half an emoji is no text.
+    for (const { body } of sent) expect(body).not.toMatch(/\\ud[89a-f]/i);
+  });
+
   it('gives different monitors and alert sets different incident keys', async () => {
     const key = await pagerDutyDedupKey('m1', 'a');
     expect(await pagerDutyDedupKey('m1', 'a')).toBe(key);

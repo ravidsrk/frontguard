@@ -8,7 +8,7 @@
  * @module alerts
  */
 
-import { isolate } from '../page-text.js';
+import { cut, isolate } from '../page-text.js';
 import { count } from '../count.js';
 import { laterThan, type Monitor, type MonitorAlertState, type MonitorStop, type PagerDutyIncident, type ToldRecord } from '../db/monitors.js';
 import type { Store } from '../db/store.js';
@@ -133,10 +133,6 @@ function capAlerts(alerts: MonitorAlert[]): { shown: MonitorAlert[]; more: numbe
   return { shown, more: alerts.length - shown.length };
 }
 
-function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
-
 /** What happened, in words: "2 visual regressions", "monitor check failed", or both. */
 export function describeAlerts(alerts: MonitorAlert[]): string {
   const failed = alerts.filter((a) => a.kind === 'error').length;
@@ -163,9 +159,38 @@ export function linkOfAlerts({ PUBLIC_BASE_URL: base }: AlertEnv, monitor: Pick<
   return { text: `Look at the monitor${monitor.projectId ? ' (only its owner can open it)' : ''}`, href: open(`monitors/${encodeURIComponent(monitor.id)}`) };
 }
 
-/** Slack reads only `&`, `<` and `>` as markup that text must escape. */
-function escapeSlack(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** Longest name of a monitor in a message, and longest address. Both are whole in the dashboard. */
+const MAX_NAME_LENGTH = 200;
+const MAX_ADDRESS_LENGTH = 1024;
+/** Slack refuses a message with a longer section. It counts `&amp;` as five characters. */
+const MAX_SLACK_SECTION = 3000;
+
+/** Slack reads only `&`, `<` and `>` as markup that text must escape. `max` is how much is left of it afterwards. */
+function escapeSlack(text: string, max = MAX_SLACK_SECTION): string {
+  const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Shortened before it is escaped, because half an `&amp;` would be shown as it is.
+  return escaped.length > max ? escapeSlack(cut(text, Math.min(max, text.length - 1)), max) : escaped;
+}
+
+/** The part of a Slack message that says which monitor it is about. */
+const slackMonitor = (monitor: Monitor, more = ''): unknown => ({
+  type: 'section',
+  text: { type: 'mrkdwn', text: `*Monitor:* ${slackName(monitor)}\n*URL:* ${escapeSlack(monitor.url, MAX_ADDRESS_LENGTH)}${more}` },
+});
+const slackName = (monitor: Monitor): string => escapeSlack(monitor.name, MAX_NAME_LENGTH);
+
+/** As many rows as fit in one section, and how many did not. */
+function slackRows(alerts: MonitorAlert[]): string {
+  const { shown } = capAlerts(alerts);
+  const lines = shown.map((a) => {
+    if (a.kind === 'error') return `• Check failed — ${escapeSlack(cut(a.message ?? 'target unreachable or sandbox error', MAX_MESSAGE_LENGTH))}`;
+    // The marks of `isolate` stand inside, because Slack reads a backtick as the start of code only after a space.
+    const route = `\`${isolate(escapeSlack(cut(a.route, MAX_ROUTE_LENGTH)))}\``;
+    return `• ${route} @ ${a.viewport}px — *${a.diffPercentage.toFixed(2)}%* changed (threshold ${(a.threshold * 100).toFixed(1)}%)`;
+  });
+  const text = () => [...lines, ...(alerts.length > lines.length ? [`…and ${alerts.length - lines.length} more`] : [])].join('\n');
+  while (text().length > MAX_SLACK_SECTION) lines.pop();
+  return text();
 }
 
 /**
@@ -173,36 +198,24 @@ function escapeSlack(text: string): string {
  * Exposed for testing.
  */
 export function buildSlackPayload(monitor: Monitor, alerts: MonitorAlert[], link?: AlertLink): unknown {
-  const { shown, more } = capAlerts(alerts);
-  const lines = shown.map((a) => {
-    if (a.kind === 'error') {
-      const message = a.message ?? 'target unreachable or sandbox error';
-      return `• Check failed — ${escapeSlack(truncate(message, MAX_MESSAGE_LENGTH))}`;
-    }
-    const route = isolate(`\`${escapeSlack(truncate(a.route, MAX_ROUTE_LENGTH))}\``);
-    return `• ${route} @ ${a.viewport}px — *${a.diffPercentage.toFixed(2)}%* changed (threshold ${(a.threshold * 100).toFixed(1)}%)`;
-  });
-  if (more > 0) lines.push(`…and ${more} more`);
   const what = describeAlerts(alerts);
-  const name = escapeSlack(truncate(monitor.name, 200));
   return {
-    text: `🚨 Frontguard: ${what} on ${name}`,
+    text: `🚨 Frontguard: ${what} on ${slackName(monitor)}`,
     blocks: [
       {
         type: 'header',
         text: { type: 'plain_text', text: `🚨 ${what.charAt(0).toUpperCase()}${what.slice(1)}` },
       },
-      {
-        type: 'section',
-        text: { type: 'mrkdwn', text: `*Monitor:* ${name}\n*URL:* ${escapeSlack(monitor.url)}` },
-      },
-      // 20 escaped rows can still pass Slack's 3000-character limit for one section.
-      { type: 'section', text: { type: 'mrkdwn', text: truncate(lines.join('\n'), 3000) } },
+      slackMonitor(monitor),
+      { type: 'section', text: { type: 'mrkdwn', text: slackRows(alerts) } },
       // In a link Slack also reads `|`, which stands before its text.
       ...(link ? [{ type: 'section', text: { type: 'mrkdwn', text: `<${escapeSlack(link.href).replaceAll('|', '%7C')}|${link.text}>` } }] : []),
     ],
   };
 }
+
+/** The name of a monitor in the subject of an email. Resend refuses a subject with a line break. */
+const subjectName = ({ name }: Monitor): string => cut(name.replace(/[\s\p{Cc}]+/gu, ' ').trim(), MAX_NAME_LENGTH);
 
 /** For the text of an email: a long address or route is cut, so that a phone does not have to scroll sideways. Mail programs know one or the other. */
 export const BREAK_ANYWHERE = 'overflow-wrap:anywhere;word-break:break-word';
@@ -224,7 +237,7 @@ export function buildEmailHtml(monitor: Monitor, alerts: MonitorAlert[], link?: 
   return `<div style="${BREAK_ANYWHERE}">
 <h2>🚨 Frontguard — ${describeAlerts(alerts)}</h2>
 <p><strong>Monitor:</strong> ${escapeHtml(monitor.name)}<br/>
-<strong>URL:</strong> ${escapeHtml(monitor.url)}</p>${link ? `\n<p><a href="${escapeHtml(link.href)}">${link.text}</a></p>` : ''}${errors.join('')}${rows.length > 0 ? table : ''}
+<strong>URL:</strong> ${escapeHtml(cut(monitor.url, MAX_ADDRESS_LENGTH))}</p>${link ? `\n<p><a href="${escapeHtml(link.href)}">${link.text}</a></p>` : ''}${errors.join('')}${rows.length > 0 ? table : ''}
 </div>`;
 }
 
@@ -265,22 +278,22 @@ export function buildPagerDutyPayload(
     dedup_key: dedupKey,
     ...(link ? { links: [link] } : {}),
     payload: {
-      summary: truncate(`Frontguard: ${describeAlerts(alerts)} on ${monitor.name}`, 1024),
-      source: monitor.url,
+      summary: cut(`Frontguard: ${describeAlerts(alerts)} on ${monitor.name}`, 1024),
+      source: cut(monitor.url, MAX_ADDRESS_LENGTH),
       severity: 'warning',
       custom_details: {
-        monitor: monitor.name,
-        url: monitor.url,
+        monitor: cut(monitor.name, MAX_NAME_LENGTH),
+        url: cut(monitor.url, MAX_ADDRESS_LENGTH),
         regressions: shown
           .filter((a) => a.kind !== 'error')
           .map((a) => ({
-            route: a.route,
+            route: cut(a.route, MAX_ADDRESS_LENGTH),
             viewport: a.viewport,
             diff_percentage: Number(a.diffPercentage.toFixed(2)),
             threshold: a.threshold,
           })),
         ...(errors.length > 0
-          ? { errors: errors.map((a) => truncate(a.message ?? 'check failed', 500)) }
+          ? { errors: errors.map((a) => cut(a.message ?? 'check failed', 500)) }
           : {}),
         ...(more > 0 ? { not_shown: more } : {}),
       },
@@ -517,7 +530,7 @@ export const sendEmailAlert = (
 ): Promise<AlertDeliveryResult> =>
   postEmail(
     env,
-    { to: recipients, subject: `🚨 Frontguard: ${describeAlerts(alerts)} on ${monitor.name}`, html: buildEmailHtml(monitor, alerts, link) },
+    { to: recipients, subject: `🚨 Frontguard: ${describeAlerts(alerts)} on ${subjectName(monitor)}`, html: buildEmailHtml(monitor, alerts, link) },
     fetchImpl,
     about,
   );
@@ -525,21 +538,20 @@ export const sendEmailAlert = (
 const RECOVERED = 'The last check found no problem.';
 
 const recoverySlackPayload = (monitor: Monitor): unknown => {
-  const name = escapeSlack(truncate(monitor.name, 200));
   return {
-    text: `✅ Frontguard: ${name} is fine again`,
+    text: `✅ Frontguard: ${slackName(monitor)} is fine again`,
     blocks: [
       { type: 'header', text: { type: 'plain_text', text: '✅ Fine again' } },
-      { type: 'section', text: { type: 'mrkdwn', text: `*Monitor:* ${name}\n*URL:* ${escapeSlack(monitor.url)}\n${RECOVERED}` } },
+      slackMonitor(monitor, `\n${RECOVERED}`),
     ],
   };
 };
 
 const recoveryEmail = (monitor: Monitor) => ({
-  subject: `✅ Frontguard: ${monitor.name} is fine again`,
+  subject: `✅ Frontguard: ${subjectName(monitor)} is fine again`,
   html: `<h2>✅ Frontguard — fine again</h2>
 <p style="${BREAK_ANYWHERE}"><strong>Monitor:</strong> ${escapeHtml(monitor.name)}<br/>
-<strong>URL:</strong> ${escapeHtml(monitor.url)}</p>
+<strong>URL:</strong> ${escapeHtml(cut(monitor.url, MAX_ADDRESS_LENGTH))}</p>
 <p>${RECOVERED}</p>`,
 });
 

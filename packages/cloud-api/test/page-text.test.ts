@@ -31,7 +31,7 @@ it.each([
 });
 
 it('keep to themselves in Slack and in a GitHub check', () => {
-  expect(JSON.stringify(buildSlackPayload(makeMonitor(), [alert]))).toContain(`• \u2068\`${arabic}\`\u2069 @ 1440px`);
+  expect(JSON.stringify(buildSlackPayload(makeMonitor(), [alert]))).toContain(`• \`\u2068${arabic}\u2069\` @ 1440px`);
   expect(runVerdict(run).summary).toContain(`- \u2068\`${arabic}\`\u2069 at 1440px`);
 });
 
