@@ -137,8 +137,8 @@ const runRequestSchema = z.object({
     .nullable()
     .optional(),
   projectId: z.string().optional(),
-  // CI linkage (Tasks 7.1/7.2): forwarded by the Vercel/GitHub integrations so
-  // the run can post a PR comment and complete the originating Check Run.
+  // CI linkage (Tasks 7.1/7.2): forwarded by the integrations. It names the site
+  // of a run, and the Check Run that the GitHub App completes afterwards.
   github: z
     .object({
       owner: z.string(),
@@ -378,8 +378,8 @@ app.post("/v1/run/validate", async (c) => {
   const res = await submitRun(c, true);
   if (res.ok) return c.json({ valid: true });
   if (res.status >= 500) return res;
-  const { error } = (await res.json()) as { error: string };
-  return c.json({ valid: false, status: res.status, error });
+  const { error, reason, about, teams } = (await res.json()) as Record<string, unknown>;
+  return c.json({ valid: false, status: res.status, error, reason, about, teams });
 });
 
 /** Starts a run. With `onlyValidate` it stops before the limits of the plan, when nothing in the request itself is wrong. */
@@ -397,6 +397,7 @@ async function submitRun(
       {
         error: `Invalid request: missing or invalid ${fields.length === 1 ? "field" : "fields"}: ${fields.join(", ")}`,
         details: fieldErrors,
+        about: "settings",
       },
       400,
     );
@@ -418,6 +419,7 @@ async function submitRun(
         {
           error:
             "checkRunId and installationId require authenticated service-to-service authorization",
+          about: "account",
         },
         403,
       );
@@ -431,15 +433,17 @@ async function submitRun(
   const viewports = data.viewports ?? [1440];
   const browsers = data.browsers ?? ["chromium"];
 
+  let about = "address";
   try {
     await assertSafeRenderTarget(data.url);
+    about = "settings";
     assertSafeRoutePaths(data.url, data.routes ?? []);
     ({ url, routes, opens } = pagesOfRun(asked, data.routes));
     assertSafeRoutePaths(url, routes);
     assertComparable(routes.map((route) => route.path));
   } catch (err) {
     if (err instanceof SafeRenderTargetError) {
-      return c.json({ error: err.message }, 400);
+      return c.json({ error: err.message, about }, 400);
     }
     throw err;
   }
@@ -448,7 +452,7 @@ async function submitRun(
   const userId = c.get("userId");
 
   if (await store.accountWritesClosed(userId)) {
-    return c.json({ error: "Account erasure is in progress" }, 409);
+    return c.json({ error: "Account erasure is in progress", about: "account" }, 409);
   }
 
   // A client that got no answer sends the request again, and must not pay for two runs.
@@ -483,6 +487,7 @@ async function submitRun(
         error: `Fan-out exceeds maximum (${plannedScreenshots} screenshots; limit is ${MAX_FAN_OUT}).`,
         fanOut: plannedScreenshots,
         maxFanOut: MAX_FAN_OUT,
+        about: "settings",
       },
       400,
     );
@@ -497,14 +502,21 @@ async function submitRun(
     if (project) {
       const member = await store.getMember(project.teamId, userId);
       if (!member || !can(member.role, "run_tests")) {
-        return c.json({ error: "Not a member of the project team" }, 403);
+        return c.json(
+          {
+            error: "Not a member of the project team",
+            reason: "The API key may not run tests for the team of this project.",
+            about: "account",
+          },
+          403,
+        );
       }
       projectTeamId = project.teamId;
     } else {
       const repository = `${data.github?.owner}/${data.github?.repo}`;
       if (!data.github || data.projectId.toLowerCase() !== repository.toLowerCase()) {
         return c.json(
-          { error: `There is no project with the id "${data.projectId}". Check the id, or leave out projectId.` },
+          { error: `There is no project with the id "${data.projectId}". Check the id, or leave out projectId.`, about: "settings" },
           404,
         );
       }
@@ -519,7 +531,11 @@ async function submitRun(
   const queryTeamId = c.req.query("teamId");
   if (queryTeamId && projectTeamId && queryTeamId !== projectTeamId) {
     return c.json(
-      { error: "teamId does not match the project's team" },
+      {
+        error: "teamId does not match the project's team",
+        reason: "The project belongs to another team than the one that is set to pay.",
+        about: "account",
+      },
       400,
     );
   }
@@ -531,17 +547,24 @@ async function submitRun(
       user,
       "Paid plan runs require a team scope (?teamId= or projectId on a team project).",
     );
-    if (question) return c.json(question, 400);
+    if (question) return c.json({ ...question, about: "account" }, 400);
     billingTeamId = team?.id;
   }
   let planId = user?.plan ?? "free";
   if (billingTeamId) {
     const member = await store.getMember(billingTeamId, userId);
     if (!member)
-      return c.json({ error: "Not a member of the requested team" }, 403);
+      return c.json(
+        {
+          error: "Not a member of the requested team",
+          reason: "The API key has no access to the team that is set to pay.",
+          about: "account",
+        },
+        403,
+      );
     if (!can(member.role, "run_tests")) {
       return c.json(
-        { error: "Read-only viewers cannot submit team runs" },
+        { error: "Read-only viewers cannot submit team runs", about: "account" },
         403,
       );
     }
@@ -556,7 +579,7 @@ async function submitRun(
       ? { hint: "", teams: undefined }
       : await teamsToName(store, userId, " or the projectId of one of its projects");
     return c.json(
-      { ...body, error: body.error + hint, reason: body.error, teams, upgradeUrl: "https://frontguard.dev/pricing" },
+      { ...body, error: body.error + hint, reason: body.error, about: "account", teams, upgradeUrl: "https://frontguard.dev/pricing" },
       402,
     );
   };

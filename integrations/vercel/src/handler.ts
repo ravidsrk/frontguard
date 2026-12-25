@@ -611,7 +611,8 @@ export function createVercelApp() {
       return c.json({ triggered: true, runId: run.id, previewUrl: decision.previewUrl });
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
-      console.error(`[vercel] No run for ${decision.previewUrl}: ${error}`);
+      const todo = err instanceof RunRefusedError && err.todo ? ` ${err.todo}` : '';
+      console.error(`[vercel] No run for ${decision.previewUrl}: ${error}${todo}`);
       // Vercel repeats a delivery that was not answered with 2xx. Only do that when it can help.
       return c.json({ triggered: false, error }, err instanceof RunRefusedError ? 200 : 502);
     }

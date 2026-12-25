@@ -294,8 +294,13 @@ describe('onSuccess — verdict', () => {
     vi.stubGlobal('fetch', async () => Response.json({ error: 'Limit reached. To use the Pro plan of Acme, add ?teamId=t1.', reason: 'Limit reached.', teams: [{ id: 't1', name: 'Acme', plan: 'pro' }] }, { status: 402 }));
     await deploy();
     expect(logged).toHaveBeenCalledWith(
-      '[frontguard] Run error: Frontguard run request failed: 402 Limit reached. Set FRONTGUARD_TEAM_ID to the Frontguard team that pays: t1.',
+      '[frontguard] Run error: Frontguard run request failed: 402 Limit reached. Set FRONTGUARD_TEAM_ID to the id of the Frontguard team that pays.',
     );
+    // An API from before `reason` in this answer. Anybody can read the log of a public deploy.
+    vi.stubGlobal('fetch', async () => Response.json({ error: 'Name the team that pays: Acme (?teamId=t1).' }, { status: 400 }));
+    await deploy();
+    expect(logged).toHaveBeenLastCalledWith(expect.stringContaining('400 It is not set which team pays. Set FRONTGUARD_TEAM_ID to the id'));
+    expect(logged.mock.calls.join('\n')).not.toMatch(/Acme|t1/);
   });
 
   it('only comments without failBuild, with a link a person can open', async () => {

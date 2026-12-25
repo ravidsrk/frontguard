@@ -261,7 +261,7 @@ export async function submitCloudRun(
   if (!res.ok) {
     const refusal = await readRefusal(res);
     const todo = teamToSet(refusal);
-    if (todo) console.error(`[slack-app] The Cloud API refused a run: ${refusal.reason} ${todo}`);
+    if (refusal.about === 'account') console.error(`[slack-app] The Cloud API refused a run: ${refusal.reason} ${todo}`.trim());
     const reason = refusalForUsers(refusal);
     const message = `The Cloud API answered HTTP ${res.status}${reason ? `: ${reason}` : ''}`;
     throw res.status >= 500 || res.status === 408 ? new Error(message) : new PermanentApiError(message);

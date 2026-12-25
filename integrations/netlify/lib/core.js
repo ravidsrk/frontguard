@@ -290,10 +290,13 @@ export async function triggerRun(opts, fetchImpl = fetch) {
     );
     // The text goes to the build log, and to the commit status on one line. `reason` leaves out how to
     // change the request, which nobody here can do.
-    const text = [body.reason, body.error].find((value) => typeof value === 'string');
+    const said = [body.reason, body.error].find((value) => typeof value === 'string');
+    // Not which teams there are: anybody can read the log of a public deploy and the commit status.
+    const namesTeams = /\bteamId=/.test(String(said));
+    const text = namesTeams ? 'It is not set which team pays.' : said;
     const reason = text ? ` ${String(text).replace(/\s+/g, ' ').slice(0, 300)}` : '';
-    const teams = Array.isArray(body.teams) ? body.teams.map((team) => team?.id).filter(Boolean) : [];
-    const todo = teams.length > 0 ? ` Set FRONTGUARD_TEAM_ID to the Frontguard team that pays: ${teams.join(', ')}.` : '';
+    const isAboutTeam = namesTeams || (Array.isArray(body.teams) && body.teams.length > 0);
+    const todo = isAboutTeam ? ' Set FRONTGUARD_TEAM_ID to the id of the Frontguard team that pays.' : '';
     throw new Error(`Frontguard run request failed: ${res.status}${reason}${todo}`);
   }
   return /** @type {Promise<{ id: string, statusUrl?: string }>} */ (res.json());

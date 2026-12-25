@@ -713,6 +713,57 @@ describe('repo configuration', () => {
       }
     });
 
+    describe('for an API key whose account has a problem', () => {
+      const QUESTION = {
+        error: 'Paid plan runs require a team scope. Name the team that pays: Acme (?teamId=t1), Second (?teamId=t2).',
+        reason: 'The Pro plan is paid per team, and it is not set which team pays.',
+        teams: [{ id: 't1', name: 'Acme', plan: 'pro' }, { id: 't2', name: 'Second', plan: 'pro' }],
+        about: 'account',
+      };
+      const NO_MEMBER = { error: 'Not a member of the requested team', reason: 'The API key has no access to the team that is set to pay.', about: 'account' };
+      const refuse = (status: number, answer: object) => {
+        answerRun = (body) => (Number(body.threshold) > 1 ? json({ error: 'Invalid request: threshold', about: 'settings' }, 400) : json(answer, status));
+        answerValidate = (body) =>
+          json(Number(body.threshold) > 1 ? { valid: false, status: 400, error: 'Invalid request: threshold', about: 'settings' } : { valid: false, status, ...answer });
+      };
+      // An API from before `about` sends the same text with the ids in it.
+      const OLD = { error: QUESTION.error };
+
+      it.each([
+        ['several teams could pay', 400, QUESTION],
+        ['an older API asks which team pays', 400, OLD],
+        ['the owner of the key left the team', 403, NO_MEMBER],
+      ])('does not blame the pull request, and names no team, when %s', async (_what, status, answer) => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+        refuse(status, answer);
+        for (const [before, after, conclusion] of [
+          ['threshold: 0.1', 'threshold: 0.2', 'action_required'],
+          ['threshold: 0.1', 'threshold: 0.1', 'action_required'],
+          ['routes: [', 'threshold: 0.2', 'neutral'],
+          ['threshold: 5', 'threshold: 0.2', 'neutral'],
+        ] as const) {
+          base(before);
+          inPullRequest(after);
+          await send('pull_request', pullRequest, both);
+          expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion });
+          expect(checks.at(-1)!.output!.summary).not.toMatch(/Correct it in this pull request|repairs/);
+        }
+        expect(JSON.stringify(checks)).not.toMatch(/Acme|Second|teamId|\bt[12]\b/);
+        expect(logged.mock.calls.join('\n')).toContain('refused a run of installation 123');
+        logged.mockRestore();
+      });
+
+      it('still says what is wrong with the settings themselves', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        refuse(400, QUESTION);
+        base('threshold: 0.1');
+        inPullRequest('threshold: 5');
+        await send('pull_request', pullRequest, both);
+        expect(checks.at(-1)!.output!.summary).toMatch(/^This pull request changes .* Invalid request: threshold.* Correct it in this pull request\.$/s);
+        vi.restoreAllMocks();
+      });
+    });
+
     it('checks it also when the preview comes later', async () => {
       strict();
       base('threshold: 0.05');

@@ -12,7 +12,7 @@
  */
 
 import { withoutSecretParams } from '@frontguard/cloud-api/redact';
-import { readRefusal, refusalForUsers, teamToSet, type Refusal } from '@frontguard/cloud-api/refusal';
+import { readRefusal, refusalFrom, refusalForUsers, teamToSet, type Refusal } from '@frontguard/cloud-api/refusal';
 import { installationToken, resolveInstallationCredential, UNREADABLE, type Credential, type GitHubAppEnv } from './env.js';
 import { createCheckRun, getCheckRun, getChangedConfig, getOpenPullRequests, getRepoConfig, updateCheckRun, type RepoConfig } from './github-api.js';
 import {
@@ -73,8 +73,8 @@ interface TriggerCloudRunFailure {
   advice: string;
   /** The Cloud API answered, so its dashboard can be opened. */
   answered?: boolean;
-  /** The Cloud API does not accept the request itself, for which the settings can be the reason. */
-  refused?: boolean;
+  /** The Cloud API does not accept the request itself: for what its settings say, or for the account of the API key. */
+  refused?: 'settings' | 'account';
   /** Another worker has started a run for the same check, with another preview. */
   elsewhere?: boolean;
 }
@@ -114,6 +114,7 @@ function adviceFor(status: number, refusal: Refusal): string {
   if (status === 401) return `${reason} The Frontguard Cloud API does not accept the API key of this installation. Ask whoever set up Frontguard here to replace it, then re-run this check.`;
   if (status === 402) return `${reason} Ask whoever set up Frontguard here to raise the limit, or wait until it starts again, then re-run this check.`;
   if (status === 429) return `${reason} Re-run this check in a few minutes.`;
+  if (refusal.about === 'account') return `${reason} Ask whoever set up Frontguard here to correct that, then re-run this check.`;
   return `${reason} Correct that in the Frontguard configuration of this repository, or ask whoever set up Frontguard here, then re-run this check.`;
 }
 
@@ -158,6 +159,19 @@ const runBody = (params: RunRequest, settings: CloudRunConfig['settings'], previ
 const cloudUrl = (env: GitHubAppEnv, credential: Credential, path: string): string =>
   `${env.FRONTGUARD_API_URL!.replace(/\/+$/, '')}${path}${credential.teamId ? `?teamId=${encodeURIComponent(credential.teamId)}` : ''}`;
 
+/** Why settings are refused: for what they say, or for the account of the API key, which no pull request can change. */
+interface SettingsRefusal {
+  reason: string;
+  isAboutSettings: boolean;
+}
+
+/** An older API does not say what a refusal is about. */
+const isAboutSettings = ({ about }: Refusal): boolean => about === undefined || about === 'settings';
+
+/** For whoever runs the app. A check can be public, so it names no team. */
+const logAccount = (installationId: number | undefined, refusal: Refusal): void =>
+  console.error(`[github-app] The Cloud API refused a run of installation ${installationId}: ${refusal.reason} ${teamToSet(refusal)}`.trim());
+
 /**
  * Asks the Cloud API whether it accepts these settings, without a run. The answer is the reason why not, or
  * null when it does. Undefined when it does not say, as an older one.
@@ -168,7 +182,7 @@ async function whyRefused(
   target: RunRequest,
   settings: CloudRunConfig['settings'],
   preview: InferredPreviewUrl,
-): Promise<string | null | undefined> {
+): Promise<SettingsRefusal | null | undefined> {
   try {
     const res = await fetch(cloudUrl(env, credential, '/v1/run/validate'), {
       method: 'POST',
@@ -176,9 +190,13 @@ async function whyRefused(
       body: JSON.stringify(runBody(target, settings, preview)),
       signal: AbortSignal.timeout(CLOUD_API_TIMEOUT_MS),
     });
-    const answer = (res.ok ? await res.json() : {}) as { valid?: unknown; status?: unknown; error?: unknown };
+    const answer = (res.ok ? await res.json() : {}) as { valid?: unknown; status?: unknown };
     if (answer.valid === true) return null;
-    if (answer.valid === false && isAboutRequest(Number(answer.status))) return String(answer.error);
+    if (answer.valid === false && isAboutRequest(Number(answer.status))) {
+      const refusal = refusalFrom(answer);
+      if (refusal.about === 'account') logAccount(target.installationId, refusal);
+      return { reason: sentence(refusal.reason), isAboutSettings: isAboutSettings(refusal) };
+    }
     if (!res.ok) console.warn(`[github-app] The Cloud API did not check the settings: HTTP ${res.status}`);
   } catch (err) {
     console.warn(`[github-app] The Cloud API did not check the settings: ${errorText(err)}`);
@@ -259,11 +277,11 @@ async function triggerCloudRun(
       if (res.status === 409 && refusal.reason.includes('Idempotency-Key')) {
         return { ok: false, status: 502, error: 'Another preview of this commit is tested already', advice: '', elsewhere: true };
       }
-      const todo = teamToSet(refusal);
-      if (todo) console.error(`[github-app] The Cloud API refused a run: ${refusal.reason} ${todo}`);
+      if (refusal.about === 'account') logAccount(installationId, refusal);
       const error = refusalForUsers(refusal) || `Cloud API returned HTTP ${res.status}`;
+      const refused = !isAboutRequest(res.status) ? undefined : isAboutSettings(refusal) ? 'settings' : 'account';
       if (isPassing(res.status)) return { ok: false, status: 502, error, advice: noAnswer(`HTTP ${res.status}`) };
-      return { ok: false, status: 502, error, advice: adviceFor(res.status, refusal), answered: true, refused: isAboutRequest(res.status) };
+      return { ok: false, status: 502, error, advice: adviceFor(res.status, refusal), answered: true, refused };
     }
     const data = (await res.json().catch(() => ({}))) as { id?: string };
     if (typeof data.id !== 'string' || !data.id) {
@@ -357,7 +375,8 @@ async function endRepair(
   const credential = env.FRONTGUARD_API_URL ? await resolveInstallationCredential(env, request.installationId) : null;
   // The settings are the same for every preview, so that the answer does not have to wait for one.
   const why = credential && credential !== UNREADABLE ? await whyRefused(env, credential, request, proposed, preview ?? ANY_PREVIEW) : undefined;
-  return why === null ? REPAIRS : why === undefined ? MAY_REPAIR : staysBroken(problem, why);
+  if (why === null) return REPAIRS;
+  return why?.isAboutSettings ? staysBroken(problem, why.reason) : MAY_REPAIR;
 }
 const ANY_PREVIEW: InferredPreviewUrl = { url: 'https://example.com', source: 'template' };
 
@@ -458,10 +477,13 @@ async function launch(
   }
   const { config, proposed, ...request } = target;
   const why = proposed && (await whyRefused(env, credential, request, proposed, preview));
-  // When it refuses those of the base branch too, the run below says why.
-  if (why && (await whyRefused(env, credential, request, config.settings, preview)) === null) {
-    await endWithoutRun(env, target, breaks(why));
-    return { status: 200, body: { triggered: false, reason: why, checkRunId } };
+  if (why) {
+    const onBase = await whyRefused(env, credential, request, config.settings, preview);
+    // The API checks what the settings say before it looks at the account. When it refuses both for the same, the run below says why.
+    if (onBase === null || (why.isAboutSettings && onBase?.isAboutSettings === false)) {
+      await endWithoutRun(env, target, breaks(why.reason));
+      return { status: 200, body: { triggered: false, reason: why.reason, checkRunId } };
+    }
   }
   const result = await triggerCloudRun(env, credential, { ...request, config, preview });
   if (!result.ok && result.elsewhere) return { status: 200, body: { triggered: false, reason: result.error, checkRunId } };
@@ -469,9 +491,9 @@ async function launch(
     await endWithoutRun(env, target, REPAIRS);
     return { status: 200, body: { triggered: false, reason: result.error, checkRunId } };
   }
-  if (!result.ok && result.refused && why) {
-    await endWithoutRun(env, target, staysBroken(result.error, why));
-    return { status: 200, body: { triggered: false, reason: why, checkRunId } };
+  if (!result.ok && result.refused === 'settings' && why) {
+    await endWithoutRun(env, target, why.isAboutSettings ? staysBroken(result.error, why.reason) : MAY_REPAIR);
+    return { status: 200, body: { triggered: false, reason: why.reason, checkRunId } };
   }
   if (!result.ok) {
     await endWithoutRun(env, target, mustAct(result.advice, result.answered ? `${env.FRONTGUARD_API_URL!.replace(/\/+$/, '')}/dashboard` : undefined));

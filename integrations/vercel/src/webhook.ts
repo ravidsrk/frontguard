@@ -1,4 +1,4 @@
-import { readRefusal, teamToSet } from '@frontguard/cloud-api/refusal';
+import { readRefusal, refusalForUsers, teamToSet } from '@frontguard/cloud-api/refusal';
 import { isPrivateOrLoopbackHost } from '@frontguard/cloud-api/render-target';
 
 /**
@@ -253,8 +253,8 @@ export function decideFromWebhook(payload: VercelWebhookPayload): WebhookDecisio
 }
 
 /**
- * GitHub PR linkage forwarded to the Cloud API so it can post results back as a
- * PR comment (via the existing github-pr reporter).
+ * GitHub linkage forwarded to the Cloud API. It names the site whose baselines a run
+ * is compared with. Nothing is posted to GitHub.
  *
  * Cloud API's `/v1/run` schema requires both `owner` and `repo` strings whenever
  * `github` is present, so non-GitHub deploys (missing `owner` or `repo`) omit
@@ -281,7 +281,7 @@ export interface TriggerRunOptions {
   frontguardProjectId?: string;
   /** The same key returns the same run, so a repeated delivery does not start another one. */
   idempotencyKey?: string;
-  /** Git metadata forwarded so the API can post a PR comment. */
+  /** Git metadata, from which the API knows the repository of the run. */
   git?: WebhookDecision['git'];
 }
 
@@ -312,7 +312,10 @@ export function buildGitHubLinkage(git?: WebhookDecision['git']): GitHubRunLinka
 }
 
 /** The Cloud API refused the run, and would refuse it again. */
-export class RunRefusedError extends Error {}
+export class RunRefusedError extends Error {
+  /** What whoever runs this integration has to do. Only for the log: it names teams. */
+  todo = '';
+}
 
 /**
  * Triggers a Frontguard run via the Cloud API. Returns the created run id.
@@ -343,9 +346,9 @@ export async function triggerRun(
   });
   if (!res.ok) {
     const refusal = await readRefusal(res);
-    const message = ['Cloud API run request failed:', res.status, refusal.reason, teamToSet(refusal)].filter(Boolean).join(' ');
+    const message = ['Cloud API run request failed:', res.status, refusalForUsers(refusal)].filter(Boolean).join(' ');
     const permanent = res.status < 500 && res.status !== 408 && res.status !== 429;
-    throw permanent ? new RunRefusedError(message) : new Error(message);
+    throw permanent ? Object.assign(new RunRefusedError(message), { todo: teamToSet(refusal) }) : new Error(message);
   }
   const data = (await res.json()) as { id: string; statusUrl: string };
   return { id: data.id, statusUrl: data.statusUrl };

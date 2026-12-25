@@ -343,8 +343,8 @@ describe('POST /v1/run/validate', () => {
 
   it('says what POST /v1/run would say about the settings, and starts nothing', async () => {
     expect(await validate({ threshold: 0.05 })).toEqual([200, { valid: true }]);
-    expect(await validate({ threshold: 5 })).toEqual([200, { valid: false, status: 400, error: 'Invalid request: missing or invalid field: threshold' }]);
-    expect(await validate({ projectId: 'gone' })).toEqual([200, { valid: false, status: 404, error: expect.stringContaining('"gone"') }]);
+    expect(await validate({ threshold: 5 })).toEqual([200, { valid: false, status: 400, error: 'Invalid request: missing or invalid field: threshold', about: 'settings' }]);
+    expect(await validate({ projectId: 'gone' })).toEqual([200, { valid: false, status: 404, error: expect.stringContaining('"gone"'), about: 'settings' }]);
     expect(await (await request('/v1/runs', { headers })).json()).toMatchObject({ runs: [] });
     expect(await (await request('/v1/usage', { headers })).json()).toMatchObject({ runs: 0, screenshots: 0 });
   });

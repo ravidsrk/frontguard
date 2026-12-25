@@ -3164,6 +3164,9 @@
             "type": "string",
             "description": "The error without how to change the request, to show to people who did not write it."
           },
+          "about": {
+            "$ref": "#/components/schemas/RefusalSubject"
+          },
           "details": {
             "type": "object",
             "additionalProperties": {
@@ -3230,9 +3233,40 @@
           },
           "error": {
             "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "The error without how to change the request and without the names of teams, to show to people who did not write it."
+          },
+          "about": {
+            "$ref": "#/components/schemas/RefusalSubject"
+          },
+          "teams": {
+            "type": "array",
+            "description": "Paid teams that could pay for this request, when it named none.",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "plan"],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "plan": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "additionalProperties": false
+      },
+      "RefusalSubject": {
+        "type": "string",
+        "enum": ["settings", "address", "account"],
+        "description": "What a refused run is about: its settings, its address, or the account of the API key, which only the owner of the key can change."
       },
       "PictureName": {
         "type": "object",

@@ -231,3 +231,24 @@ describe('a message of the queue that arrives again', () => {
     expect(executeInSandbox).not.toHaveBeenCalled();
   });
 });
+
+describe('a refused run', () => {
+  it.each([
+    ['its settings', 'ann', '?teamId=t', { threshold: 5 }, 400, 'settings', /threshold/],
+    ['its address', 'ann', '?teamId=t', { url: 'http://127.0.0.1' }, 400, 'address', /./],
+    ['the account, with several paid teams', 'ann', '', { projectId: undefined }, 400, 'account', /not set which team pays\.$/],
+    ['the account, for a team without the caller', 'eve', '?teamId=t', { projectId: undefined }, 403, 'account', /no access to the team/],
+    ['the account, for a project of such a team', 'eve', '', {}, 403, 'account', /the team of this project/],
+  ])('says that it is about %s', async (_what, user, query, body, status, about, reason) => {
+    await ctx.store.createTeam({ id: 'second-id', name: 'Second', plan: 'business', createdAt: 'x' }, 'ann');
+    const { apiKey } = await newKey(user);
+    const asked = { url: 'https://example.com', projectId: 'p', ...body };
+    const run = await call(apiKey, `/v1/run${query}`, 'POST', asked);
+    expect(run.status).toBe(status);
+    expect(await run.json()).toMatchObject({ about });
+    const said = (await (await call(apiKey, `/v1/run/validate${query}`, 'POST', asked)).json()) as Record<string, string>;
+    expect(said).toMatchObject({ valid: false, status, about });
+    expect(said.reason ?? said.error).toMatch(reason);
+    expect(said.reason ?? '').not.toMatch(/Acme|Second|second-id|teamId/);
+  });
+});

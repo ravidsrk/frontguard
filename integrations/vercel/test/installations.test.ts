@@ -150,8 +150,12 @@ describe('deliveries that Vercel repeats', () => {
     answer = () => Response.json({ error: 'Monthly run limit reached' }, { status: 402 });
     expect(await deployed(pinned)).toMatchObject({ status: 200, body: { triggered: false, error: expect.stringContaining('402 Monthly run limit') } });
     answer = () => Response.json({ error: 'Limit reached. To use the Pro plan of Acme, add ?teamId=t1.', reason: 'Limit reached.', teams: [{ id: 't1', name: 'Acme', plan: 'pro' }] }, { status: 402 });
+    // The answer goes to Vercel, so the ids of the teams are only in our own log.
     expect((await deployed(pinned)).body.error).toBe(
-      'Cloud API run request failed: 402 Limit reached. Set teamId next to the API key of this installation to the Frontguard team that pays: t1.',
+      'Cloud API run request failed: 402 Limit reached. Ask whoever set up Frontguard here to set the Frontguard team that pays.',
+    );
+    expect(logged).toHaveBeenLastCalledWith(
+      expect.stringContaining('Set teamId next to the API key of this installation to the Frontguard team that pays: t1.'),
     );
     answer = () => new Response('', { status: 503 });
     expect((await deployed(pinned)).status).toBe(502);
