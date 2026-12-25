@@ -227,6 +227,20 @@ describe('onSuccess — verdict', () => {
     expect((await deploy({ failBuild: true })).status?.body.description).toBe('3 new problems.');
   });
 
+  it.each([[2, ['pending', 'failure']], [Infinity, []]])('sets the commit status again when GitHub refuses it %s times', async (times, states) => {
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(/** @type {any} */ ((/** @type {() => void} */ work) => queueMicrotask(work)));
+    const answer = globalThis.fetch;
+    let tries = 0;
+    vi.stubGlobal('fetch', async (/** @type {string} */ url, /** @type {any} */ init) => {
+      if (url.includes('/statuses/') && tries++ < times) return new Response('{}', { status: tries === 1 ? 502 : 403 });
+      return answer(url, init);
+    });
+    const { failPlugin } = await deploy({ failBuild: true });
+    expect(github.filter((c) => c.url.includes('/statuses/')).map((c) => c.body.state)).toEqual(states);
+    expect(tries).toBe(times === 2 ? 4 : 6);
+    expect(failPlugin).toHaveBeenCalled();
+  });
+
   it('keeps the commit status below the limit of GitHub', async () => {
     run.results = [{ status: 'error', route: '/a', error: 'x'.repeat(500) }];
     const description = (await deploy({ failBuild: true })).status?.body.description;

@@ -57,6 +57,8 @@ const DEFAULT_POLL_REQUEST_TIMEOUT_MS = 15_000;
 const DEFAULT_GITHUB_TIMEOUT_MS = 15_000;
 /** How many pages that did not load a text names. */
 const MAX_NAMED_PAGES = 5;
+/** Pauses before the second and the third try to set a commit status. */
+const STATUS_RETRY_AFTER_MS = [500, 2_000];
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 /**
@@ -412,7 +414,8 @@ export function resolveStatusContext(inputs = {}, env = process.env) {
 }
 
 /**
- * Sets a status on the deployed commit. Returns false on any failure.
+ * Sets a status on the deployed commit, which a branch protection rule can require. So it is tried up to
+ * three times when GitHub is down or busy. Returns false when that does not help.
  *
  * @param {Object} opts
  * @param {string} opts.token
@@ -428,8 +431,8 @@ export function resolveStatusContext(inputs = {}, env = process.env) {
  */
 export async function postCommitStatus(opts, fetchImpl = fetch) {
   if (!/^[0-9a-f]{40}$/i.test(opts.sha ?? '')) return false;
-  try {
-    const res = await fetchImpl(
+  const send = () =>
+    fetchImpl(
       `https://api.github.com/repos/${encodeURIComponent(opts.owner)}/${encodeURIComponent(opts.repo)}/statuses/${opts.sha}`,
       {
         method: 'POST',
@@ -448,11 +451,14 @@ export async function postCommitStatus(opts, fetchImpl = fetch) {
         }),
         signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
       },
-    );
-    return res.ok;
-  } catch {
-    return false;
+    ).catch(() => null);
+  for (const pause of STATUS_RETRY_AFTER_MS) {
+    const res = await send();
+    // GitHub says 403 to too many requests too.
+    if (res && res.status < 500 && ![403, 408, 429].includes(res.status)) return res.ok;
+    await defaultSleep(pause);
   }
+  return Boolean((await send())?.ok);
 }
 
 /**
