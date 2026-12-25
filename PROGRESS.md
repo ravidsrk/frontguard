@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[09:09] Phase 7 of 7: Fix until done
+Done: all 16 findings of audit 19 are fixed (5 medium, none high or critical), and all checks pass on a quiet machine.
+Now: audit 20 with four fresh reviewers.
+Next: fix what it finds, then the next audit. Clean audits in a row are still 0.
+Issues: 768 fixed / 0 open / 3 blocked / 772 total (1 more is on the roadmap)
+Checks: build, types, lint pass; tests pass (6,649; 2 more need Docker and are skipped); browser pass (332 page views, 18 journeys); Lighthouse 98 to 100; npm audit 0 vulnerabilities
+Decisions or problems: alerts that cannot be delivered are now tried again for up to a day, and a monitor with a new address starts anew.
+Commit: 0231c31 Record the fixes of audit 19 and rebuild the sample report
+
 [07:52] Phase 7 of 7: Fix until done
 Done: audit 19 is in. It found 16 issues: 5 medium, the rest low or cosmetic, none high or critical. 2 are fixed.
 Now: the 14 open ones: monitors and alerts in the hosted service, baselines on other remotes and pruning in the command line.
