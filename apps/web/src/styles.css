@@ -267,6 +267,8 @@ summary { cursor: pointer; }
   line-height: 1.75;
   tab-size: 2;
 }
+/* The box cuts off what is outside of it, so the ring goes inside. */
+.fg-code pre:focus-visible { outline-offset: -2px; }
 .fg-code-comment { color: var(--mute); }
 .fg-code-string { color: var(--body); }
 
@@ -450,7 +452,8 @@ summary { cursor: pointer; }
   background: var(--film);
   color: var(--ink);
   font-weight: 600;
-  font-size: var(--t-sm);
+  /* Never so large that a label leaves a phone. */
+  font-size: min(var(--t-sm), 4.4vw);
   line-height: 1.4;
   white-space: nowrap;
 }

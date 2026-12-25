@@ -152,6 +152,9 @@ const JOURNEYS = {
       await last.focus();
       const box = await last.boundingBox();
       assert.ok(box.y >= 0 && box.y + box.height <= viewport.height + 1, `the last link ends at ${box.y + box.height} of ${viewport.height}px`);
+      await page.keyboard.press('Tab');
+      await last.waitFor({ state: 'hidden' });
+      assert.ok(await page.evaluate(() => document.activeElement?.closest('main')), 'Tab goes on from the menu into the page');
       await page.context().close();
     }
   },

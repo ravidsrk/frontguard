@@ -311,11 +311,8 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .wrap { padding: var(--s6) var(--s4) var(--s7); }
   .bar { padding: 0 var(--s4); }
   .bar { padding-top: var(--s2); }
-  .bar-end { display: contents; }
   .bar nav { flex-wrap: wrap; gap: 0 var(--s4); max-width: 100%; }
-  .bar-end form { margin-left: auto; }
-  /* Last, so that it is what moves to a second line when the first is full. */
-  .spend { order: 1; margin-left: auto; }
+  .bar-end { padding-bottom: var(--s2); }
   .head > .btn, .head > form, .head > form button { width: 100%; }
   .viewer { padding: 0; }
   .viewer-head { padding: var(--s5) var(--s4) 0; }
@@ -336,9 +333,10 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 }
 /* The logo and the button share a line, and the pages get the next one. */
 @media (max-width: 35em) {
-  .bar-end form { order: 1; margin-left: auto; }
-  .bar nav { order: 2; }
-  .spend { order: 3; }
+  .bar nav { flex: 1 0 100%; order: 1; }
+  .bar-end { display: contents; }
+  .bar-end form { margin-left: auto; }
+  .spend { order: 2; margin-left: auto; }
 }
 /* The address of a run and the text of a region get a line of their own, below the rest. */
 @media (max-width: 30em) {
@@ -356,12 +354,15 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 }
 /* On touch, each link in a list is as high as a button. */
 @media (max-width: 56.25em), (pointer: coarse) {
-  .nobody { display: inline-flex; align-items: center; min-height: var(--target); }
+  :is(td, .lines) a:not(.btn), .nobody { display: inline-flex; align-items: center; min-height: var(--target); }
 }
 /* On paper there is nothing to press, and a bar that stays would cover what is below it. */
 @media print {
-  :root { color-scheme: light; }
-  .bar nav, .bar-end, .skip-link, .back, .dock, .pick, .filters, .viewer-toolbar, .nav-arrows, .add, button, .btn { display: none; }
+  :root, .film { color-scheme: light; }
+  .film { background: none; }
+  .group { break-inside: avoid; }
+  .group-head, .shots figcaption { break-after: avoid; }
+  .pick-hint, .bar nav, .bar-end, .skip-link, .back, .dock, .pick, .filters, .viewer-toolbar, .nav-arrows, .add, button, .btn { display: none; }
 }
 /* These only work with the scripts of the page. */
 @media (scripting: none) {

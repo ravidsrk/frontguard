@@ -685,7 +685,7 @@ export function renderScreenshotComparison(
           ${outcome ? `${outcome.badge}${outcome.differs ? ` <span class="nums">${outcome.differs}</span>` : ''}` : ''}
           ${result?.classification ? `<span class="mute">AI answer: ${escapeHtml(result.classification)}</span>` : ''}
           ${decision ? `<span class="group-decision ${escapeHtml(decision.decision)}">${escapeHtml(decision.decision)}</span>` : ''}
-          ${canAnswer && !firstRun && group.toSave ? '<span class="mute">Select it to save this picture as its baseline</span>' : ''}
+          ${canAnswer && !firstRun && group.toSave ? '<span class="mute pick-hint">Select it to save this picture as its baseline</span>' : ''}
           ${viewer ? `<a class="btn" href="${viewer}">Look closer</a>` : ''}
         </div>
         <div class="film shots">${pictures.join('')}</div>

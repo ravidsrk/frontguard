@@ -548,6 +548,16 @@ describe('HTML report in a browser', () => {
       expect(chip.x + chip.width).toBeLessThanOrEqual(row.x + row.width + 1);
     }
     expect(await page.locator('.sizes [aria-current]').count()).toBe(widths.length);
+    // With the keyboard: each size is in view while it has the focus, and so is its ring.
+    const sizes = page.locator('.shot.is-active .sizes');
+    await sizes.locator('a').first().focus();
+    for (let i = 0; i < widths.length; i++) {
+      const [link, row] = [(await sizes.locator('a:focus').boundingBox())!, (await sizes.boundingBox())!];
+      expect(link.x).toBeGreaterThanOrEqual(row.x - 1);
+      expect(link.x + link.width).toBeLessThanOrEqual(row.x + row.width + 1);
+      expect(await sizes.locator('a:focus').evaluate((el) => parseFloat(getComputedStyle(el).outlineOffset))).toBeLessThan(0);
+      await page.keyboard.press('Tab');
+    }
   });
 
   it('closes the details on a phone when you choose how to compare', async () => {

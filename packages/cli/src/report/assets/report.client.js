@@ -613,6 +613,10 @@
   });
 
   const MODES = { 1: 'side-by-side', 2: 'swipe', 3: 'flip', 4: 'onion', 5: 'diff' };
+  // The browser scrolls the row of sizes only until a part of the link shows.
+  document.addEventListener('focusin', (event) => {
+    if (event.target.matches('.sizes a')) event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
   document.addEventListener('keydown', (event) => {
     if (!keysOn || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target.matches('input:not([type="range"], [type="checkbox"]), textarea, select')) {

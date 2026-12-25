@@ -747,3 +747,10 @@ Paths without a package are under packages/cli/src.
 | R-501 | cli/utils/redact.ts:98 | A token with an unencoded pipe or in braces under `key`, `code`, `auth`, `pass` or `session` stays in the page name | audit 15 hosted, n2 w2 | low | Open |
 | R-502 | cloud-api/scheduler.ts endStoppedIncidents | A hanging PagerDuty can delay all checks of a tick by minutes, because incidents are closed one after another first | audit 15 hosted, by reading | low | Open |
 | R-503 | cloud-api repair check | A pull request that repairs the config but names a project of another team blames the account and stays neutral | audit 15 hosted, by reading | low | Open |
+| R-504 | cli/report.css:392 | On narrow screens the focus ring of the size tabs is cut off, and a tab is not scrolled into view (also: ring of code boxes on the website) | audit 15 design, F-tabs-zoom | medium | Fixed |
+| R-505 | cloud-api/dashboard/styles.ts:357 | The main links in dashboard lists are 16 px high on touch | audit 15 design | low | Fixed |
+| R-506 | cloud-api/dashboard/styles.ts:315 | "Sign out" stands between logo and navigation or before the plan at 549-560 and 674-760 px | audit 15 design, F-header | low | Fixed |
+| R-507 | cloud-api/dashboard/styles.ts:362 | Printed run page: pale captions, captions parted from pictures, texts about hidden controls | audit 15 design, F-print-1 | low | Fixed |
+| R-508 | web/styles.css .fg-split | With large text the label "This change" is cut on phones | audit 15 design | cosmetic | Fixed |
+| R-509 | cli/report/html.ts | `--all-routes` breaks over two lines in the notice | audit 15 design | cosmetic | Fixed |
+| R-510 | web SiteHeader | Tab goes on behind the open menu of the website | audit 15 design, F-menu-568 | low | Fixed |

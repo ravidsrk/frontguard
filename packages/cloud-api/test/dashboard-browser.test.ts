@@ -219,7 +219,7 @@ describe.each(PAGES)('%s', (name, path, user) => {
         new Function(source)();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const { violations } = await (globalThis as any).axe.run();
-        const low = [...document.querySelectorAll('main :is(button, .btn, summary, input:not([type=checkbox], [type=radio])), header :is(a, button)'), ...(innerWidth <= 900 ? document.querySelectorAll('.nobody') : [])]
+        const low = [...document.querySelectorAll('main :is(button, .btn, summary, input:not([type=checkbox], [type=radio])), header :is(a, button)'), ...(innerWidth <= 900 ? document.querySelectorAll('.nobody, td a, .lines a') : [])]
           .filter((el) => { const box = el.getBoundingClientRect(); return box.height > 0 && box.height < 43.5; })
           .map((el) => el.outerHTML.slice(0, 80));
         return {
@@ -472,10 +472,17 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
-  it.each([640, 700, 768])('has the header in the order of the keyboard at %ipx', async (width) => {
+  it.each([561, 640, 700, 744, 768])('has the header in the order of the keyboard at %ipx', async (width) => {
     const { page } = await open('/dashboard', { width, scheme: 'light' });
     const boxes = await page.locator('header :is(a, button)').evaluateAll((all) => all.map((el) => { const { x, y } = el.getBoundingClientRect(); return { x, row: Math.round(y / 40) }; }));
     expect([...boxes].sort((a, b) => a.row - b.row || a.x - b.x)).toEqual(boxes);
+    await page.context().close();
+  });
+
+  it.each([390, 556])('has the pages on a line of their own at %ipx', async (width) => {
+    const { page } = await open('/dashboard', { width, scheme: 'light' });
+    const bottom = await page.locator('header button').evaluate((el) => el.getBoundingClientRect().bottom);
+    expect((await page.locator('header nav').boundingBox())!.y).toBeGreaterThanOrEqual(bottom);
     await page.context().close();
   });
 
@@ -484,6 +491,8 @@ describe('a person with a browser', () => {
     await page.emulateMedia({ media: 'print' });
     expect(await page.locator(':is(.dock, button, .btn, nav):visible').count()).toBe(0);
     expect(await page.locator('h1').isVisible()).toBe(true);
+    // Browsers print no backgrounds, so what stands on film has to be dark.
+    expect(await page.locator('.shots figcaption').first().evaluate((el) => getComputedStyle(el).colorScheme)).toBe('light');
     await page.context().close();
   });
 
