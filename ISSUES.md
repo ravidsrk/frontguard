@@ -832,11 +832,11 @@ Paths without a package are under packages/cli/src.
 | R-586 | cli/storage/saved-from.ts baselineRemote | With two remotes and none called origin, the remote of the baselines changes with the branch, so a run can use old baselines and pass | audit 20 cli, dev t1; new in audit 19 | high | Fixed |
 | R-587 | cli/storage/git-orphan.ts:590 | The first baselines cannot be saved in a git repository with SHA-256 | audit 20 cli, g1 | low | Fixed |
 | R-588 | cli/storage/own-files.ts | An empty `{}` in a file with the name of a report counts as a file of Frontguard | audit 20 cli, suspicion | cosmetic | Fixed: Checked, nothing to change: the plugins write an empty object themselves when a run measured nothing |
-| R-589 | cloud-api/src/dashboard/render.ts:325 | After the first check could not start because the minutes were used up, the list says "Your site looks right" in the next month, about a site that was never opened | audit 20 design, F1 | low | Open |
-| R-590 | cloud-api/src/dashboard/render.ts:341 | "No problems so far" when no watched site has been checked and another one is paused | audit 20 design, F2 | cosmetic | Open |
+| R-589 | cloud-api/src/dashboard/render.ts:325 | After the first check could not start because the minutes were used up, the list says "Your site looks right" in the next month, about a site that was never opened | audit 20 design, F1 | low | Fixed |
+| R-590 | cloud-api/src/dashboard/render.ts:341 | "No problems so far" when no watched site has been checked and another one is paused | audit 20 design, F2 | cosmetic | Fixed |
 | R-591 | cli/report/assets/report.client.js:372 | The report and `init` offer a push that cannot work when the repository has no remote | audit 20 design, F4 | cosmetic | Fixed |
 | R-592 | cli/review-command.ts:645 | Without a remote, `review` prints a line that falls out of the indent | audit 20 design | cosmetic | Fixed |
-| R-593 | cloud-api/src/db/store.ts:1455 | With the store in memory, stability differs between list and page after a change of the address | audit 20 design, F3 | cosmetic | Open |
-| R-594 | integrations/github-app/src/run.ts:558 | The GitHub App check passes a broken page when GitHub does not hand over the configuration: the run goes on with the defaults | audit 20 hosted, G1 and G2 | high | Open |
-| R-595 | cloud-api/src/dashboard/render.ts:735 | Accepting a check of an earlier address says that it is saved, but it has no effect | audit 20 hosted, M2 and M3 | low | Open |
-| R-596 | integrations/github-app/src/run.ts | When GitHub refuses to create the check once, the run goes on without one, and a required check never appears | audit 20 hosted, suspicion | low | Open |
+| R-593 | cloud-api/src/db/store.ts:1455 | With the store in memory, stability differs between list and page after a change of the address | audit 20 design, F3 | cosmetic | Fixed |
+| R-594 | integrations/github-app/src/run.ts:558 | The GitHub App check passes a broken page when GitHub does not hand over the configuration: the run goes on with the defaults | audit 20 hosted, G1 and G2 | high | Fixed |
+| R-595 | cloud-api/src/dashboard/render.ts:735 | Accepting a check of an earlier address says that it is saved, but it has no effect | audit 20 hosted, M2 and M3 | low | Fixed |
+| R-596 | integrations/github-app/src/run.ts | When GitHub refuses to create the check once, the run goes on without one, and a required check never appears | audit 20 hosted, suspicion | low | Fixed |

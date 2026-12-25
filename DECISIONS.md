@@ -394,3 +394,9 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   for the project still count, because a person decided on them. An address that differs only in a secret is the same site.
 - **A resume is followed by a check at once**, because a pause closed the incident and nobody knows how the page looks by now.
 - **"Not checked" is not a result.** The pages of the dashboard and `notChecked` in the API say when the stored result is out of date.
+- **A setting that cannot be read is not a missing setting.** An integration tries again a little and then starts no run. Only a real "not
+  found" means the defaults.
+- **Without a check on GitHub no run starts.** A missing required check blocks the merge, which is safer than a result that nobody sees. The
+  app tries again every 5 minutes for 24 hours, while the pull request is open on the same commit.
+- **A monitor skipped for minutes is due as soon as there are minutes**, like one whose plan is back. While they are used up it has one entry
+  in its history per interval, not one per tick.

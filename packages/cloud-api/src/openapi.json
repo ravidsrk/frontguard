@@ -558,7 +558,7 @@
             "$ref": "#/components/responses/NotFoundError"
           },
           "409": {
-            "description": "Promotion blocked by review policy, judge mode, or accessibility violations."
+            "description": "Promotion blocked by review policy, judge mode, or accessibility violations, or the run is a check that nothing is compared with any more, such as one of an earlier address of its monitor."
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -2584,7 +2584,7 @@
             "$ref": "#/components/responses/NotFoundError"
           },
           "409": {
-            "description": "Promotion blocked by review policy, judge mode, or accessibility violations."
+            "description": "Promotion blocked by review policy, judge mode, or accessibility violations, or the run is a check that nothing is compared with any more, such as one of an earlier address of its monitor."
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
