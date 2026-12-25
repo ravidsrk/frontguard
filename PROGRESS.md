@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[10:23] Phase 7 of 7: Fix until done
+Done: audit 21 is in: 17 issues, 1 high and 3 medium. 7 are fixed, the serious one included.
+Now: two agents fix the other 10 (5 in the hosted service, 5 in the command line).
+Next: rebuild, all checks on a quiet machine, then audit 22. Clean audits in a row are still 0.
+Issues: 793 fixed / 10 open / 3 blocked / 807 total (1 more is on the roadmap)
+Checks: 377 tests of the baselines branch pass; build, types, lint and the full run follow after the fixes
+Decisions or problems: with several git remotes, the newest baselines count, never an old copy in a fork.
+Commit: see the git log
+
 [10:09] Phase 7 of 7: Fix until done
 Done: all 16 issues of audit 20 are closed, plus 2 I found while checking the rebuilt files. All checks pass.
 Now: audit 21 with four fresh reviewers.

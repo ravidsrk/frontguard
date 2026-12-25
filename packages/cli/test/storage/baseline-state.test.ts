@@ -368,6 +368,37 @@ describe('with several remotes', () => {
     expect(pushCommand(join(root, 'clone'))).toBe(`git push company ${BRANCH}`);
   });
 
+  it('an old copy of the baselines in a fork is never used, whatever the branch follows', async () => {
+    await share('/one');
+    remote = 'company';
+    // Its name comes first in the alphabet.
+    git('.', 'clone', '-q', '--bare', `file://${join(root, 'origin.git')}`, 'fork.git');
+    await share('/two');
+    clone('full');
+    git('clone', 'remote', 'add', 'alice', `file://${join(root, 'fork.git')}`);
+    git('clone', 'fetch', '-q', 'alice');
+    const name = (): string => baselineBranch(join(root, 'clone'), { ask: 'never' }).name;
+    git('clone', 'checkout', '-qb', 'feat');
+    expect(name()).toBe('company');
+    git('clone', 'push', '-qu', 'alice', 'feat');
+    expect(name()).toBe('company');
+    expect(await commands.run()).toEqual(['/one', '/two']);
+    git('clone', 'checkout', '-q', '--detach');
+    expect(name()).toBe('company');
+    // The fork was fetched later than the project, which has newer ones by now.
+    git('clone', 'update-ref', `refs/remotes/company/${BRANCH}`, `company/${BRANCH}~1`);
+    git('fork.git', 'fetch', '-q', `file://${join(root, 'origin.git')}`, `${BRANCH}:${BRANCH}`);
+    git('clone', 'fetch', '-q', 'alice');
+    await share('/three');
+    expect(await commands.run()).toEqual(['/one', '/three', '/two']);
+    expect(name()).toBe('company');
+    // Neither has all of the other: the one that main follows.
+    git('clone', 'update-ref', `refs/remotes/alice/${BRANCH}`, git('clone', 'commit-tree', '-m', 'other', `company/${BRANCH}^{tree}`));
+    expect(name()).toBe('company');
+    git('clone', 'branch', '-q', '-u', 'alice/feat', 'main');
+    expect(name()).toBe('alice');
+  });
+
   it('take origin, then the only one, then the one that the baselines follow or that has them, then the one of this branch', async () => {
     await share('/one');
     remote = 'gitlab';

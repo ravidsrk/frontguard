@@ -46,12 +46,17 @@ export function baselineRemote(git: (...args: string[]) => string | undefined, b
   const followedBy = (of = ''): string | undefined => names.find((name) => name === git('config', '--get', `branch.${of}.remote`));
   const known = followedBy(branch);
   if (known) return known;
-  // A branch can follow a fork that has no baselines. A remote with baselines that shares no commit is another project.
-  const upstream = followedBy(git('branch', '--show-current'));
+  // The current branch comes last: it can follow a fork, and the answer must not change with the branch.
+  const usual = followedBy('main') ?? followedBy('master') ?? followedBy(git('branch', '--show-current')) ?? names[0];
+  const tip = (name: string): string => `refs/remotes/${name}/${branch}`;
+  // A remote with baselines that shares no commit is another project.
   const root = lines(git('rev-list', '--max-parents=0', 'HEAD'))[0];
   const holders = names.filter((name) =>
-    git('rev-parse', '--verify', '--quiet', `refs/remotes/${name}/${branch}`) && root && git('for-each-ref', '--count=1', `--contains=${root}`, `refs/remotes/${name}`));
-  return holders.find((name) => name === upstream) ?? holders[0] ?? upstream ?? names[0];
+    git('rev-parse', '--verify', '--quiet', tip(name)) && root && git('for-each-ref', '--count=1', `--contains=${root}`, `refs/remotes/${name}`));
+  // A fork can have an old copy of them.
+  const newest = holders.filter((name) => holders.every((other) => git('merge-base', '--is-ancestor', tip(other), tip(name)) !== undefined));
+  const best = newest.length > 0 ? newest : holders;
+  return best.length === 0 || best.includes(usual!) ? usual : best[0];
 }
 
 const isCommit = (id: string | undefined): id is string => /^[0-9a-f]{40,64}$/.test(id ?? '');

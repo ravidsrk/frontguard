@@ -63,6 +63,12 @@ export function baselineBranch(repoDir: string, { branch = BASELINE_BRANCH, ask 
   const git = gitIn(repoDir);
   const commit = (ref: string): string | undefined => git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`) || undefined;
   const ref = `refs/heads/${branch}`;
+  const others = lines(git('remote'));
+  const copies = others.filter((other) => commit(`refs/remotes/${other}/${branch}`));
+  // Which remote has the newest baselines is only known after asking all that have some.
+  if (ask === 'always' && copies.length > 1 && !others.includes('origin')) {
+    for (const other of copies) git('fetch', '--no-tags', other, `+${ref}:refs/remotes/${other}/${branch}`);
+  }
   const found = baselineRemote(git, branch);
   const name = found ?? 'origin';
   const tracking = `refs/remotes/${name}/${branch}`;
@@ -96,7 +102,7 @@ export function baselineBranch(repoDir: string, { branch = BASELINE_BRANCH, ask 
 
   const isFetched = remote !== undefined && commit(remote) !== undefined;
   const state = stateOf();
-  const elsewhere = state === 'none' && lines(git('remote')).find((other) => commit(`refs/remotes/${other}/${branch}`));
+  const elsewhere = state === 'none' && copies[0];
   return { state, ...(local ? { local } : {}), ...(remote ? { remote } : {}), isFetched, name, hasRemote, ...(elsewhere ? { elsewhere } : {}), ...(problem ? { problem } : {}) };
 
   function stateOf(): BaselineState {
