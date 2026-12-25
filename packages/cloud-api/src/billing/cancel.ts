@@ -8,7 +8,7 @@
 import { erasureBlockedBySoleOwnership } from '../db/account-erasure.js';
 import type { Store } from '../db/store.js';
 import type { Team } from '../db/teams.js';
-import { cancelSubscription, expireCheckoutSessions } from './stripe.js';
+import { cancelSubscription, expireCheckoutSessions, findSubscriptions } from './stripe.js';
 
 type StripeEnv = { STRIPE_SECRET_KEY?: string } | undefined;
 
@@ -19,7 +19,29 @@ export const cannotCancel = (env: StripeEnv, team: Team): string | undefined =>
     : undefined;
 
 /**
- * Cancels the subscription of a team whose images are deleted and whose rows are next, and closes a
+ * Cancels `known` and every other subscription of a team of this installation that has not ended. Two
+ * checkouts can both have been paid, and a team is linked to one only. Returns the ids of those that
+ * had not ended. Throws when one
+ * was not cancelled, or with `mustFind` when Stripe does not show which there are.
+ */
+export async function cancelSubscriptionsOf(
+  secretKey: string,
+  store: Store,
+  teamId: string,
+  { known, mustFind = false, fetchImpl = fetch }: { known?: string; mustFind?: boolean; fetchImpl?: typeof fetch } = {},
+): Promise<string[]> {
+  const found = await findSubscriptions(secretKey, teamId, fetchImpl);
+  if (!found && mustFind) throw new Error(`Stripe did not show the subscriptions of team ${teamId}`);
+  const installation = await store.getInstallationId();
+  const ours = (found ?? []).filter(({ metadata }) => (metadata?.installation ?? installation) === installation);
+  const ids = [...new Set([...(known ? [known] : []), ...ours.map(({ id }) => id)])];
+  const cancelled: string[] = [];
+  for (const id of ids) if (await cancelSubscription(secretKey, id, fetchImpl)) cancelled.push(id);
+  return cancelled;
+}
+
+/**
+ * Cancels the subscriptions of a team whose images are deleted and whose rows are next, and closes a
  * checkout that is still open. Returns why the `what` must stay, or undefined when nothing is being
  * charged any more.
  */
@@ -42,9 +64,11 @@ export async function endTeamSubscription(
   const team = await store.getTeam(teamId);
   if (!team) return undefined;
   const problem = cannotCancel(env, team);
-  if (problem || !team.stripeSubscriptionId) return problem;
+  if (problem) return problem;
+  // Without either, nobody has paid for this team yet.
+  if (!env?.STRIPE_SECRET_KEY || !(team.stripeSubscriptionId || team.stripeCustomerId)) return undefined;
   try {
-    await cancelSubscription(env!.STRIPE_SECRET_KEY!, team.stripeSubscriptionId, fetchImpl);
+    await cancelSubscriptionsOf(env.STRIPE_SECRET_KEY, store, teamId, { known: team.stripeSubscriptionId, mustFind: true, fetchImpl });
     return undefined;
   } catch (err) {
     console.error(`[billing] subscription of team ${team.id} was not cancelled`, err);

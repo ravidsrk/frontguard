@@ -89,7 +89,7 @@ export async function settleSubscription(
     if (kindOf(chosen) === 'ended') {
       // Somebody can have paid in two checkouts. The other one goes on when this one ends.
       const installation = await store.getInstallationId();
-      const others = (await findSubscriptions(secretKey, teamId)).filter(
+      const others = ((await findSubscriptions(secretKey, teamId)) ?? []).filter(
         ({ id, metadata }) => id !== asked.id && id !== current?.id && (metadata?.installation ?? installation) === installation,
       );
       // The search can be a minute behind.

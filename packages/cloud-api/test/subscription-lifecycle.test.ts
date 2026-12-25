@@ -190,6 +190,31 @@ describe('a payment for a team that was deleted', () => {
     expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(['DELETE https://api.stripe.com/v1/subscriptions/sub_1']);
   });
 
+  it('ends what else is charged for that team, also when the event is the end of another one', async () => {
+    const calls = stripe();
+    const metadata = { team_id: 'gone', plan: 'pro', installation: await getMemoryStore().getInstallationId() };
+    atStripe = [
+      { id: 'sub_2', status: 'active', metadata },
+      { id: 'sub_elsewhere', status: 'active', metadata: { ...metadata, installation: 'other' } },
+    ];
+    const ended = () => signed({ id: 'evt_9', created: 9, type: 'customer.subscription.deleted', data: { object: { id: 'sub_1', status: 'canceled', customer: 'cus_1', metadata } } });
+    expect(await (await ended()).json()).toMatchObject({ handled: true, cancelled: true });
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(['DELETE https://api.stripe.com/v1/subscriptions/sub_2']);
+    // The search can still have those that ended a moment ago. That is nothing to refund.
+    vi.mocked(console.error).mockClear();
+    const known = atStripe;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => answerFromStripe(url, init, known) ?? Response.json({}, { status: 404 }));
+    expect(await (await ended()).json()).toMatchObject({ handled: false, reason: 'team_not_resolved' });
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('ends one that is unpaid', async () => {
+    const calls = stripe();
+    const metadata = { team_id: 'gone', plan: 'pro', installation: await getMemoryStore().getInstallationId() };
+    await signed({ id: 'evt_9', created: 9, type: 'customer.subscription.updated', data: { object: { id: 'sub_1', status: 'unpaid', customer: 'cus_1', metadata } } });
+    expect(calls.map((c) => c.init.method)).toEqual(['DELETE']);
+  });
+
   it('asks Stripe to send the event again when that fails', async () => {
     stripe(500);
     expect((await paid({ installation: await getMemoryStore().getInstallationId() })).status).toBe(503);
@@ -313,6 +338,45 @@ describe.each([
       'GET https://api.stripe.com/v1/checkout/sessions?status=open&limit=100',
       'DELETE https://api.stripe.com/v1/subscriptions/sub_1',
     ]);
+    expect(await store.getTeam('t1')).toBeNull();
+  });
+
+  it('cancels every subscription of the team that has not ended, and none of another installation', async () => {
+    const calls = stripe();
+    const { store } = await seedTeam(subscribed);
+    const metadata = { team_id: 't1', installation: await store.getInstallationId() };
+    atStripe = [
+      { id: 'sub_1', status: 'active', metadata },
+      { id: 'sub_2', status: 'active', metadata },
+      { id: 'sub_late', status: 'past_due', metadata: { team_id: 't1' } },
+      { id: 'sub_ended', status: 'canceled', metadata },
+      { id: 'sub_elsewhere', status: 'active', metadata: { ...metadata, installation: 'other' } },
+    ];
+    expect((await remove()).status).toBe(200);
+    expect(calls.filter((c) => c.init.method === 'DELETE').map((c) => c.url.split('/').at(-1)).sort()).toEqual(['sub_1', 'sub_2', 'sub_late']);
+    expect(await store.getTeam('t1')).toBeNull();
+  });
+
+  it.each([500, 403])('changes nothing when Stripe answers %i to which subscriptions there are', async (status) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { store } = await seedTeam(subscribed);
+    const cancelled: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+      if (url.includes('/subscriptions/search')) return Response.json({}, { status });
+      if (init.method === 'DELETE') cancelled.push(url);
+      return Response.json({ data: [] });
+    });
+    const res = await remove();
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toContain('could not be cancelled');
+    expect(cancelled).toEqual([]);
+    expect(await store.getTeam('t1')).toMatchObject(subscribed);
+  });
+
+  it('does not need the search for a team that never paid', async () => {
+    const { store } = await seedTeam();
+    vi.stubGlobal('fetch', async (url: string) => Response.json({ data: [] }, { status: url.includes('/search') ? 500 : 200 }));
+    expect((await remove()).status).toBe(200);
     expect(await store.getTeam('t1')).toBeNull();
   });
 

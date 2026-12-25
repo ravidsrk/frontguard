@@ -169,11 +169,11 @@ export async function getSubscription(secretKey: string, id: string, fetchImpl: 
   return found?.id === id && typeof found.status === 'string' ? found : undefined;
 }
 
-/** The subscriptions of a team that have not ended. The search of Stripe can be a minute behind. */
-export async function findSubscriptions(secretKey: string, teamId: string, fetchImpl: typeof fetch = fetch): Promise<StripeSubscription[]> {
+/** The subscriptions of a team that have not ended. The search of Stripe can be a minute behind. Undefined when it refuses. */
+export async function findSubscriptions(secretKey: string, teamId: string, fetchImpl: typeof fetch = fetch): Promise<StripeSubscription[] | undefined> {
   const text = teamId.replace(/[\\'"]/g, '\\$&');
-  const query = new URLSearchParams({ query: `-status:'canceled' AND metadata['team_id']:'${text}'`, limit: '10' });
-  return (await readFromStripe<{ data?: StripeSubscription[] }>(secretKey, `subscriptions/search?${query}`, fetchImpl))?.data ?? [];
+  const query = new URLSearchParams({ query: `-status:'canceled' AND metadata['team_id']:'${text}'`, limit: '100' });
+  return (await readFromStripe<{ data?: StripeSubscription[] }>(secretKey, `subscriptions/search?${query}`, fetchImpl))?.data;
 }
 
 /** The plan that a subscription is for: by its price, or by what the checkout noted. Undefined for a price that is not configured. */
@@ -186,18 +186,19 @@ export function planOfSubscription(
   return isUnknown ? undefined : (planFromPriceId(priceId, priceIds) ?? parsePlanId(metadata?.plan));
 }
 
-/** Cancels a subscription now. One that Stripe does not know any more is already cancelled. */
+/** Cancels a subscription now. False when it had ended already: Stripe does not know it any more then. */
 export async function cancelSubscription(
   secretKey: string,
   subscriptionId: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<void> {
+): Promise<boolean> {
   const res = await fetchImpl(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${secretKey}`, 'Stripe-Version': STRIPE_API_VERSION },
     signal: AbortSignal.timeout(STRIPE_FETCH_TIMEOUT_MS),
   });
   if (!res.ok && res.status !== 404) throw new Error(`Stripe cancellation failed: ${res.status}`);
+  return res.ok;
 }
 
 /**

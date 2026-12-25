@@ -20,7 +20,6 @@ import { allocateDemoUserId } from '../auth/demo-user.js';
 import { hashKey } from '../auth/keys.js';
 import { syncUserPlanFromTeams } from '../billing/spend-cap.js';
 import {
-  cancelSubscription,
   createCheckoutSession,
   createPortalSession,
   verifyStripeSignature,
@@ -28,6 +27,7 @@ import {
   type BillingEvent,
   type StripeConfig,
 } from '../billing/stripe.js';
+import { cancelSubscriptionsOf } from '../billing/cancel.js';
 import { settleSubscription, type SettledEvent } from '../billing/subscription.js';
 import { usageOfPlan } from '../billing/usage.js';
 import type { Store } from '../db/store.js';
@@ -154,18 +154,23 @@ billingRoutes.post('/webhook', async (c) => {
     });
     // Somebody paid while the team was being deleted. A subscription of another installation is not ours to end.
     const ours = billing.teamId && billing.installation === (await store.getInstallationId());
-    if (ours && billing.subscriptionId && billing.plan && billing.plan !== 'free' && c.env?.STRIPE_SECRET_KEY) {
+    if (ours && billing.teamId && billing.subscriptionId && billing.plan && c.env?.STRIPE_SECRET_KEY) {
+      let cancelled: string[];
       try {
-        await cancelSubscription(c.env.STRIPE_SECRET_KEY, billing.subscriptionId);
+        // Also others: the search did not have to know them yet when the team was deleted.
+        const known = billing.cancel ? undefined : billing.subscriptionId;
+        cancelled = await cancelSubscriptionsOf(c.env.STRIPE_SECRET_KEY, store, billing.teamId, { known });
       } catch (err) {
-        console.error(`[billing/webhook] subscription ${billing.subscriptionId} of a deleted team was not cancelled`, err);
+        console.error(`[billing/webhook] the subscriptions of team ${billing.teamId}, which is deleted, were not all cancelled`, err);
         // Stripe sends the event again.
         return c.json({ error: 'The subscription of a deleted team could not be cancelled' }, 503);
       }
-      console.error(
-        `[billing/webhook] cancelled subscription ${billing.subscriptionId}: team ${billing.teamId} is deleted. Refund a payment at Stripe by hand.`,
-      );
-      return c.json({ handled: true, cancelled: true, reason: 'team_deleted', type: billing.type });
+      if (cancelled.length > 0) {
+        console.error(
+          `[billing/webhook] cancelled ${cancelled.join(', ')}: team ${billing.teamId} is deleted. Refund a payment at Stripe by hand.`,
+        );
+        return c.json({ handled: true, cancelled: true, reason: 'team_deleted', type: billing.type });
+      }
     }
     return c.json({ handled: false, reason: 'team_not_resolved', type: billing.type });
   }
