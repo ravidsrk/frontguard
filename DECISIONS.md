@@ -377,8 +377,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   interval) was due more than two days before that first tick gets no message, so that a deploy does not write to people who left long ago.
 - **A check may speak only while it has its lease.** A stop, a pause and a resume take the lease, so one rule holds for every late result.
   A stop ends with a pause, or with a check that began after the plan came back or after a resume. Such a monitor is due at the next tick.
-- **A config removes only baselines of the kind that it compares.** Prune reads the other configs in the folder and keeps what they need,
-  even with `--confirm-gone`. Stories that no config there compares need `--confirm-gone`, because the config that saved them may have a
+- **A config removes only baselines of the kind that it compares.** Prune reads the other configs in the folder. What they name (their
+  `routes`, or stories that only they compare) stays, even with `--confirm-gone`. What they could only find by themselves goes with it. Stories that no config there compares need `--confirm-gone`, because the config that saved them may have a
   name that Frontguard does not know. Reading another config runs its code, as `--config` does.
 - **One function names the state of the baselines branch** (`packages/cli/src/storage/baseline-state.ts`), and every command uses it: one
   answer to "is origin newer, older, different, unknown?" in full, shallow and one-branch clones.

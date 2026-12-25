@@ -1943,6 +1943,8 @@ export default {
         ['markdown', 'none', `Saves the text of this selector as ${ic('.md')}.`],
       ],
     )}${p(
+      'A page without the element has no such text, and that is not an error. If a page had one and the element is gone, the report says that the text changed. If no checked page has the element, Frontguard warns you, because the selector may have a typing mistake.',
+    )}${p(
       `Changed text shows up in the terminal, the report and the pull request comment. If the picture changed too, ${ic('frontguard review')} saves the text with it. Otherwise save new text with ${ic('frontguard update-baselines --confirm-baselines')}. The plugin opens every page a second time, so a run takes longer.`,
     )}`,
   ),

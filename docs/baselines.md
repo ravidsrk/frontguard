@@ -21,6 +21,10 @@ adds a commit and removes none, so nothing is lost. Only the last save of the sa
 
 Two configs in one folder share the baselines unless they have a `project`, so give a second one, such as one for stories, a `project` of its own. Without it, prune removes only what its own config compares, and names what another one needs. Baselines of stories that no config here compares need `--confirm-gone`.
 
+When two configs look for pages by themselves, `prune-baselines` keeps a page that is gone in one of them, and prints the command that removes it. Run that command if the page is gone in both. What the other config lists under `routes`, and stories that only the other config compares, always stay.
+
+If your baselines are on a remote that is not called `origin`, such as `upstream` in a fork, get them once with `git branch frontguard-baselines upstream/frontguard-baselines`. Until then `run` warns, and commands that change baselines stop.
+
 - Stale shots are tip entries whose route, viewport, and browser are not in the configured routes, effective viewports, and browsers. Two entries for one path union their viewport widths. The command does not consult the git diff.
 - Without `routes` in the config the command asks your app, so start it first or pass `--url`. It removes only pages that answer 404 or 410, or that `discover.exclude` names, and stories that `stories` or `exclude` of the story runner leave out. If you narrow these settings only for a while, do not prune with `--apply` in that time. A page that fails to load keeps its baseline. When more than half of the pages (at least 3) are gone, or only `/` is left, `--apply` exits 2 and removes nothing until you add `--confirm-gone`.
 - Baselines saved on a branch that is not merged stay. If it is not known whether the branch was merged, they stay too, unless you add `--confirm-gone`. That is so when commits here change the same files, or when this clone lacks part of the history.
