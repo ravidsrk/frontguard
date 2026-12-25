@@ -233,13 +233,13 @@ describe('run (CLI entrypoint)', () => {
   });
 });
 
-/** Builds the project in `dir` as `npm run build` does, and returns what the compiler says. */
-function build(dir: string): string[] {
+/** Builds the project in `dir` as `npm run build` does, or only checks its types, and returns what the compiler says. */
+function build(dir: string, noEmit = false): string[] {
   symlinkSync(fileURLToPath(new URL('../../../node_modules', import.meta.url)), join(dir, 'node_modules'));
   const { config } = ts.readConfigFile(join(dir, 'tsconfig.json'), ts.sys.readFile);
   const { options, fileNames, errors } = ts.parseJsonConfigFileContent(config, ts.sys, dir, undefined, join(dir, 'tsconfig.json'));
-  const program = ts.createProgram(fileNames, options);
-  const { diagnostics } = program.emit();
+  const program = ts.createProgram(fileNames, { ...options, noEmit });
+  const { diagnostics } = noEmit ? { diagnostics: [] } : program.emit();
   return [...errors, ...ts.getPreEmitDiagnostics(program), ...diagnostics].map(({ code, messageText }) => `TS${code}: ${ts.flattenDiagnosticMessageText(messageText, ' ')}`);
 }
 
@@ -270,7 +270,7 @@ type Hooks<T> = { [K in Exclude<keyof T, 'name' | 'version'>]-?: Parameters<Extr
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : { template: A; real: B }) : { template: A; real: B };
 export const same: Same<Hooks<Template>, Hooks<Real>> = true;
 `);
-    // Only this file: the sources of the CLI have settings of their own.
-    expect(build(dir).filter((line) => !/rootDir/.test(line))).toEqual([]);
+    // It must not write: the sources of the CLI are in this program too. They are outside of its folder, which is fine here.
+    expect(build(dir, true).filter((line) => !/'rootDir'/.test(line))).toEqual([]);
   }, 120_000);
 });
