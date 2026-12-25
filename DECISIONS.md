@@ -353,6 +353,7 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   charge that nobody can stop.
 - **An alert about the stop of a monitor is marked as such**, because no later check can end it.
 - **A refusal about the account can name a `setting`**, for a problem that the author of the settings can also solve.
-- **Monitors can compare with a fixed picture, as an option.** Today each check that passes gives the next picture to compare with, so
-  many small changes add up unseen. Comparing with the approved or first picture finds them, but it alerts more often on pages that
-  change slowly on purpose. The old way stays the default until the owner of the installation switches.
+- **A fixed picture for monitors is a setting, off by default.** Today a check that passes with a small change becomes what the next
+  check is compared with, so slow drift never alerts. `FRONTGUARD_MONITOR_FIXED_BASELINE=1` compares with the last accepted picture, or
+  else with the oldest one kept. Pages that change on purpose then ask for a yes more often, so the owner of the installation decides.
+  History clean-up keeps the picture that the active setting compares with.

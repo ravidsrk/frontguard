@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Self-hosted monitors can catch slow changes. With `FRONTGUARD_MONITOR_FIXED_BASELINE=1`, a page is compared with the screenshot somebody last accepted, or else with its oldest one, so many changes below the threshold add up to an alert. Without the setting nothing changes.
 - `outcome` in `GET /v1/runs/:id` says how a run ended. Every form of the dashboard says what it did.
 - GitHub App: `previewMatch` in the repo config, or `FRONTGUARD_PREVIEW_MATCH`, names the preview to test when several projects deploy the same commit. Without it, the check says when another project deployed the commit too.
 - An API keys page in the dashboard, to list, create and revoke keys, also when you lost your only one.
