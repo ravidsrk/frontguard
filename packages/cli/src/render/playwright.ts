@@ -498,16 +498,20 @@ export interface CaptureExtras {
 /**
  * Whether the app answers `url` with its start page, and `other`, the same address with or without a last slash,
  * with a page. Some servers, such as Vite's, answer so for an address that they do not have.
+ * What differs between two answers for the start page, such as a nonce or a token, does not count.
  */
 async function isFallback(page: Page, url: string, other: string, config: FrontguardConfig): Promise<boolean> {
   const read = async (address: string): Promise<string | null> => {
     const answer = await page.context().request.get(address, { timeout: config.pageTimeout ?? 30_000 });
-    // A server can put a new nonce in each answer.
-    return answer.ok() ? (await answer.text()).replace(/\bnonce="[^"]*"/g, '') : null;
+    return answer.ok() ? await answer.text() : null;
   };
   try {
-    const [start, own, moved] = await Promise.all([routeUrl(config.baseUrl, { path: '/' }), url, other].map(read));
-    return start !== null && own === start && moved !== null && moved !== start;
+    const home = routeUrl(config.baseUrl, { path: '/' });
+    const [start, again, own, moved] = (await Promise.all([home, home, url, other].map(read))).map((html) => html?.split(/(["'<>\s])/));
+    if (!start || !again || !own || !moved) return false;
+    const isStart = (html: string[]): boolean =>
+      html.length === start.length && html.every((part, i) => part === start[i] || start[i] !== again[i]);
+    return isStart(own) && !isStart(moved);
   } catch {
     return false;
   }

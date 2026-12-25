@@ -70,7 +70,7 @@ describe('HTML report in a browser', () => {
     await browser?.close();
   });
 
-  async function open(diffs: DiffResult[], width = 1280, height = 800, extra: Partial<RunResult> = {}, phone = {}): Promise<void> {
+  async function open(diffs: DiffResult[], width = 1280, height = 800, extra: Partial<RunResult> = {}, phone = {}, broken: Error[] = []): Promise<void> {
     const { dir, cleanup } = createTempDir();
     cleanups.push(cleanup);
     const count = (status: string): number => diffs.filter((d) => d.status === status).length;
@@ -81,7 +81,9 @@ describe('HTML report in a browser', () => {
       config: { baseUrl: 'http://localhost:3000', threshold: 0.01, outputDir: dir } as FrontguardConfig,
       ...extra,
     } as RunResult;
-    await new HTMLReporter().writeReport(result, dir);
+    const reporter = new HTMLReporter();
+    for (const error of broken) reporter.onError(error);
+    await reporter.writeReport(result, dir);
     context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce', ...phone });
     page = await context.newPage();
     page.on('pageerror', (error) => errors.push(String(error)));
@@ -489,6 +491,17 @@ describe('HTML report in a browser', () => {
     expect(await page.locator('.toolbar:visible, .dock:visible, .rail-list:visible, button:visible').count()).toBe(0);
   });
 
+  it('prints a long fix, a long error and a long finding in full', async () => {
+    const patch = `.a { box-shadow: inset 0 0 0 1px var(--color-${'very-long-name-'.repeat(12)}); }`;
+    const suggestedFix = { fixType: 'css', category: 'other', patch, confidence: 0.8, explanation: 'Put it back.' } as DiffResult['suggestedFix'];
+    const aiAnalysis = { classification: 'regression', severity: 'high', confidence: 0.9, explanation: 'The button is gone. '.repeat(40) } as DiffResult['aiAnalysis'];
+    const broken = Object.assign(new Error('A plugin broke'), { stack: Array.from({ length: 30 }, (_, n) => `line ${n}`).join('\n') });
+    await open([shot('/a', 390, { suggestedFix, aiAnalysis })], 620, 900, {}, {}, [broken]);
+    await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
+    const cut = await page.locator('.fix-code:visible, .error-stack:visible, .finding:visible, .table-scroll:visible').evaluateAll((all) =>
+      [all.map((el) => el.className).join(), ...all.filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1).map((el) => `cut: ${el.className}`)]);
+    expect(cut).toEqual(['error-stack,finding,fix-code']);
+  });
   it('prints the pictures of a shot with open details, and marks the change on every shot', async () => {
     const aiAnalysis = { classification: 'regression', severity: 'high', confidence: 0.9, explanation: 'Gone.' } as DiffResult['aiAnalysis'];
     await open([shot('/a', 390, { aiAnalysis }), shot('/b', 390, { aiAnalysis })], 794, 1123);

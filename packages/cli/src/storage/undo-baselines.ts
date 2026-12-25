@@ -18,8 +18,10 @@ export interface UndoneBaselines {
   subject: string;
   /** When it was saved, as git prints it: 2026-12-24. */
   date: string;
-  /** The files that changed back. */
+  /** The files that are as they were before the save. */
   files: string[];
+  /** Those of them that are gone, because the save had added them. */
+  removed: string[];
 }
 
 const UNDID = /^Undid-Commit: ([0-9a-f]{40,64})$/m;
@@ -104,12 +106,15 @@ export async function undoLastBaselines(
   }
 
   const [subject, date] = git('log', '-1', '--format=%s%n%cs', save).split('\n');
-  const files = git('diff', '--name-only', '--no-renames', '-z', tip, tree).split('\0').filter(Boolean);
+  const changed = (...only: string[]): string[] =>
+    git('diff', '--name-only', '--no-renames', '-z', ...only, tip, tree).split('\0').filter(Boolean);
+  const files = changed();
+  const removed = changed('--diff-filter=D');
   const commit = git(
     '-c', 'user.name=Frontguard', '-c', 'user.email=frontguard@local', '-c', 'commit.gpgsign=false',
     'commit-tree', tree, '-p', tip, '-m', `Undo: ${subject}`, '-m', `Undid-Commit: ${save}`,
   );
   // The old value makes this fail when another update got in between.
   git('update-ref', `refs/heads/${branch}`, commit, tip);
-  return { subject: subject!, date: date!, files };
+  return { subject: subject!, date: date!, files, removed };
 }

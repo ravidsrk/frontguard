@@ -9,7 +9,7 @@ import { runReview } from '../../src/cli/review-command.js';
 import { HTMLReporter } from '../../src/report/html.js';
 import { MISSING_FINGERPRINT_WARNING, createFingerprintAccum, emptyBaselineManifest, noteComparedFingerprint, stampBaselineManifest } from '../../src/core/fingerprint.js';
 import { runPipeline } from '../../src/core/pipeline.js';
-import { noteTakenOut, statusProblem } from '../../src/core/pipeline-pages.js';
+import { noteTakenOut } from '../../src/core/pipeline-pages.js';
 import type { Discovery } from '../../src/core/pipeline-pages.js';
 import type { FrontguardConfig, ScreenshotResult } from '../../src/core/types.js';
 import { app, errorOf, git, load, quiet, run, save, setUp, start, statusOf } from '../fixtures/page-app.js';
@@ -279,12 +279,39 @@ it.each([['/docs', '/docs/'], ['http://localhost:1/docs', 'http://localhost:1/do
   expect([...found.leftOut]).toEqual([]);
 });
 
-it('names the address in the config when the page is under the other one', () => {
-  const said = statusProblem({ path: '/docs', lastSlash: true, discoveredVia: 'config' }, 404);
-  expect(said).toContain('Your config opens /docs/, and the baseline is called /docs. Try /docs in routes.');
-  expect(said).not.toContain('prune-baselines');
-  const typed = statusProblem({ path: '/docs', lastSlash: true, discoveredVia: 'config' }, 404, { unlisted: ['/docs/'] } as FrontguardConfig);
-  expect(typed).toContain('--routes opens /docs/, and the baseline is called /docs. Try --routes /docs.');
+it.each([['/docs', '/docs'], ['/docs', '/docs/'], ['/docs/', '/docs']])('finds the page saved as --routes %s when routes lists %s', async (typed, listed) => {
+  start();
+  // Each answer of the start page has another token.
+  const home = { text: 'Home <i hidden data-token="$random"></i>' };
+  const vite = { '/': home, '/docs': home, '/docs/': { text: 'Docs' } };
+  const strict = { '/': home, '/docs/': { text: 'Docs' } };
+  for (const site of [vite, strict]) {
+    app.site = site;
+    setUp('files', { routes: ['/'] });
+    await save('files');
+    await save('--routes', typed);
+    setUp('files', { routes: ['/', listed] });
+    expect(await run('files'), listed).toMatchObject({ exit: 0, summary: { total: 2, passed: 2 } });
+    await save('files');
+    app.site = { ...site, '/docs/': { text: 'Broken' } };
+    expect(statusOf(await run('files'), typed)).toBe('regression');
+    app.site = { '/': home };
+    expect(errorOf(await run('files'), typed)).toContain('404');
+  }
+});
+
+it('opens a listed page as it is listed when both forms are pages', async () => {
+  start();
+  app.site = { '/': { text: 'Home' }, '/docs': { status: 404 }, '/docs/': { text: 'Docs' } };
+  setUp('files', { routes: ['/'] });
+  await save('files');
+  await save('--routes', '/docs');
+  app.site['/docs'] = { text: 'Another page' };
+  setUp('files', { routes: ['/', '/docs'] });
+  expect(statusOf(await run('files'), '/docs')).toBe('regression');
+  await save('files');
+  expect(savedRoutes()['/docs']).toMatchObject({ lastSlash: false });
+  expect(await run('files')).toMatchObject({ exit: 0 });
 });
 
 it('checks the accessibility of a page with a secret in its address at that address', async () => {
@@ -318,7 +345,7 @@ it('saves a monitored page with a secret in its address, when routes has the add
   await runPipeline({ ...config, routes: undefined, plugins: [monitor, ...config.plugins] }, { ...quiet, onComplete: (done) => new HTMLReporter().writeReport(done, reportDir) });
   const review = () => runReview({ cwd: app.dir, reportDir, all: true, confirmBaselines: true, config });
   config.routes = undefined;
-  expect(await review()).toMatchObject({ exitCode: 2, message: expect.stringContaining('Add the whole address to routes, and then run `monitor`') });
+  expect(await review()).toMatchObject({ exitCode: 2, message: expect.stringContaining('add the path with its whole query to routes, and then run `monitor`') });
   config.routes = listed;
   expect(await review()).toMatchObject({ exitCode: 0, written: [`${config.baseUrl}/invite`] });
 });

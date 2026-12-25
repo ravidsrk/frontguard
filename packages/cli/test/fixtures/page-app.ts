@@ -19,6 +19,7 @@ export interface SitePage {
   /** Where it redirects to. */
   to?: string;
   links?: string[];
+  /** `$random` is something else in every answer. */
   text?: string;
   /** Only somebody with a login sees it. Others get a 404. */
   isPrivate?: boolean;
@@ -59,7 +60,7 @@ beforeAll(async () => {
       const { status = 200, to, links = [], text = path, json }: SitePage = isLost ? { status: 404, text: 'Not found' } : found;
       if (to) return void res.writeHead(status === 200 ? 302 : status, { location: to }).end();
       if (json) return void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json));
-      return send(status, `<h1>${text}</h1>${links.map((link) => `<a style="opacity:0" href="${link}">x</a>`).join('')}`);
+      return send(status, `<h1>${text!.replace('$random', () => String(Math.random()))}</h1>${links.map((link) => `<a style="opacity:0" href="${link}">x</a>`).join('')}`);
     }
     if (path === '/') return send(200, `<h1>Home</h1>${app.links.map((link) => `<a style="opacity:0" href="${link}">x</a>`).join('')}`);
     const kind = /^\/(\w+)-(?:old|new)$/.exec(path!)?.[1];

@@ -13,7 +13,7 @@ import type { BaselineManifest, FrontguardConfig, SavedFrom } from '../core/type
 import { excludeSetting } from '../discovery/left-out.js';
 import { loadSibling } from '../cli/load-sibling.js';
 import { GIT_TIMEOUT, gitEnv } from '../utils/git.js';
-import { isLocalHost } from '../utils/local-https.js';
+import { isNearHost } from '../utils/local-https.js';
 import { withoutSecretParams } from '../utils/redact.js';
 import { CLI_COMMAND } from '../utils/text.js';
 import type * as AddedPage from './added-page.js';
@@ -126,8 +126,7 @@ export function pruneAdvice({ baseUrl = '', noConfigFile, explicitBaseUrl, confi
 function isBuiltElsewhere(baseUrl: string | undefined): boolean {
   if (baseUrl === undefined || !URL.canParse(baseUrl)) return false;
   const { hostname } = new URL(baseUrl);
-  const isNear = /^[^.:]+$|^host\.docker\.internal$|^(?:127|10|192\.168|169\.254|172\.(?:1[6-9]|2\d|3[01]))\.[\d.]+$|^\[(?:f[cd]|fe[89ab])[\da-f]*:/.test(hostname);
-  return !isNear && !isLocalHost(hostname);
+  return !isNearHost(hostname);
 }
 
 export const lines = (text = ''): string[] => text.split('\n').filter(Boolean);

@@ -30,6 +30,7 @@ frontguard-report/
 
 # Test coverage
 coverage/
+.vitest/
 
 # IDE
 .vscode/

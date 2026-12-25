@@ -833,16 +833,17 @@ h1:focus { outline: none; }
 
 /* ---- Narrower screens ------------------------------------------------------------ */
 
-@media (max-width: 78.6875em) { .fg-docs { grid-template-columns: 224px minmax(0, 1fr); column-gap: var(--s6); } }
-@media (max-width: 74.9375em) {
-  .fg-hero { column-gap: var(--s6); }
-  .fg-strip { overflow-x: auto; }
-
+@media (max-width: 78.6875em) {
+  .fg-docs { grid-template-columns: 224px minmax(0, 1fr); column-gap: var(--s6); }
   html:has(.fg-docs) { scroll-padding-top: calc(var(--nav) + var(--s8)); }
   .fg-docs-bar { display: flex; gap: var(--s3); position: sticky; z-index: 30; top: var(--nav); grid-column: 2; padding-block: var(--s2); background: var(--bg); }
   .fg-docs-bar [popovertarget='docs-nav'] { display: none; }
   .fg-docs-nav { grid-row: 1 / span 2; }
   .fg-doc { grid-column: 2; margin-top: var(--s2); padding-inline: var(--s6); }
+}
+@media (max-width: 74.9375em) {
+  .fg-hero { column-gap: var(--s6); }
+  .fg-strip { overflow-x: auto; }
 }
 
 @media (max-width: 60em) {

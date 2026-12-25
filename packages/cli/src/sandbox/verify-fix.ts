@@ -22,7 +22,7 @@ import { LocalSandbox } from './local.js';
 import { DaytonaSandbox } from './daytona.js';
 import { assertSafeCssPatch } from './css-sanitize.js';
 import { routeUrl } from '../discovery/story-url.js';
-import { isLocalHost } from '../utils/local-https.js';
+import { isNearHost } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { compareScreenshot } from '../diff/pixel.js';
 
@@ -75,8 +75,8 @@ export async function verifyFix(
       assertSafeCssPatch(fix.patch);
     }
     try {
-      if (requestedKind === 'daytona' && isLocalHost(new URL(url).hostname)) {
-        throw new Error(`Daytona cannot open ${new URL(url).origin}, because that address is this machine`);
+      if (requestedKind === 'daytona' && isNearHost(new URL(url).hostname)) {
+        throw new Error(`Daytona cannot open ${new URL(url).origin}, because only this machine or its network can reach that address`);
       }
       await sandbox.create();
     } catch (createErr) {

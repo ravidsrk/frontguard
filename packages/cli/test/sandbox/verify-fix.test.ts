@@ -175,7 +175,7 @@ describe('verifyFix', () => {
       expect(start).not.toHaveBeenCalled();
       expect(await check('https://preview.example.com')).toMatchObject({ verified: true });
       expect(warn.mock.calls.flat()).toEqual([
-        'Fixes are tried in a browser on this machine. Daytona cannot open http://localhost:3000, because that address is this machine',
+        'Fixes are tried in a browser on this machine. Daytona cannot open http://localhost:3000, because only this machine or its network can reach that address',
         'Fixes are tried in a browser on this machine. Daytona could not start the snapshot',
       ]);
     } finally {

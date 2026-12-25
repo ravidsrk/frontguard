@@ -284,8 +284,14 @@ async function undoBaselines(configPath?: string): Promise<void> {
     return;
   }
   const shown = undone.files.filter((file) => file.endsWith('.png'));
-  logger.info(`Took back “${undone.subject}” of ${undone.date}. ${plural(shown.length, 'screenshot')} changed back:`);
-  for (const file of shown.slice(0, 10)) logger.info(`  ${file}`);
+  const gone = new Set(undone.removed);
+  const removed = shown.filter((file) => gone.has(file)).length;
+  const what = [
+    removed < shown.length && `${plural(shown.length - removed, 'screenshot')} changed back`,
+    removed > 0 && `${plural(removed, 'screenshot')} removed, because that save had added ${removed === 1 ? 'it' : 'them'}`,
+  ].filter(Boolean).join(', ');
+  logger.info(`Took back “${undone.subject}” of ${undone.date}${what ? `. ${what}:` : '.'}`);
+  for (const file of shown.slice(0, 10)) logger.info(`  ${file}${gone.has(file) ? ' (removed)' : ''}`);
   if (shown.length > 10) logger.info(`  and ${shown.length - 10} more`);
   logger.info(`${beforePush(undefined, '  ')}If you had shared them, share this too: ${pushCommand()}`);
 }

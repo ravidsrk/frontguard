@@ -146,6 +146,10 @@ describe('built CLI baseline lifecycle', () => {
     expect(undone.exitCode, undone.stderr).toBe(0);
     expect(undone.stderr).toContain('3 screenshots changed back');
     expect((await check()).stdout).toContain('3 warnings');
+    const back = await runCli(['update-baselines', '--undo', '--confirm-baselines'], repoDir);
+    expect(back.stderr).toContain('3 screenshots removed, because that save had added them:');
+    expect((await check()).stdout).toContain('NEW PAGES (3)');
+    await save();
 
     changed = true;
     const big = await check();

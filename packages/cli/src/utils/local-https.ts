@@ -18,6 +18,11 @@ export function isLocalHost(hostname: string): boolean {
   return LOCAL_HOSTS.has(hostname) || hostname.endsWith('.localhost');
 }
 
+/** Also true for a server that only this machine or its network can reach, such as `web` in Docker Compose. */
+export function isNearHost(hostname: string): boolean {
+  return isLocalHost(hostname) || /^[^.:]+$|\.(?:local|internal)$|^(?:127|10|192\.168|169\.254|172\.(?:1[6-9]|2\d|3[01]))\.[\d.]+$|^\[(?:f[cd]|fe[89ab])[\da-f]*:/.test(hostname);
+}
+
 export function isLocalHttps(url: string): boolean {
   if (!URL.canParse(url)) return false;
   const { protocol, hostname } = new URL(url);

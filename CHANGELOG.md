@@ -74,6 +74,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A page saved with `--routes /docs` is found again after you add it to `routes`, on servers that only have it at `/docs/`. Before, it was
+  called gone, or the start page took its place.
+- A page is told from the start page also when the server puts a new token into every answer.
+- `fixSandbox: 'daytona'` tries fixes on this machine when the app has an address that only its network can reach.
+- `review` names the settings that a monitored page with a secret in its address needs.
+- `update-baselines --undo` says which screenshots it removed, because the save had added them.
+- Report: a printed report has the whole of a long fix, a long error and a long finding.
+- Docs: the contents of a page are in reach at every width of the window.
 - AI: a model on your own computer, such as Ollama, needs no key. Frontguard asked for `FRONTGUARD_OPENAI_KEY`.
 - Cloud: the log says why a check on GitHub stays open when `GITHUB_APP_URL` or `FRONTGUARD_CALLBACK_SECRET` is not set.
 - Docs: the steps for a local Cloud API give a key whose runs are in your dashboard.

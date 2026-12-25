@@ -456,3 +456,6 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   and the save stop with exit 2. Before, the pages of the app were checked in their place, and could pass while no story was opened.
 - **Every page typed in `--routes` that the config does not list can be opened with or without a last slash**, whatever its baseline is
   called and also before it has one. A report shows only the name, so people type either form.
+- **A page listed in `routes` is opened as listed. When it is not there, and its baseline shows the page with the other form, that form is
+  opened.** "Not there" means 404, 410 or the start page. If both forms are pages of their own, the listed one counts.
+- **A model on this computer needs no key.** Its server ignores the key, and asking for `FRONTGUARD_OPENAI_KEY` looks like a request for a paid one.

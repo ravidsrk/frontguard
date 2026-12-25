@@ -94,7 +94,8 @@ export function lostStories(manifest: BaselineManifest, config: FrontguardConfig
 /**
  * `routes`, where a page that the app or the config now gives with or without a last slash keeps the name of its baseline. `/docs` and
  * `/docs/` have one baseline file, so they are one page. It is still opened as given, because some servers
- * answer one of the two with something else.
+ * answer one of the two with something else. When the baseline shows the other one, a listed page that is not there
+ * is looked for at that address too.
  */
 export function withSavedNames(routes: Route[], manifest: BaselineManifest | null, found: Discovery, unlisted: readonly string[] = []): Route[] {
   const names = new Set(routes.map(({ path }) => path));
@@ -106,9 +107,14 @@ export function withSavedNames(routes: Route[], manifest: BaselineManifest | nul
       const name = !manifest?.routes?.[path] && saved && manifest?.routes?.[saved] && !names.has(saved) ? saved : path;
       return { ...route, path: name, ...savedForm(name, manifest), ...(label === path ? { label: name } : {}) };
     }
-    if (!(wasFound(route) || route.discoveredVia === 'config') || !saved || manifest?.routes?.[path] || !manifest?.routes?.[saved] || names.has(saved)) return route;
+    const isListed = route.discoveredVia === 'config';
+    const lastSlash = path.endsWith('/');
+    const either = isListed && route.status === undefined ? ({ eitherSlash: true, lastSlash } as const) : { lastSlash };
+    const shown = manifest?.routes?.[path]?.lastSlash;
+    if (isListed && saved && shown !== undefined && shown !== lastSlash) return { ...route, ...either };
+    if (!(wasFound(route) || isListed) || !saved || manifest?.routes?.[path] || !manifest?.routes?.[saved] || names.has(saved)) return route;
     for (const pages of [found.failing, found.withFile]) if (pages.has(path)) pages.add(saved);
-    return { ...route, path: saved, lastSlash: saved.length < path.length, ...(label === path ? { label: saved } : {}) };
+    return { ...route, path: saved, ...either, ...(label === path ? { label: saved } : {}) };
   });
 }
 
@@ -289,12 +295,7 @@ export function statusProblem(route: Route, status: number, config?: FrontguardC
   if (route.discoveredVia === 'monitor') return what;
   // `goneProblem` has more to say.
   if (wasFound(route)) return what;
-  const [listed, other] = slashForms(route.path);
-  // The page has the name of its baseline, and the config the other form.
-  const isOther = route.lastSlash !== undefined && route.eitherSlash === undefined && isGone(status);
-  const gone = isOther
-    ? ` ${config?.unlisted?.length ? '--routes' : 'Your config'} opens ${other}, and the baseline is called ${listed}. Try ${config?.unlisted?.length ? `--routes ${listed}` : `${listed} in routes`}.`
-    : isGone(status) ? ` If it is gone on purpose, ${config?.unlisted?.length ? '' : 'take it out of routes and '}${pruneAdvice(config)}.` : '';
+  const gone = isGone(status) ? ` If it is gone on purpose, ${config?.unlisted?.length ? '' : 'take it out of routes and '}${pruneAdvice(config)}.` : '';
   return `${what}${gone} If it should answer like this, set status: ${status} on its route.`;
 }
 

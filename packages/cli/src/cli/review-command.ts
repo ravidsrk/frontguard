@@ -371,7 +371,9 @@ async function accessibilityRefusal(
   const addressOf = (page: string): string | undefined => listed.find(({ path }) => path === page)?.address;
   const unknown = offline ? undefined : shots.find((shot) => shot.hasSecret && addressOf(shot.route) === undefined);
   if (unknown) {
-    return `The accessibility of ${unknown.route} cannot be checked again, because its address has a secret and is not in routes. Nothing was written. Add the whole address to routes, and then run ${unknown.discoveredVia === 'monitor' ? '`monitor`' : '`run`'} and this again.`;
+    const isAlert = unknown.discoveredVia === 'monitor';
+    const where = isAlert ? `Set baseUrl to ${new URL(unknown.route).origin}, add the path with its whole query to routes` : 'Add the whole address to routes';
+    return `The accessibility of ${unknown.route} cannot be checked again, because its address has a secret and is not in routes. Nothing was written. ${where}, and then run ${isAlert ? '`monitor`' : '`run`'} and this again.`;
   }
   for (const [i, { path }] of listed.entries()) {
     const entry = entries[i % entries.length]!;

@@ -42,6 +42,7 @@ describe('undoLastBaselines', () => {
     const undone = await undoLastBaselines(dir);
     expect(undone).toMatchObject({ subject: 'Update 1 baseline(s)', date: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) });
     expect(undone!.files).toEqual([expect.stringContaining('checkout')]);
+    expect(undone!.removed).toEqual([]);
     expect(await saved()).toBe('two');
     // On top of the old tip, so a normal push is enough.
     expect(git('rev-parse', 'frontguard-baselines^')).toBe(tip);
@@ -52,7 +53,8 @@ describe('undoLastBaselines', () => {
     await undoLastBaselines(dir);
     expect(await saved()).toBe('one');
     // The next one takes back the very first save.
-    await undoLastBaselines(dir);
+    const first = await undoLastBaselines(dir);
+    expect(first!.removed).toContainEqual(expect.stringContaining('checkout'));
     expect(await saved()).toBeUndefined();
     expect(await undoLastBaselines(dir)).toBeNull();
   });
