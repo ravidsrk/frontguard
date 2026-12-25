@@ -492,12 +492,12 @@ describe('visualTest', () => {
       redactSensitive: ['[data-secret-token]'],
     });
 
-    // One looks for selectors that cannot be read, one redacts, and one in finally restores.
-    expect(callsForMasks(page)).toHaveLength(3);
+    // One looks for selectors that cannot be read, one redacts, one puts the redacted back, and one takes masks away.
+    expect(callsForMasks(page)).toHaveLength(4);
     expect(callsForMasks(page)[0][0]).toContain('[data-secret-token]');
-    const selectorsArg = callsForMasks(page)[1][1] as string[];
-    expect(selectorsArg).toContain('input[type="password"]');
-    expect(selectorsArg).toContain('[data-secret-token]');
+    const redacts = callsForMasks(page)[1][0] as string;
+    expect(redacts).toContain(JSON.stringify('input[type="password"]'));
+    expect(redacts).toContain('[data-secret-token]');
   });
 
   it('polls consecutive frames until settled when waitForStable is enabled', async () => {

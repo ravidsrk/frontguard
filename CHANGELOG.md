@@ -74,6 +74,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `redactSensitive` in the Playwright plugin: field values, alt texts and labels inside a redacted element no longer reach the saved text, and text in drawings, background images and frames no longer show in the screenshot. The plugin now uses the code of the CLI.
+- `redactSensitive`: the address of a redacted link, and what is in a shadow root of a redacted element, no longer reach the saved text.
+- `redactSensitive`: a redacted picture or frame with a transparent background is a black box now. Its writing stayed readable as black letters. Look at these pictures once and save them again.
+- `redactSensitive` also covers elements that the page adds or replaces while the screenshot is taken.
+- Pages with a Content-Security-Policy that forbids inline styles can be captured with the default settings.
+- Image upload: two jobs of one workflow no longer give pages such as `/製品` and `/会社` one address. Pages with other letters than a to z have a short code in the name of their picture.
 - Report: when the two versions have different sizes, Swipe, Fade and Flip show both at one scale, and the ring is on the change.
 - Report: an Arabic or Hebrew page name that takes two lines no longer seems to start with two slashes.
 - With several `modes`, changed text snapshots, accessibility results and pages that scroll sideways say which mode they are about.

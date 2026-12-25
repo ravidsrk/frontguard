@@ -24,6 +24,15 @@ const UPLOAD_STATUSES = new Set<DiffResult['status']>([
 ]);
 
 /**
+ * Two pages can have the same name in a key: `/a/b` and `/a_b`, or `/日本` and `/中国`. All but the plain ones get a
+ * mark that depends on nothing else, because the jobs of one workflow do not know of each other's pages.
+ */
+function nameInKey(route: string): string {
+  const isPlain = route === '/' || (/^\/[a-zA-Z0-9.-]+(\/[a-zA-Z0-9.-]+)*$/.test(route) && !route.includes('..') && route !== '/root');
+  return isPlain ? route : `${route}-${createHash('sha256').update(route).digest('hex').slice(0, 8)}`;
+}
+
+/**
  * Uploads baseline/current/diff images for interesting diffs and sets the
  * `*ImageUrl` fields on each diff in place.
  *
@@ -48,9 +57,6 @@ export async function uploadImages(
   const uploader = createUploader(config.imageUpload, config.outputDir);
 
   let uploaded = 0;
-  // Two pages can have the same name in a key: `/a/b` and `/a_b`, or `/日本` and `/中国`.
-  const pageOfKey = new Map<string, string>();
-
   for (const diff of diffs) {
     if (!UPLOAD_STATUSES.has(diff.status)) continue;
 
@@ -77,12 +83,7 @@ export async function uploadImages(
     for (const job of jobs) {
       if (!job.buffer) continue;
       try {
-        let key = buildImageKey({ ...base, type: job.type });
-        if ((pageOfKey.get(key) ?? base.route) !== base.route) {
-          const mark = createHash('sha256').update(base.route).digest('hex').slice(0, 8);
-          key = buildImageKey({ ...base, route: `${base.route}-${mark}`, type: job.type });
-        }
-        pageOfKey.set(key, base.route);
+        const key = buildImageKey({ ...base, route: nameInKey(base.route), type: job.type });
         const url = await uploader.upload(key, job.buffer, 'image/png');
         job.set(url);
         uploaded++;

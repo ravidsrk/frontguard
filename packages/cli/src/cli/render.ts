@@ -24,7 +24,7 @@ import { writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { BrowserEngine } from '../core/types.js';
 import { launchBrowser } from '../render/launch.js';
-import { loadLazyPictures } from '../render/page-scripts.js';
+import { addCss, loadLazyPictures } from '../render/page-scripts.js';
 import { assertSafeCssPatch } from '../sandbox/css-sanitize.js';
 import { CLI_VERSION as VERSION } from '../version.js';
 
@@ -117,13 +117,10 @@ const playwrightRender: RenderFn = async (params) => {
     await page.goto(params.url, { waitUntil: 'networkidle', timeout: params.pageTimeoutMs });
 
     // Freeze animations so the screenshot is deterministic.
-    await page.addStyleTag({
-      content:
-        '*,*::before,*::after{animation:none!important;transition:none!important;}',
-    });
+    await addCss(page, '*,*::before,*::after{animation:none!important;transition:none!important;}');
 
     if (params.css.length > 0) {
-      await page.addStyleTag({ content: params.css });
+      await addCss(page, params.css);
     }
 
     await loadLazyPictures(page);

@@ -5,7 +5,8 @@ import type { VisualTestOptions, VisualTestResult } from './types.js';
 import { assertComparable, compareImages } from './diff.js';
 import { analyzeWithAI, warnOnce } from './ai.js';
 import { BaselineStorage } from './storage.js';
-import { checkRedactSelectors } from '../../cli/src/render/redaction.js';
+import { coverPage, resolveRedactSelectors, scrubPage, uncoverPage } from '../../cli/src/render/redaction.js';
+export { DEFAULT_SENSITIVE_SELECTORS } from '../../cli/src/render/redaction.js';
 import { elementText, firstLine } from '../../cli/src/plugins/page-text.js';
 import { recordTextSnapshots } from './text-snapshot.js';
 import type { TextSnapshotKind } from './types.js';
@@ -18,20 +19,6 @@ import {
 
 /** Default frozen timestamp when `freezeTime: true` (`2024-01-01T00:00:00.000Z`, matching CLI). */
 export const DEFAULT_FREEZE_TIMESTAMP = 1704067200000;
-
-/** Default CSS selectors redacted when `redactSensitive` is enabled (parity with CLI + card/cvv/cvc). */
-export const DEFAULT_SENSITIVE_SELECTORS: readonly string[] = [
-  'input[type="password"]',
-  'input[autocomplete="current-password"]',
-  'input[autocomplete="new-password"]',
-  'input[autocomplete="one-time-code"]',
-  'input[autocomplete^="cc-"]',
-  'input[name*="card" i]',
-  'input[name*="cvv" i]',
-  'input[name*="cvc" i]',
-  '[data-frontguard-redact]',
-  '[data-sensitive]',
-] as const;
 
 /** True when running in a CI environment (`CI` env var set and not `'0'` / `'false'`). */
 export function isCIEnv(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -248,16 +235,7 @@ async function compareVisual(
     await page.route('**/*', routeInterceptor);
   }
 
-  const redactSelectors = !opts.redactSensitive
-    ? []
-    : opts.redactSensitive === true
-      ? [...DEFAULT_SENSITIVE_SELECTORS]
-      : [
-          ...new Set([
-            ...DEFAULT_SENSITIVE_SELECTORS,
-            ...opts.redactSensitive.map((s) => s.trim()).filter(Boolean),
-          ]),
-        ];
+  const redactSelectors = resolveRedactSelectors(opts.redactSensitive);
 
   const hasMasks = Boolean(
     opts.mask?.length || opts.maskRegions?.length || redactSelectors.length,
@@ -298,58 +276,7 @@ async function compareVisual(
 
     // Redact sensitive elements across Document, open Shadow DOM, and same-origin iframes.
     if (redactSelectors.length > 0) {
-      await checkRedactSelectors(page, redactSelectors);
-      await page.evaluate((selectors: string[]) => {
-        const mediaTags = new Set(['img', 'svg', 'canvas', 'video', 'picture']);
-        const seenRoots = new Set<Document | ShadowRoot>();
-
-        const applyVisualRedaction = (el: Element) => {
-          const htmlEl = el as HTMLElement;
-          if (!htmlEl.hasAttribute('data-frontguard-prev-style')) {
-            htmlEl.setAttribute('data-frontguard-prev-style', htmlEl.getAttribute('style') ?? '');
-          }
-          htmlEl.style.setProperty('color', 'transparent', 'important');
-          htmlEl.style.setProperty('-webkit-text-fill-color', 'transparent', 'important');
-          htmlEl.style.setProperty('text-shadow', 'none', 'important');
-          htmlEl.style.setProperty('caret-color', 'transparent', 'important');
-          if (mediaTags.has(el.tagName.toLowerCase())) {
-            htmlEl.style.setProperty('opacity', '0', 'important');
-          }
-        };
-
-        const visitRoot = (root: Document | ShadowRoot) => {
-          if (seenRoots.has(root)) return;
-          seenRoots.add(root);
-
-          for (const sel of selectors) {
-            try {
-              const matches = root.querySelectorAll(sel);
-              matches.forEach((matchEl) => {
-                applyVisualRedaction(matchEl);
-                matchEl.querySelectorAll('*').forEach((desc) => applyVisualRedaction(desc));
-              });
-            } catch {
-              // Isolate malformed selector so remaining selectors still redact
-            }
-          }
-
-          root.querySelectorAll('*').forEach((el) => {
-            if (el.shadowRoot) {
-              visitRoot(el.shadowRoot);
-            }
-            if (el.tagName.toLowerCase() === 'iframe') {
-              try {
-                const doc = (el as HTMLIFrameElement).contentDocument;
-                if (doc) visitRoot(doc);
-              } catch {
-                // Cross-origin iframe
-              }
-            }
-          });
-        };
-
-        visitRoot(document);
-      }, redactSelectors);
+      await coverPage(page, redactSelectors, { hideMedia: true });
     }
 
     // Mask regions
@@ -403,95 +330,7 @@ async function compareVisual(
     // Scrub redacted DOM values/text before capturing ARIA / JSON / Markdown text snapshots
     // so plaintext secrets never leak into saved text baselines or diffs.
     if (redactSelectors.length > 0 && wantsTextSnapshot) {
-      await page
-        .evaluate((selectors: string[]) => {
-          const restoreKey = Symbol.for('frontguard.redactRestore');
-          const win = window as unknown as Record<symbol, Array<() => void>>;
-          const restores: Array<() => void> = win[restoreKey] ?? [];
-          win[restoreKey] = restores;
-          const seenRoots = new Set<Document | ShadowRoot>();
-          const scrubbedElements = new Set<Element>();
-
-          const scrubElement = (el: Element) => {
-            if (scrubbedElements.has(el)) return;
-            scrubbedElements.add(el);
-
-            const tag = el.tagName.toLowerCase();
-            if (tag === 'input' || tag === 'textarea') {
-              const field = el as HTMLInputElement | HTMLTextAreaElement;
-              const origVal = field.value;
-              const hadValueAttr = field.hasAttribute('value');
-              const origValueAttr = field.getAttribute('value');
-              const hadPlaceholder = field.hasAttribute('placeholder');
-              const origPlaceholder = field.getAttribute('placeholder');
-
-              field.value = '';
-              if (hadValueAttr) field.setAttribute('value', '[REDACTED]');
-              if (hadPlaceholder) field.setAttribute('placeholder', '[REDACTED]');
-
-              restores.push(() => {
-                field.value = origVal;
-                if (hadValueAttr && origValueAttr !== null) field.setAttribute('value', origValueAttr);
-                else if (hadValueAttr) field.removeAttribute('value');
-                if (hadPlaceholder && origPlaceholder !== null) field.setAttribute('placeholder', origPlaceholder);
-              });
-            }
-
-            if (el.hasAttribute('aria-label')) {
-              const origAria = el.getAttribute('aria-label');
-              el.setAttribute('aria-label', '[REDACTED]');
-              restores.push(() => {
-                if (origAria !== null) el.setAttribute('aria-label', origAria);
-              });
-            }
-
-            if (tag !== 'input' && tag !== 'textarea') {
-              const ownerDoc = el.ownerDocument || document;
-              const walker = ownerDoc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-              const textNodes: Text[] = [];
-              let node: Node | null;
-              while ((node = walker.nextNode())) {
-                if (node.nodeValue && node.nodeValue.trim().length > 0) {
-                  textNodes.push(node as Text);
-                }
-              }
-              for (const tn of textNodes) {
-                const origText = tn.nodeValue;
-                tn.nodeValue = '[REDACTED]';
-                restores.push(() => {
-                  tn.nodeValue = origText;
-                });
-              }
-            }
-          };
-
-          const visitRoot = (root: Document | ShadowRoot) => {
-            if (seenRoots.has(root)) return;
-            seenRoots.add(root);
-
-            for (const sel of selectors) {
-              try {
-                root.querySelectorAll(sel).forEach((el) => scrubElement(el));
-              } catch {
-                // Ignore malformed selector
-              }
-            }
-
-            root.querySelectorAll('*').forEach((el) => {
-              if (el.shadowRoot) visitRoot(el.shadowRoot);
-              if (el.tagName.toLowerCase() === 'iframe') {
-                try {
-                  const doc = (el as HTMLIFrameElement).contentDocument;
-                  if (doc) visitRoot(doc);
-                } catch {
-                  // Cross-origin iframe
-                }
-              }
-            });
-          };
-
-          visitRoot(document);
-        }, redactSelectors);
+      await scrubPage(page, redactSelectors, { emptyFields: true });
     }
 
     if (opts.captureAriaSnapshot) {
@@ -555,23 +394,10 @@ async function compareVisual(
       else markdownText = read;
     }
   } finally {
+    if (redactSelectors.length > 0) await uncoverPage(page).catch(() => {});
     if (hasMasks) {
       await page
         .evaluate(() => {
-          const restoreKey = Symbol.for('frontguard.redactRestore');
-          const win = window as unknown as Record<symbol, Array<() => void> | undefined>;
-          const restores = win[restoreKey];
-          if (Array.isArray(restores)) {
-            for (let i = restores.length - 1; i >= 0; i--) {
-              try {
-                restores[i]();
-              } catch {
-                // ignore individual restore failure
-              }
-            }
-            delete win[restoreKey];
-          }
-
           const seenRoots = new Set<Document | ShadowRoot>();
           const restoreRoot = (root: Document | ShadowRoot) => {
             if (seenRoots.has(root)) return;
@@ -582,7 +408,8 @@ async function compareVisual(
               el.removeAttribute('data-frontguard-prev-style');
               if (prev) {
                 el.setAttribute('style', prev);
-              } else {
+              } else if (el.getAttribute('style') !== null) {
+                // Chromium removes the attribute only after it was read. Else it leaves `style=""`.
                 el.removeAttribute('style');
               }
             });

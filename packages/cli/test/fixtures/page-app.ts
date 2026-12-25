@@ -16,6 +16,8 @@ const page = (body: string): string => `<!doctype html><body style="margin:0;hei
 /** A page of `app.site`. Without anything, it answers 200 and shows its own path. */
 export interface SitePage {
   status?: number;
+  /** A Content-Security-Policy header. */
+  policy?: string;
   /** Where it redirects to. */
   to?: string;
   links?: string[];
@@ -59,7 +61,8 @@ beforeAll(async () => {
     if (app.site) {
       const found = app.site[req.url!] ?? app.site[path!];
       const isLost = !found || (found.isPrivate && !req.headers.authorization && !req.headers.cookie);
-      const { status = 200, to, links = [], text = path, json }: SitePage = isLost ? { status: 404, text: 'Not found' } : found;
+      const { status = 200, to, links = [], text = path, json, policy }: SitePage = isLost ? { status: 404, text: 'Not found' } : found;
+      if (policy) res.setHeader('content-security-policy', policy);
       if (to) return void res.writeHead(status === 200 ? 302 : status, { location: to }).end();
       if (json) return void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json));
       return send(status, `<h1>${text!.replace('$random', () => String(Math.random())).replace('$clock', () => `19:08:${10 + Math.floor(app.ticks++ / 3)}`)}</h1>${links.map((link) => `<a style="opacity:0" href="${link}">x</a>`).join('')}`);

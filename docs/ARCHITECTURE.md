@@ -230,7 +230,8 @@ different browser or platform. `fingerprint: 'strict'` exits 2 on a mismatch.
 
 - Secrets are redacted from logs, errors and reports (`utils/redact.ts`).
 - With `redactSensitive`, password, card and one-time-code fields, and elements marked
-  `data-frontguard-redact`, are masked before capture (`render/redaction.ts`).
+  `data-frontguard-redact`, are masked before capture (`render/redaction.ts`). The CLI and the Playwright
+  plugin share this code. It keeps covering elements that the page adds until the page is put back or closed.
 - Untrusted page text sent to a model is fenced and labelled as data (`wrapUntrusted` in `diff/ai-provider.ts`).
 - The cloud API and the Slack and Vercel integrations refuse private and loopback render targets
   (`packages/cloud-api/src/security/render-target.ts`).

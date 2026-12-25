@@ -55,6 +55,18 @@ describe('uploadImages', () => {
     expect(diffs[0]!.currentImageUrl).toMatch(/\/a_b-1440-chromium-current\.png$/);
   });
 
+  it('gives pages of two jobs of a workflow different addresses', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'fg-upload-'));
+    const urls: unknown[] = [];
+    // Each job knows only its own page.
+    for (const path of ['/製品', '/会社', '/root', '/', '/a/b', '/a_b']) {
+      const only = { ...diff('new'), route: { path } };
+      await uploadImages([only], baseConfig({ outputDir: dir, imageUpload: { provider: 'local' } }), 'run1');
+      urls.push(only.currentImageUrl);
+    }
+    expect(new Set(urls).size).toBe(6);
+  });
+
   it('keeps the pictures of two apps of one workflow apart', async () => {
     dir = mkdtempSync(join(tmpdir(), 'fg-upload-'));
     const urlOf = async (project?: string, key?: string) => {

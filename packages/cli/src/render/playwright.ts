@@ -46,6 +46,7 @@ import {
 } from './chromium-args.js';
 import { launchBrowser } from './launch.js';
 import {
+  addCss,
   coverRectsInPage,
   freezeTimeBeforeLoad,
   loadLazyPictures,
@@ -53,10 +54,9 @@ import {
 } from './page-scripts.js';
 export { matchesBlockedUrl, resolveFreezeTimestamp };
 import {
-  applySensitiveRedactionInPage,
+  coverPage,
   redactSensitiveDomHtml,
   resolveRedactSelectors,
-  checkRedactSelectors,
   scrubPage,
 } from './redaction.js';
 import { extractDomElementBoxes } from './dom-elements.js';
@@ -655,7 +655,7 @@ export async function executeTask(
     // --- Smart render: freeze animations, wait for fonts -----------------------
     if (config.smartRender !== false) {
       // Inject animation-freezing CSS
-      await page.addStyleTag({ content: FREEZE_ANIMATIONS_CSS });
+      await addCss(page, FREEZE_ANIMATIONS_CSS);
 
       // Wait for web fonts, but do not let a stuck document.fonts.ready hang the run.
       await waitForDocumentFonts(page, task.route.path);
@@ -664,7 +664,7 @@ export async function executeTask(
     // An action can lead to another page on purpose, so this looks before them.
     let landed: string | undefined = page.url?.();
 
-    for (const content of extras.css ?? []) await page.addStyleTag({ content });
+    for (const content of extras.css ?? []) await addCss(page, content);
 
     // --- Optional per-route waitForSelector & pre-capture interaction steps ----
     if (task.route.waitForSelector) {
@@ -762,8 +762,7 @@ export async function executeTask(
     const redactSelectors = resolveRedactSelectors(config.redactSensitive);
     let redactedCount: number | undefined;
     if (redactSelectors.length > 0) {
-      await checkRedactSelectors(page, redactSelectors);
-      redactedCount = await page.evaluate(applySensitiveRedactionInPage, redactSelectors);
+      redactedCount = await coverPage(page, redactSelectors);
     }
 
     // --- Probe matchMedia, devicePixelRatio, language, timeZone before capture -

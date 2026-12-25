@@ -1063,10 +1063,10 @@ Paths without a package are under packages/cli/src.
 | R-817 | cloud-api/src/dashboard/styles.ts:254 | The sentence above the first change touches it | audit 31 design 8 | low | Open |
 | R-818 | cloud-api/src/dashboard/styles.ts:189 | Red buttons and black summaries do not react to hover or press | audit 31 design 9 | low | Open |
 | R-819 | cloud-api/src/dashboard/styles.ts:303 | The printed swipe has pale labels and a seam without amber | audit 31 design 10 | low | Open |
-| R-820 | packages/playwright/src/visual-test.ts:404 | The Playwright plugin saves field values, alt texts and labels inside of a redacted container | audit 31 command 1 | high | Open |
-| R-821 | cli/src/render/redaction.ts, plugin | The address of a redacted link is saved in the text snapshot | audit 31 command 2 | high | Open |
-| R-822 | cli/src/render/redaction.ts maskElement | Redacted images and frames with a transparent background stay readable | audit 31 command 3 | medium | Open |
-| R-823 | packages/playwright/src/visual-test.ts:300 | The screenshot of the plugin shows redacted SVG text, background images and frames | audit 31 command 4 | medium | Open |
-| R-824 | cli/src/render/playwright.ts:762 | A page that renders again after the mask shows the secret in the screenshot | audit 31 command 5 | medium | Open |
-| R-825 | cli/src/render/playwright.ts addStyleTag | A page with a strict style-src cannot be captured with the default settings | audit 31 command 6 | medium | Open |
-| R-826 | cli/src/cloud/upload-stage.ts | Two jobs of a matrix may upload pictures of /製品 and /会社 to one address | audit 31 command, suspicion | low | Open |
+| R-820 | packages/playwright/src/visual-test.ts:404 | The Playwright plugin saves field values, alt texts and labels inside of a redacted container | audit 31 command 1 | high | Fixed: The plugin uses the redaction of the CLI (render/redaction.ts); tests in both packages |
+| R-821 | cli/src/render/redaction.ts, plugin | The address of a redacted link is saved in the text snapshot | audit 31 command 2 | high | Fixed: Addresses of redacted links are written over; browser test |
+| R-822 | cli/src/render/redaction.ts maskElement | Redacted images and frames with a transparent background stay readable | audit 31 command 3 | medium | Fixed: A black box behind the picture; browser tests with a signature and a frame of another origin |
+| R-823 | packages/playwright/src/visual-test.ts:300 | The screenshot of the plugin shows redacted SVG text, background images and frames | audit 31 command 4 | medium | Fixed: Same code as the CLI; browser tests |
+| R-824 | cli/src/render/playwright.ts:762 | A page that renders again after the mask shows the secret in the screenshot | audit 31 command 5 | medium | Fixed: A stylesheet and an observer cover new elements before they are drawn; tested with a page that changes every 5 ms |
+| R-825 | cli/src/render/playwright.ts addStyleTag | A page with a strict style-src cannot be captured with the default settings | audit 31 command 6 | medium | Fixed: Styles are added in a way that the policy allows; test/render/strict-policy.test.ts |
+| R-826 | cli/src/cloud/upload-stage.ts | Two jobs of a matrix may upload pictures of /製品 and /会社 to one address | audit 31 command, suspicion | low | Fixed: The mark in the address depends on the page alone; test in upload-stage.test.ts |

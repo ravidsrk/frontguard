@@ -413,4 +413,20 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
       await page.close();
     }
   }, 60_000);
+
+  it('keeps everything in a redacted container out of the saved text, and gives the page back as it was', async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    try {
+      await page.setContent(`<div data-sensitive><label>Name <input value="Jane Doe"></label><img alt="Jane Doe"><button aria-label="Pay 54,000 EUR">Pay</button>
+        <a href="tel:+4915150001111">Call</a></div><svg><text data-sensitive y="20">4111 1111</text></svg>`);
+      const before = await page.locator('body').innerHTML();
+      const res = await visualTest(page, 'redact-container', { baselineDir, update: true, redactSensitive: true, captureAriaSnapshot: true });
+      expect(res.ariaSnapshot).toContain('[REDACTED]');
+      for (const secret of ['Jane Doe', '54,000', '4915150001111', '4111']) expect(res.ariaSnapshot).not.toContain(secret);
+      expect(await page.locator('body').innerHTML()).toBe(before);
+      expect(await page.locator('input').inputValue()).toBe('Jane Doe');
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 });

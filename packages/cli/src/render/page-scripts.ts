@@ -18,6 +18,20 @@ interface PageBeforeLoad {
   addInitScript?: (script: string) => Promise<unknown>;
 }
 
+/** Adds a stylesheet to a page. A strict Content-Security-Policy turns a `<style>` element away, but not this. */
+export async function addCss(page: Pick<Page, 'evaluate' | 'addStyleTag'>, css: string): Promise<void> {
+  // Only a `<style>` element can load other stylesheets.
+  if (/@import\b/i.test(css)) {
+    await page.addStyleTag({ content: css });
+    return;
+  }
+  await page.evaluate((text) => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(text);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }, css);
+}
+
 /**
  * Makes `Date` return one fixed time. A page whose clock is already fixed at
  * that time is left alone. The wrapper keeps `Date()` without `new` and
