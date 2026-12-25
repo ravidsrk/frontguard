@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { HTMLReporter } from '../../src/report/html.js';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createTempDir, createTestPng } from '../fixtures/helpers.js';
 import type { RunResult, DiffResult, FrontguardConfig } from '../../src/core/types.js';
 
@@ -220,6 +221,22 @@ describe('HTMLReporter', () => {
     expect(areas[0]![2]).toBe('left:25.000%;top:40.000%;width:50.000%;height:20.000%');
     expect(areas[0]![1]).toBe('button.pay[title=&quot;&lt;b&gt;&quot;]');
     expect(html).not.toMatch(/\.area \{[^}]*background/);
+  });
+
+  it('says in a sentence that there is no remote, and puts only the command in code', () => {
+    const home = process.cwd();
+    const { dir, cleanup } = createTempDir();
+    const saved = () => new HTMLReporter().generateReport(makeRunResult([makeDiff({ status: 'new' })], { baselineUpdate: true }));
+    try {
+      execFileSync('git', ['init', '-q', dir]);
+      process.chdir(dir);
+      expect(saved()).toMatch(/This repository has no remote yet, so first add one with the name origin\.\s+To use them in CI, run <code>git push origin frontguard-baselines<\/code>/);
+      execFileSync('git', ['remote', 'add', 'gitlab', '/nowhere']);
+      expect(saved()).toContain('on this machine only. To use them in CI, run <code>git push gitlab frontguard-baselines</code>');
+    } finally {
+      process.chdir(home);
+      cleanup();
+    }
   });
 
   it('says when baselines were saved, refused, or came from another setup', () => {

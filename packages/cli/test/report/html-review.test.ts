@@ -2,6 +2,7 @@
  * Drives the HTML report in Chromium: moving between shots, comparing, deciding,
  * and the commands it builds from those decisions.
  */
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -273,6 +274,25 @@ describe('HTML report in a browser', () => {
       'git fetch origin +refs/heads/frontguard-baselines:refs/remotes/origin/frontguard-baselines\nnpx -p @frontguard/cli frontguard review --from frontguard-report --filter /checkout --confirm-baselines',
       'git push origin frontguard-baselines',
     ]);
+  });
+
+  it('names the remote that the project has', async () => {
+    const home = process.cwd();
+    const { dir, cleanup } = createTempDir();
+    vi.stubEnv('CI', 'true');
+    try {
+      execFileSync('git', ['init', '-q', dir]);
+      execFileSync('git', ['remote', 'add', 'gitlab', '/nowhere'], { cwd: dir });
+      process.chdir(dir);
+      await open([shot('/checkout', 390)]);
+    } finally {
+      process.chdir(home);
+      cleanup();
+    }
+    await page.keyboard.press('a');
+    const [accept, push] = await nextSteps();
+    expect(accept).toContain('git fetch gitlab +refs/heads/frontguard-baselines:refs/remotes/gitlab/frontguard-baselines\n');
+    expect(push).toBe('git push gitlab frontguard-baselines');
   });
 
   it('gives no command that this machine would refuse', async () => {
