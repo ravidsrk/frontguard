@@ -12,12 +12,14 @@
  */
 
 import { Hono, type Context } from 'hono';
+import { z } from 'zod';
 import { getPlan } from '../billing/plans.js';
 import { teamsToName, teamThatPays } from '../billing/usage.js';
 import type { Bindings } from '../db/factory.js';
 import type { Store } from '../db/store.js';
 import { can, type Team } from '../db/teams.js';
 import { WAIT_FOR_SAME_REQUEST_MS } from '../limits.js';
+import { fieldErrorsOf } from '../request-schemas.js';
 import {
   casMemoryStore,
   MAX_CAS_MEMORY_BLOBS,
@@ -194,6 +196,9 @@ async function sha256Hex(buf: ArrayBuffer): Promise<string> {
 
 export const casRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
+/** What the contract has. The route says itself what is wrong with the hashes. */
+export const casCheckSchema = z.strictObject({ hashes: z.array(z.string()) });
+
 // POST /v1/cas/check — batch check which SHA-256 blobs already exist.
 casRoutes.post('/check', async (c) => {
   let body: { hashes?: unknown };
@@ -203,6 +208,10 @@ casRoutes.post('/check', async (c) => {
     return c.json({ error: 'Invalid JSON body' }, 400);
   }
 
+  const { error } = casCheckSchema.safeParse(body);
+  if (error?.issues.some(({ code }) => code === 'unrecognized_keys')) {
+    return c.json({ error: 'Invalid request', details: fieldErrorsOf(error) }, 400);
+  }
   if (!body || !Array.isArray(body.hashes)) {
     return c.json({ error: 'Invalid request: hashes must be an array of SHA-256 hex strings' }, 400);
   }
