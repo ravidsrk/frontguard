@@ -265,16 +265,10 @@ async function findBaselines(
   const identity = runIdentity(run);
   const history = await historyOfRun(store, run, userId);
   if (!identity || !history) return { expected: [], missing: [] };
-  const withSlash = (route: string) => (route.startsWith('/') ? route : `/${route}`);
-  const routes = new Set(run.routes.map((r) => withSlash(typeof r === 'string' ? r : r.path)));
+  const asked = new Set(shotsOfRun(run).map(shotKey));
   const saved = await store.listProjectBaselineScreenshots(identity, userId);
   const expected = saved
-    .filter(
-      (shot) =>
-        routes.has(withSlash(shot.route)) &&
-        run.viewports.includes(shot.viewport) &&
-        run.browsers.includes(shot.browser),
-    )
+    .filter((shot) => asked.has(shotKey(shot)))
     .map(({ route, viewport, browser, r2Key }) => ({ route, viewport, browser, r2Key }));
   const found = new Set(expected.map(shotKey));
   // Baselines from before pages were remembered.

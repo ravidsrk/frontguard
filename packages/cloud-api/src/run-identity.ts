@@ -5,10 +5,10 @@
  */
 
 import { nameRoutes } from './cli/discovery/page-names.js';
-import { baseFolder, hashRoute, isOriginBoundPath, pageUrl, startPage } from './cli/discovery/story-url.js';
+import { baseFolder, hashRoute, isOriginBoundPath, pageUrl, readableName, startPage } from './cli/discovery/story-url.js';
 import { withoutSecretParams } from './cli/utils/redact.js';
 import type { Monitor } from './db/monitors.js';
-import { distinct } from './page-selection.js';
+import { pageName } from './page-spelling.js';
 import type { Opens, Run } from './types.js';
 
 /**
@@ -45,10 +45,10 @@ const pathOf = (address: string): string => {
  * route itself.
  */
 export function pagePath(run: Pick<Run, 'projectId' | 'github' | 'url'>, route: string): string {
-  if (!isKeptByOrigin(run) || !isOriginBoundPath(route, run.url)) return route;
+  if (!isKeptByOrigin(run) || !isOriginBoundPath(route, run.url)) return readableName(route);
   // A page with more than a folder in its address has a name of its own. Older runs called it `/` too, but opened the folder.
-  if (route === '/') return baseFolder(run.url) ? new URL(run.url).pathname : '/';
-  return withoutSecretParams(pathOf(pageUrl(run.url, route)));
+  if (route === '/') return baseFolder(run.url) ? readableName(new URL(run.url).pathname) : '/';
+  return pageName(pathOf(pageUrl(run.url, route)));
 }
 
 /** An address as people may see it: without secrets, and without a place in the page. */
@@ -61,10 +61,16 @@ export interface NamedPages {
   opens?: Opens;
 }
 
-/** The pages without repeats, with `/` for the page that the address leads to. */
+/** The pages without repeats, with `/` for the page that the address leads to. Of two spellings the first one is opened. */
 export function listPages(url: string, paths: readonly string[]): string[] {
-  const start = startPage(url);
-  return distinct(paths.map((path) => (path === start ? '/' : path)));
+  const start = readableName(startPage(url));
+  const pages = new Map<string, string>();
+  for (const path of paths) {
+    const name = readableName(path);
+    const page = name === start ? '/' : name;
+    if (!pages.has(page)) pages.set(page, page === '/' ? '/' : path);
+  }
+  return [...pages.values()];
 }
 
 /** Names the pages as the CLI does. Two that only differ in a secret get names of their own. */
@@ -96,15 +102,16 @@ export function pagesOfRun<T extends { path: string }>(
   const bySite = isKeptByOrigin(run);
   const address = bySite && (pathname !== '/' || search || hash) ? origin : run.url;
   const opened = (path: string) => (bySite ? pathOf(pageUrl(run.url, path)) : (listPages(run.url, [path])[0] ?? path));
-  const pages = new Map<string, T | { path: string }>();
+  const pages = new Map<string, { path: string; route: T | { path: string } }>();
   for (const route of asked ?? [{ path: '/' }]) {
     const path = opened(route.path);
-    if (!pages.has(path)) pages.set(path, route);
+    const page = readableName(path);
+    if (!pages.has(page)) pages.set(page, { path, route });
   }
-  const named = namePages(address, [...pages.keys()]);
+  const named = namePages(address, [...pages.values()].map(({ path }) => path));
   return {
     url: named.url,
-    routes: [...pages.values()].map((route, i) => ({ ...route, path: named.routes[i]! })),
+    routes: [...pages.values()].map(({ route }, i) => ({ ...route, path: named.routes[i]! })),
     ...(named.opens ? { opens: named.opens } : {}),
   };
 }

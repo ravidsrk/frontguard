@@ -25,6 +25,7 @@ import type { IgnoreMask } from '../db/masks.js';
 import { can } from '../db/teams.js';
 import { listPages, namePages, pagePath, runIdentity } from '../run-identity.js';
 import { isNewPage } from '../outcome.js';
+import { pageName } from '../page-spelling.js';
 import { masksOfPages } from '../run-pipeline.js';
 import type { Run } from '../types.js';
 import {
@@ -1139,7 +1140,7 @@ sessionDashboardRoutes.post('/masks', async (c) => {
   const mask = {
     id: crypto.randomUUID(),
     userId,
-    route: run ? pagePath(run, route) : route,
+    route: run ? pagePath(run, route) : pageName(route),
     viewport,
     x,
     y,

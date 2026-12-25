@@ -1,4 +1,5 @@
-import { redact, withoutSecretParams } from './cli/utils/redact.js';
+import { redact } from './cli/utils/redact.js';
+import { pageName } from './page-spelling.js';
 import { judgeResults, shotKey } from './expected-pages.js';
 import type { Opens, Run, RunResult } from './types.js';
 import { generateReportHtml } from './report-html.js';
@@ -69,10 +70,10 @@ function storedShots(run: Run, screenshots: readonly PendingScreenshot[]): Set<s
 /** Puts the pages that the CLI left out on the run. One that was asked for has a result, which says why. */
 function noteNotChecked(run: Run, { notChecked = [], notCheckedReasons = {} }: Pick<SandboxResult, 'notChecked' | 'notCheckedReasons'>): void {
   const asked = new Set(run.routes.map((r) => (typeof r === 'string' ? r : r.path)));
-  const pages = notChecked.filter((page) => !asked.has(page));
+  const pages = notChecked.filter((page) => !asked.has(pageName(page)));
   if (pages.length === 0) return;
-  const reasonOf = (page: string) => (Object.hasOwn(notCheckedReasons, page) ? [[withoutSecretParams(page), redact(notCheckedReasons[page]!)]] : []);
-  run.notChecked = pages.map(withoutSecretParams);
+  const reasonOf = (page: string) => (Object.hasOwn(notCheckedReasons, page) ? [[pageName(page), redact(notCheckedReasons[page]!)]] : []);
+  run.notChecked = pages.map(pageName);
   run.notCheckedReasons = Object.fromEntries(pages.flatMap(reasonOf));
 }
 

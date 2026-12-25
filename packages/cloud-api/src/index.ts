@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { count } from "./count.js";
+import { readableName } from "./cli/discovery/story-url.js";
 import type { Opens, Run, RunJob } from "./types.js";
 import {
   getStore,
@@ -398,9 +399,12 @@ async function submitRun(
     if (!idempotencyKey || onlyValidate) return null;
     const existing = await store.getRunByIdempotencyKey(userId, idempotencyKey);
     if (!existing) return null;
-    const paths = (list: Run["routes"]) => JSON.stringify(list.map((route) => route.path));
-    const before = (await store.getStoredRun(existing.id))?.job?.opens;
-    return existing.url === url && paths(existing.routes) === paths(routes) && JSON.stringify(before) === JSON.stringify(opens)
+    const paths = (list: Run["routes"]) => list.map((route) => route.path);
+    const before = (await store.getStoredRun(existing.id))?.job?.opens ?? { url: existing.url, paths: paths(existing.routes) };
+    const now = opens ?? { url, paths: paths(routes) };
+    // By what is opened as well, because a name leaves out secrets.
+    const same = (a: Opens, b: Opens) => a.url === b.url && JSON.stringify(a.paths.map(readableName)) === JSON.stringify(b.paths.map(readableName));
+    return same({ url: existing.url, paths: paths(existing.routes) }, { url, paths: paths(routes) }) && same(before, now)
       ? c.json(runAccepted(existing.id), 202)
       : c.json({ error: "This Idempotency-Key was used for another url or other routes" }, 409);
   };

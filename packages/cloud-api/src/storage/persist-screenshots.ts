@@ -11,6 +11,7 @@
 
 import type { Store, ScreenshotRecord } from '../db/store.js';
 import { withUserMutation } from '../db/account-writes.js';
+import { shotKey } from '../expected-pages.js';
 import { withRetry } from '../retry.js';
 import { type ScreenshotStore, screenshotKey } from './screenshots.js';
 
@@ -153,7 +154,7 @@ export function selectApprovedBaselineScreenshots(
   const byKey = new Map<string, ScreenshotRecord>();
   for (const shot of shots) {
     if (shot.type !== 'baseline' && shot.type !== 'current') continue;
-    const key = `${shot.route}\0${shot.viewport}\0${shot.browser}`;
+    const key = shotKey(shot);
     const existing = byKey.get(key);
     if (!existing || (existing.type === 'baseline' && shot.type === 'current')) {
       byKey.set(key, shot);
@@ -177,12 +178,12 @@ export async function promoteRunCurrentScreenshotsToBaseline(
   const existingBaselines = new Set(
     shots
       .filter((s) => s.type === 'baseline')
-      .map((s) => `${s.route}\0${s.viewport}\0${s.browser}`),
+      .map(shotKey),
   );
   const added: ScreenshotRecord[] = [];
   for (const shot of shots) {
     if (shot.type !== 'current') continue;
-    const key = `${shot.route}\0${shot.viewport}\0${shot.browser}`;
+    const key = shotKey(shot);
     if (existingBaselines.has(key)) continue;
     existingBaselines.add(key);
     added.push({

@@ -23,6 +23,9 @@ import { historyKey, type KnownPageStore, type PageHistory } from './known-pages
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit, clampOffset, MAX_RUNNING_MINUTES, SWEEP_AFTER_MINUTES } from '../limits.js';
 import { DELETED_RUN_ERROR, DELETED_RUNNING_ERROR, NO_COMPARISON_ERROR } from '../outcome.js';
+import { shotKey } from '../expected-pages.js';
+import { pageOf } from '../monitor-screenshots.js';
+import { pageKey, pageName } from '../page-spelling.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
 import type { ScreenshotStore } from '../storage/screenshots.js';
@@ -1430,9 +1433,10 @@ export class InMemoryStore implements Store {
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
   async listMasksForTargets(userId: string, routes: readonly string[], viewports: readonly number[], scope?: string): Promise<IgnoreMask[]> {
+    const pages = new Set(routes.map(pageName));
     return [...this.masks.values()].filter(
       (m) =>
-        routes.includes(m.route) &&
+        pages.has(pageName(m.route)) &&
         viewports.includes(m.viewport) &&
         ((m.userId === userId && (!m.scope || m.scope === scope)) ||
           (scope !== undefined && m.scope === scope && this.projects.has(scope))),
@@ -1669,7 +1673,7 @@ export class InMemoryStore implements Store {
       const found = new Map<string, MonitorRun>();
       for (const r of checks) {
         for (const shot of (r.screenshots ?? []).filter((shot) => usable(shot, r))) {
-          const page = typeof shot === 'string' ? '' : `${shot.viewport} ${shot.route}`;
+          const page = typeof shot === 'string' ? '' : pageOf(shot);
           if (!found.has(page)) found.set(page, r);
         }
       }
@@ -1725,14 +1729,14 @@ export class InMemoryStore implements Store {
     for (const [monitorId, some] of pages) {
       if (!this.monitors.has(monitorId)) continue;
       const waiting = this.awaitingYes.get(monitorId) ?? new Map<string, string>();
-      for (const page of some) waiting.set(page, since);
+      for (const page of some) waiting.set(pageKey(page), since);
       this.awaitingYes.set(monitorId, waiting);
     }
   }
   async stopAwaitingYes(pages: PagesOfMonitors, until?: string): Promise<void> {
     for (const [monitorId, some] of pages) {
       const waiting = this.awaitingYes.get(monitorId);
-      for (const page of some) if (until === undefined || (waiting?.get(page) ?? '') <= until) waiting?.delete(page);
+      for (const page of some.map(pageKey)) if (until === undefined || (waiting?.get(page) ?? '') <= until) waiting?.delete(page);
     }
   }
   async listAllPagesAwaitingYes(userId: string): Promise<Map<string, Set<string>>> {
@@ -1748,7 +1752,7 @@ export class InMemoryStore implements Store {
       'projectId' in history ? this.projects.has(history.projectId) : 'monitorId' in history ? this.monitors.has(history.monitorId) : this.users.has(history.userId);
     if (!isThere) return;
     const known = this.knownPages.get(historyKey(history)) ?? { history, pages: new Set<string>() };
-    for (const page of pages) known.pages.add(page);
+    for (const page of pages) known.pages.add(pageKey(page));
     this.knownPages.set(historyKey(history), known);
   }
   async listKnownPages(histories: PageHistory[]): Promise<Set<string>> {
@@ -2070,7 +2074,7 @@ export class InMemoryStore implements Store {
       for (const shot of selectApprovedBaselineScreenshots((this.screenshots.get(run.id) ?? []).filter((shot) => !shot.leftOut))) {
         // Runs from before `pagesOfRun` can have a folder in their url, and name the page inside it.
         const route = pagePath(run, shot.route);
-        const page = `${route}\0${shot.viewport}\0${shot.browser}`;
+        const page = shotKey({ ...shot, route });
         if (!newest.has(page)) newest.set(page, { ...shot, route });
       }
     }

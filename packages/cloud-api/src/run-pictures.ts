@@ -9,13 +9,13 @@
  */
 
 import type { ScreenshotRecord } from './db/store.js';
-import { wasPictured } from './expected-pages.js';
+import { shotKey, wasPictured } from './expected-pages.js';
+import { pageOf } from './monitor-screenshots.js';
 import { isBaselineComparison, isChange, isNewPage, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
 import type { Run, RunResult } from './types.js';
 
 /** Tells one page at one size in one browser from another. */
-export const screenshotGroupKey = (s: Pick<ScreenshotRecord, 'route' | 'viewport' | 'browser'>): string =>
-  JSON.stringify([s.route, s.viewport, s.browser]);
+export const screenshotGroupKey: (shot: PictureName) => string = shotKey;
 
 /** What a run has of one page at one size in one browser. */
 export interface PagePictures {
@@ -61,23 +61,26 @@ export function picturesOfRun(run: Run | null | undefined, screenshots: readonly
   const groups = new Map<string, ScreenshotRecord[]>();
   for (const shot of screenshots) {
     const key = screenshotGroupKey(shot);
-    groups.set(key, [...(groups.get(key) ?? []), shot]);
+    // Another picture of the same kind is from a run that had the page in two spellings. The newest one counts.
+    const others = (groups.get(key) ?? []).filter(({ type, r2Key }) => type !== shot.type || r2Key === shot.r2Key);
+    groups.set(key, [...others, shot]);
   }
   const isFinished = run?.status === 'completed' || (run?.status === 'failed' && run.error === NO_COMPARISON_ERROR);
   return [...groups.values()].map((shots) => {
-    const { route, viewport, browser } = shots[0]!;
-    const sameSize = run?.results?.filter((r) => r.route === route && r.viewport === viewport) ?? [];
+    const { browser } = shots[0]!;
+    const page = pageOf(shots[0]!);
+    const sameSize = run?.results?.filter((r) => pageOf(r) === page) ?? [];
     const result = sameSize.find((r) => !r.browser || !browser || r.browser === browser) ?? sameSize[0];
     const of = (type: ScreenshotRecord['type']) => shots.find((shot) => shot.type === type);
     // A picture of the difference shows it too, for a run without results or a page that was compared.
     const isCompared = !result || isBaselineComparison(result);
-    const page = {
+    const state = {
       isChange: (result !== undefined && isChange(result)) || (isCompared && of('diff') !== undefined),
       notCompared: result !== undefined && isResultError(result),
     };
     // Runs from before December 2026 call the first picture of a page its baseline. Of any other page that is an older picture.
-    const own = of('current') ?? (page.isChange || page.notCompared ? undefined : of('baseline'));
-    const canSave = isFinished && !page.isChange && result?.status !== 'pass' && own && !(run.baselinesApproved && !own.leftOut);
-    return { shots, result, ...page, own, ...(canSave ? { toSave: own } : {}) };
+    const own = of('current') ?? (state.isChange || state.notCompared ? undefined : of('baseline'));
+    const canSave = isFinished && !state.isChange && result?.status !== 'pass' && own && !(run.baselinesApproved && !own.leftOut);
+    return { shots, result, ...state, own, ...(canSave ? { toSave: own } : {}) };
   });
 }

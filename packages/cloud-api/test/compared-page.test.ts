@@ -176,7 +176,10 @@ describe('the pages of a monitor', () => {
     expect(await change({ url: `${site}/#/plans` })).toEqual(['/#/plans', '/about']);
     expect(await change({ url: site })).toEqual(['/', '/about']);
     expect(await change({ url: hash, routes: ['/'] })).toEqual(['/#/pricing']);
-    expect(await change({ url: `${site}/shop?q=é#/x` })).toEqual(['/?q=%C3%A9#/x']);
+    expect(await change({ url: `${site}/shop?q=é#/x` })).toEqual(['/?q=é#/x']);
+    const { url, routes, opens } = (await ctx.store.getMonitor(monitor.id))!;
+    const { url: address, paths } = opens ?? { url, paths: routes };
+    expect(pageUrl(address, paths[0]!)).toBe(`${site}/shop?q=%C3%A9#/x`);
     expect(await change({ url: `${site}/pricing?plan=pro` })).toEqual(['/?plan=pro']);
     expect(await change({ url: `${site}/pricing` })).toEqual(['/']);
   });

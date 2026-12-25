@@ -12,6 +12,9 @@
  * @module storage/screenshots
  */
 
+import { createHash } from 'node:crypto';
+import { readableName } from '../cli/discovery/story-url.js';
+
 /** Minimal R2 bucket typings (avoids @cloudflare/workers-types dependency). */
 export interface R2Bucket {
   put(key: string, value: ArrayBuffer | ArrayBufferView | string): Promise<unknown>;
@@ -122,9 +125,21 @@ export function parseScreenshotKey(key: string): ParsedScreenshotKey | null {
  * into the sandbox lands at exactly the path the reporter reads back.
  *
  * `/` → `_root`; repeated and trailing slashes go; path traversal is collapsed; only `[A-Za-z0-9_-/]` survive.
+ * Letters outside ASCII become their codes, and a very long name ends in a hash.
  */
 export function sanitizeRoutePath(route: string): string {
-  let sanitized = route.split('/').filter(Boolean).join('/').replace(/\.\./g, '_');
+  return fileNameOf(route)
+    .split('/')
+    .map((name) => (name.length > MAX_NAME ? `${name.slice(0, 200)}-${createHash('sha256').update(name).digest('hex').slice(0, 16)}` : name))
+    .join('/');
+}
+
+const MAX_NAME = 250;
+
+/** The same with names of any length. */
+export function fileNameOf(route: string): string {
+  const coded = readableName(route).replace(/[^\x21-\x7e]+/g, encodeURIComponent);
+  let sanitized = coded.split('/').filter(Boolean).join('/').replace(/\.\./g, '_');
   if (!sanitized || sanitized === '.') sanitized = '_root';
   return sanitized.replace(/[^a-zA-Z0-9_\-/]/g, '_');
 }

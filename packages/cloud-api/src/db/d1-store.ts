@@ -30,6 +30,9 @@ import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { byteLength, clampLimit, clampOffset, MAX_RUNNING_MINUTES, MAX_VALUE_BYTES, SWEEP_AFTER_MINUTES } from '../limits.js';
 import { countResults, DELETED_RUN_ERROR, DELETED_RUNNING_ERROR, NO_COMPARISON_ERROR } from '../outcome.js';
 import { withoutSecretParams } from '../cli/utils/redact.js';
+import { shotKey } from '../expected-pages.js';
+import { pageOf } from '../monitor-screenshots.js';
+import { hasSpellings, pageKey, pageName } from '../page-spelling.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import type { ChangeOfMonitor, DueMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorStop, PagesOfMonitors, PictureChange, ToldRecord } from './monitors.js';
 import { changeOfMonitor, MONITOR_DUE_TOLERANCE_MS, newNews, newsOfStop, newStop } from './monitors.js';
@@ -137,8 +140,8 @@ function projectSlug(run: Run, isRegisteredProject: boolean, monitorId?: string 
 /** Reconstructs a Run from a D1 row. */
 function rowToRun(row: RunRow): Run {
   const cfg = JSON.parse(row.config) as Partial<Run>;
-  // Older runs were stored with the secrets in their address.
-  const named = <T extends { path: string }>(route: T): T => (typeof route.path === 'string' ? { ...route, path: withoutSecretParams(route.path) } : route);
+  // Older runs were stored with the secrets in their address, and with other spellings of a page.
+  const named = <T extends { path: string }>(route: T): T => (typeof route.path === 'string' ? { ...route, path: pageName(route.path) } : route);
   return {
     id: row.id,
     status: row.status as Run['status'],
@@ -152,7 +155,7 @@ function rowToRun(row: RunRow): Run {
     completedAt: row.completed_at ?? undefined,
     duration: typeof cfg.duration === 'number' && Number.isFinite(cfg.duration) ? cfg.duration : undefined,
     results: row.results
-      ? (JSON.parse(row.results) as RunResult[] | null)?.map((r) => ({ ...r, route: withoutSecretParams(r.route) })) ?? null
+      ? onePerPage(JSON.parse(row.results) as RunResult[] | null)
       : null,
     reportUrl: cfg.reportUrl ?? null,
     reportHtml: row.report_html ?? undefined,
@@ -163,6 +166,24 @@ function rowToRun(row: RunRow): Run {
     ...(cfg.hasBaseline ? { hasBaseline: true } : {}),
     ...(cfg.notChecked?.length ? { notChecked: cfg.notChecked, notCheckedReasons: cfg.notCheckedReasons } : {}),
   };
+}
+
+/** The results with the names of their pages. A run that had a page in two spellings has the newest result of it. */
+function onePerPage(results: RunResult[] | null): RunResult[] | null {
+  if (!results) return null;
+  const newest = new Map<string, { spelling: string; at: number }>();
+  const named: Array<RunResult | undefined> = [];
+  for (const result of results) {
+    const row = { ...result, route: pageName(result.route) };
+    const key = `${pageOf(row)} ${row.browser ?? ''}`;
+    const other = newest.get(key);
+    const isOther = other !== undefined && other.spelling !== result.route;
+    if (isOther && (named[other.at]?.timestamp ?? '') > (row.timestamp ?? '')) continue;
+    const at = isOther ? other.at : named.length;
+    named[at] = row;
+    newest.set(key, { spelling: result.route, at });
+  }
+  return named as RunResult[];
 }
 
 /** Holds for a `team_members` row whose team keeps an owner without it. */
@@ -1533,14 +1554,16 @@ export class D1Store implements Store {
   async listMasksForTargets(userId: string, routes: readonly string[], viewports: readonly number[], scope?: string): Promise<IgnoreMask[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT * FROM masks WHERE route ${IN('?2')} AND viewport ${IN('?3')}
-           AND ((user_id = ?1 AND (scope IS NULL OR scope = ?4))
-             OR (scope = ?4 AND EXISTS (SELECT 1 FROM team_projects WHERE id = ?4)))
+        `SELECT * FROM masks WHERE viewport ${IN('?2')}
+           AND ((user_id = ?1 AND (scope IS NULL OR scope = ?3))
+             OR (scope = ?3 AND EXISTS (SELECT 1 FROM team_projects WHERE id = ?3)))
          ORDER BY created_at DESC`,
       )
-      .bind(userId, JSON.stringify(routes), JSON.stringify(viewports), scope ?? null)
+      .bind(userId, JSON.stringify(viewports), scope ?? null)
       .all<Record<string, unknown>>();
-    return results.map(maskFromRow);
+    // Not in the query, because a page can be stored in another spelling, and there are few regions.
+    const pages = new Set(routes.map(pageName));
+    return results.map(maskFromRow).filter((mask) => pages.has(mask.route));
   }
   async deleteMask(id: string, userId: string): Promise<boolean> {
     const res = await this.db
@@ -1966,11 +1989,27 @@ export class D1Store implements Store {
   }
   async stopAwaitingYes(pages: PagesOfMonitors, until?: string): Promise<void> {
     await this.forPages(
-      pages,
+      await this.withStoredSpellings(pages),
       `DELETE FROM monitor_pages_awaiting_yes
        WHERE (monitor_id, page) IN (SELECT of_monitor.key, page.value FROM json_each(?1) of_monitor, json_each(of_monitor.value) page)
          AND (?2 IS NULL OR since <= ?2)`,
       until ?? null,
+    );
+  }
+  /** Adds the names under which these pages wait since before a page had one spelling. */
+  private async withStoredSpellings(pages: PagesOfMonitors): Promise<PagesOfMonitors> {
+    const ids = [...pages].filter(([, some]) => some.some(hasSpellings)).map(([id]) => id);
+    if (ids.length === 0) return pages;
+    const { results } = await this.db
+      .prepare(`SELECT monitor_id, page FROM monitor_pages_awaiting_yes WHERE monitor_id ${IN('?')}`)
+      .bind(JSON.stringify(ids))
+      .all<{ monitor_id: string; page: string }>();
+    return new Map(
+      [...pages].map(([id, some]) => {
+        const names = new Set(some.map(pageKey));
+        const stored = results.filter(({ monitor_id, page }) => monitor_id === id && names.has(pageKey(page))).map(({ page }) => page);
+        return [id, [...new Set([...names, ...stored])]];
+      }),
     );
   }
   async listAllPagesAwaitingYes(userId: string): Promise<Map<string, Set<string>>> {
@@ -1979,7 +2018,7 @@ export class D1Store implements Store {
       .bind(userId)
       .all<{ monitor_id: string; page: string }>();
     const all = new Map<string, Set<string>>();
-    for (const { monitor_id, page } of results) all.set(monitor_id, (all.get(monitor_id) ?? new Set()).add(page));
+    for (const { monitor_id, page } of results) all.set(monitor_id, (all.get(monitor_id) ?? new Set()).add(pageKey(page)));
     return all;
   }
   async listPagesAwaitingYes(monitorId: string): Promise<Set<string>> {
@@ -1987,7 +2026,7 @@ export class D1Store implements Store {
       .prepare(`SELECT page FROM monitor_pages_awaiting_yes WHERE monitor_id = ?`)
       .bind(monitorId)
       .all<{ page: string }>();
-    return new Set(results.map(({ page }) => page));
+    return new Set(results.map(({ page }) => pageKey(page)));
   }
   async rememberPages(history: PageHistory, pages: string[]): Promise<void> {
     if (pages.length === 0) return;
@@ -2009,7 +2048,7 @@ export class D1Store implements Store {
       .prepare(`SELECT page FROM known_pages WHERE history IN (SELECT value FROM json_each(?))`)
       .bind(JSON.stringify(histories.map(historyKey)))
       .all<{ page: string }>();
-    return new Set(results.map(({ page }) => page));
+    return new Set(results.map(({ page }) => pageKey(page)));
   }
   async pruneMonitorRuns(userId: string, cutoff: string, fixed: boolean): Promise<number> {
     const res = await this.db
@@ -2577,7 +2616,7 @@ export class D1Store implements Store {
            FROM (SELECT id, created_at, ${site ? "json_extract(config, '$.url')" : 'NULL'} AS url
                  FROM runs WHERE ${where} AND baselines_approved = 1) r
            JOIN screenshots s ON s.run_id = r.id AND s.type IN ('current', 'baseline') AND s.left_out = 0
-         ) WHERE position = 1 ORDER BY run_created_at DESC, from_run`,
+         ) WHERE position = 1 ORDER BY run_created_at DESC, from_run, created_at DESC`,
       )
       .bind(...binds)
       .all<Record<string, unknown>>();
@@ -2585,7 +2624,7 @@ export class D1Store implements Store {
     for (const row of results) {
       const shot = screenshotFromRow(row);
       if (typeof row.run_url === 'string') shot.route = pagePath({ url: row.run_url }, shot.route);
-      const page = `${shot.route}\0${shot.viewport}\0${shot.browser}`;
+      const page = shotKey(shot);
       if (!newest.has(page)) newest.set(page, shot);
     }
     return [...newest.values()];
@@ -2902,7 +2941,7 @@ function maskFromRow(row: Record<string, unknown>): IgnoreMask {
   return {
     id: String(row.id),
     userId: String(row.user_id),
-    route: String(row.route),
+    route: pageName(String(row.route)),
     viewport: Number(row.viewport),
     x: Number(row.x),
     y: Number(row.y),
@@ -2942,7 +2981,7 @@ function screenshotFromRow(row: Record<string, unknown>): ScreenshotRecord {
   return {
     id: String(row.id),
     runId: String(row.run_id),
-    route: withoutSecretParams(String(row.route)),
+    route: pageName(String(row.route)),
     viewport: Number(row.viewport),
     browser: String(row.browser),
     type: String(row.type) as ScreenshotRecord['type'],

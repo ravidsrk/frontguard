@@ -1,4 +1,5 @@
 import type { MonitorAlert } from '../alerts/index.js';
+import { readableName } from '../cli/discovery/story-url.js';
 import type { MonitorScreenshotRef } from '../monitor-screenshots.js';
 import { namedMonitor } from '../run-identity.js';
 import type { Opens, StoredRun } from '../types.js';
@@ -185,7 +186,7 @@ export interface ChangeOfMonitor {
 const sameAddress = (a: string, b: string): boolean => a === b || (URL.canParse(a) && URL.canParse(b) && new URL(a).href === new URL(b).href);
 
 const samePages = (a: Monitor, b: Monitor): boolean => {
-  const listed = ({ routes, viewports }: Monitor) => JSON.stringify([[...routes].sort(), [...viewports].sort()]);
+  const listed = ({ routes, viewports }: Monitor) => JSON.stringify([routes.map(readableName).sort(), [...viewports].sort()]);
   return listed(a) === listed(b);
 };
 

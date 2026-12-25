@@ -9,9 +9,10 @@
  * @module monitor-screenshots
  */
 
-import { withoutSecretParams } from './cli/utils/redact.js';
 import type { ScreenshotRecord } from './db/store.js';
 import type { BaselineRestore } from './daytona-runner.js';
+import { shotKey } from './expected-pages.js';
+import { pageKey, pageName, spellingsOf } from './page-spelling.js';
 import { parseScreenshotKey, routeToSlug, routeSlug, type R2Bucket } from './storage/screenshots.js';
 
 /** A screenshot captured during a monitor run, with lossless route metadata. */
@@ -45,7 +46,7 @@ export const MONITOR_BROWSER = 'chromium';
 /** A page of a monitor, which always uses the same browser. */
 export type MonitorPage = Pick<MonitorScreenshotRef, 'route' | 'viewport'>;
 
-export const pageOf = ({ route, viewport }: MonitorPage): string => `${viewport} ${route}`;
+export const pageOf = ({ route, viewport }: MonitorPage): string => pageKey(`${viewport} ${route}`);
 
 /** Extracts the route slug embedded in an R2 object key filename. */
 export function slugFromR2Key(key: string): string | null {
@@ -62,10 +63,10 @@ export function slugFromR2Key(key: string): string | null {
  */
 export function matchRouteFromSlug(slug: string, routes: string[]): string | undefined {
   for (const route of routes) {
-    if (routeSlug(route) === slug) return route;
+    if (spellingsOf(route).some((name) => routeSlug(name) === slug)) return route;
   }
   // Keys from before the hash: only usable when a single route fits.
-  const similar = routes.filter((route) => routeToSlug(route) === slug);
+  const similar = routes.filter((route) => spellingsOf(route).some((name) => routeToSlug(name) === slug));
   return similar.length === 1 ? similar[0] : undefined;
 }
 
@@ -117,8 +118,8 @@ export function parseMonitorScreenshots(
       })
       .filter((r): r is MonitorScreenshotRef => r != null);
   }
-  // Older checks have the secrets of an address in the names of its pages.
-  return (raw as MonitorScreenshotRef[]).map((ref) => ({ ...ref, route: withoutSecretParams(ref.route) }));
+  // Older checks have the secrets of an address in the names of its pages, and other spellings.
+  return (raw as MonitorScreenshotRef[]).map((ref) => ({ ...ref, route: pageName(ref.route) }));
 }
 
 /** Screenshot types that may seed the sandbox baseline on the next tick. */
@@ -135,7 +136,7 @@ function imagePerPage(refs: MonitorScreenshotRef[]): MonitorScreenshotRef[] {
   const pages = new Map<string, MonitorScreenshotRef>();
   for (const ref of refs) {
     if (!BASELINE_SOURCE_TYPES.has(ref.type)) continue;
-    const page = `${ref.route}\0${ref.viewport}\0${ref.browser}`;
+    const page = shotKey(ref);
     const known = pages.get(page);
     if (!known || (taken(ref) && !taken(known))) pages.set(page, ref);
   }

@@ -11,6 +11,7 @@
 import { withoutSecretParams } from './cli/utils/redact.js';
 import type { BaselineRestore, MissingBaseline } from './daytona-runner.js';
 import { isBaselineComparison, isNewPage, isRegression, isResultError } from './outcome.js';
+import { pageKey } from './page-spelling.js';
 import type { Opens, Run, RunResult } from './types.js';
 
 /** One picture: a page at one size in one browser. */
@@ -20,9 +21,9 @@ export interface Shot {
   browser: string;
 }
 
-/** What tells one picture from another. */
+/** What tells one picture from another. The spelling of the page does not. */
 export const shotKey = ({ route, viewport, browser }: Shot): string =>
-  `${viewport} ${browser} ${route.startsWith('/') ? route : `/${route}`}`;
+  pageKey(`${viewport} ${browser} ${route.startsWith('/') ? route : `/${route}`}`);
 
 /** Every picture that a run has to take. */
 export const shotsOfRun = (run: Pick<Run, 'routes' | 'viewports' | 'browsers'>): Shot[] =>

@@ -5,7 +5,7 @@
  */
 
 import { SafeRenderTargetError } from './security/render-target.js';
-import { sanitizeRoutePath } from './storage/screenshots.js';
+import { fileNameOf, sanitizeRoutePath } from './storage/screenshots.js';
 
 /** The values without repeats. The CLI refuses a page that is listed twice. */
 export const distinct = <T>(values: readonly T[]): T[] => [...new Set(values)];
@@ -16,7 +16,7 @@ const MAX_PATH_PART = 255;
 /** Refuses paths that a monitor could not compare with their baselines. */
 export function assertComparable(paths: readonly string[]): void {
   assertSeparateBaselines(paths);
-  const long = paths.find((path) => sanitizeRoutePath(path).split('/').some((part) => part.length > MAX_PATH_PART));
+  const long = paths.find((path) => fileNameOf(path).split('/').some((part) => part.length > MAX_PATH_PART));
   if (long === undefined) return;
   throw new SafeRenderTargetError(
     'invalid_url',

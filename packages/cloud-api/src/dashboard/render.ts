@@ -753,7 +753,7 @@ export function renderScreenshotComparison(
   const failed = opts.run?.status === 'failed' && !nothingCompared;
   // The CLI keeps pictures only of pages that differ.
   const alike = results.filter(
-    (r) => r.status === 'pass' && !screenshots.some((s) => s.route === r.route && s.viewport === r.viewport && (!r.browser || s.browser === r.browser)),
+    (r) => r.status === 'pass' && !screenshots.some((s) => pageOf(s) === pageOf(r) && (!r.browser || s.browser === r.browser)),
   ).length;
   const missing = !screenshots.length && (results.length === 0 || alike + errors.length < results.length);
   const dock = !canAnswer
