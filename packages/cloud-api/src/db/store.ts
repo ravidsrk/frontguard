@@ -21,7 +21,7 @@ import { withUserMutation } from './account-writes.js';
 import { historyKey, type KnownPageStore, type PageHistory } from './known-pages.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit, clampOffset, MAX_RUNNING_MINUTES, SWEEP_AFTER_MINUTES } from '../limits.js';
-import { DELETED_RUN_ERROR, NO_COMPARISON_ERROR, STALE_RUN_ERROR } from '../outcome.js';
+import { DELETED_RUN_ERROR, DELETED_RUNNING_ERROR, NO_COMPARISON_ERROR } from '../outcome.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
 import type { ScreenshotStore } from '../storage/screenshots.js';
@@ -360,7 +360,7 @@ function checkOfErasedRun({ run, job, checkDue, startedAt }: { run: Run; job?: R
   const { id, createdAt, hasBaseline, github } = run;
   const isRunning = run.status === 'running';
   const isOver = !isRunning && run.status !== 'queued';
-  const error = isOver ? (run.error === NO_COMPARISON_ERROR ? run.error : undefined) : isRunning ? STALE_RUN_ERROR : DELETED_RUN_ERROR;
+  const error = isOver ? (run.error === NO_COMPARISON_ERROR ? run.error : undefined) : isRunning ? DELETED_RUNNING_ERROR : DELETED_RUN_ERROR;
   return {
     run: {
       id, createdAt, hasBaseline, error,

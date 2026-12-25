@@ -161,7 +161,7 @@ describe('an erased account', () => {
   });
 });
 
-it.runIf(nodeSqliteAvailable)('a running run that finishes after its account was erased tells its own result, and only that', async () => {
+it.runIf(nodeSqliteAvailable)('a running run that finishes after its account was erased is told as deleted, and only once', async () => {
   await ctx.store.removeMember('t', 'bob');
   await queue('r');
   executeInSandbox.mockImplementation(async () => {
@@ -172,7 +172,37 @@ it.runIf(nodeSqliteAvailable)('a running run that finishes after its account was
   ctx.bucket.images.set('ann/base/x.png', new Uint8Array(1));
   await executeRun(env, 'r', ctx.store);
   await tick(40);
-  expect(told).toHaveLength(1);
+  expect(told).toMatchObject([{ conclusion: 'failure', title: 'Nothing was compared, because the run was deleted' }]);
+});
+
+describe.each(PLACES)('a running run that is deleted with its %s', (what, path) => {
+  /** The sandbox answers after the deletion, so that nothing can be stored. */
+  const runAndDelete = async (status: string) => {
+    if (what === 'account') await ctx.store.removeMember('t', 'bob');
+    await queue('r');
+    executeInSandbox.mockImplementation(async () => {
+      await remove(path);
+      return sandboxAnswer([result('/', status)], [image('/', 'current', 1)]);
+    });
+    await executeRun(env, 'r', ctx.store);
+  };
+
+  it.each([['up', true], ['down', false]])('says so as for a queued one, without a baseline (GitHub App %s)', async (_how, up) => {
+    isAppUp = up;
+    await runAndDelete('new');
+    isAppUp = true;
+    for (let i = 0; i < 3; i++) await tick(15);
+    expect(told).toMatchObject([{ checkRunId: '7', conclusion: 'neutral', title: 'Nothing was compared, because the run was deleted' }]);
+    expect(told[0]!.summary).toMatch(/^Somebody deleted this run before it had a result\. Start another one\./);
+    expect([rows('runs'), rows('background_failures')]).toEqual([0, 0]);
+  });
+
+  it('blocks the change when there is a baseline', async () => {
+    await saveBaseline();
+    ctx.bucket.images.set('ann/base/x.png', new Uint8Array(1));
+    await runAndDelete('pass');
+    expect(told).toMatchObject([{ conclusion: 'failure', title: 'Nothing was compared, because the run was deleted' }]);
+  });
 });
 
 const stores: Array<[string, () => Promise<Store>]> = [

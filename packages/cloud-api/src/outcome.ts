@@ -20,6 +20,8 @@ export const TRIED_AGAIN = 'It is tried again at the next check.';
 export const STALE_RUN_ERROR = 'The run was interrupted before it finished. It does not count against your quota.';
 /** The error of a run that somebody deleted while it was queued. */
 export const DELETED_RUN_ERROR = 'The run was deleted before it began. It does not count against your quota.';
+/** The error of a run that somebody deleted while it was running. Its images are gone, so its results say nothing. */
+export const DELETED_RUNNING_ERROR = 'The run was deleted before it finished.';
 
 /** How many of a run's results fall into each group. */
 export interface ResultCounts {
@@ -94,7 +96,7 @@ export function runVerdict(run: Judged): RunVerdict {
     const summary = 'Open the run and save the screenshots as baselines. Later runs are compared with them.';
     return { ...counts, conclusion, firstRun, title, summary };
   }
-  if (failed && run.error === DELETED_RUN_ERROR) {
+  if (failed && (run.error === DELETED_RUN_ERROR || run.error === DELETED_RUNNING_ERROR)) {
     const summary = 'Somebody deleted this run before it had a result. Start another one.';
     return { ...counts, conclusion, firstRun, title: 'Nothing was compared, because the run was deleted', summary };
   }

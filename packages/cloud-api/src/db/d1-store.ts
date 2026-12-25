@@ -28,7 +28,7 @@ import { withUserMutation } from './account-writes.js';
 import { historyKey, type PageHistory } from './known-pages.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { byteLength, clampLimit, clampOffset, MAX_RUNNING_MINUTES, MAX_VALUE_BYTES, SWEEP_AFTER_MINUTES } from '../limits.js';
-import { countResults, DELETED_RUN_ERROR, NO_COMPARISON_ERROR, STALE_RUN_ERROR } from '../outcome.js';
+import { countResults, DELETED_RUN_ERROR, DELETED_RUNNING_ERROR, NO_COMPARISON_ERROR } from '../outcome.js';
 import { withoutSecretParams } from '../cli/utils/redact.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import type { ChangeOfMonitor, DueMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorStop, PagesOfMonitors, PictureChange, ToldRecord } from './monitors.js';
@@ -224,7 +224,7 @@ const noteBaselines = (runs: string): string =>
 const KEEP_CHECKS = `INSERT OR REPLACE INTO checks_of_erased_runs (run_id, run, due, created_at)
   SELECT id, json_object('id', id, 'createdAt', created_at,
       'status', CASE WHEN status IN ('queued', 'running') THEN 'failed' ELSE status END,
-      'error', CASE WHEN status = 'queued' THEN '${DELETED_RUN_ERROR}' WHEN status = 'running' THEN '${STALE_RUN_ERROR}' WHEN error = '${NO_COMPARISON_ERROR}' THEN error END,
+      'error', CASE WHEN status = 'queued' THEN '${DELETED_RUN_ERROR}' WHEN status = 'running' THEN '${DELETED_RUNNING_ERROR}' WHEN error = '${NO_COMPARISON_ERROR}' THEN error END,
       'hasBaseline', json(CASE WHEN json_extract(config, '$.hasBaseline') THEN 'true' ELSE 'false' END),
       'results', json((SELECT json_group_array(json_object('status', json_extract(result.value, '$.status'))) FROM json_each(runs.results) result)),
       'github', json_object('owner', json_extract(config, '$.github.owner'), 'repo', json_extract(config, '$.github.repo'), 'commitSha', json_extract(config, '$.github.commitSha')),

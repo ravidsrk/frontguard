@@ -21,7 +21,7 @@ import { completeCheckRun } from './github-callback.js';
 import { emitRunTelemetry, runMetricsFromRun, type OtelEnv } from './otel/index.js';
 import { processRun, type ProcessorEnv } from './processor.js';
 import { byteLength, MAX_RUNNING_MINUTES, MAX_VALUE_BYTES } from './limits.js';
-import { DELETED_RUN_ERROR, STALE_RUN_ERROR } from './outcome.js';
+import { DELETED_RUN_ERROR, DELETED_RUNNING_ERROR, STALE_RUN_ERROR } from './outcome.js';
 import { generateReportHtml, linkReportImages } from './report-html.js';
 import { withRetry } from './retry.js';
 import { redact } from './cli/utils/redact.js';
@@ -95,11 +95,17 @@ export async function executeRun(env: PipelineEnv, runId: string, store: Store =
 
   // The cron tick may have given up on this run and refunded it.
   if ((await store.getStoredRun(runId))?.run.status === 'failed') return;
+  // Deleted meanwhile, alone or with its project, team or account. Its images were not stored, so it is not judged.
+  const isDeleted = !(await store.getRunOwner(runId));
+  if (isDeleted) {
+    const hasBaseline = Boolean(run.hasBaseline) || (await mayHaveBaseline(store, runId));
+    Object.assign(run, { status: 'failed', error: DELETED_RUNNING_ERROR, results: null, reportHtml: undefined, hasBaseline });
+  }
 
   // A closed erasure lock parks the finished run and applies it if writes reopen.
   // A finished erasure skips the write so this cannot recreate rows.
   await store.commitFinishedRun(userId, run, async () => {
-    if (run.status === 'failed') await recordFailure(store, run, userId);
+    if (run.status === 'failed' && !isDeleted) await recordFailure(store, run, userId);
   });
   await reportRun(env, store, run);
 }
@@ -121,8 +127,9 @@ export async function failStaleRuns(env: PipelineEnv, now: Date = new Date()): P
 export async function giveUpRun(env: PipelineEnv, store: Store, id: string): Promise<boolean> {
   let failed = false;
   try {
-    if (!(await store.getRunOwner(id)) && (await cancelQueuedRun(env, store, id))) return true;
-    failed = await store.failUnfinishedRun(id, STALE_RUN_ERROR, await mayHaveBaseline(store, id));
+    const isDeleted = !(await store.getRunOwner(id));
+    if (isDeleted && (await cancelQueuedRun(env, store, id))) return true;
+    failed = await store.failUnfinishedRun(id, isDeleted ? DELETED_RUNNING_ERROR : STALE_RUN_ERROR, await mayHaveBaseline(store, id));
     const stored = failed ? await store.getStoredRun(id) : null;
     if (!stored) return failed;
     const run = withCheckRun(stored);
