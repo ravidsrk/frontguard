@@ -12,6 +12,8 @@ export interface Refusal {
   teamIds: string[];
   /** Whether the settings of the request are the problem, its address, or the account of the API key, which only its owner can change. */
   about?: 'settings' | 'account' | 'address';
+  /** The setting that leads to it, when another one would be accepted although the refusal is about the account. */
+  setting?: string;
 }
 
 /** For an API from before `reason` in every answer, whose text names the teams. */
@@ -22,7 +24,7 @@ export const readRefusal = async (res: Response): Promise<Refusal> => refusalFro
 
 /** The refusal in an answer that was read already, such as that of `POST /v1/run/validate`. */
 export function refusalFrom(answer: unknown): Refusal {
-  const body = (answer ?? {}) as { error?: unknown; reason?: unknown; teams?: unknown; about?: unknown };
+  const body = (answer ?? {}) as { error?: unknown; reason?: unknown; teams?: unknown; about?: unknown; setting?: unknown };
   const text = [body.reason, body.error].find((value) => typeof value === 'string') as string | undefined;
   const teams = (Array.isArray(body.teams) ? body.teams : []) as Array<{ id?: unknown } | null>;
   const teamIds = teams.flatMap((team) => (typeof team?.id === 'string' ? [team.id] : []));
@@ -33,6 +35,7 @@ export function refusalFrom(answer: unknown): Refusal {
     about:
       (['settings', 'account', 'address'] as const).find((value) => value === body.about) ??
       (namesTeams || teamIds.length > 0 ? 'account' : undefined),
+    ...(typeof body.setting === 'string' ? { setting: body.setting } : {}),
   };
 }
 

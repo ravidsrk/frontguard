@@ -378,8 +378,8 @@ app.post("/v1/run/validate", async (c) => {
   const res = await submitRun(c, true);
   if (res.ok) return c.json({ valid: true });
   if (res.status >= 500) return res;
-  const { error, reason, about, teams } = (await res.json()) as Record<string, unknown>;
-  return c.json({ valid: false, status: res.status, error, reason, about, teams });
+  const { error, reason, about, setting, teams } = (await res.json()) as Record<string, unknown>;
+  return c.json({ valid: false, status: res.status, error, reason, about, setting, teams });
 });
 
 /** Starts a run. With `onlyValidate` it stops before the limits of the plan, when nothing in the request itself is wrong. */
@@ -507,6 +507,7 @@ async function submitRun(
             error: "Not a member of the project team",
             reason: "The API key may not run tests for the team of this project.",
             about: "account",
+            setting: "projectId",
           },
           403,
         );

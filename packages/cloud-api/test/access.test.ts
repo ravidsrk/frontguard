@@ -250,6 +250,8 @@ describe('a refused run', () => {
     expect(said).toMatchObject({ valid: false, status, about });
     expect(said.reason ?? said.error).toMatch(reason);
     expect(said.reason ?? '').not.toMatch(/Acme|Second|second-id|teamId/);
+    // Whoever wrote the settings can change that one, whatever the account may do.
+    expect(said.setting).toBe(/of this project/.test(said.reason ?? '') ? 'projectId' : undefined);
   });
 });
 

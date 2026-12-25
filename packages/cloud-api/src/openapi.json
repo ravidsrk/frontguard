@@ -3168,6 +3168,11 @@
           "about": {
             "$ref": "#/components/schemas/RefusalSubject"
           },
+          "setting": {
+            "type": "string",
+            "description": "The setting that leads to the refusal, when another value could be accepted although the refusal is about the account.",
+            "enum": ["projectId"]
+          },
           "details": {
             "type": "object",
             "additionalProperties": {
@@ -3241,6 +3246,11 @@
           },
           "about": {
             "$ref": "#/components/schemas/RefusalSubject"
+          },
+          "setting": {
+            "type": "string",
+            "description": "The setting that leads to the refusal, when another value could be accepted although the refusal is about the account.",
+            "enum": ["projectId"]
           },
           "teams": {
             "type": "array",

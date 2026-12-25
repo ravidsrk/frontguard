@@ -163,6 +163,7 @@ const cloudUrl = (env: GitHubAppEnv, credential: Credential, path: string): stri
 interface SettingsRefusal {
   reason: string;
   isAboutSettings: boolean;
+  setting?: string;
 }
 
 /** An older API does not say what a refusal is about. */
@@ -195,7 +196,7 @@ async function whyRefused(
     if (answer.valid === false && isAboutRequest(Number(answer.status))) {
       const refusal = refusalFrom(answer);
       if (refusal.about === 'account') logAccount(target.installationId, refusal);
-      return { reason: sentence(refusal.reason), isAboutSettings: isAboutSettings(refusal) };
+      return { reason: sentence(refusal.reason), isAboutSettings: isAboutSettings(refusal), setting: refusal.setting };
     }
     if (!res.ok) console.warn(`[github-app] The Cloud API did not check the settings: HTTP ${res.status}`);
   } catch (err) {
@@ -371,6 +372,18 @@ const staysBroken = (before: string, why: string): Ending =>
       `This pull request changes it to one that is not valid either: ${sentence(why)} Correct it in this pull request.`,
   );
 
+/** The project of the new settings belongs to a team that the API key may not test for. The file can name another one. */
+const NOT_ITS_PROJECT = mustAct(
+  'The Frontguard configuration of the base branch is not valid. This pull request changes it to one whose `projectId` is a project that the API key of this installation may not run tests for. ' +
+    'After the merge it would stop every visual check. Correct it in this pull request, or ask whoever set up Frontguard here to give its API key access to that project.',
+);
+
+/** How the check ends when neither the configuration of the base branch nor the new one gets a run. */
+const endOfBoth = (before: string, why: SettingsRefusal, proposed: CloudRunConfig['settings']): Ending => {
+  if (why.isAboutSettings) return staysBroken(before, why.reason);
+  return why.setting === 'projectId' && proposed.projectId ? NOT_ITS_PROJECT : ACCOUNT_TOO;
+};
+
 /** How the check of a pull request ends that changes a configuration nobody can read to one that can be read. */
 async function endRepair(
   env: GitHubAppEnv,
@@ -382,7 +395,7 @@ async function endRepair(
   const why = credential && credential !== UNREADABLE ? await whyRefused(env, credential, request, proposed, preview ?? ANY_PREVIEW) : undefined;
   if (why === null) return REPAIRS;
   if (!why) return MAY_REPAIR;
-  return why.isAboutSettings ? staysBroken(problem, why.reason) : ACCOUNT_TOO;
+  return endOfBoth(problem, why, proposed);
 }
 const ANY_PREVIEW: InferredPreviewUrl = { url: 'https://example.com', source: 'template' };
 
@@ -498,7 +511,7 @@ async function launch(
     return { status: 200, body: { triggered: false, reason: result.error, checkRunId } };
   }
   if (!result.ok && result.refused === 'settings' && why) {
-    await endWithoutRun(env, target, why.isAboutSettings ? staysBroken(result.error, why.reason) : ACCOUNT_TOO);
+    await endWithoutRun(env, target, endOfBoth(result.error, why, proposed!));
     return { status: 200, body: { triggered: false, reason: why.reason, checkRunId } };
   }
   if (!result.ok) {

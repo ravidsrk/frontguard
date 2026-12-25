@@ -756,6 +756,26 @@ describe('repo configuration', () => {
         logged.mockRestore();
       });
 
+      it('names the project of the new file when the key may not test it, as the pull request can change that', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        refuse(403, { error: 'Not a member of the project team', reason: 'The API key may not run tests for the team of this project.', about: 'account', setting: 'projectId' });
+        for (const before of ['routes: [', 'threshold: 5']) {
+          base(before);
+          inPullRequest('projectId: p-of-others');
+          await send('pull_request', pullRequest, both);
+          expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion: 'action_required' });
+          const { summary } = checks.at(-1)!.output!;
+          expect(summary).toContain('`projectId`');
+          expect(summary).toMatch(/Correct it in this pull request, or ask whoever set up Frontguard here to give its API key access to that project\.$/);
+        }
+        // Without a project in the file it is nothing that the pull request can change.
+        base('routes: [');
+        inPullRequest('threshold: 0.2');
+        await send('pull_request', pullRequest, both);
+        expect(checks.at(-1)).toMatchObject({ conclusion: 'neutral' });
+        vi.restoreAllMocks();
+      });
+
       it('still says what is wrong with the settings themselves', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
         refuse(400, QUESTION);
