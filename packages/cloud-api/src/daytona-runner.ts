@@ -4,7 +4,7 @@ import { redact } from './cli/utils/redact.js';
 import { orphanBaselinePath } from './storage/screenshots.js';
 import { BASELINE_GONE, BASELINE_NOT_RESTORED, NO_IMAGE_STORAGE } from './expected-pages.js';
 import { withRetry } from './retry.js';
-import { SandboxError } from './sandbox-error.js';
+import { SandboxError, stepError } from './sandbox-error.js';
 import { MASK_SCRIPT } from './mask-script.js';
 import { assertSafeRoutePaths } from './security/render-target.js';
 
@@ -174,7 +174,7 @@ async function runStep(
 ): Promise<void> {
   const result = await sandbox.process.executeCommand(command, cwd, undefined, timeoutSeconds);
   const exitCode = commandExitCode(result);
-  if (exitCode !== 0) throw new Error(`${what} failed (exit code ${exitCode})${outputTail(result)}`);
+  if (exitCode !== 0) throw stepError(what, exitCode, outputTail(result));
 }
 
 function commandExitCode(execResult: unknown): number {
@@ -448,7 +448,7 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
     // Exit code 1 with results only means that something changed.
     const exitCode = commandExitCode(execResult);
     if (results.length === 0 && exitCode !== 0) {
-      throw new Error(`frontguard run failed (exit code ${exitCode})${outputTail(execResult)}`);
+      throw stepError('frontguard run', exitCode, outputTail(execResult));
     }
 
     // Read HTML report from sandbox

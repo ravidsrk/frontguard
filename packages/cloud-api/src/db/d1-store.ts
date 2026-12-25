@@ -1850,6 +1850,20 @@ export class D1Store implements Store {
       .bind(state.monitorId, ...changes.map(([, value]) => value))
       .run();
   }
+  async listStoppedMonitorsWithIncidents(plans: string[], limit: number): Promise<Monitor[]> {
+    // An alert from before each channel had its record is only a fingerprint.
+    const { results } = await this.db
+      .prepare(
+        `SELECT m.* FROM monitor_alert_state s JOIN monitors m ON m.id = s.monitor_id JOIN users u ON u.id = m.user_id
+         WHERE (m.enabled = 0 OR u.plan NOT IN (${plans.map(() => '?').join(', ')}))
+           AND CASE WHEN s.told IS NOT NULL THEN json_array_length(s.told, '$.incidents') > 0
+             ELSE s.last_fingerprint IS NOT NULL AND json_extract(m.alerts, '$.pagerduty') IS NOT NULL END
+         LIMIT ?`,
+      )
+      .bind(...plans, limit)
+      .all<Record<string, unknown>>();
+    return results.map(monitorFromRow);
+  }
 
   // Background failures (OPS-3) ----------------------------------------------
   async recordBackgroundFailure(failure: BackgroundFailure): Promise<void> {

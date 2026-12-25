@@ -1,9 +1,10 @@
 /** When monitors run, what they compare with and what their owner hears (C-11, C-12, C-28, C-41). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { allocateDemoUserId } from '../src/auth/demo-user.js';
 import { rejectRun } from '../src/approve-run.js';
 import * as alerts from '../src/alerts/index.js';
 import { D1Store } from '../src/db/d1-store.js';
-import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
+import { getMemoryStore, getStore, resetMemoryStore } from '../src/db/factory.js';
 import { migrate } from '../src/db/migrate.js';
 import type { Monitor, MonitorRun } from '../src/db/monitors.js';
 import { currentMonth, InMemoryStore, type Store } from '../src/db/store.js';
@@ -210,5 +211,87 @@ describe('with a queue', () => {
     expect(summary.errors).toBe(count);
     expect(await store.listDueMonitors(now)).toHaveLength(count);
     expect((await store.getMonitor('m0'))?.leasedUntil).toBeUndefined();
+  });
+});
+
+describe.each([
+  ['memory', async () => ({})],
+  ...(nodeSqliteAvailable
+    ? [['D1', async () => {
+        const { db } = createNodeSqliteD1();
+        await migrate(db);
+        return { DB: db };
+      }] as [string, () => Promise<object>]]
+    : []),
+])('an incident of a monitor that is not checked any more (%s)', (_kind, open) => {
+  async function setup() {
+    const env = { ...(await open()), DAYTONA_API_KEY: 'k' };
+    const store = getStore(env as never);
+    const owner = await allocateDemoUserId(store, 'ann');
+    await store.createUser({ id: owner, plan: 'business', createdAt: '2026-01-01T00:00:00Z' });
+    await store.createMonitor(makeMonitor({ userId: owner, alerts: { pagerduty: 'key-1' } }));
+    let n = 0;
+    vi.spyOn(processor, 'processRun').mockImplementation(async (run) => {
+      run.status = 'failed';
+      run.error = `Installing the browsers failed (exit code 1): log ${n++}`;
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const world = { sent: [] as string[], status: 200 };
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      world.sent.push((JSON.parse(String(init.body)) as { event_action: string }).event_action);
+      return new Response('{}', { status: world.status });
+    });
+    let tick = 0;
+    const taken = () => world.sent.splice(0);
+    const check = async () => {
+      await runScheduledChecks(env as never, minutes(20 * tick++));
+      return taken();
+    };
+    const patch = (body: object) =>
+      app.request('/v1/monitors/m1', { method: 'PATCH', headers: { Authorization: 'Bearer ann', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, env);
+    expect(await check()).toEqual(['trigger']);
+    expect(await check()).toEqual([]);
+    return { store, owner, world, taken, check, patch };
+  }
+
+  it('is closed when somebody pauses it, and opens again when the problem is still there afterwards', async () => {
+    const { taken, check, patch } = await setup();
+    expect((await patch({ enabled: false })).status).toBe(200);
+    expect(taken()).toEqual(['resolve']);
+    expect(await check()).toEqual([]);
+    await patch({ enabled: true });
+    expect(await check()).toEqual(['trigger']);
+  });
+
+  it('is closed at a later tick when PagerDuty does not answer', async () => {
+    const { world, taken, check, patch } = await setup();
+    world.status = 503;
+    await patch({ enabled: false });
+    expect(taken()).toEqual(['resolve']);
+    expect(await check()).toEqual(['resolve']);
+    world.status = 200;
+    expect(await check()).toEqual(['resolve']);
+    expect(await check()).toEqual([]);
+  });
+
+  it('is opened again when the check goes on before anybody knows whether it was closed', async () => {
+    const { world, taken, check, patch } = await setup();
+    world.status = 503;
+    await patch({ enabled: false });
+    taken();
+    world.status = 200;
+    await patch({ enabled: true });
+    expect(await check()).toEqual(['trigger']);
+    expect(await check()).toEqual([]);
+  });
+
+  it('is closed when the plan ends, also one from before each channel had its record', async () => {
+    const { store, owner, check } = await setup();
+    await store.setAlertState({ monitorId: 'm1', told: undefined });
+    await store.updateUserPlan(owner, 'free');
+    expect(await check()).toEqual(['resolve']);
+    expect(await check()).toEqual([]);
+    await store.updateUserPlan(owner, 'business');
+    expect(await check()).toEqual(['trigger']);
   });
 });

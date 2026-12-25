@@ -89,6 +89,7 @@ import { picturesOfRun, screenshotGroupKey } from '../run-pictures.js';
 import { acceptDifferences, approveRun, isOutsideHistory, rejectDifference, rejectRun } from '../approve-run.js';
 import type { PromotionGateResult } from '../review-policy.js';
 import { findRunToSave, listPagesNotCompared, whyNotChecked } from '../scheduler.js';
+import { endIncidentsWhileStopped } from '../alerts/index.js';
 import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
 import { REPORT_CSP } from '../report-html.js';
 import { acceptInvitation, findInvitation } from '../teams/accept-invitation.js';
@@ -659,6 +660,7 @@ sessionDashboardRoutes.post('/monitors/:id/toggle', async (c) => {
   const m = await store.getMonitor(id);
   if (m && m.userId === userId) {
     await store.updateMonitor(id, { enabled: !m.enabled });
+    if (m.enabled) await endIncidentsWhileStopped(store, m);
   }
   // The button is in the list and on the page of the monitor. Either way the person stays there.
   const { from } = await c.req.parseBody();

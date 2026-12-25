@@ -503,6 +503,18 @@ describe('what each channel was told', () => {
     };
   }
 
+  it('knows a check that fails as a whole by its problem, and sends all of its text', async () => {
+    const { world, bad } = await setup({ slack: hook('one'), pagerduty: 'key-1' });
+    const failed = (message: string, problem: string): MonitorAlert[] => [{ ...alerts[0]!, kind: 'error', message, problem }];
+    await bad(failed('Installing failed: log at 10:41:07Z', 'Installing'));
+    expect(JSON.stringify(buildSlackPayload(monitor, failed('Installing failed: log at 10:41:07Z', 'Installing')))).toContain('10:41:07Z');
+    expect(world.taken()).toHaveLength(2);
+    expect((await bad(failed('Installing failed: log at 11:41:09Z', 'Installing'))).reason).toBe('duplicate');
+    expect(world.taken()).toEqual([]);
+    await bad(failed('Starting failed', 'Starting'));
+    expect(world.taken()).toEqual([expect.stringMatching(/^one: 🚨/), expect.stringMatching(/^key-1 trigger/), expect.stringMatching(/^key-1 resolve/)]);
+  });
+
   it('tells a channel that comes during a problem at the next check, and the others not again', async () => {
     const { world, current, bad, good } = await setup(undefined);
     expect((await bad()).reason).toBe('no-channel');

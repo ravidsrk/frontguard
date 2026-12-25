@@ -27,13 +27,15 @@ import { processRun, type ProcessorEnv } from './processor.js';
 import {
   clearAlertsAfterRecovery,
   dispatchAlertsWithState,
+  endIncidentsWhileStopped,
   type AlertEnv,
   type MonitorAlert,
 } from './alerts/index.js';
-import { checkLimit, getPlan, hasFeature } from './billing/plans.js';
+import { checkLimit, getPlan, hasFeature, PLANS } from './billing/plans.js';
 import { ownPaidTeam, usageOfPlan, whoCanMonitor } from './billing/usage.js';
 import { plannedScreenshotCount } from './limits.js';
 import { errorReason, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
+import { failedStep } from './sandbox-error.js';
 import type { Run, RunResult } from './types.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
 import { persistScreenshots, type PendingScreenshot } from './storage/persist-screenshots.js';
@@ -163,7 +165,7 @@ export function sortMonitorsByDuePriority(monitors: Monitor[]): Monitor[] {
 }
 
 /** Builds a check-failure alert after the retry budget is exhausted (REL-6). */
-function buildErrorAlert(monitor: Monitor, message: string): MonitorAlert {
+function buildErrorAlert(monitor: Monitor, message: string, problem?: string): MonitorAlert {
   return {
     url: monitor.url,
     route: '(check failed)',
@@ -172,6 +174,7 @@ function buildErrorAlert(monitor: Monitor, message: string): MonitorAlert {
     threshold: monitor.alertThreshold,
     kind: 'error',
     message,
+    ...(problem ? { problem } : {}),
   };
 }
 
@@ -457,7 +460,7 @@ export async function runMonitor(
     };
     await store.addMonitorRun(monitorRun);
     // The monitor is off now, so this is the only time its owner can hear about it.
-    const alerts = [buildErrorAlert(monitor, access.reason)];
+    const alerts = [buildErrorAlert(monitor, access.reason, access.reason)];
     await dispatchAlertsWithState(env, store, monitor, alerts, now, fetchImpl, { evenSnoozed: true });
     return { alerts, run: monitorRun };
   }
@@ -468,6 +471,8 @@ export async function runMonitor(
   let alerts: MonitorAlert[] = [];
   let status: MonitorRunStatus = 'passed';
   let lastError: string | undefined;
+  /** What the last try could not compare, when it had an answer for the pages. */
+  let notCompared: MonitorAlert | undefined;
   let attempts = 0;
   let succeeded = false;
   let screenshotRefs: MonitorScreenshotRef[] = [];
@@ -482,6 +487,7 @@ export async function runMonitor(
 
   while (!usedUp && attempts < MAX_ATTEMPTS && !succeeded) {
     attempts++;
+    notCompared = undefined;
     try {
       const attempt = await attemptCheck(monitor, now, env, store);
       const { run, hasPriorBaseline } = attempt;
@@ -503,7 +509,7 @@ export async function runMonitor(
 
       // processRun marks failures on the run without throwing (REL-6).
       if (run.status === 'failed' && !firstCapture && !attempt.mustWait) {
-        const notCompared = alertsFromResults(monitor, run.results ?? []).find((a) => a.kind === 'error');
+        notCompared = alertsFromResults(monitor, run.results ?? []).find((a) => a.kind === 'error');
         throw new Error(notCompared?.message ?? run.error ?? 'check failed');
       }
 
@@ -520,7 +526,8 @@ export async function runMonitor(
   }
 
   if (!succeeded && lastError) {
-    alerts = [buildErrorAlert(monitor, lastError)];
+    // The check failed as a whole. Its text can be the end of a log, so the step says whether it is the same problem as before.
+    alerts = [notCompared ?? buildErrorAlert(monitor, lastError, usedUp ? lastError : (failedStep(lastError) ?? 'check failed'))];
   }
 
   // Persist the run history record, linking directly to the underlying `runs.id`.
@@ -651,6 +658,21 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+/** Stopped monitors whose incidents are closed per cron tick. */
+const STOPPED_PER_TICK = 50;
+
+/** Closes what is open at PagerDuty for monitors that are not checked any more. */
+async function endStoppedIncidents(store: Store, fetchImpl: typeof fetch): Promise<void> {
+  try {
+    const plans = Object.keys(PLANS).filter(planMonitors);
+    for (const monitor of await store.listStoppedMonitorsWithIncidents(plans, STOPPED_PER_TICK)) {
+      await endIncidentsWhileStopped(store, monitor, fetchImpl);
+    }
+  } catch (err) {
+    console.error('[scheduler] the incidents of stopped monitors were not closed and are tried again', err);
+  }
+}
+
 /**
  * Executes one scheduler tick across all due monitors.
  */
@@ -660,6 +682,7 @@ export async function runScheduledChecks(
   fetchImpl: typeof fetch = fetch,
 ): Promise<SchedulerTickResult> {
   const store = getStore(env);
+  await endStoppedIncidents(store, fetchImpl);
   const due = await store.listDueMonitors(now);
 
   let alerted = 0;

@@ -209,6 +209,11 @@ export interface MonitorStore {
   getAlertState(monitorId: string): Promise<MonitorAlertState | null>;
   /** Changes the fields that `state` has. A check and a snooze can come at the same moment, and neither may undo the other. */
   setAlertState(state: MonitorAlertState): Promise<void>;
+  /**
+   * Monitors that are not checked, because they are paused or their owner has none of `plans`, and that have
+   * an incident open at PagerDuty.
+   */
+  listStoppedMonitorsWithIncidents(plans: string[], limit: number): Promise<Monitor[]>;
 }
 
 /** Whether anybody hears when something is wrong with a monitor. */

@@ -35,7 +35,7 @@ import { acceptInvitation } from "../teams/accept-invitation.js";
 import { cannotCancel, endTeamSubscription } from "../billing/cancel.js";
 import { getPlan, checkLimit } from "../billing/plans.js";
 import { syncUserPlanFromTeams } from "../billing/spend-cap.js";
-import type { AlertEnv } from "../alerts/index.js";
+import { endIncidentsWhileStopped, type AlertEnv } from "../alerts/index.js";
 import {
   IMAGES_NOT_DELETED,
   purgeLateImages,
@@ -460,6 +460,7 @@ teamRoutes.delete("/:id/members/:userId", async (c) => {
       for (const m of memberMonitors) {
         if (m.projectId && teamProjectIds.has(m.projectId)) {
           await store.updateMonitor(m.id, { enabled: false, projectId: undefined });
+          await endIncidentsWhileStopped(store, m);
         }
       }
     }

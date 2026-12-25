@@ -9,6 +9,7 @@ import { deleteMonitorAndRuns } from '../src/monitor-cleanup.js';
 import { runScheduledChecks } from '../src/scheduler.js';
 import { getScreenshotStore } from '../src/storage/screenshots.js';
 import type { RunResult } from '../src/types.js';
+import { SandboxError, stepError } from '../src/sandbox-error.js';
 import { image, makeMonitor, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
@@ -24,6 +25,12 @@ const SEQUENCES = 60;
 const STEPS = 40;
 const ROUTES = ['/', '/cart'];
 const LOOKS = ['fine', 'fine', 'different', 'very different', 'broken'] as const;
+/** A check that fails as a whole. Its text is another one each time, as that of a real log. */
+const OUTAGES: Record<string, (n: number) => Error> = {
+  'no install': (n) => stepError('Installing the Frontguard CLI', 1, `: npm error A complete log of this run can be found in: /root/.npm/_logs/2026-05-01T0${n % 10}_41_07_${n}Z-debug-0.log`),
+  'a crash': (n) => stepError('frontguard run', n % 2 ? 1 : 134, `: Error: listen EADDRINUSE 127.0.0.1:${40_000 + n}\n at /tmp/frontguard-${n}/index.js`),
+  'no sandbox': (n) => new Error(n % 2 ? `Request 4f${n} failed with status code 502` : `Sandbox sb-${n} did not start within ${n}s`),
+};
 const SLACK = ['https://hooks.slack.com/services/T/B/one', 'https://hooks.slack.com/services/T/B/two', undefined];
 const EMAILS = ['ann@x.test', 'cat@x.test', 'Dan@x.test'];
 const PAGERS = ['key-1', 'key-2', undefined];
@@ -52,8 +59,11 @@ async function play(seed: number): Promise<void> {
   const monitor = async () => (await store.getMonitor('m'))!;
 
   const site = new Map<string, (typeof LOOKS)[number]>(ROUTES.map((route) => [route, 'fine']));
-  const problem = (): string | undefined => ROUTES.flatMap((route) => (site.get(route) === 'fine' ? [] : [`${route} ${site.get(route)}`])).join(', ') || undefined;
+  let outage: string | undefined;
+  let tries = 0;
+  const problem = (): string | undefined => outage ?? (ROUTES.flatMap((route) => (site.get(route) === 'fine' ? [] : [`${route} ${site.get(route)}`])).join(', ') || undefined);
   executeInSandbox.mockImplementation(async ({ routes, baselineRestore }: Parameters<typeof Sandbox>[0]) => {
+    if (outage) throw new SandboxError(OUTAGES[outage]!(tries++).message, 1000);
     const known = new Set(baselineRestore?.baselines.map(({ route }) => route));
     const results = routes.map(({ path }): RunResult => {
       const looks = site.get(path)!;
@@ -111,9 +121,13 @@ async function play(seed: number): Promise<void> {
     const { processed, errors } = await runScheduledChecks(worker, now(), outside);
     const { enabled, alerts } = await monitor();
     expect(processed, say()).toBe(enabled && isPlanPaid ? 1 : 0);
-    if (processed === 0) return;
+    if (processed === 0) {
+      // Nobody checks it now, so nobody would close them. The rest is told once the checks go on.
+      if (down.size === 0) expect([...incidents], `${say()}: incidents of a stopped monitor`).toEqual([]);
+      return;
+    }
     // A check with a broken page is recorded as a failure too, but nothing else may go wrong.
-    if (![...site.values()].includes('broken')) expect(errors, say()).toBe(0);
+    if (!outage && ![...site.values()].includes('broken')) expect(errors, say()).toBe(0);
     const channels = await channelsNow();
     // One that was taken off is a new one when it comes back.
     for (const channel of [...believes.keys()]) if (!channels.includes(channel)) believes.delete(channel);
@@ -132,7 +146,8 @@ async function play(seed: number): Promise<void> {
   };
   const steps: Array<[weight: number, step: () => Promise<string>]> = [
     [8, async () => { const [route, looks] = [pick(ROUTES), pick(LOOKS)]; site.set(route, looks); return `${route} is ${looks}`; }],
-    [2, async () => { for (const route of ROUTES) site.set(route, 'fine'); return 'all is fine'; }],
+    [4, async () => { outage = outage && random() < 0.7 ? undefined : pick(Object.keys(OUTAGES)); return outage ?? 'the service works'; }],
+    [2, async () => { outage = undefined; for (const route of ROUTES) site.set(route, 'fine'); return 'all is fine'; }],
     [3, async () => { const slack = pick(SLACK); await setAlerts({ slack }); return `Slack ${slack?.at(-1) ?? 'off'}`; }],
     [3, async () => { const email = EMAILS.filter((address) => random() < 0.5 && !(isHandedOver && address === 'ann@x.test')); await setAlerts({ email }); return `emails to ${email.length}`; }],
     [3, async () => { const pagerduty = pick(PAGERS); await setAlerts({ pagerduty }); return `PagerDuty ${pagerduty ?? 'off'}`; }],
@@ -174,6 +189,7 @@ async function play(seed: number): Promise<void> {
   for (const id of ['ann', 'bob']) if (await store.getUser(id)) await store.updateUserPlan(id, 'business');
   await check();
   if (random() < 0.5) {
+    outage = undefined;
     for (const route of ROUTES) site.set(route, 'fine');
     await check();
   }

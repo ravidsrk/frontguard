@@ -21,6 +21,7 @@ import { hasChannel, type Monitor } from "../db/monitors.js";
 import { can } from "../db/teams.js";
 import { deleteMonitorAndRuns } from "../monitor-cleanup.js";
 import {
+  endIncidentsWhileStopped,
   sendTestAlert,
   type AlertEnv,
   type MonitorAlert,
@@ -260,7 +261,9 @@ monitorRoutes.patch("/:id", async (c) => {
   }
   const pages = parsed.data.url || parsed.data.routes ? { routes: nextRoutes } : {};
   await store.updateMonitor(id, { ...parsed.data, ...pages });
-  return c.json(shown(await store.getMonitor(id)));
+  const changed = await store.getMonitor(id);
+  if (changed && parsed.data.enabled === false) await endIncidentsWhileStopped(store, changed);
+  return c.json(shown(changed));
 });
 
 monitorRoutes.delete("/:id", async (c) => {

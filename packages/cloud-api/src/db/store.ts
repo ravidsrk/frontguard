@@ -1517,6 +1517,16 @@ export class InMemoryStore implements Store {
   async setAlertState(state: MonitorAlertState): Promise<void> {
     this.alertState.set(state.monitorId, { ...this.alertState.get(state.monitorId), ...structuredClone(state) });
   }
+  async listStoppedMonitorsWithIncidents(plans: string[], limit: number): Promise<Monitor[]> {
+    const isOpen = ({ id, alerts }: Monitor) => {
+      const { told, lastFingerprint } = this.alertState.get(id) ?? {};
+      return told ? told.incidents.length > 0 : !!lastFingerprint && !!alerts?.pagerduty;
+    };
+    return [...this.monitors.values()]
+      .filter((m) => (!m.enabled || !plans.includes(this.users.get(m.userId)?.plan ?? '')) && isOpen(m))
+      .slice(0, limit)
+      .map((m) => ({ ...m }));
+  }
 
   // Background failures (OPS-3) ----------------------------------------------
   async recordBackgroundFailure(failure: BackgroundFailure): Promise<void> {

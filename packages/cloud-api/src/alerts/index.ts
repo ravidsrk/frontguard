@@ -33,6 +33,11 @@ export interface MonitorAlert {
   kind?: 'regression' | 'error';
   /** Human-readable detail for error alerts. */
   message?: string;
+  /**
+   * What an error alert is about, for a message that has more in it than that. A log can hold times, ids, ports
+   * and paths, and with them the same problem would look like a new one at every check.
+   */
+  problem?: string;
 }
 
 /**
@@ -80,7 +85,7 @@ export function alertFingerprint(alerts: MonitorAlert[]): string {
     .map((a) => {
       if (a.kind === 'error') {
         // The reason in brackets can differ from one check to the next while the same pages fail.
-        return `error:${(a.message ?? 'check-failed').replace(/( could not be compared: .*?) \(.*$/s, '$1')}`;
+        return `error:${a.problem ?? (a.message ?? 'check-failed').replace(/( could not be compared: .*?) \(.*$/s, '$1')}`;
       }
       return `${a.route}@${a.viewport}:${alertSeverity(a.diffPercentage, a.threshold)}:${diffBucket(a.diffPercentage)}`;
     })
@@ -317,6 +322,32 @@ export async function sendPagerDutyAlert(
 /** Closes a PagerDuty incident with the key that it was opened with. */
 const endIncident = ({ routingKey, key }: PagerDutyIncident, fetchImpl: typeof fetch): Promise<AlertDeliveryResult> =>
   sendPagerDutyEvent({ routing_key: routingKey, event_action: 'resolve', dedup_key: key }, fetchImpl);
+
+/**
+ * Closes the PagerDuty incidents of a monitor that is not checked any more, because it is paused or its plan ended.
+ * Nobody would close them otherwise. The next check opens one again if there still is a problem. One that cannot be
+ * closed now stays on record, and the next cron tick tries again. Never throws.
+ */
+export async function endIncidentsWhileStopped(store: Store, monitor: Monitor, fetchImpl: typeof fetch = fetch): Promise<void> {
+  try {
+    const { incidents } = await readTold(monitor, await store.getAlertState(monitor.id));
+    if (incidents.length === 0) return;
+    const ended = new Set<string>();
+    const nameOf = ({ routingKey, key }: PagerDutyIncident) => `${routingKey} ${key}`;
+    for (const incident of incidents) {
+      const res = await endIncident(incident, fetchImpl);
+      if (res.ok || isRefused(res)) ended.add(nameOf(incident));
+      else console.warn(`[alerts] PagerDuty resolve failed for the stopped monitor ${monitor.id} and is tried again: ${res.error}`);
+    }
+    // Read again, because a check that began before can have written meanwhile.
+    const told = await readTold(monitor, await store.getAlertState(monitor.id));
+    // One without an answer can be closed all the same, so the next check does not count on it.
+    told.incidents = told.incidents.filter((incident) => !ended.has(nameOf(incident))).map((incident) => ({ ...incident, isUnsure: true }));
+    await store.setAlertState({ monitorId: monitor.id, told });
+  } catch (err) {
+    console.error(`[alerts] The incidents of the stopped monitor ${monitor.id} are left for the next cron tick`, err);
+  }
+}
 
 /** Closes the PagerDuty incidents of a monitor that is deleted. No check does it any more. Never throws. */
 export async function endIncidentsOf(monitor: Monitor, state: MonitorAlertState | null, fetchImpl: typeof fetch = fetch): Promise<void> {
