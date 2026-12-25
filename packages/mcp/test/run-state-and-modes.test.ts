@@ -194,3 +194,27 @@ describe('redactSecrets', () => {
     }
   });
 });
+
+describe('a comparison with a design in a local report', () => {
+  it('is named as one, and has an id of its own', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'frontguard-mcp-design-'));
+    try {
+      const file = join(dir, 'report.json');
+      const page = { route: '/', viewport: 375, browser: 'chromium', mode: 'dark' };
+      writeFileSync(file, JSON.stringify({ diffs: [
+        { ...page, status: 'changed', diffPercentage: 1 },
+        { ...page, status: 'changed', diffPercentage: 99, design: { tolerance: 0.02 } },
+      ] }));
+      const client = createLocalReportClient(file);
+      const { regressions } = await listRegressions(client, { pr_id: 'latest' });
+      expect(regressions.map(({ design }) => design)).toEqual([{ tolerance: 0.02 }, undefined]);
+      expect(new Set(regressions.map(({ diffId }) => diffId)).size).toBe(2);
+      for (const { diffId, design } of regressions) {
+        expect(parseDiffId(diffId)).toMatchObject({ route: '/', viewport: 375, browser: 'chromium', mode: 'dark', ...(design ? { design: true } : {}) });
+        expect((await getSuggestedFix(client, { diff_id: diffId })).diffId).toBe(diffId);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -38,6 +38,8 @@ export interface CloudRunResult {
   /** Capture mode, such as `dark`, when the page was captured in more than one. */
   mode?: string;
   status: string;
+  /** Only in a local report: the shot was compared with a design, and `tolerance` is the limit from 0 to 1. */
+  design?: { tolerance: number };
   diffPercentage: number;
   classification?: string;
   explanation?: string;
@@ -715,6 +717,7 @@ function normalizeLocalDiffItem(
     ...(item.browser ? { browser: String(item.browser) } : {}),
     ...(typeof item.mode === 'string' && item.mode ? { mode: item.mode } : {}),
     status: String(item.status ?? 'unchanged'),
+    ...(isPlainRecord(item.design) ? { design: { tolerance: Number(item.design.tolerance) || 0 } } : {}),
     diffPercentage: Number(item.diffPercentage ?? 0),
     ...(classification ? { classification } : {}),
     ...(explanation ? { explanation } : {}),
@@ -895,6 +898,8 @@ export function createLocalReportClient(reportPath: string): CloudClient {
 
 /** Marks the capture mode in a diff id. Cannot be mistaken for a route, viewport or browser. */
 const MODE_SEGMENT = ':mode=';
+/** Ends the id of a shot that was compared with a design. The same shot is there without it, compared with its baseline. */
+const DESIGN_SEGMENT = ':with=design';
 
 /** What a diff id points at. */
 export interface DiffRef {
@@ -903,6 +908,7 @@ export interface DiffRef {
   viewport: number;
   browser?: string;
   mode?: string;
+  design?: true;
 }
 
 /**
@@ -912,12 +918,13 @@ export interface DiffRef {
  */
 export function diffIdFor(
   runId: string,
-  result: Pick<CloudRunResult, 'route' | 'viewport' | 'browser' | 'mode'>,
+  result: Pick<CloudRunResult, 'route' | 'viewport' | 'browser' | 'mode' | 'design'>,
 ): string {
   return [
     `${runId}:${result.route}:${result.viewport}`,
     ...(result.browser ? [`:${result.browser}`] : []),
     ...(result.mode ? [`${MODE_SEGMENT}${encodeURIComponent(result.mode)}`] : []),
+    ...(result.design ? [DESIGN_SEGMENT] : []),
   ].join('');
 }
 
@@ -938,6 +945,10 @@ function decodeMode(raw: string): string | null {
  */
 export function parseDiffId(diffId: string): DiffRef | null {
   if (typeof diffId !== 'string') return null;
+  if (diffId.endsWith(DESIGN_SEGMENT)) {
+    const shot = parseDiffId(diffId.slice(0, -DESIGN_SEGMENT.length));
+    return shot && { ...shot, design: true };
+  }
   const modeAt = diffId.lastIndexOf(MODE_SEGMENT);
   const mode = modeAt === -1 ? undefined : decodeMode(diffId.slice(modeAt + MODE_SEGMENT.length));
   if (mode === null) return null;
@@ -961,6 +972,7 @@ export function findDiff(run: CloudRun, ref: DiffRef): CloudRunResult | undefine
     (r) =>
       r.route === ref.route &&
       r.viewport === ref.viewport &&
+      Boolean(r.design) === Boolean(ref.design) &&
       (ref.browser === undefined || r.browser === ref.browser) &&
       (ref.mode === undefined || r.mode === ref.mode),
   );

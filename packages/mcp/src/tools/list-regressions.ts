@@ -80,6 +80,8 @@ export interface RegressionRow {
   /** Capture mode, such as `dark`, when the page was captured in more than one. */
   mode?: string;
   status: string;
+  /** Compared with a design and not with the baseline. There is nothing to approve. */
+  design?: { tolerance: number };
   /** In percent: `0.15` is 0.15%. */
   diffPercentage: number;
   classification?: string;
@@ -125,6 +127,10 @@ const regressionRowOutputSchema = z.object({
   browser: z.string().optional(),
   mode: z.string().optional(),
   status: z.string(),
+  design: z
+    .object({ tolerance: z.number().describe('The limit as a ratio: 0.05 is 5%.') })
+    .optional()
+    .describe('Set when this shot was compared with its design in Figma and not with its baseline. It never fails the run, and there is no baseline to save.'),
   diffPercentage: z.number().describe('Changed pixels in percent: 0.15 means 0.15%, not 15%. The `threshold` in the config is a ratio, so 0.1 there is 10%.'),
   classification: z.string().optional(),
   hasSuggestedFix: z.boolean(),
@@ -300,6 +306,7 @@ export async function listRegressions(
       ...(r.browser ? { browser: capSingleLine(r.browser, MAX_LABEL_LENGTH) } : {}),
       ...(r.mode ? { mode: capSingleLine(r.mode, MAX_LABEL_LENGTH) } : {}),
       status: capSingleLine(r.status, MAX_LABEL_LENGTH),
+      ...(r.design ? { design: r.design } : {}),
       diffPercentage: r.diffPercentage,
       ...(r.classification ? { classification: capSingleLine(r.classification, MAX_LABEL_LENGTH) } : {}),
       hasSuggestedFix: Boolean(r.suggestedFix),
