@@ -1031,3 +1031,15 @@ Paths without a package are under packages/cli/src.
 | R-785 | packages/cli/src/report/assets/report.css:482 | The shot on screen prints in the view that was used last, so half of a screenshot can be missing | audit 29 design 4 | low | Fixed: 8432494 |
 | R-786 | dashboard/styles.ts:382, report.css:470 | In contrast themes the bar with the question has no edge | audit 29 design 5 | low | Fixed: 8432494, da3f11b |
 | R-787 | cli/src/render/playwright.ts:503 | A start page with a clock is not always recognised, so a dev server can pass it off as another page | audit 29 command, suspicion 3; seen in the code: only what differs between two reads is ignored, and a clock can stand still for those | low | Fixed: 9a4afa9 |
+| R-788 | apps/web/src/styles.css:1013 | Without JavaScript the comparison table hides its first section heading | audit 30 design 1, A1.png | medium | Fixed: 307fd24 |
+| R-789 | cli/src/report/console.ts:345 | Page names in Japanese push the marks of the terminal table out of their columns | audit 30 design 2, A2.png | low | Fixed: 307fd24 |
+| R-790 | cloud-api/src/dashboard/render.ts:713, cli/src/report/verdict.ts:157 | A page name in Arabic scrambles the width beside it | audit 30 design 3, A3.png | low | Open |
+| R-791 | cloud-api/src/dashboard/render.ts:732 | After a new page is saved as a baseline, nothing says that it is one | audit 30 design 4, A4.png | low | Open |
+| R-792 | cloud-api/src/dashboard/render.ts:1092 | Swipe in the viewer of the dashboard shows no seam and no labels | audit 30 design 5, A5.png | low | Open |
+| R-793 | cloud-api/src/page-selection.ts:19 | A page with a long name in another script is refused as longer than 255 characters | audit 30 hosted 1, S2, S3, G1 | medium | Open |
+| R-794 | cloud-api/src/dashboard | After a change is accepted whose old picture was missing, the run page may show the new picture as the old one | audit 30 design, suspicion | low | Open |
+| R-795 | cli/src/plugins/text-snapshot.ts:254 | With a TypeScript config, redactSensitive does not redact text snapshots: passwords and card numbers are saved in git | audit 30 docs 1, real-ts | high | Fixed: 0246525 |
+| R-796 | cli/src/plugins/accessibility.ts:124 | The accessibility plugin puts redacted values into the JSON result and the report folder | audit 30 docs 2, real-mjs | medium | Fixed: 0246525 |
+| R-797 | packages/playwright/README.md | The README recommends freezeTime where it is too late for a date written while loading, and seedRandom has the same limit | audit 30 docs 3 | low | Fixed: 0246525 |
+| R-798 | apps/web/public/openapi.json CasCheckRequest | The contract closes a request that accepts unknown fields | audit 30 docs 4 | low | Open |
+| R-799 | docs, CHANGELOG | Undocumented fetchTimeoutMs/projectRoot of story sources; the ARIA text also saves form values; the changelog promises warnings for all unknown settings | audit 30 docs, borderline | low | Fixed: 0246525 |

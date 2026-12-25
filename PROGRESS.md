@@ -2,6 +2,13 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[19:53] Phase 7 of 7: Fix until done
+Done: three of four audit 30 reviewers reported; 6 of the 12 issues fixed, one of them serious (secrets in saved texts with a TypeScript config)
+Now: the hosted-service issues are being fixed; the command-line reviewer is still working
+Next: fix the rest, full check, audit 31. Clean audits in a row: 0
+Issues: 981 fixed / 6 open / 3 blocked / 991 total, 1 on the roadmap
+Checks: types, lint, website, plugin and related tests pass; the full check comes after the remaining fixes
+
 [19:30] Phase 7 of 7: Fix until done
 Done: audit 29 closed; full check on 7eb5350
 Now: audit 30 with four fresh reviewers
