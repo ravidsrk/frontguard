@@ -203,8 +203,9 @@ describe('a payment for a team that was deleted', () => {
     expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(['DELETE https://api.stripe.com/v1/subscriptions/sub_2']);
     // The search can still have those that ended a moment ago. That is nothing to refund.
     vi.mocked(console.error).mockClear();
-    const known = atStripe;
-    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => answerFromStripe(url, init, known) ?? Response.json({}, { status: 404 }));
+    const found = atStripe;
+    const now = found.map((s) => ({ ...s, status: 'canceled' }));
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => answerFromStripe(url, init, url.includes('/search') ? found : now) ?? Response.json({}, { status: 404 }));
     expect(await (await ended()).json()).toMatchObject({ handled: false, reason: 'team_not_resolved' });
     expect(console.error).not.toHaveBeenCalled();
   });
@@ -499,11 +500,20 @@ describe.each([
     expect(await store.getTeam('t1')).toBeNull();
   });
 
-  it('goes on when Stripe no longer has the subscription', async () => {
-    stripe(404);
+  it.each([['canceled', 200], ['active', 409], ['not shown', 409]])('goes on after a 404 only when Stripe shows that it has ended: %s', async (status, expected) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     const { store } = await seedTeam(subscribed);
-    expect((await remove()).status).toBe(200);
-    expect(await store.getTeam('t1')).toBeNull();
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (init.method === 'DELETE' || url.endsWith('/subscriptions/sub_1')) {
+        return init.method === 'DELETE' || status === 'not shown' ? Response.json({ error: {} }, { status: 404 }) : Response.json({ id: 'sub_1', status });
+      }
+      return Response.json({ data: [] }); // a key of the other mode finds nothing
+    });
+    const res = await remove();
+    expect(res.status).toBe(expected);
+    if (expected === 200) return expect(await store.getTeam('t1')).toBeNull();
+    expect(((await res.json()) as { error: string }).error).toMatch(/Try again later\. If that does not help, .*STRIPE_SECRET_KEY/);
+    expect(await store.getTeam('t1')).toMatchObject({ stripeSubscriptionId: 'sub_1' });
   });
 
   it.each([

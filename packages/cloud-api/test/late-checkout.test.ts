@@ -86,6 +86,20 @@ describe.each([['team', '/v1/teams/t'], ['account', '/v1/account']])('deleting a
     expect(ctx.raw.prepare('SELECT id FROM teams').all()).toEqual([]);
   });
 
+  it('does not forget it when the key is of the other mode', async () => {
+    let isOtherMode = false;
+    const answer = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+      isOtherMode && url.includes('/subscriptions/') && !url.includes('search') ? new Response('{}', { status: 404 }) : answer(url, init));
+    payMeanwhile(() => (isStripeUp = false));
+    await remove(path);
+    [isOtherMode, isStripeUp] = [true, true];
+    await tick();
+    isOtherMode = false;
+    await tick();
+    expect(ended).toEqual(['sub_1', 'sub_2']);
+  });
+
   it('asks Stripe once when nothing happens meanwhile', async () => {
     await remove(path);
     await tick();

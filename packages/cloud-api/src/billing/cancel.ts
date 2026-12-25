@@ -78,7 +78,7 @@ export async function endTeamSubscription(
     return undefined;
   } catch (err) {
     console.error(`[billing] subscription of team ${team.id} was not cancelled`, err);
-    return `The subscription of team "${team.name}" could not be cancelled, so the ${what} still exists.${what === 'account' ? ' Its screenshots are deleted already.' : ''} Try again later.`;
+    return `The subscription of team "${team.name}" could not be cancelled, so the ${what} still exists.${what === 'account' ? ' Its screenshots are deleted already.' : ''} Try again later. If that does not help, whoever runs this Frontguard has to check its STRIPE_SECRET_KEY, or cancel the subscription at Stripe.`;
   }
 }
 

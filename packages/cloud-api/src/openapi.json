@@ -1817,7 +1817,7 @@
                 "schema": { "$ref": "#/components/schemas/ErrorResponse" },
                 "example": {
                   "deleted": false,
-                  "error": "The subscription of team \"Acme\" could not be cancelled, so the team still exists. Try again later."
+                  "error": "The subscription of team \"Acme\" could not be cancelled, so the team still exists. Try again later. If that does not help, whoever runs this Frontguard has to check its STRIPE_SECRET_KEY, or cancel the subscription at Stripe."
                 }
               }
             }
