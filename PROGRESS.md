@@ -2,6 +2,13 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[18:20] Phase 7 of 7: Fix until done
+Done: audit 28 (25 issues) fixed; full check run g26 on 99e6863 (7,171 tests, 332 page views, 18 journeys)
+Now: audit 29 with four fresh reviewers
+Next: fix what it finds, then audit 30. Clean audits in a row: 0 of 2
+Issues: 957 fixed / 0 open / 3 blocked / 961 total, 1 on the roadmap
+Commit: 99e6863
+
 [17:24] Phase 7 of 7: Fix until done
 Done: all findings of audit 27 fixed (29 with the unproven ones); full check run g25 on 9d13430 passes (7,148 tests, 332 page views, 18 journeys)
 Now: audit 28 with four fresh reviewers
