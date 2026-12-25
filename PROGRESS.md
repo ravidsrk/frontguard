@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[12:29] Phase 7 of 7: Fix until done
+Done: all 19 issues of audit 22 are fixed, and all checks pass on a quiet machine.
+Now: audit 23, with four fresh reviewers: hosted service, command line, docs, design.
+Next: fix what they find. Clean audits in a row are still 0; two are needed.
+Issues: 822 fixed / 0 open / 3 blocked / 826 total (1 more is on the roadmap)
+Checks: build, types, lint pass; 6,839 tests pass, 2 skipped (Docker); 332 page views and 18 browser journeys without an error; Lighthouse 99 to 100; no known vulnerabilities
+Decisions or problems: one check of 100 changed pages needed over 1,000 database queries and 616 MB; it needs 88 and about 50 MB now
+Commit: 6276b12 Record the fixes of audit 22 and describe deletion as it works now
+
 [11:39] Phase 7 of 7: Fix until done
 Done: audit 22 is complete: 19 new issues in all, one high. 11 are fixed. The high one: with a Vite dev server for several HTML pages, a link to /nested/ was checked as /nested, which shows the home page, so a broken page passed. Reproduced with real Vite before, and it fails the run now.
 Now: the hosted service fixes (8 open), among them monitors that show Passed although their checks never finish.
