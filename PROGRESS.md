@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[13:18] Phase 7 of 7: Fix until done
+Done: all 20 issues of audit 23 are fixed, and all checks pass on a quiet machine.
+Now: audit 24, with four fresh reviewers: hosted service, command line, docs, design.
+Next: fix what they find. Clean audits in a row are still 0; two are needed.
+Issues: 842 fixed / 0 open / 3 blocked / 846 total (1 more is on the roadmap)
+Checks: build, types, lint pass; 6,904 tests pass, 2 skipped (Docker); 332 page views and 18 browser journeys without an error; Lighthouse 97 to 100; no known vulnerabilities
+Commit: 12ff85a Record the fixes of audit 23
+
 [12:52] Phase 7 of 7: Fix until done
 Done: audit 23 is in: 20 new issues, 2 high. 13 are fixed: 4 docs, 4 command line, 5 design.
 Now: the hosted service has 7 left. The high one: deleting a waiting run made its GitHub check neutral, so a pull request could be merged with nothing compared.
