@@ -857,11 +857,13 @@ export function renderScreenshotComparison(
   });
   window.addEventListener('pageshow', function(e){ if (e.persisted && dock) dock.classList.remove('busy'); });
   // Printing starts to load the pictures further down, but no browser waits long for them. So the paper says what is missing.
-  var note = document.getElementById('print-note'), printing = false;
+  var note = document.createElement('p'), printing = false;
+  note.className = 'notice';
   function sayMissing(){
     var all = Array.from(document.images), late = all.filter(function(i){ return !i.complete; }).length;
-    note.hidden = !printing || late === 0;
-    if (late > 0) note.textContent = late + ' of ' + all.length + (all.length === 1 ? ' screenshot was' : ' screenshots were') + ' still loading. Close this and print again to see them all.';
+    if (!printing || late === 0) return note.remove();
+    note.textContent = late + ' of ' + all.length + (all.length === 1 ? ' screenshot was' : ' screenshots were') + ' still loading. Close this and print again to see them all.';
+    document.querySelector('.group').before(note);
   }
   window.addEventListener('beforeprint', function(){ printing = true; sayMissing(); });
   window.addEventListener('afterprint', function(){
@@ -883,7 +885,6 @@ export function renderScreenshotComparison(
   <div class="head"><div><h1 id="title" tabindex="-1">${titleHtml(verdict)}</h1></div>${links.length ? `<div class="actions" style="flex:0 1 auto">${links.join('')}</div>` : ''}</div>
   ${renderDone(opts.done)}
   ${facts || `<p class="mute">Run <code>${rid}</code></p>`}
-  ${sessioned ? '<p class="notice" id="print-note" hidden></p>' : ''}
   ${notes.join('\n')}
   ${groupsHtml.join('\n')}
   ${dock}

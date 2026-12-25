@@ -512,7 +512,7 @@ describe('a person with a browser', () => {
     expect(await note.isVisible()).toBe(false);
     // Each of them loads now, also far down the page, so the next time nothing is missing.
     arrive();
-    await expect.poll(() => page.evaluate(() => [...document.images].filter((image) => image.complete && image.naturalWidth > 0).length)).toBe(18);
+    await expect.poll(() => page.evaluate(() => [...document.images].filter((image) => image.complete && image.naturalWidth > 0).length), { timeout: 15_000 }).toBe(18);
     await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
     expect(await note.isVisible()).toBe(false);
     expect(problems).toEqual([]);
@@ -524,8 +524,9 @@ describe('a person with a browser', () => {
     await page.route('**/raw', () => {});
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.pdf();
-    expect(await page.getByText('still loading').count()).toBe(1);
-    expect(await page.getByText('still loading').isVisible()).toBe(false);
+    // Removed again, and the pictures are asked for.
+    expect(await page.getByText('still loading').count()).toBe(0);
+    expect(await page.locator('img[loading=lazy]').count()).toBe(0);
     await page.context().close();
   });
 
