@@ -177,6 +177,14 @@ describe('a pull request in GitHub Actions', () => {
       expect(await note(onMain, 'http://localhost:3000')).toContain('If it is gone on purpose');
     });
 
+    it.each(['http://web:3000', 'http://10.0.0.5:3000', 'http://172.17.0.2', 'https://192.168.1.7', 'http://[fd00::1]:3000', 'http://host.docker.internal:3000'])('knows that %s was built from this checkout', async (url) => {
+      expect(await note(onMain, url)).toContain('If it is gone on purpose');
+    });
+
+    it.each(['https://pr-1.shop.example', 'https://10.example.com', 'https://172.32.0.1', 'http://8.8.8.8', 'https://shop.internal'])('takes %s for a preview', async (url) => {
+      expect(await note(onMain, url)).toContain('Merge main into this branch.');
+    });
+
     it('sees from the files that main has the page, also when nothing says where its baseline is from', async () => {
       expect(await note(undefined, PREVIEW, '/team')).toMatch(/main has a file for it .*Merge main into this branch\.$/);
       expect(await note(undefined, 'http://localhost:3000', '/team')).not.toContain('Merge main');

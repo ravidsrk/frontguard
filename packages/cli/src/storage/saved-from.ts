@@ -80,9 +80,15 @@ const prune = (needsConfirm: boolean): string => `run \`${CLI_COMMAND} prune-bas
 const exclude = (manifest: BaselineManifest | null, page: string): string =>
   `discover.exclude: ${JSON.stringify([excludeOnly(page, Object.keys(manifest?.routes ?? {}))])}`;
 
-/** An app at another address, such as a preview, was built from the branch and not from the merge that GitHub checks out. */
+/**
+ * An app at another address, such as a preview, was built from the branch and not from the merge that GitHub checks out.
+ * A name without a dot, such as `web` in Docker Compose, and a private address belong to a server that this job started.
+ */
 function isBuiltElsewhere(baseUrl: string | undefined): boolean {
-  return baseUrl !== undefined && URL.canParse(baseUrl) && !isLocalHost(new URL(baseUrl).hostname);
+  if (baseUrl === undefined || !URL.canParse(baseUrl)) return false;
+  const { hostname } = new URL(baseUrl);
+  const isNear = /^[^.:]+$|^host\.docker\.internal$|^(?:127|10|192\.168|169\.254|172\.(?:1[6-9]|2\d|3[01]))\.[\d.]+$|^\[(?:f[cd]|fe[89ab])[\da-f]*:/.test(hostname);
+  return !isNear && !isLocalHost(hostname);
 }
 
 export const lines = (text = ''): string[] => text.split('\n').filter(Boolean);
