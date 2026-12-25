@@ -633,7 +633,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
         [
           ic('frontguard prune-baselines'),
-          `Finds baselines your config no longer uses. It only prints a plan until you add ${ic('--apply')}. Without ${ic('routes')} in the config it asks your running app, and lists pages that answer 404 or 410. It removes nothing when the config lists ${ic('routes')} and uses ${ic('discover')} or a plugin that adds pages.`,
+          `Finds baselines your config no longer uses. It only prints a plan until you add ${ic('--apply')}. Without ${ic('routes')} in the config it asks your running app, and lists pages that answer 404 or 410. It removes nothing when the config lists ${ic('routes')} and sets ${ic('discover.startUrl')} or uses a plugin that adds pages.`,
         ],
         [
           ic('frontguard plugin'),
@@ -867,7 +867,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         [
           'discover',
           'off',
-          `Finds pages by following links from ${ic('startUrl')}. ${ic('maxDepth')} is 3 and ${ic('maxRoutes')} is 50. ${ic('exclude')} takes patterns to leave out, and works without ${ic('startUrl')} too. ${ic('/admin/*')} leaves out everything below ${ic('/admin')}. A pattern with signs such as ${ic('^')}, ${ic('$')} or ${ic('.*')} is a regular expression, such as ${ic('^/product$')} for one page. A pattern without any of them matches anywhere in the address, so ${ic('/product')} also leaves out ${ic('/products/lamp')}. A run names the pages with a baseline that this leaves out. Pages listed under ${ic('routes')} are always checked.`,
+          `Finds pages by following links from ${ic('startUrl')}. ${ic('maxDepth')} is 3 and ${ic('maxRoutes')} is 50. ${ic('exclude')} takes patterns to leave out, and works without ${ic('startUrl')} too. A pattern with ${ic('*')} has to match the whole path: ${ic('/admin/*')} leaves out everything below ${ic('/admin')}. A pattern with signs such as ${ic('^')}, ${ic('$')} or ${ic('.*')} is a regular expression, such as ${ic('^/product$')} for one page. A pattern without these signs and without ${ic('*')} matches anywhere in the address, so ${ic('/product')} also leaves out ${ic('/products/lamp')}. A run names the pages with a baseline that this leaves out. Pages listed under ${ic('routes')} are always checked.`,
         ],
         ['storybook', 'off', `Checks your stories. ${a('/docs/integrations/storybook', 'Storybook')}`],
         ['ladle, histoire', 'off', `The same for Ladle and Histoire, with ${ic('url')} or ${ic('dir')}. A ${ic('dir')} has to be served at ${ic('baseUrl')}.`],

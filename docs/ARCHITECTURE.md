@@ -57,7 +57,7 @@ Outside the workspaces:
    CI preview deployment (Vercel, Netlify, Cloudflare Pages and others) and waits for it.
 2. **Discover.** `beforeDiscover` hook, then `discoverAllRoutes` (`core/pipeline-discover.ts`):
    configured routes win; otherwise one story runner (Storybook, Ladle or Histoire); otherwise
-   the crawler when `discover` is set; otherwise filesystem discovery, falling back to a crawl
+   the crawler when `discover.startUrl` is set; otherwise filesystem discovery, falling back to a crawl
    from `/`. Then the `afterDiscover` hook.
 3. **Filter** (only with `onlyChanged`). `smartFilter` (`graph/filter.ts`) maps changed files from git to affected routes
    through the import graph (`graph/parser.ts`, `graph/resolver.ts`), and what a page loads without an

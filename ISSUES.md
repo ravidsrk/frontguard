@@ -756,3 +756,6 @@ Paths without a package are under packages/cli/src.
 | R-510 | web SiteHeader | Tab goes on behind the open menu of the website | audit 15 design, F-menu-568 | low | Fixed |
 | R-511 | cli stories | A story with a baseline that `storybook.exclude` leaves out is not named as not checked | found while fixing R-496 | low | Fixed |
 | R-512 | cli judge mode | Judge mode says nothing about a `discover.exclude` pattern that matches no page | found while fixing R-491 | low | Fixed |
+| R-513 | docs-content.ts:636, docs/baselines.md:30 | The prune docs promise that listed routes with `discover` keep their baselines, but only `discover.startUrl` does that | audit 16 docs, F1 | medium | Fixed |
+| R-514 | docs-content.ts:870 | The docs say a pattern with a plain * matches anywhere; it has to match the whole path | audit 16 docs, F2 | low | Fixed |
+| R-515 | docs/ARCHITECTURE.md:59 | The architecture doc describes the old order of finding pages | audit 16 docs, F3 | low | Fixed |
