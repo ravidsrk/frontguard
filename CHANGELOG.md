@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Report: when the two versions have different sizes, Swipe, Fade and Flip show both at one scale, and the ring is on the change.
+- Report: an Arabic or Hebrew page name that takes two lines no longer seems to start with two slashes.
 - With several `modes`, changed text snapshots, accessibility results and pages that scroll sideways say which mode they are about.
 - `update-baselines --undo` skips a save that only gave the files their new names after an upgrade.
 - Cloud: pages with long names, for example in Cyrillic or Japanese, are no longer refused as "longer than 255 characters".

@@ -49,6 +49,9 @@ export function formatDeltaPct(change: number): string {
 }
 
 /** How to call this CLI. Works whether or not it is installed in the project. */
+/** A name for running text without tags. Arabic and Hebrew letters would turn the signs and numbers beside it around, so invisible marks go round it. */
+export const isolate = (name: string): string => (/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u.test(name) ? `\u2068${name}\u2069` : name);
+
 const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}|\ufe0f/u;
 
 /** The signs of a text as a person counts them, each with the columns that a terminal gives it: two for Japanese, Chinese, Korean and emoji. */

@@ -1045,3 +1045,28 @@ Paths without a package are under packages/cli/src.
 | R-799 | docs, CHANGELOG | Undocumented fetchTimeoutMs/projectRoot of story sources; the ARIA text also saves form values; the changelog promises warnings for all unknown settings | audit 30 docs, borderline | low | Fixed: 0246525 |
 | R-800 | cli/src/report/console.ts:574, pr-comment.ts:456, html-checks.ts:66 | Changed text snapshots do not say which mode they belong to | audit 30 command 1 | low | Fixed: 151b461 |
 | R-801 | cli/src/storage/git-orphan.ts | After an upgrade --undo may take back only the move of files to their new names | audit 30 command, suspicion | low | Fixed: 151b461 |
+| R-802 | cli/src/core/config.ts, cli/src/cli/index.ts:758 | doctor prints a config warning twice in the built CLI | audit 31 docs 1 | low | Fixed: 5056181 |
+| R-803 | docs-content.ts:719, guide.ts:95, index.ts:695, READMEs, CHANGELOG | Docs promise the --confirm-gone guard also when the config lists routes | audit 31 docs 2 | low | Fixed: 5056181 |
+| R-804 | CHANGELOG.md:486 | Wrong height limit for AI pictures: 5,000 px instead of 2,400 | audit 31 docs 3 | low | Fixed: 5056181 |
+| R-805 | packages/cli/README.md:159 | Says that only top-level unknown settings give a warning | audit 31 docs 4 | low | Fixed: 5056181 |
+| R-806 | cloud-api/src/index.ts:879, routes/monitors.ts:225,368, routes/teams.ts:185 | A JSON body with a typing mistake counts as empty: an approval saves, a pause does nothing, "end the quiet time" becomes 24 hours of silence; approve also ignores unknown fields | audit 31 hosted 1, J1, J2 | medium | Open |
+| R-807 | cloud-api/src/alerts/index.ts:197,533 | Slack refuses every alert of a monitor with a very long address | audit 31 hosted 2, M1 | low | Open |
+| R-808 | cloud-api/src/security/render-target.ts:475, index.ts:372, daytona-runner.ts:326 | A run with a long path in another alphabet is accepted, charged, and then fails | audit 31 hosted 3, L2 | low | Open |
+| R-809 | cloud-api/src/dashboard/render.ts:1442 | The keys A, R and I do nothing after a view is chosen with the mouse | audit 31 hosted 4 | low | Open |
+| R-810 | cloud-api/src/dashboard/render.ts:1159, styles.ts:295 | When a page got shorter, the difference picture spills over everything below it in the viewer | audit 31 design 1 | medium | Open |
+| R-811 | cloud-api/src/dashboard/render.ts:1250 | The viewer does not line pictures up when their widths differ | audit 31 design 2 | low | Open |
+| R-812 | cli/src/report/assets/report.css:205 | The red ring is in the wrong place when the new screenshot is narrower than the old one | audit 31 design 3 | low | Fixed: Both versions are shown at one scale; measured in a browser with five pairs of sizes at 1280 and 390 px |
+| R-813 | cloud-api/src/dashboard/styles.ts:310 | The swipe handle is hidden behind the question bar | audit 31 design 4 | low | Open |
+| R-814 | cloud-api/src/dashboard/render.ts:1284 | Scrolling the viewer with a finger moves the seam | audit 31 design 5 | low | Open |
+| R-815 | cloud-api/src/dashboard/render.ts:1155 | While pictures load, the viewer is empty and its answer buttons move | audit 31 design 6 | low | Open |
+| R-816 | cli/src/report/html-shot.ts | An Arabic or Hebrew page name that wraps in the report seems to start with two slashes | audit 31 design 7 | low | Fixed: Page names are held together in the report, and in the plain-text note |
+| R-817 | cloud-api/src/dashboard/styles.ts:254 | The sentence above the first change touches it | audit 31 design 8 | low | Open |
+| R-818 | cloud-api/src/dashboard/styles.ts:189 | Red buttons and black summaries do not react to hover or press | audit 31 design 9 | low | Open |
+| R-819 | cloud-api/src/dashboard/styles.ts:303 | The printed swipe has pale labels and a seam without amber | audit 31 design 10 | low | Open |
+| R-820 | packages/playwright/src/visual-test.ts:404 | The Playwright plugin saves field values, alt texts and labels inside of a redacted container | audit 31 command 1 | high | Open |
+| R-821 | cli/src/render/redaction.ts, plugin | The address of a redacted link is saved in the text snapshot | audit 31 command 2 | high | Open |
+| R-822 | cli/src/render/redaction.ts maskElement | Redacted images and frames with a transparent background stay readable | audit 31 command 3 | medium | Open |
+| R-823 | packages/playwright/src/visual-test.ts:300 | The screenshot of the plugin shows redacted SVG text, background images and frames | audit 31 command 4 | medium | Open |
+| R-824 | cli/src/render/playwright.ts:762 | A page that renders again after the mask shows the secret in the screenshot | audit 31 command 5 | medium | Open |
+| R-825 | cli/src/render/playwright.ts addStyleTag | A page with a strict style-src cannot be captured with the default settings | audit 31 command 6 | medium | Open |
+| R-826 | cli/src/cloud/upload-stage.ts | Two jobs of a matrix may upload pictures of /製品 and /会社 to one address | audit 31 command, suspicion | low | Open |

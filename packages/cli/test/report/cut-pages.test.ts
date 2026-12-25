@@ -46,3 +46,9 @@ it('does not say to raise a limit that is the highest, and says that wide pages 
   highest.diffs[0]!.viewport = 2560;
   expect(cutPagesNote(highest)).toContain('are checked, or fewer where the page is wide. These');
 });
+
+it('keeps the size beside a name in Arabic in its place', () => {
+  const run = result([9000]);
+  run.diffs[0]!.route.path = '/المنتجات';
+  expect(cutPagesNote(run)).toContain('\u2068/المنتجات\u2069 at 375px');
+});

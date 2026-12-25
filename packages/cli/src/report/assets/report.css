@@ -76,6 +76,7 @@ a { color: var(--ink); text-decoration-color: var(--line-strong); text-underline
 @media (hover: hover) { a:hover { text-decoration-color: currentColor; } }
 ul { list-style: none; }
 code, kbd, pre { font-family: var(--mono); font-size: var(--t-xs); }
+code { unicode-bidi: isolate; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 strong { color: var(--ink); font-weight: 650; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
@@ -202,8 +203,13 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .shot[data-view-mode="flip"] .pane-baseline, .shot[data-view-mode="flip"].is-flipped .pane-current { display: none; }
 .shot[data-view-mode="flip"].is-flipped .pane-baseline { display: block; }
 .shot[data-view-mode="flip"] .frame { cursor: pointer; }
-.shot[data-view-mode="swipe"] .panes, .shot[data-view-mode="onion"] .panes { display: grid; }
-.shot[data-view-mode="swipe"] .pane, .shot[data-view-mode="onion"] .pane { grid-area: 1 / 1; }
+/* Both versions in one place, at one scale from the top left, also when their sizes differ. */
+.shot:is([data-view-mode="swipe"], [data-view-mode="onion"], [data-view-mode="flip"]) .panes { display: grid; grid-template-columns: minmax(0, var(--widest, max-content)); align-items: stretch; }
+.shot:is([data-view-mode="swipe"], [data-view-mode="onion"], [data-view-mode="flip"]) .pane { grid-area: 1 / 1; }
+.shot:is([data-view-mode="swipe"], [data-view-mode="onion"], [data-view-mode="flip"]) .frame img { width: calc(var(--share, 1) * 100%); }
+.shot:is([data-view-mode="swipe"], [data-view-mode="onion"], [data-view-mode="flip"]) .areas-layer { inset: 0 auto auto 0; width: calc(var(--share, 1) * 100%); aspect-ratio: var(--ratio); }
+.shot:is([data-view-mode="swipe"], [data-view-mode="onion"]) .pane { display: flex; flex-direction: column; }
+.shot:is([data-view-mode="swipe"], [data-view-mode="onion"]) .frame { flex: 1; }
 .shot[data-view-mode="swipe"] .pane-diff, .shot[data-view-mode="onion"] .pane-diff { display: none; }
 .shot[data-view-mode="swipe"] .pane-current figcaption, .shot[data-view-mode="onion"] .pane-current figcaption { text-align: right; }
 .shot[data-view-mode="swipe"] .pane-baseline { z-index: 1; pointer-events: none; }
@@ -217,6 +223,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .shot[data-view-mode="onion"] .pane-current .frame { background: none; }
 .shot[data-view-mode="swipe"] .pane-baseline .areas-layer, .shot[data-view-mode="onion"] .pane-baseline .areas-layer { display: none; }
 .zoom-full .panes { justify-content: safe center; width: max-content; min-width: 100%; }
+.shot.zoom-full:is([data-view-mode="swipe"], [data-view-mode="onion"], [data-view-mode="flip"]) .panes { grid-template-columns: var(--widest, max-content); }
 .zoom-full .pane { flex-shrink: 0; }
 .zoom-full .frame img { max-width: none; }
 

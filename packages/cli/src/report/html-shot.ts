@@ -86,6 +86,7 @@ export function renderShot(
   const current = image(diff.currentImage, `${id}_current`, `Current ${diff.route.path} at ${name}`, resolveImage, first);
   const diffImg = image(diff.diffImage, `${id}_diff`, `Changed pixels of ${diff.route.path} at ${name}`, resolveImage);
   const canCompare = Boolean(baseline && current);
+  const widest = Math.max(...[diff.baselineImage, diff.currentImage].map((buffer) => pngSize(buffer)?.width ?? 0));
   const clusters = diff.clusters ?? [];
   const shift = !diff.design && (diff.status === 'regression' || diff.status === 'changed') ? findShift(diff.baselineImage, diff.currentImage) : null;
   const details = renderDetails(shot, result);
@@ -109,10 +110,10 @@ export function renderShot(
   </header>
   <div class="shot-body">
     <div class="stage" tabindex="0" role="region" aria-label="Screenshots of ${label}">
-      ${current || baseline ? `<div class="panes">
-        ${baseline ? pane('baseline', before, baseline, areaLayer(diff, diff.baselineImage, shift && shift.by < 0 ? shift : null)) : ''}
-        ${current ? pane('current', canCompare ? 'Current' : 'This run', current, areaLayer(diff, diff.currentImage, shift && shift.by > 0 ? shift : null) + (canCompare ? `<div class="seam" aria-hidden="true">${MARK_SVG}</div>` : '')) : ''}
-        ${diffImg ? pane('diff', 'Changed pixels', diffImg, areaLayer(diff, diff.diffImage)) : ''}
+      ${current || baseline ? `<div class="panes"${widest > 0 ? ` style="--widest:${widest}px"` : ''}>
+        ${baseline ? pane('baseline', before, baseline, areaLayer(diff, diff.baselineImage, shift && shift.by < 0 ? shift : null), diff.baselineImage, widest) : ''}
+        ${current ? pane('current', canCompare ? 'Current' : 'This run', current, areaLayer(diff, diff.currentImage, shift && shift.by > 0 ? shift : null) + (canCompare ? `<div class="seam" aria-hidden="true">${MARK_SVG}</div>` : ''), diff.currentImage, widest) : ''}
+        ${diffImg ? pane('diff', 'Changed pixels', diffImg, areaLayer(diff, diff.diffImage), diff.diffImage, widest) : ''}
       </div>` : renderBlank(diff)}
     </div>
     ${details ? `<aside class="details" tabindex="0" aria-label="Details of ${label}">${details}</aside>` : ''}
@@ -233,8 +234,11 @@ function image(
   return `<img src="${src}" alt="${escapeHtml(alt)}"${dims} ${first ? 'fetchpriority="high"' : 'loading="lazy"'} draggable="false">`;
 }
 
-function pane(kind: string, caption: string, img: string, layers: string): string {
-  return `<figure class="pane pane-${kind}"><figcaption>${caption}</figcaption><div class="frame">${img}${layers}</div></figure>`;
+/** `widest` is the width of the wider version. The views that put one over the other show both at the same scale. */
+function pane(kind: string, caption: string, img: string, layers: string, buffer: Buffer | undefined, widest: number): string {
+  const size = pngSize(buffer);
+  const style = size ? ` style="--share:${Number((size.width / Math.max(size.width, widest)).toFixed(5))};--ratio:${size.width}/${size.height}"` : '';
+  return `<figure class="pane pane-${kind}"${style}><figcaption>${caption}</figcaption><div class="frame">${img}${layers}</div></figure>`;
 }
 
 /** Outlines sit just outside each change and never tint it, so the colors stay judgeable. */

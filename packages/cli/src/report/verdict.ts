@@ -9,7 +9,7 @@
 import type { DiffResult, RunResult } from '../core/types.js';
 import { runExitCode } from '../cli/exit-code.js';
 import { MAX_PNG_DIMENSION, MAX_PNG_PIXELS } from '../diff/png-safe.js';
-import { errorText, plural } from '../utils/text.js';
+import { errorText, isolate, plural } from '../utils/text.js';
 
 /** Judge mode compares nothing. A model gives its opinion instead. */
 export function isJudged(result: RunResult): boolean {
@@ -154,7 +154,7 @@ export function sharedError(result: RunResult): string | undefined {
 export function cutPagesNote(result: RunResult): string | undefined {
   const cut = new Map(
     result.diffs.flatMap((diff): [string, string][] =>
-      diff.truncatedHeight ? [[`${diff.route.path} at ${diff.viewport}px`, `${diff.truncatedHeight} px tall`]] : [],
+      diff.truncatedHeight ? [[`${isolate(diff.route.path)} at ${diff.viewport}px`, `${diff.truncatedHeight} px tall`]] : [],
     ),
   );
   if (cut.size === 0) return undefined;

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AxeBuilder } from '@axe-core/playwright';
+import { PNG } from 'pngjs';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { HTMLReporter } from '../../src/report/html.js';
 import type { DiffResult, FrontguardConfig, RunResult } from '../../src/core/types.js';
@@ -747,5 +748,49 @@ describe('HTML report in a browser', () => {
   it('shows a command in an error as code', async () => {
     await open([shot('/gone', 390, { status: 'error', diffPercentage: 0, clusters: [], error: 'It is gone. Run `frontguard prune-baselines --apply`.' })]);
     expect(await page.locator('.finding code').textContent()).toBe('frontguard prune-baselines --apply');
+  });
+
+  describe('versions of different sizes', () => {
+    // A change is blue. The baseline and the new version have one each, in the same place.
+    const picture = (width: number, height: number): Buffer => {
+      const image = PNG.sync.read(createTestPng(width, height, 240, 240, 240));
+      for (let y = 100; y < 160; y++) for (let x = 40; x < 140; x++) image.data.set([20, 60, 200, 255], (y * width + x) * 4);
+      return PNG.sync.write(image);
+    };
+    const area = { id: 1, bbox: { x: 40, y: 100, width: 100, height: 60 }, rawDiffPixels: 6000, area: 6000, density: 1, centroid: { x: 90, y: 130 }, targetSelector: 'a' };
+
+    it.each([
+      ['narrower', 600, 700, 390, 700], ['wider', 390, 700, 600, 700], ['shorter', 390, 900, 390, 300], ['taller', 390, 300, 390, 900], ['both', 600, 300, 390, 900],
+    ])('are at one scale with the ring on the change: %s', async (_name, oldWidth, oldHeight, width, height) => {
+      const widest = Math.max(oldWidth, width);
+      for (const [screen, tall] of [[1280, 800], [390, 844]] as const) {
+        await open([shot('/a', 390, { baselineImage: picture(oldWidth, oldHeight), currentImage: picture(width, height), diffImage: picture(widest, Math.max(oldHeight, height)), clusters: [area] })], screen, tall);
+        for (const mode of ['swipe', 'onion', 'flip']) {
+          await page.locator(`.view-mode-btn[data-view-mode="${mode}"]:visible`).click();
+          await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('.pane-baseline img, .pane-current img')].every((img) => img.complete || !img.offsetParent));
+          const box = await page.evaluate(() => {
+            const of = (name: string): { x: number; y: number; width: number; height: number } => document.querySelector(name)!.getBoundingClientRect().toJSON();
+            return { baseline: of('.pane-baseline img'), current: of('.pane-current img'), area: of('.pane-current .area'), frame: of('.pane-current .frame'), seam: of('.seam'), stage: of('.stage') };
+          });
+          const scale = box.current.width / width;
+          const at = `${mode} at ${screen}`;
+          expect(box.area.x - box.current.x, at).toBeCloseTo(40 * scale, 0);
+          expect(box.area.width, at).toBeCloseTo(100 * scale, 0);
+          expect(box.area.y - box.current.y, at).toBeCloseTo(100 * scale, 0);
+          expect(box.area.height, at).toBeCloseTo(60 * scale, 0);
+          expect(box.current.height / height, at).toBeCloseTo(scale, 2);
+          expect(box.frame.x + box.frame.width, at).toBeLessThanOrEqual(box.stage.x + box.stage.width);
+          if (mode === 'flip') continue;
+          expect(box.baseline.width / oldWidth, at).toBeCloseTo(scale, 2);
+          expect(box.baseline.x, at).toBeCloseTo(box.current.x, 0);
+          expect(box.baseline.y, at).toBeCloseTo(box.current.y, 0);
+          if (mode === 'onion') continue;
+          // The seam goes through the change, and along the taller version.
+          expect(box.seam.x + box.seam.width / 2, at).toBeCloseTo(box.current.x + 90 * scale, 0);
+          expect(box.seam.height, at).toBeGreaterThanOrEqual(Math.max(box.baseline.height, box.current.height) - 1);
+        }
+        await context.close();
+      }
+    }, 60_000);
   });
 });

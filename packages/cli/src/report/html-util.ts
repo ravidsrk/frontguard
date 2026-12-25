@@ -19,9 +19,9 @@ export function escapeHtml(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
-/** A page address that breaks after a slash, not inside a name. */
+/** A page address that breaks after a slash, not inside a name, and reads the same beside Arabic or Hebrew text. */
 export function breakable(path: string): string {
-  return escapeHtml(path).replace(/(?<=.)\/(?=.)/g, '/<wbr>');
+  return `<bdi>${escapeHtml(path).replace(/(?<=.)\/(?=.)/g, '/<wbr>')}</bdi>`;
 }
 
 export function safeCssToken(value: string): string {
