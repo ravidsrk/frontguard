@@ -31,9 +31,9 @@
   const undoStack = [];
   let onlyOpen = false;
   // Two screenshots next to each other are too small to read on a phone.
-  let mode = matchMedia('(max-width: 640px)').matches ? 'swipe' : 'side-by-side';
+  let mode = matchMedia('(max-width: 40em)').matches ? 'swipe' : 'side-by-side';
   // Below 900px the details take the place of the screenshot, so start with the screenshot.
-  if (matchMedia('(max-width: 900px)').matches) {
+  if (matchMedia('(max-width: 56.25em)').matches) {
     $$('.shot.show-details').forEach((shot) => {
       shot.classList.remove('show-details');
       $('[data-action="details"]', shot)?.setAttribute('aria-pressed', 'false');
