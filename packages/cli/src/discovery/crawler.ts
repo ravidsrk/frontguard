@@ -15,11 +15,14 @@ import { isMissingBrowserError, MissingBrowserError, SetupError } from '../core/
 import { certificateOptions, fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { withoutSecretParams } from '../utils/redact.js';
+import { canonicalize } from './canonical.js';
 import { isExcluded, isLeftOut, NOTHING_LEFT, slashForms } from './left-out.js';
 import { nameRoutes } from './page-names.js';
 import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl } from './story-url.js';
 import { plural } from '../utils/text.js';
 import { launchBrowser } from '../render/launch.js';
+
+export { canonicalize };
 
 // Cached Playwright module to avoid repeated dynamic imports
 let _playwrightModule: typeof import('playwright') | undefined;
@@ -51,37 +54,6 @@ const NON_PAGE_EXTENSIONS = [
   '.json', '.xml', '.rss', '.atom',
   '.txt', '.csv', '.xls', '.xlsx', '.doc', '.docx',
 ];
-
-/**
- * Canonicalizes a URL for consistent comparison and cycle detection.
- *
- * - Strips query parameters
- * - Strips a hash that leads to a place in the page. One such as `#/pricing` is a page of its own
- * - Normalizes trailing slashes (preserves root `/`)
- * - Lowercases the origin
- *
- * @param url - Raw URL string
- * @param keepHash - Whether to preserve any hash
- * @returns Canonicalized URL string. It tells pages apart. What to open is {@link linkedAddress}
- */
-export function canonicalize(url: string, keepHash = false): string {
-  try {
-    const parsed = new URL(url);
-    parsed.search = '';
-    if (!keepHash) {
-      parsed.hash = hashRoute(parsed).replace(/\?.*$/, '').replace(/([^/!#])\/$/, '$1');
-    }
-    // Normalize trailing slash (keep root /)
-    let pathname = parsed.pathname;
-    if (pathname.length > 1 && pathname.endsWith('/')) {
-      pathname = pathname.slice(0, -1);
-    }
-    parsed.pathname = pathname;
-    return parsed.href;
-  } catch {
-    return url;
-  }
-}
 
 /** The canonical address with its last slash, if the link has one. Some servers answer only one of the two. */
 function linkedAddress(link: string): string {
@@ -143,7 +115,7 @@ function nameOf(url: string): string {
  */
 export async function discoverRoutes(
   config: FrontguardConfig,
-  found: Pick<Discovery, 'leftOut' | 'failing' | 'scope' | 'beyond' | 'excluded'> = { leftOut: new Map(), failing: new Set() },
+  found: Pick<Discovery, 'leftOut' | 'failing' | 'scope' | 'beyond' | 'excluded'> & { redirects?: Map<string, string> } = { leftOut: new Map(), failing: new Set() },
 ): Promise<Route[]> {
   const { leftOut } = found;
   const excluded = (found.excluded ??= new Set());
@@ -368,6 +340,7 @@ export async function discoverRoutes(
         // The path of the page that answered. An app can move `/` to `/#/home` by itself. It keeps the name that was asked for, as its baselines do.
         const rpath = (status < 400 ? await nameFor(currentUrl, new URL(finalUrl).pathname) : new URL(finalUrl).pathname) + new URL(currentUrl).search + hashRoute(currentUrl);
         const name = withoutSecretParams(rpath);
+        if (status < 400 && canonicalize(finalUrl) !== canonical) found.redirects?.set(nameOf(currentUrl), finalUrl);
         // A link such as `/account` can lead to a page that the config leaves out. The links of the start page are followed in any case.
         const isLeftOutHere = isLeftOut(name, config) || (canonicalize(finalUrl) !== canonical && isExcluded(canonicalize(finalUrl), exclude));
         if (isLeftOutHere) {

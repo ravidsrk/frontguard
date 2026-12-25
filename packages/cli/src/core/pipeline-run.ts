@@ -77,6 +77,7 @@ import {
   renamedPages,
   statusProblem,
   withoutDoubles,
+  warnAboutRedirects,
 } from './pipeline-pages.js';
 import { buildResult } from './pipeline-result.js';
 import { Origins } from '../storage/saved-from.js';
@@ -589,6 +590,8 @@ async function runCapturedPipeline(
     );
   }
 
+  const unseen = new Set(diffs.filter(({ status }) => status === 'new').map(({ route }) => route.path));
+  warnAboutRedirects(shots, found, config, (page) => unseen.has(page));
   const hx = await overflowReports(shots);
 
   // Free the screenshots array — all data has been extracted

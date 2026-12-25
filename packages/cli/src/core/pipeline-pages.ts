@@ -8,9 +8,10 @@
 import type { BaselineManifest, CaptureRunnerName, FrontguardConfig, Route, RunResult, ScreenshotResult } from './types.js';
 import { resolveRouteModes } from './config.js';
 import { STORY_PATH_RE, selectedCaptureRunner } from '../discovery/capture-runner.js';
+import { canonicalize } from '../discovery/canonical.js';
 import { isLeftOut, PATTERN_ADVICE, slashForms, uselessPatterns } from '../discovery/left-out.js';
 import { nameWithoutHash } from '../discovery/page-names.js';
-import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, startPage } from '../discovery/story-url.js';
+import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, routeUrl, startPage } from '../discovery/story-url.js';
 import { hasLogin, shotsFromManifest } from '../storage/prune-baselines.js';
 import type { ProjectFolder } from '../storage/project-folder.js';
 import { pruneAdvice, type Origins } from '../storage/saved-from.js';
@@ -29,6 +30,8 @@ export class Discovery {
   beyond?: { pages: Set<string>; limit: number };
   /** Pages that were found and that `discover.exclude` leaves out. Absent when it does not apply. */
   excluded?: Set<string>;
+  /** Linked pages that led to another page of the app, and its address. */
+  readonly redirects = new Map<string, string>();
   /** Pages that did not answer as they should. A filter that looks at the code only must not skip them. */
   readonly failing = new Set<string>();
   /** Pages that have a file in this project, so they are not only on another branch. */
@@ -260,6 +263,32 @@ export function statusProblem(route: Route, status: number, config?: FrontguardC
  */
 export function mayPassWithStatus(route: Route): boolean {
   return route.status === undefined && !wasFound(route);
+}
+
+/** An address such as `/login`, `/auth/sign-in` or `https://login.example.com/`, and one that ends a login. */
+const LOGIN = /(?:^|[/._-])(?:log-?[io]n|sign-?in|sso|oauth2?|auth)(?=$|[/._#])/i;
+const LOGOUT = /(?:log|sign)-?(?:out|off)/i;
+
+/**
+ * Warns when the app shows another page in place of the ones that were opened, as it does when a login has expired:
+ * several of them end at one page that is not checked, or one of them ends at a login although there is `auth`.
+ * Only pages for which `isNew` is true count, because nobody has looked at them yet.
+ */
+export function warnAboutRedirects(shots: readonly ScreenshotResult[], { redirects }: Discovery, config: FrontguardConfig, isNew?: (page: string) => boolean): void {
+  const checked = new Set(shots.map(({ route }) => canonicalize(routeUrl(config.baseUrl, route))));
+  const from = new Map<string, Set<string>>();
+  const open = (page: string, landed: string): void => void from.set(canonicalize(landed), (from.get(canonicalize(landed)) ?? new Set()).add(page));
+  for (const [page, landed] of redirects) if (!isNew || isNew(new URL(landed).pathname)) open(page, landed);
+  for (const { route, landed } of shots) if (landed && (!isNew || isNew(route.path))) open(route.path, landed);
+  for (const [address, pages] of from) {
+    const shown = address.replace(new URL(config.baseUrl).origin, '');
+    const toLogin = LOGIN.test(shown) ? [...pages].filter((page) => !LOGIN.test(page) && !LOGOUT.test(page)) : [];
+    if (!(config.auth && toLogin.length > 0) && (pages.size < 2 || checked.has(address))) continue;
+    const advice = config.auth?.storageState
+      ? `If the login has expired, save a new one to ${config.auth.storageState} and run this again.`
+      : 'If they need a login, set auth.storageState.';
+    logger.warn(`Instead of ${[...pages].slice(0, 5).join(', ')}${pages.size > 5 ? ` and ${pages.size - 5} more` : ''} the app showed ${shown}. ${advice}`);
+  }
 }
 
 /** Puts the pages that were not checked on the result. */

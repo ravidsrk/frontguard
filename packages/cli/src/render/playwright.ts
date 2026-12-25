@@ -36,6 +36,7 @@ import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { oneLineError, plural, withoutColors } from '../utils/text.js';
 import { cropToMaxHeight, pngHeight } from './crop.js';
+import { canonicalize } from '../discovery/canonical.js';
 import { routeUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
 import { captureStableScreenshot } from './stability.js';
@@ -621,6 +622,9 @@ export async function executeTask(
       await waitForDocumentFonts(page, task.route.path);
     }
 
+    // An action can lead to another page on purpose, so this looks before them.
+    const landed = page.url?.();
+
     for (const content of extras.css ?? []) await page.addStyleTag({ content });
 
     // --- Optional per-route waitForSelector & pre-capture interaction steps ----
@@ -835,6 +839,7 @@ export async function executeTask(
       ...(hx ? { horizontalOverflow: hx } : {}),
       ...(perfMetrics ? { perfMetrics } : {}),
       ...(httpStatus !== undefined ? { httpStatus } : {}),
+      ...(landed && canonicalize(landed) !== canonicalize(url) ? { landed } : {}),
       ...(blockUrls.length > 0 || blockedRequestsCount > 0 ? { blockedRequestsCount } : {}),
     };
   } catch (err) {

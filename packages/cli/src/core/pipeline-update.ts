@@ -38,6 +38,7 @@ import {
   noteTakenOut,
   statusProblem,
   withoutDoubles,
+  warnAboutRedirects,
 } from './pipeline-pages.js';
 import { buildResult } from './pipeline-result.js';
 import { currentSource, Origins } from '../storage/saved-from.js';
@@ -183,6 +184,7 @@ async function captureAndSave(
     );
   }
   rp.onStageComplete('render', captureSummary(captured, renderDuration));
+  warnAboutRedirects(captured, found, config);
 
   // The accessibility plugin's own cutoff is the block. Pixel status is not an input.
   const shots = await plugins.afterRender(captured);
