@@ -5,11 +5,15 @@
  */
 import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 'vitest';
 import type { D1Database, D1PreparedStatement } from '../src/db/d1-store.js';
-import { approveRun } from '../src/approve-run.js';
+import { approveRun, rejectDifference, rejectRun } from '../src/approve-run.js';
+import { getStore } from '../src/db/factory.js';
+import type { Store } from '../src/db/store.js';
 import { runVerdict } from '../src/outcome.js';
 import { consumeRunQueue } from '../src/queue.js';
 import { failStaleRuns } from '../src/run-pipeline.js';
 import { runScheduledChecks } from '../src/scheduler.js';
+import { deleteRunImages } from '../src/storage/purge-team-blobs.js';
+import { getScreenshotStore } from '../src/storage/screenshots.js';
 import { image, makeMonitor, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
@@ -152,8 +156,8 @@ async function forEachFault(scene: (withFault: <T>(work: () => Promise<T>) => Pr
 
 describe('while one call fails', () => {
   /** A run as the queue does it: with a second and a third try, and given up on in the end. */
-  async function run(id: string) {
-    await ctx.store.createRun(makeRun(id, { projectId: 'p', routes: [{ path: '/' }, { path: '/x' }], createdAt: new Date().toISOString() }), 'ann');
+  async function run(id: string, owner = 'ann') {
+    await ctx.store.createRun(makeRun(id, { projectId: 'p', routes: [{ path: '/' }, { path: '/x' }], createdAt: new Date().toISOString() }), owner);
     return async () => {
       let again = true;
       for (let tries = 0; again && tries < 3; tries++) {
@@ -189,6 +193,35 @@ describe('while one call fails', () => {
       await outcome('first');
       const stored = new Set((await ctx.store.listScreenshots('first')).filter((s) => ctx.bucket.images.has(s.r2Key)).map((s) => s.route));
       for (const route of ['/', '/x']) if ((await statusOf('first', route)) === 'new') expect([...stored]).toContain(route);
+    });
+  });
+
+  // R-403 to R-406: whatever takes the baseline of a page away, and wherever that stops, the page waits for a yes then.
+  it.each([
+    ['a no to one page', (store) => store.getRun('second').then(async (second) => rejectDifference(store, second!, (await store.listScreenshots('second')).find((shot) => shot.route === '/x' && shot.type === 'current')!, 'ann'))],
+    ['a no to the whole run', async (store) => rejectRun(store, (await store.getRun('good'))!, 'ann')],
+    ['deleting the run', async (store) => (await deleteRunImages(store, getScreenshotStore(ctx.env.SCREENSHOTS as never), 'ann', 'good'), store.deleteRun('good', 'ann'))],
+    ['erasing the account', (store) => store.eraseAccount('ann', getScreenshotStore(ctx.env.SCREENSHOTS as never))],
+  ] as [string, (store: Store) => Promise<unknown>][])('%s never makes a page new again', { timeout: 240_000 }, async (what, act) => {
+    await forEachFault(async (withFault) => {
+      await ctx.store.updateMemberRole('t', 'bob', 'owner');
+      await (await run('good'))();
+      await approveRun(ctx.store, (await ctx.store.getRun('good'))!, 'ann');
+      if (what === 'a no to one page') {
+        site.set('/x', 3);
+        await (await run('second'))();
+        await approveRun(ctx.store, (await ctx.store.getRun('second'))!, 'ann');
+      }
+      await withFault(() => act(getStore(ctx.env)).catch(() => undefined));
+      site.set('/x', 2);
+      const owner = (await ctx.store.getUser('ann')) ? 'ann' : 'bob';
+      await (await run('next', owner))();
+      expect(['regression', 'error']).toContain(await statusOf('next', '/x'));
+      expect(await outcome('next')).toMatchObject({ conclusion: 'failure', firstRun: false });
+      // A yes is all it takes.
+      expect(await approveRun(ctx.store, (await ctx.store.getRun('next'))!, owner, { saveNotCompared: true })).toMatchObject({ approved: true });
+      await (await run('last', owner))();
+      expect(await outcome('last')).toMatchObject({ conclusion: 'success' });
     });
   });
 

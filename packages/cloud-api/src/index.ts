@@ -943,7 +943,8 @@ app.delete("/v1/account", async (c) => {
   const problem = teams.map((team) => cannotCancel(c.env, team)).find(Boolean);
   if (problem) return c.json({ ...kept, reason: "subscription-active", error: problem }, 409);
   const result = await store.eraseAccount(userId, blobs, async () => {
-    for (const team of teams) {
+    // Read again: another owner can have left in the meantime, and then this account takes the team with it.
+    for (const team of await teamsErasedWith(store, userId)) {
       const blocked = await endTeamSubscription(c.env, store, team.id, "account");
       if (blocked) return blocked;
     }

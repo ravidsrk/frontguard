@@ -202,6 +202,10 @@ const forgetRuns = (runs: string): string =>
 /** Another owner of the team of a project, the one who joined first, when `?1` leaves. A team that goes with the account has none. */
 const heirOf = (projectId: string): string => `(SELECT heir.user_id FROM team_projects p JOIN team_members heir ON heir.team_id = p.team_id
   WHERE p.id = ${projectId} AND heir.role = 'owner' AND heir.user_id != ?1 ORDER BY heir.created_at, heir.user_id LIMIT 1)`;
+/** The teams in which a person is the only member. */
+const ALONE_IN_TEAM = `SELECT team_id FROM team_members WHERE user_id = ?1
+  AND NOT EXISTS (SELECT 1 FROM team_members other WHERE other.team_id = team_members.team_id AND other.user_id != ?1)`;
+
 /** Who gets a finished run of `?1`: it goes with its project, or with its monitor. */
 const HEIR_OF_RUN = `CASE WHEN runs.status NOT IN ('queued', 'running') THEN coalesce(${heirOf('runs.project_id')},
   ${heirOf('(SELECT project_id FROM monitors WHERE monitors.id = runs.monitor_id)')}) END`;
@@ -443,15 +447,8 @@ export class D1Store implements Store {
 
     // Identify solo teams where userId is the only remaining member.
     const { results: soloTeamRows } = await this.db
-      .prepare(
-        `SELECT team_id FROM team_members
-         WHERE user_id = ?
-           AND NOT EXISTS (
-             SELECT 1 FROM team_members other
-             WHERE other.team_id = team_members.team_id AND other.user_id != ?
-           )`,
-      )
-      .bind(userId, userId)
+      .prepare(ALONE_IN_TEAM)
+      .bind(userId)
       .all<{ team_id: string }>();
     const soloTeamIds = soloTeamRows.map((r) => r.team_id);
 
@@ -527,6 +524,8 @@ export class D1Store implements Store {
       // Because `account_write_locks` already has a PK row for `userId`, inserting
       // when `userId` has become a sole owner of a multi-member team triggers a
       // PRIMARY KEY violation and rolls back the entire erasure batch atomically.
+      // The same goes for a team that the other owner has left since it was looked at above:
+      // nobody would be in it any more, and its subscription would go on.
       this.db
         .prepare(
           `INSERT INTO account_write_locks (user_id, closed_at)
@@ -544,9 +543,16 @@ export class D1Store implements Store {
                    AND tm_coowner.user_id != ?
                    AND tm_coowner.role = 'owner'
                )
+           ) OR EXISTS (
+             SELECT 1 FROM team_members tm_self
+             WHERE tm_self.user_id = ? AND tm_self.team_id NOT IN (SELECT value FROM json_each(?))
+               AND NOT EXISTS (
+                 SELECT 1 FROM team_members tm_other
+                 WHERE tm_other.team_id = tm_self.team_id AND tm_other.user_id != ?
+               )
            )`,
         )
-        .bind(userId, nowIso, userId, userId, userId),
+        .bind(userId, nowIso, userId, userId, userId, userId, JSON.stringify(soloTeamIds), userId),
       // What belongs to a project of a team that stays goes over to another owner of the team. What is left of the
       // person's is deleted below. Nobody starts to pay for a monitor by this: without a paid team it is paused.
       this.db
@@ -677,6 +683,8 @@ export class D1Store implements Store {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (/UNIQUE|PRIMARY KEY|account_write_locks/i.test(msg)) {
+        const alone = await this.db.prepare(ALONE_IN_TEAM).bind(userId).all<{ team_id: string }>();
+        if (alone.results.some(({ team_id }) => !soloTeamIds.includes(team_id))) return this.eraseAccountUnlocked(userId, blobs, endSubscriptions);
         await this.reopenAccountWrites(userId);
         return { erased: false, userId, runs: 0, baselines: 0, reports: 0, reason: 'sole-owner' };
       }

@@ -315,7 +315,8 @@ describe.each([
       );
     });
     expect((await remove()).status).toBe(200);
-    expect(calls).toEqual(['GET ?status=open&limit=100', 'GET ?status=open&limit=100&starting_after=cs_2', 'POST /cs_1/expire', 'POST /cs_3/expire']);
+    // The two are closed at the same time, in any order.
+    expect([...calls.slice(0, 2), ...calls.slice(2).sort()]).toEqual(['GET ?status=open&limit=100', 'GET ?status=open&limit=100&starting_after=cs_2', 'POST /cs_1/expire', 'POST /cs_3/expire']);
     expect(await store.getTeam('t1')).toBeNull();
   });
 

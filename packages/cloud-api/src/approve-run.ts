@@ -42,7 +42,6 @@ export type ApproveRunResult =
 const NOTHING_COMPARED =
   'No page of this run was compared, so the approval would save nothing. Choose the screenshots to save on the page of the run in the dashboard, or send saveNotCompared.';
 
-/** Why a run has nothing to approve, whoever asks. */
 /** Why nothing can be saved from a run that {@link isOutsideHistory}. */
 export const NOT_IN_HISTORY = 'This run is not in the history of its monitor, so nothing would be compared with its pictures.';
 
@@ -54,6 +53,7 @@ export async function isOutsideHistory(store: Store, run: Run): Promise<boolean>
   return Boolean(await store.getRunMonitor(run.id)) && (await store.listMonitorsOfRun(run.id)).length === 0;
 }
 
+/** Why a run has nothing to approve, whoever asks. */
 async function nothingToApprove(store: Store, run: Run): Promise<string | undefined> {
   if (run.status === 'queued' || run.status === 'running') return 'The run has not finished yet.';
   if (await isOutsideHistory(store, run)) return NOT_IN_HISTORY;

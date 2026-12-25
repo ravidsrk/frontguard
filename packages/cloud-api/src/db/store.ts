@@ -582,21 +582,22 @@ export class InMemoryStore implements Store {
       }
     }
 
-    // Re-verify sole ownership immediately before deleting DB rows (closes co-owner race).
-    const latestMemberships = [...this.members.values()].map((member) => ({
-      teamId: member.teamId,
-      userId: member.userId,
-      role: member.role,
-    }));
-    if (erasureBlockedBySoleOwnership(userId, latestMemberships)) {
-      await this.reopenAccountWrites(userId);
-      return { erased: false, userId, runs: 0, baselines: 0, reports: 0, reason: 'sole-owner' };
-    }
-
     const stillCharged = await endSubscriptions?.();
     if (stillCharged) {
       await this.reopenAccountWrites(userId);
       return { erased: false, userId, runs: 0, baselines: 0, reports: 0, reason: 'subscription-active', error: stillCharged };
+    }
+
+    // Ownership again, right before the rows go. From here to the membership of this account nothing waits.
+    const latest = [...this.members.values()];
+    if (erasureBlockedBySoleOwnership(userId, latest)) {
+      await this.reopenAccountWrites(userId);
+      return { erased: false, userId, runs: 0, baselines: 0, reports: 0, reason: 'sole-owner' };
+    }
+    const mine = latest.filter((member) => member.userId === userId && !soloTeamSet.has(member.teamId));
+    // The other owner has left a team since it was looked at above, so that the team goes with this account now.
+    if (mine.some(({ teamId }) => !latest.some((member) => member.teamId === teamId && member.userId !== userId))) {
+      return this.eraseAccountUnlocked(userId, blobs, endSubscriptions);
     }
 
     deleteCasMemoryPrefix(`cas/${userId}/`);
@@ -619,6 +620,9 @@ export class InMemoryStore implements Store {
       this.runs.set(id, { ...entry, userId: heir, ...(entry.origin ? { origin: { ...entry.origin, idempotencyKey: undefined } } : {}) });
     }
     for (const mask of this.masks.values()) if (mask.userId === userId) mask.userId = heirOf(mask.scope) ?? userId;
+    for (const [key, member] of this.members) {
+      if (member.userId === userId && !soloTeamSet.has(member.teamId)) this.members.delete(key);
+    }
 
     for (const id of ownedIds) {
       await this.deleteRun(id, userId);
