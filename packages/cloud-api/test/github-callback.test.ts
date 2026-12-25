@@ -144,3 +144,15 @@ describe('completeCheckRun', () => {
     expect(called).toBe(false);
   });
 });
+
+it('says why a check on GitHub stays open when the address of the App is not set', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const send = vi.fn();
+  expect(await completeCheckRun({ FRONTGUARD_CALLBACK_SECRET: 's' } as never, makeRun(), send)).toBe(false);
+  expect(send).not.toHaveBeenCalled();
+  expect(error.mock.calls.join()).toContain('GITHUB_APP_URL');
+  error.mockClear();
+  await completeCheckRun({} as never, makeRun({ github: undefined }), send);
+  expect(error, 'a run without a check has nothing to say').not.toHaveBeenCalled();
+  error.mockRestore();
+});

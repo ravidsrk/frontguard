@@ -162,7 +162,7 @@ you pick must match the webhook URL configured on the GitHub App.
 | `FRONTGUARD_SINGLE_TENANT_INSTALLATION_ID` | single-tenant | Explicit GitHub installation ID bound to `FRONTGUARD_API_KEY`. |
 | `FRONTGUARD_TEAM_ID`           | no       | Team that runs with `FRONTGUARD_API_KEY` are billed to. Needed when the key's owner belongs to several paid teams, or uses the paid team of somebody else. |
 | `FRONTGUARD_INSTALLATION_KEYS` | multi-tenant | JSON map `{ "<installationId>": "<apiKey>" }`, or `{ "<installationId>": { "apiKey": "…", "teamId": "…" } }`. In KV, store `{ "apiKey": "…", "teamId": "…" }` under `installation:<id>:credentials`. |
-| `FRONTGUARD_CALLBACK_SECRET`   | yes      | Shared secret sent on `POST /v1/run` (`X-Frontguard-Callback-Secret`) and required on `/runs/:id/complete` callbacks. Fail-closed. |
+| `FRONTGUARD_CALLBACK_SECRET`   | yes      | Shared secret sent on `POST /v1/run` (`X-Frontguard-Callback-Secret`) and required on `/runs/:id/complete` callbacks. Fail-closed. The Cloud API needs the same value, and `GITHUB_APP_URL` with the address of this worker. Without both, checks never end. |
 | `FRONTGUARD_PREVIEW_URL_TEMPLATE` | no    | Fallback `https:` URL template (e.g. `https://pr-{prNumber}.preview.example.com`) used when no Vercel/Netlify/Cloudflare deployment event has been observed for the PR's head commit. `{branch}` is slugified to a safe DNS label. |
 | `FRONTGUARD_PREVIEW_MATCH`     | no       | Which preview to test when several projects deploy the same commit, for repositories without `previewMatch`. See [below](#several-previews-of-one-commit). |
 | `FRONTGUARD_ALLOW_FORK_PRS`    | no       | Set to `"true"` to opt in to running checks on fork PRs (disabled by default). |
@@ -183,7 +183,7 @@ Configured in [`manifest.yml`](./manifest.yml):
 
 | Permission       | Scope  | Why                                                       |
 | ---------------- | ------ | --------------------------------------------------------- |
-| `pull_requests`  | write  | Read PR metadata + post status; rare write on rebases.    |
+| `pull_requests`  | write  | Read pull requests; open the bootstrap PR.                |
 | `checks`         | write  | Create / update the visual-regression Check Run.          |
 | `contents`       | write  | Read the configuration (settings from `base.ref`, the file of the pull request only to check it); open the bootstrap PR. |
 | `workflows`      | write  | Plant `.github/workflows/frontguard.yml` in the bootstrap PR. |

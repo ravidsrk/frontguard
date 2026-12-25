@@ -705,6 +705,10 @@ describe('resolveApiKey', () => {
   it('prefers FRONTGUARD_* and falls back to the vendor variable', () => {
     expect(resolveApiKey('gemini', { FRONTGUARD_GEMINI_KEY: ' a ', GEMINI_API_KEY: 'b' } as NodeJS.ProcessEnv)).toBe('a');
     expect(resolveApiKey('gemini', { GEMINI_API_KEY: 'b' } as NodeJS.ProcessEnv)).toBe('b');
+    expect(resolveApiKey('openai', NO_ENV, 'http://localhost:11434/v1'), 'a model on this computer').toBeTruthy();
+    expect(resolveApiKey('openai', { FRONTGUARD_OPENAI_BASE_URL: 'http://127.0.0.1:8000' } as NodeJS.ProcessEnv)).toBeTruthy();
+    expect(resolveApiKey('openai', { OPENAI_API_KEY: 'b' } as NodeJS.ProcessEnv, 'http://localhost:1')).toBe('b');
+    expect(() => resolveApiKey('openai', NO_ENV, 'https://localhost.example.com')).toThrow('No API key found');
     expect(() => resolveApiKey('anthropic', NO_ENV)).toThrow(
       expect.objectContaining({ kind: 'config', message: expect.stringContaining('FRONTGUARD_ANTHROPIC_KEY') }),
     );

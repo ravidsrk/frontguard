@@ -32,6 +32,8 @@ describe('.env.example', () => {
       sources.flatMap((source) => [
         // const { GITHUB_REF = '' } = process.env
         ...[...source.matchAll(/\{([^{}]*)\}\s*=\s*process\.env\b/g)].flatMap((match) => match[1].match(/\b[A-Z][A-Z0-9_]+\b/g) ?? []),
+        // envVars: ['VERCEL_URL'], the table in preview-url.ts
+        ...[...source.matchAll(/\benvVars: \[([^\]]*)\]/g)].flatMap((match) => match[1].match(/\b[A-Z][A-Z0-9_]+\b/g) ?? []),
         ...[...source.matchAll(/\benv\??(?:\.|\[['"]|\?\.\[['"])([A-Z][A-Z0-9_]+)\b/g)].map((match) => match[1]),
       ]),
     );

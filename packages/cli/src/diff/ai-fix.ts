@@ -211,7 +211,7 @@ export async function generateFix(
   }
 
   const { gitDiff, patternLookup: _patternLookup, ...transport } = options;
-  const apiKey = resolveApiKey(config.provider, options.env);
+  const apiKey = resolveApiKey(config.provider, options.env, config.baseUrl);
   const model = config.model ?? DEFAULT_AI_MODELS[config.provider];
   const { images } = diffImages(diff);
 

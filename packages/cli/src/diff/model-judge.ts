@@ -263,7 +263,7 @@ export async function judgeScreenshot(
   };
 
   try {
-    const apiKey = (apiKeyResolver ?? ((p: AIProvider) => resolveApiKey(p, transport.env)))(ai.provider);
+    const apiKey = (apiKeyResolver ?? ((p: AIProvider) => resolveApiKey(p, transport.env, ai.baseUrl)))(ai.provider);
     const model = ai.model ?? DEFAULT_AI_MODELS[ai.provider];
 
     // Tall pages are sent as several parts, top to bottom: the design first, then the screenshot.

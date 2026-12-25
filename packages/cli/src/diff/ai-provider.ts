@@ -1090,11 +1090,23 @@ export interface CallModelOptions {
   debugDir?: string;
 }
 
-/** Resolves the API key for a provider from the environment. */
-export function resolveApiKey(provider: AIProviderName, env: NodeJS.ProcessEnv = process.env): string {
+/** Sent as the key to a model on this computer when none is set. Ollama and its like ignore it. */
+const NO_KEY = 'no-key-needed';
+
+function isOnThisComputer(url: string | undefined): boolean {
+  try {
+    return LOOPBACK_HOSTS.has(new URL(url?.trim() ?? '').hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Resolves the API key for a provider from the environment. A model on this computer needs none. */
+export function resolveApiKey(provider: AIProviderName, env: NodeJS.ProcessEnv = process.env, baseUrl?: string): string {
   const names = PROVIDER_ENV[provider];
   const key = env[names.key] || env[names.fallbackKey];
   if (!key || key.trim() === '') {
+    if (isOnThisComputer(baseUrl || env[names.baseUrl])) return NO_KEY;
     throw new AIAnalysisError(
       `No API key found. Set the ${names.key} environment variable to enable AI analysis with ${provider}.`,
       undefined,

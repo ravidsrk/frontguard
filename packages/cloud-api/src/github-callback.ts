@@ -26,7 +26,11 @@ export async function completeCheckRun(
   retryAfterMs: readonly number[] = [],
 ): Promise<boolean> {
   if (!run.github || run.checkRunId == null || run.installationId == null) return false;
-  if (!env.GITHUB_APP_URL || !env.FRONTGUARD_CALLBACK_SECRET || !run.github.commitSha) return false;
+  if (!env.GITHUB_APP_URL || !env.FRONTGUARD_CALLBACK_SECRET) {
+    console.error(`Run ${run.id}: its check on GitHub stays open, because GITHUB_APP_URL or FRONTGUARD_CALLBACK_SECRET is not set.`);
+    return false;
+  }
+  if (!run.github.commitSha) return false;
 
   const outcome = runVerdict(run);
   const detailsUrl = env.PUBLIC_BASE_URL ? `${env.PUBLIC_BASE_URL.replace(/\/$/, '')}/dashboard/runs/${run.id}` : undefined;

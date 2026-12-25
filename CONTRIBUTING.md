@@ -129,8 +129,8 @@ publishes. Maintainers cutting a new version:
    every manifest and `scripts/stats.json` reflects the new build.
 2. Update [`CHANGELOG.md`](./CHANGELOG.md): move `[Unreleased]` content into
    a dated `[X.Y.Z] - YYYY-MM-DD` section, leave a fresh `[Unreleased]`
-   placeholder. `release.sh` stops unless the section lists `- package@version` for
-   all five packages. If the section exists already, add to it, set its date to the
+   placeholder. `release.sh` stops unless the section lists all five packages, each on a line
+   like ``- `@frontguard/cli@X.Y.Z` ``, with the backticks. If the section exists already, add to it, set its date to the
    day of the release and delete the line that says it is not on npm.
 3. `bash scripts/release.sh --dry-run --require-prepared` — verifies
    `npm pack --dry-run` for every workspace, validates manifests for the four

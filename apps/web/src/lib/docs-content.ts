@@ -1008,6 +1008,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ['FRONTGUARD_CHROMIUM_NO_SANDBOX', `${ic('1')} starts Chromium without its sandbox. As root, or where the system does not allow the sandbox, Frontguard does so by itself. Only use it for pages you trust.`],
         ['FRONTGUARD_DIFF_BASE', `With ${ic('onlyChanged')}: the commit to compare your code with, to find out which pages a change can reach. If you do not set it, it is the target of the pull request, or the default branch.`],
         ['FRONTGUARD_COMMENT_KEY', `A name for this job, when several jobs check one pull request. Each name gets a comment of its own.`],
+        ['FRONTGUARD_URL', `The address to check when ${ic('baseUrl')} is on ${ic('localhost')} and you give no ${ic('--url')}. The variables in which Vercel, Netlify, Cloudflare Pages, Railway, Render, Amplify and Surge put the address of a preview do the same, but not for stories.`],
         ['FRONTGUARD_CAPTURE_RUNNER', `The same as ${ic('captureRunner')} in the config.`],
         ['FRONTGUARD_DEBUG', `${ic('1')} prints the full error when something breaks.`],
         ['FIGMA_ACCESS_TOKEN', `Lets Frontguard download your designs. ${a('/docs/guides/figma-and-text', 'Figma and text checks')}`],
@@ -1672,7 +1673,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
   ai: {
     provider: 'openai',
     model: 'llama3.2-vision',
-    baseUrl: 'http://localhost:11434/v1', // Ollama
+    baseUrl: 'http://localhost:11434/v1', // Ollama. A model on your computer needs no key
   },
 }`,
     )}${h2('Limits')}${reference(
@@ -1731,7 +1732,7 @@ $ npx -p @frontguard/cli frontguard reject-fix b07d52a8
 
 # save them to a file, for example to share them
 $ npx -p @frontguard/cli frontguard export-patterns &gt; patterns.json`,
-    )}${p('A verified fix counts as accepted by itself. None of this changes a baseline.')}`,
+    )}${p('A verified fix still waits for you to accept it. None of this changes a baseline.')}`,
   ),
 
   makeArticle(
@@ -2413,7 +2414,7 @@ $ export FRONTGUARD_API_KEY=fg_your_key_here`,
     )}${reference(
       ['Endpoint', 'What it does'],
       [
-        ['GET /health', 'Says whether the service and its database work.'],
+        ['GET /health', 'Says whether the service runs. It does not check the database.'],
         ['POST /v1/run', `Submits a run. It is processed later. Send an ${ic('Idempotency-Key')} header, and a retry does not start a second one.`],
         ['GET /v1/runs', 'Lists your recent runs.'],
         ['GET /v1/runs/{id}', 'Returns one run with the result of each page.'],

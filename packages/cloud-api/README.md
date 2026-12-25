@@ -138,7 +138,7 @@ npm run dev               # wrangler dev — Workers runtime
 For the dashboard, and with it the first API key, it needs a file `.dev.vars` in this folder:
 
 ```sh
-ENVIRONMENT=development
+ENVIRONMENT=production
 API_BASE_URL=http://localhost:8787
 PUBLIC_BASE_URL=http://localhost:8787
 # Any long random text, for example from `openssl rand -hex 32`
@@ -149,7 +149,8 @@ GITHUB_CLIENT_SECRET=
 ```
 
 Then run `npm run db:migrate:local`, sign in at `http://localhost:8787/auth/github` and make a key at
-`http://localhost:8787/dashboard`. A run also needs `DAYTONA_API_KEY`; without it, runs fail and everything else works.
+`http://localhost:8787/dashboard`. `production` makes the API check that key. With any other value it takes every key and
+gives each an account of its own, so its runs are not in your dashboard. A run also needs `DAYTONA_API_KEY`; without it, runs fail and everything else works.
 
 `npm run db:migrate:local` applies pending migrations to the local database,
 `npm run db:migrate` to the deployed one. Add `-- --rollback` to undo the newest one.

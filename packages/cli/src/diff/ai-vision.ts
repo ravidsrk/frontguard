@@ -112,7 +112,7 @@ export async function analyzeWithAI(
   context?: AnalyzeContext,
   options: AnalyzeOptions = {},
 ): Promise<AIAnalysis> {
-  const apiKey = getApiKey(config.provider, options.env);
+  const apiKey = getApiKey(config.provider, options.env, config.baseUrl);
   const model = config.model ?? DEFAULT_AI_MODELS[config.provider];
 
   if (!diff.baselineImage || !diff.currentImage) {
@@ -180,6 +180,6 @@ export async function analyzeWithAI(
 export const analyzePair = analyzeWithAI;
 
 /** Resolves the provider API key from `FRONTGUARD_*_KEY` (or the vendor's own variable). */
-export function getApiKey(provider: AIProvider, env: NodeJS.ProcessEnv = process.env): string {
-  return resolveApiKey(provider, env);
+export function getApiKey(provider: AIProvider, env: NodeJS.ProcessEnv = process.env, baseUrl?: string): string {
+  return resolveApiKey(provider, env, baseUrl);
 }

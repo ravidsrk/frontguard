@@ -74,6 +74,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- AI: a model on your own computer, such as Ollama, needs no key. Frontguard asked for `FRONTGUARD_OPENAI_KEY`.
+- Cloud: the log says why a check on GitHub stays open when `GITHUB_APP_URL` or `FRONTGUARD_CALLBACK_SECRET` is not set.
+- Docs: the steps for a local Cloud API give a key whose runs are in your dashboard.
 - Cloud: a reviewer's no to a page stays when they accept another page of the same run. Before, somebody else could then save the rejected page.
 - Cloud: when two reviewers reject different saved pages at the same moment, both are taken out.
 - Cloud: an accepted page needs another yes if the person who accepted it may no longer review before it is saved. The page of the run says so. Saved pages stay saved.

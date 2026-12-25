@@ -55,6 +55,8 @@ PUBLIC_BASE_URL = "https://api.frontguard.dev"
 #   GITHUB_CLIENT_ID
 #   GITHUB_CLIENT_SECRET
 #   DAYTONA_API_KEY
+#   FRONTGUARD_CALLBACK_SECRET  (GitHub App: the same value as there. With GITHUB_APP_URL under [vars],
+#                              the address of the App's worker. Without both, checks on GitHub never end.)
 #   DASHBOARD_SESSION_SECRET  (REQUIRED in production — signs the `fg_session`
 #                              dashboard cookie. Must be a high-entropy value of
 #                              at least 32 chars, e.g.

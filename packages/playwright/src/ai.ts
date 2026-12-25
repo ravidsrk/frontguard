@@ -112,7 +112,7 @@ export async function analyzeWithAI(
   }
 
   try {
-    const apiKey = resolveApiKey(provider, env);
+    const apiKey = resolveApiKey(provider, env, options.baseUrl);
     aiCallsUsed += 1;
     const { images, view } = comparisonImages(baselineBuffer, currentBuffer, diffBuffer);
     const imageNote =
