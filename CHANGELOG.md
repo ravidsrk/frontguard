@@ -74,6 +74,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cloud: two reviewers who each rejected a page can now accept the run one after the other. A yes counts for every page that nobody else rejects, and the message names the pages that are still rejected and by whom.
+- Cloud: a run that has not finished no longer takes a rejection, which never counted. The answer is 409.
+- Cloud: a change whose new screenshot was not stored can no longer be accepted, and the other changes do not wait for it. The API lists it in `notSaved`.
+- Cloud: rejecting a run also takes back a page that was saved at the same moment.
+- Emails about a failed check no longer have an empty table.
 - A page saved with `--routes /docs` is found again after you add it to `routes`, on servers that only have it at `/docs/`. Before, it was
   called gone, or the start page took its place.
 - A page is told from the start page also when the server puts a new token into every answer.
@@ -90,7 +95,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud: an accepted page needs another yes if the person who accepted it may no longer review before it is saved. The page of the run says so. Saved pages stay saved.
 - Cloud: a change whose new screenshot was not stored says so, and that the run has to be started again. It asked for another yes that could not help.
 - Dashboard: the page of a change shows the answer it already has, and after an answer you go to the next change without one.
-- Alerts link to the run with the changes or to the monitor, in Slack, email and PagerDuty. Set `PUBLIC_BASE_URL` for that.
+- Alerts link to the run, which everybody in the project's team can open, in Slack, email and PagerDuty. Without a run they link to the monitor. Set `PUBLIC_BASE_URL` for that.
 - Alert and invitation emails fit on a phone, a printed cloud report keeps each page on one sheet, and headings are not cut off in high-contrast themes.
 - `--routes /docs` finds the page and its baseline when the baseline is called `/docs/`, or when there is none yet, and does not save the start page for it.
 - A run for stories stops when the list of stories cannot be read. It used to check the pages of the app instead, and could pass.

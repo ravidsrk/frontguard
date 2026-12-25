@@ -996,16 +996,16 @@ Paths without a package are under packages/cli/src.
 | R-750 | docs-content.ts:2416 | The docs say that `/health` checks the database | audit 28 docs 6 | cosmetic | Fixed: 12523ac |
 | R-751 | CONTRIBUTING.md:132 | The form of the package list in the release steps is wrong | audit 28 docs 7 | cosmetic | Fixed: 12523ac |
 | R-752 | github-app/README.md:186 | A GitHub permission has a wrong reason | audit 28 docs 8 | cosmetic | Fixed: 12523ac |
-| R-753 | cloud-api/src/approve-run.ts:148 | Two reviewers who each rejected another page block each other when both accept all | audit 28 hosted 1 | low | Open |
-| R-754 | cloud-api/src/routes/teams.ts:594 | A no to a run that has not finished never counts | audit 28 hosted 2 | low | Open |
-| R-755 | cloud-api/src/approve-run.ts:225 | The API says that everything was saved when a new screenshot is missing | audit 28 hosted 3 | low | Open |
-| R-756 | cloud-api/src/approve-run.ts:277 | A page saved in the middle of a no to the whole run stays a baseline | audit 28 hosted 4 | low | Open |
-| R-757 | cloud-api/src/alerts/index.ts | The monitor link of an alert is a 404 for team members who do not own it | audit 28 hosted 5 | cosmetic | Open |
-| R-758 | cloud-api/src/db/migrations 011 | A take-back becomes a no to the whole run when 011 is undone and applied again (suspicion) | audit 28 hosted, unproven | low | Open |
+| R-753 | cloud-api/src/approve-run.ts:148 | Two reviewers who each rejected another page block each other when both accept all | audit 28 hosted 1 | low | Fixed: f3d5a00 |
+| R-754 | cloud-api/src/routes/teams.ts:594 | A no to a run that has not finished never counts | audit 28 hosted 2 | low | Fixed: f3d5a00 |
+| R-755 | cloud-api/src/approve-run.ts:225 | The API says that everything was saved when a new screenshot is missing | audit 28 hosted 3 | low | Fixed: f3d5a00 |
+| R-756 | cloud-api/src/approve-run.ts:277 | A page saved in the middle of a no to the whole run stays a baseline | audit 28 hosted 4 | low | Fixed: f3d5a00 |
+| R-757 | cloud-api/src/alerts/index.ts | The monitor link of an alert is a 404 for team members who do not own it | audit 28 hosted 5 | cosmetic | Fixed: 4475202 |
+| R-758 | cloud-api/src/db/migrations 011 | A take-back becomes a no to the whole run when 011 is undone and applied again (suspicion) | audit 28 hosted, unproven | low | Fixed: c3e5b3b |
 | R-759 | apps/web/src/styles.css:653 | Between 1200 and 1259 px the docs have no "On this page" at all | audit 28 design 1, C3.png | medium | Fixed: 3b00687 |
-| R-760 | cloud-api/src/dashboard/render.ts:1117 | The page of a change whose new screenshot is missing does not say so | audit 28 design 2, B5.png | low | Open |
+| R-760 | cloud-api/src/dashboard/render.ts:1117 | The page of a change whose new screenshot is missing does not say so | audit 28 design 2, B5.png | low | Fixed: f3d5a00 |
 | R-761 | cli/src/report/assets/report.css:249 | A printed report cuts off long lines of a suggested fix | audit 28 design 3, P4.png | low | Fixed: 3b00687 |
-| R-762 | cloud-api/src/alerts/index.ts:216 | The email about a failed check has a table with the wrong headings | audit 28 design 4, MAIL.png | cosmetic | Open |
+| R-762 | cloud-api/src/alerts/index.ts:216 | The email about a failed check has a table with the wrong headings | audit 28 design 4, MAIL.png | cosmetic | Fixed: 4475202 |
 | R-763 | cli/src/core/pipeline-update.ts | `--undo` after the first save says "changed back" for files it removed (suspicion) | audit 28 design, unproven | cosmetic | Fixed: 3b00687 |
 | R-764 | cli/src/core/pipeline-pages.ts:99 | A page saved with `--routes /docs` fails or is compared with the start page once `/docs` is in `routes` | audit 28 command 1 | medium | Fixed: 3b00687 |
 | R-765 | cli/src/cli/review-command.ts:374 | The advice for a monitored page with a secret gives an invalid config | audit 28 command 2 | low | Fixed: 3b00687 |

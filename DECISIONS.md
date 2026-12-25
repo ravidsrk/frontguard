@@ -449,6 +449,9 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   record for people and no rule reads them: two lists that had to be merged gave a new bug in several audits.
 - **A yes replaces the person's own no, also when another reviewer's no still blocks the page.** It is stored as a yes. Otherwise two people
   who rejected the same page would wait for each other for good. The team activity records it as `baseline.rejection_withdrawn`.
+- **A yes to several pages counts for those that nobody else rejects.** The dashboard refused it as a whole, so two people could block each other.
+- **A change whose new screenshot was not stored needs no answer and cannot be accepted.** Only a new run can help. A no to it is kept.
+- **Alerts link to the run**, because only its owner may open a monitor.
 - **A saved page stays saved until somebody rejects it**, also when whoever accepted it leaves. Before it is saved, their yes stops counting,
   like their no.
 - **When a monitor stops, lost access to its project is named before a missing plan**, because a new plan would not bring that monitor back.

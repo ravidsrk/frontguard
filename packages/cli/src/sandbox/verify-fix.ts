@@ -75,7 +75,8 @@ export async function verifyFix(
       assertSafeCssPatch(fix.patch);
     }
     try {
-      if (requestedKind === 'daytona' && isNearHost(new URL(url).hostname)) {
+      const { hostname } = new URL(url);
+      if (requestedKind === 'daytona' && (isNearHost(hostname) || /\.(?:local|internal)$/.test(hostname))) {
         throw new Error(`Daytona cannot open ${new URL(url).origin}, because only this machine or its network can reach that address`);
       }
       await sandbox.create();

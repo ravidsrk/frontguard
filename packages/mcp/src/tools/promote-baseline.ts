@@ -44,7 +44,7 @@ export interface PromoteBaselineResult {
   approvalRecorded: true;
   /** Truthful screenshot promotion status based on the Cloud API approve response. */
   screenshotsPromoted: boolean;
-  /** Pictures that did not become baselines, because their pages were not compared or another reviewer rejected them. */
+  /** Pictures that did not become baselines, because their pages were not compared, another reviewer rejected them or their new screenshots were not stored. */
   notSaved?: NotSaved[];
   runId: string;
   /** Routes the caller reviewed (all changed routes when `routes` is omitted). */
@@ -55,7 +55,7 @@ export interface PromoteBaselineResult {
 export const promoteBaselineOutputSchema = z.object({
   approvalRecorded: z.literal(true),
   screenshotsPromoted: z.boolean(),
-  notSaved: z.array(z.object({ route: z.string(), viewport: z.number(), browser: z.string() })).optional().describe('Pictures that did not become baselines, because their pages were not compared or another reviewer rejected them. Somebody has to look at them.'),
+  notSaved: z.array(z.object({ route: z.string(), viewport: z.number(), browser: z.string() })).optional().describe('Pictures that did not become baselines, because their pages were not compared, another reviewer rejected them or their new screenshots were not stored. Somebody has to look at them.'),
   runId: z.string(),
   reviewedRoutes: z.array(z.string()),
   mode: z.enum(['local-report', 'cloud-api']),

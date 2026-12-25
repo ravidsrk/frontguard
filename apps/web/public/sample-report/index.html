@@ -501,14 +501,18 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .area.is-lit { animation: none; }
   .shot:not([data-status="pass"]) ~ .shot:not([data-status="pass"]) { break-before: page; }
   .js .page { display: block; }
-  .js .shot .details { display: block; width: auto; border: 0; }
+  .js .shot:is(.show-details, :not(.show-details)) .details { display: block; width: auto; border: 0; }
   .js .shot .shot-body { display: block; }
   .js .shot .stage { display: block; overflow: visible; }
   .js .shot:not(.is-active) .area.is-current { outline: 2px solid var(--pencil); }
   /* The heading, the pictures and a few lines about them fit on one sheet of A4 or Letter. */
   .frame img { max-height: 160mm; width: auto; }
   .shot-head, .pane figcaption { break-after: avoid; }
-  .shot-head, .pane, tr { break-inside: avoid; }
+  .shot-head, .pane, .fix-code, tr { break-inside: avoid; }
+  /* Paper does not scroll. */
+  .fix-code, .error-stack, .table-scroll { overflow: visible; max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .table-scroll { white-space: normal; }
+  .js .shot:not(.show-details):has([data-action="details"]) .finding { display: block; overflow: visible; }
   :is(h1, h2, h3, h4) { break-after: avoid; }
 }
 </style>
