@@ -33,6 +33,8 @@ export async function launchBrowser(launcher: Launcher, name: string, options: L
   try {
     return await launcher.launch({ ...options, args, chromiumSandbox: true });
   } catch (err) {
+    // A browser that hangs did not refuse anything, and a second try would double the wait.
+    if (err instanceof Error && (err.name === 'TimeoutError' || /\bTimeout \d+ms exceeded/.test(err.message))) throw err;
     // Chromium has many ways to say that it cannot use its sandbox, or just ends. Starting without it tells.
     const browser = await launcher.launch({ ...options, args }).catch(() => {
       throw err;

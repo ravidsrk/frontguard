@@ -64,6 +64,16 @@ describe('the sandbox of Chromium', () => {
     expect(sandboxOffReason()).toBeUndefined();
   });
 
+  it.each([
+    'browserType.launch: Timeout 180000ms exceeded.\nCall log:\n  - <launching>',
+    'Timeout 180000ms exceeded.',
+  ])('is not given up after a timeout, which would double the wait: %s', async (error) => {
+    const chromium = launcher(error);
+    await expect(launchBrowser(chromium, 'chromium')).rejects.toThrow('exceeded');
+    expect(chromium.asked).toEqual([true]);
+    expect(sandboxOffReason()).toBeUndefined();
+  });
+
   it('is off for root, with the setting, and does not concern other browsers', async () => {
     const chromium = launcher();
     vi.mocked(process.getuid!).mockReturnValue(0);
