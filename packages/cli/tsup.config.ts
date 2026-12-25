@@ -99,6 +99,7 @@ export default defineConfig([
       'fix-stage': 'src/sandbox/fix-stage.ts',
       'smart-filter': 'src/graph/filter.ts',
       'added-page': 'src/storage/added-page.ts',
+      'github-pr': 'src/report/github-pr.ts',
       'filesystem': 'src/discovery/filesystem.ts',
       'ladle': 'src/discovery/ladle.ts',
       'histoire': 'src/discovery/histoire.ts',

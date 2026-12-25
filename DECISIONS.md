@@ -434,3 +434,9 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **The manifest keeps how a page was opened (`lastSlash`), when its name does not say it.** `--routes` gets a name from a report, and some
   servers answer the wrong form with their start page and 200. Saving stops when a page of `--routes` now has exactly the picture of `/`.
 - **A test compares the limits in `openapi.json` with the zod schemas.** Limits were kept in both by hand, and 6 of 13 requests differed.
+- **An account erasure asks Stripe before it deletes images.** It stops when a subscription cannot be cancelled, as far as Stripe tells
+  without cancelling it.
+- **A run deleted while running is not judged.** Its images were not stored, so its results say nothing. It blocks only when there is, or
+  may be, a baseline, like a queued run.
+- **Of two checks of a commit, the one that ends last looks at the other.** So the order in which they end does not decide whether a
+  failure is seen.

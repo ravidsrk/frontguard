@@ -418,7 +418,7 @@ export async function main(argv?: string[]): Promise<number> {
         telemetryConfig = config.telemetry;
 
         // Create reporter
-        const rp = createReporter(opts.output);
+        const rp = await createReporter(opts.output);
         // Standard output is only the JSON, also when a plugin prints something.
         if (opts.output === 'json') console.log = console.info = console.error;
 

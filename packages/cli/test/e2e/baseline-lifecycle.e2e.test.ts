@@ -19,11 +19,11 @@ interface CliRun {
   stderr: string;
 }
 
-function runCli(args: string[], cwd: string): Promise<CliRun> {
+function runCli(args: string[], cwd: string, env: Record<string, string> = {}): Promise<CliRun> {
   return new Promise((resolveRun, reject) => {
     const child = spawn(process.execPath, [cliBin, ...args], {
       cwd,
-      env: { ...process.env, CI: 'false', NODE_ENV: 'test', FRONTGUARD_TELEMETRY: '0' },
+      env: { ...process.env, CI: 'false', NODE_ENV: 'test', FRONTGUARD_TELEMETRY: '0', ...env },
     });
     let stdout = '';
     let stderr = '';
@@ -166,6 +166,28 @@ describe('built CLI baseline lifecycle', () => {
     ].join('\n'));
     const slow = await runCli(['monitor', '--url', serverUrl, '--config', 'slow.config.mjs', '--once'], repoDir);
     expect(slow.exitCode, slow.stderr).toBe(1);
+  });
+
+  it('posts its comment on a pull request, which it loads from a file of its own', async () => {
+    const posted: string[] = [];
+    const github = createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+      request.on('end', () => {
+        if (request.method === 'POST') posted.push(`${request.url} ${body}`);
+        response.writeHead(request.method === 'POST' ? 201 : 200, { 'content-type': 'application/json' }).end(request.method === 'POST' ? '{"id":1}' : '[]');
+      });
+    });
+    await new Promise<void>((done) => github.listen(0, '127.0.0.1', done));
+    const ran = await runCli(['run', '--url', serverUrl, '--routes', '/', '--viewports', '375', '--browsers', 'chromium'], repoDir, {
+      GITHUB_ACTIONS: 'true', GITHUB_TOKEN: 'token', GITHUB_REPOSITORY: 'acme/web', GITHUB_REF: 'refs/pull/42/merge',
+      GITHUB_API_URL: `http://127.0.0.1:${(github.address() as AddressInfo).port}`,
+    });
+    github.close();
+    expect(ran.exitCode, ran.stderr).toBe(1);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toContain('/repos/acme/web/issues/42/comments');
+    expect(posted[0]).toContain('frontguard');
   });
 
   it('seeds, passes unchanged, and reports a changed page with image evidence', async () => {

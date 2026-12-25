@@ -935,7 +935,8 @@ Paths without a package are under packages/cli/src.
 | R-689 | cli/cli/index.ts:178 | `--generate-fixes` and `--verify-fixes` say nothing when the config has no `ai` | audit 25 cli 4 | low | Fixed: Open pages at one address everywhere |
 | R-690 | playwright/src/visual-test.ts:687 | The plugin saves a picture of more than 50,000 px that it can never compare | audit 25 cli 5 | low | Fixed: Open pages at one address everywhere |
 | R-691 | cli/core/pipeline-pages.ts:246 | A monitored page in the other slash form counts as taken out by a plugin | audit 25 cli 6 | cosmetic | Fixed: Open pages at one address everywhere |
-| R-692 | cloud-api/src/billing/cancel.ts:67 | A team subscribed under another Stripe mode can never be deleted, the advice does not help, and an account's screenshots are deleted before that is found | audit 25 cloud 1 | medium | Open |
-| R-693 | cloud-api/src/expected-pages.ts:45 | A run deleted during its first check reports that storing failed, and the re-run then blocks | audit 25 cloud 2 | low | Open |
-| R-694 | integrations/netlify/lib/core.js:287 | The Netlify plugin gives up on one 5xx answer | audit 25 cloud 3 | low | Open |
-| R-695 | cloud-api/src/expected-pages.ts BASELINE_LOST | A page whose picture was not stored says to save it, without a form | audit 25 cloud 4 | cosmetic | Open |
+| R-692 | cloud-api/src/billing/cancel.ts:67 | A team subscribed under another Stripe mode can never be deleted, the advice does not help, and an account's screenshots are deleted before that is found | audit 25 cloud 1 | medium | Fixed: 290fdfc |
+| R-693 | cloud-api/src/expected-pages.ts:45 | A run deleted during its first check reports that storing failed, and the re-run then blocks | audit 25 cloud 2 | low | Fixed: 1b11d00 |
+| R-694 | integrations/netlify/lib/core.js:287 | The Netlify plugin gives up on one 5xx answer | audit 25 cloud 3 | low | Fixed: 0869b7f |
+| R-695 | cloud-api/src/expected-pages.ts BASELINE_LOST | A page whose picture was not stored says to save it, without a form | audit 25 cloud 4 | cosmetic | Fixed: 709e760 |
+| R-696 | integrations/github-app/src/handler.ts | An older check that fails after a newer neutral one stays hidden behind it | audit 25 cloud, suspicion proven | medium | Fixed: 5bc7de7 |

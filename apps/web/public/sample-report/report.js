@@ -660,10 +660,15 @@
   // What scrolls has to be reachable by keyboard.
   const notices = $('.notices');
   if (notices) {
-    new ResizeObserver(() => {
-      if (notices.scrollHeight > notices.clientHeight) notices.tabIndex = 0;
+    const mark = () => {
+      const below = notices.scrollHeight - notices.clientHeight;
+      if (below > 0) notices.tabIndex = 0;
       else notices.removeAttribute('tabindex');
-    }).observe(notices);
+      notices.classList.toggle('has-more', below - notices.scrollTop > 4);
+    };
+    new ResizeObserver(mark).observe(notices);
+    notices.addEventListener('scroll', mark);
+    notices.addEventListener('toggle', mark, true);
   }
 
   // --- Start --------------------------------------------------------------------

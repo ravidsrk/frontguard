@@ -329,15 +329,15 @@ describe('runPipeline: a run that cannot start, when someone waits for the resul
     expect(reporter.stages).toContainEqual({ stage: 'compare', phase: 'complete', detail: 'Failed: nothing to compare' });
   });
 
-  it('knows who waits: scripts and pull requests do, a person at the terminal does not', () => {
+  it('knows who waits: scripts and pull requests do, a person at the terminal does not', async () => {
     vi.stubEnv('GITHUB_ACTIONS', '');
-    expect(new HTMLReporter(createReporter('json')).needsResult).toBe(true);
-    expect(new HTMLReporter(createReporter('console')).needsResult).toBeFalsy();
+    expect(new HTMLReporter(await createReporter('json')).needsResult).toBe(true);
+    expect(new HTMLReporter(await createReporter('console')).needsResult).toBeFalsy();
 
     vi.stubEnv('GITHUB_ACTIONS', 'true');
     vi.stubEnv('GITHUB_TOKEN', 'token');
     vi.stubEnv('GITHUB_REPOSITORY', 'acme/shop');
     vi.stubEnv('GITHUB_REF', 'refs/pull/7/merge');
-    expect(new HTMLReporter(createReporter('console')).needsResult).toBe(true);
+    expect(new HTMLReporter(await createReporter('console')).needsResult).toBe(true);
   });
 });

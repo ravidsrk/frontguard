@@ -74,6 +74,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cloud: deleting a team or account that was paid with another Stripe key says which key to set. An account keeps its screenshots when Stripe does not show its subscription.
+- Cloud: a run that is deleted while it is running tells GitHub that it was deleted, instead of a storage error that also blocked the next check.
+- Cloud: a page whose new screenshot could not be stored no longer asks you to save it.
+- The Netlify plugin tries again when the Frontguard API is down for a moment.
+- GitHub App: a failure is no longer hidden when a newer check of the same commit ended first without a comparison.
 - `--routes /docs` opens `/docs/` when the last save did, and does not save the start page of the app as the baseline of another page. `review` and plugins open a page at the address the run used, with its settings.
 - `--generate-fixes` and `--verify-fixes` say when the config has no `ai`, instead of doing nothing.
 - The Playwright plugin refuses a page that is too tall to compare on the first run too, and says what to do.
