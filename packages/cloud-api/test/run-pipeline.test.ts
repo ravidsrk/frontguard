@@ -229,7 +229,7 @@ describe.each([
     });
     const message = { body: { runId: 'run-1' }, ack: vi.fn(), retry: vi.fn() };
     const kindOfStore = env.DB ? D1Store.prototype : getMemoryStore();
-    for (const read of ['getStoredRun', 'listProjectBaselineScreenshots', 'listMasksForTarget', 'startRun'] as const) {
+    for (const read of ['getStoredRun', 'listProjectBaselineScreenshots', 'listMasksForTargets', 'startRun'] as const) {
       vi.spyOn(kindOfStore, read).mockRejectedValueOnce(new Error('D1 down'));
       await consumeRunQueue({ messages: [message] }, env);
       expect((await store.getRun('run-1'))?.status, read).toBe('queued');

@@ -1009,22 +1009,19 @@ export class D1Store implements Store {
   }
 
   async addScreenshot(rec: ScreenshotRecord): Promise<void> {
+    await this.addScreenshots([rec]);
+  }
+  async addScreenshots(records: readonly ScreenshotRecord[]): Promise<void> {
+    if (records.length === 0) return;
+    const field = (name: string) => `json_extract(value, '$.${name}')`;
     await this.db
       .prepare(
         `INSERT INTO screenshots (id, run_id, route, viewport, browser, type, r2_key, size_bytes, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         SELECT ${['id', 'runId', 'route', 'viewport', 'browser', 'type', 'r2Key', 'sizeBytes', 'createdAt'].map(field).join(', ')}
+         FROM json_each(?) WHERE true
+         ON CONFLICT(id) DO NOTHING`,
       )
-      .bind(
-        rec.id,
-        rec.runId,
-        rec.route,
-        rec.viewport,
-        rec.browser,
-        rec.type,
-        rec.r2Key,
-        rec.sizeBytes ?? null,
-        rec.createdAt,
-      )
+      .bind(JSON.stringify(records))
       .run();
   }
   async listScreenshots(runId: string): Promise<ScreenshotRecord[]> {
@@ -1436,15 +1433,15 @@ export class D1Store implements Store {
       .all<Record<string, unknown>>();
     return results.map(maskFromRow);
   }
-  async listMasksForTarget(userId: string, route: string, viewport: number, scope?: string): Promise<IgnoreMask[]> {
+  async listMasksForTargets(userId: string, routes: readonly string[], viewports: readonly number[], scope?: string): Promise<IgnoreMask[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT * FROM masks WHERE route = ?2 AND viewport = ?3
+        `SELECT * FROM masks WHERE route ${IN('?2')} AND viewport ${IN('?3')}
            AND ((user_id = ?1 AND (scope IS NULL OR scope = ?4))
              OR (scope = ?4 AND EXISTS (SELECT 1 FROM team_projects WHERE id = ?4)))
          ORDER BY created_at DESC`,
       )
-      .bind(userId, route, viewport, scope ?? null)
+      .bind(userId, JSON.stringify(routes), JSON.stringify(viewports), scope ?? null)
       .all<Record<string, unknown>>();
     return results.map(maskFromRow);
   }

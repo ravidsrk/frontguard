@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   commands: [] as Array<{ command: string; cwd?: string }>,
   uploads: new Map<string, Buffer>(),
   images: [] as string[],
+  unreadable: 'no image',
+  onDownload: () => {},
   deleted: 0,
   exec: (_command: string): { exitCode: number; result: string } | Promise<never> => ({ exitCode: 0, result: '' }),
 }));
@@ -31,7 +33,11 @@ vi.mock('@daytona/sdk', () => ({
           fs: {
             uploadFile: async (bytes: Buffer, path: string) => void h.uploads.set(path, Buffer.from(bytes)),
             downloadFile: async (path: string) => {
-              if (path.includes('/images/')) return Buffer.from(path);
+              if (path.includes('/images/')) {
+                if (path.includes(h.unreadable)) throw new Error('connection lost');
+                h.onDownload();
+                return Buffer.from(path);
+              }
               throw new Error('not found');
             },
             listFiles: async () => h.images.map((name) => ({ name })),
@@ -50,7 +56,10 @@ vi.mock('@daytona/sdk', () => ({
 }));
 
 import { executeInSandbox, FRONTGUARD_CLI_VERSION, FRONTGUARD_SNAPSHOT, routesWithMasks } from '../src/daytona-runner.js';
+import { InMemoryStore } from '../src/db/store.js';
 import { processRun } from '../src/processor.js';
+import { persistScreenshots } from '../src/storage/persist-screenshots.js';
+import { MemoryScreenshotStore } from '../src/storage/screenshots.js';
 import type { Run } from '../src/types.js';
 
 const row = (route: string, viewport = 1440) => ({
@@ -85,6 +94,8 @@ beforeEach(() => {
   h.failedStarts = 0;
   h.created.length = h.commands.length = h.images.length = h.deleted = 0;
   h.uploads.clear();
+  h.unreadable = 'no image';
+  h.onDownload = () => {};
   h.exec = answer();
 });
 
@@ -187,6 +198,43 @@ describe('sandbox setup', () => {
     h.images = ['0_a_b_1440_chromium_0_current.png', '1_a_b_1440_chromium_0_current.png', 'a_b_1440_chromium_0_diff.png'];
     const { screenshots } = await executeInSandbox(request);
     expect(screenshots.map((s) => s.route)).toEqual(['/a/b', '/a-b', undefined]);
+  });
+
+  // R-622: 300 images of 4 MB each do not fit into the 128 MB of a Worker.
+  it('has one image in memory at a time, and does not count the time in which they are stored', async () => {
+    vi.useFakeTimers();
+    try {
+      const paths = Array.from({ length: 30 }, (_, i) => `/p${i}`);
+      h.exec = (command) => (command.startsWith('frontguard run') ? report(...paths.map((path) => row(path))) : { exitCode: 0, result: '' });
+      h.images = paths.map((path, i) => `${i}_${path.slice(1)}_1440_chromium_0_current.png`);
+      h.unreadable = '7_p7_';
+      let [inMemory, most] = [0, 0];
+      h.onDownload = () => {
+        vi.advanceTimersByTime(10);
+        most = Math.max(most, ++inMemory);
+      };
+      const store = new InMemoryStore();
+      const blobs = new MemoryScreenshotStore();
+      const put = blobs.put.bind(blobs);
+      blobs.put = async (key, bytes) => {
+        vi.advanceTimersByTime(1000);
+        await put(key, bytes);
+        inMemory--;
+      };
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const run = { ...request, routes: paths.map((path) => ({ path })), id: 'r', status: 'queued', ai: null, results: null, reportUrl: null, createdAt: '' } as unknown as Run;
+      const running = processRun(run, { DAYTONA_API_KEY: 'dt_key' }, async (shots) => void (await persistScreenshots(store, blobs, 'ann', 'r', shots, paths)));
+      // The two pauses before the image that cannot be read is given up.
+      await vi.advanceTimersByTimeAsync(1200);
+      await running;
+      expect(most).toBe(1);
+      const shots = await store.listScreenshots('r');
+      expect(shots.map((shot) => shot.route)).toEqual(paths.filter((path) => path !== '/p7'));
+      expect(Buffer.from((await blobs.get(shots[0]!.r2Key))!).toString()).toContain('/images/0_p0_');
+      expect(run).toMatchObject({ status: 'completed', duration: 29 * 10 + 1200 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('finds the page of a result whose name the CLI printed without its secret', async () => {

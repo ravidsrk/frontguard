@@ -35,7 +35,7 @@ export interface MaskStore {
   listMasks(userId: string): Promise<IgnoreMask[]>;
   /** The regions this user can see: their own, and those in projects of their teams. */
   listVisibleMasks(userId: string): Promise<IgnoreMask[]>;
-  /** The regions a run of this user skips on one route and viewport. `scope` is the run's identity. */
-  listMasksForTarget(userId: string, route: string, viewport: number, scope?: string): Promise<IgnoreMask[]>;
+  /** The regions a run of this user skips on these routes at these widths. `scope` is the run's identity. */
+  listMasksForTargets(userId: string, routes: readonly string[], viewports: readonly number[], scope?: string): Promise<IgnoreMask[]>;
   deleteMask(id: string, userId: string): Promise<boolean>;
 }

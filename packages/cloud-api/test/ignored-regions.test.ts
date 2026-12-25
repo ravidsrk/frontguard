@@ -78,7 +78,7 @@ it('is looked up the same way in the memory store', async () => {
   await store.createMask({ ...mask, id: 'old', userId: 'bob' });
   await store.createMask({ ...mask, id: 'team', userId: 'bob', scope: 'p' });
   await store.createMask({ ...mask, id: 'site', userId: 'bob', scope: 'https://a.example' });
-  const ids = async (user: string, scope: string) => (await store.listMasksForTarget(user, '/', 1440, scope)).map((m) => m.id);
+  const ids = async (user: string, scope: string) => (await store.listMasksForTargets(user, ['/'], [1440], scope)).map((m) => m.id);
   expect(await ids('ann', 'p')).toEqual(['team']);
   expect(await ids('bob', 'p')).toEqual(['old', 'team']);
   expect(await ids('bob', 'https://a.example')).toEqual(['old', 'site']);

@@ -266,22 +266,24 @@ export async function whyNoImage(bucket: R2Bucket | undefined, r2Key: string): P
   return BASELINE_GONE;
 }
 
-/** The saved regions of one page of a run. One without a scope is older, and names the route as the run did. */
-export async function masksOfPage(store: Store, run: Run, userId: string, route: string, viewport: number): Promise<IgnoreMask[]> {
-  const page = pagePath(run, route);
-  const masks = await store.listMasksForTarget(userId, page, viewport, runIdentity(run));
-  if (page === route) return masks;
-  return [...masks, ...(await store.listMasksForTarget(userId, route, viewport)).filter((mask) => !mask.scope)];
+/**
+ * The saved regions of some pages of a run at some widths, each with the route as the run names it. A region without a scope
+ * is older, and may name the route as the run did.
+ */
+export async function masksOfPages(store: Store, run: Run, userId: string, routes: readonly string[], viewports: readonly number[]): Promise<IgnoreMask[]> {
+  const pages = routes.map((route) => ({ route, page: pagePath(run, route) }));
+  const all = await store.listMasksForTargets(userId, [...new Set(pages.flatMap(({ route, page }) => [route, page]))], viewports, runIdentity(run));
+  return pages.flatMap(({ route, page }) =>
+    viewports.flatMap((viewport) => {
+      const here = all.filter((mask) => mask.viewport === viewport);
+      const older = page === route ? [] : here.filter((mask) => mask.route === route && !mask.scope);
+      return [...here.filter((mask) => mask.route === page), ...older].map((mask) => ({ ...mask, route }));
+    }),
+  );
 }
 
 /** The regions to ignore on the pages of a run or monitor check: those of its project or site. */
 export async function masksForRun(store: Store, run: Run, userId: string): Promise<MaskRegion[]> {
-  const perPage = await Promise.all(
-    run.routes.flatMap(({ path }) =>
-      run.viewports.map(async (viewport) =>
-        (await masksOfPage(store, run, userId, path, viewport)).map((mask) => ({ ...mask, route: path })),
-      ),
-    ),
-  );
-  return perPage.flat().map(({ route, viewport, x, y, width, height }) => ({ route, viewport, x, y, width, height }));
+  const masks = await masksOfPages(store, run, userId, run.routes.map(({ path }) => path), run.viewports);
+  return masks.map(({ route, viewport, x, y, width, height }) => ({ route, viewport, x, y, width, height }));
 }

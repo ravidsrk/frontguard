@@ -76,6 +76,11 @@ export interface RunRequest {
   baselineRestore?: BaselineRestore;
   /** Saved regions to leave out of the comparison. */
   masks?: MaskRegion[];
+  /**
+   * Stores the images while the sandbox is there, so that they need not be in memory all at once. Without it they come
+   * with the result. One that cannot be read is not stored, and `judgeResults` lets no first picture pass that was not.
+   */
+  onImages?: (images: SandboxScreenshot[]) => Promise<void>;
 }
 
 /** A rectangle of one page at one width, in image pixels. */
@@ -88,12 +93,15 @@ export interface MaskRegion {
   height: number;
 }
 
-/** A screenshot PNG downloaded from the sandbox, awaiting persistence. */
+type ReadImage = () => Promise<Uint8Array>;
+
+/** A screenshot PNG in the sandbox, awaiting persistence. */
 export interface SandboxScreenshot {
   /** Reporter image basename, e.g. `home_1440_chromium_0_baseline`. */
   name: string;
   type: 'baseline' | 'current' | 'diff';
-  bytes: Uint8Array;
+  /** Read from the sandbox, or how to do that while it is there. */
+  bytes: Uint8Array | ReadImage;
   /** The page it shows, when the name could be matched to a result. */
   route?: string;
 }
@@ -117,9 +125,9 @@ export interface RunResult {
     suggestedFix?: SuggestedFix;
   }>;
   reportHtml: string;
-  /** Milliseconds from the sandbox's start to its last use, installation included. */
+  /** Milliseconds from the sandbox's start to its last use, installation included, but not the time in which images were stored. */
   duration: number;
-  /** Screenshot PNGs downloaded from `{outputDir}/images/` (may be empty). */
+  /** Screenshot PNGs of `{outputDir}/images/` (may be empty). */
   screenshots: SandboxScreenshot[];
   /** Baselines that did not get into the sandbox. */
   notRestored?: MissingBaseline[];
@@ -460,14 +468,24 @@ export async function executeInSandbox(request: RunRequest): Promise<RunResult> 
       // Report not generated
     }
 
-    // Download screenshot PNGs written by the reporter under output/images/.
-    // Best-effort: a missing images dir simply yields no screenshots.
-    const screenshots = (await downloadScreenshots(sandbox, `${outputDir}/images`)).map((shot) => ({
-      ...shot,
-      route: routeOfImage(shot.name, results),
+    // The PNGs that the reporter wrote under output/images/.
+    let readingMs = 0;
+    const images = (await imagesIn(sandbox, `${outputDir}/images`)).map(({ bytes, ...image }) => ({
+      ...image,
+      route: routeOfImage(image.name, results),
+      bytes: async () => {
+        const start = Date.now();
+        return bytes().finally(() => (readingMs += Date.now() - start));
+      },
     }));
+    const screenshots: SandboxScreenshot[] = request.onImages ? images : await readAll(images);
+    let duration = Date.now() - startTime;
+    if (request.onImages && images.length > 0) {
+      await request.onImages(images);
+      duration += readingMs;
+    }
 
-    return { results, reportHtml, duration: Date.now() - startTime, screenshots, notRestored, ...notCheckedOf(output, asked) };
+    return { results, reportHtml, duration, screenshots, notRestored, ...notCheckedOf(output, asked) };
   } catch (err) {
     throw new SandboxError(err instanceof Error ? err.message : String(err), Date.now() - startTime);
   } finally {
@@ -646,33 +664,31 @@ function routeOfImage(name: string, results: RunResult['results']): string | und
   return route && name.startsWith(`${index}_${routeFragment(route)}_`) ? route : undefined;
 }
 
-/**
- * Downloads every `*.png` written by the HTML reporter under `imagesDir`.
- * Exported for testing. Returns `[]` if the directory is missing. One that cannot be read is
- * left out, and `judgeResults` lets no first picture pass that was not stored.
- */
-export async function downloadScreenshots(
-  sandbox: SandboxFs,
-  imagesDir: string,
-): Promise<SandboxScreenshot[]> {
+/** The images with their bytes, without those that cannot be read. */
+async function readAll(images: Array<SandboxScreenshot & { bytes: ReadImage }>): Promise<SandboxScreenshot[]> {
+  const read: SandboxScreenshot[] = [];
+  for (const image of images) {
+    try {
+      read.push({ ...image, bytes: await image.bytes() });
+    } catch (err) {
+      console.error(`[runs] image ${image.name} was not read from the sandbox`, err);
+    }
+  }
+  return read;
+}
+
+/** Every `*.png` that the HTML reporter wrote under `imagesDir`, unread. None when the directory is missing. */
+async function imagesIn(sandbox: SandboxFs, imagesDir: string): Promise<Array<SandboxScreenshot & { bytes: ReadImage }>> {
   let entries: Array<{ name: string }>;
   try {
     entries = await sandbox.fs.listFiles(imagesDir);
   } catch {
     return [];
   }
-  const out: SandboxScreenshot[] = [];
-  for (const entry of entries) {
-    if (!entry.name.endsWith('.png')) continue;
-    const base = entry.name.slice(0, -4);
-    const type = screenshotTypeFromName(base);
-    if (!type) continue;
-    try {
-      const buf = await withRetry(() => sandbox.fs.downloadFile(`${imagesDir}/${entry.name}`));
-      out.push({ name: base, type, bytes: new Uint8Array(buf) });
-    } catch (err) {
-      console.error(`[runs] image ${entry.name} was not read from the sandbox`, err);
-    }
-  }
-  return out;
+  return entries.flatMap((entry) => {
+    const name = entry.name.slice(0, -4);
+    const type = entry.name.endsWith('.png') && screenshotTypeFromName(name);
+    if (!type) return [];
+    return { name, type, bytes: async () => new Uint8Array(await withRetry(() => sandbox.fs.downloadFile(`${imagesDir}/${entry.name}`))) };
+  });
 }

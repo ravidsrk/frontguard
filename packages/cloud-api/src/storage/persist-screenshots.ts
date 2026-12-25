@@ -19,7 +19,8 @@ export interface PendingScreenshot {
   /** Reporter image basename, e.g. `home_1440_chromium_0_baseline`. */
   name: string;
   type: 'baseline' | 'current' | 'diff';
-  bytes: Uint8Array;
+  /** The PNG, or how to read it. 300 whole pages do not fit into the memory of a Worker at once. */
+  bytes: Uint8Array | (() => Promise<Uint8Array>);
   /** The page it shows, when the sandbox could tell. Otherwise it is read from the name. */
   route?: string;
   /** Id of the stored screenshot, once it was saved. */
@@ -177,12 +178,13 @@ export async function promoteRunCurrentScreenshotsToBaseline(
       .filter((s) => s.type === 'baseline')
       .map((s) => `${s.route}\0${s.viewport}\0${s.browser}`),
   );
+  const added: ScreenshotRecord[] = [];
   for (const shot of shots) {
     if (shot.type !== 'current') continue;
     const key = `${shot.route}\0${shot.viewport}\0${shot.browser}`;
     if (existingBaselines.has(key)) continue;
     existingBaselines.add(key);
-    await store.addScreenshot({
+    added.push({
       id: crypto.randomUUID(),
       runId: shot.runId,
       route: shot.route,
@@ -194,6 +196,7 @@ export async function promoteRunCurrentScreenshotsToBaseline(
       createdAt: now(),
     });
   }
+  await store.addScreenshots(added);
 }
 
 /** The page, size and browser that an image of the sandbox shows. */
@@ -205,20 +208,18 @@ export function shotOfImage(
   return fromName && { ...fromName, route: image.route ?? fromName.route };
 }
 
-/** True while erasure has closed writes for this account. The lock stays after a successful erase. */
-async function screenshotWritesBlocked(store: Store, userId: string): Promise<boolean> {
-  return store.accountWritesClosed(userId);
-}
+/** So many images get their rows in one statement. */
+const IMAGES_PER_BATCH = 25;
 
 /**
- * Persists a run's screenshots to blob storage + metadata store.
+ * Persists a run's screenshots to blob storage + metadata store, one image in memory at a time.
  * A single failure does not abort the rest. Only a stored screenshot gets an `id`, and `judgeResults`
  * lets no first picture pass without one.
  * Returns the number of screenshots successfully persisted.
  *
  * Waits for an in-process erasure of the same account, and refuses the put
  * when writes are closed. The lock stays closed after a successful erase.
- * A put that finishes as erasure closes writes deletes the object it just wrote.
+ * Images that were put while erasure closed writes are deleted again.
  */
 export async function persistScreenshots(
   store: Store,
@@ -243,51 +244,59 @@ async function persistScreenshotsUnlocked(
   nowOrRoutes: (() => string) | readonly string[] = () => new Date().toISOString(),
   knownRoutes?: readonly string[],
 ): Promise<number> {
-  if (await screenshotWritesBlocked(store, userId)) return 0;
   const now = typeof nowOrRoutes === 'function' ? nowOrRoutes : () => new Date().toISOString();
   const routes = Array.isArray(nowOrRoutes) ? nowOrRoutes : knownRoutes;
-  let persisted = 0;
   const stored = new Set<string>();
-  for (const shot of screenshots) {
-    if (await screenshotWritesBlocked(store, userId)) break;
+  const forget = (records: ScreenshotRecord[]) => Promise.all(records.map(({ r2Key }) => blobs.delete(r2Key)));
+
+  /** Puts one image into the blob storage. Answers with the row that it needs. */
+  const put = async (shot: PendingScreenshot): Promise<ScreenshotRecord | undefined> => {
     const parsed = shotOfImage(shot, routes);
     if (!parsed) {
       console.error(`[storage] image ${shot.name} of run ${runId} shows no known page`);
-      continue;
+      return undefined;
     }
-    const key = screenshotKey(userId, runId, parsed.type, parsed.route, parsed.viewport, parsed.browser);
+    const r2Key = screenshotKey(userId, runId, parsed.type, parsed.route, parsed.viewport, parsed.browser);
     try {
-      await withRetry(() => blobs.put(key, shot.bytes));
-      if (await screenshotWritesBlocked(store, userId)) {
-        await blobs.delete(key);
-        continue;
+      const bytes = typeof shot.bytes === 'function' ? await shot.bytes() : shot.bytes;
+      await withRetry(() => blobs.put(r2Key, bytes));
+      return { id: crypto.randomUUID(), runId, ...parsed, r2Key, sizeBytes: bytes.byteLength, createdAt: now() };
+    } catch (err) {
+      console.error(`[storage] image ${r2Key} was not stored`, err);
+      return undefined;
+    }
+  };
+
+  let persisted = 0;
+  for (let i = 0; i < screenshots.length; i += IMAGES_PER_BATCH) {
+    if (await store.accountWritesClosed(userId)) break;
+    const added: Array<{ shot: PendingScreenshot; record: ScreenshotRecord }> = [];
+    for (const shot of screenshots.slice(i, i + IMAGES_PER_BATCH)) {
+      const record = await put(shot);
+      if (record) added.push({ shot, record });
+    }
+    const records = added.map(({ record }) => record);
+    if (records.length === 0) continue;
+    try {
+      if (await store.accountWritesClosed(userId)) {
+        await forget(records);
+        break;
       }
-      const record: ScreenshotRecord = {
-        id: crypto.randomUUID(),
-        runId,
-        route: parsed.route,
-        viewport: parsed.viewport,
-        browser: parsed.browser,
-        type: parsed.type,
-        r2Key: key,
-        sizeBytes: shot.bytes.byteLength,
-        createdAt: now(),
-      };
       try {
-        await store.addScreenshot(record);
+        await withRetry(() => store.addScreenshots(records));
       } catch (err) {
-        // The run may have been deleted meanwhile. Without a row nobody would find the image.
-        if (!stored.has(key)) await blobs.delete(key);
+        // The run may have been deleted meanwhile. Without a row nobody would find the images.
+        await forget(records.filter(({ r2Key }) => !stored.has(r2Key)));
         throw err;
       }
-      stored.add(key);
-      shot.id = record.id;
-      persisted++;
-      if (await screenshotWritesBlocked(store, userId)) {
-        await blobs.delete(key);
+      for (const { shot, record } of added) {
+        stored.add(record.r2Key);
+        shot.id = record.id;
+        persisted++;
       }
+      if (await store.accountWritesClosed(userId)) await forget(records);
     } catch (err) {
-      console.error(`[storage] image ${key} was not stored`, err);
+      console.error(`[storage] ${records.length} images of run ${runId} were not stored`, err);
     }
   }
   return persisted;

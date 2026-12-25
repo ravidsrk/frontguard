@@ -95,7 +95,7 @@ describe('rejecting a change of a run that was accepted', () => {
 
 it.runIf(nodeSqliteAvailable)('can be accepted again when saving the baselines failed half way', async () => {
   await finishedRun('r1', 'new', [image('/', 'current', 1)]);
-  vi.spyOn(ctx.store, 'addScreenshot').mockRejectedValueOnce(new Error('D1 down'));
+  vi.spyOn(ctx.store, 'addScreenshots').mockRejectedValueOnce(new Error('D1 down'));
   const run = (await ctx.store.getRun('r1'))!;
   await expect(approveRun(ctx.store, run, 'ann')).rejects.toThrow('D1 down');
   expect((await ctx.store.getRun('r1'))?.baselinesApproved).toBe(false);

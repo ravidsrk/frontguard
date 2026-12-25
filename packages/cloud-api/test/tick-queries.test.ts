@@ -1,20 +1,20 @@
 /**
- * How many statements one cron tick sends to D1. Cloudflare ends a Worker after 1000 of them (50 on its free
- * plan), so nothing may send one for each monitor, account or run that there is.
+ * How many statements one cron tick sends to D1. Cloudflare refuses more than 1,000 in one invocation on Workers Free
+ * (10,000 on Workers Paid), so nothing may send one for each monitor, account or run that there is.
  */
 import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 'vitest';
-import { D1Store, type D1Database, type D1PreparedStatement } from '../src/db/d1-store.js';
+import { D1Store } from '../src/db/d1-store.js';
 import type { RunQueueMessage } from '../src/db/factory.js';
 import { migrate } from '../src/db/migrate.js';
 import type { Monitor } from '../src/db/monitors.js';
 import worker from '../src/index.js';
+import { countedD1, D1_LIMIT } from './helpers/counted-d1.js';
 import { makeMonitor, makeRun } from './helpers/d1-app.js';
 import { createNodeSqliteD1, nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 vi.mock('../src/daytona-runner.js', async (original) => ({ ...(await original<object>()), executeInSandbox: async () => { throw new Error('no sandbox'); } }));
 
 const describe = nodeSqliteAvailable ? describeBase : describeBase.skip;
-const D1_LIMIT = 1000;
 const NOW = new Date('2026-05-10T12:00:00Z');
 const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000).toISOString();
 
@@ -33,35 +33,18 @@ async function setup() {
   const { db, raw } = createNodeSqliteD1();
   await migrate(db);
   const store = new D1Store(db);
-  let statements = 0;
-  const inner = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
-  const counted = (statement: D1PreparedStatement): D1PreparedStatement => {
-    const count = <T>(work: () => T): T => (statements++, work());
-    const wrapped: D1PreparedStatement = {
-      bind: (...values) => counted(statement.bind(...values)),
-      first: () => count(() => statement.first()),
-      all: () => count(() => statement.all()),
-      run: () => count(() => statement.run()),
-    };
-    inner.set(wrapped, statement);
-    return wrapped;
-  };
-  const DB: D1Database = {
-    prepare: (query) => counted(db.prepare(query)),
-    exec: (query) => db.exec(query),
-    batch: (list) => ((statements += list.length), db.batch(list.map((statement) => inner.get(statement)!))),
-  };
+  const { DB, count } = countedD1(db);
   /** One cron tick. Answers with the number of statements, and with the monitors that went to the queue. */
   async function tick(now = NOW, queue = true) {
     vi.setSystemTime(now);
-    const before = statements;
+    const before = count.statements;
     const queued: string[] = [];
     const send = async (message: RunQueueMessage) => void ('monitorId' in message && queued.push(message.monitorId));
     const work: Promise<unknown>[] = [];
     const env = { DB, DAYTONA_API_KEY: 'k', GITHUB_APP_URL: 'https://app.test', FRONTGUARD_CALLBACK_SECRET: 's', ...(queue ? { RUN_QUEUE: { send } } : {}) };
     await worker.scheduled({ cron: '', scheduledTime: now.getTime() }, env, { waitUntil: (promise) => void work.push(promise) });
     await Promise.all(work);
-    return { statements: statements - before, queued };
+    return { statements: count.statements - before, queued };
   }
   const user = (id: string, plan = 'business') => store.createUser({ id, plan, createdAt: '2026-01-01T00:00:00Z' });
   const monitor = (id: string, userId: string, over: Partial<Monitor> = {}) => store.createMonitor(makeMonitor({ id, userId, ...over }));

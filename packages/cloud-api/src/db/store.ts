@@ -232,6 +232,8 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
 
   // Screenshots
   addScreenshot(rec: ScreenshotRecord): Promise<void>;
+  /** Many at once, all or none. One that is there already stays. */
+  addScreenshots(records: readonly ScreenshotRecord[]): Promise<void>;
   listScreenshots(runId: string): Promise<ScreenshotRecord[]>;
   /** Marks exactly these pictures of a run as left out of its approval. */
   leaveOut(runId: string, ids: string[]): Promise<void>;
@@ -875,9 +877,14 @@ export class InMemoryStore implements Store {
   }
 
   async addScreenshot(rec: ScreenshotRecord): Promise<void> {
-    const list = this.screenshots.get(rec.runId) ?? [];
-    list.push({ ...rec });
-    this.screenshots.set(rec.runId, list);
+    await this.addScreenshots([rec]);
+  }
+  async addScreenshots(records: readonly ScreenshotRecord[]): Promise<void> {
+    for (const rec of records) {
+      const list = this.screenshots.get(rec.runId) ?? [];
+      if (!list.some(({ id }) => id === rec.id)) list.push({ ...rec });
+      this.screenshots.set(rec.runId, list);
+    }
   }
   async listScreenshots(runId: string): Promise<ScreenshotRecord[]> {
     return this.screenshots.get(runId) ?? [];
@@ -1261,11 +1268,11 @@ export class InMemoryStore implements Store {
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
-  async listMasksForTarget(userId: string, route: string, viewport: number, scope?: string): Promise<IgnoreMask[]> {
+  async listMasksForTargets(userId: string, routes: readonly string[], viewports: readonly number[], scope?: string): Promise<IgnoreMask[]> {
     return [...this.masks.values()].filter(
       (m) =>
-        m.route === route &&
-        m.viewport === viewport &&
+        routes.includes(m.route) &&
+        viewports.includes(m.viewport) &&
         ((m.userId === userId && (!m.scope || m.scope === scope)) ||
           (scope !== undefined && m.scope === scope && this.projects.has(scope))),
     );

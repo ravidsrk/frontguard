@@ -25,7 +25,7 @@ import type { IgnoreMask } from '../db/masks.js';
 import { can } from '../db/teams.js';
 import { listPages, namePages, pagePath, runIdentity } from '../run-identity.js';
 import { isNewPage } from '../outcome.js';
-import { masksOfPage } from '../run-pipeline.js';
+import { masksOfPages } from '../run-pipeline.js';
 import type { Run } from '../types.js';
 import {
   countWaiting,
@@ -899,8 +899,8 @@ sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
   const next = idx >= 0 && idx < diffs.length - 1 ? diffs[idx + 1] : undefined;
   const [run, ownerId] = await Promise.all([store.getRun(runId), store.getRunOwner(runId)]);
   const masks = run
-    ? await masksOfPage(store, run, ownerId ?? userId, diff.route, diff.viewport)
-    : await store.listMasksForTarget(ownerId ?? userId, diff.route, diff.viewport);
+    ? await masksOfPages(store, run, ownerId ?? userId, [diff.route], [diff.viewport])
+    : await store.listMasksForTargets(ownerId ?? userId, [diff.route], [diff.viewport]);
   const cspNonce = generateCspNonce();
 
   return renderHtmlWithCsp(

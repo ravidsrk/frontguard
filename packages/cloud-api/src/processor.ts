@@ -101,6 +101,14 @@ export async function processRun(
         aiEnabled && aiProvider === 'anthropic'
           ? (env.ANTHROPIC_API_KEY ?? env.FRONTGUARD_ANTHROPIC_KEY)
           : undefined;
+      // Without its pictures a run still has results.
+      const store = async (images: PendingScreenshot[]): Promise<void> => {
+        try {
+          await onScreenshots!(images);
+        } catch (err) {
+          console.error(`[runs] the images of run ${run.id} were not stored`, err);
+        }
+      };
       const sandboxResult = await executeInSandbox({
         url: options?.opens?.url ?? run.url,
         routes: options?.opens ? run.routes.map((route, i) => ({ ...route, opens: options.opens!.paths[i] })) : run.routes,
@@ -113,20 +121,16 @@ export async function processRun(
         daytonaApiKey: env.DAYTONA_API_KEY,
         baselineRestore,
         ...(options?.masks?.length ? { masks: options.masks } : {}),
+        ...(onScreenshots ? { onImages: store } : {}),
       });
 
       if (typeof sandboxResult.duration === 'number' && Number.isFinite(sandboxResult.duration) && sandboxResult.duration >= 0) {
         run.duration = sandboxResult.duration;
       }
 
-      // Before the judgement, because a first picture counts only once it is stored.
-      if (onScreenshots && sandboxResult.screenshots?.length) {
-        try {
-          await onScreenshots(sandboxResult.screenshots);
-        } catch (err) {
-          console.error(`[runs] the images of run ${run.id} were not stored`, err);
-        }
-      }
+      // Before the judgement, because a first picture counts only once it is stored. Most were stored from the sandbox.
+      const inMemory = (sandboxResult.screenshots ?? []).filter(({ bytes }) => typeof bytes !== 'function');
+      if (onScreenshots && inMemory.length > 0) await store(inMemory);
       const stored = onScreenshots && storedShots(run, sandboxResult.screenshots ?? []);
       const results = judgeResults(run, sandboxResult.results, baselineRestore, sandboxResult.notRestored, stored, sandboxResult.notCheckedReasons);
       noteNotChecked(run, sandboxResult);
