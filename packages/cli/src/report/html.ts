@@ -98,7 +98,7 @@ export class HTMLReporter implements Reporter {
 <title>${escapeHtml(verdict(result))} · Frontguard</title>
 <style>${fontFace()}${readAsset('report.css')}</style>
 </head>
-<body data-run="${result.baselineUpdate ? 'update' : 'compare'}" data-run-id="${runId(result)}" data-base-url="${escapeHtml(result.config.baseUrl)}"${approve ? ` data-approve-url="${approve}"` : ''}${isCi() ? ' data-from-ci="true"' : ''} data-remote="${escapeHtml(baselineRemote(gitIn(process.cwd())) ?? 'origin')}">
+<body data-run="${result.baselineUpdate ? 'update' : 'compare'}" data-run-id="${runId(result)}" data-base-url="${escapeHtml(result.config.baseUrl)}"${approve ? ` data-approve-url="${approve}"` : ''}${isCi() ? ' data-from-ci="true"' : ''} data-remote="${escapeHtml(baselineRemote(gitIn(process.cwd())) ?? '')}">
 ${renderNotices(result, this.errors)}
 <div class="layout">
   <nav class="rail" id="rail" aria-label="Report">

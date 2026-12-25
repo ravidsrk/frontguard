@@ -88,6 +88,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Baselines work with a remote that is not called `origin`. If another remote has baselines too, as in a fork, commands say so and go on.
 - `prune-baselines` keeps a page that another config can see only with its login.
 - Reports and histories in a folder that git does not ignore no longer mark baselines as saved with uncommitted work. `init` adds a custom report folder to `.gitignore`.
+- A changed text snapshot is shown from its first difference. Before, a long text could read the same before and after.
+- The first baselines can be saved in a git repository with SHA-256.
+- `plugin uninstall` finds a scoped plugin by its short name and says when nothing is installed. With pnpm, a failed `plugin install` says why.
 - Saving names the pages that have no element for a text snapshot, and the pull request comment counts changed, new and not compared texts apart.
 - A page without the element of a `json` or `markdown` text snapshot no longer stops `update-baselines`. A text that is gone is reported as a change.
 - `doctor` prints advice with several lines in the right order, and `review` says so when there is no finished run yet.
@@ -132,7 +135,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `review` saves the text snapshots of the pages you accept. `update-baselines` says how many texts it saved, also when no picture changed. The Playwright plugin says `replaced` or `match` for a text that it had saved before, not `new`.
 - Chromium is not started a second time after a timeout.
 - Long addresses no longer break the route table in the terminal.
-- Cloud: each alert channel hears of a problem once and of its end once. A channel added during a problem hears of it at the next check. Slack and email now also say when a page is fine again.
+- Cloud: each alert channel hears of a problem once and of its end once. A channel added during a problem hears of it within about 15 minutes, whatever the interval. Slack and email now also say when a page is fine again.
 - Cloud: a test alert says that it is a test and leaves no PagerDuty incident open.
 - Cloud: a monitor that alerts nobody says so, in the list and on its page.
 - Cloud: when a member erases their account, the new owner of a monitor gets its alerts if only that member did. The team activity shows the hand-over.

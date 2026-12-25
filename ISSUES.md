@@ -824,3 +824,19 @@ Paths without a package are under packages/cli/src.
 | R-578 | cloud-api/dashboard/render.ts:228,249,893 | The dashboard still shows the stop of a monitor as an error in the result, the strip, the list and the history filter | audit 19 design, M1 M3 M4 M6 | low | Fixed |
 | R-579 | cloud-api/dashboard/render.ts:568,929 | Stability differs between the list of monitors and the page of a monitor | audit 19 design, M6 M2 | cosmetic | Fixed |
 | R-580 | cli/report/html.ts:345, pr-comment.ts:451, text-snapshot.ts:181 | Texts on changed text and on sharing read badly: a comment inside the command, an empty side, two explanations, "different" for texts not compared | audit 19 design, RC TX16 cm2 | cosmetic | Fixed |
+| R-581 | cli/plugins/text-snapshot.ts:53 | A changed text snapshot shows the same words for "was" and "now" when the change comes after the first 77 characters | audit 20 docs, ar | medium | Fixed |
+| R-582 | cli/core/plugin-registry.ts:68,159 | `plugin uninstall` says "Uninstalled" when it removed nothing, and `plugin list` prints a name that cannot be used for a scoped plugin | audit 20 docs, scaf | low | Fixed |
+| R-583 | cli/core/plugin-registry.ts | With pnpm, a failed `plugin install` gives no reason | audit 20 docs | low | Fixed |
+| R-584 | CHANGELOG.md:135 | A line still says that a new channel hears of a problem at the next check | audit 20 docs | cosmetic | Fixed |
+| R-585 | docs/ARCHITECTURE.md:44,48 | The architecture page calls `branding/` unused, although the design tokens are there, and leaves out three scripts | audit 20 docs | cosmetic | Fixed |
+| R-586 | cli/storage/saved-from.ts baselineRemote | With two remotes and none called origin, the remote of the baselines changes with the branch, so a run can use old baselines and pass | audit 20 cli, dev t1; new in audit 19 | high | Fixed |
+| R-587 | cli/storage/git-orphan.ts:590 | The first baselines cannot be saved in a git repository with SHA-256 | audit 20 cli, g1 | low | Fixed |
+| R-588 | cli/storage/own-files.ts | An empty `{}` in a file with the name of a report counts as a file of Frontguard | audit 20 cli, suspicion | cosmetic | Fixed: Checked, nothing to change: the plugins write an empty object themselves when a run measured nothing |
+| R-589 | cloud-api/src/dashboard/render.ts:325 | After the first check could not start because the minutes were used up, the list says "Your site looks right" in the next month, about a site that was never opened | audit 20 design, F1 | low | Open |
+| R-590 | cloud-api/src/dashboard/render.ts:341 | "No problems so far" when no watched site has been checked and another one is paused | audit 20 design, F2 | cosmetic | Open |
+| R-591 | cli/report/assets/report.client.js:372 | The report and `init` offer a push that cannot work when the repository has no remote | audit 20 design, F4 | cosmetic | Fixed |
+| R-592 | cli/review-command.ts:645 | Without a remote, `review` prints a line that falls out of the indent | audit 20 design | cosmetic | Fixed |
+| R-593 | cloud-api/src/db/store.ts:1455 | With the store in memory, stability differs between list and page after a change of the address | audit 20 design, F3 | cosmetic | Open |
+| R-594 | integrations/github-app/src/run.ts:558 | The GitHub App check passes a broken page when GitHub does not hand over the configuration: the run goes on with the defaults | audit 20 hosted, G1 and G2 | high | Open |
+| R-595 | cloud-api/src/dashboard/render.ts:735 | Accepting a check of an earlier address says that it is saved, but it has no effect | audit 20 hosted, M2 and M3 | low | Open |
+| R-596 | integrations/github-app/src/run.ts | When GitHub refuses to create the check once, the run goes on without one, and a required check never appears | audit 20 hosted, suspicion | low | Open |

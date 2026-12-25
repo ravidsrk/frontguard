@@ -151,8 +151,36 @@ export async function installPlugin(
   const cwd = opts.cwd ?? process.cwd();
   const pm = opts.pm ?? detectPackageManager(cwd);
   const exec = opts.exec ?? execFileAsync;
-  await exec(pm, installArgs(pm, packageName), { cwd });
+  await run(exec, pm, installArgs(pm, packageName), cwd);
   return { packageName };
+}
+
+/** pnpm says what went wrong in its normal output, which the error leaves out. */
+async function run(exec: typeof execFileAsync, pm: PackageManager, args: string[], cwd: string): Promise<void> {
+  try {
+    await exec(pm, args, { cwd });
+  } catch (err) {
+    const { stdout, stderr } = err as { stdout?: string; stderr?: string };
+    if (!(err instanceof Error) || stderr?.trim() || !stdout?.trim()) throw err;
+    throw new Error(`${err.message.trim()}\n${stdout.trim().split('\n').slice(-10).join('\n')}`, { cause: err });
+  }
+}
+
+/** The package that a name means: the full name, or a short one that fits only one installed plugin. */
+function findInstalled(packageName: string, identifier: string, cwd: string): string {
+  let listed: string[] = [];
+  try {
+    const { dependencies, devDependencies, optionalDependencies } = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')) as Record<string, Record<string, string> | undefined>;
+    listed = Object.keys({ ...dependencies, ...devDependencies, ...optionalDependencies }).filter(isValidPluginName);
+  } catch {
+    /* No package.json, so only node_modules can tell. */
+  }
+  const installed = [...new Set([...listed, ...listInstalledPlugins(cwd).map((p) => p.packageName)])];
+  if (installed.includes(packageName)) return packageName;
+  const fits = installed.filter((name) => shortNameOf(name) === identifier.trim());
+  if (fits.length === 1) return fits[0]!;
+  if (fits.length > 1) throw new Error(`"${identifier}" fits more than one plugin. Use the whole name: ${fits.join(' or ')}.`);
+  throw new Error(`${packageName} is not installed here. See what is: ${CLI_COMMAND} plugin list`);
 }
 
 /** Uninstalls a plugin package via the detected package manager. */
@@ -160,16 +188,17 @@ export async function uninstallPlugin(
   identifier: string,
   opts: { cwd?: string; pm?: PackageManager; exec?: typeof execFileAsync } = {},
 ): Promise<{ packageName: string }> {
-  const packageName = resolvePackageName(identifier);
+  let packageName = resolvePackageName(identifier);
   if (!isValidPluginName(packageName)) {
     throw new Error(
       `"${packageName}" is not a valid Frontguard plugin. Plugins must be named "${PLUGIN_PREFIX}*".`,
     );
   }
   const cwd = opts.cwd ?? process.cwd();
+  packageName = findInstalled(packageName, identifier, cwd);
   const pm = opts.pm ?? detectPackageManager(cwd);
   const exec = opts.exec ?? execFileAsync;
-  await exec(pm, uninstallArgs(pm, packageName), { cwd });
+  await run(exec, pm, uninstallArgs(pm, packageName), cwd);
   return { packageName };
 }
 

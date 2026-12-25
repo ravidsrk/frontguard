@@ -276,13 +276,13 @@ describe('HTML report in a browser', () => {
     ]);
   });
 
-  it('names the remote that the project has', async () => {
+  it.each(['gitlab', undefined])('names the remote that the project has: %s', async (remote) => {
     const home = process.cwd();
     const { dir, cleanup } = createTempDir();
     vi.stubEnv('CI', 'true');
     try {
       execFileSync('git', ['init', '-q', dir]);
-      execFileSync('git', ['remote', 'add', 'gitlab', '/nowhere'], { cwd: dir });
+      if (remote) execFileSync('git', ['remote', 'add', remote, '/nowhere'], { cwd: dir });
       process.chdir(dir);
       await open([shot('/checkout', 390)]);
     } finally {
@@ -291,8 +291,10 @@ describe('HTML report in a browser', () => {
     }
     await page.keyboard.press('a');
     const [accept, push] = await nextSteps();
-    expect(accept).toContain('git fetch gitlab +refs/heads/frontguard-baselines:refs/remotes/gitlab/frontguard-baselines\n');
-    expect(push).toBe('git push gitlab frontguard-baselines');
+    const name = remote ?? 'origin';
+    expect(accept).toContain(`git fetch ${name} +refs/heads/frontguard-baselines:refs/remotes/${name}/frontguard-baselines\n`);
+    expect(push).toBe(`git push ${name} frontguard-baselines`);
+    expect((await page.locator('#next-steps-body').textContent())?.includes('has no remote yet')).toBe(!remote);
   });
 
   it('gives no command that this machine would refuse', async () => {

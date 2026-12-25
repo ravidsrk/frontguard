@@ -351,7 +351,24 @@ describe('with several remotes', () => {
     expect(pushCommand(join(root, 'clone'))).toBe(`git push origin ${BRANCH}`);
   });
 
-  it('take origin, then the only one, then the one of this branch, then the one that has the baselines', async () => {
+  it('a branch of a fork uses the baselines of the project, and never a second set', async () => {
+    await share('/one');
+    remote = 'company';
+    clone('full');
+    git('.', 'init', '-q', '--bare', 'fork.git');
+    git('clone', 'remote', 'add', 'myfork', `file://${join(root, 'fork.git')}`);
+    git('clone', 'checkout', '-qb', 'feat');
+    git('clone', 'push', '-qu', 'myfork', 'feat');
+    expect(await commands.run()).toEqual(['/one']);
+    expect(said()).toBe(0);
+    // With a branch of its own that follows the project, newer baselines there are seen too.
+    git('clone', 'branch', '-f', BRANCH, `company/${BRANCH}`);
+    await share('/two');
+    expect(await commands.run()).toEqual(['/one', '/two']);
+    expect(pushCommand(join(root, 'clone'))).toBe(`git push company ${BRANCH}`);
+  });
+
+  it('take origin, then the only one, then the one that the baselines follow or that has them, then the one of this branch', async () => {
     await share('/one');
     remote = 'gitlab';
     clone('full');
@@ -363,12 +380,26 @@ describe('with several remotes', () => {
     git('clone', 'branch', '--unset-upstream');
     expect(name()).toBe('gitlab');
     git('clone', 'update-ref', '-d', `refs/remotes/gitlab/${BRANCH}`);
-    git('clone', 'update-ref', `refs/remotes/backup/${BRANCH}`, 'HEAD');
+    git('clone', 'branch', '-q', '-u', 'gitlab/main');
+    // Baselines on a remote that shares nothing with this project are of another one.
+    git('clone', 'update-ref', `refs/remotes/backup/${BRANCH}`, git('first', 'rev-parse', BRANCH));
+    expect(name()).toBe('gitlab');
+    git('clone', 'update-ref', 'refs/remotes/backup/main', 'HEAD');
     expect(name()).toBe('backup');
+    git('clone', 'config', `branch.${BRANCH}.remote`, 'gitlab');
+    expect(name()).toBe('gitlab');
     git('clone', 'remote', 'add', 'origin', join(root, 'nowhere'));
     expect(name()).toBe('origin');
     expect(pushCommand(dir)).toBe(`git push origin ${BRANCH}`);
   });
+});
+
+it('saves the first baselines in a repository with SHA-256', async () => {
+  mkdirSync(join(root, 'long'));
+  git('long', 'init', '-q', '--object-format=sha256');
+  await save('long', '/one');
+  expect(pages('long')).toEqual(['/one']);
+  expect(tip('long')).toHaveLength(64);
 });
 
 it('says on a line of its own that there is no remote to push to', async () => {

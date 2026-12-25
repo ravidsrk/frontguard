@@ -1,4 +1,5 @@
 import { redact } from '../../cli/src/utils/redact.js';
+import { textChange } from '../../cli/src/utils/text-change.js';
 import type { TextSnapshotDiff, TextSnapshotKind } from './types.js';
 
 /** The text goes into git, so it has no secret, such as one in the address of a link. One newline at the end and CRLF do not count. */
@@ -9,11 +10,6 @@ export function normalizeTextSnapshot(text: string): string {
 export function diffTextSnapshot(baseline: string | null, current: string): TextSnapshotDiff['status'] {
   if (baseline === null) return 'new';
   return normalizeTextSnapshot(baseline) === normalizeTextSnapshot(current) ? 'match' : 'mismatch';
-}
-
-function clipText(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim() || 'nothing';
-  return flat.length > 80 ? `${flat.slice(0, 77)}...` : flat;
 }
 
 export function recordTextSnapshots(
@@ -46,7 +42,7 @@ export function recordTextSnapshots(
       kind: item.kind,
       status: 'mismatch',
       path,
-      excerpt: `was ${clipText(previous)} now ${item.missing ? `nothing, because the page has no ${item.missing}` : clipText(body)}`,
+      excerpt: textChange(previous, body) + (item.missing ? `, because the page has no ${item.missing}` : ''),
     }];
   });
 }

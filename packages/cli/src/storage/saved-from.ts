@@ -43,8 +43,15 @@ export function baselineRemote(git: (...args: string[]) => string | undefined, b
   const names = lines(git('remote'));
   if (names.includes('origin')) return 'origin';
   if (names.length < 2) return names[0];
-  const upstream = git('config', '--get', `branch.${git('branch', '--show-current')}.remote`);
-  return names.find((name) => name === upstream) ?? names.find((name) => git('rev-parse', '--verify', '--quiet', `refs/remotes/${name}/${branch}`)) ?? names[0];
+  const followedBy = (of = ''): string | undefined => names.find((name) => name === git('config', '--get', `branch.${of}.remote`));
+  const known = followedBy(branch);
+  if (known) return known;
+  // A branch can follow a fork that has no baselines. A remote with baselines that shares no commit is another project.
+  const upstream = followedBy(git('branch', '--show-current'));
+  const root = lines(git('rev-list', '--max-parents=0', 'HEAD'))[0];
+  const holders = names.filter((name) =>
+    git('rev-parse', '--verify', '--quiet', `refs/remotes/${name}/${branch}`) && root && git('for-each-ref', '--count=1', `--contains=${root}`, `refs/remotes/${name}`));
+  return holders.find((name) => name === upstream) ?? holders[0] ?? upstream ?? names[0];
 }
 
 const isCommit = (id: string | undefined): id is string => /^[0-9a-f]{40,64}$/.test(id ?? '');

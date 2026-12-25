@@ -166,8 +166,30 @@ describe('filesystem-backed', () => {
 
     it('uninstall calls remove/uninstall', async () => {
       const exec = vi.fn(async () => ({ stdout: '', stderr: '' }));
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ devDependencies: { 'frontguard-plugin-slack': '1.0.0' } }));
       await uninstallPlugin('frontguard-plugin-slack', { cwd: dir, pm: 'pnpm', exec: exec as never });
       expect(exec).toHaveBeenCalledWith('pnpm', ['remove', '--', 'frontguard-plugin-slack'], { cwd: dir });
+    });
+
+    it('uninstall finds a scoped plugin by its short name, and says when there is none', async () => {
+      const exec = vi.fn(async () => ({ stdout: '', stderr: '' }));
+      const uninstall = (name: string) => uninstallPlugin(name, { cwd: dir, pm: 'npm', exec: exec as never });
+      const has = (...names: string[]) =>
+        writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: Object.fromEntries(names.map((name) => [name, '1.0.0'])) }));
+      await expect(uninstall('slack')).rejects.toThrow('frontguard-plugin-slack is not installed here.');
+      has('@acme/frontguard-plugin-slack', 'lodash');
+      expect(await uninstall('slack')).toEqual({ packageName: '@acme/frontguard-plugin-slack' });
+      expect(await uninstall('@acme/slack')).toEqual({ packageName: '@acme/frontguard-plugin-slack' });
+      await expect(uninstall('lodash')).rejects.toThrow('is not installed here');
+      has('@acme/frontguard-plugin-slack', '@other/frontguard-plugin-slack');
+      await expect(uninstall('slack')).rejects.toThrow('@acme/frontguard-plugin-slack or @other/frontguard-plugin-slack');
+      expect(exec).toHaveBeenCalledTimes(2);
+    });
+
+    it('says why the install failed when only the normal output has the reason', async () => {
+      const failed = Object.assign(new Error('Command failed: pnpm add'), { stdout: 'ERR_PNPM_FETCH_404  not in the npm registry\n', stderr: '' });
+      const exec = vi.fn(async () => { throw failed; });
+      await expect(installPlugin('nothere', { cwd: dir, pm: 'pnpm', exec: exec as never })).rejects.toThrow('ERR_PNPM_FETCH_404');
     });
   });
 });

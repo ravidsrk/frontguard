@@ -344,7 +344,7 @@
         queue.every((shot) => shot.dataset.route !== route || decisions[shot.id] === 'accept'));
       const partial = routes.filter((route) => !whole.includes(route));
       // Saved on top of old baselines, the new ones could not be pushed. A local run has fetched them already.
-      const { remote } = document.body.dataset;
+      const remote = document.body.dataset.remote || 'origin';
       const review = fromCi ? `git fetch ${remote} +refs/heads/frontguard-baselines:refs/remotes/${remote}/frontguard-baselines\n${CLI} review --from frontguard-report` : `${CLI} review`;
       out.push(el('h3', { textContent: `Save ${accepted.length === 1 ? '1 shot' : `${accepted.length} shots`} as the new baseline` }));
       if (approveUrl) {
@@ -370,7 +370,7 @@
             commandBlock(`${review} --confirm-baselines`, 'Copy command that reviews one shot at a time'));
         }
         out.push(
-          el('p', { textContent: 'Then share the new baselines:' }),
+          el('p', { textContent: document.body.dataset.remote ? 'Then share the new baselines:' : 'This repository has no remote yet, so first add one with the name origin. Then share the new baselines:' }),
           commandBlock(`git push ${remote} frontguard-baselines`, 'Copy command that shares the baselines'));
       }
     }

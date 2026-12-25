@@ -41,11 +41,12 @@ Outside the workspaces:
 | Path | Contents |
 | --- | --- |
 | `action.yml`, `action-run.sh` | Repo-root composite Action. `packages/cli/scripts/sync-root-action.mjs` generates `action.yml` from `packages/cli/action.template.yml` and copies `packages/cli/action-run.sh`, so edit the `packages/cli` files. |
-| `scripts/` | Repo scripts: `sync-version.ts`, `sync-openapi.mjs`, `release.sh`, `stats.ts`, `ci-failure-alert.mjs`. Tests for them and for repo structure live in `scripts/test/`. |
+| `scripts/` | Repo scripts: `sync-version.ts`, `sync-openapi.mjs`, `sync-tokens.mjs`, `release.sh`, `stats.ts`, `ci-failure-alert.mjs`, `audit-weekly-report.mjs`, `build-daytona-snapshot.ts`. Tests for them and for repo structure live in `scripts/test/`. |
 | `validation/` | Harness that runs the CLI against real open-source frontends, plus recorded results. |
 | `skills/frontguard/` | Agent skill for Frontguard users, with task references. |
 | `docs/` | Maintained docs, listed in the [docs index](README.md). Dated history is in `docs/archive/`. |
-| `demo/`, `branding/` | Demo recording assets, and an older logo that nothing uses. The current logo is in `apps/web/public/logo/`. |
+| `branding/` | `tokens.css`, the source of all colors, type and spacing (`npm run sync:tokens`), and an older logo that nothing uses. The current logo is in `apps/web/public/logo/`. |
+| `demo/` | Demo recording assets. |
 
 ## How a run flows
 

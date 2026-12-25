@@ -23,6 +23,7 @@ import {
   listInstalledPlugins,
   resolvePackageName,
   detectPackageManager,
+  PLUGIN_PREFIX,
 } from '../core/plugin-registry.js';
 import { loadDoctor } from './load-doctor.js';
 import { loadPruneBaselines } from './load-prune.js';
@@ -282,7 +283,7 @@ async function undoBaselines(configPath?: string): Promise<void> {
   logger.info(`Took back “${undone.subject}” of ${undone.date}. ${plural(shown.length, 'screenshot')} changed back:`);
   for (const file of shown.slice(0, 10)) logger.info(`  ${file}`);
   if (shown.length > 10) logger.info(`  and ${shown.length - 10} more`);
-  logger.info(`${beforePush()}If you had shared them, share this too: ${pushCommand()}`);
+  logger.info(`${beforePush(undefined, '  ')}If you had shared them, share this too: ${pushCommand()}`);
 }
 
 function formatFatalError(err: unknown): string {
@@ -421,7 +422,7 @@ export async function main(argv?: string[]): Promise<number> {
         if (opts.updateBaselines) {
           await stoppable(STOPPED_SAVE, () => updateBaselines(config, new HTMLReporter(rp)));
           if (opts.output === 'json') {
-            logger.info(`Baselines saved. ${beforePush()}Share them with CI: ${pushCommand()}`);
+            logger.info(`Baselines saved. ${beforePush(undefined, '  ')}Share them with CI: ${pushCommand()}`);
           }
           exitCode = 0;
           return;
@@ -1031,7 +1032,7 @@ export async function main(argv?: string[]): Promise<number> {
         for (const p of installed) {
           const ver = p.version ? `@${p.version}` : '';
           const desc = p.description ? ` — ${p.description}` : '';
-          logger.info(`  • ${p.shortName} (${p.packageName}${ver})${desc}`);
+          logger.info(`  • ${p.packageName.replace(PLUGIN_PREFIX, '')} (${p.packageName}${ver})${desc}`);
         }
         exitCode = 0;
       } catch (err) {

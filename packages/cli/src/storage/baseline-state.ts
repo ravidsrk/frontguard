@@ -127,9 +127,9 @@ export function pushCommand(repoDir = process.cwd(), branch = BASELINE_BRANCH): 
   return `git push ${state === 'pruned' ? `--force-with-lease=${branch}:${remote} ` : ''}${name} ${branch}`;
 }
 
-/** What to do before the push command can work. Print it on a line above. */
-export function beforePush(repoDir = process.cwd()): string {
-  return baselineRemote(gitIn(repoDir)) ? '' : 'This repository has no remote yet, so first add one with the name origin.\n';
+/** What to do before the push command can work. Print it on a line above, with the indent of the next line. */
+export function beforePush(repoDir = process.cwd(), indent = ''): string {
+  return baselineRemote(gitIn(repoDir)) ? '' : `This repository has no remote yet, so first add one with the name origin.\n${indent}`;
 }
 
 /** Another remote can have baselines too: of the project that this is a fork of, or of one that has nothing to do with it. */

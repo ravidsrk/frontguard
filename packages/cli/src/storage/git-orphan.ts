@@ -22,7 +22,6 @@ import { logger } from '../utils/logger.js';
 import { baselineBranch, elsewhereHint, type BaselineBranch } from './baseline-state.js';
 import { baselineStoragePath, projectPrefix, sanitizeRoutePath } from './baseline-path.js';
 
-const NULL_OID = '0000000000000000000000000000000000000000';
 
 /**
  * Buffer ceiling for every git child process (install-2).
@@ -587,7 +586,7 @@ export class GitOrphanStorage implements BaselineStorage {
     const tree = write(`100644 blob ${manifest}\tmanifest.json\n`, 'mktree');
     const commit = this.git('-c', 'user.name=Frontguard', '-c', 'user.email=frontguard@local', '-c', 'commit.gpgsign=false', 'commit-tree', tree, '-m', 'Initialize frontguard baselines');
     try {
-      this.git('update-ref', `refs/heads/${this.branch}`, commit, NULL_OID);
+      this.git('update-ref', `refs/heads/${this.branch}`, commit, '');
     } catch (err) {
       // Another command was faster.
       if (!this.branchExists()) throw err;

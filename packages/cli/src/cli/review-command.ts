@@ -642,7 +642,7 @@ export async function reviewCli(
   else if (out.written.length === 0) logger.info(out.message);
   else {
     const them = out.written.length === 1 ? 'it' : 'them';
-    logger.info(`${out.message} ${beforePush()}Share ${them} with CI:\n    ${pushCommand()}`);
+    logger.info(`${out.message} ${beforePush(undefined, '  ')}Share ${them} with CI:\n    ${pushCommand()}`);
   }
   return out.exitCode;
 }

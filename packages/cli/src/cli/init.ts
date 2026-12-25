@@ -33,7 +33,7 @@ import {
 } from '../templates/github-actions.js';
 import { getFrameworkInfo } from '../templates/index.js';
 import { APPROVE_ON_GITHUB, differsFromCi, MAKE_THEM_IN_CI } from '../utils/approve.js';
-import { pushCommand } from '../storage/baseline-state.js';
+import { beforePush, pushCommand } from '../storage/baseline-state.js';
 import { isOwnFile } from '../storage/own-files.js';
 import { gitIn } from '../storage/saved-from.js';
 import { gitEnv } from '../utils/git.js';
@@ -597,7 +597,8 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     return server.address;
   };
   const printPush = (purpose: string, commitCommand: string) => {
-    printCommands(`${purpose}, commit and push these files, then push your baselines`, [
+    const first = beforePush(cwd);
+    printCommands(`${first && `${first}\n`}${purpose}, commit and push these files, then push your baselines`, [
       commitCommand,
       pushCommand(cwd),
     ]);

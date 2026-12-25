@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[09:33] Phase 7 of 7: Fix until done
+Done: audit 20 is in: 16 issues, 2 of them high. The 10 in the command line and the docs are closed (1 needed no change).
+Now: the 6 in the hosted service. The serious one: the GitHub check could pass a broken page when GitHub did not hand over the settings.
+Next: rebuild, all checks on a quiet machine, then audit 21. Clean audits in a row are still 0.
+Issues: 778 fixed / 6 open / 3 blocked / 788 total (1 more is on the roadmap)
+Checks: build, types, lint pass; 1,600 command-line tests around the changes pass; the full run follows after the hosted fixes
+Decisions or problems: with several git remotes, the one that has the baselines now wins over the one that the current branch follows. Before, a change could pass unnoticed on a branch of a fork.
+Commit: see the git log
+
 [09:09] Phase 7 of 7: Fix until done
 Done: all 16 findings of audit 19 are fixed (5 medium, none high or critical), and all checks pass on a quiet machine.
 Now: audit 20 with four fresh reviewers.

@@ -28,6 +28,7 @@ import { certificateOptions } from '../utils/local-https.js';
 import { textSuffix, warnMissing, type SavedState, type TextFile } from '../storage/text-files.js';
 import { logger } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
+import { textChange } from '../utils/text-change.js';
 import { elementText, firstLine } from './page-text.js';
 
 export interface TextSnapshotConfig {
@@ -48,15 +49,6 @@ export const TEXT_SNAPSHOT_PENDING_KEY = 'text-snapshot:pending';
 /** The text goes into git, so it has no secret, such as one in the address of a link. One newline at the end and CRLF do not count. */
 export function normalizeTextSnapshot(text: string): string {
   return redact(text).replace(/\r\n/g, '\n').replace(/\n$/, '');
-}
-
-function clipText(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim() || 'nothing';
-  return flat.length > 80 ? `${flat.slice(0, 77)}...` : flat;
-}
-
-function textExcerpt(baseline: string, current: string): string {
-  return `was ${clipText(baseline)} now ${clipText(current)}`;
 }
 
 type Captured =
@@ -168,7 +160,7 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
                 kind: item.kind,
                 status,
                 ...(status === 'match' ? {} : { body }),
-                ...(status === 'mismatch' && previous !== null ? { excerpt: missing ? `was ${clipText(previous)} now nothing, because the page has no ${missing}` : textExcerpt(previous, body) } : {}),
+                ...(status === 'mismatch' && previous !== null ? { excerpt: textChange(previous, body) + (missing ? `, because the page has no ${missing}` : '') } : {}),
               });
             }
           }
