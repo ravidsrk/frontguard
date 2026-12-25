@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[23:58] Phase 7 of 7: Fix until done
+Done: two of the four reviewers of audit 35 found 7 problems, all fixed. The worst: a change you rejected stayed ticked after Back, and Accept selected made it a baseline.
+Now: waiting for the command-line and design reviewers
+Next: fix what they find, run all checks, then audit 36
+Issues: 1079 fixed / 0 open / 3 blocked / 1 on the roadmap / 1083 total
+Checks: types, lint, changed tests pass; build and the full run come after the other two reports
+Decisions or problems: I said at 23:27 that a second terminal review skips saved screenshots. That was wrong at a real terminal, now it does. Migration 011 has two more columns, so a local database that ran an earlier 011 must roll back and migrate again. Clean audits in a row: 0 of 2.
+Commit: ebb5c07 Never bring back the tick of a rejected change, and keep the exact room of pictures
+
 [23:46] Phase 7 of 7: Fix until done
 Done: the checks found 2 problems in my last changes to the dashboard, both fixed; the whole test suite of the hosted service passes again
 Now: audit 35 with four fresh reviewers (hosted service, command line, docs, design)
