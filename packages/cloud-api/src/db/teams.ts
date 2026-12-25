@@ -154,7 +154,7 @@ export interface TeamStore {
   updateTeam(id: string, patch: Partial<Team>): Promise<void>;
   /**
    * From then on nobody finds the team, its projects or their runs, and nothing new starts in them. The runs and images are
-   * still there, however many there are, for `deleteHiddenRuns`.
+   * still there, however many there are, for `deleteHiddenRuns`. Its owners have the plan of their other teams.
    */
   deleteTeam(id: string): Promise<boolean>;
   /** Subscriptions that deleted teams were still linked to: somebody paid while the team was being deleted. */
@@ -170,10 +170,10 @@ export interface TeamStore {
   getMember(teamId: string, userId: string): Promise<TeamMember | null>;
   /** The members of these teams. */
   listMembers(...teamIds: string[]): Promise<TeamMember[]>;
-  /** False when this would leave the team without an owner, or there is no such member. */
+  /** False when this would leave the team without an owner, or there is no such member. An owner has the plan of the teams they own. */
   updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<boolean>;
   setReviewer(teamId: string, userId: string, reviewer: boolean): Promise<void>;
-  /** False when this would leave the team without an owner, or there is no such member. */
+  /** False when this would leave the team without an owner, or there is no such member. An owner loses the plan of the team with it. */
   removeMember(teamId: string, userId: string): Promise<boolean>;
 
   createInvitation(inv: TeamInvitation): Promise<void>;

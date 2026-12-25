@@ -11,6 +11,7 @@
  * @module db/store
  */
 
+import { highestPlanId } from '../billing/plans.js';
 import { refundRun } from '../billing/refund.js';
 import type { BillingEvent } from '../billing/stripe.js';
 import type { TeamBilling } from '../billing/subscription.js';
@@ -1850,6 +1851,7 @@ export class InMemoryStore implements Store {
   }
   async deleteTeam(id: string): Promise<boolean> {
     if (!this.teams.has(id)) return false;
+    const owners = [...this.members.values()].filter((m) => m.teamId === id && m.role === 'owner');
     this.hide([...this.projects.values()].filter((p) => p.teamId === id).map((p) => p.id), `${DELETED}${id}`);
     this.activity = this.activity.filter((a) => a.teamId !== id);
     for (const key of [...this.teamUsage.keys()]) {
@@ -1858,7 +1860,15 @@ export class InMemoryStore implements Store {
     for (const [key, m] of this.members) if (m.teamId === id) this.members.delete(key);
     for (const [key, inv] of this.invitations) if (inv.teamId === id) this.invitations.delete(key);
     this.teamVersions.delete(id);
-    return this.teams.delete(id);
+    this.teams.delete(id);
+    for (const { userId } of owners) this.planOfOwned(userId);
+    return true;
+  }
+  /** Gives a person the best plan of the teams they own. */
+  private planOfOwned(userId: string): void {
+    const user = this.users.get(userId);
+    const owned = [...this.members.values()].filter((m) => m.userId === userId && m.role === 'owner');
+    if (user) user.plan = highestPlanId(owned.map(({ teamId }) => this.teams.get(teamId)?.plan));
   }
   async listSubscriptionsOfDeletedTeams(limit: number): Promise<Array<{ teamId: string; subscriptionId: string }>> {
     return [...this.deletedTeams].flatMap(([teamId, subscriptionId]) => (subscriptionId ? { teamId, subscriptionId } : [])).slice(0, limit);
@@ -1927,7 +1937,9 @@ export class InMemoryStore implements Store {
   async updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<boolean> {
     const m = this.members.get(`${teamId}:${userId}`);
     if (!m || (role !== 'owner' && this.isLastOwner(m))) return false;
+    const concernsOwner = m.role === 'owner' || role === 'owner';
     m.role = role;
+    if (concernsOwner) this.planOfOwned(userId);
     return true;
   }
   async setReviewer(teamId: string, userId: string, reviewer: boolean): Promise<void> {
@@ -1936,7 +1948,10 @@ export class InMemoryStore implements Store {
   }
   async removeMember(teamId: string, userId: string): Promise<boolean> {
     const m = this.members.get(`${teamId}:${userId}`);
-    return !!m && !this.isLastOwner(m) && this.members.delete(`${teamId}:${userId}`);
+    if (!m || this.isLastOwner(m)) return false;
+    this.members.delete(`${teamId}:${userId}`);
+    if (m.role === 'owner') this.planOfOwned(userId);
+    return true;
   }
 
   async createInvitation(inv: TeamInvitation): Promise<void> {

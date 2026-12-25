@@ -171,6 +171,15 @@ const NOT_LAST_OWNER = `(role != 'owner' OR EXISTS (
   WHERE o.team_id = team_members.team_id AND o.role = 'owner' AND o.user_id != team_members.user_id))`;
 
 /**
+ * Gives people the best plan of the teams they own, like `syncUserPlanFromTeams`. In the batch that changes who owns
+ * a team, so that nobody keeps the plan of a team they lost. `which` says who. `except` is a team that they are about to lose.
+ */
+const planOfOwned = (which: string, except = "''") => `UPDATE users SET plan = coalesce((
+  SELECT t.plan FROM team_members own JOIN teams t ON t.id = own.team_id
+  WHERE own.user_id = users.id AND own.role = 'owner' AND t.id != ${except} AND t.deleted_at IS NULL AND t.plan IN ('pro', 'business')
+  ORDER BY t.plan LIMIT 1), 'free') WHERE ${which}`; // the better one comes first by name
+
+/**
  * Ids of the checks that a new one can be compared with: the best one for each page that `which` holds for.
  * Checks from before pages were stored with their pictures count as one page.
  */
@@ -2184,7 +2193,10 @@ export class D1Store implements Store {
     throw new OptimisticConflictError('team', id);
   }
   async deleteTeam(id: string): Promise<boolean> {
-    const results = await this.db.batch(this.hidingTeams([id]));
+    const results = await this.db.batch([
+      this.db.prepare(planOfOwned(`id IN (SELECT user_id FROM team_members WHERE team_id = ?1 AND role = 'owner')`, '?1')).bind(id),
+      ...this.hidingTeams([id]),
+    ]);
     const last = results.at(-1) as { meta?: { changes?: number } } | undefined;
     return (last?.meta?.changes ?? 0) > 0;
   }
@@ -2333,11 +2345,12 @@ export class D1Store implements Store {
     return results.map(memberFromRow);
   }
   async updateMemberRole(teamId: string, userId: string, role: TeamRole): Promise<boolean> {
-    const res = await this.db
+    const change = this.db
       .prepare(`UPDATE team_members SET role = ? WHERE team_id = ? AND user_id = ? AND (? = 'owner' OR ${NOT_LAST_OWNER})`)
-      .bind(role, teamId, userId, role)
-      .run();
-    return (res.meta?.changes ?? 0) > 0;
+      .bind(role, teamId, userId, role);
+    if (role !== 'owner') return this.loseOwner(teamId, userId, change);
+    const [changed] = await this.batchChanges(change, this.db.prepare(planOfOwned('id = ?')).bind(userId));
+    return changed! > 0;
   }
   async setReviewer(teamId: string, userId: string, reviewer: boolean): Promise<void> {
     await this.db
@@ -2346,11 +2359,23 @@ export class D1Store implements Store {
       .run();
   }
   async removeMember(teamId: string, userId: string): Promise<boolean> {
-    const res = await this.db
-      .prepare(`DELETE FROM team_members WHERE team_id = ? AND user_id = ? AND ${NOT_LAST_OWNER}`)
-      .bind(teamId, userId)
-      .run();
-    return (res.meta?.changes ?? 0) > 0;
+    return this.loseOwner(
+      teamId,
+      userId,
+      this.db.prepare(`DELETE FROM team_members WHERE team_id = ? AND user_id = ? AND ${NOT_LAST_OWNER}`).bind(teamId, userId),
+    );
+  }
+  /** Makes a `change` after which this person does not own the team, with the plan from their others. Nobody else's plan changes. */
+  private async loseOwner(teamId: string, userId: string, change: D1PreparedStatement): Promise<boolean> {
+    const isOwner = `EXISTS (SELECT 1 FROM team_members WHERE team_id = ?1 AND user_id = ?2 AND role = 'owner' AND ${NOT_LAST_OWNER})`;
+    const plan = this.db.prepare(planOfOwned(`id = ?2 AND ${isOwner}`, '?1')).bind(teamId, userId);
+    const [, changed] = await this.batchChanges(plan, change);
+    return changed! > 0;
+  }
+  /** Runs all or none, and returns how many rows each changed. */
+  private async batchChanges(...statements: D1PreparedStatement[]): Promise<number[]> {
+    const results = (await this.db.batch(statements)) as Array<{ meta?: { changes?: number } }>;
+    return results.map(({ meta }) => meta?.changes ?? 0);
   }
 
   async createInvitation(inv: TeamInvitation): Promise<void> {

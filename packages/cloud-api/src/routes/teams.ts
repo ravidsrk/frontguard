@@ -34,7 +34,6 @@ import { INVITE_TTL_MS } from "../teams/invitation-match.js";
 import { acceptInvitation } from "../teams/accept-invitation.js";
 import { cannotCancel, endTeamSubscription } from "../billing/cancel.js";
 import { getPlan, checkLimit } from "../billing/plans.js";
-import { syncUserPlanFromTeams } from "../billing/spend-cap.js";
 import type { AlertEnv } from "../alerts/index.js";
 import { newStop } from "../db/monitors.js";
 import { OWNER_NOT_IN_TEAM } from "../stop-reasons.js";
@@ -197,13 +196,11 @@ teamRoutes.delete("/:id", async (c) => {
   const team = await store.getTeam(id);
   const problem = team && cannotCancel(c.env, team);
   if (problem) return c.json({ deleted: false, error: problem }, 409);
-  const owners = (await store.listMembers(id)).filter((m) => m.role === "owner");
   // First, because nobody could cancel it any more. A checkout that is paid from here on is cancelled by the webhook.
   const blocked = await endTeamSubscription(c.env, store, id);
   if (blocked) return c.json({ deleted: false, error: blocked }, 409);
   const deleted = await store.deleteTeam(id);
   if (deleted) {
-    await syncUserPlanFromTeams(store, ...owners.map((owner) => owner.userId));
     await beginDeletion(c.env, store);
   }
   return c.json({ deleted });
@@ -367,13 +364,8 @@ teamRoutes.patch("/:id/members/:userId", async (c) => {
     );
   }
 
-  const wasOwner = target.role === "owner";
   if (!(await store.updateMemberRole(id, targetUserId, newRole))) {
     return c.json({ error: "A team must have at least one owner" }, 409);
-  }
-  // A user has the plan of the teams they own.
-  if (wasOwner || newRole === "owner") {
-    await syncUserPlanFromTeams(store, targetUserId);
   }
   await logActivity(store, id, actorId, "member.role_changed", targetUserId, {
     role: newRole,
@@ -445,9 +437,6 @@ teamRoutes.delete("/:id/members/:userId", async (c) => {
     await store.stopMonitors(linked.map((m) => m.id), newStop(OWNER_NOT_IN_TEAM, new Date())).catch((err: unknown) =>
       console.error(`[teams] the monitors of removed member ${targetUserId} are stopped by their next checks`, err),
     );
-    if (target.role === "owner") {
-      await syncUserPlanFromTeams(store, targetUserId);
-    }
     await logActivity(store, id, actorId, "member.removed", targetUserId, { monitorsStopped });
   }
   return c.json({ removed, ...(removed ? { monitorsStopped } : {}) });
