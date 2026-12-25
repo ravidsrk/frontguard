@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[12:52] Phase 7 of 7: Fix until done
+Done: audit 23 is in: 20 new issues, 2 high. 13 are fixed: 4 docs, 4 command line, 5 design.
+Now: the hosted service has 7 left. The high one: deleting a waiting run made its GitHub check neutral, so a pull request could be merged with nothing compared.
+Next: all checks, then audit 24. Clean audits in a row are still 0.
+Issues: 835 fixed / 7 open / 3 blocked / 846 total (1 more is on the roadmap)
+Checks: types and lint pass, website tests pass (212), tests of the changed command-line areas pass; the full run follows
+Decisions or problems: my fix of 11:39 for links with a last slash was itself wrong. A page could change its name between runs, and a healthy project then stopped with an error. A page now has the name and address of its link, and an existing baseline keeps its name.
+Commit: 7c9226e Keep the prompt beside a long first word on phones without changing the text
+
 [12:29] Phase 7 of 7: Fix until done
 Done: all 19 issues of audit 22 are fixed, and all checks pass on a quiet machine.
 Now: audit 23, with four fresh reviewers: hosted service, command line, docs, design.
