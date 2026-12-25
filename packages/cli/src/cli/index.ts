@@ -184,7 +184,8 @@ export async function buildConfig(
     config.generateFixes = true; // verification implies generation
     config.verifyFixes = true;
   }
-  if ((opts.generateFixes || opts.verifyFixes) && !config.ai) {
+  // A save makes no fixes, so there a setting in the config says nothing.
+  if ((opts.generateFixes || opts.verifyFixes || (opts.isRun && (config.generateFixes || config.verifyFixes))) && !config.ai) {
     logger.warn('No fixes: they need a model. Add ai with a provider to your config, such as ai: { provider: "anthropic" }.');
   }
 
@@ -420,7 +421,7 @@ export async function main(argv?: string[]): Promise<number> {
         }
 
         // Load and merge config
-        const config = await buildConfig(opts);
+        const config = await buildConfig({ ...opts, isRun: !opts.updateBaselines });
         telemetryConfig = config.telemetry;
 
         // Create reporter

@@ -1,7 +1,7 @@
 /** Problems that stop a run before any page is checked. */
 
 import { approveInCiUrl } from '../utils/approve.js';
-import { CLI_COMMAND } from '../utils/text.js';
+import { CLI_COMMAND, withoutColors } from '../utils/text.js';
 
 /** The setup is wrong or incomplete. The message says how to fix it, so no stack trace is needed. */
 export class SetupError extends Error {
@@ -56,7 +56,7 @@ export class MissingBrowserError extends SetupError {
 export function pagesNotFound(cause: unknown): SetupError {
   if (cause instanceof SetupError) return cause;
   const why = cause instanceof Error ? cause.message : String(cause);
-  return new SetupError(`The pages could not be found, so nothing was checked. ${why}`, { cause });
+  return new SetupError(`The pages could not be found, so nothing was checked. ${withoutColors(why)}`, { cause });
 }
 
 /** Thrown in CI when nobody has pushed the branch with the baselines yet. */

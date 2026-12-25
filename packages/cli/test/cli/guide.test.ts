@@ -105,6 +105,12 @@ describe('buildConfig CLI flags for stability, redaction, and colorScheme', () =
     };
     expect(await said('none.json')).toContain('No fixes: they need a model');
     expect(await said('ai.json')).not.toContain('No fixes');
+    writeFiles(dir, { 'set.json': '{"baseUrl":"http://localhost:3000","generateFixes":true}' });
+    warn.mockClear();
+    await buildConfig({ config: join(dir, 'set.json') });
+    expect(warn).not.toHaveBeenCalled();
+    await buildConfig({ config: join(dir, 'set.json'), isRun: true });
+    expect(warn.mock.calls.flat().join(' ')).toContain('No fixes: they need a model');
     warn.mockRestore();
     cleanup();
   });

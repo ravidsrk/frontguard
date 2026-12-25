@@ -336,7 +336,7 @@ export const articles: Article[] = [
     )}${h2('Set it up')}${p(
       `Run this in your project. It writes ${ic('frontguard.config.ts')}, a GitHub Actions workflow and a ${ic('.gitignore')} entry. Leave out ${ic('--ci')} if you do not use GitHub.`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard init --ci`)}${p(
-      `Open the config. Check that ${ic('baseUrl')} is where your app runs, and list the pages you want to watch. Two or three are plenty to start with.`,
+      `Open the config. Check that ${ic('baseUrl')} is where your app runs, and list the pages you want to watch. Two or three are plenty to start with. The workflow waits for the same address, so if you change ${ic('baseUrl')}, delete the workflow and run ${ic('init --ci')} again.`,
     )}${code(
       'frontguard.config.ts',
       `export default {
@@ -519,13 +519,15 @@ $ npx -p @frontguard/cli playwright install chromium`,
     'Command line',
     `${lead(
       `${ic('frontguard run')} finds your pages, takes a screenshot of each at every width, compares them with your baselines and writes a report. This is what happens along the way.`,
-    )}${h2('Find the pages')}${p('Frontguard uses the first of these that gives it any pages:')}${list([
+    )}${h2('Find the pages')}${p('Frontguard uses the first of these that you have:')}${list([
       `the ${ic('routes')} in your config`,
       `the stories in your ${a('/docs/integrations/storybook', 'Storybook')}, if you set one up`,
       `a crawl from ${ic('discover.startUrl')}, if you set one`,
       'the route files of your framework',
       'a crawl from your home page, up to 3 links deep and 50 pages',
     ])}${p(
+      `If your stories, or a crawl, give no pages, the run stops with exit code 2. It does not go on to the next one, because it would miss pages.`,
+    )}${p(
       `Every page is checked. To save time, ${ic('onlyChanged')} or ${ic('--only-changed')} skips pages that your changed files do not seem to reach. It reads your code to tell, and can miss a change, so it is off by default. The report names the pages that were not checked.`,
     )}${h2('Take the pictures')}${p(
       `Four to eight pages are open at a time by default, depending on your machine (${ic('workers')}). Frontguard opens a page, waits until its requests are done and its fonts are loaded, and stops animations. Then it does your ${ic('actions')}, such as opening a menu, hides what you told it to ignore, and takes a screenshot of the whole page, up to 5,000 pixels tall.`,

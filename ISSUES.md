@@ -1089,3 +1089,8 @@ Paths without a package are under packages/cli/src.
 | R-843 | apps/web/src/lib/docs-content.ts:635 | The Commands page loses the value of --older-than | audit 32 design 3 | low | Fixed: Test in docs.test.tsx for every article |
 | R-844 | cli/src/report/assets/report.css | A printed report shows versions of different heights at different scales | audit 32 design 4 | low | Fixed: One scale on paper; test in html-review.test.ts |
 | R-845 | cli report.css, apps/web styles.css | Buttons that are on, and summaries that open, do not react to hover or press | audit 32 design 5 | cosmetic | Fixed: Hover and press for buttons that are on and for the summaries |
+| R-846 | CHANGELOG.md:52 | The changelog promises a command that a run in CI does not print | audit 33 docs 1 | low | Fixed: The changelog says what CI prints |
+| R-847 | apps/web/src/lib/docs-content.ts:522 | "How a run works" says that the search goes on to the next source, but it stops | audit 33 docs 2 | low | Fixed: The page says that the run stops |
+| R-848 | apps/web/src/lib/docs-content.ts:338 | The quick start does not say that the workflow has the address of the app written into it | audit 33 docs, weak 1 | low | Fixed: The quick start says it |
+| R-849 | cli/src/core/pipeline-errors.ts | The error for a start page that times out has color codes in the JSON | audit 33 docs, weak 2 | cosmetic | Fixed: Taken out, with a test |
+| R-850 | cli generateFixes | `generateFixes: true` without a model says nothing, unlike the option | audit 33 docs, weak 3 | low | Fixed: A run says it too; test in guide.test.ts |

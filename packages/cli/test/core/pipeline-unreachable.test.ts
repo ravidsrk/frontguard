@@ -17,7 +17,7 @@ import {
   UnreachableBaseUrlError,
   runPipeline,
 } from '../../src/core/pipeline.js';
-import { isOutOfMemoryError, MissingBaselinesError, MissingBrowserError, SetupError } from '../../src/core/pipeline-errors.js';
+import { isOutOfMemoryError, MissingBaselinesError, MissingBrowserError, pagesNotFound, SetupError } from '../../src/core/pipeline-errors.js';
 import { discoverRoutes } from '../../src/discovery/crawler.js';
 import { renderPages } from '../../src/render/playwright.js';
 import { createReporter } from '../../src/report/factory.js';
@@ -214,6 +214,10 @@ describe('runPipeline: the search for pages fails', () => {
       app.close();
     }
   }, 30_000);
+});
+
+it('has no color codes in the reason, which can go to a file', () => {
+  expect(pagesNotFound(new Error('Timeout 5ms exceeded.\u001b[2m  - navigating\u001b[22m')).message).toBe('The pages could not be found, so nothing was checked. Timeout 5ms exceeded.  - navigating');
 });
 
 it('waits longer than ten seconds for the first answer of a dev server', async () => {
