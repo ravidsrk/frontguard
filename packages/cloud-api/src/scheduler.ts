@@ -19,7 +19,7 @@
 
 import { count } from './count.js';
 import { getStore, type Bindings, type RunQueueMessage } from './db/factory.js';
-import { isOfThisAddress, newsOfCheck, newStop, type Monitor, type MonitorRun, type MonitorRunStatus } from './db/monitors.js';
+import { isMonitorDue, isOfThisAddress, newsOfCheck, newStop, type Monitor, type MonitorRun, type MonitorRunStatus } from './db/monitors.js';
 import type { Store } from './db/store.js';
 import { currentMonth } from './db/store.js';
 import { can } from './db/teams.js';
@@ -68,7 +68,7 @@ export interface SchedulerTickResult {
   alerted: number;
   errors: number;
   pruned: number;
-  /** Monitors skipped because the owner's plan lacks production monitoring. */
+  /** Monitors skipped because the owner's plan lacks production monitoring, or its minutes are still used up. */
   skipped: number;
 }
 
@@ -400,6 +400,12 @@ async function allowanceOf(
   return { teamId, ...(allowed ? {} : { usedUp: `the ${plan.name} plan's ${limit} sandbox minutes for this month are used up.` }) };
 }
 
+/** Why the monitors of this person and project have no minutes left this month, if that is so. */
+async function whyNoMinutes(store: Store, userId: string, projectId: string | undefined, now: Date): Promise<string | undefined> {
+  const project = projectId ? await store.getProjectById(projectId) : null;
+  return (await allowanceOf(store, userId, project?.teamId, currentMonth(now))).usedUp;
+}
+
 /** The checks of a monitor belong to the plan of its owner. */
 const planMonitors = (planId: string | undefined): boolean => hasFeature(getPlan(planId), 'productionMonitoring');
 
@@ -423,8 +429,7 @@ export async function whyNotChecked(store: Store, monitors: Monitor[], now = new
   const noMonitoring = await whyNoMonitoring(store, userId);
   const byProject = new Map<string | undefined, Promise<string | undefined>>();
   const reasonFor = async (projectId: string | undefined) => {
-    const project = projectId ? await store.getProjectById(projectId) : null;
-    const { usedUp } = await allowanceOf(store, userId, project?.teamId, currentMonth(now));
+    const usedUp = await whyNoMinutes(store, userId, projectId, now);
     return usedUp && usedUp.charAt(0).toUpperCase() + usedUp.slice(1);
   };
   const reasons = await Promise.all(
@@ -787,6 +792,7 @@ async function checkDueMonitors(
 
   // Cache plan eligibility + erasure state per user across the tick.
   const monitoringAllowed = new Map<string, boolean>();
+  const minutesUsedUp = new Map<string, boolean>();
 
   let skipped = 0;
   const eligible: Monitor[] = [];
@@ -796,6 +802,15 @@ async function checkDueMonitors(
     if (!monitoringAllowed.get(userId)) {
       skipped++;
       continue;
+    }
+    // Its last turn was no check, so it gets another one as soon as there are minutes. Until then it has an entry for each interval.
+    if (!isMonitorDue(monitor, now) && !(await store.getAlertState(monitor.id))?.stop) {
+      const payer = JSON.stringify([userId, monitor.projectId]);
+      if (!minutesUsedUp.has(payer)) minutesUsedUp.set(payer, Boolean(await whyNoMinutes(store, userId, monitor.projectId, now)));
+      if (minutesUsedUp.get(payer)) {
+        skipped++;
+        continue;
+      }
     }
     eligible.push(monitor);
   }

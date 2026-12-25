@@ -1419,7 +1419,9 @@ export class InMemoryStore implements Store {
     return [...this.monitors.values()].filter((m) => this.isDue(m, now)).map(namedMonitor);
   }
   private isDue(m: Monitor, now: Date): boolean {
-    return isMonitorDue(m, now) || (m.enabled && !!this.alertState.get(m.id)?.stop);
+    if (isMonitorDue(m, now)) return true;
+    const newest = this.monitorRuns.filter((r) => r.monitorId === m.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    return m.enabled && (!!this.alertState.get(m.id)?.stop || (!!newest && !checkedSomething(newest)));
   }
   async tryClaimDueMonitor(id: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
     return this.withMonitorClaimLock(id, async () => {

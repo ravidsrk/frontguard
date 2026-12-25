@@ -214,6 +214,8 @@ const OTHER_ADDRESSES = `(SELECT json_group_array(address.value) FROM json_each(
 const IS_STOPPED = `s.stop IS NOT NULL AND json_extract(s.stop, '$.isOver') IS NULL`;
 /** Whether a monitor has a stop that no check has ended yet. */
 const HAS_STOP = `EXISTS (SELECT 1 FROM monitor_alert_state s WHERE s.monitor_id = monitors.id AND s.stop IS NOT NULL)`;
+/** Its last turn was no check, see `checkedSomething`. */
+const WAS_SKIPPED = `(SELECT r.attempts FROM monitor_runs r WHERE r.monitor_id = monitors.id ORDER BY r.created_at DESC LIMIT 1) = 0`;
 /** What changes in a monitor that Frontguard turns off. */
 const TURNED_OFF = `last_status = CASE WHEN enabled = 1 THEN 'error' ELSE last_status END, enabled = 0, leased_until = NULL`;
 /** What a change by the owner does to a row of monitor_alert_state, see `changeOfMonitor`. */
@@ -1625,9 +1627,9 @@ export class D1Store implements Store {
     // Fetch enabled monitors and filter in JS (interval comparison is awkward
     // in portable SQL). Monitor counts are small, so this is fine.
     const { results } = await this.db
-      .prepare(`SELECT *, ${HAS_STOP} AS has_stop FROM monitors WHERE enabled = 1`)
+      .prepare(`SELECT *, (${HAS_STOP} OR coalesce(${WAS_SKIPPED}, 0)) AS is_due FROM monitors WHERE enabled = 1`)
       .all<Record<string, unknown>>();
-    return results.filter((row) => row.has_stop || isMonitorDue(monitorFromRow(row), now)).map(monitorFromRow);
+    return results.filter((row) => row.is_due || isMonitorDue(monitorFromRow(row), now)).map(monitorFromRow);
   }
   async tryClaimDueMonitor(id: string, now: Date, leaseTtlMs: number): Promise<Monitor | null> {
     const nowIso = now.toISOString();
@@ -1640,7 +1642,7 @@ export class D1Store implements Store {
            AND (
              last_run_at IS NULL OR last_run_at < changed_at
              OR unixepoch(?) - unixepoch(last_run_at) >= interval_minutes * 60 - ?
-             OR ${HAS_STOP}
+             OR ${HAS_STOP} OR ${WAS_SKIPPED}
            )`,
       )
       .bind(leasedUntil, id, nowIso, nowIso, MONITOR_DUE_TOLERANCE_MS / 1000)

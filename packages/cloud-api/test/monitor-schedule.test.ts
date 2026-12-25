@@ -70,6 +70,26 @@ describe.each(stores)('%s store', (_kind, create) => {
     expect(await store.listDueMonitors(minutes(13))).toEqual([]);
   });
 
+  it('gives a monitor its turn again after one in which nothing was checked', async () => {
+    const store = await create();
+    await store.createUser({ id: 'u1', plan: 'business', createdAt: '2026-01-01T00:00:00Z' });
+    await store.createMonitor(makeMonitor({ intervalMinutes: 10_080 }));
+    const entry = async (at: Date, attempts: number) => {
+      await store.addMonitorRun({ id: at.toISOString(), monitorId: 'm1', userId: 'u1', status: attempts ? 'passed' : 'error', regressionsCount: 0, attempts, createdAt: at.toISOString() });
+      await store.updateMonitor('m1', { lastRunAt: at.toISOString(), lastStatus: attempts ? 'passed' : 'error', leasedUntil: undefined });
+    };
+    const due = async (at: Date) => [(await store.listDueMonitors(at)).length, (await store.tryClaimDueMonitor('m1', at, 1000)) ? 1 : 0];
+    await entry(noon, 1);
+    expect(await due(minutes(15))).toEqual([0, 0]);
+    await entry(minutes(30), 0);
+    expect(await due(minutes(45))).toEqual([1, 1]);
+    await entry(minutes(60), 1);
+    expect(await due(minutes(75))).toEqual([0, 0]);
+    await entry(minutes(90), 0);
+    await store.updateMonitor('m1', { enabled: false });
+    expect(await due(minutes(105))).toEqual([0, 0]);
+  });
+
   it('has no outcomes of a monitor that was not checked since its address changed', async () => {
     const store = await create();
     await store.createUser({ id: 'u1', plan: 'business', createdAt: '2026-01-01T00:00:00Z' });
@@ -174,6 +194,54 @@ it('does not check a page once the sandbox minutes of the plan are used up', asy
   expect(run).toMatchObject({ status: 'error', attempts: 0 });
   expect(run.error).toContain('3000 sandbox minutes');
   expect((await store.getUsage('u1', currentMonth(noon))).runsCount).toBe(0);
+});
+
+describe('a monitor whose minutes were used up at its turn', () => {
+  const at = (iso: string) => new Date(iso);
+  async function skipped(over: Partial<Monitor> = {}) {
+    const store = getMemoryStore();
+    await store.createUser({ id: 'u1', plan: 'business', createdAt: '2026-01-01T00:00:00Z' });
+    await store.addSandboxMinutes('u1', '2026-01', 3000);
+    await store.createMonitor(makeMonitor({ intervalMinutes: 10_080, ...over }));
+    const processRun = vi.spyOn(processor, 'processRun').mockImplementation(async (run) => {
+      Object.assign(run, { status: 'completed', results: [{ route: '/', viewport: 1440, browser: 'chromium', status: 'pass', diffPercentage: 0, timestamp: '' }] });
+    });
+    await runScheduledChecks({}, at('2026-01-30T12:00:00Z'));
+    expect(await store.listMonitorRuns('m1')).toMatchObject([{ attempts: 0 }]);
+    return { store, processRun };
+  }
+
+  it('is checked at the first tick of the next month, and then waits for its interval', async () => {
+    const { store, processRun } = await skipped();
+    for (const tick of ['2026-01-30T12:15:00Z', '2026-01-31T23:45:00Z']) {
+      expect(await runScheduledChecks({}, at(tick))).toMatchObject({ processed: 0, skipped: 1 });
+    }
+    // One entry, not one for every tick.
+    expect(await store.listMonitorRuns('m1')).toHaveLength(1);
+    expect(await runScheduledChecks({}, at('2026-02-01T00:00:00Z'))).toMatchObject({ processed: 1, skipped: 0 });
+    expect(await store.getMonitor('m1')).toMatchObject({ lastStatus: 'passed' });
+    expect(await runScheduledChecks({}, at('2026-02-01T00:15:00Z'))).toMatchObject({ checked: 0 });
+    expect(processRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('is checked at the next tick when its plan has more minutes', async () => {
+    // The team of its project pays, and has fewer minutes.
+    const team = { id: 't', name: 'T', plan: 'pro', createdAt: '2026-01-01T00:00:00Z' };
+    await getMemoryStore().createTeam(team, 'u1');
+    await getMemoryStore().createProject({ id: 'p', name: 'P', teamId: 't', createdAt: '2026-01-01T00:00:00Z' });
+    await getMemoryStore().addTeamSandboxMinutes('t', '2026-01', 500);
+    const { store, processRun } = await skipped({ projectId: 'p' });
+    expect(await runScheduledChecks({}, at('2026-01-30T12:15:00Z'))).toMatchObject({ processed: 0, skipped: 1 });
+    await store.updateTeam('t', { plan: 'business' });
+    await runScheduledChecks({}, at('2026-01-30T12:30:00Z'));
+    expect(processRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('still has an entry for each interval without minutes', async () => {
+    const { store } = await skipped({ intervalMinutes: 60 });
+    for (const tick of ['12:15', '12:30', '13:00']) await runScheduledChecks({}, at(`2026-01-30T${tick}:00Z`));
+    expect(await store.listMonitorRuns('m1')).toHaveLength(2);
+  });
 });
 
 it('tells the owner when a monitor is switched off', async () => {

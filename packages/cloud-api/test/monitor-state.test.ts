@@ -127,6 +127,32 @@ describe('the title of the list', () => {
     expect(resultIn(await visit('/dashboard'), 'B')).toMatch(/^Error paused/);
   });
 
+  it('waits for a site whose first check found no minutes left, once there are some again (R-589)', async () => {
+    const skipped = (id: string) => entry(id, 0.5, { status: 'error', attempts: 0, monitorId: id, error: 'Not checked: the minutes are used up.' });
+    await ctx.store.createMonitor(makeMonitor({ createdAt: ago(1000), lastRunAt: ago(0.5), lastStatus: 'error', intervalMinutes: 10_080 }));
+    await ctx.store.addMonitorRun(skipped('m'));
+    const title = async () => text((await visit('/dashboard')).querySelector('h1'));
+    expect(await title()).toBe('1 site, not checked yet');
+    expect(facts(await page()).Checks).toBe('Every 7 days. The next check starts within 15 minutes.');
+    await add(['passed'], { id: 'b', name: 'B' });
+    expect(await title()).toBe('No problems so far');
+    expect(text((await visit('/dashboard')).querySelector('.head p'))).toMatch(/^1 not checked yet\./);
+  });
+
+  it('claims nothing while no watched site has a result (R-590)', async () => {
+    await ctx.store.createMonitor(makeMonitor({ id: 'a', name: 'A' }));
+    await add(['passed'], { id: 'b', name: 'B', enabled: false });
+    const head = async () => {
+      const doc = await visit('/dashboard');
+      return [text(doc.querySelector('h1')), text(doc.querySelector('.head p')).split('. ')[0]];
+    };
+    expect(await head()).toEqual(['1 of 2 sites is not checked yet', '1 paused']);
+    await ctx.store.createMonitor(makeMonitor({ id: 'c', name: 'C' }));
+    expect(await head()).toEqual(['2 of 3 sites are not checked yet', '1 paused']);
+    await add(['passed'], { id: 'd', name: 'D' });
+    expect(await head()).toEqual(['No problems so far', '2 not checked yet, 1 paused']);
+  });
+
   it('says when all are paused', async () => {
     await add(['error'], { enabled: false });
     expect(text((await visit('/dashboard')).querySelector('h1'))).toBe('Your site is paused');

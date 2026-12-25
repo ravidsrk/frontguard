@@ -326,7 +326,8 @@ export function renderDashboard(
   const paused = monitors.filter((m) => !m.enabled && !notChecked[m.id]).length;
   const watched = monitors.filter((m) => m.enabled && !notChecked[m.id]);
   const failing = watched.filter((m) => isFailing(states.get(m.id)!) || (notCompared[m.id] ?? 0) > 0).length;
-  const waiting = watched.filter((m) => states.get(m.id) === 'waiting').length;
+  // Its minutes were used up at its first turn, and there are some again.
+  const waiting = watched.filter((m) => ['waiting', 'not-checked'].includes(states.get(m.id)!)).length;
   const sites = count(monitors.length, 'site');
   const verdict =
     monitors.length === 0
@@ -341,13 +342,15 @@ export function renderDashboard(
           ? monitors.length === 1 ? 'Your site is paused' : `All ${sites} are paused`
         : waiting === monitors.length
           ? `${sites}, not checked yet`
+        : waiting === watched.length
+          ? `${waiting} of ${sites} ${waiting === 1 ? 'is' : 'are'} not checked yet`
           : waiting > 0 || paused > 0
             ? 'No problems so far'
             : monitors.length === 1
               ? 'Your site looks right'
               : `All ${sites} look right`;
   const notes = [
-    ...(waiting > 0 && waiting < monitors.length ? [`${waiting} not checked yet`] : []),
+    ...(waiting > 0 && !verdict.endsWith('not checked yet') ? [`${waiting} not checked yet`] : []),
     ...(paused > 0 ? [`${paused} paused`] : []),
     ...(stopped.length > 0 && failing > 0 ? [`${stopped.length} not checked`] : []),
   ];
@@ -559,7 +562,7 @@ export function renderMonitorDetail(
   const lastError = state === 'error' && !notCompared.length ? lastCheck?.error : undefined;
   // A check that is under way has begun already, and a monitor without any says it below.
   const isLeased = !!monitor.leasedUntil && new Date(monitor.leasedUntil).getTime() > nowDate.getTime();
-  const startsSoon = runs.length > 0 && !notChecked && !isLeased && monitor.enabled && (!!alertState?.stop || isMonitorDue(monitor, nowDate));
+  const startsSoon = runs.length > 0 && !notChecked && !isLeased && monitor.enabled && (!!alertState?.stop || !checkedSomething(runs[0]!) || isMonitorDue(monitor, nowDate));
   let waiting = 'Nothing has run yet.';
   if (!monitor.enabled) waiting += ' This monitor is paused, so resume it to start the first run.';
   else if (!notChecked) waiting += ' The first run starts within 15 minutes.';

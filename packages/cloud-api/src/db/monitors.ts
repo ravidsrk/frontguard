@@ -261,7 +261,8 @@ export interface MonitorStore {
   detachRunFromMonitor(runId: string): Promise<void>;
   /**
    * Returns enabled monitors that are due to run — i.e. `lastRunAt` is null, before `changedAt` or
-   * older than `intervalMinutes` relative to `now` — and those with a stop, which only a check ends.
+   * older than `intervalMinutes` relative to `now` — and those with a stop, which only a check ends, or whose last
+   * turn was no check. The scheduler leaves out those whose plan or minutes are not back yet.
    */
   listDueMonitors(now: Date): Promise<Monitor[]>;
   /**
