@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { toShortName, buildSpec, generateFiles, pascal } from '../src/templates.js';
 import { parseArgs, writeProject, run } from '../src/index.js';
 
@@ -229,4 +231,46 @@ describe('run (CLI entrypoint)', () => {
     expect(run(['slack', '--directory', target])).toBe(0);
     expect(run(['slack', '--directory', target, '--force'])).toBe(0);
   });
+});
+
+/** Builds the project in `dir` as `npm run build` does, and returns what the compiler says. */
+function build(dir: string): string[] {
+  symlinkSync(fileURLToPath(new URL('../../../node_modules', import.meta.url)), join(dir, 'node_modules'));
+  const { config } = ts.readConfigFile(join(dir, 'tsconfig.json'), ts.sys.readFile);
+  const { options, fileNames, errors } = ts.parseJsonConfigFileContent(config, ts.sys, dir, undefined, join(dir, 'tsconfig.json'));
+  const program = ts.createProgram(fileNames, options);
+  const { diagnostics } = program.emit();
+  return [...errors, ...ts.getPreEmitDiagnostics(program), ...diagnostics].map(({ code, messageText }) => `TS${code}: ${ts.flattenDiagnosticMessageText(messageText, ' ')}`);
+}
+
+describe('a new project', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'fg-build-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it.each(['basic', 'lifecycle', 'reporter'] as const)('builds from the template %s', (template) => {
+    writeProject(dir, generateFiles(buildSpec('slack', { template })));
+    expect(build(dir)).toEqual([]);
+    // Where its package.json says that they are.
+    expect(existsSync(join(dir, 'dist/index.js'))).toBe(true);
+    expect(existsSync(join(dir, 'dist/index.d.ts'))).toBe(true);
+  }, 120_000);
+
+  it('declares the hooks as the CLI calls them', () => {
+    writeProject(dir, generateFiles(buildSpec('slack', { template: 'lifecycle' })));
+    const real = fileURLToPath(new URL('../../cli/src/core/plugins.js', import.meta.url));
+    writeFileSync(join(dir, 'src/check.ts'), `
+import type { FrontguardPlugin as Real } from ${JSON.stringify(real)};
+import type { FrontguardPlugin as Template } from './index.js';
+type Hooks<T> = { [K in Exclude<keyof T, 'name' | 'version'>]-?: Parameters<Extract<T[K], (...args: never[]) => unknown>>['length'] };
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : { template: A; real: B }) : { template: A; real: B };
+export const same: Same<Hooks<Template>, Hooks<Real>> = true;
+`);
+    // Only this file: the sources of the CLI have settings of their own.
+    expect(build(dir).filter((line) => !/rootDir/.test(line))).toEqual([]);
+  }, 120_000);
 });

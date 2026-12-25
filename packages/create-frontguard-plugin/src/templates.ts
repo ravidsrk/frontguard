@@ -146,13 +146,13 @@ ${template === 'reporter' ? "\nimport { writeFile } from 'node:fs/promises';\n" 
 export interface FrontguardPlugin {
   name: string;
   setup?(ctx: unknown): void | Promise<void>;
-  beforeDiscover?(config: unknown, ctx: unknown): unknown;
-  afterDiscover?(routes: unknown[], config: unknown, ctx: unknown): unknown;
-  beforeRender?(input: unknown, ctx: unknown): unknown;
+  beforeDiscover?(config: unknown): unknown;
+  afterDiscover?(routes: unknown[], config: unknown): unknown;
+  beforeRender?(input: unknown): unknown;
   afterRender?(shots: unknown[], ctx: unknown): unknown;
   afterCompare?(diffs: unknown[], ctx: unknown): unknown;
   afterRun?(result: unknown, ctx: unknown): void | Promise<void>;
-  onError?(error: Error, stage: string, ctx: unknown): boolean | void | Promise<boolean | void>;
+  onError?(error: Error, stage: string): boolean | void | Promise<boolean | void>;
   teardown?(): void | Promise<void>;
 }
 
@@ -233,7 +233,10 @@ function tsconfig(): string {
           module: 'ESNext',
           moduleResolution: 'bundler',
           declaration: true,
+          // TypeScript 6 does not work out where the sources are, and reads no `@types` that nobody names.
+          rootDir: 'src',
           outDir: 'dist',
+          types: ['node'],
           strict: true,
           esModuleInterop: true,
           skipLibCheck: true,
