@@ -1,4 +1,6 @@
+import type { MonitorAlert } from '../alerts/index.js';
 import type { MonitorScreenshotRef } from '../monitor-screenshots.js';
+import { namedMonitor } from '../run-identity.js';
 import type { Opens, StoredRun } from '../types.js';
 
 /**
@@ -43,6 +45,10 @@ export interface Monitor {
   /** ISO timestamp until which this monitor is leased for execution (CONC-3). */
   leasedUntil?: string;
   createdAt: string;
+  /** Set by the store when the monitor is resumed, or its address, pages or project change. The next check is due at once. */
+  changedAt?: string;
+  /** Set by the store when the address changes. What is older shows the earlier address, so nothing is compared with it. */
+  addressSince?: string;
 }
 
 /**
@@ -95,6 +101,29 @@ export interface MonitorAlertState {
   told?: ToldRecord;
   /** Set from the moment Frontguard stopped the monitor until its owner pauses it, or a check that began afterwards ends. */
   stop?: MonitorStop;
+  /** What the channels are to know now. None after somebody turned the monitor on or off, until the next check. */
+  news?: MonitorNews;
+  /** ISO timestamp until which one Worker alone tells the channels, so that none hears something twice. */
+  tellingUntil?: string;
+}
+
+/**
+ * What the last check found, or that Frontguard stopped the monitor. It is saved together with the result or the stop. The
+ * cron tick tells the channels that could not be told at once. Newer news takes its place, so nobody hears an old state.
+ */
+export interface MonitorNews {
+  /** Which news this is, so that a Worker that still sends the one before changes nothing about it. */
+  id: string;
+  /** Empty when the check found no problem. */
+  alerts: MonitorAlert[];
+  /** It is about `stop`, which says why, so it has no alerts of its own. */
+  isAboutStop?: boolean;
+  /** How often the channels were told, or were not reached. */
+  tries: number;
+  /** ISO timestamp from which the cron tick tells them. None once all have answered, or when it was tried too often. */
+  nextTryAt?: string;
+  /** Nothing is left to do but messages, and the monitor is snoozed. They are sent once that ends. */
+  isHeld?: boolean;
 }
 
 /** What the channels of a monitor were told, so that each hears once of a problem and once of its end. */
@@ -105,33 +134,83 @@ export interface ToldRecord {
   incidents: PagerDutyIncident[];
 }
 
-/** Why Frontguard stopped checking a monitor. No check tells its channels, so the cron tick does. */
+/** Why Frontguard stopped checking a monitor. */
 export interface MonitorStop {
   reason: string;
   /** ISO timestamp. With the reason it says which stop this is, so that a later one is news again. */
   since: string;
-  /** How often the channels were told, or were not reached. */
-  tries: number;
-  /** ISO timestamp from which the cron tick tells them. None once all have answered, or when it was tried too often. */
-  nextTryAt?: string;
   /** Somebody turned the monitor on again, so nobody has to hear of it any more. */
   isOver?: boolean;
 }
 
-/**
- * How long the cron tick waits before it tells the channels. A check that was just about to tell them something else has
- * done so by then.
- */
-const STOP_HEAD_START_MS = 60_000;
-
 /** A stop that nobody has heard of yet. */
-export const newStop = (reason: string, now: Date): MonitorStop => ({
-  reason,
-  since: now.toISOString(),
+export const newStop = (reason: string, now: Date): MonitorStop => ({ reason, since: now.toISOString() });
+
+/** How long the cron tick leaves news to the Worker that saved it. */
+const NEWS_HEAD_START_MS = 60_000;
+
+/** `after` milliseconds from now. Queued checks carry the time of their tick, which can be long ago. */
+export const laterThan = (now: Date, after: number): string => new Date(Math.max(now.getTime(), Date.now()) + after).toISOString();
+
+/** What makes news of something that no channel was told of yet. */
+export const newNews = (now: Date): Pick<MonitorNews, 'id' | 'tries' | 'nextTryAt'> => ({
+  id: crypto.randomUUID(),
   tries: 0,
-  // Queued checks carry the time of their tick, which can be long ago.
-  nextTryAt: new Date(Math.max(now.getTime(), Date.now()) + STOP_HEAD_START_MS).toISOString(),
+  nextTryAt: laterThan(now, NEWS_HEAD_START_MS),
 });
+
+/** What a check that ended `now` found. */
+export const newsOfCheck = (alerts: MonitorAlert[], now: Date): MonitorNews => ({ ...newNews(now), alerts });
+
+export const newsOfStop = ({ since }: MonitorStop): MonitorNews => ({ ...newsOfCheck([], new Date(since)), isAboutStop: true });
+
+/** What a change by its owner does to the checks and alerts of a monitor. */
+export interface ChangeOfMonitor {
+  /** What changes in the monitor besides what the owner asked for. */
+  also: Partial<Monitor>;
+  /**
+   * - `paused`: a stop is forgotten, and nobody has to hear anything any more.
+   * - `resumed`: as well, but a stop stays on record until a check has ended.
+   * - `unknown`: what the last check found is not true of the monitor any more.
+   * - `channels`: the news is told again to those that did not hear it, because a channel is new or was put right.
+   */
+  alerts?: 'paused' | 'resumed' | 'unknown' | 'channels';
+}
+
+/** With and without a last slash it is the same site. */
+const sameAddress = (a: string, b: string): boolean => a === b || (URL.canParse(a) && URL.canParse(b) && new URL(a).href === new URL(b).href);
+
+const samePages = (a: Monitor, b: Monitor): boolean => {
+  const listed = ({ routes, viewports }: Monitor) => JSON.stringify([[...routes].sort(), [...viewports].sort()]);
+  return listed(a) === listed(b);
+};
+
+/**
+ * Compares two versions of a stored monitor. A check that is under way loses its lease when it would report something that
+ * is not true any more. After a resume, and when other things are to be checked, a check is due at once. Those have no
+ * result until then.
+ * An address that differs only in a secret is the same one, so its pictures and pages still count.
+ */
+export function changeOfMonitor(from: Monitor, to: Monitor, now = Date.now()): ChangeOfMonitor {
+  const [was, is] = [namedMonitor(from), namedMonitor(to)];
+  // Later than any check that began before it.
+  const at = new Date(Math.max(now, Date.parse(from.changedAt ?? '') || 0) + 1).toISOString();
+  const isToggled = from.enabled !== to.enabled;
+  const isChanged = !sameAddress(from.url, to.url) || from.projectId !== to.projectId || !samePages(from, to);
+  const also: Partial<Monitor> = {
+    ...(isToggled || isChanged ? { leasedUntil: undefined } : {}),
+    ...(isChanged ? { lastRunAt: undefined, lastStatus: undefined } : {}),
+    // Also when it goes on: nobody knows how the page looks by now, and a pause closed its incident.
+    ...(isChanged || (isToggled && to.enabled) ? { changedAt: at } : {}),
+    ...(!sameAddress(was.url, is.url) ? { addressSince: at } : {}),
+  };
+  if (isToggled) return { also, alerts: to.enabled ? 'resumed' : 'paused' };
+  if (isChanged) return { also, alerts: 'unknown' };
+  return { also, ...(JSON.stringify(from.alerts) !== JSON.stringify(to.alerts) ? { alerts: 'channels' } : {}) };
+}
+
+/** Whether a check from that moment shows the address that the monitor has now. */
+export const isOfThisAddress = ({ addressSince = '' }: Monitor, { createdAt }: { createdAt: string }): boolean => createdAt >= addressSince;
 
 export interface PagerDutyIncident {
   routingKey: string;
@@ -153,18 +232,24 @@ export interface MonitorStore {
   createMonitor(m: Monitor): Promise<void>;
   getMonitor(id: string): Promise<Monitor | null>;
   listMonitors(userId: string): Promise<Monitor[]>;
+  /** What its owner changes. What follows from that for its checks and alerts, see {@link changeOfMonitor}, changes with it or not at all. */
   updateMonitor(id: string, patch: Partial<Monitor>): Promise<void>;
+  /** Gives back the lease of a check that did not begin, if it still has the lease. */
+  releaseLease(id: string, lease: string | undefined): Promise<void>;
   /**
    * The only way in which Frontguard itself stops a monitor that is on. Together or not at all: it is turned off and
    * taken out of its project, its history says why, and its channels hear it from the cron tick. A check under way loses
    * its lease, and with it the right to say anything. With `staysOn` the monitor is not turned off, because the
-   * scheduler skips it until the plan of its owner is back; once it is stopped, nothing more happens. One that is paused is only taken out of its project. False when nothing was stopped.
+   * scheduler skips it until the plan of its owner is back; once it is stopped, nothing more happens. One that is paused is
+   * only taken out of its project. False when nothing was stopped.
    */
   stopMonitor(id: string, stop: MonitorStop, opts?: { staysOn?: boolean }): Promise<boolean>;
-  /** Ends the stop of that moment, if it is still the latest one. */
-  endStop(id: string, since: string): Promise<void>;
-  /** Notes the result of a check and releases its lease, if it still has the lease. */
-  finishCheck(id: string, lease: string | undefined, result: { lastRunAt: string; lastStatus: MonitorRunStatus }): Promise<void>;
+  /**
+   * Together or not at all, and only if the check still has its lease: notes its result, saves what the channels have to
+   * hear, ends an earlier stop and releases the lease. Whatever stops, pauses, resumes or changes a monitor takes the lease,
+   * so false says that the result does not count any more.
+   */
+  finishCheck(id: string, lease: string | undefined, result: { lastRunAt: string; lastStatus: MonitorRunStatus }, news: MonitorNews): Promise<boolean>;
   deleteMonitor(id: string, userId: string): Promise<boolean>;
   /**
    * Finished runs that nothing leads to any more: their monitor was deleted, or its history
@@ -175,7 +260,7 @@ export interface MonitorStore {
   /** Keeps a run although its monitor is gone. */
   detachRunFromMonitor(runId: string): Promise<void>;
   /**
-   * Returns enabled monitors that are due to run — i.e. `lastRunAt` is null or
+   * Returns enabled monitors that are due to run — i.e. `lastRunAt` is null, before `changedAt` or
    * older than `intervalMinutes` relative to `now` — and those with a stop, which only a check ends.
    */
   listDueMonitors(now: Date): Promise<Monitor[]>;
@@ -254,16 +339,27 @@ export interface MonitorStore {
   /** Changes the fields that `state` has. A check and a snooze can come at the same moment, and neither may undo the other. */
   setAlertState(state: MonitorAlertState): Promise<void>;
   /**
+   * Lets one Worker alone tell the channels of a monitor until `until`, and returns what there is to tell. Null while
+   * another one does it (`now` is an ISO string), or when there is nothing on record.
+   */
+  startTelling(monitorId: string, now: string, until: string): Promise<MonitorAlertState | null>;
+  /** As `setAlertState`, but only for a state that is there, and `news` only if it is still the same one. */
+  saveTold(state: MonitorAlertState): Promise<void>;
+  /**
    * Monitors that are not checked, because they are paused or their owner has none of `plans`, and that have
-   * an incident open at PagerDuty that is not about that. One whose channels still have to hear of the stop is left
+   * an incident open at PagerDuty that is not about a stop, or about one that somebody has ended. One whose channels still have to hear of the stop is left
    * out, because that takes the place of the incident.
    */
   listStoppedMonitorsWithIncidents(plans: string[], limit: number): Promise<Monitor[]>;
-  /** Monitors that are not checked, as above, and whose channels are due to hear of it at `now` (ISO string), the longest due first. */
-  listMonitorsWithStopAlertDue(plans: string[], now: string, limit: number): Promise<Monitor[]>;
+  /**
+   * Monitors whose channels are due to hear something at `now` (ISO string), the longest due first: of a stop when they
+   * are not checked, as above, and else of what the last check found, unless a newer check is under way, or only messages
+   * are left and they are snoozed.
+   */
+  listMonitorsWithNews(plans: string[], now: string, limit: number): Promise<Monitor[]>;
   /**
    * Monitors that are on, whose owner has none of `plans` any more, and that are not stopped yet. Only those whose
-   * next check (last check plus interval) was due at most two days before `now`: about an older one nobody has to hear.
+   * next check (last check, change or resume, plus interval) was due at most two days before `now`: about an older one nobody has to hear.
    */
   listMonitorsWithoutPlan(plans: string[], now: Date, limit: number): Promise<Monitor[]>;
 }
@@ -281,7 +377,7 @@ export const MONITOR_DUE_TOLERANCE_MS = 60_000;
 /** Returns true if a monitor is due to run at `now`. */
 export function isMonitorDue(monitor: Monitor, now: Date): boolean {
   if (!monitor.enabled) return false;
-  if (!monitor.lastRunAt) return true;
+  if (!monitor.lastRunAt || monitor.lastRunAt < (monitor.changedAt ?? '')) return true;
   const last = new Date(monitor.lastRunAt).getTime();
   return now.getTime() - last >= monitor.intervalMinutes * 60_000 - MONITOR_DUE_TOLERANCE_MS;
 }

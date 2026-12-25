@@ -17,7 +17,7 @@
  */
 
 import type { Bindings } from './db/factory.js';
-import type { MonitorRun, PictureChange } from './db/monitors.js';
+import { isOfThisAddress, type MonitorRun, type PictureChange } from './db/monitors.js';
 import type { BaselineApproval, ScreenshotRecord, Store } from './db/store.js';
 import { buildMonitorScreenshotRefs, MONITOR_BROWSER, pageOf, parseMonitorScreenshots, type MonitorScreenshotRef } from './monitor-screenshots.js';
 import type { Run } from './types.js';
@@ -62,7 +62,8 @@ export async function recordAnswer(store: Store, run: Run, answer: 'yes' | 'no',
   const approvals = (await store.listApprovals(run.id)).filter((a) => a.status === 'approved').map((a) => a.createdAt).sort();
   const approvedAt = approvals[0] ?? (run.baselinesApproved ? run.createdAt : undefined);
   for (const monitorId of await store.listMonitorsOfRun(run.id)) {
-    const routes = (await store.getMonitor(monitorId))?.routes ?? [];
+    const monitor = await store.getMonitor(monitorId);
+    const routes = monitor?.routes ?? [];
     const pagesIn = (some: ScreenshotRecord[]) =>
       new Set(buildMonitorScreenshotRefs(routes, some).filter((ref) => ref.browser === MONITOR_BROWSER).map(pageOf));
     const pages = pagesIn(shots);
@@ -71,7 +72,9 @@ export async function recordAnswer(store: Store, run: Run, answer: 'yes' | 'no',
     const [first] = await store.listPicturedChecks(monitorId, run.createdAt, undefined, 1);
     const isCheck = first?.check.runId === run.id;
     const wasBaseline = pagesIn(run.baselinesApproved ? shots.filter((shot) => !shot.leftOut) : []);
-    const counts = [...(isCheck || (answer === 'yes' && saves) ? pages : answer === 'no' ? wasBaseline : [])];
+    // A check of an address that the monitor had before says nothing about it any more, unless its project has the baseline.
+    const isPast = isCheck && !run.projectId && !!monitor && !isOfThisAddress(monitor, run);
+    const counts = isPast ? [] : [...(isCheck || (answer === 'yes' && saves) ? pages : answer === 'no' ? wasBaseline : [])];
     // Before the history, so that no check is taken meanwhile that would become the baseline.
     if (counts.length > 0 && answer === 'no') await store.awaitYes(monitorId, counts, new Date().toISOString());
     let passes = 0;

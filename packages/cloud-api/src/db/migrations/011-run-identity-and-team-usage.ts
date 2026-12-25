@@ -26,7 +26,11 @@
  *   of a folder of a site. Those pages follow with their next comparison.
  * - `monitor_alert_state.told`: what each channel of a monitor was told. Rows without it count as if every
  *   channel had been told of the last problem.
- * - `monitor_alert_state.stop`: why Frontguard stopped checking a monitor, until its channels have heard it and it goes on.
+ * - `monitor_alert_state.stop`: why Frontguard stopped checking a monitor, until it goes on.
+ * - `monitor_alert_state.news`: what the channels of a monitor still have to hear, or heard last: the result of the last
+ *   check, or the stop. `telling_until`: until then one Worker alone tells them.
+ * - `monitors.changed_at` and `address_since`: when the owner last resumed the monitor or changed what is checked, so that a
+ *   check is due, and when the address changed. No picture of an earlier address is a baseline.
  * - `installation`: a name for this database, which tells its Stripe subscriptions from those of another one.
  *
  * @module db/migrations/011-run-identity-and-team-usage
@@ -60,6 +64,10 @@ ALTER TABLE runs ADD COLUMN check_due TEXT;
 ALTER TABLE masks ADD COLUMN scope TEXT;
 ALTER TABLE monitor_alert_state ADD COLUMN told TEXT;
 ALTER TABLE monitor_alert_state ADD COLUMN stop TEXT;
+ALTER TABLE monitor_alert_state ADD COLUMN news TEXT;
+ALTER TABLE monitor_alert_state ADD COLUMN telling_until TEXT;
+ALTER TABLE monitors ADD COLUMN changed_at TEXT;
+ALTER TABLE monitors ADD COLUMN address_since TEXT;
 ALTER TABLE screenshots ADD COLUMN left_out INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE team_usage ADD COLUMN alert_tier INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS team_member_usage (
@@ -157,6 +165,10 @@ DROP TABLE IF EXISTS known_pages;
 DROP TABLE IF EXISTS installation;
 ALTER TABLE team_usage DROP COLUMN alert_tier;
 ALTER TABLE masks DROP COLUMN scope;
+ALTER TABLE monitors DROP COLUMN address_since;
+ALTER TABLE monitors DROP COLUMN changed_at;
+ALTER TABLE monitor_alert_state DROP COLUMN telling_until;
+ALTER TABLE monitor_alert_state DROP COLUMN news;
 ALTER TABLE monitor_alert_state DROP COLUMN stop;
 ALTER TABLE monitor_alert_state DROP COLUMN told;
 ALTER TABLE screenshots DROP COLUMN left_out;

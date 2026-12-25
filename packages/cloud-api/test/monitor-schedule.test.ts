@@ -192,7 +192,7 @@ describe('with a queue', () => {
   }
 
   it('hands over all due monitors and checks each once', async () => {
-    vi.spyOn(alerts, 'dispatchAlertsWithState').mockResolvedValue({ reason: 'sent', deliveries: [] });
+    vi.spyOn(alerts, 'tellNews').mockResolvedValue({ reason: 'sent', deliveries: [] });
     const sent: never[] = [];
     const { store, summary } = await tick(async (body) => void sent.push(body as never));
     expect(summary).toMatchObject({ processed: count, deferred: 0 });

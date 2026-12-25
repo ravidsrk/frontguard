@@ -7,10 +7,9 @@ import {
   sendEmailAlert,
   sendPagerDutyAlert,
   dispatchAlerts,
-  dispatchAlertsWithState,
+  tellNews,
   sendTestAlert,
   alertFingerprint,
-  clearAlertsAfterRecovery,
   pagerDutyDedupKey,
   alertSeverity,
   diffBucket,
@@ -19,7 +18,7 @@ import {
 import { D1Store } from '../src/db/d1-store.js';
 import { migrate } from '../src/db/migrate.js';
 import { InMemoryStore } from '../src/db/store.js';
-import type { Monitor } from '../src/db/monitors.js';
+import { newsOfCheck, type Monitor } from '../src/db/monitors.js';
 import { createSqliteD1 } from './helpers/sqlite-d1.js';
 
 const monitor: Monitor = {
@@ -35,6 +34,13 @@ const monitor: Monitor = {
   createdAt: 'now',
   alerts: { slack: 'https://hooks.slack.com/x', email: ['a@b.com'] },
 };
+
+/** As the end of a check: what it found is saved, and then the channels are told. Without alerts all is fine. */
+async function tellAfterCheck(...[env, store, of, found, now, ...rest]: [env: Parameters<typeof tellNews>[0], store: InMemoryStore, of: Monitor, found: MonitorAlert[], now: Date, fetchImpl: typeof fetch, opts?: Parameters<typeof tellNews>[5]]) {
+  await store.createMonitor(of);
+  await store.setAlertState({ monitorId: of.id, news: newsOfCheck(found, now) });
+  return tellNews(env, store, of.id, now, ...rest);
+}
 
 const alerts: MonitorAlert[] = [
   { url: 'https://example.com', route: '/', viewport: 1440, diffPercentage: 12, threshold: 0.05 },
@@ -272,7 +278,7 @@ describe('alertFingerprint', () => {
   });
 });
 
-describe('dispatchAlertsWithState (dedup + snooze)', () => {
+describe('tellNews (dedup + snooze)', () => {
   const mon: Monitor = {
     id: 'm1', userId: 'u1', name: 'Prod', url: 'https://x.com',
     routes: ['/'], viewports: [1440], intervalMinutes: 60, alertThreshold: 0.05,
@@ -288,7 +294,7 @@ describe('dispatchAlertsWithState (dedup + snooze)', () => {
   it('sends the first time and records fingerprint', async () => {
     const store = new InMemoryStore();
     const now = new Date('2026-01-01T12:00:00Z');
-    const res = await dispatchAlertsWithState({}, store, mon, sample, now, okFetch, publicDns);
+    const res = await tellAfterCheck({}, store, mon, sample, now, okFetch, publicDns);
     expect(res.reason).toBe('sent');
     expect(res.deliveries[0]?.ok).toBe(true);
     const state = await store.getAlertState('m1');
@@ -298,10 +304,12 @@ describe('dispatchAlertsWithState (dedup + snooze)', () => {
   it('does not suppress retries when all alert deliveries fail', async () => {
     const store = new InMemoryStore();
     const now = new Date('2026-01-01T12:00:00Z');
-    const first = await dispatchAlertsWithState({}, store, mon, sample, now, failFetch, publicDns);
+    const first = await tellAfterCheck({}, store, mon, sample, now, failFetch, publicDns);
     expect(first.deliveries[0]?.ok).toBe(false);
-    expect(await store.getAlertState('m1')).toBeNull();
-    const retry = await dispatchAlertsWithState({}, store, mon, sample, now, okFetch, publicDns);
+    const state = await store.getAlertState('m1');
+    expect(state).toMatchObject({ told: { channels: {} }, news: { alerts: sample, tries: 1 } });
+    expect(state!.lastFingerprint).toBeUndefined();
+    const retry = await tellAfterCheck({}, store, mon, sample, now, okFetch, publicDns);
     expect(retry.reason).toBe('sent');
     expect(retry.deliveries[0]?.ok).toBe(true);
   });
@@ -309,8 +317,8 @@ describe('dispatchAlertsWithState (dedup + snooze)', () => {
   it('suppresses a duplicate identical regression set', async () => {
     const store = new InMemoryStore();
     const now = new Date('2026-01-01T12:00:00Z');
-    await dispatchAlertsWithState({}, store, mon, sample, now, okFetch, publicDns);
-    const res = await dispatchAlertsWithState({}, store, mon, sample, now, okFetch, publicDns);
+    await tellAfterCheck({}, store, mon, sample, now, okFetch, publicDns);
+    const res = await tellAfterCheck({}, store, mon, sample, now, okFetch, publicDns);
     expect(res.reason).toBe('duplicate');
     expect(res.deliveries).toEqual([]);
   });
@@ -318,12 +326,12 @@ describe('dispatchAlertsWithState (dedup + snooze)', () => {
   it('re-alerts when the regression set changes', async () => {
     const store = new InMemoryStore();
     const now = new Date('2026-01-01T12:00:00Z');
-    await dispatchAlertsWithState({}, store, mon, sample, now, okFetch);
+    await tellAfterCheck({}, store, mon, sample, now, okFetch);
     const changed: MonitorAlert[] = [
       ...sample,
       { url: 'https://x.com', route: '/pricing', viewport: 1440, diffPercentage: 30, threshold: 0.05 },
     ];
-    const res = await dispatchAlertsWithState({}, store, mon, changed, now, okFetch);
+    const res = await tellAfterCheck({}, store, mon, changed, now, okFetch);
     expect(res.reason).toBe('sent');
   });
 
@@ -336,25 +344,25 @@ describe('dispatchAlertsWithState (dedup + snooze)', () => {
     const huge: MonitorAlert[] = [
       { url: 'https://x.com', route: '/', viewport: 1440, diffPercentage: 50, threshold: 0.05 },
     ];
-    expect((await dispatchAlertsWithState({}, store, mon, small, now, okFetch)).reason).toBe('sent');
+    expect((await tellAfterCheck({}, store, mon, small, now, okFetch)).reason).toBe('sent');
     // Same routes, but escalated severity — must re-alert.
-    expect((await dispatchAlertsWithState({}, store, mon, huge, now, okFetch)).reason).toBe('sent');
+    expect((await tellAfterCheck({}, store, mon, huge, now, okFetch)).reason).toBe('sent');
   });
 
   it('suppresses while snoozed, resumes after snooze expires', async () => {
     const store = new InMemoryStore();
     await store.setAlertState({ monitorId: 'm1', snoozedUntil: '2026-01-01T18:00:00Z' });
 
-    const during = await dispatchAlertsWithState({}, store, mon, sample, new Date('2026-01-01T12:00:00Z'), okFetch);
+    const during = await tellAfterCheck({}, store, mon, sample, new Date('2026-01-01T12:00:00Z'), okFetch);
     expect(during.reason).toBe('snoozed');
 
-    const after = await dispatchAlertsWithState({}, store, mon, sample, new Date('2026-01-01T19:00:00Z'), okFetch);
+    const after = await tellAfterCheck({}, store, mon, sample, new Date('2026-01-01T19:00:00Z'), okFetch);
     expect(after.reason).toBe('sent');
   });
 
   it('returns no-alerts for an empty set', async () => {
     const store = new InMemoryStore();
-    const res = await dispatchAlertsWithState({}, store, mon, [], new Date(), okFetch);
+    const res = await tellAfterCheck({}, store, mon, [], new Date(), okFetch);
     expect(res.reason).toBe('no-alerts');
   });
 });
@@ -440,9 +448,9 @@ describe('recovery', () => {
   it('alerts again when the same problem comes back, and resolves the incident', async () => {
     const store = new InMemoryStore();
     const { events, fetchImpl } = recorder();
-    expect((await dispatchAlertsWithState({}, store, paged, alerts, now, fetchImpl)).reason).toBe('sent');
-    await clearAlertsAfterRecovery({}, store, paged, now, fetchImpl);
-    expect((await dispatchAlertsWithState({}, store, paged, alerts, now, fetchImpl)).reason).toBe('sent');
+    expect((await tellAfterCheck({}, store, paged, alerts, now, fetchImpl)).reason).toBe('sent');
+    await tellAfterCheck({}, store, paged, [], now, fetchImpl);
+    expect((await tellAfterCheck({}, store, paged, alerts, now, fetchImpl)).reason).toBe('sent');
     expect(events.map((e) => e.event_action)).toEqual(['trigger', 'resolve', 'trigger']);
     expect(new Set(events.map((e) => e.dedup_key)).size).toBe(1);
   });
@@ -451,18 +459,18 @@ describe('recovery', () => {
     const store = new InMemoryStore();
     const { events, fetchImpl } = recorder();
     await store.setAlertState({ monitorId: 'm1', lastFingerprint: 'x', snoozedUntil: '2026-02-01T00:00:00Z' });
-    await clearAlertsAfterRecovery({}, store, paged, now, fetchImpl);
+    await tellAfterCheck({}, store, paged, [], now, fetchImpl);
     expect(await store.getAlertState('m1')).toMatchObject({ snoozedUntil: '2026-02-01T00:00:00Z' });
     expect((await store.getAlertState('m1'))?.lastFingerprint).toBeUndefined();
-    await clearAlertsAfterRecovery({}, store, paged, now, fetchImpl);
+    await tellAfterCheck({}, store, paged, [], now, fetchImpl);
     expect(events).toHaveLength(1);
   });
 
   it('resolves the previous incident when a different alert set replaces it', async () => {
     const store = new InMemoryStore();
     const { events, fetchImpl } = recorder();
-    await dispatchAlertsWithState({}, store, paged, alerts, now, fetchImpl);
-    await dispatchAlertsWithState({}, store, paged, [{ ...alerts[0]!, route: '/other' }], now, fetchImpl);
+    await tellAfterCheck({}, store, paged, alerts, now, fetchImpl);
+    await tellAfterCheck({}, store, paged, [{ ...alerts[0]!, route: '/other' }], now, fetchImpl);
     expect(events.map((e) => e.event_action)).toEqual(['trigger', 'trigger', 'resolve']);
     expect(events[2]!.dedup_key).toBe(events[0]!.dedup_key);
   });
@@ -498,8 +506,8 @@ describe('what each channel was told', () => {
     const env = { RESEND_API_KEY: 'only-for-tests' };
     return {
       store, world, current,
-      bad: (what = alerts) => dispatchAlertsWithState(env, store, current, what, now, world.send, options),
-      good: () => clearAlertsAfterRecovery(env, store, current, now, world.send, options),
+      bad: (what = alerts) => tellAfterCheck(env, store, current, what, now, world.send, options),
+      good: () => tellAfterCheck(env, store, current, [], now, world.send, options),
     };
   }
 
@@ -588,14 +596,18 @@ describe('what each channel was told', () => {
 
   it('closes an incident that was opened when nothing could be saved afterwards', async () => {
     const { store, world, bad, good } = await setup({ pagerduty: 'key' });
-    const save = store.setAlertState.bind(store);
+    const save = store.saveTold.bind(store);
     let saves = 0;
-    vi.spyOn(store, 'setAlertState').mockImplementation(async (state) => {
-      if (++saves === 2) throw new Error('D1 is down');
+    const spy = vi.spyOn(store, 'saveTold').mockImplementation(async (state) => {
+      if (++saves > 1) throw new Error('D1 is down');
       return save(state);
     });
     await expect(bad()).rejects.toThrow('D1 is down');
+    spy.mockRestore();
+    // Another Worker takes over once that one had time enough.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 6 * 60_000 });
     await good();
+    vi.useRealTimers();
     expect(world.taken().map((event) => event.split(' ')[1])).toEqual(['trigger', 'resolve']);
   });
 

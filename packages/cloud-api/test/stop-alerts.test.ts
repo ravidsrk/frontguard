@@ -152,7 +152,7 @@ describeBase.each(stores)('an alert that a monitor was turned off (%s)', (kind) 
     answers = {};
     for (let i = 0; i < 100; i++) await tick();
     expect(sent).toEqual(before);
-    expect((await store.getAlertState('m'))!.stop?.nextTryAt).toBeUndefined();
+    expect((await store.getAlertState('m'))!.news?.nextTryAt).toBeUndefined();
   });
 
   it('is not tried again for a channel that refuses it', async () => {
@@ -315,7 +315,7 @@ describeBase.each(stores)('a monitor that Frontguard turned off (%s)', (kind) =>
     isBroken = true;
     const check = executeInSandbox.getMockImplementation()!;
     executeInSandbox.mockImplementationOnce(async (...args) => {
-      await store.stopMonitor('m', { reason: 'Gone; monitor disabled.', since: new Date(clock).toISOString(), tries: 0, nextTryAt: new Date(clock).toISOString() });
+      await store.stopMonitor('m', { reason: 'Gone; monitor disabled.', since: new Date(clock).toISOString() });
       return check(...args);
     });
     await tick(60);
@@ -667,7 +667,7 @@ async function play(kind: string, seed: number): Promise<void> {
 
   // PagerDuty works again: what is open is what is true.
   await run('PagerDuty 200', async () => void (answers = {}));
-  for (let i = 0; i < 100 && (i < 3 || (await store.getAlertState('m'))?.stop?.nextTryAt); i++) await run('tick', () => tick(60));
+  for (let i = 0; i < 100 && (i < 3 || (await store.getAlertState('m'))?.news?.nextTryAt); i++) await run('tick', () => tick(60));
   const state: MonitorAlertState | null = await store.getAlertState('m');
   const { enabled } = await monitor();
   const isNotChecked = isStopped || (enabled && !isPaid);

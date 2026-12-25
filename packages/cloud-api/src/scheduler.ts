@@ -19,17 +19,15 @@
 
 import { count } from './count.js';
 import { getStore, type Bindings, type RunQueueMessage } from './db/factory.js';
-import { newStop, type Monitor, type MonitorRun, type MonitorRunStatus, type MonitorStop } from './db/monitors.js';
+import { isOfThisAddress, newsOfCheck, newStop, type Monitor, type MonitorRun, type MonitorRunStatus } from './db/monitors.js';
 import type { Store } from './db/store.js';
 import { currentMonth } from './db/store.js';
 import { can } from './db/teams.js';
 import { processRun, type ProcessorEnv } from './processor.js';
 import {
-  clearAlertsAfterRecovery,
-  dispatchAlertsWithState,
   endIncidentsWhileStopped,
   stopAlert,
-  tellOfStop,
+  tellNews,
   type AlertEnv,
   type MonitorAlert,
 } from './alerts/index.js';
@@ -37,6 +35,7 @@ import { checkLimit, getPlan, hasFeature, PLANS } from './billing/plans.js';
 import { ownPaidTeam, usageOfPlan, whoCanMonitor } from './billing/usage.js';
 import { plannedScreenshotCount } from './limits.js';
 import { errorReason, isNewPage, isRegression, isResultError, NO_COMPARISON_ERROR } from './outcome.js';
+import { pagesOf } from './known-pages.js';
 import { failedStep } from './sandbox-error.js';
 import type { Run, RunResult } from './types.js';
 import { getScreenshotStore, type R2Bucket } from './storage/screenshots.js';
@@ -273,7 +272,7 @@ async function resolveMonitorBaseline(
     if (awaiting.has(page) && !found.has(page) && !missing.has(page)) missing.set(page, { ...shot, reason: BASELINE_REJECTED });
   }
 
-  const known = await store.listKnownPages([{ monitorId: monitor.id }, ...(monitor.projectId ? [{ projectId: monitor.projectId }] : [])]);
+  const known = await store.listKnownPages([pagesOf(monitor), ...(monitor.projectId ? [{ projectId: monitor.projectId }] : [])]);
   const notNew = pagesNotNew(pages, { found: new Set([...found.values()].map(shotKey)), known, missing: [...missing.values()], opens: monitor.opens });
   if (found.size + notNew.length === 0) return undefined;
   return { restore: { bucket, baselines: [...found.values()], missing: notNew }, runOf };
@@ -299,7 +298,7 @@ export async function findRunToSave(store: Store, monitor: Monitor, pages: Monit
   const wanted = new Set(pages.map(pageOf));
   const checks = await store.listMonitorRuns(monitor.id, 50); // newest first
   return checks.find(
-    (check) => check.runId && parseMonitorScreenshots(check.screenshots, monitor.routes)
+    (check) => check.runId && isOfThisAddress(monitor, check) && parseMonitorScreenshots(check.screenshots, monitor.routes)
       .some((shot) => shot.type !== 'diff' && shot.answer !== 'no' && wanted.has(pageOf(shot))),
   )?.runId;
 }
@@ -432,13 +431,35 @@ export async function whyNotChecked(store: Store, monitors: Monitor[], now = new
 }
 
 /**
- * Whether the result of a check still counts. Whatever stops, pauses or resumes a monitor takes the lease of a check that
- * is under way. So one that has its lease began after that, and ends an earlier stop if the plan is still there.
+ * Saves the result of a check, and then tells the channels. Whatever they do not hear now they hear from the cron tick.
+ * Nothing happens when the result does not count any more. One after a stop, which it ends, counts only with a plan.
  */
-async function maySpeak(store: Store, monitor: Monitor, lease: string | undefined, stop: MonitorStop | undefined): Promise<boolean> {
-  const latest = await store.getMonitor(monitor.id);
-  if (!latest?.enabled || latest.leasedUntil !== lease) return false;
-  return !stop || planMonitors((await store.getUser(latest.userId))?.plan);
+async function finishAndTell(
+  env: SchedulerEnv,
+  store: Store,
+  monitor: Monitor,
+  status: MonitorRunStatus,
+  alerts: MonitorAlert[],
+  now: Date,
+  fetchImpl: typeof fetch,
+): Promise<void> {
+  // The tick can have begun just before the last change, and this is the check that it asked for.
+  const lastRunAt = [now.toISOString(), monitor.changedAt ?? ''].sort().at(-1)!;
+  const result = { lastRunAt, lastStatus: status };
+  const finish = async (): Promise<boolean> => {
+    const isStopped = !!(await store.getAlertState(monitor.id))?.stop;
+    if (isStopped && !planMonitors((await store.getUser(monitor.userId))?.plan)) return false;
+    return store.finishCheck(monitor.id, monitor.leasedUntil, result, newsOfCheck(alerts, now));
+  };
+  const failures: unknown[] = [];
+  // Again when it fails, because nothing is told before it is saved, and the whole check would be done and paid for again.
+  // The failure is recorded all the same.
+  const counts = await finish().catch((err: unknown) => {
+    failures.push(err);
+    return finish();
+  });
+  if (counts) await tellNews(env, store, monitor.id, now, fetchImpl);
+  if (failures.length > 0) throw failures[0];
 }
 
 /**
@@ -449,17 +470,18 @@ export async function runMonitor(
   env: SchedulerEnv,
   store: Store,
   monitor: Monitor,
-  now: Date,
+  tick: Date,
   fetchImpl: typeof fetch = fetch,
 ): Promise<MonitorExecution> {
-  const lease = monitor.leasedUntil;
+  // A tick can begin just before the address changes, and still check the new one.
+  const now = new Date(Math.max(tick.getTime(), Date.parse(monitor.addressSince ?? '') || 0));
   // Re-verify active project team membership before reading baselines or executing.
   const access = await verifyMonitorProjectAccess(store, monitor);
   if (!access.ok) {
     const stop = newStop(access.reason, now);
     const isStopped = await store.stopMonitor(monitor.id, stop);
     // At once, as after any check. The cron tick does it when this fails.
-    if (isStopped) await tellOfStop(env, store, monitor, now, fetchImpl);
+    if (isStopped) await tellOrLeave(env, store, monitor.id, now, fetchImpl);
     return { alerts: isStopped ? [stopAlert(monitor, stop)] : [], run: { status: 'error', attempts: 0, regressionsCount: 0, error: access.reason } };
   }
 
@@ -544,27 +566,13 @@ export async function runMonitor(
     completedAt: new Date().toISOString(),
   };
   // Before the history: a page is never new again once a check can be compared with it.
-  await store.rememberPages({ monitorId: monitor.id }, seen);
+  await store.rememberPages(pagesOf(monitor), seen);
   await store.addMonitorRun(monitorRun);
 
-  // In this order: what stops the monitor from here on takes its lease, and is not ended below.
-  const stop = (await store.getAlertState(monitor.id))?.stop;
-  const isCurrent = await maySpeak(store, monitor, lease, stop);
-
-  // None of these may keep another from being done, above all not the alert. What failed is
-  // recorded by the caller.
+  // None of these may keep another from being done. What failed is recorded by the caller.
   const failures: unknown[] = [];
   const attempt = (work: Promise<unknown>) => work.catch((err: unknown) => void failures.push(err));
-  if (isCurrent) {
-    await attempt(
-      (alerts.length > 0
-        ? dispatchAlertsWithState(env, store, monitor, alerts, now, fetchImpl)
-        : clearAlertsAfterRecovery(env, store, monitor, now, fetchImpl)
-      ).then(() => stop && store.endStop(monitor.id, stop.since)),
-    );
-    // Releases the execution lease as well (CONC-3).
-    await attempt(store.finishCheck(monitor.id, lease, { lastRunAt: now.toISOString(), lastStatus: status }));
-  }
+  await attempt(finishAndTell(env, store, monitor, status, alerts, now, fetchImpl));
   await attempt(dropRejectedMeanwhile(store, monitorRun));
   if (attempts > 0) await attempt(countCheck(store, monitor, meterTeamId, month, totalDurationMs));
   for (const err of failures.slice(1)) console.error(`[scheduler] a check of monitor ${monitor.id} was not finished`, err);
@@ -616,7 +624,7 @@ async function checkMonitor(
   try {
     // The plan can have ended while it waited for its turn. The cron tick tells everybody.
     if (!(await canMonitor(store, monitor.userId))) {
-      await store.updateMonitor(monitor.id, { leasedUntil: undefined });
+      await store.releaseLease(monitor.id, monitor.leasedUntil);
       return { alerted: false, failed: false };
     }
     const { alerts, run } = await runMonitor(env, store, monitor, now, fetchImpl);
@@ -692,21 +700,26 @@ async function stopMonitorsWithoutPlan(store: Store, now: Date): Promise<void> {
   }
 }
 
-/** Tells the channels of the monitors that Frontguard stopped, or those that did not answer before. */
-async function tellOfStops(env: SchedulerEnv, store: Store, now: Date, fetchImpl: typeof fetch): Promise<void> {
+/** Tells the channels of a monitor its news. What goes wrong is left to a later tick. */
+async function tellOrLeave(env: SchedulerEnv, store: Store, monitorId: string, now: Date, fetchImpl: typeof fetch): Promise<void> {
+  try {
+    await tellNews(env, store, monitorId, now, fetchImpl);
+  } catch (err) {
+    console.error(`[scheduler] the channels of monitor ${monitorId} hear its news at a later tick`, err);
+  }
+}
+
+/** Tells the channels that did not hear what the last check found, or that Frontguard stopped their monitor. */
+async function tellAllNews(env: SchedulerEnv, store: Store, now: Date, fetchImpl: typeof fetch): Promise<void> {
   const until = Date.now() + STOPPED_TIME_MS;
   try {
-    const due = await store.listMonitorsWithStopAlertDue(plansWithMonitors(), now.toISOString(), STOPPED_PER_TICK);
+    const due = await store.listMonitorsWithNews(plansWithMonitors(), now.toISOString(), STOPPED_PER_TICK);
     // A channel that does not answer holds up only its own monitor.
     await mapWithConcurrency(due, MONITOR_CONCURRENCY, async ({ id }) => {
-      if (Date.now() >= until) return;
-      // Read now, because somebody can have turned it on, or changed its channels, since it was listed.
-      const monitor = await store.getMonitor(id);
-      const goesOn = monitor?.enabled && planMonitors((await store.getUser(monitor.userId))?.plan);
-      if (monitor && !goesOn) await tellOfStop(env, store, monitor, now, fetchImpl);
+      if (Date.now() < until) await tellOrLeave(env, store, id, now, fetchImpl);
     });
   } catch (err) {
-    console.error('[scheduler] some channels of stopped monitors were not told and hear it at the next tick', err);
+    console.error('[scheduler] some channels were not told their news and hear it at the next tick', err);
   }
 }
 
@@ -732,19 +745,28 @@ export async function runScheduledChecks(
   fetchImpl: typeof fetch = fetch,
 ): Promise<SchedulerTickResult> {
   const store = getStore(env);
-  // Next to the checks, which must not wait for it.
-  const stopped = stopMonitorsWithoutPlan(store, now)
-    .then(() => endStoppedIncidents(store, fetchImpl))
-    .then(() => tellOfStops(env, store, now, fetchImpl));
+  let told: Promise<void> | undefined;
+  const stopAndTell = () =>
+    (told ??= stopMonitorsWithoutPlan(store, now)
+      .then(() => endStoppedIncidents(store, fetchImpl))
+      .then(() => tellAllNews(env, store, now, fetchImpl)));
   try {
-    return await checkDueMonitors(env, store, now, fetchImpl);
+    // Next to the checks, which must not wait for it, but known which they are: they have newer news.
+    return await checkDueMonitors(env, store, now, fetchImpl, stopAndTell);
   } finally {
     // Also when no check could be begun. The Worker ends with the tick.
-    await stopped;
+    await stopAndTell();
   }
 }
 
-async function checkDueMonitors(env: SchedulerEnv, store: Store, now: Date, fetchImpl: typeof fetch): Promise<SchedulerTickResult> {
+/** Calls `onClaimed` when it is known which monitors are checked. */
+async function checkDueMonitors(
+  env: SchedulerEnv,
+  store: Store,
+  now: Date,
+  fetchImpl: typeof fetch,
+  onClaimed: () => void,
+): Promise<SchedulerTickResult> {
   const due = await store.listDueMonitors(now);
 
   let alerted = 0;
@@ -780,6 +802,7 @@ async function checkDueMonitors(env: SchedulerEnv, store: Store, now: Date, fetc
     if (claimed) toProcess.push(claimed);
   }
   const deferred = eligible.length - toProcess.length;
+  onClaimed();
 
   if (queue) {
     for (const monitor of toProcess) {
@@ -788,7 +811,7 @@ async function checkDueMonitors(env: SchedulerEnv, store: Store, now: Date, fetc
       } catch (err) {
         errors++;
         console.error(`[scheduler] monitor ${monitor.id} was not queued`, err);
-        await store.updateMonitor(monitor.id, { leasedUntil: undefined });
+        await store.releaseLease(monitor.id, monitor.leasedUntil);
       }
     }
   } else {

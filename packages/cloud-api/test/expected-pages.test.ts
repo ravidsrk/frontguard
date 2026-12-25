@@ -20,7 +20,10 @@ beforeEach(async () => {
   for (const method of ['error', 'warn'] as const) vi.spyOn(console, method).mockImplementation(() => {});
   ctx = await setupApp();
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const errorsOf = (results: readonly RunResult[] | null) => results!.map((r) => [r.route, r.status, r.error]);
 
@@ -165,7 +168,9 @@ describe('a run', () => {
 describe('a monitor', () => {
   const check = async (hour: number, results: RunResult[], images: ReturnType<typeof image>[]) => {
     executeInSandbox.mockResolvedValue(sandboxAnswer(results, images));
-    await runScheduledChecks(ctx.env, new Date(Date.UTC(2026, 4, 1, hour)));
+    // What the owner changes between two checks happens on the same clock.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 4, 1, hour) });
+    await runScheduledChecks(ctx.env, new Date());
     const [last] = await ctx.store.listMonitorRuns('m');
     return last!;
   };

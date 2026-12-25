@@ -21,7 +21,7 @@ import { hasChannel, type Monitor } from "../db/monitors.js";
 import { can } from "../db/teams.js";
 import { deleteMonitorAndRuns } from "../monitor-cleanup.js";
 import {
-  endAlertsAfterToggle,
+  endIncidentsAfterToggle,
   sendTestAlert,
   type AlertEnv,
   type MonitorAlert,
@@ -87,9 +87,9 @@ const createSchema = z.object({
 });
 
 /** A monitor for an answer, without the secrets in its address. */
-const shown = (monitor: Monitor | null): Omit<Monitor, "opens"> | null => {
+const shown = (monitor: Monitor | null): Omit<Monitor, "opens" | "changedAt" | "addressSince"> | null => {
   if (!monitor) return null;
-  const { opens: _opens, ...rest } = monitor;
+  const { opens: _opens, changedAt: _changedAt, addressSince: _addressSince, ...rest } = monitor;
   return rest;
 };
 
@@ -260,11 +260,9 @@ monitorRoutes.patch("/:id", async (c) => {
     throw err;
   }
   const pages = parsed.data.url || parsed.data.routes ? { routes: nextRoutes } : {};
-  // A check under way loses its lease, so that it says nothing about a monitor that was paused meanwhile.
-  const lease = parsed.data.enabled === undefined || parsed.data.enabled === m.enabled ? {} : { leasedUntil: undefined };
-  await store.updateMonitor(id, { ...parsed.data, ...pages, ...lease });
+  await store.updateMonitor(id, { ...parsed.data, ...pages });
   const changed = await store.getMonitor(id);
-  if (changed && changed.enabled !== m.enabled) await endAlertsAfterToggle(store, changed, changed.enabled);
+  if (changed && changed.enabled !== m.enabled) await endIncidentsAfterToggle(store, changed, changed.enabled);
   return c.json(shown(changed));
 });
 

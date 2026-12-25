@@ -269,7 +269,7 @@ describe('scheduler', () => {
       expect(ref!.r2Key).toContain('-current.png');
     }
 
-    const dispatchSpy = vi.spyOn(alerts, 'dispatchAlertsWithState').mockResolvedValue({
+    const dispatchSpy = vi.spyOn(alerts, 'tellNews').mockResolvedValue({
       reason: 'sent',
       deliveries: [],
     });
@@ -414,7 +414,7 @@ describe('scheduler', () => {
       run.error = 'sandbox timeout';
     });
 
-    const dispatchSpy = vi.spyOn(alerts, 'dispatchAlertsWithState').mockResolvedValue({
+    const dispatchSpy = vi.spyOn(alerts, 'tellNews').mockResolvedValue({
       reason: 'sent',
       deliveries: [],
     });

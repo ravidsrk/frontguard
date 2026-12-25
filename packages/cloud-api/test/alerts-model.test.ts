@@ -3,7 +3,7 @@
  * and its end too. The world outside remembers what it was told, and it is compared with what is true.
  */
 import { afterEach, describe as describeBase, expect, it, vi } from 'vitest';
-import { endAlertsAfterToggle, sendTestAlert } from '../src/alerts/index.js';
+import { endIncidentsAfterToggle, sendTestAlert } from '../src/alerts/index.js';
 import type { executeInSandbox as Sandbox } from '../src/daytona-runner.js';
 import { deleteMonitorAndRuns } from '../src/monitor-cleanup.js';
 import { runScheduledChecks } from '../src/scheduler.js';
@@ -17,6 +17,7 @@ const executeInSandbox = vi.hoisted(() => vi.fn());
 vi.mock('../src/daytona-runner.js', async (original) => ({ ...(await original<object>()), executeInSandbox }));
 const describe = nodeSqliteAvailable ? describeBase : describeBase.skip;
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -58,6 +59,7 @@ async function play(seed: number): Promise<void> {
   const say = () => `seed ${seed}: ${log.join(', ')}`;
   let hour = 0;
   const now = () => new Date(Date.UTC(2026, 4, 1, hour));
+  vi.useFakeTimers({ toFake: ['Date'], now: now() });
   const monitor = async () => (await store.getMonitor('m'))!;
 
   const site = new Map<string, (typeof LOOKS)[number]>(ROUTES.map((route) => [route, 'fine']));
@@ -81,7 +83,16 @@ async function play(seed: number): Promise<void> {
   const incidents = new Map<string, string>();
   const down = new Set<string>();
   let isSnoozed = false;
+  /** What is wrong with a message. The code under test catches what is thrown while it sends one, so it is kept for later. */
+  const wrong: unknown[] = [];
   function hear(channel: string, isOver: boolean, what = problem()): void {
+    try {
+      hearOrThrow(channel, isOver, what);
+    } catch (err) {
+      wrong.push(err);
+    }
+  }
+  function hearOrThrow(channel: string, isOver: boolean, what: string | undefined): void {
     // That it is not checked any more is told all the same.
     expect(isSnoozed && what !== NO_PLAN, `${say()}: ${channel} is told while snoozed`).toBe(false);
     if (isOver) {
@@ -91,6 +102,10 @@ async function play(seed: number): Promise<void> {
       expect(believes.get(channel), `${say()}: ${channel} is told twice`).not.toBe(what);
       believes.set(channel, what!);
     }
+  }
+  /** The next stop is news again, also to those that did not hear that this one is over. */
+  function endStop(): void {
+    for (const [channel, what] of believes) if (what === NO_PLAN) believes.set(channel, 'an earlier stop');
   }
   const outside = (async (address: string, init: RequestInit) => {
     if (String(address).includes('/dns-query')) {
@@ -122,20 +137,23 @@ async function play(seed: number): Promise<void> {
   let isPlanPaid = true;
   async function check(): Promise<void> {
     hour += 2;
+    vi.setSystemTime(now());
     const { processed, errors } = await runScheduledChecks(worker, now(), outside);
+    if (wrong.length > 0) throw wrong[0];
     const { enabled, alerts } = await monitor();
     expect(processed, say()).toBe(enabled && isPlanPaid ? 1 : 0);
+    const channels = await channelsNow();
+    // One that was taken off is a new one when it comes back, but not to a monitor that was paused all the time.
+    if (enabled) for (const channel of [...believes.keys()]) if (!channels.includes(channel)) believes.delete(channel);
     if (processed === 0) {
       // Nobody checks it now, so nobody would close them. Only that its plan ended stays open, and what it takes the place of
       // until that has arrived. The rest is told once the checks go on.
-      if (down.size === 0 && !(enabled && (await store.getAlertState('m'))?.stop?.nextTryAt)) expect([...incidents.values()].filter((what) => !enabled || what !== NO_PLAN), `${say()}: incidents of a stopped monitor`).toEqual([]);
+      if (down.size === 0 && !(enabled && (await store.getAlertState('m'))?.news?.nextTryAt)) expect([...incidents.values()].filter((what) => !enabled || what !== NO_PLAN), `${say()}: incidents of a stopped monitor`).toEqual([]);
       return;
     }
+    if (isSnoozed || down.size > 0) endStop();
     // A check with a broken page is recorded as a failure too, but nothing else may go wrong.
     if (!outage && ![...site.values()].includes('broken')) expect(errors, say()).toBe(0);
-    const channels = await channelsNow();
-    // One that was taken off is a new one when it comes back.
-    for (const channel of [...believes.keys()]) if (!channels.includes(channel)) believes.delete(channel);
     if (isSnoozed || down.size > 0) return;
     for (const channel of channels) expect(believes.get(channel), `${say()}: what ${channel} believes`).toBe(problem());
     const open = [...incidents].map(([incident, what]) => `${incident.split(' ')[0]} ${what}`);
@@ -158,7 +176,7 @@ async function play(seed: number): Promise<void> {
     [3, async () => { const pagerduty = pick(PAGERS); await setAlerts({ pagerduty }); return `PagerDuty ${pagerduty ?? 'off'}`; }],
     [3, async () => { const what = pick(['slack', 'email', 'pagerduty', 'answer of pagerduty']); if (!down.delete(what)) down.add(what); return `${what} ${down.has(what) ? 'fails' : 'works'}`; }],
     [2, async () => { down.clear(); return 'all channels work'; }],
-    [2, async () => { const { enabled } = await monitor(); await store.updateMonitor('m', { enabled: !enabled }); await endAlertsAfterToggle(store, await monitor(), !enabled); return enabled ? 'paused' : 'resumed'; }],
+    [2, async () => { const { enabled } = await monitor(); await store.updateMonitor('m', { enabled: !enabled }); if (!enabled) endStop(); await endIncidentsAfterToggle(store, await monitor(), !enabled); return enabled ? 'paused' : 'resumed'; }],
     [2, async () => { isSnoozed = !isSnoozed; await store.setAlertState({ monitorId: 'm', snoozedUntil: isSnoozed ? '2027-01-01T00:00:00Z' : undefined }); return isSnoozed ? 'snoozed' : 'not snoozed'; }],
     [1, async () => { isPlanPaid = !isPlanPaid; for (const id of ['ann', 'bob']) if (await store.getUser(id)) await store.updateUserPlan(id, isPlanPaid ? 'business' : 'free'); return isPlanPaid ? 'plan back' : 'plan ends'; }],
     [1, async () => { const before = incidents.size; await sendTestAlert(worker, await monitor(), [{ url: 'x', route: '/', viewport: 1440, diffPercentage: 6, threshold: 0.05 }], outside); if (down.size === 0) expect(incidents.size, say()).toBe(before); for (const [key, what] of incidents) if (what === 'test') incidents.delete(key); return 'test alert'; }],

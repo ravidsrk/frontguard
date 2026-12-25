@@ -23,8 +23,8 @@ import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
-import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorScreenshotRef, MonitorStop, MonitorStore, PictureChange } from './monitors.js';
-import { checkedSomething, hasChannel, isMonitorDue, newStop } from './monitors.js';
+import type { ChangeOfMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorScreenshotRef, MonitorStop, MonitorStore, PictureChange } from './monitors.js';
+import { changeOfMonitor, checkedSomething, hasChannel, isMonitorDue, isOfThisAddress, newNews, newsOfStop, newStop } from './monitors.js';
 import { roleAtLeast } from './teams.js';
 import type {
   Team,
@@ -1322,13 +1322,34 @@ export class InMemoryStore implements Store {
       const expected = this.monitorVersions.get(id) ?? 0;
       await Promise.resolve();
       if ((this.monitorVersions.get(id) ?? 0) !== expected) continue;
-      Object.assign(m, patch);
-      if ('leasedUntil' in patch && patch.leasedUntil === undefined) delete m.leasedUntil;
-      if ('projectId' in patch && patch.projectId === undefined) delete m.projectId;
+      const { also, alerts } = changeOfMonitor(m, { ...m, ...patch });
+      const changes = { ...patch, ...also };
+      Object.assign(m, changes);
+      for (const [key, value] of Object.entries(changes)) if (value === undefined) delete m[key as keyof Monitor];
+      if (also.addressSince) this.awaitingYes.delete(id);
+      if (alerts) this.changeAlerts(id, alerts);
       this.monitorVersions.set(id, expected + 1);
       return;
     }
     throw new Error(`optimistic concurrency conflict: monitor ${id}`);
+  }
+  private changeAlerts(id: string, change: NonNullable<ChangeOfMonitor['alerts']>): void {
+    const state = this.alertState.get(id);
+    if (!state) return;
+    const { stop, news } = state;
+    this.alertState.set(id, {
+      ...state,
+      stop: change === 'paused' ? undefined : change === 'resumed' && stop ? { ...stop, isOver: true } : stop,
+      news: change === 'paused' || change === 'resumed' ? undefined
+        : change === 'channels' ? news && { ...news, ...newNews(new Date()) }
+        : news?.isAboutStop ? news : undefined,
+    });
+  }
+  async releaseLease(id: string, lease: string | undefined): Promise<void> {
+    const monitor = this.monitors.get(id);
+    if (!monitor || monitor.leasedUntil !== lease) return;
+    delete monitor.leasedUntil;
+    this.monitorVersions.set(id, (this.monitorVersions.get(id) ?? 0) + 1);
   }
   async stopMonitor(id: string, stop: MonitorStop, opts: { staysOn?: boolean } = {}): Promise<boolean> {
     const monitor = this.monitors.get(id);
@@ -1342,23 +1363,21 @@ export class InMemoryStore implements Store {
     const stop = this.alertState.get(id)?.stop;
     return !!stop && !stop.isOver;
   }
-  async endStop(id: string, since: string): Promise<void> {
-    const state = this.alertState.get(id);
-    if (state?.stop?.since === since) this.alertState.set(id, { ...state, stop: undefined });
-  }
-  async finishCheck(id: string, lease: string | undefined, result: { lastRunAt: string; lastStatus: MonitorRunStatus }): Promise<void> {
+  async finishCheck(id: string, lease: string | undefined, result: { lastRunAt: string; lastStatus: MonitorRunStatus }, news: MonitorNews): Promise<boolean> {
     const monitor = this.monitors.get(id);
-    if (!monitor || monitor.leasedUntil !== lease) return;
+    if (!monitor?.enabled || monitor.leasedUntil !== lease) return false;
+    this.alertState.set(id, { ...this.alertState.get(id), monitorId: id, stop: undefined, news: structuredClone(news) });
     Object.assign(monitor, result);
     delete monitor.leasedUntil;
     this.monitorVersions.set(id, (this.monitorVersions.get(id) ?? 0) + 1);
+    return true;
   }
   private stopNow(monitor: Monitor, stop: MonitorStop, { staysOn = false } = {}): boolean {
     if (!monitor.enabled) return false;
     const { id, userId } = monitor;
     const { reason: error, since } = stop;
     this.monitorRuns.push({ id: crypto.randomUUID(), monitorId: id, userId, status: 'error', regressionsCount: 0, attempts: 0, error, createdAt: since, completedAt: since });
-    this.alertState.set(id, { ...this.alertState.get(id), monitorId: id, stop: { ...stop } });
+    this.alertState.set(id, { ...this.alertState.get(id), monitorId: id, stop: { ...stop }, news: newsOfStop(stop) });
     delete monitor.leasedUntil;
     this.monitorVersions.set(id, (this.monitorVersions.get(id) ?? 0) + 1);
     if (!staysOn) Object.assign(monitor, { enabled: false, lastStatus: 'error' });
@@ -1440,7 +1459,9 @@ export class InMemoryStore implements Store {
     const byMonitor = new Map<string, MonitorRun[]>();
     for (const run of this.monitorRuns) {
       if (run.userId !== userId || byMonitor.has(run.monitorId) || !checkedSomething(run)) continue;
-      byMonitor.set(run.monitorId, (await this.listMonitorRuns(run.monitorId, 200)).filter(checkedSomething).slice(0, perMonitor));
+      const monitor = this.monitors.get(run.monitorId);
+      const checks = (await this.listMonitorRuns(run.monitorId, 200)).filter((check) => checkedSomething(check) && (!monitor || isOfThisAddress(monitor, check)));
+      byMonitor.set(run.monitorId, checks.slice(0, perMonitor));
     }
     return byMonitor;
   }
@@ -1449,7 +1470,8 @@ export class InMemoryStore implements Store {
   }
   async listMonitorBaselines(monitorId: string, fixed: boolean): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }> {
     const time = (r: { createdAt: string }) => new Date(r.createdAt).getTime();
-    const all = this.monitorRuns.filter((r) => r.monitorId === monitorId).sort((a, b) => time(b) - time(a));
+    const monitor = this.monitors.get(monitorId);
+    const all = this.monitorRuns.filter((r) => r.monitorId === monitorId && (!monitor || isOfThisAddress(monitor, r))).sort((a, b) => time(b) - time(a));
     /** The first of `checks` for each page. */
     const best = (checks: MonitorRun[], usable: (shot: MonitorScreenshotRef | string, check: MonitorRun) => boolean) => {
       const found = new Map<string, MonitorRun>();
@@ -1556,30 +1578,44 @@ export class InMemoryStore implements Store {
   async setAlertState(state: MonitorAlertState): Promise<void> {
     this.alertState.set(state.monitorId, { ...this.alertState.get(state.monitorId), ...structuredClone(state) });
   }
+  async startTelling(monitorId: string, now: string, until: string): Promise<MonitorAlertState | null> {
+    const state = this.alertState.get(monitorId);
+    if (!state || (state.tellingUntil ?? '') > now) return null;
+    state.tellingUntil = until;
+    return structuredClone(state);
+  }
+  async saveTold({ news, ...told }: MonitorAlertState): Promise<void> {
+    const state = this.alertState.get(told.monitorId);
+    if (state) await this.setAlertState({ ...told, ...(news && news.id === state.news?.id ? { news } : {}) });
+  }
   private isWithout(plans: string[], { userId }: Monitor): boolean {
     return !plans.includes(this.users.get(userId)?.plan ?? '');
   }
   async listMonitorsWithoutPlan(plans: string[], now: Date, limit: number): Promise<Monitor[]> {
-    const lastDue = (m: Monitor) => new Date(m.lastRunAt ?? m.createdAt).getTime() + m.intervalMinutes * 60_000;
+    const lastDue = (m: Monitor) => Math.max(...[m.lastRunAt, m.changedAt, m.createdAt].map((at) => Date.parse(at ?? '') || 0)) + m.intervalMinutes * 60_000;
     return [...this.monitors.values()]
       .filter((m) => m.enabled && this.isWithout(plans, m) && !this.closedWrites.has(m.userId) && !this.isStopped(m.id))
       .filter((m) => lastDue(m) >= now.getTime() - 2 * 86_400_000)
       .slice(0, limit)
       .map(namedMonitor);
   }
-  async listMonitorsWithStopAlertDue(plans: string[], now: string, limit: number): Promise<Monitor[]> {
-    const dueAt = ({ id }: Monitor) => this.alertState.get(id)?.stop?.nextTryAt;
+  async listMonitorsWithNews(plans: string[], now: string, limit: number): Promise<Monitor[]> {
+    const dueAt = ({ id }: Monitor) => this.alertState.get(id)?.news?.nextTryAt;
+    const canHear = (m: Monitor) => {
+      const { news, snoozedUntil = '' } = this.alertState.get(m.id)!;
+      return !!news!.isAboutStop === (!m.enabled || this.isWithout(plans, m)) && !(news!.isHeld && snoozedUntil > now) && (!!news!.isAboutStop || (m.leasedUntil ?? '') <= now);
+    };
     return [...this.monitors.values()]
-      .filter((m) => (!m.enabled || this.isWithout(plans, m)) && (dueAt(m) ?? '~') <= now)
+      .filter((m) => (dueAt(m) ?? '~') <= now && canHear(m))
       .sort((a, b) => dueAt(a)!.localeCompare(dueAt(b)!))
       .slice(0, limit)
       .map(namedMonitor);
   }
   async listStoppedMonitorsWithIncidents(plans: string[], limit: number): Promise<Monitor[]> {
     const isOpen = ({ id, alerts }: Monitor) => {
-      const { told, lastFingerprint, stop } = this.alertState.get(id) ?? {};
-      if (stop?.nextTryAt) return false;
-      return told ? told.incidents.some((incident) => !incident.isAboutStop) : !!lastFingerprint && !!alerts?.pagerduty;
+      const { told, lastFingerprint, news } = this.alertState.get(id) ?? {};
+      if (news?.isAboutStop && news.nextTryAt) return false;
+      return told ? told.incidents.some((incident) => !incident.isAboutStop || !this.isStopped(id)) : !!lastFingerprint && !!alerts?.pagerduty;
     };
     return [...this.monitors.values()]
       .filter((m) => (!m.enabled || this.isWithout(plans, m)) && isOpen(m))

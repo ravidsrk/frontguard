@@ -30,8 +30,8 @@ import { byteLength, clampLimit, MAX_VALUE_BYTES } from '../limits.js';
 import { countResults } from '../outcome.js';
 import { withoutSecretParams } from '../cli/utils/redact.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
-import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorStop, PictureChange, ToldRecord } from './monitors.js';
-import { isMonitorDue, MONITOR_DUE_TOLERANCE_MS, newStop } from './monitors.js';
+import type { ChangeOfMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorStop, PictureChange, ToldRecord } from './monitors.js';
+import { changeOfMonitor, isMonitorDue, MONITOR_DUE_TOLERANCE_MS, newNews, newsOfStop, newStop } from './monitors.js';
 import type {
   Team,
   TeamMember,
@@ -179,7 +179,7 @@ const bestChecks = (scope: 'monitor_id' | 'user_id', which: string, order: strin
         CASE WHEN shot.type = 'object' THEN json_extract(shot.value, '$.viewport') || ' ' || json_extract(shot.value, '$.route') ELSE '' END
       ORDER BY ${order}) AS position
     FROM monitor_runs m, json_each(m.screenshots) shot
-    WHERE m.${scope} = ?1 AND ${which})
+    WHERE m.${scope} = ?1 AND ${OF_THIS_ADDRESS} AND ${which})
   WHERE position = 1`;
 
 /** Which of the checks without an approval comes first: the oldest one when the picture is `fixed`. */
@@ -216,6 +216,16 @@ const IS_STOPPED = `s.stop IS NOT NULL AND json_extract(s.stop, '$.isOver') IS N
 const HAS_STOP = `EXISTS (SELECT 1 FROM monitor_alert_state s WHERE s.monitor_id = monitors.id AND s.stop IS NOT NULL)`;
 /** What changes in a monitor that Frontguard turns off. */
 const TURNED_OFF = `last_status = CASE WHEN enabled = 1 THEN 'error' ELSE last_status END, enabled = 0, leased_until = NULL`;
+/** What a change by the owner does to a row of monitor_alert_state, see `changeOfMonitor`. */
+const ABOUT_STOP = `json_extract(news, '$.isAboutStop')`;
+const AFTER_CHANGE: Record<NonNullable<ChangeOfMonitor['alerts']>, string> = {
+  paused: 'stop = NULL, news = NULL',
+  resumed: `stop = json_set(stop, '$.isOver', json('true')), news = NULL`,
+  unknown: `news = CASE WHEN ${ABOUT_STOP} THEN news END`,
+  channels: `news = json_patch(news, ?3)`,
+};
+/** Holds for a check `m` that shows the address its monitor has now. */
+const OF_THIS_ADDRESS = `m.created_at >= coalesce((SELECT address_since FROM monitors WHERE id = m.monitor_id), '')`;
 const EMAIL_OF_HEIR = `(SELECT email FROM users WHERE id = ${heirOf('monitors.project_id')})`;
 /** The teams in which a person is the only member. */
 const ALONE_IN_TEAM = `SELECT team_id FROM team_members WHERE user_id = ?1
@@ -1538,13 +1548,23 @@ export class D1Store implements Store {
       const version = Number(row.version ?? 0);
       const current = storedMonitor(row);
       const m = { ...current, ...patch };
-      const touchLease = 'leasedUntil' in patch;
-      const leasedUntil = touchLease ? (patch.leasedUntil ?? null) : null;
-      const sql = touchLease
-        ? `UPDATE monitors SET project_id = ?, name = ?, url = ?, routes = ?, viewports = ?, interval_minutes = ?, alert_threshold = ?, alerts = ?, enabled = ?, last_run_at = ?, last_status = ?, leased_until = ?, version = version + 1 WHERE id = ? AND version = ?`
-        : `UPDATE monitors SET project_id = ?, name = ?, url = ?, routes = ?, viewports = ?, interval_minutes = ?, alert_threshold = ?, alerts = ?, enabled = ?, last_run_at = ?, last_status = ?, version = version + 1 WHERE id = ? AND version = ?`;
-      const binds = touchLease
-        ? [
+      const { also, alerts } = changeOfMonitor(current, m);
+      Object.assign(m, also);
+      const isThis = `EXISTS (SELECT 1 FROM monitors WHERE id = ?1 AND version = ?2)`;
+      // First what goes with the change, because the change is what makes this version an old one.
+      const results = (await this.db.batch([
+        ...(alerts
+          ? [this.db.prepare(`UPDATE monitor_alert_state SET ${AFTER_CHANGE[alerts]} WHERE monitor_id = ?1 AND ${isThis}`)
+              .bind(id, version, ...(alerts === 'channels' ? [JSON.stringify(newNews(new Date()))] : []))]
+          : []),
+        ...(also.addressSince ? [this.db.prepare(`DELETE FROM monitor_pages_awaiting_yes WHERE monitor_id = ?1 AND ${isThis}`).bind(id, version)] : []),
+        this.db
+          .prepare(
+            `UPDATE monitors SET project_id = ?, name = ?, url = ?, routes = ?, viewports = ?, interval_minutes = ?, alert_threshold = ?, alerts = ?, enabled = ?,
+               last_run_at = ?, last_status = ?, changed_at = ?, address_since = ?${'leasedUntil' in patch || 'leasedUntil' in also ? ', leased_until = ?' : ''}, version = version + 1
+             WHERE id = ? AND version = ?`,
+          )
+          .bind(
             m.projectId ?? null,
             m.name,
             m.url,
@@ -1556,29 +1576,22 @@ export class D1Store implements Store {
             m.enabled ? 1 : 0,
             m.lastRunAt ?? null,
             m.lastStatus ?? null,
-            leasedUntil,
+            m.changedAt ?? null,
+            m.addressSince ?? null,
+            ...('leasedUntil' in patch || 'leasedUntil' in also ? [m.leasedUntil ?? null] : []),
             id,
             version,
-          ]
-        : [
-            m.projectId ?? null,
-            m.name,
-            m.url,
-            JSON.stringify(m.routes),
-            JSON.stringify(m.viewports),
-            m.intervalMinutes,
-            m.alertThreshold,
-            m.alerts ? JSON.stringify(m.alerts) : null,
-            m.enabled ? 1 : 0,
-            m.lastRunAt ?? null,
-            m.lastStatus ?? null,
-            id,
-            version,
-          ];
-      const res = await this.db.prepare(sql).bind(...binds).run();
-      if ((res.meta?.changes ?? 0) > 0) return;
+          ),
+      ])) as Array<{ meta?: { changes?: number } }>;
+      if ((results.at(-1)?.meta?.changes ?? 0) > 0) return;
     }
     throw new OptimisticConflictError('monitor', id);
+  }
+  async releaseLease(id: string, lease: string | undefined): Promise<void> {
+    await this.db
+      .prepare(`UPDATE monitors SET leased_until = NULL, version = version + 1 WHERE id = ? AND leased_until IS ?`)
+      .bind(id, lease ?? null)
+      .run();
   }
   async deleteMonitor(id: string, userId: string): Promise<boolean> {
     const res = await this.db.prepare(`DELETE FROM monitors WHERE id = ? AND user_id = ?`).bind(id, userId).run();
@@ -1625,7 +1638,7 @@ export class D1Store implements Store {
          WHERE id = ? AND enabled = 1
            AND (leased_until IS NULL OR leased_until < ?)
            AND (
-             last_run_at IS NULL
+             last_run_at IS NULL OR last_run_at < changed_at
              OR unixepoch(?) - unixepoch(last_run_at) >= interval_minutes * 60 - ?
              OR ${HAS_STOP}
            )`,
@@ -1655,14 +1668,20 @@ export class D1Store implements Store {
     const [first] = (await this.db.batch(staysOn ? [history!, change!, state!] : [history!, state!, change!])) as Array<{ meta?: { changes?: number } }>;
     return (first?.meta?.changes ?? 0) > 0;
   }
-  async endStop(id: string, since: string): Promise<void> {
-    await this.db.prepare(`UPDATE monitor_alert_state SET stop = NULL WHERE monitor_id = ? AND json_extract(stop, '$.since') = ?`).bind(id, since).run();
-  }
-  async finishCheck(id: string, lease: string | undefined, result: { lastRunAt: string; lastStatus: MonitorRunStatus }): Promise<void> {
-    await this.db
-      .prepare(`UPDATE monitors SET last_run_at = ?, last_status = ?, leased_until = NULL, version = version + 1 WHERE id = ? AND leased_until IS ?`)
-      .bind(result.lastRunAt, result.lastStatus, id, lease ?? null)
-      .run();
+  async finishCheck(id: string, lease: string | undefined, result: { lastRunAt: string; lastStatus: MonitorRunStatus }, news: MonitorNews): Promise<boolean> {
+    const hasLease = `id = ?1 AND enabled = 1 AND leased_until IS ?2`;
+    const [, finished] = (await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO monitor_alert_state (monitor_id, news) SELECT id, ?3 FROM monitors WHERE ${hasLease}
+           ON CONFLICT(monitor_id) DO UPDATE SET news = excluded.news, stop = NULL`,
+        )
+        .bind(id, lease ?? null, JSON.stringify(news)),
+      this.db
+        .prepare(`UPDATE monitors SET last_run_at = ?3, last_status = ?4, leased_until = NULL, version = version + 1 WHERE ${hasLease}`)
+        .bind(id, lease ?? null, result.lastRunAt, result.lastStatus),
+    ])) as Array<{ meta?: { changes?: number } }>;
+    return (finished?.meta?.changes ?? 0) > 0;
   }
   /** For one batch: notes the stop of those of these monitors that are on, and then changes them all. `?1` is `of`. */
   private stopping(which: string, of: string, stop: MonitorStop, change: string): D1PreparedStatement[] {
@@ -1675,10 +1694,10 @@ export class D1Store implements Store {
         .bind(of, stop.reason, stop.since),
       this.db
         .prepare(
-          `INSERT INTO monitor_alert_state (monitor_id, stop) SELECT id, ?2 FROM monitors WHERE enabled = 1 AND ${which}
-           ON CONFLICT(monitor_id) DO UPDATE SET stop = excluded.stop`,
+          `INSERT INTO monitor_alert_state (monitor_id, stop, news) SELECT id, ?2, json_set(?3, '$.id', lower(hex(randomblob(16)))) FROM monitors WHERE enabled = 1 AND ${which}
+           ON CONFLICT(monitor_id) DO UPDATE SET stop = excluded.stop, news = excluded.news`,
         )
-        .bind(of, JSON.stringify(stop)),
+        .bind(of, JSON.stringify(stop), JSON.stringify(newsOfStop(stop))),
       this.db.prepare(`UPDATE monitors SET ${change}, version = version + 1 WHERE ${which}`).bind(of),
     ];
   }
@@ -1720,8 +1739,8 @@ export class D1Store implements Store {
         `SELECT monitor_id, status, attempts FROM (
            SELECT monitor_id, status, attempts,
              ROW_NUMBER() OVER (PARTITION BY monitor_id ORDER BY created_at DESC) AS position
-           FROM monitor_runs WHERE attempts > 0 AND monitor_id IN (SELECT id FROM monitors WHERE user_id = ?)
-         ) WHERE position <= ?`,
+           FROM monitor_runs m WHERE attempts > 0 AND ${OF_THIS_ADDRESS} AND monitor_id IN (SELECT id FROM monitors WHERE user_id = ?)
+         ) WHERE position <= ? ORDER BY position`,
       )
       .bind(userId, perMonitor)
       .all<Record<string, unknown>>();
@@ -1878,23 +1897,10 @@ export class D1Store implements Store {
       .prepare(`SELECT * FROM monitor_alert_state WHERE monitor_id = ?`)
       .bind(monitorId)
       .first<Record<string, unknown>>();
-    if (!row) return null;
-    return {
-      monitorId: String(row.monitor_id),
-      lastFingerprint: row.last_fingerprint != null ? String(row.last_fingerprint) : undefined,
-      lastAlertAt: row.last_alert_at != null ? String(row.last_alert_at) : undefined,
-      snoozedUntil: row.snoozed_until != null ? String(row.snoozed_until) : undefined,
-      told: row.told != null ? (JSON.parse(String(row.told)) as ToldRecord) : undefined,
-      stop: row.stop != null ? (JSON.parse(String(row.stop)) as MonitorStop) : undefined,
-    };
+    return row && alertStateFromRow(row);
   }
   async setAlertState(state: MonitorAlertState): Promise<void> {
-    const changes: Array<[column: string, value: string | null]> = [];
-    if ('lastFingerprint' in state) changes.push(['last_fingerprint', state.lastFingerprint ?? null]);
-    if ('lastAlertAt' in state) changes.push(['last_alert_at', state.lastAlertAt ?? null]);
-    if ('snoozedUntil' in state) changes.push(['snoozed_until', state.snoozedUntil ?? null]);
-    if ('told' in state) changes.push(['told', state.told ? JSON.stringify(state.told) : null]);
-    if ('stop' in state) changes.push(['stop', state.stop ? JSON.stringify(state.stop) : null]);
+    const changes = alertColumns(state);
     if (changes.length === 0) return;
     await this.db
       .prepare(
@@ -1905,12 +1911,32 @@ export class D1Store implements Store {
       .bind(state.monitorId, ...changes.map(([, value]) => value))
       .run();
   }
-  async listMonitorsWithStopAlertDue(plans: string[], now: string, limit: number): Promise<Monitor[]> {
+  async startTelling(monitorId: string, now: string, until: string): Promise<MonitorAlertState | null> {
+    const row = await this.db
+      .prepare(`UPDATE monitor_alert_state SET telling_until = ?2 WHERE monitor_id = ?1 AND (telling_until IS NULL OR telling_until <= ?3) RETURNING *`)
+      .bind(monitorId, until, now)
+      .first<Record<string, unknown>>();
+    return row && alertStateFromRow(row);
+  }
+  async saveTold({ news, ...told }: MonitorAlertState): Promise<void> {
+    const changes = alertColumns(told);
+    const sets = changes.map(([column]) => `${column} = ?`);
+    if (news) sets.push(`news = CASE WHEN json_extract(news, '$.id') = ? THEN ? ELSE news END`);
+    if (sets.length === 0) return;
+    await this.db
+      .prepare(`UPDATE monitor_alert_state SET ${sets.join(', ')} WHERE monitor_id = ?`)
+      .bind(...changes.map(([, value]) => value), ...(news ? [news.id, JSON.stringify(news)] : []), told.monitorId)
+      .run();
+  }
+  async listMonitorsWithNews(plans: string[], now: string, limit: number): Promise<Monitor[]> {
     const { results } = await this.db
       .prepare(
         `SELECT m.* FROM monitor_alert_state s JOIN monitors m ON m.id = s.monitor_id JOIN users u ON u.id = m.user_id
-         WHERE (m.enabled = 0 OR u.plan NOT IN (SELECT value FROM json_each(?1))) AND json_extract(s.stop, '$.nextTryAt') <= ?2
-         ORDER BY json_extract(s.stop, '$.nextTryAt') LIMIT ?3`,
+         WHERE json_extract(s.news, '$.nextTryAt') <= ?2
+           AND (json_extract(s.news, '$.isAboutStop') IS NOT NULL) = (m.enabled = 0 OR u.plan NOT IN (SELECT value FROM json_each(?1)))
+           AND (json_extract(s.news, '$.isAboutStop') IS NOT NULL OR m.leased_until IS NULL OR m.leased_until <= ?2)
+           AND (json_extract(s.news, '$.isHeld') IS NULL OR s.snoozed_until IS NULL OR s.snoozed_until <= ?2)
+         ORDER BY json_extract(s.news, '$.nextTryAt') LIMIT ?3`,
       )
       .bind(JSON.stringify(plans), now, limit)
       .all<Record<string, unknown>>();
@@ -1922,7 +1948,7 @@ export class D1Store implements Store {
         `SELECT m.* FROM monitors m JOIN users u ON u.id = m.user_id LEFT JOIN monitor_alert_state s ON s.monitor_id = m.id
          WHERE m.enabled = 1 AND u.plan NOT IN (SELECT value FROM json_each(?1)) AND NOT (${IS_STOPPED})
            AND NOT EXISTS (SELECT 1 FROM account_write_locks WHERE user_id = m.user_id)
-           AND julianday(coalesce(m.last_run_at, m.created_at)) + m.interval_minutes / 1440.0 >= julianday(?2) - 2
+           AND max(julianday(m.created_at), coalesce(julianday(m.last_run_at), 0), coalesce(julianday(m.changed_at), 0)) + m.interval_minutes / 1440.0 >= julianday(?2) - 2
          LIMIT ?3`,
       )
       .bind(JSON.stringify(plans), now.toISOString(), limit)
@@ -1935,9 +1961,10 @@ export class D1Store implements Store {
     const { results } = await this.db
       .prepare(
         `SELECT m.* FROM monitor_alert_state s JOIN monitors m ON m.id = s.monitor_id JOIN users u ON u.id = m.user_id
-         WHERE (m.enabled = 0 OR u.plan NOT IN (${plans.map(() => '?').join(', ')})) AND json_extract(s.stop, '$.nextTryAt') IS NULL
+         WHERE (m.enabled = 0 OR u.plan NOT IN (${plans.map(() => '?').join(', ')})) 
+           AND (json_extract(s.news, '$.isAboutStop') IS NULL OR json_extract(s.news, '$.nextTryAt') IS NULL)
            AND CASE WHEN s.told IS NOT NULL THEN EXISTS (
-               SELECT 1 FROM json_each(s.told, '$.incidents') WHERE json_extract(value, '$.isAboutStop') IS NULL)
+               SELECT 1 FROM json_each(s.told, '$.incidents') WHERE json_extract(value, '$.isAboutStop') IS NULL OR (${IS_STOPPED}) IS NOT TRUE)
              ELSE s.last_fingerprint IS NOT NULL AND json_extract(m.alerts, '$.pagerduty') IS NOT NULL END
          ORDER BY random() LIMIT ?`,
       )
@@ -2496,6 +2523,34 @@ function projectFromRow(row: Record<string, unknown>): TeamProject {
   };
 }
 
+function alertStateFromRow(row: Record<string, unknown>): MonitorAlertState {
+  const text = (value: unknown) => (value != null ? String(value) : undefined);
+  const json = <T>(value: unknown) => (value != null ? (JSON.parse(String(value)) as T) : undefined);
+  return {
+    monitorId: String(row.monitor_id),
+    lastFingerprint: text(row.last_fingerprint),
+    lastAlertAt: text(row.last_alert_at),
+    snoozedUntil: text(row.snoozed_until),
+    told: json<ToldRecord>(row.told),
+    stop: json<MonitorStop>(row.stop),
+    news: json<MonitorNews>(row.news),
+    tellingUntil: text(row.telling_until),
+  };
+}
+
+/** The columns of the fields that `state` has. */
+function alertColumns(state: MonitorAlertState): Array<[column: string, value: string | null]> {
+  const changes: Array<[column: string, value: string | null]> = [];
+  if ('lastFingerprint' in state) changes.push(['last_fingerprint', state.lastFingerprint ?? null]);
+  if ('lastAlertAt' in state) changes.push(['last_alert_at', state.lastAlertAt ?? null]);
+  if ('snoozedUntil' in state) changes.push(['snoozed_until', state.snoozedUntil ?? null]);
+  if ('told' in state) changes.push(['told', state.told ? JSON.stringify(state.told) : null]);
+  if ('stop' in state) changes.push(['stop', state.stop ? JSON.stringify(state.stop) : null]);
+  if ('news' in state) changes.push(['news', state.news ? JSON.stringify(state.news) : null]);
+  if ('tellingUntil' in state) changes.push(['telling_until', state.tellingUntil ?? null]);
+  return changes;
+}
+
 const monitorFromRow = (row: Record<string, unknown>): Monitor => namedMonitor(storedMonitor(row));
 
 /** As it was typed, so with the secrets in its address. */
@@ -2515,6 +2570,8 @@ function storedMonitor(row: Record<string, unknown>): Monitor {
     lastRunAt: row.last_run_at != null ? String(row.last_run_at) : undefined,
     lastStatus: row.last_status != null ? String(row.last_status) : undefined,
     leasedUntil: row.leased_until != null ? String(row.leased_until) : undefined,
+    ...(row.changed_at != null ? { changedAt: String(row.changed_at) } : {}),
+    ...(row.address_since != null ? { addressSince: String(row.address_since) } : {}),
     createdAt: String(row.created_at),
   };
 }

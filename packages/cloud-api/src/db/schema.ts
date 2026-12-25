@@ -199,6 +199,8 @@ CREATE TABLE IF NOT EXISTS monitors (
   last_run_at TEXT,
   last_status TEXT,
   leased_until TEXT,
+  changed_at TEXT,               -- last resume or change of what is checked: a check is due
+  address_since TEXT,            -- last change of the address: no older picture is a baseline
   version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
@@ -232,7 +234,9 @@ CREATE TABLE IF NOT EXISTS monitor_alert_state (
   last_alert_at TEXT,
   snoozed_until TEXT,            -- ISO timestamp until which alerts are suppressed
   told TEXT,                     -- JSON: what each channel was told, and the open PagerDuty incidents
-  stop TEXT                      -- JSON: why Frontguard stopped checking the monitor, and when its channels are told
+  stop TEXT,                     -- JSON: why Frontguard stopped checking the monitor
+  news TEXT,                     -- JSON: what its channels are to know now, and when the next try is
+  telling_until TEXT             -- ISO timestamp until which one Worker alone tells them
 );
 
 -- Pages of a monitor that somebody said no to. A check in which they still differ needs a yes.
