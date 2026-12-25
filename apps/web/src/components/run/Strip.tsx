@@ -36,6 +36,9 @@ function FrameRing({ shot }: { shot: SampleShot }) {
   )
 }
 
+/** The browser itself scrolls the strip only until a part of the frame shows. */
+const showWhole = (frame: HTMLElement) => frame.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+
 /** Every shot of a run on a strip of film. Pick one to look at it. */
 export function Strip({
   shots,
@@ -52,7 +55,7 @@ export function Strip({
   useEffect(() => {
     // The keyboard can be on the strip before this script is there. That frame stays in view.
     const focused = strip.current?.querySelector<HTMLElement>(':focus')
-    if (focused) return focused.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (focused) return showWhole(focused)
     const frame = strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')
     if (frame && strip.current) strip.current.scrollLeft = frame.offsetLeft - 20
   }, [])
@@ -68,9 +71,12 @@ export function Strip({
             className="fg-frame"
             data-size={shot.viewport < 700 ? 'phone' : 'desktop'}
             aria-pressed={shot === selected}
-            onClick={() => onSelect(shot)}
-            // The browser scrolls the strip only until a part of the frame shows.
-            onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
+            onClick={(event) => {
+              onSelect(shot)
+              showWhole(event.currentTarget)
+            }}
+            // Only for the keyboard: a frame that moves away while a finger is on it gets no click.
+            onFocus={(event) => event.currentTarget.matches(':focus-visible') && showWhole(event.currentTarget)}
           >
             <span className="fg-frame-edge">
               {shot.route} <span>{shot.viewport}</span>

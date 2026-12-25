@@ -68,7 +68,7 @@ describe('generateReportHtml (SEC-7)', () => {
     expect(html).toContain('<title>1 of 4 screenshots regressed, 1 not compared, 1 new ·');
     // What passes with a change is counted beside the regressions, as in the table.
     expect(generateReportHtml(makeRun([result('regression', 3.86), result('changed', 0.4), result('pass')], 0.1))).toContain(
-      '<title>1 of 3 screenshots regressed, 1 changed, but not enough to fail ·',
+      '<title>1 of 3 screenshots regressed, 1 with a small change that passes ·',
     );
     for (const badge of ['err">Regression', 'err">Not compared', 'new">New', 'ok">Match']) {
       expect(html).toContain(`<span class="badge ${badge}</span>`);

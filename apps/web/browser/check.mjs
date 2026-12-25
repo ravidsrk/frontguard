@@ -157,6 +157,23 @@ const JOURNEYS = {
       await page.context().close();
     }
   },
+  'a frame that is cut off can be tapped': async (browser, base, faults) => {
+    const page = await open(browser, 'phone', faults, { hasTouch: true });
+    await page.goto(base, { waitUntil: 'networkidle' });
+    const frames = page.locator('.fg-strip .fg-frame');
+    for (let i = 1; i < await frames.count(); i++) {
+      // 24 px of the frame show at the right edge.
+      const y = await frames.nth(i).evaluate((el) => {
+        const strip = el.closest('.fg-strip');
+        strip.scrollLeft += el.getBoundingClientRect().left - innerWidth + 24;
+        const { left, top, height } = el.getBoundingClientRect();
+        return Math.abs(left - innerWidth + 24) < 2 ? top + height / 2 : 0;
+      });
+      if (!y) continue;
+      await page.touchscreen.tap(page.viewportSize().width - 12, y);
+      await page.waitForFunction((n) => document.querySelectorAll('.fg-strip .fg-frame')[n].getAttribute('aria-pressed') === 'true', i, { timeout: 2000 });
+    }
+  },
   'a frame with the focus stays in view when the scripts arrive': async (browser, base, faults) => {
     const page = await open(browser, 'phone', faults, { viewport: { width: 430, height: 844 } });
     let release;
@@ -173,7 +190,7 @@ const JOURNEYS = {
   },
   'a printed page has dark text and no buttons': async (browser, base, faults) => {
     const page = await open(browser, 'desktop', faults, { colorScheme: 'dark' });
-    for (const path of ['', '/comparisons', '/docs/quick-start']) {
+    for (const path of ['', '/comparisons', '/docs/quick-start', '/docs/guides/github-actions']) {
       await page.goto(base + path);
       await page.emulateMedia({ media: 'print' });
       const pale = await page.evaluate(() => {
@@ -190,6 +207,12 @@ const JOURNEYS = {
       });
       assert.deepEqual(pale, [], path);
       assert.equal(await page.locator('.fg-copy:visible, .fg-nav-toggle:visible').count(), 0);
+      // The width of an A4 sheet: nothing is cut off at its edge, and no tool is left out.
+      await page.setViewportSize({ width: 718, height: 1000 });
+      const cut = await page.evaluate(() => [...document.querySelectorAll('pre, .fg-matrix')].filter((el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > innerWidth + 1).map((el) => el.textContent.slice(0, 40)));
+      assert.deepEqual(cut, [], path);
+      if (path === '/comparisons') assert.equal(await page.locator('.fg-matrix thead th:visible').count(), await page.locator('.fg-matrix thead th').count());
+      await page.setViewportSize({ width: 1280, height: 800 });
       await page.emulateMedia({ media: 'screen' });
     }
   },

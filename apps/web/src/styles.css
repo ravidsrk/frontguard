@@ -646,7 +646,7 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
   .fg-docs-nav .fg-drawer-head { display: none; }
 }
 @media (min-width: 75em) {
-  .fg-docs-toc { display: block; position: sticky; inset: var(--nav) auto auto; width: auto; height: auto; max-height: calc(100dvh - var(--nav)); padding: var(--s7) 0; background: none; }
+  .fg-docs-toc { display: block; position: sticky; inset: var(--nav) auto auto; width: auto; height: auto; max-height: calc(100dvh - var(--nav)); margin-inline: calc(-1 * var(--s2)); padding: var(--s7) var(--s2); background: none; }
   .fg-docs-toc .fg-drawer-head { margin-bottom: var(--s2); }
   .fg-docs-toc button { display: none; }
   .fg-docs-toc li a { font-size: var(--t-xs); }
@@ -684,7 +684,7 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
 .fg-doc-links a::after { content: ''; position: absolute; inset: 0; }
 .fg-doc .fg-doc-links p { margin-top: var(--s1); font-size: var(--t-sm); line-height: 1.5; }
 
-.fg-table { overflow-x: auto; }
+.fg-table { margin-inline: calc(-1 * var(--s1)); padding-inline: var(--s1); overflow-x: auto; }
 .fg-table :is(th, td) { padding: var(--s3) var(--s5) var(--s3) 0; border-bottom: 1px solid var(--line); font-size: var(--t-sm); line-height: 1.5; text-align: left; vertical-align: top; }
 .fg-table :is(th, td):last-child { padding-right: 0; }
 .fg-table thead > tr > * { border-color: var(--line-strong); color: var(--mute); }
@@ -789,6 +789,7 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
 .fg-info h2 { font-size: var(--t-xl); font-stretch: 88%; line-height: 1.15; }
 .fg-info h2 + .fg-mark { margin-top: var(--s3); font-size: var(--t-sm); line-height: 1.4; }
 .fg-info .fg-mark { align-items: flex-start; }
+.fg-info .fg-mark svg { height: 1lh; }
 .fg-info section > :last-child { max-width: 45em; }
 .fg-info :is(p, ul) + :is(p, ul, h3) { margin-top: var(--s4); }
 .fg-info ul:not(.fg-plain-list) { padding-left: var(--s4); }
@@ -1014,6 +1015,14 @@ h1:focus { outline: none; }
   .fg-skip-link, .fg-nav-links, .fg-nav-toggle, .fg-nav-menu, .fg-nav .fg-btn, .fg-copy, .fg-theme, .fg-docs-nav, .fg-docs-bar, .fg-docs-toc, .fg-matrix-pick, .fg-split-seam i, .fg-split input { display: none; }
   .fg-nav { position: static; }
   .fg-strip { flex-wrap: wrap; }
+  .fg-code pre { overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* All tools, in the width of a sheet. */
+  .fg-matrix-sheet { padding-inline: var(--gutter); }
+  .fg-matrix { min-width: 0; }
+  .fg-matrix thead > tr > * { position: static; }
+  .fg-matrix tr > :is(:first-child, .fg-matrix-us, .fg-matrix-picked) { width: auto; }
+  .fg-matrix tr > :nth-child(n + 3):not(.fg-matrix-picked) { display: table-cell; }
+  .fg-matrix :is(th, td), .fg-matrix .fg-matrix-group th { padding: var(--s2) var(--s1); font-size: 0.6875rem; overflow-wrap: normal; }
   .fg-frame, .fg-code, .fg-rules tr, .fg-matrix tr { break-inside: avoid; }
   :is(h1, h2, h3) { break-after: avoid; }
 }
