@@ -52,7 +52,7 @@ previously described here.
   address in alerts are deleted. If that address was the only channel of a
   monitor, the address of the new owner takes its place when it is known. The team
   activity records the hand-over with the monitor's name. A monitor handed to a team on the free plan is
-  paused. The only owner of a team with other members has to name another owner
+  turned off, and its alert channels hear why. The only owner of a team with other members has to name another owner
   first.
 - The addresses of pages that were checked are kept until their project, monitor
   or account is deleted.

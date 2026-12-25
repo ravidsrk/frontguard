@@ -89,7 +89,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plugins made with `create-frontguard-plugin` build with TypeScript 6, and their hooks get what they declare.
 - The report, the terminal and the pull request comment use the same words for a changed text snapshot.
 - Cloud: during an outage of the check itself, each channel is alerted once, not at every check.
-- Cloud: pausing a monitor, or the end of its plan, closes its PagerDuty incident. It opens again if the problem is still there when checks go on.
+- Cloud: pausing a monitor closes its PagerDuty incident. It opens again if the problem is still there when checks go on.
+- Cloud: when Frontguard stops a monitor, all of its alert channels hear why, also when its owner was removed from the team, left it or deleted their account, and when the plan ended. An open PagerDuty incident is replaced by one that says so.
+- Cloud: a failed database call can no longer turn a monitor off without a message.
+- Cloud: removing a team member says how many monitors stop, in the answer (`monitorsStopped`) and in the team activity.
+- Cloud: an email about a stopped monitor also arrives when the monitor was renamed between two tries.
 - Cloud: when one of two subscriptions of a team ends, the other is linked also while its payment is late or unpaid, so a later checkout does not add a third.
 - Cloud: the owner of a team gets its newest plan also when two Stripe events are handled at the same moment.
 - The check of a pull request that repairs the configuration says when the Frontguard account needs a correction too. It fails when the new file names a project that the API key may not use.

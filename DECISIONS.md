@@ -326,7 +326,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   let a broken page pass. The Cloud API now keeps a list of known pages, and one function decides. The cost: a page that was removed
   and comes back needs a yes.
 - **The data of a project belongs to its team.** When an owner or member erases their account, it goes to the other owner who joined
-  first. Nobody starts to pay by this: a monitor of a team on the free plan is paused.
+  first. Nobody starts to pay by this: a monitor of a team on the free plan is turned off, and its
+  channels hear why.
 - **Alert state is kept for each channel**, because one record for a monitor cannot say who was told. An incident is recorded before
   it is opened, so that it can always be closed.
 - **A Stripe event says when to look, not what is true.** The Worker reads the subscription and saves that. No answer means 503, and
@@ -369,3 +370,7 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   Deleting the team, which nothing undoes, stays with the owner.
 - **The alert about a stop is tried again by the cron tick**, 8 times in about 21 hours, because no later check sends it. Resend knows its
   key for 24 hours, so no email comes twice. Slack has no such key and can get it twice when only the answer is lost.
+- **One function stops a monitor.** `stopMonitor` changes the monitor, its history and the message to send in one batch, and the cron tick
+  sends the message, so no failure in between leaves a monitor off in silence. The end of a plan is told too, once, and has no setting:
+  somebody who thinks that a page is watched has to know when it is not. That monitor stays on and goes on by itself when the plan is
+  back. Plans that ended more than two days ago get no message, so that a deploy does not write to people who left long ago.

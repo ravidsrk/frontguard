@@ -779,11 +779,19 @@ Paths without a package are under packages/cli/src.
 | R-533 | cli/cli/prune-baselines.ts | Without a config file the advised prune command cannot run | audit 17 cli, n1 | low | Open |
 | R-534 | cli/storage/prune-baselines.ts | `prune-baselines --apply` succeeds on diverged baselines, and sharing the result overwrites newer ones | audit 17 cli, c2 | low | Open |
 | R-535 | cli doctor, prune texts | `doctor` says there are no baselines when origin cannot be reached; prune does not name stories that `frontguard.skip` keeps; two time limits differ | audit 17 cli, suspicions | cosmetic | Open |
-| R-536 | cloud-api/routes/teams.ts:462 | When a member is removed or leaves, the monitors of that person in the team's project stop, open incidents close, and nobody is told | audit 17 hosted, A1 I1 | medium | Open |
-| R-537 | cloud-api/scheduler.ts:126 | One failed database call while a monitor is turned off leaves it off for good, and no channel is told | audit 17 hosted, A1 | low | Open |
-| R-538 | cloud-api alerts, redact.ts | A stop email after a rename may count as refused; `redact` overflows the stack on very long queries | audit 17 hosted, suspicions | low | Open |
+| R-536 | cloud-api/routes/teams.ts:462 | When a member is removed or leaves, the monitors of that person in the team's project stop, open incidents close, and nobody is told | audit 17 hosted, A1 I1 | medium | Fixed |
+| R-537 | cloud-api/scheduler.ts:126 | One failed database call while a monitor is turned off leaves it off for good, and no channel is told | audit 17 hosted, A1 | low | Fixed |
+| R-538 | cloud-api alerts, redact.ts | A stop email after a rename may count as refused; `redact` overflows the stack on very long queries | audit 17 hosted, suspicions | low | Fixed |
 | R-539 | docs-content.ts:883 | The docs say an answer of 400 or more is always an error, but a page that answers so and looks like its baseline passes with a warning | audit 17 hosted, F1 | low | Fixed |
 | R-540 | cli/cli/prune-baselines.ts | With one config for pages and one for stories in one folder, as the docs advise, pruning with the pages config deletes every story baseline without a question | audit 17 docs, lp | high | Open |
 | R-541 | cli/cli/prune-baselines.ts:289 | Listed routes with a story runner in one config make prune remove nothing, with a wrong reason | audit 17 docs, sb | low | Open |
 | R-542 | docs-content.ts:2114 | The docs say `onError` returning true carries on, but the run ends without a report | audit 17 docs, hk | low | Fixed |
 | R-543 | docs-content.ts:1029 | The docs understate when usage events are sent | audit 17 docs, tel | low | Fixed |
+| R-544 | web Strip.tsx:73 | Tapping a cut-off frame of the film strip often does nothing, because the strip scrolls while the finger is down | audit 17 design, F-tap; caused by R-524 | medium | Fixed |
+| R-545 | web/styles.css @media print | Printed docs cut off long lines of code | audit 17 design, F-print-cut | low | Fixed |
+| R-546 | web/styles.css @media print | The printed comparison table shows only one of the five other tools | audit 17 design, pp-cmp-1 | low | Fixed |
+| R-547 | web/styles.css:649, cli/report.css:310 | Focus rings lose their sides in "On this page", in the list of shots and in tables | audit 17 design, F-rings | cosmetic | Fixed |
+| R-548 | cloud-api/dashboard/format.ts:60 | The title of the hosted report can be read as "not enough to fail" for the whole run | audit 17 design, d16-mixrep | cosmetic | Fixed |
+| R-549 | cli/report.css:95,155 | With very large text a button and a long branch name leave the report page | audit 17 design, F-diffbtn-32 | cosmetic | Fixed |
+| R-550 | web/styles.css:756 | With very large text the status dots on /status stand above their text | audit 17 design, F-status | cosmetic | Fixed |
+| R-551 | cli prune-baselines | `prune-baselines` shows a raw git error in a repository without a commit | audit 17 design, F8 | cosmetic | Open |
