@@ -218,7 +218,8 @@ Anything else falls back to the crawler, a story index or configured routes. `fr
 recognizes more frameworks by dependency (`templates/index.ts`), but only to prefill the dev
 command and port.
 
-**One stage failing does not stop the run.** Discovery falls back to `/`, the filter falls back
+**One stage failing does not stop the run, except the first.** When the pages cannot be found, the run stops, because it would miss new ones.
+The filter falls back
 to every route, and a failed shot becomes an error result while the rest are compared. An
 unreachable base URL is reported once (`UnreachableBaseUrlError`).
 

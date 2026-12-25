@@ -52,6 +52,13 @@ export class MissingBrowserError extends SetupError {
   }
 }
 
+/** The search for pages failed. Only `/` would be checked then, and nobody would hear of the rest. */
+export function pagesNotFound(cause: unknown): SetupError {
+  if (cause instanceof SetupError) return cause;
+  const why = cause instanceof Error ? cause.message : String(cause);
+  return new SetupError(`The pages could not be found, so nothing was checked. ${why}`, { cause });
+}
+
 /** Thrown in CI when nobody has pushed the branch with the baselines yet. */
 export class MissingBaselinesError extends SetupError {
   constructor(branch: string, remote: string) {

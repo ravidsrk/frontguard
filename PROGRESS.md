@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[21:37] Phase 7 of 7: Fix until done
+Done: audit 32 (four reviewers, 19 issues, 2 of them high), all fixed
+Now: full command-line tests; one failure repaired (a README example was missing)
+Next: commit, full check, audit 33. Clean audits in a row: 0
+Issues: 1033 fixed / 0 open / 3 blocked / 1037 total (1 on the roadmap)
+Checks: build pass, types pass, lint not run, tests running, browser: affected tests pass
+Decisions or problems: a run stops with exit 2 when the search for pages fails
+Commit: 51a7cf9
+
 [21:10] Phase 7 of 7: Fix until done
 Done: audit 31 closed (25 issues, all fixed); full check on 9d8e389
 Now: audit 32 with four fresh reviewers

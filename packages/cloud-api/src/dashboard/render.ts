@@ -1223,6 +1223,13 @@ ${scriptOpen(data.cspNonce)}
       inner.style.setProperty('--wide', size.width + 'px');
       there.forEach(function(img){ img.style.width = (img.naturalWidth / size.width * 100) + '%'; });
     }
+    // Paper shows the pictures side by side, also at one scale.
+    var shots = document.querySelector('.shots');
+    shots.style.setProperty('--wide', size.width + 'px');
+    shots.style.setProperty('--slim', size.width / size.height);
+    shots.querySelectorAll('img').forEach(function(img){
+      if (img.naturalWidth) img.style.setProperty('--share', img.naturalWidth / size.width);
+    });
     failed.forEach(function(img){ img.hidden = true; });
     var isLoading = there.length + failed.length < images.length;
     stage.classList.toggle('loading', isLoading);
@@ -1245,6 +1252,7 @@ ${scriptOpen(data.cspNonce)}
     }
     if (img.complete && !img.naturalWidth) say();
     else img.addEventListener('error', say);
+    img.addEventListener('load', measure);
   });
 
   // The handle of the seam stays above the question, whose height depends on the window and the size of the text.

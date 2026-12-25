@@ -147,11 +147,15 @@ export const PERF_COLLECTION_SCRIPT = `
 
       window.__frontguard_perf = metrics;
 
-      var el = document.createElement('script');
-      el.type = 'application/json';
-      el.id = '__frontguard_perf_data';
-      el.textContent = JSON.stringify(metrics);
-      document.body.appendChild(el);
+      try {
+        var el = document.createElement('script');
+        el.type = 'application/json';
+        el.id = '__frontguard_perf_data';
+        el.textContent = JSON.stringify(metrics);
+        document.body.appendChild(el);
+      } catch(e) {
+        // A page with Trusted Types refuses this. The renderer takes the returned value.
+      }
       return metrics;
     } catch(e) {
       // Silently fail — perf collection is best-effort
@@ -342,12 +346,17 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
     afterCompare(diffs: DiffResult[], ctx: PluginContext): void {
       budgetResults.length = 0;
       hasBudgetFailures = false;
+      const unmeasured = new Set<string>();
 
       for (const diff of diffs) {
         const key = metricKey(diff);
         const metrics = metricsMap.get(key);
 
-        if (!metrics || diff.design) continue;
+        if (diff.design) continue;
+        if (!metrics) {
+          if (Object.keys(config.budgets).length > 0 && !diff.error) unmeasured.add(diff.route.path);
+          continue;
+        }
 
         const violations = checkBudgets(metrics, config.budgets);
         const passed = violations.length === 0;
@@ -366,6 +375,7 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
           passed,
         });
       }
+      if (unmeasured.size > 0) ctx.logger.warn(`[perf-budgets] No numbers for ${[...unmeasured].join(', ')}, so the budgets were not checked there`);
 
       // Store results in metadata
       ctx.metadata.set('perf:results', [...budgetResults]);

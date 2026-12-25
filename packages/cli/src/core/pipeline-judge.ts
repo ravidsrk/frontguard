@@ -27,6 +27,7 @@ import {
   UnreachableBaseUrlError,
   isUnreachableHostError,
   SetupError,
+  pagesNotFound,
 } from './pipeline-errors.js';
 import { discoverAllRoutes } from './pipeline-discover.js';
 import { withPreviewUrl } from './pipeline-plugins.js';
@@ -81,13 +82,10 @@ async function judgeCapturedPages(
         `Failed — ${config.baseUrl} is unreachable`,
       );
       if (!rp.needsResult) throw new UnreachableBaseUrlError(config.baseUrl, err);
-    } else if (err instanceof SetupError) {
-      rp.onStageComplete('discover', 'Failed');
-      if (!rp.needsResult) throw err;
-      cannotJudge = err;
     } else {
-      logger.error(`Discovery failed: ${msg}`);
-      rp.onStageComplete('discover', 'Failed — falling back to /');
+      rp.onStageComplete('discover', 'Failed');
+      cannotJudge = pagesNotFound(err);
+      if (!rp.needsResult) throw cannotJudge;
     }
     routes = [{ path: '/', label: 'Home', discoveredVia: 'config' }];
   }

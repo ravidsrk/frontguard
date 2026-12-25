@@ -770,6 +770,7 @@ export class GitOrphanStorage implements BaselineStorage {
         const msg = err instanceof Error ? err.message : String(err);
 
         // Detect concurrent update / CAS conflicts
+        if (/No space left|ENOSPC/.test(msg)) throw new Error(`Failed to write baseline: ${msg}`);
         if (
           msg.includes('lock') ||
           msg.includes('index.lock') ||

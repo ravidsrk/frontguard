@@ -69,6 +69,15 @@ describe("docs content store", () => {
     }
   });
 
+  // R-843: `<days>` without an entity is a tag that no reader sees.
+  it("has no word in angle brackets that the browser takes for a tag", () => {
+    for (const { id, html } of articles) {
+      const page = new DOMParser().parseFromString(html, "text/html");
+      expect([...page.querySelectorAll("*")].filter((el) => el instanceof HTMLUnknownElement).map((el) => el.localName), id).toEqual([]);
+    }
+    expect(textOf("cli/commands")).toContain("--older-than <days>");
+  });
+
   it("exposes nav groups matching the public docs tree", () => {
     const navIds = navGroups.flatMap((group) => group.ids);
     expect(navIds).toHaveLength(articles.length);

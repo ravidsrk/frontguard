@@ -41,7 +41,7 @@ import { ConsoleReporter } from '../report/console.js';
 import { HTMLReporter } from '../report/html.js';
 import { comparedAddress, comparedRunner } from '../discovery/capture-runner.js';
 import { entriesNamed, routeNames } from '../discovery/page-names.js';
-import { inPreview } from '../core/pipeline-plugins.js';
+import { atAddress, inPreview } from '../core/pipeline-plugins.js';
 import { createReporter } from '../report/factory.js';
 import { cutPagesNote, resultExitCode, sharedError, verdict } from '../report/verdict.js';
 import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
@@ -121,7 +121,7 @@ export async function buildConfig(
   const url = typeof opts.url === 'string' && opts.url ? opts.url : previewUrl;
   if (url && (url === opts.url || !comparedRunner(pages ? { ...config, routes: pages } : config))) {
     // Unlike --url, a preview is another copy of the app in the config, so the page is at the same place in it.
-    config.baseUrl = url === opts.url ? url : inPreview(url, config.baseUrl);
+    config = atAddress(config, url === opts.url ? url : inPreview(url, config.baseUrl));
     config.explicitBaseUrl = true;
   } else if (url) {
     logger.info(`Not using the preview at ${url}: your config compares stories, and those are at ${comparedAddress(config)}`);

@@ -572,6 +572,8 @@ summary { cursor: pointer; }
 .fg-tested dt { color: var(--ink); font-weight: 700; font-stretch: 75%; font-size: var(--t-3xl); line-height: 0.85; letter-spacing: -0.03em; white-space: nowrap; }
 .fg-tested details { margin-top: var(--s3); }
 .fg-tested summary { width: fit-content; min-height: var(--target); align-content: center; color: var(--ink); font-weight: 550; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 0.24em; }
+@media (hover: hover) { .fg-tested summary:hover { text-decoration-color: currentColor; } }
+.fg-tested summary:active { color: var(--mute); }
 .fg-tested details li { font-size: var(--t-sm); }
 .fg-tested ul { margin-top: var(--s4); padding-left: var(--s5); }
 .fg-tested li + li { margin-top: var(--s3); }

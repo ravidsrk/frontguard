@@ -86,7 +86,10 @@ export function renderShot(
   const current = image(diff.currentImage, `${id}_current`, `Current ${diff.route.path} at ${name}`, resolveImage, first);
   const diffImg = image(diff.diffImage, `${id}_diff`, `Changed pixels of ${diff.route.path} at ${name}`, resolveImage);
   const canCompare = Boolean(baseline && current);
-  const widest = Math.max(...[diff.baselineImage, diff.currentImage].map((buffer) => pngSize(buffer)?.width ?? 0));
+  const both = [diff.baselineImage, diff.currentImage].map(pngSize);
+  const widest = Math.max(...both.map((size) => size?.width ?? 0));
+  // Of the box that holds both versions. A sheet of paper limits its height.
+  const slim = Number((widest / Math.max(1, ...both.map((size) => size?.height ?? 0))).toFixed(5));
   const clusters = diff.clusters ?? [];
   const shift = !diff.design && (diff.status === 'regression' || diff.status === 'changed') ? findShift(diff.baselineImage, diff.currentImage) : null;
   const details = renderDetails(shot, result);
@@ -110,7 +113,7 @@ export function renderShot(
   </header>
   <div class="shot-body">
     <div class="stage" tabindex="0" role="region" aria-label="Screenshots of ${label}">
-      ${current || baseline ? `<div class="panes"${widest > 0 ? ` style="--widest:${widest}px"` : ''}>
+      ${current || baseline ? `<div class="panes"${widest > 0 ? ` style="--widest:${widest}px;--slim:${slim}"` : ''}>
         ${baseline ? pane('baseline', before, baseline, areaLayer(diff, diff.baselineImage, shift && shift.by < 0 ? shift : null), diff.baselineImage, widest) : ''}
         ${current ? pane('current', canCompare ? 'Current' : 'This run', current, areaLayer(diff, diff.currentImage, shift && shift.by > 0 ? shift : null) + (canCompare ? `<div class="seam" aria-hidden="true">${MARK_SVG}</div>` : ''), diff.currentImage, widest) : ''}
         ${diffImg ? pane('diff', 'Changed pixels', diffImg, areaLayer(diff, diff.diffImage), diff.diffImage, widest) : ''}

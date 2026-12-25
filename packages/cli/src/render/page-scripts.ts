@@ -18,6 +18,14 @@ interface PageBeforeLoad {
   addInitScript?: (script: string) => Promise<unknown>;
 }
 
+/**
+ * A function of ours as text for `page.evaluate`. A `.ts` config is compiled together with the plugins
+ * it imports, and the compiler adds calls of a helper `__name` that a page does not have.
+ */
+export function inPage(fn: (...args: never[]) => unknown, ...args: unknown[]): string {
+  return `(() => { const __name = (f) => f; return (${fn.toString()})(${args.map((arg) => JSON.stringify(arg)).join(', ')}); })()`;
+}
+
 /** Adds a stylesheet to a page. A strict Content-Security-Policy turns a `<style>` element away, but not this. */
 export async function addCss(page: Pick<Page, 'evaluate' | 'addStyleTag'>, css: string): Promise<void> {
   // Only a `<style>` element can load other stylesheets.
@@ -25,11 +33,28 @@ export async function addCss(page: Pick<Page, 'evaluate' | 'addStyleTag'>, css: 
     await page.addStyleTag({ content: css });
     return;
   }
-  await page.evaluate((text) => {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(text);
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-  }, css);
+  await page.evaluate(inPage(addCssInPage, css));
+}
+
+function addCssInPage(text: string): void {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(text);
+  const list = Object.getOwnPropertyDescriptor(Document.prototype, 'adoptedStyleSheets');
+  const page = document as Document & Record<symbol, CSSStyleSheet[] | undefined>;
+  const key = Symbol.for('frontguard.css');
+  const ours = page[key];
+  if (ours) ours.push(sheet);
+  else if (list?.get && list.set) {
+    const kept = (page[key] = [sheet]);
+    // A page that sets its own list later, such as for another theme, must not take ours away.
+    Object.defineProperty(document, 'adoptedStyleSheets', {
+      configurable: true,
+      enumerable: true,
+      get: () => list.get!.call(document) as CSSStyleSheet[],
+      set: (sheets: Iterable<CSSStyleSheet>) => list.set!.call(document, [...[...sheets].filter((one) => !kept.includes(one)), ...kept]),
+    });
+  }
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 }
 
 /**

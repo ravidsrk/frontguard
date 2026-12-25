@@ -17,7 +17,8 @@ import {
   UnreachableBaseUrlError,
   runPipeline,
 } from '../../src/core/pipeline.js';
-import { isOutOfMemoryError, MissingBaselinesError, MissingBrowserError } from '../../src/core/pipeline-errors.js';
+import { isOutOfMemoryError, MissingBaselinesError, MissingBrowserError, SetupError } from '../../src/core/pipeline-errors.js';
+import { discoverRoutes } from '../../src/discovery/crawler.js';
 import { renderPages } from '../../src/render/playwright.js';
 import { createReporter } from '../../src/report/factory.js';
 import { HTMLReporter } from '../../src/report/html.js';
@@ -193,6 +194,41 @@ describe('runPipeline: unreachable base URL', () => {
     expect(discoverComplete?.detail).toMatch(/unreachable/i);
   }, 30_000);
 });
+
+// R-834
+describe('runPipeline: the search for pages fails', () => {
+  it.each([
+    ['cannot start', 'http://elsewhere.test/', 'differs from baseUrl origin'],
+    ['meets a server that fails', '/', 'Server returned 500'],
+  ])('stops, because new pages would be missed, when it %s', async (_what, startUrl, message) => {
+    const app = createHttpServer((_req, res) => res.writeHead(500).end());
+    await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
+    try {
+      const reporter = recordingReporter();
+      const run = runPipeline(testConfig({ baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, discover: { startUrl, maxDepth: 1, maxRoutes: 5, exclude: [] } }), reporter);
+      await expect(run).rejects.toThrow(message);
+      await expect(run).rejects.toThrow('nothing was checked');
+      await expect(run).rejects.toBeInstanceOf(SetupError);
+      expect(reporter.stages.some((s) => s.stage === 'render')).toBe(false);
+    } finally {
+      app.close();
+    }
+  }, 30_000);
+});
+
+it('waits longer than ten seconds for the first answer of a dev server', async () => {
+  let asked = 0;
+  const app = createHttpServer((_req, res) => {
+    setTimeout(() => res.setHeader('content-type', 'text/html').end('<a href="/new">New</a>'), asked++ === 0 ? 10_500 : 0);
+  });
+  await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
+  try {
+    const routes = await discoverRoutes(testConfig({ baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, pageTimeout: 20_000, discover: { startUrl: '/', maxDepth: 1, maxRoutes: 5, exclude: [] } }));
+    expect(routes.map(({ path }) => path)).toEqual(['/', '/new']);
+  } finally {
+    app.close();
+  }
+}, 40_000);
 
 describe('renderPages: setup problems', () => {
   afterEach(() => vi.restoreAllMocks());

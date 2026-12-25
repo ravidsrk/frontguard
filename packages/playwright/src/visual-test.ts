@@ -407,7 +407,9 @@ async function compareVisual(
               const prev = el.getAttribute('data-frontguard-prev-style');
               el.removeAttribute('data-frontguard-prev-style');
               if (prev) {
-                el.setAttribute('style', prev);
+                // A strict Content-Security-Policy changes only the attribute when that is set, so this comes first.
+                (el as HTMLElement).style.cssText = prev;
+                if (el.getAttribute('style') !== prev) el.setAttribute('style', prev);
               } else if (el.getAttribute('style') !== null) {
                 // Chromium removes the attribute only after it was read. Else it leaves `style=""`.
                 el.removeAttribute('style');

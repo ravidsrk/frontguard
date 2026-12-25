@@ -632,7 +632,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
         [
           ic('frontguard ignores'),
-          `Lists ignore rules that are older than 90 days, or ${ic('--older-than <days>')}, so you can remove the ones you no longer need.`,
+          `Lists ignore rules that are older than 90 days, or ${ic('--older-than &lt;days&gt;')}, so you can remove the ones you no longer need.`,
         ],
         [
           ic('frontguard prune-baselines'),

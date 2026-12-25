@@ -670,6 +670,19 @@ describe('GitOrphanStorage in a repository without commits', () => {
     expect(branches).toBe('');
   });
 
+  // R-840
+  it('says that the disk is full at once, although git names a lock file', async () => {
+    const storage = new GitOrphanStorage(repoDir, { mode: 'update' });
+    await storage.init();
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    vi.spyOn(storage as unknown as { gitIn: () => string }, 'gitIn').mockImplementation(() => {
+      throw new Error("fatal: Unable to create '/x/index.lock': No space left on device");
+    });
+    await expect(storage.writeBaselines([{ route: '/', viewport: 1440, browser: 'chromium', buffer: Buffer.from('png') }], { schemaVersion: 1, createdBy: 't', updatedAt: '2026-01-01T00:00:00.000Z', routes: {} })).rejects.toThrow('No space left on device');
+    expect(warn).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
   it('writes multiple baselines and manifest in a single commit via writeBaselines', async () => {
     const storage = new GitOrphanStorage(repoDir, { mode: 'update' });
     await storage.init();

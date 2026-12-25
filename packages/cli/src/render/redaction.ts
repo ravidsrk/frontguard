@@ -10,6 +10,7 @@
  */
 
 import type { Page } from 'playwright';
+import { inPage } from './page-scripts.js';
 
 /** Default CSS selectors for sensitive inputs that should be redacted. */
 export const DEFAULT_SENSITIVE_SELECTORS: readonly string[] = [
@@ -44,14 +45,6 @@ export function resolveRedactSelectors(
     ...redactConfig.map((s) => s.trim()).filter(Boolean),
   ]);
   return [...merged];
-}
-
-/**
- * A function of ours as text for `page.evaluate`. A `.ts` config is compiled together with the plugins
- * it imports, and the compiler adds calls of a helper `__name` that a page does not have.
- */
-function inPage(fn: (...args: never[]) => unknown, ...args: unknown[]): string {
-  return `(() => { const __name = (f) => f; return (${fn.toString()})(${args.map((arg) => JSON.stringify(arg)).join(', ')}); })()`;
 }
 
 /** Stops when the browser cannot read a selector. What it was meant to hide would be shown without a word. */
@@ -105,11 +98,15 @@ export function redactInPage(selectors: string[], what: 'mask' | 'scrub', option
   interface State {
     written: Map<Node, Map<string, Written>>;
     sheets: Array<[Root, CSSStyleSheet]>;
+    /** Elements that were taken out, and what stands in their place. */
+    removed: Array<[Element, Comment]>;
     stops: Array<() => void>;
   }
   const HIDDEN = '[REDACTED]';
   const PREVIOUS = 'data-frontguard-redact-prev-style';
   const SCRUB_ATTRS = ['alt', 'title', 'label', 'aria-label', 'aria-description', 'aria-valuetext', 'aria-placeholder', 'aria-roledescription', 'data-value', 'href', 'xlink:href'];
+  // Their value is their attribute. Writing to the one changes the other.
+  const SAME_VALUE = ['hidden', 'submit', 'image', 'reset', 'button', 'checkbox', 'radio'];
   const MEDIA = ['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'OBJECT', 'EMBED', 'IFRAME'];
   const TEXT = {
     color: 'transparent', '-webkit-text-fill-color': 'transparent', '-webkit-text-stroke-color': 'transparent', 'text-shadow': 'none',
@@ -119,7 +116,7 @@ export function redactInPage(selectors: string[], what: 'mask' | 'scrub', option
   const BOX: Record<string, string> = options.hideMedia ? { opacity: '0' } : { filter: 'brightness(0)', 'background-color': '#000' };
   const store = globalThis as unknown as Record<symbol, State | undefined>;
   const key = Symbol.for('frontguard.redaction');
-  const state: State = (store[key] ??= { written: new Map(), sheets: [], stops: [] });
+  const state: State = (store[key] ??= { written: new Map(), sheets: [], removed: [], stops: [] });
   const wanted = selectors.filter(Boolean);
   const tagOf = (el: Element): string => (typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '');
   const inSvg = (el: Element): boolean => el.namespaceURI === 'http://www.w3.org/2000/svg';
@@ -161,7 +158,7 @@ export function redactInPage(selectors: string[], what: 'mask' | 'scrub', option
     if (tagOf(el) === 'INPUT' || tagOf(el) === 'TEXTAREA') {
       const field = el as HTMLInputElement;
       // Writing to a file field would drop the file.
-      if (field.type !== 'file') write(el, '.value', options.emptyFields ? '' : HIDDEN, () => field.value, (value) => { field.value = value; });
+      if (field.type !== 'file' && !(options.emptyFields && SAME_VALUE.includes(field.type))) write(el, '.value', options.emptyFields ? '' : HIDDEN, () => field.value, (value) => { field.value = value; });
       if (!options.emptyFields || el.hasAttribute('value')) attribute('value');
       if (el.hasAttribute('placeholder')) {
         if (options.keepPlaceholders || options.emptyFields) attribute('placeholder');
@@ -264,7 +261,11 @@ ${at}:is(${media}),${at} :is(${media}){${inlineRules(BOX)}}${at}:is(svg,svg *),$
       }
       // The page writes its text back each time. Without the elements there is nothing left to read.
       changes!.disconnect();
-      for (const selector of wanted) for (const el of document.querySelectorAll(selector)) el.remove();
+      for (const selector of wanted) for (const el of document.querySelectorAll(selector)) {
+        const place = document.createComment('');
+        el.replaceWith(place);
+        state.removed.push([el, place]);
+      }
     });
     const loaded = (): void => { visit(); };
     document.addEventListener('load', loaded, true);
@@ -281,12 +282,13 @@ export const scrubRedactedDomInPage = (selectors: string[], keepPlaceholders = f
 
 /** Runs in the page. Puts styles, texts, values and labels back, and stops looking for new elements. */
 export function restoreSensitiveRedactionInPage(): void {
-  const store = globalThis as unknown as Record<symbol, { written: Map<Node, Map<string, { was: string | null; now: string | null }>>; sheets: Array<[Document | ShadowRoot, CSSStyleSheet]>; stops: Array<() => void> } | undefined>;
+  const store = globalThis as unknown as Record<symbol, { written: Map<Node, Map<string, { was: string | null; now: string | null }>>; sheets: Array<[Document | ShadowRoot, CSSStyleSheet]>; removed: Array<[Element, Comment]>; stops: Array<() => void> } | undefined>;
   const key = Symbol.for('frontguard.redaction');
   const state = store[key];
   delete store[key];
   for (const stop of state?.stops ?? []) stop();
   for (const [root, sheet] of state?.sheets ?? []) root.adoptedStyleSheets = root.adoptedStyleSheets.filter((one) => one !== sheet);
+  for (const [el, place] of [...(state?.removed ?? [])].reverse()) place.replaceWith(el);
   for (const [node, names] of state?.written ?? []) {
     // The attribute of a field comes before its value, which it can change. What the page wrote since then stays.
     for (const [name, { was, now }] of [...names].sort(([a], [b]) => Number(a === '.value') - Number(b === '.value'))) {
@@ -308,9 +310,9 @@ export function restoreSensitiveRedactionInPage(): void {
       el.removeAttribute('data-frontguard-redact-prev-style');
       el.removeAttribute('data-frontguard-redacted');
       if (previous) {
-        el.setAttribute('style', previous);
-        // A strict Content-Security-Policy turns that away, but not this.
-        if (el.style.cssText === '') el.style.cssText = previous;
+        // A strict Content-Security-Policy changes only the attribute when that is set, so this comes first.
+        el.style.cssText = previous;
+        if (el.getAttribute('style') !== previous) el.setAttribute('style', previous);
       } else if (el.getAttribute('style') !== null) {
         // Chromium removes the attribute only after it was read. Else it leaves `style=""`.
         el.removeAttribute('style');

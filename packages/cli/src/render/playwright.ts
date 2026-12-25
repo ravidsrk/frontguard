@@ -840,6 +840,12 @@ export async function executeTask(
       screenshotBuffer = Buffer.from(await cropToMaxHeight(screenshotBuffer, config.maxHeight));
     }
 
+    // Same settled page as the screenshot, before other words change its width. A measurement failure stays unreported.
+    const hx = await measureHorizontalOverflow(page);
+
+    // --- Extract spatial DOM element bounding boxes for diff attribution ------
+    const domElements = await extractDomElementBoxes(page);
+
     // --- Scrub sensitive DOM nodes BEFORE capturing HTML or element previews ---
     await scrubPage(page, redactSelectors);
 
@@ -847,12 +853,6 @@ export async function executeTask(
     const rawDomSnapshot = await page.content();
     const domSnapshot =
       redactSelectors.length > 0 ? redactSensitiveDomHtml(rawDomSnapshot) : rawDomSnapshot;
-
-    // Same settled page as the screenshot. A measurement failure stays unreported.
-    const hx = await measureHorizontalOverflow(page);
-
-    // --- Extract spatial DOM element bounding boxes for diff attribution ------
-    const domElements = await extractDomElementBoxes(page);
 
     const duration = Date.now() - startTime;
     logger.debug(`Captured ${task.route.path} [${task.browser} ${task.viewport}px] in ${duration}ms`);

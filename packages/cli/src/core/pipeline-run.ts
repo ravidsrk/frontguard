@@ -63,6 +63,7 @@ import {
   SetupError,
   UnreachableBaseUrlError,
   isUnreachableHostError,
+  pagesNotFound,
 } from './pipeline-errors.js';
 import { baselineClash, discoverAllRoutes, resolveThreshold } from './pipeline-discover.js';
 import {
@@ -166,14 +167,12 @@ async function runCapturedPipeline(
       );
       if (!needsResult) throw new UnreachableBaseUrlError(config.baseUrl, err);
       found = new Discovery();
-    } else if (err instanceof SetupError) {
-      rp.onStageComplete('discover', 'Failed');
-      if (!needsResult) throw err;
-      cannotCompare = err;
-      found = new Discovery();
     } else {
-      logger.error(`Discovery failed: ${msg}`);
-      rp.onStageComplete('discover', `Failed — falling back to /`);
+      // A run of `/` alone would pass, and nobody would hear of the pages that were not checked.
+      rp.onStageComplete('discover', 'Failed');
+      cannotCompare = pagesNotFound(err);
+      if (!needsResult) throw cannotCompare;
+      found = new Discovery();
     }
 
     // Absolute fallback: just test the root

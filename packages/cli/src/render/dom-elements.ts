@@ -89,6 +89,8 @@ export async function extractDomElementBoxes(
           'TEMPLATE',
         ]);
 
+        // Marked by the mask of the screenshot. The words of an element around it must not give it away.
+        const SECRET = '[data-frontguard-redacted],[data-frontguard-redact],[data-sensitive]';
         const scrollX = typeof window !== 'undefined' ? window.scrollX || 0 : 0;
         const scrollY = typeof window !== 'undefined' ? window.scrollY || 0 : 0;
         const elements = document.querySelectorAll('*');
@@ -184,9 +186,18 @@ export async function extractDomElementBoxes(
             }
           }
 
+          let text = el.textContent || '';
+          if (!isRedacted && typeof el.querySelector === 'function' && el.querySelector(SECRET)) {
+            text = '';
+            const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            while (nodes.nextNode()) {
+              const words = nodes.currentNode.nodeValue ?? '';
+              text += words.trim() && nodes.currentNode.parentElement?.closest(SECRET) ? '[REDACTED]' : words;
+            }
+          }
           const rawText = isRedacted
             ? ''
-            : (el.textContent || '').replace(/\s+/g, ' ').trim();
+            : text.replace(/\s+/g, ' ').trim();
           const textPreview =
             rawText.length > 0 ? rawText.slice(0, 80) : undefined;
 

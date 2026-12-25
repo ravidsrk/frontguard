@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { withPreviewUrl } from '../../src/core/pipeline-plugins.js';
+import { atAddress, withPreviewUrl } from '../../src/core/pipeline-plugins.js';
 import type { FrontguardConfig } from '../../src/core/types.js';
 
 let server: Server;
@@ -39,4 +39,14 @@ it('keeps the address of stories, which a preview of the app does not have', asy
   expect((await withPreviewUrl({ baseUrl: 'http://localhost:3000' } as FrontguardConfig)).baseUrl).toBe(preview);
   vi.stubEnv('FRONTGUARD_URL', preview);
   expect((await withPreviewUrl(config)).baseUrl).toBe(preview);
+});
+
+// R-834: the search refuses an address of another host.
+it.each([
+  ['http://localhost:3000/', '/'], ['http://localhost:3000/list?a=1#top', '/list?a=1'], ['http://localhost:3000/#/home', '/#/home'],
+  ['/list', '/list'], ['http://other.test/', 'http://other.test/'],
+])('takes discover.startUrl %s along to another address of the app', (startUrl, expected) => {
+  const config = { baseUrl: 'http://localhost:3000', discover: { startUrl, maxDepth: 1 } } as FrontguardConfig;
+  expect(atAddress(config, 'https://pr-1.test')).toMatchObject({ baseUrl: 'https://pr-1.test', discover: { startUrl: expected, maxDepth: 1 } });
+  expect(config.discover?.startUrl).toBe(startUrl);
 });

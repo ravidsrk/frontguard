@@ -99,6 +99,8 @@ summary { cursor: pointer; }
 @media (hover: hover) { :is(.btn, .tool):hover { border-color: var(--ink); background: var(--raised); } }
 :is(.btn, .tool):active { background: var(--line); }
 .tool[aria-pressed="true"] { background: var(--raised); border-color: var(--ink); }
+@media (hover: hover) { .tool[aria-pressed="true"]:hover { background: var(--line); } }
+.tool[aria-pressed="true"]:active { background: color-mix(in srgb, var(--line-strong) 30%, var(--line)); }
 .btn-main { border-color: var(--ink); background: var(--ink); color: var(--on-ink); }
 @media (hover: hover) { .btn-main:hover { border-color: var(--body); background: var(--body); } }
 .text-btn { min-height: 32px; color: var(--ink); font-weight: 550; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 0.2em; }
@@ -223,7 +225,6 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .shot[data-view-mode="onion"] .pane-current .frame { background: none; }
 .shot[data-view-mode="swipe"] .pane-baseline .areas-layer, .shot[data-view-mode="onion"] .pane-baseline .areas-layer { display: none; }
 .zoom-full .panes { justify-content: safe center; width: max-content; min-width: 100%; }
-.shot.zoom-full:is([data-view-mode="swipe"], [data-view-mode="onion"], [data-view-mode="flip"]) .panes { grid-template-columns: var(--widest, max-content); }
 .zoom-full .pane { flex-shrink: 0; }
 .zoom-full .frame img { max-width: none; }
 
@@ -361,6 +362,8 @@ h2:focus { outline: none; }
 /* The box cuts off what is outside of it, so the ring goes inside. */
 .notice > summary { margin-inline: calc(-1 * var(--s1)); padding-inline: var(--s1); }
 .notice > summary:focus-visible { outline-offset: -2px; }
+@media (hover: hover) { .notice > summary:hover { background: var(--raised); text-decoration: underline; text-underline-offset: 0.2em; } }
+.notice > summary:active { background: var(--line); }
 /* Without the script the page is one long list. Wait a moment for it, so that the list does not flash first. */
 @media (scripting: enabled) { html:not(.js) body { animation: wait 0.8s; } }
 @keyframes wait { from, to { visibility: hidden; } }
@@ -507,6 +510,14 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .js .shot:not(.is-active) .area.is-current { outline: 2px solid var(--pencil); }
   /* The heading, the pictures and a few lines about them fit on one sheet of A4 or Letter. */
   .frame img { max-height: 160mm; width: auto; }
+  /* Both versions at one scale, that of the taller one. "Actual size" is for a screen. */
+  .panes, .zoom-full .panes { width: auto; min-width: 0; }
+  .pane, .zoom-full .pane { flex-shrink: 1; }
+  .zoom-full .frame img { max-width: 100%; }
+  .panes[style] .pane { flex: 1 1 0; }
+  .panes[style] .frame { width: min(100%, var(--widest), 160mm * var(--slim)); }
+  .panes[style] .frame img { width: calc(var(--share, 1) * 100%); max-height: none; }
+  .panes[style] .areas-layer { inset: 0 auto auto 0; width: calc(var(--share, 1) * 100%); aspect-ratio: var(--ratio); }
   .shot-head, .pane figcaption { break-after: avoid; }
   .shot-head, .pane, .fix-code, .details section, tr { break-inside: avoid; }
   /* Paper does not scroll. */

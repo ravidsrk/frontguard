@@ -6,7 +6,7 @@
 
 import type { DiffResult, FrontguardConfig, Route, RunResult, ScreenshotResult } from './types.js';
 import { PluginManager, type FrontguardPlugin, type PluginContext } from './plugins.js';
-import { baseFolder, isHttpUrl, startPage, startUrl } from '../discovery/story-url.js';
+import { baseFolder, hashRoute, isHttpUrl, startPage, startUrl } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
 import { comparedRunner } from '../discovery/capture-runner.js';
 import { loadSibling } from '../cli/load-sibling.js';
@@ -138,6 +138,16 @@ export function inPreview(preview: string, baseUrl: string | undefined): string 
   return new URL(pathname + (search && own ? `${search}&${own.slice(1)}` : search || own) + hash, preview).href;
 }
 
+/** Another address for the app. A `discover.startUrl` in full that named the app at the old one goes with it. */
+export function atAddress(config: FrontguardConfig, baseUrl: string): FrontguardConfig {
+  const start = config.discover?.startUrl;
+  if (!start || !isHttpUrl(start) || !config.baseUrl || !isHttpUrl(baseUrl)) return { ...config, baseUrl };
+  const at = new URL(start);
+  const isOfApp = [at.href, reachableUrl(at.href)].some((url) => new URL(url).origin === new URL(config.baseUrl).origin);
+  if (!isOfApp) return { ...config, baseUrl };
+  return { ...config, baseUrl, discover: { ...config.discover!, startUrl: at.pathname + at.search + hashRoute(at) } };
+}
+
 /** The config with the address of the preview deployment, when it names no address of its own. */
 export async function withPreviewUrl(config: FrontguardConfig): Promise<FrontguardConfig> {
   const isDefaultUrl =
@@ -162,5 +172,5 @@ export async function withPreviewUrl(config: FrontguardConfig): Promise<Frontgua
       `Preview URL ${previewUrl} is not responding — proceeding anyway (may fail during render)`,
     );
   }
-  return { ...config, baseUrl: previewUrl };
+  return atAddress(config, previewUrl);
 }

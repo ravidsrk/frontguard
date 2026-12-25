@@ -565,6 +565,23 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-842
+  it('prints the versions of a change side by side at one scale, on the sheet of its name', async () => {
+    const { page } = await open('/dashboard/runs/swipe/diffs/swipe-checkout-current', { width: 718, height: 1047, scheme: 'light' });
+    await page.emulateMedia({ media: 'print' });
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('.shots img')].every((img) => img.naturalWidth > 0));
+    const pictures = await page.locator('.shots img').evaluateAll((all) => (all as HTMLImageElement[]).map((img) => { const { x, bottom, width, height } = img.getBoundingClientRect(); return { x, bottom, across: width / img.naturalWidth, down: height / img.naturalHeight }; }));
+    expect(pictures.length).toBeGreaterThan(1);
+    expect(await page.locator('.viewer-stage').isVisible()).toBe(false);
+    for (const { bottom, across, down } of pictures) {
+      expect(bottom).toBeLessThan(1047);
+      expect(across).toBeCloseTo(pictures[0]!.across, 2);
+      expect(down).toBeCloseTo(across, 2);
+    }
+    expect(new Set(pictures.map(({ x }) => Math.round(x))).size).toBe(pictures.length);
+    await page.context().close();
+  });
+
   // R-734
   it('prints each line of a report on one sheet', async () => {
     const { page } = await open('/dashboard/runs/r1/report', { width: 718, height: 1047, scheme: 'light' });

@@ -7,6 +7,7 @@
 
 import { loadConfigOr } from '../core/config.js';
 import { RUNNER_NAMES, hadSecret, LEFT_OUT_BY_CONFIG, lostStories, noStoryLeft, ownerOf, savedRunner } from '../core/pipeline-pages.js';
+import { atAddress } from '../core/pipeline-plugins.js';
 import { DivergedBaselinesError, UnknownBaselinesError } from '../core/pipeline-errors.js';
 import type { FrontguardPlugin } from '../core/plugins.js';
 import type { BaselineManifest, FrontguardConfig } from '../core/types.js';
@@ -271,7 +272,7 @@ export async function runPruneBaselines(options: {
     process.chdir(previous);
   }
   if (options.url) {
-    config.baseUrl = assertHttpUrl(options.url, '--url').href;
+    config = atAddress(config, assertHttpUrl(options.url, '--url').href);
     const runner = comparedRunner(config);
     if (runner && config[runner]?.url) config[runner].url = config.baseUrl;
     config.explicitBaseUrl = true;

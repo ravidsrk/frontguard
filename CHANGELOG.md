@@ -75,6 +75,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A run stops with exit code 2 when the search for pages fails. It checked only `/` and the pages with a baseline, and passed without a word about new pages.
+- `discover.startUrl` with the full address of your app follows `--url` and preview deployments. The start page of a search has the whole `pageTimeout` to answer, not 10 seconds.
+- Playwright plugin: a redacted form with a checkbox, radio, hidden or submit field is no longer taken out of the page under test, and redacted or masked elements are visible again afterwards on pages with a strict policy for styles.
+- Animations stay stopped on a page that replaces its adopted stylesheets.
+- With `redactSensitive`, overflow is measured before texts are written over.
+- Performance budgets are checked on pages with Trusted Types, and a page without numbers is named.
+- A full disk is reported at once, not as another update that is running.
+- Report: printed versions have one scale and fit the paper, also after "Actual size". Dashboard: a printed change shows its versions side by side.
 - Cloud: a message about a path that does not work leaves out secrets that are in it.
 - Playwright plugin: `seedRandom: 0` is a seed like any other. The README shows how to update the baseline of one test.
 - `frontguard monitor` refuses a wrong `--limit` also without `--history`.

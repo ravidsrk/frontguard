@@ -105,7 +105,7 @@ function nameOf(url: string): string {
  * - User-provided exclude patterns (glob + regex)
  * - Non-HTML content-type detection and skip
  * - Playwright auth via storageState
- * - 10s per-page discovery timeout
+ * - 10s per-page discovery timeout. The start page has the whole `pageTimeout`, because a dev server compiles it first
  * - Clear error messages for unreachable base URLs and zero-route results
  *
  * @param config - Frontguard configuration with discover options
@@ -235,7 +235,7 @@ export async function discoverRoutes(
     try {
       const testResponse = await testPage.goto(resolvedStartUrl, {
         waitUntil: 'domcontentloaded',
-        timeout: discoveryTimeout,
+        timeout: config.pageTimeout ?? 30_000,
       });
       if (!testResponse) {
         throw new Error('No response received');

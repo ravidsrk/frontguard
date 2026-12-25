@@ -188,8 +188,21 @@ Or update the baselines of some tests, by their title:
 FRONTGUARD_UPDATE=1 npm exec -- playwright test -g "homepage"
 ```
 
+Or for one screenshot, with an option in the test that takes it. Remove it again after that run:
+
+```typescript
+import { test, expect } from '@playwright/test';
+import { visualTest } from '@frontguard/playwright';
+
+test('homepage', async ({ page }) => {
+  await page.goto('https://myapp.com');
+  const result = await visualTest(page, 'homepage', { update: true });
+  expect(result.passed).toBe(true);
+});
+```
+
 Each test has baselines of its own. If you rename a test or move it to another file, it needs a new baseline, and
-`visualTest(page, 'homepage', { update: true })` in another test does not change the baseline of this one.
+the option in another test does not change the baseline of this one.
 
 ## Result Object
 

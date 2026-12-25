@@ -759,6 +759,27 @@ describe('HTML report in a browser', () => {
     };
     const area = { id: 1, bbox: { x: 40, y: 100, width: 100, height: 60 }, rawDiffPixels: 6000, area: 6000, density: 1, centroid: { x: 90, y: 130 }, targetSelector: 'a' };
 
+    // R-841, R-844
+    it.each([[390, 1600, 390, 900], [1280, 900, 1280, 900], [600, 300, 390, 3000]])('print side by side at one scale, also from the actual size: %i×%i and %i×%i', async (oldWidth, oldHeight, width, height) => {
+      await open([shot('/a', 390, { baselineImage: picture(oldWidth, oldHeight), currentImage: picture(width, height), diffImage: picture(Math.max(oldWidth, width), Math.max(oldHeight, height)), clusters: [area] })], 718, 1047);
+      await page.evaluate(() => document.querySelector('.stage')!.classList.add('zoom-full'));
+      await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
+      const box = await page.evaluate(() => {
+        const of = (name: string): { x: number; y: number; width: number; height: number; right: number } => document.querySelector(name)!.getBoundingClientRect().toJSON();
+        return { baseline: of('.pane-baseline img'), current: of('.pane-current img'), area: of('.pane-current .area') };
+      });
+      const scale = box.current.width / width;
+      expect(box.baseline.width / oldWidth).toBeCloseTo(scale, 2);
+      expect(box.baseline.height / oldHeight).toBeCloseTo(scale, 2);
+      expect(box.current.height / height).toBeCloseTo(scale, 2);
+      expect(box.current.x).toBeGreaterThan(box.baseline.right);
+      expect(box.current.right).toBeLessThanOrEqual(718);
+      expect(Math.max(box.baseline.height, box.current.height)).toBeLessThan(610);
+      expect(box.area.x - box.current.x).toBeCloseTo(40 * scale, 0);
+      expect(box.area.y - box.current.y).toBeCloseTo(100 * scale, 0);
+      await context.close();
+    });
+
     it.each([
       ['narrower', 600, 700, 390, 700], ['wider', 390, 700, 600, 700], ['shorter', 390, 900, 390, 300], ['taller', 390, 300, 390, 900], ['both', 600, 300, 390, 900],
     ])('are at one scale with the ring on the change: %s', async (_name, oldWidth, oldHeight, width, height) => {

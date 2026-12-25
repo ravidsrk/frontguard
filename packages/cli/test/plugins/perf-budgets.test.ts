@@ -389,6 +389,23 @@ describe('createPerfBudgetPlugin', () => {
 // Tests: PERF_COLLECTION_SCRIPT
 // ---------------------------------------------------------------------------
 
+// R-839
+describe('a page that refuses scripts of others', () => {
+  it('still gives its numbers', () => {
+    const page = { performance: { getEntriesByType: () => [] }, window: {}, isFinite, document: { createElement: () => Object.defineProperty({}, 'textContent', { set() { throw new TypeError('This document requires TrustedScript'); } }) } };
+    expect(new Function(...Object.keys(page), `return ${PERF_COLLECTION_SCRIPT.trim()}`)(...Object.values(page))).toMatchObject({ resources: 0 });
+  });
+
+  it('is named when it has a budget but no numbers', () => {
+    const plugin = createPerfBudgetPlugin({ budgets: { maxRequests: 1 } });
+    const ctx = makeContext();
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {});
+    plugin.afterRender!([makeScreenshot('/tt', 1440)], ctx);
+    plugin.afterCompare!([makeDiff('/tt', 1440)], ctx);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('No numbers for /tt'));
+  });
+});
+
 describe('createPerfBudgetPlugin — modes and browsers', () => {
   const withTtfb = (ttfb: number): PerfMetrics => ({ resources: 10, pageWeight: 1024, ttfb, domContentLoaded: 100 });
 

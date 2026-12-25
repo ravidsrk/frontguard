@@ -476,3 +476,5 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **A redaction that fails saves nothing**, and a selector in `redactSensitive` that the browser cannot read is an error. Both were passed over without a word, and a
   secret in a saved text stays in the history of git.
 - **The page of a run shows what was compared, not what is saved now.** A baseline with the key of the new picture is the copy that an approval made.
+- **A run stops when the search for pages fails.** It went on with `/` and the pages that have a baseline, so it could pass while new pages were
+  never opened. `update-baselines` already stopped there. A server that fails on its start page also stops the run now, with the reason.

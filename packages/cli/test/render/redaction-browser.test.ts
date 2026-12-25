@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from
 import { chromium, type Browser, type Page } from 'playwright';
 import { PNG } from 'pngjs';
 import { coverPage, resolveRedactSelectors, scrubPage, uncoverPage } from '../../src/render/redaction.js';
+import { extractDomElementBoxes } from '../../src/render/dom-elements.js';
 import { addCss } from '../../src/render/page-scripts.js';
 
 const SECRET = 'Jane54321';
@@ -114,9 +115,91 @@ describe.each(WAYS)('for %s', (_name, options) => {
   });
 });
 
+// R-835, R-836: a test goes on with its page.
+describe('the page of a test', () => {
+  let browser: Browser;
+  let page: Page;
+  const options = { hideMedia: true, emptyFields: true };
+  beforeAll(async () => { browser = await chromium.launch(); }, 30_000);
+  beforeEach(async () => { page = await browser.newPage(); });
+  afterEach(() => page.close());
+  afterAll(() => browser.close());
+
+  it.each(['radio', 'checkbox', 'hidden', 'submit', 'reset', 'button', 'image', 'text', 'number', 'range', 'date', 'color', 'email', 'search'])('is as before after a field of type %s was covered', async (type) => {
+    await page.setContent(`<form data-sensitive><p>Pay</p><input type="${type}" value="77"><input type="${type}"></form><input type="${type}" name="card_id" value="5">`);
+    const read = (): Promise<unknown> => page.evaluate(() => [document.body.innerHTML, [...document.querySelectorAll('input')].map((el) => [el.value, el.checked])]);
+    const before = await read();
+    await coverPage(page, selectors, options);
+    await scrubPage(page, selectors, options);
+    await page.waitForTimeout(150);
+    expect(await page.locator('input').count()).toBe(3);
+    expect(await page.locator('input[value="77"]').count()).toBe(0);
+    await uncoverPage(page);
+    expect(await read()).toEqual(before);
+  });
+
+  it('gets elements back that had to be taken out', async () => {
+    await page.setContent(`<h1>Shop</h1><p data-sensitive id="x">${SECRET}</p><footer>End</footer>`);
+    const before = await page.locator('body').innerHTML();
+    await scrubPage(page, selectors, options);
+    // The page and the redaction answer each other without an end.
+    await page.evaluate(() => {
+      const x = document.getElementById('x')!;
+      const fight = new MutationObserver(() => { if (x.isConnected) x.textContent = 'Jane54321'; });
+      fight.observe(x, { childList: true, characterData: true, subtree: true });
+      x.textContent = 'Jane54321';
+    });
+    await page.waitForFunction(() => !document.getElementById('x'));
+    await uncoverPage(page);
+    expect(await page.locator('body').innerHTML()).toBe(before);
+  });
+
+  it('shows its own styles again under a strict policy', async () => {
+    await page.route('http://shop.test/', (route) => route.fulfill({ contentType: 'text/html', headers: { 'content-security-policy': "style-src 'self'" }, body: '<p data-sensitive>Text</p>' }));
+    await page.goto('http://shop.test/');
+    const read = (): Promise<unknown> => page.locator('p').evaluate((el) => [el.style.cssText, getComputedStyle(el).color, el.getAttribute('style')]);
+    await page.locator('p').evaluate((el) => { el.style.cssText = 'color: green; padding: 4px;'; });
+    const before = await read();
+    await coverPage(page, selectors, options);
+    expect(await read()).not.toEqual(before);
+    await uncoverPage(page);
+    expect(await read()).toEqual(before);
+  });
+
+  it('has boxes whose words do not give a secret away', async () => {
+    await page.setContent(`<main><p>Name</p><p class="own">${SECRET}</p></main>`);
+    await coverPage(page, ['.own'], {});
+    const boxes = await extractDomElementBoxes(page);
+    expect(boxes.find(({ tagName }) => tagName === 'main')?.textPreview).toBe('Name[REDACTED]');
+    expect(JSON.stringify(boxes)).not.toContain(SECRET);
+  });
+});
+
+// R-837
+it('keeps its stylesheets when the page sets its own list', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<p>Text</p>');
+    await addCss(page, 'p{color:rgb(1, 2, 3)!important}');
+    await addCss(page, 'p{margin:7px!important}');
+    const sizes = await page.evaluate(() => {
+      const theme = new CSSStyleSheet();
+      theme.replaceSync('p{padding:5px}');
+      document.adoptedStyleSheets = [theme];
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets];
+      const { color, margin, padding } = getComputedStyle(document.querySelector('p')!);
+      return [color, margin, padding, document.adoptedStyleSheets.length];
+    });
+    expect(sizes).toEqual(['rgb(1, 2, 3)', '7px', '5px', 3]);
+  } finally {
+    await browser.close();
+  }
+}, 30_000);
+
 it('adds a stylesheet to a page that allows none in the page itself', async () => {
   const browser = await chromium.launch();
-  const server = createServer((_request, response) => response.setHeader('content-security-policy', "default-src 'self'").setHeader('content-type', 'text/html').end('<p>Text</p>'));
+  const server = createServer((_request, response) => response.setHeader('content-security-policy', "default-src 'self'; require-trusted-types-for 'script'").setHeader('content-type', 'text/html').end('<p>Text</p>'));
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   try {
     const page = await browser.newPage();
