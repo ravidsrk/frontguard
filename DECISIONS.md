@@ -344,8 +344,11 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   Failures without a step count as one problem: a missed change of the cause is better than an alert at every check.
 - **Incidents of stopped monitors are closed by the cron tick too**, because no check of such a monitor would try again.
 - **A subscription that takes the place of one that ended brings its own plan.**
-- **`discover.exclude` keeps its meaning**, a regular expression found anywhere in the address, because existing configs may rely on it.
-  The advice prints an anchored pattern, and a run names what the setting leaves out.
+- **One function decides by a page's name whether `discover.exclude` leaves it out**, for crawls, route files, missing pages, prune and
+  advice. A page that a run compares is never called left out and never pruned for that reason. A pattern with signs of a regular
+  expression is one, any other with `*` is a glob, and what was left out before stays left out.
+- **`discover.exclude` alone does not change how pages are found.** Only `startUrl` starts a crawl. It never applies to pages listed under
+  `routes`, because somebody chose those one by one.
 - **A comparison with a design is a result of its own kind.** It never fails a run, is never a baseline and never goes to an AI model.
 - **Logins of known addresses are removed as literal text.** Very short or common passwords only as part of the address, because
   removing a word such as "test" everywhere would hide real output.

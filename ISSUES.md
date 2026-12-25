@@ -734,17 +734,17 @@ Paths without a package are under packages/cli/src.
 | R-488 | web, report, dashboard | Fixed pixel sizes beside text that grows: report list, "64 px added", "40m ago", hero, "Copy article" | audit 14 design | cosmetic | Fixed |
 | R-489 | cloud-api/dashboard/styles.ts | With large text the question bar covers part of the control with the focus | audit 14 design | cosmetic | Fixed |
 | R-490 | cli/report | Text snapshots have three names in terminal, comment and report | audit 14 design | cosmetic | Fixed |
-| R-491 | cli/discovery/crawler.ts isExcluded | `discover.exclude: ["^/admin/.*"]` leaves out nothing and says nothing, because a pattern with * is never a regular expression | audit 15 docs, p1 | medium | Open |
-| R-492 | cli/core/config.ts discoverSchema | The advised `discover.exclude` alone is an invalid config, and with `startUrl` it switches a project to crawling | audit 15 docs, p2 | medium | Open |
+| R-491 | cli/discovery/crawler.ts isExcluded | `discover.exclude: ["^/admin/.*"]` leaves out nothing and says nothing, because a pattern with * is never a regular expression | audit 15 docs, p1 | medium | Fixed |
+| R-492 | cli/core/config.ts discoverSchema | The advised `discover.exclude` alone is an invalid config, and with `startUrl` it switches a project to crawling | audit 15 docs, p2 | medium | Fixed |
 | R-493 | mcp/README.md:116, skills mcp.md:33 | MCP docs do not explain results compared with a design | audit 15 docs | low | Fixed |
 | R-494 | docs/launch | Launch drafts pin 0.2.2 and describe features of 0.3.0 | audit 15 docs, npm dist | low | Fixed |
 | R-495 | create-frontguard-plugin/README.md:42 | The README lists 6 of the 9 hooks of the lifecycle template | audit 15 docs | cosmetic | Fixed |
-| R-496 | cli/core/pipeline-pages.ts:180 | A page that every run compared can answer 404 and the run passes, when `discover.exclude` matches its name only with the last slash | audit 15 cli, pB | high | Open |
-| R-497 | cli/cli/prune-baselines.ts:140 | `prune-baselines --apply` deletes the baseline of a page that every run uses: last slash (`["/docs/"]`) or start page (`["^/$"]`) | audit 15 cli, pB | high | Open |
-| R-498 | cli/core/pipeline-discover.ts:88 | The advised exclude for two pages that share a baseline file has no effect when they end in a slash | audit 15 cli, pC | medium | Open |
+| R-496 | cli/core/pipeline-pages.ts:180 | A page that every run compared can answer 404 and the run passes, when `discover.exclude` matches its name only with the last slash | audit 15 cli, pB | high | Fixed |
+| R-497 | cli/cli/prune-baselines.ts:140 | `prune-baselines --apply` deletes the baseline of a page that every run uses: last slash (`["/docs/"]`) or start page (`["^/$"]`) | audit 15 cli, pB | high | Fixed |
+| R-498 | cli/core/pipeline-discover.ts:88 | The advised exclude for two pages that share a baseline file has no effect when they end in a slash | audit 15 cli, pC | medium | Fixed |
 | R-499 | cloud-api/billing/cancel.ts:42 | Deleting a team or account with two paid subscriptions cancels only one, and Stripe keeps charging the other | audit 15 hosted, d2 | medium | Fixed |
 | R-500 | cloud-api/scheduler.ts:685 | The PagerDuty incident "monitor disabled" is closed by the next cron tick | audit 15 hosted, n2 | low | Fixed |
-| R-501 | cli/utils/redact.ts:98 | A token with an unencoded pipe or in braces under `key`, `code`, `auth`, `pass` or `session` stays in the page name | audit 15 hosted, n2 w2 | low | Open |
+| R-501 | cli/utils/redact.ts:98 | A token with an unencoded pipe or in braces under `key`, `code`, `auth`, `pass` or `session` stays in the page name | audit 15 hosted, n2 w2 | low | Fixed |
 | R-502 | cloud-api/scheduler.ts endStoppedIncidents | A hanging PagerDuty can delay all checks of a tick by minutes, because incidents are closed one after another first | audit 15 hosted, by reading | low | Fixed |
 | R-503 | cloud-api repair check | A pull request that repairs the config but names a project of another team blames the account and stays neutral | audit 15 hosted, by reading | low | Fixed |
 | R-504 | cli/report.css:392 | On narrow screens the focus ring of the size tabs is cut off, and a tab is not scrolled into view (also: ring of code boxes on the website) | audit 15 design, F-tabs-zoom | medium | Fixed |
@@ -754,3 +754,5 @@ Paths without a package are under packages/cli/src.
 | R-508 | web/styles.css .fg-split | With large text the label "This change" is cut on phones | audit 15 design | cosmetic | Fixed |
 | R-509 | cli/report/html.ts | `--all-routes` breaks over two lines in the notice | audit 15 design | cosmetic | Fixed |
 | R-510 | web SiteHeader | Tab goes on behind the open menu of the website | audit 15 design, F-menu-568 | low | Fixed |
+| R-511 | cli stories | A story with a baseline that `storybook.exclude` leaves out is not named as not checked | found while fixing R-496 | low | Open |
+| R-512 | cli judge mode | Judge mode says nothing about a `discover.exclude` pattern that matches no page | found while fixing R-491 | low | Open |

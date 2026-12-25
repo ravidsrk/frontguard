@@ -73,6 +73,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A run names pages with a baseline that `discover.exclude` leaves out, and `prune-baselines` says when that is why a page is stale. The pattern that Frontguard suggests matches only the page it names.
+- `discover.exclude` accepts regular expressions with `*`, such as `^/admin/.*`. They left out nothing before. It works without `startUrl`, also for pages found from route files.
+- A page with a last slash in its name, and the start page, are left out the same way by runs and by `prune-baselines`. Before, a missing page could pass, and prune could delete a baseline that runs still used. On a server that redirects `/docs` to `/docs/`, the pattern `/docs/*` now leaves out `/docs/` too.
+- A run warns about a pattern that matches no page or no story, and fails when `discover.exclude` leaves nothing to check.
+- A token after `12|` or in braces no longer stays in the name of a page.
 - A login in an address is removed from all output, also with characters such as `(`, `)` and `'`. All of a token with a `|` is removed.
 - Comparisons with a Figma design are named as such in every output, use the tolerance of the plugin, cannot be approved as baselines and are not sent to the AI provider.
 - Plugins made with `create-frontguard-plugin` build with TypeScript 6, and their hooks get what they declare.

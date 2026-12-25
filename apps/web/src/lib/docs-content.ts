@@ -867,7 +867,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         [
           'discover',
           'off',
-          `Finds pages by following links from ${ic('startUrl')}. ${ic('maxDepth')} is 3 and ${ic('maxRoutes')} is 50. ${ic('exclude')} takes patterns to leave out. Each one is a regular expression that may match anywhere in the address, so ${ic('/product')} also leaves out ${ic('/products/lamp')}. Write ${ic('^/product$')} for one page. A run names the pages with a baseline that this leaves out.`,
+          `Finds pages by following links from ${ic('startUrl')}. ${ic('maxDepth')} is 3 and ${ic('maxRoutes')} is 50. ${ic('exclude')} takes patterns to leave out, and works without ${ic('startUrl')} too. ${ic('/admin/*')} leaves out everything below ${ic('/admin')}. A pattern with signs such as ${ic('^')}, ${ic('$')} or ${ic('.*')} is a regular expression, such as ${ic('^/product$')} for one page. A pattern without any of them matches anywhere in the address, so ${ic('/product')} also leaves out ${ic('/products/lamp')}. A run names the pages with a baseline that this leaves out. Pages listed under ${ic('routes')} are always checked.`,
         ],
         ['storybook', 'off', `Checks your stories. ${a('/docs/integrations/storybook', 'Storybook')}`],
         ['ladle, histoire', 'off', `The same for Ladle and Histoire, with ${ic('url')} or ${ic('dir')}. A ${ic('dir')} has to be served at ${ic('baseUrl')}.`],
