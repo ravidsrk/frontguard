@@ -5,8 +5,14 @@ import { CLI_COMMAND } from '../utils/text.js';
 
 /** The setup is wrong or incomplete. The message says how to fix it, so no stack trace is needed. */
 export class SetupError extends Error {
-  /** Lazily loaded commands bring their own copy of this class, where `instanceof` does not work. */
   readonly isSetup = true;
+
+  /** Files that are loaded on demand bring their own copy of this class, so the mark counts and not the copy. */
+  static [Symbol.hasInstance](error: unknown): boolean {
+    // `this` can be one of the more exact classes below.
+    if (this !== SetupError) return Function.prototype[Symbol.hasInstance].call(this, error);
+    return typeof error === 'object' && error !== null && 'isSetup' in error;
+  }
 }
 
 /**

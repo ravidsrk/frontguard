@@ -7,7 +7,7 @@ import type {
   RouteEntry,
 } from './types.js';
 import { loadSibling } from '../cli/load-sibling.js';
-import { discoverRoutes } from '../discovery/crawler.js';
+import type * as Crawler from '../discovery/crawler.js';
 import type * as Filesystem from '../discovery/filesystem.js';
 import { excludeSetting, isLeftOut, NOTHING_LEFT } from '../discovery/left-out.js';
 import type * as Storybook from '../discovery/storybook.js';
@@ -103,6 +103,8 @@ export function named(routes: Route[], config: FrontguardConfig): Route[] {
   if (routes.some(isStart)) logger.info(`/ is ${start}, because baseUrl leads there`);
   return nameRoutes(isDouble ? routes.filter((route) => !isStart(route)) : routes, config.baseUrl);
 }
+
+const loadCrawler = () => loadSibling<typeof Crawler>('crawler', 'discovery/crawler');
 
 /** The stories of a runner. Its server, when there is one, becomes `baseUrl`, because story paths belong to it. */
 async function discoverStories(runner: CaptureRunnerName, config: FrontguardConfig, seen: Discovery): Promise<Route[]> {
@@ -249,7 +251,7 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
     const start = config.discover.startUrl;
     logger.info(`Crawling from ${start.startsWith('/') ? pageUrl(config.baseUrl, start) : start}…`);
     found.via = 'crawl';
-    return withoutExcluded(await discoverRoutes(config, found), config, found);
+    return withoutExcluded(await (await loadCrawler()).discoverRoutes(config, found), config, found);
   }
 
   // 4. Try filesystem, fall back to crawl from '/'
@@ -276,5 +278,5 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
     },
   };
   found.via = 'crawl';
-  return withoutExcluded(await discoverRoutes(crawlConfig, found), config, found);
+  return withoutExcluded(await (await loadCrawler()).discoverRoutes(crawlConfig, found), config, found);
 }

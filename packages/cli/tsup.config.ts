@@ -100,6 +100,7 @@ export default defineConfig([
       'smart-filter': 'src/graph/filter.ts',
       'added-page': 'src/storage/added-page.ts',
       'github-pr': 'src/report/github-pr.ts',
+      'crawler': 'src/discovery/crawler.ts',
       'filesystem': 'src/discovery/filesystem.ts',
       'preview-url': 'src/utils/preview-url.ts',
       'storybook': 'src/discovery/storybook.ts',
