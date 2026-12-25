@@ -10,6 +10,7 @@
  */
 
 import { canUserApproveRun } from './auth/run-access.js';
+import { isOfThisAddress } from './db/monitors.js';
 import type { ScreenshotRecord, Store } from './db/store.js';
 import type { BaselineApproval, TeamProject } from './db/teams.js';
 import { rememberShots } from './known-pages.js';
@@ -42,21 +43,24 @@ export type ApproveRunResult =
 const NOTHING_COMPARED =
   'No page of this run was compared, so the approval would save nothing. Choose the screenshots to save on the page of the run in the dashboard, or send saveNotCompared.';
 
-/** Why nothing can be saved from a run that {@link isOutsideHistory}. */
+/** When a check fails, it is tried again, and the history has only the last try. */
 export const NOT_IN_HISTORY = 'This run is not in the history of its monitor, so nothing would be compared with its pictures.';
+export const EARLIER_ADDRESS = 'This check is of an earlier address of its monitor, so nothing would be compared with its pictures.';
 
-/**
- * Whether a run was made by a monitor whose history does not have it. When a check fails, it is tried again, and the
- * history has only the last try. A run of a project counts anyway.
- */
-export async function isOutsideHistory(store: Store, run: Run): Promise<boolean> {
-  return Boolean(await store.getRunMonitor(run.id)) && (await store.listMonitorsOfRun(run.id)).length === 0;
+/** Why no answer about this run changes anything, if that is so. A run of a project counts anyway. */
+export async function whyNoAnswerCounts(store: Store, run: Run): Promise<string | undefined> {
+  const monitorId = await store.getRunMonitor(run.id);
+  if (!monitorId) return undefined;
+  const monitor = run.projectId ? null : await store.getMonitor(monitorId);
+  if (monitor && !isOfThisAddress(monitor, run)) return EARLIER_ADDRESS;
+  return (await store.listMonitorsOfRun(run.id)).length === 0 ? NOT_IN_HISTORY : undefined;
 }
 
 /** Why a run has nothing to approve, whoever asks. */
 async function nothingToApprove(store: Store, run: Run): Promise<string | undefined> {
   if (run.status === 'queued' || run.status === 'running') return 'The run has not finished yet.';
-  if (await isOutsideHistory(store, run)) return NOT_IN_HISTORY;
+  const noUse = await whyNoAnswerCounts(store, run);
+  if (noUse) return noUse;
   if (run.status !== 'failed' || run.error !== NO_COMPARISON_ERROR) return undefined;
   // A first run is stored as failed, because there was nothing to compare with.
   const shots = await store.listScreenshots(run.id);

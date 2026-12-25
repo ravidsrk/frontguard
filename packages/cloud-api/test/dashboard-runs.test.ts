@@ -249,6 +249,38 @@ describe('results on the run page', () => {
     expect(await approveRun(ctx.store, tried!, 'ann', { saveNotCompared: true })).toMatchObject({ approved: true });
   });
 
+  it('offers nothing to save on a check of an earlier address, and says why (R-595)', async () => {
+    await ctx.store.createApiKey({ keyHash: await hashKey('fg_ann'), userId: 'ann', name: 'k', createdAt: '2026-01-01T00:00:00Z' });
+    await ctx.store.createMonitor(makeMonitor());
+    const check = async (day: number) => (await runMonitor(ctx.env, ctx.store, (await ctx.store.getMonitor('m'))!, new Date(Date.UTC(2026, 4, day)), async () => new Response('ok'))).run.runId!;
+    executeInSandbox.mockResolvedValueOnce(sandboxAnswer([result('/', 'new')], [image('/', 'current', 1)]));
+    const first = await check(1);
+    await press(ctx.visit, 'ann', `/dashboard/runs/${first}`, 'Save as baselines');
+    executeInSandbox.mockResolvedValueOnce(sandboxAnswer([result('/', 'regression')], pictures));
+    const changed = await check(2);
+    await ctx.store.updateMonitor('m', { url: 'https://other.example' });
+    for (const id of [first, changed]) {
+      const html = await (await ctx.visit('ann', `/dashboard/runs/${id}`)).text();
+      expect(html).toContain('<p class="notice">This check is of an earlier address of its monitor, so nothing would be compared with its pictures.</p>');
+      expect(formsOf(html)).toEqual([]);
+      expect(html).not.toMatch(/Accepted as the new baselines|Take back|Select it to save/);
+      const res = await app.request(`/v1/baselines/${id}/approve`, { method: 'POST', headers: { Authorization: 'Bearer fg_ann', 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmHumanReview: true }) }, { ...ctx.env, ENVIRONMENT: 'production' } as never);
+      expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([409, expect.stringContaining('an earlier address of its monitor')]);
+    }
+    const diff = (await ctx.store.listScreenshots(changed)).find((shot) => shot.type === 'diff')!;
+    const viewer = await (await ctx.visit('ann', `/dashboard/runs/${changed}/diffs/${diff.id}`)).text();
+    expect(viewer).toContain('earlier address of its monitor');
+    expect(formsOf(viewer).flatMap(({ buttons }) => buttons.map(({ text }) => text))).toEqual(['Save region']);
+    expect((await ctx.visit('ann', `/dashboard/runs/${changed}/approve`, { diff_ids: diff.id })).status).toBe(409);
+    expect((await ctx.visit('ann', `/dashboard/runs/${changed}/diffs/${diff.id}/reject`, {})).status).toBe(409);
+    // In a project its pictures are baselines like those of any other run.
+    await ctx.store.updateMonitor('m', { projectId: 'p' });
+    executeInSandbox.mockResolvedValueOnce(sandboxAnswer([result('/', 'new')], [image('/', 'current', 1)]));
+    const ofProject = await check(3);
+    await ctx.store.updateMonitor('m', { url: 'https://third.example' });
+    expect(formsOf(await (await ctx.visit('ann', `/dashboard/runs/${ofProject}`)).text())).toHaveLength(1);
+  });
+
   it('puts a page that did not load before new ones, with the reason, and still offers to save those', async () => {
     const down = { ...result('/broken', 'error'), error: 'page.goto: <Timeout>\nCall log: x' };
     executeInSandbox.mockResolvedValueOnce(sandboxAnswer([down, result('/', 'new')], [image('/', 'current', 1)]));

@@ -86,7 +86,7 @@ import { assertComparable, distinct } from '../page-selection.js';
 import { wantsHtml } from '../message-page.js';
 import { apiRateLimiter, clientIpFromHeaders, enforceRateLimit, imageRateLimiter } from '../rate-limit.js';
 import { picturesOfRun, screenshotGroupKey } from '../run-pictures.js';
-import { acceptDifferences, approveRun, isOutsideHistory, rejectDifference, rejectRun } from '../approve-run.js';
+import { acceptDifferences, approveRun, EARLIER_ADDRESS, NOT_IN_HISTORY, rejectDifference, rejectRun, whyNoAnswerCounts } from '../approve-run.js';
 import type { PromotionGateResult } from '../review-policy.js';
 import { hasFixedBaseline } from '../monitor-baselines.js';
 import { OUTCOMES_THAT_COUNT, type Outcomes } from '../monitor-state.js';
@@ -829,13 +829,13 @@ async function runPage(
   const notCompared = monitor ? await listPagesNotCompared(c.env, store, monitor) : [];
   const newest = monitor ? await findRunToSave(store, monitor, notCompared) : undefined;
   const toSave = newest && (await isRunAccessibleByUser(store, newest, userId)) ? newest : undefined;
-  const outside = run ? await isOutsideHistory(store, run) : false;
-  const lastTry = run && outside && monitor ? (await store.listMonitorRuns(monitor.id, 100)).find((check) => check.createdAt === run.createdAt)?.runId : undefined;
+  const noUse = run ? await whyNoAnswerCounts(store, run) : undefined;
+  const lastTry = run && noUse === NOT_IN_HISTORY && monitor ? (await store.listMonitorRuns(monitor.id, 100)).find((check) => check.createdAt === run.createdAt)?.runId : undefined;
   const cspNonce = generateCspNonce();
   return renderHtmlWithCsp(
     c,
     renderScreenshotComparison(runId, shots, {
-      ...(outside ? { outsideHistory: { lastTry } } : {}),
+      ...(noUse ? { noUse: { reason: noUse, lastTry } } : {}),
       notCompared,
       toSave,
       paused: monitor?.enabled === false,
@@ -913,6 +913,7 @@ sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
       prev: prev ? { id: prev.id, route: prev.route, viewport: prev.viewport } : undefined,
       next: next ? { id: next.id, route: next.route, viewport: next.viewport } : undefined,
       masks,
+      noUse: run ? await whyNoAnswerCounts(store, run) : undefined,
       csrfToken,
       cspNonce,
       done: c.req.query('done'),
@@ -953,6 +954,9 @@ async function decideDiff(c: Context<{ Bindings: Bindings }>, decision: 'accepte
     wantsHtml(c) ? c.redirect(`${next ? pageOf(next.id) : runHref}?done=answered#title`, 302) : c.json(body);
 
   if (decision === 'rejected') {
+    const error = await whyNoAnswerCounts(store, run);
+    // A no to a run that left the history can still take back what was saved from it.
+    if (error === EARLIER_ADDRESS) return refuse(c, 409, { ok: false, error }, () => runPage(c, session, runId, 409, { error }));
     return answer({ ok: true, rejected: 1, revoked: await rejectDifference(store, run, diffs[index]!, userId) });
   }
   const result = await acceptDifferences(store, run, [diffs[index]!], userId);

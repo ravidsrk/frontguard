@@ -14,7 +14,6 @@ import { CSRF_FIELD, CSRF_HEADER } from '../auth/session.js';
 import { pageOf, type MonitorPage } from '../monitor-screenshots.js';
 import { isFailing, OUTCOMES_THAT_COUNT, stateOfEntry, stateOfMonitor, type EntryState, type MonitorState, type Outcomes } from '../monitor-state.js';
 import { countResults, isNewPage, isResultError, NO_COMPARISON_ERROR, runVerdict } from '../outcome.js';
-import { NOT_IN_HISTORY } from '../approve-run.js';
 import { picturesOfRun, type PagePictures } from '../run-pictures.js';
 import type { Run, RunResult } from '../types.js';
 import { cell, count, dateTime, describeResult, escapeHtml, pagesInError, pagesNotChecked, runTitle, table, titleHtml } from './format.js';
@@ -658,8 +657,8 @@ export function renderScreenshotComparison(
     notCompared?: MonitorPage[];
     /** The run that has such pictures, if this person can open it. */
     toSave?: string;
-    /** The history of that monitor does not have this run, so nothing can be saved here. `lastTry` is the run it has instead. */
-    outsideHistory?: { lastTry?: string };
+    /** Why nothing can be saved here. `lastTry` is the run that the history of the monitor has instead of this one. */
+    noUse?: { reason: string; lastTry?: string };
     /** Whether that monitor is paused. */
     paused?: boolean;
   } = {},
@@ -667,7 +666,7 @@ export function renderScreenshotComparison(
   const rid = escapeHtml(runId);
   const ridPath = encodePathSegment(runId);
   const sessioned = !!opts.sessioned;
-  const canAnswer = sessioned && !opts.outsideHistory;
+  const canAnswer = sessioned && !opts.noUse;
   const decisions = opts.decisions ?? [];
   // The store lists the newest first, and only that one is still true.
   const decisionByShot = new Map<string, ScreenshotDecision>();
@@ -676,7 +675,7 @@ export function renderScreenshotComparison(
   }
 
   const groups = picturesOfRun(opts.run, screenshots);
-  const approved = !!opts.run?.baselinesApproved;
+  const approved = !!opts.run?.baselinesApproved && !opts.noUse;
   const toSave = groups.filter((group) => group.toSave);
   const diffShots = groups.flatMap(({ diff }) => diff ?? []);
   // Everything is new, so one button saves it all. Otherwise each picture is chosen by itself.
@@ -785,10 +784,9 @@ export function renderScreenshotComparison(
   // An answer changes no check that has ended, so the pull request stays blocked until the check runs again.
   const { github } = opts.run ?? {};
   const checks = github && `https://github.com/${encodeURIComponent(github.owner)}/${encodeURIComponent(github.repo)}/${github.prNumber ? `pull/${github.prNumber}/checks` : `commit/${encodeURIComponent(github.commitSha ?? '')}`}`;
-  const { lastTry } = opts.outsideHistory ?? {};
   const notes = [
-    ...(opts.outsideHistory && !busy
-      ? [`<p class="notice">${lastTry ? `The monitor tried this check again, so nothing can be saved here. <a href="/dashboard/runs/${encodePathSegment(lastTry)}">Look at the last try</a>` : NOT_IN_HISTORY}</p>`]
+    ...(opts.noUse && !busy
+      ? [`<p class="notice">${opts.noUse.lastTry ? `The monitor tried this check again, so nothing can be saved here. <a href="/dashboard/runs/${encodePathSegment(opts.noUse.lastTry)}">Look at the last try</a>` : opts.noUse.reason}</p>`]
       : []),
     ...(approved && checks && runVerdict(opts.run!).conclusion === 'failure'
       ? [`<p class="notice">The result on GitHub stays as it was. <a href="${escapeHtml(checks)}" rel="noreferrer">Run the check again on GitHub</a> to compare with the baselines you saved.</p>`]
@@ -987,6 +985,8 @@ export interface DiffViewerData {
   prev?: DiffNeighbour;
   next?: DiffNeighbour;
   masks: IgnoreMask[];
+  /** Why no answer changes anything, if that is so. */
+  noUse?: string;
   csrfToken?: string;
   cspNonce?: string;
   /** What the person did just now, as a key of {@link DONE}. */
@@ -1069,7 +1069,9 @@ export function renderDiffViewer(data: DiffViewerData): string {
 
   <div class="film shots">${picture('Baseline', baselineUrl)}${picture('Current', currentUrl)}${picture('Difference', diffUrl)}</div>
 
-  <form class="film dock" method="post">
+  ${data.noUse
+    ? `<div class="film dock"><span>${data.noUse}</span><span id="viewer-status" role="status"></span></div>`
+    : `<form class="film dock" method="post">
     ${csrfInput(data.csrfToken)}
     <span class="dock-q">Meant to look like this?</span>
     <span id="viewer-status" role="status">${doneText(data.done) && `${doneText(data.done)} This is the next change.`}</span>
@@ -1077,7 +1079,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
       <button type="submit" id="reject" formaction="${changePath}/reject">No, it’s a bug <kbd>R</kbd></button>
       <button type="submit" id="approve" formaction="${changePath}/accept" class="primary">Yes, accept it <kbd>A</kbd></button>
     </div>
-  </form>
+  </form>`}
 </main>
 
 ${scriptOpen(data.cspNonce)}
@@ -1260,7 +1262,8 @@ ${scriptOpen(data.cspNonce)}
 
   // One request at a time. The buttons keep the focus, so they are not disabled.
   var busy = false;
-  var senders = [document.getElementById('approve'), document.getElementById('reject'), regionForm.querySelector('[type=submit]')];
+  var answers = [document.getElementById('approve'), document.getElementById('reject')].filter(Boolean);
+  var senders = answers.concat(regionForm.querySelector('[type=submit]'));
   function setBusy(on){
     busy = on;
     senders.forEach(function(b){ b.setAttribute('aria-busy', String(on)); b.setAttribute('aria-disabled', String(on)); });
@@ -1296,11 +1299,11 @@ ${scriptOpen(data.cspNonce)}
         location.href = (nextHref || '/dashboard/runs/' + encodeURIComponent(runId)) + '?done=answered#title';
       });
   }
-  function approve(){ decide('accept'); }
-  function reject(){ decide('reject'); }
+  function approve(){ if (answers.length) decide('accept'); }
+  function reject(){ if (answers.length) decide('reject'); }
   // Without this script the buttons send the form.
-  [['approve', approve], ['reject', reject]].forEach(function(button){
-    document.getElementById(button[0]).addEventListener('click', function(e){ e.preventDefault(); button[1](); });
+  answers.forEach(function(button){
+    button.addEventListener('click', function(e){ e.preventDefault(); (button.id === 'approve' ? approve : reject)(); });
   });
 
   // Speech input and a hand that slips can both press single letters, so they can be switched off.

@@ -708,6 +708,25 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  it('looks at a change of an earlier address, where only a region can be saved', async () => {
+    const store = getMemoryStore();
+    await store.createUser({ id: 'mover', plan: 'business', createdAt: ago(9000) });
+    await store.createMonitor(monitor('moved', 'Moved', { userId: 'mover' }));
+    await store.createRun(run('earlier'), 'mover', undefined, { monitorId: 'moved' });
+    for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot({ id: `earlier-${type}`, runId: 'earlier', route: '/', viewport: 1440, browser: 'chromium', type, r2Key: 'x', createdAt: ago(28) });
+    await store.updateMonitor('moved', { url: 'https://new.example' });
+    const { page, problems } = await open('/dashboard/runs/earlier/diffs/earlier-diff', { user: 'mover', width: 390, scheme: 'light' });
+    await page.getByText('This check is of an earlier address of its monitor').waitFor();
+    if (shots) await page.screenshot({ path: join(shots, 'viewer-earlier-address.png') });
+    for (const key of ['a', 'r', 'i']) await page.keyboard.press(key);
+    for (const [name, value] of [['x', '1'], ['y', '1'], ['width', '20'], ['height', '20']]) await page.locator(`#region-${name}`).fill(value!);
+    await page.getByRole('button', { name: 'Save region' }).click();
+    await expect.poll(async () => (await store.listMasks('mover')).some(({ width }) => width === 20)).toBe(true);
+    expect(page.url()).toContain('/diffs/earlier-diff');
+    expect(problems).toEqual([]);
+    await page.context().close();
+  });
+
   it('sees what is selected in a contrast theme', async () => {
     const colors = (page: Page, selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).backgroundColor);
     const history = await open('/dashboard/monitors/shop/history?status=passed', { width: 1280, scheme: 'light', forced: true });
