@@ -128,6 +128,7 @@ interface SerializedRunResult {
   notCheckedReasons?: Record<string, string>;
   /** What a baseline update did: shots without a baseline before, with another picture now, and as before. */
   savedBaselines?: RunResult['savedBaselines'];
+  savedTexts?: RunResult['savedTexts'];
   config: {
     project?: string;
     baseUrl: string;
@@ -155,7 +156,8 @@ function serializeRunResult(result: RunResult): SerializedRunResult {
     accessibility: result.accessibility,
     accessibilityIncomplete: result.accessibilityIncomplete,
     accessibilityFailure: result.accessibilityFailure,
-    textSnapshots: result.textSnapshots,
+    // The whole text is only for `review.json`.
+    textSnapshots: result.textSnapshots?.map(({ body: _body, ...row }) => row),
     ...(result.horizontalOverflow ? { horizontalOverflow: result.horizontalOverflow } : {}),
     perf: result.perf,
     perfBudgetFailed: result.perfBudgetFailed,
@@ -165,6 +167,7 @@ function serializeRunResult(result: RunResult): SerializedRunResult {
     ...(result.notChecked ? { notChecked: result.notChecked } : {}),
     ...(result.notCheckedReasons ? { notCheckedReasons: result.notCheckedReasons } : {}),
     ...(result.savedBaselines ? { savedBaselines: result.savedBaselines } : {}),
+    ...(result.savedTexts ? { savedTexts: result.savedTexts } : {}),
     config: {
       ...(result.config.project ? { project: result.config.project } : {}),
       baseUrl: result.config.baseUrl,

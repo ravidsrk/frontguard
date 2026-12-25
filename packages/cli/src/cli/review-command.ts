@@ -47,11 +47,12 @@ import { hasPngMagicBytes } from '../diff/png-safe.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { approveInCiUrl } from '../utils/approve.js';
 import { gitEnv } from '../utils/git.js';
+import { textSuffix, type TextFile } from '../storage/text-files.js';
 import { ProjectFolder } from '../storage/project-folder.js';
 import { currentSource } from '../storage/saved-from.js';
 import { logger } from '../utils/logger.js';
 import { redact, redactDeep } from '../utils/redact.js';
-import { oneLineError } from '../utils/text.js';
+import { CLI_COMMAND, oneLineError, plural } from '../utils/text.js';
 
 const REVIEWABLE = new Set<string>(['regression', 'new', 'error']);
 /** `update-baselines` saves changes within the limit too, but it cannot save a monitored page. */
@@ -76,6 +77,8 @@ export interface ReviewShot {
   /** The address of the page has a secret that its name leaves out. */
   hasSecret?: true;
   discoveredVia?: Route['discoveredVia'];
+  /** Text snapshots that are new or differ. */
+  texts?: Pick<TextFile, 'suffix' | 'body'>[];
   /** Effective scheme at capture. Stamped onto the baseline when present. */
   colorScheme?: ColorScheme;
 }
@@ -137,8 +140,12 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
   await reader.init();
   const existing = (await reader.readManifest()) ?? emptyBaselineManifest();
   const candidates = manifest.shots.filter(isReviewable);
+  const textOnly = manifest.shots.filter((shot) => shot.texts && !isReviewable(shot)).length;
   if (candidates.length === 0) {
-    return { exitCode: 0, message: 'Nothing to review.', audits: [], written: [] };
+    const message = textOnly > 0
+      ? `Nothing to review. The text snapshots of ${plural(textOnly, 'shot')} changed, but the pictures match. To save the texts, run \`${CLI_COMMAND} update-baselines --confirm-baselines\`.`
+      : 'Nothing to review.';
+    return { exitCode: 0, message, audits: [], written: [] };
   }
 
   const selected = await selectShots(request, candidates);
@@ -169,6 +176,9 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
   const folder = ProjectFolder.of(request.config, request.cwd);
   folder?.assertMine(existing, paths);
 
+  const texts: TextFile[] = prepared.ready.flatMap(({ shot: { route, viewport, browser, mode, texts = [] } }) =>
+    texts.map((text) => ({ route, viewport, browser, ...(isNamedMode(mode) ? { mode } : {}), ...text })),
+  );
   await storage.init();
   await storage.writeBaselines(
     prepared.ready.map((row) => ({
@@ -190,6 +200,7 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
       );
       return folder?.stamp(next, paths) ?? next;
     },
+    texts,
   );
 
   const user = gitUser(request.cwd);
@@ -198,7 +209,7 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
   for (const line of audits) console.log(redact(line));
   return {
     exitCode: 0,
-    message: `Accepted ${audits.length} shot${audits.length === 1 ? '' : 's'}.`,
+    message: `Accepted ${plural(audits.length, 'shot')}${texts.length > 0 ? ` with ${plural(texts.length, 'text snapshot')}` : ''}.`,
     audits,
     written: prepared.ready.map((row) => row.shot.route),
   };
@@ -497,6 +508,9 @@ function parseShot(item: unknown): ReviewShot | null {
     if (typeof row.mode !== 'string' || !SAFE_MODE_RE.test(row.mode.trim())) return null;
     mode = isNamedMode(row.mode) ? row.mode.trim() : undefined;
   }
+  const texts = (Array.isArray(row.texts) ? row.texts : []).filter(
+    (text): text is { suffix: string; body: string } => /^\.(aria\.txt|json|md)$/.test(String(text?.suffix)) && typeof text.body === 'string',
+  );
   const modeConfig =
     row.modeConfig && typeof row.modeConfig === 'object' && !Array.isArray(row.modeConfig)
       ? (row.modeConfig as CaptureModeConfig)
@@ -519,6 +533,7 @@ function parseShot(item: unknown): ReviewShot | null {
     ...(row.hasSecret === true ? { hasSecret: true } : {}),
     discoveredVia:
       typeof row.discoveredVia === 'string' ? (row.discoveredVia as Route['discoveredVia']) : undefined,
+    ...(texts.length > 0 ? { texts: texts.map(({ suffix, body }) => ({ suffix, body: redact(body) })) } : {}),
     colorScheme: row.colorScheme === 'light' || row.colorScheme === 'dark' ? row.colorScheme : undefined,
   };
 }
@@ -645,6 +660,11 @@ export function writeReviewManifest(result: RunResult, outputDir: string): void 
         ? (diff.mode ?? diff.route.mode)!.trim()
         : undefined;
       const modeConfig = diff.modeConfig ?? diff.route.modeConfig;
+      const texts = (result.baselineUpdate ? [] : result.textSnapshots ?? []).flatMap((row) =>
+        row.body !== undefined && row.route === path && row.viewport === diff.viewport && row.browser === diff.browser && row.mode === mode
+          ? [{ suffix: textSuffix(row.kind), body: row.body }]
+          : [],
+      );
       return {
         route: path,
         viewport: diff.viewport,
@@ -659,6 +679,7 @@ export function writeReviewManifest(result: RunResult, outputDir: string): void 
         current: file(diff.currentImage, 'current'),
         baseline: file(diff.baselineImage, 'baseline'),
         diff: file(diff.diffImage, 'diff'),
+        ...(texts.length > 0 ? { texts } : {}),
         fingerprint: currentFingerprint(
           diff.browser,
           captureRunnerForWrite(diff.route),

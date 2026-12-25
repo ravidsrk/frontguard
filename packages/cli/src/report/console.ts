@@ -554,7 +554,7 @@ export class ConsoleReporter implements Reporter {
     const notable = rows.filter((row) => row.status !== 'match');
     console.log(chalk.bold('  TEXT SNAPSHOTS — not a pixel result'));
     if (notable.length === 0) {
-      console.log(chalk.dim('  Text snapshots match. Pixel status is unchanged.'));
+      console.log(chalk.dim(result.baselineUpdate ? '  The saved text snapshots did not change.' : '  Text snapshots match. Pixel status is unchanged.'));
       console.log('');
       return;
     }
@@ -564,7 +564,12 @@ export class ConsoleReporter implements Reporter {
       );
       if (row.excerpt) console.log(chalk.dim(`  ${sanitizeConsoleText(row.excerpt)}`));
     }
-    console.log(chalk.dim('  A text mismatch does not pass or fail the pixel comparison.'));
+    if (!result.baselineUpdate) {
+      console.log(chalk.dim('  A text mismatch does not pass or fail the pixel comparison.'));
+      if (notable.some((row) => row.status !== 'error')) {
+        console.log(chalk.dim(`  To save these texts, accept their pages in \`${CLI_COMMAND} review --confirm-baselines\`. For a page whose picture matches, run \`${CLI_COMMAND} update-baselines --confirm-baselines\`.`));
+      }
+    }
     console.log('');
   }
 
@@ -597,8 +602,13 @@ export class ConsoleReporter implements Reporter {
     if (result.baselineUpdate) {
       const { saved, replaced } = result.savedBaselines ?? { saved: result.summary.newPages, replaced: 0 };
       const written = saved + replaced;
+      const texts = newTexts(result);
       console.log(chalk.blue.bold(
-        written > 0 ? `  ★ BASELINES UPDATED (${written}) — accepted and committed locally` : '  ✓ BASELINES UNCHANGED — nothing new to save',
+        written > 0
+          ? `  ★ BASELINES UPDATED (${written})${texts > 0 ? ` with ${plural(texts, 'text snapshot')}` : ''} — accepted and committed locally`
+          : texts > 0
+            ? `  ★ TEXT SNAPSHOTS UPDATED (${texts}) — accepted and committed locally. The pictures did not change`
+            : '  ✓ BASELINES UNCHANGED — nothing new to save',
       ));
       console.log('');
       return;
@@ -637,6 +647,7 @@ export class ConsoleReporter implements Reporter {
       if (saved > 0) parts.push(chalk.blue(`${saved} saved`));
       if (replaced > 0) parts.push(chalk.blue(`${replaced} replaced`));
       if (unchanged > 0) parts.push(`${unchanged} unchanged`);
+      if (newTexts(result) > 0) parts.push(chalk.blue(`${plural(newTexts(result), 'text snapshot')} saved`));
     } else if (summary.newPages > 0) {
       parts.push(chalk.blue(`${summary.newPages} new`));
     }
@@ -672,7 +683,7 @@ export class ConsoleReporter implements Reporter {
     if (result.baselineRefusal) return;
     if (result.baselineUpdate) {
       const { saved, replaced } = result.savedBaselines ?? { saved: 1, replaced: 0 };
-      console.log(saved + replaced > 0
+      console.log(saved + replaced + newTexts(result) > 0
         ? '  Next: open the report and check the screenshots, then share them with CI:'
         : '  If you have not shared them with CI yet:');
       console.log(`    ${chalk.cyan('git push origin frontguard-baselines')}`);
@@ -699,6 +710,11 @@ export class ConsoleReporter implements Reporter {
 // ---------------------------------------------------------------------------
 // String Helpers
 // ---------------------------------------------------------------------------
+
+/** Text snapshots that an update wrote. */
+function newTexts({ savedTexts }: RunResult): number {
+  return savedTexts ? savedTexts.saved + savedTexts.replaced : 0;
+}
 
 /** How wide a row of the table can be. A log in CI has no width of its own. */
 function terminalWidth(): number {

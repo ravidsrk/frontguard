@@ -576,6 +576,43 @@ describe('frontguard review', () => {
     expect(await storedScheme('/pricing')).toBe('dark');
   });
 
+  describe('with text snapshots', () => {
+    const reportOf = (status: 'regression' | 'pass'): RunResult => ({
+      summary: { total: 1, passed: 0, regressions: 1, warnings: 0, newPages: 0, errors: 0 },
+      diffs: [{ route: { path: '/pricing' }, viewport: 800, browser: 'chromium', status, diffPercentage: 4, currentImage: pngBytes('next') }],
+      textSnapshots: [
+        { route: '/pricing', viewport: 800, browser: 'chromium', kind: 'json', status: 'mismatch', body: '{"price":"51"}' },
+        { route: '/pricing', viewport: 800, browser: 'chromium', kind: 'aria', status: 'match' },
+        { route: '/other', viewport: 800, browser: 'chromium', kind: 'json', status: 'new', body: '{}' },
+      ],
+      timing: { discovery: 0, render: 0, compare: 0, ai: 0, total: 0 },
+      config: baseConfig(reportDir),
+    });
+    const review = (): ReturnType<typeof runReview> => {
+      place('0_pricing_800_chromium_0_current', pngBytes('next'));
+      return runReview({ cwd: repoDir, reportDir, all: true, confirmBaselines: true, config: baseConfig(reportDir) });
+    };
+
+    it('saves the text of an accepted page too', async () => {
+      mkdirSync(reportDir, { recursive: true });
+      writeReviewManifest(reportOf('regression'), reportDir);
+      const out = await review();
+      expect(out).toMatchObject({ exitCode: 0, message: 'Accepted 1 shot with 1 text snapshot.' });
+      const storage = await compareStorage(repoDir);
+      expect(await storage.textFile('/pricing', 800, 'chromium', '.json')).toBe('{"price":"51"}');
+      expect(await storage.textFile('/pricing', 800, 'chromium', '.aria.txt')).toBeNull();
+      expect(await storage.textFile('/other', 800, 'chromium', '.json')).toBeNull();
+    });
+
+    it('names the command for a page where only the text changed', async () => {
+      mkdirSync(reportDir, { recursive: true });
+      writeReviewManifest(reportOf('pass'), reportDir);
+      const out = await review();
+      expect(out.exitCode).toBe(0);
+      expect(out.message).toContain('To save the texts, run `npx -p @frontguard/cli frontguard update-baselines --confirm-baselines`');
+    });
+  });
+
   it('refuses a current image whose real path leaves the report directory', async () => {
     const secret = Buffer.from('secret-bytes');
     writeFileSync(join(repoDir, 'secret.png'), secret);

@@ -43,7 +43,9 @@ export function verdict(result: RunResult): string {
   if (result.baselineRefusal) return 'Baselines were not saved';
   if (result.baselineUpdate) {
     const kept = result.savedBaselines?.unchanged ?? 0;
-    return `${plural(newPages, 'baseline')} saved${kept > 0 ? `, ${kept === newPages ? 'none of them changed' : `${kept} of them unchanged`}` : ''}`;
+    const { saved = 0, replaced = 0 } = result.savedTexts ?? {};
+    const texts = saved + replaced > 0 ? `, ${plural(saved + replaced, 'text snapshot')} saved` : '';
+    return `${plural(newPages, 'baseline')} saved${kept > 0 ? `, ${kept === newPages ? 'none of them changed' : `${kept} of them unchanged`}` : ''}${texts}`;
   }
   if (result.fingerprintCheck?.strictFailure) return 'The baselines came from a different setup';
 

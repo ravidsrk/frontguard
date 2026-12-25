@@ -22,7 +22,7 @@ import { overflowReports } from '../render/horizontal-overflow.js';
 import { createNewPageResult } from '../diff/pixel.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { ProjectFolder } from '../storage/project-folder.js';
-import type { PendingTextSnapshot } from '../plugins/text-snapshot.js';
+import { noteSavedTexts, savedStates, type TextFile } from '../storage/text-files.js';
 import { logger } from '../utils/logger.js';
 import { plural } from '../utils/text.js';
 import { captureSummary, reportCaptures, timed } from './pipeline-batch.js';
@@ -142,7 +142,7 @@ async function captureAndSave(
   timing.render = renderDuration;
   // A page that was found, but is not there, is no reason to save nothing. Its old baseline stays until a prune.
   const captured = all.filter((shot) => !isDeadLink(shot, false));
-  const origins = new Origins();
+  const origins = new Origins(process.cwd(), config.baseUrl);
   for (const shot of all) {
     const { route, httpStatus } = shot;
     if (captured.some((other) => other.route.path === route.path) || found.leftOut.has(route.path)) continue;
@@ -188,15 +188,16 @@ async function captureAndSave(
     ? `${plugins.accessibilityFailure} Baselines were not written.`
     : undefined;
 
+  const pendingTextFiles = (plugins.metadata.get('text-snapshot:pending') as TextFile[] | undefined) ?? [];
+  let textStates: Awaited<ReturnType<typeof savedStates>> = [];
   if (!baselineBlock) {
-    const pendingTextFiles =
-      (plugins.metadata.get('text-snapshot:pending') as PendingTextSnapshot[] | undefined) ?? [];
 
     // Init storage and write all baselines
     const writeSpan = trace.start('frontguard.baseline_write');
     rp.onStageStart('compare', 'Writing baselines…');
     const writeStart = performance.now();
     await storage.init();
+    textStates = await savedStates(storage, pendingTextFiles);
 
     let written = 0;
     let writeFailures = 0;
@@ -323,7 +324,14 @@ async function captureAndSave(
 
     writeSpan.end('ok', { 'frontguard.shots': written });
     const { unchanged } = savedBaselines(shots, before);
-    rp.onStageComplete('compare', unchanged === written ? `${unchanged} unchanged, nothing to save` : `Saved ${plural(written, 'baseline')}`);
+    const newTexts = textStates.filter((state) => state !== 'match').length;
+    const texts = newTexts > 0 ? plural(newTexts, 'text snapshot') : '';
+    rp.onStageComplete(
+      'compare',
+      unchanged < written
+        ? `Saved ${plural(written, 'baseline')}${texts && ` and ${texts}`}`
+        : `${unchanged} unchanged, ${texts ? `saved ${texts}` : 'nothing to save'}`,
+    );
   }
 
   timing.total = Math.round(performance.now() - totalStart);
@@ -341,6 +349,7 @@ async function captureAndSave(
   noteNotChecked(result, [], found.leftOut);
   if (!baselineBlock) result.savedBaselines = savedBaselines(shots, before);
   await plugins.finish(result);
+  noteSavedTexts(result, pendingTextFiles, textStates);
   rp.onStageStart('report', 'Generating baseline update report…');
   await rp.onComplete(result);
   rp.onStageComplete('report', 'Done');

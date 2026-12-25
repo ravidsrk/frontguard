@@ -25,6 +25,7 @@ import {
 import { executeRouteActions } from '../render/route-actions.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { certificateOptions } from '../utils/local-https.js';
+import { textSuffix, type TextFile } from '../storage/text-files.js';
 import { logger } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 
@@ -37,14 +38,7 @@ export interface TextSnapshotConfig {
   markdown?: string;
 }
 
-export interface PendingTextSnapshot {
-  route: string;
-  viewport: number;
-  browser: BrowserEngine;
-  mode?: string;
-  suffix: string;
-  body: string;
-}
+export type PendingTextSnapshot = TextFile;
 
 const WRITE_KEY = 'tw';
 export const TEXT_SNAPSHOT_BATCH_KEY = 'text-snapshot:batch-writes';
@@ -53,12 +47,6 @@ export const TEXT_SNAPSHOT_PENDING_KEY = 'text-snapshot:pending';
 /** The text goes into git, so it has no secret, such as one in the address of a link. One newline at the end and CRLF do not count. */
 export function normalizeTextSnapshot(text: string): string {
   return redact(text).replace(/\r\n/g, '\n').replace(/\n$/, '');
-}
-
-function suffixFor(kind: TextSnapshotReport['kind']): string {
-  if (kind === 'aria') return '.aria.txt';
-  if (kind === 'json') return '.json';
-  return '.md';
 }
 
 function clipText(text: string): string {
@@ -147,7 +135,7 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
               continue;
             }
             for (const item of captured) {
-              const suffix = suffixFor(item.kind);
+              const suffix = textSuffix(item.kind);
               if ('error' in item) {
                 if (writing) throw new Error(item.error);
                 reports.push({ ...shotKey(shot), kind: item.kind, status: 'error' });
@@ -173,6 +161,7 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
                 ...shotKey(shot),
                 kind: item.kind,
                 status,
+                ...(status === 'match' ? {} : { body }),
                 ...(status === 'mismatch' && previous !== null ? { excerpt: textExcerpt(previous, body) } : {}),
               });
             }
@@ -216,8 +205,9 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
   };
 }
 
-function shotKey(shot: ScreenshotResult): Pick<TextSnapshotReport, 'route' | 'viewport' | 'browser'> {
-  return { route: shot.route.path, viewport: shot.viewport, browser: shot.browser };
+function shotKey(shot: ScreenshotResult): Pick<TextSnapshotReport, 'route' | 'viewport' | 'browser' | 'mode'> {
+  const mode = shot.mode ?? shot.route.mode;
+  return { route: shot.route.path, viewport: shot.viewport, browser: shot.browser, ...(isNamedMode(mode) ? { mode: mode.trim() } : {}) };
 }
 
 async function launchEngine(pw: PlaywrightEngines, name: BrowserEngine): Promise<Browser> {

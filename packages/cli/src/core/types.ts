@@ -1025,9 +1025,13 @@ export interface TextSnapshotReport {
   viewport: number;
   browser: BrowserEngine;
   kind: 'aria' | 'json' | 'markdown';
-  status: 'match' | 'mismatch' | 'new' | 'error';
+  /** `new` and `replaced` are saved when this is a baseline update. */
+  status: 'match' | 'mismatch' | 'new' | 'replaced' | 'error';
+  mode?: string;
   /** Short mismatch preview. It does not change the pixel result. */
   excerpt?: string;
+  /** What `frontguard review` saves when a person accepts the page. Only `review.json` has it. */
+  body?: string;
 }
 
 export interface RunResult {
@@ -1068,6 +1072,8 @@ export interface RunResult {
   notCheckedReasons?: Record<string, string>;
   /** What an update did to the shots: `saved` had no baseline before, `replaced` looks different now. */
   savedBaselines?: { saved: number; replaced: number; unchanged: number };
+  /** The same for text snapshots, when there are any. */
+  savedTexts?: { saved: number; replaced: number; unchanged: number };
   /**
    * Renderer fingerprint check against the baseline.
    * `strictFailure` means the comparison is untrusted (exit 2), not that pixels failed.
