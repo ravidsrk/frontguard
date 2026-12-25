@@ -105,7 +105,8 @@ export interface TeamUsage {
 export type Capability =
   | 'manage_team' // rename, delete, billing
   | 'manage_members' // invite/remove/role-change
-  | 'run_tests' // submit runs, approve baselines
+  | 'delete_projects' // with all their runs and baselines
+  | 'run_tests' // submit runs, create projects
   | 'view'; // read-only
 
 const ROLE_RANK: Record<TeamRole, number> = { owner: 3, admin: 2, member: 1, viewer: 0 };
@@ -114,6 +115,7 @@ const ROLE_RANK: Record<TeamRole, number> = { owner: 3, admin: 2, member: 1, vie
 const CAPABILITY_MIN_ROLE: Record<Capability, TeamRole> = {
   manage_team: 'owner',
   manage_members: 'admin',
+  delete_projects: 'admin',
   run_tests: 'member',
   view: 'viewer',
 };

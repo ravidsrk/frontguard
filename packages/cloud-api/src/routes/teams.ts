@@ -521,8 +521,8 @@ teamRoutes.delete("/:id/projects/:projectId", async (c) => {
   const store = c.get("store");
   const id = c.req.param("id");
   const projectId = c.req.param("projectId");
-  const guard = await requireCap(store, id, c.get("userId"), "run_tests");
-  if (!guard.ok) return c.json({ error: "Forbidden" }, guard.status);
+  const guard = await requireCap(store, id, c.get("userId"), "delete_projects");
+  if (!guard.ok) return c.json({ error: guard.status === 403 ? "Only an admin or owner of the team can delete a project" : "Forbidden" }, guard.status);
   const project = await store.getProjectById(projectId);
   const bucket = c.env?.SCREENSHOTS as R2Bucket | undefined;
   let unfinished: RunImages[] = [];
@@ -535,6 +535,7 @@ teamRoutes.delete("/:id/projects/:projectId", async (c) => {
     }
   }
   const deleted = await store.deleteProject(projectId, id);
+  if (deleted) await logActivity(store, id, c.get("userId"), "project.deleted", projectId, { name: project?.name });
   await purgeLateImages(getScreenshotStore(bucket), unfinished);
   return c.json({ deleted });
 });

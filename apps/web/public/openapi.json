@@ -343,7 +343,7 @@
         "operationId": "deleteRun",
         "tags": ["Runs"],
         "summary": "Delete a run",
-        "description": "Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again.",
+        "description": "A run of a team project can be deleted by an admin or owner, and by the member who started it. Once its screenshots are baselines, that member also has to be a reviewer. Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again.",
         "security": [
           {
             "bearerAuth": []
@@ -1762,7 +1762,7 @@
         "operationId": "deleteTeam",
         "tags": ["Teams"],
         "summary": "Delete a team",
-        "description": "Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again.",
+        "description": "Needs the role owner. Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again.",
         "security": [
           {
             "bearerAuth": []
@@ -1959,6 +1959,7 @@
         "operationId": "revokeTeamInvitation",
         "tags": ["Teams"],
         "summary": "Revoke a pending team invitation",
+        "description": "Needs the role admin or owner.",
         "security": [
           {
             "bearerAuth": []
@@ -2094,6 +2095,7 @@
         "operationId": "removeTeamMember",
         "tags": ["Teams"],
         "summary": "Remove a team member, or leave the team yourself",
+        "description": "Everybody can leave, except the last owner. To remove somebody else needs the role admin or owner, and an admin can only remove members and viewers. Their monitors of projects of the team are paused.",
         "security": [
           {
             "bearerAuth": []
@@ -2345,7 +2347,7 @@
         "operationId": "deleteTeamProject",
         "tags": ["Teams"],
         "summary": "Delete a team project",
-        "description": "Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again.",
+        "description": "Needs the role admin or owner, because all runs and baselines of the project go with it. The team activity records it. Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again.",
         "security": [
           {
             "bearerAuth": []

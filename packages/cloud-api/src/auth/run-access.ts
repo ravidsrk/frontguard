@@ -82,6 +82,7 @@ export async function canUserApproveRun(
  * Returns true when `userId` may delete `runId`.
  * For registered-project runs, requires active team membership AND either
  * `admin`/`owner` role OR (`run_tests` capability AND original run owner).
+ * A run whose screenshots are baselines also needs the right to take those back.
  * Removed members can never delete team runs/baselines.
  */
 export async function canUserDeleteRun(
@@ -98,6 +99,7 @@ export async function canUserDeleteRun(
       const member = await store.getMember(project.teamId, userId);
       if (!member) return false;
       if (roleAtLeast(member.role, 'admin')) return true;
+      if (run.baselinesApproved && !member.reviewer) return false;
       return can(member.role, 'run_tests') && ownerId === userId;
     }
   }

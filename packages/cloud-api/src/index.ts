@@ -21,6 +21,7 @@ import { allocateDemoUserId } from "./auth/demo-user.js";
 import {
   canUserApproveRun,
   canUserDeleteRun,
+  canUserMutateRun,
   isRunAccessibleByUser,
 } from "./auth/run-access.js";
 import { approveRun } from "./approve-run.js";
@@ -1003,7 +1004,10 @@ app.delete("/v1/runs/:id", async (c) => {
     const visibleOrFormerOwner =
       ownerId === userId || (await isRunAccessibleByUser(store, id, userId));
     if (visibleOrFormerOwner) {
-      return c.json({ error: "Forbidden" }, 403);
+      const error = run.baselinesApproved && (await canUserMutateRun(store, id, userId))
+        ? "The screenshots of this run are baselines. Only a reviewer, admin or owner of the team can remove them."
+        : "Forbidden";
+      return c.json({ error }, 403);
     }
     return c.json({ deleted: false });
   }
