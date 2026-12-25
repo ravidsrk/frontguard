@@ -10,7 +10,7 @@
 
 import chalk from 'chalk';
 import ora, { type Ora } from 'ora';
-import type { DiffResult, Reporter, PipelineStage, RunResult } from '../core/types.js';
+import type { DiffResult, Reporter, PipelineStage, RunResult, TextSnapshotReport } from '../core/types.js';
 import { setStageShown } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
@@ -566,9 +566,14 @@ export class ConsoleReporter implements Reporter {
     }
     if (!result.baselineUpdate) {
       console.log(chalk.dim('  A text mismatch does not pass or fail the pixel comparison.'));
-      if (notable.some((row) => row.status !== 'error')) {
-        console.log(chalk.dim(`  To save these texts, accept their pages in \`${CLI_COMMAND} review --confirm-baselines\`. For a page whose picture matches, run \`${CLI_COMMAND} update-baselines --confirm-baselines\`.`));
-      }
+      const changed = notable.filter((row) => row.status !== 'error');
+      const inReview = (row: TextSnapshotReport): boolean =>
+        result.diffs.some(({ route, status }) => route.path === row.route && (status === 'regression' || status === 'new'));
+      const ways = [
+        ...(changed.some(inReview) ? [`accept their pages with \`${CLI_COMMAND} review --confirm-baselines\``] : []),
+        ...(changed.some((row) => !inReview(row)) ? [`run \`${CLI_COMMAND} update-baselines --confirm-baselines\` for pages whose picture matches`] : []),
+      ];
+      if (ways.length > 0 && !isCi()) console.log(chalk.dim(`  To save the texts, ${ways.join(', and ')}.`));
     }
     console.log('');
   }

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConsoleReporter } from '../../src/report/console.js';
 import { GitHubPRReporter } from '../../src/report/github-pr.js';
 import { HTMLReporter } from '../../src/report/html.js';
@@ -53,8 +53,12 @@ function result(status: 'pass' | 'regression', text: 'match' | 'mismatch'): RunR
   };
 }
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe('text snapshot reports', () => {
   it('prints a mismatch beside an unchanged pixel pass', () => {
+    vi.stubEnv('CI', '');
+    vi.stubEnv('GITHUB_ACTIONS', '');
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
     new ConsoleReporter().onComplete(result('pass', 'mismatch'));
     const text = spy.mock.calls.map((call) => String(call[0])).join('\n');
@@ -65,6 +69,18 @@ describe('text snapshot reports', () => {
     expect(text).toContain('was Save now Cancel');
     expect(text).toContain('does not pass or fail the pixel comparison');
     expect(text).toContain('All pages match baselines');
+    expect(text).toContain('To save the texts, run `npx -p @frontguard/cli frontguard update-baselines --confirm-baselines`');
+    expect(text).not.toContain('frontguard review');
+  });
+
+  it('says that review saves the text of a page that changed', () => {
+    vi.stubEnv('CI', '');
+    vi.stubEnv('GITHUB_ACTIONS', '');
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    new ConsoleReporter().onComplete(result('regression', 'mismatch'));
+    const text = spy.mock.calls.map((call) => String(call[0])).join('\n');
+    spy.mockRestore();
+    expect(text).toContain('To save the texts, accept their pages with `npx -p @frontguard/cli frontguard review --confirm-baselines`.');
   });
 
   it('includes the mismatch in JSON without changing the pixel status', () => {
