@@ -1026,7 +1026,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ['FRONTGUARD_MCP_WRITES', `${ic('1')} adds the two tools that approve a run in a Cloud API. Leave it off.`],
       ],
     )}${h2('Usage events')}${p(
-      'Nothing is sent unless you set both of the first two. There is no collector of ours.',
+      `Nothing is sent unless you turn events on, here or with ${ic('telemetry: true')} in the config, and name a collector. There is no collector of ours.`,
     )}${reference(
       ['Variable', 'What it does'],
       [
@@ -1481,7 +1481,7 @@ jobs:
   viewports: [375, 1440],
 }`,
     )}${p(
-      `Then save baselines and run as usual. Each story is its own page in the report. If you also list ${ic('routes')}, Frontguard checks those and not your stories, so keep the two in separate configs and pick one with ${ic('--config')}.`,
+      `Then save baselines and run as usual. Each story is its own page in the report. If you also list ${ic('routes')}, Frontguard checks those and not your stories, so keep the two in separate configs and pick one with ${ic('--config')}. Give the one for stories a ${ic('project')}, such as ${ic("'stories'")}, so that each has its own baselines.`,
     )}${p(
       `If a story has a ${ic('play')} function, Frontguard waits until it has finished before it takes the screenshot.`,
     )}${h2('Choose stories')}${p('Without a filter you get all of them. Use these to check fewer:')}${code(
@@ -2111,7 +2111,7 @@ export default {
         ['afterRender(screenshots, ctx)', 'Look at the screenshots, or return other ones.'],
         ['afterCompare(diffs, ctx)', 'Look at the results of the comparison, or return other ones.'],
         ['afterRun(result, ctx)', `The whole result, before the report is written. ${ic('baselineUpdate')} is true when baselines are being saved.`],
-        ['onError(error, stage)', `Something failed. Return true to carry on, except in ${ic('update-baselines')}, which never saves after an error.`],
+        ['onError(error, stage)', 'Something failed. The run ends with exit code 2 and without a report. Return true to print a general message in place of the error, for example when your plugin has reported it already.'],
         ['teardown()', 'At the very end, in reverse order. Close what you opened.'],
       ],
     )}${p('Your code gets settings and results. It does not get the open browser page. Saving baselines calls the same functions, except afterCompare, because nothing is compared.')}${h2('Share it')}${p(
@@ -2258,12 +2258,13 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       'frontguard.stories.config.ts',
       `export default {
   version: 1,
+  project: 'stories',
   baseUrl: 'http://localhost:6006',
   storybook: { url: 'http://localhost:6006' },
   threshold: 0.01,
   outputDir: './frontguard-stories-report',
 }`,
-    )}${p(`Pick the second one with ${ic('--config frontguard.stories.config.ts')}.`)}${h2(
+    )}${p(`Pick the second one with ${ic('--config frontguard.stories.config.ts')}. With ${ic('project')}, the stories have baselines of their own, which nothing done with the first config can change.`)}${h2(
       'Make new baselines',
     )}${p(
       `Do not copy the pictures from ${ic('.lostpixel/baseline')}. ${a('/docs/quick-start#approve-your-pages', 'Save new ones')} while your app looks right. Frontguard cannot take over approvals from Lost Pixel.`,

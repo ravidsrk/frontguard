@@ -783,3 +783,7 @@ Paths without a package are under packages/cli/src.
 | R-537 | cloud-api/scheduler.ts:126 | One failed database call while a monitor is turned off leaves it off for good, and no channel is told | audit 17 hosted, A1 | low | Open |
 | R-538 | cloud-api alerts, redact.ts | A stop email after a rename may count as refused; `redact` overflows the stack on very long queries | audit 17 hosted, suspicions | low | Open |
 | R-539 | docs-content.ts:883 | The docs say an answer of 400 or more is always an error, but a page that answers so and looks like its baseline passes with a warning | audit 17 hosted, F1 | low | Fixed |
+| R-540 | cli/cli/prune-baselines.ts | With one config for pages and one for stories in one folder, as the docs advise, pruning with the pages config deletes every story baseline without a question | audit 17 docs, lp | high | Open |
+| R-541 | cli/cli/prune-baselines.ts:289 | Listed routes with a story runner in one config make prune remove nothing, with a wrong reason | audit 17 docs, sb | low | Open |
+| R-542 | docs-content.ts:2114 | The docs say `onError` returning true carries on, but the run ends without a report | audit 17 docs, hk | low | Fixed |
+| R-543 | docs-content.ts:1029 | The docs understate when usage events are sent | audit 17 docs, tel | low | Fixed |

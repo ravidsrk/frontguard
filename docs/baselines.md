@@ -17,7 +17,7 @@ adds a commit and removes none, so nothing is lost. Only the last save of the sa
 
 ## Prune
 
-`frontguard prune-baselines` prints a plan and writes nothing unless `--apply` is passed. It leaves the baselines of `frontguard monitor`, of other projects and of configs in other folders alone.
+`frontguard prune-baselines` prints a plan and writes nothing unless `--apply` is passed. It leaves the baselines of `frontguard monitor`, of other projects and of configs in other folders alone. Give a second config in the same folder a `project` of its own, such as one for stories beside one for pages.
 
 - Stale shots are tip entries whose route, viewport, and browser are not in the configured routes, effective viewports, and browsers. Two entries for one path union their viewport widths. The command does not consult the git diff.
 - Without `routes` in the config the command asks your app, so start it first or pass `--url`. It removes only pages that answer 404 or 410, or that `discover.exclude` names, and stories that `stories` or `exclude` of the story runner leave out. If you narrow these settings only for a while, do not prune with `--apply` in that time. A page that fails to load keeps its baseline. When more than half of the pages (at least 3) are gone, or only `/` is left, `--apply` exits 2 and removes nothing until you add `--confirm-gone`.
