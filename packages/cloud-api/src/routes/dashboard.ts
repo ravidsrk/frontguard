@@ -139,8 +139,12 @@ function renderHtmlWithCsp(
   status: ContentfulStatusCode = 200,
   cspNonce?: string,
 ): Response {
-  c.header('Content-Security-Policy', buildDashboardCsp(cspNonce));
-  return c.html(html, status);
+  // The Back button must not show a page from before an answer. Safari keeps the page itself, so there it loads again.
+  c.header('Cache-Control', 'no-store');
+  const nonce = cspNonce ?? (html.includes('<nav ') ? generateCspNonce() : undefined);
+  const again = nonce ? `<script nonce="${nonce}">addEventListener('pageshow', function(e){ if (e.persisted) location.reload(); });</script>` : '';
+  c.header('Content-Security-Policy', buildDashboardCsp(nonce));
+  return c.html(again ? html.replace(/<\/body>(?![\s\S]*<\/body>)/, `${again}</body>`) : html, status);
 }
 
 /** Answers a refused request: with a page for a person, with JSON for everything else. */
@@ -932,6 +936,7 @@ sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
       nextOpen: run ? nextToAnswer(run, pages, answers.counting, diffId) : undefined,
       answer: whoAnswered(run, page, answers, userId),
       hasNoPicture: !page.own,
+      result: page.result,
       monitor: monitor?.userId === userId ? monitor : undefined,
       masks,
       noUse: run ? await whyNoAnswerCounts(store, run) : undefined,
@@ -1216,7 +1221,6 @@ async function keysPage(
   about: { created?: { name: string; apiKey: string }; problem?: FormProblem; done?: string } = {},
 ): Promise<Response> {
   const cspNonce = about.created && generateCspNonce();
-  if (about.created) c.header('Cache-Control', 'no-store');
   const html = renderApiKeys(await store.listApiKeys(userId), new Date(), { csrfToken, cspNonce }, about);
   return renderHtmlWithCsp(c, html, status, cspNonce);
 }

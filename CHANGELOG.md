@@ -75,6 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Dashboard: the Back button shows your last answer. The page of a change says whether it is a regression and how much differs, also on paper.
+- Report: a long page name wraps on the accessibility and overflow pages.
+- A run in CI without a remote says once what is missing and how to add it.
 - The search for pages waits until the app has drawn its links, also when the start page is slow, loads its menu later, or sends the browser on by itself. It could find only `/` before, and a run passed without the other pages. When the links of the start page cannot be read, the run stops.
 - `discover.startUrl` with the full address of your app also follows `--url` into another folder.
 - A run stops with exit code 2 when the search for pages fails. It checked only `/` and the pages with a baseline, and passed without a word about new pages.

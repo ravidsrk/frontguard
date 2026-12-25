@@ -396,7 +396,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   body:has(> .viewer), .viewer { display: block; }
   /* The versions side by side, each on the sheet with the name of the page. */
   .viewer-stage { display: none; }
-  .viewer .shots { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; }
+  .viewer .shots { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: var(--s4); }
   .viewer .shots .pic { max-height: none; }
   .viewer .shots img { width: calc(var(--share, 1) * min(100%, var(--wide, 100%), 200mm * var(--slim, 99))); }
   .group { break-inside: avoid; }

@@ -916,7 +916,6 @@ export function renderScreenshotComparison(
     if (dock.classList.contains('busy')) e.preventDefault();
     dock.classList.add('busy');
   });
-  window.addEventListener('pageshow', function(e){ if (e.persisted && dock) dock.classList.remove('busy'); });
   // Printing starts to load the pictures further down, but no browser waits long for them. So the paper says what is missing.
   var note = document.createElement('p'), printing = false;
   note.className = 'notice';
@@ -1069,6 +1068,8 @@ export interface DiffViewerData {
   current?: ScreenshotRecord;
   prev?: DiffNeighbour;
   next?: DiffNeighbour;
+  /** What the run says about this page and size. */
+  result?: RunResult;
   /** The id of the change to go to after an answer. Without one it is the run. */
   nextOpen?: string;
   /** What was answered about this change, as a sentence. */
@@ -1098,6 +1099,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
   const route = escapeHtml(data.about.route);
   const viewport = data.about.viewport;
   const browser = escapeHtml(data.about.browser);
+  const outcome = data.result && describeResult(data.result);
   const currentUrl = data.current
     ? `/dashboard/screenshots/${ridPath}/${encodePathSegment(data.current.id)}/raw`
     : '';
@@ -1126,7 +1128,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
   const main = `<main class="wrap viewer" id="main-content">
   <div class="viewer-head">
     <a class="back" href="/dashboard/runs/${ridPath}">Back to the run</a>
-    <div class="viewer-title"><h1 id="title" tabindex="-1"><bdi>${route}</bdi></h1><span class="mute">${viewport}px, ${browser}</span>
+    <div class="viewer-title"><h1 id="title" tabindex="-1"><bdi>${route}</bdi></h1><span class="mute">${viewport}px, ${browser}</span>${outcome ? ` ${outcome.badge}${outcome.differs ? ` <span class="nums">${outcome.differs}</span>` : ''}` : ''}
     <nav class="nav-arrows" aria-label="Changes in this run">${prevLink}${nextLink}</nav></div>
   </div>
   <div class="viewer-toolbar">
@@ -1429,7 +1431,6 @@ ${scriptOpen(data.cspNonce)}
     busy = on;
     senders.forEach(function(b){ b.setAttribute('aria-busy', String(on)); b.setAttribute('aria-disabled', String(on)); });
   }
-  window.addEventListener('pageshow', function(e){ if (e.persisted) { setBusy(false); setStatus(''); } });
 
   function setStatus(text){ document.getElementById('viewer-status').textContent = text; }
 

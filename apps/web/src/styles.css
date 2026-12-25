@@ -860,6 +860,8 @@ h1:focus { outline: none; }
   .fg-site:has(.fg-docs) .fg-nav { position: relative; }
 
   .fg-nav-inner { gap: var(--s2); }
+  /* With wider letters the name of a button takes two lines, so that the menu stays on the screen. */
+  .fg-nav-inner > .fg-btn { min-width: min-content; padding-block: 0; white-space: normal; }
   .fg-nav-links { display: none; }
   .fg-nav-toggle { display: inline-flex; }
   /* In rem, so that larger text makes room for it too. */

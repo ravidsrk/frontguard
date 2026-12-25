@@ -565,6 +565,26 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-856, R-861
+  it('shows an answer also after the Back button, and says how much changed', async () => {
+    const store = getMemoryStore();
+    await store.createUser({ id: 'back', plan: 'business', githubLogin: 'back', email: 'back@example.com', createdAt: ago(9) });
+    await store.createRun(run('back', { results: [0, 1].map((n) => result(`/${n}`, 'regression', 4)) }), 'back');
+    for (const n of [0, 1]) for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot({ id: `back-${n}-${type}`, runId: 'back', route: `/${n}`, type, viewport: 1440, browser: 'chromium', r2Key: `back-${n}-${type}`, createdAt: ago(9) });
+    const { page } = await open('/dashboard/runs/back', { user: 'back', width: 1280, scheme: 'light' });
+    const before = await page.locator('main').innerText();
+    await page.locator('a[href*="/diffs/"]').first().click();
+    expect(await page.locator('.viewer-title').innerText()).toMatch(/Regression\s+4\.00%/);
+    await page.locator('#reject').click();
+    await page.getByText('Your answer is saved.').first().waitFor();
+    while (!page.url().endsWith('/dashboard/runs/back')) await page.goBack();
+    const after = await page.locator('main').innerText();
+    expect(after).not.toBe(before);
+    await page.reload();
+    expect(await page.locator('main').innerText()).toBe(after);
+    await page.context().close();
+  });
+
   // R-842
   it('prints the versions of a change side by side at one scale, on the sheet of its name', async () => {
     const { page } = await open('/dashboard/runs/swipe/diffs/swipe-checkout-current', { width: 718, height: 1047, scheme: 'light' });
