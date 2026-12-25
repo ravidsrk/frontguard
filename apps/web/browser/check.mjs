@@ -143,6 +143,42 @@ const JOURNEYS = {
       assert.equal(color, system);
     }
   },
+  'each frame of the strip is in view while it has the focus': async (browser, base, faults) => {
+    for (const width of [320, 430, 768]) {
+      const page = await open(browser, 'phone', faults, { viewport: { width, height: 844 } });
+      await page.goto(base);
+      const frames = page.locator('.fg-strip .fg-frame');
+      await frames.first().focus();
+      for (let i = 0; i < await frames.count(); i++) {
+        const { left, right, size } = await page.locator('.fg-frame:focus').evaluate((el) => ({ ...el.getBoundingClientRect().toJSON(), size: el.getBoundingClientRect().width }));
+        assert.ok(left >= 0 && (right <= width || size > width), `frame ${i + 1} at ${width}px goes from ${left} to ${right}`);
+        await page.keyboard.press('Tab');
+      }
+      await page.context().close();
+    }
+  },
+  'a printed page has dark text and no buttons': async (browser, base, faults) => {
+    const page = await open(browser, 'desktop', faults, { colorScheme: 'dark' });
+    for (const path of ['', '/comparisons', '/docs/quick-start']) {
+      await page.goto(base + path);
+      await page.emulateMedia({ media: 'print' });
+      const pale = await page.evaluate(() => {
+        const context = document.createElement('canvas').getContext('2d');
+        return [...document.querySelectorAll('main *, footer *')].filter((el) => {
+          if (!el.checkVisibility() || el.closest('.fg-split, .fg-ring, .fg-btn, svg, .fg-sr-only') || ![...el.childNodes].some((node) => node.nodeType === 3 && node.data.trim())) return false;
+          context.fillStyle = '#fff';
+          context.fillRect(0, 0, 1, 1);
+          context.fillStyle = getComputedStyle(el).color;
+          context.fillRect(0, 0, 1, 1);
+          const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+          return 0.21 * r + 0.72 * g + 0.07 * b > 130;
+        }).map((el) => `${el.className}: ${el.textContent.slice(0, 40)}`);
+      });
+      assert.deepEqual(pale, [], path);
+      assert.equal(await page.locator('.fg-copy:visible, .fg-nav-toggle:visible').count(), 0);
+      await page.emulateMedia({ media: 'screen' });
+    }
+  },
   'the menu reaches its last link in a low window': async (browser, base, faults) => {
     for (const viewport of [{ width: 568, height: 320 }, { width: 320, height: 256 }]) {
       const page = await open(browser, 'phone', faults, { viewport });

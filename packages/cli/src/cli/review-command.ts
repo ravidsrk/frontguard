@@ -206,7 +206,8 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
   const user = gitUser(request.cwd);
   const time = new Date().toISOString();
   const audits = prepared.ready.map((row) => auditLine(row, user, time));
-  for (const line of audits) console.log(redact(line));
+  // For the log of a script. A person at a terminal has just answered for each shot.
+  if (!process.stdout.isTTY) for (const line of audits) console.log(redact(line));
   return {
     exitCode: 0,
     message: `Accepted ${plural(audits.length, 'shot')}${texts.length > 0 ? ` with ${plural(texts.length, 'text snapshot')}` : ''}.`,

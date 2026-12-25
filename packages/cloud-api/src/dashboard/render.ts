@@ -474,6 +474,7 @@ function runOutcomeBadge(run: Run, waiting = 0): string {
   const added = run.results.filter(isNewPage).length - waiting;
   const found = [
     ...(regressions > 0 ? [`<span class="badge err">${count(regressions, 'regression')}</span>`] : []),
+    ...(counts.warnings > 0 ? [`<span class="badge warn">${counts.warnings} changed, not enough to fail</span>`] : []),
     ...(errors > 0 ? [`<span class="badge err">${errors} not compared</span>`] : []),
     ...(added > 0 ? [`<span class="badge new">${added} new</span>`] : []),
   ];
@@ -552,7 +553,7 @@ export function renderMonitorDetail(
   ${snoozeBanner}
   ${hasChannel(monitor) ? '' : '<p class="notice">Nobody is alerted about this monitor. <a href="#alerts">Add an email address or a Slack webhook</a></p>'}
   <div class="head">
-    <div><h1>${escapeHtml(monitor.name)}</h1><p><a class="mono" href="${escapeHtml(monitor.url)}" rel="noreferrer">${escapeHtml(monitor.url)}</a></p></div>
+    <div><h1>${escapeHtml(monitor.name)}</h1><p><a class="mono site" href="${escapeHtml(monitor.url)}" rel="noreferrer">${escapeHtml(monitor.url)}</a></p></div>
     <form class="inline" method="post" action="/dashboard/monitors/${id}/toggle">${hiddenCsrf}<input type="hidden" name="from" value="monitor"/><button type="submit" id="toggle-${id}">${monitor.enabled ? 'Pause' : 'Resume'}</button></form>
     ${latest ? `<a class="btn primary" href="/dashboard/runs/${encodePathSegment(latest.runId!)}">See the latest run</a>` : ''}
   </div>

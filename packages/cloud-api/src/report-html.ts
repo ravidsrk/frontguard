@@ -1,6 +1,5 @@
 import type { Run } from './types.js';
 import { REPORT_STYLES } from './dashboard/styles.js';
-import { PACKAGE_VERSION } from './version.js';
 import { cell, dateTime, describeResult, escapeHtml, pagesNotChecked, runTitle, table, titleHtml } from './dashboard/format.js';
 import { errorReason, isResultError } from './outcome.js';
 import type { PendingScreenshot } from './storage/persist-screenshots.js';
@@ -69,7 +68,7 @@ footer { margin-top: var(--s6); color: var(--mute); font-size: var(--t-xs); }
     <dl class="facts">${facts.map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl>
     ${pagesNotChecked(run).map((note) => `<p class="note">${note}</p>`).join('')}
     ${rows.length ? table(['Page', 'Result', 'Width', 'Differs', 'AI answer'], rows) : ''}
-    <footer>Run <code>${escapeHtml(run.id)}</code>, Frontguard ${escapeHtml(PACKAGE_VERSION)}</footer>
+    <footer>Run <code>${escapeHtml(run.id)}</code></footer>
   </main>
 </body>
 </html>`;

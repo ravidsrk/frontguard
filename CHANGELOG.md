@@ -92,6 +92,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud: the PagerDuty incident that says a monitor was turned off stays open until somebody resumes or deletes the monitor.
 - Cloud: checks no longer wait when PagerDuty does not answer.
 - Cloud: a run prints without the bar of buttons that covered part of it, with dark captions that stay with their pictures.
+- Cloud: the title of a run counts regressions and changes that pass separately, as its table does.
+- `frontguard review` prints its audit lines only for scripts, not at a terminal.
 - Report: with the keyboard, the size that has the focus is in view on a phone, with its whole ring.
 - Text snapshots and logs no longer lose the text between an address and an e-mail address. Such a change was reported as a match.
 - The error for a missing page says what works: merge the other branch, leave the page out, or prune with `--confirm-gone`. That flag now also removes a page of a branch that is not merged, unless a file proves that the page is new there.

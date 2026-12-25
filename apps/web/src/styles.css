@@ -387,6 +387,7 @@ summary { cursor: pointer; }
   gap: var(--s4);
   padding: var(--s3) max(var(--gutter), calc((100% - var(--wide)) / 2));
   overflow-x: auto;
+  scroll-padding-inline: var(--s3);
   scrollbar-width: none;
 }
 .fg-frame {
@@ -641,7 +642,7 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
 .fg-docs-results li li a { padding-left: var(--s5); color: var(--mute); }
 
 @media (min-width: 60.0625em) {
-  .fg-docs-nav { display: block; position: sticky; inset: var(--nav) auto auto; width: auto; height: auto; max-height: calc(100dvh - var(--nav)); margin-left: calc(-1 * var(--s2)); padding: var(--s6) var(--s2) var(--s7); background: none; scrollbar-width: thin; }
+  .fg-docs-nav { display: block; position: sticky; inset: var(--nav) auto auto; width: auto; height: auto; max-height: calc(100dvh - var(--nav)); margin-left: calc(-1 * var(--s2)); padding: var(--s6) var(--s2) var(--s7); background: none; scrollbar-width: thin; scroll-padding-block: var(--s3); }
   .fg-docs-nav .fg-drawer-head { display: none; }
 }
 @media (min-width: 75em) {
@@ -1002,6 +1003,19 @@ h1:focus { outline: none; }
   .fg-matrix-sheet { overflow-x: auto; }
   .fg-matrix { min-width: 900px; }
   .fg-matrix tr > :nth-child(n + 3):not(.fg-matrix-picked) { display: table-cell; }
+}
+
+/* On paper there is nothing to press, and browsers print no backgrounds, so what stands on film has to be dark. */
+@media print {
+  :root, .film, .fg-term { color-scheme: light; }
+  .film, .fg-term { background: none; }
+  .fg-split, .fg-split-seam > span { color-scheme: dark; print-color-adjust: exact; }
+  .fg-brand > span, .fg-btn, .fg-split-seam, .fg-ring, .fg-frame-shot { print-color-adjust: exact; }
+  .fg-skip-link, .fg-nav-links, .fg-nav-toggle, .fg-nav-menu, .fg-nav .fg-btn, .fg-copy, .fg-theme, .fg-docs-nav, .fg-docs-bar, .fg-docs-toc, .fg-matrix-pick, .fg-split-seam i, .fg-split input { display: none; }
+  .fg-nav { position: static; }
+  .fg-strip { flex-wrap: wrap; }
+  .fg-frame, .fg-code, .fg-rules tr, .fg-matrix tr { break-inside: avoid; }
+  :is(h1, h2, h3) { break-after: avoid; }
 }
 
 /* A contrast theme replaces colors, so what is selected takes the color the system uses for that. */

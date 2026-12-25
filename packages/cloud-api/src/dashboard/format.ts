@@ -54,10 +54,10 @@ export function runTitle(run: Run, { lead, errors, added }: { lead?: string; err
   const [notCompared, isNew] = [errors ?? counts.errors, added ?? results.filter(isNewPage).length];
   if (!lead && isFirstRun && notCompared === 0) return 'Nothing to compare with yet';
   const found = [
-    ...(lead ? [lead] : counts.regressions ? [`${counts.regressions} of ${count(counts.total, 'screenshot')} changed`] : []),
+    ...(lead ? [lead] : counts.regressions ? [`${counts.regressions} of ${count(counts.total, 'screenshot')} regressed`] : []),
     ...(notCompared ? [`${notCompared} not compared`] : []),
     ...(isNew ? [`${isNew} new`] : []),
-    ...(!lead && counts.warnings && !counts.regressions ? [`${counts.warnings} changed, but not enough to fail`] : []),
+    ...(!lead && counts.warnings ? [`${counts.warnings} changed, but not enough to fail`] : []),
   ];
   if (found.length > 0) return found.join(', ');
   return run.notChecked?.length ? `Nothing failed, ${count(countPages(run.notChecked), 'page')} not checked` : 'Everything looks the same';

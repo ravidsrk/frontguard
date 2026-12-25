@@ -767,3 +767,10 @@ Paths without a package are under packages/cli/src.
 | R-521 | cli/cli/doctor.ts:229 | `doctor` calls a valid config invalid when the folder is not a git repository and `discover.exclude` is set | audit 16 cli, ng | low | Open |
 | R-522 | cli/cli/doctor.ts:229 | `doctor` calls a pattern useless that is in use when the baselines are only on origin | audit 16 cli, p4c | low | Open |
 | R-523 | cli advice texts | The run and `doctor` advise removing a pattern that guards against an expired login, and the advised new file holds a redacted login | audit 16 cli, remarks 2 and 3 | cosmetic | Open |
+| R-524 | web Strip.tsx | A picture of the film strip that has the keyboard focus can stay mostly off screen | audit 16 design, F-strip-430 | low | Fixed |
+| R-525 | web/styles.css @media print | Printed website pages have pale text where the screen shows dark film, and print buttons | audit 16 design, F-print-home | low | Fixed |
+| R-526 | cli/report.css:346 | The focus ring of an expandable notice in the report has no top and bottom edge (also: docs menu of the website) | audit 16 design, F-notice-16 | cosmetic | Fixed |
+| R-527 | cloud-api/dashboard/format.ts:57 | The hosted report counts changes differently from its table and the run page | audit 16 design, b4 a4 | cosmetic | Fixed |
+| R-528 | cloud-api/dashboard/styles.ts:357 | The address on the monitor page is a 17 px high link on touch | audit 16 design | cosmetic | Fixed |
+| R-529 | cloud-api hosted report footer | The hosted report names the version of the service, 0.2.1, as if it were the version of Frontguard | audit 16 design, suspicion | cosmetic | Fixed |
+| R-530 | cli/cli/review | Terminal review prints a raw audit line for each accepted page | audit 16 design, suspicion | cosmetic | Fixed |

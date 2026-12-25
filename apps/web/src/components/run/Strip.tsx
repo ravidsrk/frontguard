@@ -66,6 +66,8 @@ export function Strip({
             data-size={shot.viewport < 700 ? 'phone' : 'desktop'}
             aria-pressed={shot === selected}
             onClick={() => onSelect(shot)}
+            // The browser scrolls the strip only until a part of the frame shows.
+            onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
           >
             <span className="fg-frame-edge">
               {shot.route} <span>{shot.viewport}</span>

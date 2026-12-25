@@ -219,7 +219,7 @@ describe.each(PAGES)('%s', (name, path, user) => {
         new Function(source)();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const { violations } = await (globalThis as any).axe.run();
-        const low = [...document.querySelectorAll('main :is(button, .btn, summary, input:not([type=checkbox], [type=radio])), header :is(a, button)'), ...(innerWidth <= 900 ? document.querySelectorAll('.nobody, td a, .lines a') : [])]
+        const low = [...document.querySelectorAll('main :is(button, .btn, summary, input:not([type=checkbox], [type=radio])), header :is(a, button)'), ...(innerWidth <= 900 ? document.querySelectorAll('.nobody, .site, td a, .lines a') : [])]
           .filter((el) => { const box = el.getBoundingClientRect(); return box.height > 0 && box.height < 43.5; })
           .map((el) => el.outerHTML.slice(0, 80));
         return {

@@ -344,6 +344,8 @@ h2:focus { outline: none; }
   .dock-actions, .dock-same { order: 2; }
 }
 .js .notice { max-height: 34vh; overflow-y: auto; }
+/* The notice cuts off what is outside of it, so the ring goes inside. */
+.notice > summary:focus-visible { outline-offset: -2px; }
 /* Without the script the page is one long list. Wait a moment for it, so that the list does not flash first. */
 @media (scripting: enabled) { html:not(.js) body { animation: wait 0.8s; } }
 @keyframes wait { from, to { visibility: hidden; } }

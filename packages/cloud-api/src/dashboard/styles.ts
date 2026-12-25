@@ -354,7 +354,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 }
 /* On touch, each link in a list is as high as a button. */
 @media (max-width: 56.25em), (pointer: coarse) {
-  :is(td, .lines) a:not(.btn), .nobody { display: inline-flex; align-items: center; min-height: var(--target); }
+  :is(td, .lines) a:not(.btn), .site, .nobody { display: inline-flex; align-items: center; min-height: var(--target); }
 }
 /* On paper there is nothing to press, and a bar that stays would cover what is below it. */
 @media print {
