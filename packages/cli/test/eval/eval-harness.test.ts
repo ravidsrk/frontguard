@@ -30,7 +30,8 @@ describe('AI eval harness (mock mode)', () => {
       expect(report.usage.totals.calls).toBe(modelCases);
       expect(report.usage.calls.every((c) => c.structured)).toBe(true);
     },
-    60_000,
+    // Reads and writes about 100 pictures, which takes 4 s of processor time. On a machine that does a lot else, 60 s were not enough.
+    240_000,
   );
 
   it('sends each provider its structured-output schema', async () => {

@@ -49,13 +49,16 @@ function codeBlocks(languages: readonly string[]): CodeBlock[] {
   return blocks;
 }
 
-function compileTypeScript(block: CodeBlock, index: number): readonly ts.Diagnostic[] {
-  const virtualPath = resolve(repoRoot, `__launch_example_${index}.ts`);
+/** What the compiler says about each block. One program has them all, so the libraries are read once. */
+function compileTypeScript(blocks: readonly CodeBlock[]): (readonly ts.Diagnostic[])[] {
+  const code = new Map(blocks.map((block, index) => [resolve(repoRoot, `__launch_example_${index}.ts`), block.code]));
   const options: ts.CompilerOptions = {
     baseUrl: repoRoot,
     esModuleInterop: true,
     ignoreDeprecations: '6.0',
     module: ts.ModuleKind.ESNext,
+    // Two examples can use one name, also when they import nothing.
+    moduleDetection: ts.ModuleDetectionKind.Force,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     noEmit: true,
     paths: {
@@ -68,19 +71,17 @@ function compileTypeScript(block: CodeBlock, index: number): readonly ts.Diagnos
   };
   const host = ts.createCompilerHost(options);
   const defaultFileExists = host.fileExists.bind(host);
-  const defaultGetSourceFile = host.getSourceFile.bind(host);
   const defaultReadFile = host.readFile.bind(host);
+  host.fileExists = (fileName) => code.has(resolve(fileName)) || defaultFileExists(fileName);
+  // The compiler reads its sources through this too.
+  host.readFile = (fileName) => code.get(resolve(fileName)) ?? defaultReadFile(fileName);
 
-  host.fileExists = (fileName) => resolve(fileName) === virtualPath || defaultFileExists(fileName);
-  host.readFile = (fileName) =>
-    resolve(fileName) === virtualPath ? block.code : defaultReadFile(fileName);
-  host.getSourceFile = (fileName, languageVersion, onError, shouldCreateNewSourceFile) =>
-    resolve(fileName) === virtualPath
-      ? ts.createSourceFile(fileName, block.code, languageVersion, true)
-      : defaultGetSourceFile(fileName, languageVersion, onError, shouldCreateNewSourceFile);
-
-  const program = ts.createProgram([virtualPath], options, host);
-  return ts.getPreEmitDiagnostics(program);
+  const program = ts.createProgram([...code.keys()], options, host);
+  const general = [...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()];
+  return [...code.keys()].map((path) => {
+    const source = program.getSourceFile(path)!;
+    return [...general, ...program.getSyntacticDiagnostics(source), ...program.getSemanticDiagnostics(source)];
+  });
 }
 
 function formatDiagnostics(diagnostics: readonly ts.Diagnostic[]): string {
@@ -166,16 +167,14 @@ describe('copy-ready launch examples', () => {
     const blocks = codeBlocks(['ts', 'typescript']);
     expect(blocks.length).toBeGreaterThan(0);
 
+    const diagnostics = compileTypeScript(blocks);
     blocks.forEach((block, index) => {
-      const diagnostics = compileTypeScript(block, index);
       expect(
-        formatDiagnostics(diagnostics),
+        formatDiagnostics(diagnostics[index]!),
         `${block.file}:${block.line} must compile`,
       ).toBe('');
     });
-    // Invokes the TypeScript compiler once per example block. With v8 coverage
-    // on, a GitHub Node 24 run finished in 32s and a Node 22 run in 46s. A later
-    // Node 22 run was still going when the 60s limit cancelled it.
+    // Reads the sources of the plugin and the types of Node, which takes some seconds.
   }, 120_000);
 
   it('syntax-checks every copy-ready shell example', () => {

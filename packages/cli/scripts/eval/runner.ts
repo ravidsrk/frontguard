@@ -47,8 +47,19 @@ export interface EvalReport {
   usage: AIUsageSummary;
 }
 
+/** By the two pictures of a case, which several providers get. */
+const overlays = new WeakMap<Buffer, WeakMap<Buffer, { overlay: Buffer; ratio: number }>>();
+
 /** Diff overlay and changed-pixel ratio between two PNGs of the same size. */
 export function pixelDiff(before: Buffer, after: Buffer): { overlay: Buffer; ratio: number } {
+  const known = overlays.get(before) ?? new WeakMap<Buffer, { overlay: Buffer; ratio: number }>();
+  overlays.set(before, known);
+  const result = known.get(after) ?? comparePixels(before, after);
+  known.set(after, result);
+  return result;
+}
+
+function comparePixels(before: Buffer, after: Buffer): { overlay: Buffer; ratio: number } {
   const a = PNG.sync.read(before);
   const b = PNG.sync.read(after);
   const width = Math.max(a.width, b.width);
