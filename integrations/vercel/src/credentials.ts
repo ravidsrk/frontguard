@@ -43,14 +43,20 @@ export interface VercelOwner {
 
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
 
-/** Instead of a credential: there is an entry, but no key can be read from it. */
+/** Whether a setting is there, but not as text. */
+const isDamaged = (value: unknown) => value != null && typeof value !== 'string';
+
+/** Instead of a credential: there is an entry, but no key can be read from it, or not which projects it is for. */
 export const UNREADABLE = 'unreadable';
 
 function toCredential(value: unknown): Credential | null {
   const record = (typeof value === 'string' ? { apiKey: value } : (value ?? {})) as Record<string, unknown>;
   const apiKey = text(record.apiKey);
   if (!apiKey) return null;
-  const projects = Object.entries(record.projects ?? {}).flatMap(([id, project]) => {
+  const named = record.projects ?? {};
+  // Without the right project, a preview would be compared with other baselines or with none.
+  if (isDamaged(record.projectId) || typeof named !== 'object' || Array.isArray(named) || Object.values(named).some(isDamaged)) return null;
+  const projects = Object.entries(named).flatMap(([id, project]) => {
     const name = text(project);
     return name ? [[id, name]] : [];
   });

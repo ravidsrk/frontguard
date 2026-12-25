@@ -141,7 +141,8 @@ project next to the key:
 { "apiKey": "fg_…", "projects": { "prj_shop": "<Frontguard project id>" }, "projectId": "<for all other Vercel projects>" }
 ```
 
-`projects` goes by the Vercel project id. Both fields are optional. With `FRONTGUARD_API_KEY`,
+`projects` goes by the Vercel project id. Both fields are optional, but when one of them cannot be read, no run
+starts, because it would be compared with something else. With `FRONTGUARD_API_KEY`,
 set `FRONTGUARD_PROJECT_ID`. The owner of the key has to be a member of the project's team.
 
 ## Local development

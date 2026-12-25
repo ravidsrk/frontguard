@@ -122,6 +122,16 @@ describe('the project a preview is compared with', () => {
   });
 });
 
+it('starts no run when the project of a credential cannot be read, because it would be compared with something else', async () => {
+  for (const damaged of [{ projects: { prj_shop: 7 } }, { projects: { prj_shop: { id: 'fp-shop' } } }, { projects: 'fp-shop' }, { projects: ['fp-shop'] }, { projectId: 7 }]) {
+    const FRONTGUARD_INSTALLATION_KEYS = JSON.stringify({ team_a: { apiKey: 'fg', ...damaged } });
+    expect((await deployed({ FRONTGUARD_INSTALLATION_KEYS }, { project: { id: 'prj_shop' } })).body, JSON.stringify(damaged)).toEqual({
+      triggered: false, reason: 'The stored API key of this installation cannot be read. Save it again.',
+    });
+  }
+  expect(runs).toEqual([]);
+});
+
 it('does not test production, where Vercel really puts the target', async () => {
   expect((await deployed(pinned, { target: 'production' })).body).toMatchObject({ triggered: false, reason: 'Skipping production deployment' });
   expect(runs).toEqual([]);
