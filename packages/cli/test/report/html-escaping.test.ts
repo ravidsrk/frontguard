@@ -9,7 +9,7 @@ const place = { route: '/a', viewport: 390, browser: 'chromium' };
 
 /** A run with something in every part of the report. */
 const run = (): RunResult => ({
-  summary: { total: 4, passed: 1, regressions: 1, warnings: 0, newPages: 1, errors: 1 },
+  summary: { total: 5, passed: 1, regressions: 1, warnings: 1, newPages: 1, errors: 1 },
   diffs: [
     {
       route: { path: '/a', label: 'A' }, viewport: 390, browser: 'chromium', mode: 'dark', status: 'regression', diffPercentage: 12,
@@ -19,6 +19,7 @@ const run = (): RunResult => ({
     },
     { route: { path: '/b' }, viewport: 390, browser: 'chromium', status: 'error', diffPercentage: 0, error: 'net::ERR_FAILED' },
     { route: { path: '/c' }, viewport: 390, browser: 'chromium', status: 'new', diffPercentage: 0, currentImage: image },
+    { route: { path: '/a' }, viewport: 390, browser: 'chromium', mode: 'dark', status: 'changed', diffPercentage: 40, design: { tolerance: 0.05 }, baselineImage: image, currentImage: image, diffImage: image },
     { route: { path: '/d' }, viewport: 390, browser: 'chromium', status: 'pass', diffPercentage: 0 },
   ],
   timing: { discovery: 1, render: 1, compare: 1, ai: 0, total: 3 },

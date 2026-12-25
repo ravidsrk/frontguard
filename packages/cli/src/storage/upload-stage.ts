@@ -57,7 +57,8 @@ export async function uploadImages(
       route: diff.route.path,
       viewport: diff.viewport,
       browser: diff.browser,
-      ...(diff.mode ? { mode: diff.mode } : {}),
+      // The shot that was compared with its baseline has the same page, size and mode.
+      ...(diff.design ? { mode: [diff.mode, 'vs-design'].filter(Boolean).join('-') } : diff.mode ? { mode: diff.mode } : {}),
     };
 
     const jobs: Array<{

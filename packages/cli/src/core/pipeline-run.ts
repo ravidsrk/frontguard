@@ -628,6 +628,8 @@ async function runCapturedPipeline(
     const aiDiffs: Array<{ diff: DiffResult; index: number }> = [];
     for (let i = 0; i < diffs.length; i++) {
       const d = diffs[i];
+      // The design of an app is not a picture of it, and nobody agreed to send it.
+      if (d.design) continue;
       if (d.status === 'changed' || d.status === 'regression') {
         // Restore buffers from temp so AI can access the images
         const paths = tempPaths.get(i);

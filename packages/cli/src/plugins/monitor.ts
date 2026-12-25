@@ -224,7 +224,7 @@ function isOverAlertThreshold(diff: DiffResult, threshold: number): boolean {
  */
 export function applyAlertThreshold(diffs: DiffResult[], threshold: number): void {
   for (const diff of diffs) {
-    if (diff.status === 'new' || diff.status === 'error') continue;
+    if (diff.design || diff.status === 'new' || diff.status === 'error') continue;
     if (isOverAlertThreshold(diff, threshold)) {
       diff.status = 'regression';
     } else if (diff.status === 'regression') {
@@ -310,6 +310,7 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
       alerts.length = 0; // Reset for this run
 
       for (const diff of diffs) {
+        if (diff.design) continue;
         const url = diff.route.path;
         const isError = diff.status === 'error' || Boolean(diff.error);
         if (isError) diff.status = 'error';
@@ -374,7 +375,7 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
         ctx.metadata.set('monitor:alerts', [...alerts]);
       }
       const alerted = alerts.length;
-      const total = result.diffs.length || alerted;
+      const total = result.diffs.filter((diff) => !diff.design).length || alerted;
       const newPages = result.diffs.filter((diff) => diff.status === 'new').length;
       const passed = total - alerted - newPages;
       const counts = { total, passed, alerted, ...(newPages > 0 ? { newPages } : {}) };

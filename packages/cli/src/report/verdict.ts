@@ -6,7 +6,7 @@
  * @module report/verdict
  */
 
-import type { RunResult } from '../core/types.js';
+import type { DiffResult, RunResult } from '../core/types.js';
 import { runExitCode } from '../cli/exit-code.js';
 import { errorText, plural } from '../utils/text.js';
 
@@ -94,11 +94,40 @@ export function notCheckedNote(result: RunResult): string {
     .join('\n');
 }
 
+/** What was compared with baselines, and what a plugin compared with a design. The summary of a run counts both. */
+export function tally({ summary, diffs }: RunResult): { total: number; passed: number; warnings: number; design: { total: number; differ: number } } {
+  const designs = diffs.filter((diff) => diff.design);
+  const differ = designs.filter((diff) => diff.status === 'changed').length;
+  return {
+    total: summary.total - designs.length,
+    passed: summary.passed - (designs.length - differ),
+    warnings: summary.warnings - differ,
+    design: { total: designs.length, differ },
+  };
+}
+
+/** How many shots look like their design. Empty when there is none. */
+export function designNote({ total, differ }: { total: number; differ: number }): string {
+  if (total === 0) return '';
+  if (differ === 0) return total === 1 ? 'The shot that has a design matches it.' : `All ${total} shots with a design match it.`;
+  return `${differ} of ${plural(total, 'shot')} with a design ${differ === 1 ? 'differs' : 'differ'} from it. That does not fail the run.`;
+}
+
+/** The limit that a shot was compared with, from 0 to 1. */
+export function limitOf(diff: DiffResult, result: RunResult): number {
+  return diff.design?.tolerance ?? diff.route.threshold ?? result.config.threshold;
+}
+
 /** How much matches. Empty when the verdict has said it all. */
 export function verdictNote(result: RunResult): string {
   if (isJudged(result)) return 'This is a model’s opinion. It does not fail the run.';
-  const { total, passed, warnings } = result.summary;
-  if (result.baselineUpdate || passed + warnings === 0) return '';
+  const { total, passed, warnings, design } = tally(result);
+  if (result.baselineUpdate) return '';
+  return [baselineNote(total, passed, warnings), designNote(design)].filter(Boolean).join(' ');
+}
+
+function baselineNote(total: number, passed: number, warnings: number): string {
+  if (passed + warnings === 0) return '';
   if (passed === 0) return `${plural(warnings, 'shot')} changed, but not enough to fail.`;
   const matching = passed === total
     ? total === 1 ? 'The only shot matches its baseline' : `All ${total} shots match their baselines`

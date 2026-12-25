@@ -97,6 +97,21 @@ describe('HTML report in a browser', () => {
   const active = (): Promise<string | null> => page.locator('.shot.is-active').getAttribute('data-label');
   const nextSteps = (): Promise<string[]> => page.locator('#next-steps .cmd pre').allTextContents();
 
+  it('calls the left picture of a design a design, and asks for no decision about it', async () => {
+    await open([shot('/', 390), shot('/', 390, { status: 'changed', design: { tolerance: 0.05 }, clusters: undefined })]);
+    expect(await page.locator('#progress').textContent()).toContain('1');
+    await page.locator('.rail .shot-link', { hasText: '390 px, design' }).evaluate((link: HTMLElement) => link.click());
+    const active = page.locator('.shot.is-active');
+    expect(await active.locator('.pane-baseline figcaption').textContent()).toBe('Design');
+    const flip = active.locator('.flip-btn');
+    await active.locator('[data-view-mode="flip"].view-mode-btn').click();
+    expect(await flip.textContent()).toBe('Show design');
+    await flip.click();
+    expect(await flip.textContent()).toBe('Show current');
+    expect(await page.locator('#live').textContent()).toBe('Design');
+    expect(await page.locator('#dock.is-open').count()).toBe(0);
+  });
+
   it('opens on the first change and scrolls it into view', async () => {
     await open([passed('/'), shot('/checkout', 390)]);
     expect(await active()).toBe('/checkout at 390 px');

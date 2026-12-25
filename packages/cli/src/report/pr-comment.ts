@@ -17,7 +17,7 @@ import { approveInCiUrl, setupNote } from '../utils/approve.js';
 import { formatDeltaPct, formatPerfValue, oneLineError, plural } from '../utils/text.js';
 import { captureName, captureVariant } from './html-shot.js';
 import { formatPercent, formatSeconds } from './html-util.js';
-import { cutPagesNote, notCheckedGroups, runFailed, sharedError, textSnapshotNote, verdict, verdictNote } from './verdict.js';
+import { cutPagesNote, notCheckedGroups, runFailed, sharedError, tally, textSnapshotNote, verdict, verdictNote } from './verdict.js';
 
 /** A key as it is shown and stored: letters, digits, dots, and single dashes. */
 export function cleanCommentKey(key: string | undefined): string {
@@ -201,8 +201,9 @@ const rowMatches = (row: Row): boolean => row.shots.every((d) => d.status === 'p
 /** The elements that changed, or why a page could not be compared. */
 function whatChanged(row: Row): string {
   const elements = row.shots.flatMap((d) => (d.clusters ?? []).flatMap((c) => c.targetSelector ?? []));
+  const limits = new Set(row.shots.filter((d) => d.design && d.status === 'changed').map((d) => `The tolerance for the design is ${Number((d.design!.tolerance * 100).toFixed(4))}%`));
   const errors = new Set(row.shots.filter((d) => d.status === 'error').map((d) => shorten(oneLineError(d.error ?? ''))));
-  return [names(elements), ...[...errors].map(words)].filter(Boolean).join('. ');
+  return [names(elements), ...limits, ...[...errors].map(words)].filter(Boolean).join('. ');
 }
 
 function shorten(text: string, max = 300): string {
@@ -225,7 +226,7 @@ function changes(result: RunResult): string {
   );
   // Without these, "✘ 0.4%" near "⚠ 5.2%" looks like a mistake.
   const sizes = (status: DiffStatus): number[] =>
-    result.diffs.filter((d) => d.status === status && !d.ssimOverride).map((d) => d.diffPercentage);
+    result.diffs.filter((d) => d.status === status && !d.ssimOverride && !d.design).map((d) => d.diffPercentage);
   const notes = [
     ...(Math.min(...sizes('regression')) < Math.max(...sizes('changed'))
       ? ['A smaller change can still fail, when its pixels are packed into one spot.']
@@ -266,7 +267,7 @@ function pictures(diff: DiffResult, result: RunResult): string {
   // This provider returns links to the run, not to pictures.
   if (result.config.imageUpload?.provider === 'github-artifacts') return '';
   const images = ([
-    ['Baseline', diff.baselineImageUrl],
+    [diff.design ? 'Design' : 'Baseline', diff.baselineImageUrl],
     ['Current', diff.currentImageUrl],
     ['Changed pixels', diff.diffImageUrl],
   ] as const).filter((image): image is [typeof image[0], string] => image[1] !== undefined && isHttpUrl(image[1]));
@@ -308,6 +309,8 @@ function suggestedFix(diff: DiffResult): string {
 
 /** A page that changed and got slower in the same run is worth saying in one place. */
 function speed(diff: DiffResult, result: RunResult): string {
+  // The other result of this shot says it.
+  if (diff.design) return '';
   const perf = result.perf?.find((p) =>
     p.route === diff.route.path && p.viewport === diff.viewport &&
     (p.browser ?? diff.browser) === diff.browser && p.mode === diff.mode);
@@ -340,7 +343,8 @@ function shots(result: RunResult): string {
 
 function nextSteps(result: RunResult, key: string): string {
   if (!runFailed(result) || result.baselineRefusal) return '';
-  const { regressions, newPages, total } = result.summary;
+  const { regressions, newPages } = result.summary;
+  const { total } = tally(result);
   if (regressions + newPages === 0) return '';
 
   const picturesAbove = result.diffs.some((d) => pictures(d, result) !== '');

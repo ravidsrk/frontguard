@@ -31,7 +31,7 @@ import {
   safeCssToken,
   statusIcon,
 } from './html-util.js';
-import { cutPagesNote, notCheckedGroups, runFailed, verdict, verdictNote } from './verdict.js';
+import { cutPagesNote, designNote, notCheckedGroups, runFailed, tally, verdict, verdictNote } from './verdict.js';
 
 // ---------------------------------------------------------------------------
 // HTML Reporter
@@ -225,19 +225,20 @@ interface Group {
 }
 
 /** Most urgent first. `review` accepts the reviewable ones. */
-const GROUPS: Array<{ status: DiffResult['status']; title: string; reviewable: boolean }> = [
+const GROUPS: Array<{ status: DiffResult['status']; title: string; reviewable: boolean; design?: true }> = [
   { status: 'regression', title: 'Regressions', reviewable: true },
   { status: 'error', title: 'Errors', reviewable: true },
   { status: 'new', title: 'New pages', reviewable: true },
   { status: 'flaky', title: 'Flaky', reviewable: false },
   { status: 'changed', title: 'Changed, but passed', reviewable: false },
+  { status: 'changed', title: 'Different from the design', reviewable: false, design: true },
   { status: 'pass', title: 'Passed', reviewable: false },
 ];
 
 function groupShots(shots: readonly Shot[], result: RunResult): Group[] {
   const largest = (list: readonly Shot[]): number => Math.max(...list.map((s) => s.diff.diffPercentage));
-  return GROUPS.flatMap(({ status, title, reviewable }) => {
-    const inGroup = shots.filter((shot) => shot.diff.status === status);
+  return GROUPS.flatMap(({ status, title, reviewable, design }) => {
+    const inGroup = shots.filter((shot) => shot.diff.status === status && (status === 'pass' || Boolean(shot.diff.design) === Boolean(design)));
     if (inGroup.length === 0) return [];
     const routes = [...new Set(inGroup.map((shot) => shot.diff.route.path))]
       .map((path) => ({ path, shots: sizesOf(inGroup, path) }))
@@ -260,20 +261,20 @@ function groupShots(shots: readonly Shot[], result: RunResult): Group[] {
 /** What the report opens on when no shot needs a decision. */
 function renderOpening(result: RunResult, shots: readonly Shot[]): string {
   if (result.baselineUpdate || (result.judgements?.length ?? 0) > 0) return '';
-  const { summary } = result;
+  const { passed, warnings, design } = tally(result);
   if (shots.length === 0) {
     return `<section class="page" id="summary"><h2>There was nothing to compare</h2>
       <p>Add routes to your config, or pass --routes, then run Frontguard again.</p></section>`;
   }
-  if (summary.errors > 0 || result.baselineRefusal) return '';
+  if (result.summary.errors > 0 || result.baselineRefusal) return '';
   // A budget or a strict setup check can fail a run in which every pixel matches.
   const outcome = runFailed(result) ? `${verdict(result)}, so the run fails.` : 'The run passes.';
   const changed = shots.find((shot) => shot.diff.status === 'changed');
   return `<section class="page" id="summary"><h2>There’s nothing to review</h2>
-      <p>${summary.warnings > 0
-        ? `${plural(summary.warnings, 'shot')} changed, but not enough to fail.`
-        : `${plural(summary.passed, 'shot')} compared and no visible change.`} ${outcome}</p>
-      ${changed ? `<a class="btn" href="#${changed.id}">Look at the change${summary.warnings === 1 ? '' : 's'}</a>` : ''}</section>`;
+      <p>${[warnings > 0
+        ? `${plural(warnings, 'shot')} changed, but not enough to fail.`
+        : `${plural(passed, 'shot')} compared and no visible change.`, designNote(design), outcome].filter(Boolean).join(' ')}</p>
+      ${changed ? `<a class="btn" href="#${changed.id}">Look at the ${warnings > 0 ? 'change' : 'difference'}${(warnings || design.differ) === 1 ? '' : 's'}</a>` : ''}</section>`;
 }
 
 function renderGroup(group: Group, result: RunResult): string {

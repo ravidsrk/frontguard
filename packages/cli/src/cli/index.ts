@@ -25,7 +25,7 @@ import {
   resolvePackageName,
   detectPackageManager,
 } from '../core/plugin-registry.js';
-import { runDoctor } from './doctor.js';
+import { loadDoctor } from './load-doctor.js';
 import { loadPruneBaselines } from './load-prune.js';
 import { collectAgedIgnores, formatAgedIgnores } from './aged-ignores.js';
 import { loadInit } from './load-init.js';
@@ -768,6 +768,7 @@ export async function main(argv?: string[]): Promise<number> {
     .description('Diagnose environment readiness (Node, Playwright, browsers, config, git)')
     .action(async () => {
       try {
+        const { runDoctor } = await loadDoctor();
         exitCode = await runDoctor(process.cwd());
         await emitTelemetry({ command: 'doctor', version: VERSION }, await readTelemetryConfig());
       } catch (err) {
@@ -857,11 +858,10 @@ export async function main(argv?: string[]): Promise<number> {
           const rp = new HTMLReporter(new ConsoleReporter());
           logger.info(`Monitoring ${plural(monitorUrls.length, 'URL')}…`);
           const result = await stoppable(`${STOPPED_RUN} No alert was sent.`, () => runPipeline(config, rp));
-          const { summary } = result;
           const monitorExit = resultExitCode(result);
           if (monitorExit === 2) {
             logger.error(result.accessibilityFailure ?? 'Monitoring comparison could not complete');
-          } else if (monitorExit === 0 && summary.warnings > 0) {
+          } else if (monitorExit === 0 && result.diffs.some(({ status, design }) => status === 'changed' && !design)) {
             logger.info('No alert: every change is within the limit.');
           }
           return monitorExit;

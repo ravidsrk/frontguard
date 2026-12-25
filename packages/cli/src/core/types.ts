@@ -757,6 +757,11 @@ export interface DiffResult {
   browser: BrowserEngine;
   /** Overall comparison status. */
   status: DiffStatus;
+  /**
+   * Set when a plugin compared the shot with a design instead of its baseline. Then `baselineImage` is the design, and
+   * nothing saves this as a baseline, fails the run for it or sends it to a model. `tolerance` is the limit, from 0 to 1.
+   */
+  design?: { tolerance: number };
   /** Percentage of pixels that differ (0-100 scale, NOT 0-1). */
   diffPercentage: number;
   /**

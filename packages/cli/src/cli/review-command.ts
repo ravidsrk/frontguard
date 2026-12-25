@@ -652,7 +652,9 @@ export function writeReviewManifest(result: RunResult, outputDir: string): void 
   const shots = routes.flatMap((path, index) => {
     const diffs = result.diffs.filter((diff) => diff.route.path === path);
     const fragment = filenameFragment(path);
-    return diffs.map((diff, diffIdx) => {
+    return diffs.flatMap((diff, diffIdx) => {
+      // Its left picture is a design, so there is nothing to approve. The names of the pictures count it.
+      if (diff.design) return [];
       const prefix = `${index}_${fragment}_${diff.viewport}_${diff.browser}_${diffIdx}`;
       const file = (buf: Buffer | undefined, kind: string): string | undefined =>
         buf && buf.length > 0 ? `images/${prefix}_${kind}.png` : undefined;

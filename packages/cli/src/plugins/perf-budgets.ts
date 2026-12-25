@@ -347,7 +347,7 @@ export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlug
         const key = metricKey(diff);
         const metrics = metricsMap.get(key);
 
-        if (!metrics) continue;
+        if (!metrics || diff.design) continue;
 
         const violations = checkBudgets(metrics, config.budgets);
         const passed = violations.length === 0;

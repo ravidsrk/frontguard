@@ -55,6 +55,14 @@ describe('uploadImages', () => {
     expect(diffs[0]!.currentImageUrl).toMatch(/\/a_b-1440-chromium-current\.png$/);
   });
 
+  it('keeps the pictures of a page apart from those of its design', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'fg-upload-'));
+    const page = { ...diff('regression'), mode: 'dark' };
+    const design = { ...page, design: { tolerance: 0.05 }, baselineImage: Buffer.from('design') };
+    await uploadImages([page, design], baseConfig({ outputDir: dir, imageUpload: { provider: 'local' } }), 'run1');
+    expect([page, design].map((d) => readFileSync(new URL((d as DiffResult).baselineImageUrl!), 'utf8'))).toEqual(['base', 'design']);
+  });
+
   it('returns 0 when no imageUpload config', async () => {
     const count = await uploadImages([diff('regression')], baseConfig(), 'run1');
     expect(count).toBe(0);

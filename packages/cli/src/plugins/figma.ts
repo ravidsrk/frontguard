@@ -321,7 +321,7 @@ export function createFigmaPlugin(config: FigmaConfig): FrontguardPlugin {
       for (const diff of diffs) {
         const key = `${diff.route.path}:${diff.viewport}`;
         const figmaBuffer = figmaImages.get(key);
-        if (!figmaBuffer || !diff.currentImage) continue;
+        if (diff.design || !figmaBuffer || !diff.currentImage) continue;
 
         try {
           // Decode the current screenshot to get dimensions
@@ -366,6 +366,9 @@ export function createFigmaPlugin(config: FigmaConfig): FrontguardPlugin {
             route: { ...diff.route, label: `[design-compliance] ${diff.route.label || diff.route.path}` },
             viewport: diff.viewport,
             browser: diff.browser,
+            ...(diff.mode ? { mode: diff.mode } : {}),
+            ...(diff.modeConfig ? { modeConfig: diff.modeConfig } : {}),
+            design: { tolerance },
             status: status === 'pass' ? 'pass' : 'changed',
             diffPercentage,
             diffImage: PNG.sync.write(diffOutput),

@@ -60,6 +60,8 @@ interface SerializedDiff {
   browser: string;
   mode?: string;
   status: string;
+  /** Compared with a design and not with a baseline. `tolerance` is the limit, from 0 to 1. */
+  design?: { tolerance: number };
   diffPercentage: number;
   windowMax?: number;
   hasBaselineImage: boolean;
@@ -194,6 +196,7 @@ function serializeDiff(diff: DiffResult): SerializedDiff {
     browser: diff.browser,
     ...(diff.mode ? { mode: diff.mode } : {}),
     status: diff.status,
+    ...(diff.design ? { design: diff.design } : {}),
     diffPercentage: diff.diffPercentage,
     ...(diff.windowMax !== undefined ? { windowMax: diff.windowMax } : {}),
     hasBaselineImage: diff.comparedAgainstBaseline ?? !!diff.baselineImage,

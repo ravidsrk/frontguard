@@ -16,7 +16,7 @@ import { redact } from '../utils/redact.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, MAKE_THEM_IN_CI, setupNote } from '../utils/approve.js';
 import { CLI_COMMAND, formatDeltaPct, formatPerfValue, oneLineError, plural, shortId, withoutLogs } from '../utils/text.js';
 import { captureVariant } from './html-shot.js';
-import { countPages, cutPagesNote, notCheckedNote, sharedError, textSnapshotNote } from './verdict.js';
+import { countPages, cutPagesNote, limitOf, notCheckedNote, sharedError, tally, textSnapshotNote } from './verdict.js';
 
 // Strip ANSI CSI/OSC/DCS/ESC sequences and C0/C1 control chars (preserving \n and \t).
 const TERMINAL_ESCAPE_RE =
@@ -329,7 +329,9 @@ export class ConsoleReporter implements Reporter {
 
     // Header
     const vpHeaders = viewports.map((vp) => chalk.dim(padCenter(`${vp}px`, 8)));
-    const modeKeys = [...new Set(result.diffs.map((d) => d.mode ?? ''))];
+    // A comparison with the design gets a row of its own.
+    const modeOf = ({ mode, design }: DiffResult): string => [mode, design && 'design'].filter(Boolean).join(', ');
+    const modeKeys = [...new Set(result.diffs.map(modeOf))];
     // The same browser on every row says nothing.
     const browserColWidth = browsers.length > 1
       ? Math.max(10, ...browsers.map((browser) => browser.length + 2))
@@ -349,10 +351,10 @@ export class ConsoleReporter implements Reporter {
     for (const route of routes) {
       for (const browser of browsers) {
         for (const mode of modeKeys) {
-          if (!result.diffs.some((d) => d.route.path === route && d.browser === browser && (d.mode ?? '') === mode)) continue;
+          if (!result.diffs.some((d) => d.route.path === route && d.browser === browser && modeOf(d) === mode)) continue;
           const cells = viewports.map((vp) => {
             const diff = result.diffs.find(
-              (d) => d.route.path === route && d.viewport === vp && d.browser === browser && (d.mode ?? '') === mode,
+              (d) => d.route.path === route && d.viewport === vp && d.browser === browser && modeOf(d) === mode,
             );
             if (!diff) return chalk.dim(padCenter('–', 8));
             const icon = STATUS_ICONS[diff.status] ?? chalk.dim('?');
@@ -375,12 +377,14 @@ export class ConsoleReporter implements Reporter {
 
   /** What changed: how much, against which limit, and where on the page. */
   private printChange(diff: DiffResult, result: RunResult): void {
-    const limit = (diff.route.threshold ?? result.config.threshold) * 100;
+    const limit = limitOf(diff, result) * 100;
     const limitText = `${Number(limit.toFixed(4))}%`;
     const percent = diff.diffPercentage > 0 && diff.diffPercentage < 0.01
       ? 'less than 0.01'
       : diff.diffPercentage.toFixed(2);
-    console.log(`    ${percent}% of pixels changed ${chalk.dim(`(limit ${limitText})`)}`);
+    console.log(diff.design
+      ? `    ${percent}% of pixels differ from the design ${chalk.dim(`(tolerance ${limitText})`)}`
+      : `    ${percent}% of pixels changed ${chalk.dim(`(limit ${limitText})`)}`);
     if (diff.windowMax !== undefined && diff.diffPercentage <= limit) {
       console.log(
         chalk.dim(`    Within the limit, but packed into one spot: ${diff.windowMax} of 256 pixels in a 16×16 square (limit 64)`),
@@ -527,10 +531,15 @@ export class ConsoleReporter implements Reporter {
   // -------------------------------------------------------------------------
 
   private printWarnings(result: RunResult): void {
-    const warnings = result.diffs.filter((d) => d.status === 'changed');
+    const changed = result.diffs.filter((d) => d.status === 'changed');
+    this.printChanged('WARNINGS', changed.filter((d) => !d.design), result);
+    this.printChanged('DIFFERENT FROM THE DESIGN', changed.filter((d) => d.design), result);
+  }
+
+  private printChanged(title: string, warnings: readonly DiffResult[], result: RunResult): void {
     if (warnings.length === 0) return;
 
-    console.log(chalk.yellow.bold(`  ⚠ WARNINGS (${warnings.length})`));
+    console.log(chalk.yellow.bold(`  ⚠ ${title} (${warnings.length})`));
     console.log('');
 
     for (const diff of warnings) {
@@ -635,17 +644,23 @@ export class ConsoleReporter implements Reporter {
 
   private printSummary(result: RunResult): void {
     const { summary, timing, config } = result;
+    const { passed, warnings, design } = tally(result);
 
     const parts: string[] = [];
 
     if (summary.regressions > 0) {
       parts.push(chalk.red(`${summary.regressions} regression${summary.regressions !== 1 ? 's' : ''}`));
     }
-    if (summary.warnings > 0) {
-      parts.push(chalk.yellow(`${summary.warnings} warning${summary.warnings !== 1 ? 's' : ''}`));
+    if (warnings > 0) {
+      parts.push(chalk.yellow(`${warnings} warning${warnings !== 1 ? 's' : ''}`));
     }
-    if (summary.passed > 0) {
-      parts.push(chalk.green(`${summary.passed} passed`));
+    if (passed > 0) {
+      parts.push(chalk.green(`${passed} passed`));
+    }
+    if (design.total > 0) {
+      parts.push(design.differ > 0
+        ? chalk.yellow(`${design.differ} of ${plural(design.total, 'design')} ${design.differ === 1 ? 'differs' : 'differ'}`)
+        : chalk.green(`${plural(design.total, 'design')} ${design.total === 1 ? 'matches' : 'match'}`));
     }
     if (result.savedBaselines) {
       const { saved, replaced, unchanged } = result.savedBaselines;

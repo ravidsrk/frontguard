@@ -120,8 +120,8 @@
     active.classList.toggle('is-flipped', toBaseline);
     stage.scrollTo(scrollLeft, scrollTop);
     const button = $('.flip-btn', active);
-    if (button) button.textContent = toBaseline ? 'Show current' : 'Show baseline';
-    if (active.dataset.viewMode === 'flip') live.textContent = toBaseline ? 'Baseline' : 'Current';
+    if (button) button.textContent = toBaseline ? 'Show current' : `Show ${active.dataset.before.toLowerCase()}`;
+    if (active.dataset.viewMode === 'flip') live.textContent = toBaseline ? active.dataset.before : 'Current';
   }
 
   // --- Changed areas ----------------------------------------------------------
