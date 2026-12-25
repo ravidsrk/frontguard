@@ -12,7 +12,7 @@ A hosted review UI is only needed when **multiple reviewers** must coordinate ap
 2. **Latest-review-per-reviewer with single-rejection block**:
    - Reviews are keyed by `(targetKey, reviewerId)` ordered by timestamp.
    - Only each reviewer's **latest** review on a shot or run counts (an earlier rejection superseded by a later approval from the same reviewer unblocks; an earlier approval superseded by a later rejection from the same reviewer blocks).
-   - **One active rejection from any reviewer blocks promotion**, regardless of how many other reviewers approved.
+   - **One active rejection from any reviewer blocks what it is about**, regardless of how many other reviewers approved: a rejection of the run blocks all of it, and a rejection of a single shot blocks that shot only.
 3. **Explicit human confirmation & judge-mode refusal (`#287`)**:
    - Promotion requires an explicit human confirmation (`confirmHumanReview: true`) from an authenticated human actor (`actorKind: 'human'`).
    - Judge mode (`judgeMode: true`), agent callers (`actorKind: 'agent'`), or advisory model verdicts are unconditionally refused.

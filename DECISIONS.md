@@ -442,3 +442,5 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   may be, a baseline, like a queued run.
 - **Of two checks of a commit, the one that ends last looks at the other.** So the order in which they end does not decide whether a
   failure is seen.
+- **Answers to single changes are saved together, once each change has one.** A no to one page is about that page, and a no to the run is
+  about all of it. Approving a whole run leaves out what another reviewer rejected, and says so.

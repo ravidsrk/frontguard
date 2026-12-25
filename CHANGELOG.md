@@ -74,6 +74,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cloud: a yes to one change is no longer lost when another change of the run gets a no. Once every change has an answer, the accepted ones become baselines, in any order.
+- Cloud: one reviewer's no to a page no longer blocks the other pages of a run. Approving a whole run over the API saves the rest and lists the rejected page in `notSaved`.
+- Cloud: a person's plan changes together with the team or role it comes from, also when the database fails.
+- Cloud: a run whose insert was stored without an answer is started and counted once. A request sent twice no longer gets a `402` for the last run of the month.
+- Cloud: an image uploaded while its team is deleted no longer stays in storage.
+- Cloud: a long error no longer makes the hosted report scroll sideways.
 - `doctor` prints the same marks as `run`.
 - `review` checks the accessibility of a page with a token in its address at that address.
 - Two apps, or two jobs with a `comment-key`, that upload pictures in one workflow no longer replace each other's pictures.

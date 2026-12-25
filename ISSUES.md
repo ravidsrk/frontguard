@@ -944,10 +944,10 @@ Paths without a package are under packages/cli/src.
 | R-698 | apps/web/public/openapi.json | The 503 of two DELETE operations has the wrong body | audit 26 docs 2 | low | Fixed: docs and contract corrected, with tests |
 | R-699 | README.md:267 | Cursor and Windsurf users are sent to the wrong MCP file | audit 26 docs 3 | low | Fixed: docs and contract corrected, with tests |
 | R-700 | apps/web/src/lib/docs-content.ts:457 | The sample output of `doctor` has the old hint | audit 26 docs 4 | cosmetic | Fixed: docs and contract corrected, with tests |
-| R-701 | cloud-api/src/approve-run.ts:208 | A yes to one change is dropped without a word when another change of the run gets a no, depending on the order of the answers | audit 26 cloud 1 | medium | Open |
-| R-702 | cloud-api/src/routes/teams.ts:206 | One database error after a team or role change leaves a person on a paid plan for good | audit 26 cloud 2 | medium | Open |
-| R-703 | cloud-api/src/index.ts:696 | A run whose insert was committed but answered with an error is never queued, and is refunded twice | audit 26 cloud 3 | low | Open |
-| R-704 | cloud-api/src/routes/cas.ts:384 | An image uploaded while its team is deleted stays in storage | audit 26 cloud 4 | low | Open |
+| R-701 | cloud-api/src/approve-run.ts:208 | A yes to one change is dropped without a word when another change of the run gets a no, depending on the order of the answers | audit 26 cloud 1 | medium | Fixed: 0c5f7b4 |
+| R-702 | cloud-api/src/routes/teams.ts:206 | One database error after a team or role change leaves a person on a paid plan for good | audit 26 cloud 2 | medium | Fixed: e0b6cc7 |
+| R-703 | cloud-api/src/index.ts:696 | A run whose insert was committed but answered with an error is never queued, and is refunded twice | audit 26 cloud 3 | low | Fixed: 52fba90 |
+| R-704 | cloud-api/src/routes/cas.ts:384 | An image uploaded while its team is deleted stays in storage | audit 26 cloud 4 | low | Fixed: 2622d44 |
 | R-705 | cli/storage/upload-stage.ts:41 | Two apps of one workflow upload pictures to the same address, so a comment can show those of the other app | audit 26 cli 1 | medium | Fixed: Open the page and not the start page |
 | R-706 | cli/core/pipeline-update.ts:49 | `update-baselines --routes` can still save the start page for another page when the start page changed too | audit 26 cli 2 | medium | Fixed: Open the page and not the start page |
 | R-707 | cli/cli/review-command.ts:368 | `review` checks accessibility at the wrong address when the address has a secret | audit 26 cli 3 | medium | Fixed: Open the page and not the start page |
@@ -956,5 +956,7 @@ Paths without a package are under packages/cli/src.
 | R-710 | cli/core/pipeline-pages.ts:293 | "Your config opens" when the address came from `--routes` | audit 26 cli 6 | cosmetic | Fixed: Open the page and not the start page |
 | R-711 | cli/core/pipeline-pages.ts | A plugin that rebuilds the pages loses the form of the address, and a healthy page fails | audit 26 cli, suspicion seen in a run | low | Fixed: Open the page and not the start page |
 | R-712 | cli/report/assets/report.css:350 | "More below" covers the note that has keyboard focus | audit 26 design 1 | medium | Fixed: with tests |
-| R-713 | cloud-api/src/report-html.ts:42 | On phones the hosted report scrolls sideways when a page has a long error | audit 26 design 2 | low | Open |
+| R-713 | cloud-api/src/report-html.ts:42 | On phones the hosted report scrolls sideways when a page has a long error | audit 26 design 2 | low | Fixed: a3062db |
 | R-714 | cli/cli/doctor.ts:434 | `doctor` prints emoji instead of the marks of `run` | audit 26 design 3 | cosmetic | Fixed: with tests |
+| R-715 | cloud-api/src/approve-run.ts | Two reviewers who reject the same page can never take it back | cloud agent, while fixing R-701 | medium | Open |
+| R-716 | cloud-api/src/scheduler.ts | A monitor of a removed member can stop with the wrong reason | cloud agent, while fixing R-702 | cosmetic | Open |
