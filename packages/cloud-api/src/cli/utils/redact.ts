@@ -13,7 +13,9 @@ const START = '(?<![a-zA-Z0-9])';
  * addresses and class names. A real key is random, so it does not look like this.
  */
 const WORD = '(?:[a-z]{1,20}\\d{0,2}|\\d{1,4})';
-const NOT_WORDS = `(?!${WORD}(?:[-_]${WORD})+(?![a-zA-Z0-9_-]))`;
+/** At most this many words, or a long text of short words takes a time that grows with the square of its length. */
+const SOME = '{1,60}';
+const NOT_WORDS = `(?!${WORD}(?:[-_]${WORD})${SOME}(?![a-zA-Z0-9_-]))`;
 
 const key = (prefix: string, rest: string): RegExp => new RegExp(START + prefix + NOT_WORDS + rest, 'g');
 
@@ -22,8 +24,6 @@ const NAMES = `(?:${'key|token|secret|password'.replace(/[a-z]/g, (c) => `[${c}$
 
 /** Patterns that match common API key, token, and private key formats. */
 const SECRET_PATTERNS: RegExp[] = [
-  // PEM private keys
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
   // OpenAI (also sk-proj-), Anthropic (sk-ant-) and others
   key('sk-', '[a-zA-Z0-9_-]{20,}'),
   key('anthropic-', '[a-zA-Z0-9_-]{20,}'),
@@ -50,11 +50,49 @@ const SECRET_PATTERNS: RegExp[] = [
   key('sk_(?:live|test)_', '[a-zA-Z0-9]{24,}'),
   // Vercel
   key('vercel_', '[a-zA-Z0-9_-]{24,}'),
-  // JSON Web Tokens
-  key('eyJ', '[a-zA-Z0-9_-]{8,}\\.eyJ[a-zA-Z0-9_-]{8,}(?:\\.[a-zA-Z0-9_-]*)?'),
   // Generic long key/token/secret assignments (40+ chars), but not a path or dotted name of words. The name stays.
-  new RegExp(`(${NAMES}["']?\\s*[:=]\\s*["']?)(?!/?${WORD}(?:[-_/.]${WORD})+(?![a-zA-Z0-9_\\-/.+=]))[a-zA-Z0-9_\\-/.+=]{40,}`, 'g'),
+  new RegExp(`(${NAMES}["']?\\s*[:=]\\s*["']?)(?!/?${WORD}(?:[-_/.]${WORD})${SOME}(?![a-zA-Z0-9_\\-/.+=]))[a-zA-Z0-9_\\-/.+=]{40,}`, 'g'),
 ];
+
+const PEM_BEGIN = /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----/g;
+const PEM_END = /-----END [A-Z0-9 ]{0,40}PRIVATE KEY-----/g;
+
+/** `text` with `by` for each PEM private key. One pattern for both ends would look for the last end again from every begin. */
+function replacePem(text: string, by: string): string {
+  let clean = '';
+  let at = 0;
+  for (;;) {
+    PEM_BEGIN.lastIndex = at;
+    const begin = PEM_BEGIN.exec(text);
+    if (!begin) break;
+    PEM_END.lastIndex = PEM_BEGIN.lastIndex;
+    if (!PEM_END.test(text)) break;
+    clean += text.slice(at, begin.index) + by;
+    at = PEM_END.lastIndex;
+  }
+  return clean + text.slice(at);
+}
+
+/** `text` with `by` for each JSON Web Token: two parts that begin with `eyJ`, and a signature. */
+function replaceWebTokens(text: string, by: string): string {
+  if (!text.includes('.eyJ')) return text;
+  return text.replace(/[\w.-]+/g, (run) => {
+    const parts = run.split('.');
+    for (let i = 0; i + 1 < parts.length; i++) {
+      const start = parts[i]!.search(/(?<![a-zA-Z0-9])eyJ[\w-]{8}/);
+      if (start < 0 || !/^eyJ[\w-]{8}/.test(parts[i + 1]!)) continue;
+      parts.splice(i, 3, parts[i]!.slice(0, start) + by);
+    }
+    return parts.join('.');
+  });
+}
+
+/** `text` with something else for each secret. `by` gets the name in front of it, such as `token=`. */
+function replaceSecrets(text: string, by: (name: string) => string): string {
+  let clean = text.includes('-----BEGIN ') ? replacePem(text, by('')) : text;
+  for (const pattern of SECRET_PATTERNS) clean = clean.replace(pattern, (_all, name: string | number) => by(typeof name === 'string' ? name : ''));
+  return replaceWebTokens(clean, by(''));
+}
 
 /** Parameters that carry a secret, or that come with a signature and change with it. */
 const SECRET_PARAM =
@@ -131,7 +169,7 @@ function cleanPath(path: string): string {
     return kept ? `${name}&${kept}` : name;
   });
   // A secret can have a slash.
-  return SECRET_PATTERNS.reduce((text, pattern) => text.replace(pattern, IN_PATH), parts.join('/'));
+  return replaceSecrets(parts.join('/'), () => IN_PATH);
 }
 
 /**
@@ -180,22 +218,49 @@ export const knownLogins = ((globalThis as { [SHARED]?: { forms: Set<string>; pa
  * @returns The text with all detected secrets replaced
  */
 export function redact(text: string): string {
+  return redactAt(text, 0);
+}
+
+/** Nobody puts an address into an address more often than this. */
+const MAX_DEPTH = 6;
+
+/** `depth` counts the addresses that this text is encoded in. */
+function redactAt(text: string, depth: number): string {
   if (!text) return text;
+  if (depth > MAX_DEPTH) return '[REDACTED]';
 
   let result = knownLogins.pattern ? text.replace(knownLogins.pattern, (login) => (login.startsWith('//') ? '//[REDACTED]@' : '[REDACTED]')) : text;
   result = result.replace(URL_USERINFO_RE, '$1[REDACTED]@');
-  result = result.replace(PARAM_RE, (all, before: string, name: string, whole: string) => {
+  result = result.replace(PARAM_RE, (_all, before: string, name: string, whole: string) => {
     // Without the name of a secret, what follows the brace or the `|` is another text.
     const value = PLAIN_VALUE_RE.exec(whole)![0];
-    const inside = changedInside(value, redact);
-    if (isSecretParam(name, inside ?? value) || isSecretParam(name, whole)) return `${before}${name}=[REDACTED]`;
-    return inside === undefined ? all : `${before}${name}=${inside.replaceAll('%5BREDACTED%5D', '[REDACTED]')}${whole.slice(value.length)}`;
+    return before + redactParams(`${name}=${value}`, whole.slice(value.length), depth);
   });
-  for (const pattern of SECRET_PATTERNS) {
-    pattern.lastIndex = 0;
-    result = result.replace(pattern, (_all, name: string | number) => `${typeof name === 'string' ? name : ''}[REDACTED]`);
+  return replaceSecrets(result, (name) => `${name}[REDACTED]`);
+}
+
+/** `next=/a?token=abc`: a parameter whose value can be an address with more of them. `after` is what follows the last one. */
+function redactParams(text: string, after: string, depth: number): string {
+  const params = text.split(/\?(?=[\w.%-]{1,64}=)/);
+  const clean: string[] = [];
+  for (const [i, param] of params.entries()) {
+    const name = param.slice(0, param.indexOf('='));
+    const value = param.slice(name.length + 1);
+    const isLast = i === params.length - 1;
+    const end = isLast ? after : '';
+    if ((isLast && value + end === '') || value.startsWith('[REDACTED')) {
+      clean.push(param + end);
+      continue;
+    }
+    const inside = changedInside(value, (address) => redactAt(address, depth + 1));
+    if (isSecretParam(name, inside ?? value) || isSecretParam(name, value + end)) {
+      // The secret can go on after a `?`. The last bracket is there already when the end was redacted before.
+      clean.push(`${name}=[REDACTED${after === '' && text.endsWith('[REDACTED') ? '' : ']'}`);
+      break;
+    }
+    clean.push((inside === undefined ? param : `${name}=${inside.replaceAll('%5BREDACTED%5D', '[REDACTED]')}`) + end);
   }
-  return result;
+  return clean.join('?');
 }
 
 /**
@@ -207,11 +272,7 @@ export function containsSecret(value: string): boolean {
   URL_USERINFO_RE.lastIndex = 0;
   if (URL_USERINFO_RE.test(value)) return true;
 
-  for (const pattern of SECRET_PATTERNS) {
-    pattern.lastIndex = 0;
-    if (pattern.test(value)) return true;
-  }
-  return false;
+  return replaceSecrets(value, () => '') !== value;
 }
 
 /**
