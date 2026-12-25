@@ -17,6 +17,7 @@ import { teamsToName, teamThatPays } from '../billing/usage.js';
 import type { Bindings } from '../db/factory.js';
 import type { Store } from '../db/store.js';
 import { can, type Team } from '../db/teams.js';
+import { WAIT_FOR_SAME_REQUEST_MS } from '../limits.js';
 import {
   casMemoryStore,
   MAX_CAS_MEMORY_BLOBS,
@@ -34,6 +35,7 @@ export interface CasR2Bucket {
     value: ArrayBuffer | ArrayBufferView | string,
     options?: Record<string, unknown>,
   ): Promise<unknown>;
+  delete?(key: string): Promise<unknown>;
 }
 
 type Variables = { store: Store; userId: string };
@@ -46,9 +48,6 @@ const CAS_CHECK_CONCURRENCY = 20;
 
 /** Maximum size in bytes of a single CAS PNG blob (25 MB). */
 export const MAX_CAS_BLOB_BYTES = 25 * 1024 * 1024;
-
-/** Pauses between looks for an image that another upload stores at the same time. */
-const WAIT_FOR_SAME_IMAGE_MS = [0, 250, 750];
 
 /** Standard 8-byte PNG file signature (`\x89PNG\r\n\x1a\n`). */
 const PNG_MAGIC = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -302,7 +301,7 @@ casRoutes.put('/blobs/:sha256', async (c) => {
   };
   /** The last screenshot of the month may have gone to another upload of this image, which is storing it right now. */
   const isBeingStored = async (): Promise<boolean> => {
-    for (const pause of WAIT_FOR_SAME_IMAGE_MS) {
+    for (const pause of WAIT_FOR_SAME_REQUEST_MS) {
       await new Promise((done) => setTimeout(done, pause));
       if (await isStored()) return true;
     }
@@ -403,6 +402,15 @@ casRoutes.put('/blobs/:sha256', async (c) => {
     // Nothing was stored, so nothing is used up.
     await giveBack();
     throw err;
+  }
+  // The team or account may have been deleted while this was uploaded, with everything that was stored by then. If this
+  // cannot be found out, a later cron tick looks once more.
+  const isGone = async () => Boolean(store && (teamId && scope === teamId ? !(await store.getTeam(teamId)) : await store.accountWritesClosed(userId)));
+  if (await isGone().catch(() => false)) {
+    // Its usage was deleted with it, so there is nothing to give back.
+    if (bucket) await bucket.delete?.(key);
+    else casMemoryStore.delete(key);
+    return teamId && scope === teamId ? c.json({ error: 'The team was deleted' }, 404) : c.json({ error: 'Account erasure is in progress' }, 409);
   }
   if (!stored) await giveBack();
 

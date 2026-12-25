@@ -38,7 +38,7 @@
  *   next upgrade knows it by its id.
  * - `users.former_names`: the addresses and logins that a person had before, so that erasing the account finds them too.
  * - `checks_of_erased_runs`: GitHub checks that wait for a run whose account was erased, without anything about the person.
- * - `account_write_locks.sweep_due`: when to look once more for images of an erased account, which a Worker that ended
+ * - `account_write_locks.sweep_due`: when to look once more for images of an erased account or a deleted team, which a Worker that ended
  *   at the wrong moment can have left.
  * - `installation`: a name for this database, which tells its Stripe subscriptions from those of another one.
  *

@@ -60,12 +60,7 @@ export async function deleteHiddenRuns(env: Bindings | undefined, store: Store, 
   const empty: string[] = [];
   for (const id of await store.listEmptyDeletedTeams(TEAMS_PER_TICK)) {
     try {
-      const former = id.slice(DELETED.length);
-      // An integration can have created the team again. Its images stay, and go when that one is deleted.
-      if (!(await store.getTeam(former))) {
-        await blobs.deletePrefix(`cas/${former}/`);
-        deleteCasMemoryPrefix(`cas/${former}/`);
-      }
+      await deleteTeamImages(blobs, store, id.slice(DELETED.length));
       empty.push(id);
     } catch (err) {
       console.error(`[deletions] the images that were uploaded to team ${id} are deleted at a later tick`, err);
@@ -76,13 +71,18 @@ export async function deleteHiddenRuns(env: Bindings | undefined, store: Store, 
 }
 
 /**
- * Deletes what is left in the folders of erased accounts. A Worker that was storing images during the erasure deletes them
+ * Deletes what is left in the folders of erased accounts and deleted teams. A Worker that was storing images during that deletes them
  * itself, but it can end before that. Runs that went over to a team keep theirs.
  */
 export async function sweepErasedAccounts(env: Bindings | undefined, store: Store, now = new Date()): Promise<void> {
   const blobs = getScreenshotStore(env?.SCREENSHOTS as R2Bucket | undefined);
   for (const userId of await store.listAccountsToSweep(now.toISOString(), ACCOUNTS_PER_TICK)) {
     try {
+      if (userId.startsWith(DELETED)) {
+        await deleteTeamImages(blobs, store, userId.slice(DELETED.length));
+        await store.accountSwept(userId);
+        continue;
+      }
       for await (const keys of blobs.list(`${userId}/`)) {
         const runs = await store.existingRuns([...new Set(keys.map((key) => key.split('/')[1]!))]);
         const keeps = keepsImagesOf(runs);
@@ -95,6 +95,13 @@ export async function sweepErasedAccounts(env: Bindings | undefined, store: Stor
       console.error(`[deletions] what is left of the images of the erased account ${userId} is deleted at a later tick`, err);
     }
   }
+}
+
+/** An integration can have created a deleted team again. Its images stay, and go when that one is deleted. */
+async function deleteTeamImages(blobs: ScreenshotStore, store: Store, teamId: string): Promise<void> {
+  if (await store.getTeam(teamId)) return;
+  await blobs.deletePrefix(`cas/${teamId}/`);
+  deleteCasMemoryPrefix(`cas/${teamId}/`);
 }
 
 async function deleteImages(blobs: ScreenshotStore, { id, userId, elsewhere }: HiddenRun): Promise<boolean> {

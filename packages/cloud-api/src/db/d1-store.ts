@@ -421,6 +421,7 @@ export class D1Store implements Store {
     return results.map(({ user_id }) => user_id);
   }
   async accountSwept(userId: string): Promise<void> {
+    if (userId.startsWith(DELETED)) return this.reopenAccountWrites(userId); // a team, whose id may be used again
     await this.db.prepare(`UPDATE account_write_locks SET sweep_due = NULL WHERE user_id = ?`).bind(userId).run();
   }
   async existingRuns(ids: string[]): Promise<Set<string>> {
@@ -2205,6 +2206,14 @@ export class D1Store implements Store {
     const teams = JSON.stringify(ids);
     const now = new Date().toISOString();
     return [
+      // A Worker can be storing an image for the team right now.
+      this.db
+        .prepare(
+          `INSERT INTO account_write_locks (user_id, closed_at, sweep_due)
+           SELECT '${DELETED}' || id, ?2, ?3 FROM teams WHERE id ${IN('?1')} AND deleted_at IS NULL
+           ON CONFLICT(user_id) DO UPDATE SET closed_at = excluded.closed_at, sweep_due = excluded.sweep_due`,
+        )
+        .bind(teams, now, new Date(Date.parse(now) + SWEEP_AFTER_MINUTES * 60_000).toISOString()),
       this.db
         .prepare(
           `INSERT INTO teams (id, name, created_at, deleted_at, stripe_subscription_id)

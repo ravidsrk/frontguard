@@ -195,7 +195,7 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   accountWritesClosed(userId: string): Promise<boolean>;
   /** When the write lock was closed, or null while writes are open. */
   accountWriteLockClosedAt(userId: string): Promise<string | null>;
-  /** Erased accounts whose image folder is to be looked at once more, in any order. */
+  /** Erased accounts and, after `DELETED`, deleted teams whose image folder is to be looked at once more, in any order. */
   listAccountsToSweep(now: string, limit: number): Promise<string[]>;
   accountSwept(userId: string): Promise<void>;
   /** Those of these runs that exist. */
@@ -1860,6 +1860,7 @@ export class InMemoryStore implements Store {
     for (const [key, m] of this.members) if (m.teamId === id) this.members.delete(key);
     for (const [key, inv] of this.invitations) if (inv.teamId === id) this.invitations.delete(key);
     this.teamVersions.delete(id);
+    this.sweeps.set(`${DELETED}${id}`, new Date(Date.now() + SWEEP_AFTER_MINUTES * 60_000).toISOString());
     this.teams.delete(id);
     for (const { userId } of owners) this.planOfOwned(userId);
     return true;
