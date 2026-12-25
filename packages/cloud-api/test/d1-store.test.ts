@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { D1Store } from '../src/db/d1-store.js';
 import { migrate } from '../src/db/migrate.js';
+import { InMemoryStore } from '../src/db/store.js';
 import { createSqliteD1 } from './helpers/sqlite-d1.js';
 import type { Run } from '../src/types.js';
 
@@ -168,6 +169,30 @@ describe('D1Store (SQLite-backed)', () => {
     }
     expect((await store.listScreenshotDecisions('r1')).map((d) => d.id)).toEqual(['second', 'first']);
     expect((await store.listApprovals('r1')).map((a) => a.id)).toEqual(['second', 'first']);
+  });
+
+  it.each(['d1', 'memory'])("withdraws one person's no to a run and to the named screenshots, and nothing else (%s)", async (kind) => {
+    const s = kind === 'd1' ? store : new InMemoryStore();
+    const createdAt = '2026-01-02T10:01:00.000Z';
+    for (const id of ['u1', 'u2']) await s.createUser({ id, plan: 'free', createdAt });
+    for (const runId of ['r1', 'r2']) {
+      await s.createRun(makeRun(runId), 'u1');
+      for (const shot of ['a', 'b']) {
+        const screenshotId = `${runId}-${shot}`;
+        await s.addScreenshot({ id: screenshotId, runId, route: `/${shot}`, viewport: 1440, browser: 'chromium', type: 'diff', r2Key: 'k', createdAt });
+        for (const userId of ['u1', 'u2']) await s.addScreenshotDecision({ id: `${screenshotId}-${userId}`, screenshotId, runId, userId, decision: 'rejected', createdAt });
+      }
+      for (const reviewerUserId of ['u1', 'u2']) await s.addApproval({ id: `${runId}-${reviewerUserId}`, runId, reviewerUserId, status: 'rejected', createdAt });
+    }
+    await s.addScreenshotDecision({ id: 'yes', screenshotId: 'r1-a', runId: 'r1', userId: 'u1', decision: 'accepted', createdAt });
+    await s.addApproval({ id: 'approved', runId: 'r1', reviewerUserId: 'u1', status: 'approved', createdAt });
+
+    await s.withdrawRejections('r1', 'u1', ['r1-a']);
+
+    expect((await s.listScreenshotDecisions('r1')).map((d) => d.id).sort()).toEqual(['r1-a-u2', 'r1-b-u1', 'r1-b-u2', 'yes']);
+    expect((await s.listApprovals('r1')).map((a) => a.id).sort()).toEqual(['approved', 'r1-u2']);
+    expect(await s.listScreenshotDecisions('r2')).toHaveLength(4);
+    expect(await s.listApprovals('r2')).toHaveLength(2);
   });
 
   it('Task 8.1: github invites, reviewer flag, project runs, approvals, activity, usage', async () => {

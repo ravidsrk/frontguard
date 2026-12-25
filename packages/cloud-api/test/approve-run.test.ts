@@ -1,12 +1,14 @@
 /** What can be approved, how single accepts add up, and the trail an approval leaves (C-13, C-14, C-29). */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { approveRun, rejectRun } from '../src/approve-run.js';
+import { acceptDifferences, approveRun, rejectDifference, rejectRun } from '../src/approve-run.js';
 import { allocateDemoUserId } from '../src/auth/demo-user.js';
 import { CSRF_HEADER, createCsrfToken, createSessionCookie, sessionSecret } from '../src/auth/session.js';
 import { getMemoryStore, resetMemoryStore } from '../src/db/factory.js';
 import { app } from '../src/index.js';
 import { NO_COMPARISON_ERROR } from '../src/outcome.js';
 import type { Run } from '../src/types.js';
+import { makeRun, setupApp } from './helpers/d1-app.js';
+import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
 
 const user = 'alice';
 const at = '2026-01-01T00:00:00Z';
@@ -295,6 +297,27 @@ describe('yes and no of two reviewers', () => {
         expect((await yes(two)).ok).toBe(true);
         // The first one still says no to the other page, which only a yes to the whole run takes back.
         expect(await saved()).toEqual(wholeRun ? ['/', page] : [page]);
+      });
+    }
+
+    for (const how of ['one after the other', 'at the same moment']) {
+      it.skipIf(!nodeSqliteAvailable)(`can both take it back in a database, ${how}`, async () => {
+        const { store } = await setupApp();
+        await store.setReviewer('t', 'bob', true);
+        await store.createRun(makeRun('r', { status: 'completed', results: [], projectId: 'p' }), 'ann');
+        for (const type of ['current', 'diff'] as const) await store.addScreenshot({ id: type, runId: 'r', route: '/', viewport: 1440, browser: 'chromium', type, r2Key: type, createdAt: at });
+        const run = async () => (await store.getRun('r'))!;
+        const diff = (await store.listScreenshots('r')).find(({ type }) => type === 'diff')!;
+        for (const by of ['ann', 'bob']) await rejectDifference(store, await run(), diff, by);
+        const yes = async (by: string) => acceptDifferences(store, await run(), [diff], by);
+        if (how === 'at the same moment') {
+          expect((await Promise.all([yes('ann'), yes('bob')])).some(({ accepted }) => accepted)).toBe(true);
+        } else {
+          expect(await yes('ann')).toMatchObject({ accepted: false });
+          expect((await run()).baselinesApproved).toBeFalsy();
+          expect(await yes('bob')).toMatchObject({ accepted: true });
+        }
+        expect((await run()).baselinesApproved).toBe(true);
       });
     }
 

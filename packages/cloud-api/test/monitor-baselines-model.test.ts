@@ -278,6 +278,15 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
     app.request(path, { method: 'POST', headers: { Authorization: `Bearer fg_${by}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, env);
   const teamReview = (by: string, run: Taken, status: string, options = {}) => api(by, `/v1/teams/t/projects/p/runs/${run.runId}/review`, { status, ...options });
 
+  /** Who still says no to what. */
+  async function expectSameRejections(run: Taken): Promise<void> {
+    const pageOfShot = new Map((await store.listScreenshots(run.runId)).map(({ id, route }) => [id, route]));
+    const stored = (await store.listScreenshotDecisions(run.runId)).filter((d) => d.decision === 'rejected').map((d) => `${d.userId} ${pageOfShot.get(d.screenshotId)}`);
+    expect(stored.sort(), log.join(', ')).toEqual(run.decisions.filter((d) => d.decision === 'rejected').map((d) => `${d.by} ${d.page}`).sort());
+    const reviews = (await store.listApprovals(run.runId)).filter((r) => r.status === 'rejected').map((r) => r.reviewerUserId);
+    expect(reviews.sort(), log.join(', ')).toEqual(run.reviews.filter((r) => r.decision === 'rejected').map((r) => r.by).sort());
+  }
+
   async function accept(run: Taken, by: string): Promise<void> {
     const ways = ['store', 'dashboard', ...(kind === 'd1' ? ['api', ...(inProject ? ['team'] : [])] : [])] as const;
     const way = pick(ways)!;
@@ -294,6 +303,7 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
     log.push(`${by} ${allowed ? 'accepts' : 'may not accept'} ${pages.join('+')} of ${nameOf(run)} (${way})`);
     expect(await isApproved(run), log.join(', ')).toBe(run.accepted || allowed);
     if (allowed) model.answerAll(run, 'yes', by, pages);
+    await expectSameRejections(run);
   }
 
   async function reject(run: Taken, by: string): Promise<void> {
@@ -319,7 +329,10 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
     log.push(`${by} says ${decision} to ${page} of ${nameOf(run)}`);
     const refused = decision === 'accepted' && model.blocked(run, by, [page]);
     expect(refused ? [409] : [200, 302], log.join(', ')).toContain(res.status);
-    if (refused) return model.takeBack(run, by, [page]);
+    if (refused) {
+      model.takeBack(run, by, [page]);
+      return expectSameRejections(run);
+    }
     run.decisions.push({ page, decision, by });
     model.answer(run, [page], decision === 'accepted' ? 'yes' : 'no');
     if (decision === 'rejected' && run.saved.has(page)) {
