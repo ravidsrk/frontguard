@@ -798,3 +798,5 @@ Paths without a package are under packages/cli/src.
 | R-552 | cloud-api/alerts/index.ts tellChannels | A check that is under way when the plan ends says "fine again", and the stop is told a second time | audit 18 hosted, H1 T1; new in audit 17 | medium | Open |
 | R-553 | cloud-api/scheduler.ts, render.ts:537 | After the plan is back, the reason and the incident of the stop stay until the next check, up to 7 days | audit 18 hosted, H2 | low | Open |
 | R-554 | cloud-api monitor page | A result saved after a stop shows "Passed" beside "turned off", and stops count as failed checks in the stability score | audit 18 hosted, suspicions | cosmetic | Open |
+| R-555 | cli/storage/other-configs.ts:138 | Two configs that find their own pages at different addresses block each other's prune for good, also with `--confirm-gone` | audit 18 cli, p1 s2; new in audit 17 | medium | Open |
+| R-556 | cli/storage/baseline-state.ts:64 | A clone whose remote is not called origin, or a fork without the branch, ignores existing baselines and starts a second branch | audit 18 cli, r1 | low | Open |
