@@ -42,7 +42,9 @@ export const NO_IMAGE_STORAGE = 'The saved baseline of this page could not be re
 const BASELINE_RENAMED = `This page has another name now, because only a secret in its address tells it from another page. No baseline has its name now. ${SAVE_NEW}`;
 const BASELINE_LOST = `This page was checked before and has no baseline now. ${SAVE_NEW}`;
 const NO_RESULT = 'The sandbox sent no result for this page';
-const NOT_STORED = 'The first screenshot of this page could not be stored, so there is nothing to save as its baseline';
+const NOT_STORED = 'The new screenshot of this page could not be stored, so there is nothing to save as its baseline';
+/** Reasons that another check may get over, or that nobody can by saving a picture. The others ask for the new picture. */
+const NOT_READ = [BASELINE_NOT_RESTORED, NO_IMAGE_STORAGE];
 
 /** The name of a page that only a secret tells from another one, without the hash of that secret (see `nameRoutes`). */
 const nameWithoutHash = (route: string): string | undefined => /^(.+)[#-][0-9a-f]{8}$/.exec(route)?.[1];
@@ -123,11 +125,13 @@ export function judgeResults<T extends Row>(
   const problemOf = (row: Row): string | undefined => {
     if (isResultError(row) || isRegression(row)) return undefined;
     const key = keyOf(row);
-    if (missing.has(key)) return missing.get(key);
+    const isStored = !stored || stored.has(key);
+    const reason = missing.get(key);
+    if (reason) return isStored || !isNewPage(row) || NOT_READ.includes(reason) ? reason : NOT_STORED;
     if (isBaselineComparison(row)) return undefined;
     if (expected.has(key)) return BASELINE_NOT_RESTORED;
     if (!isNewPage(row)) return `The sandbox sent a result that is not known: ${row.status}`;
-    return stored && !stored.has(key) ? NOT_STORED : undefined;
+    return isStored ? undefined : NOT_STORED;
   };
 
   const judged = answered.map((row): T | Row => {

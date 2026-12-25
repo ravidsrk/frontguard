@@ -108,6 +108,18 @@ describe('a run', () => {
     expect(runVerdict(await run('r3', [result('/', 'pass'), result('/x', 'pass')], [])).conclusion).toBe('success');
   });
 
+  it('does not ask for a picture that could not be stored', async () => {
+    await run('r1', ...bothNew());
+    await approve('r1');
+    ctx.bucket.images.clear();
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((work: () => void) => queueMicrotask(work)) as never);
+    vi.spyOn(ctx.bucket, 'put').mockRejectedValue(new Error('R2 is down'));
+    const lost = await run('r2', ...bothNew());
+    for (const { status, error } of lost.results!) {
+      expect([status, error]).toEqual(['error', 'The new screenshot of this page could not be stored, so there is nothing to save as its baseline']);
+    }
+  });
+
   it('is no first run when no picture could be stored', async () => {
     vi.spyOn(globalThis, 'setTimeout').mockImplementation(((work: () => void) => queueMicrotask(work)) as never);
     vi.spyOn(ctx.bucket, 'put').mockRejectedValue(new Error('R2 is down'));
