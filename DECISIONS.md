@@ -368,13 +368,15 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   reviewer may change.
 - **An admin may still cancel the subscription of the team.** Admins manage billing, as the API says, and subscribing again undoes it.
   Deleting the team, which nothing undoes, stays with the owner.
-- **The alert about a stop is tried again by the cron tick**, 8 times in about 21 hours, because no later check sends it. Resend knows its
-  key for 24 hours, so no email comes twice. Slack has no such key and can get it twice when only the answer is lost.
+- **What the channels have to hear is saved with the result.** One outbox for checks and stops, delivered by the cron tick with 8 tries in
+  about 21 hours, so no failure after a check can lose an alert. Only the newest message is kept, because a late one about an old state is
+  worse than none. Resend knows its key for 24 hours, so no email comes twice. Slack has no such key and can get a message twice when only
+  the answer is lost.
 - **One function stops a monitor.** `stopMonitor` changes the monitor, its history and the message to send in one batch, and the cron tick
   sends the message, so no failure in between leaves a monitor off in silence. The end of a plan is told too, once, and has no setting:
   somebody who thinks that a page is watched has to know when it is not. That monitor stays on and goes on by itself when the plan is
-  back. The first cron tick after a plan ends notes it, and the next one tells the channels. A monitor whose next check (last check plus
-  interval) was due more than two days before that first tick gets no message, so that a deploy does not write to people who left long ago.
+  back. The first cron tick after a plan ends notes it, and the next one tells the channels. A monitor whose next check (last check, change or
+  resume, plus interval) was due more than two days before that first tick gets no message, so that a deploy does not write to people who left long ago.
 - **A check may speak only while it has its lease.** A stop, a pause and a resume take the lease, so one rule holds for every late result.
   A stop ends with a pause, or with a check that began after the plan came back or after a resume. Such a monitor is due at the next tick.
 - **A config removes only baselines of the kind that it compares.** Prune reads the other configs in the folder. What they name (their
@@ -386,3 +388,7 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   baselines is a hint and never a refusal, because it can belong to another project (a template, a design system).
 - **Frontguard knows its own files by name and content**, so a report in a folder that git does not ignore is not taken for unsaved work, and
   no other config has to be read for that.
+- **A new address is a new site for its monitor.** Its own pictures, known pages and open problems belong to the old one. Pictures approved
+  for the project still count, because a person decided on them. An address that differs only in a secret is the same site.
+- **A resume is followed by a check at once**, because a pause closed the incident and nobody knows how the page looks by now.
+- **"Not checked" is not a result.** The pages of the dashboard and `notChecked` in the API say when the stored result is out of date.

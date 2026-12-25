@@ -105,7 +105,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud: when Frontguard stops a monitor, all of its alert channels hear why, also when its owner was removed from the team, left it or deleted their account, and when the plan ended. An open PagerDuty incident is replaced by one that says so.
 - Cloud: a failed database call can no longer turn a monitor off without a message.
 - Cloud: a check that was queued or running when a monitor was stopped, paused or resumed no longer sends messages about it.
-- Cloud: when a plan is back, or a stopped monitor is resumed, the monitor is checked within about 15 minutes, whatever its interval.
+- Cloud: when a plan is back, or a monitor is resumed, it is checked within about 15 minutes, whatever its interval.
+- Cloud: an alert that does not reach a channel is tried again for up to a day, whatever the interval of the monitor. Before, it waited for the next check, up to a week. The other channels do not hear it twice.
+- Cloud: a new address, page list, viewport or project makes a monitor due within about 15 minutes, and it shows "Not checked yet" until then. Before, it kept the result of the old address. A new address is not compared with the pictures that the monitor took of the old one.
+- Cloud: `GET /v1/monitors` and `GET /v1/monitors/{id}` say in `notChecked` why Frontguard does not check a monitor.
+- Cloud: a monitor that Frontguard stopped is called "Not checked" on every page, not "Error". The history has a filter for it, and paused monitors no longer count as problems in the list.
+- Cloud: stability is the same in the list, on the page and in the history: the last 30 real checks.
 - Cloud: a stop is shown as "Not checked" in the history and no longer lowers the stability of a monitor.
 - Cloud: removing a team member says how many monitors stop, in the answer (`monitorsStopped`) and in the team activity.
 - Cloud: an email about a stopped monitor also arrives when the monitor was renamed between two tries.
@@ -115,7 +120,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud: deleting a team or account cancels all of its subscriptions, also a second one that was paid by mistake.
 - Cloud: the PagerDuty incident that says a monitor was turned off stays open until somebody resumes or deletes the monitor.
 - Cloud: checks no longer wait when PagerDuty does not answer.
-- Cloud: when Frontguard turns a monitor off, a channel that does not answer is tried again for up to a day.
 - The check of a pull request that sets a `projectId` of a team that does not pay here says so and blocks. Before, it was neutral and blamed the account.
 - Cloud: deleting a team no longer stops at a subscription that expired unpaid. A payment that arrives after the deletion is cancelled whatever its price.
 - Cloud: a run prints without the bar of buttons that covered part of it, with dark captions that stay with their pictures.
