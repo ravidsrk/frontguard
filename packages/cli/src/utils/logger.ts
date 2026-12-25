@@ -26,6 +26,8 @@ interface LoggerState {
    * that stage mostly repeat it, so they wait for `--verbose`.
    */
   stageShown: boolean;
+  /** Warnings that a command says once, although it loads the config several times and in more than one bundle. */
+  said: Set<string>;
 }
 
 /** Global logger configuration. Parts of the CLI load from bundles of their own, and all of them share it. */
@@ -34,7 +36,15 @@ const state: LoggerState = ((globalThis as { [SHARED]?: LoggerState })[SHARED] ?
   level: 'info',
   verbose: false,
   stageShown: false,
+  said: new Set(),
 });
+
+/** True for the first call with a text in this process. */
+export function isFirstTime(text: string): boolean {
+  if (state.said.has(text)) return false;
+  state.said.add(text);
+  return true;
+}
 
 /**
  * Sets the global log level.

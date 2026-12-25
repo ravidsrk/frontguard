@@ -92,7 +92,7 @@ export default defineConfig({
   \`\`\`
 - Baselines are committed in a single batched worktree transaction to the \`frontguard-baselines\` Git orphan branch alongside \`manifest.json\` (which records SHA-256 digests and \`snapshots\` per viewport/browser). Byte-identical PNG blobs are skipped during writes to deduplicate Git object storage, and your working tree stays 100% free of binary PNG clutter.
 - Two apps in one repository need baselines of their own: set \`project: "shop"\` in each config. Without it, a save that would replace the baselines of another folder stops with exit code 2.
-- Prune shots the full config no longer declares and, with \`--url\` of the running app, pages that answer 404 or 410. It also drops history that is not a merge-base ancestor. The default is a dry run. When most pages are gone, or a page may belong to another branch, \`--apply\` also needs \`--confirm-gone\`, which a person gives after a look at the list. \`--routes\`, \`--shard\`, and \`FRONTGUARD_SHARD\` refuse, because those runs do not see every baseline. See \`docs/baselines.md\`.
+- Prune shots the full config no longer declares and, with \`--url\` of the running app, pages that answer 404 or 410. It also drops history that is not a merge-base ancestor. The default is a dry run. When the config has no \`routes\` and most pages are gone, or a page may belong to another branch, \`--apply\` also needs \`--confirm-gone\`, which a person gives after a look at the list. \`--routes\`, \`--shard\`, and \`FRONTGUARD_SHARD\` refuse, because those runs do not see every baseline. See \`docs/baselines.md\`.
   \`\`\`bash
   npx -p @frontguard/cli frontguard prune-baselines
   npx -p @frontguard/cli frontguard prune-baselines --apply

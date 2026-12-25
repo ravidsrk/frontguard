@@ -339,7 +339,7 @@ Capture the PR head SHA (`github.event.pull_request.head.sha` on pull requests, 
 | `frontguard update-baselines --confirm-baselines` | Accept current screenshots as new baselines. Exits 2 and writes nothing without the flag. |
 | `frontguard update-baselines --undo --confirm-baselines` | Take back the last save. It adds a commit; run it again to go one save further back. |
 | `frontguard review --confirm-baselines` | Accept failing, new, and missing shots one at a time. `--from` copies a CI report byte for byte and exits 2 when this machine has another system or browser than CI. |
-| `frontguard prune-baselines`         | List baselines your config no longer uses, or whose pages are gone; add `--apply` to remove them, and `--confirm-gone` when most pages are gone on purpose |
+| `frontguard prune-baselines`         | List baselines your config no longer uses, or whose pages are gone; add `--apply` to remove them, and `--confirm-gone` when most pages are gone on purpose and the config has no `routes` |
 | `frontguard ignores`                 | Audit configured ignore rules and flag stale entries past `--older-than <days>`          |
 | `frontguard monitor`                 | Monitor live production URLs for visual regressions                                     |
 | `frontguard accept-fix <id>`         | Mark a suggested fix as accepted (improves future suggestions)                          |

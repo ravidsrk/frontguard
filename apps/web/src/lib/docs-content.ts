@@ -716,7 +716,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ['--from', ic('review'), 'Uses a report from CI. Your system and browser have to be the same as there.'],
         ['--url', ic('prune-baselines'), 'Address of your app. Without routes in the config, it is asked which pages are gone.'],
         ['--apply', ic('prune-baselines'), 'Removes what the plan lists. Without it nothing changes.'],
-        ['--confirm-gone', ic('prune-baselines'), 'A person checked that the pages are gone on purpose. Needed when most of them are gone, or when it is not known whether they belong to another branch. A page that a file proves to be new on another branch stays.'],
+        ['--confirm-gone', ic('prune-baselines'), 'A person checked that the pages are gone on purpose. Needed when the config has no routes and most pages are gone, and when it is not known whether pages belong to another branch. A page that a file proves to be new on another branch stays.'],
       ],
     )}${p(
       `${ic('monitor')} has ${a('/docs/guides/production-monitoring#options', 'options of its own')}. Every command prints its options with ${ic('--help')}.`,

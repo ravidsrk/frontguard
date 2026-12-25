@@ -87,6 +87,16 @@ describe('loadConfig: what the config says', () => {
     // `doctor` loads the config several times.
     await load({ baseUrl: 'http://localhost:3000', treshold: 0.2 });
     expect(warn).toHaveBeenCalledTimes(4);
+    // And the published `doctor` is a bundle of its own, with a second copy of this module.
+    vi.resetModules();
+    const again = await import('../../src/core/config.js');
+    const { logger: itsLogger } = await import('../../src/utils/logger.js');
+    const itsWarn = vi.spyOn(itsLogger, 'warn').mockImplementation(() => {});
+    const { dir, cleanup: remove } = createTempDir();
+    writeFiles(dir, { 'frontguard.config.json': JSON.stringify({ baseUrl: 'http://localhost:3000', treshold: 0.2, colur: 1 }) });
+    await again.loadConfig(`${dir}/frontguard.config.json`);
+    remove();
+    expect(itsWarn.mock.calls.map(([line]) => /"(\w+)"/.exec(String(line))![1])).toEqual(['colur']);
   });
 
   it('names one inside of another setting', async () => {

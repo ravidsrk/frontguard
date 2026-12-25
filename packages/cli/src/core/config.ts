@@ -20,7 +20,7 @@ import {
 import { reachableUrl } from "../utils/docker-host.js";
 import { defaultWorkers } from "./default-workers.js";
 import { closestName } from "../utils/text.js";
-import { logger } from "../utils/logger.js";
+import { isFirstTime, logger } from "../utils/logger.js";
 import { knowLogins, loginOf } from "../utils/known-logins.js";
 import { containsSecret } from "../utils/redact.js";
 import { existsSync } from "node:fs";
@@ -847,8 +847,6 @@ export const CONFIG_FILES = [
 // Secret Detection
 // ---------------------------------------------------------------------------
 
-const warnedAt = new Set<string>();
-
 /**
  * Recursively scans all string values in a configuration object for
  * patterns that look like hardcoded API keys or tokens, guarding against
@@ -863,8 +861,7 @@ export function detectSecrets(
   seen = new WeakSet<object>(),
 ): void {
   if (typeof obj === "string") {
-    if ((containsSecret(obj) || loginOf(obj)) && !warnedAt.has(path)) {
-      warnedAt.add(path);
+    if ((containsSecret(obj) || loginOf(obj)) && isFirstTime(`secret at ${path}`)) {
       console.warn(
         `⚠  Possible API key detected at \`${path}\`. ` +
           "Use environment variables instead of hardcoding secrets in config files.",
@@ -1085,9 +1082,6 @@ export async function loadConfigFrom(cwd: string): Promise<FrontguardConfig> {
 /** Settings that the GitHub App reads from the same file. */
 const APP_SETTINGS = ["projectId", "previewMatch"];
 
-/** What `doctor` has said already. It loads the config for more than one check. */
-const warned = new Set<string>();
-
 /** The schema that a value has inside of an optional one, a default, a list of choices and so on. */
 function schemaFor(schema: z.ZodType, value: unknown): z.ZodType {
   const def = (schema as unknown as { def: { innerType?: z.ZodType; in?: z.ZodType; options?: z.ZodType[] } }).def;
@@ -1117,8 +1111,7 @@ function warnAboutUnknownKeys(raw: unknown, schema: z.ZodType = configSchema, of
     if ((!of && APP_SETTINGS.includes(key)) || /^[$_]/.test(key)) continue;
     const meant = closestName(key, known);
     const text = `Unknown setting "${key}"${of && ` of ${of}`} in the Frontguard config is ignored.${meant ? ` Did you mean "${meant}"?` : ""}`;
-    if (!warned.has(text)) logger.warn(text);
-    warned.add(text);
+    if (isFirstTime(text)) logger.warn(text);
   }
 }
 

@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud: approving a run saves only the pictures it names. `POST /v1/baselines/:runId/approve` and the team review leave out pages that were not compared, list them in `notSaved`, and save them with `saveNotCompared: true`.
 - Cloud: `POST /v1/run/validate` says whether `/v1/run` would take these settings, without starting a run.
 - A missing page no longer fails other branches when a branch that is not merged added it. The report names it, and `prune-baselines` keeps its baseline. Frontguard needs proof: the file of the page is new on that branch, its baseline was added to an existing set from a clean working tree, and nothing here had the page. Otherwise the run fails and says what is not known. CI needs the whole history for this (`fetch-depth: 0`).
-- `prune-baselines --apply` removes nothing when most pages are gone, or only `/` is left, until you add `--confirm-gone`. It also removes stories that are no longer in the index.
+- `prune-baselines --apply` removes nothing when the config has no `routes` and most pages are gone, or only `/` is left, until you add `--confirm-gone`. It also removes stories that are no longer in the index.
 - Chromium runs in its sandbox where the system allows it. When it does not start, Frontguard tries once without. `doctor` says whether it does.
 - `frontguard review` accepts `y`, asks again when it does not know a word, and shows how many shots are left. Ctrl+C saves nothing.
 - Saving baselines that did not change adds no commit.
@@ -483,7 +483,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Default AI models are now `gpt-6-luna` (OpenAI), `claude-sonnet-5-5` (Anthropic), and `gemini-3.5-flash-lite` (Gemini). Set `ai.model` to override.
 - Provider API requests use schema-constrained JSON (OpenAI strict `response_format`, Anthropic `output_config.format`, Gemini `responseJsonSchema`), `max_completion_tokens` for OpenAI, and `x-goog-api-key` header for Gemini; custom `baseUrl` endpoints retain the prompt-only contract.
 - Anthropic server-side refusal fallback (`fallbacks: "default"`) is opt-in via `ai.allowFallback: true` (default `false`).
-- Unified AI transport serves CLI analysis, fix generation, judge mode, and `@frontguard/playwright` with typed errors, selective retries, and screenshot cropping/downscaling (5,000 px tall / 800 px wide).
+- Unified AI transport serves CLI analysis, fix generation, judge mode, and `@frontguard/playwright` with typed errors, selective retries, and screenshot cropping/downscaling (2,400 px tall / 800 px wide).
 - `@frontguard/playwright` adopts the CLI's prompt, schema, taxonomy (`regression` / `intentional` / `content_update`; severity `critical` / `warning` / `info`), `confidence`, and diff overlay.
 - Pin Playwright to `1.66.1` across `@frontguard/cli`, `@frontguard/playwright`, Dockerfiles, and GitHub Actions.
 - Update workspace dependencies (`@daytona/sdk` `2.19`, `hono` `5.0`, `better-sqlite3` `13.2`, `vite` `8.4`, `next` `16.4.6`, `wrangler` `4.176`) and overrides to clear all production and dev `npm audit` vulnerabilities (0 vulnerabilities).

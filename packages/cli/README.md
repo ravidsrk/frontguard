@@ -129,7 +129,7 @@ A pixel counts as changed when its color moved by more than `0.1` on a scale whe
 | `frontguard update-baselines --confirm-baselines` | Accept current screenshots as new baselines. Refuses, exit 2, without the flag. |
 | `frontguard update-baselines --undo --confirm-baselines` | Take back the last save. It adds a commit; run it again to go one save further back. |
 | `frontguard review --confirm-baselines` | Accept failing, new, and missing shots one at a time (`--from` imports a CI report, on the same system and browser as CI) |
-| `frontguard prune-baselines`         | List baselines your config no longer uses, or whose pages are gone; add `--apply` to remove them, and `--confirm-gone` when most pages are gone on purpose |
+| `frontguard prune-baselines`         | List baselines your config no longer uses, or whose pages are gone; add `--apply` to remove them, and `--confirm-gone` when most pages are gone on purpose and the config has no `routes` |
 | `frontguard ignores`                 | Audit configured ignore rules and flag stale entries past `--older-than <days>`          |
 | `frontguard monitor`                 | Monitor live production URLs for visual regressions                                     |
 | `frontguard accept-fix <id>`         | Mark a suggested fix as accepted (improves future suggestions)                          |
@@ -156,7 +156,7 @@ A pixel counts as changed when its color moved by more than `0.1` on a scale whe
 - `--update-baselines` — Accept current screenshots as new baselines. Requires `--confirm-baselines`.
 - `--confirm-baselines` — Human confirmation for a baseline write. `--mode judge` and an advisory caption cannot set it.
 
-A value that a flag does not know, such as `--output xml`, exits `2`. A top-level setting that the config does not know is ignored with a warning that names the likely one.
+A value that a flag does not know, such as `--output xml`, exits `2`. A setting that the config does not know is ignored with a warning that names the likely one.
 
 ### Which pages a run checks
 
