@@ -14,7 +14,7 @@ import type {
   ScreenshotResult,
 } from '../core/types.js';
 
-type Shot = Pick<ScreenshotResult, 'route' | 'viewport' | 'browser' | 'horizontalOverflow'>;
+type Shot = Pick<ScreenshotResult, 'route' | 'viewport' | 'browser' | 'mode' | 'horizontalOverflow'>;
 
 interface ProbeModule {
   measureHorizontalOverflow(page: unknown): Promise<HorizontalOverflowMeasure | undefined>;

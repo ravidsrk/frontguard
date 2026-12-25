@@ -50,6 +50,7 @@ function bigReport(): Record<string, unknown> {
       route: `/catalog/category-${i}`,
       viewport: 375,
       browser: 'chromium',
+      mode: i % 2 ? 'dark' : 'light',
       innerWidth: 375,
       scrollWidth: 375 + i,
       flagged,
@@ -199,6 +200,7 @@ describe('paged list tools against a 600-row local report (#379)', () => {
     const first = await listHorizontalOverflow(localClient, { limit: 20 });
     expect(first).toMatchObject({ flaggedOnly: true, total: 30, count: 20, flagged: 30 });
     expect(first.rows.every((row) => row.flagged)).toBe(true);
+    expect(new Set(first.rows.map(({ mode }) => mode))).toEqual(new Set(['dark', 'light']));
     const sizes = first.rows.map((row) => row.elements[0].overflowPx);
     expect(sizes).toEqual([...sizes].sort((a, b) => b - a));
 

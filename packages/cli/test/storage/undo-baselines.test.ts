@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GitOrphanStorage } from '../../src/storage/git-orphan.js';
 import { undoLastBaselines } from '../../src/storage/undo-baselines.js';
@@ -70,6 +70,25 @@ describe('undoLastBaselines', () => {
     }));
     expect((await undoLastBaselines(dir))!.files).toContainEqual(expect.stringContaining('checkout'));
     expect(await saved()).toBe('one');
+  });
+
+  it('skips a save that only gave the files their new names', async () => {
+    await save('one', '/über');
+    await save('two', '/über');
+    // As an older version named it.
+    const old = join(dir, 'old');
+    git('worktree', 'add', '-q', old, 'frontguard-baselines');
+    const file = git('ls-tree', '-r', '--name-only', 'frontguard-baselines').split('\n').find((name) => name.endsWith('.png'))!;
+    const renamed = join(old, file.replace('_C3_BCber', '_ber'));
+    mkdirSync(dirname(renamed), { recursive: true });
+    renameSync(join(old, file), renamed);
+    execFileSync('git', ['add', '-A'], { cwd: old });
+    execFileSync('git', ['commit', '-qm', 'Names'], { cwd: old });
+    git('worktree', 'remove', '--force', old);
+
+    const undone = await undoLastBaselines(dir);
+    expect(undone!.subject).toBe('Update 1 baseline(s)');
+    expect(await saved('/über')).toBe('one');
   });
 
   it('goes further back after pruning gave the commits new names, in a fresh clone', async () => {

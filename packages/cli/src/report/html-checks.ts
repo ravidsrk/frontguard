@@ -45,8 +45,11 @@ function page(id: string, title: string, count: number, intro: string, body: str
   };
 }
 
-const where = (route: string, viewport: number, browser?: string): string =>
-  `<h3><code>${escapeHtml(route)}</code> at ${viewport} px${browser ? `, ${escapeHtml(browser)}` : ''}</h3>`;
+/** The size, the browser and the mode of a check, as far as it has them. */
+const sizeOf = ({ viewport, browser, mode }: { viewport: number; browser?: string; mode?: string }): string =>
+  escapeHtml([`${viewport} px`, browser, mode].filter(Boolean).join(', '));
+
+const where = (row: { route: string } & Parameters<typeof sizeOf>[0]): string => `<h3><code>${escapeHtml(row.route)}</code> at ${sizeOf(row)}</h3>`;
 
 function table(headings: string[], rows: string[][]): string {
   return `<div class="table-scroll" tabindex="0" role="region" aria-label="${headings.join(', ')}"><table><thead><tr>${headings
@@ -63,7 +66,7 @@ function textSnapshots(result: RunResult): CheckPage | null {
   const body = notable.length === 0
     ? '<p>Every text snapshot matches.</p>'
     : `<ul>${notable
-        .map((row) => `<li><strong>${escapeHtml(textSnapshotNote(row))}</strong>: <code>${escapeHtml(row.route)}</code> at ${row.viewport} px, ${escapeHtml(row.browser)}${row.excerpt ? `<br>${escapeHtml(row.excerpt)}` : ''}</li>`)
+        .map((row) => `<li><strong>${escapeHtml(textSnapshotNote(row))}</strong>: <code>${escapeHtml(row.route)}</code> at ${sizeOf(row)}${row.excerpt ? `<br>${escapeHtml(row.excerpt)}` : ''}</li>`)
         .join('')}</ul>`;
   return page(
     'text-snapshots',
@@ -78,7 +81,7 @@ function horizontalOverflow(result: RunResult): CheckPage | null {
   const rows = (result.horizontalOverflow ?? []).filter((row) => row.flagged);
   if (rows.length === 0) return null;
   const body = rows
-    .map((row) => `${where(row.route, row.viewport, row.browser)}
+    .map((row) => `${where(row)}
       <p>The page is ${row.scrollWidth} px wide in a ${row.innerWidth} px window.</p>
       <ul>${row.elements
         .map((el) => `<li><code>${escapeHtml(el.selector)}</code> ${el.overflowPx}px past the right edge</li>`)
@@ -104,7 +107,7 @@ function accessibility(result: RunResult): CheckPage | null {
   if (audits.length === 0) return null;
   const total = audits.reduce((n, r) => n + r.violations.length, 0);
   const body = audits
-    .map((audit) => where(audit.route, audit.viewport) + table(
+    .map((audit) => where(audit) + table(
       ['Impact', 'Rule', 'What to do', 'Element'],
       audit.violations.map((v) => [
         badge(String(v.impact)),
@@ -152,7 +155,7 @@ function thirdPartyScripts(result: RunResult): CheckPage | null {
   const changed = (result.thirdPartyScripts ?? []).filter((t) => t.added.length + t.removed.length > 0);
   if (changed.length === 0) return null;
   const body = changed
-    .map((t) => `${where(t.route, t.viewport)}<ul>${t.added
+    .map((t) => `${where(t)}<ul>${t.added
       .map((o) => `<li><strong>Added</strong> <code>${escapeHtml(o)}</code></li>`)
       .join('')}${t.removed
       .map((o) => `<li><strong>Removed</strong> <code>${escapeHtml(o)}</code></li>`)

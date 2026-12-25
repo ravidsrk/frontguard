@@ -56,8 +56,14 @@ export async function undoLastBaselines(
   const own = project ? [`:(top)projects/${project}`] : [':(top)', ':(top,exclude)projects'];
   // Saving the same pictures again changes only the manifest, and there is nothing to take back.
   const pictures = [...own, `:(top,exclude)${project ? `projects/${project}/` : ''}manifest.json`];
-  const lastSave = (from: string | null): string | null =>
-    (from && git('rev-list', '-1', from, '--', ...pictures)) || null;
+  /** A save after an upgrade can only have given files their new names. */
+  const isMove = (commit: string): boolean =>
+    find(`${commit}^`) !== null && git('diff', '--find-renames=100%', '--diff-filter=ACDMT', '--name-only', `${commit}^`, commit, '--', ...pictures) === '';
+  const lastSave = (from: string | null): string | null => {
+    let commit = (from && git('rev-list', '-1', from, '--', ...pictures)) || null;
+    while (commit && isMove(commit)) commit = git('rev-list', '-1', `${commit}^`, '--', ...pictures) || null;
+    return commit;
+  };
   const sameFiles = (a: string, b: string): boolean => {
     try {
       git('diff', '--quiet', a, b, '--', ...own);

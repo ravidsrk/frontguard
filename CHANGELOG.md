@@ -74,6 +74,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With several `modes`, changed text snapshots, accessibility results and pages that scroll sideways say which mode they are about.
+- `update-baselines --undo` skips a save that only gave the files their new names after an upgrade.
+- Cloud: pages with long names, for example in Cyrillic or Japanese, are no longer refused as "longer than 255 characters".
+- Cloud: the width beside an Arabic or Hebrew page name is readable in the dashboard, reports, emails, Slack and GitHub checks.
+- Dashboard: a run says which new pages are saved as baselines while changes still wait for an answer, and "Take back" says what it takes back.
+- Dashboard: after you accept a change whose old baseline picture was missing, the run no longer shows the new picture as the old one.
+- Dashboard: Swipe shows a seam with "Baseline" and "Current" on its sides, and you can drag it on the picture.
+- Cloud API: `POST /v1/cas/check` refuses fields it does not know, as its contract says.
 - `redactSensitive` works in text snapshots with a config in TypeScript. Passwords, card numbers and marked text were saved on the baseline branch as they are. If you used both, look at the `.aria.txt`, `.md` and `.json` files there, and change what you find.
 - `redactSensitive` also counts for the accessibility plugin. Its results had the HTML of the fields it reported, with their values.
 - When `redactSensitive` has a selector that the browser cannot read, the page is an error and nothing of it is saved. The selector was left out without a word. The Playwright plugin does the same.

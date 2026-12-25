@@ -134,7 +134,7 @@ describe('HTML report in a browser', () => {
       accessibilityFailure: '2 violations: <b>color-contrast</b>',
     });
     const notices = page.getByRole('region', { name: 'About this run' });
-    expect(await notices.innerText()).toContain('/long @ 390px (9000 px tall)');
+    expect(await notices.innerText()).toContain('/long at 390px (9000 px tall)');
     expect(await notices.innerText()).toContain('2 violations: <b>color-contrast</b>');
   });
 

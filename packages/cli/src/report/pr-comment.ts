@@ -425,7 +425,7 @@ function overflow(result: RunResult): string {
   if (rows.length === 0) return '';
   return fold(
     `Horizontal overflow: ${plural(rows.length, 'page scrolls', 'pages scroll')} sideways`,
-    table(['Page', 'Size', 'Too wide'], rows.map((row) => [code(row.route), `${row.viewport} px`, names(row.elements.map((el) => el.selector))])),
+    table(['Page', 'Size', 'Too wide'], rows.map((row) => [code(row.route), `${row.viewport} px${row.mode ? `, ${words(row.mode)}` : ''}`, names(row.elements.map((el) => el.selector))])),
   );
 }
 
@@ -453,7 +453,7 @@ function textSnapshots(result: RunResult): string {
     `Text snapshots: ${[...count('mismatch', 'changed'), ...count('replaced', 'changed and saved'), ...count('new', 'new'), ...count('error', 'not compared')].join(', ')}`,
     `They do not change the pixel result.\n\n${table(
       ['Page', 'Size', 'Snapshot', 'Difference'],
-      rows.map((row) => [code(row.route), `${row.viewport} px, ${words(row.browser)}`, textSnapshotNote(row), row.excerpt ? code(row.excerpt) : '']),
+      rows.map((row) => [code(row.route), `${row.viewport} px, ${words([row.browser, row.mode].filter(Boolean).join(', '))}`, textSnapshotNote(row), row.excerpt ? code(row.excerpt) : '']),
     )}`,
   );
 }

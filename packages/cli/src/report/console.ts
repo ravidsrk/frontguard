@@ -571,7 +571,7 @@ export class ConsoleReporter implements Reporter {
     }
     for (const row of notable) {
       console.log(
-        `  ${textSnapshotNote(row)}: ${sanitizeConsoleText(row.route)} @ ${row.viewport}px [${sanitizeConsoleText(row.browser)}]`,
+        `  ${textSnapshotNote(row)}: ${sanitizeConsoleText(row.route)} @ ${row.viewport}px [${sanitizeConsoleText([row.browser, row.mode].filter(Boolean).join(' '))}]`,
       );
       if (row.excerpt) console.log(chalk.dim(`  ${sanitizeConsoleText(row.excerpt)}`));
     }
@@ -596,7 +596,7 @@ export class ConsoleReporter implements Reporter {
     console.log(chalk.bold('  HORIZONTAL OVERFLOW — not a pixel result'));
     for (const row of rows) {
       console.log(
-        `  ${sanitizeConsoleText(row.route)} @ ${row.viewport}px [${sanitizeConsoleText(row.browser)}] scroll ${row.scrollWidth} > inner ${row.innerWidth}`,
+        `  ${sanitizeConsoleText(row.route)} @ ${row.viewport}px [${sanitizeConsoleText([row.browser, row.mode].filter(Boolean).join(' '))}] scroll ${row.scrollWidth} > inner ${row.innerWidth}`,
       );
       for (const el of row.elements) {
         console.log(`    ${sanitizeConsoleText(el.selector)} ${el.overflowPx}px`);

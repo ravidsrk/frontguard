@@ -1036,6 +1036,7 @@ export interface HorizontalOverflowReport extends HorizontalOverflowMeasure {
   route: string;
   viewport: number;
   browser: BrowserEngine;
+  mode?: string;
   flagged: boolean;
 }
 

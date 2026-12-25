@@ -473,3 +473,6 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **A page listed in `routes` is opened as listed. When it is not there, and its baseline shows the page with the other form, that form is
   opened.** "Not there" means 404, 410 or the start page. If both forms are pages of their own, the listed one counts.
 - **A model on this computer needs no key.** Its server ignores the key, and asking for `FRONTGUARD_OPENAI_KEY` looks like a request for a paid one.
+- **A redaction that fails saves nothing**, and a selector in `redactSensitive` that the browser cannot read is an error. Both were passed over without a word, and a
+  secret in a saved text stays in the history of git.
+- **The page of a run shows what was compared, not what is saved now.** A baseline with the key of the new picture is the copy that an approval made.

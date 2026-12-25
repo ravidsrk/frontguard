@@ -66,6 +66,7 @@ export interface CloudHorizontalOverflow {
   route: string;
   viewport: number;
   browser?: string;
+  mode?: string;
   innerWidth: number;
   scrollWidth: number;
   /** True only when a visible unclipped box passes the right edge. */
@@ -844,6 +845,7 @@ function readHorizontalOverflow(raw: unknown): CloudHorizontalOverflow[] | undef
       route: item.route,
       viewport: Number(item.viewport ?? 0),
       ...(typeof item.browser === 'string' ? { browser: item.browser } : {}),
+      ...(typeof item.mode === 'string' ? { mode: item.mode } : {}),
       innerWidth: Number(item.innerWidth ?? 0),
       scrollWidth: Number(item.scrollWidth ?? 0),
       flagged: item.flagged === true,
