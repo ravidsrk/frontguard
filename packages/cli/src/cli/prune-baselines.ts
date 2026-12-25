@@ -6,7 +6,7 @@
  */
 
 import { loadConfig } from '../core/config.js';
-import { RUNNER_NAMES, hadSecret, isLeftOutByConfig, lostStories, ownerOf } from '../core/pipeline-pages.js';
+import { RUNNER_NAMES, hadSecret, isLeftOutByConfig, LEFT_OUT_BY_CONFIG, lostStories, ownerOf } from '../core/pipeline-pages.js';
 import type { FrontguardPlugin } from '../core/plugins.js';
 import type { BaselineManifest, FrontguardConfig } from '../core/types.js';
 import { comparedRunner, selectedCaptureRunner } from '../discovery/capture-runner.js';
@@ -86,6 +86,8 @@ interface Declared {
   reason?: string;
   /** Pages that stay although this config does not check them, and why. */
   kept?: Map<string, string>;
+  /** Pages that the config leaves out. They can be fine, so the plan says it. */
+  excluded?: Set<string>;
   /** What was asked, and which pages it does not have. */
   answered?: { where: string; asked: string[]; gone: string[] };
   /** What was asked. */
@@ -129,12 +131,13 @@ async function stillThere(
     const scope = start && !isInFolder(new URL(start.url).pathname, base) ? '' : base;
 
     const gone = new Set<string>();
+    const excluded = new Set<string>();
     const kept = new Map<string, string>();
     const asked: string[] = [];
     for (const page of new Set(shots.map(({ route }) => route))) {
       const owner = ownerOf(page, manifest, config, { via, scope }, folder);
       if (owner === 'other') continue;
-      if (isOriginBoundPath(page, config.baseUrl) && isLeftOutByConfig(page, config)) gone.add(page);
+      if (isOriginBoundPath(page, config.baseUrl) && isLeftOutByConfig(page, config)) excluded.add(page);
       else if (owner === 'app' && !isConfirmed && hadSecret(page, manifest)) kept.set(page, 'their address has a secret that is not saved, so this command cannot open them. If they are gone, add --confirm-gone');
       else if (owner === 'app' || (isConfirmed && isOriginBoundPath(page, config.baseUrl))) asked.push(page);
       else kept.set(page, owner.why);
@@ -156,7 +159,7 @@ async function stillThere(
 
     const title = /<title[^>]*>([^<]*)/i.exec(start?.html ?? '')?.[1]?.replace(/\s+/g, ' ').trim();
     const where = `${config.baseUrl}${title ? ` ("${title.slice(0, 80)}")` : ''}`;
-    const keys = new Set(shots.filter(({ route }) => !gone.has(route) && !kept.has(route)).map(targetKey));
+    const keys = new Set(shots.filter(({ route }) => !gone.has(route) && !excluded.has(route) && !kept.has(route)).map(targetKey));
     const complete = asked.length === 0 || (answers > 0 && missing.length < asked.length);
     if (!complete) {
       const reason = answers === 0
@@ -164,7 +167,7 @@ async function stillThere(
         : `${where} answers 404 for every page that has a baseline, so nothing is removed. Check the address, or pass --url.`;
       return { keys, complete, reason };
     }
-    return { keys, complete, kept, answered: { where, asked, gone: missing }, ...(asked.length > 0 ? { note: `Asked ${where} for ${plural(asked.length, 'page')}.` } : {}) };
+    return { keys, complete, kept, excluded, answered: { where, asked, gone: missing }, ...(asked.length > 0 ? { note: `Asked ${where} for ${plural(asked.length, 'page')}.` } : {}) };
   } finally {
     await asker.close();
   }
@@ -296,6 +299,7 @@ export async function runPruneBaselines(options: {
     isMergeBaseAncestor: (source) =>
       mergeBase.length > 0 ? isMergeBaseAncestor(options.cwd, source, mergeBase) : 'unknown',
     keepReason,
+    staleReason: (shot) => (declared.excluded?.has(shot.route) ? LEFT_OUT_BY_CONFIG : undefined),
     isElsewhere: (shot) => folder?.isElsewhere(shot.folder) === true,
     filtered: false,
     sharded: false,

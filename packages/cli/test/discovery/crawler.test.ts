@@ -5,12 +5,14 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   canonicalize,
   discoverRoutes,
+  excludeOnly,
   isApiRoute as isApiRouteOf,
   isExcluded,
   isNonPageFile,
 } from '../../src/discovery/crawler.js';
 import type { FrontguardConfig } from '../../src/core/types.js';
 import { logger } from '../../src/utils/logger.js';
+import { chance } from '../fixtures/chance.js';
 
 const isApiRoute = (url: string): boolean => isApiRouteOf(url, new URL('https://example.com'));
 
@@ -144,6 +146,30 @@ describe('Crawler Exclude Patterns', () => {
 
   it('matches exact paths', () => {
     expect(isExcluded('https://example.com/secret', ['/secret'])).toBe(true);
+  });
+});
+
+describe('the pattern that leaves out one page', () => {
+  const NAMES = ['/product', '/products', '/products/lamp', '/en/product', '/a.b', '/a-b', '/axb', '/caf%C3%A9', '/über', '/a*b', '/a**b', '/aXb', '/c++', '/c', '/cc', '/(x)', '/x', '/$5', '/a|b',
+    '/[id]', '/i', '/^top', '/a^b', "/it's", '/~me', '/a,b;c', '/:secret', '/{x}', '/', '/#/product', '/#/product/1', '/#!/product', '/app', '/app#/a.b', '/app#/a-b', '/app#/a*b', '/app?x=1', '/app?x=12', '/%5Cw', '/a%2Fb'];
+
+  it('leaves out only that one, for any pages', () => {
+    for (let seed = 1; seed <= 3000; seed++) {
+      const { some, one } = chance(seed);
+      const pages = [...new Set([...some(NAMES, 0.4), ...some(NAMES, 0.2).map((page) => page + one(['s', '/1', '.html', '-2', '%20x']))])].filter((page) => !page.startsWith('//'));
+      if (pages.length === 0) continue;
+      const page = one(pages);
+      // As in the settings after somebody pasted it from a comment, where a backslash before a sign is lost.
+      const pattern = excludeOnly(page, pages);
+      if (!page.includes('*') && !/[\]^]/.test(page)) expect(pattern).not.toContain('\\');
+      const left = pages.filter((name) => isExcluded(new URL(name, 'https://me:pw@app.example:8080').href, JSON.parse(JSON.stringify([pattern])) as string[]));
+      expect(left, `seed ${seed}: ${pattern} of ${pages.join(' ')}`).toEqual(pages.filter((name) => new URL(name, 'http://x').href === new URL(page, 'http://x').href));
+    }
+  });
+
+  it('is short for a usual page', () => {
+    expect(excludeOnly('/product', ['/', '/products'])).toBe('^/product$');
+    expect(excludeOnly('/v1.2/a', [])).toBe('^/v1[.]2/a$');
   });
 });
 

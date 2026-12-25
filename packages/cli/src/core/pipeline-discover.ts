@@ -6,7 +6,7 @@ import type {
   Route,
   RouteEntry,
 } from './types.js';
-import { discoverRoutes } from '../discovery/crawler.js';
+import { discoverRoutes, excludeOnly } from '../discovery/crawler.js';
 import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
 import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
@@ -85,7 +85,7 @@ export function baselineClash(routes: Route[], config: FrontguardConfig, saving 
   const [first, second] = clash.paths;
   return new SetupError(
     `${first} and ${second} would share one baseline file (${clash.file}), so one would be compared with a picture of the other.\n` +
-      'Leave one of them out: add it to discover.exclude, or list the pages to check under routes.',
+      `Leave one of them out, such as with discover.exclude: ${JSON.stringify([excludeOnly(second!, [first!])])}, or list the pages to check under routes.`,
   );
 }
 

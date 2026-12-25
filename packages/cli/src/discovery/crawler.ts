@@ -156,6 +156,19 @@ export function isExcluded(url: string, excludePatterns: string[]): boolean {
 }
 
 /**
+ * A pattern for {@link isExcluded} that leaves out `page` and nothing else, also when it is pasted. `/product` as a pattern
+ * also leaves out `/products` and `/en/product`. `others` are the pages that must stay.
+ */
+export function excludeOnly(page: string, others: readonly string[]): string {
+  // People copy it from markdown, which eats a `\`. So it has one only where nothing else works. A `*` would make it a glob.
+  const { href, origin } = new URL(page, 'http://localhost');
+  const exact = href.slice(origin.length).replace(/[.+$?()[{|*^\]\\]/g, (sign) => (/[*^\]\\]/.test(sign) ? `\\x${sign.charCodeAt(0).toString(16)}` : `[${sign}]`));
+  // Pages with a query or a hash have the same path, and only the whole address tells them apart.
+  const isAlone = !/[?#]/.test(page) && !others.some((other) => /^[?#]/.test(other.slice(page.length)) && other.startsWith(page));
+  return `${isAlone ? '^' : '^https?://[^/]+'}${exact}$`;
+}
+
+/**
  * Discovers routes by crawling from a start URL using Playwright.
  *
  * Performs a breadth-first crawl of the application, following same-origin

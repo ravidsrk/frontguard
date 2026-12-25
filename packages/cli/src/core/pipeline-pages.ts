@@ -85,6 +85,9 @@ export function isLeftOutByConfig(page: string, config: Pick<FrontguardConfig, '
   return isExcluded(pageUrl(config.baseUrl, page, 'crawl'), config.discover?.exclude ?? []);
 }
 
+/** Why a page with a baseline is not checked, or why a prune removes its baseline. */
+export const LEFT_OUT_BY_CONFIG = 'discover.exclude leaves it out';
+
 /** Whether the address of the page that a name had when its baseline was saved held a secret. */
 export const hadSecret = (page: string, manifest: BaselineManifest): boolean =>
   Object.values(manifest.routes[page]?.snapshots ?? {}).some(({ hasSecret }) => hasSecret);
@@ -173,7 +176,11 @@ function findLost(
   for (const page of saved) {
     const owner = ownerOf(page, manifest, config, found, mine);
     // Only the address of a page of this host can be compared with the patterns.
-    if (owner === 'other' || (isOriginBoundPath(page, config.baseUrl) && isLeftOutByConfig(page, config))) continue;
+    if (owner === 'other') continue;
+    if (isOriginBoundPath(page, config.baseUrl) && isLeftOutByConfig(page, config)) {
+      found.leftOut.set(page, LEFT_OUT_BY_CONFIG);
+      continue;
+    }
     const plain = nameWithoutHash(page);
     // Its address had a secret that is not known any more, so nothing can open it.
     if (owner === 'app' && (hadSecret(page, manifest) || renamed.has(plain) || (plain !== page && withSecret.has(plain)))) {

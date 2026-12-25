@@ -109,7 +109,7 @@ describe('the advice for a page that is gone', () => {
     // A prune without the option keeps it, and says which option it needs.
     expect((await prune()).text).toContain('Add --confirm-gone');
     expect(pages()).toContain('/new');
-    const named = /discover\.exclude: (\[.*?\])/.exec(error!)!;
+    const named = /discover\.exclude: (\[.*?"\])/.exec(error!)!;
     settings({ discover: { startUrl: '/', exclude: JSON.parse(named[1]!) } });
     expect((await run('crawl')).exit).toBe(0);
     settings({});
@@ -117,6 +117,23 @@ describe('the advice for a page that is gone', () => {
     await type(error!);
     expect(pages()).toEqual(['/', '/a']);
     expect((await run('crawl')).exit).toBe(0);
+  });
+
+  it('leaves out only that page, and says which pages a setting leaves out', async () => {
+    await newOnFeat();
+    app.site!['/'] = { links: ['/a', '/news', '/news/today'] };
+    Object.assign(app.site!, { '/news': {}, '/news/today': {} });
+    await save('crawl');
+    const error = errorOf(await run('crawl'), '/new');
+    settings({ discover: { startUrl: '/', exclude: JSON.parse(/discover\.exclude: (\[.*?"\])/.exec(error)![1]!) } });
+    app.site!['/news'] = { text: 'It is broken '.repeat(30) };
+    const result = await run('crawl');
+    expect(statusOf(result, '/news')).toBe('regression');
+    expect(reasons(result)).toEqual({ '/new': 'discover.exclude leaves it out' });
+    // A person wrote a pattern that takes more than they meant.
+    settings({ discover: { startUrl: '/', exclude: ['/new'] } });
+    expect(reasons(await run('crawl'))).toEqual(Object.fromEntries(['/new', '/news', '/news/today'].map((page) => [page, 'discover.exclude leaves it out'])));
+    expect((await prune({ apply: false })).text).toMatch(/\/news 400 chromium \w+, because discover\.exclude leaves it out/);
   });
 
   it('works when that branch is merged', async () => {
@@ -169,6 +186,11 @@ describe('the advice for a page that is gone', () => {
     expect(note).toContain('Nothing here leads to this page.');
     expect(note).toContain('merge feat');
     expect(result.diffs.filter(({ dimensionNote }) => dimensionNote)).toHaveLength(1);
+    // The page answers, so a prune alone would find nothing to remove.
+    expect(note).toMatch(/gone for good, leave it out with that setting, and then run/);
+    settings({ discover: { startUrl: '/', exclude: JSON.parse(/discover\.exclude: (\[.*?"\])/.exec(note)![1]!) } });
+    await type(note);
+    expect(pages()).toEqual(['/', '/a']);
   });
 });
 

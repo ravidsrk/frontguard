@@ -56,6 +56,8 @@ export interface PrunePlan {
   /** Tip the plan was read from. Apply refuses if the branch no longer points here. */
   tipId?: string;
   staleShots: PruneShot[];
+  /** Why some of them are stale, when the app did not say so. */
+  staleReasons?: Map<PruneShot, string>;
   /** Shots of whole URLs. `frontguard monitor` saves those, and the config does not declare them. */
   monitoredShots?: PruneShot[];
   /** Shots that another app in this repository saved. Its own config declares them. */
@@ -270,6 +272,8 @@ export function planBaselinePrune(input: {
   isElsewhere?: (shot: PruneShot) => boolean;
   /** Why an undeclared shot stays. */
   keepReason?: (shot: PruneShot) => string | undefined;
+  /** Why it goes, when the app did not say so. */
+  staleReason?: (shot: PruneShot) => string | undefined;
   filtered: boolean;
   sharded: boolean;
 }): PrunePlan {
@@ -417,6 +421,7 @@ export function planBaselinePrune(input: {
     staleSkippedReason: blockedReason ? undefined : staleSkippedReason,
     tipId: blockedReason ? undefined : tip.id,
     staleShots: blockedReason ? [] : staleShots,
+    staleReasons: new Map(staleShots.flatMap((shot) => { const why = input.staleReason?.(shot); return why ? [[shot, why] as const] : []; })),
     monitoredShots: blockedReason ? [] : monitoredShots,
     elsewhereShots: blockedReason ? [] : elsewhereShots,
     keptShots: blockedReason ? [] : keptShots,
@@ -447,7 +452,8 @@ export function formatPrunePlan(plan: PrunePlan, apply: boolean): string {
     lines.push('Stale shots removed from the tip:');
     for (const shot of plan.staleShots) {
       const modeTag = shot.mode ? ` (${shot.mode})` : '';
-      lines.push(`  ${shot.route} ${shot.viewport}${modeTag} ${shot.browser} ${shot.sha256}`);
+      const why = plan.staleReasons?.get(shot);
+      lines.push(`  ${shot.route} ${shot.viewport}${modeTag} ${shot.browser} ${shot.sha256}${why ? `, because ${why}` : ''}`);
     }
   }
 

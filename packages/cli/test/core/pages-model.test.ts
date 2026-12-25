@@ -175,7 +175,7 @@ describe('random apps', () => {
     if (!(result instanceof Error)) {
       const said = new Set([...(result.notChecked ?? []), ...result.diffs.filter(({ status }) => status !== 'pass').map(({ route }) => route.path)]);
       for (const [page, before] of saved) {
-        if (answer(page, settings.baseUrl) === before || excluded(page)) continue;
+        if (answer(page, settings.baseUrl) === before && !excluded(page)) continue;
         expect([...said], `${page} is not as it was. ${context()}`).toContain(page);
         if (!onFeat.includes(page)) expect(result.notCheckedReasons?.[page] ?? '', `${page} was here. ${context()}`).not.toContain('not merged');
       }

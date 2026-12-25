@@ -10,7 +10,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../src/render/playwright.js', () => ({ renderPages: mocks.renderPages, failedCaptures: vi.fn(() => []) }));
-vi.mock('../../src/discovery/crawler.js', () => ({ discoverRoutes: mocks.discoverRoutes }));
+vi.mock('../../src/discovery/crawler.js', async (original) => ({
+  ...(await original<typeof import('../../src/discovery/crawler.js')>()), discoverRoutes: mocks.discoverRoutes }));
 vi.mock('../../src/storage/git-orphan.js', () => ({
   GitOrphanStorage: class {
     init = async (): Promise<void> => undefined;

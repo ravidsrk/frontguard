@@ -9,6 +9,7 @@
 
 import { execFileSync } from 'node:child_process';
 import type { BaselineManifest, SavedFrom } from '../core/types.js';
+import { excludeOnly } from '../discovery/crawler.js';
 import { loadSibling } from '../cli/load-sibling.js';
 import { gitEnv } from '../utils/git.js';
 import { isLocalHost } from '../utils/local-https.js';
@@ -75,6 +76,10 @@ export type Gone = { leftOut: string } | { note: string };
 /** The command that removes the baselines of a page which is gone for good. */
 const prune = (needsConfirm: boolean): string => `run \`${CLI_COMMAND} prune-baselines --apply${needsConfirm ? ' --confirm-gone' : ''}\``;
 
+/** The setting that leaves out this page and no other. */
+const exclude = (manifest: BaselineManifest | null, page: string): string =>
+  `discover.exclude: ${JSON.stringify([excludeOnly(page, Object.keys(manifest?.routes ?? {}))])}`;
+
 /** An app at another address, such as a preview, was built from the branch and not from the merge that GitHub checks out. */
 function isBuiltElsewhere(baseUrl: string | undefined): boolean {
   return baseUrl !== undefined && URL.canParse(baseUrl) && !isLocalHost(new URL(baseUrl).hostname);
@@ -118,35 +123,38 @@ export class Origins {
   /**
    * What to say about a page that is gone here. It is only excused with proof that a branch which is not merged
    * added it. Everything else, such as a page that nobody had saved before, could have been lost here.
+   * One that still `answers` cannot be pruned before it is excluded.
    */
-  async gone(manifest: BaselineManifest | null, page: string): Promise<Gone> {
+  async gone(manifest: BaselineManifest | null, page: string, answers = false): Promise<Gone> {
     const addedPage = () => loadSibling<typeof AddedPage>('added-page', 'storage/added-page');
     if (this.merged && (await addedPage()).mergeAddsPage(this.cwd, this.tip, page)) return { note: this.mergeFirst(this.target, `${this.target} has a file for it that this branch does not have`) };
     const all = this.savedFrom(manifest, page);
     // Any baseline that is from here is enough: then the page was here.
-    if (all.some(({ origin }) => origin.at === 'here')) return { note: this.goneHere(manifest, page) };
+    if (all.some(({ origin }) => origin.at === 'here')) return { note: this.goneHere(manifest, page, answers) };
     const main = all.map(({ origin }) => this.mainOf(origin)).find(Boolean);
     if (main) return { note: this.mergeFirst(main) };
     const doubt = all.find(({ origin }) => origin.at === 'unknown')?.origin;
-    if (doubt || !all[0]) return { note: `${unknownOriginNote(doubt ?? { at: 'unknown' })}${this.wayOut(page, doubt)}` };
+    if (doubt || !all[0]) return { note: `${unknownOriginNote(doubt ?? { at: 'unknown' })}${this.wayOut(manifest, page, doubt, answers)}` };
     const { branch } = all[0].origin as Extract<Origin, { at: 'elsewhere' }>;
     if (all.every(({ savedFrom }) => savedFrom!.addedLater && !savedFrom!.uncommitted)) {
       const { addsPage } = await addedPage();
       if (all.every(({ savedFrom }) => addsPage(this.cwd, savedFrom!.commit, page, this.branchFiles))) return { leftOut: elsewhereReason(branch) };
     }
-    return { note: ` Its baseline was saved on branch ${branch}, which is not merged, but nothing proves that the page is new there.${this.wayOut(page, all[0].origin)}` };
+    return { note: ` Its baseline was saved on branch ${branch}, which is not merged, but nothing proves that the page is new there.${this.wayOut(manifest, page, all[0].origin, answers)}` };
   }
 
   /** For a page that answers here, but that no link or file of this run leads to. Nothing when it is from here. */
   async elsewhereNote(manifest: BaselineManifest | null, page: string): Promise<string | undefined> {
     if (this.savedFrom(manifest, page).every(({ origin }) => origin.at === 'here' || (origin.at === 'unknown' && !origin.branch))) return undefined;
-    const gone = await this.gone(manifest, page);
-    return `Nothing here leads to this page.${'note' in gone ? gone.note : ` Most likely it does not exist here: ${gone.leftOut}.${this.wayOut(page, this.savedFrom(manifest, page)[0]!.origin)}`}`;
+    const gone = await this.gone(manifest, page, true);
+    if ('note' in gone) return `Nothing here leads to this page.${gone.note}`;
+    // A prune keeps it for that branch, so there is nothing to say about one.
+    return `Nothing here leads to this page. Most likely it does not exist here: ${gone.leftOut}.${this.untilMerged(manifest, page, this.savedFrom(manifest, page)[0]!.origin)}`;
   }
 
   /** What to say about a page that was here for sure. */
-  goneHere(manifest: BaselineManifest | null, page: string): string {
-    return ` If it is gone on purpose, ${prune(this.savedFrom(manifest, page).some(({ origin }) => this.needsConfirm(origin)))}.`;
+  goneHere(manifest: BaselineManifest | null, page: string, answers = false): string {
+    return ` If it is gone on purpose, ${answers ? `leave it out with ${exclude(manifest, page)}, and then ` : ''}${prune(this.savedFrom(manifest, page).some(({ origin }) => this.needsConfirm(origin)))}.`;
   }
 
   private savedFrom(manifest: BaselineManifest | null, page: string): { savedFrom?: SavedFrom; origin: Origin }[] {
@@ -158,13 +166,17 @@ export class Origins {
     return ` ${why}${built}. Merge ${main} into this branch.`;
   }
 
-  /** What a person can do now about a page that can be another branch's. */
-  private wayOut(page: string, origin: Origin | undefined): string {
+  /** What to do about a page that is another branch's. */
+  private untilMerged(manifest: BaselineManifest | null, page: string, origin: Origin | undefined): string {
     const branch = origin && 'branch' in origin ? origin.branch : undefined;
-    const isNew = branch
-      ? ` If it is, merge ${branch}, or leave the page out here until then: discover.exclude: ${JSON.stringify([page])}.`
-      : '';
-    return `${isNew} If the page is gone for good, ${prune(origin !== undefined && this.needsConfirm(origin))}.`;
+    return branch ? ` If it is, merge ${branch}, or leave the page out here until then: ${exclude(manifest, page)}.` : '';
+  }
+
+  /** What a person can do now about a page that can be another branch's. */
+  private wayOut(manifest: BaselineManifest | null, page: string, origin: Origin | undefined, answers: boolean): string {
+    const until = this.untilMerged(manifest, page, origin);
+    const first = answers ? `leave it out with ${until ? 'that setting' : exclude(manifest, page)}, and then ` : '';
+    return `${until} If the page is gone for good, ${first}${prune(origin !== undefined && this.needsConfirm(origin))}.`;
   }
 
   /** Whether `prune-baselines` asks for `--confirm-gone` before it removes a baseline from there. */
