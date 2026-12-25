@@ -275,7 +275,9 @@ main > p + .group { margin-top: var(--s5); }
 .shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); padding: var(--s4); }
 .shots figcaption { margin-bottom: var(--s2); overflow-wrap: anywhere; color: var(--ink); font-size: var(--t-xs); font-weight: 600; }
 .shots :is(a, .pic) { display: block; max-height: 460px; overflow: hidden; }
-.shots .waiting { display: grid; place-items: center; height: 460px; }
+/* The size of the picture on its element keeps its room. Older pictures have none. */
+.shots .waiting { display: grid; place-items: center; min-height: 120px; }
+.shots .waiting:has(img:not([height])) { height: 460px; }
 .shots .waiting::before { content: "Loading"; grid-area: 1 / 1; color: var(--mute); }
 .shots .waiting img { grid-area: 1 / 1; align-self: start; }
 .shots img { display: block; width: 100%; height: auto; background: var(--film-line); }

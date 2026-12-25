@@ -482,3 +482,4 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   a crawl of 50 pages about 5 seconds longer. Reading at once was faster, but missed menus that a script draws. A site whose only page is the start page gets a line that says so.
 - **Dashboard pages are not stored by the browser, but a page that answers a form is**: Back then shows the refused form with what was typed, and never sends it again. An approval that
   counts for a part of the pages now leads to the page of the run instead of answering the form itself.
+- **Pictures are stored with their width and height** (two empty columns in migration 011): the run page then keeps the exact room for each one. Frames of one height were tried and left short screenshots in a large black box.

@@ -70,7 +70,9 @@ CREATE TABLE IF NOT EXISTS screenshots (
   r2_key TEXT NOT NULL,
   size_bytes INTEGER,
   created_at TEXT NOT NULL,
-  left_out INTEGER NOT NULL DEFAULT 0 -- 1: the approval of the run leaves this picture out
+  left_out INTEGER NOT NULL DEFAULT 0, -- 1: the approval of the run leaves this picture out
+  width INTEGER,                 -- of the picture, so that a page keeps its room while it loads
+  height INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_screenshots_run ON screenshots(run_id);
 

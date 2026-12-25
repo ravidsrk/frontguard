@@ -195,6 +195,8 @@ export async function promoteRunCurrentScreenshotsToBaseline(
       type: 'baseline',
       r2Key: shot.r2Key,
       sizeBytes: shot.sizeBytes,
+      width: shot.width,
+      height: shot.height,
       createdAt: now(),
     });
   }
@@ -208,6 +210,15 @@ export function shotOfImage(
 ): ParsedScreenshotName | null {
   const fromName = parseScreenshotName(image.name, knownRoutes);
   return fromName && { ...fromName, route: image.route ?? fromName.route };
+}
+
+/** The size of a PNG in pixels, from its first bytes. */
+export function sizeOfPng(bytes: Uint8Array): { width: number; height: number } | undefined {
+  if (bytes.byteLength < 24) return undefined;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const isPng = view.getUint32(0) === 0x89504e47 && view.getUint32(12) === 0x49484452;
+  const [width, height] = [view.getUint32(16), view.getUint32(20)];
+  return isPng && width > 0 && height > 0 ? { width, height } : undefined;
 }
 
 /** So many images get their rows in one statement. */
@@ -249,7 +260,7 @@ export async function persistScreenshots(
     try {
       const bytes = typeof shot.bytes === 'function' ? await shot.bytes() : shot.bytes;
       await withUserMutation(userId, () => withRetry(() => blobs.put(r2Key, bytes)));
-      return { id: crypto.randomUUID(), runId, ...parsed, r2Key, sizeBytes: bytes.byteLength, createdAt: now() };
+      return { id: crypto.randomUUID(), runId, ...parsed, r2Key, sizeBytes: bytes.byteLength, ...sizeOfPng(bytes), createdAt: now() };
     } catch (err) {
       console.error(`[storage] image ${r2Key} was not stored`, err);
       return undefined;

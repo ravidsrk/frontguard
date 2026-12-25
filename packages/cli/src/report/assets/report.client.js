@@ -182,8 +182,8 @@
     frame.classList.add('is-waiting');
     img.addEventListener('load', done);
     img.addEventListener('error', done);
-    // It can have failed before this script ran. A lazy one that has not started is not complete.
-    if (img.complete && img.loading !== 'lazy') done();
+    // It can have failed before this script ran.
+    if (img.complete && img.currentSrc) done();
   });
 
   /** Goes to the first change once the pictures are on screen, so that it is clear where on the page it is. */

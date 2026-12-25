@@ -1290,7 +1290,7 @@ $ git push origin frontguard-baselines`,
     )}${code('terminal', `$ npx -p @frontguard/cli frontguard run --output json &gt; result.json`)}${p(
       'If your app does not answer, the result lists every page as an error, with the reason. If your config has a mistake, there is only a message and exit code 2.',
     )}${p(
-      `Some fields are only there when they matter: ${ic('fingerprintCheck')} says that the browser or system differs from the one of the baselines, ${ic('accessibilityIncomplete')} lists pages the accessibility check could not finish, ${ic('perfBudgetFailed')} says that a performance budget failed the run, ${ic('otherPages')} says in a sentence where the app showed another page, such as its login, and ${ic('notChecked')} names the pages that were not checked. ${ic('notCheckedReasons')} says why, for pages that ${ic('onlyChanged')} did not leave out.`,
+      `Some fields are only there when they matter: ${ic('accessibilityFailure')} says that the accessibility check failed the run, ${ic('accessibilityIncomplete')} lists pages the accessibility check could not finish, ${ic('perfBudgetFailed')} says that a performance budget failed the run, ${ic('otherPages')} says in a sentence where the app showed another page, such as its login, and ${ic('notChecked')} names the pages that were not checked. ${ic('notCheckedReasons')} says why, for pages that ${ic('onlyChanged')} did not leave out. ${ic('fingerprintCheck.lines')} says how the browser or system differs from the one of the baselines. It is empty when nothing differs.`,
     )}${h2(
       'Laptop and CI differ',
     )}${p(

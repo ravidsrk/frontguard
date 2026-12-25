@@ -149,7 +149,11 @@ describe('D1Store (SQLite-backed)', () => {
       id: 's1', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium',
       type: 'baseline', r2Key: 'k1', sizeBytes: 100, createdAt: 'now',
     });
-    expect((await store.listScreenshots('r1')).length).toBe(1);
+    const sized = { id: 's2', runId: 'r1', route: '/', viewport: 1440, browser: 'chromium', type: 'current' as const, r2Key: 'k2', sizeBytes: 100, width: 1440, height: 3000, createdAt: 'now' };
+    await store.addScreenshot(sized);
+    const [plain, second] = await store.listScreenshots('r1');
+    expect(plain).not.toHaveProperty('width');
+    expect(second).toEqual(sized);
 
     await store.incrementUsage('u1', '2026-05', 1, 4);
     await store.incrementUsage('u1', '2026-05', 2, 6);

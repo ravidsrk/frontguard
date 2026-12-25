@@ -1109,8 +1109,8 @@ export class D1Store implements Store {
     const field = (name: string) => `json_extract(value, '$.${name}')`;
     await this.db
       .prepare(
-        `INSERT INTO screenshots (id, run_id, route, viewport, browser, type, r2_key, size_bytes, created_at)
-         SELECT ${['id', 'runId', 'route', 'viewport', 'browser', 'type', 'r2Key', 'sizeBytes', 'createdAt'].map(field).join(', ')}
+        `INSERT INTO screenshots (id, run_id, route, viewport, browser, type, r2_key, size_bytes, width, height, created_at)
+         SELECT ${['id', 'runId', 'route', 'viewport', 'browser', 'type', 'r2Key', 'sizeBytes', 'width', 'height', 'createdAt'].map(field).join(', ')}
          FROM json_each(?) WHERE true
          ON CONFLICT(id) DO NOTHING`,
       )
@@ -2987,6 +2987,7 @@ function screenshotFromRow(row: Record<string, unknown>): ScreenshotRecord {
     type: String(row.type) as ScreenshotRecord['type'],
     r2Key: String(row.r2_key),
     sizeBytes: row.size_bytes != null ? Number(row.size_bytes) : undefined,
+    ...(row.width != null && row.height != null ? { width: Number(row.width), height: Number(row.height) } : {}),
     createdAt: String(row.created_at),
     ...(row.left_out === 1 ? { leftOut: true } : {}),
   };

@@ -82,6 +82,16 @@ describe('persistScreenshots', () => {
     expect(records.find((r) => r.type === 'baseline')?.sizeBytes).toBe(3);
   });
 
+  // R-888
+  it('stores the size of a picture, and none for bytes that are no PNG', async () => {
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 5, 0xa0, 0, 0, 0x0b, 0xb8]);
+    await persistScreenshots(store, getMemoryScreenshotStore(), 'u', 'sizes', [
+      { name: 'home_1440_chromium_0_baseline', type: 'baseline', bytes: png.map((byte) => 255 - byte) },
+      { name: 'home_1440_chromium_0_current', type: 'current', bytes: png },
+    ]);
+    expect((await store.listScreenshots('sizes')).map(({ type, width, height }) => [type, width, height])).toEqual([['baseline', undefined, undefined], ['current', 1440, 3000]]);
+  });
+
   it('holds up nothing else of the person while an image is read', async () => {
     let arrive = (_bytes: Uint8Array) => {};
     const slow: PendingScreenshot = { name: 'home_1440_chromium_0_current', type: 'current', bytes: () => new Promise((resolve) => (arrive = resolve)) };

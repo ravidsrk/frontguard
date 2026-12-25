@@ -93,6 +93,8 @@ ALTER TABLE account_write_locks ADD COLUMN sweep_due TEXT;
 ALTER TABLE teams ADD COLUMN deleted_at TEXT;
 UPDATE teams SET deleted_at = created_at WHERE id LIKE '${DELETED}%';
 ALTER TABLE screenshots ADD COLUMN left_out INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE screenshots ADD COLUMN width INTEGER;
+ALTER TABLE screenshots ADD COLUMN height INTEGER;
 ALTER TABLE team_usage ADD COLUMN alert_tier INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS team_member_usage (
   team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
@@ -218,6 +220,8 @@ ALTER TABLE monitor_alert_state DROP COLUMN telling_until;
 ALTER TABLE monitor_alert_state DROP COLUMN news;
 ALTER TABLE monitor_alert_state DROP COLUMN stop;
 ALTER TABLE monitor_alert_state DROP COLUMN told;
+ALTER TABLE screenshots DROP COLUMN height;
+ALTER TABLE screenshots DROP COLUMN width;
 ALTER TABLE screenshots DROP COLUMN left_out;
 ALTER TABLE runs DROP COLUMN check_due;
 ALTER TABLE runs DROP COLUMN idempotency_key;

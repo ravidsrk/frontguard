@@ -892,6 +892,11 @@ sessionDashboardRoutes.get('/runs/:runId', async (c) => {
   return runPage(c, session, runId);
 });
 
+// A reload can ask for the address of a form with GET, and somebody can open it by hand.
+for (const form of ['approve', 'take-back']) {
+  sessionDashboardRoutes.get(`/runs/:runId/${form}`, (c) => c.redirect(`/dashboard/runs/${encodeURIComponent(c.req.param('runId')!)}`, 302));
+}
+
 // GET /dashboard/runs/:runId/report — the report file, with images this session may load.
 sessionDashboardRoutes.get('/runs/:runId/report', async (c) => {
   const session = await resolveDashboardSession(c);

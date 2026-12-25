@@ -149,7 +149,7 @@ A pixel counts as changed when its color moved by more than `0.1` on a scale whe
 - `--freeze-time [timestamp]` — Freeze `Date.now()` / `new Date()` (epoch ms or an ISO 8601 date; January 1, 2024 without a value)
 - `--seed-random [seed]` — Seed `Math.random()` with a deterministic PRNG (a number; 42 without a value)
 - `--block-urls <patterns...>` — Abort matching third-party / analytics / ad request URLs during render
-- `--output <console|json>` — Emit console summary or structured JSON to stdout. The JSON says why a run failed when no page did: `perfBudgetFailed`, `fingerprintCheck` and `accessibilityIncomplete`.
+- `--output <console|json>` — Emit console summary or structured JSON to stdout. The JSON says why a run failed when no page did: `perfBudgetFailed`, `accessibilityFailure`, `accessibilityIncomplete`, and `fingerprintCheck` with `strictFailure: true`.
 - `--docker` — Run in the renderer image. `localhost` in your config or `FRONTGUARD_URL` still means your own computer.
 - `--only-changed` — Skip pages that your changed files do not seem to reach. Faster, but it can miss a change.
 - `--all-routes` — Check every page, also when the config has `onlyChanged`.

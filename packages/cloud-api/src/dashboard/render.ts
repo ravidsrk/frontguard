@@ -708,7 +708,7 @@ export function renderScreenshotComparison(
     const { isChange, own, toSave: picture } = group;
     if (!canAnswer || firstRun || !(isChange ? own : picture)) return '';
     const box = (field: string, id: string, label: string) =>
-      `<label class="pick"><input type="checkbox" class="diff-select" autocomplete="off" name="${field}" value="${escapeHtml(id)}" form="bulk-approve-form" aria-label="${label}"/></label>`;
+      `<label class="pick"><input type="checkbox" class="diff-select" autocomplete="off" data-answer="${answerOf(group) ?? ''}" name="${field}" value="${escapeHtml(id)}" form="bulk-approve-form" aria-label="${label}"/></label>`;
     return isChange ? box('diff_ids', askedAbout(group).id, `Select ${name}`) : box('save_ids', picture!.id, `Save ${name} as its baseline`);
   };
 
@@ -732,7 +732,7 @@ export function renderScreenshotComparison(
     const pictures = types.map(([type, label]) => {
       const shot = pictureOf(group, type);
       if (!shot) return `<figure><figcaption>${label}</figcaption><div class="none">None</div></figure>`;
-      const img = `<img alt="${label} of ${name}" loading="lazy" src="/dashboard/screenshots/${ridPath}/${encodePathSegment(shot.id)}/raw"/>`;
+      const img = `<img alt="${label} of ${name}" loading="lazy"${shot.width && shot.height ? ` width="${shot.width}" height="${shot.height}"` : ''} src="/dashboard/screenshots/${ridPath}/${encodePathSegment(shot.id)}/raw"/>`;
       return `<figure><figcaption>${label}</figcaption>${type === 'diff' && viewer ? `<a href="${viewer}">${img}</a>` : `<div class="pic">${img}</div>`}</figure>`;
     });
 
@@ -896,13 +896,15 @@ export function renderScreenshotComparison(
     var el = document.getElementById('bulk-count');
     if (el) el.textContent = n + ' selected';
   }
-  // The browser would put ticks back by position, on other pages when one was saved. So they are kept by name.
-  function keep(isSent){
-    var picked = isSent ? [] : Array.from(document.querySelectorAll('.diff-select:checked')).map(function(b){ return b.value; });
+  // The browser would put ticks back by position, on other pages when one was saved. So they are kept by name, and
+  // with the answer that the page had: a tick from before a "no" would turn it into a yes.
+  function nameOf(b){ return b.value + ' ' + b.dataset.answer; }
+  function keep(isSent){${opts.problem ? ' return;' : ''} // Not on a page that answers a form: with a state of its own the browser would ask for it with GET.
+    var picked = isSent ? [] : Array.from(document.querySelectorAll('.diff-select:checked')).map(nameOf);
     history.replaceState({ picked: picked }, '');
   }
   var kept = (history.state && history.state.picked) || [];
-  document.querySelectorAll('.diff-select').forEach(function(b){ b.checked = kept.indexOf(b.value) >= 0; });
+  document.querySelectorAll('.diff-select').forEach(function(b){ b.checked = kept.indexOf(nameOf(b)) >= 0; });
   updateCount();
   document.addEventListener('change', function(e){
     if (e.target && e.target.classList && e.target.classList.contains('diff-select')) { updateCount(); keep(); }
@@ -919,15 +921,18 @@ export function renderScreenshotComparison(
   document.querySelectorAll('.shots img').forEach(function(img){
     var box = img.parentNode;
     if (img.complete && img.naturalWidth) return;
-    box.classList.add('waiting');
-    img.addEventListener('load', function(){ box.classList.remove('waiting'); });
-    img.addEventListener('error', function(){
+    function fail(){
       var none = document.createElement('div');
       none.className = 'none';
       none.textContent = 'Not loaded';
       box.classList.remove('waiting');
       box.replaceChildren(none);
-    });
+    }
+    // It can have failed before this script ran. A lazy one that has not started is complete too, but has no address yet.
+    if (img.complete && img.currentSrc) return fail();
+    box.classList.add('waiting');
+    img.addEventListener('load', function(){ box.classList.remove('waiting'); });
+    img.addEventListener('error', fail);
   });
   var bulkForm = document.getElementById('bulk-approve-form');
   if (bulkForm) bulkForm.addEventListener('submit', function(e){

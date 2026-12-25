@@ -79,7 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A run says when it found one page only and why, and names linked pages outside the folder of `baseUrl`. Both were printed with `--verbose` alone.
 - `frontguard review` does not ask again about shots that it saved from the same report.
 - Report: a picture that is missing says so. It looked like a white page. Tables fit a phone and paper, and a filter that is on shows the focus.
-- Dashboard: selected pages stay selected by name after the Back button, a refused form stays filled in, and the changes of a run keep their place while the pictures load.
+- Dashboard: selected pages stay selected by name after the Back button, unless they were answered since, a refused form stays filled in, and the changes of a run keep their place while the pictures load.
 - Dashboard: the Back button shows your last answer. The page of a change says whether it is a regression and how much differs, also on paper.
 - Report: a long page name wraps on the accessibility and overflow pages.
 - A run in CI without a remote says once what is missing and how to add it.

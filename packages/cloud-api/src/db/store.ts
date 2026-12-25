@@ -92,6 +92,9 @@ export interface ScreenshotRecord {
   type: 'baseline' | 'current' | 'diff';
   r2Key: string;
   sizeBytes?: number;
+  /** Size of the picture in pixels. Pictures that an older version stored have none. */
+  width?: number;
+  height?: number;
   createdAt: string;
   /** The run is approved without this picture, so it is no baseline. */
   leftOut?: boolean;
