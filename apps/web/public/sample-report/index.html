@@ -355,7 +355,7 @@ h2:focus { outline: none; }
   .dock-actions, .dock-same { order: 2; }
 }
 /* All of them together, so that the picture always has room. */
-.js .notices { flex: none; max-height: 34vh; overflow-y: auto; }
+.js .notices { flex: none; max-height: clamp(4.5rem, 100vh - 34rem, 34vh); overflow-y: auto; }
 .notices:focus-visible { outline-offset: -2px; }
 /* The box cuts off what is outside of it, so the ring goes inside. */
 .notice > summary { margin-inline: calc(-1 * var(--s1)); padding-inline: var(--s1); }
@@ -505,7 +505,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   /* The heading, the pictures and a few lines about them fit on one sheet of A4 or Letter. */
   .frame img { max-height: 160mm; width: auto; }
   .shot-head, .pane figcaption { break-after: avoid; }
-  .pane { break-inside: avoid; }
+  .shot-head, .pane { break-inside: avoid; }
 }
 </style>
 </head>
@@ -561,7 +561,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 2.1s. Discovery 0.0s, Render 1.4s, Compare 0.6s.</p>
+      <p class="timing">Completed in 2.1s. Discovery 0.0s, Render 1.4s, Compare 0.7s.</p>
     </div>
   </nav>
   <main class="main" id="main">

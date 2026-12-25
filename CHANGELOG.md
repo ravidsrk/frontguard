@@ -362,6 +362,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A page of more than 50,000 px can be compared. As for other pages, only its first `maxHeight` px count.
 - `--docker` reaches your app when its address follows `-u` without a space.
 - In the report, notices leave more room for the picture on small phones and in low windows. Print keeps a page's name with its result.
+- GitHub App: a re-run, or a pull request that is reopened or made ready, cannot turn a failed or blocked check of the same commit into a neutral one that lets it merge. The app asks GitHub for the preview again when it does not remember it.
+- GitHub App: the check appears in a merge queue, with the results of the pull requests in the group. It takes no new screenshots there. Existing apps need the event "Merge group" and the permission "Merge queues: read".
+- GitHub App: deployments such as "Production – web" are not tested as previews.
+- Deleting a team or account stops when Stripe does not show its subscription to the configured key. Before, the subscription was forgotten and could go on charging.
+- Images that were being stored while an account was erased, or a running run was deleted, are always deleted.
+- A paused monitor does not promise another check after one that did not finish.
 
 ## [0.3.0] - 2026-12-19
 

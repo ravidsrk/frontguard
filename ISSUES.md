@@ -907,10 +907,10 @@ Paths without a package are under packages/cli/src.
 | R-661 | cli/cli/prune-baselines.ts | `prune-baselines` removes the baseline of a listed page when only the last slash differs | audit 24 cli 2 | medium | Fixed |
 | R-662 | cli/render/crop.ts:22 | A page taller than 50,000 px cannot be compared, although only its first `maxHeight` px count | audit 24 cli 3 | medium | Fixed |
 | R-663 | cli/render/docker.ts | `--docker` does not rewrite `-uhttp://localhost` | audit 24 cli 4 | cosmetic | Fixed |
-| R-664 | integrations/github-app/src/run.ts | Testing a failed commit again after 7 days ends in a neutral check, so the regression can be merged | audit 24 cloud 1 | high | Open |
-| R-665 | integrations/github-app/src/handler.ts:271 | With a merge queue the required check never appears | audit 24 cloud 2 | medium | Open |
+| R-664 | integrations/github-app/src/run.ts | Testing a failed commit again after 7 days ends in a neutral check, so the regression can be merged | audit 24 cloud 1 | high | Fixed |
+| R-665 | integrations/github-app/src/handler.ts:271 | With a merge queue the required check never appears | audit 24 cloud 2 | medium | Fixed |
 | R-666 | apps/web/src/routes/docs/$.tsx:177 | "Copy article" puts every `$` alone on its own line | audit 24 design 1 | medium | Fixed |
 | R-667 | cli/report/assets/report.css:350 | With several notices the picture is a thin strip on small phones and in low windows | audit 24 design 2 | low | Fixed |
-| R-668 | cloud-api/src/scheduler.ts:89 | A paused monitor says that the check is tried again | audit 24 design 3 | cosmetic | Open |
+| R-668 | cloud-api/src/scheduler.ts:89 | A paused monitor says that the check is tried again | audit 24 design 3 | cosmetic | Fixed |
 | R-669 | cli/report/assets/report.css:499 | Print can separate the name of a page from its result | audit 24 design 4 | cosmetic | Fixed |
 | R-670 | apps/web/src/styles.css:1028 | Print splits a row of a docs table across two sheets | audit 24 design 5 | cosmetic | Fixed |

@@ -420,3 +420,14 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **An erasure keeps the GitHub checks that still wait for a result**, for at most 24 hours: repository, commit, installation and result,
   and nothing about the person.
 - **`former_names` is kept only so that an erasure can find earlier addresses and logins.** It goes with the account.
+- **`neutral` never replaces a result.** GitHub looks only at the newest check, so a check without a comparison blocks when the commit
+  already has a result or a block. The earlier checks are read from GitHub, not from KV. If they cannot be read, the check stays open.
+- **In a merge queue the GitHub App carries results over and does not test.** Queue commits usually have no preview. The check covers
+  every pull request ahead in the queue, because GitHub can merge them as one group. Anything unknown blocks.
+- **A 404 from Stripe is not an ended subscription.** Stripe also says 404 for the wrong mode or account.
+- **An erasure looks for images a second time after 30 minutes.** A lock cannot stop a Worker that dies between storing an image and
+  checking the lock.
+- **`/docs` and `/docs/` are one page in every command.** They share one baseline file, so anything that compares names compares both forms.
+  A page that no link leads to any more is opened in the other form when the app answers 404 for its name.
+- **A page of more than 50,000 px is captured only down to `maxHeight`.** All other pages are captured whole and cropped, as before, so no
+  existing baseline changes.
