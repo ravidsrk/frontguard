@@ -157,6 +157,20 @@ const JOURNEYS = {
       await page.context().close();
     }
   },
+  'a frame with the focus stays in view when the scripts arrive': async (browser, base, faults) => {
+    const page = await open(browser, 'phone', faults, { viewport: { width: 430, height: 844 } });
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route(/\.js(\?|$)/, async (route) => { await held; await route.continue(); });
+    await page.goto(base, { waitUntil: 'commit' });
+    const first = page.locator('.fg-strip .fg-frame').first();
+    await first.focus();
+    release();
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(500);
+    const box = await first.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 430, `the first frame goes from ${box.x} to ${box.x + box.width}`);
+  },
   'a printed page has dark text and no buttons': async (browser, base, faults) => {
     const page = await open(browser, 'desktop', faults, { colorScheme: 'dark' });
     for (const path of ['', '/comparisons', '/docs/quick-start']) {

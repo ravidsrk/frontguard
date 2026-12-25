@@ -50,6 +50,9 @@ export function Strip({
 
   // On a phone the strip is wider than the screen, so start it at the frame that is open.
   useEffect(() => {
+    // The keyboard can be on the strip before this script is there. That frame stays in view.
+    const focused = strip.current?.querySelector<HTMLElement>(':focus')
+    if (focused) return focused.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     const frame = strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')
     if (frame && strip.current) strip.current.scrollLeft = frame.offsetLeft - 20
   }, [])

@@ -774,3 +774,4 @@ Paths without a package are under packages/cli/src.
 | R-528 | cloud-api/dashboard/styles.ts:357 | The address on the monitor page is a 17 px high link on touch | audit 16 design | cosmetic | Fixed |
 | R-529 | cloud-api hosted report footer | The hosted report names the version of the service, 0.2.1, as if it were the version of Frontguard | audit 16 design, suspicion | cosmetic | Fixed |
 | R-530 | cli/cli/review | Terminal review prints a raw audit line for each accepted page | audit 16 design, suspicion | cosmetic | Fixed |
+| R-531 | web Strip.tsx | A frame of the strip that got the focus before the scripts were loaded is scrolled away | complete check run g13 | low | Fixed |
