@@ -496,6 +496,39 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  it('says on paper which pictures are missing, because a browser does not wait for them', async () => {
+    const { page, problems } = await open('/dashboard/runs/many', { width: 718, height: 400, scheme: 'light' });
+    // No picture comes before the test says so.
+    let arrive = () => {};
+    const arrived = new Promise<void>((done) => (arrive = done));
+    await page.route('**/raw', async (route) => (await arrived, route.continue()));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const note = page.getByText('still loading');
+    expect(await note.isVisible()).toBe(false);
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    expect(await note.textContent()).toBe('18 of 18 screenshots were still loading. Close this and print again to see them all.');
+    expect(await note.isVisible()).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    expect(await note.isVisible()).toBe(false);
+    // Each of them loads now, also far down the page, so the next time nothing is missing.
+    arrive();
+    await expect.poll(() => page.evaluate(() => [...document.images].filter((image) => image.complete && image.naturalWidth > 0).length)).toBe(18);
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    expect(await note.isVisible()).toBe(false);
+    expect(problems).toEqual([]);
+    await page.context().close();
+  });
+
+  it('does not say it on the screen after printing', async () => {
+    const { page } = await open('/dashboard/runs/many', { width: 718, height: 400, scheme: 'light' });
+    await page.route('**/raw', () => {});
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.pdf();
+    expect(await page.getByText('still loading').count()).toBe(1);
+    expect(await page.getByText('still loading').isVisible()).toBe(false);
+    await page.context().close();
+  });
+
   const refusals = [
     ['monitor', 390, 844], ['monitor', 1280, 800], ['monitor', 320, 568], ['monitor', 640, 400],
     ['key', 320, 568], ['key', 1280, 800], ['key', 640, 400],
