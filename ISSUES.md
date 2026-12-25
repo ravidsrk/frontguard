@@ -1025,8 +1025,9 @@ Paths without a package are under packages/cli/src.
 | R-779 | cli/src/core/pipeline-pages.ts:112 | A listed page that is gone passes because the other slash form is opened | audit 29 command 4, p2 | medium | Fixed: ff91006 |
 | R-780 | cli/src/cli/storage/s3-baseline-layout.ts:72, image-upload.ts:31 | Two pages with names in other scripts may get one picture in the bucket or the comment | audit 29 command, suspicion 2 | low | Fixed: ff91006 (bucket layout); the pictures of a comment already got a mark of their own |
 | R-781 | cli/src/storage/prune-baselines.ts | Pruning a page may delete a picture that another page uses | audit 29 command, suspicion 1 | low | Fixed: ff91006 |
-| R-782 | apps/web/src/styles.css:1008 | The comparison table is unreadable on phones without JavaScript | audit 29 design 1 | low | Open |
+| R-782 | apps/web/src/styles.css:1008 | The comparison table is unreadable on phones without JavaScript | audit 29 design 1 | low | Fixed: c4824a2 |
 | R-783 | packages/cloud-api/src/dashboard/render.ts:779 | After a saved yes the run page does not say that changes became baselines | audit 29 design 2 | low | Fixed: da3f11b |
 | R-784 | packages/cli/src/report/assets/report.css:508 | A printed report can leave the heading Capture alone at the end of a sheet | audit 29 design 3 | low | Fixed: 8432494 |
 | R-785 | packages/cli/src/report/assets/report.css:482 | The shot on screen prints in the view that was used last, so half of a screenshot can be missing | audit 29 design 4 | low | Fixed: 8432494 |
 | R-786 | dashboard/styles.ts:382, report.css:470 | In contrast themes the bar with the question has no edge | audit 29 design 5 | low | Fixed: 8432494, da3f11b |
+| R-787 | cli/src/render/playwright.ts:503 | A start page with a clock is not always recognised, so a dev server can pass it off as another page | audit 29 command, suspicion 3; seen in the code: only what differs between two reads is ignored, and a clock can stand still for those | low | Fixed: 9a4afa9 |
