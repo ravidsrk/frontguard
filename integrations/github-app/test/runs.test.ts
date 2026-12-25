@@ -679,6 +679,40 @@ describe('repo configuration', () => {
       expect(runs).toEqual([]);
     });
 
+    it.each([
+      ['no YAML', 'routes: [', 'threshold: 5', 'could not be parsed', 'threshold'],
+      ['no YAML, for a project that does not exist', 'routes: [', 'projectId: gone', 'could not be parsed', '"gone"'],
+      ['a threshold that the API refuses', 'threshold: 5', 'projectId: gone', 'threshold', '"gone"'],
+      ['a threshold that the API refuses, by no YAML', 'threshold: 5', 'routes: [', undefined, 'could not be parsed'],
+    ])('does not call it a repair when %s becomes something else that is not valid', async (_what, broken, next, before, why) => {
+      strict();
+      base(broken);
+      inPullRequest(next);
+      // With a preview at once, and before there is one.
+      for (const at of [both, { ...env, KV: memoryKv() }]) {
+        await send('pull_request', pullRequest, at);
+        if (at !== both && broken !== 'routes: [' && next !== 'routes: [') await send('deployment_status', deployed, at);
+        expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion: 'action_required' });
+        const { summary } = checks.at(-1)!.output!;
+        expect(summary).not.toContain('repairs');
+        expect(summary).toMatch(/Correct it in this pull request\.$/);
+        expect(summary).toContain(why);
+        if (before) expect(summary).toContain(before);
+      }
+      expect(runs.filter((run) => run.body.projectId === 'gone')).toEqual([]);
+    });
+
+    it('does not promise that the new file is valid when nobody can say, and does not block it', async () => {
+      base('routes: [');
+      inPullRequest('threshold: 0.05');
+      answerValidate = () => json({ error: 'Not found' }, 404);
+      for (const at of [both, { ...both, FRONTGUARD_API_KEY: undefined }]) {
+        await send('pull_request', pullRequest, at);
+        expect(checks.at(-1)).toMatchObject({ status: 'completed', conclusion: 'neutral' });
+        expect(checks.at(-1)!.output!.summary).toContain('the Cloud API did not say whether it accepts it');
+      }
+    });
+
     it('checks it also when the preview comes later', async () => {
       strict();
       base('threshold: 0.05');

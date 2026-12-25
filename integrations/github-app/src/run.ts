@@ -332,8 +332,34 @@ const REPAIRS: Ending = {
     'The new one counts after the merge.',
 };
 
+/** The same while the Cloud API does not say whether it takes the new settings, for example without an API key. */
+const MAY_REPAIR: Ending = {
+  reason:
+    'This pull request changes the Frontguard configuration. Nothing was tested, because the configuration of the base branch counts and it is not valid. ' +
+    'The new one can be read, but the Cloud API did not say whether it accepts it.',
+};
+
 const breaks = (why: string): Ending =>
   mustAct(`This pull request changes the Frontguard configuration to one that is not valid: ${sentence(why)} After the merge it would stop every visual check. Correct it in this pull request.`);
+
+const staysBroken = (before: string, why: string): Ending =>
+  mustAct(
+    `The Frontguard configuration of the base branch is not valid: ${sentence(before)} ` +
+      `This pull request changes it to one that is not valid either: ${sentence(why)} Correct it in this pull request.`,
+  );
+
+/** How the check of a pull request ends that changes a configuration nobody can read to one that can be read. */
+async function endRepair(
+  env: GitHubAppEnv,
+  request: RunRequest,
+  { problem, proposed, preview }: { problem: string; proposed: CloudRunConfig['settings']; preview: InferredPreviewUrl | null | undefined },
+): Promise<Ending> {
+  const credential = env.FRONTGUARD_API_URL ? await resolveInstallationCredential(env, request.installationId) : null;
+  // The settings are the same for every preview, so that the answer does not have to wait for one.
+  const why = credential && credential !== UNREADABLE ? await whyRefused(env, credential, request, proposed, preview ?? ANY_PREVIEW) : undefined;
+  return why === null ? REPAIRS : why === undefined ? MAY_REPAIR : staysBroken(problem, why);
+}
+const ANY_PREVIEW: InferredPreviewUrl = { url: 'https://example.com', source: 'template' };
 
 /** Completes a check that gets no run. When GitHub does not take that, the schedule tries again. */
 async function endWithoutRun(env: GitHubAppEnv, target: CheckTarget, ending: Ending): Promise<void> {
@@ -443,6 +469,10 @@ async function launch(
     await endWithoutRun(env, target, REPAIRS);
     return { status: 200, body: { triggered: false, reason: result.error, checkRunId } };
   }
+  if (!result.ok && result.refused && why) {
+    await endWithoutRun(env, target, staysBroken(result.error, why));
+    return { status: 200, body: { triggered: false, reason: why, checkRunId } };
+  }
   if (!result.ok) {
     await endWithoutRun(env, target, mustAct(result.advice, result.answered ? `${env.FRONTGUARD_API_URL!.replace(/\/+$/, '')}/dashboard` : undefined));
     return { status: result.status, body: { triggered: false, checkRunId, error: result.error } };
@@ -480,6 +510,7 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
   /** Why there can be no run, whatever the preview is. */
   let ending: Ending | undefined;
   let proposed: CloudRunConfig['settings'] | undefined;
+  let problem: string | undefined;
   if (canCheck) {
     let file: RepoConfig | null | undefined;
     try {
@@ -491,7 +522,6 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
       config.note = `The repository's Frontguard configuration could not be read, so the defaults were used (${errorText(err)}).`;
     }
     configPath = file?.path ?? null;
-    let problem: string | undefined;
     try {
       config = file ? readRepoConfig(file) : config;
     } catch (err) {
@@ -501,9 +531,8 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
     const changed = file === undefined ? undefined : await changedConfig(env, request, file);
     try {
       proposed = changed && readRepoConfig(changed.file).settings;
-      if (problem && changed) ending = REPAIRS;
     } catch (err) {
-      ending = breaks(errorText(err));
+      ending = problem ? staysBroken(problem, errorText(err)) : breaks(errorText(err));
     }
   }
 
@@ -518,6 +547,7 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest): Promise<
     observed: previews.find((seen) => !match || matchesPreview(match, seen)),
   };
   const preview = inferPreviewUrl(source);
+  if (problem && proposed) ending = await endRepair(env, request, { problem, proposed, preview });
   const unusable = preview ? undefined : templateProblem(source);
   if (unusable) ending ??= mustAct(`${sentence(unusable)} Correct it, then re-run this check.`);
 
