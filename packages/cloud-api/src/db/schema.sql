@@ -224,7 +224,8 @@ CREATE TABLE IF NOT EXISTS monitor_alert_state (
   last_fingerprint TEXT,         -- hash of the last alerted regression set
   last_alert_at TEXT,
   snoozed_until TEXT,            -- ISO timestamp until which alerts are suppressed
-  told TEXT                      -- JSON: what each channel was told, and the open PagerDuty incidents
+  told TEXT,                     -- JSON: what each channel was told, and the open PagerDuty incidents
+  stop TEXT                      -- JSON: why Frontguard stopped checking the monitor, and when its channels are told
 );
 
 -- Pages of a monitor that somebody said no to. A check in which they still differ needs a yes.

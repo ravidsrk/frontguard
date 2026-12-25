@@ -6,8 +6,10 @@
 import { afterEach, beforeEach, describe as describeBase, expect, it, vi } from 'vitest';
 import type { D1Database, D1PreparedStatement } from '../src/db/d1-store.js';
 import { approveRun, rejectDifference, rejectRun } from '../src/approve-run.js';
+import { hashKey } from '../src/auth/keys.js';
 import { getStore } from '../src/db/factory.js';
 import type { Store } from '../src/db/store.js';
+import { app } from '../src/index.js';
 import { runVerdict } from '../src/outcome.js';
 import { consumeRunQueue } from '../src/queue.js';
 import { failStaleRuns } from '../src/run-pipeline.js';
@@ -126,12 +128,13 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 /** Fails each call in turn. `scene` gets the faults going with the function it is given. */
-async function forEachFault(scene: (withFault: <T>(work: () => Promise<T>) => Promise<T>) => Promise<void>) {
+async function forEachFault(scene: (withFault: <T>(work: () => Promise<T>) => Promise<T>, forGood: boolean) => Promise<void>) {
   for (const forGood of [false, true]) {
     let what: string | undefined = '';
     for (let at = 1; what !== undefined; at++) {
@@ -146,7 +149,7 @@ async function forEachFault(scene: (withFault: <T>(work: () => Promise<T>) => Pr
         }
       };
       try {
-        await scene(withFault);
+        await scene(withFault, forGood);
       } catch (err) {
         throw new Error(`When this fails ${forGood ? 'for good' : 'once'}: ${what}\n${(err as Error).message}`, { cause: err });
       }
@@ -240,6 +243,45 @@ describe('while one call fails', () => {
       const [last] = await ctx.store.listMonitorRuns('m');
       expect(last).toMatchObject({ status: 'regression', regressionsCount: 1, createdAt: at(5).toISOString() });
       expect(sent.join()).toContain('/x');
+    });
+  });
+
+  // R-537: the monitor was turned off first, and one failed call later nobody ever heard of it.
+  it.each(['demoted', 'removed', 'erased', 'without a plan'])('a monitor whose owner is %s stops with a word', { timeout: 240_000 }, async (how) => {
+    const at = (hour: number) => new Date(Date.UTC(2026, 4, 1, hour));
+    const tick = (hour: number) => runScheduledChecks(ctx.env, at(hour)).catch(() => undefined);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    await forEachFault(async (withFault, forGood) => {
+      vi.setSystemTime(at(1));
+      const { store } = ctx;
+      await store.updateMemberRole('t', 'bob', 'member');
+      await store.createApiKey({ keyHash: await hashKey('fg_ann'), userId: 'ann', name: 'k', createdAt: at(0).toISOString() });
+      await store.createMonitor(makeMonitor({ userId: 'bob', projectId: 'p', alerts: { slack: 'https://hooks.slack.com/services/T/B/x' } }));
+      await tick(1);
+      const remove = () => app.request('/v1/teams/t/members/bob', { method: 'DELETE', headers: { Authorization: 'Bearer fg_ann' } }, { ...ctx.env, ENVIRONMENT: 'production' } as never);
+      if (how === 'demoted') await store.updateMemberRole('t', 'bob', 'viewer');
+      if (how === 'without a plan') await store.updateUserPlan('bob', 'free');
+      if (how === 'erased') await store.updateTeam('t', { plan: 'free' });
+      vi.setSystemTime(at(3));
+      await withFault(async () => {
+        if (how === 'removed') await remove();
+        if (how === 'erased') await getStore(ctx.env).eraseAccount('bob').catch(() => undefined);
+        await tick(3);
+      });
+      // The person tries once more when it did not work.
+      if (how === 'removed') await remove();
+      if (how === 'erased') await store.eraseAccount('bob');
+      for (let hour = 5; hour < 9; hour++) {
+        vi.setSystemTime(at(hour));
+        await tick(hour);
+      }
+      const stop = /monitor disabled|is not available on the/;
+      // Twice only when it could not be noted that Slack had taken it.
+      expect(sent.filter((text) => stop.test(text)).length).toBeGreaterThanOrEqual(1);
+      expect(sent.length).toBeLessThanOrEqual(forGood ? 2 : 1);
+      const checks = (await store.listMonitorRuns('m')).map(({ status, error }) => (stop.test(error ?? '') ? 'stopped' : status));
+      expect(checks.filter((check) => check === 'stopped')).toEqual(['stopped']);
+      expect((await store.getMonitor('m'))!.enabled).toBe(how === 'without a plan');
     });
   });
 });

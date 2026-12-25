@@ -537,7 +537,8 @@ export function renderMonitorDetail(
   const hours = described(problem, 'hours', 'snooze-hours', '0 turns alerts back on.');
   const latest = runs.find((r) => r.runId);
   // A page that waits for a picture has its own notice, and so has a monitor that is not checked.
-  const lastError = !notChecked && !notCompared.length ? runs[0]?.error : undefined;
+  const stop = monitor.enabled ? undefined : alertState?.stop;
+  const lastError = !stop && !notChecked && !notCompared.length ? runs[0]?.error : undefined;
   let waiting = 'Nothing has run yet.';
   if (!monitor.enabled) waiting += ' This monitor is paused, so resume it to start the first run.';
   else if (!notChecked) waiting += ' The first run starts within 15 minutes.';
@@ -549,6 +550,7 @@ export function renderMonitorDetail(
   ${renderProblem(problem)}
   ${notChecked ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>` : ''}
   ${notCompared.length ? `<p class="notice">${pagesNotCompared(notCompared)} ${howToSave(toSave, !monitor.enabled)}</p>` : ''}
+  ${stop ? `<p class="form-error">Frontguard turned this monitor off. ${escapeHtml(stop.reason)}</p>` : ''}
   ${lastError ? `<p class="form-error">The last check failed. ${escapeHtml(lastError)}${runs[0]!.runId ? ` <a href="/dashboard/runs/${encodePathSegment(runs[0]!.runId)}">Look at that run</a>` : ''}</p>` : ''}
   ${snoozeBanner}
   ${hasChannel(monitor) ? '' : '<p class="notice">Nobody is alerted about this monitor. <a href="#alerts">Add an email address or a Slack webhook</a></p>'}

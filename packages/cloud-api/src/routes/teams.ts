@@ -35,7 +35,9 @@ import { acceptInvitation } from "../teams/accept-invitation.js";
 import { cannotCancel, endTeamSubscription } from "../billing/cancel.js";
 import { getPlan, checkLimit } from "../billing/plans.js";
 import { syncUserPlanFromTeams } from "../billing/spend-cap.js";
-import { endIncidentsWhileStopped, type AlertEnv } from "../alerts/index.js";
+import type { AlertEnv } from "../alerts/index.js";
+import { newStop } from "../db/monitors.js";
+import { OWNER_NOT_IN_TEAM } from "../scheduler.js";
 import {
   IMAGES_NOT_DELETED,
   purgeLateImages,
@@ -446,30 +448,28 @@ teamRoutes.delete("/:id/members/:userId", async (c) => {
       403,
     );
   }
+  // Listed first, so that nobody is removed when that fails.
+  const teamProjects = new Set((await store.listProjects(id)).map((p) => p.id));
+  const linked = (await store.listMonitors(targetUserId)).filter((m) => m.projectId && teamProjects.has(m.projectId));
+  const monitorsStopped = linked.filter((m) => m.enabled).length;
   const removed = await store.removeMember(id, targetUserId);
   if (!removed && target.role === "owner") {
     return c.json({ error: "A team must have at least one owner" }, 409);
   }
   if (removed) {
-    // Pause and unlink any monitors owned by the removed member targeting this
-    // team's projects so cron ticks cannot continue reading team baselines.
-    const teamProjects = await store.listProjects(id);
-    const teamProjectIds = new Set(teamProjects.map((p) => p.id));
-    if (teamProjectIds.size > 0) {
-      const memberMonitors = await store.listMonitors(targetUserId);
-      for (const m of memberMonitors) {
-        if (m.projectId && teamProjectIds.has(m.projectId)) {
-          await store.updateMonitor(m.id, { enabled: false, projectId: undefined });
-          if (m.enabled) await endIncidentsWhileStopped(store, m);
-        }
-      }
+    // Stop the member's monitors of this team's projects, so that cron ticks cannot continue reading
+    // team baselines. Their channels hear it at the next tick.
+    for (const m of linked) {
+      await store.stopMonitor(m.id, newStop(OWNER_NOT_IN_TEAM, new Date())).catch((err: unknown) =>
+        console.error(`[teams] monitor ${m.id} of a removed member is stopped by its next check`, err),
+      );
     }
     if (target.role === "owner") {
       await syncUserPlanFromTeams(store, targetUserId);
     }
-    await logActivity(store, id, actorId, "member.removed", targetUserId);
+    await logActivity(store, id, actorId, "member.removed", targetUserId, { monitorsStopped });
   }
-  return c.json({ removed });
+  return c.json({ removed, ...(removed ? { monitorsStopped } : {}) });
 });
 
 teamRoutes.get("/:id/projects", async (c) => {

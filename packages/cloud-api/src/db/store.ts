@@ -15,15 +15,15 @@ import { refundRun } from '../billing/refund.js';
 import type { BillingEvent } from '../billing/stripe.js';
 import type { TeamBilling } from '../billing/subscription.js';
 import type { Run, RunJob, RunOrigin, RunResult, StoredRun } from '../types.js';
-import { erasureBlockedBySoleOwnership, keepsImagesOf } from './account-erasure.js';
+import { erasureBlockedBySoleOwnership, keepsImagesOf, STOPPED_WITH_ACCOUNT } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
 import { historyKey, type KnownPageStore, type PageHistory } from './known-pages.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
 import { clampLimit } from '../limits.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
-import type { Monitor, MonitorRun, MonitorAlertState, MonitorScreenshotRef, MonitorStore, PictureChange } from './monitors.js';
-import { hasChannel, isMonitorDue } from './monitors.js';
+import type { Monitor, MonitorRun, MonitorAlertState, MonitorScreenshotRef, MonitorStop, MonitorStore, PictureChange } from './monitors.js';
+import { hasChannel, isMonitorDue, newStop } from './monitors.js';
 import { roleAtLeast } from './teams.js';
 import type {
   Team,
@@ -620,7 +620,7 @@ export class InMemoryStore implements Store {
     }
 
     // What belongs to a project of a team that stays goes over to another owner of the team. What is left of the
-    // person's is deleted below. Nobody starts to pay for a monitor by this: without a paid team it is paused.
+    // person's is deleted below. Nobody starts to pay for a monitor by this: without a paid team it is turned off.
     for (const monitor of this.monitors.values()) {
       const heir = monitor.userId === userId ? heirOf(monitor.projectId) : undefined;
       if (!heir) continue;
@@ -630,9 +630,9 @@ export class InMemoryStore implements Store {
       // Somebody has to hear of it, when it told only the person who leaves.
       const heirEmail = this.users.get(heir)?.email;
       if (addresses?.length && emails.length === 0 && !hasChannel({ alerts: others }) && heirEmail) emails = [heirEmail];
+      if (!isPaid) this.stopNow(monitor, newStop(STOPPED_WITH_ACCOUNT, new Date()));
       Object.assign(monitor, {
         userId: heir,
-        enabled: monitor.enabled && isPaid,
         ...(addresses ? { alerts: { ...others, ...(emails.length > 0 ? { email: emails } : {}) } } : {}),
       });
       if (user.email) delete this.alertState.get(monitor.id)?.told?.channels[`email:${user.email.toLowerCase()}`];
@@ -1329,6 +1329,25 @@ export class InMemoryStore implements Store {
     }
     throw new Error(`optimistic concurrency conflict: monitor ${id}`);
   }
+  async stopMonitor(id: string, stop: MonitorStop, opts: { staysOn?: boolean } = {}): Promise<boolean> {
+    const monitor = this.monitors.get(id);
+    if (!monitor || (opts.staysOn && this.alertState.get(id)?.stop)) return false;
+    const isStopped = this.stopNow(monitor, stop, opts);
+    if (!opts.staysOn) delete monitor.projectId;
+    return isStopped;
+  }
+  private stopNow(monitor: Monitor, stop: MonitorStop, { staysOn = false } = {}): boolean {
+    if (!monitor.enabled) return false;
+    const { id, userId } = monitor;
+    const { reason: error, since } = stop;
+    this.monitorRuns.push({ id: crypto.randomUUID(), monitorId: id, userId, status: 'error', regressionsCount: 0, attempts: 0, error, createdAt: since, completedAt: since });
+    this.alertState.set(id, { ...this.alertState.get(id), monitorId: id, stop: { ...stop } });
+    if (staysOn) return true;
+    Object.assign(monitor, { enabled: false, lastStatus: 'error' });
+    delete monitor.leasedUntil;
+    this.monitorVersions.set(id, (this.monitorVersions.get(id) ?? 0) + 1);
+    return true;
+  }
   async deleteMonitor(id: string, userId: string): Promise<boolean> {
     const m = this.monitors.get(id);
     if (m && m.userId === userId) {
@@ -1517,21 +1536,33 @@ export class InMemoryStore implements Store {
   async setAlertState(state: MonitorAlertState): Promise<void> {
     this.alertState.set(state.monitorId, { ...this.alertState.get(state.monitorId), ...structuredClone(state) });
   }
-  async listMonitorsWithStopAlertDue(now: string, limit: number): Promise<Monitor[]> {
-    const dueAt = ({ id }: Monitor) => this.alertState.get(id)?.told?.stop?.nextTryAt;
+  private isWithout(plans: string[], { userId }: Monitor): boolean {
+    return !plans.includes(this.users.get(userId)?.plan ?? '');
+  }
+  async listMonitorsWithoutPlan(plans: string[], now: Date, limit: number): Promise<Monitor[]> {
+    const lastDue = (m: Monitor) => new Date(m.lastRunAt ?? m.createdAt).getTime() + m.intervalMinutes * 60_000;
     return [...this.monitors.values()]
-      .filter((m) => !m.enabled && (dueAt(m) ?? '~') <= now)
+      .filter((m) => m.enabled && this.isWithout(plans, m) && !this.closedWrites.has(m.userId) && !this.alertState.get(m.id)?.stop)
+      .filter((m) => lastDue(m) >= now.getTime() - 2 * 86_400_000)
+      .slice(0, limit)
+      .map(namedMonitor);
+  }
+  async listMonitorsWithStopAlertDue(plans: string[], now: string, limit: number): Promise<Monitor[]> {
+    const dueAt = ({ id }: Monitor) => this.alertState.get(id)?.stop?.nextTryAt;
+    return [...this.monitors.values()]
+      .filter((m) => (!m.enabled || this.isWithout(plans, m)) && (dueAt(m) ?? '~') <= now)
       .sort((a, b) => dueAt(a)!.localeCompare(dueAt(b)!))
       .slice(0, limit)
       .map(namedMonitor);
   }
   async listStoppedMonitorsWithIncidents(plans: string[], limit: number): Promise<Monitor[]> {
     const isOpen = ({ id, alerts }: Monitor) => {
-      const { told, lastFingerprint } = this.alertState.get(id) ?? {};
+      const { told, lastFingerprint, stop } = this.alertState.get(id) ?? {};
+      if (stop?.nextTryAt) return false;
       return told ? told.incidents.some((incident) => !incident.isAboutStop) : !!lastFingerprint && !!alerts?.pagerduty;
     };
     return [...this.monitors.values()]
-      .filter((m) => (!m.enabled || !plans.includes(this.users.get(m.userId)?.plan ?? '')) && isOpen(m))
+      .filter((m) => (!m.enabled || this.isWithout(plans, m)) && isOpen(m))
       .slice(0, limit)
       .map((m) => ({ ...m }));
   }

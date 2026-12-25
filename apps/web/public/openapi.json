@@ -2095,7 +2095,7 @@
         "operationId": "removeTeamMember",
         "tags": ["Teams"],
         "summary": "Remove a team member, or leave the team yourself",
-        "description": "Everybody can leave, except the last owner. To remove somebody else needs the role admin or owner, and an admin can only remove members and viewers. Their monitors of projects of the team are paused.",
+        "description": "Everybody can leave, except the last owner. To remove somebody else needs the role admin or owner, and an admin can only remove members and viewers. Their monitors of projects of the team are turned off and leave the project. The alert channels of each hear why within half an hour, and an open PagerDuty incident is replaced by one that says so.",
         "security": [
           {
             "bearerAuth": []
@@ -2775,7 +2775,7 @@
         "operationId": "eraseAccount",
         "tags": ["Account"],
         "summary": "Erase the authenticated account and all owned data",
-        "description": "Permanently deletes the calling user, their runs, baselines, reports, screenshots, CAS blobs, attachments, masks, monitors, API keys, solo teams, and related personal identifiers. Finished runs, monitors and masks of the projects of a team that stays belong to the team: they go over to the other owner who joined first, without the person's attachments, answers and email address. A monitor that alerted only the person alerts the new owner by email from then on, if the address is known, and the activity of the team names each monitor that changed hands. A monitor is paused then if the team has no paid plan. Returns erased: false with the reason sole-owner when the user is the only owner of a team with other members. Images are deleted first, then paid subscriptions of solo teams are cancelled at Stripe, then everything else goes. If a step fails, the account stays, `error` says why, and the request can be sent again.",
+        "description": "Permanently deletes the calling user, their runs, baselines, reports, screenshots, CAS blobs, attachments, masks, monitors, API keys, solo teams, and related personal identifiers. Finished runs, monitors and masks of the projects of a team that stays belong to the team: they go over to the other owner who joined first, without the person's attachments, answers and email address. A monitor that alerted only the person alerts the new owner by email from then on, if the address is known, and the activity of the team names each monitor that changed hands. A monitor is turned off then if the team has no paid plan, and its alert channels hear why. Returns erased: false with the reason sole-owner when the user is the only owner of a team with other members. Images are deleted first, then paid subscriptions of solo teams are cancelled at Stripe, then everything else goes. If a step fails, the account stays, `error` says why, and the request can be sent again.",
         "security": [
           {
             "bearerAuth": []
@@ -3748,6 +3748,11 @@
         "properties": {
           "removed": {
             "type": "boolean"
+          },
+          "monitorsStopped": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many of their monitors were on and are turned off now. Only with removed true. The activity of the team has the number too."
           }
         },
         "additionalProperties": false

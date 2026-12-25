@@ -379,6 +379,7 @@ describe('migrate (DM-1)', () => {
     expect(await rollbackLatest(db)).toBe('011');
     const { runs, masks, team_usage, team_member_usage, monitor_pages_awaiting_yes, known_pages, monitor_alert_state } = describeSchema(raw);
     expect(monitor_alert_state.columns).not.toContain('told');
+    expect(monitor_alert_state.columns).not.toContain('stop');
     expect(raw.prepare('SELECT last_fingerprint FROM monitor_alert_state').all()).toEqual([{ last_fingerprint: 'open' }]);
     expect(runs.columns).not.toContain('monitor_id');
     expect(masks.columns).not.toContain('scope');

@@ -1,4 +1,3 @@
-import type { MonitorAlert } from '../alerts/index.js';
 import type { MonitorScreenshotRef } from '../monitor-screenshots.js';
 import type { Opens, StoredRun } from '../types.js';
 
@@ -94,6 +93,8 @@ export interface MonitorAlertState {
   snoozedUntil?: string;
   /** None before it was recorded for each channel. */
   told?: ToldRecord;
+  /** Set while the monitor is not checked because Frontguard stopped it, not its owner. */
+  stop?: MonitorStop;
 }
 
 /** What the channels of a monitor were told, so that each hears once of a problem and once of its end. */
@@ -102,25 +103,37 @@ export interface ToldRecord {
   channels: Record<string, string>;
   /** The PagerDuty incidents that have to be closed. */
   incidents: PagerDutyIncident[];
-  /** Until every channel has answered to the alert that the monitor was turned off. No check would send it again. */
-  stop?: StopAlert;
 }
 
-export interface StopAlert {
-  alerts: MonitorAlert[];
-  /** ISO timestamp of the first try. */
+/** Why Frontguard stopped checking a monitor. No check tells its channels, so the cron tick does. */
+export interface MonitorStop {
+  reason: string;
+  /** ISO timestamp. With the reason it says which stop this is, so that a later one is news again. */
   since: string;
+  /** How often the channels were told, or were not reached. */
   tries: number;
-  /** ISO timestamp from which it is tried again. */
-  nextTryAt: string;
+  /** ISO timestamp from which the cron tick tells them. None once all have answered, or when it was tried too often. */
+  nextTryAt?: string;
 }
+
+/** How long the cron tick leaves it to the one who stops a monitor to tell the channels at once. */
+const STOP_HEAD_START_MS = 60_000;
+
+/** A stop that nobody has heard of yet. */
+export const newStop = (reason: string, now: Date): MonitorStop => ({
+  reason,
+  since: now.toISOString(),
+  tries: 0,
+  // Queued checks carry the time of their tick, which can be long ago.
+  nextTryAt: new Date(Math.max(now.getTime(), Date.now()) + STOP_HEAD_START_MS).toISOString(),
+});
 
 export interface PagerDutyIncident {
   routingKey: string;
   key: string;
   /** It was opened or closed without an answer, so it is opened again when its problem is still there. */
   isUnsure?: boolean;
-  /** It says that the monitor was turned off, so it stays until somebody turns the monitor on or deletes it. */
+  /** It says that Frontguard stopped the monitor, so it stays until the monitor goes on, or somebody pauses or deletes it. */
   isAboutStop?: boolean;
 }
 
@@ -136,6 +149,13 @@ export interface MonitorStore {
   getMonitor(id: string): Promise<Monitor | null>;
   listMonitors(userId: string): Promise<Monitor[]>;
   updateMonitor(id: string, patch: Partial<Monitor>): Promise<void>;
+  /**
+   * The only way in which Frontguard itself stops a monitor that is on. Together or not at all: it is turned off and
+   * taken out of its project, its history says why, and its channels hear it from the cron tick. With `staysOn` it is
+   * not turned off, because the scheduler skips it until the plan of its owner is back; once it is stopped, nothing
+   * more happens. One that is paused is only taken out of its project. False when nothing was stopped.
+   */
+  stopMonitor(id: string, stop: MonitorStop, opts?: { staysOn?: boolean }): Promise<boolean>;
   deleteMonitor(id: string, userId: string): Promise<boolean>;
   /**
    * Finished runs that nothing leads to any more: their monitor was deleted, or its history
@@ -226,11 +246,17 @@ export interface MonitorStore {
   setAlertState(state: MonitorAlertState): Promise<void>;
   /**
    * Monitors that are not checked, because they are paused or their owner has none of `plans`, and that have
-   * an incident open at PagerDuty that is not about that.
+   * an incident open at PagerDuty that is not about that. One whose channels still have to hear of the stop is left
+   * out, because that takes the place of the incident.
    */
   listStoppedMonitorsWithIncidents(plans: string[], limit: number): Promise<Monitor[]>;
-  /** Monitors that are off and whose alert about that is due to be sent again at `now` (ISO string), the longest due first. */
-  listMonitorsWithStopAlertDue(now: string, limit: number): Promise<Monitor[]>;
+  /** Monitors that are not checked, as above, and whose channels are due to hear of it at `now` (ISO string), the longest due first. */
+  listMonitorsWithStopAlertDue(plans: string[], now: string, limit: number): Promise<Monitor[]>;
+  /**
+   * Monitors that are on, whose owner has none of `plans` any more, and that are not stopped yet. Only those that would
+   * have been checked in the two days before `now`: about an older one nobody has to hear.
+   */
+  listMonitorsWithoutPlan(plans: string[], now: Date, limit: number): Promise<Monitor[]>;
 }
 
 /** Whether anybody hears when something is wrong with a monitor. */

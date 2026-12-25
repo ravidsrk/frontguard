@@ -19,7 +19,7 @@
 
 import { count } from './count.js';
 import { getStore, type Bindings, type RunQueueMessage } from './db/factory.js';
-import type { Monitor, MonitorRun, MonitorRunStatus } from './db/monitors.js';
+import { newStop, type Monitor, type MonitorRun, type MonitorRunStatus } from './db/monitors.js';
 import type { Store } from './db/store.js';
 import { currentMonth } from './db/store.js';
 import { can } from './db/teams.js';
@@ -28,7 +28,8 @@ import {
   clearAlertsAfterRecovery,
   dispatchAlertsWithState,
   endIncidentsWhileStopped,
-  retryStopAlert,
+  stopAlert,
+  tellOfStop,
   type AlertEnv,
   type MonitorAlert,
 } from './alerts/index.js';
@@ -74,7 +75,7 @@ export interface SchedulerTickResult {
 /** Result of executing a monitor: the alerts and the persisted run record. */
 export interface MonitorExecution {
   alerts: MonitorAlert[];
-  run: MonitorRun;
+  run: Pick<MonitorRun, 'status' | 'attempts' | 'regressionsCount' | 'error'> & Partial<MonitorRun>;
 }
 
 /** Maximum attempts per monitor execution (1 initial + 1 retry). */
@@ -118,10 +119,13 @@ interface CheckAttempt {
   mustWait: boolean;
 }
 
+/** Why a monitor is stopped whose owner left the team of its project, or was removed. */
+export const OWNER_NOT_IN_TEAM = 'Monitor owner is no longer in the team of this project; monitor disabled.';
+
 /**
  * Re-verifies that the monitor owner is still an active member with `run_tests`
- * capability on the monitor's team project. If revoked (or project deleted),
- * pauses and unlinks the monitor so cron ticks cannot keep reading team baselines.
+ * capability on the monitor's team project. If revoked (or project deleted), the
+ * monitor is stopped, so that cron ticks cannot keep reading team baselines.
  */
 async function verifyMonitorProjectAccess(
   store: Store,
@@ -129,21 +133,10 @@ async function verifyMonitorProjectAccess(
 ): Promise<{ ok: true; teamId?: string } | { ok: false; reason: string }> {
   if (!monitor.projectId) return { ok: true };
   const project = await store.getProjectById(monitor.projectId);
-  if (!project) {
-    await store.updateMonitor(monitor.id, {
-      enabled: false,
-      projectId: undefined,
-      leasedUntil: undefined,
-    });
-    return { ok: false, reason: 'Monitor project no longer exists; monitor disabled.' };
-  }
+  if (!project) return { ok: false, reason: 'Monitor project no longer exists; monitor disabled.' };
   const member = await store.getMember(project.teamId, monitor.userId);
-  if (!member || !can(member.role, 'run_tests')) {
-    await store.updateMonitor(monitor.id, {
-      enabled: false,
-      projectId: undefined,
-      leasedUntil: undefined,
-    });
+  if (!member) return { ok: false, reason: OWNER_NOT_IN_TEAM };
+  if (!can(member.role, 'run_tests')) {
     return {
       ok: false,
       reason: 'Monitor owner is no longer authorized for this project; monitor disabled.',
@@ -412,6 +405,9 @@ async function allowanceOf(
 /** The checks of a monitor belong to the plan of its owner. */
 const planMonitors = (planId: string | undefined): boolean => hasFeature(getPlan(planId), 'productionMonitoring');
 
+/** The plans whose monitors are checked. */
+const plansWithMonitors = (): string[] => Object.keys(PLANS).filter(planMonitors);
+
 /** Why the scheduler does not check these monitors of one owner although they are on: by monitor id. */
 export async function whyNotChecked(store: Store, monitors: Monitor[], now = new Date()): Promise<Record<string, string>> {
   const owner = monitors[0] && (await store.getUser(monitors[0].userId));
@@ -450,22 +446,11 @@ export async function runMonitor(
   // Re-verify active project team membership before reading baselines or executing.
   const access = await verifyMonitorProjectAccess(store, monitor);
   if (!access.ok) {
-    const monitorRun: MonitorRun = {
-      id: crypto.randomUUID(),
-      monitorId: monitor.id,
-      userId: monitor.userId,
-      status: 'error',
-      regressionsCount: 0,
-      attempts: 0,
-      error: access.reason,
-      createdAt: now.toISOString(),
-      completedAt: new Date().toISOString(),
-    };
-    await store.addMonitorRun(monitorRun);
-    // The monitor is off now, so this is the only time its owner can hear about it.
-    const alerts = [buildErrorAlert(monitor, access.reason, access.reason)];
-    await dispatchAlertsWithState(env, store, monitor, alerts, now, fetchImpl, { isAboutStop: true });
-    return { alerts, run: monitorRun };
+    const stop = newStop(access.reason, now);
+    const isStopped = await store.stopMonitor(monitor.id, stop);
+    // At once, as after any check. The cron tick does it when this fails.
+    if (isStopped) await tellOfStop(env, store, monitor, now, fetchImpl);
+    return { alerts: isStopped ? [stopAlert(monitor, stop)] : [], run: { status: 'error', attempts: 0, regressionsCount: 0, error: access.reason } };
   }
 
   const month = currentMonth(now);
@@ -666,17 +651,35 @@ const STOPPED_PER_TICK = 50;
 /** No other one is begun after that time. */
 const STOPPED_TIME_MS = 20_000;
 
-/** Sends the alerts that a monitor was turned off to the channels that did not answer before. */
-async function retryStopAlerts(env: SchedulerEnv, store: Store, now: Date, fetchImpl: typeof fetch): Promise<void> {
+/** Stops the monitors whose plan ended. They stay on, so that they go on by themselves when the plan is back. */
+async function stopMonitorsWithoutPlan(store: Store, now: Date): Promise<void> {
+  try {
+    for (const monitor of await store.listMonitorsWithoutPlan(plansWithMonitors(), now, STOPPED_PER_TICK)) {
+      const plan = getPlan((await store.getUser(monitor.userId))?.plan);
+      if (planMonitors(plan.id)) continue;
+      const stop = newStop(`Not checked: production monitoring is not available on the ${plan.name} plan.`, now);
+      await store.stopMonitor(monitor.id, { ...stop, nextTryAt: now.toISOString() }, { staysOn: true });
+    }
+  } catch (err) {
+    console.error('[scheduler] the monitors without a plan were not stopped and are looked at again at the next tick', err);
+  }
+}
+
+/** Tells the channels of the monitors that Frontguard stopped, or those that did not answer before. */
+async function tellOfStops(env: SchedulerEnv, store: Store, now: Date, fetchImpl: typeof fetch): Promise<void> {
   const until = Date.now() + STOPPED_TIME_MS;
   try {
-    const due = await store.listMonitorsWithStopAlertDue(now.toISOString(), STOPPED_PER_TICK);
+    const due = await store.listMonitorsWithStopAlertDue(plansWithMonitors(), now.toISOString(), STOPPED_PER_TICK);
     // A channel that does not answer holds up only its own monitor.
     await mapWithConcurrency(due, MONITOR_CONCURRENCY, async ({ id }) => {
-      if (Date.now() < until) await retryStopAlert(env, store, id, now, fetchImpl);
+      if (Date.now() >= until) return;
+      // Read now, because somebody can have turned it on, or changed its channels, since it was listed.
+      const monitor = await store.getMonitor(id);
+      const goesOn = monitor?.enabled && planMonitors((await store.getUser(monitor.userId))?.plan);
+      if (monitor && !goesOn) await tellOfStop(env, store, monitor, now, fetchImpl);
     });
   } catch (err) {
-    console.error('[scheduler] the alerts of stopped monitors were not sent again and are tried at the next tick', err);
+    console.error('[scheduler] some channels of stopped monitors were not told and hear it at the next tick', err);
   }
 }
 
@@ -684,8 +687,7 @@ async function retryStopAlerts(env: SchedulerEnv, store: Store, now: Date, fetch
 async function endStoppedIncidents(store: Store, fetchImpl: typeof fetch): Promise<void> {
   const until = Date.now() + STOPPED_TIME_MS;
   try {
-    const plans = Object.keys(PLANS).filter(planMonitors);
-    for (const monitor of await store.listStoppedMonitorsWithIncidents(plans, STOPPED_PER_TICK)) {
+    for (const monitor of await store.listStoppedMonitorsWithIncidents(plansWithMonitors(), STOPPED_PER_TICK)) {
       // PagerDuty is down for the others as well, and each could wait for as long.
       if (!(await endIncidentsWhileStopped(store, monitor, fetchImpl)) || Date.now() > until) break;
     }
@@ -704,7 +706,18 @@ export async function runScheduledChecks(
 ): Promise<SchedulerTickResult> {
   const store = getStore(env);
   // Next to the checks, which must not wait for it.
-  const stoppedIncidents = endStoppedIncidents(store, fetchImpl).then(() => retryStopAlerts(env, store, now, fetchImpl));
+  const stopped = stopMonitorsWithoutPlan(store, now)
+    .then(() => endStoppedIncidents(store, fetchImpl))
+    .then(() => tellOfStops(env, store, now, fetchImpl));
+  try {
+    return await checkDueMonitors(env, store, now, fetchImpl);
+  } finally {
+    // Also when no check could be begun. The Worker ends with the tick.
+    await stopped;
+  }
+}
+
+async function checkDueMonitors(env: SchedulerEnv, store: Store, now: Date, fetchImpl: typeof fetch): Promise<SchedulerTickResult> {
   const due = await store.listDueMonitors(now);
 
   let alerted = 0;
@@ -774,7 +787,6 @@ export async function runScheduledChecks(
     });
   }
 
-  await stoppedIncidents;
   return {
     checked: due.length,
     processed: toProcess.length,

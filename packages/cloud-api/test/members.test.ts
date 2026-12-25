@@ -104,7 +104,7 @@ describe('routes', () => {
     const remove = (who: string, by: string) => call('DELETE', `/v1/teams/t/members/${ids[who]}`, undefined, by);
     expect((await remove('v', 'm')).status).toBe(403);
     for (const who of ['m', 'v', 'a']) {
-      expect(await (await remove(who, who)).json(), who).toEqual({ removed: true });
+      expect(await (await remove(who, who)).json(), who).toEqual({ removed: true, monitorsStopped: 0 });
     }
     expect((await remove('owner', 'owner')).status).toBe(409);
     expect((await remove('owner', 'm')).status).toBe(404);
@@ -119,7 +119,7 @@ describe('routes', () => {
     expect((await role('member')).status).toBe(200);
     expect((await store.getUser(ids.bob!))?.plan).toBe('free');
     await role('owner');
-    expect(await (await call('DELETE', `/v1/teams/t/members/${ids.bob}`)).json()).toEqual({ removed: true });
+    expect(await (await call('DELETE', `/v1/teams/t/members/${ids.bob}`)).json()).toEqual({ removed: true, monitorsStopped: 0 });
     expect((await store.getUser(ids.bob!))?.plan).toBe('free');
   });
 

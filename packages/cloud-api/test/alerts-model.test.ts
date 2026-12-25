@@ -3,7 +3,7 @@
  * and its end too. The world outside remembers what it was told, and it is compared with what is true.
  */
 import { afterEach, describe as describeBase, expect, it, vi } from 'vitest';
-import { sendTestAlert } from '../src/alerts/index.js';
+import { endAlertsAfterToggle, sendTestAlert } from '../src/alerts/index.js';
 import type { executeInSandbox as Sandbox } from '../src/daytona-runner.js';
 import { deleteMonitorAndRuns } from '../src/monitor-cleanup.js';
 import { runScheduledChecks } from '../src/scheduler.js';
@@ -26,6 +26,8 @@ const STEPS = 40;
 const ROUTES = ['/', '/cart'];
 const LOOKS = ['fine', 'fine', 'different', 'very different', 'broken'] as const;
 /** A check that fails as a whole. Its text is another one each time, as that of a real log. */
+/** What the channels hear when the plan of the owner ends. */
+const NO_PLAN = 'is not available on the';
 const OUTAGES: Record<string, (n: number) => Error> = {
   'no install': (n) => stepError('Installing the Frontguard CLI', 1, `: npm error A complete log of this run can be found in: /root/.npm/_logs/2026-05-01T0${n % 10}_41_07_${n}Z-debug-0.log`),
   'a crash': (n) => stepError('frontguard run', n % 2 ? 1 : 134, `: Error: listen EADDRINUSE 127.0.0.1:${40_000 + n}\n at /tmp/frontguard-${n}/index.js`),
@@ -79,14 +81,15 @@ async function play(seed: number): Promise<void> {
   const incidents = new Map<string, string>();
   const down = new Set<string>();
   let isSnoozed = false;
-  function hear(channel: string, isOver: boolean): void {
-    expect(isSnoozed, `${say()}: ${channel} is told while snoozed`).toBe(false);
+  function hear(channel: string, isOver: boolean, what = problem()): void {
+    // That it is not checked any more is told all the same.
+    expect(isSnoozed && what !== NO_PLAN, `${say()}: ${channel} is told while snoozed`).toBe(false);
     if (isOver) {
       expect(believes.has(channel), `${say()}: ${channel} hears of the end of something it did not know`).toBe(true);
       believes.delete(channel);
     } else {
-      expect(believes.get(channel), `${say()}: ${channel} is told twice`).not.toBe(problem());
-      believes.set(channel, problem()!);
+      expect(believes.get(channel), `${say()}: ${channel} is told twice`).not.toBe(what);
+      believes.set(channel, what!);
     }
   }
   const outside = (async (address: string, init: RequestInit) => {
@@ -96,16 +99,17 @@ async function play(seed: number): Promise<void> {
     const body = JSON.parse(String(init.body));
     const isTest = JSON.stringify(body).includes('(test alert)');
     const kind = String(address).includes('pagerduty') ? 'pagerduty' : String(address).includes('resend') ? 'email' : 'slack';
+    const what = JSON.stringify(body).includes(NO_PLAN) ? NO_PLAN : problem();
     if (down.has(kind)) return new Response('', { status: 503 });
     if (kind === 'pagerduty') {
       const incident = `${body.routing_key} ${body.dedup_key}`;
-      if (body.event_action === 'trigger') incidents.set(incident, isTest ? 'test' : problem()!);
+      if (body.event_action === 'trigger') incidents.set(incident, isTest ? 'test' : what!);
       else incidents.delete(incident);
       // It arrived, and nobody knows.
       if (down.has('answer of pagerduty')) throw new Error('timeout');
     } else if (!isTest) {
       const isOver = JSON.stringify(body).includes('fine again');
-      for (const channel of kind === 'email' ? body.to.map((to: string) => to.toLowerCase()) : [address]) hear(channel, isOver);
+      for (const channel of kind === 'email' ? body.to.map((to: string) => to.toLowerCase()) : [address]) hear(channel, isOver, what);
     }
     return Response.json({});
   }) as typeof fetch;
@@ -122,8 +126,9 @@ async function play(seed: number): Promise<void> {
     const { enabled, alerts } = await monitor();
     expect(processed, say()).toBe(enabled && isPlanPaid ? 1 : 0);
     if (processed === 0) {
-      // Nobody checks it now, so nobody would close them. The rest is told once the checks go on.
-      if (down.size === 0) expect([...incidents], `${say()}: incidents of a stopped monitor`).toEqual([]);
+      // Nobody checks it now, so nobody would close them. Only that its plan ended stays open, and what it takes the place of
+      // until that has arrived. The rest is told once the checks go on.
+      if (down.size === 0 && !(enabled && (await store.getAlertState('m'))?.stop?.nextTryAt)) expect([...incidents.values()].filter((what) => !enabled || what !== NO_PLAN), `${say()}: incidents of a stopped monitor`).toEqual([]);
       return;
     }
     // A check with a broken page is recorded as a failure too, but nothing else may go wrong.
@@ -153,7 +158,7 @@ async function play(seed: number): Promise<void> {
     [3, async () => { const pagerduty = pick(PAGERS); await setAlerts({ pagerduty }); return `PagerDuty ${pagerduty ?? 'off'}`; }],
     [3, async () => { const what = pick(['slack', 'email', 'pagerduty', 'answer of pagerduty']); if (!down.delete(what)) down.add(what); return `${what} ${down.has(what) ? 'fails' : 'works'}`; }],
     [2, async () => { down.clear(); return 'all channels work'; }],
-    [2, async () => { const { enabled } = await monitor(); await store.updateMonitor('m', { enabled: !enabled }); return enabled ? 'paused' : 'resumed'; }],
+    [2, async () => { const { enabled } = await monitor(); await store.updateMonitor('m', { enabled: !enabled }); await endAlertsAfterToggle(store, await monitor(), !enabled); return enabled ? 'paused' : 'resumed'; }],
     [2, async () => { isSnoozed = !isSnoozed; await store.setAlertState({ monitorId: 'm', snoozedUntil: isSnoozed ? '2027-01-01T00:00:00Z' : undefined }); return isSnoozed ? 'snoozed' : 'not snoozed'; }],
     [1, async () => { isPlanPaid = !isPlanPaid; for (const id of ['ann', 'bob']) if (await store.getUser(id)) await store.updateUserPlan(id, isPlanPaid ? 'business' : 'free'); return isPlanPaid ? 'plan back' : 'plan ends'; }],
     [1, async () => { const before = incidents.size; await sendTestAlert(worker, await monitor(), [{ url: 'x', route: '/', viewport: 1440, diffPercentage: 6, threshold: 0.05 }], outside); if (down.size === 0) expect(incidents.size, say()).toBe(before); for (const [key, what] of incidents) if (what === 'test') incidents.delete(key); return 'test alert'; }],

@@ -364,13 +364,13 @@ describe.each([
     }
   });
 
-  it('is closed when the plan ends, also one from before each channel had its record', async () => {
+  it('gives way to one that says so when the plan ends, also one from before each channel had its record', async () => {
     const { store, owner, check } = await setup();
     await store.setAlertState({ monitorId: 'm1', told: undefined });
     await store.updateUserPlan(owner, 'free');
-    expect(await check()).toEqual(['resolve']);
+    expect(await check()).toEqual(['trigger', 'resolve']);
     expect(await check()).toEqual([]);
     await store.updateUserPlan(owner, 'business');
-    expect(await check()).toEqual(['trigger']);
+    expect(await check()).toEqual(['trigger', 'resolve']);
   });
 });

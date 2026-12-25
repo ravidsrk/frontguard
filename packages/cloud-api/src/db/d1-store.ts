@@ -20,7 +20,7 @@ import type {
   FinishedRunCommit,
   RunBlobDeleter,
 } from './store.js';
-import { erasureBlockedBySoleOwnership, keepsImagesOf } from './account-erasure.js';
+import { erasureBlockedBySoleOwnership, keepsImagesOf, STOPPED_WITH_ACCOUNT } from './account-erasure.js';
 import { withUserMutation } from './account-writes.js';
 import { historyKey, type PageHistory } from './known-pages.js';
 import { purgeLateImages } from '../storage/purge-team-blobs.js';
@@ -29,8 +29,8 @@ import { byteLength, clampLimit, MAX_VALUE_BYTES } from '../limits.js';
 import { countResults } from '../outcome.js';
 import { withoutSecretParams } from '../cli/utils/redact.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
-import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState, PictureChange, ToldRecord } from './monitors.js';
-import { isMonitorDue, MONITOR_DUE_TOLERANCE_MS } from './monitors.js';
+import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorStop, PictureChange, ToldRecord } from './monitors.js';
+import { isMonitorDue, MONITOR_DUE_TOLERANCE_MS, newStop } from './monitors.js';
 import type {
   Team,
   TeamMember,
@@ -209,6 +209,8 @@ const heirOf = (projectId: string): string => `(SELECT heir.user_id FROM team_pr
   WHERE p.id = ${projectId} AND heir.role = 'owner' AND heir.user_id != ?1 ORDER BY heir.created_at, heir.user_id LIMIT 1)`;
 /** The addresses of a monitor without `?2`, the one of the person who leaves. */
 const OTHER_ADDRESSES = `(SELECT json_group_array(address.value) FROM json_each(monitors.alerts, '$.email') address WHERE lower(address.value) != lower(?2))`;
+/** What changes in a monitor that Frontguard turns off. */
+const TURNED_OFF = `last_status = CASE WHEN enabled = 1 THEN 'error' ELSE last_status END, enabled = 0, leased_until = NULL`;
 const EMAIL_OF_HEIR = `(SELECT email FROM users WHERE id = ${heirOf('monitors.project_id')})`;
 /** The teams in which a person is the only member. */
 const ALONE_IN_TEAM = `SELECT team_id FROM team_members WHERE user_id = ?1
@@ -562,7 +564,7 @@ export class D1Store implements Store {
         )
         .bind(userId, nowIso, userId, userId, userId, userId, JSON.stringify(soloTeamIds), userId),
       // What belongs to a project of a team that stays goes over to another owner of the team. What is left of the
-      // person's is deleted below. Nobody starts to pay for a monitor by this: without a paid team it is paused.
+      // person's is deleted below. Nobody starts to pay for a monitor by this: without a paid team it is turned off.
       // The team can read who has a monitor now. No row may keep the address of the person.
       this.db
         .prepare(
@@ -578,11 +580,16 @@ export class D1Store implements Store {
            WHERE told IS NOT NULL AND monitor_id IN (SELECT id FROM monitors WHERE user_id = ?1)`,
         )
         .bind(userId, `email:${(user.email ?? '').toLowerCase().replaceAll('"', '')}`),
+      ...this.stopping(
+        `user_id = ?1 AND ${heirOf('monitors.project_id')} IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM team_projects p JOIN teams ON teams.id = p.team_id WHERE p.id = monitors.project_id AND teams.plan != 'free')`,
+        userId,
+        newStop(STOPPED_WITH_ACCOUNT, new Date(nowIso)),
+        TURNED_OFF,
+      ),
       this.db
         .prepare(
           `UPDATE monitors SET user_id = ${heirOf('monitors.project_id')},
-             enabled = CASE WHEN EXISTS (SELECT 1 FROM team_projects p JOIN teams ON teams.id = p.team_id
-               WHERE p.id = monitors.project_id AND teams.plan != 'free') THEN enabled ELSE 0 END,
              alerts = CASE
                WHEN json_type(alerts, '$.email') IS NOT 'array' THEN alerts
                WHEN ${OTHER_ADDRESSES} != '[]' THEN json_set(alerts, '$.email', json(${OTHER_ADDRESSES}))
@@ -1633,6 +1640,29 @@ export class D1Store implements Store {
     if ((result.meta?.changes ?? 0) === 0) return null;
     return this.getMonitor(id);
   }
+  async stopMonitor(id: string, stop: MonitorStop, { staysOn = false } = {}): Promise<boolean> {
+    const which = staysOn ? `id = ?1 AND NOT EXISTS (SELECT 1 FROM monitor_alert_state s WHERE s.monitor_id = monitors.id AND s.stop IS NOT NULL)` : 'id = ?1';
+    const [history] = (await this.db.batch(this.stopping(which, id, stop, staysOn ? undefined : `${TURNED_OFF}, project_id = NULL`))) as Array<{ meta?: { changes?: number } }>;
+    return (history?.meta?.changes ?? 0) > 0;
+  }
+  /** For one batch: notes the stop of those of these monitors that are on, and then changes them all. `?1` is `of`. */
+  private stopping(which: string, of: string, stop: MonitorStop, change?: string): D1PreparedStatement[] {
+    return [
+      this.db
+        .prepare(
+          `INSERT INTO monitor_runs (id, monitor_id, user_id, status, regressions_count, attempts, error, created_at, completed_at)
+           SELECT lower(hex(randomblob(16))), id, user_id, 'error', 0, 0, ?2, ?3, ?3 FROM monitors WHERE enabled = 1 AND ${which}`,
+        )
+        .bind(of, stop.reason, stop.since),
+      this.db
+        .prepare(
+          `INSERT INTO monitor_alert_state (monitor_id, stop) SELECT id, ?2 FROM monitors WHERE enabled = 1 AND ${which}
+           ON CONFLICT(monitor_id) DO UPDATE SET stop = excluded.stop`,
+        )
+        .bind(of, JSON.stringify(stop)),
+      ...(change ? [this.db.prepare(`UPDATE monitors SET ${change}, version = version + 1 WHERE ${which}`).bind(of)] : []),
+    ];
+  }
   async addMonitorRun(run: MonitorRun): Promise<void> {
     await this.db
       .prepare(
@@ -1836,6 +1866,7 @@ export class D1Store implements Store {
       lastAlertAt: row.last_alert_at != null ? String(row.last_alert_at) : undefined,
       snoozedUntil: row.snoozed_until != null ? String(row.snoozed_until) : undefined,
       told: row.told != null ? (JSON.parse(String(row.told)) as ToldRecord) : undefined,
+      stop: row.stop != null ? (JSON.parse(String(row.stop)) as MonitorStop) : undefined,
     };
   }
   async setAlertState(state: MonitorAlertState): Promise<void> {
@@ -1844,6 +1875,7 @@ export class D1Store implements Store {
     if ('lastAlertAt' in state) changes.push(['last_alert_at', state.lastAlertAt ?? null]);
     if ('snoozedUntil' in state) changes.push(['snoozed_until', state.snoozedUntil ?? null]);
     if ('told' in state) changes.push(['told', state.told ? JSON.stringify(state.told) : null]);
+    if ('stop' in state) changes.push(['stop', state.stop ? JSON.stringify(state.stop) : null]);
     if (changes.length === 0) return;
     await this.db
       .prepare(
@@ -1854,14 +1886,27 @@ export class D1Store implements Store {
       .bind(state.monitorId, ...changes.map(([, value]) => value))
       .run();
   }
-  async listMonitorsWithStopAlertDue(now: string, limit: number): Promise<Monitor[]> {
+  async listMonitorsWithStopAlertDue(plans: string[], now: string, limit: number): Promise<Monitor[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT m.* FROM monitor_alert_state s JOIN monitors m ON m.id = s.monitor_id
-         WHERE m.enabled = 0 AND json_extract(s.told, '$.stop.nextTryAt') <= ?
-         ORDER BY json_extract(s.told, '$.stop.nextTryAt') LIMIT ?`,
+        `SELECT m.* FROM monitor_alert_state s JOIN monitors m ON m.id = s.monitor_id JOIN users u ON u.id = m.user_id
+         WHERE (m.enabled = 0 OR u.plan NOT IN (SELECT value FROM json_each(?1))) AND json_extract(s.stop, '$.nextTryAt') <= ?2
+         ORDER BY json_extract(s.stop, '$.nextTryAt') LIMIT ?3`,
       )
-      .bind(now, limit)
+      .bind(JSON.stringify(plans), now, limit)
+      .all<Record<string, unknown>>();
+    return results.map(monitorFromRow);
+  }
+  async listMonitorsWithoutPlan(plans: string[], now: Date, limit: number): Promise<Monitor[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT m.* FROM monitors m JOIN users u ON u.id = m.user_id LEFT JOIN monitor_alert_state s ON s.monitor_id = m.id
+         WHERE m.enabled = 1 AND u.plan NOT IN (SELECT value FROM json_each(?1)) AND s.stop IS NULL
+           AND NOT EXISTS (SELECT 1 FROM account_write_locks WHERE user_id = m.user_id)
+           AND julianday(coalesce(m.last_run_at, m.created_at)) + m.interval_minutes / 1440.0 >= julianday(?2) - 2
+         LIMIT ?3`,
+      )
+      .bind(JSON.stringify(plans), now.toISOString(), limit)
       .all<Record<string, unknown>>();
     return results.map(monitorFromRow);
   }
@@ -1871,7 +1916,7 @@ export class D1Store implements Store {
     const { results } = await this.db
       .prepare(
         `SELECT m.* FROM monitor_alert_state s JOIN monitors m ON m.id = s.monitor_id JOIN users u ON u.id = m.user_id
-         WHERE (m.enabled = 0 OR u.plan NOT IN (${plans.map(() => '?').join(', ')}))
+         WHERE (m.enabled = 0 OR u.plan NOT IN (${plans.map(() => '?').join(', ')})) AND json_extract(s.stop, '$.nextTryAt') IS NULL
            AND CASE WHEN s.told IS NOT NULL THEN EXISTS (
                SELECT 1 FROM json_each(s.told, '$.incidents') WHERE json_extract(value, '$.isAboutStop') IS NULL)
              ELSE s.last_fingerprint IS NOT NULL AND json_extract(m.alerts, '$.pagerduty') IS NOT NULL END
