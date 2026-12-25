@@ -1011,8 +1011,9 @@ h1:focus { outline: none; }
   .fg-frame, .fg-split { cursor: auto; }
   .fg-frame[data-size] { pointer-events: none; }
   .fg-matrix-sheet { overflow-x: auto; }
-  .fg-matrix { min-width: 900px; }
-  .fg-matrix tr > :nth-child(n + 3):not(.fg-matrix-picked) { display: table-cell; }
+  .fg-matrix { min-width: 900px; table-layout: auto; }
+  .fg-matrix tr > :is(:first-child, .fg-matrix-us) { width: 20%; }
+  .fg-matrix tr > :nth-child(n + 3):not(.fg-matrix-picked) { display: table-cell; width: 12%; }
 }
 
 /* On paper there is nothing to press, and browsers print no backgrounds, so what stands on film has to be dark. */

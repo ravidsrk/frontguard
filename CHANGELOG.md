@@ -74,6 +74,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cloud: a changed page whose difference picture could not be stored is shown as a change that you can accept or reject. Before, it looked like a new page.
+- Cloud: `notSaved` also lists new pages whose screenshot could not be stored.
+- Cloud: the page of a run says how many of its changes are the new baselines, and shows a partly counted yes as a notice, not as an error.
 - Pages in other scripts, such as `/製品` and `/会社`, no longer share one baseline file, so they can be listed together and one never replaces the other. A page
   has one name, with its letters, however it is found: `/über` in the config, `/%C3%BCber` in a link and on the command line. Baselines
   that an earlier version saved still count, and the next save moves them.

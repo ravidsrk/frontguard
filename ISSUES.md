@@ -1016,6 +1016,17 @@ Paths without a package are under packages/cli/src.
 | R-770 | cli/src/cli/doctor.ts:310 | `doctor` says that AI is off when a local model works without a key | audit 29 docs 1 | low | Fixed: 5d450fd |
 | R-771 | cloud-api/src/routes/monitors.ts:71 | A mistyped alert channel is dropped without a word, so the monitor alerts nobody | audit 29 docs 2 | low | Fixed: 5d450fd |
 | R-772 | docs-content.ts:1602 | The MCP page leaves out one kind of page that `promote_baseline` does not save | audit 29 docs 3 | cosmetic | Fixed: 5d450fd |
-| R-773 | cloud-api/src/run-pictures.ts | `notSaved` leaves out a new page whose screenshot was not stored | audit 29 hosted 2, N1 | low | Open |
-| R-774 | cloud-api/src/run-pictures.ts, dashboard/render.ts | A changed page whose difference picture was not stored is treated like a new page | audit 29 hosted 3, N5 | low | Open |
-| R-775 | cloud-api/src/dashboard | After a partial yes the title of the page says "Error" (suspicion) | audit 29 hosted, unproven | cosmetic | Open |
+| R-773 | cloud-api/src/run-pictures.ts | `notSaved` leaves out a new page whose screenshot was not stored | audit 29 hosted 2, N1 | low | Fixed: dc8e8e5 |
+| R-774 | cloud-api/src/run-pictures.ts, dashboard/render.ts | A changed page whose difference picture was not stored is treated like a new page | audit 29 hosted 3, N5 | low | Fixed: dc8e8e5 |
+| R-775 | cloud-api/src/dashboard | After a partial yes the title of the page says "Error" (suspicion) | audit 29 hosted, unproven | cosmetic | Fixed: dc8e8e5 |
+| R-776 | cli/src/storage/baseline-path.ts:35 | A page passes, or replaces the baseline of another page, when both names give one file | audit 29 command 1, p11, p13, p14 | high | Fixed: ff91006 |
+| R-777 | cli/src/storage/baseline-path.ts:35, core/config.ts:468 | Two pages with names in Japanese, Russian and so on cannot be listed together | audit 29 command 2, p12 | medium | Fixed: ff91006 |
+| R-778 | cli/src/core/pipeline-pages.ts:100 | A page with a letter like ü or a space has two names, so its baseline is not found | audit 29 command 3, p10 | medium | Fixed: ff91006 |
+| R-779 | cli/src/core/pipeline-pages.ts:112 | A listed page that is gone passes because the other slash form is opened | audit 29 command 4, p2 | medium | Fixed: ff91006 |
+| R-780 | cli/src/cli/storage/s3-baseline-layout.ts:72, image-upload.ts:31 | Two pages with names in other scripts may get one picture in the bucket or the comment | audit 29 command, suspicion 2 | low | Fixed: ff91006 (bucket layout); the pictures of a comment already got a mark of their own |
+| R-781 | cli/src/storage/prune-baselines.ts | Pruning a page may delete a picture that another page uses | audit 29 command, suspicion 1 | low | Fixed: ff91006 |
+| R-782 | apps/web/src/styles.css:1008 | The comparison table is unreadable on phones without JavaScript | audit 29 design 1 | low | Open |
+| R-783 | packages/cloud-api/src/dashboard/render.ts:779 | After a saved yes the run page does not say that changes became baselines | audit 29 design 2 | low | Fixed: da3f11b |
+| R-784 | packages/cli/src/report/assets/report.css:508 | A printed report can leave the heading Capture alone at the end of a sheet | audit 29 design 3 | low | Fixed: 8432494 |
+| R-785 | packages/cli/src/report/assets/report.css:482 | The shot on screen prints in the view that was used last, so half of a screenshot can be missing | audit 29 design 4 | low | Fixed: 8432494 |
+| R-786 | dashboard/styles.ts:382, report.css:470 | In contrast themes the bar with the question has no edge | audit 29 design 5 | low | Fixed: 8432494, da3f11b |

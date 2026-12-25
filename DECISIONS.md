@@ -459,6 +459,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   found through the manifest and move with the next save, so nobody has to save everything again.
 - **Two names with one file: the manifest decides whose picture it is, and a save is refused.** A hash in every file name would have moved every baseline of every project.
 - **Paper always shows a shot side by side.** A slider on paper hides half of the new screenshot.
+- **The result of a page says what it is. Its stored pictures only say what can be shown and saved.** Before, a missing difference picture turned a change into a new
+  page. `picturesOfRun` decides this in one place for the API, the run page, the viewer and the answers.
 - **A saved page stays saved until somebody rejects it**, also when whoever accepted it leaves. Before it is saved, their yes stops counting,
   like their no.
 - **When a monitor stops, lost access to its project is named before a missing plan**, because a new plan would not bring that monitor back.

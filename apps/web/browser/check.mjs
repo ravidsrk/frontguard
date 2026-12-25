@@ -277,6 +277,11 @@ const JOURNEYS = {
     assert.equal(await page.locator('.fg-copy:visible, .fg-theme:visible').count(), 0);
     await page.goto(`${base}/comparisons`);
     assert.equal(await page.locator('.fg-matrix thead tr').first().locator('> :visible').count(), 7);
+    for (const width of [320, 390, 640, 900, 1000]) {
+      await page.setViewportSize({ width, height: 800 });
+      const columns = await page.locator('.fg-matrix thead tr').first().locator('> *').evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
+      assert.ok(Math.min(...columns) >= 95, `the columns are ${columns.map(Math.round)} px wide at ${width} px`);
+    }
   },
   'every tool fits next to ours on the smallest phone': async (browser, base, faults) => {
     const page = await open(browser, 'narrow', faults);
