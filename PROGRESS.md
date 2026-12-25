@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[14:14] Phase 7 of 7: Fix until done
+Done: the full run after audit 24. It had 2 failures, both tests that read the source of the capture code. They now check the new rule: only pages too tall for one picture are clipped. All three test files around it pass.
+Now: audit 25, with four fresh reviewers: hosted service, command line, docs, design.
+Next: fix what they find. Clean audits in a row are still 0; two are needed.
+Issues: 858 fixed / 0 open / 3 blocked / 862 total (1 more is on the roadmap)
+Checks: build, types, lint pass; 6,966 tests pass in the full run, and the 2 that failed pass after the fix; 332 page views and 18 browser journeys without an error; Lighthouse 98 to 100; no known vulnerabilities
+Commit: dbb9d72 Check that only very tall pages are clipped
+
 [13:40] Phase 7 of 7: Fix until done
 Done: audit 24 is in: 16 new issues, 3 high. 13 are fixed: 5 docs, 4 command line, 4 design.
 Now: 3 are left in the hosted service. The high one: testing a failed commit again after 7 days ended in a neutral check, so a known regression could be merged.
