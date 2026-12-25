@@ -14,6 +14,7 @@ import { app } from '../src/index.js';
 import { apiRateLimiter } from '../src/rate-limit.js';
 import { browserFor, image, makeMonitor, MemoryBucket, result, sandboxAnswer, SESSION_SECRET, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
+import { OWNER_MAY_NOT_CHECK, OWNER_NOT_IN_TEAM, PROJECT_GONE, STOPPED_WITH_ACCOUNT, stopNotice } from '../src/stop-reasons.js';
 
 const executeInSandbox = vi.hoisted(() => vi.fn());
 vi.mock('../src/daytona-runner.js', async (original) => ({ ...(await original<object>()), executeInSandbox }));
@@ -327,7 +328,7 @@ describeBase.each(stores)('a monitor that Frontguard turned off (%s)', (kind) =>
   it('says why on its page', async () => {
     await stop();
     const html = await (await browserFor(env)('bob', '/dashboard/monitors/m')).text();
-    expect(html).toContain('Frontguard turned this monitor off. Monitor owner is no longer authorized for this project; monitor disabled.');
+    expect(html).toContain('Frontguard turned this monitor off, because your role in the team no longer lets you check its project. Resume it to go on without that project.');
   });
 });
 
@@ -683,4 +684,10 @@ describeBase.each(stores)('the incident about a stop, in any history (%s)', (kin
   it('ends when somebody turns the monitor on or deletes it, and not before', { timeout: 120_000 }, async () => {
     for (let seed = 1; seed <= 60; seed++) await play(kind, seed);
   });
+});
+
+it('the page of a stopped monitor speaks to its owner and says how to go on', () => {
+  for (const reason of [PROJECT_GONE, OWNER_NOT_IN_TEAM, OWNER_MAY_NOT_CHECK, STOPPED_WITH_ACCOUNT]) {
+    expect(stopNotice(reason)).toMatch(/^Frontguard turned this monitor off, because (its|you|your) .*\. Resume it to go on without that project\.$/);
+  }
 });

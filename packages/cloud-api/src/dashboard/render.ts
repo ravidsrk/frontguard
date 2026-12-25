@@ -19,6 +19,7 @@ import type { Run, RunResult } from '../types.js';
 import { cell, count, dateTime, describeResult, escapeHtml, pagesInError, pagesNotChecked, runTitle, table, titleHtml } from './format.js';
 import { flakeScore, renderFlakeBadge } from './flake.js';
 import { actionLink, renderDocument, renderNotice } from './page.js';
+import { stopNotice } from '../stop-reasons.js';
 
 export { escapeHtml };
 
@@ -553,7 +554,7 @@ export function renderMonitorDetail(
   ${renderProblem(problem)}
   ${notChecked ? `<p class="notice">Not checked. ${escapeHtml(notChecked)} <a href="https://frontguard.dev/pricing">Compare plans</a></p>` : ''}
   ${notCompared.length ? `<p class="notice">${pagesNotCompared(notCompared)} ${howToSave(toSave, !monitor.enabled)}</p>` : ''}
-  ${stop ? `<p class="form-error">Frontguard turned this monitor off. ${escapeHtml(stop.reason)}</p>` : ''}
+  ${stop ? `<p class="form-error">${escapeHtml(stopNotice(stop.reason))}</p>` : ''}
   ${lastError ? `<p class="form-error">The last check failed. ${escapeHtml(lastError)}${lastCheck!.runId ? ` <a href="/dashboard/runs/${encodePathSegment(lastCheck!.runId)}">Look at that run</a>` : ''}</p>` : ''}
   ${snoozeBanner}
   ${hasChannel(monitor) ? '' : '<p class="notice">Nobody is alerted about this monitor. <a href="#alerts">Add an email address or a Slack webhook</a></p>'}

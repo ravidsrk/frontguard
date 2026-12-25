@@ -802,3 +802,9 @@ Paths without a package are under packages/cli/src.
 | R-556 | cli/storage/baseline-state.ts:64 | A clone whose remote is not called origin, or a fork without the branch, ignores existing baselines and starts a second branch | audit 18 cli, r1 | low | Open |
 | R-557 | cli/plugins/text-snapshot.ts:140 | With the text snapshot config from the docs, one page without the element makes `update-baselines` save nothing, after 30 s for each page | audit 18 docs, tx | medium | Open |
 | R-558 | cloud-api/README.md:72 | "More than two days ago" is not what decides whether the end of a plan is told | audit 18 docs, script | cosmetic | Fixed |
+| R-559 | cli/report.css:263 | The report's "Undo" button leaves the screen on phones when the route is long, or with very large text | audit 18 design, F-undo-320 | medium | Fixed |
+| R-560 | cloud-api/dashboard/render.ts:541 | A monitor that was resumed still says that it is disabled | audit 18 design, resume.png | low | Fixed |
+| R-561 | cloud-api/dashboard/render.ts:553 | The notice about a stopped monitor speaks of its reader as somebody else and gives no next step | audit 18 design, B1 | cosmetic | Fixed |
+| R-562 | cli/report.css:350 | The focus ring of a notice that opens cuts through its text | audit 18 design, Z-notice | cosmetic | Fixed |
+| R-563 | cli/doctor.ts | `doctor` says "run the line below", but prints all on one line | audit 18 design, D5 | cosmetic | Open |
+| R-564 | cli/review-command.ts:129 | `review` without an earlier run gives no next step | audit 18 design, D6 | cosmetic | Open |

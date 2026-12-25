@@ -261,6 +261,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .dock-same input { width: 18px; height: 18px; accent-color: var(--amber); }
 .dock-pos { display: flex; align-items: center; gap: var(--s1); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .undo { color-scheme: dark; display: flex; align-items: center; gap: var(--s4); padding: var(--s1) var(--gap); border-bottom: 1px solid var(--film-line); background: var(--film); color: var(--body); font-size: var(--t-xs); }
+.undo span { min-width: 0; overflow-wrap: anywhere; }
 
 .cmd { display: flex; align-items: stretch; margin-top: var(--s2); background: var(--sheet); border: 1px solid var(--line-strong); border-radius: var(--radius); }
 .cmd pre { flex: 1; min-width: 0; padding: var(--s3) var(--s4); overflow: auto; border-right: 1px solid var(--line); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -347,6 +348,7 @@ h2:focus { outline: none; }
 }
 .js .notice { max-height: 34vh; overflow-y: auto; }
 /* The notice cuts off what is outside of it, so the ring goes inside. */
+.notice > summary { margin-inline: calc(-1 * var(--s1)); padding-inline: var(--s1); }
 .notice > summary:focus-visible { outline-offset: -2px; }
 /* Without the script the page is one long list. Wait a moment for it, so that the list does not flash first. */
 @media (scripting: enabled) { html:not(.js) body { animation: wait 0.8s; } }

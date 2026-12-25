@@ -37,7 +37,7 @@ import { getPlan, checkLimit } from "../billing/plans.js";
 import { syncUserPlanFromTeams } from "../billing/spend-cap.js";
 import type { AlertEnv } from "../alerts/index.js";
 import { newStop } from "../db/monitors.js";
-import { OWNER_NOT_IN_TEAM } from "../scheduler.js";
+import { OWNER_NOT_IN_TEAM } from "../stop-reasons.js";
 import {
   IMAGES_NOT_DELETED,
   purgeLateImages,

@@ -55,6 +55,7 @@ import {
 } from './monitor-screenshots.js';
 import { dropRejectedMeanwhile, hasFixedBaseline, holdBack } from './monitor-baselines.js';
 import { recordDeadLetter } from './dead-letter.js';
+import { OWNER_MAY_NOT_CHECK, OWNER_NOT_IN_TEAM, PROJECT_GONE } from './stop-reasons.js';
 import { masksForRun, whyNoImage } from './run-pipeline.js';
 
 /** Summary of a single scheduler tick (returned for logging/tests). */
@@ -119,8 +120,6 @@ interface CheckAttempt {
   mustWait: boolean;
 }
 
-/** Why a monitor is stopped whose owner left the team of its project, or was removed. */
-export const OWNER_NOT_IN_TEAM = 'Monitor owner is no longer in the team of this project; monitor disabled.';
 
 /**
  * Re-verifies that the monitor owner is still an active member with `run_tests`
@@ -133,13 +132,13 @@ async function verifyMonitorProjectAccess(
 ): Promise<{ ok: true; teamId?: string } | { ok: false; reason: string }> {
   if (!monitor.projectId) return { ok: true };
   const project = await store.getProjectById(monitor.projectId);
-  if (!project) return { ok: false, reason: 'Monitor project no longer exists; monitor disabled.' };
+  if (!project) return { ok: false, reason: PROJECT_GONE };
   const member = await store.getMember(project.teamId, monitor.userId);
   if (!member) return { ok: false, reason: OWNER_NOT_IN_TEAM };
   if (!can(member.role, 'run_tests')) {
     return {
       ok: false,
-      reason: 'Monitor owner is no longer authorized for this project; monitor disabled.',
+      reason: OWNER_MAY_NOT_CHECK,
     };
   }
   return { ok: true, teamId: project.teamId };

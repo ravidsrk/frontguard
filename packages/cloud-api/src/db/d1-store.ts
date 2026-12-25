@@ -20,7 +20,8 @@ import type {
   FinishedRunCommit,
   RunBlobDeleter,
 } from './store.js';
-import { erasureBlockedBySoleOwnership, keepsImagesOf, STOPPED_WITH_ACCOUNT } from './account-erasure.js';
+import { erasureBlockedBySoleOwnership, keepsImagesOf } from './account-erasure.js';
+import { STOPPED_WITH_ACCOUNT } from '../stop-reasons.js';
 import { withUserMutation } from './account-writes.js';
 import { historyKey, type PageHistory } from './known-pages.js';
 import { purgeLateImages } from '../storage/purge-team-blobs.js';

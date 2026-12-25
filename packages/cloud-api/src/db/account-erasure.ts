@@ -5,9 +5,6 @@
 /** Why an erasure attempt left the account in place. */
 export type ErasureBlockReason = 'sole-owner' | 'blob-delete-failed';
 
-/** Why a monitor that goes over to a team without a paid plan is off. Nobody starts to pay for it by that. */
-export const STOPPED_WITH_ACCOUNT = 'Monitor owner deleted their account and the team has no paid plan; monitor disabled.';
-
 /**
  * Which objects in the folder of an erased account stay: the images of the runs that go over to the team.
  * What the person uploaded to a run goes.

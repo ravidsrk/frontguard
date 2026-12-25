@@ -608,6 +608,14 @@ describe('HTML report in a browser', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   });
 
+  it('keeps "Undo" on the screen after an answer about a long address', async () => {
+    await open([shot(`/${'part_of_an_address/'.repeat(5)}`, 390), shot('/b', 390)], 320, 568);
+    await page.locator('.dock-actions .btn').first().click();
+    const { x, width } = (await page.locator('#undo button').boundingBox())!;
+    expect(x + width).toBeLessThanOrEqual(320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
+
   it('says how many pages a search found', async () => {
     await open([shot('/a', 390), shot('/ab', 390), ...Array.from({ length: 20 }, (_, i) => shot(`/${i}`, 390))]);
     const said = (text: string): Promise<unknown> => page.waitForFunction((t) => document.querySelector('#live')?.textContent === t, text);
