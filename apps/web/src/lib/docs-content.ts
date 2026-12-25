@@ -294,7 +294,7 @@ export const articles: Article[] = [
       },
       {
         title: 'A sample report',
-        href: '/sample-report/index.html',
+        href: '/sample-report/',
         text: 'See what you get before you install anything.',
       },
     ])}${h2('How it works')}${steps([
@@ -362,7 +362,7 @@ $ npx -p @frontguard/cli frontguard update-baselines --confirm-baselines`,
     )}${output('what it prints', terminalHtml(SAMPLE_RUN))}${p(
       'The two marks to act on are ✘, a regression, and ★, a page with no baseline yet. Both make the run fail. A page marked ⚠ changed, but not enough to fail the run.',
     )}${h2('Look, then decide')}${p(
-      `Open ${ic('frontguard-report/report.html')} in a browser. ${a('/sample-report/index.html', 'Try the report from the run above')} to see how it works. For each change you have three choices:`,
+      `Open ${ic('frontguard-report/report.html')} in a browser. ${a('/sample-report/', 'Try the report from the run above')} to see how it works. For each change you have three choices:`,
     )}${list([
       '<strong>It is a mistake.</strong> Fix it and run again.',
       `<strong>It is right.</strong> Mark it “Yes, keep it” and the report gives you the exact command that saves it. To save everything after looking, run ${ic('npx -p @frontguard/cli frontguard review --all --confirm-baselines')}.`,

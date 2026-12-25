@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[10:22] Phase 7 of 7: Fix until done
+Done: all 16 issues of audit 20 are closed, plus 2 I found while checking the rebuilt files. All checks pass.
+Now: audit 21 with four fresh reviewers.
+Next: fix what it finds, then the next audit. Clean audits in a row are still 0.
+Issues: 786 fixed / 0 open / 3 blocked / 790 total (1 more is on the roadmap)
+Checks: build, types, lint pass; tests pass (6,691; 2 more need Docker and are skipped); browser pass (332 page views, 18 journeys); Lighthouse 98 to 100; npm audit 0 vulnerabilities
+Decisions or problems: a check on a pull request no longer starts when the project's settings can't be read; it asks to be run again.
+Commit: see the git log
+
 [09:33] Phase 7 of 7: Fix until done
 Done: audit 20 is in: 16 issues, 2 of them high. The 10 in the command line and the docs are closed (1 needed no change).
 Now: the 6 in the hosted service. The serious one: the GitHub check could pass a broken page when GitHub did not hand over the settings.

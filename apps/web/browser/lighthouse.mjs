@@ -10,7 +10,7 @@ import { chromium } from 'playwright';
 import lighthouse from 'lighthouse';
 import { withSite } from './site.mjs';
 
-const KEY_PAGES = ['/', '/docs/quick-start', '/docs/cli/configuration', '/pricing', '/comparisons', '/sample-report/index.html'];
+const KEY_PAGES = ['/', '/docs/quick-start', '/docs/cli/configuration', '/pricing', '/comparisons', '/sample-report/'];
 /** Name paths after `--` to measure only those. */
 const PAGES = process.argv.length > 2 ? process.argv.slice(2) : KEY_PAGES;
 const DEBUG_PORT = 9333;

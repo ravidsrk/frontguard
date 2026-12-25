@@ -840,4 +840,5 @@ Paths without a package are under packages/cli/src.
 | R-594 | integrations/github-app/src/run.ts:558 | The GitHub App check passes a broken page when GitHub does not hand over the configuration: the run goes on with the defaults | audit 20 hosted, G1 and G2 | high | Fixed |
 | R-595 | cloud-api/src/dashboard/render.ts:735 | Accepting a check of an earlier address says that it is saved, but it has no effect | audit 20 hosted, M2 and M3 | low | Fixed |
 | R-596 | integrations/github-app/src/run.ts | When GitHub refuses to create the check once, the run goes on without one, and a required check never appears | audit 20 hosted, suspicion | low | Fixed |
-| R-597 | apps/web/sample/build.mjs | The sample report on the website would say that the repository has no remote (new with R-591) | found while checking the rebuilt files | low | Open |
+| R-597 | apps/web/sample/build.mjs | The sample report on the website would say that the repository has no remote (new with R-591) | found while checking the rebuilt files | low | Fixed |
+| R-598 | apps/web links to the sample report | Links to the sample report go through a redirect, which costs phones a round trip and puts its largest content at the limit of 2.5 s | own check, Lighthouse | low | Fixed |

@@ -105,7 +105,7 @@ function Pricing() {
             <Link to="/docs/$" params={{ _splat: 'quick-start' }} className="fg-btn fg-btn-main">
               Get started
             </Link>
-            <a href="/sample-report/index.html" className="fg-btn">
+            <a href="/sample-report/" className="fg-btn">
               See a real report
             </a>
           </div>

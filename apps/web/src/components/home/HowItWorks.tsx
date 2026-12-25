@@ -121,7 +121,7 @@ export function HowItWorks() {
               </p>
               <Command>npx -p @frontguard/cli frontguard review --confirm-baselines</Command>
             </div>
-            <a href="/sample-report/index.html" className="fg-report-shot">
+            <a href="/sample-report/" className="fg-report-shot">
               <picture>
                 <source media="(max-width: 700px)" srcSet={reportPhone} width={390} height={760} />
                 <img

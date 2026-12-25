@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { NPM_IS_BEHIND, PUBLISHED_VERSION, SITE_VERSION } from '../lib/release'
 import { SAMPLE_CHANGE, SAMPLE_CONFIG, SAMPLE_RUN } from '../lib/sample-run'
@@ -38,9 +39,13 @@ describe('home route — real product content', () => {
       expect(main.getByRole('link', { name })).toHaveAttribute('href', '/docs/quick-start')
     }
     for (const name of ['See a real report', /Open the report$/]) {
-      expect(main.getByRole('link', { name })).toHaveAttribute('href', '/sample-report/index.html')
+      expect(main.getByRole('link', { name })).toHaveAttribute('href', '/sample-report/')
     }
     expect(document.body.textContent).not.toMatch(/\bTODO:/)
+  })
+
+  it('shows the sample report of a project that shares its baselines', () => {
+    expect(readFileSync('public/sample-report/index.html', 'utf8')).toContain('data-remote="origin"')
   })
 
   it('lets you move the line between the approved page and the changed one', () => {

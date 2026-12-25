@@ -4,7 +4,7 @@
 
 Frontguard takes screenshots of your app and compares them with the ones you approved. When a page looks different, the check fails and a report shows you what changed. It runs on your machine and in CI, without an account.
 
-[Website](https://frontguard.dev) · [Docs](https://frontguard.dev/docs) · [Quick start](https://frontguard.dev/docs/quick-start) · [Try a sample report](https://frontguard.dev/sample-report/index.html)
+[Website](https://frontguard.dev) · [Docs](https://frontguard.dev/docs) · [Quick start](https://frontguard.dev/docs/quick-start) · [Try a sample report](https://frontguard.dev/sample-report/)
 
 [![CI](https://github.com/ravidsrk/frontguard/actions/workflows/ci.yml/badge.svg)](https://github.com/ravidsrk/frontguard/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@frontguard/cli)](https://www.npmjs.com/package/@frontguard/cli)
@@ -110,7 +110,7 @@ This is a real run on a small sample shop, where a CSS change made the Pay butto
 
 The report opens on the first change, with the approved screenshot and the new one next to each other. Say whether each change is right, and it gives you the command to run.
 
-<a href="https://frontguard.dev/sample-report/index.html"><img src="https://raw.githubusercontent.com/ravidsrk/frontguard/main/apps/web/src/assets/sample/report.webp" alt="The report for that run. It shows the checkout page before and after, with a red outline around the Pay button, and asks: Did you mean to change this?" width="840"></a>
+<a href="https://frontguard.dev/sample-report/"><img src="https://raw.githubusercontent.com/ravidsrk/frontguard/main/apps/web/src/assets/sample/report.webp" alt="The report for that run. It shows the checkout page before and after, with a red outline around the Pay button, and asks: Did you mean to change this?" width="840"></a>
 
 ## What counts as a change
 

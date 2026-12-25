@@ -62,7 +62,7 @@ async function checkLargeText(base) {
 }
 
 async function checkPages(browser, base) {
-  const queue = [...paths, '/sample-report/index.html'].flatMap((path) => Object.keys(SIZES).map((size) => [path, size]));
+  const queue = [...paths, '/sample-report/'].flatMap((path) => Object.keys(SIZES).map((size) => [path, size]));
   const count = queue.length;
   await Promise.all(Array.from({ length: WORKERS }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
@@ -327,7 +327,7 @@ const JOURNEYS = {
   },
   'a change in the sample report can be kept, which gives the command for it': async (browser, base, faults) => {
     const page = await open(browser, 'desktop', faults);
-    await page.goto(`${base}/sample-report/index.html`);
+    await page.goto(`${base}/sample-report/`);
     for (const key of ['a', 'a', 'a', 'x']) await page.keyboard.press(key);
     await page.getByRole('heading', { name: 'That’s everything reviewed' }).waitFor();
     assert.match(await page.locator('#next-steps .cmd pre').first().textContent(), /frontguard review .*--confirm-baselines/);

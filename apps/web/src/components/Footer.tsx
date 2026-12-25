@@ -9,7 +9,7 @@ const COLUMNS: { head: string; links: FooterLink[] }[] = [
   {
     head: 'Product',
     links: [
-      { label: 'Sample report', href: '/sample-report/index.html' },
+      { label: 'Sample report', href: '/sample-report/' },
       { label: 'Pricing', to: '/pricing' },
       { label: 'Compare', to: '/comparisons' },
       { label: 'Changelog', to: '/changelog' },

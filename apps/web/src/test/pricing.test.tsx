@@ -20,7 +20,7 @@ describe('/pricing', () => {
     expect(main.getByRole('link', { name: 'Get started' })).toHaveAttribute('href', '/docs/quick-start')
     expect(main.getByRole('link', { name: 'See a real report' })).toHaveAttribute(
       'href',
-      '/sample-report/index.html',
+      '/sample-report/',
     )
   })
 
