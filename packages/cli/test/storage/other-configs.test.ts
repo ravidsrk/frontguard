@@ -84,7 +84,7 @@ describe.each(RUNNERS)('pages and stories of %s', (runner) => {
       write(DEFAULT, settings);
       await saveShots([...stories, ...pages]);
       const text = await prune(DEFAULT);
-      expect(text).toMatch(/Kept, because they are stories of \w+, and this config does not compare those\. If no other config does, add --confirm-gone/);
+      expect(text).toMatch(/Kept, because they are stories of \w+, and this config does not compare those\. If no other config does, run `npx [^`]+ --confirm-gone`/);
       expect(saved()).toHaveLength(5);
       expect(await prune(DEFAULT, true)).toMatch(/because they are stories of \w+, and this config does not compare those/);
       expect(saved()).toEqual(pages.map(keyOf).sort());
@@ -146,6 +146,96 @@ describe('two configs of pages', () => {
     await prune(DEFAULT);
     expect(saved()).toEqual(['/ 400']);
   });
+});
+
+/** Runs a printed command, word by word. */
+async function typed(command: string): Promise<string> {
+  const words = [...command.matchAll(/'([^']*)'|(\S+)/g)].map(([, inQuotes, word]) => inQuotes ?? word!);
+  const after = (option: string): string | undefined => (words.includes(option) ? words[words.indexOf(option) + 1] : undefined);
+  const known = ['npx', '-p', '@frontguard/cli', 'frontguard', 'prune-baselines', '--apply', '--confirm-gone', '--config', '--url', after('--config'), after('--url')];
+  expect(words.filter((word) => !known.includes(word))).toEqual([]);
+  const text: string[] = [];
+  await runPruneBaselines({ cwd: app.dir, apply: words.includes('--apply'), confirmGone: words.includes('--confirm-gone'), configPath: after('--config'), url: after('--url'), stdout: (line) => text.push(line) });
+  return text.join('\n');
+}
+const commandsIn = (text: string): string[] => [...new Set([...text.matchAll(/`(npx [^`]*prune-baselines[^`]*)`/g)].map((found) => found[1]!))];
+
+describe.each([['/', ''], ['//localhost', ''], ['?a=1', '/x/']])('two configs that find the pages by themselves, at %s', (change, folder) => {
+  it('keep a page that is gone until a person says that it is gone in both', async () => {
+    const other = change.startsWith('//') ? app.baseUrl.replace('//127.0.0.1', change) : `${app.baseUrl}${folder}${change}`;
+    const isSame = change === '/';
+    write(DEFAULT, { discover: { startUrl: '/' } });
+    write('frontguard.staging.config.json', { baseUrl: other, discover: { startUrl: '/' } });
+    await saveShots([['/', 400, 'routes'], ['/a', 400, 'routes'], ['/gone', 400, 'routes']]);
+    const text = await prune(DEFAULT);
+    if (!isSame) {
+      expect(text).toContain('frontguard.staging.config.json looks for pages by itself');
+      expect(saved()).toContain('/gone 400');
+      expect(commandsIn(text)).toHaveLength(1);
+      await typed(commandsIn(text)[0]!);
+    }
+    expect(saved()).toEqual(['/ 400', '/a 400']);
+  });
+});
+
+it('a file with the address of a site is not another config', async () => {
+  write(DEFAULT, { discover: { startUrl: '/' } });
+  writeFiles(app.dir, { 'site.config.ts': "export default { baseUrl: 'https://acme.example', name: 'Acme' }" });
+  await saveShots([['/', 400, 'routes'], ['/a', 400, 'routes'], ['/gone', 400, 'routes']]);
+  await prune(DEFAULT);
+  expect(saved()).toEqual(['/ 400', '/a 400']);
+});
+
+it('the printed commands get rid of a page that is gone everywhere, for random pairs', { timeout: 180_000 }, async () => {
+  const GONE_ID = 'button--gone';
+  let solved = 0;
+  for (let seed = 1; seed <= 14; seed++) {
+    const { is, some, one } = chance(seed * 31);
+    git('rm', '-rq', '--ignore-unmatch', '.');
+    const makeConfig = (canList: boolean): { kind: string; settings: Record<string, unknown> } => {
+      const baseUrl = one([app.baseUrl, `${app.baseUrl}/`, app.baseUrl.replace('127.0.0.1', 'localhost'), `${app.baseUrl}/?preview=1`]);
+      const kind = one(canList ? (['listed', 'crawl', ...RUNNERS] as const) : (['crawl', 'crawl', ...RUNNERS] as const));
+      if (kind === 'listed') return { kind, settings: { baseUrl, routes: ['/', ...some(['/a', '/gone'], 0.5)] } };
+      if (kind === 'crawl') return { kind, settings: { baseUrl, discover: { startUrl: '/' } } };
+      // A runner reads its index next to its address, so that has no query.
+      const url = baseUrl.replace(/\?.*/, '');
+      return { kind, settings: { baseUrl: url, [kind]: { url } } };
+    };
+    const [mine, theirs] = [makeConfig(false), makeConfig(true)];
+    const names = one([[DEFAULT, 'frontguard.b.config.json'], ['frontguard.a.config.json', DEFAULT], ['one.json', 'two.json']] as const);
+    write(names[0], mine.settings);
+    write(names[1], theirs.settings);
+    const isPages = mine.kind === 'crawl';
+    const lost = isPages ? '/gone' : STORIES[mine.kind as Runner](GONE_ID);
+    const others = theirs.kind in STORIES && theirs.kind !== mine.kind ? [...IDS, GONE_ID].map((id): Shot => [STORIES[theirs.kind as Runner](id), 400, theirs.kind]) : [];
+    const own = isPages ? [...PAGES] : IDS.map(STORIES[mine.kind as Runner]);
+    await saveShots([...[...own, lost].map((page): Shot => [page, 400, isPages ? 'routes' : mine.kind]), ...(isPages ? [] : [['/', 400, 'routes'] as const]), ...others], names.filter((name) => name !== DEFAULT));
+    const named = [...others, ...((theirs.settings.routes as string[] | undefined) ?? []).map((page): Shot => [page, 400, 'routes'])].map(keyOf).filter((key) => saved().includes(key));
+
+    const check = async (): Promise<string | undefined> => {
+      const result = await runPipeline(await buildConfig(names[0] === DEFAULT ? {} : { config: names[0] }), quiet);
+      return result.diffs.find(({ route }) => route.path === lost)?.error ?? result.notCheckedReasons?.[lost];
+    };
+    const story = `seed ${seed} ${JSON.stringify([names, mine, theirs])}`;
+    let text = await check();
+    expect(text, story).toBeDefined();
+    // A run only names a story that is gone, so the person begins with the command from the docs.
+    if (!isPages) text = `\`npx -p @frontguard/cli frontguard prune-baselines --apply${names[0] === DEFAULT ? '' : ` --config ${names[0]}`}\``;
+    for (let time = 0; time < 2 && saved().includes(`${lost} 400`); time++) {
+      const commands = commandsIn(text!);
+      if (!named.includes(`${lost} 400`)) expect(commands.length, `${story}\n${text}`).toBeGreaterThan(0);
+      const answers: string[] = [];
+      for (const command of commands) answers.push(await typed(command));
+      text = answers.join('\n');
+    }
+    for (const key of named.filter((shot) => !shot.includes('gone') || shot === `${lost} 400`)) expect(saved(), `${story}\n${text}`).toContain(key);
+    for (const page of own) expect(saved(), story).toContain(`${page} 400`);
+    if (named.includes(`${lost} 400`)) continue;
+    expect(saved(), `${story}\n${text}`).not.toContain(`${lost} 400`);
+    if (is(0.4)) expect(await check(), story).toBeUndefined();
+    solved++;
+  }
+  expect(solved).toBeGreaterThan(8);
 });
 
 it('never removes what the other config of a random pair compares', { timeout: 90_000 }, async () => {

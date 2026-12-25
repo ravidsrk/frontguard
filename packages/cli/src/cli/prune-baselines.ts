@@ -7,7 +7,7 @@
 
 import { loadConfigOr } from '../core/config.js';
 import { RUNNER_NAMES, hadSecret, LEFT_OUT_BY_CONFIG, lostStories, noStoryLeft, ownerOf, savedRunner } from '../core/pipeline-pages.js';
-import { DivergedBaselinesError, UnknownBaselinesError } from '../core/pipeline-errors.js';
+import { DivergedBaselinesError, ElsewhereBaselinesError, UnknownBaselinesError } from '../core/pipeline-errors.js';
 import type { FrontguardPlugin } from '../core/plugins.js';
 import type { BaselineManifest, FrontguardConfig } from '../core/types.js';
 import { comparedRunner, selectedCaptureRunner, STORY_PATH_RE } from '../discovery/capture-runner.js';
@@ -269,11 +269,12 @@ export async function runPruneBaselines(options: {
     config.baseUrl = assertHttpUrl(options.url, '--url').href;
     const runner = comparedRunner(config);
     if (runner && config[runner]?.url) config[runner].url = config.baseUrl;
+    config.explicitBaseUrl = true;
   }
 
-  const { state, remote, problem } = baselineBranch(options.cwd);
-  if (state === 'unknown' || state === 'diverged') {
-    write(`Refusing to prune: ${(state === 'unknown' ? new UnknownBaselinesError(BASELINE_BRANCH, problem!) : new DivergedBaselinesError(BASELINE_BRANCH)).message}`);
+  const { state, remote, problem, elsewhere } = baselineBranch(options.cwd);
+  if (state === 'unknown' || state === 'diverged' || state === 'elsewhere') {
+    write(`Refusing to prune: ${(state === 'elsewhere' ? new ElsewhereBaselinesError(elsewhere!) : state === 'unknown' ? new UnknownBaselinesError(BASELINE_BRANCH, problem!) : new DivergedBaselinesError(BASELINE_BRANCH)).message}`);
     return 2;
   }
   if (problem) write(`Could not refresh origin/${BASELINE_BRANCH}, so this goes by what the last fetch brought: ${problem}`);
@@ -321,13 +322,15 @@ export async function runPruneBaselines(options: {
     const why = declared.kept?.get(shot.route);
     if (why) return why;
     const kind = kindOfPage(shot.route);
-    const need = others.needs(shot, kind, declared.answered?.gone.includes(shot.route) === true);
-    if (need) return need;
+    const named = others.namedBy(shot, kind);
+    if (named) return named;
     if (isForeign(shot.route)) {
       if (kind === 'routes') return `${foreignName(shot.route)}. Prune them with the config of the pages`;
-      if (!options.confirmGone) return `${foreignName(shot.route)}. If no other config does, add --confirm-gone`;
+      if (!options.confirmGone) return `${foreignName(shot.route)}. If no other config does, ${others.confirm}`;
       return undefined;
     }
+    const finder = options.confirmGone ? undefined : others.foundBy(shot, kind, declared.answered?.gone.includes(shot.route) === true);
+    if (finder) return `${finder} looks for ${kind === 'routes' ? 'pages' : 'stories'} by itself and can compare them. If they are gone there too, ${others.confirm}. If not, give one of the two configs a project of its own`;
     if (others.unknown && !options.confirmGone) return others.unknown;
     const origin = origins.of(shot.savedFrom);
     if (!origins.needsConfirm(origin)) return undefined;
@@ -369,7 +372,7 @@ export async function runPruneBaselines(options: {
   if (options.apply && plan.staleShots.length + plan.dropCommitIds.length > 0) {
     applyBaselinePrune(options.cwd, plan, undefined, config.project);
     notePruned(options.cwd, remote);
-    if (remote) write(`To share this with CI: ${pushCommand(options.cwd)}`);
+    write(`To share this with CI: ${pushCommand(options.cwd)}`);
   }
   return 0;
 }

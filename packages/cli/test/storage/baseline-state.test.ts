@@ -294,3 +294,48 @@ it('says so when git was cut off', async () => {
   rmSync(bin, { recursive: true });
   expect(readFileSync(join(root, 'clone/frontguard.config.json'), 'utf8')).toContain('/one');
 });
+
+describe.each([
+  ['a clone with another name for its remote', 'fetched'],
+  ['a clone with another name for its remote', 'not fetched'],
+  ['a fork', 'fetched'],
+] as const)('baselines on another remote, in %s, %s', (kind, when) => {
+  const COMMAND = when === 'fetched' ? `git branch ${BRANCH} upstream/${BRANCH}` : `git fetch upstream ${BRANCH}:${BRANCH}`;
+  beforeEach(async () => {
+    await share('/one');
+    if (kind === 'a fork') {
+      git('.', 'clone', '-q', '--bare', '--single-branch', '-b', 'main', `file://${join(root, 'origin.git')}`, 'fork.git');
+      git('.', 'clone', '-q', `file://${join(root, 'fork.git')}`, 'clone');
+      git('clone', 'remote', 'add', 'upstream', `file://${join(root, 'origin.git')}`);
+      git('clone', 'fetch', '-q', 'upstream');
+    } else {
+      git('.', 'clone', '-q', '-o', 'upstream', '-b', 'main', ...(when === 'fetched' ? [] : ['--single-branch']), `file://${join(root, 'origin.git')}`, 'clone');
+    }
+  });
+
+  it.each(['update', 'review', 'undo', 'prune'] as const)('%s stops, and works after the command that it prints', async (command) => {
+    const message = await commands[command]().then(() => '', (err: Error) => err.message);
+    expect(message).toContain('on the remote upstream');
+    expect(message.split('\n').at(-1)).toBe(COMMAND);
+    expect(tipExists()).toBe(false);
+    type('clone', COMMAND);
+    const after = { update: ['/new', '/one'], review: ['/new', '/one'], undo: [], prune: ['nothing to prune'] };
+    expect(await commands[command]()).toEqual(after[command]);
+    // The command to share them names a remote that exists.
+    const push = pushCommand(join(root, 'clone'));
+    expect(push).toBe(`git push ${kind === 'a fork' ? 'origin' : 'upstream'} ${BRANCH}`);
+    type('clone', push);
+  });
+
+  it('a run warns, and doctor too', async () => {
+    expect(await commands.run()).toEqual([]);
+    expect(printed.join('\n')).toContain(COMMAND);
+    expect(await commands.doctor()).toEqual(['warn', expect.stringContaining('on the remote upstream'), COMMAND]);
+  });
+});
+
+it('says that there is no remote to push to', async () => {
+  await save('first', '/one');
+  git('first', 'remote', 'remove', 'origin');
+  expect(pushCommand(join(root, 'first'))).toMatch(/no remote yet/);
+});

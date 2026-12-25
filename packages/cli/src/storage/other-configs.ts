@@ -14,7 +14,7 @@ import { isLeftOut } from '../discovery/left-out.js';
 import { routeNames } from '../discovery/page-names.js';
 import { getLogLevel, setLogLevel } from '../utils/logger.js';
 import { declaredTargetKeys, targetKey, type PruneShot } from './prune-baselines.js';
-import { gitIn, lines } from './saved-from.js';
+import { gitIn, lines, pruneAdvice } from './saved-from.js';
 
 /** What a config compares: the stories of a runner, or pages. */
 export const kindOf = (config: FrontguardConfig): CaptureRunnerName | 'routes' => comparedRunner(config) ?? 'routes';
@@ -30,6 +30,12 @@ export function listedKeys(config: FrontguardConfig): { keys: Set<string>; compl
     browsers: config.browsers,
     modes: config.modes,
   });
+}
+
+/** Where a config looks, without what does not change that: a login, a query or a last slash. */
+function placeOf(config: FrontguardConfig): string {
+  const { origin, pathname } = new URL(comparedAddress(config));
+  return origin + pathname.replace(/\/+$/, '');
 }
 
 interface Other {
@@ -49,7 +55,10 @@ function looksLikeConfig(path: string): boolean {
   if (/^\.?frontguard\b.*\bconfig\b/i.test(name)) return true;
   if (!/config/i.test(name) || OTHER_TOOLS.test(name)) return false;
   try {
-    return statSync(path).size < 200_000 && /\bbaseUrl["']?\s*[:,}]|@frontguard\/cli|\/frontguard[\w.-]*config/.test(readFileSync(path, 'utf8'));
+    if (statSync(path).size > 200_000) return false;
+    const text = readFileSync(path, 'utf8');
+    // The name and address of a site can be in such a file too. A config that only has an address is known once it saved something.
+    return /@frontguard\/cli|\/frontguard[\w.-]*config/.test(text) || (/\bbaseUrl["']?\s*[:,}]/.test(text) && /\b(?:viewports|routes|discover|storybook|ladle|histoire)["']?\s*[:,}]/.test(text));
   } catch {
     return false;
   }
@@ -125,33 +134,47 @@ export class OtherConfigs {
   }
 
   /**
-   * Why another config still needs this shot. `kind` is what took it. `isGone` is set when the app was asked and does not
-   * have the page any more. Then a config that looks for its pages at the same address cannot find it either.
+   * Why a shot stays for another config that names it: in its `routes`, or as a story of a runner that this config does not
+   * compare. Then only that config can give it up.
    */
-  needs(shot: PruneShot, kind: string, isGone: boolean): string | undefined {
+  namedBy(shot: PruneShot, kind: string): string | undefined {
     for (const { file, config } of this.others) {
       if (!config) continue;
       const theirs = kindOf(config);
       if (config.routes?.length && listedKeys(config).keys.has(targetKey(shot))) {
         return `${file} lists ${theirs === 'routes' ? 'the page' : 'the story'}. Take it out there too, or give one of the two configs a project of its own`;
       }
-      if (theirs !== kind || (isGone && comparedAddress(config) === comparedAddress(this.mine))) continue;
-      if (theirs !== 'routes') {
-        if (!config.routes?.length) return `${file} compares the stories. Prune them with --config ${file}`;
-        continue;
+      if (theirs === kind && kind !== 'routes' && kind !== kindOf(this.mine) && !config.routes?.length) {
+        return `${file} compares the stories. To remove those that are gone, ${pruneAdvice(config)}`;
       }
-      const canFind = !config.routes?.length || config.plugins?.some((plugin) => plugin.beforeDiscover ?? plugin.afterDiscover ?? plugin.beforeRender);
-      const hasSize = config.plugins?.length || (config.viewports.includes(shot.viewport) && config.browsers.some((name) => name === shot.browser) &&
-        resolveRouteModes(shot.route, config.modes).some(({ name }) => (name ?? '') === (shot.mode ?? '')));
-      if (canFind && hasSize && !isLeftOut(shot.route, config)) return `${file} looks for pages by itself and can compare them. Prune with --config ${file}, or give one of the two configs a project of its own`;
     }
     return undefined;
+  }
+
+  /**
+   * The config that can find this page or story by itself. `isGone` is set when the app was asked and does not have it any
+   * more. Then a config with the same address cannot find it either.
+   */
+  foundBy(shot: PruneShot, kind: string, isGone: boolean): string | undefined {
+    const canFind = ({ config }: Other): boolean => {
+      if (!config || kindOf(config) !== kind || (isGone && placeOf(config) === placeOf(this.mine))) return false;
+      if (config.routes?.length && !config.plugins?.some((plugin) => plugin.beforeDiscover ?? plugin.afterDiscover ?? plugin.beforeRender)) return false;
+      if (kind !== 'routes' || config.plugins?.length) return true;
+      return config.viewports.includes(shot.viewport) && config.browsers.some((name) => name === shot.browser) &&
+        resolveRouteModes(shot.route, config.modes).some(({ name }) => (name ?? '') === (shot.mode ?? '')) && !isLeftOut(shot.route, config);
+    };
+    return this.others.find(canFind)?.file;
+  }
+
+  /** What to type when a person knows that nobody needs them. */
+  get confirm(): string {
+    return pruneAdvice(this.mine, true);
   }
 
   /** Why it is not known whether another config needs what this one does not check. */
   get unknown(): string | undefined {
     const unread = this.others.find(({ config }) => !config);
-    if (unread) return `${unread.file} could not be read, and can compare them. If it does not, add --confirm-gone`;
-    return this.missing[0] && `${this.missing[0]} saved baselines too, is not on this branch, and can compare them. If nobody uses it any more, add --confirm-gone`;
+    if (unread) return `${unread.file} could not be read, and can compare them. If it does not, ${this.confirm}`;
+    return this.missing[0] && `${this.missing[0]} saved baselines too, is not on this branch, and can compare them. If nobody uses it any more, ${this.confirm}`;
   }
 }

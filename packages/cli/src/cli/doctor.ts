@@ -25,7 +25,7 @@ import { browserInstallCommand } from '../core/pipeline-errors.js';
 import { comparedAddress, selectedCaptureRunner } from '../discovery/capture-runner.js';
 import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
 import { PATTERN_ADVICE, uselessPatterns } from '../discovery/left-out.js';
-import { DivergedBaselinesError } from '../core/pipeline-errors.js';
+import { DivergedBaselinesError, ElsewhereBaselinesError } from '../core/pipeline-errors.js';
 import { BASELINE_BRANCH, baselineBranch } from '../storage/baseline-state.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { getLogLevel, setLogLevel } from '../utils/logger.js';
@@ -384,12 +384,16 @@ export function checkBaselineBranch(
     };
   }
 
-  const { state, hasOrigin, problem } = baselineBranch(cwd, { branch });
+  const { state, hasOrigin, problem, elsewhere } = baselineBranch(cwd, { branch });
   const say = (status: 'pass' | 'warn', message: string, fix?: string): CheckResult => ({ name: 'Baseline branch', status, message, ...(fix ? { fix } : {}), critical: false });
   const old = problem ? `. Could not refresh it from origin: ${problem}` : '';
   switch (state) {
     case 'none':
       return say('warn', `'${branch}' not found`, `Save the first baselines with ${CLI_COMMAND} update-baselines --confirm-baselines, then push the branch for CI.`);
+    case 'elsewhere': {
+      const [what = '', how] = new ElsewhereBaselinesError(elsewhere!, branch).message.split('\n');
+      return say('warn', what.split('. ')[0]!, how);
+    }
     case 'unknown':
       return say('warn', `it is not known whether '${branch}' exists: ${problem}`, 'Check your connection and your access to origin.');
     case 'diverged':

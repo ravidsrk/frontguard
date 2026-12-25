@@ -8,6 +8,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { relative, resolve } from 'node:path';
 import type { BaselineManifest, FrontguardConfig, SavedFrom } from '../core/types.js';
 import { excludeSetting } from '../discovery/left-out.js';
 import { loadSibling } from '../cli/load-sibling.js';
@@ -74,11 +75,16 @@ export type Origin = { at: 'here' } | { at: 'elsewhere'; branch: string; tips: s
 /** What is known about a page that is gone: it was never here, or what to say in the error. */
 export type Gone = { leftOut: string } | { note: string };
 
-/** Says how to remove the baselines of a page which is gone for good. Without a config file, the command needs the address too. */
-export function pruneAdvice({ baseUrl = '', noConfigFile }: Partial<Pick<FrontguardConfig, 'baseUrl' | 'noConfigFile'>> = {}, needsConfirm = false): string {
-  const address = withoutSecretParams(baseUrl);
-  const url = noConfigFile && address ? ` --url ${/^[\w:/.@%-]+$/.test(address) ? address : `'${address.replaceAll("'", '%27')}'`}` : '';
-  const secret = url && address !== baseUrl ? ' (put the secret back into the address, it is left out here)' : '';
+/** Text for a shell. */
+const quoted = (text: string): string => (/^[\w:/.@%-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`);
+
+type Told = Partial<Pick<FrontguardConfig, 'baseUrl' | 'discover' | 'noConfigFile' | 'explicitBaseUrl' | 'configDir' | 'configFile'>>;
+
+/** Says how to remove the baselines of a page which is gone for good, with the same config and address as this command. */
+export function pruneAdvice({ baseUrl = '', noConfigFile, explicitBaseUrl, configDir, configFile }: Told = {}, needsConfirm = false): string {
+  const address = noConfigFile || explicitBaseUrl ? withoutSecretParams(baseUrl) : '';
+  const url = (configDir && configFile ? ` --config ${quoted(relative(process.cwd(), resolve(configDir, configFile)))}` : '') + (address && ` --url ${quoted(address)}`);
+  const secret = address && address !== baseUrl ? ' (put the secret back into the address, it is left out here)' : '';
   return `run \`${CLI_COMMAND} prune-baselines --apply${needsConfirm ? ' --confirm-gone' : ''}${url}\`${secret}`;
 }
 
@@ -111,7 +117,7 @@ export class Origins {
   /** The branch without what the merge of a pull request adds, when the app does not have that. */
   private readonly merged?: Origins;
 
-  constructor(private readonly cwd = process.cwd(), private readonly config: Partial<Pick<FrontguardConfig, 'baseUrl' | 'discover' | 'noConfigFile'>> = {}, tip?: string) {
+  constructor(private readonly cwd = process.cwd(), private readonly config: Told = {}, tip?: string) {
     this.git = gitIn(cwd);
     const head = isBuiltElsewhere(config.baseUrl) ? pullHead(this.git) : undefined;
     this.tip = tip ?? head ?? 'HEAD';

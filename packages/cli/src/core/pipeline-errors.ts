@@ -79,6 +79,17 @@ export class UnfetchedBaselinesError extends SetupError {
   }
 }
 
+/** The baselines are on a remote that is not origin. New ones next to them would be a second set. */
+export class ElsewhereBaselinesError extends SetupError {
+  constructor({ name, isFetched }: { name: string; isFetched: boolean }, branch = 'frontguard-baselines') {
+    super(
+      `The baselines of this project are on the remote ${name}, and not here. Get them, and then run the same command again:\n` +
+        (isFetched ? `git branch ${branch} ${name}/${branch}` : `git fetch ${name} ${branch}:${branch}`),
+    );
+    this.name = 'ElsewhereBaselinesError';
+  }
+}
+
 /** Origin did not answer, and there are no baselines here. */
 export class UnknownBaselinesError extends SetupError {
   constructor(branch: string, problem: string) {

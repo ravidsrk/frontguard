@@ -15,6 +15,8 @@ export type BaselineState =
   /** Nowhere, as far as origin or the last fetch says. */
   | 'none'
   | 'only-origin'
+  /** Only on a remote with another name, such as the project that this is a fork of. */
+  | 'elsewhere'
   | 'same'
   /** Origin misses some of the ones here, or all of them. */
   | 'ahead'
@@ -37,6 +39,8 @@ export interface BaselineBranch {
   /** Whether this clone has that commit. A clone of one branch does not, until somebody fetches it. */
   isFetched: boolean;
   hasOrigin: boolean;
+  /** The remote that has them, in the state `elsewhere`, and whether its last commit is here. */
+  elsewhere?: { name: string; isFetched: boolean };
   /** Why origin could not be asked. Then `remote` is what the last fetch or clone brought. */
   problem?: string;
 }
@@ -89,10 +93,12 @@ export function baselineBranch(repoDir: string, { branch = BASELINE_BRANCH, ask 
   }
 
   const isFetched = remote !== undefined && commit(remote) !== undefined;
-  return { state: stateOf(), ...(local ? { local } : {}), ...(remote ? { remote } : {}), isFetched, hasOrigin, ...(problem ? { problem } : {}) };
+  const elsewhere = local || remote ? undefined : findElsewhere(git, branch, !hasOrigin && ask !== 'never');
+  return { state: stateOf(), ...(local ? { local } : {}), ...(remote ? { remote } : {}), isFetched, hasOrigin, ...(elsewhere ? { elsewhere } : {}), ...(problem ? { problem } : {}) };
 
   function stateOf(): BaselineState {
     const isIn = (older: string, newer: string): boolean => git('merge-base', '--is-ancestor', older, newer) !== undefined;
+    if (elsewhere) return 'elsewhere';
     // `git clone` and `git fetch` leave a copy here, but not in a clone of one branch. Only there, no copy says nothing.
     if (!local) return remote ? 'only-origin' : problem && !(ask === 'if-needed' && isTracked()) ? 'unknown' : 'none';
     if (!remote) return 'ahead';
@@ -105,6 +111,15 @@ export function baselineBranch(repoDir: string, { branch = BASELINE_BRANCH, ask 
   }
 }
 
+/** Finds the branch on the other remotes. Without an origin, one of them is where this clone is from, so it is asked. */
+function findElsewhere(git: ReturnType<typeof gitIn>, branch: string, canAsk: boolean): BaselineBranch['elsewhere'] {
+  const names = (git('remote') ?? '').split('\n').filter((name) => name && name !== 'origin');
+  const find = (has: (name: string) => unknown): string | undefined => names.find((name) => has(name));
+  const known = find((name) => git('rev-parse', '--verify', '--quiet', `refs/remotes/${name}/${branch}`));
+  const name = known ?? (canAsk ? find((other) => git('ls-remote', '--heads', other, `refs/heads/${branch}`)) : undefined);
+  return name ? { name, isFetched: known !== undefined } : undefined;
+}
+
 /** Remembers what origin had when a prune rewrote the history here, so that this is not taken for two people who saved. */
 export function notePruned(repoDir: string, remote: string | undefined, branch = BASELINE_BRANCH): void {
   const git = gitIn(repoDir);
@@ -115,6 +130,9 @@ export function notePruned(repoDir: string, remote: string | undefined, branch =
 
 /** Shares the baselines with others. After a prune of the history, it replaces only what that prune has seen. */
 export function pushCommand(repoDir = process.cwd(), branch = BASELINE_BRANCH): string {
-  const { state, remote } = baselineBranch(repoDir, { branch, ask: 'never' });
-  return `git push ${state === 'pruned' ? `--force-with-lease=${branch}:${remote} ` : ''}origin ${branch}`;
+  const { state, remote, hasOrigin } = baselineBranch(repoDir, { branch, ask: 'never' });
+  const git = gitIn(repoDir);
+  const others = (git('remote') ?? '').split('\n').filter(Boolean);
+  if (!hasOrigin && others.length > 0) return `git push ${others.length > 1 ? (git('config', '--get', `branch.${branch}.remote`) ?? others[0]) : others[0]} ${branch}`;
+  return `git push ${state === 'pruned' ? `--force-with-lease=${branch}:${remote} ` : ''}origin ${branch}${hasOrigin ? '' : ' (this repository has no remote yet, so add one first)'}`;
 }

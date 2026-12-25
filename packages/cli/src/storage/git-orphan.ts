@@ -14,7 +14,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { BaselineStorage, BaselineManifest, BrowserEngine } from '../core/types.js';
 import { emptyBaselineManifest, isNamedMode, parseBaselineManifest } from '../core/fingerprint.js';
-import { DivergedBaselinesError, MissingBaselinesError, SetupError, UnfetchedBaselinesError, UnknownBaselinesError } from '../core/pipeline-errors.js';
+import { DivergedBaselinesError, ElsewhereBaselinesError, MissingBaselinesError, SetupError, UnfetchedBaselinesError, UnknownBaselinesError } from '../core/pipeline-errors.js';
 export { isNamedMode };
 import { isCi } from '../utils/approve.js';
 import { BASELINE_GIT_ARGS, GIT_TIMEOUT, gitEnv } from '../utils/git.js';
@@ -255,12 +255,17 @@ export class GitOrphanStorage implements BaselineStorage {
     // A stale or missing local ref silently turns accepted screenshots into CHANGED or NEW results.
     const found = baselineBranch(this.repoDir, { branch: this.branch, ask: this.offline ? 'if-needed' : 'always' });
     const strictCIComparison = isCi() && this.mode === 'compare' && !this.offline;
+    if (found.elsewhere) {
+      const error = new ElsewhereBaselinesError(found.elsewhere, this.branch);
+      if (this.mode === 'update' || (strictCIComparison && !this.mayBeEmpty)) throw error;
+      logger.warn(`${error.message.replace(/\n/g, '\n    ')}\n    Until then, every page is new.`);
+    }
     if (strictCIComparison && !found.hasOrigin) {
       throw new Error(
         `CI comparison requires origin/${this.branch}; no "origin" remote is configured.`,
       );
     }
-    if (found.problem) {
+    if (found.problem && !found.elsewhere) {
       // Local development can continue offline with an existing baseline.
       // CI must fail closed rather than compare against stale screenshots.
       if (found.state === 'unknown' || (isCi() && !this.offline)) throw new UnknownBaselinesError(this.branch, found.problem);
