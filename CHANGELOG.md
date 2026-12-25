@@ -74,6 +74,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `--routes /docs` finds the page and its baseline when the baseline is called `/docs/`, or when there is none yet, and does not save the start page for it.
+- A run for stories stops when the list of stories cannot be read. It used to check the pages of the app instead, and could pass.
+- `review` can save a monitored page with a token in its address while the accessibility plugin is on, when `routes` has the address.
+- Flip in the report has its button on narrow screens too, for a keyboard and a screen reader.
+- When a job is re-run, the pull request comment shows the pictures of the new run.
+- `frontguard ignores` works without `--older-than`, with 90 days. `doctor` says a warning about the config once.
+- `--fix-sandbox daytona` tries fixes on your machine, and says why, when Daytona cannot start or cannot open the site. Before, every fix was "unverified" without a reason. The terminal, the report and the comment say why a fix could not be tried.
+- `parameters.frontguard.ignore` of a story takes areas (`rect`) too, not only selectors.
 - Cloud: two reviewers who rejected the same page can both take it back. A yes withdraws your own rejection, also while another reviewer's stands.
 - Cloud: when the owner of a monitor leaves the team and loses their plan with it, the monitor says that they left the team, not that the plan is missing.
 - Cloud: a yes to one change is no longer lost when another change of the run gets a no. Once every change has an answer, the accepted ones become baselines, in any order.
@@ -90,7 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud: a page whose new screenshot could not be stored no longer asks you to save it.
 - The Netlify plugin tries again when the Frontguard API is down for a moment.
 - GitHub App: a failure is no longer hidden when a newer check of the same commit ended first without a comparison.
-- A page that the app has only with or only without a last slash is opened at the right address, also when a dev server answers the other one with its start page. So `--routes /docs` finds `/docs/`, and no start page is saved for another page. `review` and plugins open a page at the address the run used, with its settings.
+- A page of `--routes`, or one that nothing links to any more, that the app has only with or only without a last slash is opened at the right address, also when a dev server answers the other one with its start page. So `--routes /docs` finds `/docs/`, and no start page is saved for another page. `review` and plugins open a page at the address the run used, with its settings.
 - `--generate-fixes` and `--verify-fixes` say when the config has no `ai`, instead of doing nothing.
 - The Playwright plugin refuses a page that is too tall to compare on the first run too, and says what to do.
 - The report says when more notes follow below, and prints headings together with their text.
@@ -342,7 +350,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An error is called "out of memory" only when the browser was stopped for it. Before, "137" anywhere in the message was enough, such as in port 8137 or `/orders/1137`.
 - `frontguard review --help` explains every option, and `frontguard monitor --help` no longer says that Slack takes the alerts as they are.
 - Cloud API: approving every change of a run goes by the newest decision of each reviewer. It ignored a rejection that came after an approval, and still counted one the reviewer had taken back. The run page shows the newest decision too, not the first.
-- Cloud API: a screenshot that another reviewer rejected in the dashboard also blocks approving the run through the API, which is what the MCP server uses. Only the dashboard looked at those rejections.
+- Cloud API: a screenshot that another reviewer rejected in the dashboard is not saved when somebody approves the run through the API, which is what the MCP server uses. Only the dashboard looked at those rejections.
 - Cloud API: a failed payment that Stripe reports late is kept in the activity log. It used to be dropped. It still does not change the plan.
 - Cloud API: when a change that Stripe reports cannot be saved, the next try from Stripe finishes it. That try used to be taken for a duplicate, so a customer could pay for a plan and not get it.
 - Cloud API: when two Stripe events arrive at the same moment, the older one can no longer replace the plan from the newer one.

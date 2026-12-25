@@ -2,13 +2,14 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { chromium, type Browser } from 'playwright';
 import { PNG } from 'pngjs';
-import { afterAll, beforeAll, describe, it, expect } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
 import { executeTask } from '../../src/render/playwright.js';
 import { verifyFix, createSandbox } from '../../src/sandbox/verify-fix.js';
 import { LocalSandbox } from '../../src/sandbox/local.js';
 import { DaytonaSandbox } from '../../src/sandbox/daytona.js';
 import type { Sandbox } from '../../src/sandbox/types.js';
 import type { DiffResult, SuggestedFix, FrontguardConfig } from '../../src/core/types.js';
+import { logger } from '../../src/utils/logger.js';
 import { createTestPng } from '../fixtures/helpers.js';
 
 const baseConfig = {
@@ -158,6 +159,28 @@ describe('verifyFix', () => {
     expect(sandbox.lastParams?.maxHeight).toBe(maxHeight);
     expect(result.verified).toBe(true);
     expect(result.diffPercentage).toBe(0);
+  });
+
+  it('tries a fix on this machine, and says why once, when Daytona cannot do it', async () => {
+    const baseline = createTestPng(20, 20, 0, 0, 0);
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const start = vi.spyOn(DaytonaSandbox.prototype, 'create').mockRejectedValue(new Error('Daytona could not start the snapshot'));
+    const check = (baseUrl: string) => {
+      const localImpl = new FakeSandbox(baseline);
+      return verifyFix(makeDiff(baseline), fix, baseConfig, { baseUrl, sandbox: 'daytona', localImpl });
+    };
+    try {
+      expect(await check('http://localhost:3000')).toMatchObject({ verified: true });
+      expect(await check('http://localhost:3000')).toMatchObject({ verified: true });
+      expect(start).not.toHaveBeenCalled();
+      expect(await check('https://preview.example.com')).toMatchObject({ verified: true });
+      expect(warn.mock.calls.flat()).toEqual([
+        'Fixes are tried in a browser on this machine. Daytona cannot open http://localhost:3000, because that address is this machine',
+        'Fixes are tried in a browser on this machine. Daytona could not start the snapshot',
+      ]);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('does not verify a page that the run would still fail, however small the spot is', async () => {

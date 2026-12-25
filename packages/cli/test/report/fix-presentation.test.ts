@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { GitHubPRReporter } from '../../src/report/github-pr.js';
 import { JSONReporter } from '../../src/report/json.js';
+import { ConsoleReporter } from '../../src/report/console.js';
 import { HTMLReporter } from '../../src/report/html.js';
 import type { RunResult, DiffResult, FrontguardConfig, SuggestedFix } from '../../src/core/types.js';
 
@@ -96,6 +97,20 @@ describe('GitHub PR reporter — fix presentation', () => {
     const diff = regressionWithFix({ fixVerification: { fixApplied: true, diffPercentage: 5, verified: false } });
     const comment = new GitHubPRReporter().generateComment(makeResult([diff]));
     expect(comment).toContain('⚠ Not verified: the page still looks different with it.');
+  });
+
+  it('says why a fix could not be tried, in the terminal, the report and the comment', () => {
+    const error = 'Navigation failed\n  at line 3';
+    const diff = regressionWithFix({ fixVerification: { fixApplied: false, diffPercentage: 100, verified: false, error } });
+    expect(new GitHubPRReporter().generateComment(makeResult([diff]))).toContain('⚠ Not verified: Navigation failed at line 3');
+    expect(renderHTML(makeResult([diff]))).toContain('<p>Navigation failed at line 3</p>');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      new ConsoleReporter().onComplete(makeResult([diff]));
+      expect(log.mock.calls.flat().join('\n')).toMatch(/unverified\n.*Navigation failed at line 3/);
+    } finally {
+      log.mockRestore();
+    }
   });
 });
 

@@ -417,10 +417,10 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   /* The picture itself is the control. The slider stays for a keyboard or a screen reader. */
   .shot[data-view-mode="swipe"] .slider-swipe { position: absolute; opacity: 0; pointer-events: none; }
   .shot:has(.swipe-slider:focus-visible) .seam svg { outline: 3px solid var(--film); outline-offset: 2px; box-shadow: 0 0 0 2px var(--amber); }
-  .shot[data-view-mode="onion"] .toolbar { flex-wrap: wrap; }
-  .shot[data-view-mode="onion"] .slider { order: 1; flex: 1 1 100%; }
+  .shot:is([data-view-mode="onion"], [data-view-mode="flip"]) .toolbar { flex-wrap: wrap; }
+  .shot[data-view-mode="onion"] .slider, .shot .flip-btn { order: 1; flex: 1 1 100%; }
   .slider input { flex: 1; width: auto; min-width: 0; height: 32px; }
-  .shot[data-view-mode="flip"] .flip-btn { display: none; }
+  .flip-btn { justify-content: center; }
   .panes { gap: var(--s3); }
   .stage { padding-bottom: var(--s4); }
   .dock { gap: var(--s2); padding-block: var(--s2) var(--s3); }

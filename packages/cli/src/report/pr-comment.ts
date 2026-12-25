@@ -296,9 +296,10 @@ function modelNote(diff: DiffResult): string {
 function suggestedFix(diff: DiffResult): string {
   const fix = diff.suggestedFix;
   if (!fix) return '';
-  const verified = diff.fixVerification?.verified;
+  const { verified, error } = diff.fixVerification ?? {};
   const state = verified === undefined
     ? 'Not tested yet.'
+    : error ? `⚠ Not verified: ${words(shorten(oneLineError(error)))}`
     : verified ? '✓ Verified: with it, the page matches its baseline.' : '⚠ Not verified: the page still looks different with it.';
   const target = fix.target ? ` for ${code(fix.target)}` : '';
   return `**Suggested fix**${target}, ${percent(fix.confidence)} sure. ${state}\n\n${quote(fix.explanation)}\n\n${codeBlock(fix.patch, 'css')}`;

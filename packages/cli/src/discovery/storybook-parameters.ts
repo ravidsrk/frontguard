@@ -11,6 +11,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CsfFile } from 'storybook/internal/csf-tools';
+import type { IgnoreRule } from '../core/types.js';
 import { launchBrowser } from '../render/launch.js';
 import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
@@ -19,7 +20,7 @@ import { logger } from '../utils/logger.js';
 export interface StoryFrontguardParameters {
   viewports?: number[];
   threshold?: number;
-  ignore?: Array<{ selector: string }>;
+  ignore?: IgnoreRule[];
   skip?: boolean;
   label?: string;
 }
@@ -99,8 +100,9 @@ export function normalizeFrontguardParams(raw: unknown): StoryFrontguardParamete
   }
   if (Array.isArray(src.ignore)) {
     const ignore = src.ignore.filter(
-      (r): r is { selector: string } =>
-        !!r && typeof r === 'object' && typeof (r as { selector?: unknown }).selector === 'string',
+      (r: IgnoreRule | null): r is IgnoreRule =>
+        typeof r?.selector === 'string' ||
+        [r?.rect?.x, r?.rect?.y, r?.rect?.width, r?.rect?.height].every((side) => typeof side === 'number'),
     );
     if (ignore.length > 0) next.ignore = ignore;
   }

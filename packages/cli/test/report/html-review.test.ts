@@ -179,6 +179,19 @@ describe('HTML report in a browser', () => {
     expect(await page.locator('.dock-same').isVisible()).toBe(false);
   });
 
+  it.each([390, 640])('flips with a button, by keyboard, in a window of %i px', async (width) => {
+    await open([shot('/a', 390)], width, 844);
+    await page.locator('[data-view-mode="flip"].view-mode-btn:visible').click();
+    const flip = page.locator('.flip-btn:visible');
+    await flip.focus();
+    expect(await flip.boundingBox()).toMatchObject({ height: expect.toSatisfy((height: number) => height >= 42) });
+    if (process.env.FLIP_SHOTS) await page.screenshot({ path: `${process.env.FLIP_SHOTS}/flip-${width}.png` });
+    await page.keyboard.press('Enter');
+    expect(await flip.textContent()).toBe('Show current');
+    expect(await page.locator('.pane-baseline:visible').count()).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
+
   it('flips between the two versions in the same place', async () => {
     await open([shot('/checkout', 390)]);
     const versions = (): Promise<string[]> => page.locator('.shot.is-active .pane:visible figcaption').allTextContents();

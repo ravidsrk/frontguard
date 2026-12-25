@@ -101,8 +101,11 @@ export function withSavedNames(routes: Route[], manifest: BaselineManifest | nul
   return routes.map((route) => {
     const { path, label } = route;
     const saved = slashForms(path)[1];
-    // The name in a report does not say how the page was opened.
-    if (unlisted.includes(path) && manifest?.routes?.[path]) return { ...route, ...savedForm(path, manifest) };
+    if (unlisted.includes(path)) {
+      // The name in a report does not say how the page was opened, and somebody can type either form.
+      const name = !manifest?.routes?.[path] && saved && manifest?.routes?.[saved] && !names.has(saved) ? saved : path;
+      return { ...route, path: name, ...savedForm(name, manifest), ...(label === path ? { label: name } : {}) };
+    }
     if (!(wasFound(route) || route.discoveredVia === 'config') || !saved || manifest?.routes?.[path] || !manifest?.routes?.[saved] || names.has(saved)) return route;
     for (const pages of [found.failing, found.withFile]) if (pages.has(path)) pages.add(saved);
     return { ...route, path: saved, lastSlash: saved.length < path.length, ...(label === path ? { label: saved } : {}) };
@@ -110,8 +113,8 @@ export function withSavedNames(routes: Route[], manifest: BaselineManifest | nul
 }
 
 /** How to open a page that is known only by the name of its baseline. */
-const savedForm = (page: string, manifest: BaselineManifest): Pick<Route, 'lastSlash' | 'eitherSlash'> =>
-  slashForms(page)[1] ? { eitherSlash: true, lastSlash: manifest.routes[page]?.lastSlash } : {};
+const savedForm = (page: string, manifest: BaselineManifest | null): Pick<Route, 'lastSlash' | 'eitherSlash'> =>
+  slashForms(page)[1] ? { eitherSlash: true, lastSlash: manifest?.routes?.[page]?.lastSlash } : {};
 
 /** Why a page with a baseline is not checked, or why a prune removes its baseline. */
 export const LEFT_OUT_BY_CONFIG = 'discover.exclude leaves it out';

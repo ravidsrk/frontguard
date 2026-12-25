@@ -448,3 +448,7 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   the newest answer decides what a page shows, so a stored yes would hide the other no. The team activity records it as
   `baseline.rejection_withdrawn`.
 - **When a monitor stops, lost access to its project is named before a missing plan**, because a new plan would not bring that monitor back.
+- **A config that compares stories never falls back to the pages of the app.** When the list of stories cannot be read, or is empty, the run
+  and the save stop with exit 2. Before, the pages of the app were checked in their place, and could pass while no story was opened.
+- **Every page typed in `--routes` that the config does not list can be opened with or without a last slash**, whatever its baseline is
+  called and also before it has one. A report shows only the name, so people type either form.

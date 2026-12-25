@@ -84,6 +84,9 @@ describe('loadConfig: what the config says', () => {
       'Unknown setting "colour" in the Frontguard config is ignored.',
       'Unknown setting "viewports" of /shop in the Frontguard config is ignored. Did you mean "viewport"?',
     ]);
+    // `doctor` loads the config several times.
+    await load({ baseUrl: 'http://localhost:3000', treshold: 0.2 });
+    expect(warn).toHaveBeenCalledTimes(4);
   });
 
   it('reaches the host from the --docker container', async () => {

@@ -451,7 +451,7 @@ export async function main(argv?: string[]): Promise<number> {
             return;
           }
           logger.warn(
-            '🧪 Judge mode (experimental): model notes are advisory and do not change the exit code. ' +
+            'Judge mode (experimental): model notes are advisory and do not change the exit code. ' +
               'Pixel comparison is the only pass/fail path. This mode does not read baselines.',
           );
           const judgeResult = await stoppable(STOPPED, () => runJudgePipeline(config, rp));
@@ -717,10 +717,10 @@ export async function main(argv?: string[]): Promise<number> {
     .description(
       'List ignore rules older than --older-than days, and the shots they cover. Does not remove a rule.',
     )
-    .option('--older-than <days>', 'List rules strictly older than this many days')
+    .option('--older-than <days>', 'List rules strictly older than this many days', '90')
     .option('-c, --config <path>', 'Config file path')
-    .action(async (opts: { olderThan?: string; config?: string }) => {
-      const rawDays = typeof opts.olderThan === 'string' ? opts.olderThan.trim() : '';
+    .action(async (opts: { olderThan: string; config?: string }) => {
+      const rawDays = opts.olderThan.trim();
       if (!/^\d+$/.test(rawDays)) {
         logger.error('--older-than must be a whole number of days');
         exitCode = 2;
@@ -787,7 +787,7 @@ export async function main(argv?: string[]): Promise<number> {
           const historyDir = opts.historyDir as string;
           const limit = wholeNumber('--limit', opts.limit) ?? 20;
           const records = readRecentHistory(historyDir, limit);
-          logger.info(`📜 Recent monitoring history (${historyDir}):`);
+          logger.info(`Recent monitoring history (${historyDir}):`);
           // Print the table to stdout so it can be piped/captured cleanly.
           console.log(formatHistoryTable(records));
           telemetryConfig = await readTelemetryConfig(opts.config as string | undefined);
@@ -891,7 +891,7 @@ export async function main(argv?: string[]): Promise<number> {
             process.removeListener('SIGTERM', sigtermHandler);
           }
 
-          logger.info('👋 Monitor stopped.');
+          logger.info('Monitor stopped.');
           exitCode = 0;
         } else {
           exitCode = await runOnce();

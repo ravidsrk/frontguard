@@ -28,6 +28,6 @@ export function baselineWriteBlockReason({ writing, confirmBaselines, judgeMode,
       ? `${nothing}, because --mode judge cannot confirm a save. ${LOOK_AT[command]}, then type this without --mode judge:`
       : `${nothing}, because this ran without --confirm-baselines. ${LOOK_AT[command]}, then type this, with your other options:`,
     `    ${CLI_COMMAND} ${command} --confirm-baselines`,
-    'An agent must leave this step to a person.',
+    '  An agent must leave this step to a person.',
   ].join('\n');
 }

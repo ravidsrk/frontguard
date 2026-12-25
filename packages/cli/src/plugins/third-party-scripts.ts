@@ -187,7 +187,7 @@ export function createThirdPartyScriptPlugin(
       const changes = results.filter((r) => r.added.length > 0 || r.removed.length > 0);
       if (changes.length > 0) {
         ctx.logger.info(
-          `🧩 Third-party scripts: ${changes.length} page(s) changed since the last run`,
+          `Third-party scripts: ${changes.length} page(s) changed since the last run`,
         );
       }
     },

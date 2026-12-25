@@ -178,6 +178,18 @@ function withoutExcluded(routes: Route[], config: FrontguardConfig, found: Disco
   return kept;
 }
 
+function noStories(runner: CaptureRunnerName, config: FrontguardConfig, found: Discovery): SetupError {
+  const name = RUNNER_NAMES[runner];
+  const settings = config[runner];
+  const where = settings?.url ?? (settings && 'dir' in settings ? settings.dir : undefined) ?? config.baseUrl;
+  return new SetupError(
+    `${found.stories ? `Found no ${name} stories at` : `Could not read the list of ${name} stories from`} ${where}.\n` +
+      (config.explicitBaseUrl && config[runner]?.url
+        ? `Your config compares stories, so --url has to be the address of ${name}, not of the app.`
+        : `Your config compares stories. Start or build ${name}, or remove ${runner} from the config to compare the pages of your app.`),
+  );
+}
+
 /**
  * Discovers routes using the shared strategy:
  *   1. Explicit routes from config
@@ -207,6 +219,7 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
           return story ?? { ...route, discoveredVia: runner };
         });
       }
+      if (!found.stories) throw noStories(runner, config, found);
       config.baseUrl = appUrl;
     }
     logger.info(`Using ${plural(picked.length, 'configured route')}`);
@@ -226,14 +239,8 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
       return stories;
     }
     if (found.storiesLeftOut?.size) throw new SetupError(noStoryLeft(runner));
-    // Whatever else answers there is not what the config asks for, and comparing it would hide that.
-    if (config.explicitBaseUrl && config[runner]?.url) {
-      throw new SetupError(
-        `Found no ${RUNNER_NAMES[runner]} stories at ${config[runner].url}.\n` +
-          `Your config compares stories, so --url has to be the address of ${RUNNER_NAMES[runner]}, not of the app.`,
-      );
-    }
-    logger.warn(`${RUNNER_NAMES[runner]} configured but no stories were discovered — falling through to other strategies`);
+    // Whatever else answers at baseUrl is not what the config asks for, and comparing it would hide that.
+    throw noStories(runner, config, found);
   }
 
   // 3. Crawl if a start is set. `discover.exclude` alone does not change how the pages are found.

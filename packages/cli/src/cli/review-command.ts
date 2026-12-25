@@ -42,6 +42,7 @@ import type {
   SavedFrom,
   ScreenshotResult,
 } from '../core/types.js';
+import { resolveMonitorRoutes } from '../plugins/monitor.js';
 import { entriesNamed, nameRoutes } from '../discovery/page-names.js';
 import { hasPngMagicBytes } from '../diff/png-safe.js';
 import { beforePush, pushCommand } from '../storage/baseline-state.js';
@@ -361,15 +362,20 @@ async function accessibilityRefusal(
   }
   const ctx = { config, logger, metadata };
   const routeOpts = new Map<string, Exclude<NonNullable<FrontguardConfig['routes']>[number], string>>();
-  const listed = nameRoutes((config.routes ?? []).map((entry) => ({ path: typeof entry === 'string' ? entry : entry.path, discoveredVia: 'config' })), config.baseUrl);
-  const names = listed.map(({ path }) => path);
+  const entries = config.routes ?? [];
+  // `monitor` calls a page by its whole address.
+  const isMonitored = shots.some((shot) => shot.discoveredVia === 'monitor') && entries.length > 0;
+  const [paths, addresses] = [entries, isMonitored ? resolveMonitorRoutes(entries, config.baseUrl) : []].map((list) =>
+    nameRoutes(list.map((entry) => ({ path: typeof entry === 'string' ? entry : entry.path, discoveredVia: 'config' })), config.baseUrl));
+  const listed = [...paths!, ...addresses!];
   const addressOf = (page: string): string | undefined => listed.find(({ path }) => path === page)?.address;
   const unknown = offline ? undefined : shots.find((shot) => shot.hasSecret && addressOf(shot.route) === undefined);
   if (unknown) {
-    return `The accessibility of ${unknown.route} cannot be checked again, because its address has a secret and is not in routes. Nothing was written. Save it with \`${CLI_COMMAND} update-baselines --confirm-baselines\`.`;
+    return `The accessibility of ${unknown.route} cannot be checked again, because its address has a secret and is not in routes. Nothing was written. Add the whole address to routes, and then run ${unknown.discoveredVia === 'monitor' ? '`monitor`' : '`run`'} and this again.`;
   }
-  for (const [i, entry] of (config.routes ?? []).entries()) {
-    if (typeof entry !== 'string' && !routeOpts.has(names[i]!)) routeOpts.set(names[i]!, entry);
+  for (const [i, { path }] of listed.entries()) {
+    const entry = entries[i % entries.length]!;
+    if (typeof entry !== 'string' && !routeOpts.has(path)) routeOpts.set(path, entry);
   }
   const screenshots: ScreenshotResult[] = shots.map((shot) => {
     const cfgRoute = slashForms(shot.route).map((name) => routeOpts.get(name)).find(Boolean);

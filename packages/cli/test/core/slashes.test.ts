@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
 import { createAccessibilityPlugin } from '../../src/plugins/accessibility.js';
+import { createMonitorPlugin } from '../../src/plugins/monitor.js';
 import { createTextSnapshotPlugin } from '../../src/plugins/text-snapshot.js';
 import { runReview } from '../../src/cli/review-command.js';
 import { HTMLReporter } from '../../src/report/html.js';
@@ -209,6 +210,24 @@ it('opens the page and not the start page, when a dev server answers the name of
   expect(await run('crawl')).toMatchObject({ exit: 0 });
 });
 
+it.each(['/docs', '/docs/'])('finds %s of --routes at the right address, also without a baseline and with one by the other name', async (typed) => {
+  start();
+  app.site = { ...devServer('/docs/', { text: 'Docs' }), '/a': {} };
+  setUp('crawl');
+  await save('--routes', typed);
+  const shot = () => git('rev-parse', 'frontguard-baselines:baselines/docs/400/chromium.png');
+  const right = shot();
+  app.site['/docs/'] = { text: 'Docs, new' };
+  await save('--routes', typed === '/docs' ? '/docs/' : '/docs');
+  expect(shot()).not.toBe(right);
+  app.site['/docs/'] = { text: 'Docs' };
+  await save('--routes', typed);
+  expect(shot()).toBe(right);
+  expect(Object.keys(savedRoutes())).toEqual([typed]);
+  await save('--routes', '/');
+  expect(await run('--routes', typed)).toMatchObject({ exit: 0 });
+});
+
 it('saves a page that is meant to look like the start page', async () => {
   start();
   app.site = { '/': { links: ['/home'], text: 'Home' }, '/home': { links: ['/home'], text: 'Home' } };
@@ -285,4 +304,21 @@ it('checks the accessibility of a page with a secret in its address at that addr
   config.routes = ['/', '/invite?token=sekret123'];
   expect(await review()).toMatchObject({ exitCode: 0, written: [page] });
   expect(page).not.toContain('sekret123');
+});
+
+it('saves a monitored page with a secret in its address, when routes has the address', async () => {
+  start();
+  app.site = { '/': { text: 'Home' }, '/invite?token=sekret123': { text: 'Welcome' }, '/invite': { status: 403, text: 'No<img src="x.png">' } };
+  setUp('files', { routes: ['/', '/invite?token=sekret123'] });
+  const config = await load('files');
+  config.plugins = [createAccessibilityPlugin({ failOnViolation: true, rules: ['image-alt'] } as never)];
+  const listed = config.routes;
+  const monitor = createMonitorPlugin({ urls: [`${config.baseUrl}/invite?token=sekret123`] });
+  const reportDir = join(app.dir, 'frontguard-report');
+  await runPipeline({ ...config, routes: undefined, plugins: [monitor, ...config.plugins] }, { ...quiet, onComplete: (done) => new HTMLReporter().writeReport(done, reportDir) });
+  const review = () => runReview({ cwd: app.dir, reportDir, all: true, confirmBaselines: true, config });
+  config.routes = undefined;
+  expect(await review()).toMatchObject({ exitCode: 2, message: expect.stringContaining('Add the whole address to routes, and then run `monitor`') });
+  config.routes = listed;
+  expect(await review()).toMatchObject({ exitCode: 0, written: [`${config.baseUrl}/invite`] });
 });

@@ -924,7 +924,9 @@ async function runCapturedPipeline(
   // -----------------------------------------------------------------------
   if (config.imageUpload) {
     try {
-      const runId = process.env.GITHUB_RUN_ID ?? `local-${Date.now()}`;
+      const { GITHUB_RUN_ID: job, GITHUB_RUN_ATTEMPT: attempt = '1' } = process.env;
+      // GitHub keeps a copy of each picture, so a second try needs other addresses.
+      const runId = job ? job + (attempt === '1' ? '' : `.${attempt}`) : `local-${Date.now()}`;
       const { uploadImages } = await loadFixStage();
       const count = await uploadImages(diffs, config, runId);
       if (count > 0) {

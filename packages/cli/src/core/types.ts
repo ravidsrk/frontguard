@@ -305,7 +305,7 @@ export interface ImageUploadConfig {
   publicUrlPrefix?: string;
   /** Output directory for the `local` provider (defaults to config.outputDir). */
   outputDir?: string;
-  /** Project namespace used in object keys (defaults to `frontguard`). */
+  /** Project namespace used in object keys (defaults to the `project` of the config, then `frontguard`). */
   project?: string;
 }
 

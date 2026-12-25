@@ -171,8 +171,10 @@ describe('aged ignore rules', () => {
     expect(combined).toContain('does not remove a rule');
     expect(readFileSync(file, 'utf-8')).toBe(body);
 
-    const missing = run(['ignores', '-c', file]);
-    expect(missing.status).toBe(2);
+    const byDefault = run(['ignores', '-c', file]);
+    expect(byDefault.status).toBe(0);
+    expect(`${byDefault.stdout}${byDefault.stderr}`).toContain('Ignore rules older than 90 days. This command');
+    expect(run(['ignores', '--older-than', 'soon', '-c', file]).status).toBe(2);
     rmSync(dir, { recursive: true, force: true });
   });
 });

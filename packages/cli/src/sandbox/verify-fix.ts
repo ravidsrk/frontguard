@@ -22,6 +22,7 @@ import { LocalSandbox } from './local.js';
 import { DaytonaSandbox } from './daytona.js';
 import { assertSafeCssPatch } from './css-sanitize.js';
 import { routeUrl } from '../discovery/story-url.js';
+import { isLocalHost } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { compareScreenshot } from '../diff/pixel.js';
 
@@ -29,6 +30,9 @@ import { compareScreenshot } from '../diff/pixel.js';
 export function createSandbox(kind: 'local' | 'daytona'): Sandbox {
   return kind === 'daytona' ? new DaytonaSandbox() : new LocalSandbox();
 }
+
+/** The warning of the last fix, so that ten fixes do not say it ten times. */
+let lastFallback = '';
 
 /** Options for {@link verifyFix}. */
 export interface VerifyFixOptions {
@@ -38,6 +42,8 @@ export interface VerifyFixOptions {
   sandbox?: 'local' | 'daytona';
   /** Override sandbox instance (for testing). */
   sandboxImpl?: Sandbox;
+  /** The same for the one that takes over from Daytona. */
+  localImpl?: Sandbox;
 }
 
 /**
@@ -69,23 +75,18 @@ export async function verifyFix(
       assertSafeCssPatch(fix.patch);
     }
     try {
+      if (requestedKind === 'daytona' && isLocalHost(new URL(url).hostname)) {
+        throw new Error(`Daytona cannot open ${new URL(url).origin}, because that address is this machine`);
+      }
       await sandbox.create();
     } catch (createErr) {
-      // Daytona is the only sandbox that can fail at create-time for a
-      // *configuration* reason (missing DAYTONA_API_KEY or SDK). Surface a
-      // clear warning and fall back to the local sandbox so a missing cloud
-      // credential never silently drops fix verification.
-      const msg = createErr instanceof Error ? createErr.message : String(createErr);
-      const isDaytonaConfig =
-        requestedKind === 'daytona' &&
-        !opts.sandboxImpl &&
-        (msg.includes('DAYTONA_API_KEY') || msg.includes('@daytona/sdk'));
-      if (!isDaytonaConfig) throw createErr;
-      logger.warn(
-        `Daytona fix verification unconfigured (${msg}). Falling back to local sandbox.`,
-      );
+      if (requestedKind !== 'daytona') throw createErr;
+      // Daytona needs a key, its SDK, our snapshot and an address that it can open. A browser here needs none of them.
+      const reason = `Fixes are tried in a browser on this machine. ${createErr instanceof Error ? createErr.message : String(createErr)}`;
+      if (reason !== lastFallback) logger.warn(reason);
+      lastFallback = reason;
       await sandbox.destroy().catch(() => {});
-      sandbox = createSandbox('local');
+      sandbox = opts.localImpl ?? createSandbox('local');
       await sandbox.create();
     }
     await sandbox.applyPatch({ type: fix.fixType, content: fix.patch });
@@ -142,7 +143,7 @@ export async function verifyFix(
       fixApplied: true,
       diffPercentage: afterDiff,
       verified,
-      ...(difference ? { error: `Not verified: ${difference}.` } : {}),
+      ...(difference ? { error: `${difference}.` } : {}),
     };
   } catch (err) {
     return {

@@ -960,3 +960,31 @@ Paths without a package are under packages/cli/src.
 | R-714 | cli/cli/doctor.ts:434 | `doctor` prints emoji instead of the marks of `run` | audit 26 design 3 | cosmetic | Fixed: with tests |
 | R-715 | cloud-api/src/approve-run.ts | Two reviewers who reject the same page can never take it back | cloud agent, while fixing R-701 | medium | Fixed: 8c586b7 |
 | R-716 | cloud-api/src/scheduler.ts | A monitor of a removed member can stop with the wrong reason | cloud agent, while fixing R-702 | cosmetic | Fixed: c5611ae |
+| R-717 | cli/sandbox/daytona.ts:21, docs-content.ts:1764 | `fixSandbox: 'daytona'` needs more than a key and fails without a reason | audit 27 docs 1 | medium | Fixed: Audit 27, docs |
+| R-718 | CONTRIBUTING.md:138 | The documented release steps fail when they are followed literally | audit 27 docs 2 | low | Fixed: Audit 27, docs |
+| R-719 | packages/mcp, agents.md, llms-full.txt | The MCP and agent docs give the old meaning of `notSaved` | audit 27 docs 3 | low | Fixed: Audit 27, docs |
+| R-720 | CHANGELOG.md:345 | Two items about rejected screenshots contradict each other | audit 27 docs 4 | low | Fixed: Audit 27, docs |
+| R-721 | docs-content.ts:957 | `imageUpload` promises pictures that two of its providers never show | audit 27 docs 5 | low | Fixed: Audit 27, docs |
+| R-722 | packages/mcp/README.md:166 | The local Cloud API cannot be used as documented | audit 27 docs 6 | low | Fixed: Audit 27, docs |
+| R-723 | cli/discovery/storybook-parameters.ts | An ignored area (`rect`) in a story is dropped without a word | audit 27 docs 7 | low | Fixed: Audit 27, docs |
+| R-724 | cli/core/types.ts | The published type of `imageUpload.project` names the old default | audit 27 docs 8 | cosmetic | Fixed: Audit 27, docs |
+| R-725 | CHANGELOG.md | The item about the last slash promises too much | audit 27 docs 9 | cosmetic | Fixed: Audit 27, docs |
+| R-726 | cloud-api/src/review-policy.ts:207 | A reviewer's no to one page stops counting once they accept another page of the run | audit 27 hosted 1 | medium | Open |
+| R-727 | cloud-api/src/approve-run.ts, db/d1-store.ts:1106 | Two reviewers who reject different saved pages at the same moment leave one of them as a baseline | audit 27 hosted 2 | low | Open |
+| R-728 | cloud-api/src/dashboard/render.ts:728 | "Accept it again to save it" never goes away when the picture was not stored | audit 27 hosted 3 | low | Open |
+| R-729 | cloud-api/src/approve-run.ts | A yes from somebody who has left the team can still become a baseline | audit 27 hosted, suspicion 1 | low | Open |
+| R-730 | cli/report/assets/report.css:423 | Flip cannot be operated by keyboard or screen reader in a narrow report | audit 27 design 1 | medium | Fixed: With tests |
+| R-731 | apps/web/src/styles.css:691 | Tables on the Installation and AI analysis pages cut off their last column | audit 27 design 2 | low | Fixed: With tests |
+| R-732 | cloud-api/src/dashboard/render.ts:1097 | The page of one change does not say that it already has an answer | audit 27 design 3 | low | Open |
+| R-733 | cloud-api/src/alerts/index.ts:157 | Alert emails and Slack messages have no link to the run or the monitor | audit 27 design 4 | low | Open |
+| R-734 | cloud-api/src/dashboard/styles.ts:361 | On paper the hosted report splits one page across two sheets | audit 27 design 5 | cosmetic | Open |
+| R-735 | cli/cli/doctor.ts:218 | `doctor` prints the same config warning three times | audit 27 design 6 | cosmetic | Fixed: With tests |
+| R-736 | cloud-api/src/teams/invite-email.ts:31 | Two emails are wider than a phone | audit 27 design 7 | cosmetic | Open |
+| R-737 | cli/cli/baseline-confirm.ts:31 | A line falls out of the indent when a save is refused | audit 27 design 8 | cosmetic | Fixed: With tests |
+| R-738 | cloud-api/src/dashboard/styles.ts | In forced colors a wrapped heading of the hosted report loses the bottom of its letters | audit 27 design, suspicion | cosmetic | Open |
+| R-739 | cli/core/pipeline-pages.ts:101 | `update-baselines --routes /docs` saves the start page as the baseline of `/docs/` | audit 27 command 1 | high | Fixed: With tests |
+| R-740 | cli/core/pipeline-discover.ts:236 | A run for stories passes when the Storybook, Ladle or Histoire is down | audit 27 command 2 | medium | Fixed: With tests |
+| R-741 | cli/cli/review-command.ts:364 | `review` cannot save a monitored page whose address has a secret, with the accessibility plugin | audit 27 command 3 | medium | Fixed: With tests |
+| R-742 | cli/cli/aged-ignores.ts:108 | `frontguard ignores` prints an internal remark | audit 27 command 4 | cosmetic | Fixed: With tests |
+| R-743 | cli/cli/aged-ignores.ts | `frontguard ignores` without options fails with a misleading message | audit 27 command 5 | cosmetic | Fixed: With tests |
+| R-744 | cli/core/pipeline-run.ts:927 | A re-run of a job uploads its pictures to the addresses of the first try | audit 27 command, suspicion 1 | low | Fixed: With tests |

@@ -28,7 +28,7 @@ describe('a refused save', () => {
     const [first, typed, last, ...more] = text.split('\n');
     expect(first).toMatch(/^Nothing was saved, .*Look at .* first/);
     expect(typed!.trim()).toBe(`${CLI_COMMAND} ${command} --confirm-baselines`);
-    expect(last).toMatch(/^An agent /);
+    expect(last).toMatch(/^  An agent /);
     expect(more).toEqual([]);
   });
 

@@ -62,6 +62,12 @@ describe('--url', () => {
 
   it('stops when there are no stories, instead of comparing the pages of whatever answers', async () => {
     const config = await configFor({ storybook: { url: 'https://stories.example.com', fetchTimeoutMs: 500 } });
-    await expect(discoverAllRoutes(config)).rejects.toThrow(/no Storybook stories at http:\/\/127\.0\.0\.1:1/i);
+    await expect(discoverAllRoutes(config)).rejects.toThrow(/list of Storybook stories from http:\/\/127\.0\.0\.1:1.*\n.*--url has to be/i);
+    cleanup?.();
+    // Without --url the pages of the app would pass in place of the stories.
+    const own = await configFor({ storybook: { url: 'http://127.0.0.1:1', fetchTimeoutMs: 500 } }, { url: undefined });
+    await expect(discoverAllRoutes(own)).rejects.toThrow(/Could not read .*127\.0\.0\.1:1.\nYour config compares stories. Start or build Storybook/);
+    own.routes = ['/iframe.html?id=a--b'];
+    await expect(discoverAllRoutes(own)).rejects.toThrow(/Could not read/);
   });
 });

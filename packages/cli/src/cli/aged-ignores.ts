@@ -105,7 +105,7 @@ export function formatAgedIgnores(
   olderThanDays: number,
 ): string {
   const lines = [
-    `Ignore rules older than ${olderThanDays} days. One vendor account asked for this list. This command does not remove a rule.`,
+    `Ignore rules older than ${olderThanDays} days. This command does not remove a rule.`,
   ];
   if (!result.shotsKnown) {
     lines.push(

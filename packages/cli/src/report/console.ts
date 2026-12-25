@@ -489,6 +489,7 @@ export class ConsoleReporter implements Reporter {
             ) +
             badge,
         );
+        if (diff.fixVerification?.error) console.log(chalk.yellow(`    ${sanitizeConsoleText(oneLineError(diff.fixVerification.error))}`));
         console.log(chalk.dim(`    ${sanitizeConsoleText(fix.explanation)}`));
         // Indent the patch.
         for (const line of sanitizeConsoleText(fix.patch).split('\n')) {

@@ -19,7 +19,7 @@ import {
 } from './html-util.js';
 import { findShift, type Shift } from './shift.js';
 import { limitOf } from './verdict.js';
-import { CLI_COMMAND, errorText, shortId } from '../utils/text.js';
+import { CLI_COMMAND, errorText, oneLineError, shortId } from '../utils/text.js';
 
 /** Resolves an image buffer to a `src` value. `name` is a unique filename stem. */
 export type ImageResolver = (buf: Buffer | undefined, name: string) => string;
@@ -299,6 +299,7 @@ function renderFix(shot: Shot): string {
   return `<section class="fix-panel fix-${state}">
       <h3>Suggested fix <span>${text}</span></h3>
       <p>${escapeHtml(fix.explanation)}</p>
+      ${diff.fixVerification?.error ? `<p>${escapeHtml(oneLineError(diff.fixVerification.error))}</p>` : ''}
       ${fix.target ? `<p>Applies to <code>${escapeHtml(fix.target)}</code></p>` : ''}
       <pre class="fix-code" tabindex="0"><code id="${patchId}">${escapeHtml(fix.patch)}</code></pre>
       <p>${Math.round(fix.confidence * 100)}% confident${fix.category === 'other' ? '' : ` (${escapeHtml(fix.category)})`}.</p>
