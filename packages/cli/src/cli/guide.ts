@@ -24,7 +24,7 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
     content: `# Setup, Discovery & Route Actions
 
 ## 1. Initialize Configuration
-Run \`npx -p @frontguard/cli frontguard init\` or create \`frontguard.config.ts\`:
+Run \`npx -p @frontguard/cli frontguard init\` or create \`frontguard.config.ts\`. That file imports the package, so install it in the project first (\`npm install -D @frontguard/cli\`):
 
 \`\`\`ts
 import { defineConfig } from '@frontguard/cli';
@@ -92,7 +92,7 @@ export default defineConfig({
   \`\`\`
 - Baselines are committed in a single batched worktree transaction to the \`frontguard-baselines\` Git orphan branch alongside \`manifest.json\` (which records SHA-256 digests and \`snapshots\` per viewport/browser). Byte-identical PNG blobs are skipped during writes to deduplicate Git object storage, and your working tree stays 100% free of binary PNG clutter.
 - Two apps in one repository need baselines of their own: set \`project: "shop"\` in each config. Without it, a save that would replace the baselines of another folder stops with exit code 2.
-- Prune shots the full config no longer declares, and drop history that is not a merge-base ancestor. The default is a dry run. \`--routes\`, \`--shard\`, and \`FRONTGUARD_SHARD\` refuse, because those runs do not see every baseline. See \`docs/baselines.md\`.
+- Prune shots the full config no longer declares and, with \`--url\` of the running app, pages that answer 404 or 410. It also drops history that is not a merge-base ancestor. The default is a dry run. When most pages are gone, or a page may belong to another branch, \`--apply\` also needs \`--confirm-gone\`, which a person gives after a look at the list. \`--routes\`, \`--shard\`, and \`FRONTGUARD_SHARD\` refuse, because those runs do not see every baseline. See \`docs/baselines.md\`.
   \`\`\`bash
   npx -p @frontguard/cli frontguard prune-baselines
   npx -p @frontguard/cli frontguard prune-baselines --apply
@@ -191,7 +191,7 @@ npx -p @frontguard/cli frontguard run --docker --url http://localhost:3000
 (\`localhost\` / \`127.0.0.1\` URLs are automatically rewritten to \`host.docker.internal\` inside the container.)
 
 ## 2. GitHub Actions Workflow Pattern
-1. Fetch the \`frontguard-baselines\` branch before running:
+1. Check out the whole history (\`fetch-depth: 0\` for \`actions/checkout\`). Without it, a page that another branch added is an error. Then fetch the \`frontguard-baselines\` branch:
    \`git fetch --no-tags origin +refs/heads/frontguard-baselines:refs/remotes/origin/frontguard-baselines\`
 2. Run \`npx -p @frontguard/cli frontguard run --url http://127.0.0.1:3000\`
 3. Upload \`./frontguard-report/\` as a workflow artifact on failure for side-by-side HTML inspection.`,

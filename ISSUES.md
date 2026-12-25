@@ -706,8 +706,8 @@ Paths without a package are under packages/cli/src.
 | R-460 | cli/plugins/figma.ts:366 | Results of the Figma plugin look like a second result of the page in terminal, report and comment, with the wrong limit | audit 14 docs, figma.png | medium | Open |
 | R-461 | cli/core/pipeline-run.ts:629 | With AI on, the Figma design is sent to the provider as if it were a baseline, and the docs do not say so | audit 14 docs, fake provider | medium | Open |
 | R-462 | create-frontguard-plugin/templates.ts:149 | The scaffold declares a ctx argument that four hooks never get, so using it stops the run | audit 14 docs, repro | medium | Open |
-| R-463 | cli/cli/guide.ts:193 | `guide ci` does not ask for the whole history, and `guide diffing` describes old pruning | audit 14 docs | low | Open |
-| R-464 | cli/cli/guide.ts:30 | The config of `guide setup` needs the package in the project, and the guide does not say so | audit 14 docs, repro | low | Open |
+| R-463 | cli/cli/guide.ts:193 | `guide ci` does not ask for the whole history, and `guide diffing` describes old pruning | audit 14 docs | low | Fixed |
+| R-464 | cli/cli/guide.ts:30 | The config of `guide setup` needs the package in the project, and the guide does not say so | audit 14 docs, repro | low | Fixed |
 | R-465 | web/docs-content.ts:1675 | maxCalls counts requests, also for fixes, not pages | audit 14 docs | low | Fixed |
 | R-466 | web/docs-content.ts:259 | The Playwright API page misses the status `replaced` | audit 14 docs | low | Fixed |
 | R-467 | web/docs-content.ts:1943 | The text-snapshot page names only the command that saves every page, not `review` | audit 14 docs | cosmetic | Fixed |
@@ -715,3 +715,9 @@ Paths without a package are under packages/cli/src.
 | R-469 | cli/plugins/performance | With the Figma plugin before it, the performance plugin lists a page twice | audit 14 docs, terminal | cosmetic | Open |
 | R-470 | web/docs-content.ts:1406 | The documented prune job cannot confirm that most pages are gone without an edit of the workflow | audit 14 docs | low | Fixed |
 | R-471 | web/docs-content.ts:1854 | trackRegressions is described for every metric, but covers four | audit 14 docs | cosmetic | Fixed |
+| R-472 | cli/storage/saved-from.ts wayOut | The advised `discover.exclude: ["/product"]` also leaves out `/products`, and prune then removes their baselines | audit 14 command line, folder X | high | Open |
+| R-473 | cli/utils/redact.ts | A password with a bracket or quote in `baseUrl` is printed, and doctor no longer warns | audit 14 command line, folder R | medium | Open |
+| R-474 | cli/utils/redact.ts PARAM_RE | A token with a pipe, such as of Laravel Sanctum, is cut at the pipe, and the secret part goes into git | audit 14 command line, folder Z | medium | Open |
+| R-475 | cli/storage/saved-from.ts elsewhereNote | For an app that answers 200 for every page the advised prune command finds nothing | audit 14 command line, folder V | low | Open |
+| R-476 | create-frontguard-plugin/tsconfig | The scaffold does not build with TypeScript 6, because `rootDir` is missing | audit 14 command line, TS5011 | low | Open |
+| R-477 | cli/storage/saved-from.ts isBuiltElsewhere | A CI service name such as `http://web:3000` counts as a preview and gets the advice to merge main | audit 14 command line, from reading | low | Open |
