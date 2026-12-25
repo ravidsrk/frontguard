@@ -3,6 +3,17 @@
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
 ```
+[05:24] Phase 7 of 7: Fix until done
+Done: every finding of audit 16 is fixed. It found 18 issues, none high or critical.
+Now: audit 17 with four fresh reviewers.
+Next: fix what it finds, then audit 18. Clean audits in a row are still 0.
+Issues: 719 fixed / 0 open / 3 blocked / 1 on the roadmap / 723 total
+Checks: build, types, lint pass; tests pass (6,026; 2 more need Docker and are skipped); browser pass (332 page views, 17 journeys); Lighthouse 98 to 100; npm audit 0 vulnerabilities
+Decisions or problems: team admins may still cancel the subscription of the team. The complete run found one rare fault in the film strip of the home page, fixed.
+Commit: 9247635 Keep the focused frame in view when the scripts arrive
+```
+
+```
 [04:40] Phase 7 of 7: Fix until done
 Done: every finding of audit 15 is fixed. Audit 15 was not clean, so the count of clean audits in a row is still 0.
 Now: audit 16 with four fresh reviewers.
