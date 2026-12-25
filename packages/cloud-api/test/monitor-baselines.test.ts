@@ -773,6 +773,6 @@ describe('what the database can take in one value', () => {
     await executeRun(ctx.env, 'long', limited());
     const run = (await ctx.store.getRun('long'))!;
     expect(run.status).toBe('completed');
-    expect(run.reportHtml).toContain('No visual changes');
+    expect(run.reportHtml).toContain('Everything looks the same');
   });
 });
