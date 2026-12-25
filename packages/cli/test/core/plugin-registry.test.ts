@@ -191,6 +191,19 @@ describe('filesystem-backed', () => {
       const exec = vi.fn(async () => { throw failed; });
       await expect(installPlugin('nothere', { cwd: dir, pm: 'pnpm', exec: exec as never })).rejects.toThrow('ERR_PNPM_FETCH_404');
     });
+
+    it('says why the install failed when there is a warning beside the reason', async () => {
+      const warning = ' WARN  The "pnpm" field in package.json is no longer read';
+      const stdout = `Progress: resolved 1\n ERR_PNPM_FETCH_404  not in the npm registry\n${'This error happened while installing\n'.repeat(12)}`;
+      const failWith = (out: string) => {
+        const failed = Object.assign(new Error(`Command failed: pnpm add\n${warning}`), { stdout: out, stderr: warning });
+        const exec = vi.fn(async () => { throw failed; });
+        return installPlugin('nothere', { cwd: dir, pm: 'pnpm', exec: exec as never });
+      };
+      await expect(failWith(stdout)).rejects.toThrow(/WARN .*\n ?ERR_PNPM_FETCH_404/);
+      // Without a reason in it, the normal output only adds noise.
+      await expect(failWith('Progress: resolved 1')).rejects.not.toThrow('Progress');
+    });
   });
 });
 

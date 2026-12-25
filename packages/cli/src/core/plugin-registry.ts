@@ -155,14 +155,16 @@ export async function installPlugin(
   return { packageName };
 }
 
-/** pnpm says what went wrong in its normal output, which the error leaves out. */
+/** pnpm says what went wrong in its normal output, which the error leaves out. Its warnings can be in the error. */
 async function run(exec: typeof execFileAsync, pm: PackageManager, args: string[], cwd: string): Promise<void> {
   try {
     await exec(pm, args, { cwd });
   } catch (err) {
     const { stdout, stderr } = err as { stdout?: string; stderr?: string };
-    if (!(err instanceof Error) || stderr?.trim() || !stdout?.trim()) throw err;
-    throw new Error(`${err.message.trim()}\n${stdout.trim().split('\n').slice(-10).join('\n')}`, { cause: err });
+    const lines = stdout?.trim().split('\n') ?? [];
+    const reason = lines.findIndex((line) => /\bERR/.test(line));
+    if (!(err instanceof Error) || (reason < 0 && stderr?.trim()) || !stdout?.trim()) throw err;
+    throw new Error(`${err.message.trim()}\n${(reason < 0 ? lines.slice(-10) : lines.slice(reason, reason + 10)).join('\n')}`, { cause: err });
   }
 }
 
