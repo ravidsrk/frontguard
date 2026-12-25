@@ -254,6 +254,15 @@ describe.each([
     return { store, owner, world, taken, check, patch };
   }
 
+  /** The owner of the monitor may only look at its project from now on. */
+  async function loseAccess(store: Store, owner: string) {
+    await store.createUser({ id: 'boss', plan: 'business', createdAt: '2026-01-01T00:00:00Z' });
+    await store.createTeam({ id: 't', name: 'T', plan: 'business', createdAt: '2026-01-01T00:00:00Z' }, 'boss');
+    await store.createProject({ id: 'p', teamId: 't', name: 'shop', createdAt: '2026-01-01T00:00:00Z' });
+    await store.addMember({ teamId: 't', userId: owner, role: 'viewer', createdAt: '2026-01-01T00:00:00Z' });
+    await store.updateMonitor('m1', { projectId: 'p' });
+  }
+
   it('is closed when somebody pauses it, and opens again when the problem is still there afterwards', async () => {
     const { taken, check, patch } = await setup();
     expect((await patch({ enabled: false })).status).toBe(200);
@@ -283,6 +292,74 @@ describe.each([
     await patch({ enabled: true });
     expect(await check()).toEqual(['trigger']);
     expect(await check()).toEqual([]);
+  });
+
+  it('stays open when it says that the monitor was turned off, until somebody acts', async () => {
+    const { store, owner, world, taken, check, patch } = await setup();
+    await loseAccess(store, owner);
+    expect(await check()).toEqual(['trigger', 'resolve']);
+    expect((await store.getMonitor('m1'))?.enabled).toBe(false);
+    expect([await check(), await check()]).toEqual([[], []]);
+    await store.updateUserPlan(owner, 'free');
+    expect(await check()).toEqual([]);
+    await store.updateUserPlan(owner, 'business');
+    // Turned off already, so this is no answer to it.
+    await patch({ enabled: false });
+    expect(taken()).toEqual([]);
+    await patch({ enabled: true });
+    expect(await check()).toEqual(['trigger', 'resolve']);
+    // Now it is an incident like any other, which ends with a pause.
+    world.status = 503;
+    await patch({ enabled: false });
+    world.status = 200;
+    taken();
+    expect(await check()).toEqual(['resolve']);
+  });
+
+  it('that says the monitor was turned off is closed by a pause after a resume, also at the second try', async () => {
+    const { store, owner, world, taken, check, patch } = await setup();
+    await loseAccess(store, owner);
+    expect(await check()).toEqual(['trigger', 'resolve']);
+    await patch({ enabled: true });
+    world.status = 503;
+    await patch({ enabled: false });
+    expect(taken()).toEqual(['resolve']);
+    world.status = 200;
+    expect(await check()).toEqual(['resolve']);
+  });
+
+  it('does not hold up the checks when PagerDuty hangs', async () => {
+    const { store, check } = await setup();
+    await store.createUser({ id: 'late', plan: 'free', createdAt: '2026-01-01T00:00:00Z' });
+    const incidents = [1, 2].map((n) => ({ routingKey: 'hangs', key: `k${n}` }));
+    for (let i = 0; i < 9; i++) {
+      await store.createMonitor(makeMonitor({ id: `stopped-${i}`, userId: 'late', alerts: { pagerduty: 'hangs' } }));
+      await store.setAlertState({ monitorId: `stopped-${i}`, told: { channels: {}, incidents } });
+    }
+    await store.updateMonitor('m1', { alerts: {} });
+    let checkedAt: number | undefined;
+    let asked = 0;
+    const ran = vi.mocked(processor.processRun).getMockImplementation()!;
+    vi.mocked(processor.processRun).mockImplementation(async (...args) => {
+      checkedAt ??= Date.now();
+      return ran(...args);
+    });
+    vi.useFakeTimers({ toFake: ['Date'], now: 0 });
+    vi.stubGlobal('fetch', async () => {
+      asked++;
+      // Until the check was done, or for ever if it waits for this.
+      for (let i = 0; i < 200 && checkedAt === undefined; i++) await new Promise((done) => setImmediate(done));
+      vi.setSystemTime(Date.now() + 10_000);
+      throw new Error('timeout');
+    });
+    try {
+      await check();
+      expect(checkedAt).toBe(0);
+      expect(asked).toBeLessThanOrEqual(3);
+      expect((await store.getMonitor('m1'))?.lastRunAt).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is closed when the plan ends, also one from before each channel had its record', async () => {

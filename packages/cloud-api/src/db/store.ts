@@ -1520,7 +1520,7 @@ export class InMemoryStore implements Store {
   async listStoppedMonitorsWithIncidents(plans: string[], limit: number): Promise<Monitor[]> {
     const isOpen = ({ id, alerts }: Monitor) => {
       const { told, lastFingerprint } = this.alertState.get(id) ?? {};
-      return told ? told.incidents.length > 0 : !!lastFingerprint && !!alerts?.pagerduty;
+      return told ? told.incidents.some((incident) => !incident.isAboutStop) : !!lastFingerprint && !!alerts?.pagerduty;
     };
     return [...this.monitors.values()]
       .filter((m) => (!m.enabled || !plans.includes(this.users.get(m.userId)?.plan ?? '')) && isOpen(m))

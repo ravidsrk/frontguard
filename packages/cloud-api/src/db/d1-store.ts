@@ -1851,14 +1851,16 @@ export class D1Store implements Store {
       .run();
   }
   async listStoppedMonitorsWithIncidents(plans: string[], limit: number): Promise<Monitor[]> {
-    // An alert from before each channel had its record is only a fingerprint.
+    // An alert from before each channel had its record is only a fingerprint. In any order, so that one that
+    // PagerDuty never answers does not keep the others from their turn.
     const { results } = await this.db
       .prepare(
         `SELECT m.* FROM monitor_alert_state s JOIN monitors m ON m.id = s.monitor_id JOIN users u ON u.id = m.user_id
          WHERE (m.enabled = 0 OR u.plan NOT IN (${plans.map(() => '?').join(', ')}))
-           AND CASE WHEN s.told IS NOT NULL THEN json_array_length(s.told, '$.incidents') > 0
+           AND CASE WHEN s.told IS NOT NULL THEN EXISTS (
+               SELECT 1 FROM json_each(s.told, '$.incidents') WHERE json_extract(value, '$.isAboutStop') IS NULL)
              ELSE s.last_fingerprint IS NOT NULL AND json_extract(m.alerts, '$.pagerduty') IS NOT NULL END
-         LIMIT ?`,
+         ORDER BY random() LIMIT ?`,
       )
       .bind(...plans, limit)
       .all<Record<string, unknown>>();

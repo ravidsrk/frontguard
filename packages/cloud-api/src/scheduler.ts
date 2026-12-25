@@ -461,7 +461,7 @@ export async function runMonitor(
     await store.addMonitorRun(monitorRun);
     // The monitor is off now, so this is the only time its owner can hear about it.
     const alerts = [buildErrorAlert(monitor, access.reason, access.reason)];
-    await dispatchAlertsWithState(env, store, monitor, alerts, now, fetchImpl, { evenSnoozed: true });
+    await dispatchAlertsWithState(env, store, monitor, alerts, now, fetchImpl, { isAboutStop: true });
     return { alerts, run: monitorRun };
   }
 
@@ -660,13 +660,17 @@ async function mapWithConcurrency<T, R>(
 
 /** Stopped monitors whose incidents are closed per cron tick. */
 const STOPPED_PER_TICK = 50;
+/** No other one is begun after that time. */
+const STOPPED_TIME_MS = 20_000;
 
 /** Closes what is open at PagerDuty for monitors that are not checked any more. */
 async function endStoppedIncidents(store: Store, fetchImpl: typeof fetch): Promise<void> {
+  const until = Date.now() + STOPPED_TIME_MS;
   try {
     const plans = Object.keys(PLANS).filter(planMonitors);
     for (const monitor of await store.listStoppedMonitorsWithIncidents(plans, STOPPED_PER_TICK)) {
-      await endIncidentsWhileStopped(store, monitor, fetchImpl);
+      // PagerDuty is down for the others as well, and each could wait for as long.
+      if (!(await endIncidentsWhileStopped(store, monitor, fetchImpl)) || Date.now() > until) break;
     }
   } catch (err) {
     console.error('[scheduler] the incidents of stopped monitors were not closed and are tried again', err);
@@ -682,7 +686,8 @@ export async function runScheduledChecks(
   fetchImpl: typeof fetch = fetch,
 ): Promise<SchedulerTickResult> {
   const store = getStore(env);
-  await endStoppedIncidents(store, fetchImpl);
+  // Next to the checks, which must not wait for it.
+  const stoppedIncidents = endStoppedIncidents(store, fetchImpl);
   const due = await store.listDueMonitors(now);
 
   let alerted = 0;
@@ -752,6 +757,7 @@ export async function runScheduledChecks(
     });
   }
 
+  await stoppedIncidents;
   return {
     checked: due.length,
     processed: toProcess.length,

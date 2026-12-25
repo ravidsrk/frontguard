@@ -460,7 +460,7 @@ teamRoutes.delete("/:id/members/:userId", async (c) => {
       for (const m of memberMonitors) {
         if (m.projectId && teamProjectIds.has(m.projectId)) {
           await store.updateMonitor(m.id, { enabled: false, projectId: undefined });
-          await endIncidentsWhileStopped(store, m);
+          if (m.enabled) await endIncidentsWhileStopped(store, m);
         }
       }
     }

@@ -108,6 +108,8 @@ export interface PagerDutyIncident {
   key: string;
   /** It was opened or closed without an answer, so it is opened again when its problem is still there. */
   isUnsure?: boolean;
+  /** It says that the monitor was turned off, so it stays until somebody turns the monitor on or deletes it. */
+  isAboutStop?: boolean;
 }
 
 /** A picture as it was read, and as it should be. */
@@ -211,7 +213,7 @@ export interface MonitorStore {
   setAlertState(state: MonitorAlertState): Promise<void>;
   /**
    * Monitors that are not checked, because they are paused or their owner has none of `plans`, and that have
-   * an incident open at PagerDuty.
+   * an incident open at PagerDuty that is not about that.
    */
   listStoppedMonitorsWithIncidents(plans: string[], limit: number): Promise<Monitor[]>;
 }

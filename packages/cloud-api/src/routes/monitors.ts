@@ -262,7 +262,7 @@ monitorRoutes.patch("/:id", async (c) => {
   const pages = parsed.data.url || parsed.data.routes ? { routes: nextRoutes } : {};
   await store.updateMonitor(id, { ...parsed.data, ...pages });
   const changed = await store.getMonitor(id);
-  if (changed && parsed.data.enabled === false) await endIncidentsWhileStopped(store, changed);
+  if (changed && m.enabled && !changed.enabled) await endIncidentsWhileStopped(store, changed);
   return c.json(shown(changed));
 });
 

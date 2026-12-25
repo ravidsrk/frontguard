@@ -326,26 +326,36 @@ const endIncident = ({ routingKey, key }: PagerDutyIncident, fetchImpl: typeof f
 /**
  * Closes the PagerDuty incidents of a monitor that is not checked any more, because it is paused or its plan ended.
  * Nobody would close them otherwise. The next check opens one again if there still is a problem. One that cannot be
- * closed now stays on record, and the next cron tick tries again. Never throws.
+ * closed now stays on record, and the next cron tick tries again. Never throws. False when PagerDuty did not answer.
  */
-export async function endIncidentsWhileStopped(store: Store, monitor: Monitor, fetchImpl: typeof fetch = fetch): Promise<void> {
+export async function endIncidentsWhileStopped(store: Store, monitor: Monitor, fetchImpl: typeof fetch = fetch): Promise<boolean> {
   try {
     const { incidents } = await readTold(monitor, await store.getAlertState(monitor.id));
-    if (incidents.length === 0) return;
+    if (incidents.length === 0) return true;
     const ended = new Set<string>();
+    let isAnswered = true;
     const nameOf = ({ routingKey, key }: PagerDutyIncident) => `${routingKey} ${key}`;
     for (const incident of incidents) {
       const res = await endIncident(incident, fetchImpl);
       if (res.ok || isRefused(res)) ended.add(nameOf(incident));
-      else console.warn(`[alerts] PagerDuty resolve failed for the stopped monitor ${monitor.id} and is tried again: ${res.error}`);
+      else {
+        console.warn(`[alerts] PagerDuty resolve failed for the stopped monitor ${monitor.id} and is tried again: ${res.error}`);
+        // The others would have to wait as long.
+        isAnswered = false;
+        break;
+      }
     }
     // Read again, because a check that began before can have written meanwhile.
     const told = await readTold(monitor, await store.getAlertState(monitor.id));
     // One without an answer can be closed all the same, so the next check does not count on it.
-    told.incidents = told.incidents.filter((incident) => !ended.has(nameOf(incident))).map((incident) => ({ ...incident, isUnsure: true }));
+    told.incidents = told.incidents
+      .filter((incident) => !ended.has(nameOf(incident)))
+      .map(({ routingKey, key }) => ({ routingKey, key, isUnsure: true }));
     await store.setAlertState({ monitorId: monitor.id, told });
+    return isAnswered;
   } catch (err) {
     console.error(`[alerts] The incidents of the stopped monitor ${monitor.id} are left for the next cron tick`, err);
+    return false;
   }
 }
 
@@ -526,8 +536,8 @@ const isRefused = ({ error = '' }: AlertDeliveryResult): boolean => /^HTTP 4(?!0
 
 interface AlertOptions {
   resolveHost?: HostResolver;
-  /** For a message that nobody gets later. */
-  evenSnoozed?: boolean;
+  /** The monitor is turned off with this alert, so it is sent even while snoozed, and no later check ends it. */
+  isAboutStop?: boolean;
 }
 
 /**
@@ -550,7 +560,7 @@ async function tellChannels(
   opts: AlertOptions = {},
 ): Promise<StatefulDispatchResult> {
   const state = await store.getAlertState(monitor.id);
-  const isSnoozed = !opts.evenSnoozed && !!state?.snoozedUntil && new Date(state.snoozedUntil).getTime() > now.getTime();
+  const isSnoozed = !opts.isAboutStop && !!state?.snoozedUntil && new Date(state.snoozedUntil).getTime() > now.getTime();
   const isOver = alerts.length === 0;
   const fingerprint = isOver ? undefined : alertFingerprint(alerts);
   const problem = fingerprint === undefined ? undefined : await pagerDutyDedupKey(monitor.id, fingerprint);
@@ -601,12 +611,13 @@ async function tellChannels(
   if (problem && routingKey && !isSnoozed && !isPaged) {
     // Recorded before it is opened, so that it is closed even when nothing can be saved afterwards.
     const others = told.incidents.filter((incident) => !isThis(incident));
-    told.incidents = [...others, { routingKey, key: problem, isUnsure: true }];
+    const opened: PagerDutyIncident = { routingKey, key: problem, ...(opts.isAboutStop ? { isAboutStop: true } : {}) };
+    told.incidents = [...others, { ...opened, isUnsure: true }];
     await save();
     const delivery = await sendPagerDutyAlert(routingKey, monitor, alerts, fetchImpl);
     deliveries.push(delivery);
     isPaged = delivery.ok;
-    if (delivery.ok) told.incidents = [...others, { routingKey, key: problem }];
+    if (delivery.ok) told.incidents = [...others, opened];
     else if (isRefused(delivery)) told.incidents = others;
   }
   const kept: PagerDutyIncident[] = [];
