@@ -203,7 +203,7 @@ describe('copyable documentation contracts', () => {
       );
     const settings = names('cli/configuration');
     // Set by the command line and the config loader, not in a config file.
-    const internal = ['includeAllRoutes', 'explicitBaseUrl', 'configDir', 'configFile', 'noConfigFile'];
+    const internal = ['includeAllRoutes', 'explicitBaseUrl', 'configDir', 'configFile', 'noConfigFile', 'somePages'];
     expect(settings).toEqual(
       expect.arrayContaining(Object.keys(configSchema.shape).filter((key) => !internal.includes(key))),
     );

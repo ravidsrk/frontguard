@@ -821,3 +821,6 @@ Paths without a package are under packages/cli/src.
 | R-575 | cli/storage/saved-from.ts:65 | A custom `outputDir` counts as uncommitted work, so a page saved on a branch can fail other branches | audit 19 docs, t4 | medium | Open |
 | R-576 | packages/playwright/README.md textSnapshot | The README of the Playwright plugin does not say what happens when the element of a text snapshot is not on the page | audit 19 docs, pwt | low | Fixed |
 | R-577 | integrations/github-app/manifest.yml | The app manifest leads to a setup page that does not exist, and may list events that GitHub refuses there | audit 19 docs | low | Fixed |
+| R-578 | cloud-api/dashboard/render.ts:228,249,893 | The dashboard still shows the stop of a monitor as an error in the result, the strip, the list and the history filter | audit 19 design, M1 M3 M4 M6 | low | Open |
+| R-579 | cloud-api/dashboard/render.ts:568,929 | Stability differs between the list of monitors and the page of a monitor | audit 19 design, M6 M2 | cosmetic | Open |
+| R-580 | cli/report/html.ts:345, pr-comment.ts:451, text-snapshot.ts:181 | Texts on changed text and on sharing read badly: a comment inside the command, an empty side, two explanations, "different" for texts not compared | audit 19 design, RC TX16 cm2 | cosmetic | Open |

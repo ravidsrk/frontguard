@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[07:52] Phase 7 of 7: Fix until done
+Done: audit 19 is in. It found 16 issues: 5 medium, the rest low or cosmetic, none high or critical. 2 are fixed.
+Now: the 14 open ones: monitors and alerts in the hosted service, baselines on other remotes and pruning in the command line.
+Next: rebuild, all checks on a quiet machine, then audit 20. Clean audits in a row are still 0.
+Issues: 754 fixed / 14 open / 3 blocked / 772 total (1 more is on the roadmap)
+Checks: website tests pass (211); all others run again after the last fixes
+Decisions or problems: 4 of the 5 medium-to-low command line findings came from my own fixes of audits 17 and 18, so those rules are made simpler instead of getting more exceptions.
+Commit: c0be0e6 Correct the GitHub App manifest and the docs on text snapshots and report folders
+
 [07:33] Phase 7 of 7: Fix until done
 Done: all 13 findings of audit 18 are fixed (4 medium, none high or critical), and all checks pass on a quiet machine.
 Now: audit 19 with four fresh reviewers.
