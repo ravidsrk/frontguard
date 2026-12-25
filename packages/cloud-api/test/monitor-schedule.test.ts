@@ -307,7 +307,8 @@ describe.each([
     await patch({ enabled: false });
     expect(taken()).toEqual([]);
     await patch({ enabled: true });
-    expect(await check()).toEqual(['trigger', 'resolve']);
+    expect(taken()).toEqual(['resolve']);
+    expect(await check()).toEqual(['trigger']);
     // Now it is an incident like any other, which ends with a pause.
     world.status = 503;
     await patch({ enabled: false });
@@ -316,12 +317,13 @@ describe.each([
     expect(await check()).toEqual(['resolve']);
   });
 
-  it('that says the monitor was turned off is closed by a pause after a resume, also at the second try', async () => {
+  it('that says the monitor was turned off is closed by a resume, or else by a pause after it, also at the third try', async () => {
     const { store, owner, world, taken, check, patch } = await setup();
     await loseAccess(store, owner);
     expect(await check()).toEqual(['trigger', 'resolve']);
-    await patch({ enabled: true });
     world.status = 503;
+    await patch({ enabled: true });
+    expect(taken()).toEqual(['resolve']);
     await patch({ enabled: false });
     expect(taken()).toEqual(['resolve']);
     world.status = 200;

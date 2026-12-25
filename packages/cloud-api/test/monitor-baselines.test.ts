@@ -286,7 +286,7 @@ describe('a monitor keeps a baseline of every page', () => {
   });
 
   it.each([
-    ['project', () => remove('bob', '/v1/teams/t/projects/p')],
+    ['project', () => remove('ann', '/v1/teams/t/projects/p')],
     ['team', () => remove('ann', '/v1/teams/t')],
     ['account of the last team member', async () => {
       await ctx.store.removeMember('t', 'bob');
