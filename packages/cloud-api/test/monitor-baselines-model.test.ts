@@ -8,7 +8,7 @@
  * is out until somebody says yes to it. That ends with a check in which the page did not differ, or with a yes to the page.
  * Until then a check in which nothing else is wrong is an error, when there is no other picture of that page.
  * An answer to a whole run is an answer to each of its differences. A yes counts unless a no of another reviewer to the
- * same page, or to the whole run, stands. Once every difference has an answer, the accepted ones are saved, in any order.
+ * same page, or to the whole run, stands. A yes that does not count takes back the own no it is about. Once every difference has an answer, the accepted ones are saved, in any order.
  * A yes saves only what it names: one to the differences saves no page without a difference, and one to the whole run
  * saves no page that was not compared unless that was asked for. The others stay as they were and can be saved later.
  * A no to one page of an approved run takes only that page back.
@@ -153,6 +153,17 @@ class Model {
       run.reviews.findLast((d) => d.by === other)?.decision === 'rejected' ||
       pages.some((page) => run.decisions.findLast((d) => d.by === other && d.page === page)?.decision === 'rejected'));
   }
+  /** A yes to these pages that another no holds back still takes back what this person said. */
+  takeBack(run: Taken, by: string, pages: Page[]) {
+    const saysNo = (list: Array<{ decision: string }>) => list.at(-1)?.decision === 'rejected';
+    const about = (page: Page) => run.decisions.filter((d) => d.by === by && d.page === page);
+    const held = pages.filter((page) => run.diffs.includes(page) && this.blocked(run, by, [page]));
+    const said = held.filter((page) => saysNo(about(page)));
+    const noToRun = saysNo(run.reviews.filter((d) => d.by === by));
+    if (said.length === 0 && !(noToRun && (held.length > 0 || this.blocked(run, by, [])))) return;
+    run.reviews = run.reviews.filter((d) => d.by !== by || d.decision !== 'rejected');
+    run.decisions = run.decisions.filter((d) => d.by !== by || d.decision !== 'rejected' || !said.includes(d.page));
+  }
   forget(gone: Taken[]) {
     const pictures = new Set(gone.flatMap((run) => Object.values(run.pictures)));
     for (const next of this.runs.flatMap((run) => Object.values(run.pictures))) {
@@ -279,6 +290,7 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
     else if (way === 'team') await teamReview(by, run, 'approved', { saveNotCompared });
     else await press(visit, by, `/dashboard/runs/${run.runId}`, run.diffs.length ? 'Accept selected' : 'Save as baselines');
     const allowed = pages.length > 0 && !model.blocked(run, by, pages);
+    model.takeBack(run, by, wanted);
     log.push(`${by} ${allowed ? 'accepts' : 'may not accept'} ${pages.join('+')} of ${nameOf(run)} (${way})`);
     expect(await isApproved(run), log.join(', ')).toBe(run.accepted || allowed);
     if (allowed) model.answerAll(run, 'yes', by, pages);
@@ -307,7 +319,7 @@ async function play(kind: 'd1' | 'memory', seed: number, fixed: boolean): Promis
     log.push(`${by} says ${decision} to ${page} of ${nameOf(run)}`);
     const refused = decision === 'accepted' && model.blocked(run, by, [page]);
     expect(refused ? [409] : [200, 302], log.join(', ')).toContain(res.status);
-    if (refused) return;
+    if (refused) return model.takeBack(run, by, [page]);
     run.decisions.push({ page, decision, by });
     model.answer(run, [page], decision === 'accepted' ? 'yes' : 'no');
     if (decision === 'rejected' && run.saved.has(page)) {

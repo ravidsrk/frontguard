@@ -208,6 +208,8 @@ export interface TeamStore {
   addApproval(approval: BaselineApproval): Promise<void>;
   /** Newest first, also within one millisecond. */
   listApprovals(runId: string): Promise<BaselineApproval[]>;
+  /** Forgets that this person said no to the run, and to these of its screenshots. Their no to others stays. */
+  withdrawRejections(runId: string, userId: string, screenshotIds: string[]): Promise<void>;
 
   // Activity feed
   recordActivity(activity: TeamActivity): Promise<void>;

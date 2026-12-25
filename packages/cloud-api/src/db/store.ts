@@ -2067,6 +2067,13 @@ export class InMemoryStore implements Store {
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
+  async withdrawRejections(runId: string, userId: string, screenshotIds: string[]): Promise<void> {
+    this.approvals = this.approvals.filter((a) => !(a.runId === runId && a.reviewerUserId === userId && a.status === 'rejected'));
+    this.decisions = this.decisions.filter(
+      (d) => !(d.runId === runId && d.userId === userId && d.decision === 'rejected' && screenshotIds.includes(d.screenshotId)),
+    );
+  }
+
   async recordActivity(activity: TeamActivity): Promise<void> {
     this.activity.push({ ...activity });
   }

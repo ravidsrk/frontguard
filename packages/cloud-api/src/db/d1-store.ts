@@ -2595,6 +2595,15 @@ export class D1Store implements Store {
     return results.map(approvalFromRow);
   }
 
+  async withdrawRejections(runId: string, userId: string, screenshotIds: string[]): Promise<void> {
+    await this.db.batch([
+      this.db.prepare(`DELETE FROM baseline_approvals WHERE run_id = ? AND reviewer_user_id = ? AND status = 'rejected'`).bind(runId, userId),
+      this.db
+        .prepare(`DELETE FROM screenshot_decisions WHERE run_id = ?1 AND user_id = ?2 AND decision = 'rejected' AND screenshot_id ${IN('?3')}`)
+        .bind(runId, userId, JSON.stringify(screenshotIds)),
+    ]);
+  }
+
   async recordActivity(activity: TeamActivity): Promise<void> {
     await this.insertActivity(activity).run();
   }

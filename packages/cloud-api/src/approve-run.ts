@@ -96,7 +96,7 @@ async function checkApproval(
   approval: BaselineApproval,
   about: ScreenshotRecord[],
   options: ApproveRunOptions = {},
-): Promise<Pick<PromotionGateResult, 'reason' | 'tally'>> {
+): Promise<Pick<PromotionGateResult, 'reason' | 'isRejected' | 'tally'>> {
   const gate = evaluatePromotionGate({
     ...(await standingReviews(store, approval, about)),
     actorKind: options.actorKind ?? 'human',
@@ -106,7 +106,8 @@ async function checkApproval(
     axeViolationSummary: options.axeViolationSummary,
     pixelmatchStatus: deriveRunPixelmatchStatus(run, NO_COMPARISON_ERROR),
   });
-  return { reason: (await nothingToApprove(store, run)) ?? gate.reason, tally: gate.tally };
+  const nothing = await nothingToApprove(store, run);
+  return { reason: nothing ?? gate.reason, isRejected: !nothing && gate.isRejected, tally: gate.tally };
 }
 
 const newReview = (run: Run, userId: string, status: BaselineApproval['status'], projectId?: string, comment?: string): BaselineApproval => ({
@@ -118,6 +119,30 @@ const newReview = (run: Run, userId: string, status: BaselineApproval['status'],
   comment,
   createdAt: new Date().toISOString(),
 });
+
+/**
+ * With a yes, a person takes back their own no, also when nothing is saved because another reviewer's no stands. Or
+ * two who said no to the same page could never undo it, because each would wait for the other. Before the rules are
+ * applied, so that of two who take it back at the same moment, at least one finds no rejection any more. Only a yes
+ * that is refused needs this: one that counts replaces the no. Returns whether there was a no to take back.
+ */
+async function takeBackOwnNo(store: Store, run: Run, userId: string, diffs: ScreenshotRecord[], options: ApproveRunOptions = {}): Promise<boolean> {
+  const mine = standingRejections(await store.listScreenshotDecisions(run.id)).filter((no) => no.reviewerUserId === userId);
+  const saidNoToRun = (await store.listApprovals(run.id)).find((review) => review.reviewerUserId === userId)?.status === 'rejected';
+  if (mine.length === 0 && !saidNoToRun) return false;
+  const approval = newReview(run, userId, 'approved');
+  const { reason, isRejected } = await checkApproval(store, run, approval, [], options);
+  if (reason !== undefined && !isRejected) return false;
+  const refused = await refusedByOthers(store, run, userId);
+  const blocked = diffs.filter(({ id }) => isRejected || refused.has(id));
+  const said = blocked.filter(({ id }) => mine.some((no) => no.screenshotId === id));
+  if (said.length === 0 && !(saidNoToRun && (isRejected || blocked.length > 0))) return false;
+  await store.withdrawRejections(run.id, userId, said.map(({ id }) => id));
+  const project = run.projectId ? await store.getProjectById(run.projectId) : null;
+  if (project) await recordActivity(store, project, approval, 'baseline.rejection_withdrawn', { pages: said.map(({ route, viewport }) => ({ route, viewport })) });
+  return true;
+}
+const TAKEN_BACK = 'You took your rejection back, but another reviewer still rejects it.';
 
 /** The differences that a reviewer other than this one said no to. */
 async function refusedByOthers(store: Store, run: Run, userId: string): Promise<Set<string>> {
@@ -134,11 +159,13 @@ async function refusedByOthers(store: Store, run: Run, userId: string): Promise<
 export async function approveRun(store: Store, run: Run, userId: string, options: ApproveRunOptions = {}): Promise<ApproveRunResult> {
   const pages = picturesOfRun(run, await store.listScreenshots(run.id));
   const wanted = pages.filter((page) => options.saveNotCompared || !page.notCompared);
+  const tookBack = await takeBackOwnNo(store, run, userId, diffsOf(wanted), options);
   const refused = await refusedByOthers(store, run, userId);
   const chosen = wanted.filter(({ diff }) => !diff || !refused.has(diff.id));
   // When nothing else is left, the refusal names the person who said no.
   const saved = chosen.length > 0 ? chosen : wanted;
-  return savePages(store, run, userId, pages, saved, diffsOf(saved), options);
+  const result = await savePages(store, run, userId, pages, saved, diffsOf(saved), options);
+  return result.approved || !tookBack ? result : { ...result, reason: `${TAKEN_BACK} ${result.reason}` };
 }
 
 const diffsOf = (pages: PagePictures[]): ScreenshotRecord[] => pages.flatMap(({ diff }) => diff ?? []);
@@ -235,6 +262,12 @@ export async function acceptDifferences(
   userId: string,
   alsoSave: ScreenshotRecord[] = [],
 ): Promise<AcceptResult> {
+  const tookBack = await takeBackOwnNo(store, run, userId, accepted);
+  const result = await accept(store, run, accepted, userId, alsoSave);
+  return result.accepted || !tookBack ? result : { ...result, reason: `${TAKEN_BACK} ${result.reason}` };
+}
+
+async function accept(store: Store, run: Run, accepted: ScreenshotRecord[], userId: string, alsoSave: ScreenshotRecord[]): Promise<AcceptResult> {
   const latest = latestDecisions(await store.listScreenshotDecisions(run.id));
   const now = new Set(accepted.map(({ id }) => id));
   const pages = picturesOfRun(run, await store.listScreenshots(run.id));
@@ -285,8 +318,8 @@ async function saveAccepted(store: Store, runId: string, rejected?: ScreenshotRe
  * Says no to one difference of a run. A small change needs no approval to become what a monitor
  * compares with, so "no" counts for it too. The page is no baseline of the run any more, and its other pages stay.
  * That is a decision about this difference and no review of the run, so the same person's yes to it is enough to
- * undo it. When it was the last one without an answer, the accepted ones are saved. Returns whether the picture was
- * a baseline (`revoked`), and whether others were saved (`promoted`).
+ * undo it, unless another reviewer said no as well. When it was the last one without an answer, the accepted ones are
+ * saved. Returns whether the picture was a baseline (`revoked`), and whether others were saved (`promoted`).
  */
 export async function rejectDifference(
   store: Store,

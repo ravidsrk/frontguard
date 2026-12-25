@@ -5,7 +5,8 @@
  * - Only each reviewer's latest review counts.
  * - One active rejection of a run from any reviewer blocks promotion. Rejecting a single screenshot blocks that
  *   screenshot and no other, also in an approved run, unless the same reviewer accepted it later. A person who may
- *   no longer review the run cannot take a rejection back, so theirs does not count.
+ *   no longer review the run cannot take a rejection back, so theirs does not count. A yes takes back one's own
+ *   rejection also while another reviewer's still blocks.
  * - Promotion requires explicit human confirmation (`confirmHumanReview: true`, `actorKind: 'human'`).
  * - Judge mode (`judgeMode: true`) and model/agent verdicts cannot supply confirmation.
  * - `axe-core` blocking violations (`#288`) block promotion regardless of visual approvals.
@@ -63,6 +64,8 @@ export interface PromotionGateInput {
 export interface PromotionGateResult {
   allowed: boolean;
   reason?: string;
+  /** Nothing but the rejections of other reviewers is in the way. */
+  isRejected?: boolean;
   pixelmatchStatus: PromotionGateInput['pixelmatchStatus'];
   modelNoteAdvisoryOnly: true;
   tally: {
@@ -164,6 +167,7 @@ export function evaluatePromotionGate(input: PromotionGateInput): PromotionGateR
     return {
       ...base,
       allowed: false,
+      isRejected: true,
       reason: `Promotion blocked by rejection from: ${tally.rejections.map((id) => input.names?.get(id) ?? id).join(', ')}.`,
     };
   }

@@ -97,7 +97,8 @@ and does not turn billing on.
   pages. A page whose baseline is gone, renamed or rejected is an error until somebody selects its new picture on the
   page of the run, alone or with the differences. A no takes back the picture of its own page only. Answers to single differences
   are saved together once every difference has one: the accepted pictures become baselines and the rejected ones are left
-  out, in any order. `POST /v1/baselines/:runId/approve` approves the compared and new pages that no other reviewer rejected,
+  out, in any order. A yes takes back that person's own no, also while another reviewer still rejects the page: it is
+  then not saved, and the answer says so. `POST /v1/baselines/:runId/approve` approves the compared and new pages that no other reviewer rejected,
   lists the others in `notSaved`, and saves those that were not compared too with `"saveNotCompared": true`. An approval changes no check
   that has ended: run it again on GitHub.
 - **Ignored regions** apply to the project or site they were drawn on, and the whole team sees those

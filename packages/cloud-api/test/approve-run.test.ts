@@ -228,6 +228,93 @@ describe('yes and no of two reviewers', () => {
     expect(await saved()).toEqual(['/', '/about']);
   });
 
+  // R-715: each waited for the other, for good.
+  describe('who both said no to a page', () => {
+    const page = '/about';
+    const ways: Record<string, (by: string) => Promise<Response>> = {
+      'a yes in the dashboard': (by) => says(by, page, 'accept'),
+      'a tick in the dashboard': (by) => dashboard('/approve', { diff_ids: [`diff${page}`] }, by),
+      'POST /v1/baselines/:runId/approve': (by) => api(by, '/v1/baselines/r1/approve', {}),
+      'the team review route': (by) => api(by, '/v1/teams/t1/projects/p1/runs/r1/review', { status: 'approved' }),
+    };
+    const keys: Record<string, string> = {};
+    const api = (by: string, path: string, body: object) =>
+      app.request(path, { method: 'POST', headers: { Authorization: `Bearer ${keys[by]}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    /** Two reviewers with API keys, and what each of them says no to. */
+    async function bothSayNo(how: 'page' | 'run') {
+      const store = await seed();
+      await store.updateMemberRole('t1', user, 'owner');
+      for (const key of ['one', 'two']) {
+        await app.request('/v1/teams', { headers: { Authorization: `Bearer ${key}` } });
+        const id = await allocateDemoUserId(store, key);
+        await store.addMember({ teamId: 't1', userId: id, role: 'member', reviewer: true, createdAt: at });
+        keys[id] = key;
+      }
+      const [one, two] = Object.keys(keys) as [string, string];
+      for (const by of [one, two]) {
+        if (how === 'page') await says(by, page, 'reject');
+        else await rejectRun(store, (await store.getRun('r1'))!, by);
+      }
+      return { store, one, two };
+    }
+    beforeEach(() => void Object.keys(keys).forEach((id) => delete keys[id]));
+
+    for (const [name, yes] of Object.entries(ways)) {
+      const wholeRun = name.startsWith('POST') || name.startsWith('the team');
+      it(`can both take it back, one after the other: ${name}`, async () => {
+        const { store, one, two } = await bothSayNo('page');
+        const first = await yes(one);
+        if (wholeRun) {
+          expect(first.ok).toBe(true);
+          expect(((await first.json()) as { notSaved: unknown }).notSaved).toEqual([{ route: page, viewport: 1440, browser: 'chromium' }]);
+        } else {
+          expect(first.status).toBe(409);
+          expect(((await first.json()) as { error: string }).error).toMatch(/^You took your rejection back, but another reviewer still rejects it\./);
+        }
+        expect(await saved()).not.toContain(page);
+        const no = (await store.listScreenshotDecisions('r1')).filter(({ screenshotId, decision }) => screenshotId === `diff${page}` && decision === 'rejected');
+        expect(no.map(({ userId }) => userId)).toEqual([two]);
+        expect((await store.listActivity('t1')).map(({ action }) => action)).toContain('baseline.rejection_withdrawn');
+        expect((await yes(two)).ok).toBe(true);
+        await says(one, '/', 'accept');
+        expect(await saved()).toEqual(['/', page]);
+      });
+
+      it(`can both take it back at the same moment: ${name}`, async () => {
+        const { one, two } = await bothSayNo('page');
+        const answers = await Promise.all([yes(one), yes(two)]);
+        expect(answers.some(({ ok }) => ok)).toBe(true);
+        await says(one, '/', 'accept');
+        expect(await saved()).toEqual(['/', page]);
+      });
+
+      it(`can both take back a no to the whole run: ${name}`, async () => {
+        const { one, two } = await bothSayNo('run');
+        expect((await yes(one)).status).toBe(409);
+        expect(await saved()).toEqual([]);
+        expect((await yes(two)).ok).toBe(true);
+        // The first one still says no to the other page, which only a yes to the whole run takes back.
+        expect(await saved()).toEqual(wholeRun ? ['/', page] : [page]);
+      });
+    }
+
+    it('keeps the no when the yes is refused for another reason, or is no yes of a person', async () => {
+      const { store, one } = await bothSayNo('page');
+      const run = (await store.getRun('r1'))!;
+      for (const options of [{ judgeMode: true }, { actorKind: 'agent' as const }, { axeBlocked: true }]) {
+        expect(await approveRun(store, run, one, options)).toMatchObject({ approved: false });
+      }
+      expect(await store.listScreenshotDecisions('r1')).toHaveLength(2);
+    });
+
+    it('keeps a no that nobody else shares', async () => {
+      const { store, one } = await bothSayNo('page');
+      await says(one, '/', 'reject');
+      await says(one, page, 'accept');
+      expect((await store.listScreenshotDecisions('r1')).filter(({ userId }) => userId === one).map(({ screenshotId }) => screenshotId)).toEqual(['diff/']);
+    });
+  });
+
   it("saves one person's yes when the other's no was the last answer, in the name of the first", async () => {
     const store = await seed();
     await addReviewer(store);
