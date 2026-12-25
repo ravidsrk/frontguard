@@ -579,6 +579,225 @@ describe('when KV or GitHub fails for a moment', () => {
   });
 });
 
+describe('when GitHub, KV or the Cloud API does not say what a run depends on', () => {
+  const CONFIG = /\/contents\//;
+  const CREATE = /\/check-runs$/;
+  /** Requests that match get this answer, the first `times` of them. */
+  function breakRequests(match: RegExp, answer: () => Response, times = Infinity) {
+    const real = globalThis.fetch;
+    const state = { tries: 0, down: true };
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (!state.down || !match.test(String(input).split('?')[0]!) || state.tries >= times) return real(input, init);
+      state.tries++;
+      return answer();
+    });
+    return state;
+  }
+  beforeEach(() => {
+    for (const method of ['error', 'warn'] as const) vi.spyOn(console, method).mockImplementation(() => {});
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((work: () => void) => queueMicrotask(work)) as never);
+  });
+  afterEach(() => void vi.restoreAllMocks());
+  const blocked = (summary: RegExp) => ({ status: 'completed', conclusion: 'action_required', output: { summary: expect.stringMatching(summary) } });
+  const FILE = '.github/frontguard.yml';
+
+  it.each<[string, () => Response]>([
+    ['500', () => json({}, 500)],
+    ['403', () => json({}, 403)],
+    ['429', () => json({}, 429)],
+    ['a timeout', () => { throw new Error('The operation was aborted due to timeout'); }],
+    ['a folder', () => json([{ type: 'file', path: 'x' }])],
+    ['a file that is too large to send', () => json({ sha: 'x', encoding: 'none', content: '', size: 2_000_000 })],
+  ])('starts no run with the defaults when it cannot read the configuration: %s', async (_what, answer) => {
+    files[FILE] = 'routes: [/, /pricing]';
+    for (const bindings of [withTemplate, env]) {
+      const github = breakRequests(CONFIG, answer);
+      const { body } = await send('pull_request', pullRequest, bindings);
+      github.down = false;
+      expect(body.triggered).toBe(false);
+      expect(github.tries).toBe(3);
+      expect(checks.at(-1)).toMatchObject(blocked(/configuration of this repository could not be read.*[Rr]e-run this check/));
+    }
+    expect(runs).toEqual([]);
+  });
+
+  it('reads the configuration again before it gives up', async () => {
+    files[FILE] = 'routes: [/, /pricing]';
+    breakRequests(CONFIG, () => json({}, 502), 2);
+    await send('pull_request', pullRequest, withTemplate);
+    expect(runs[0]!.body.routes).toEqual([{ path: '/' }, { path: '/pricing' }]);
+    expect(checks).toMatchObject([{ status: 'in_progress' }]);
+  });
+
+  it('blocks when it cannot read whether the pull request breaks the configuration', async () => {
+    [files[FILE], files[`${SHA}:${FILE}`]] = ['threshold: 0.05', 'threshold: 0.9'];
+    const github = breakRequests(/\/compare\//, () => json({}, 500));
+    await send('pull_request', pullRequest, withTemplate);
+    expect(github.tries).toBe(3);
+    expect(checks[0]).toMatchObject(blocked(/whether this pull request changes the.*configuration.*[Rr]e-run this check/));
+    expect(runs).toEqual([]);
+  });
+
+  it('takes a commit without a common start for one that changes the configuration', async () => {
+    [files[FILE], files[`${SHA}:${FILE}`]] = ['threshold: 0.05', 'routes: ['];
+    breakRequests(/\/compare\//, () => json({}, 404));
+    await send('pull_request', pullRequest, withTemplate);
+    expect(checks[0]).toMatchObject(blocked(/changes the Frontguard configuration to one that is not valid/));
+  });
+
+  it.each([
+    ['of a valid file', 'threshold: 0.05'],
+    ['of a broken file', 'routes: ['],
+  ])('blocks when the Cloud API does not answer whether it accepts a change %s', async (_what, before) => {
+    [files[FILE], files[`start:${FILE}`], files[`${SHA}:${FILE}`]] = [before, before, 'threshold: 5'];
+    let asked = 0;
+    answerValidate = () => (asked++, json({}, 503));
+    await send('pull_request', pullRequest, withTemplate);
+    expect(asked).toBe(3);
+    expect(checks[0]).toMatchObject(blocked(/Cloud API did not answer.*Re-run this check/));
+    expect(runs).toEqual([]);
+  });
+
+  it('ends the check of a repair whose API key cannot be read for a moment', async () => {
+    [files[FILE], files[`start:${FILE}`], files[`${SHA}:${FILE}`]] = ['routes: [', 'routes: [', 'threshold: 0.5'];
+    const KV = memoryKv();
+    const get = KV.get;
+    KV.get = async (key) => {
+      if (key.startsWith('installation:')) throw new Error('KV down');
+      return get(key);
+    };
+    await send('pull_request', pullRequest, { ...withTemplate, KV });
+    expect(checks[0]).toMatchObject(blocked(/KV down.*Re-run this check/));
+  });
+
+  describe('which previews there are', () => {
+    const kvThatFails = (times: number) => {
+      const KV = memoryKv();
+      const list = KV.list!;
+      const state = { tries: 0, down: false, KV };
+      KV.list = async (options) => {
+        if (state.down && options.prefix.startsWith('preview:') && state.tries++ < times) throw new Error('KV down');
+        return list(options);
+      };
+      return state;
+    };
+
+    it.each([[2, 'tests the preview, not the template, after a short failure'], [Infinity, 'does not test the template instead']])('%s: %s', async (times) => {
+      const kv = kvThatFails(times);
+      const bindings = { ...withTemplate, KV: kv.KV };
+      await send('deployment_status', deployed, bindings);
+      clearPreviewUrlCache();
+      kv.down = true;
+      await send('pull_request', pullRequest, bindings);
+      expect(runs.map((run) => run.body.url)).toEqual(times === 2 ? [PREVIEW] : []);
+      if (times !== 2) expect(checks[0]).toMatchObject(blocked(/previews of this commit could not be read.*Re-run this check/));
+    });
+
+    it('waits for the schedule when there is no template', async () => {
+      const kv = kvThatFails(Infinity);
+      const bindings = { ...env, KV: kv.KV };
+      await send('deployment_status', deployed, bindings);
+      clearPreviewUrlCache();
+      kv.down = true;
+      await send('pull_request', pullRequest, bindings);
+      expect(checks[0]!.status).toBe('queued');
+      await sweepPending(bindings, Date.now() + 60 * 60_000);
+      expect(checks[0]!.status).toBe('queued');
+      kv.down = false;
+      await sweepPending(bindings);
+      expect(runs.map((run) => run.body.url)).toEqual([PREVIEW]);
+    });
+
+    it('keeps a preview that KV did not take at first', async () => {
+      const KV = memoryKv();
+      const put = KV.put;
+      let tries = 0;
+      KV.put = async (key, value) => {
+        if (key.startsWith('preview:') && tries++ < 2) throw new Error('KV down');
+        return put(key, value);
+      };
+      await send('deployment_status', deployed, { ...env, KV });
+      clearPreviewUrlCache();
+      await send('pull_request', pullRequest, { ...env, KV });
+      expect(runs.map((run) => run.body.url)).toEqual([PREVIEW]);
+    });
+  });
+
+  describe('and GitHub does not create the check', () => {
+    /** What GitHub says of pull request 7. */
+    const pull = (state = 'open', sha = SHA) => {
+      const real = globalThis.fetch;
+      vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
+        String(input).endsWith('/repos/acme/web/pulls/7') ? Promise.resolve(json({ state, head: { sha }, base: { ref: 'main' } })) : real(input, init));
+    };
+
+    it('asks again', async () => {
+      const github = breakRequests(CREATE, () => json({}, 502), 2);
+      expect((await send('pull_request', pullRequest, withTemplate)).body.triggered).toBe(true);
+      expect(github.tries).toBe(2);
+      expect(checks).toMatchObject([{ status: 'in_progress' }]);
+    });
+
+    it.each(['with KV', 'without KV'])('starts no run that nobody would hear of, and the schedule goes on with it: %s', async (kv) => {
+      const bindings = { ...withTemplate, ...(kv === 'with KV' ? { KV: memoryKv() } : {}) };
+      const github = breakRequests(CREATE, () => json({}, 403));
+      const { status, body } = await send('pull_request', pullRequest, bindings);
+      expect([status, body.triggered]).toEqual([502, false]);
+      expect(body.error).toContain('GitHub did not create the check');
+      expect(runs).toEqual([]);
+      pull();
+      await sweepPending(bindings);
+      expect(runs).toEqual([]);
+      if (kv === 'with KV') clearPreviewUrlCache();
+      github.down = false;
+      await sweepPending(bindings);
+      await sweepPending(bindings);
+      expect(checks).toMatchObject([{ status: 'in_progress' }]);
+      expect(runs).toHaveLength(1);
+    });
+
+    it('also when the check only has to say why there is no run', async () => {
+      files[FILE] = 'routes: [';
+      const bindings = { ...withTemplate, KV: memoryKv() };
+      const github = breakRequests(CREATE, () => json({}, 500));
+      await send('pull_request', pullRequest, bindings);
+      github.down = false;
+      pull();
+      await sweepPending(bindings);
+      expect(checks).toMatchObject([blocked(/base branch, then re-run/)]);
+    });
+
+    it.each([
+      ['closed', 'closed', SHA, 0],
+      ['has a newer commit', 'open', SHA.replace('dead', 'cafe'), 0],
+      ['stayed without a check for a day', 'open', SHA, 25 * 60 * 60_000],
+    ])('and leaves a pull request alone that %s', async (_what, state, sha, later) => {
+      const bindings = { ...withTemplate, KV: memoryKv() };
+      const github = breakRequests(CREATE, () => json({}, 500));
+      await send('pull_request', pullRequest, bindings);
+      github.down = false;
+      pull(state, sha);
+      await sweepPending(bindings, Date.now() + later);
+      pull();
+      await sweepPending(bindings);
+      expect(checks).toEqual([]);
+      expect(runs).toEqual([]);
+    });
+
+    it('does not test it twice when somebody asked for the check in the meantime', async () => {
+      const bindings = { ...withTemplate, KV: memoryKv() };
+      const github = breakRequests(CREATE, () => json({}, 500));
+      await send('pull_request', pullRequest, bindings);
+      github.down = false;
+      pull();
+      await send('pull_request', { ...pullRequest, action: 'reopened' }, bindings);
+      await sweepPending(bindings);
+      expect(checks).toHaveLength(1);
+      expect(runs).toHaveLength(1);
+    });
+  });
+});
+
 describe('repo configuration', () => {
   it('sends the settings of a YAML file to the cloud', async () => {
     files['.github/frontguard.yml'] = [

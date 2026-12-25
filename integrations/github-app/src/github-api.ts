@@ -291,7 +291,8 @@ export interface FileContents {
  * Fetches a file's contents via the Contents API.
  *
  * Returns `null` when the file does not exist (HTTP 404) — used for config
- * detection — and throws on other non-2xx responses.
+ * detection — and throws on other non-2xx responses, and when the answer has no
+ * text: for a folder, a submodule, or a file over 1 MB.
  *
  * @param ref - Optional git ref (branch/tag/SHA).
  */
@@ -315,10 +316,8 @@ export async function getFileContents(
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Failed to get file contents (${path}): ${res.status}`);
   const data = (await res.json()) as { sha: string; content?: string; encoding?: string };
-  const content =
-    data.encoding === 'base64' && data.content
-      ? new TextDecoder().decode(Uint8Array.from(atob(data.content.replace(/\n/g, '')), (c) => c.charCodeAt(0)))
-      : (data.content ?? '');
+  if (data.encoding !== 'base64' || typeof data.content !== 'string') throw new Error(`\`${path}\` is not a file of up to 1 MB`);
+  const content = new TextDecoder().decode(Uint8Array.from(atob(data.content.replace(/\n/g, '')), (c) => c.charCodeAt(0)));
   return { path, sha: data.sha, content };
 }
 
@@ -454,6 +453,22 @@ export async function getOpenPullRequests(token: string, owner: string, repo: st
     .map(({ number }) => number);
 }
 
+/** Reads whether a pull request is open, and its newest commit and base branch. */
+export async function getPullRequest(
+  token: string,
+  owner: string,
+  repo: string,
+  number: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ state: string; head: { sha: string }; base: { ref: string } }> {
+  const res = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${number}`, {
+    headers: ghHeaders(token),
+    signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Failed to read PR ${number} of ${owner}/${repo}: ${res.status}`);
+  return (await res.json()) as { state: string; head: { sha: string }; base: { ref: string } };
+}
+
 /** A frontguard config discovered in a repo. */
 export interface RepoConfig {
   path: string;
@@ -507,6 +522,8 @@ export async function getChangedConfig(
     `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/compare/${range}?per_page=1`,
     { headers: ghHeaders(token), signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS) },
   );
+  // Without a common start, the pull request brings what it has.
+  if (res.status === 404) return { file };
   if (!res.ok) throw new Error(`Failed to compare ${owner}/${repo} ${commits.baseRef} with ${commits.head}: ${res.status}`);
   const start = ((await res.json()) as { merge_base_commit?: { sha?: string } }).merge_base_commit?.sha;
   return start && isSame(file, await getRepoConfig(token, owner, repo, start, fetchImpl)) ? undefined : { file };

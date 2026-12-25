@@ -107,6 +107,12 @@ export interface EndingCheck extends RunRequest {
   since: number;
 }
 
+/** A pull request without a check, because GitHub did not create one yet. */
+export interface UncheckedRequest extends RunRequest {
+  /** Milliseconds since the epoch. */
+  since: number;
+}
+
 /** Server-side binding created when `github-app` registers a run for a Check Run. */
 export interface CheckRunBinding {
   /** Missing until the Cloud API has answered. */
@@ -141,6 +147,7 @@ const pendingCache = new BoundedTtlMap<PendingRun>(MAX_PREVIEW_CACHE_ENTRIES, PE
 const takenCache = new BoundedTtlMap<true>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
 const testedCache = new BoundedTtlMap<TestedPreview>(MAX_PREVIEW_CACHE_ENTRIES, PREVIEW_TTL_MS);
 const endingCache = new BoundedTtlMap<EndingCheck>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
+const uncheckedCache = new BoundedTtlMap<UncheckedRequest>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
 const checkRunBindingCache = new BoundedTtlMap<CheckRunBinding>(
   MAX_BINDING_CACHE_ENTRIES,
   BINDING_TTL_MS,
@@ -234,6 +241,23 @@ export async function rememberEnding(env: GitHubAppEnv, ending: EndingCheck): Pr
 export async function forgetEnding(env: GitHubAppEnv, checkRunId: number): Promise<void> {
   endingCache.delete(String(checkRunId));
   if (env.KV) await deleteKvKey(env.KV, `ending:${checkRunId}`);
+}
+
+const uncheckedId = (request: RunRequest): string =>
+  `${previewCacheKey(request.owner, request.repo, request.commitSha)}:${request.prNumber}`;
+
+/** Every pull request that has no check yet. */
+export const listUnchecked = async (env: GitHubAppEnv): Promise<UncheckedRequest[]> =>
+  env.KV?.list ? (await readEntries<UncheckedRequest>(env, 'unchecked:', 'skip')).map(([, request]) => request) : uncheckedCache.values();
+
+export async function rememberUnchecked(env: GitHubAppEnv, request: UncheckedRequest): Promise<void> {
+  uncheckedCache.set(uncheckedId(request), request);
+  await env.KV?.put(`unchecked:${uncheckedId(request)}`, JSON.stringify(request), { expirationTtl: PENDING_TTL_SEC });
+}
+
+export async function forgetUnchecked(env: GitHubAppEnv, request: RunRequest): Promise<void> {
+  uncheckedCache.delete(uncheckedId(request));
+  if (env.KV && (await env.KV.get(`unchecked:${uncheckedId(request)}`))) await deleteKvKey(env.KV, `unchecked:${uncheckedId(request)}`);
 }
 
 async function readEntries<V>(env: GitHubAppEnv, prefix: string, onError: 'throw' | 'skip'): Promise<[key: string, entry: V][]> {
@@ -379,6 +403,7 @@ export function clearPreviewUrlCache(): void {
   pendingCache.clear();
   takenCache.clear();
   endingCache.clear();
+  uncheckedCache.clear();
   testedCache.clear();
   checkRunBindingCache.clear();
 }

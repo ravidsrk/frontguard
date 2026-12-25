@@ -459,6 +459,8 @@ describe('GitHub App handler — per-repo config in run trigger', () => {
           return new Response(JSON.stringify({ sha: 's', content, encoding: 'base64' }), { status: 200 });
         },
       },
+      { test: (u) => u.includes('/compare/'), res: () => new Response(JSON.stringify({ merge_base_commit: { sha: 'main' } })) },
+      { test: (u) => u.endsWith('/v1/run/validate'), res: () => new Response(JSON.stringify({ valid: true })) },
       {
         test: (u) => u.endsWith('/v1/run'),
         res: (_u, i) => {
@@ -492,7 +494,7 @@ describe('GitHub App handler — per-repo config in run trigger', () => {
       expect(runRequestBody).not.toHaveProperty('config');
       expect(runRequestBody!.checkRunId).toBe(777);
       // Settings MUST come from base.ref (`main`). The file of the pull request is only checked.
-      expect(contentUrls.map((u) => u.split('?ref=')[1])).toEqual(['main', VALID_SHA]);
+      expect(contentUrls.map((u) => u.split('?ref=')[1])).toEqual(['main', VALID_SHA, 'main']);
       // Preview URL was forwarded from the template, not the PR html_url.
       expect(runRequestBody!.url).toBe('https://pr-7.preview.example.com');
       // Server-side Check Run binding recorded in memory & KV.

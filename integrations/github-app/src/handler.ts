@@ -42,6 +42,7 @@ import {
   type CommitStatusEvent,
   type DeploymentStatusEvent,
 } from './preview-url.js';
+import { retried } from './retry.js';
 import { isWaiting, leaveCommit, otherPreviewsNote, startPending, startRun, sweepPending, type LeftCommit } from './run.js';
 import { recallCheckRunBinding, recallPreviews, rememberPreviewUrlDurable } from './state.js';
 
@@ -244,7 +245,7 @@ export function createGitHubApp() {
       const owner = payload.repository.owner.login;
       const repo = payload.repository.name;
       try {
-        await rememberPreviewUrlDurable(env, owner, repo, sha, preview);
+        await retried(() => rememberPreviewUrlDurable(env, owner, repo, sha, preview));
       } catch (err) {
         // A pull request that waits for it can still be tested, and GitHub does not send this again.
         console.error(`[github-app] The preview URL of ${owner}/${repo}@${sha} was not kept`, err);
@@ -277,7 +278,8 @@ export function createGitHubApp() {
       await leave;
       return c.json({ handled: true, triggered: false, reason: decision.reason });
     }
-    if (decision.onlyIfWaiting && !(await isWaiting(env, decision.request))) {
+    // When that is not known, a new check is safer than one with the settings of the old base branch.
+    if (decision.onlyIfWaiting && !(await isWaiting(env, decision.request).catch(() => true))) {
       return c.json({ handled: true, triggered: false, reason: 'No check waits for a preview' });
     }
     const { status, body } = await keepAlive(c, startRun(env, decision.request)).work;

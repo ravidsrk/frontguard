@@ -12,7 +12,8 @@ When a PR opens or its head commit changes, the app:
    Cloudflare Pages — or a configurable template).
 2. Creates a Check Run on the commit: **in progress** when the preview is known,
    otherwise **queued** until a deployment event reports one.
-3. Reads the repo's configuration from the base branch (see below).
+3. Reads the repo's configuration from the base branch (see below). Only when GitHub says that there
+   is no such file, the defaults are used.
 4. Calls the Frontguard Cloud API to run visual-regression checks against
    that URL.
 5. Completes the Check Run when the run finishes, with a summary of pages
@@ -23,10 +24,14 @@ When a PR opens or its head commit changes, the app:
 | `success` | the pages were compared and none has a regression |
 | `failure` | a page has a regression or could not be compared, or the whole run failed (the sandbox did not start, the run was cut off) and there is a baseline for one of its pages |
 | `neutral` | nothing was compared and there is no baseline yet, such as on a first run. Also when no run was started, because no API key is set up, no preview was reported, or the pull request repairs the configuration |
-| `action_required` | no run was started and somebody has to act: the limit of the plan is used up, the API key is refused or its stored entry is damaged, the configuration or the preview address is not valid, the pull request would break the configuration, or the Cloud API did not answer three times |
+| `action_required` | no run was started and somebody has to act: the limit of the plan is used up, the API key is refused or its stored entry is damaged, the configuration or the preview address is not valid, the pull request would break the configuration, or something that the run depends on could not be read in three tries: the configuration, whether the pull request changes it, the previews that were reported, or the Cloud API did not answer |
 
 GitHub lets a required check pass when it is `success`, `skipped` or `neutral`, so `failure` and
 `action_required` block it. The text says what to do. When a whole run failed, the check says that nothing was compared and why. Choose **Re-run** to try again.
+
+When GitHub does not create the check in three tries, no run starts, because nobody would hear of its
+result. The app tries it again every five minutes for a day, while the pull request is open and has no newer
+commit. Until then a required check is missing, which blocks the merge.
 
 A check never stays open without a run. It waits up to 30 minutes for the preview.
 A check that still waits also ends when the pull request is closed or gets a newer
