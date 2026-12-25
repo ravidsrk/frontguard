@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[23:27] Phase 7 of 7: Fix until done
+Done: audit 34 answered: 23 findings, all fixed. The worst one came from my own fix an hour earlier: after Back, ticks could move to other pages, and the button would save those.
+Now: all checks on 9a6bf31 (about 14 minutes)
+Next: audit 35 with four fresh reviewers
+Issues: 1072 fixed / 0 open / 3 blocked / 1076 total (1 on the roadmap)
+Checks: build pass, types pass, lint pass, tests running, browser running
+Decisions or problems: 10 of the 23 came from fixes of the last round, so the next reviewers look at the new changes first. Clean audits in a row: 0 of 2.
+Commit: 9a6bf31 Keep ticks on their pages after Back, and follow blockUrls in the search for pages
+
 [22:57] Phase 7 of 7: Fix until done
 Done: all checks on 3a7a447: 7572 tests pass, 144 page views, 188 with large text and 18 journeys with nothing wrong, Lighthouse 99 to 100, no known vulnerabilities
 Now: audit 34 with four fresh reviewers (hosted service, command line, docs, design)
