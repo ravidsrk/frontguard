@@ -347,7 +347,7 @@ h2:focus { outline: none; }
   .dock-actions, .dock-same { order: 2; }
 }
 /* All of them together, so that the picture always has room. */
-.js .notices { flex: none; max-height: 34vh; overflow-y: auto; }
+.js .notices { flex: none; max-height: clamp(4.5rem, 100vh - 34rem, 34vh); overflow-y: auto; }
 .notices:focus-visible { outline-offset: -2px; }
 /* The box cuts off what is outside of it, so the ring goes inside. */
 .notice > summary { margin-inline: calc(-1 * var(--s1)); padding-inline: var(--s1); }
@@ -497,5 +497,5 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   /* The heading, the pictures and a few lines about them fit on one sheet of A4 or Letter. */
   .frame img { max-height: 160mm; width: auto; }
   .shot-head, .pane figcaption { break-after: avoid; }
-  .pane { break-inside: avoid; }
+  .shot-head, .pane { break-inside: avoid; }
 }

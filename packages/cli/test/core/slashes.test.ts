@@ -2,7 +2,8 @@
 import { expect, it, vi } from 'vitest';
 import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
 import { MISSING_FINGERPRINT_WARNING } from '../../src/core/fingerprint.js';
-import { app, errorOf, git, run, save, setUp, start, statusOf } from '../fixtures/page-app.js';
+import { runPipeline } from '../../src/core/pipeline.js';
+import { app, errorOf, git, load, quiet, run, save, setUp, start, statusOf } from '../fixtures/page-app.js';
 
 it('saves and compares pages that only answer with a slash at the end', async () => {
   start();
@@ -102,4 +103,41 @@ it('takes a listed page for the one that was saved in the other form', async () 
   expect(await prune()).toBe(0);
   expect(manifestPages()).toEqual(['/', '/a', '/docs/']);
   vi.restoreAllMocks();
+});
+
+it('opens a page that no link leads to any more in the form that the app has', async () => {
+  start();
+  app.site = { '/': { links: ['/docs', '/a'] }, '/docs': { text: 'Docs' }, '/a': {} };
+  setUp('crawl');
+  await save('crawl');
+  app.site = { '/': { links: ['/docs', '/a'] }, '/docs/': { text: 'Docs' }, '/a': {} };
+  app.site['/']!.links = ['/a'];
+  const result = await run('crawl');
+  expect(result).toMatchObject({ exit: 0, summary: { total: 3, passed: 3 } });
+  expect(statusOf(result, '/docs')).toBe('pass');
+  delete app.site['/docs/'];
+  expect(statusOf(await run('crawl'), '/docs')).toBe('error');
+});
+
+it('opens a page behind the limit of the crawl as it is linked', async () => {
+  start();
+  app.site = { '/': { links: ['/a', '/docs'], text: 'Home' }, '/a': {}, '/docs': { text: 'Docs' } };
+  setUp('crawl', { discover: { maxRoutes: 3 } });
+  await save('crawl');
+  app.site = { ...devServer('/docs/', { text: 'Docs' }), '/a': {}, '/b': {} };
+  app.site['/'] = { links: ['/a', '/b', '/docs/'], text: 'Home' };
+  const result = await run('crawl');
+  expect(statusOf(result, '/docs')).toBe('pass');
+  expect(result.notChecked ?? []).not.toContain('/docs/');
+});
+
+it('takes a page that a plugin adds for the one that was saved in the other form', async () => {
+  start();
+  app.site = { '/': { links: ['/dash'] }, '/dash': { text: 'Dash' }, '/dash/': { text: 'Dash' } };
+  setUp('crawl');
+  await save('crawl');
+  app.site['/'] = {};
+  const config = await load('crawl');
+  config.plugins = [{ name: 'dash', afterDiscover: (routes) => [...routes, { path: '/dash/', discoveredVia: 'config' }] }];
+  expect(await runPipeline(config, quiet)).toMatchObject({ summary: { total: 2, passed: 2 } });
 });

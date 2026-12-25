@@ -171,7 +171,7 @@ export function lostPages(...given: Parameters<typeof findLost>): Route[] {
   const lost = findLost(...given);
   warnAboutUselessExclude(found, config, manifest);
   const { pages = new Set<string>(), limit } = found.beyond ?? {};
-  for (const { path } of lost) pages.delete(path);
+  for (const { path } of lost) for (const name of slashForms(path)) pages.delete(name);
   // Their names would fill the report, so only their number is in it.
   if (pages.size > 0) found.leftOut.set(plural(pages.size, 'more linked page'), `the crawl stops after ${limit} addresses`);
   return lost;
@@ -220,16 +220,27 @@ function findLost(
     } else if (owner === 'app') lost.push(page);
     else found.leftOut.set(page, owner.why);
   }
-  for (const page of lost) for (const name of slashForms(page)) found.leftOut.delete(name);
   if (lost.length > 0) logger.info(`Also checking ${plural(lost.length, 'page')} that ${lost.length === 1 ? 'has a baseline but was' : 'have a baseline but were'} not found: ${lost.join(', ')}`);
-  return lost.map((path) => ({ path, label: path, discoveredVia: via }));
+  return lost.map((path) => {
+    const [, other] = slashForms(path);
+    // The crawl can have seen the link and stopped before it.
+    const isLinked = (name: string): boolean => found.beyond?.pages.has(name) === true || found.leftOut.has(name);
+    const linked = other && isLinked(other) && !isLinked(path);
+    for (const name of slashForms(path)) found.leftOut.delete(name);
+    return { path, label: path, discoveredVia: via, ...(linked ? { lastSlash: other.length > path.length } : other ? { eitherSlash: true } : {}) };
+  });
 }
 
 /** `routes` as a plugin gave them back. When it added one of `lost` itself, its settings win. */
 export function withoutDoubles(routes: Route[], lost: readonly Route[]): Route[] {
   if (lost.length === 0) return routes;
-  const own = new Set(routes.filter((route) => !lost.includes(route)).map(({ path }) => path));
-  return routes.filter((route) => !lost.includes(route) || !own.has(route.path));
+  const own = new Set(routes.filter((route) => !lost.includes(route)).flatMap(({ path }) => slashForms(path)));
+  return routes.flatMap((route) => {
+    if (lost.includes(route)) return own.has(route.path) ? [] : [route];
+    // It keeps the name of its baseline, as in `withSavedNames`.
+    const saved = lost.find(({ path }) => path !== route.path && slashForms(path).includes(route.path))?.path;
+    return [saved && !isHttpUrl(route.path) ? { ...route, path: saved, lastSlash: saved.length < route.path.length } : route];
+  });
 }
 
 /** Names the pages with a baseline that a plugin took out of the run, and no page that it put in. */

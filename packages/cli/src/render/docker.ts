@@ -222,8 +222,9 @@ function rewriteUrlFlagsInArgv(argv: readonly string[]): string[] {
       i++;
     } else if (arg.startsWith('--url=')) {
       out.push(`--url=${rewriteDockerHostUrl(arg.slice('--url='.length))}`);
-    } else if (arg.startsWith('-u=')) {
-      out.push(`-u=${rewriteDockerHostUrl(arg.slice('-u='.length))}`);
+    } else if (/^-u=?https?:/i.test(arg)) {
+      const [flag] = /^-u=?/.exec(arg)!;
+      out.push(flag + rewriteDockerHostUrl(arg.slice(flag.length)));
     } else {
       out.push(arg);
     }

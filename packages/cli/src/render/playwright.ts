@@ -35,7 +35,7 @@ import { executeRouteActions } from './route-actions.js';
 import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { oneLineError, plural, withoutColors } from '../utils/text.js';
-import { cropToMaxHeight, pngHeight } from './crop.js';
+import { cropToMaxHeight, pngHeight, tallerThanAPng } from './crop.js';
 import { canonicalize } from '../discovery/canonical.js';
 import { routeUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
@@ -601,14 +601,17 @@ export async function executeTask(
     }
 
     // --- Navigate --------------------------------------------------------------
-    const url = routeUrl(config.baseUrl, task.route);
+    let url = routeUrl(config.baseUrl, task.route);
     logger.debug(`Navigating to ${url} [${task.browser} ${task.viewport}px]`);
 
-    const response = await page.goto(url, {
-      waitUntil: 'networkidle',
-      timeout: config.pageTimeout ?? 30_000,
-    });
-    const status = response?.status() ?? 200;
+    const open = async (address: string): Promise<number> =>
+      (await page!.goto(address, { waitUntil: 'networkidle', timeout: config.pageTimeout ?? 30_000 }))?.status() ?? 200;
+    let status = await open(url);
+    if (task.route.eitherSlash && [404, 410].includes(status)) {
+      const other = routeUrl(config.baseUrl, { ...task.route, lastSlash: !new URL(url).pathname.endsWith('/') });
+      const answer = await open(other);
+      if (![404, 410].includes(answer)) [url, status] = [other, answer];
+    }
     const expected = task.route.status;
     const httpStatus = (expected === undefined ? status >= 400 : status !== expected) ? status : undefined;
     if (httpStatus !== undefined) logger.warn(`Route ${task.route.path} returned HTTP ${httpStatus}`);
@@ -746,11 +749,14 @@ export async function executeTask(
     let stabilityMetadata: ScreenshotResult['stability'];
     const antiFlakeRenders = config.antiFlakeRenders ?? 1;
 
+    const tall = await tallerThanAPng(page, config.maxHeight);
+    const options = tall ? { ...CAPTURE_SCREENSHOT_OPTIONS, clip: tall.clip } : CAPTURE_SCREENSHOT_OPTIONS;
+
     if (config.waitForStability) {
       const stabilityOpts =
         typeof config.waitForStability === 'object' ? config.waitForStability : {};
       const stability = await captureStableScreenshot(
-        async () => Buffer.from(await page!.screenshot(CAPTURE_SCREENSHOT_OPTIONS)),
+        async () => Buffer.from(await page!.screenshot(options)),
         async (ms) => {
           if (typeof page!.waitForTimeout === 'function') {
             await page!.waitForTimeout(ms);
@@ -782,20 +788,18 @@ export async function executeTask(
       const buffers: Buffer[] = [];
       for (let i = 0; i < antiFlakeRenders; i++) {
         if (i > 0) await page.waitForTimeout(100);
-        buffers.push(Buffer.from(await page.screenshot(CAPTURE_SCREENSHOT_OPTIONS)));
+        buffers.push(Buffer.from(await page.screenshot(options)));
       }
       screenshotBuffer = findConsensusScreenshot(buffers);
       logger.debug(`Anti-flake: took ${antiFlakeRenders} renders for ${task.route.path}`);
     } else {
-      screenshotBuffer = Buffer.from(
-        await page.screenshot(CAPTURE_SCREENSHOT_OPTIONS),
-      );
+      screenshotBuffer = Buffer.from(await page.screenshot(options));
     }
 
     // --- Crop to maxHeight if configured ---------------------------------------
     let truncatedHeight: number | undefined;
     if (config.maxHeight && config.maxHeight > 0) {
-      const pageHeight = pngHeight(screenshotBuffer);
+      const pageHeight = tall?.height ?? pngHeight(screenshotBuffer);
       if (pageHeight > config.maxHeight) truncatedHeight = pageHeight;
       screenshotBuffer = Buffer.from(await cropToMaxHeight(screenshotBuffer, config.maxHeight));
     }

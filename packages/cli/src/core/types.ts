@@ -609,6 +609,8 @@ export interface Route {
   address?: string;
   /** Whether to open it with a last slash, when that differs from `path`, the name of its baseline. */
   lastSlash?: boolean;
+  /** Set when no link says whether `path` has a last slash. The other form is opened when the app does not have this one. */
+  eitherSlash?: true;
   /** Optional human-readable label for reports. */
   label?: string;
   /** Whether this route requires authentication. */

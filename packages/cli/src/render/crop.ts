@@ -11,7 +11,8 @@
  */
 
 import { PNG } from 'pngjs';
-import { assertSafePngBounds } from '../diff/png-safe.js';
+import type { Page } from 'playwright';
+import { assertSafePngBounds, MAX_PNG_DIMENSION, MAX_PNG_PIXELS } from '../diff/png-safe.js';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -63,4 +64,19 @@ export async function cropToMaxHeight(buffer: Buffer, maxHeight: number): Promis
 /** The height in a PNG's header, or 0 when the buffer is not a PNG. */
 export function pngHeight(buffer: Buffer): number {
   return buffer.length >= 24 && buffer.toString('latin1', 12, 16) === 'IHDR' ? buffer.readUInt32BE(20) : 0;
+}
+
+/**
+ * The height of a page that is too large for one picture, and the part of it to take. Other pages are taken
+ * whole and cropped after that, as always, so their baselines stay the same.
+ */
+export async function tallerThanAPng(page: Page, maxHeight: number | undefined): Promise<{ height: number; clip: { x: 0; y: 0; width: number; height: number } } | undefined> {
+  if (!maxHeight || maxHeight <= 0) return undefined;
+  const size = await page.evaluate(() => {
+    const { documentElement: root, body } = document;
+    return { width: Math.max(root.scrollWidth, body?.scrollWidth ?? 0), height: Math.max(root.scrollHeight, body?.scrollHeight ?? 0) };
+  }).catch(() => undefined);
+  if (!size?.height || (size.height <= MAX_PNG_DIMENSION && size.width * size.height <= MAX_PNG_PIXELS)) return undefined;
+  const height = Math.min(maxHeight, Math.floor(MAX_PNG_PIXELS / size.width));
+  return height < size.height ? { height: size.height, clip: { x: 0, y: 0, width: size.width, height } } : undefined;
 }

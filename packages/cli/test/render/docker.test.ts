@@ -598,6 +598,11 @@ describe('rewriteDockerHostUrl', () => {
     );
   });
 
+  it.each(['-uhttp://localhost:3000', '-u=http://localhost:3000'])('rewrites %s in buildDockerArgs', (flag) => {
+    const args = buildDockerArgs({ argv: ['run', flag], workspaceDir: '/tmp/proj', image: DEFAULT_IMAGE, env: {}, tty: false });
+    expect(args.at(-1)).toBe(flag.replace('localhost', 'host.docker.internal'));
+  });
+
   it('rewrites --url localhost in buildDockerArgs', () => {
     const args = buildDockerArgs({
       argv: ['run', '--docker', '--url', 'http://localhost:3000'],
