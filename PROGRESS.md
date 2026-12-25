@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[11:17] Phase 7 of 7: Fix until done
+Done: all 17 issues of audit 21 are fixed, and all checks pass on a quiet machine.
+Now: audit 22 with four fresh reviewers. The design reviewer also judges every main screen with fresh eyes.
+Next: fix what it finds, then the next audit. Clean audits in a row are still 0.
+Issues: 803 fixed / 0 open / 3 blocked / 807 total (1 more is on the roadmap)
+Checks: build, types, lint pass; tests pass (6,774; 2 more need Docker and are skipped); browser pass (332 page views, 18 journeys); Lighthouse 98 to 100; npm audit 0 vulnerabilities
+Decisions or problems: none new
+Commit: eb089cf Record the command-line fixes of audit 21 and rebuild the sample report
+
 [10:23] Phase 7 of 7: Fix until done
 Done: audit 21 is in: 17 issues, 1 high and 3 medium. 7 are fixed, the serious one included.
 Now: two agents fix the other 10 (5 in the hosted service, 5 in the command line).
