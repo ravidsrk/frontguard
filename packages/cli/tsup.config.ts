@@ -62,6 +62,7 @@ export default defineConfig([
       'cli/prune-baselines': 'src/cli/prune-baselines.ts',
       'cli/guide': 'src/cli/guide.ts',
       'cli/init': 'src/cli/init.ts',
+      'cli/doctor': 'src/cli/doctor.ts',
     },
     format: ['esm'],
     target: 'node18',
