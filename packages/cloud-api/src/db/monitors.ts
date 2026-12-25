@@ -91,6 +91,23 @@ export interface MonitorAlertState {
   lastAlertAt?: string;
   /** ISO timestamp until which alerts are suppressed. */
   snoozedUntil?: string;
+  /** None before it was recorded for each channel. */
+  told?: ToldRecord;
+}
+
+/** What the channels of a monitor were told, so that each hears once of a problem and once of its end. */
+export interface ToldRecord {
+  /** For each Slack webhook and address, the problem it was told of and that is not over as far as it knows. */
+  channels: Record<string, string>;
+  /** The PagerDuty incidents that have to be closed. */
+  incidents: PagerDutyIncident[];
+}
+
+export interface PagerDutyIncident {
+  routingKey: string;
+  key: string;
+  /** It was opened or closed without an answer, so it is opened again when its problem is still there. */
+  isUnsure?: boolean;
 }
 
 /** A picture as it was read, and as it should be. */
@@ -190,9 +207,13 @@ export interface MonitorStore {
   // Alert state (dedup + snooze, Task 6.2) ----------------------------------
   /** Returns the alert state for a monitor (or null if none recorded). */
   getAlertState(monitorId: string): Promise<MonitorAlertState | null>;
-  /** Upserts the alert state for a monitor. */
+  /** Changes the fields that `state` has. A check and a snooze can come at the same moment, and neither may undo the other. */
   setAlertState(state: MonitorAlertState): Promise<void>;
 }
+
+/** Whether anybody hears when something is wrong with a monitor. */
+export const hasChannel = ({ alerts }: Pick<Monitor, 'alerts'>): boolean =>
+  !!(alerts?.slack || alerts?.email?.length || alerts?.pagerduty);
 
 /** Cron ticks do not start to the second, so a check may come this much early. */
 export const MONITOR_DUE_TOLERANCE_MS = 60_000;

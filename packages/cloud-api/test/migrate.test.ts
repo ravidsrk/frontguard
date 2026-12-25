@@ -338,6 +338,7 @@ describe('migrate (DM-1)', () => {
         ('q-keys', 'query', 'u1', NULL, 'passed', '["u1/x/root-1440-chromium-current.png"]', '2026-01-02T00:00:00Z'),
         ('q-refs', 'query', 'u1', NULL, 'passed', '[{"route":"/"},{"route":"/g","rejected":true}]', '2026-01-02T00:00:00Z'),
         ('q-no-query', 'm1', 'u1', NULL, 'passed', '[{"route":"/"}]', '2026-01-02T00:00:00Z');
+      INSERT INTO monitor_alert_state (monitor_id, last_fingerprint) VALUES ('m1', 'open');
     `);
     const rows = () => raw.prepare('SELECT id, project_slug, monitor_id FROM runs ORDER BY id').all();
     const expected = [
@@ -376,7 +377,9 @@ describe('migrate (DM-1)', () => {
     const upSchema = describeSchema(raw);
 
     expect(await rollbackLatest(db)).toBe('011');
-    const { runs, masks, team_usage, team_member_usage, monitor_pages_awaiting_yes, known_pages } = describeSchema(raw);
+    const { runs, masks, team_usage, team_member_usage, monitor_pages_awaiting_yes, known_pages, monitor_alert_state } = describeSchema(raw);
+    expect(monitor_alert_state.columns).not.toContain('told');
+    expect(raw.prepare('SELECT last_fingerprint FROM monitor_alert_state').all()).toEqual([{ last_fingerprint: 'open' }]);
     expect(runs.columns).not.toContain('monitor_id');
     expect(masks.columns).not.toContain('scope');
     expect(team_usage.columns).not.toContain('alert_tier');

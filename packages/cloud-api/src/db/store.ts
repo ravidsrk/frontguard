@@ -22,7 +22,7 @@ import { clampLimit } from '../limits.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
 import type { Monitor, MonitorRun, MonitorAlertState, MonitorScreenshotRef, MonitorStore, PictureChange } from './monitors.js';
-import { isMonitorDue } from './monitors.js';
+import { hasChannel, isMonitorDue } from './monitors.js';
 import { roleAtLeast } from './teams.js';
 import type {
   Team,
@@ -611,8 +611,26 @@ export class InMemoryStore implements Store {
       const heir = monitor.userId === userId ? heirOf(monitor.projectId) : undefined;
       if (!heir) continue;
       const isPaid = this.teams.get(this.projects.get(monitor.projectId!)!.teamId)!.plan !== 'free';
-      const emails = monitor.alerts?.email?.filter((address) => address.toLowerCase() !== user.email?.toLowerCase());
-      Object.assign(monitor, { userId: heir, enabled: monitor.enabled && isPaid, ...(emails ? { alerts: { ...monitor.alerts, email: emails } } : {}) });
+      const { email: addresses, ...others } = monitor.alerts ?? {};
+      let emails = addresses?.filter((address) => address.toLowerCase() !== user.email?.toLowerCase()) ?? [];
+      // Somebody has to hear of it, when it told only the person who leaves.
+      const heirEmail = this.users.get(heir)?.email;
+      if (addresses?.length && emails.length === 0 && !hasChannel({ alerts: others }) && heirEmail) emails = [heirEmail];
+      Object.assign(monitor, {
+        userId: heir,
+        enabled: monitor.enabled && isPaid,
+        ...(addresses ? { alerts: { ...others, ...(emails.length > 0 ? { email: emails } : {}) } } : {}),
+      });
+      if (user.email) delete this.alertState.get(monitor.id)?.told?.channels[`email:${user.email.toLowerCase()}`];
+      this.activity.push({
+        id: crypto.randomUUID(),
+        teamId: this.projects.get(monitor.projectId!)!.teamId,
+        userId: heir,
+        action: 'monitor.taken_over',
+        target: monitor.id,
+        metadata: JSON.stringify({ name: monitor.name }),
+        createdAt: new Date().toISOString(),
+      });
       this.monitorRuns = this.monitorRuns.map((check) => (check.monitorId === monitor.id ? { ...check, userId: heir } : check));
     }
     for (const [id, heir] of keptRuns) {
@@ -1458,7 +1476,7 @@ export class InMemoryStore implements Store {
     return this.alertState.get(monitorId) ?? null;
   }
   async setAlertState(state: MonitorAlertState): Promise<void> {
-    this.alertState.set(state.monitorId, { ...state });
+    this.alertState.set(state.monitorId, { ...this.alertState.get(state.monitorId), ...structuredClone(state) });
   }
 
   // Background failures (OPS-3) ----------------------------------------------

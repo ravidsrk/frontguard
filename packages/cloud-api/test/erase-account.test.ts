@@ -301,6 +301,29 @@ describe('eraseAccount — what belongs to a team', () => {
     expect(blobs.size()).toBe(0);
   });
 
+  it.each(['sqlite', 'memory'] as const)('tells the new owner of a monitor that told only the person, and the team can read it (%s)', async (kind) => {
+    const alertsAfter = async (alerts: object | undefined, heirEmail?: string) => {
+      const store = await openStore(kind);
+      const blobs = new MemoryScreenshotStore();
+      await seedTeam(store, blobs);
+      await store.updateMonitor('watch', { alerts } as never);
+      if (heirEmail !== undefined) await store.updateUserIdentity('ann', { email: heirEmail });
+      await store.setAlertState({ monitorId: 'watch', told: { channels: { 'email:bob@example.com': 'k', 'email:ops@example.com': 'k' }, incidents: [] } });
+      await store.eraseAccount('bob', blobs);
+      expect((await store.getAlertState('watch'))!.told).toEqual({ channels: { 'email:ops@example.com': 'k' }, incidents: [] });
+      const activity = (await store.listActivity('t')).filter(({ action }) => action === 'monitor.taken_over');
+      expect(activity).toMatchObject([{ teamId: 't', userId: 'ann', target: 'watch', metadata: '{"name":"Shop"}' }]);
+      return (await store.getMonitor('watch'))!.alerts;
+    };
+    expect(await alertsAfter({ email: ['Bob@example.com'] })).toEqual({ email: ['ann@example.com'] });
+    expect(await alertsAfter({ email: ['bob@example.com', 'ops@example.com'] })).toEqual({ email: ['ops@example.com'] });
+    expect(await alertsAfter({ email: ['bob@example.com'], pagerduty: 'key' })).toEqual({ pagerduty: 'key' });
+    expect(await alertsAfter({ email: ['bob@example.com'] }, '')).toEqual({});
+    // Nobody was told before, and nobody starts to get mail.
+    expect(await alertsAfter({ email: [] })).toEqual({});
+    expect(await alertsAfter(undefined)).toBeUndefined();
+  });
+
   it.each(['sqlite', 'memory'] as const)('makes nobody pay for a monitor who did not before (%s)', async (kind) => {
     const store = await openStore(kind);
     const blobs = new MemoryScreenshotStore();

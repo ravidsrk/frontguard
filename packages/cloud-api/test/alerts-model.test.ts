@@ -1,0 +1,191 @@
+/**
+ * One promise that holds after any history of a monitor: an open problem is told exactly once to each channel,
+ * and its end too. The world outside remembers what it was told, and it is compared with what is true.
+ */
+import { afterEach, describe as describeBase, expect, it, vi } from 'vitest';
+import { sendTestAlert } from '../src/alerts/index.js';
+import type { executeInSandbox as Sandbox } from '../src/daytona-runner.js';
+import { deleteMonitorAndRuns } from '../src/monitor-cleanup.js';
+import { runScheduledChecks } from '../src/scheduler.js';
+import { getScreenshotStore } from '../src/storage/screenshots.js';
+import type { RunResult } from '../src/types.js';
+import { image, makeMonitor, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
+import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
+
+const executeInSandbox = vi.hoisted(() => vi.fn());
+vi.mock('../src/daytona-runner.js', async (original) => ({ ...(await original<object>()), executeInSandbox }));
+const describe = nodeSqliteAvailable ? describeBase : describeBase.skip;
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const SEQUENCES = 60;
+const STEPS = 40;
+const ROUTES = ['/', '/cart'];
+const LOOKS = ['fine', 'fine', 'different', 'very different', 'broken'] as const;
+const SLACK = ['https://hooks.slack.com/services/T/B/one', 'https://hooks.slack.com/services/T/B/two', undefined];
+const EMAILS = ['ann@x.test', 'cat@x.test', 'Dan@x.test'];
+const PAGERS = ['key-1', 'key-2', undefined];
+
+function randomFrom(seed: number): () => number {
+  let state = seed * 2654435761;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+async function play(seed: number): Promise<void> {
+  const random = randomFrom(seed);
+  const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)]!;
+  const { store, env } = await setupApp();
+  for (const id of ['ann', 'bob']) await store.updateUserIdentity(id, { email: `${id}@x.test` });
+  await store.updateMemberRole('t', 'bob', 'owner');
+  const worker = { ...env, RESEND_API_KEY: 'only-for-tests' };
+  const log: string[] = [];
+  const say = () => `seed ${seed}: ${log.join(', ')}`;
+  let hour = 0;
+  const now = () => new Date(Date.UTC(2026, 4, 1, hour));
+  const monitor = async () => (await store.getMonitor('m'))!;
+
+  const site = new Map<string, (typeof LOOKS)[number]>(ROUTES.map((route) => [route, 'fine']));
+  const problem = (): string | undefined => ROUTES.flatMap((route) => (site.get(route) === 'fine' ? [] : [`${route} ${site.get(route)}`])).join(', ') || undefined;
+  executeInSandbox.mockImplementation(async ({ routes, baselineRestore }: Parameters<typeof Sandbox>[0]) => {
+    const known = new Set(baselineRestore?.baselines.map(({ route }) => route));
+    const results = routes.map(({ path }): RunResult => {
+      const looks = site.get(path)!;
+      if (looks === 'broken') return { ...result(path, 'error'), error: 'HTTP 500' };
+      if (!known.has(path)) return result(path, 'new');
+      return looks === 'fine' ? result(path, 'pass') : { ...result(path, 'regression'), diffPercentage: looks === 'different' ? 6 : 50 };
+    });
+    return sandboxAnswer(results, results.filter(({ status }) => status !== 'error').map(({ route }) => image(route, 'current', 1)));
+  });
+
+  /** What each webhook and address believes to be wrong, and the incidents that are open. */
+  const believes = new Map<string, string>();
+  const incidents = new Map<string, string>();
+  const down = new Set<string>();
+  let isSnoozed = false;
+  function hear(channel: string, isOver: boolean): void {
+    expect(isSnoozed, `${say()}: ${channel} is told while snoozed`).toBe(false);
+    if (isOver) {
+      expect(believes.has(channel), `${say()}: ${channel} hears of the end of something it did not know`).toBe(true);
+      believes.delete(channel);
+    } else {
+      expect(believes.get(channel), `${say()}: ${channel} is told twice`).not.toBe(problem());
+      believes.set(channel, problem()!);
+    }
+  }
+  const outside = (async (address: string, init: RequestInit) => {
+    if (String(address).includes('/dns-query')) {
+      return Response.json({ Status: 0, Answer: String(address).includes('type=28') ? [] : [{ type: 1, data: '93.184.216.34' }] });
+    }
+    const body = JSON.parse(String(init.body));
+    const isTest = JSON.stringify(body).includes('(test alert)');
+    const kind = String(address).includes('pagerduty') ? 'pagerduty' : String(address).includes('resend') ? 'email' : 'slack';
+    if (down.has(kind)) return new Response('', { status: 503 });
+    if (kind === 'pagerduty') {
+      const incident = `${body.routing_key} ${body.dedup_key}`;
+      if (body.event_action === 'trigger') incidents.set(incident, isTest ? 'test' : problem()!);
+      else incidents.delete(incident);
+      // It arrived, and nobody knows.
+      if (down.has('answer of pagerduty')) throw new Error('timeout');
+    } else if (!isTest) {
+      const isOver = JSON.stringify(body).includes('fine again');
+      for (const channel of kind === 'email' ? body.to.map((to: string) => to.toLowerCase()) : [address]) hear(channel, isOver);
+    }
+    return Response.json({});
+  }) as typeof fetch;
+  vi.stubGlobal('fetch', outside);
+
+  const channelsNow = async () => {
+    const { alerts } = await monitor();
+    return [...(alerts?.slack ? [alerts.slack] : []), ...(alerts?.email ?? []).map((email) => email.toLowerCase())];
+  };
+  let isPlanPaid = true;
+  async function check(): Promise<void> {
+    hour += 2;
+    const { processed, errors } = await runScheduledChecks(worker, now(), outside);
+    const { enabled, alerts } = await monitor();
+    expect(processed, say()).toBe(enabled && isPlanPaid ? 1 : 0);
+    if (processed === 0) return;
+    // A check with a broken page is recorded as a failure too, but nothing else may go wrong.
+    if (![...site.values()].includes('broken')) expect(errors, say()).toBe(0);
+    const channels = await channelsNow();
+    // One that was taken off is a new one when it comes back.
+    for (const channel of [...believes.keys()]) if (!channels.includes(channel)) believes.delete(channel);
+    if (isSnoozed || down.size > 0) return;
+    for (const channel of channels) expect(believes.get(channel), `${say()}: what ${channel} believes`).toBe(problem());
+    const open = [...incidents].map(([incident, what]) => `${incident.split(' ')[0]} ${what}`);
+    expect(open, `${say()}: open incidents`).toEqual(alerts?.pagerduty && problem() ? [`${alerts.pagerduty} ${problem()}`] : []);
+  }
+
+  await store.createMonitor(makeMonitor({ projectId: 'p', routes: ROUTES }));
+  await check();
+  let isHandedOver = false;
+  const setAlerts = async (change: object) => {
+    const { alerts } = await monitor();
+    await store.updateMonitor('m', { alerts: { ...alerts, ...change } });
+  };
+  const steps: Array<[weight: number, step: () => Promise<string>]> = [
+    [8, async () => { const [route, looks] = [pick(ROUTES), pick(LOOKS)]; site.set(route, looks); return `${route} is ${looks}`; }],
+    [2, async () => { for (const route of ROUTES) site.set(route, 'fine'); return 'all is fine'; }],
+    [3, async () => { const slack = pick(SLACK); await setAlerts({ slack }); return `Slack ${slack?.at(-1) ?? 'off'}`; }],
+    [3, async () => { const email = EMAILS.filter((address) => random() < 0.5 && !(isHandedOver && address === 'ann@x.test')); await setAlerts({ email }); return `emails to ${email.length}`; }],
+    [3, async () => { const pagerduty = pick(PAGERS); await setAlerts({ pagerduty }); return `PagerDuty ${pagerduty ?? 'off'}`; }],
+    [3, async () => { const what = pick(['slack', 'email', 'pagerduty', 'answer of pagerduty']); if (!down.delete(what)) down.add(what); return `${what} ${down.has(what) ? 'fails' : 'works'}`; }],
+    [2, async () => { down.clear(); return 'all channels work'; }],
+    [2, async () => { const { enabled } = await monitor(); await store.updateMonitor('m', { enabled: !enabled }); return enabled ? 'paused' : 'resumed'; }],
+    [2, async () => { isSnoozed = !isSnoozed; await store.setAlertState({ monitorId: 'm', snoozedUntil: isSnoozed ? '2027-01-01T00:00:00Z' : undefined }); return isSnoozed ? 'snoozed' : 'not snoozed'; }],
+    [1, async () => { isPlanPaid = !isPlanPaid; for (const id of ['ann', 'bob']) if (await store.getUser(id)) await store.updateUserPlan(id, isPlanPaid ? 'business' : 'free'); return isPlanPaid ? 'plan back' : 'plan ends'; }],
+    [1, async () => { const before = incidents.size; await sendTestAlert(worker, await monitor(), [{ url: 'x', route: '/', viewport: 1440, diffPercentage: 6, threshold: 0.05 }], outside); if (down.size === 0) expect(incidents.size, say()).toBe(before); for (const [key, what] of incidents) if (what === 'test') incidents.delete(key); return 'test alert'; }],
+    [1, async () => {
+      if (isHandedOver) return 'nothing';
+      isHandedOver = true;
+      const [before, after] = [await channelsNow(), async () => (await store.eraseAccount('ann', getScreenshotStore(env.SCREENSHOTS))).erased];
+      const { pagerduty } = (await monitor()).alerts ?? {};
+      expect(await after(), say()).toBe(true);
+      believes.delete('ann@x.test');
+      expect(JSON.stringify(await store.getAlertState('m')), say()).not.toContain('ann@x.test');
+      const wasAlone = before.length === 1 && before[0] === 'ann@x.test' && !pagerduty;
+      expect(await channelsNow(), say()).toEqual(wasAlone ? ['bob@x.test'] : before.filter((channel) => channel !== 'ann@x.test'));
+      return 'handed over';
+    }],
+  ];
+  const bag = steps.flatMap(([weight, step]) => Array.from({ length: weight }, () => step));
+  for (let i = 0; i < STEPS; i++) {
+    log.push(await pick(bag)());
+    if (random() < 0.6) {
+      log.push('check');
+      await check();
+    }
+  }
+
+  // Everything works again: whoever is told now knows what is true, and in the end nothing stays open.
+  log.push('everything works');
+  down.clear();
+  isSnoozed = false;
+  isPlanPaid = true;
+  await store.setAlertState({ monitorId: 'm', snoozedUntil: undefined });
+  await store.updateMonitor('m', { enabled: true });
+  for (const id of ['ann', 'bob']) if (await store.getUser(id)) await store.updateUserPlan(id, 'business');
+  await check();
+  if (random() < 0.5) {
+    for (const route of ROUTES) site.set(route, 'fine');
+    await check();
+  }
+  log.push('deleted');
+  await deleteMonitorAndRuns(env, store, 'm', isHandedOver ? 'bob' : 'ann');
+  expect([...incidents], say()).toEqual([]);
+}
+
+describe('any history of a monitor', () => {
+  it(`tells each channel once of a problem and once of its end, in ${SEQUENCES} histories`, async () => {
+    for (const method of ['warn', 'error', 'log'] as const) vi.spyOn(console, method).mockImplementation(() => {});
+    const first = Number(process.env.ALERT_SEED ?? 1);
+    for (let seed = first; seed < first + (process.env.ALERT_SEED ? 1 : Number(process.env.ALERT_SEEDS ?? SEQUENCES)); seed++) await play(seed);
+  }, 120_000);
+});

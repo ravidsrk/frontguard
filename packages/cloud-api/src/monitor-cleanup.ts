@@ -8,6 +8,7 @@
  * @module monitor-cleanup
  */
 
+import { endIncidentsOf } from './alerts/index.js';
 import { PLANS } from './billing/plans.js';
 import type { Bindings } from './db/factory.js';
 import type { Store } from './db/store.js';
@@ -29,7 +30,10 @@ export async function deleteMonitorAndRuns(
   id: string,
   userId: string,
 ): Promise<boolean> {
+  const monitor = await store.getMonitor(id);
+  const alertState = await store.getAlertState(id);
   if (!(await store.deleteMonitor(id, userId))) return false;
+  if (monitor) await endIncidentsOf(monitor, alertState);
   try {
     await deleteLeftoverMonitorRuns(env, store, new Date(), PER_REQUEST);
   } catch (err) {

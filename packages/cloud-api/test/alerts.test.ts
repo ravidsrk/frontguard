@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   buildSlackPayload,
   buildEmailHtml,
@@ -8,6 +8,7 @@ import {
   sendPagerDutyAlert,
   dispatchAlerts,
   dispatchAlertsWithState,
+  sendTestAlert,
   alertFingerprint,
   clearAlertsAfterRecovery,
   pagerDutyDedupKey,
@@ -15,8 +16,11 @@ import {
   diffBucket,
   type MonitorAlert,
 } from '../src/alerts/index.js';
+import { D1Store } from '../src/db/d1-store.js';
+import { migrate } from '../src/db/migrate.js';
 import { InMemoryStore } from '../src/db/store.js';
 import type { Monitor } from '../src/db/monitors.js';
+import { createSqliteD1 } from './helpers/sqlite-d1.js';
 
 const monitor: Monitor = {
   id: 'm1',
@@ -437,7 +441,7 @@ describe('recovery', () => {
     const store = new InMemoryStore();
     const { events, fetchImpl } = recorder();
     expect((await dispatchAlertsWithState({}, store, paged, alerts, now, fetchImpl)).reason).toBe('sent');
-    await clearAlertsAfterRecovery(store, paged, fetchImpl);
+    await clearAlertsAfterRecovery({}, store, paged, now, fetchImpl);
     expect((await dispatchAlertsWithState({}, store, paged, alerts, now, fetchImpl)).reason).toBe('sent');
     expect(events.map((e) => e.event_action)).toEqual(['trigger', 'resolve', 'trigger']);
     expect(new Set(events.map((e) => e.dedup_key)).size).toBe(1);
@@ -447,10 +451,10 @@ describe('recovery', () => {
     const store = new InMemoryStore();
     const { events, fetchImpl } = recorder();
     await store.setAlertState({ monitorId: 'm1', lastFingerprint: 'x', snoozedUntil: '2026-02-01T00:00:00Z' });
-    await clearAlertsAfterRecovery(store, paged, fetchImpl);
+    await clearAlertsAfterRecovery({}, store, paged, now, fetchImpl);
     expect(await store.getAlertState('m1')).toMatchObject({ snoozedUntil: '2026-02-01T00:00:00Z' });
     expect((await store.getAlertState('m1'))?.lastFingerprint).toBeUndefined();
-    await clearAlertsAfterRecovery(store, paged, fetchImpl);
+    await clearAlertsAfterRecovery({}, store, paged, now, fetchImpl);
     expect(events).toHaveLength(1);
   });
 
@@ -461,5 +465,183 @@ describe('recovery', () => {
     await dispatchAlertsWithState({}, store, paged, [{ ...alerts[0]!, route: '/other' }], now, fetchImpl);
     expect(events.map((e) => e.event_action)).toEqual(['trigger', 'trigger', 'resolve']);
     expect(events[2]!.dedup_key).toBe(events[0]!.dedup_key);
+  });
+});
+
+describe('what each channel was told', () => {
+  const now = new Date('2026-01-01T12:00:00Z');
+  const hook = (name: string) => `https://hooks.slack.com/services/T/B/${name}`;
+  const other: MonitorAlert[] = [{ ...alerts[0]!, route: '/other' }];
+
+  /** The world outside: what arrived, in short, unless a service answers with something else than 200. */
+  function outside() {
+    const heard: string[] = [];
+    const answers: Record<string, number> = {};
+    const send = (async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      const [kind, what] = url.includes('pagerduty')
+        ? ['pagerduty', `${body.routing_key} ${body.event_action} ${body.dedup_key}`]
+        : url.includes('resend')
+          ? ['email', `${body.to.join('+')}: ${body.subject}`]
+          : ['slack', `${url.split('/').at(-1)}: ${body.text}`];
+      if (answers[kind!]) return new Response('', { status: answers[kind!] });
+      heard.push(what!);
+      return Response.json({});
+    }) as unknown as typeof fetch;
+    return { heard, answers, send, taken: () => heard.splice(0) };
+  }
+  async function setup(channels: Monitor['alerts']) {
+    const store = new InMemoryStore();
+    const world = outside();
+    const options = { resolveHost: async () => ['54.230.1.1'] };
+    const current: Monitor = { ...monitor, alerts: channels };
+    const env = { RESEND_API_KEY: 'only-for-tests' };
+    return {
+      store, world, current,
+      bad: (what = alerts) => dispatchAlertsWithState(env, store, current, what, now, world.send, options),
+      good: () => clearAlertsAfterRecovery(env, store, current, now, world.send, options),
+    };
+  }
+
+  it('tells a channel that comes during a problem at the next check, and the others not again', async () => {
+    const { world, current, bad, good } = await setup(undefined);
+    expect((await bad()).reason).toBe('no-channel');
+    current.alerts = { slack: hook('one') };
+    expect((await bad()).reason).toBe('sent');
+    expect(world.taken()).toEqual([expect.stringMatching(/^one: 🚨/)]);
+    current.alerts = { slack: hook('one'), email: ['a@b.test'] };
+    await bad();
+    expect(world.taken()).toEqual([expect.stringMatching(/^a@b\.test: 🚨/)]);
+    current.alerts = { slack: hook('two'), email: ['A@b.test', 'c@d.test'] };
+    await bad();
+    expect(world.taken()).toEqual([expect.stringMatching(/^two: 🚨/), expect.stringMatching(/^c@d\.test: 🚨/)]);
+    expect((await bad()).reason).toBe('duplicate');
+    await good();
+    await good();
+    expect(world.taken()).toEqual([expect.stringMatching(/^two: ✅/), expect.stringMatching(/^A@b\.test\+c@d\.test: ✅/)]);
+  });
+
+  it('tries again only the channel that failed, for a problem and for its end', async () => {
+    const { world, bad, good } = await setup({ slack: hook('one'), email: ['a@b.test'] });
+    world.answers.email = 503;
+    await bad();
+    expect(world.taken()).toEqual([expect.stringMatching(/^one: 🚨/)]);
+    delete world.answers.email;
+    await bad();
+    expect(world.taken()).toEqual([expect.stringMatching(/^a@b\.test: 🚨/)]);
+    world.answers.slack = 503;
+    await good();
+    expect(world.taken()).toEqual([expect.stringMatching(/^a@b\.test: ✅/)]);
+    delete world.answers.slack;
+    await good();
+    await good();
+    expect(world.taken()).toEqual([expect.stringMatching(/^one: ✅/)]);
+  });
+
+  it('does not write for ever to a webhook that was deleted', async () => {
+    const { store, world, bad, good } = await setup({ slack: hook('one') });
+    await bad();
+    world.answers.slack = 404;
+    await good();
+    expect((await store.getAlertState('m1'))!.told!.channels).toEqual({});
+  });
+
+  it('closes a PagerDuty incident with the key that opened it, also at the second try, and opens one with the new key', async () => {
+    const { world, current, bad, good } = await setup({ pagerduty: 'old' });
+    await bad();
+    const [opened] = world.taken();
+    current.alerts = { pagerduty: 'new' };
+    await bad();
+    const key = opened!.split(' ')[2];
+    expect(world.taken()).toEqual([`new trigger ${key}`, `old resolve ${key}`]);
+    current.alerts = undefined;
+    world.answers.pagerduty = 503;
+    await good();
+    delete world.answers.pagerduty;
+    await good();
+    await good();
+    expect(world.taken()).toEqual([`new resolve ${key}`]);
+  });
+
+  it('keeps the incident open while the next one cannot be opened', async () => {
+    const { world, bad } = await setup({ pagerduty: 'key' });
+    await bad();
+    world.taken();
+    world.answers.pagerduty = 503;
+    await bad(other);
+    delete world.answers.pagerduty;
+    await bad(other);
+    expect(world.taken().map((event) => event.split(' ')[1])).toEqual(['trigger', 'resolve']);
+  });
+
+  it('closes an incident that was opened when nothing could be saved afterwards', async () => {
+    const { store, world, bad, good } = await setup({ pagerduty: 'key' });
+    const save = store.setAlertState.bind(store);
+    let saves = 0;
+    vi.spyOn(store, 'setAlertState').mockImplementation(async (state) => {
+      if (++saves === 2) throw new Error('D1 is down');
+      return save(state);
+    });
+    await expect(bad()).rejects.toThrow('D1 is down');
+    await good();
+    expect(world.taken().map((event) => event.split(' ')[1])).toEqual(['trigger', 'resolve']);
+  });
+
+  it('counts a problem from before the upgrade as told to every channel', async () => {
+    const { store, world, current, bad, good } = await setup({ slack: hook('one'), pagerduty: 'key' });
+    await store.setAlertState({ monitorId: 'm1', lastFingerprint: alertFingerprint(alerts) });
+    expect((await bad()).reason).toBe('duplicate');
+    current.alerts = { ...current.alerts, email: ['a@b.test'] };
+    await bad();
+    await good();
+    expect(world.taken()).toEqual([
+      expect.stringMatching(/^a@b\.test: 🚨/), expect.stringMatching(/^one: ✅/), expect.stringMatching(/^a@b\.test: ✅/), expect.stringMatching(/^key resolve/),
+    ]);
+  });
+
+  it('says nothing while snoozed, and closes the incident all the same', async () => {
+    const { store, world, bad, good } = await setup({ slack: hook('one'), pagerduty: 'key' });
+    await bad();
+    world.taken();
+    await store.setAlertState({ monitorId: 'm1', snoozedUntil: '2026-02-01T00:00:00Z' });
+    await bad(other);
+    expect(world.taken()).toEqual([]);
+    await good();
+    expect(world.taken()).toEqual([expect.stringMatching(/^key resolve/)]);
+    await store.setAlertState({ monitorId: 'm1', snoozedUntil: undefined });
+    await good();
+    expect(world.taken()).toEqual([expect.stringMatching(/^one: ✅/)]);
+  });
+
+  it('sends a test alert that says so, leaves no incident open and does not count as told', async () => {
+    const { store, world, current, bad } = await setup({ email: ['a@b.test'], pagerduty: 'key' });
+    await sendTestAlert({ RESEND_API_KEY: 'only-for-tests' }, current, alerts, world.send);
+    const [mail, trigger, resolve] = world.taken();
+    expect(mail).toContain('(test alert)');
+    expect(resolve).toBe(trigger!.replace('trigger', 'resolve'));
+    expect(await store.getAlertState('m1')).toBeNull();
+    await bad();
+    const real = world.taken();
+    expect(real).toHaveLength(2);
+    expect(real[1]).not.toBe(trigger);
+  });
+});
+
+describe.each(['sqlite', 'memory'] as const)('the alert state in %s', (kind) => {
+  it('keeps what a check wrote when somebody snoozes at the same moment, and the other way round', async () => {
+    const { db } = createSqliteD1();
+    await migrate(db);
+    const store = kind === 'sqlite' ? new D1Store(db) : new InMemoryStore();
+    await store.createUser({ id: 'u1', plan: 'pro', createdAt: '2026-01-01T00:00:00Z' });
+    await store.createMonitor(monitor);
+    const told = { channels: { 'email:a@b.test': 'k' }, incidents: [{ routingKey: 'r', key: 'k' }] };
+    await store.setAlertState({ monitorId: 'm1', snoozedUntil: '2026-02-01T00:00:00Z' });
+    await store.setAlertState({ monitorId: 'm1', told, lastFingerprint: 'x', lastAlertAt: '2026-01-01T00:00:00Z' });
+    await store.setAlertState({ monitorId: 'm1', snoozedUntil: '2026-03-01T00:00:00Z' });
+    expect(await store.getAlertState('m1')).toEqual({
+      monitorId: 'm1', told, lastFingerprint: 'x', lastAlertAt: '2026-01-01T00:00:00Z', snoozedUntil: '2026-03-01T00:00:00Z',
+    });
+    await store.setAlertState({ monitorId: 'm1', snoozedUntil: undefined });
+    expect((await store.getAlertState('m1'))!.snoozedUntil).toBeUndefined();
   });
 });

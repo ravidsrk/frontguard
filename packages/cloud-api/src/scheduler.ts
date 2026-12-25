@@ -26,7 +26,6 @@ import { can } from './db/teams.js';
 import { processRun, type ProcessorEnv } from './processor.js';
 import {
   clearAlertsAfterRecovery,
-  dispatchAlerts,
   dispatchAlertsWithState,
   type AlertEnv,
   type MonitorAlert,
@@ -459,7 +458,7 @@ export async function runMonitor(
     await store.addMonitorRun(monitorRun);
     // The monitor is off now, so this is the only time its owner can hear about it.
     const alerts = [buildErrorAlert(monitor, access.reason)];
-    await dispatchAlerts(env, monitor, alerts, fetchImpl);
+    await dispatchAlertsWithState(env, store, monitor, alerts, now, fetchImpl, { evenSnoozed: true });
     return { alerts, run: monitorRun };
   }
 
@@ -550,7 +549,7 @@ export async function runMonitor(
   await attempt(
     alerts.length > 0
       ? dispatchAlertsWithState(env, store, monitor, alerts, now, fetchImpl)
-      : clearAlertsAfterRecovery(store, monitor, fetchImpl),
+      : clearAlertsAfterRecovery(env, store, monitor, now, fetchImpl),
   );
   // Releases the execution lease as well (CONC-3).
   await attempt(store.updateMonitor(monitor.id, { lastRunAt: now.toISOString(), lastStatus: status, leasedUntil: undefined }));

@@ -29,7 +29,7 @@ import { byteLength, clampLimit, MAX_VALUE_BYTES } from '../limits.js';
 import { countResults } from '../outcome.js';
 import { withoutSecretParams } from '../cli/utils/redact.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
-import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState, PictureChange } from './monitors.js';
+import type { Monitor, MonitorRun, MonitorRunStatus, MonitorAlertState, PictureChange, ToldRecord } from './monitors.js';
 import { isMonitorDue, MONITOR_DUE_TOLERANCE_MS } from './monitors.js';
 import type {
   Team,
@@ -202,6 +202,9 @@ const forgetRuns = (runs: string): string =>
 /** Another owner of the team of a project, the one who joined first, when `?1` leaves. A team that goes with the account has none. */
 const heirOf = (projectId: string): string => `(SELECT heir.user_id FROM team_projects p JOIN team_members heir ON heir.team_id = p.team_id
   WHERE p.id = ${projectId} AND heir.role = 'owner' AND heir.user_id != ?1 ORDER BY heir.created_at, heir.user_id LIMIT 1)`;
+/** The addresses of a monitor without `?2`, the one of the person who leaves. */
+const OTHER_ADDRESSES = `(SELECT json_group_array(address.value) FROM json_each(monitors.alerts, '$.email') address WHERE lower(address.value) != lower(?2))`;
+const EMAIL_OF_HEIR = `(SELECT email FROM users WHERE id = ${heirOf('monitors.project_id')})`;
 /** The teams in which a person is the only member. */
 const ALONE_IN_TEAM = `SELECT team_id FROM team_members WHERE user_id = ?1
   AND NOT EXISTS (SELECT 1 FROM team_members other WHERE other.team_id = team_members.team_id AND other.user_id != ?1)`;
@@ -555,14 +558,32 @@ export class D1Store implements Store {
         .bind(userId, nowIso, userId, userId, userId, userId, JSON.stringify(soloTeamIds), userId),
       // What belongs to a project of a team that stays goes over to another owner of the team. What is left of the
       // person's is deleted below. Nobody starts to pay for a monitor by this: without a paid team it is paused.
+      // The team can read who has a monitor now. No row may keep the address of the person.
+      this.db
+        .prepare(
+          `INSERT INTO team_activity (id, team_id, user_id, action, target, metadata, created_at)
+           SELECT lower(hex(randomblob(16))), p.team_id, ${heirOf('m.project_id')}, 'monitor.taken_over', m.id, json_object('name', m.name), ?2
+           FROM monitors m JOIN team_projects p ON p.id = m.project_id
+           WHERE m.user_id = ?1 AND ${heirOf('m.project_id')} IS NOT NULL`,
+        )
+        .bind(userId, nowIso),
+      this.db
+        .prepare(
+          `UPDATE monitor_alert_state SET told = json_remove(told, '$.channels."' || ?2 || '"')
+           WHERE told IS NOT NULL AND monitor_id IN (SELECT id FROM monitors WHERE user_id = ?1)`,
+        )
+        .bind(userId, `email:${(user.email ?? '').toLowerCase().replaceAll('"', '')}`),
       this.db
         .prepare(
           `UPDATE monitors SET user_id = ${heirOf('monitors.project_id')},
              enabled = CASE WHEN EXISTS (SELECT 1 FROM team_projects p JOIN teams ON teams.id = p.team_id
                WHERE p.id = monitors.project_id AND teams.plan != 'free') THEN enabled ELSE 0 END,
-             alerts = CASE WHEN json_type(alerts, '$.email') = 'array' THEN json_set(alerts, '$.email', json((
-               SELECT json_group_array(address.value) FROM json_each(monitors.alerts, '$.email') address
-               WHERE lower(address.value) != lower(?2)))) ELSE alerts END
+             alerts = CASE
+               WHEN json_type(alerts, '$.email') IS NOT 'array' THEN alerts
+               WHEN ${OTHER_ADDRESSES} != '[]' THEN json_set(alerts, '$.email', json(${OTHER_ADDRESSES}))
+               WHEN json_array_length(alerts, '$.email') = 0 OR json_extract(alerts, '$.slack') IS NOT NULL
+                 OR json_extract(alerts, '$.pagerduty') IS NOT NULL OR coalesce(${EMAIL_OF_HEIR}, '') = '' THEN json_remove(alerts, '$.email')
+               ELSE json_set(alerts, '$.email', json_array(${EMAIL_OF_HEIR})) END
            WHERE user_id = ?1 AND ${heirOf('monitors.project_id')} IS NOT NULL`,
         )
         .bind(userId, user.email ?? ''),
@@ -1755,24 +1776,23 @@ export class D1Store implements Store {
       lastFingerprint: row.last_fingerprint != null ? String(row.last_fingerprint) : undefined,
       lastAlertAt: row.last_alert_at != null ? String(row.last_alert_at) : undefined,
       snoozedUntil: row.snoozed_until != null ? String(row.snoozed_until) : undefined,
+      told: row.told != null ? (JSON.parse(String(row.told)) as ToldRecord) : undefined,
     };
   }
   async setAlertState(state: MonitorAlertState): Promise<void> {
+    const changes: Array<[column: string, value: string | null]> = [];
+    if ('lastFingerprint' in state) changes.push(['last_fingerprint', state.lastFingerprint ?? null]);
+    if ('lastAlertAt' in state) changes.push(['last_alert_at', state.lastAlertAt ?? null]);
+    if ('snoozedUntil' in state) changes.push(['snoozed_until', state.snoozedUntil ?? null]);
+    if ('told' in state) changes.push(['told', state.told ? JSON.stringify(state.told) : null]);
+    if (changes.length === 0) return;
     await this.db
       .prepare(
-        `INSERT INTO monitor_alert_state (monitor_id, last_fingerprint, last_alert_at, snoozed_until)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(monitor_id) DO UPDATE SET
-           last_fingerprint = excluded.last_fingerprint,
-           last_alert_at = excluded.last_alert_at,
-           snoozed_until = excluded.snoozed_until`,
+        `INSERT INTO monitor_alert_state (monitor_id, ${changes.map(([column]) => column).join(', ')})
+         VALUES (?${', ?'.repeat(changes.length)})
+         ON CONFLICT(monitor_id) DO UPDATE SET ${changes.map(([column]) => `${column} = excluded.${column}`).join(', ')}`,
       )
-      .bind(
-        state.monitorId,
-        state.lastFingerprint ?? null,
-        state.lastAlertAt ?? null,
-        state.snoozedUntil ?? null,
-      )
+      .bind(state.monitorId, ...changes.map(([, value]) => value))
       .run();
   }
 

@@ -9,7 +9,7 @@
  */
 
 import { count } from '../count.js';
-import type { Monitor } from '../db/monitors.js';
+import type { Monitor, MonitorAlertState, PagerDutyIncident, ToldRecord } from '../db/monitors.js';
 import type { Store } from '../db/store.js';
 import { compareDiffToThreshold } from '../threshold.js';
 import {
@@ -18,6 +18,7 @@ import {
 } from '../security/render-target.js';
 
 const ALERT_FETCH_TIMEOUT_MS = 10_000;
+const NO_EMAIL_KEY = 'RESEND_API_KEY not configured';
 
 /** A single regression or check-failure alert from a monitor run. */
 export interface MonitorAlert {
@@ -88,7 +89,7 @@ export function alertFingerprint(alerts: MonitorAlert[]): string {
 }
 
 /** Why a dispatch was (or wasn't) attempted — returned for logging/tests. */
-export type AlertDispatchReason = 'sent' | 'snoozed' | 'duplicate' | 'no-alerts';
+export type AlertDispatchReason = 'sent' | 'snoozed' | 'duplicate' | 'no-channel' | 'no-alerts';
 
 /** Result of a stateful dispatch attempt. */
 export interface StatefulDispatchResult {
@@ -257,11 +258,18 @@ export function buildPagerDutyPayload(
 }
 
 /** Posts a Slack alert via an incoming webhook. Never throws. */
-export async function sendSlackAlert(
+export const sendSlackAlert = (
   webhookUrl: string,
   monitor: Monitor,
   alerts: MonitorAlert[],
   fetchImpl: typeof fetch = fetch,
+  opts?: { resolveHost?: HostResolver },
+): Promise<AlertDeliveryResult> => postToSlack(webhookUrl, buildSlackPayload(monitor, alerts), fetchImpl, opts);
+
+async function postToSlack(
+  webhookUrl: string,
+  payload: unknown,
+  fetchImpl: typeof fetch,
   opts?: { resolveHost?: HostResolver },
 ): Promise<AlertDeliveryResult> {
   try {
@@ -269,7 +277,7 @@ export async function sendSlackAlert(
     const res = await fetchImpl(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildSlackPayload(monitor, alerts)),
+      body: JSON.stringify(payload),
       // Workers accept only "follow" and "manual". A redirect is not a delivery.
       redirect: 'manual',
       signal: AbortSignal.timeout(ALERT_FETCH_TIMEOUT_MS),
@@ -306,23 +314,16 @@ export async function sendPagerDutyAlert(
   return sendPagerDutyEvent(buildPagerDutyPayload(routingKey, monitor, alerts, dedupKey), fetchImpl);
 }
 
-/** Closes the PagerDuty incident opened for `fingerprint`, when the monitor pages at all. */
-async function resolvePagerDutyIncident(
-  monitor: Monitor,
-  fingerprint: string,
-  fetchImpl: typeof fetch,
-): Promise<void> {
-  const routingKey = monitor.alerts?.pagerduty;
-  if (!routingKey) return;
-  const res = await sendPagerDutyEvent(
-    {
-      routing_key: routingKey,
-      event_action: 'resolve',
-      dedup_key: await pagerDutyDedupKey(monitor.id, fingerprint),
-    },
-    fetchImpl,
-  );
-  if (!res.ok) console.warn(`[alerts] PagerDuty resolve failed for monitor ${monitor.id}: ${res.error}`);
+/** Closes a PagerDuty incident with the key that it was opened with. */
+const endIncident = ({ routingKey, key }: PagerDutyIncident, fetchImpl: typeof fetch): Promise<AlertDeliveryResult> =>
+  sendPagerDutyEvent({ routing_key: routingKey, event_action: 'resolve', dedup_key: key }, fetchImpl);
+
+/** Closes the PagerDuty incidents of a monitor that is deleted. No check does it any more. Never throws. */
+export async function endIncidentsOf(monitor: Monitor, state: MonitorAlertState | null, fetchImpl: typeof fetch = fetch): Promise<void> {
+  for (const incident of (await readTold(monitor, state)).incidents) {
+    const res = await endIncident(incident, fetchImpl);
+    if (!res.ok) console.warn(`[alerts] An incident of the deleted monitor ${monitor.id} stays open: ${res.error}`);
+  }
 }
 
 /**
@@ -340,7 +341,7 @@ export async function sendUsageWarningEmail(
   fetchImpl: typeof fetch = fetch,
 ): Promise<AlertDeliveryResult> {
   if (!env.RESEND_API_KEY) {
-    return { channel: 'email', ok: false, error: 'RESEND_API_KEY not configured' };
+    return { channel: 'email', ok: false, error: NO_EMAIL_KEY };
   }
   if (recipients.length === 0) {
     return { channel: 'email', ok: false, error: 'No recipients' };
@@ -355,6 +356,18 @@ export async function sendUsageWarningEmail(
     : "You're approaching your monthly limit. Consider upgrading to avoid interruption."}
 </p>
 <p><a href="https://frontguard.dev/pricing">Upgrade your plan →</a></p>`;
+  return postEmail(env, { to: recipients, subject, html, tags: [{ name: 'kind', value: `usage-${tone}` }] }, fetchImpl);
+}
+
+/** Sends one email via the Resend API. Never throws. */
+async function postEmail(
+  env: AlertEnv,
+  email: { to: string[]; subject: string; html: string; tags?: Array<{ name: string; value: string }> },
+  fetchImpl: typeof fetch,
+): Promise<AlertDeliveryResult> {
+  if (!env.RESEND_API_KEY) {
+    return { channel: 'email', ok: false, error: NO_EMAIL_KEY };
+  }
   try {
     const res = await fetchImpl('https://api.resend.com/emails', {
       method: 'POST',
@@ -362,13 +375,7 @@ export async function sendUsageWarningEmail(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${env.RESEND_API_KEY}`,
       },
-      body: JSON.stringify({
-        from: env.ALERT_FROM_EMAIL ?? 'alerts@frontguard.dev',
-        to: recipients,
-        subject,
-        html,
-        tags: [{ name: 'kind', value: `usage-${tone}` }],
-      }),
+      body: JSON.stringify({ from: env.ALERT_FROM_EMAIL ?? 'alerts@frontguard.dev', ...email }),
       signal: AbortSignal.timeout(ALERT_FETCH_TIMEOUT_MS),
     });
     return { channel: 'email', ok: res.ok, error: res.ok ? undefined : `HTTP ${res.status}` };
@@ -378,36 +385,39 @@ export async function sendUsageWarningEmail(
 }
 
 /** Sends an email alert via the Resend API. Never throws. */
-export async function sendEmailAlert(
+export const sendEmailAlert = (
   env: AlertEnv,
   recipients: string[],
   monitor: Monitor,
   alerts: MonitorAlert[],
   fetchImpl: typeof fetch = fetch,
-): Promise<AlertDeliveryResult> {
-  if (!env.RESEND_API_KEY) {
-    return { channel: 'email', ok: false, error: 'RESEND_API_KEY not configured' };
-  }
-  try {
-    const res = await fetchImpl('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
-      },
-      body: JSON.stringify({
-        from: env.ALERT_FROM_EMAIL ?? 'alerts@frontguard.dev',
-        to: recipients,
-        subject: `🚨 Frontguard: ${describeAlerts(alerts)} on ${monitor.name}`,
-        html: buildEmailHtml(monitor, alerts),
-      }),
-      signal: AbortSignal.timeout(ALERT_FETCH_TIMEOUT_MS),
-    });
-    return { channel: 'email', ok: res.ok, error: res.ok ? undefined : `HTTP ${res.status}` };
-  } catch (err) {
-    return { channel: 'email', ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
-}
+): Promise<AlertDeliveryResult> =>
+  postEmail(
+    env,
+    { to: recipients, subject: `🚨 Frontguard: ${describeAlerts(alerts)} on ${monitor.name}`, html: buildEmailHtml(monitor, alerts) },
+    fetchImpl,
+  );
+
+const RECOVERED = 'The last check found no problem.';
+
+const recoverySlackPayload = (monitor: Monitor): unknown => {
+  const name = escapeSlack(truncate(monitor.name, 200));
+  return {
+    text: `✅ Frontguard: ${name} is fine again`,
+    blocks: [
+      { type: 'header', text: { type: 'plain_text', text: '✅ Fine again' } },
+      { type: 'section', text: { type: 'mrkdwn', text: `*Monitor:* ${name}\n*URL:* ${escapeSlack(monitor.url)}\n${RECOVERED}` } },
+    ],
+  };
+};
+
+const recoveryEmail = (monitor: Monitor) => ({
+  subject: `✅ Frontguard: ${monitor.name} is fine again`,
+  html: `<h2>✅ Frontguard — fine again</h2>
+<p><strong>Monitor:</strong> ${escapeHtml(monitor.name)}<br/>
+<strong>URL:</strong> ${escapeHtml(monitor.url)}</p>
+<p>${RECOVERED}</p>`,
+});
 
 /**
  * Dispatches alerts to all channels configured on a monitor. Returns a result
@@ -435,15 +445,161 @@ export async function dispatchAlerts(
 }
 
 /**
- * Dispatches alerts with deduplication and snooze support (Task 6.2).
- *
- * - **Snooze:** if the monitor is snoozed past `now`, nothing is sent.
- * - **Dedup:** if the regression set's fingerprint matches the last alerted
- *   fingerprint, the alert is suppressed (the same regression won't alert
- *   twice). A *different* regression set always alerts.
- *
- * Alert state is read from and written back to the {@link Store}.
+ * Sends a sample alert to every channel of a monitor. It says that it is a test, changes nothing about
+ * what the channels were told, and closes the PagerDuty incident that it opens.
  */
+export async function sendTestAlert(
+  env: AlertEnv,
+  monitor: Monitor,
+  sample: MonitorAlert[],
+  fetchImpl: typeof fetch = fetch,
+): Promise<AlertDeliveryResult[]> {
+  // With an id of its own, so that it is never the incident of a real problem.
+  const test = { ...monitor, id: `${monitor.id}:test:${crypto.randomUUID()}`, name: `${monitor.name} (test alert)` };
+  const deliveries = await dispatchAlerts(env, test, sample, fetchImpl);
+  const routingKey = monitor.alerts?.pagerduty;
+  if (routingKey) await endIncident({ routingKey, key: await pagerDutyDedupKey(test.id, alertFingerprint(sample)) }, fetchImpl);
+  return deliveries;
+}
+
+/** A channel that gets messages, and the name under which it is remembered what it was told. */
+interface MessageChannel {
+  id: string;
+  /** An address, or without one the Slack webhook. */
+  email?: string;
+}
+
+/** The Slack webhook is a secret, so its name does not contain it. */
+async function messageChannels({ alerts }: Monitor): Promise<MessageChannel[]> {
+  const addresses = new Map((alerts?.email ?? []).map((email) => [email.toLowerCase(), email]));
+  return [
+    ...(alerts?.slack ? [{ id: await pagerDutyDedupKey('slack', alerts.slack) }] : []),
+    ...[...addresses].map(([id, email]) => ({ id: `email:${id}`, email })),
+  ];
+}
+
+/** What the channels were told. Before that was recorded for each, all were told of the last problem. */
+async function readTold(monitor: Monitor, state: MonitorAlertState | null): Promise<ToldRecord> {
+  if (state?.told) return structuredClone(state.told);
+  if (!state?.lastFingerprint) return { channels: {}, incidents: [] };
+  const key = await pagerDutyDedupKey(monitor.id, state.lastFingerprint);
+  const routingKey = monitor.alerts?.pagerduty;
+  return {
+    channels: Object.fromEntries((await messageChannels(monitor)).map(({ id }) => [id, key])),
+    incidents: routingKey ? [{ routingKey, key }] : [],
+  };
+}
+
+/** The channel will not take this message later either, for example because its webhook was deleted. */
+const isRefused = ({ error = '' }: AlertDeliveryResult): boolean => /^HTTP 4(?!08|29)/.test(error) || error === NO_EMAIL_KEY;
+
+interface AlertOptions {
+  resolveHost?: HostResolver;
+  /** For a message that nobody gets later. */
+  evenSnoozed?: boolean;
+}
+
+/**
+ * Tells each channel of a monitor once of a problem, and once when it is over.
+ *
+ * - A channel is told when it was not told of exactly this problem: because the problem is new or
+ *   changed, the channel is, or the last delivery to it failed.
+ * - Without a problem, the channels that were told of one hear that it is over.
+ * - While the monitor is snoozed no message is sent. What is still true then is told afterwards.
+ * - PagerDuty has one incident per problem. It is closed when another replaces it, when the problem
+ *   is over, also while snoozed, and when its key is taken off the monitor.
+ */
+async function tellChannels(
+  env: AlertEnv,
+  store: Store,
+  monitor: Monitor,
+  alerts: MonitorAlert[],
+  now: Date,
+  fetchImpl: typeof fetch,
+  opts: AlertOptions = {},
+): Promise<StatefulDispatchResult> {
+  const state = await store.getAlertState(monitor.id);
+  const isSnoozed = !opts.evenSnoozed && !!state?.snoozedUntil && new Date(state.snoozedUntil).getTime() > now.getTime();
+  const isOver = alerts.length === 0;
+  const fingerprint = isOver ? undefined : alertFingerprint(alerts);
+  const problem = fingerprint === undefined ? undefined : await pagerDutyDedupKey(monitor.id, fingerprint);
+
+  const told = await readTold(monitor, state);
+  const channels = await messageChannels(monitor);
+  const deliveries: AlertDeliveryResult[] = [];
+  let lastFingerprint = isOver ? undefined : state?.lastFingerprint;
+  let saved = JSON.stringify(state?.told ?? { channels: {}, incidents: [] });
+  const save = async (): Promise<void> => {
+    const isTold = !isOver && deliveries.some((delivery) => delivery.ok);
+    if (isTold) lastFingerprint = fingerprint;
+    if (JSON.stringify(told) === saved && lastFingerprint === state?.lastFingerprint) return;
+    await store.setAlertState({ monitorId: monitor.id, told, lastFingerprint, ...(isTold ? { lastAlertAt: now.toISOString() } : {}) });
+    saved = JSON.stringify(told);
+  };
+
+  // A channel that was taken off is forgotten, so that it hears of an open problem when it comes back.
+  const ids = new Set(channels.map(({ id }) => id));
+  told.channels = Object.fromEntries(Object.entries(told.channels).filter(([id]) => ids.has(id)));
+
+  const due = isSnoozed ? [] : channels.filter(({ id }) => (isOver ? told.channels[id] : told.channels[id] !== problem));
+  const settle = (to: MessageChannel[], delivery: AlertDeliveryResult): void => {
+    deliveries.push(delivery);
+    for (const { id } of to) {
+      if (problem && delivery.ok) told.channels[id] = problem;
+      if (!problem && (delivery.ok || isRefused(delivery))) delete told.channels[id];
+    }
+  };
+  const slack = due.filter(({ email }) => !email);
+  if (slack.length > 0) {
+    const webhook = monitor.alerts!.slack!;
+    settle(slack, isOver
+      ? await postToSlack(webhook, recoverySlackPayload(monitor), fetchImpl, opts)
+      : await sendSlackAlert(webhook, monitor, alerts, fetchImpl, opts));
+  }
+  const emails = due.filter(({ email }) => email);
+  if (emails.length > 0) {
+    const to = emails.map(({ email }) => email!);
+    settle(emails, isOver
+      ? await postEmail(env, { to, ...recoveryEmail(monitor) }, fetchImpl)
+      : await sendEmailAlert(env, to, monitor, alerts, fetchImpl));
+  }
+
+  const routingKey = monitor.alerts?.pagerduty;
+  const isThis = (incident: PagerDutyIncident) => incident.routingKey === routingKey && incident.key === problem;
+  let isPaged = told.incidents.some((incident) => isThis(incident) && !incident.isUnsure);
+  if (problem && routingKey && !isSnoozed && !isPaged) {
+    // Recorded before it is opened, so that it is closed even when nothing can be saved afterwards.
+    const others = told.incidents.filter((incident) => !isThis(incident));
+    told.incidents = [...others, { routingKey, key: problem, isUnsure: true }];
+    await save();
+    const delivery = await sendPagerDutyAlert(routingKey, monitor, alerts, fetchImpl);
+    deliveries.push(delivery);
+    isPaged = delivery.ok;
+    if (delivery.ok) told.incidents = [...others, { routingKey, key: problem }];
+    else if (isRefused(delivery)) told.incidents = others;
+  }
+  const kept: PagerDutyIncident[] = [];
+  for (const incident of told.incidents) {
+    const isDone = isOver || incident.routingKey !== routingKey || (isPaged && !isThis(incident));
+    if (!isDone) {
+      kept.push(incident);
+      continue;
+    }
+    const res = await endIncident(incident, fetchImpl);
+    if (res.ok || isRefused(res)) continue;
+    console.warn(`[alerts] PagerDuty resolve failed for monitor ${monitor.id} and is tried again: ${res.error}`);
+    kept.push({ ...incident, isUnsure: true });
+  }
+  told.incidents = kept;
+  await save();
+
+  if (isSnoozed) return { reason: 'snoozed', deliveries };
+  if (deliveries.length > 0) return { reason: 'sent', deliveries };
+  if (isOver) return { reason: 'no-alerts', deliveries };
+  return { reason: channels.length === 0 && !routingKey ? 'no-channel' : 'duplicate', deliveries };
+}
+
+/** Tells each channel of a monitor of these alerts, unless it was told of the same ones or the monitor is snoozed. */
 export async function dispatchAlertsWithState(
   env: AlertEnv,
   store: Store,
@@ -451,53 +607,23 @@ export async function dispatchAlertsWithState(
   alerts: MonitorAlert[],
   now: Date = new Date(),
   fetchImpl: typeof fetch = fetch,
-  opts?: { resolveHost?: HostResolver },
+  opts?: AlertOptions,
 ): Promise<StatefulDispatchResult> {
   if (alerts.length === 0) return { reason: 'no-alerts', deliveries: [] };
-
-  const state = await store.getAlertState(monitor.id);
-
-  // Snooze check.
-  if (state?.snoozedUntil && new Date(state.snoozedUntil).getTime() > now.getTime()) {
-    return { reason: 'snoozed', deliveries: [] };
-  }
-
-  // Dedup check.
-  const fingerprint = alertFingerprint(alerts);
-  if (state?.lastFingerprint === fingerprint) {
-    return { reason: 'duplicate', deliveries: [] };
-  }
-
-  const deliveries = await dispatchAlerts(env, monitor, alerts, fetchImpl, opts);
-
-  // Only record the fingerprint when at least one channel succeeded (or no
-  // channel was configured) so transient delivery outages can retry on the next tick.
-  if (deliveries.length === 0 || deliveries.some((d) => d.ok)) {
-    // The new incident replaces the one for the previous alert set.
-    if (state?.lastFingerprint) await resolvePagerDutyIncident(monitor, state.lastFingerprint, fetchImpl);
-    await store.setAlertState({
-      monitorId: monitor.id,
-      lastFingerprint: fingerprint,
-      lastAlertAt: now.toISOString(),
-      snoozedUntil: state?.snoozedUntil,
-    });
-  }
-
-  return { reason: 'sent', deliveries };
+  return tellChannels(env, store, monitor, alerts, now, fetchImpl, opts);
 }
 
-
 /**
- * Forgets the last alert once a check passes, so the same problem alerts again
- * when it comes back, and closes its PagerDuty incident. A snooze is kept.
+ * Once a check passes: tells the channels that heard of the problem that it is over, and closes its PagerDuty
+ * incident. The same problem alerts again when it comes back.
  */
 export async function clearAlertsAfterRecovery(
+  env: AlertEnv,
   store: Store,
   monitor: Monitor,
+  now: Date = new Date(),
   fetchImpl: typeof fetch = fetch,
+  opts?: AlertOptions,
 ): Promise<void> {
-  const state = await store.getAlertState(monitor.id);
-  if (!state?.lastFingerprint) return;
-  await resolvePagerDutyIncident(monitor, state.lastFingerprint, fetchImpl);
-  await store.setAlertState({ ...state, lastFingerprint: undefined });
+  await tellChannels(env, store, monitor, [], now, fetchImpl, opts);
 }

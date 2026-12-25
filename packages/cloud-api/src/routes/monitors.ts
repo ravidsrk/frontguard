@@ -17,11 +17,11 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { Bindings } from "../db/factory.js";
 import type { Store } from "../db/store.js";
-import type { Monitor } from "../db/monitors.js";
+import { hasChannel, type Monitor } from "../db/monitors.js";
 import { can } from "../db/teams.js";
 import { deleteMonitorAndRuns } from "../monitor-cleanup.js";
 import {
-  dispatchAlerts,
+  sendTestAlert,
   type AlertEnv,
   type MonitorAlert,
 } from "../alerts/index.js";
@@ -305,11 +305,7 @@ monitorRoutes.post("/:id/test-alert", async (c) => {
   const blocked = enforceRateLimit(c, `test-alert:${userId}`, testAlertRateLimiter);
   if (blocked) return blocked;
 
-  const hasChannel =
-    !!m.alerts?.slack ||
-    (!!m.alerts?.email && m.alerts.email.length > 0) ||
-    !!m.alerts?.pagerduty;
-  if (!hasChannel) {
+  if (!hasChannel(m)) {
     return c.json(
       { error: "No alert channels configured for this monitor" },
       400,
@@ -341,7 +337,7 @@ monitorRoutes.post("/:id/test-alert", async (c) => {
     },
   ];
   // Test alerts bypass dedup/snooze on purpose (always delivered).
-  const deliveries = await dispatchAlerts((c.env ?? {}) as AlertEnv, m, sample, fetch);
+  const deliveries = await sendTestAlert((c.env ?? {}) as AlertEnv, m, sample, fetch);
   return c.json({ sent: true, deliveries });
 });
 
@@ -366,16 +362,10 @@ monitorRoutes.post("/:id/snooze", async (c) => {
       400,
     );
   }
-  const existing = await store.getAlertState(id);
   const snoozedUntil =
     parsed.data.hours === 0
       ? undefined // hours=0 clears the snooze
       : new Date(Date.now() + parsed.data.hours * 3_600_000).toISOString();
-  await store.setAlertState({
-    monitorId: id,
-    lastFingerprint: existing?.lastFingerprint,
-    lastAlertAt: existing?.lastAlertAt,
-    snoozedUntil,
-  });
+  await store.setAlertState({ monitorId: id, snoozedUntil });
   return c.json({ snoozedUntil: snoozedUntil ?? null });
 });

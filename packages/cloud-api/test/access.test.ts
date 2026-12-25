@@ -252,3 +252,23 @@ describe('a refused run', () => {
     expect(said.reason ?? '').not.toMatch(/Acme|Second|second-id|teamId/);
   });
 });
+
+describe('an open PagerDuty incident', () => {
+  it('is closed when its monitor goes with the account of its owner, and stays with one that goes to the team', async () => {
+    await ctx.store.updateMemberRole('t', 'bob', 'owner');
+    await ctx.store.createMonitor(makeMonitor({ id: 'private', alerts: { pagerduty: 'key' } }));
+    await ctx.store.createMonitor(makeMonitor({ id: 'shared', projectId: 'p', alerts: { pagerduty: 'key' } }));
+    for (const id of ['private', 'shared']) {
+      await ctx.store.setAlertState({ monitorId: id, told: { channels: {}, incidents: [{ routingKey: 'old-key', key: id }] } });
+    }
+    const events: unknown[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      expect(url).toBe('https://events.pagerduty.com/v2/enqueue');
+      events.push(JSON.parse(String(init.body)));
+      return Response.json({});
+    });
+    const { apiKey } = await newKey('ann');
+    expect((await call(apiKey, '/v1/account', 'DELETE')).status).toBe(200);
+    expect(events).toEqual([{ routing_key: 'old-key', event_action: 'resolve', dedup_key: 'private' }]);
+  });
+});

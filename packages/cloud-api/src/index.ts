@@ -59,7 +59,7 @@ import { assertComparable, distinct } from "./page-selection.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { deleteLeftoverMonitorRuns } from "./monitor-cleanup.js";
 import { runScheduledChecks } from "./scheduler.js";
-import type { AlertEnv } from "./alerts/index.js";
+import { endIncidentsOf, type AlertEnv } from "./alerts/index.js";
 import { PACKAGE_VERSION } from "./version.js";
 import {
   SafeRenderTargetError,
@@ -965,6 +965,8 @@ app.delete("/v1/account", async (c) => {
   const kept = { erased: false, userId, runs: 0, baselines: 0, reports: 0 };
   const problem = teams.map((team) => cannotCancel(c.env, team)).find(Boolean);
   if (problem) return c.json({ ...kept, reason: "subscription-active", error: problem }, 409);
+  const monitors = await store.listMonitors(userId);
+  const alertStates = await Promise.all(monitors.map((monitor) => store.getAlertState(monitor.id)));
   const result = await store.eraseAccount(userId, blobs, async () => {
     // Read again: another owner can have left in the meantime, and then this account takes the team with it.
     for (const team of await teamsErasedWith(store, userId)) {
@@ -975,6 +977,11 @@ app.delete("/v1/account", async (c) => {
   });
   if (result.reason === "subscription-active") return c.json(result, 409);
   if (result.reason === "blob-delete-failed") return c.json({ ...result, error: IMAGES_NOT_DELETED }, 503);
+  if (result.erased) {
+    for (const [i, monitor] of monitors.entries()) {
+      if (!(await store.getMonitor(monitor.id))) await endIncidentsOf(monitor, alertStates[i]!);
+    }
+  }
   return c.json(result);
 });
 
