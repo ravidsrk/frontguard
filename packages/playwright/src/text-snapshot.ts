@@ -29,11 +29,12 @@ export function recordTextSnapshots(
   return items.map((item) => {
     const path = storage.textPath(key, item.ext);
     const body = normalizeTextSnapshot(item.body);
+    const saved = storage.readText(key, item.ext);
     if (write) {
       storage.writeText(key, item.ext, body);
-      return { kind: item.kind, status: 'new', path };
+      const status = diffTextSnapshot(saved, body);
+      return { kind: item.kind, status: status === 'mismatch' ? 'replaced' : status, path };
     }
-    const saved = storage.readText(key, item.ext);
     if (saved === null) return { kind: item.kind, status: 'new', path };
     // One of an older version can still have a secret.
     const previous = redact(saved);

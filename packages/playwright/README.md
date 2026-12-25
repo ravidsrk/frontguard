@@ -218,7 +218,7 @@ interface VisualTestResult {
     targetSelector?: string; // The element that overlaps the changed area most
   }>;
   ariaSnapshot?: string;     // Captured ARIA tree when captureAriaSnapshot is enabled
-  textSnapshots?: Array<{ kind: 'aria' | 'json' | 'markdown'; status: 'match' | 'mismatch' | 'new' | 'error'; path: string; excerpt?: string }>;
+  textSnapshots?: Array<{ kind: 'aria' | 'json' | 'markdown'; status: 'match' | 'mismatch' | 'new' | 'replaced' | 'error'; path: string; excerpt?: string }>;
   ai?: {                     // Optional advisory AI analysis
     classification: 'regression' | 'intentional' | 'content_update';
     severity: 'critical' | 'warning' | 'info';

@@ -93,7 +93,8 @@ export type TextSnapshotKind = 'aria' | 'json' | 'markdown';
 
 export interface TextSnapshotDiff {
   kind: TextSnapshotKind;
-  status: 'match' | 'mismatch' | 'new' | 'error';
+  /** `replaced`: an update saved another text than before. */
+  status: 'match' | 'mismatch' | 'new' | 'replaced' | 'error';
   path: string;
   /** Short mismatch preview. Absent unless status is mismatch. */
   excerpt?: string;

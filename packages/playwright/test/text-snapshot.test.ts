@@ -49,6 +49,9 @@ describe('text snapshot diff', () => {
       expect(compared[0]?.status).toBe('mismatch');
       expect(compared[0]?.excerpt).toBe('was {"ok":true} now {"ok":false}');
       expect(storage.readText('home', '.json')).toBe('{"ok":true}');
+      const update = (body: string) => recordTextSnapshots(storage, 'home', [{ kind: 'json', ext: '.json', body }], true)[0]?.status;
+      expect(update('{"ok":true}')).toBe('match');
+      expect(update('{"ok":false}')).toBe('replaced');
       recordTextSnapshots(storage, 'blank', [{ kind: 'json', ext: '.json', body: 'a\n\n' }], true);
       expect(storage.readText('blank', '.json')).toBe('a\n');
       const shifted = recordTextSnapshots(

@@ -120,7 +120,7 @@ describe('text snapshot reports', () => {
 
     expect(html).toContain('id="text-snapshots"');
     expect(html).toContain('axe-core remains the accessibility check');
-    expect(html).toContain('aria mismatch');
+    expect(html).toContain('Accessibility tree changed');
     expect(html).toContain('was Save now Cancel');
     expect(html).toContain('Regressions (1)');
   });

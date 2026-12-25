@@ -674,12 +674,12 @@ Paths without a package are under packages/cli/src.
 | R-428 | cloud-api/db/store.ts | When both owners of a team erase their accounts at the same moment, the team stays without members and its subscription goes on | found by the fixer while testing what the audit only read | medium | Fixed |
 | R-429 | cli/core crawl and monitor | A run that searches for pages stops with "Invalid route path" when `monitor` has saved baselines too | found by the fixer in its own sweep | medium | Fixed |
 | R-430 | cli and playwright text snapshots | Text snapshots save tokens from the addresses of links in git | found by the fixer in its own sweep | medium | Fixed |
-| R-431 | cli/utils/redact.ts | In compact JSON everything from an address to the next `@` is taken for a login, so text snapshots hide real changes | audit 13 CLI ran it, came in with R-430 | medium | Open |
-| R-432 | cli/prune-baselines.ts | A healthy branch fails for a page of another branch, and the command it is told to run never helps | audit 13 CLI ran it | medium | Open |
-| R-433 | cli/storage/saved-from.ts | A pull request with a preview address fails for a page that main added later, with the wrong advice | audit 13 CLI ran it | low | Open |
-| R-434 | cli/report/console.ts | "Baselines unchanged" although a text snapshot was saved | audit 13 CLI ran it | cosmetic | Open |
-| R-435 | cli/review | `review` saves the picture but not the text snapshot of a page, so its mismatch stays | audit 13 CLI saw it | low | Open |
-| R-436 | cli/render/launch.ts | When Chromium times out on its start, the second try doubles the wait | audit 13 CLI read it | low | Open |
+| R-431 | cli/utils/redact.ts | In compact JSON everything from an address to the next `@` is taken for a login, so text snapshots hide real changes | audit 13 CLI ran it, came in with R-430 | medium | Fixed |
+| R-432 | cli/prune-baselines.ts | A healthy branch fails for a page of another branch, and the command it is told to run never helps | audit 13 CLI ran it | medium | Fixed |
+| R-433 | cli/storage/saved-from.ts | A pull request with a preview address fails for a page that main added later, with the wrong advice | audit 13 CLI ran it | low | Fixed |
+| R-434 | cli/report/console.ts | "Baselines unchanged" although a text snapshot was saved | audit 13 CLI ran it | cosmetic | Fixed |
+| R-435 | cli/review | `review` saves the picture but not the text snapshot of a page, so its mismatch stays | audit 13 CLI saw it | low | Fixed |
+| R-436 | cli/render/launch.ts | When Chromium times out on its start, the second try doubles the wait | audit 13 CLI read it | low | Fixed |
 | R-437 | cloud-api/alerts/index.ts | A regression that began before a monitor had an alert channel is never alerted, also after a channel is added | audit 13 cloud ran it | medium | Fixed |
 | R-438 | cloud-api/db/d1-store.ts | A monitor handed over on an erasure can stay on with nobody to alert, and nobody is told | audit 13 cloud ran it | medium | Fixed |
 | R-439 | github-app/run.ts | The check blames the configuration for refusals that have another reason, and names the teams of the key's owner | audit 13 cloud ran it, came in with R-409 | medium | Fixed |
@@ -696,5 +696,5 @@ Paths without a package are under packages/cli/src.
 | R-450 | cloud-api/dashboard/render.ts | A green "No regressions" remains when one page passes beside pages that are not compared | audit 13 design, S/d-run-new-again-390.png | low | Fixed |
 | R-451 | web and dashboard styles | With 200% text on a phone words break in the middle or are cut | audit 13 design, S/webforced.png | cosmetic | Fixed |
 | R-452 | cloud-api/dashboard/format.ts | Titles of runs separate a number from its words | audit 13 design, S/d-run-mixed-1920.png | cosmetic | Fixed |
-| R-453 | cli/report/verdict.ts | "2 pages not checked, because it answered" | audit 13 design, pr.out | cosmetic | Open |
-| R-454 | cli/report/console.ts | One long address makes the table wider than the terminal | audit 13 design, measured | low | Open |
+| R-453 | cli/report/verdict.ts | "2 pages not checked, because it answered" | audit 13 design, pr.out | cosmetic | Fixed |
+| R-454 | cli/report/console.ts | One long address makes the table wider than the terminal | audit 13 design, measured | low | Fixed |

@@ -336,3 +336,7 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   the account goes to the log of the integration, because checks are public.
 - **Media queries are in `em`**, because larger browser text needs the same room as a smaller screen. In px, the wide layout stayed
   and cut its text.
+- **Free text wins over a login where both are possible.** A login is recognised only where an address can have one. Before a port or
+  a host name with a dot the text stays, after `user:` the secret goes. A redaction that is too greedy hid real changes of a text.
+- **Pages of routers in code are never excused by themselves**, because code cannot prove that a dynamic route or a CMS did not serve
+  the page before. The ways out are `routes`, `discover.exclude` and `--confirm-gone`.

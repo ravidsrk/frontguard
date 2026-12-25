@@ -71,6 +71,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Text snapshots and logs no longer lose the text between an address and an e-mail address. Such a change was reported as a match.
+- The error for a missing page says what works: merge the other branch, leave the page out, or prune with `--confirm-gone`. That flag now also removes a page of a branch that is not merged, unless a file proves that the page is new there.
+- A preview of a pull request that lacks a new page of main asks you to merge main. It no longer advises to prune that page.
+- `review` saves the text snapshots of the pages you accept. `update-baselines` says how many texts it saved, also when no picture changed. The Playwright plugin says `replaced` or `match` for a text that it had saved before, not `new`.
+- Chromium is not started a second time after a timeout.
+- Long addresses no longer break the route table in the terminal.
 - Cloud: each alert channel hears of a problem once and of its end once. A channel added during a problem hears of it at the next check. Slack and email now also say when a page is fine again.
 - Cloud: a test alert says that it is a test and leaves no PagerDuty incident open.
 - Cloud: a monitor that alerts nobody says so, in the list and on its page.

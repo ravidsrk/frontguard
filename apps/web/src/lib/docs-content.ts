@@ -713,7 +713,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ['--from', ic('review'), 'Uses a report from CI. Your system and browser have to be the same as there.'],
         ['--url', ic('prune-baselines'), 'Address of your app. Without routes in the config, it is asked which pages are gone.'],
         ['--apply', ic('prune-baselines'), 'Removes what the plan lists. Without it nothing changes.'],
-        ['--confirm-gone', ic('prune-baselines'), 'A person checked that the pages are gone on purpose. Needed when most of them are gone, or when it is not known whether they belong to another branch.'],
+        ['--confirm-gone', ic('prune-baselines'), 'A person checked that the pages are gone on purpose. Needed when most of them are gone, or when it is not known whether they belong to another branch. A page that a file proves to be new on another branch stays.'],
       ],
     )}${p(
       `${ic('monitor')} has ${a('/docs/guides/production-monitoring#options', 'options of its own')}. Every command prints its options with ${ic('--help')}.`,
@@ -1267,6 +1267,8 @@ $ git push origin frontguard-baselines`,
       'The job has to be allowed to push, and to run on the branch whose look you want to keep. It saves every page. Run the check again afterwards.',
     )}${p(
       `Is a page gone on purpose? Its baseline stays until you remove it, and the check fails until then. Run ${ic('frontguard prune-baselines --apply')} before the push. The job needs the whole git history for it. Without that it cannot know which branch a baseline is from, and keeps it.`,
+    )}${p(
+      `Does your app define its routes in code, for example with React Router? List your pages in ${ic('routes')}. Each branch then says which pages it has, and a page of another branch does not fail your check.`,
     )}${p(
       'Does your computer have the same system and browser as your CI? Then you can save single pages from the report you downloaded, without that job:',
     )}${code(
