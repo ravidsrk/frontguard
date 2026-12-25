@@ -800,3 +800,5 @@ Paths without a package are under packages/cli/src.
 | R-554 | cloud-api monitor page | A result saved after a stop shows "Passed" beside "turned off", and stops count as failed checks in the stability score | audit 18 hosted, suspicions | cosmetic | Open |
 | R-555 | cli/storage/other-configs.ts:138 | Two configs that find their own pages at different addresses block each other's prune for good, also with `--confirm-gone` | audit 18 cli, p1 s2; new in audit 17 | medium | Open |
 | R-556 | cli/storage/baseline-state.ts:64 | A clone whose remote is not called origin, or a fork without the branch, ignores existing baselines and starts a second branch | audit 18 cli, r1 | low | Open |
+| R-557 | cli/plugins/text-snapshot.ts:140 | With the text snapshot config from the docs, one page without the element makes `update-baselines` save nothing, after 30 s for each page | audit 18 docs, tx | medium | Open |
+| R-558 | cloud-api/README.md:72 | "More than two days ago" is not what decides whether the end of a plan is told | audit 18 docs, script | cosmetic | Open |
