@@ -79,7 +79,7 @@ describe('generateReportHtml (SEC-7)', () => {
 
   it('says why a page was not compared', () => {
     const html = generateReportHtml(makeRun([{ ...result('error'), error: 'page.goto: <Timeout>\nCall log: x' }]));
-    expect(html).toContain('Not compared</span><br/><span class="mute">page.goto: &lt;Timeout&gt;</span>');
+    expect(html).toContain('Not compared</span><br/><span class="mute reason">page.goto: &lt;Timeout&gt;</span>');
     expect(html).not.toContain('Call log');
   });
 
