@@ -42,6 +42,7 @@ import { loadFixStage } from '../sandbox/load-fix-stage.js';
 import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { ProjectFolder } from '../storage/project-folder.js';
 import { logger } from '../utils/logger.js';
+import { knowLogins } from '../utils/known-logins.js';
 import { plural } from '../utils/text.js';
 import { PipelinePlugins } from './pipeline-plugins.js';
 import {
@@ -99,6 +100,7 @@ export async function runPipeline(
   config: FrontguardConfig,
   reporter: Reporter,
 ): Promise<RunResult> {
+  knowLogins(config);
   return withCliTrace((trace) => runCapturedPipeline(config, reporter, trace));
 }
 

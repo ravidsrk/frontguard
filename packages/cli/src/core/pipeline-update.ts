@@ -24,6 +24,7 @@ import { GitOrphanStorage } from '../storage/git-orphan.js';
 import { ProjectFolder } from '../storage/project-folder.js';
 import { noteSavedTexts, savedStates, type TextFile } from '../storage/text-files.js';
 import { logger } from '../utils/logger.js';
+import { knowLogins } from '../utils/known-logins.js';
 import { plural } from '../utils/text.js';
 import { captureSummary, reportCaptures, timed } from './pipeline-batch.js';
 import { baselineClash, discoverAllRoutes } from './pipeline-discover.js';
@@ -52,6 +53,7 @@ export async function updateBaselines(
   config: FrontguardConfig,
   reporter: Reporter,
 ): Promise<RunResult> {
+  knowLogins(config);
   return withCliTrace((trace) => writeUpdatedBaselines(config, reporter, trace));
 }
 

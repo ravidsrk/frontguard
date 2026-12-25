@@ -63,7 +63,18 @@ const SECRET_PARAM =
 const MAYBE_SECRET_PARAM = /^(?:key|code|auth|pass|session)$/i;
 const RANDOM_VALUE = /^(?=.*\d)(?=.*[a-z])[\w%.~+/=-]{16,}$/i;
 
-const PARAM_RE = /([?&#]|&amp;)([\w.%-]{1,64})=((?!\[REDACTED)[^\s&#"'`|{}<>)\]\\]+)/g;
+/** Text that a person did not write, such as `q9ZkT4…`, and not the next cell of a table. */
+const TOKEN = String.raw`(?=[\w+/=-]*\d)(?=[\w+/=-]*[A-Za-z])${NOT_WORDS}[\w+/=-]{16,}`;
+const PARAM_VALUE = String.raw`[^\s&#"'\x60|{}<>)\]\\]`;
+/**
+ * A value ends at a `|` or a brace, because that can be the end of a table cell or of a template. It goes on in tokens such as
+ * `12|q9ZkT4…`, with a number before the `|`, in `ab{c}d`, and where a brace has a token after it.
+ */
+const PARAM_RE = new RegExp(
+  String.raw`([?&#]|&amp;)([\w.%-]{1,64})=(?!\[REDACTED)((?:\d+\|(?=${TOKEN}))?(?:${PARAM_VALUE}|\{[^\s&#"'\x60|{}<>\\]*\}|[{}](?=${TOKEN}))+)`,
+  'g',
+);
+const PLAIN_VALUE_RE = new RegExp(`^${PARAM_VALUE}*`);
 
 /** `text` with its `%` codes read, or as it is when they are none. */
 export function decoded(text: string): string {
@@ -154,6 +165,13 @@ export const URL_USERINFO_RE = new RegExp(
 );
 
 /**
+ * The logins that `known-logins.ts` found in the settings and options. Parts of the CLI load from bundles of their own, and
+ * all share them. Nothing in the cloud adds to it, because one process there works for many people.
+ */
+const SHARED = Symbol.for('frontguard.logins');
+export const knownLogins = ((globalThis as { [SHARED]?: { forms: Set<string>; pattern?: RegExp } })[SHARED] ??= { forms: new Set<string>() });
+
+/**
  * Redacts potential secrets and inline URL credentials from a string.
  *
  * @param text - The text to scan and redact
@@ -162,11 +180,14 @@ export const URL_USERINFO_RE = new RegExp(
 export function redact(text: string): string {
   if (!text) return text;
 
-  let result = text.replace(URL_USERINFO_RE, '$1[REDACTED]@');
-  result = result.replace(PARAM_RE, (all, before: string, name: string, value: string) => {
+  let result = knownLogins.pattern ? text.replace(knownLogins.pattern, (login) => (login.startsWith('//') ? '//[REDACTED]@' : '[REDACTED]')) : text;
+  result = result.replace(URL_USERINFO_RE, '$1[REDACTED]@');
+  result = result.replace(PARAM_RE, (all, before: string, name: string, whole: string) => {
+    // Without the name of a secret, what follows the brace or the `|` is another text.
+    const value = PLAIN_VALUE_RE.exec(whole)![0];
     const inside = changedInside(value, redact);
-    if (isSecretParam(name, inside ?? value)) return `${before}${name}=[REDACTED]`;
-    return inside === undefined ? all : `${before}${name}=${inside.replaceAll('%5BREDACTED%5D', '[REDACTED]')}`;
+    if (isSecretParam(name, inside ?? value) || isSecretParam(name, whole.replace(/^\d+\|/, ''))) return `${before}${name}=[REDACTED]`;
+    return inside === undefined ? all : `${before}${name}=${inside.replaceAll('%5BREDACTED%5D', '[REDACTED]')}${whole.slice(value.length)}`;
   });
   for (const pattern of SECRET_PATTERNS) {
     pattern.lastIndex = 0;

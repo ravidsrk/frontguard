@@ -45,6 +45,7 @@ import { inPreview } from '../core/pipeline-plugins.js';
 import { createReporter } from '../report/factory.js';
 import { cutPagesNote, resultExitCode, sharedError, verdict } from '../report/verdict.js';
 import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
+import { knowLogins } from '../utils/known-logins.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, fromAnotherSystem, isCi } from '../utils/approve.js';
 import { CLI_COMMAND, plural, withoutLogs } from '../utils/text.js';
@@ -1127,6 +1128,9 @@ export async function main(argv?: string[]): Promise<number> {
   // ---------------------------------------------------------------------------
 
   const { log, info } = console;
+  // `--url` can have several, with a comma between them. The preview of a deployment comes from the environment.
+  knowLogins([...(argv ?? process.argv), ...Object.entries(process.env).flatMap(([name, value = '']) => (/^FRONTGUARD_|URL$/.test(name) ? [value] : []))]
+    .flatMap((text) => [text.replace(/^--[\w-]+=/, ''), ...text.replace(/^--[\w-]+=/, '').split(',')]));
   try {
     await program.parseAsync(argv ?? process.argv);
   } catch (err) {

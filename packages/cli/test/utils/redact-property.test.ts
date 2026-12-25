@@ -30,6 +30,27 @@ function address(random: Random, hasToken: boolean): Piece[] {
   ];
 }
 
+const HEX = '0123456789abcdef';
+const LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+/** Tokens as services make them. Each has the parts that its service writes, and random letters. */
+function token(random: Random): string {
+  const some = (length: number, letters = LETTERS): string => `9${word(random, letters, length - 2)}k`;
+  return random.one<() => string>([
+    () => `${random.one(['1', '12', '40321'])}|${some(40)}`, // Laravel Sanctum
+    () => `${some(15, '0123456789').slice(0, 15).replace('k', '1')}|${some(27, `${LETTERS}_-`)}`, // a Facebook app
+    () => `eyJhbGciOi${some(12)}.eyJzdWIiOi${some(20)}.${some(43, `${LETTERS}_-`)}`,
+    () => `AKIA${word(random, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', 16)}`,
+    () => some(40, `${LETTERS}/+`), // an AWS secret
+    () => `ghp_${some(36)}`,
+    () => `xoxb-${some(12, '0123456789').replace('k', '0')}-${some(24)}`,
+    () => `${some(42, `${LETTERS}+/`)}=`,
+    () => `${some(41, `${LETTERS}-_`)}==`,
+    () => [8, 4, 4, 4, 12].map((length) => word(random, HEX, length)).join('-'),
+    () => `ab{${some(3)}}d`,
+    () => `x}${some(20)}`,
+  ])();
+}
+
 const price = ({ one }: Random): string => one(['49', '49.99', '€5', '1,200']);
 
 /** One of the ways to write some values in a line without a space between them. */
@@ -63,7 +84,43 @@ function document(random: Random): Piece[] {
 
 const [from = 1, to = 4000] = (process.env.FRONTGUARD_MODEL_SEEDS ?? '').split('-').filter(Boolean).map(Number);
 
+/** An address with a token, in a place where something else follows at once. */
+function besideToken(random: Random): Piece[] {
+  const { one, is } = random;
+  const name = one(['token', 'access_token', 'password', 'api_key', 'client_secret']);
+  const at = (more = '&'): Piece[] => [
+    `https://app.example${one(['/', '/a/b'])}${one(['?', `?a=1${more}`, '#'])}${name}=`, { secret: token(random) }, ...(is(0.3) ? [`${more}page=2`] : []),
+  ];
+  const next = one(['b', 'Next cell', '49.99', 'main-content-of-the-page', 'https://acme.com/', '5d41402abc4b2a76b9719d911017c592', '| x']);
+  return one<() => Piece[]>([
+    () => ['{"url":"', ...at(), `","next":"${next}"}`],
+    () => ['{\\"url\\":\\"', ...at(), `\\",\\"next\\":\\"${next}\\"}`],
+    () => ['url: ', ...at(), `\nnext: ${next}`],
+    () => ["url: '", ...at(), `'\nnext: ${next}`],
+    () => ['| ', ...at(), ` | ${next} |`],
+    () => ['|', ...at(), `|${next}|`],
+    () => ['- link "x":\n  - /url: ', ...at(), `\n- text: ${next}`],
+    () => ['<a href="', ...at('&amp;'), `">${next}</a>`],
+    () => ["<a href='", ...at('&amp;'), `'>${next}</a>`],
+    () => ['[x](', ...at(), `) ${next}`],
+    () => ['{{url: ', ...at(), `}} ${next}`],
+  ])();
+}
+
 describe('redacting a text that has addresses', () => {
+  it('takes all of a token, and nothing after it', () => {
+    for (let seed = from; seed <= to; seed++) {
+      const pieces = besideToken(chance(seed));
+      const before = text(pieces);
+      expect(redact(before), `seed ${seed}: ${before}`).toBe(expected(pieces));
+      expect(redact(redact(before)), `seed ${seed} twice`).toBe(redact(before));
+    }
+  });
+
+  it('leaves what follows a value that is no secret', () => {
+    for (const same of ['|https://x.example/?token=[REDACTED]|b|', '|/?page=12|q9ZkT4abcdefghijkl0123456789abcd|', '{a:/?page=2}q9ZkT4abcdefghijkl0123', '{/?a=%2Fb{c}}']) expect(redact(same)).toBe(same);
+  });
+
   it('changes only what is secret', () => {
     let secrets = 0;
     for (let seed = from; seed <= to; seed++) {

@@ -14,11 +14,12 @@ import { createTempDir, writeFiles } from '../fixtures/helpers.js';
 const CLI = resolve(import.meta.dirname, '../../src/cli/index.ts');
 const TSX = createRequire(import.meta.url).resolve('tsx/cli');
 
-const PASSWORD = 'pa55@L0gin%';
+/** With signs that end an address in a text. */
+const PASSWORD = "pa55@L0gin%(x9)'&Z";
 const TOKENS = { query: 'qu3ryT0kenValue', path: `ghp_${'pAtH5'.repeat(8)}`, hash: 'h4shT0kenValue' };
 const login = Buffer.from(`me:${PASSWORD}`).toString('base64');
 /** What must not be anywhere, in all the ways that it can be written. */
-const SECRETS = [PASSWORD, encodeURIComponent(PASSWORD), 'pa55%40L0gin%', 'pa55-40l0gin', 'pa55-l0gin', 'L0gin', login, ...Object.values(TOKENS)].flatMap((text) => [text, text.toLowerCase()]);
+const SECRETS = [PASSWORD, encodeURIComponent(PASSWORD), 'pa55%40L0gin%', "(x9)'", '(x9)&#39;', 'pa55-40l0gin', 'pa55-l0gin', 'L0gin', login, ...Object.values(TOKENS)].flatMap((text) => [text, text.toLowerCase()]);
 const PAGES = ['/', `/invite?token=${TOKENS.query}`, `/reset/${TOKENS.path}`, `/done#access_token=${TOKENS.hash}`];
 
 const servers: Server[] = [];
@@ -94,10 +95,12 @@ function leaks(out: string): string[] {
   return [...new Set(all)];
 }
 
+/** The address of the app as people write it: only the signs that must have a code have one. */
+const address = (host: string): string => `http://me:${encodeURIComponent(PASSWORD).replaceAll('%26', '&')}@${host}`;
 const settings = (extra: object = {}): void =>
   writeFiles(dir, {
     'frontguard.config.json': JSON.stringify({
-      version: 1, baseUrl: `http://me:${encodeURIComponent(PASSWORD)}@${appUrl}`, viewports: [400], browsers: ['chromium'], pageTimeout: 3000, workers: 4,
+      version: 1, baseUrl: address(appUrl), viewports: [400], browsers: ['chromium'], pageTimeout: 3000, workers: 4,
       routes: PAGES, ai: { provider: 'openai', enabled: true, generateFixes: true }, ...extra,
     }),
   });
@@ -144,10 +147,10 @@ it('gives nothing away in any command', async () => {
     return result.out;
   };
   const changeAll = (next: string): void => void (text = next);
-  const urls = PAGES.map((page) => `http://me:${encodeURIComponent(PASSWORD)}@${appUrl}${page}`).join(',');
+  const urls = PAGES.map((page) => `${address(appUrl)}${page}`).join(',');
 
   settings();
-  await check(['doctor'], 0);
+  expect(await check(['doctor'], 0)).toContain('Possible API key detected at `config.baseUrl`');
   await check(['run', '--debug'], 1);
   await check(['update-baselines', '--confirm-baselines', '--debug'], 0);
   await check(['run'], 0);
@@ -172,9 +175,9 @@ it('gives nothing away in any command', async () => {
   await check(['update-baselines', '--confirm-baselines'], 0);
   await check(['prune-baselines', '--confirm-gone'], 0);
   await check(['update-baselines', '--undo', '--confirm-baselines'], 0);
-  settings({ baseUrl: `http://me:${encodeURIComponent(PASSWORD)}@127.0.0.1:1` });
+  settings({ baseUrl: address('127.0.0.1:1') });
   await check(['run', '--debug'], 2);
-  await check(['doctor', '--url', `http://me:${encodeURIComponent(PASSWORD)}@127.0.0.1:1`], 1).catch(() => '');
+  await check(['doctor', '--url', address('127.0.0.1:1')], 1).catch(() => '');
 
   expect(sent.some((request) => request.startsWith('POST /hook'))).toBe(true);
   expect(sent.some((request) => request.includes('/repos/a/b/'))).toBe(true);

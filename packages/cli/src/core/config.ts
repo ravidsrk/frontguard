@@ -21,6 +21,7 @@ import { reachableUrl } from "../utils/docker-host.js";
 import { defaultWorkers } from "./default-workers.js";
 import { closestName } from "../utils/text.js";
 import { logger } from "../utils/logger.js";
+import { knowLogins, loginOf } from "../utils/known-logins.js";
 import { containsSecret } from "../utils/redact.js";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -841,7 +842,7 @@ export function detectSecrets(
   seen = new WeakSet<object>(),
 ): void {
   if (typeof obj === "string") {
-    if (containsSecret(obj)) {
+    if (containsSecret(obj) || loginOf(obj)) {
       console.warn(
         `⚠  Possible API key detected at \`${path}\`. ` +
           "Use environment variables instead of hardcoding secrets in config files.",
@@ -1000,6 +1001,8 @@ export async function loadConfig(
     );
   }
 
+  // From here on, errors and warnings can show these addresses.
+  knowLogins(rawConfig);
   // Warn about hardcoded secrets before validation
   detectSecrets(rawConfig);
 
