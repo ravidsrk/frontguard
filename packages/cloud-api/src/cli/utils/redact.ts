@@ -74,6 +74,8 @@ const PARAM_RE = new RegExp(
   String.raw`([?&#]|&amp;)([\w.%-]{1,64})=(?!\[REDACTED)((?:\d+\|(?=${TOKEN}))?(?:${PARAM_VALUE}|\{[^\s&#"'\x60|{}<>\\]*\}|[{}](?=${TOKEN}))+)`,
   'g',
 );
+/** `12|q9ZkT4…` and `{q9ZkT4…}`: a value that is a token, with signs around it. */
+const WRAPPED_TOKEN_RE = new RegExp(String.raw`^(?:\d+\||\{)${TOKEN}`);
 const PLAIN_VALUE_RE = new RegExp(`^${PARAM_VALUE}*`);
 
 /** `text` with its `%` codes read, or as it is when they are none. */
@@ -97,7 +99,7 @@ function changedInside(value: string, change: (address: string) => string): stri
 
 function isSecretParam(name: string, value: string): boolean {
   name = decoded(name);
-  return SECRET_PARAM.test(name) || (MAYBE_SECRET_PARAM.test(name) && RANDOM_VALUE.test(value)) || containsSecret(value) || containsSecret(decoded(value));
+  return SECRET_PARAM.test(name) || (MAYBE_SECRET_PARAM.test(name) && (RANDOM_VALUE.test(value) || WRAPPED_TOKEN_RE.test(value))) || containsSecret(value) || containsSecret(decoded(value));
 }
 
 /** What a name has in place of a secret in its path. It is no secret itself, and no page is called this. */
@@ -186,7 +188,7 @@ export function redact(text: string): string {
     // Without the name of a secret, what follows the brace or the `|` is another text.
     const value = PLAIN_VALUE_RE.exec(whole)![0];
     const inside = changedInside(value, redact);
-    if (isSecretParam(name, inside ?? value) || isSecretParam(name, whole.replace(/^\d+\|/, ''))) return `${before}${name}=[REDACTED]`;
+    if (isSecretParam(name, inside ?? value) || isSecretParam(name, whole)) return `${before}${name}=[REDACTED]`;
     return inside === undefined ? all : `${before}${name}=${inside.replaceAll('%5BREDACTED%5D', '[REDACTED]')}${whole.slice(value.length)}`;
   });
   for (const pattern of SECRET_PATTERNS) {

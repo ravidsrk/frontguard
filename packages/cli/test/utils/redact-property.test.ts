@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { containsSecret, redact } from '../../src/utils/redact.js';
+import { containsSecret, redact, withoutSecretParams } from '../../src/utils/redact.js';
 import { chance } from '../fixtures/chance.js';
 
 /** A text in pieces. `secret` is what must go, everything else has to stay letter by letter. */
@@ -144,6 +144,23 @@ describe('redacting a text that has addresses', () => {
       const at = random.one(places);
       const other = pieces.map((piece, i) => (i === at ? (piece as string).replace(/[a-z0-9](?=[^a-z0-9]*$)/i, (c) => (c === '7' ? '8' : '7')) : piece));
       expect(redact(text(other)), `seed ${seed}: ${text(pieces)}`).not.toBe(redact(text(pieces)));
+    }
+  });
+});
+
+describe('a token with other signs around it', () => {
+  it('is in no name of a page and in no text, and an address without one keeps its name', () => {
+    for (let seed = from; seed <= to; seed++) {
+      const random = chance(seed);
+      const secret = `9${word(random, LETTERS, 30)}k`;
+      const wrapped = random.one([`12|${secret}`, `{${secret}}`, `40321|${secret}=`, `%7B${secret}%7D`, `12%7C${secret}`]);
+      const name = random.one(['key', 'code', 'auth', 'pass', 'session', 'token', 'api_key']);
+      const address = `/f?a=1&${name}=${wrapped}`;
+      expect(withoutSecretParams(address), `seed ${seed}`).toBe('/f?a=1');
+      expect(redact(`${address} next`), `seed ${seed}`).toBe(`/f?a=1&${name}=[REDACTED] next`);
+      const plain = `/f?${random.one(['key', 'code', 'auth'])}=${random.one(['{name}', '12|blue', '12|main-content-of-the-page', '{main-content-of-the-page}', '404', 'a|b', '{1}'])}`;
+      expect(withoutSecretParams(plain)).toBe(plain);
+      expect(redact(plain)).toBe(plain);
     }
   });
 });
