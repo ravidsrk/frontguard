@@ -84,6 +84,7 @@ beforeEach(async () => {
     if (url.pathname.includes('/statuses/')) return statuses.push(body), Response.json({}, { status: 201 });
     if (url.pathname.endsWith('/issues/7/comments')) return comments.push(body.body), Response.json({}, { status: 201 });
     if (url.pathname.endsWith('/access_tokens')) return Response.json({ token: 't' }, { status: 201 });
+    if (/\/commits\/\w+\/check-runs$/.test(url.pathname)) return Response.json({ check_runs: checks.map((check, i) => ({ id: i + 1, ...check })) });
     if (url.pathname.endsWith('/check-runs')) return Response.json({ id: checks.push(body) }, { status: 201 });
     const check = /\/check-runs\/(\d+)$/.exec(url.pathname);
     if (check) return Response.json({ id: Number(check[1]), ...Object.assign(checks[Number(check[1]) - 1]!, body) });

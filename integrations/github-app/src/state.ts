@@ -15,6 +15,8 @@ const PREVIEW_TTL_SEC = 7 * 24 * 60 * 60;
 const PREVIEW_TTL_MS = PREVIEW_TTL_SEC * 1000;
 /** Much longer than the wait itself, so that the schedule sees an entry before it is gone. */
 const PENDING_TTL_SEC = 24 * 60 * 60;
+/** Longer than the schedule tries, so that it can still end the check. */
+const BEGUN_TTL_SEC = 2 * PENDING_TTL_SEC;
 const BINDING_TTL_SEC = 24 * 60 * 60;
 const BINDING_TTL_MS = BINDING_TTL_SEC * 1000;
 const MAX_PREVIEW_CACHE_ENTRIES = 500;
@@ -92,6 +94,8 @@ export interface PendingRun extends RunRequest {
   proposed?: CloudRunConfig['settings'];
   /** Milliseconds since the epoch. */
   since: number;
+  /** The id of its {@link BegunCheck}. */
+  begun?: string;
   /** Where KV has it, if it was read from there. */
   key?: string;
 }
@@ -107,11 +111,25 @@ export interface EndingCheck extends RunRequest {
   since: number;
 }
 
-/** A pull request without a check, because GitHub did not create one yet. */
-export interface UncheckedRequest extends RunRequest {
-  /** Milliseconds since the epoch. */
-  since: number;
+/**
+ * A pull request whose check has begun, but has no run and no end yet. It is kept from before the check is created, so
+ * that the schedule goes on when the worker stops in between.
+ */
+export interface BegunCheck extends RunRequest {
+  /** The check has it as `external_id`. The time in it is when somebody asked for the check, in milliseconds since the epoch. */
+  id: string;
+  /** Missing while it is not known whether GitHub has created it. */
+  checkRunId?: number;
+  /** A worker can be at it until then, in milliseconds since the epoch. Missing when it gave up. */
+  until?: number;
 }
+
+const BEGUN_ID = /^frontguard-(\d+)-/;
+
+export const newBegunId = (): string => `frontguard-${Date.now()}-${crypto.randomUUID()}`;
+
+/** When somebody asked for the check with this `external_id`. */
+export const begunAt = (id: string | null | undefined): number => Number(BEGUN_ID.exec(id ?? '')?.[1] ?? 0);
 
 /** Server-side binding created when `github-app` registers a run for a Check Run. */
 export interface CheckRunBinding {
@@ -147,7 +165,7 @@ const pendingCache = new BoundedTtlMap<PendingRun>(MAX_PREVIEW_CACHE_ENTRIES, PE
 const takenCache = new BoundedTtlMap<true>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
 const testedCache = new BoundedTtlMap<TestedPreview>(MAX_PREVIEW_CACHE_ENTRIES, PREVIEW_TTL_MS);
 const endingCache = new BoundedTtlMap<EndingCheck>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
-const uncheckedCache = new BoundedTtlMap<UncheckedRequest>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
+const begunCache = new BoundedTtlMap<BegunCheck>(MAX_PREVIEW_CACHE_ENTRIES, PENDING_TTL_SEC * 1000);
 const checkRunBindingCache = new BoundedTtlMap<CheckRunBinding>(
   MAX_BINDING_CACHE_ENTRIES,
   BINDING_TTL_MS,
@@ -211,22 +229,24 @@ export const isOlder = (a: Pick<PendingRun, 'checkRunId' | 'since'>, b: Pick<Pen
   a.checkRunId != null && b.checkRunId != null ? a.checkRunId < b.checkRunId : a.since < b.since;
 
 /**
- * Removes a pending run. Only one caller of this isolate gets it, and the others get false.
- * Another isolate can get it too, which the idempotency key of the run makes harmless.
+ * Takes a pending run. Only one caller of this isolate gets it, and the others get false.
+ * Another isolate can get it too, which the idempotency key of the run makes harmless. KV keeps it until
+ * {@link forgetPending}, so that it is not lost when the worker stops.
  */
-export async function takePending(env: GitHubAppEnv, pending: PendingRun): Promise<boolean> {
+export function takePending(pending: PendingRun): boolean {
   const id = pendingId(pending);
   if (takenCache.get(id)) return false;
   takenCache.set(id, true);
-  try {
-    if (env.KV) await deleteKvKey(env.KV, kvPendingKey(pending));
-  } catch (err) {
-    // Nobody has it yet, so the next webhook or the schedule may take it.
-    takenCache.delete(id);
-    throw err;
-  }
-  pendingCache.delete(id);
   return true;
+}
+
+/** Nobody has it any more, so the next webhook or the schedule may take it. */
+export const leavePending = (pending: PendingRun): void => takenCache.delete(pendingId(pending));
+
+/** Removes a pending run that is taken. */
+export async function forgetPending(env: GitHubAppEnv, pending: PendingRun): Promise<void> {
+  if (env.KV) await deleteKvKey(env.KV, kvPendingKey(pending));
+  pendingCache.delete(pendingId(pending));
 }
 
 /** Every check that still has to end. */
@@ -243,21 +263,22 @@ export async function forgetEnding(env: GitHubAppEnv, checkRunId: number): Promi
   if (env.KV) await deleteKvKey(env.KV, `ending:${checkRunId}`);
 }
 
-const uncheckedId = (request: RunRequest): string =>
-  `${previewCacheKey(request.owner, request.repo, request.commitSha)}:${request.prNumber}`;
+const kvBegunKey = ({ owner, repo, commitSha }: RunRequest, id: string): string => `begun:${previewCacheKey(owner, repo, commitSha)}:${id}`;
 
-/** Every pull request that has no check yet. */
-export const listUnchecked = async (env: GitHubAppEnv): Promise<UncheckedRequest[]> =>
-  env.KV?.list ? (await readEntries<UncheckedRequest>(env, 'unchecked:', 'skip')).map(([, request]) => request) : uncheckedCache.values();
-
-export async function rememberUnchecked(env: GitHubAppEnv, request: UncheckedRequest): Promise<void> {
-  uncheckedCache.set(uncheckedId(request), request);
-  await env.KV?.put(`unchecked:${uncheckedId(request)}`, JSON.stringify(request), { expirationTtl: PENDING_TTL_SEC });
+/** Every check that has begun, the newest first. */
+export async function listBegun(env: GitHubAppEnv): Promise<BegunCheck[]> {
+  const found = env.KV?.list ? (await readEntries<BegunCheck>(env, 'begun:', 'skip')).map(([, begun]) => begun) : begunCache.values();
+  return found.sort((a, b) => begunAt(b.id) - begunAt(a.id));
 }
 
-export async function forgetUnchecked(env: GitHubAppEnv, request: RunRequest): Promise<void> {
-  uncheckedCache.delete(uncheckedId(request));
-  if (env.KV && (await env.KV.get(`unchecked:${uncheckedId(request)}`))) await deleteKvKey(env.KV, `unchecked:${uncheckedId(request)}`);
+export async function rememberBegun(env: GitHubAppEnv, begun: BegunCheck): Promise<void> {
+  begunCache.set(begun.id, begun);
+  await env.KV?.put(kvBegunKey(begun, begun.id), JSON.stringify(begun), { expirationTtl: BEGUN_TTL_SEC });
+}
+
+export async function forgetBegun(env: GitHubAppEnv, request: RunRequest, id: string): Promise<void> {
+  begunCache.delete(id);
+  if (env.KV) await deleteKvKey(env.KV, kvBegunKey(request, id));
 }
 
 async function readEntries<V>(env: GitHubAppEnv, prefix: string, onError: 'throw' | 'skip'): Promise<[key: string, entry: V][]> {
@@ -403,7 +424,7 @@ export function clearPreviewUrlCache(): void {
   pendingCache.clear();
   takenCache.clear();
   endingCache.clear();
-  uncheckedCache.clear();
+  begunCache.clear();
   testedCache.clear();
   checkRunBindingCache.clear();
 }

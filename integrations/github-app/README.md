@@ -133,8 +133,11 @@ you pick must match the webhook URL configured on the GitHub App.
 | `FRONTGUARD_ALLOW_FORK_PRS`    | no       | Set to `"true"` to opt in to running checks on fork PRs (disabled by default). |
 | `KV`                           | recommended | Cloudflare Workers KV namespace for durable preview caches, pending PRs, Check Run bindings, and per-installation credentials. Without it a pull request that waits for its preview is only known to one isolate, and its check can stay queued. |
 
-The cron trigger in `wrangler.toml` ends the checks of pull requests whose preview
-never came.
+The cron trigger in `wrangler.toml` runs every five minutes. It ends the checks of pull
+requests whose preview never came, and goes on with a check that a worker began and could
+not finish. For that the app keeps an entry in `KV` until the run has started or the check
+has ended. It asks GitHub first whether the check exists, so there is no second check, and
+the Cloud API starts one run per check.
 
 Set secrets with `wrangler secret put <NAME>`. Non-secret vars (the template)
 can live in `[vars]` in `wrangler.toml`.

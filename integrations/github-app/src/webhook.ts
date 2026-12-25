@@ -263,13 +263,15 @@ export interface CheckRunInput {
   note?: string;
 }
 
+export const CHECK_NAME = 'Frontguard Visual Regression';
+
 /**
  * Builds a GitHub Check Run API payload from a run summary.
  * Exposed for testing.
  */
 export function buildCheckRunPayload(input: CheckRunInput): Record<string, unknown> {
   const base: Record<string, unknown> = {
-    name: 'Frontguard Visual Regression',
+    name: CHECK_NAME,
     head_sha: input.commitSha,
     status: input.status,
   };

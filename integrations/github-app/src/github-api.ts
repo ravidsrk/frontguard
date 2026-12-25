@@ -188,6 +188,22 @@ export async function createCheckRun(
   return (await res.json()) as { id: number };
 }
 
+/** The Check Runs of this app that a commit has, also those that a newer one replaced. */
+export async function listCheckRuns(
+  token: string,
+  owner: string,
+  repo: string,
+  { commitSha, name }: { commitSha: string; name: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<Array<{ id: number; status: string; external_id?: string | null }>> {
+  const res = await fetchImpl(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(commitSha)}/check-runs?check_name=${encodeURIComponent(name)}&filter=all&per_page=100`,
+    { headers: ghHeaders(token), signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS) },
+  );
+  if (!res.ok) throw new Error(`Failed to list check runs: ${res.status}`);
+  return ((await res.json()) as { check_runs: Array<{ id: number; status: string; external_id?: string | null }> }).check_runs;
+}
+
 /**
  * Updates (completes) an existing Check Run via the Checks API.
  *

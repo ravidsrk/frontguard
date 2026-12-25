@@ -59,6 +59,7 @@ beforeEach(() => {
     if (url.pathname === '/v1/run/validate') return answerValidate(body);
     if (url.pathname.includes('/compare/')) return json({ merge_base_commit: { sha: 'start' } });
     if (url.pathname.endsWith('/access_tokens')) return json({ token: 't' }, 201);
+    if (url.pathname.includes('/commits/') && url.pathname.endsWith('/check-runs')) return json({ check_runs: checks.map((check, i) => ({ id: i + 1, ...check })) });
     if (url.pathname.endsWith('/check-runs')) return json({ id: checks.push(body) }, 201);
     const check = /\/check-runs\/(\d+)$/.exec(url.pathname);
     if (check) {
@@ -479,7 +480,8 @@ describe('when KV or GitHub fails for a moment', () => {
       kv.method = method;
       kv.broken = new RegExp(`^${broken}:acme/web@${SHA}`);
       await sweepPending(bindings, Date.now() + 31 * 60_000);
-      expect(checks.map((c) => c.status), `${method} ${broken}`).toEqual(['queued', 'completed']);
+      // A check ends before its entry goes, so that it cannot be forgotten in between.
+      expect(checks.map((c) => c.status), `${method} ${broken}`).toEqual([method === 'delete' ? 'completed' : 'queued', 'completed']);
       kv.broken = null;
     }
   });

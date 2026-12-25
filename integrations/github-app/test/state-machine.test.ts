@@ -3,6 +3,7 @@
  * series of events, spread over two workers and a KV that may be slow. GitHub, the Cloud API
  * and KV are small fakes that note each step no check may take.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KVNamespace } from '../src/env.js';
@@ -36,10 +37,35 @@ let head: string;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const NOT_RUN = 'Visual check did not run';
 
+/** Where a worker stops: it hears nothing more from the given call on, and that one may or may not have had its effect. */
+interface Stop { at: number; hasEffect: boolean; calls: string[]; onStop: () => void }
+const stopping = new AsyncLocalStorage<Stop>();
+async function call<T>(name: string, work: () => T | Promise<T>): Promise<T> {
+  const stop = stopping.getStore();
+  if (!stop) return work();
+  const nth = stop.calls.push(name);
+  if (nth < stop.at) return work();
+  if (nth === stop.at && stop.hasEffect) await work();
+  stop.onStop();
+  return new Promise<never>(() => {});
+}
+
+/** Does something until the call with this number. Answers with the names of the calls. */
+async function cutAt(at: number, hasEffect: boolean, work: () => Promise<unknown>): Promise<string[]> {
+  const calls: string[] = [];
+  await new Promise<void>((resolve, reject) => {
+    stopping.run({ at, hasEffect, calls, onStop: resolve }, () => void work().then(() => resolve(), reject));
+  });
+  return calls;
+}
+
 beforeEach(() => {
   for (const method of ['error', 'warn'] as const) vi.spyOn(console, method).mockImplementation(() => {});
-  vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+  vi.stubGlobal('fetch', (input: string, init: RequestInit = {}) => {
     const url = new URL(String(input));
+    return call(`${init.method ?? 'GET'} ${url.pathname}`, () => answer(url, init));
+  });
+  const answer = async (url: URL, init: RequestInit) => {
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
     if (url.hostname === 'cloudflare-dns.com') {
       return json({ Answer: url.searchParams.get('type') === 'AAAA' ? [] : [{ type: 1, data: '93.184.216.34' }] });
@@ -52,6 +78,9 @@ beforeEach(() => {
       return json({ id: (known ?? runs.at(-1)!).id }, 202);
     }
     if (url.pathname.endsWith('/access_tokens')) return json({ token: 't' }, 201);
+    if (/\/commits\/\w+\/check-runs$/.test(url.pathname)) {
+      return json({ check_runs: checks.flatMap((check, i) => (url.pathname.includes(check.sha) ? [{ id: i + 1, ...check }] : [])) });
+    }
     if (url.pathname.endsWith('/check-runs')) return json({ id: checks.push({ sha: body.head_sha, ...body }) }, 201);
     const id = Number(/\/check-runs\/(\d+)$/.exec(url.pathname)?.[1]);
     if (id) {
@@ -65,11 +94,13 @@ beforeEach(() => {
       }
       return json({ id, ...check });
     }
+    const number = Number(/\/pulls\/(\d+)$/.exec(url.pathname)?.[1]);
+    if (number) return json({ state: open.has(number) ? 'open' : 'closed', head: { sha: head }, base: { ref: 'main' } });
     const commit = /\/commits\/(\w+)\/pulls$/.exec(url.pathname)?.[1];
     if (commit) return json([...open].map((number) => ({ number, state: 'open', head: { sha: head, repo: { full_name: 'acme/web' } } })));
     const file = files[`${url.searchParams.get('ref')}:${url.pathname.split('/contents/')[1]}`];
     return file ? json({ sha: 'x', encoding: 'base64', content: Buffer.from(file).toString('base64') }) : json({}, 404);
-  });
+  };
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -95,14 +126,14 @@ function kvFor(mode: KvMode) {
     };
     const read = (key: string) => (own[isolate].has(key) ? own[isolate].get(key)! : shared.get(key) ?? null);
     return {
-      get: async (key) => read(key),
-      put: write,
-      delete: (key) => write(key, null),
-      list: async ({ prefix }) => ({
+      get: (key) => call(`get ${key}`, () => read(key)),
+      put: (key, value) => call(`put ${key}`, () => write(key, value)),
+      delete: (key) => call(`delete ${key}`, () => write(key, null)),
+      list: ({ prefix }) => call(`list ${prefix}`, () => ({
         keys: [...new Set([...shared.keys(), ...own[isolate].keys()])]
           .filter((key) => key.startsWith(prefix) && read(key) !== null).map((name) => ({ name })),
         list_complete: true,
-      }),
+      })),
     };
   };
   return { settle, view };
@@ -367,3 +398,73 @@ it.each(['KV', 'slow KV'] as const)('comes to a good end when two events arrive 
   }
   expect(bad.slice(0, 15), `${bad.length} series`).toEqual([]);
 }, 120_000);
+
+describe('when a worker stops in the middle of its work', () => {
+  /** One event that is cut off at every call that it makes, before and after the call has had its effect. */
+  async function cutOff(mode: KvMode, before: Event[], event: Event, after: Event[] = []): Promise<{ bad: string[]; calls: number }> {
+    const bad: string[] = [];
+    let most = 0;
+    for (const hasEffect of [false, true]) for (let at = 1; ; at++) {
+      const { events, finish, verify } = world(mode);
+      for (const name of before) await events[name]('a');
+      const calls = await cutAt(at, hasEffect, () => events[event]('a'));
+      if (calls.length < at) break;
+      most = at;
+      isolates.a.app.clearPreviewUrlCache();
+      for (const name of after) await events[name]('b');
+      vi.setSystemTime(Date.now() + 6 * MINUTE);
+      await finish();
+      const isKept = event !== 'web' || calls.slice(0, hasEffect ? at : at - 1).some((name) => name.startsWith('put preview:'));
+      // A preview that KV does not have yet is lost, and the check says that none was reported.
+      const problems = verify().filter((problem) => isKept || problem !== 'the newest check was not tested');
+      // Without the first note of it nobody knows of the event.
+      if (checks.length === 0 && open.has(7) && !(at === 1 && !hasEffect)) problems.push('there is no check');
+      const asked = [...before, event].filter((name) => ['opened', 'pushed', 're-run'].includes(name)).length;
+      if (after.length === 0 && checks.length > asked) problems.push(`${checks.length} checks`);
+      if (problems.length > 0) bad.push(`${hasEffect ? 'after' : 'before'} ${at} ${calls[at - 1]}: ${problems.join('; ')}`);
+    }
+    return { bad, calls: most };
+  }
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it.each<[Event[], Event, Event[]?]>([
+    [[], 'opened'],
+    [['web'], 'opened'],
+    [['web'], 'opened', ['re-run']],
+    [[], 'opened', ['re-run', 'web']],
+    [['web'], 'opened', ['closed']],
+    [['web'], 'opened', ['pushed']],
+    [['opened'], 'web'],
+    [['opened'], 'web', ['re-run']],
+    [['opened'], 'closed'],
+    [['opened'], 'pushed'],
+    [['opened'], 'half an hour'],
+    [['opened'], 're-run'],
+  ])('the schedule brings the check to an end: %j, then %s, then %j', async (before, event, after) => {
+    for (const mode of ['KV', 'slow KV'] as const) {
+      const { bad, calls } = await cutOff(mode, before, event, after);
+      expect(calls).toBeGreaterThan(5);
+      expect(bad, mode).toEqual([]);
+    }
+  });
+
+  it('goes on where the schedule itself was stopped', async () => {
+    const bad: string[] = [];
+    for (let at = 1; at < 60; at++) for (const hasEffect of [false, true]) {
+      const { events, finish, verify } = world('KV');
+      await events.web('a');
+      const cut = async (event: Event, n: number, effect: boolean) => {
+        await cutAt(n, effect, () => events[event]('a'));
+        isolates.a.app.clearPreviewUrlCache();
+        vi.setSystemTime(Date.now() + 6 * MINUTE);
+      };
+      await cut('opened', 5, true);
+      await cut('half an hour', at, hasEffect);
+      await finish();
+      const problems = [...verify(), ...(checks.length === 1 && runs.length === 1 ? [] : [`${checks.length} checks, ${runs.length} runs`])];
+      if (problems.length > 0) bad.push(`${at} ${hasEffect}: ${problems.join('; ')}`);
+    }
+    expect(bad).toEqual([]);
+  });
+});

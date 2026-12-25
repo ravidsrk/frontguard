@@ -14,7 +14,7 @@
 import { withoutSecretParams } from '@frontguard/cloud-api/redact';
 import { readRefusal, refusalFrom, refusalForUsers, teamToSet, type Refusal } from '@frontguard/cloud-api/refusal';
 import { installationToken, resolveInstallationCredential, UNREADABLE, type Credential, type GitHubAppEnv } from './env.js';
-import { createCheckRun, getCheckRun, getChangedConfig, getOpenPullRequests, getPullRequest, getRepoConfig, updateCheckRun, type RepoConfig } from './github-api.js';
+import { createCheckRun, getCheckRun, listCheckRuns, getChangedConfig, getOpenPullRequests, getPullRequest, getRepoConfig, updateCheckRun, type RepoConfig } from './github-api.js';
 import {
   assertSafePreviewUrl,
   inferPreviewUrl,
@@ -27,31 +27,37 @@ import {
 import { readRepoConfig, type CloudRunConfig } from './repo-config.js';
 import { retried, RETRY_AFTER_MS, RETRY_WITHIN_MS } from './retry.js';
 import {
+  begunAt,
+  forgetBegun,
   forgetEnding,
-  forgetUnchecked,
+  forgetPending,
   isOlder,
+  leavePending,
+  listBegun,
   listEndings,
   listPending,
-  listUnchecked,
+  newBegunId,
   recallPreviews,
   recallTested,
   recallCheckRunBinding,
+  rememberBegun,
   rememberCheckRunBinding,
   rememberEnding,
   rememberPending,
   rememberTested,
-  rememberUnchecked,
   takePending,
+  type BegunCheck,
   type EndingCheck,
   type PendingRun,
   type RunRequest,
-  type UncheckedRequest,
 } from './state.js';
-import { buildCheckRunPayload, type CheckRunInput } from './webhook.js';
+import { buildCheckRunPayload, CHECK_NAME, type CheckRunInput } from './webhook.js';
 
 const CLOUD_API_TIMEOUT_MS = 15_000;
 const PREVIEW_WAIT_MINUTES = 30;
 const END_RETRY_HOURS = 24;
+/** Longer than a worker can need from a webhook to the answer of the Cloud API, with every repeated try. */
+const BEGUN_FOR_MS = 5 * 60_000;
 const NO_PREVIEW =
   'No preview URL available yet — waiting for a Vercel/Netlify/Cloudflare ' +
   'deployment_status or configure FRONTGUARD_PREVIEW_URL_TEMPLATE.';
@@ -321,7 +327,15 @@ const couldNotStart = (err: unknown): string => `Frontguard could not start the 
 const notRead = (what: string, err: unknown): string =>
   `Nothing was tested, because ${what} could not be read (${errorText(err)}). Re-run this check in a few minutes.`;
 
-type CheckTarget = RunRequest & { checkRunId?: number };
+type CheckTarget = RunRequest & { checkRunId?: number; begun?: string };
+
+/** The check has a run or an end, or waits for its preview. When this fails, the schedule finds that out. */
+async function settle(env: GitHubAppEnv, target: CheckTarget): Promise<void> {
+  if (!target.begun) return;
+  await forgetBegun(env, target, target.begun).catch((err: unknown) => {
+    console.warn(`[github-app] The schedule looks at Check Run ${target.checkRunId} again: ${errorText(err)}`);
+  });
+}
 
 /** Changes a Check Run. A failure is logged and answered with false: it must not stop the run. */
 async function updateCheck(env: GitHubAppEnv, target: CheckTarget, input: Omit<CheckRunInput, 'commitSha'>): Promise<boolean> {
@@ -418,14 +432,27 @@ async function endRepair(
 }
 const ANY_PREVIEW: InferredPreviewUrl = { url: 'https://example.com', source: 'template' };
 
-/** Completes a check that gets no run. When GitHub does not take that, the schedule tries again. */
-async function endWithoutRun(env: GitHubAppEnv, target: CheckTarget, ending: Ending): Promise<void> {
-  if ((await tellNoRun(env, target, ending)) || target.checkRunId == null) return;
+/**
+ * Completes a check that gets no run. When GitHub does not take that, the schedule tries again. False when that is not
+ * remembered either.
+ */
+async function endWithoutRun(env: GitHubAppEnv, target: CheckTarget, ending: Ending): Promise<boolean> {
+  const isOver = (await tellNoRun(env, target, ending)) || (await keepEnding(env, target, ending));
+  if (isOver) await settle(env, target);
+  return isOver;
+}
+
+async function keepEnding(env: GitHubAppEnv, target: CheckTarget, ending: Ending): Promise<boolean> {
+  if (target.checkRunId == null) return true;
   const { owner, repo, prNumber, commitSha, branch, baseRef, installationId, checkRunId } = target;
   const request = { owner, repo, prNumber, commitSha, branch, baseRef, installationId };
-  await rememberEnding(env, { ...request, ...ending, checkRunId, since: Date.now() }).catch((err: unknown) => {
+  try {
+    await rememberEnding(env, { ...request, ...ending, checkRunId, since: Date.now() });
+    return true;
+  } catch (err) {
     console.error(`[github-app] Check Run ${checkRunId} stays open: ${errorText(err)}`);
-  });
+    return false;
+  }
 }
 
 /** The state of a check on GitHub. Undefined when there is no check, or GitHub does not say. */
@@ -443,11 +470,15 @@ async function checkStatus(env: GitHubAppEnv, target: CheckTarget): Promise<stri
 /** Ends checks that wait for a preview, unless another worker started or ended them in the meantime. */
 async function endPending(env: GitHubAppEnv, waiting: PendingRun[], reason: string): Promise<void> {
   for (const pending of waiting) {
+    if (!takePending(pending)) continue;
     try {
-      if (!(await takePending(env, pending))) continue;
-      if (pending.checkRunId != null && (await recallCheckRunBinding(pending.checkRunId, env))?.runId) continue;
-      if ((await checkStatus(env, pending)) !== 'completed') await endWithoutRun(env, pending, { reason });
+      const hasRun = pending.checkRunId != null && Boolean((await recallCheckRunBinding(pending.checkRunId, env))?.runId);
+      const isOver = hasRun || (await checkStatus(env, pending)) === 'completed' || (await endWithoutRun(env, pending, { reason }));
+      // Not before it has ended: nobody else would do that when the worker stops here.
+      if (isOver) await forgetPending(env, pending);
+      else leavePending(pending);
     } catch (err) {
+      leavePending(pending);
       console.error(`[github-app] Check Run ${pending.checkRunId} is left for the schedule`, err);
     }
   }
@@ -532,6 +563,7 @@ async function launch(
     }
   }
   const result = await triggerCloudRun(env, credential, { ...request, config, preview });
+  if (result.ok || result.elsewhere) await settle(env, target);
   if (!result.ok && result.elsewhere) return { status: 200, body: { triggered: false, reason: result.error, checkRunId } };
   if (!result.ok && result.refused && why === null) {
     await endWithoutRun(env, target, REPAIRS);
@@ -559,12 +591,34 @@ async function changedConfig(env: GitHubAppEnv, request: RunRequest, onBase: Rep
   return getChangedConfig(await installationToken(env, installationId!), owner, repo, { baseRef, head }, onBase);
 }
 
+const ownChecks = async (env: GitHubAppEnv, { owner, repo, commitSha, installationId }: RunRequest) =>
+  listCheckRuns(await installationToken(env, installationId!), owner, repo, { commitSha, name: CHECK_NAME });
+
+/** Creates a check once: when an answer does not come, GitHub can have created it. */
+async function createOnce(env: GitHubAppEnv, request: RunRequest, id: string, payload: Record<string, unknown>): Promise<number> {
+  let isUnsure = false;
+  return retried(async () => {
+    const there = isUnsure ? (await ownChecks(env, request)).find((check) => check.external_id === id) : undefined;
+    if (there) return there.id;
+    const token = await installationToken(env, request.installationId!);
+    isUnsure = true;
+    return (await createCheckRun(token, request.owner, request.repo, { ...payload, external_id: id })).id;
+  });
+}
+
 /**
- * Tests a pull request now, or as soon as its preview is deployed. `firstTry` is when GitHub first did not
- * create the check, in milliseconds since the epoch.
+ * Tests a pull request now, or as soon as its preview is deployed. `again` is a check that an earlier worker began.
  */
-export async function startRun(env: GitHubAppEnv, request: RunRequest, firstTry?: number): Promise<RunAttempt> {
+export async function startRun(env: GitHubAppEnv, request: RunRequest, again?: Pick<BegunCheck, 'id' | 'checkRunId'>): Promise<RunAttempt> {
   const { owner, repo, commitSha, installationId } = request;
+  const canCheck = Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY && installationId);
+  const begun = canCheck ? (again?.id ?? newBegunId()) : undefined;
+  if (begun) {
+    // Before anything else. The worker can stop at any time, and GitHub does not send the webhook again.
+    await rememberBegun(env, { ...request, id: begun, checkRunId: again?.checkRunId, until: Date.now() + BEGUN_FOR_MS }).catch((err: unknown) => {
+      console.error(`[github-app] The check of ${owner}/${repo}@${commitSha} is only known to this worker`, err);
+    });
+  }
   let previewsUnread: { err: unknown } | undefined;
   const previews = await retried(() => recallPreviews(env, owner, repo, commitSha)).catch((err: unknown) => {
     console.error(`[github-app] The previews of ${owner}/${repo}@${commitSha} could not be read`, err);
@@ -572,7 +626,6 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest, firstTry?
     return [];
   });
 
-  const canCheck = Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY && installationId);
   let config: CloudRunConfig = { settings: {} };
   let configPath: string | null = null;
   /** Why there can be no run, whatever the preview is. */
@@ -627,32 +680,28 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest, firstTry?
   const unusable = preview ? undefined : templateProblem(source);
   if (unusable) ending ??= mustAct(`${sentence(unusable)} Correct it, then re-run this check.`);
 
-  let checkRunId: number | undefined;
-  if (canCheck) {
+  let checkRunId = again?.checkRunId;
+  const state: Omit<CheckRunInput, 'commitSha'> = preview
+    ? testing(preview)
+    : {
+        status: 'queued',
+        title: 'Waiting for the preview deployment',
+        summary: `The check starts when Vercel, Netlify or Cloudflare Pages reports a preview of this commit${match ? ` that matches ${nameMatch(match, config)}` : ''}. It ends without a result after ${PREVIEW_WAIT_MINUTES} minutes.`,
+      };
+  if (checkRunId != null) {
+    if (!ending) await updateCheck(env, { ...request, checkRunId }, state);
+  } else if (begun) {
     try {
-      const payload = buildCheckRunPayload(
-        preview
-          ? { commitSha, ...testing(preview) }
-          : {
-              commitSha,
-              status: 'queued',
-              title: 'Waiting for the preview deployment',
-              summary: `The check starts when Vercel, Netlify or Cloudflare Pages reports a preview of this commit${match ? ` that matches ${nameMatch(match, config)}` : ''}. It ends without a result after ${PREVIEW_WAIT_MINUTES} minutes.`,
-            },
-      );
-      checkRunId = (await retried(async () => createCheckRun(await installationToken(env, installationId!), owner, repo, payload))).id;
+      checkRunId = await createOnce(env, request, begun, buildCheckRunPayload({ commitSha, ...state }));
     } catch (err) {
       // Nobody would hear of the result, and it could not be required. The schedule goes on with it.
       const error = `GitHub did not create the check (${errorText(err)}), so nothing was tested yet. It is tried again every few minutes.`;
       console.error(`[github-app] ${owner}/${repo}@${commitSha}: ${error}`);
-      await rememberUnchecked(env, { ...request, since: firstTry ?? Date.now() }).catch((again: unknown) => {
+      await rememberBegun(env, { ...request, id: begun }).catch((again: unknown) => {
         console.error(`[github-app] ${owner}/${repo}@${commitSha} is not tried again`, again);
       });
       return { status: 502, body: { triggered: false, error } };
     }
-    await forgetUnchecked(env, request).catch((err: unknown) => {
-      console.error(`[github-app] ${owner}/${repo}@${commitSha} gets another check from the schedule`, err);
-    });
   }
   const since = Date.now();
   const older = await listPending(env, request)
@@ -664,15 +713,16 @@ export async function startRun(env: GitHubAppEnv, request: RunRequest, firstTry?
   const replaceOlder = () => endPending(env, older, REPLACED);
 
   if (ending) {
-    await endWithoutRun(env, { ...request, checkRunId }, ending);
+    await endWithoutRun(env, { ...request, checkRunId, begun }, ending);
     await replaceOlder();
     return { status: 200, body: { triggered: false, reason: ending.reason, checkRunId, config: configPath } };
   }
 
-  const target = { ...request, checkRunId, config, ...(proposed ? { proposed } : {}) };
+  const target = { ...request, checkRunId, begun, config, ...(proposed ? { proposed } : {}) };
   try {
     if (!preview) {
       await rememberPending(env, { ...target, since });
+      await settle(env, target);
       await replaceOlder();
       return { status: 200, body: { triggered: false, reason: NO_PREVIEW, checkRunId, config: configPath } };
     }
@@ -707,23 +757,37 @@ export async function startPending(
   await endPending(env, older, REPLACED);
   const match = previewMatch(env, pending.config);
   if (match && !matchesPreview(match, preview)) return null;
-  if (!(await takePending(env, pending))) return null;
+  if (!takePending(pending)) return null;
+  const { checkRunId, installationId, prNumber, branch, baseRef } = pending;
+  const begun = checkRunId != null ? (pending.begun ?? newBegunId()) : undefined;
+  const target = { ...pending, begun };
+  try {
+    // One of the two entries is there at any time, until the run has started or the check has ended.
+    if (begun) await rememberBegun(env, { owner, repo, commitSha: sha, prNumber, branch, baseRef, installationId, checkRunId, id: begun, until: Date.now() + BEGUN_FOR_MS });
+    await forgetPending(env, pending);
+  } catch (err) {
+    leavePending(pending);
+    throw err;
+  }
   const status = await checkStatus(env, pending);
   if (status === 'completed') {
     // Another worker took it, and KV did not say so yet.
+    await settle(env, target);
     await tellOfOtherPreview(env, owner, repo, sha);
     return null;
   }
   if (status !== 'in_progress') await updateCheck(env, pending, testing(preview));
   try {
-    const attempt = await launch(env, pending, preview);
+    const attempt = await launch(env, target, preview);
     if (!attempt.body.triggered) await tellOfOtherPreview(env, owner, repo, sha);
     return attempt;
   } catch (err) {
     // Another run is not possible: its idempotency key would find the first one.
-    await rememberPending(env, pending).catch((again: unknown) => {
-      console.error(`[github-app] ${owner}/${repo}@${sha} is only remembered by this isolate`, again);
-    });
+    await rememberPending(env, pending)
+      .then(() => settle(env, target))
+      .catch((again: unknown) => {
+        console.error(`[github-app] ${owner}/${repo}@${sha} is only remembered by this isolate`, again);
+      });
     throw err;
   }
 }
@@ -750,7 +814,7 @@ async function tellOfOtherPreview(env: GitHubAppEnv, owner: string, repo: string
  * Scheduled work: ends the checks of pull requests whose preview never came.
  * Also starts runs whose preview was reported at the same moment as the pull
  * request, when neither webhook saw the other, ends the checks that GitHub did not let end before,
- * and tests the pull requests for which it did not create a check.
+ * and goes on with the checks that a worker began and did not bring to a run or an end.
  */
 export async function sweepPending(env: GitHubAppEnv, now = Date.now()): Promise<void> {
   const seen = new Set<string>();
@@ -773,23 +837,47 @@ export async function sweepPending(env: GitHubAppEnv, now = Date.now()): Promise
       console.error(`[github-app] Check Run ${ending.checkRunId} is left for the next time`, err);
     }
   }
-  for (const request of await listUnchecked(env)) {
+  const begunSeen = new Set<string>();
+  for (const begun of await listBegun(env)) {
+    const commit = `${begun.owner}/${begun.repo}@${begun.commitSha}:${begun.prNumber}`;
+    // The newest one comes first. What it does decides about the others, the next time.
+    if (begunSeen.has(commit)) continue;
+    begunSeen.add(commit);
+    if (now < (begun.until ?? 0)) continue;
     try {
-      await sweepUnchecked(env, request, now);
+      await sweepBegun(env, begun, now);
     } catch (err) {
-      console.error(`[github-app] ${request.owner}/${request.repo}@${request.commitSha} has no check and is left for the next time`, err);
+      console.error(`[github-app] The check of ${commit} has begun and is left for the next time`, err);
     }
   }
 }
 
-async function sweepUnchecked(env: GitHubAppEnv, { since, ...request }: UncheckedRequest, now: number): Promise<void> {
+/** Goes on with a check that began, where the worker stopped. GitHub says whether it exists, and there is never a second one. */
+async function sweepBegun(env: GitHubAppEnv, { id, checkRunId, until: _until, ...request }: BegunCheck, now: number): Promise<void> {
   const { owner, repo, prNumber, commitSha, installationId } = request;
-  if (now - since < END_RETRY_HOURS * 60 * 60_000) {
-    const pull = await getPullRequest(await installationToken(env, installationId!), owner, repo, prNumber);
-    if (pull.state === 'open' && pull.head.sha === commitSha) return void (await startRun(env, { ...request, baseRef: pull.base.ref }, since));
+  const checks = await ownChecks(env, request);
+  const own =
+    checks.find((check) => check.id === checkRunId || check.external_id === id) ??
+    // The list has the last hundred.
+    (checkRunId != null ? { id: checkRunId, status: (await getCheckRun(await installationToken(env, installationId!), owner, repo, checkRunId)).status } : undefined);
+  const target = { ...request, checkRunId: own?.id, begun: id };
+  const hasRun = own && Boolean((await recallCheckRunBinding(own.id, env))?.runId);
+  if (hasRun || own?.status === 'completed') return settle(env, target);
+  if (own && now - begunAt(id) >= END_RETRY_HOURS * 60 * 60_000) return void (await endWithoutRun(env, target, mustAct(NEVER_STARTED)));
+
+  const pull = await getPullRequest(await installationToken(env, installationId!), owner, repo, prNumber);
+  const isReplaced = checks.some((check) => check !== own && begunAt(check.external_id) > begunAt(id));
+  const isLeft = pull.state !== 'open' || pull.head.sha !== commitSha;
+  if (isReplaced || isLeft || now - begunAt(id) >= END_RETRY_HOURS * 60 * 60_000) {
+    if (own) await endWithoutRun(env, target, { reason: isReplaced ? REPLACED : LEFT });
+    else await settle(env, target);
+    return;
   }
-  await forgetUnchecked(env, request);
+  await startRun(env, { ...request, baseRef: pull.base.ref }, { id, checkRunId: own?.id });
 }
+
+const NEVER_STARTED = `Frontguard could not start the run within ${END_RETRY_HOURS} hours. Re-run this check to try again.`;
+const LEFT = 'The pull request was closed or got a newer commit before this check started.';
 
 async function sweepOne(env: GitHubAppEnv, pending: PendingRun, now: number): Promise<void> {
   const { owner, repo, commitSha, since, config } = pending;
