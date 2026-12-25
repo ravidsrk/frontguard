@@ -97,6 +97,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud: pausing a monitor closes its PagerDuty incident. It opens again if the problem is still there when checks go on.
 - Cloud: when Frontguard stops a monitor, all of its alert channels hear why, also when its owner was removed from the team, left it or deleted their account, and when the plan ended. An open PagerDuty incident is replaced by one that says so.
 - Cloud: a failed database call can no longer turn a monitor off without a message.
+- Cloud: a check that was queued or running when a monitor was stopped, paused or resumed no longer sends messages about it.
+- Cloud: when a plan is back, or a stopped monitor is resumed, the monitor is checked within about 15 minutes, whatever its interval.
+- Cloud: a stop is shown as "Not checked" in the history and no longer lowers the stability of a monitor.
 - Cloud: removing a team member says how many monitors stop, in the answer (`monitorsStopped`) and in the team activity.
 - Cloud: an email about a stopped monitor also arrives when the monitor was renamed between two tries.
 - Cloud: when one of two subscriptions of a team ends, the other is linked also while its payment is late or unpaid, so a later checkout does not add a third.

@@ -373,7 +373,10 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **One function stops a monitor.** `stopMonitor` changes the monitor, its history and the message to send in one batch, and the cron tick
   sends the message, so no failure in between leaves a monitor off in silence. The end of a plan is told too, once, and has no setting:
   somebody who thinks that a page is watched has to know when it is not. That monitor stays on and goes on by itself when the plan is
-  back. Plans that ended more than two days ago get no message, so that a deploy does not write to people who left long ago.
+  back. The first cron tick after a plan ends notes it, and the next one tells the channels. A monitor whose next check (last check plus
+  interval) was due more than two days before that first tick gets no message, so that a deploy does not write to people who left long ago.
+- **A check may speak only while it has its lease.** A stop, a pause and a resume take the lease, so one rule holds for every late result.
+  A stop ends with a pause, or with a check that began after the plan came back or after a resume. Such a monitor is due at the next tick.
 - **A config removes only baselines of the kind that it compares.** Prune reads the other configs in the folder and keeps what they need,
   even with `--confirm-gone`. Stories that no config there compares need `--confirm-gone`, because the config that saved them may have a
   name that Frontguard does not know. Reading another config runs its code, as `--config` does.

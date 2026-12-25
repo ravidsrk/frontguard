@@ -795,10 +795,10 @@ Paths without a package are under packages/cli/src.
 | R-549 | cli/report.css:95,155 | With very large text a button and a long branch name leave the report page | audit 17 design, F-diffbtn-32 | cosmetic | Fixed |
 | R-550 | web/styles.css:756 | With very large text the status dots on /status stand above their text | audit 17 design, F-status | cosmetic | Fixed |
 | R-551 | cli prune-baselines | `prune-baselines` shows a raw git error in a repository without a commit | audit 17 design, F8 | cosmetic | Fixed |
-| R-552 | cloud-api/alerts/index.ts tellChannels | A check that is under way when the plan ends says "fine again", and the stop is told a second time | audit 18 hosted, H1 T1; new in audit 17 | medium | Open |
-| R-553 | cloud-api/scheduler.ts, render.ts:537 | After the plan is back, the reason and the incident of the stop stay until the next check, up to 7 days | audit 18 hosted, H2 | low | Open |
-| R-554 | cloud-api monitor page | A result saved after a stop shows "Passed" beside "turned off", and stops count as failed checks in the stability score | audit 18 hosted, suspicions | cosmetic | Open |
+| R-552 | cloud-api/alerts/index.ts tellChannels | A check that is under way when the plan ends says "fine again", and the stop is told a second time | audit 18 hosted, H1 T1; new in audit 17 | medium | Fixed |
+| R-553 | cloud-api/scheduler.ts, render.ts:537 | After the plan is back, the reason and the incident of the stop stay until the next check, up to 7 days | audit 18 hosted, H2 | low | Fixed |
+| R-554 | cloud-api monitor page | A result saved after a stop shows "Passed" beside "turned off", and stops count as failed checks in the stability score | audit 18 hosted, suspicions | cosmetic | Fixed |
 | R-555 | cli/storage/other-configs.ts:138 | Two configs that find their own pages at different addresses block each other's prune for good, also with `--confirm-gone` | audit 18 cli, p1 s2; new in audit 17 | medium | Open |
 | R-556 | cli/storage/baseline-state.ts:64 | A clone whose remote is not called origin, or a fork without the branch, ignores existing baselines and starts a second branch | audit 18 cli, r1 | low | Open |
 | R-557 | cli/plugins/text-snapshot.ts:140 | With the text snapshot config from the docs, one page without the element makes `update-baselines` save nothing, after 30 s for each page | audit 18 docs, tx | medium | Open |
-| R-558 | cloud-api/README.md:72 | "More than two days ago" is not what decides whether the end of a plan is told | audit 18 docs, script | cosmetic | Open |
+| R-558 | cloud-api/README.md:72 | "More than two days ago" is not what decides whether the end of a plan is told | audit 18 docs, script | cosmetic | Fixed |
