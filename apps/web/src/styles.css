@@ -649,7 +649,8 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
   .fg-docs-nav { display: block; position: sticky; inset: var(--nav) auto auto; width: auto; height: auto; max-height: calc(100dvh - var(--nav)); margin-left: calc(-1 * var(--s2)); padding: var(--s6) var(--s2) var(--s7); background: none; scrollbar-width: thin; scroll-padding-block: var(--s3); }
   .fg-docs-nav .fg-drawer-head { display: none; }
 }
-@media (min-width: 75em) {
+/* From here on a table with four columns fits next to the contents. */
+@media (min-width: 78.75em) {
   .fg-docs-toc { display: block; position: sticky; inset: var(--nav) auto auto; width: auto; height: auto; max-height: calc(100dvh - var(--nav)); margin-inline: calc(-1 * var(--s2)); padding: var(--s7) var(--s2); background: none; }
   .fg-docs-toc .fg-drawer-head { margin-bottom: var(--s2); }
   .fg-docs-toc button { display: none; }
@@ -657,7 +658,7 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
 }
 /* A mouse can do with less than a finger. */
 @media (min-width: 60.0625em) and (pointer: fine) { .fg-drawer li a { min-height: 32px; } }
-@media (min-width: 75em) and (pointer: fine) { .fg-docs-toc li a { min-height: 28px; } }
+@media (min-width: 78.75em) and (pointer: fine) { .fg-docs-toc li a { min-height: 28px; } }
 
 /* An article is one sheet of paper. */
 .fg-doc { min-width: 0; margin-block: var(--s6) var(--s8); padding: var(--s6) var(--s7) var(--s7); background: var(--sheet); }
@@ -699,6 +700,9 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
 .fg-table-3 th:first-child { width: 164px; }
 .fg-table-3 th:nth-child(2) { width: 128px; }
 .fg-table-4 th:nth-child(2) { width: 176px; }
+/* Four columns with long names need all the room that there is. */
+.fg-table tr:has(> :nth-child(4)) > :not(:last-child) { padding-right: var(--s4); }
+.fg-table tr:has(> :nth-child(4)) > td:first-child code { white-space: normal; }
 
 .fg-doc-edit { display: inline-block; margin-top: var(--s7); padding-block: var(--s2); color: var(--mute); font-size: var(--t-sm); text-underline-offset: 0.24em; }
 @media (hover: hover) { .fg-doc-edit:hover { color: var(--ink); } }
@@ -829,12 +833,12 @@ h1:focus { outline: none; }
 
 /* ---- Narrower screens ------------------------------------------------------------ */
 
+@media (max-width: 78.6875em) { .fg-docs { grid-template-columns: 224px minmax(0, 1fr); column-gap: var(--s6); } }
 @media (max-width: 74.9375em) {
   .fg-hero { column-gap: var(--s6); }
   .fg-strip { overflow-x: auto; }
 
   html:has(.fg-docs) { scroll-padding-top: calc(var(--nav) + var(--s8)); }
-  .fg-docs { grid-template-columns: 224px minmax(0, 1fr); column-gap: var(--s6); }
   .fg-docs-bar { display: flex; gap: var(--s3); position: sticky; z-index: 30; top: var(--nav); grid-column: 2; padding-block: var(--s2); background: var(--bg); }
   .fg-docs-bar [popovertarget='docs-nav'] { display: none; }
   .fg-docs-nav { grid-row: 1 / span 2; }

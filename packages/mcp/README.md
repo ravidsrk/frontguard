@@ -117,7 +117,7 @@ Six read tools are always registered. `promote_baseline` and `accept_baseline` e
 | `inspect_diff_cluster_dom` | `diff_id` from `list_regressions`, optional `cluster_id` | connected-component diff bounding boxes with recorded `targetSelector`s, plus the diff's classification, explanation, and suggested fix |
 | `get_suggested_fix` | `diff_id` from `list_regressions` | AI-generated patch (`fixType`, `patch`, `confidence`, `explanation`), or `fix: null` with a reason; fixes exist only when the run had an `ai` provider and `generateFixes: true` |
 | `verify_css_patch` | `diff_id`, `css_patch`, `target_selector` | a static check of CSS syntax, a deny list, and whether `target_selector` matches a selector recorded for the diff. It renders nothing: `staticCheck` is `pass` or `fail`, `rendered` is always `false`, and `nextStep` says what to do next |
-| `promote_baseline` | `run_id`, `confirm_reviewed: true`, optional `routes` | approves the whole run in a Cloud API (`POST /v1/baselines/:runId/approve`) and makes its screenshots that API's baselines, except of pages that were not compared, which `notSaved` names. It never changes the `frontguard-baselines` git branch. Needs an explicit `run_id`, not a PR number; `routes` must include every changed route. Returns `approvalRecorded`, `screenshotsPromoted`, `reviewedRoutes` and, when pictures were left out, `notSaved`. Refused with a local report |
+| `promote_baseline` | `run_id`, `confirm_reviewed: true`, optional `routes` | approves the whole run in a Cloud API (`POST /v1/baselines/:runId/approve`) and makes its screenshots that API's baselines, except of pages that were not compared or that another reviewer rejected, which `notSaved` names. It never changes the `frontguard-baselines` git branch. Needs an explicit `run_id`, not a PR number; `routes` must include every changed route. Returns `approvalRecorded`, `screenshotsPromoted`, `reviewedRoutes` and, when pictures were left out, `notSaved`. Refused with a local report |
 | `accept_baseline` | `run_id`, `confirm_all_regressions_reviewed: true` | the same approval, without a list of pages. Refused with a local report |
 | `recent_runs` | optional `repo`, `branch`, `limit` | newest-first run summaries from the Cloud API or local report, with `regressionsCount`, `changedCount`, `errorsCount` and, when pages were left out, `notCheckedCount` |
 | `list_horizontal_overflow` | optional `run_id`, `flagged_only` (default true), `limit` (default 25, max 200), `cursor` | visible unclipped boxes past the right edge, largest `overflowPx` first, plus `scrollWidth` and `innerWidth`. It does not change the pixel result |
@@ -167,9 +167,11 @@ Point the server at a local `wrangler dev` (`http://localhost:8787`) or self-hos
 
 ```bash
 export FRONTGUARD_API_URL=http://localhost:8787
-export FRONTGUARD_API_KEY=fg_dev_localkey
+export FRONTGUARD_API_KEY=fg_your_key_here
 npx -y @frontguard/mcp
 ```
+
+The dashboard of your Cloud API makes a key. [Local dev](../cloud-api/README.md#local-dev) says what it needs to start.
 
 The cloud client requires `https://` (allowing `http://` only for loopback hosts), rejects redirects so `FRONTGUARD_API_KEY` is never forwarded cross-origin, strips trailing slashes, and validates that `FRONTGUARD_API_KEY` is non-empty on cloud tool calls.
 

@@ -32,14 +32,14 @@ export type AcceptBaselineInput = {
 export interface AcceptBaselineResult {
   approved: boolean;
   runId: string;
-  /** Pictures that did not become baselines, because their pages were not compared. */
+  /** Pictures that did not become baselines, because their pages were not compared or another reviewer rejected them. */
   notSaved?: NotSaved[];
 }
 
 export const acceptBaselineOutputSchema = z.object({
   approved: z.boolean(),
   runId: z.string(),
-  notSaved: z.array(z.object({ route: z.string(), viewport: z.number(), browser: z.string() })).optional().describe('Pictures that did not become baselines, because their pages were not compared. Somebody has to look at them.'),
+  notSaved: z.array(z.object({ route: z.string(), viewport: z.number(), browser: z.string() })).optional().describe('Pictures that did not become baselines, because their pages were not compared or another reviewer rejected them. Somebody has to look at them.'),
 });
 
 export async function acceptBaseline(

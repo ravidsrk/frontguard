@@ -80,6 +80,14 @@ async function checkPages(browser, base) {
         await page.context().close();
         continue;
       }
+      if (size === 'desktop' && path.startsWith('/docs')) {
+        // A table can scroll, but where scrollbars are hidden nobody sees that its last column is cut off.
+        for (const width of [1000, 1259, 1260, 1280]) {
+          await page.setViewportSize({ width, height: 800 });
+          const cut = await page.evaluate(() => [...document.querySelectorAll('.fg-table')].filter((el) => el.scrollWidth > el.clientWidth).length);
+          if (cut > 0) faults.push(`${cut} table(s) cut off at ${width}px`);
+        }
+      }
       await page.evaluate(axe);
       for (const colorScheme of ['light', 'dark']) {
         await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });

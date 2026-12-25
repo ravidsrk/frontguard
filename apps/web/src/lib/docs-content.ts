@@ -58,6 +58,9 @@ const steps = (items: { title: string; body: string }[]) =>
 const links = (items: { title: string; text: string; href: string }[]) =>
   `<ul class="fg-doc-links">${items.map((item) => `<li>${a(item.href, item.title)}<p>${item.text}</p></li>`).join('')}</ul>`
 
+/** In a table with long names, it can break after the slash. */
+const packageName = (name: string) => ic(`@frontguard/${name}`).replace('/', '/<wbr>')
+
 /** Something to know before relying on a page. */
 const note = (title: string, body: string) =>
   `<div class="fg-note"><p><strong>${title}</strong> ${body}</p></div>`
@@ -408,19 +411,19 @@ $ git push origin frontguard-baselines`,
       ['Package', 'Use it to', 'Where its baselines are', 'How you approve a change'],
       [
         [
-          ic('@frontguard/cli'),
+          packageName('cli'),
           'Check whole pages or a Storybook, from your terminal or CI.',
           `On the ${ic('frontguard-baselines')} git branch`,
           `${ic('frontguard review')} or ${ic('frontguard update-baselines')}, both with ${ic('--confirm-baselines')}`,
         ],
         [
-          ic('@frontguard/playwright'),
+          packageName('playwright'),
           'Compare a page inside a Playwright test.',
           `In ${ic('__visual_baselines__/')} in the folder you run Playwright from`,
           `Run your tests with ${ic('FRONTGUARD_UPDATE=1')}`,
         ],
         [
-          ic('@frontguard/mcp'),
+          packageName('mcp'),
           'Let a coding agent read the last CLI run.',
           'It has none. It reads the CLI’s report',
           'You do that with the CLI',
@@ -629,7 +632,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
         [
           ic('frontguard ignores'),
-          `Lists old ignore rules, so you can remove the ones you no longer need. ${ic('--older-than 90')} means 90 days.`,
+          `Lists ignore rules that are older than 90 days, or ${ic('--older-than <days>')}, so you can remove the ones you no longer need.`,
         ],
         [
           ic('frontguard prune-baselines'),
@@ -956,7 +959,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         [
           'imageUpload',
           'off',
-          `Shows the pictures in the pull request comment. ${ic('provider')} is ${ic('r2')} or ${ic('s3')} for a bucket, ${ic('github-artifacts')}, or ${ic('local')} for files on your disk. ${a('/docs/guides/github-actions#pictures-in-the-comment', 'How to set it up')}`,
+          `Shows the pictures in the pull request comment. ${ic('provider')} is ${ic('r2')} or ${ic('s3')} for a bucket. ${ic('github-artifacts')} and ${ic('local')} only copy the pictures to a folder, and the comment shows none. ${a('/docs/guides/github-actions#pictures-in-the-comment', 'How to set it up')}`,
         ],
       ],
     )}${h3('Extras')}${reference(
@@ -1595,7 +1598,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
         [
           'promote_baseline',
           'run_id, confirm_reviewed: true; optional routes',
-          'Approves a whole run in a Cloud API and makes its screenshots the baselines there, except of pages that were not compared. It never changes your git baselines. Off by default.',
+          'Approves a whole run in a Cloud API and makes its screenshots the baselines there, except of pages that were not compared or that another reviewer rejected. It never changes your git baselines. Off by default.',
         ],
         [
           'accept_baseline',
@@ -1761,7 +1764,7 @@ $ npx -p @frontguard/cli frontguard export-patterns &gt; patterns.json`,
         ['local', 'The default. A separate browser on the same machine.'],
         [
           'daytona',
-          'A Daytona sandbox. Needs DAYTONA_API_KEY. Without the key it warns you and uses the local one.',
+          `A Daytona sandbox, for a site that Daytona can open. Needs ${ic('DAYTONA_API_KEY')} and a snapshot in your account, which ${ic('npx tsx scripts/build-daytona-snapshot.ts')} makes in a copy of our repository. It does not know your modes, login, ignored areas or frozen clock. If it cannot start, or the site is on your machine, Frontguard says so and uses the local one.`,
         ],
       ],
     )}`,

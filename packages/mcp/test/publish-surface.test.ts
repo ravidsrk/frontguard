@@ -16,7 +16,7 @@ describe('MCP publish surface — no false hosted API default', () => {
   it('says that the write tools change the baselines of a Cloud API, not the git branch, and refuse a local report', () => {
     const row = (tool: string) => readme.split('\n').find((line) => line.startsWith(`| \`${tool}\``));
     expect(row('promote_baseline')).toMatch(
-      /makes its screenshots that API's baselines, except of pages that were not compared, which `notSaved` names\. It never changes the `frontguard-baselines` git branch.*Refused with a local report/,
+      /makes its screenshots that API's baselines, except of pages that were not compared or that another reviewer rejected, which `notSaved` names\. It never changes the `frontguard-baselines` git branch.*Refused with a local report/,
     );
     expect(row('accept_baseline')).toMatch(/the same approval.*Refused with a local report/);
   });

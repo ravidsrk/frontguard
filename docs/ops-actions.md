@@ -49,6 +49,7 @@ is unavailable. After the reviewed commit lands, ensure npm OIDC Trusted
 Publishing (preferred, Node 24 / npm 11.5.1+) or a valid `NPM_TOKEN` secret is
 configured for all 5 packages (`@frontguard/cli`, `@frontguard/playwright`,
 `@frontguard/mcp`, `create-frontguard-plugin`, `@frontguard/netlify-plugin`),
+turn on release immutability in the repository settings, wait until CI is green on `main` for that commit,
 tag and push `v$(cat VERSION)` to publish the exact version from `VERSION`,
 then advance `v0` to that commit. From a separate public fixture
 repository, run both required controls without `continue-on-error`:

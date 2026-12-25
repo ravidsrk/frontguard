@@ -128,6 +128,22 @@ and does not turn billing on.
 npm run dev               # wrangler dev — Workers runtime
 ```
 
+For the dashboard, and with it the first API key, it needs a file `.dev.vars` in this folder:
+
+```sh
+ENVIRONMENT=development
+API_BASE_URL=http://localhost:8787
+PUBLIC_BASE_URL=http://localhost:8787
+# Any long random text, for example from `openssl rand -hex 32`
+DASHBOARD_SESSION_SECRET=
+# Of a GitHub OAuth app of your own, with the callback http://localhost:8787/auth/github/callback
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+```
+
+Then run `npm run db:migrate:local`, sign in at `http://localhost:8787/auth/github` and make a key at
+`http://localhost:8787/dashboard`. A run also needs `DAYTONA_API_KEY`; without it, runs fail and everything else works.
+
 `npm run db:migrate:local` applies pending migrations to the local database,
 `npm run db:migrate` to the deployed one. Add `-- --rollback` to undo the newest one.
 The self-host container applies them on every start, and triggers the scheduled work

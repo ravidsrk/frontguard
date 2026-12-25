@@ -129,13 +129,16 @@ publishes. Maintainers cutting a new version:
    every manifest and `scripts/stats.json` reflects the new build.
 2. Update [`CHANGELOG.md`](./CHANGELOG.md): move `[Unreleased]` content into
    a dated `[X.Y.Z] - YYYY-MM-DD` section, leave a fresh `[Unreleased]`
-   placeholder. If the section exists already, add to it, set its date to the
+   placeholder. `release.sh` stops unless the section lists `- package@version` for
+   all five packages. If the section exists already, add to it, set its date to the
    day of the release and delete the line that says it is not on npm.
 3. `bash scripts/release.sh --dry-run --require-prepared` — verifies
    `npm pack --dry-run` for every workspace, validates manifests for the four
    marketplaces, and drafts release notes under `$RELEASE_EVIDENCE_DIR/release-notes.md`
    (outside the worktree). No `NPM_TOKEN` needed; nothing mutates.
-4. Commit, push, and `git tag -a vX.Y.Z -m "..."` + `git push origin vX.Y.Z`.
+4. Commit, push to `main` and wait until CI is green there: the release workflow
+   refuses a commit without a successful CI run. Release immutability has to be on
+   (repository settings, once). Then `git tag -a vX.Y.Z -m "..."` + `git push origin vX.Y.Z`.
    [`.github/workflows/release.yml`](./.github/workflows/release.yml) takes
    over: runs `--dry-run` again as a CI sanity check, then publishes using
    npm OIDC Trusted Publishing (Node 24 / npm 11.5.1+) or the `NPM_TOKEN`
