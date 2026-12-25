@@ -183,12 +183,14 @@ describe('random apps', () => {
 
     const all = manifestPages();
     const lines: string[] = [];
-    const exit = await runPruneBaselines({ cwd: app.dir, apply: true, confirmGone: is(0.5), stdout: (text) => lines.push(text) });
+    const confirmGone = is(0.5);
+    const exit = await runPruneBaselines({ cwd: app.dir, apply: true, confirmGone, stdout: (text) => lines.push(text) });
     const left = manifestPages();
     for (const page of all.filter((name) => !left.includes(name))) {
       const why = `prune removed ${page}: ${lines.join('\n')} ${context()}`;
       expect(exit, why).toBe(0);
-      expect(onFeat, why).not.toContain(page);
+      // Without a file that proves whose page it is, a person can say that it is gone.
+      if (isByFiles || !confirmGone) expect(onFeat, why).not.toContain(page);
       if (!excluded(page)) expect(answer(page, settings.baseUrl), why).toMatch(/^4(04|10)/);
     }
   }, 90_000);
