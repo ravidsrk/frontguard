@@ -159,7 +159,7 @@ function serializeRunResult(result: RunResult): SerializedRunResult {
     accessibilityIncomplete: result.accessibilityIncomplete,
     accessibilityFailure: result.accessibilityFailure,
     // The whole text is only for `review.json`.
-    textSnapshots: result.textSnapshots?.map(({ body: _body, ...row }) => row),
+    textSnapshots: result.textSnapshots?.map(({ body: _body, before: _before, ...row }) => row),
     ...(result.horizontalOverflow ? { horizontalOverflow: result.horizontalOverflow } : {}),
     perf: result.perf,
     perfBudgetFailed: result.perfBudgetFailed,

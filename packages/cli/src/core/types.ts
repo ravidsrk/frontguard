@@ -1043,6 +1043,8 @@ export interface TextSnapshotReport {
   excerpt?: string;
   /** What `frontguard review` saves when a person accepts the page. Only `review.json` has it. */
   body?: string;
+  /** The saved text that `body` was compared with, null when there was none. Also only in `review.json`. */
+  before?: string | null;
 }
 
 export interface RunResult {

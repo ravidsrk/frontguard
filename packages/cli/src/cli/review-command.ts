@@ -79,7 +79,7 @@ export interface ReviewShot {
   hasSecret?: true;
   discoveredVia?: Route['discoveredVia'];
   /** Text snapshots that are new or differ. */
-  texts?: Pick<TextFile, 'suffix' | 'body'>[];
+  texts?: (Pick<TextFile, 'suffix' | 'body'> & { before?: string | null })[];
   /** Effective scheme at capture. Stamped onto the baseline when present. */
   colorScheme?: ColorScheme;
 }
@@ -151,7 +151,10 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
     return { exitCode: 0, message, audits: [], written: [] };
   }
 
-  const selected = await selectShots(request, candidates);
+  const refused = 'Nothing was written.';
+  const open = request.ask || !(request.all || request.filter) ? await withoutNewer(reader, request.reportDir, candidates) : candidates;
+  if (open.length === 0) return { exitCode: 2, message: refused, audits: [], written: [] };
+  const selected = await selectShots(request, open);
   if (selected.exitCode) {
     return { exitCode: selected.exitCode, message: selected.message, audits: [], written: [] };
   }
@@ -175,16 +178,21 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
     if (mismatch) return { exitCode: 2, message: mismatch, audits: [], written: [] };
   }
 
-  const paths = prepared.ready.map((row) => row.shot.route);
   const folder = ProjectFolder.of(request.config, request.cwd);
-  folder?.assertMine(existing, paths);
+  folder?.assertMine(existing, prepared.ready.map((row) => row.shot.route));
 
-  const texts: TextFile[] = prepared.ready.flatMap(({ shot: { route, viewport, browser, mode, texts = [] } }) =>
-    texts.map((text) => ({ route, viewport, browser, ...(isNamedMode(mode) ? { mode } : {}), ...text })),
-  );
   await storage.init();
+  // Somebody can have saved others while the questions were answered.
+  const stillOpen = new Set(await withoutNewer(storage, request.reportDir, selected.accepted));
+  const ready = prepared.ready.filter((row) => stillOpen.has(row.shot));
+  if (ready.length === 0) return { exitCode: 2, message: refused, audits: [], written: [] };
+  const paths = ready.map((row) => row.shot.route);
+
+  const texts: TextFile[] = ready.flatMap(({ shot: { route, viewport, browser, mode, texts = [] } }) =>
+    texts.map(({ suffix, body }) => ({ route, viewport, browser, ...(isNamedMode(mode) ? { mode } : {}), suffix, body })),
+  );
   await storage.writeBaselines(
-    prepared.ready.map((row) => ({
+    ready.map((row) => ({
       route: row.shot.route,
       viewport: row.shot.viewport,
       browser: row.shot.browser,
@@ -195,7 +203,7 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
       folder?.assertMine(current, paths);
       const next = stampBaselineManifest(
         current,
-        prepared.ready.map((row) => row.screenshot),
+        ready.map((row) => row.screenshot),
         request.config.colorScheme,
         // The report can come from CI, or from a branch that was left since.
         manifest.source ?? currentSource(request.cwd),
@@ -208,15 +216,40 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
 
   const user = gitUser(request.cwd);
   const time = new Date().toISOString();
-  const audits = prepared.ready.map((row) => auditLine(row, user, time));
+  const audits = ready.map((row) => auditLine(row, user, time));
   // For the log of a script. A person at a terminal has just answered for each shot.
   if (!process.stdout.isTTY) for (const line of audits) console.log(redact(line));
   return {
     exitCode: 0,
     message: `Accepted ${plural(audits.length, 'shot')}${texts.length > 0 ? ` with ${plural(texts.length, 'text snapshot')}` : ''}.`,
     audits,
-    written: prepared.ready.map((row) => row.shot.route),
+    written: ready.map((row) => row.shot.route),
   };
+}
+
+/**
+ * Leaves out the shots whose saved baseline is another one than the report shows. A person
+ * looked at the change from the old one, and would remove the newer one without seeing it.
+ */
+async function withoutNewer(storage: GitOrphanStorage, reportDir: string, shots: readonly ReviewShot[]): Promise<ReviewShot[]> {
+  const read = (file?: string): Buffer | null => {
+    const path = file ? readableInside(reportDir, file) : null;
+    return path ? readFileSync(path) : null;
+  };
+  const newer = new Set<ReviewShot>();
+  for (const shot of shots) {
+    const { route, viewport, browser, mode, texts = [] } = shot;
+    const saved = shot.current ? await storage.readBaseline(route, viewport, browser, mode) : null;
+    if (saved && ![shot.baseline, shot.current].some((file) => read(file)?.equals(saved))) newer.add(shot);
+    for (const { suffix, body, before } of texts) {
+      const text = await storage.textFile(route, viewport, browser, suffix, undefined, mode);
+      if (text !== null && ![body, before].includes(redact(text))) newer.add(shot);
+    }
+  }
+  if (newer.size > 0) {
+    logger.warn(`Not saved, because the baselines are newer than this report:\n${[...newer].map((shot) => `    ${label(shot)}`).join('\n')}\n  Run the check again and review its new report.`);
+  }
+  return shots.filter((shot) => !newer.has(shot));
 }
 
 interface Prepared {
@@ -513,7 +546,7 @@ function parseShot(item: unknown): ReviewShot | null {
     mode = isNamedMode(row.mode) ? row.mode.trim() : undefined;
   }
   const texts = (Array.isArray(row.texts) ? row.texts : []).filter(
-    (text): text is { suffix: string; body: string } => /^\.(aria\.txt|json|md)$/.test(String(text?.suffix)) && typeof text.body === 'string',
+    (text): text is { suffix: string; body: string; before?: unknown } => /^\.(aria\.txt|json|md)$/.test(String(text?.suffix)) && typeof text.body === 'string',
   );
   const modeConfig =
     row.modeConfig && typeof row.modeConfig === 'object' && !Array.isArray(row.modeConfig)
@@ -537,7 +570,7 @@ function parseShot(item: unknown): ReviewShot | null {
     ...(row.hasSecret === true ? { hasSecret: true } : {}),
     discoveredVia:
       typeof row.discoveredVia === 'string' ? (row.discoveredVia as Route['discoveredVia']) : undefined,
-    ...(texts.length > 0 ? { texts: texts.map(({ suffix, body }) => ({ suffix, body: redact(body) })) } : {}),
+    ...(texts.length > 0 ? { texts: texts.map(({ suffix, body, before }) => ({ suffix, body: redact(body), ...(typeof before === 'string' || before === null ? { before } : {}) })) } : {}),
     colorScheme: row.colorScheme === 'light' || row.colorScheme === 'dark' ? row.colorScheme : undefined,
   };
 }
@@ -668,7 +701,7 @@ export function writeReviewManifest(result: RunResult, outputDir: string): void 
       const modeConfig = diff.modeConfig ?? diff.route.modeConfig;
       const texts = (result.baselineUpdate ? [] : result.textSnapshots ?? []).flatMap((row) =>
         row.body !== undefined && row.route === path && row.viewport === diff.viewport && row.browser === diff.browser && row.mode === mode
-          ? [{ suffix: textSuffix(row.kind), body: row.body }]
+          ? [{ suffix: textSuffix(row.kind), body: row.body, before: row.before }]
           : [],
       );
       return {

@@ -282,7 +282,7 @@ describe('frontguard review', () => {
         },
       },
     );
-    writeManifest([shot('/pricing', place('pricing', next))]);
+    writeManifest([{ ...shot('/pricing', place('pricing', next)), baseline: place('pricing_baseline', previous) }]);
 
     const out = await runReview({
       cwd: repoDir,
@@ -368,7 +368,7 @@ describe('frontguard review', () => {
       expect((await review(colleague)).written).toEqual([]);
       inside(colleague, 'push', '--quiet', 'origin', 'frontguard-baselines');
 
-      writeManifest([shot('/b', place('b', pngBytes('b-2')))]);
+      writeManifest([{ ...shot('/b', place('b', pngBytes('b-2'))), baseline: place('b-1', pngBytes('b-1')) }]);
       const out = await review(colleague);
       expect(out.audits[0]).toContain(`old=${sha256(pngBytes('b-1'))}`);
       inside(colleague, 'push', '--quiet', 'origin', 'frontguard-baselines');
@@ -376,7 +376,7 @@ describe('frontguard review', () => {
       expect(await stored('/b', colleague)).toEqual(pngBytes('b-2'));
 
       // Now both have saved something. The other one hears about it before any question.
-      writeManifest([shot('/a', place('a', pngBytes('a-2')))]);
+      writeManifest([{ ...shot('/a', place('a', pngBytes('a-2'))), baseline: place('a-1', pngBytes('a-1')) }]);
       expect((await review(repoDir)).exitCode).toBe(0);
       git('fetch', '--quiet', 'origin');
       const ask = vi.fn();
@@ -472,6 +472,71 @@ describe('frontguard review', () => {
     expect(asked).toEqual(['/keep:regression']);
     expect(await stored('/keep')).toEqual(keep);
     expect(await stored('/gone')).toEqual(gone);
+  });
+
+  describe('with a report that is older than the baselines', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map(pngBytes) as [Buffer, Buffer, Buffer];
+    const save = async (route: string, bytes: Buffer): Promise<void> => {
+      writeManifest([{ ...shot(route, place('saved', bytes)), status: 'new' }]);
+      const storage = await compareStorage(repoDir);
+      const before = await storage.readBaseline(route, 800, 'chromium');
+      if (before) writeManifest([{ ...shot(route, place('saved', bytes)), baseline: place('before', before) }]);
+      expect((await runReview({ cwd: repoDir, reportDir, all: true, confirmBaselines: true, config: baseConfig(reportDir) })).written).toEqual([route]);
+    };
+    const row = (route: string, before?: Buffer): ReviewShot => ({
+      ...shot(route, place(`${route.slice(1)}-b`, b)),
+      ...(before ? { baseline: place(`${route.slice(1)}-a`, before) } : { status: 'new' as const }),
+    });
+    const review = (over: Partial<Parameters<typeof runReview>[0]> = {}) =>
+      runReview({ cwd: repoDir, reportDir, all: true, confirmBaselines: true, config: baseConfig(reportDir), ...over });
+
+    it('keeps a newer baseline, names the shot, and saves the others', async () => {
+      const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await save('/newer', c);
+      await save('/first', c);
+      await save('/same', a);
+      await save('/done', b);
+      writeManifest([row('/newer', a), row('/first'), row('/same', a), row('/done', a), row('/gone', a)]);
+      const out = await review();
+      const text = said.mock.calls.flat().join('\n');
+      said.mockRestore();
+      expect(out).toMatchObject({ exitCode: 0, written: ['/same', '/done', '/gone'] });
+      expect(await stored('/newer')).toEqual(c);
+      expect(await stored('/first')).toEqual(c);
+      expect(await stored('/same')).toEqual(b);
+      expect(text).toContain('/newer @ 800px [chromium]');
+      expect(text).toContain('/first @ 800px [chromium]');
+      expect(text).not.toContain('/same');
+      expect(text).toMatch(/baselines are newer than this report.*\n[^]*Run the check again/);
+    });
+
+    it.each([['--all', {}], ['--filter', { filter: '/newer' }], ['--from', { from: true }], ['questions', { all: false, ask: async () => 'accept' as const }]])(
+      'writes nothing when no shot is left, with %s', async (_name, over) => {
+        await save('/newer', c);
+        await writeCiReport(join(repoDir, 'ci'), '/newer', b);
+        const { fingerprint } = JSON.parse(readFileSync(join(repoDir, 'ci', 'review.json'), 'utf8')).shots[0];
+        writeManifest([{ ...row('/newer', a), fingerprint }]);
+        const out = await review(over);
+        expect(out.exitCode).toBe(2);
+        expect(out.message).toContain('Nothing was written');
+        expect(await stored('/newer')).toEqual(c);
+      });
+
+    it('sees a baseline that is saved while a person answers', async () => {
+      await save('/page', a);
+      writeManifest([row('/page', a)]);
+      const out = await review({
+        all: false,
+        ask: async () => {
+          const mine = readFileSync(join(reportDir, 'review.json'));
+          await save('/page', c);
+          writeFileSync(join(reportDir, 'review.json'), mine);
+          return 'accept';
+        },
+      });
+      expect(out.exitCode).toBe(2);
+      expect(await stored('/page')).toEqual(c);
+    });
   });
 
   it('saves nothing when a person stops', async () => {
@@ -602,6 +667,22 @@ describe('frontguard review', () => {
       expect(await storage.textFile('/pricing', 800, 'chromium', '.json')).toBe('{"price":"51"}');
       expect(await storage.textFile('/pricing', 800, 'chromium', '.aria.txt')).toBeNull();
       expect(await storage.textFile('/other', 800, 'chromium', '.json')).toBeNull();
+    });
+
+    it.each([
+      ['the text of the report', '{"price":"49"}', 0],
+      ['the new text', '{"price":"51"}', 0],
+      ['a newer text', '{"price":"60"}', 2],
+    ])('saves over %s with exit code %i', async (_name, saved, exitCode) => {
+      const storage = new GitOrphanStorage(repoDir, { mode: 'update', offline: true });
+      await storage.init();
+      await storage.textFile('/pricing', 800, 'chromium', '.json', saved);
+      mkdirSync(reportDir, { recursive: true });
+      const report = reportOf('regression');
+      report.textSnapshots![0]!.before = '{"price":"49"}';
+      writeReviewManifest(report, reportDir);
+      expect((await review()).exitCode).toBe(exitCode);
+      expect(await (await compareStorage(repoDir)).textFile('/pricing', 800, 'chromium', '.json')).toBe(exitCode ? saved : '{"price":"51"}');
     });
 
     it('names the command for a page where only the text changed', async () => {

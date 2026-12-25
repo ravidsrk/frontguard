@@ -202,6 +202,7 @@ describe('text snapshots beside a pixel comparison', () => {
         status: 'mismatch',
         excerpt: 'was - button "Cancel" now - button "Save"',
         body: '- button "Save"',
+        before: '- button "Cancel"',
       },
     ]);
     expect(mocks.textFile).not.toHaveBeenCalledWith('/', 1440, 'chromium', '.aria.txt', expect.any(String));

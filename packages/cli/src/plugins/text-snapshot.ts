@@ -159,7 +159,7 @@ export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): Front
                 ...shotKey(shot),
                 kind: item.kind,
                 status,
-                ...(status === 'match' ? {} : { body }),
+                ...(status === 'match' ? {} : { body, before: previous }),
                 ...(status === 'mismatch' && previous !== null ? { excerpt: textChange(previous, body) + (missing ? `, because the page has no ${missing}` : '') } : {}),
               });
             }
