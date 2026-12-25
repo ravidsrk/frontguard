@@ -164,7 +164,7 @@ describe('a pull request in GitHub Actions', () => {
     });
     const note = async (from: SavedFrom | undefined, url: string, page = '/x'): Promise<string> => {
       const manifest = { routes: { [page]: { snapshots: { '400/chromium': { savedFrom: from } } } } } as unknown as BaselineManifest;
-      const gone = await new Origins(work, url).gone(manifest, page);
+      const gone = await new Origins(work, { baseUrl: url }).gone(manifest, page);
       return 'leftOut' in gone ? 'excused' : gone.note;
     };
 
@@ -172,7 +172,7 @@ describe('a pull request in GitHub Actions', () => {
       const text = await note(onMain, PREVIEW);
       expect(text).toContain('Merge main into this branch.');
       expect(text).not.toContain('prune-baselines');
-      expect(new Origins(work, PREVIEW).of(onMain)).toMatchObject({ at: 'elsewhere', branch: 'main' });
+      expect(new Origins(work, { baseUrl: PREVIEW }).of(onMain)).toMatchObject({ at: 'elsewhere', branch: 'main' });
       // The app that was built from the checkout has all of it.
       expect(await note(onMain, 'http://localhost:3000')).toContain('If it is gone on purpose');
     });

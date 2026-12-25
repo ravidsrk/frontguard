@@ -8,9 +8,9 @@
 import type { BaselineManifest, CaptureRunnerName, FrontguardConfig, Route, RunResult, ScreenshotResult } from './types.js';
 import { resolveRouteModes } from './config.js';
 import { STORY_PATH_RE, selectedCaptureRunner } from '../discovery/capture-runner.js';
-import { isExcluded } from '../discovery/crawler.js';
+import { isLeftOut, uselessPatterns } from '../discovery/left-out.js';
 import { nameWithoutHash } from '../discovery/page-names.js';
-import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl, startPage } from '../discovery/story-url.js';
+import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, startPage } from '../discovery/story-url.js';
 import { hasLogin, shotsFromManifest } from '../storage/prune-baselines.js';
 import type { ProjectFolder } from '../storage/project-folder.js';
 import type { Origins } from '../storage/saved-from.js';
@@ -27,6 +27,8 @@ export class Discovery {
   scope?: string;
   /** Linked pages that the crawl had no room to look at. They can be many. */
   beyond?: { pages: Set<string>; limit: number };
+  /** Pages that were found and that `discover.exclude` leaves out. Absent when it does not apply. */
+  excluded?: Set<string>;
   /** Pages that did not answer as they should. A filter that looks at the code only must not skip them. */
   readonly failing = new Set<string>();
   /** Pages that have a file in this project, so they are not only on another branch. */
@@ -78,11 +80,6 @@ export function lostStories(manifest: BaselineManifest, config: FrontguardConfig
   return Object.keys(manifest.routes ?? {}).filter(
     (page) => !stories.has(page) && savedRunner(page, manifest) === runner && !folder?.isElsewhere(manifest.routes[page]?.folder),
   );
-}
-
-/** True when `discover.exclude` leaves out `page`. */
-export function isLeftOutByConfig(page: string, config: Pick<FrontguardConfig, 'baseUrl' | 'discover'>): boolean {
-  return isExcluded(pageUrl(config.baseUrl, page, 'crawl'), config.discover?.exclude ?? []);
 }
 
 /** Why a page with a baseline is not checked, or why a prune removes its baseline. */
@@ -137,8 +134,13 @@ export const RENAMED =
  * Also completes the pages that are left out.
  */
 export function lostPages(...given: Parameters<typeof findLost>): Route[] {
-  const [, , , found] = given;
+  const [, manifest, config, found] = given;
   const lost = findLost(...given);
+  if (found.excluded) {
+    for (const pattern of uselessPatterns([...found.excluded, ...Object.keys(manifest?.routes ?? {})], config)) {
+      logger.warn(`discover.exclude has "${pattern}", but no page that was found is called that, so it leaves out nothing. Check it, or remove it.`);
+    }
+  }
   const { pages = new Set<string>(), limit } = found.beyond ?? {};
   for (const { path } of lost) pages.delete(path);
   // Their names would fill the report, so only their number is in it.
@@ -177,7 +179,7 @@ function findLost(
     const owner = ownerOf(page, manifest, config, found, mine);
     // Only the address of a page of this host can be compared with the patterns.
     if (owner === 'other') continue;
-    if (isOriginBoundPath(page, config.baseUrl) && isLeftOutByConfig(page, config)) {
+    if (isLeftOut(page, config)) {
       found.leftOut.set(page, LEFT_OUT_BY_CONFIG);
       continue;
     }

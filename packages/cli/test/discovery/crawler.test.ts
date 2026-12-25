@@ -5,11 +5,10 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   canonicalize,
   discoverRoutes,
-  excludeOnly,
   isApiRoute as isApiRouteOf,
-  isExcluded,
   isNonPageFile,
 } from '../../src/discovery/crawler.js';
+import { excludeOnly, isExcluded } from '../../src/discovery/left-out.js';
 import type { FrontguardConfig } from '../../src/core/types.js';
 import { logger } from '../../src/utils/logger.js';
 import { chance } from '../fixtures/chance.js';

@@ -144,7 +144,7 @@ async function captureAndSave(
   timing.render = renderDuration;
   // A page that was found, but is not there, is no reason to save nothing. Its old baseline stays until a prune.
   const captured = all.filter((shot) => !isDeadLink(shot, false));
-  const origins = new Origins(process.cwd(), config.baseUrl);
+  const origins = new Origins(process.cwd(), config);
   for (const shot of all) {
     const { route, httpStatus } = shot;
     if (captured.some((other) => other.route.path === route.path) || found.leftOut.has(route.path)) continue;

@@ -8,8 +8,8 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import type { BaselineManifest, SavedFrom } from '../core/types.js';
-import { excludeOnly } from '../discovery/crawler.js';
+import type { BaselineManifest, FrontguardConfig, SavedFrom } from '../core/types.js';
+import { excludeSetting } from '../discovery/left-out.js';
 import { loadSibling } from '../cli/load-sibling.js';
 import { gitEnv } from '../utils/git.js';
 import { isLocalHost } from '../utils/local-https.js';
@@ -76,10 +76,6 @@ export type Gone = { leftOut: string } | { note: string };
 /** The command that removes the baselines of a page which is gone for good. */
 const prune = (needsConfirm: boolean): string => `run \`${CLI_COMMAND} prune-baselines --apply${needsConfirm ? ' --confirm-gone' : ''}\``;
 
-/** The setting that leaves out this page and no other. */
-const exclude = (manifest: BaselineManifest | null, page: string): string =>
-  `discover.exclude: ${JSON.stringify([excludeOnly(page, Object.keys(manifest?.routes ?? {}))])}`;
-
 /**
  * An app at another address, such as a preview, was built from the branch and not from the merge that GitHub checks out.
  * A name without a dot, such as `web` in Docker Compose, and a private address belong to a server that this job started.
@@ -109,11 +105,16 @@ export class Origins {
   /** The branch without what the merge of a pull request adds, when the app does not have that. */
   private readonly merged?: Origins;
 
-  constructor(private readonly cwd = process.cwd(), baseUrl?: string, tip?: string) {
+  constructor(private readonly cwd = process.cwd(), private readonly config: Partial<Pick<FrontguardConfig, 'baseUrl' | 'discover' | 'noConfigFile'>> = {}, tip?: string) {
     this.git = gitIn(cwd);
-    const head = isBuiltElsewhere(baseUrl) ? pullHead(this.git) : undefined;
+    const head = isBuiltElsewhere(config.baseUrl) ? pullHead(this.git) : undefined;
     this.tip = tip ?? head ?? 'HEAD';
-    if (head) this.merged = new Origins(cwd, undefined, 'HEAD');
+    if (head) this.merged = new Origins(cwd, {}, 'HEAD');
+  }
+
+  /** The setting that leaves out this page and no other. */
+  private exclude(manifest: BaselineManifest | null, page: string): string {
+    return excludeSetting(page, Object.keys(manifest?.routes ?? {}), { baseUrl: '', ...this.config });
   }
 
   /** The branch that the pull request goes to. */
@@ -160,7 +161,7 @@ export class Origins {
 
   /** What to say about a page that was here for sure. */
   goneHere(manifest: BaselineManifest | null, page: string, answers = false): string {
-    return ` If it is gone on purpose, ${answers ? `leave it out with ${exclude(manifest, page)}, and then ` : ''}${prune(this.savedFrom(manifest, page).some(({ origin }) => this.needsConfirm(origin)))}.`;
+    return ` If it is gone on purpose, ${answers ? `leave it out with ${this.exclude(manifest, page)}, and then ` : ''}${prune(this.savedFrom(manifest, page).some(({ origin }) => this.needsConfirm(origin)))}.`;
   }
 
   private savedFrom(manifest: BaselineManifest | null, page: string): { savedFrom?: SavedFrom; origin: Origin }[] {
@@ -175,13 +176,13 @@ export class Origins {
   /** What to do about a page that is another branch's. */
   private untilMerged(manifest: BaselineManifest | null, page: string, origin: Origin | undefined): string {
     const branch = origin && 'branch' in origin ? origin.branch : undefined;
-    return branch ? ` If it is, merge ${branch}, or leave the page out here until then: ${exclude(manifest, page)}.` : '';
+    return branch ? ` If it is, merge ${branch}, or leave the page out here until then: ${this.exclude(manifest, page)}.` : '';
   }
 
   /** What a person can do now about a page that can be another branch's. */
   private wayOut(manifest: BaselineManifest | null, page: string, origin: Origin | undefined, answers: boolean): string {
     const until = this.untilMerged(manifest, page, origin);
-    const first = answers ? `leave it out with ${until ? 'that setting' : exclude(manifest, page)}, and then ` : '';
+    const first = answers ? `leave it out with ${until ? 'that setting' : this.exclude(manifest, page)}, and then ` : '';
     return `${until} If the page is gone for good, ${first}${prune(origin !== undefined && this.needsConfirm(origin))}.`;
   }
 

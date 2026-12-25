@@ -141,6 +141,7 @@ async function runCapturedPipeline(
   // -----------------------------------------------------------------------
   let routes: Route[] = [];
   let found = new Discovery();
+  let cannotCompare: SetupError | undefined;
 
   rp.onStageStart('discover', 'Determining routes to test…');
   try {
@@ -165,6 +166,7 @@ async function runCapturedPipeline(
     } else if (err instanceof SetupError) {
       rp.onStageComplete('discover', 'Failed');
       if (!needsResult) throw err;
+      cannotCompare = err;
       found = new Discovery();
     } else {
       logger.error(`Discovery failed: ${msg}`);
@@ -183,7 +185,6 @@ async function runCapturedPipeline(
   // Read the baseline manifest first. It names the pages that are checked although nothing leads to
   // them anymore, and a browser-build or pixelmatch change has to render every route. A missing or
   // unreadable manifest must not crash this stage and must not force that bypass.
-  let cannotCompare: SetupError | undefined;
   let cs: GitOrphanStorage | undefined;
   let comparisonStorageReady = false;
   let baselineManifest: BaselineManifest | null = null;
@@ -396,7 +397,7 @@ async function runCapturedPipeline(
 
   const fingerprintAccum = createFingerprintAccum();
   const schemeNotes: string[] = [];
-  const origins = new Origins(process.cwd(), config.baseUrl);
+  const origins = new Origins(process.cwd(), config);
   const seenSchemes = new Set<string>();
 
   try {

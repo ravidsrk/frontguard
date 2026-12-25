@@ -22,10 +22,13 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { loadConfigFrom } from '../core/config.js';
 import { browserInstallCommand } from '../core/pipeline-errors.js';
-import { comparedAddress } from '../discovery/capture-runner.js';
+import { comparedAddress, selectedCaptureRunner } from '../discovery/capture-runner.js';
+import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
+import { uselessPatterns } from '../discovery/left-out.js';
+import { tipManifest } from '../storage/prune-baselines.js';
 import { gitEnv } from '../utils/git.js';
 import { PROVIDER_ENV, type AIProviderName } from '../diff/ai-provider.js';
-import type { BrowserEngine } from '../core/types.js';
+import type { BrowserEngine, FrontguardConfig } from '../core/types.js';
 import { CLI_COMMAND, oneLineError } from '../utils/text.js';
 import { launchBrowser, sandboxOffReason } from '../render/launch.js';
 import { redact } from '../utils/redact.js';
@@ -214,6 +217,19 @@ export async function getRequiredBrowsers(cwd: string = process.cwd()): Promise<
   }
 }
 
+/** What is in `discover.exclude` for nothing. Only a run knows the pages that a crawl finds, and it says the same about them. */
+function uselessExclude(config: FrontguardConfig, cwd: string): string | undefined {
+  if (!config.discover?.exclude.length) return undefined;
+  if (config.routes?.length) return 'discover.exclude has no effect, because the config lists its pages under routes';
+  if (config.discover.startUrl) return undefined;
+  const runner = selectedCaptureRunner(config);
+  if (runner) return `discover.exclude does not leave out stories. Use ${runner}.exclude`;
+  const files = discoverRoutesFromFilesystem(cwd);
+  if (!files?.length) return undefined;
+  const useless = uselessPatterns([...files.map(({ path }) => path), ...Object.keys(tipManifest(cwd, config.project)?.routes ?? {})], config);
+  return useless.length > 0 ? `discover.exclude leaves out nothing with ${useless.map((pattern) => `"${pattern}"`).join(', ')}: no page of this project is called that` : undefined;
+}
+
 /**
  * Checks that a config file is found and parseable. If no config is found
  * but the project is otherwise valid, this is advisory (not critical) since
@@ -223,6 +239,8 @@ export async function checkConfig(cwd: string = process.cwd()): Promise<CheckRes
   try {
     const config = await loadConfigFrom(cwd);
     const address = comparedAddress(config);
+    const useless = uselessExclude(config, cwd);
+    if (useless) return { name: 'Configuration', status: 'warn', message: useless, fix: 'Check discover.exclude, or remove what is not needed.', critical: false };
     return {
       name: 'Configuration',
       status: 'pass',

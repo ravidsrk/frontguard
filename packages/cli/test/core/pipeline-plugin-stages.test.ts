@@ -161,7 +161,7 @@ it.each(['darwin', 'win32', 'linux'] as const)('saves /Shop beside /shop only wh
     if (platform === 'linux') await expect(updateBaselines(both, reporter())).resolves.toBeDefined();
     else {
       await expect(updateBaselines(both, reporter())).rejects.toThrow(
-        '/shop and /Shop would share one baseline file (baselines/Shop/375/chromium.png)',
+        /^\/shop and \/Shop would share one baseline file \(baselines\/Shop\/375\/chromium\.png\)[^]*\nLeave one of them out of routes\.$/,
       );
       expect(mocks.writeBaselines).not.toHaveBeenCalled();
     }

@@ -11,10 +11,11 @@
 
 import type { FrontguardConfig, Route } from '../core/types.js';
 import type { Discovery } from '../core/pipeline-pages.js';
-import { isMissingBrowserError, MissingBrowserError } from '../core/pipeline-errors.js';
+import { isMissingBrowserError, MissingBrowserError, SetupError } from '../core/pipeline-errors.js';
 import { certificateOptions, fetchFrom } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { withoutSecretParams } from '../utils/redact.js';
+import { isExcluded, isLeftOut } from './left-out.js';
 import { nameRoutes } from './page-names.js';
 import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl } from './story-url.js';
 import { plural } from '../utils/text.js';
@@ -39,6 +40,9 @@ const API_PATTERNS = [
   /\/favicon\.ico$/i,
   /\/manifest\.json$/i,
 ];
+
+/** With nothing to check, a run would pass whatever the pages look like. */
+export const NOTHING_LEFT = 'discover.exclude leaves out every page that was found, so there is nothing to check. Take a pattern out of it, or list the pages to check under routes.';
 
 /** File extensions that are definitely not renderable pages */
 const NON_PAGE_EXTENSIONS = [
@@ -105,67 +109,10 @@ export function isNonPageFile(url: string): boolean {
   }
 }
 
-/** Linear-time anchored `*` glob matcher (ReDoS-safe). */
-function globMatchAnchored(text: string, pattern: string): boolean {
-  const parts = pattern.split('*');
-  if (parts.length === 1) return text === pattern;
-  const first = parts[0];
-  const last = parts[parts.length - 1];
-  if (!text.startsWith(first) || !text.endsWith(last)) return false;
-  if (first.length + last.length > text.length) return false;
-  let pos = first.length;
-  const end = text.length - last.length;
-  for (let i = 1; i < parts.length - 1; i++) {
-    const seg = parts[i];
-    if (!seg) continue;
-    const idx = text.indexOf(seg, pos);
-    if (idx === -1 || idx + seg.length > end) return false;
-    pos = idx + seg.length;
-  }
-  return true;
-}
-
-/**
- * Checks if a URL matches any of the user-provided exclude patterns.
- *
- * Patterns containing `*` are treated as globs (`*` → any substring) first,
- * and other patterns are tried as RegExp first with a substring fallback.
- */
-export function isExcluded(url: string, excludePatterns: string[]): boolean {
-  const [pathname, page] = (() => {
-    try {
-      const { pathname, hash } = new URL(url);
-      return [pathname, pathname + hash];
-    } catch {
-      return [url, url];
-    }
-  })();
-
-  return excludePatterns.some((pattern) => {
-    if (pattern.includes('*')) {
-      return [pathname, page, url].some((text) => globMatchAnchored(text, pattern));
-    }
-
-    try {
-      const regex = new RegExp(pattern);
-      return regex.test(pathname) || regex.test(url);
-    } catch {
-      return pathname.includes(pattern);
-    }
-  });
-}
-
-/**
- * A pattern for {@link isExcluded} that leaves out `page` and nothing else, also when it is pasted. `/product` as a pattern
- * also leaves out `/products` and `/en/product`. `others` are the pages that must stay.
- */
-export function excludeOnly(page: string, others: readonly string[]): string {
-  // People copy it from markdown, which eats a `\`. So it has one only where nothing else works. A `*` would make it a glob.
-  const { href, origin } = new URL(page, 'http://localhost');
-  const exact = href.slice(origin.length).replace(/[.+$?()[{|*^\]\\]/g, (sign) => (/[*^\]\\]/.test(sign) ? `\\x${sign.charCodeAt(0).toString(16)}` : `[${sign}]`));
-  // Pages with a query or a hash have the same path, and only the whole address tells them apart.
-  const isAlone = !/[?#]/.test(page) && !others.some((other) => /^[?#]/.test(other.slice(page.length)) && other.startsWith(page));
-  return `${isAlone ? '^' : '^https?://[^/]+'}${exact}$`;
+/** What a page is called that did not get as far as an address of its own. */
+function nameOf(url: string): string {
+  const { pathname, search } = new URL(url);
+  return withoutSecretParams(pathname + search + hashRoute(url));
 }
 
 /**
@@ -186,15 +133,16 @@ export function excludeOnly(page: string, others: readonly string[]): string {
  * - Clear error messages for unreachable base URLs and zero-route results
  *
  * @param config - Frontguard configuration with discover options
- * @param found - Gets the linked pages that are not checked, and why, the ones that failed, and the folder that was searched
+ * @param found - Gets the linked pages that are not checked, and why, the ones that failed, the ones that `discover.exclude` leaves out, and the folder that was searched
  * @returns Array of discovered routes with `discoveredVia: 'crawl'`
  * @throws Error if the base URL is unreachable or zero routes are found
  */
 export async function discoverRoutes(
   config: FrontguardConfig,
-  found: Pick<Discovery, 'leftOut' | 'failing' | 'scope' | 'beyond'> = { leftOut: new Map(), failing: new Set() },
+  found: Pick<Discovery, 'leftOut' | 'failing' | 'scope' | 'beyond' | 'excluded'> = { leftOut: new Map(), failing: new Set() },
 ): Promise<Route[]> {
   const { leftOut } = found;
+  const excluded = (found.excluded ??= new Set());
   if (!config.discover) {
     logger.warn('No discover options configured, returning empty routes');
     return [];
@@ -345,12 +293,6 @@ export async function discoverRoutes(
     const scope = isInFolder(startPath, folder) ? folder : '';
     found.scope = scope;
 
-    /** What a page is called that did not get as far as an address of its own. */
-    const nameOf = (url: string): string => {
-      const { pathname, search } = new URL(url);
-      return withoutSecretParams(pathname + search + hashRoute(url));
-    };
-
     // Hard cap on total visited URLs even when responses are non-HTML
     const maxVisited = Math.max(maxRoutes * 4, 100);
     let visitedAttempts = 0;
@@ -395,10 +337,16 @@ export async function discoverRoutes(
           leftOut.set(nameOf(currentUrl), `the app answered HTTP ${status}`);
           logger.warn(`Skipping ${nameOf(currentUrl)}: it answered HTTP ${status}`);
         }
-        // A link such as `/account` can lead to a page that the config leaves out.
-        const isLeftOut = canonicalize(finalUrl) !== canonicalize(currentUrl) && isExcluded(canonicalize(finalUrl), exclude);
-        if (isLeftOut) logger.debug(`Excluded by pattern: ${currentUrl} -> ${finalUrl}`);
-        if ((status >= 400 || isLeftOut) && depth > 0) {
+        // The path of the page that answered. An app can move `/` to `/#/home` by itself. It keeps the name that was asked for, as its baselines do.
+        const rpath = new URL(finalUrl).pathname + new URL(currentUrl).search + hashRoute(currentUrl);
+        const name = withoutSecretParams(rpath);
+        // A link such as `/account` can lead to a page that the config leaves out. The links of the start page are followed in any case.
+        const isLeftOutHere = isLeftOut(name, config) || (canonicalize(finalUrl) !== canonicalize(currentUrl) && isExcluded(canonicalize(finalUrl), exclude));
+        if (isLeftOutHere) {
+          logger.debug(`Excluded by pattern: ${currentUrl} -> ${finalUrl}`);
+          excluded.add(name).add(nameOf(finalUrl));
+        }
+        if ((status >= 400 || isLeftOutHere) && depth > 0) {
           await page.close();
           continue;
         }
@@ -411,15 +359,11 @@ export async function discoverRoutes(
           continue;
         }
 
-        // Extract the path relative to base (from verified final URL)
-        const currentParsed = new URL(finalUrl);
-        // An app can move `/` to `/#/home` by itself. It keeps the name that was asked for, as its baselines do.
-        const rpath = currentParsed.pathname + new URL(currentUrl).search + hashRoute(currentUrl);
         visited.add(canonicalize(finalUrl));
 
         // Add to discovered routes (deduplicate by path)
         isRead = true;
-        if (status < 400 && !isLeftOut && !routes.some((r) => r.path === rpath)) {
+        if (status < 400 && !isLeftOutHere && !routes.some((r) => r.path === rpath)) {
           const title = await page.title().catch(() => '');
           routes.push({
             path: rpath,
@@ -465,6 +409,13 @@ export async function discoverRoutes(
             continue;
           }
 
+          // Check user-defined exclude patterns
+          if (isExcluded(canonical, exclude)) {
+            logger.debug(`Excluded by pattern: ${canonical}`);
+            excluded.add(nameOf(canonical));
+            continue;
+          }
+
           if (!isInFolder(new URL(canonical).pathname, scope)) {
             outside.add(new URL(canonical).pathname);
             continue;
@@ -478,12 +429,6 @@ export async function discoverRoutes(
 
           // Skip non-page files
           if (isNonPageFile(canonical)) continue;
-
-          // Check user-defined exclude patterns
-          if (isExcluded(canonical, exclude)) {
-            logger.debug(`Excluded by pattern: ${canonical}`);
-            continue;
-          }
 
           // Infinite loop protection
           if (visited.size >= maxVisited) {
@@ -528,6 +473,7 @@ export async function discoverRoutes(
   }
 
   // Validate results
+  if (routes.length === 0 && isLeftOut(nameOf(startCanonical), config)) throw new SetupError(NOTHING_LEFT);
   if (routes.length === 0) {
     throw new Error(
       `Zero routes discovered starting from "${resolvedStartUrl}". ` +

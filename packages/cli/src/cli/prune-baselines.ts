@@ -6,13 +6,14 @@
  */
 
 import { loadConfig } from '../core/config.js';
-import { RUNNER_NAMES, hadSecret, isLeftOutByConfig, LEFT_OUT_BY_CONFIG, lostStories, ownerOf } from '../core/pipeline-pages.js';
+import { RUNNER_NAMES, hadSecret, LEFT_OUT_BY_CONFIG, lostStories, ownerOf } from '../core/pipeline-pages.js';
 import type { FrontguardPlugin } from '../core/plugins.js';
 import type { BaselineManifest, FrontguardConfig } from '../core/types.js';
 import { comparedRunner, selectedCaptureRunner } from '../discovery/capture-runner.js';
 import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
 import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
 import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
+import { isLeftOut } from '../discovery/left-out.js';
 import { routeNames } from '../discovery/page-names.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
 import { assertHttpUrl, baseFolder, isInFolder, isOriginBoundPath, pageUrl } from '../discovery/story-url.js';
@@ -114,7 +115,7 @@ async function stillThere(
   folder: ProjectFolder | undefined,
   isConfirmed: boolean,
 ): Promise<Declared> {
-  const via = config.discover || !discoverRoutesFromFilesystem(cwd)?.length ? 'crawl' : 'filesystem';
+  const via = config.discover?.startUrl || !discoverRoutesFromFilesystem(cwd)?.length ? 'crawl' : 'filesystem';
   const asker = await openAsker(config);
   const read = async (address: string): Promise<Awaited<ReturnType<Asker['of']>> | undefined> => {
     try {
@@ -134,10 +135,14 @@ async function stillThere(
     const excluded = new Set<string>();
     const kept = new Map<string, string>();
     const asked: string[] = [];
+    const pluginMayAdd = config.plugins?.some(pluginCanAddPages);
     for (const page of new Set(shots.map(({ route }) => route))) {
       const owner = ownerOf(page, manifest, config, { via, scope }, folder);
       if (owner === 'other') continue;
-      if (isOriginBoundPath(page, config.baseUrl) && isLeftOutByConfig(page, config)) excluded.add(page);
+      if (isLeftOut(page, config)) {
+        if (pluginMayAdd && !isConfirmed) kept.set(page, 'discover.exclude leaves them out, but a plugin can add them again. If none does, add --confirm-gone');
+        else excluded.add(page);
+      }
       else if (owner === 'app' && !isConfirmed && hadSecret(page, manifest)) kept.set(page, 'their address has a secret that is not saved, so this command cannot open them. If they are gone, add --confirm-gone');
       else if (owner === 'app' || (isConfirmed && isOriginBoundPath(page, config.baseUrl))) asked.push(page);
       else kept.set(page, owner.why);
@@ -254,7 +259,7 @@ export async function runPruneBaselines(options: {
   const folder = ProjectFolder.of(config, options.cwd);
   const isListed = (config.routes?.length ?? 0) > 0;
   const comparesStories = selectedCaptureRunner(config) !== null;
-  const incomplete = isListed && (comparesStories || Boolean(config.discover || config.plugins?.some(pluginCanAddPages)));
+  const incomplete = isListed && (comparesStories || Boolean(config.discover?.startUrl || config.plugins?.some(pluginCanAddPages)));
   const names = routeNames(config.routes ?? [], config.baseUrl);
   const manifest = tipManifest(options.cwd, config.project);
   const shots = commits[0]?.shots ?? [];
@@ -271,7 +276,7 @@ export async function runPruneBaselines(options: {
       : comparesStories
         ? await stillStories(shots, manifest, config, folder)
         : await stillThere(shots, manifest, config, options.cwd, folder, options.confirmGone === true);
-  const origins = new Origins(options.cwd, config.baseUrl);
+  const origins = new Origins(options.cwd, config);
   const branchFiles: FilesByCommit = new Map();
   /** All branches share the baselines, so one that this branch does not need can be another's. */
   const keepReason = (shot: PruneShot): string | undefined => {

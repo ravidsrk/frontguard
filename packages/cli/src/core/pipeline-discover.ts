@@ -6,8 +6,10 @@ import type {
   Route,
   RouteEntry,
 } from './types.js';
-import { discoverRoutes, excludeOnly } from '../discovery/crawler.js';
-import { discoverRoutesFromFilesystem } from '../discovery/filesystem.js';
+import { loadSibling } from '../cli/load-sibling.js';
+import { discoverRoutes, NOTHING_LEFT } from '../discovery/crawler.js';
+import type * as Filesystem from '../discovery/filesystem.js';
+import { excludeSetting, isLeftOut } from '../discovery/left-out.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
 import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
 import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
@@ -83,9 +85,13 @@ export function baselineClash(routes: Route[], config: FrontguardConfig, saving 
   const clash = sharedBaselineFile(routes, config, ignoreCase);
   if (!clash) return undefined;
   const [first, second] = clash.paths;
+  const others = routes.map(({ path }) => path).filter((path) => path !== second);
+  const via = routes.find(({ path }) => path === second)?.discoveredVia;
   return new SetupError(
     `${first} and ${second} would share one baseline file (${clash.file}), so one would be compared with a picture of the other.\n` +
-      `Leave one of them out, such as with discover.exclude: ${JSON.stringify([excludeOnly(second!, [first!])])}, or list the pages to check under routes.`,
+      (via === 'crawl' || via === 'filesystem'
+        ? `Leave one of them out, such as with ${excludeSetting(second!, others, config)}, or list the pages to check under routes.`
+        : `Leave one of them out${via === 'config' ? ' of routes' : ''}.`),
   );
 }
 
@@ -157,11 +163,23 @@ async function withoutMissing(routes: Route[], config: FrontguardConfig, found: 
   return routes.filter((route) => !missing.has(route));
 }
 
+const someOf = (pages: string[]): string => pages.slice(0, 3).join(', ') + (pages.length > 3 ? ', …' : '');
+
+/** The one place that decides which of the found pages are checked, by the names that their baselines have. */
+function withoutExcluded(routes: Route[], config: FrontguardConfig, found: Discovery): Route[] {
+  const excluded = (found.excluded ??= new Set());
+  const kept = routes.filter(({ path }) => !isLeftOut(path, config));
+  for (const route of routes) if (!kept.includes(route)) excluded.add(route.path);
+  if (kept.length === 0) throw new SetupError(NOTHING_LEFT);
+  if (excluded.size > 0) logger.info(`discover.exclude leaves out ${plural(excluded.size, 'page')}: ${someOf([...excluded])}`);
+  return kept;
+}
+
 /**
  * Discovers routes using the shared strategy:
  *   1. Explicit routes from config
  *   2. One optional story runner (Storybook, else Ladle, else Histoire)
- *   3. Crawl if discover options are set
+ *   3. Crawl if `discover.startUrl` is set
  *   4. Filesystem discovery, falling back to crawl from '/'
  *
  * Used by both `runPipeline` and `updateBaselines` to avoid duplication.
@@ -189,7 +207,10 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
       config.baseUrl = appUrl;
     }
     logger.info(`Using ${plural(picked.length, 'configured route')}`);
-    return named(toRouteObjects(picked), config);
+    const listed = named(toRouteObjects(picked), config);
+    const kept = listed.filter(({ path }) => isLeftOut(path, config));
+    if (kept.length > 0) logger.info(`Checking ${someOf(kept.map(({ path }) => path))} although discover.exclude names ${kept.length === 1 ? 'it' : 'them'}, because pages listed under routes are always checked`);
+    return listed;
   }
 
   // 2. One optional story runner. Explicit routes above still win. An unset
@@ -197,7 +218,10 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
   //    index does not invent a file URL.
   if (runner) {
     const stories = await discoverStories(runner, config, found);
-    if (stories.length > 0) return stories;
+    if (stories.length > 0) {
+      if (config.discover?.exclude.length && !config.discover.startUrl) logger.warn(`discover.exclude does not leave out stories. Use ${runner}.exclude`);
+      return stories;
+    }
     // Whatever else answers there is not what the config asks for, and comparing it would hide that.
     if (config.explicitBaseUrl && config[runner]?.url) {
       throw new SetupError(
@@ -208,22 +232,23 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
     logger.warn(`${RUNNER_NAMES[runner]} configured but no stories were discovered — falling through to other strategies`);
   }
 
-  // 3. Crawl if discover options are set
-  if (config.discover) {
-    const start = config.discover.startUrl ?? '/';
+  // 3. Crawl if a start is set. `discover.exclude` alone does not change how the pages are found.
+  if (config.discover?.startUrl) {
+    const start = config.discover.startUrl;
     logger.info(`Crawling from ${start.startsWith('/') ? pageUrl(config.baseUrl, start) : start}…`);
     found.via = 'crawl';
-    return discoverRoutes(config, found);
+    return withoutExcluded(await discoverRoutes(config, found), config, found);
   }
 
   // 4. Try filesystem, fall back to crawl from '/'
   logger.info('No routes configured — attempting filesystem discovery…');
+  const { discoverRoutesFromFilesystem } = await loadSibling<typeof Filesystem>('filesystem', 'discovery/filesystem');
   const fsRoutes = discoverRoutesFromFilesystem(process.cwd());
   if (fsRoutes && fsRoutes.length > 0) {
     logger.info(`Discovered ${fsRoutes.length} route(s) from filesystem`);
     found.via = 'filesystem';
     for (const { path } of fsRoutes) found.withFile.add(path);
-    return named(await withoutMissing(fsRoutes, config, found), config);
+    return withoutMissing(withoutExcluded(named(fsRoutes, config), config, found), config, found);
   }
 
   // 5. Fall back: crawl from baseUrl
@@ -235,8 +260,9 @@ export async function discoverAllRoutes(config: FrontguardConfig, found = new Di
       maxDepth: 3,
       maxRoutes: 50,
       exclude: [],
+      ...config.discover,
     },
   };
   found.via = 'crawl';
-  return discoverRoutes(crawlConfig, found);
+  return withoutExcluded(await discoverRoutes(crawlConfig, found), config, found);
 }

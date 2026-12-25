@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
 import { updateBaselines } from '../../src/core/pipeline.js';
-import { isExcluded } from '../../src/discovery/crawler.js';
+import { isLeftOut } from '../../src/discovery/left-out.js';
 import { routeNames } from '../../src/discovery/page-names.js';
 import { pageUrl } from '../../src/discovery/story-url.js';
 import { chance } from '../fixtures/chance.js';
@@ -93,11 +93,14 @@ describe('random apps', () => {
       settings.baseUrl = !isByFiles && is(0.3) ? `${app.baseUrl}/docs` : app.baseUrl;
       settings.onlyChanged = is(0.5);
       const exclude = is(0.3) ? [one(['/admin/**', '/b', '/shop/**'])] : undefined;
-      if (isByFiles) return;
+      if (isByFiles) {
+        settings.discover = exclude && { exclude };
+        return;
+      }
       settings.discover = { startUrl: is(0.2) ? '/shop' : settings.baseUrl === app.baseUrl ? '/' : '/docs', maxRoutes: is(0.3) ? 3 : 50, ...(exclude ? { exclude } : {}) };
     };
     const excluded = (page: string): boolean =>
-      !isByFiles && isExcluded(pageUrl(settings.baseUrl, page, 'crawl'), (settings.discover as { exclude?: string[] }).exclude ?? []);
+      isLeftOut(page, settings as never);
     const commit = (what: string): void => {
       if (isByFiles || settings.onlyChanged) {
         rmSync(join(app.dir, 'app'), { recursive: true, force: true });

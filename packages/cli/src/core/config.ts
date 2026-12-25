@@ -88,10 +88,23 @@ const discoverSchema = z.object({
     .min(1, "discover.startUrl must not be empty")
     .refine((u) => isOriginBoundPath(u) || isHttpUrl(u), {
       message: "discover.startUrl must be an origin-bound path or http(s) URL",
-    }),
+    })
+    .optional(),
   maxDepth: z.number().int().positive().default(3),
   maxRoutes: z.number().int().positive().default(50),
-  exclude: z.array(z.string()).default([]),
+  exclude: z
+    .array(
+      z.string().superRefine((pattern, ctx) => {
+        // No address has these signs, so it can only be meant as a regular expression. Others also work as plain text.
+        if (!/^\^|\\/.test(pattern)) return;
+        try {
+          new RegExp(pattern);
+        } catch (err) {
+          ctx.addIssue(`"${pattern}" is not a valid regular expression (${(err as Error).message.split(": ").pop()}). For everything below /admin, write "/admin/*" or "^/admin/.*"`);
+        }
+      }),
+    )
+    .default([]),
 });
 
 /**
@@ -596,6 +609,8 @@ export const configSchema = z.object({
 
   includeAllRoutes: z.boolean().optional(),
   explicitBaseUrl: z.boolean().optional(),
+  /** Set by the CLI, not by people: there is no config file. */
+  noConfigFile: z.boolean().optional(),
   configDir: z.string().optional(),
 
   /** Gives this app baselines of its own. Needed when two apps in one repository have the same pages. */

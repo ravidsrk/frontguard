@@ -132,6 +132,7 @@ export async function buildConfig(
         pageTimeout: 30_000,
         maxHeight: 5_000,
         outputDir: './frontguard-report',
+        noConfigFile: true,
       };
     } else {
       throw err;

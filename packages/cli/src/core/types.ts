@@ -179,13 +179,13 @@ export type PipelineStage =
  * an explicit `routes` list.
  */
 export interface DiscoverOptions {
-  /** Starting URL for the crawler (e.g. the homepage). */
-  startUrl: string;
+  /** Starting URL for the crawler (e.g. the homepage). With it, the pages are found by links and not by the files of the project. */
+  startUrl?: string;
   /** Maximum link depth to follow from the start URL. */
   maxDepth: number;
   /** Maximum number of routes to discover before stopping. */
   maxRoutes: number;
-  /** URL patterns (globs or regex strings) to exclude from crawling. */
+  /** Patterns (globs or regex strings) of pages that are not checked, however they are found. Not for `routes` and stories. */
   exclude: string[];
 }
 
@@ -407,6 +407,8 @@ export interface FrontguardConfig {
   includeAllRoutes?: boolean;
   /** True when `baseUrl` was passed explicitly via CLI `--url` (prevents preview-URL env overrides). */
   explicitBaseUrl?: boolean;
+  /** Set when no config file was found, so advice about a setting has to say where it goes. */
+  noConfigFile?: boolean;
   /** Folder of the file passed with `--config`. Set by the loader, not by people. */
   configDir?: string;
   /**

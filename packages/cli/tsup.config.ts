@@ -99,6 +99,7 @@ export default defineConfig([
       'fix-stage': 'src/sandbox/fix-stage.ts',
       'smart-filter': 'src/graph/filter.ts',
       'added-page': 'src/storage/added-page.ts',
+      'filesystem': 'src/discovery/filesystem.ts',
     },
     format: ['esm'],
     target: 'node18',
