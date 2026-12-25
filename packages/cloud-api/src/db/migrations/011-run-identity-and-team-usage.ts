@@ -36,6 +36,7 @@
  * - `teams.deleted_at`: a deleted team, or one that stands for a deleted project. Nobody can see it. It has the projects
  *   whose runs and images are still to be deleted. After a rollback it has no members, so nobody can see it either. The
  *   next upgrade knows it by its id.
+ * - `users.former_names`: the addresses and logins that a person had before, so that erasing the account finds them too.
  * - `checks_of_erased_runs`: GitHub checks that wait for a run whose account was erased, without anything about the person.
  * - `installation`: a name for this database, which tells its Stripe subscriptions from those of another one.
  *
@@ -76,6 +77,7 @@ ALTER TABLE monitor_alert_state ADD COLUMN telling_until TEXT;
 ALTER TABLE monitors ADD COLUMN changed_at TEXT;
 ALTER TABLE monitors ADD COLUMN address_since TEXT;
 ALTER TABLE monitors ADD COLUMN unfinished_checks INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN former_names TEXT;
 ALTER TABLE teams ADD COLUMN deleted_at TEXT;
 UPDATE teams SET deleted_at = created_at WHERE id LIKE '${DELETED}%';
 ALTER TABLE screenshots ADD COLUMN left_out INTEGER NOT NULL DEFAULT 0;
@@ -185,6 +187,7 @@ DROP TABLE IF EXISTS installation;
 DROP TABLE IF EXISTS checks_of_erased_runs;
 ALTER TABLE team_usage DROP COLUMN alert_tier;
 ALTER TABLE masks DROP COLUMN scope;
+ALTER TABLE users DROP COLUMN former_names;
 ALTER TABLE teams DROP COLUMN deleted_at;
 ALTER TABLE monitors DROP COLUMN unfinished_checks;
 ALTER TABLE monitors DROP COLUMN address_since;

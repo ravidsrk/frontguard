@@ -243,8 +243,16 @@ const GIVE_BACK_TO_TEAMS = `UPDATE team_usage SET runs_count = MAX(0, runs_count
 /** Another owner of the team of a project, the one who joined first, when `?1` leaves. A team that goes with the account has none. */
 const heirOf = (projectId: string): string => `(SELECT heir.user_id FROM team_projects p JOIN team_members heir ON heir.team_id = p.team_id
   WHERE p.id = ${projectId} AND heir.role = 'owner' AND heir.user_id != ?1 ORDER BY heir.created_at, heir.user_id LIMIT 1)`;
-/** The addresses of a monitor without `?2`, the one of the person who leaves. */
-const OTHER_ADDRESSES = `(SELECT json_group_array(address.value) FROM json_each(monitors.alerts, '$.email') address WHERE lower(address.value) != lower(?2))`;
+/** The addresses of a monitor without those in the list `?2`, which are of the person who leaves. */
+const OTHER_ADDRESSES = `(SELECT json_group_array(address.value) FROM json_each(monitors.alerts, '$.email') address WHERE lower(address.value) NOT IN (SELECT value FROM json_each(?2)))`;
+/** Adds what a column of `users` has now to the earlier addresses and logins of the person. */
+const rememberName = (column: string): string =>
+  `(SELECT json_group_array(name) FROM (SELECT value AS name FROM json_each(coalesce(former_names, '[]')) UNION SELECT lower(${column})))`;
+/** The addresses and logins of `?1` in lower case, with the earlier ones that nobody else has now. */
+const NAMES_OF_PERSON = `SELECT lower(email) AS name FROM users WHERE id = ?1 AND email != ''
+  UNION SELECT lower(github_login) FROM users WHERE id = ?1 AND github_login != ''
+  UNION SELECT former.value FROM users, json_each(users.former_names) former WHERE users.id = ?1
+    AND former.value NOT IN (SELECT lower(email) FROM users WHERE id != ?1 AND email IS NOT NULL UNION SELECT lower(github_login) FROM users WHERE id != ?1 AND github_login IS NOT NULL)`;
 /** Whether a row of monitor_alert_state says that the monitor is stopped. One that somebody ended by a resume leaves room for another. */
 const IS_STOPPED = `s.stop IS NOT NULL AND json_extract(s.stop, '$.isOver') IS NULL`;
 /** Whether a monitor has a stop that no check has ended yet. */
@@ -325,7 +333,8 @@ export class D1Store implements Store {
       value === undefined
         ? []
         : [
-            this.db.prepare(`UPDATE users SET ${column} = NULL WHERE lower(${column}) = lower(?1) AND id != ?2 AND github_id IS NOT NULL`).bind(value, id),
+            this.db.prepare(`UPDATE users SET former_names = ${rememberName(column!)}, ${column} = NULL WHERE lower(${column}) = lower(?1) AND id != ?2 AND github_id IS NOT NULL`).bind(value, id),
+            this.db.prepare(`UPDATE users SET former_names = ${rememberName(column!)} WHERE id = ?2 AND lower(${column}) != lower(?1)`).bind(value, id),
             this.db.prepare(`UPDATE users SET ${column} = ?1 WHERE id = ?2`).bind(value, id),
           ],
     );
@@ -563,6 +572,8 @@ export class D1Store implements Store {
 
     deleteCasMemoryPrefix(`cas/${userId}/`);
 
+    const { results: nameRows } = await this.db.prepare(NAMES_OF_PERSON).bind(userId).all<{ name: string }>();
+    const names = nameRows.map(({ name }) => name);
     const nowIso = new Date().toISOString();
     const statements: D1PreparedStatement[] = [
       // Statement 0: atomic sole-owner guard inside the same D1 batch transaction.
@@ -609,12 +620,14 @@ export class D1Store implements Store {
            WHERE m.user_id = ?1 AND ${heirOf('m.project_id')} IS NOT NULL`,
         )
         .bind(userId, nowIso),
-      this.db
-        .prepare(
-          `UPDATE monitor_alert_state SET told = json_remove(told, '$.channels."' || ?2 || '"')
-           WHERE told IS NOT NULL AND monitor_id IN (SELECT id FROM monitors WHERE user_id = ?1)`,
-        )
-        .bind(userId, `email:${(user.email ?? '').toLowerCase().replaceAll('"', '')}`),
+      ...names.filter((name) => name.includes('@')).map((email) =>
+        this.db
+          .prepare(
+            `UPDATE monitor_alert_state SET told = json_remove(told, '$.channels."' || ?2 || '"')
+             WHERE told IS NOT NULL AND monitor_id IN (SELECT id FROM monitors WHERE user_id = ?1)`,
+          )
+          .bind(userId, `email:${email.replaceAll('"', '')}`),
+      ),
       ...this.stopping(
         `user_id = ?1 AND ${heirOf('monitors.project_id')} IS NOT NULL AND NOT EXISTS (
            SELECT 1 FROM team_projects p JOIN teams ON teams.id = p.team_id WHERE p.id = monitors.project_id AND teams.plan != 'free')`,
@@ -633,7 +646,7 @@ export class D1Store implements Store {
                ELSE json_set(alerts, '$.email', json_array(${EMAIL_OF_HEIR})) END
            WHERE user_id = ?1 AND ${heirOf('monitors.project_id')} IS NOT NULL`,
         )
-        .bind(userId, user.email ?? ''),
+        .bind(userId, JSON.stringify(names)),
       this.db
         .prepare(
           `UPDATE monitor_runs SET user_id = (SELECT user_id FROM monitors WHERE monitors.id = monitor_runs.monitor_id)
@@ -699,36 +712,9 @@ export class D1Store implements Store {
       this.db
         .prepare(`UPDATE team_activity SET target = '[erased]', metadata = NULL WHERE target = ?`)
         .bind(userId),
+      this.db.prepare(`DELETE FROM team_invitations WHERE lower(email) ${IN('?1')} OR lower(github_login) ${IN('?1')}`).bind(JSON.stringify(names)),
+      this.db.prepare(`UPDATE team_activity SET target = '[erased]', metadata = NULL WHERE lower(target) ${IN('?1')}`).bind(JSON.stringify(names)),
     ];
-
-    if (user.email) {
-      statements.push(
-        this.db
-          .prepare(`DELETE FROM team_invitations WHERE email IS NOT NULL AND lower(email) = lower(?)`)
-          .bind(user.email),
-        this.db
-          .prepare(
-            `UPDATE team_activity SET target = '[erased]', metadata = NULL
-             WHERE target IS NOT NULL AND lower(target) = lower(?)`,
-          )
-          .bind(user.email),
-      );
-    }
-    if (user.githubLogin) {
-      statements.push(
-        this.db
-          .prepare(
-            `DELETE FROM team_invitations WHERE github_login IS NOT NULL AND lower(github_login) = lower(?)`,
-          )
-          .bind(user.githubLogin),
-        this.db
-          .prepare(
-            `UPDATE team_activity SET target = '[erased]', metadata = NULL
-             WHERE target IS NOT NULL AND lower(target) = lower(?)`,
-          )
-          .bind(user.githubLogin),
-      );
-    }
 
     // Remove memberships and delete solo teams cleanly (including Stripe metadata & projects).
     statements.push(this.db.prepare(`DELETE FROM team_members WHERE user_id = ?`).bind(userId));

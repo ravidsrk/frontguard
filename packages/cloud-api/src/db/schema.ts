@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS users (
   github_login TEXT,
   email TEXT,
   plan TEXT NOT NULL DEFAULT 'free',
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  former_names TEXT              -- JSON array of earlier addresses and logins, in lower case, so that an erasure finds them
 );
 
 CREATE TABLE IF NOT EXISTS api_keys (

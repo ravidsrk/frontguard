@@ -415,6 +415,8 @@ export class InMemoryStore implements Store {
   /** By monitor and page: the time of the last no. */
   private awaitingYes = new Map<string, Map<string, string>>();
   /** By history. */
+  /** The addresses and logins that a person had before. */
+  private formerNames = new Map<string, Set<string>>();
   private checksOfErasedRuns = new Map<string, { run: Run; due: string }>();
   private knownPages = new Map<string, { history: PageHistory; pages: Set<string> }>();
   private teams = new Map<string, Team>();
@@ -454,7 +456,12 @@ export class InMemoryStore implements Store {
     for (const field of ['email', 'githubLogin'] as const) {
       const value = patch[field];
       if (value === undefined) continue;
-      for (const other of this.users.values()) if (other.githubId && other[field]?.toLowerCase() === value.toLowerCase()) delete other[field];
+      for (const other of this.users.values()) {
+        const had = other[field]?.toLowerCase();
+        if (!had || (other === u ? had === value.toLowerCase() : !other.githubId || had !== value.toLowerCase())) continue;
+        this.formerNames.set(other.id, (this.formerNames.get(other.id) ?? new Set()).add(had));
+        delete other[field];
+      }
       u[field] = value;
     }
   }
@@ -514,6 +521,13 @@ export class InMemoryStore implements Store {
       }
       return 'pending';
     });
+  }
+
+  /** The addresses and logins of a person in lower case, with the earlier ones that nobody else has now. */
+  private namesOf({ id, email, githubLogin }: User): Set<string> {
+    const others = new Set([...this.users.values()].flatMap((other) => (other.id === id ? [] : [other.email?.toLowerCase(), other.githubLogin?.toLowerCase()])));
+    const former = [...(this.formerNames.get(id) ?? [])].filter((name) => !others.has(name));
+    return new Set([email, githubLogin, ...former].flatMap((name) => name?.toLowerCase() || []));
   }
 
   private hasPendingRunUpdate(userId: string): boolean {
@@ -649,6 +663,7 @@ export class InMemoryStore implements Store {
 
     deleteCasMemoryPrefix(`cas/${userId}/`);
 
+    const names = this.namesOf(user);
     // What belongs to a project of a team that stays goes over to another owner of the team. What is left of the
     // person's is deleted below. Nobody starts to pay for a monitor by this: without a paid team it is turned off.
     for (const monitor of this.monitors.values()) {
@@ -656,7 +671,7 @@ export class InMemoryStore implements Store {
       if (!heir) continue;
       const isPaid = this.teams.get(this.projects.get(monitor.projectId!)!.teamId)!.plan !== 'free';
       const { email: addresses, ...others } = monitor.alerts ?? {};
-      let emails = addresses?.filter((address) => address.toLowerCase() !== user.email?.toLowerCase()) ?? [];
+      let emails = addresses?.filter((address) => !names.has(address.toLowerCase())) ?? [];
       // Somebody has to hear of it, when it told only the person who leaves.
       const heirEmail = this.users.get(heir)?.email;
       if (addresses?.length && emails.length === 0 && !hasChannel({ alerts: others }) && heirEmail) emails = [heirEmail];
@@ -665,7 +680,7 @@ export class InMemoryStore implements Store {
         userId: heir,
         ...(addresses ? { alerts: { ...others, ...(emails.length > 0 ? { email: emails } : {}) } } : {}),
       });
-      if (user.email) delete this.alertState.get(monitor.id)?.told?.channels[`email:${user.email.toLowerCase()}`];
+      for (const name of names) delete this.alertState.get(monitor.id)?.told?.channels[`email:${name}`];
       this.activity.push({
         id: crypto.randomUUID(),
         teamId: this.projects.get(monitor.projectId!)!.teamId,
@@ -737,17 +752,10 @@ export class InMemoryStore implements Store {
     }
 
     // Remove activity authored by userId and redact PII from other teams' activity targets.
-    const emailLower = user.email?.toLowerCase();
-    const loginLower = user.githubLogin?.toLowerCase();
     this.activity = this.activity
       .filter((entry) => entry.userId !== userId)
       .map((entry) => {
-        const targetLower = entry.target?.toLowerCase();
-        const matchesTarget =
-          entry.target === userId ||
-          (emailLower != null && targetLower === emailLower) ||
-          (loginLower != null && targetLower === loginLower);
-        if (matchesTarget) {
+        if (entry.target === userId || names.has(entry.target?.toLowerCase() ?? '')) {
           return { ...entry, target: '[erased]', metadata: undefined };
         }
         return entry;
@@ -755,12 +763,7 @@ export class InMemoryStore implements Store {
 
     // Delete invitations matching either email or github_login.
     for (const [token, invitation] of this.invitations) {
-      if (
-        (emailLower != null && invitation.email && invitation.email.toLowerCase() === emailLower) ||
-        (loginLower != null && invitation.githubLogin && invitation.githubLogin.toLowerCase() === loginLower)
-      ) {
-        this.invitations.delete(token);
-      }
+      if (names.has(invitation.email?.toLowerCase() ?? '') || names.has(invitation.githubLogin?.toLowerCase() ?? '')) this.invitations.delete(token);
     }
 
     this.backgroundFailures = this.backgroundFailures.filter(
@@ -769,6 +772,7 @@ export class InMemoryStore implements Store {
     );
     this.dropPendingRunUpdates(userId);
     this.users.delete(userId);
+    this.formerNames.delete(userId);
     this.forgetPages('userId', userId);
     return { erased: true, userId, runs: ownedIds.length, baselines, reports };
   }
