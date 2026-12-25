@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cloud: a page with letters such as `ü` or `製` in its address keeps its baselines, answers, ignored regions and monitor pictures, whether its name was
+  stored as `/über` or `/%C3%BCber`, and a run shows it once. Two pages that differ only in such letters each have a baseline of their own.
 - A dev server that answers a missing page with its start page is noticed also when the start page shows a clock.
 - Cloud: a changed page whose difference picture could not be stored is shown as a change that you can accept or reject. Before, it looked like a new page.
 - Cloud: `notSaved` also lists new pages whose screenshot could not be stored.

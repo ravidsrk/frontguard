@@ -457,6 +457,8 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **The name of a page has its letters, and the file of its baseline has their codes.** People read names in reports and write them in the config, so `/製品` is
   better there than `/%E8%A3%BD…`. Signs that cannot be seen stay encoded. Files need names that every system takes and that differ. Older files are
   found through the manifest and move with the next save, so nobody has to save everything again.
+- **Page names in the cloud database are not rewritten.** The Worker brings them into one spelling when it reads them, because SQL cannot decode them and an
+  older Worker can still write the other spelling during a deploy.
 - **Two names with one file: the manifest decides whose picture it is, and a save is refused.** A hash in every file name would have moved every baseline of every project.
 - **Paper always shows a shot side by side.** A slider on paper hides half of the new screenshot.
 - **The result of a page says what it is. Its stored pictures only say what can be shown and saved.** Before, a missing difference picture turned a change into a new

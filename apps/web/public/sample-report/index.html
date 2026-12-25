@@ -485,6 +485,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .progress ::-webkit-progress-value { background: Highlight; }
   .progress ::-moz-progress-bar { background: Highlight; }
   .frame, .seam, .areas-layer { forced-color-adjust: none; }
+  .dock { border-top: 1px solid CanvasText; }
 }
 
 @media print {
@@ -508,7 +509,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   /* The heading, the pictures and a few lines about them fit on one sheet of A4 or Letter. */
   .frame img { max-height: 160mm; width: auto; }
   .shot-head, .pane figcaption { break-after: avoid; }
-  .shot-head, .pane, .fix-code, tr { break-inside: avoid; }
+  .shot-head, .pane, .fix-code, .details section, tr { break-inside: avoid; }
   /* Paper does not scroll. */
   .fix-code, .error-stack, .table-scroll { overflow: visible; max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; }
   .table-scroll { white-space: normal; }
@@ -569,7 +570,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 1.9s. Discovery 0.0s, Render 1.2s, Compare 0.7s.</p>
+      <p class="timing">Completed in 2.0s. Discovery 0.0s, Render 1.2s, Compare 0.7s.</p>
     </div>
   </nav>
   <main class="main" id="main">
