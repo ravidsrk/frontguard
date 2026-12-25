@@ -90,11 +90,9 @@ it.each(cases)('shows a $name picture at the scale and place of the others, at $
   const [wide, high] = sizeOf(name, 'diff');
   const room = width - 2 * (width < 760 ? 16 : 24);
   const scale = Math.min(1, room / wide);
-  for (const mode of ['Overlay', 'Heatmap', 'Swipe', 'print']) {
-    if (mode === 'print') await page.emulateMedia({ media: 'print' });
-    else await page.getByText(mode, { exact: true }).click();
+  for (const mode of ['Overlay', 'Heatmap', 'Swipe']) {
+    await page.getByText(mode, { exact: true }).click();
     const stage = await boxOf(page, '#stage-inner');
-    // Paper has no toolbar, and is as wide as the window here.
     expect(stage, mode).toMatchObject({ width: near(wide * scale), height: near(high * scale) });
     for (const [selector, kind] of [['#swipe-base-img', 'baseline'], ['#base-img', 'current'], ['#diff-overlay img', 'diff']] as const) {
       const [w, h] = sizeOf(name, kind);
@@ -121,6 +119,22 @@ it.each(cases)('shows a $name picture at the scale and place of the others, at $
     }
     if (shots) await page.screenshot({ path: join(shots, `size-${name}-${width}-${mode.toLowerCase()}.png`), fullPage: true });
   }
+  // R-842: paper, which is as wide as the window here, has them side by side, on one sheet and at one scale.
+  await page.emulateMedia({ media: 'print' });
+  await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('.shots img')].every((img) => img.naturalWidth > 0));
+  expect(await page.locator('.viewer-stage').isVisible()).toBe(false);
+  const printed = await page.locator('.shots img').evaluateAll((all) => all.map((img) => { const { x, y, width: w, height: h } = img.getBoundingClientRect(); return { x, y: y + scrollY, width: w, height: h }; }));
+  expect(printed).toHaveLength(3);
+  const paper = printed[2]!.width / wide;
+  // As large as a third of the width, a sheet and the picture itself allow.
+  const column = (await boxOf(page, '.shots figure')).width;
+  expect(paper).toBeCloseTo(Math.min(1, column / wide, (200 * 96) / 25.4 / high), 2);
+  (['baseline', 'current', 'diff'] as const).forEach((kind, i) => {
+    const [w, h] = sizeOf(name, kind);
+    expect(printed[i], `print ${kind}`).toMatchObject({ y: near(printed[0]!.y), width: near(w * paper), height: near(h * paper) });
+    expect(printed[i]!.x + printed[i]!.width).toBeLessThanOrEqual(printed[i + 1]?.x ?? width);
+  });
+  if (shots) await page.screenshot({ path: join(shots, `size-${name}-${width}-print.png`), fullPage: true });
   await page.context().close();
 });
 
