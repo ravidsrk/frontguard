@@ -22,6 +22,7 @@ import { can } from "../db/teams.js";
 import { deleteMonitorAndRuns } from "../monitor-cleanup.js";
 import {
   endIncidentsWhileStopped,
+  endStopAlert,
   sendTestAlert,
   type AlertEnv,
   type MonitorAlert,
@@ -263,6 +264,7 @@ monitorRoutes.patch("/:id", async (c) => {
   await store.updateMonitor(id, { ...parsed.data, ...pages });
   const changed = await store.getMonitor(id);
   if (changed && m.enabled && !changed.enabled) await endIncidentsWhileStopped(store, changed);
+  if (changed?.enabled && !m.enabled) await endStopAlert(store, changed);
   return c.json(shown(changed));
 });
 

@@ -62,7 +62,9 @@ and does not turn billing on.
   monitor is snoozed nothing is sent, but PagerDuty incidents still close, and the end is told after the snooze. Pausing a
   monitor closes its PagerDuty incident at once, and when its plan ends the next cron tick does. Slack and email get no message
   about that. If the problem is still there after you resume, the incident opens again. An incident that says the monitor was turned off
-  stays open until you resume or delete the monitor.
+  stays open until you resume or delete the monitor. When Frontguard turns a monitor off itself, a channel that does not answer
+  is tried again by the cron tick, up to 8 times within a day, or until you resume or delete the monitor. A Slack message whose answer is
+  lost can arrive twice. Email and PagerDuty recognize the repeat.
 - **When a page is new.** Once. The table `known_pages` keeps every page that a monitor compared, or that somebody
   answered about, for each project, site and monitor. When such a page has no baseline, because of a no, a deleted run,
   old history that went, or an erased account, it is an error until somebody saves a picture of it. It is never new again,
@@ -83,6 +85,9 @@ and does not turn billing on.
   deleted once its images are, so a 503 there means: send it again. A subscription is cancelled in between.
 - **Sending a run twice.** `POST /v1/run` takes an `Idempotency-Key` header of up to 200 characters. The
   same key and URL give the first run again and count once. The same key with another URL is a 409.
+- **Roles.** A member starts runs and creates projects. Only an admin or owner deletes a project, because its runs and
+  baselines go with it, and the team activity says who did. A member can delete the runs they started, but the run behind
+  approved baselines only as a reviewer. Only an owner deletes the team.
 - **Usage.** `GET /v1/usage` shows the pool that the key's runs count against. `?teamId=` names a team.
   The owner of one paid team uses its pool without naming it. Every other member uses their own Free
   quota until a run names the team with `?teamId=` or the `projectId` of one of its projects. A 402

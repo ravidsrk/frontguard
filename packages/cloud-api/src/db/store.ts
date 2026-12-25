@@ -1517,6 +1517,14 @@ export class InMemoryStore implements Store {
   async setAlertState(state: MonitorAlertState): Promise<void> {
     this.alertState.set(state.monitorId, { ...this.alertState.get(state.monitorId), ...structuredClone(state) });
   }
+  async listMonitorsWithStopAlertDue(now: string, limit: number): Promise<Monitor[]> {
+    const dueAt = ({ id }: Monitor) => this.alertState.get(id)?.told?.stop?.nextTryAt;
+    return [...this.monitors.values()]
+      .filter((m) => !m.enabled && (dueAt(m) ?? '~') <= now)
+      .sort((a, b) => dueAt(a)!.localeCompare(dueAt(b)!))
+      .slice(0, limit)
+      .map(namedMonitor);
+  }
   async listStoppedMonitorsWithIncidents(plans: string[], limit: number): Promise<Monitor[]> {
     const isOpen = ({ id, alerts }: Monitor) => {
       const { told, lastFingerprint } = this.alertState.get(id) ?? {};

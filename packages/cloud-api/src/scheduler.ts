@@ -28,6 +28,7 @@ import {
   clearAlertsAfterRecovery,
   dispatchAlertsWithState,
   endIncidentsWhileStopped,
+  retryStopAlert,
   type AlertEnv,
   type MonitorAlert,
 } from './alerts/index.js';
@@ -665,6 +666,20 @@ const STOPPED_PER_TICK = 50;
 /** No other one is begun after that time. */
 const STOPPED_TIME_MS = 20_000;
 
+/** Sends the alerts that a monitor was turned off to the channels that did not answer before. */
+async function retryStopAlerts(env: SchedulerEnv, store: Store, now: Date, fetchImpl: typeof fetch): Promise<void> {
+  const until = Date.now() + STOPPED_TIME_MS;
+  try {
+    const due = await store.listMonitorsWithStopAlertDue(now.toISOString(), STOPPED_PER_TICK);
+    // A channel that does not answer holds up only its own monitor.
+    await mapWithConcurrency(due, MONITOR_CONCURRENCY, async ({ id }) => {
+      if (Date.now() < until) await retryStopAlert(env, store, id, now, fetchImpl);
+    });
+  } catch (err) {
+    console.error('[scheduler] the alerts of stopped monitors were not sent again and are tried at the next tick', err);
+  }
+}
+
 /** Closes what is open at PagerDuty for monitors that are not checked any more. */
 async function endStoppedIncidents(store: Store, fetchImpl: typeof fetch): Promise<void> {
   const until = Date.now() + STOPPED_TIME_MS;
@@ -689,7 +704,7 @@ export async function runScheduledChecks(
 ): Promise<SchedulerTickResult> {
   const store = getStore(env);
   // Next to the checks, which must not wait for it.
-  const stoppedIncidents = endStoppedIncidents(store, fetchImpl);
+  const stoppedIncidents = endStoppedIncidents(store, fetchImpl).then(() => retryStopAlerts(env, store, now, fetchImpl));
   const due = await store.listDueMonitors(now);
 
   let alerted = 0;

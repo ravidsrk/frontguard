@@ -326,12 +326,27 @@ const endIncident = ({ routingKey, key }: PagerDutyIncident, fetchImpl: typeof f
 /**
  * Closes the PagerDuty incidents of a monitor that is not checked any more, because it is paused or its plan ended.
  * Nobody would close them otherwise. The next check opens one again if there still is a problem. One that cannot be
- * closed now stays on record, and the next cron tick tries again. Never throws. False when PagerDuty did not answer.
+ * closed now stays on record, and the next cron tick tries again. The one that says the monitor was turned off stays
+ * open. Never throws. False when PagerDuty did not answer.
  */
-export async function endIncidentsWhileStopped(store: Store, monitor: Monitor, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+export const endIncidentsWhileStopped = (store: Store, monitor: Monitor, fetchImpl: typeof fetch = fetch): Promise<boolean> =>
+  closeIncidents(store, monitor, false, fetchImpl);
+
+/**
+ * Somebody turned a monitor on. If Frontguard had turned it off, its incident about that is over, and nobody has to hear of it
+ * any more. An incident that PagerDuty does not close now is closed by the next check. Never throws.
+ */
+export async function endStopAlert(store: Store, monitor: Monitor, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await closeIncidents(store, monitor, true, fetchImpl);
+}
+
+/** Closes the incidents about a stop, or all others. */
+async function closeIncidents(store: Store, monitor: Monitor, isAboutStop: boolean, fetchImpl: typeof fetch): Promise<boolean> {
+  const isMeant = (incident: PagerDutyIncident): boolean => Boolean(incident.isAboutStop) === isAboutStop;
   try {
-    const { incidents } = await readTold(monitor, await store.getAlertState(monitor.id));
-    if (incidents.length === 0) return true;
+    const before = await readTold(monitor, await store.getAlertState(monitor.id));
+    const incidents = before.incidents.filter(isMeant);
+    if (incidents.length === 0 && !(isAboutStop && before.stop)) return true;
     const ended = new Set<string>();
     let isAnswered = true;
     const nameOf = ({ routingKey, key }: PagerDutyIncident) => `${routingKey} ${key}`;
@@ -339,7 +354,7 @@ export async function endIncidentsWhileStopped(store: Store, monitor: Monitor, f
       const res = await endIncident(incident, fetchImpl);
       if (res.ok || isRefused(res)) ended.add(nameOf(incident));
       else {
-        console.warn(`[alerts] PagerDuty resolve failed for the stopped monitor ${monitor.id} and is tried again: ${res.error}`);
+        console.warn(`[alerts] PagerDuty resolve failed for monitor ${monitor.id} and is tried again: ${res.error}`);
         // The others would have to wait as long.
         isAnswered = false;
         break;
@@ -349,12 +364,13 @@ export async function endIncidentsWhileStopped(store: Store, monitor: Monitor, f
     const told = await readTold(monitor, await store.getAlertState(monitor.id));
     // One without an answer can be closed all the same, so the next check does not count on it.
     told.incidents = told.incidents
-      .filter((incident) => !ended.has(nameOf(incident)))
-      .map(({ routingKey, key }) => ({ routingKey, key, isUnsure: true }));
+      .filter((incident) => !isMeant(incident) || !ended.has(nameOf(incident)))
+      .map((incident) => (isMeant(incident) ? { routingKey: incident.routingKey, key: incident.key, isUnsure: true } : incident));
+    if (isAboutStop) delete told.stop;
     await store.setAlertState({ monitorId: monitor.id, told });
     return isAnswered;
   } catch (err) {
-    console.error(`[alerts] The incidents of the stopped monitor ${monitor.id} are left for the next cron tick`, err);
+    console.error(`[alerts] The incidents of monitor ${monitor.id} are left for the next check or cron tick`, err);
     return false;
   }
 }
@@ -405,6 +421,8 @@ async function postEmail(
   env: AlertEnv,
   email: { to: string[]; subject: string; html: string; tags?: Array<{ name: string; value: string }> },
   fetchImpl: typeof fetch,
+  /** Resend sends an email with the same key only once within 24 hours. */
+  idempotencyKey?: string,
 ): Promise<AlertDeliveryResult> {
   if (!env.RESEND_API_KEY) {
     return { channel: 'email', ok: false, error: NO_EMAIL_KEY };
@@ -415,6 +433,7 @@ async function postEmail(
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
       body: JSON.stringify({ from: env.ALERT_FROM_EMAIL ?? 'alerts@frontguard.dev', ...email }),
       signal: AbortSignal.timeout(ALERT_FETCH_TIMEOUT_MS),
@@ -432,11 +451,13 @@ export const sendEmailAlert = (
   monitor: Monitor,
   alerts: MonitorAlert[],
   fetchImpl: typeof fetch = fetch,
+  idempotencyKey?: string,
 ): Promise<AlertDeliveryResult> =>
   postEmail(
     env,
     { to: recipients, subject: `🚨 Frontguard: ${describeAlerts(alerts)} on ${monitor.name}`, html: buildEmailHtml(monitor, alerts) },
     fetchImpl,
+    idempotencyKey,
   );
 
 const RECOVERED = 'The last check found no problem.';
@@ -536,9 +557,17 @@ const isRefused = ({ error = '' }: AlertDeliveryResult): boolean => /^HTTP 4(?!0
 
 interface AlertOptions {
   resolveHost?: HostResolver;
-  /** The monitor is turned off with this alert, so it is sent even while snoozed, and no later check ends it. */
+  /**
+   * The monitor is turned off with this alert, so it is sent even while snoozed, and no later check sends it again
+   * or ends it. The cron tick tries the channels that do not answer.
+   */
   isAboutStop?: boolean;
 }
+
+/** How often the alert about a stop is sent to a channel that does not answer. */
+const STOP_ALERT_TRIES = 8;
+/** Doubles with each try, so that the last one is 21 hours after the first. */
+const STOP_ALERT_PAUSE_MS = 10 * 60_000;
 
 /**
  * Tells each channel of a monitor once of a problem, and once when it is over.
@@ -549,6 +578,7 @@ interface AlertOptions {
  * - While the monitor is snoozed no message is sent. What is still true then is told afterwards.
  * - PagerDuty has one incident per problem. It is closed when another replaces it, when the problem
  *   is over, also while snoozed, and when its key is taken off the monitor.
+ * - An alert that the monitor was turned off stays on record until every channel has answered to it.
  */
 async function tellChannels(
   env: AlertEnv,
@@ -583,6 +613,16 @@ async function tellChannels(
   told.channels = Object.fromEntries(Object.entries(told.channels).filter(([id]) => ids.has(id)));
 
   const due = isSnoozed ? [] : channels.filter(({ id }) => (isOver ? told.channels[id] : told.channels[id] !== problem));
+  const { stop: earlier } = told;
+  delete told.stop;
+  if (opts.isAboutStop && problem && (due.length > 0 || monitor.alerts?.pagerduty)) {
+    const tries = (earlier?.tries ?? 0) + 1;
+    // Queued checks carry the time of their tick, which can be long ago.
+    const nextTryAt = new Date(Math.max(now.getTime(), Date.now()) + STOP_ALERT_PAUSE_MS * 2 ** (tries - 1)).toISOString();
+    told.stop = { alerts, since: earlier?.since ?? now.toISOString(), tries, nextTryAt };
+    // Before it is sent, so that it is also tried again when this Worker does not get to the end.
+    await save().catch((err: unknown) => console.error(`[alerts] The alert that monitor ${monitor.id} was turned off is sent only once`, err));
+  }
   const settle = (to: MessageChannel[], delivery: AlertDeliveryResult): void => {
     deliveries.push(delivery);
     for (const { id } of to) {
@@ -602,7 +642,7 @@ async function tellChannels(
     const to = emails.map(({ email }) => email!);
     settle(emails, isOver
       ? await postEmail(env, { to, ...recoveryEmail(monitor) }, fetchImpl)
-      : await sendEmailAlert(env, to, monitor, alerts, fetchImpl));
+      : await sendEmailAlert(env, to, monitor, alerts, fetchImpl, told.stop && (await pagerDutyDedupKey(`${problem} ${told.stop.since}`, to.join(' ')))));
   }
 
   const routingKey = monitor.alerts?.pagerduty;
@@ -633,6 +673,13 @@ async function tellChannels(
     kept.push({ ...incident, isUnsure: true });
   }
   told.incidents = kept;
+  if (told.stop) {
+    const isOpen = deliveries.some((delivery) => !delivery.ok && !isRefused(delivery));
+    if (isOpen && told.stop.tries >= STOP_ALERT_TRIES) {
+      console.error(`[alerts] Not every channel of monitor ${monitor.id} could be told that it was turned off`);
+    }
+    if (!isOpen || told.stop.tries >= STOP_ALERT_TRIES) delete told.stop;
+  }
   await save();
 
   if (isSnoozed) return { reason: 'snoozed', deliveries };
@@ -653,6 +700,18 @@ export async function dispatchAlertsWithState(
 ): Promise<StatefulDispatchResult> {
   if (alerts.length === 0) return { reason: 'no-alerts', deliveries: [] };
   return tellChannels(env, store, monitor, alerts, now, fetchImpl, opts);
+}
+
+/** Sends the alert that a monitor was turned off again to the channels that did not answer. Never throws. */
+export async function retryStopAlert(env: AlertEnv, store: Store, id: string, now: Date, fetchImpl: typeof fetch = fetch): Promise<void> {
+  try {
+    // Read now, because somebody can have turned it on, or changed its channels, since it was listed.
+    const monitor = await store.getMonitor(id);
+    const stop = (await store.getAlertState(id))?.told?.stop;
+    if (monitor && !monitor.enabled && stop) await tellChannels(env, store, monitor, stop.alerts, now, fetchImpl, { isAboutStop: true });
+  } catch (err) {
+    console.error(`[alerts] The alert that monitor ${id} was turned off is tried again later`, err);
+  }
 }
 
 /**

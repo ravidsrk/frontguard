@@ -1854,6 +1854,17 @@ export class D1Store implements Store {
       .bind(state.monitorId, ...changes.map(([, value]) => value))
       .run();
   }
+  async listMonitorsWithStopAlertDue(now: string, limit: number): Promise<Monitor[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT m.* FROM monitor_alert_state s JOIN monitors m ON m.id = s.monitor_id
+         WHERE m.enabled = 0 AND json_extract(s.told, '$.stop.nextTryAt') <= ?
+         ORDER BY json_extract(s.told, '$.stop.nextTryAt') LIMIT ?`,
+      )
+      .bind(now, limit)
+      .all<Record<string, unknown>>();
+    return results.map(monitorFromRow);
+  }
   async listStoppedMonitorsWithIncidents(plans: string[], limit: number): Promise<Monitor[]> {
     // An alert from before each channel had its record is only a fingerprint. In any order, so that one that
     // PagerDuty never answers does not keep the others from their turn.

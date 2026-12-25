@@ -1,3 +1,4 @@
+import type { MonitorAlert } from '../alerts/index.js';
 import type { MonitorScreenshotRef } from '../monitor-screenshots.js';
 import type { Opens, StoredRun } from '../types.js';
 
@@ -101,6 +102,17 @@ export interface ToldRecord {
   channels: Record<string, string>;
   /** The PagerDuty incidents that have to be closed. */
   incidents: PagerDutyIncident[];
+  /** Until every channel has answered to the alert that the monitor was turned off. No check would send it again. */
+  stop?: StopAlert;
+}
+
+export interface StopAlert {
+  alerts: MonitorAlert[];
+  /** ISO timestamp of the first try. */
+  since: string;
+  tries: number;
+  /** ISO timestamp from which it is tried again. */
+  nextTryAt: string;
 }
 
 export interface PagerDutyIncident {
@@ -217,6 +229,8 @@ export interface MonitorStore {
    * an incident open at PagerDuty that is not about that.
    */
   listStoppedMonitorsWithIncidents(plans: string[], limit: number): Promise<Monitor[]>;
+  /** Monitors that are off and whose alert about that is due to be sent again at `now` (ISO string), the longest due first. */
+  listMonitorsWithStopAlertDue(now: string, limit: number): Promise<Monitor[]>;
 }
 
 /** Whether anybody hears when something is wrong with a monitor. */
