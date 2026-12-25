@@ -343,7 +343,7 @@
         "operationId": "deleteRun",
         "tags": ["Runs"],
         "summary": "Delete a run",
-        "description": "A run of a team project can be deleted by an admin or owner, and by the member who started it. Once its screenshots are baselines, that member also has to be a reviewer. Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again. A run that did not begin yet does not count against the quota, and tells its GitHub check so.",
+        "description": "A run of a team project can be deleted by an admin or owner, and by the member who started it. Once its screenshots are baselines, that member also has to be a reviewer. Deletes the images first. If one of them cannot be deleted, nothing else is, and the answer is 503: send the request again. A run that did not begin yet does not count against the quota. The GitHub check of a run that did not finish is told that it was deleted.",
         "security": [
           {
             "bearerAuth": []
@@ -386,7 +386,22 @@
             "$ref": "#/components/responses/RateLimitError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+            "description": "An image could not be deleted, so the run is still there. Send the request again. As plain text, the server is not set up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["deleted", "error"],
+                  "properties": {
+                    "deleted": { "type": "boolean", "enum": [false] },
+                    "error": { "type": "string" }
+                  }
+                }
+              },
+              "text/plain": {
+                "schema": { "type": "string" }
+              }
+            }
           }
         }
       }
@@ -2838,7 +2853,15 @@
             "$ref": "#/components/responses/RateLimitError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+            "description": "Some images could not be deleted, so the account is still there. Send the request again. As plain text, the server is not set up.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AccountErasureResponse" }
+              },
+              "text/plain": {
+                "schema": { "type": "string" }
+              }
+            }
           }
         }
       }

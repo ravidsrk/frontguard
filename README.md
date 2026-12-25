@@ -19,7 +19,7 @@ Frontguard takes screenshots of your app and compares them with the ones you app
 | :--- | :--- | :--- |
 | Check whole pages, on your machine and on every pull request | [`@frontguard/cli`](https://www.npmjs.com/package/@frontguard/cli) takes the routes you list or finds them, also from Storybook, Ladle or Histoire | The `frontguard-baselines` git branch, away from your code |
 | Check one component inside a Playwright test | [`@frontguard/playwright`](https://www.npmjs.com/package/@frontguard/playwright) adds `await visualTest(page, name)` for after a login, a click or a mocked response | The `__visual_baselines__/` folder |
-| Let a coding agent look at the result | [`@frontguard/mcp`](https://www.npmjs.com/package/@frontguard/mcp) lets Claude Code, Cursor or Windsurf read which elements changed | Nowhere: it reads `./frontguard-report/report.json`, without a cloud key |
+| Let a coding agent look at the result | [`@frontguard/mcp`](https://www.npmjs.com/package/@frontguard/mcp) lets Claude Code, Cursor or another MCP client read which elements changed | Nowhere: it reads `./frontguard-report/report.json`, without a cloud key |
 
 ## Quick Start
 
@@ -264,7 +264,7 @@ npx -p @frontguard/cli frontguard run --output json > frontguard-report/report.j
 
 Refresh this file after each comparison. Exit 1 can still produce a regression report; investigate exit 2 before using the report.
 
-Add `@frontguard/mcp` to `.mcp.json` (Claude Code, Cursor, or Windsurf). In local report mode, it reads `./frontguard-report/report.json` directly with zero Cloud API setup:
+Add `@frontguard/mcp` to `.mcp.json` (Claude Code) or `.cursor/mcp.json` (Cursor). Another MCP client has a file of its own. In local report mode, it reads `./frontguard-report/report.json` directly with zero Cloud API setup:
 
 ```json
 {

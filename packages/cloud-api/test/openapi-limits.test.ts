@@ -48,3 +48,10 @@ it.each([
   expect(limits(code).filter((line) => !said.includes(line))).toEqual([]);
   expect(said.filter((line) => !/ default | is required$|\.provider enum /.test(line) && !limits(code).includes(line))).toEqual([]);
 });
+
+it.each([['/v1/runs/{id}', { deleted: false, error: '' }], ['/v1/account', { erased: false, userId: '', runs: 0, baselines: 0, reports: 0, reason: '', error: '' }]])('says what a 503 of DELETE %s has', (path, answer) => {
+  const { responses } = paths[path]!.delete as unknown as { responses: Record<string, { content: Record<string, { schema: Schema }> }> };
+  const { schema } = responses['503']!.content['application/json']!;
+  const { properties } = schema.$ref ? components.schemas[schema.$ref.split('/').at(-1)!]! : schema;
+  expect(Object.keys(properties!).sort()).toEqual(Object.keys(answer).sort());
+});

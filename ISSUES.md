@@ -940,3 +940,18 @@ Paths without a package are under packages/cli/src.
 | R-694 | integrations/netlify/lib/core.js:287 | The Netlify plugin gives up on one 5xx answer | audit 25 cloud 3 | low | Fixed: 0869b7f |
 | R-695 | cloud-api/src/expected-pages.ts BASELINE_LOST | A page whose picture was not stored says to save it, without a form | audit 25 cloud 4 | cosmetic | Fixed: 709e760 |
 | R-696 | integrations/github-app/src/handler.ts | An older check that fails after a newer neutral one stays hidden behind it | audit 25 cloud, suspicion proven | medium | Fixed: 5bc7de7 |
+| R-697 | apps/web/public/llms-full.txt:139 | The commands save baselines with other settings than they compare with, so a page with a date fails | audit 26 docs 1 | low | Fixed: docs and contract corrected, with tests |
+| R-698 | apps/web/public/openapi.json | The 503 of two DELETE operations has the wrong body | audit 26 docs 2 | low | Fixed: docs and contract corrected, with tests |
+| R-699 | README.md:267 | Cursor and Windsurf users are sent to the wrong MCP file | audit 26 docs 3 | low | Fixed: docs and contract corrected, with tests |
+| R-700 | apps/web/src/lib/docs-content.ts:457 | The sample output of `doctor` has the old hint | audit 26 docs 4 | cosmetic | Fixed: docs and contract corrected, with tests |
+| R-701 | cloud-api/src/approve-run.ts:208 | A yes to one change is dropped without a word when another change of the run gets a no, depending on the order of the answers | audit 26 cloud 1 | medium | Open |
+| R-702 | cloud-api/src/routes/teams.ts:206 | One database error after a team or role change leaves a person on a paid plan for good | audit 26 cloud 2 | medium | Open |
+| R-703 | cloud-api/src/index.ts:696 | A run whose insert was committed but answered with an error is never queued, and is refunded twice | audit 26 cloud 3 | low | Open |
+| R-704 | cloud-api/src/routes/cas.ts:384 | An image uploaded while its team is deleted stays in storage | audit 26 cloud 4 | low | Open |
+| R-705 | cli/storage/upload-stage.ts:41 | Two apps of one workflow upload pictures to the same address, so a comment can show those of the other app | audit 26 cli 1 | medium | Open |
+| R-706 | cli/core/pipeline-update.ts:49 | `update-baselines --routes` can still save the start page for another page when the start page changed too | audit 26 cli 2 | medium | Open |
+| R-707 | cli/cli/review-command.ts:368 | `review` checks accessibility at the wrong address when the address has a secret | audit 26 cli 3 | medium | Open |
+| R-708 | cli/core/pipeline-update.ts:196 | A page that is meant to look like `/` cannot be saved with `--routes`, and the advice goes in a circle | audit 26 cli 4 | low | Open |
+| R-709 | cli/report/verdict.ts:165 | Stray punctuation in the note about cut pages | audit 26 cli 5 | cosmetic | Open |
+| R-710 | cli/core/pipeline-pages.ts:293 | "Your config opens" when the address came from `--routes` | audit 26 cli 6 | cosmetic | Open |
+| R-711 | cli/core/pipeline-pages.ts | A plugin that rebuilds the pages loses the form of the address, and a healthy page fails | audit 26 cli, suspicion seen in a run | low | Open |

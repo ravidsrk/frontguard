@@ -138,7 +138,14 @@ npx -p @frontguard/cli frontguard doctor
 npx -p @frontguard/cli frontguard guide [topic] [--json]
 npx -p @frontguard/cli frontguard update-baselines --confirm-baselines
 git push origin frontguard-baselines # before CI comparisons
-npx -p @frontguard/cli frontguard run --wait-for-stability --redact-sensitive --freeze-time 2026-01-01T00:00:00Z --seed-random 42 --block-urls "*google-analytics.com*"
+npx -p @frontguard/cli frontguard run
+```
+
+If a page shows the date, random content or third-party scripts, give the same options to both commands:
+
+```bash
+npx -p @frontguard/cli frontguard update-baselines --confirm-baselines --freeze-time 2026-01-01T00:00:00Z --seed-random 42 --block-urls "*google-analytics.com*"
+npx -p @frontguard/cli frontguard run --freeze-time 2026-01-01T00:00:00Z --seed-random 42 --block-urls "*google-analytics.com*"
 ```
 
 ### Playwright plugin
