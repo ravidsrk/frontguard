@@ -698,3 +698,20 @@ Paths without a package are under packages/cli/src.
 | R-452 | cloud-api/dashboard/format.ts | Titles of runs separate a number from its words | audit 13 design, S/d-run-mixed-1920.png | cosmetic | Fixed |
 | R-453 | cli/report/verdict.ts | "2 pages not checked, because it answered" | audit 13 design, pr.out | cosmetic | Fixed |
 | R-454 | cli/report/console.ts | One long address makes the table wider than the terminal | audit 13 design, measured | low | Fixed |
+| R-455 | cloud-api/alerts/index.ts:78 | A check that fails as a whole alerts again at every check, because its error text holds a changing log path | audit 14 hosted, p1.test.ts | medium | Open |
+| R-456 | github-app/run.ts:379 | A pull request that repairs a config is told that the Cloud API gave no answer, although it refused because of the account | audit 14 hosted, g1.test.ts | cosmetic | Open |
+| R-457 | cloud-api/billing | When one of two subscriptions ends while the other is unpaid, the team has no linked subscription, and a checkout could add one more | audit 14 hosted, 4 of 4000 histories | low | Open |
+| R-458 | cloud-api/alerts | A PagerDuty incident stays open when its monitor is paused or its plan ends | audit 14 hosted, from reading | low | Open |
+| R-459 | cloud-api/billing | Ten tests of the billing order gave the wrong plan on a machine under load | gate g10, logs/g10/t-cloud-api.txt | high | Open |
+| R-460 | cli/plugins/figma.ts:366 | Results of the Figma plugin look like a second result of the page in terminal, report and comment, with the wrong limit | audit 14 docs, figma.png | medium | Open |
+| R-461 | cli/core/pipeline-run.ts:629 | With AI on, the Figma design is sent to the provider as if it were a baseline, and the docs do not say so | audit 14 docs, fake provider | medium | Open |
+| R-462 | create-frontguard-plugin/templates.ts:149 | The scaffold declares a ctx argument that four hooks never get, so using it stops the run | audit 14 docs, repro | medium | Open |
+| R-463 | cli/cli/guide.ts:193 | `guide ci` does not ask for the whole history, and `guide diffing` describes old pruning | audit 14 docs | low | Open |
+| R-464 | cli/cli/guide.ts:30 | The config of `guide setup` needs the package in the project, and the guide does not say so | audit 14 docs, repro | low | Open |
+| R-465 | web/docs-content.ts:1675 | maxCalls counts requests, also for fixes, not pages | audit 14 docs | low | Fixed |
+| R-466 | web/docs-content.ts:259 | The Playwright API page misses the status `replaced` | audit 14 docs | low | Fixed |
+| R-467 | web/docs-content.ts:1943 | The text-snapshot page names only the command that saves every page, not `review` | audit 14 docs | cosmetic | Fixed |
+| R-468 | web/docs-content.ts:965 | The settings table says that AI describes regressions only | audit 14 docs | cosmetic | Fixed |
+| R-469 | cli/plugins/performance | With the Figma plugin before it, the performance plugin lists a page twice | audit 14 docs, terminal | cosmetic | Open |
+| R-470 | web/docs-content.ts:1406 | The documented prune job cannot confirm that most pages are gone without an edit of the workflow | audit 14 docs | low | Fixed |
+| R-471 | web/docs-content.ts:1854 | trackRegressions is described for every metric, but covers four | audit 14 docs | cosmetic | Fixed |

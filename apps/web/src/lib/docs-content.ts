@@ -256,7 +256,7 @@ const PLAYWRIGHT_NEW_RESULT = [
   [
     'textSnapshots',
     '{ kind, status, path, excerpt? }[] | undefined',
-    'Results of the text comparison: match, mismatch, new or error.',
+    'Results of the text comparison: match, mismatch, new, replaced (an update saved another text) or error.',
   ],
   ['aiError', 'AIErrorInfo | undefined', 'Why there is no description, if the model failed.'],
 ]
@@ -962,7 +962,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
     )}${h3('Extras')}${reference(
       ['Setting', 'Default', 'What it does'],
       [
-        ['ai', 'off', `Describes regressions. ${a('/docs/guides/ai-analysis', 'AI review')}`],
+        ['ai', 'off', `Describes each change. ${a('/docs/guides/ai-analysis', 'AI review')}`],
         ['generateFixes', 'off', `Suggests a CSS fix for a regression. ${a('/docs/guides/ai-fixes', 'AI fixes')}`],
         ['verifyFixes', 'off', `Tries a suggested fix in a browser. ${a('/docs/sandbox', 'How fixes are checked')}`],
         ['fixSandbox', 'local', `Where it tries them: ${ic('local')} or ${ic('daytona')}.`],
@@ -1406,6 +1406,9 @@ on:
       prune:
         description: Also remove the baselines of pages that are gone
         type: boolean
+      confirm_gone:
+        description: I checked these pages, remove them even if they are most of the pages
+        type: boolean
 
 permissions:
   contents: write
@@ -1430,7 +1433,7 @@ jobs:
           npx wait-on http://localhost:3000 --timeout 60000
       - run: npx -p @frontguard/cli frontguard update-baselines --confirm-baselines
       - if: inputs.prune
-        run: npx -p @frontguard/cli frontguard prune-baselines --apply
+        run: npx -p @frontguard/cli frontguard prune-baselines --apply \${{ inputs.confirm_gone && '--confirm-gone' || '' }}
       - run: git push origin frontguard-baselines`,
     )}${p('Use it once for your first baselines. After that, use it when a check fails and the new look is right:')}${steps([
       {
@@ -1672,7 +1675,7 @@ $ npx -p @frontguard/cli frontguard run --output json &gt; frontguard-report/rep
     )}${h2('Limits')}${reference(
       ['Setting', 'Default', 'What it does'],
       [
-        ['maxCalls', '50', 'Changed pages to describe in one run. The rest is compared without a description.'],
+        ['maxCalls', '50', 'Requests to the model in one run: one for each changed picture, and one more for each fix. The rest is compared without a description.'],
         ['maxOutputTokens', 'set for you', 'How long an answer may be.'],
         ['timeoutMs', 'set for you', 'How long to wait for an answer, up to 300000.'],
         ['allowFallback', 'false', 'Lets Anthropic answer with another model when the first one refuses.'],
@@ -1851,7 +1854,7 @@ export default {
         ['maxRequests', 'count', 'Number of files the page loads, without the HTML itself.'],
       ],
     )}${h2('Compare with the last run')}${p(
-      `Set ${ic('trackRegressions: true')} to also hear about a number that got more than 20% worse since the last run. ${ic('regressionThreshold')} changes the 20%.`,
+      `Set ${ic('trackRegressions: true')} to also hear when LCP, CLS, TTFB or the page weight got more than 20% worse since the last run. ${ic('regressionThreshold')} changes the 20%.`,
     )}${p(
       `${ic('failOnBudgetExceeded: true')} makes the run fail, and ${ic('frontguard monitor')} too. Your laptop, your CI and your users are not equally fast, so expect numbers to move, and keep the performance check you trust for releases.`,
     )}`,
@@ -1940,7 +1943,7 @@ export default {
         ['markdown', 'none', `Saves the text of this selector as ${ic('.md')}.`],
       ],
     )}${p(
-      `Changed text shows up in the terminal, the report and the pull request comment. Save new text with ${ic('frontguard update-baselines --confirm-baselines')}. The plugin opens every page a second time, so a run takes longer.`,
+      `Changed text shows up in the terminal, the report and the pull request comment. If the picture changed too, ${ic('frontguard review')} saves the text with it. Otherwise save new text with ${ic('frontguard update-baselines --confirm-baselines')}. The plugin opens every page a second time, so a run takes longer.`,
     )}`,
   ),
 
