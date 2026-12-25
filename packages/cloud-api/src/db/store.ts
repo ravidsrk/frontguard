@@ -20,7 +20,8 @@ import { STOPPED_WITH_ACCOUNT } from '../stop-reasons.js';
 import { withUserMutation } from './account-writes.js';
 import { historyKey, type KnownPageStore, type PageHistory } from './known-pages.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
-import { clampLimit } from '../limits.js';
+import { clampLimit, MAX_RUNNING_MINUTES } from '../limits.js';
+import { DELETED_RUN_ERROR, NO_COMPARISON_ERROR, STALE_RUN_ERROR } from '../outcome.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import { selectApprovedBaselineScreenshots } from '../storage/persist-screenshots.js';
 import type { ScreenshotStore } from '../storage/screenshots.js';
@@ -219,7 +220,7 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   getRunByIdempotencyKey(userId: string, key: string): Promise<Run | null>;
   /** A run together with its owner and job, for background work. */
   getStoredRun(id: string): Promise<StoredRun | null>;
-  /** Moves a queued run to `running`. False when it was already started, so work is done once. */
+  /** Moves a queued run to `running`. False when it was already started, so work is done once, and when it is hidden. */
   startRun(id: string, at: string): Promise<boolean>;
   /** Ids of runs still queued since before `queuedBefore` or running since before `startedBefore`, and of queued ones that are hidden. */
   listStaleRuns(queuedBefore: string, startedBefore: string, limit: number): Promise<string[]>;
@@ -241,12 +242,14 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   deleteRun(id: string, userId: string): Promise<boolean>;
   /** The same for many at once. */
   deleteRuns(ids: string[]): Promise<void>;
-  /** Nobody finds the run any more, but it is deleted only after its GitHub check was told the result. */
+  /** Nobody finds the run any more, but it is deleted only after its GitHub check was told the result. Like a deleted project it notes first whether there may be a baseline. */
   hideRun(id: string): Promise<void>;
   /** Finished runs of deleted teams and projects, and hidden ones, in any order. Not while a GitHub check waits for the result. */
   listHiddenRuns(limit: number): Promise<HiddenRun[]>;
-  /** Runs that did not begin yet, of this person or of deleted teams and projects. */
-  listQueuedRuns(of: { userId: string } | 'hidden', limit: number): Promise<string[]>;
+  /** Runs of deleted teams and projects that did not begin yet. */
+  listHiddenQueuedRuns(limit: number): Promise<string[]>;
+  /** What is left of runs whose account was erased while a GitHub check waited, when it is due. `setCheckDue` changes it too. */
+  listChecksOfErasedRuns(now: string, limit: number): Promise<Run[]>;
 
   // Screenshots
   addScreenshot(rec: ScreenshotRecord): Promise<void>;
@@ -346,6 +349,26 @@ export type FinishedRunCommit = 'written' | 'pending' | 'skipped';
 // In-memory implementation (default — dev & tests)
 // ---------------------------------------------------------------------------
 
+/** What a GitHub check needs of a run whose account is erased, and nothing about the person. */
+function checkOfErasedRun({ run, job, checkDue, startedAt }: { run: Run; job?: RunJob; checkDue?: string; startedAt?: string }, now: Date): { run: Run; due: string } | undefined {
+  if (!checkDue || !run.github?.commitSha) return undefined;
+  const { id, createdAt, hasBaseline, github } = run;
+  const isRunning = run.status === 'running';
+  const isOver = !isRunning && run.status !== 'queued';
+  const error = isOver ? (run.error === NO_COMPARISON_ERROR ? run.error : undefined) : isRunning ? STALE_RUN_ERROR : DELETED_RUN_ERROR;
+  return {
+    run: {
+      id, createdAt, hasBaseline, error,
+      status: isOver ? run.status : 'failed',
+      results: run.results?.map(({ status }) => ({ status })) ?? null,
+      github: { owner: github.owner, repo: github.repo, commitSha: github.commitSha },
+      checkRunId: job?.checkRunId,
+      installationId: job?.installationId,
+    } as Run,
+    due: isRunning ? new Date(Date.parse(startedAt ?? createdAt) + MAX_RUNNING_MINUTES * 60_000).toISOString() : now.toISOString(),
+  };
+}
+
 /**
  * In-memory store. Data is lost on restart — used for local dev and tests.
  */
@@ -392,6 +415,7 @@ export class InMemoryStore implements Store {
   /** By monitor and page: the time of the last no. */
   private awaitingYes = new Map<string, Map<string, string>>();
   /** By history. */
+  private checksOfErasedRuns = new Map<string, { run: Run; due: string }>();
   private knownPages = new Map<string, { history: PageHistory; pages: Set<string> }>();
   private teams = new Map<string, Team>();
   private members = new Map<string, TeamMember>(); // key: `${teamId}:${userId}`
@@ -662,7 +686,12 @@ export class InMemoryStore implements Store {
       if (member.userId === userId && !soloTeamSet.has(member.teamId)) this.members.delete(key);
     }
 
+    for (const id of ownedIds) this.noteBaseline(this.runs.get(id)!);
     for (const id of ownedIds) {
+      const entry = this.runs.get(id)!;
+      const check = checkOfErasedRun(entry, new Date());
+      if (check) this.checksOfErasedRuns.set(id, check);
+      if (entry.run.status === 'queued' && entry.job?.teamId) await refundRun(this, userId, entry.job);
       await this.deleteRun(id, userId);
       this.runVersions.delete(id);
     }
@@ -778,7 +807,7 @@ export class InMemoryStore implements Store {
   }
   async startRun(id: string, at: string): Promise<boolean> {
     const entry = this.runs.get(id);
-    if (entry?.run.status !== 'queued') return false;
+    if (entry?.run.status !== 'queued' || this.isHidden(entry.run)) return false;
     entry.run.status = 'running';
     entry.startedAt = at;
     return true;
@@ -813,6 +842,9 @@ export class InMemoryStore implements Store {
   async setCheckDue(id: string, triedAt: string | null): Promise<void> {
     const entry = this.runs.get(id);
     if (entry) entry.checkDue = triedAt ?? undefined;
+    const erased = this.checksOfErasedRuns.get(id);
+    if (erased && triedAt) erased.due = triedAt;
+    else this.checksOfErasedRuns.delete(id);
   }
   async getRun(id: string): Promise<Run | null> {
     const run = this.runs.get(id)?.run;
@@ -886,6 +918,7 @@ export class InMemoryStore implements Store {
   async hideRun(id: string): Promise<void> {
     const entry = this.runs.get(id);
     if (!entry) return;
+    this.noteBaseline(entry);
     entry.run.projectId = `${DELETED}${id}`;
     this.hide([entry.run.projectId], entry.run.projectId);
   }
@@ -898,11 +931,27 @@ export class InMemoryStore implements Store {
         return { id, userId, elsewhere: images.map(({ r2Key }) => r2Key).filter((key) => !key.startsWith(`${userId}/${id}/`)) };
       });
   }
-  async listQueuedRuns(of: { userId: string } | 'hidden', limit: number): Promise<string[]> {
+  async listHiddenQueuedRuns(limit: number): Promise<string[]> {
     return [...this.runs.values()]
-      .filter(({ run, userId }) => run.status === 'queued' && (of === 'hidden' ? this.isHidden(run) : userId === of.userId))
+      .filter(({ run }) => run.status === 'queued' && this.isHidden(run))
       .slice(0, limit)
       .map(({ run }) => run.id);
+  }
+  async listChecksOfErasedRuns(now: string, limit: number): Promise<Run[]> {
+    return [...this.checksOfErasedRuns.values()]
+      .filter(({ due }) => due <= now)
+      .sort((a, b) => a.due.localeCompare(b.due))
+      .slice(0, limit)
+      .map(({ run }) => run);
+  }
+  /** Notes on an unfinished run that it may have a baseline, before that cannot be found out any more. */
+  private noteBaseline({ run, userId }: { run: Run; userId: string }): void {
+    if (run.status !== 'queued' && run.status !== 'running') return;
+    const isInProject = !!run.projectId && this.projects.has(run.projectId);
+    const site = isInProject ? run.projectId : runIdentity(run);
+    if (!site) return;
+    const history = isInProject ? { projectId: site } : { userId, site };
+    if (this.knownPages.has(historyKey(history)) || this.projectRuns(site, userId).some((other) => other.baselinesApproved)) run.hasBaseline = true;
   }
   /** Its project was deleted. */
   private isHidden({ projectId }: Run): boolean {
@@ -912,6 +961,7 @@ export class InMemoryStore implements Store {
   private hide(projectIds: string[], teamId: string): void {
     this.deletedTeams.add(teamId);
     const ids = new Set(projectIds);
+    for (const entry of this.runs.values()) if (ids.has(entry.run.projectId ?? '')) this.noteBaseline(entry);
     for (const id of ids) {
       this.deletedProjects.set(id, teamId);
       this.projects.delete(id);

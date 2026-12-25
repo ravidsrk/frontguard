@@ -27,8 +27,8 @@ import { STOPPED_WITH_ACCOUNT } from '../stop-reasons.js';
 import { withUserMutation } from './account-writes.js';
 import { historyKey, type PageHistory } from './known-pages.js';
 import { deleteCasMemoryPrefix } from '../storage/cas-memory.js';
-import { byteLength, clampLimit, MAX_VALUE_BYTES } from '../limits.js';
-import { countResults } from '../outcome.js';
+import { byteLength, clampLimit, MAX_RUNNING_MINUTES, MAX_VALUE_BYTES } from '../limits.js';
+import { countResults, DELETED_RUN_ERROR, NO_COMPARISON_ERROR, STALE_RUN_ERROR } from '../outcome.js';
 import { withoutSecretParams } from '../cli/utils/redact.js';
 import { namedMonitor, pagePath, runIdentity } from '../run-identity.js';
 import type { ChangeOfMonitor, DueMonitor, Monitor, MonitorNews, MonitorRun, MonitorRunStatus, MonitorAlertState, MonitorStop, PagesOfMonitors, PictureChange, ToldRecord } from './monitors.js';
@@ -211,6 +211,34 @@ const forgetRuns = (runs: string): string =>
 const DELETED_PROJECTS = `SELECT p.id FROM teams t JOIN team_projects p ON p.team_id = t.id WHERE t.deleted_at IS NOT NULL`;
 /** Holds for a run that nobody can see, because its project was deleted. */
 const IS_HIDDEN = `EXISTS (SELECT 1 FROM team_projects p JOIN teams t ON t.id = p.team_id WHERE p.id = runs.project_id AND t.deleted_at IS NOT NULL)`;
+
+/** Holds for one of `runs` when there may be something to compare it with: a page of its project or site was compared or answered about. */
+const MAY_HAVE_BASELINE = `(EXISTS (SELECT 1 FROM known_pages k WHERE k.history = coalesce(runs.project_id, runs.user_id || ' ' || runs.project_slug))
+  OR EXISTS (SELECT 1 FROM runs base WHERE base.project_id = runs.project_id AND base.baselines_approved = 1)
+  OR (runs.project_id IS NULL AND EXISTS (SELECT 1 FROM runs base
+    WHERE base.user_id = runs.user_id AND base.project_slug = runs.project_slug AND base.project_id IS NULL AND base.baselines_approved = 1)))`;
+/** Notes that on the unfinished runs that `runs` selects, before it cannot be found out any more. */
+const noteBaselines = (runs: string): string =>
+  `UPDATE runs SET config = json_set(config, '$.hasBaseline', json('true')) WHERE status IN ('queued', 'running') AND ${runs} AND ${MAY_HAVE_BASELINE}`;
+/** Keeps what the GitHub checks need that wait for a run of `?1`, and nothing about the person. `?2` is the time. */
+const KEEP_CHECKS = `INSERT OR REPLACE INTO checks_of_erased_runs (run_id, run, due, created_at)
+  SELECT id, json_object('id', id, 'createdAt', created_at,
+      'status', CASE WHEN status IN ('queued', 'running') THEN 'failed' ELSE status END,
+      'error', CASE WHEN status = 'queued' THEN '${DELETED_RUN_ERROR}' WHEN status = 'running' THEN '${STALE_RUN_ERROR}' WHEN error = '${NO_COMPARISON_ERROR}' THEN error END,
+      'hasBaseline', json(CASE WHEN json_extract(config, '$.hasBaseline') THEN 'true' ELSE 'false' END),
+      'results', json((SELECT json_group_array(json_object('status', json_extract(result.value, '$.status'))) FROM json_each(runs.results) result)),
+      'github', json_object('owner', json_extract(config, '$.github.owner'), 'repo', json_extract(config, '$.github.repo'), 'commitSha', json_extract(config, '$.github.commitSha')),
+      'checkRunId', json_extract(job, '$.checkRunId'), 'installationId', json_extract(job, '$.installationId')),
+    CASE WHEN status = 'running' THEN strftime('%Y-%m-%dT%H:%M:%fZ', coalesce(started_at, created_at), '+${MAX_RUNNING_MINUTES} minutes') ELSE ?2 END,
+    created_at
+  FROM runs WHERE user_id = ?1 AND check_due IS NOT NULL AND json_extract(config, '$.github.commitSha') IS NOT NULL`;
+/** Gives a team back what the queued runs of `?1` reserved. */
+const GIVE_BACK_TO_TEAMS = `UPDATE team_usage SET runs_count = MAX(0, runs_count - queued.runs),
+    screenshots_count = MAX(0, screenshots_count - queued.screenshots), ai_calls_used = MAX(0, ai_calls_used - queued.ai_calls)
+  FROM (SELECT json_extract(job, '$.teamId') AS team_id, json_extract(job, '$.month') AS month, COUNT(*) AS runs,
+      SUM(json_extract(job, '$.screenshots')) AS screenshots, SUM(json_extract(job, '$.aiCalls')) AS ai_calls
+    FROM runs WHERE user_id = ?1 AND status = 'queued' AND json_extract(job, '$.teamId') IS NOT NULL GROUP BY 1, 2) queued
+  WHERE team_usage.team_id = queued.team_id AND team_usage.month = queued.month`;
 
 /** Another owner of the team of a project, the one who joined first, when `?1` leaves. A team that goes with the account has none. */
 const heirOf = (projectId: string): string => `(SELECT heir.user_id FROM team_projects p JOIN team_members heir ON heir.team_id = p.team_id
@@ -648,6 +676,9 @@ export class D1Store implements Store {
         .prepare(`DELETE FROM screenshots WHERE run_id IN (SELECT id FROM runs WHERE user_id = ?)`)
         .bind(userId),
       this.db.prepare(`DELETE FROM pending_run_updates WHERE user_id = ?`).bind(userId),
+      this.db.prepare(noteBaselines('user_id = ?1')).bind(userId),
+      this.db.prepare(KEEP_CHECKS).bind(userId, nowIso),
+      this.db.prepare(GIVE_BACK_TO_TEAMS).bind(userId),
       this.db.prepare(`DELETE FROM runs WHERE user_id = ?`).bind(userId),
       this.db.prepare(`DELETE FROM api_keys WHERE user_id = ?`).bind(userId),
       this.db.prepare(`DELETE FROM usage WHERE user_id = ?`).bind(userId),
@@ -796,7 +827,7 @@ export class D1Store implements Store {
   async startRun(id: string, at: string): Promise<boolean> {
     const res = await this.db
       .prepare(
-        `UPDATE runs SET status = 'running', started_at = ?, version = version + 1 WHERE id = ? AND status = 'queued'`,
+        `UPDATE runs SET status = 'running', started_at = ?, version = version + 1 WHERE id = ? AND status = 'queued' AND NOT ${IS_HIDDEN}`,
       )
       .bind(at, id)
       .run();
@@ -864,7 +895,12 @@ export class D1Store implements Store {
     return results.map((row) => row.id);
   }
   async setCheckDue(id: string, triedAt: string | null): Promise<void> {
-    await this.db.prepare(`UPDATE runs SET check_due = ? WHERE id = ?`).bind(triedAt, id).run();
+    const res = await this.db.prepare(`UPDATE runs SET check_due = ? WHERE id = ?`).bind(triedAt, id).run();
+    if ((res.meta?.changes ?? 0) > 0) return;
+    await (triedAt
+      ? this.db.prepare(`UPDATE checks_of_erased_runs SET due = ? WHERE run_id = ?`).bind(triedAt, id)
+      : this.db.prepare(`DELETE FROM checks_of_erased_runs WHERE run_id = ?`).bind(id)
+    ).run();
   }
   async getRun(id: string): Promise<Run | null> {
     const row = await this.db.prepare(`SELECT * FROM runs WHERE id = ? AND NOT ${IS_HIDDEN}`).bind(id).first<RunRow>();
@@ -990,6 +1026,7 @@ export class D1Store implements Store {
     await this.db.batch([
       this.db.prepare(`INSERT OR IGNORE INTO teams (id, name, created_at, deleted_at) VALUES (?1, '', ?2, ?2)`).bind(place, now),
       this.db.prepare(`INSERT OR IGNORE INTO team_projects (id, team_id, name, created_at) VALUES (?1, ?1, '', ?2)`).bind(place, now),
+      this.db.prepare(noteBaselines('id = ?1')).bind(id),
       this.db.prepare(`UPDATE runs SET project_id = ?2, idempotency_key = NULL, version = version + 1 WHERE id = ?1`).bind(id, place),
     ]);
   }
@@ -1015,12 +1052,19 @@ export class D1Store implements Store {
       .all<{ run_id: string; r2_key: string }>();
     return runs.map(({ id, user_id }) => ({ id, userId: user_id, elsewhere: files.filter(({ run_id }) => run_id === id).map(({ r2_key }) => r2_key) }));
   }
-  async listQueuedRuns(of: { userId: string } | 'hidden', limit: number): Promise<string[]> {
-    const { results } = await (of === 'hidden'
-      ? this.db.prepare(`SELECT id FROM runs WHERE status = 'queued' AND project_id IN (${DELETED_PROJECTS}) LIMIT ?`).bind(limit)
-      : this.db.prepare(`SELECT id FROM runs WHERE status = 'queued' AND user_id = ? LIMIT ?`).bind(of.userId, limit)
-    ).all<{ id: string }>();
+  async listHiddenQueuedRuns(limit: number): Promise<string[]> {
+    const { results } = await this.db
+      .prepare(`SELECT id FROM runs WHERE status = 'queued' AND project_id IN (${DELETED_PROJECTS}) LIMIT ?`)
+      .bind(limit)
+      .all<{ id: string }>();
     return results.map(({ id }) => id);
+  }
+  async listChecksOfErasedRuns(now: string, limit: number): Promise<Run[]> {
+    const { results } = await this.db
+      .prepare(`SELECT run FROM checks_of_erased_runs WHERE due <= ? ORDER BY due LIMIT ?`)
+      .bind(now, limit)
+      .all<{ run: string }>();
+    return results.map(({ run }) => JSON.parse(run) as Run);
   }
 
   async addScreenshot(rec: ScreenshotRecord): Promise<void> {
@@ -2166,6 +2210,7 @@ export class D1Store implements Store {
   /** For one batch: what goes at once with these projects, whatever the number of their runs. A monitor goes on without its project. */
   private leavingProjects(projects: string, ...values: unknown[]): D1PreparedStatement[] {
     return [
+      noteBaselines(`project_id IN (${projects})`),
       `DELETE FROM masks WHERE scope IN (${projects})`,
       `DELETE FROM known_pages WHERE project_id IN (${projects})`,
       forgetRuns(`project_id IN (${projects})`),

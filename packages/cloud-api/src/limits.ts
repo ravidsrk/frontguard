@@ -36,6 +36,9 @@ export const MAX_MASKS_PER_USER = 500;
 /** Maximum attachments stored on a single run. */
 export const MAX_ATTACHMENTS_PER_RUN = 50;
 
+/** Longer than a queue consumer may run (15 minutes), so a run this old was cut off. */
+export const MAX_RUNNING_MINUTES = 20;
+
 /** Default and maximum page size for list endpoints. */
 export const DEFAULT_LIST_LIMIT = 50;
 export const MAX_LIST_LIMIT = 200;

@@ -366,6 +366,15 @@ CREATE TABLE IF NOT EXISTS pending_run_updates (
 );
 CREATE INDEX IF NOT EXISTS idx_pending_run_updates_user ON pending_run_updates(user_id);
 
+-- Checks that GitHub still waits for although the account of their run was erased. Deleted once they are told, and after a day.
+CREATE TABLE IF NOT EXISTS checks_of_erased_runs (
+  run_id TEXT PRIMARY KEY,
+  run TEXT NOT NULL,             -- JSON blob: the repository, commit and check, and what the check says
+  due TEXT NOT NULL,             -- when to tell it, or when it was last tried
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checks_of_erased_runs_due ON checks_of_erased_runs(due);
+
 -- Stripe webhook idempotency ledger ---------------------------------------
 CREATE TABLE IF NOT EXISTS stripe_webhook_events (
   event_id TEXT PRIMARY KEY,

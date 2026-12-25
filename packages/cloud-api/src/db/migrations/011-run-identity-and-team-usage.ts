@@ -36,6 +36,7 @@
  * - `teams.deleted_at`: a deleted team, or one that stands for a deleted project. Nobody can see it. It has the projects
  *   whose runs and images are still to be deleted. After a rollback it has no members, so nobody can see it either. The
  *   next upgrade knows it by its id.
+ * - `checks_of_erased_runs`: GitHub checks that wait for a run whose account was erased, without anything about the person.
  * - `installation`: a name for this database, which tells its Stripe subscriptions from those of another one.
  *
  * @module db/migrations/011-run-identity-and-team-usage
@@ -105,6 +106,13 @@ CREATE TABLE IF NOT EXISTS installation (
   only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
   id TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS checks_of_erased_runs (
+  run_id TEXT PRIMARY KEY,
+  run TEXT NOT NULL,
+  due TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checks_of_erased_runs_due ON checks_of_erased_runs(due);
 CREATE INDEX IF NOT EXISTS idx_known_pages_project ON known_pages(project_id);
 CREATE INDEX IF NOT EXISTS idx_known_pages_monitor ON known_pages(monitor_id);
 CREATE INDEX IF NOT EXISTS idx_known_pages_user ON known_pages(user_id);
@@ -174,6 +182,7 @@ DROP TABLE IF EXISTS monitor_pages_awaiting_yes;
 DROP TABLE IF EXISTS team_member_usage;
 DROP TABLE IF EXISTS known_pages;
 DROP TABLE IF EXISTS installation;
+DROP TABLE IF EXISTS checks_of_erased_runs;
 ALTER TABLE team_usage DROP COLUMN alert_tier;
 ALTER TABLE masks DROP COLUMN scope;
 ALTER TABLE teams DROP COLUMN deleted_at;

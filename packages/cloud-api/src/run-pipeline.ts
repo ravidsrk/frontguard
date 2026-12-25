@@ -10,6 +10,7 @@
  */
 
 import type { BaselineRestore, MaskRegion, MissingBaseline } from './daytona-runner.js';
+import { inBatches } from './batches.js';
 import { getStore, type Bindings } from './db/factory.js';
 import type { IgnoreMask } from './db/masks.js';
 import type { Store } from './db/store.js';
@@ -19,7 +20,8 @@ import { historyOfRun } from './known-pages.js';
 import { completeCheckRun } from './github-callback.js';
 import { emitRunTelemetry, runMetricsFromRun, type OtelEnv } from './otel/index.js';
 import { processRun, type ProcessorEnv } from './processor.js';
-import { byteLength, MAX_VALUE_BYTES } from './limits.js';
+import { byteLength, MAX_RUNNING_MINUTES, MAX_VALUE_BYTES } from './limits.js';
+import { DELETED_RUN_ERROR, STALE_RUN_ERROR } from './outcome.js';
 import { generateReportHtml, linkReportImages } from './report-html.js';
 import { withRetry } from './retry.js';
 import { redact } from './cli/utils/redact.js';
@@ -30,10 +32,11 @@ import type { Opens, Run, RunJob, StoredRun } from './types.js';
 
 /** A run waits this long in the queue at most, behind other runs and retries. */
 const MAX_QUEUED_MS = 60 * 60_000;
-/** Longer than a queue consumer may run (15 minutes), so a run this old was cut off. */
-const MAX_RUNNING_MS = 20 * 60_000;
+const MAX_RUNNING_MS = MAX_RUNNING_MINUTES * 60_000;
 /** Results of GitHub checks sent again per cron tick. */
 const CHECKS_PER_TICK = 40;
+/** Cloudflare keeps six connections open at once. */
+const CHECKS_AT_ONCE = 6;
 /** The GitHub App knows for this long which run belongs to a check. */
 const CHECK_WAITS_MS = 24 * 60 * 60_000;
 /** A check that was not told its result is told again after these pauses, and then by the cron trigger. */
@@ -41,8 +44,7 @@ const CHECK_RETRY_AFTER_MS = [500, 2_000];
 /** Stale runs handled per cron tick. */
 const STALE_BATCH = 20;
 
-export const STALE_RUN_ERROR = 'The run was interrupted before it finished. It does not count against your quota.';
-const DELETED_RUN_ERROR = 'The run was deleted before it began. It does not count against your quota.';
+export { STALE_RUN_ERROR };
 
 export type PipelineEnv = Bindings & OtelEnv & ProcessorEnv;
 
@@ -140,8 +142,11 @@ export async function giveUpRun(env: PipelineEnv, store: Store, id: string): Pro
  */
 export async function cancelQueuedRun(env: PipelineEnv, store: Store, id: string): Promise<boolean> {
   const stored = await store.getStoredRun(id);
-  if (stored?.run.status !== 'queued' || !(await store.failUnfinishedRun(id, DELETED_RUN_ERROR))) return false;
-  const run = withCheckRun(stored);
+  if (stored?.run.status !== 'queued') return false;
+  // A required check must not let the change through that nobody compared.
+  const hasBaseline = await mayHaveBaseline(store, id);
+  if (!(await store.failUnfinishedRun(id, DELETED_RUN_ERROR, hasBaseline))) return false;
+  const run = { ...withCheckRun(stored), hasBaseline };
   if (run.checkRunId) await tellCheck(env, store, { ...run, status: 'failed', error: DELETED_RUN_ERROR });
   return true;
 }
@@ -151,6 +156,8 @@ async function mayHaveBaseline(store: Store, id: string): Promise<boolean> {
   try {
     const stored = await store.getStoredRun(id);
     if (!stored) return false;
+    // Noted when its project was deleted, and with it the baselines.
+    if (stored.run.hasBaseline) return true;
     const { expected, missing } = await findBaselines(store, stored.run, stored.userId, stored.job?.opens);
     return expected.length + missing.length > 0;
   } catch (err) {
@@ -171,7 +178,8 @@ async function tellCheck(env: PipelineEnv, store: Store, run: Run, retryAfterMs?
 /** Sends the results that GitHub checks still wait for, for as long as the GitHub App takes them. */
 export async function tellWaitingChecks(env: PipelineEnv, now: Date = new Date()): Promise<void> {
   const store = getStore(env);
-  const attempts = (await store.listChecksDue(CHECKS_PER_TICK)).map(async (id) => {
+  const ids = await store.listChecksDue(CHECKS_PER_TICK);
+  const attempts = ids.map(async (id) => {
     const stored = await store.getStoredRun(id);
     if (!stored) return;
     if (now.getTime() - new Date(stored.run.createdAt).getTime() < CHECK_WAITS_MS) {
@@ -180,9 +188,20 @@ export async function tellWaitingChecks(env: PipelineEnv, now: Date = new Date()
     console.error(`[github] check run ${stored.job?.checkRunId} was never completed for run ${id}, giving up`);
     await store.setCheckDue(id, null);
   });
+  attempts.push(tellChecksOfErasedRuns(env, store, CHECKS_PER_TICK - ids.length, now));
   for (const result of await Promise.allSettled(attempts)) {
     if (result.status === 'rejected') console.error('[github] a waiting check run could not be handled', result.reason);
   }
+}
+
+/** The same for runs whose account was erased. Right after that, and then with each cron tick. */
+export async function tellChecksOfErasedRuns(env: PipelineEnv, store: Store, limit = CHECKS_PER_TICK, now: Date = new Date()): Promise<void> {
+  if (limit <= 0) return;
+  await inBatches(await store.listChecksOfErasedRuns(now.toISOString(), limit), CHECKS_AT_ONCE, async (run) => {
+    if (now.getTime() - new Date(run.createdAt).getTime() < CHECK_WAITS_MS) return tellCheck(env, store, run);
+    console.error(`[github] check run ${run.checkRunId} was never completed for run ${run.id}, giving up`);
+    await store.setCheckDue(run.id, null);
+  });
 }
 
 function withCheckRun({ run, job }: StoredRun): Run {

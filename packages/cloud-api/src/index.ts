@@ -40,7 +40,6 @@ import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
 import { cannotCancel, endTeamSubscription, teamsErasedWith } from "./billing/cancel.js";
 import { refundRun } from "./billing/refund.js";
-import { inBatches } from "./batches.js";
 import { beginDeletion, deleteHiddenRuns } from "./deletions.js";
 import { deleteRunImages, IMAGES_NOT_DELETED, purgeLateImages } from "./storage/run-images.js";
 import { billingRoutes } from "./routes/billing.js";
@@ -57,7 +56,7 @@ import {
 import { consumeRunQueue } from "./queue.js";
 import { runVerdict } from "./outcome.js";
 import { pagesOfRun } from "./run-identity.js";
-import { cancelQueuedRun, executeRun, failStaleRuns, giveUpRun, tellWaitingChecks } from "./run-pipeline.js";
+import { cancelQueuedRun, executeRun, failStaleRuns, giveUpRun, tellChecksOfErasedRuns, tellWaitingChecks } from "./run-pipeline.js";
 import { assertComparable, distinct } from "./page-selection.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { deleteLeftoverMonitorRuns } from "./monitor-cleanup.js";
@@ -978,13 +977,14 @@ app.delete("/v1/account", async (c) => {
       const blocked = await endTeamSubscription(c.env, store, team.id, "account");
       if (blocked) return blocked;
     }
-    // Their rows go next, and with them who has to be told.
-    await inBatches(await store.listQueuedRuns({ userId }, 100), 6, (id) => cancelQueuedRun(c.env ?? {}, store, id));
     return undefined;
   });
   if (result.reason === "subscription-active") return c.json(result, 409);
   if (result.reason === "blob-delete-failed") return c.json({ ...result, error: IMAGES_NOT_DELETED }, 503);
   if (result.erased) {
+    await tellChecksOfErasedRuns(c.env ?? {}, store).catch((err: unknown) =>
+      console.error("[erasure] GitHub checks are told at the next cron tick", err),
+    );
     await beginDeletion(c.env, store);
     const kept = new Set((await store.getMonitors([...alertStates.keys()])).map(({ id }) => id));
     for (const monitor of monitors) {

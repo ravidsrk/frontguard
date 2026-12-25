@@ -13,6 +13,10 @@ import type { Run, RunResult } from './types.js';
 
 /** The error of a run that took screenshots and had no baseline for any of them. */
 export const NO_COMPARISON_ERROR = 'Run finished without a baseline comparison';
+/** The error of a run whose Worker ended before it had a result. */
+export const STALE_RUN_ERROR = 'The run was interrupted before it finished. It does not count against your quota.';
+/** The error of a run that somebody deleted while it was queued. */
+export const DELETED_RUN_ERROR = 'The run was deleted before it began. It does not count against your quota.';
 
 /** How many of a run's results fall into each group. */
 export interface ResultCounts {
@@ -86,6 +90,10 @@ export function runVerdict(run: Judged): RunVerdict {
   if (firstRun) {
     const summary = 'Open the run and save the screenshots as baselines. Later runs are compared with them.';
     return { ...counts, conclusion, firstRun, title, summary };
+  }
+  if (failed && run.error === DELETED_RUN_ERROR) {
+    const summary = 'Somebody deleted this run before it had a result. Start another one.';
+    return { ...counts, conclusion, firstRun, title: 'Nothing was compared, because the run was deleted', summary };
   }
   if (failedAsAWhole({ ...counts, conclusion, firstRun })) {
     const reason = (run.error ?? 'unknown error').replace(/\.$/, '');

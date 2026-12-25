@@ -31,7 +31,7 @@ const AT_ONCE = 6;
 /** After a project or team was deleted: gives its queued runs back, tells their GitHub checks, and deletes the first runs. */
 export async function beginDeletion(env: PipelineEnv | undefined, store: Store): Promise<void> {
   try {
-    await inBatches(await store.listQueuedRuns('hidden', CANCELLED_PER_REQUEST), AT_ONCE, (id) => cancelQueuedRun(env ?? {}, store, id));
+    await inBatches(await store.listHiddenQueuedRuns(CANCELLED_PER_REQUEST), AT_ONCE, (id) => cancelQueuedRun(env ?? {}, store, id));
     await deleteHiddenRuns(env, store, PER_REQUEST);
   } catch (err) {
     console.error('[deletions] the rest of what was deleted is left for the next cron tick', err);
