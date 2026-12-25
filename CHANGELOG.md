@@ -85,7 +85,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `review` no longer starts a second baselines branch in a clone of one branch. It prints the command to run first.
 - Without a connection, commands use the baselines of the last fetch and say so. `update-baselines --undo` says when a shallow clone lacks the older baselines.
 - Very long page text can no longer hang or crash the removal of secrets.
-- Baselines on a remote that is not called `origin` are no longer ignored. Commands that would start a second set stop and say how to get them.
+- Baselines work with a remote that is not called `origin`. If another remote has baselines too, as in a fork, commands say so and go on.
+- `prune-baselines` keeps a page that another config can see only with its login.
+- Reports and histories in a folder that git does not ignore no longer mark baselines as saved with uncommitted work. `init` adds a custom report folder to `.gitignore`.
+- Saving names the pages that have no element for a text snapshot, and the pull request comment counts changed, new and not compared texts apart.
 - A page without the element of a `json` or `markdown` text snapshot no longer stops `update-baselines`. A text that is gone is reported as a change.
 - `doctor` prints advice with several lines in the right order, and `review` says so when there is no finished run yet.
 - In the report, "Undo" stays on the screen of a phone when the address of a page is long.

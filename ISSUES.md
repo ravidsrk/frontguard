@@ -813,14 +813,14 @@ Paths without a package are under packages/cli/src.
 | R-567 | cloud-api/routes/monitors.ts shown | The API reports a monitor that is not checked because of its plan as on and passed | audit 19 hosted, P1 | low | Open |
 | R-568 | cloud-api/stop-reasons.ts:16 | The notice about a stopped monitor advises a resume that does not help, and is wrong after an account deletion | audit 19 hosted, E1 F1 | cosmetic | Open |
 | R-569 | cloud-api endAlertsAfterToggle, checkMonitor | A failed call during a pause leaves the record of a stop; a lease is cleared without looking whose it is | audit 19 hosted, suspicions | low | Open |
-| R-570 | cli/storage/baseline-state.ts:115 | A project cannot save its first baselines when any other git remote has a `frontguard-baselines` branch, also of another project | audit 19 cli, p3 p10; new in audit 18 | medium | Open |
-| R-571 | cli/storage/other-configs.ts:35 | Pruning without a login removes the baselines of pages that only the signed-in config of the same site can open | audit 19 cli, p1; new in audit 17 | medium | Open |
-| R-572 | cli/storage/baseline-state.ts:96,119 | Without a remote called origin, newer baselines there go unnoticed, and an unreachable remote counts as "no baselines" | audit 19 cli, b5 p11 | low | Open |
-| R-573 | cli/storage/baseline-state.ts:137 | The push command with a comment behind it fails in zsh | audit 19 cli; new in audit 18 | low | Open |
-| R-574 | cli+playwright text-snapshot.ts | A text that comes back reads "was  now …"; late texts and partial runs get no or a wrong hint | audit 19 cli, p4 pw1 | cosmetic | Open |
-| R-575 | cli/storage/saved-from.ts:65 | A custom `outputDir` counts as uncommitted work, so a page saved on a branch can fail other branches | audit 19 docs, t4 | medium | Open |
+| R-570 | cli/storage/baseline-state.ts:115 | A project cannot save its first baselines when any other git remote has a `frontguard-baselines` branch, also of another project | audit 19 cli, p3 p10; new in audit 18 | medium | Fixed |
+| R-571 | cli/storage/other-configs.ts:35 | Pruning without a login removes the baselines of pages that only the signed-in config of the same site can open | audit 19 cli, p1; new in audit 17 | medium | Fixed |
+| R-572 | cli/storage/baseline-state.ts:96,119 | Without a remote called origin, newer baselines there go unnoticed, and an unreachable remote counts as "no baselines" | audit 19 cli, b5 p11 | low | Fixed |
+| R-573 | cli/storage/baseline-state.ts:137 | The push command with a comment behind it fails in zsh | audit 19 cli; new in audit 18 | low | Fixed |
+| R-574 | cli+playwright text-snapshot.ts | A text that comes back reads "was  now …"; late texts and partial runs get no or a wrong hint | audit 19 cli, p4 pw1 | cosmetic | Fixed |
+| R-575 | cli/storage/saved-from.ts:65 | A custom `outputDir` counts as uncommitted work, so a page saved on a branch can fail other branches | audit 19 docs, t4 | medium | Fixed |
 | R-576 | packages/playwright/README.md textSnapshot | The README of the Playwright plugin does not say what happens when the element of a text snapshot is not on the page | audit 19 docs, pwt | low | Fixed |
 | R-577 | integrations/github-app/manifest.yml | The app manifest leads to a setup page that does not exist, and may list events that GitHub refuses there | audit 19 docs | low | Fixed |
 | R-578 | cloud-api/dashboard/render.ts:228,249,893 | The dashboard still shows the stop of a monitor as an error in the result, the strip, the list and the history filter | audit 19 design, M1 M3 M4 M6 | low | Open |
 | R-579 | cloud-api/dashboard/render.ts:568,929 | Stability differs between the list of monitors and the page of a monitor | audit 19 design, M6 M2 | cosmetic | Open |
-| R-580 | cli/report/html.ts:345, pr-comment.ts:451, text-snapshot.ts:181 | Texts on changed text and on sharing read badly: a comment inside the command, an empty side, two explanations, "different" for texts not compared | audit 19 design, RC TX16 cm2 | cosmetic | Open |
+| R-580 | cli/report/html.ts:345, pr-comment.ts:451, text-snapshot.ts:181 | Texts on changed text and on sharing read badly: a comment inside the command, an empty side, two explanations, "different" for texts not compared | audit 19 design, RC TX16 cm2 | cosmetic | Fixed |

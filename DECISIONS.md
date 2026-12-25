@@ -382,3 +382,7 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   name that Frontguard does not know. Reading another config runs its code, as `--config` does.
 - **One function names the state of the baselines branch** (`packages/cli/src/storage/baseline-state.ts`), and every command uses it: one
   answer to "is origin newer, older, different, unknown?" in full, shallow and one-branch clones.
+- **One function names the remote of the baselines**: `origin`, else the only remote, else the one that the branch follows. Another remote with
+  baselines is a hint and never a refusal, because it can belong to another project (a template, a design system).
+- **Frontguard knows its own files by name and content**, so a report in a folder that git does not ignore is not taken for unsaved work, and
+  no other config has to be read for that.
