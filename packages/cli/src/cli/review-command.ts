@@ -78,6 +78,8 @@ export interface ReviewShot {
   fingerprint?: RendererFingerprint;
   /** The address of the page has a secret that its name leaves out. */
   hasSecret?: true;
+  /** How the page was opened, when its name does not say it. */
+  lastSlash?: boolean;
   discoveredVia?: Route['discoveredVia'];
   /** Text snapshots that are new or differ. */
   texts?: (Pick<TextFile, 'suffix' | 'body'> & { before?: string | null })[];
@@ -290,6 +292,7 @@ function prepareWrites(
           discoveredVia: shot.discoveredVia,
           // The report does not have the secret, only that there is one.
           ...(shot.hasSecret ? { address: shot.route } : {}),
+          ...(shot.lastSlash === undefined ? {} : { lastSlash: shot.lastSlash }),
           ...(shot.colorScheme ? { colorScheme: shot.colorScheme } : {}),
           ...(mode ? { mode } : {}),
           ...(shot.modeConfig ? { modeConfig: shot.modeConfig } : {}),
@@ -363,10 +366,11 @@ async function accessibilityRefusal(
     if (typeof entry !== 'string' && !routeOpts.has(names[i]!)) routeOpts.set(names[i]!, entry);
   }
   const screenshots: ScreenshotResult[] = shots.map((shot) => {
-    const cfgRoute = routeOpts.get(shot.route);
+    const cfgRoute = slashForms(shot.route).map((name) => routeOpts.get(name)).find(Boolean);
     return {
       route: {
         path: shot.route,
+        ...(shot.lastSlash === undefined ? {} : { lastSlash: shot.lastSlash }),
         discoveredVia: shot.discoveredVia,
         ...(cfgRoute?.waitForSelector ? { waitForSelector: cfgRoute.waitForSelector } : {}),
         ...(cfgRoute?.actions ? { actions: cfgRoute.actions } : {}),
@@ -572,6 +576,7 @@ function parseShot(item: unknown): ReviewShot | null {
         ? (row.fingerprint as RendererFingerprint)
         : undefined,
     ...(row.hasSecret === true ? { hasSecret: true } : {}),
+    ...(typeof row.lastSlash === 'boolean' ? { lastSlash: row.lastSlash } : {}),
     discoveredVia:
       typeof row.discoveredVia === 'string' ? (row.discoveredVia as Route['discoveredVia']) : undefined,
     ...(texts.length > 0 ? { texts: texts.map(({ suffix, body, before }) => ({ suffix, body: redact(body), ...(typeof before === 'string' || before === null ? { before } : {}) })) } : {}),
@@ -717,6 +722,7 @@ export function writeReviewManifest(result: RunResult, outputDir: string): void 
         status: diff.status,
         ...(diff.status === 'error' && diff.error ? { error: redact(diff.error) } : {}),
         ...(diff.route.address === undefined ? {} : { hasSecret: true }),
+        ...(diff.route.lastSlash === undefined ? {} : { lastSlash: diff.route.lastSlash }),
         discoveredVia: diff.route.discoveredVia,
         colorScheme: diff.route.colorScheme ?? result.config.colorScheme ?? 'light',
         current: file(diff.currentImage, 'current'),

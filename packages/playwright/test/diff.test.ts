@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PNG } from 'pngjs';
-import { compareImages, computeSSIM, extractDiffClusters } from '../src/diff.js';
+import { assertComparable, compareImages, computeSSIM, extractDiffClusters } from '../src/diff.js';
 
 /** Create a solid-color PNG buffer */
 function createPNG(
@@ -47,6 +47,15 @@ function createPNGWithRegion(
   }
   return PNG.sync.write(png);
 }
+
+describe('assertComparable', () => {
+  it('says how to test a page that is too tall', () => {
+    const tall = Buffer.from(createPNG(10, 10));
+    tall.writeUInt32BE(60_199, 20);
+    expect(() => assertComparable(tall)).toThrow(/exceed safe limits.*selector.*fullPage: false/);
+    expect(() => assertComparable(createPNG(10, 10))).not.toThrow();
+  });
+});
 
 describe('compareImages', () => {
   it('refuses an image whose header claims a size that would use up the memory', () => {

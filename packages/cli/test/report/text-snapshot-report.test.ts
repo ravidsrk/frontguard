@@ -73,6 +73,17 @@ describe('text snapshot reports', () => {
     expect(text).not.toContain('frontguard review');
   });
 
+  it('gives no command that would be refused while the accessibility check fails', () => {
+    vi.stubEnv('CI', '');
+    vi.stubEnv('GITHUB_ACTIONS', '');
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    new ConsoleReporter().onComplete({ ...result('pass', 'mismatch'), accessibilityFailure: 'Accessibility check failed: 1 violation(s).' });
+    const text = spy.mock.calls.map((call) => String(call[0])).join('\n');
+    spy.mockRestore();
+    expect(text).toContain('Accessibility tree changed');
+    expect(text).not.toContain('To save the texts');
+  });
+
   it('says that review saves the text of a page that changed', () => {
     vi.stubEnv('CI', '');
     vi.stubEnv('GITHUB_ACTIONS', '');

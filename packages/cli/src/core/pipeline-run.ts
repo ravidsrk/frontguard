@@ -226,7 +226,7 @@ async function runCapturedPipeline(
   warnAboutLogins(baselineManifest, config);
 
   // Plugin hook: afterDiscover — can add, remove, or modify routes
-  routes = withSavedNames(routes, baselineManifest, found);
+  routes = withSavedNames(routes, baselineManifest, found, config.unlisted);
   const lost = lostPages(routes, baselineManifest, config, found, () => ProjectFolder.of(config));
   const known = [...routes, ...lost];
   routes = withoutDoubles(await plugins.afterDiscover(known), lost);

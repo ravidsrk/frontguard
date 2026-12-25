@@ -96,16 +96,22 @@ export function lostStories(manifest: BaselineManifest, config: FrontguardConfig
  * `/docs/` have one baseline file, so they are one page. It is still opened as given, because some servers
  * answer one of the two with something else.
  */
-export function withSavedNames(routes: Route[], manifest: BaselineManifest | null, found: Discovery): Route[] {
+export function withSavedNames(routes: Route[], manifest: BaselineManifest | null, found: Discovery, unlisted: readonly string[] = []): Route[] {
   const names = new Set(routes.map(({ path }) => path));
   return routes.map((route) => {
     const { path, label } = route;
     const saved = slashForms(path)[1];
+    // The name in a report does not say how the page was opened.
+    if (unlisted.includes(path) && manifest?.routes?.[path]) return { ...route, ...savedForm(path, manifest) };
     if (!(wasFound(route) || route.discoveredVia === 'config') || !saved || manifest?.routes?.[path] || !manifest?.routes?.[saved] || names.has(saved)) return route;
     for (const pages of [found.failing, found.withFile]) if (pages.has(path)) pages.add(saved);
     return { ...route, path: saved, lastSlash: saved.length < path.length, ...(label === path ? { label: saved } : {}) };
   });
 }
+
+/** How to open a page that is known only by the name of its baseline. */
+const savedForm = (page: string, manifest: BaselineManifest): Pick<Route, 'lastSlash' | 'eitherSlash'> =>
+  slashForms(page)[1] ? { eitherSlash: true, lastSlash: manifest.routes[page]?.lastSlash } : {};
 
 /** Why a page with a baseline is not checked, or why a prune removes its baseline. */
 export const LEFT_OUT_BY_CONFIG = 'discover.exclude leaves it out';
@@ -227,7 +233,7 @@ function findLost(
     const isLinked = (name: string): boolean => found.beyond?.pages.has(name) === true || found.leftOut.has(name);
     const linked = other && isLinked(other) && !isLinked(path);
     for (const name of slashForms(path)) found.leftOut.delete(name);
-    return { path, label: path, discoveredVia: via, ...(linked ? { lastSlash: other.length > path.length } : other ? { eitherSlash: true } : {}) };
+    return { path, label: path, discoveredVia: via, ...(linked ? { lastSlash: other.length > path.length } : savedForm(path, manifest)) };
   });
 }
 
@@ -245,7 +251,7 @@ export function withoutDoubles(routes: Route[], lost: readonly Route[]): Route[]
 
 /** Names the pages with a baseline that a plugin took out of the run, and no page that it put in. */
 export function noteTakenOut(before: readonly Route[], after: readonly Route[], manifest: BaselineManifest | null, found: Discovery): void {
-  const kept = new Set(after.map(({ path }) => path));
+  const kept = new Set(after.flatMap(({ path }) => slashForms(path)));
   for (const path of kept) found.leftOut.delete(path);
   for (const { path } of before) {
     if (!kept.has(path) && manifest?.routes?.[path]) found.leftOut.set(path, 'a plugin took it out');
@@ -280,7 +286,12 @@ export function statusProblem(route: Route, status: number, config?: FrontguardC
   if (route.discoveredVia === 'monitor') return what;
   // `goneProblem` has more to say.
   if (wasFound(route)) return what;
-  const gone = isGone(status) ? ` If it is gone on purpose, take it out of routes and ${pruneAdvice(config)}.` : '';
+  const [listed, other] = slashForms(route.path);
+  // The page has the name of its baseline, and the config the other form.
+  const isOther = route.lastSlash !== undefined && route.eitherSlash === undefined && isGone(status);
+  const gone = isOther
+    ? ` Your config opens ${other}, and the baseline is called ${listed}. Try ${listed} in routes.`
+    : isGone(status) ? ` If it is gone on purpose, ${config?.unlisted?.length ? '' : 'take it out of routes and '}${pruneAdvice(config)}.` : '';
   return `${what}${gone} If it should answer like this, set status: ${status} on its route.`;
 }
 

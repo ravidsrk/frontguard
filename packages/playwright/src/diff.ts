@@ -1,7 +1,7 @@
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import { compareDiffToThreshold } from '../../cli/src/diff/threshold.js';
-import { readPngSafe } from '../../cli/src/diff/png-safe.js';
+import { assertSafePngBounds, readPngSafe } from '../../cli/src/diff/png-safe.js';
 import {
   extractDiffClusters as extractClusters,
   type ClusterExtractionOptions,
@@ -29,6 +29,15 @@ export function extractDiffClusters(
     bbox,
     rawDiffPixels,
   }));
+}
+
+/** Refuses a picture that is too large to compare, before it becomes a baseline. */
+export function assertComparable(screenshot: Buffer): void {
+  try {
+    assertSafePngBounds(screenshot);
+  } catch (error) {
+    throw new Error(`${(error as Error).message}. Compare a part of the page with selector, or only the window with fullPage: false.`, { cause: error });
+  }
 }
 
 /**
@@ -61,6 +70,7 @@ export function compareImages(
   }
 
   // Refuses images whose header claims a size that would use up the memory.
+  assertComparable(currentBuffer);
   const baseline = readPngSafe(baselineBuffer);
   const current = readPngSafe(currentBuffer);
 

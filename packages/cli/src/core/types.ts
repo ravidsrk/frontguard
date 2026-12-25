@@ -411,6 +411,8 @@ export interface FrontguardConfig {
   noConfigFile?: boolean;
   /** Set by `--routes`, because then a run does not see every page. */
   somePages?: boolean;
+  /** Those pages of `--routes` that the config does not list. A person typed the name of a page there, not its address. */
+  unlisted?: string[];
   /** Folder of the file passed with `--config`. Set by the loader, not by people. */
   configDir?: string;
   /** The file that the config came from. Set by the loader, not by people. */
@@ -1272,6 +1274,8 @@ export interface BaselineRouteInfo {
   viewports: number[];
   /** Browser engines that have baselines stored. */
   browsers: BrowserEngine[];
+  /** Whether the page was opened with a last slash, when that differs from its name. */
+  lastSlash?: boolean;
   /** ISO-8601 timestamp of the last baseline update for this route. */
   lastUpdated: string;
   /** Content-addressable SHA-256 hex digest of the latest baseline PNG buffer. */

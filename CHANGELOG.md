@@ -74,6 +74,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `--routes /docs` opens `/docs/` when the last save did, and does not save the start page of the app as the baseline of another page. `review` and plugins open a page at the address the run used, with its settings.
+- `--generate-fixes` and `--verify-fixes` say when the config has no `ai`, instead of doing nothing.
+- The Playwright plugin refuses a page that is too tall to compare on the first run too, and says what to do.
+- The report says when more notes follow below, and prints headings together with their text.
+- The OpenAPI contract has every limit that the Cloud API checks, and the answers with 409.
 - A run names pages with a baseline that `discover.exclude` leaves out, and `prune-baselines` says when that is why a page is stale. The pattern that Frontguard suggests matches only the page it names.
 - `discover.exclude` accepts regular expressions with `*`, such as `^/admin/.*`. They left out nothing before. It works without `startUrl`, also for pages found from route files.
 - A page with a last slash in its name, and the start page, are left out the same way by runs and by `prune-baselines`. Before, a missing page could pass, and prune could delete a baseline that runs still used. On a server that redirects `/docs` to `/docs/`, the pattern `/docs/*` now leaves out `/docs/` too.

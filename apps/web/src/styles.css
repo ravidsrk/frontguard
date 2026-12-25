@@ -1028,7 +1028,7 @@ h1:focus { outline: none; }
   .fg-matrix tr > :nth-child(n + 3):not(.fg-matrix-picked) { display: table-cell; }
   .fg-matrix :is(th, td), .fg-matrix .fg-matrix-group th { padding: var(--s2) var(--s1); font-size: 0.6875rem; overflow-wrap: normal; }
   .fg-frame, .fg-code, tr { break-inside: avoid; }
-  :is(h1, h2, h3) { break-after: avoid; }
+  :is(h1, h2, h3, h4) { break-after: avoid; }
 }
 
 /* A contrast theme replaces colors, so what is selected takes the color the system uses for that. */

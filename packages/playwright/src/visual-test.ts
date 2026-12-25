@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { test as playwrightTest, type Page, type Route, type TestInfo } from '@playwright/test';
 import type { VisualTestOptions, VisualTestResult } from './types.js';
-import { compareImages } from './diff.js';
+import { assertComparable, compareImages } from './diff.js';
 import { analyzeWithAI, warnOnce } from './ai.js';
 import { BaselineStorage } from './storage.js';
 import { elementText, firstLine } from '../../cli/src/plugins/page-text.js';
@@ -668,6 +668,7 @@ async function compareVisual(
   }
 
   if (writing) {
+    assertComparable(current);
     storage.writeBaseline(baselineKey, current);
     storage.writeFile(baselineKey, 'current', current);
     return {

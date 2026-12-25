@@ -30,8 +30,8 @@ export interface FigmaConfig {
   accessToken?: string;
   /** Figma file key (from URL: figma.com/file/{KEY}/...). */
   fileKey: string;
-  /** Map of route paths to Figma node IDs or page names. */
-  pages: Record<string, string>; // { '/checkout': 'node-id-123', '/pricing': 'Page 2' }
+  /** Map of route paths to Figma node IDs. */
+  pages: Record<string, string>; // { '/checkout': '12:345' }
   /** Scale factor for exports (1 = 1x, 2 = 2x). Default: 2. */
   scale?: number;
   /** Tolerance for design-to-code comparison (0–1, default 0.05). */
@@ -116,6 +116,9 @@ export async function fetchFigmaImage(
 // Design reference (Task 8.4 — model-as-judge)
 // ---------------------------------------------------------------------------
 
+/** `/docs` and `/docs/` are one page. */
+const nodeOf = ({ pages }: FigmaConfig, page: string): string | undefined => slashForms(page).map((name) => pages?.[name]).find(Boolean);
+
 /**
  * Resolves the Figma design reference PNG for a route, for use by the
  * model-as-judge mode (Task 8.4).
@@ -134,7 +137,7 @@ export async function fetchDesignReference(
   const token = config.accessToken || process.env['FIGMA_ACCESS_TOKEN'];
   if (!token) return null;
 
-  const nodeId = config.pages?.[routePath];
+  const nodeId = nodeOf(config, routePath);
   if (!nodeId) return null;
 
   try {
@@ -273,7 +276,7 @@ export function createFigmaPlugin(config: FigmaConfig): FrontguardPlugin {
       const toFetch = new Map<string, { nodeId: string; viewport: number; routePath: string }>();
 
       for (const shot of shots) {
-        const nodeId = slashForms(shot.route.path).map((page) => config.pages[page]).find(Boolean);
+        const nodeId = nodeOf(config, shot.route.path);
         if (!nodeId) continue;
 
         const key = `${shot.route.path}:${shot.viewport}`;

@@ -46,6 +46,15 @@ jobs:
           npm run start &
           npx wait-on --timeout 60000 http://localhost:3000
           npx -p @frontguard/cli frontguard run --url http://localhost:3000 --wait-for-stability --redact-sensitive
+        env:
+          # Posts the result as a comment on the pull request.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: frontguard-report
+          path: frontguard-report/
 ```
 
 ## Cross-OS Deterministic Rendering (`--docker`)

@@ -8,6 +8,7 @@
 
 import type { DiffResult, RunResult } from '../core/types.js';
 import { runExitCode } from '../cli/exit-code.js';
+import { MAX_PNG_DIMENSION, MAX_PNG_PIXELS } from '../diff/png-safe.js';
 import { errorText, plural } from '../utils/text.js';
 
 /** Judge mode compares nothing. A model gives its opinion instead. */
@@ -159,8 +160,7 @@ export function cutPagesNote(result: RunResult): string | undefined {
   if (cut.size === 0) return undefined;
   const names = [...cut].map(([name, height]) => `${name} (${height})`);
   const more = names.length > 5 ? ` and ${names.length - 5} more` : '';
-  return (
-    `Only the first ${result.config.maxHeight} px of a page are checked. These go on below that: ` +
-    `${names.slice(0, 5).join(', ')}${more}. Raise maxHeight in your config to check all of them.`
-  );
+  const { maxHeight } = result.config;
+  const advice = maxHeight < MAX_PNG_DIMENSION ? 'Raise maxHeight in your config to check more of them.' : 'A screenshot cannot be taller. Check the rest as a page of its own, or with a selector in the Playwright plugin.';
+  return `Only the first ${maxHeight} px of a page are checked${maxHeight * Math.max(...result.diffs.map(({ viewport }) => viewport)) > MAX_PNG_PIXELS ? ', or fewer where the page is wide,' : ''}. These go on below that: ${names.slice(0, 5).join(', ')}${more}. ${advice}`;
 }

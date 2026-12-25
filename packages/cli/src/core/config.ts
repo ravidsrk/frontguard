@@ -613,6 +613,7 @@ export const configSchema = z.object({
   noConfigFile: z.boolean().optional(),
   /** Set by the CLI: `--routes` picked these pages. */
   somePages: z.boolean().optional(),
+  unlisted: z.array(z.string()).optional(),
   configDir: z.string().optional(),
   configFile: z.string().optional(),
 

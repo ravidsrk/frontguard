@@ -325,7 +325,7 @@ export function checkAiKeys(env: NodeJS.ProcessEnv = process.env): CheckResult {
     name: 'AI provider keys',
     status: 'warn',
     message: 'no AI keys found (AI classification disabled)',
-    fix: 'Set FRONTGUARD_OPENAI_KEY, FRONTGUARD_ANTHROPIC_KEY, or FRONTGUARD_GEMINI_KEY to enable AI analysis.',
+    fix: 'Set FRONTGUARD_OPENAI_KEY, FRONTGUARD_ANTHROPIC_KEY, or FRONTGUARD_GEMINI_KEY, and add ai with a provider to your config, to enable AI analysis.',
     critical: false,
   };
 }

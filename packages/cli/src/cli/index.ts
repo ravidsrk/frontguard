@@ -136,6 +136,7 @@ export async function buildConfig(
     });
     config.routes = picked.map(({ entry }) => entry);
     config.somePages = true;
+    config.unlisted = picked.flatMap(({ entry, name }) => (name === undefined && typeof entry === 'string' ? [entry] : []));
     const names = routeNames(config.routes, config.baseUrl);
     if (picked.some(({ name }, i) => name !== undefined && name !== names[i])) {
       throw new SetupError('Only a token tells some of these pages apart, so --routes cannot pick one of them. List all of them.');
@@ -182,6 +183,9 @@ export async function buildConfig(
   if (opts.verifyFixes) {
     config.generateFixes = true; // verification implies generation
     config.verifyFixes = true;
+  }
+  if ((opts.generateFixes || opts.verifyFixes) && !config.ai) {
+    logger.warn('No fixes: they need a model. Add ai with a provider to your config, such as ai: { provider: "anthropic" }.');
   }
 
   if (opts.fixSandbox !== undefined) {

@@ -608,9 +608,14 @@ export async function executeTask(
       (await page!.goto(address, { waitUntil: 'networkidle', timeout: config.pageTimeout ?? 30_000 }))?.status() ?? 200;
     let status = await open(url);
     if (task.route.eitherSlash && [404, 410].includes(status)) {
-      const other = routeUrl(config.baseUrl, { ...task.route, lastSlash: !new URL(url).pathname.endsWith('/') });
+      const route = { ...task.route, eitherSlash: undefined, lastSlash: !new URL(url).pathname.endsWith('/') };
+      const other = routeUrl(config.baseUrl, route);
       const answer = await open(other);
-      if (![404, 410].includes(answer)) [url, status] = [other, answer];
+      if (![404, 410].includes(answer)) {
+        // Plugins, `review` and the next run open the page at this address too.
+        [url, status, task] = [other, answer, { ...task, route }];
+        consoleErrors.length = 0;
+      }
     }
     const expected = task.route.status;
     const httpStatus = (expected === undefined ? status >= 400 : status !== expected) ? status : undefined;

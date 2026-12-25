@@ -1,8 +1,16 @@
 /** Pages that only answer with a slash at the end: found, saved, compared and pruned under one name. */
+import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { runPruneBaselines } from '../../src/cli/prune-baselines.js';
-import { MISSING_FINGERPRINT_WARNING } from '../../src/core/fingerprint.js';
+import { createAccessibilityPlugin } from '../../src/plugins/accessibility.js';
+import { createTextSnapshotPlugin } from '../../src/plugins/text-snapshot.js';
+import { runReview } from '../../src/cli/review-command.js';
+import { HTMLReporter } from '../../src/report/html.js';
+import { MISSING_FINGERPRINT_WARNING, createFingerprintAccum, emptyBaselineManifest, noteComparedFingerprint, stampBaselineManifest } from '../../src/core/fingerprint.js';
 import { runPipeline } from '../../src/core/pipeline.js';
+import { noteTakenOut, statusProblem } from '../../src/core/pipeline-pages.js';
+import type { Discovery } from '../../src/core/pipeline-pages.js';
+import type { ScreenshotResult } from '../../src/core/types.js';
 import { app, errorOf, git, load, quiet, run, save, setUp, start, statusOf } from '../fixtures/page-app.js';
 
 it('saves and compares pages that only answer with a slash at the end', async () => {
@@ -140,4 +148,93 @@ it('takes a page that a plugin adds for the one that was saved in the other form
   const config = await load('crawl');
   config.plugins = [{ name: 'dash', afterDiscover: (routes) => [...routes, { path: '/dash/', discoveredVia: 'config' }] }];
   expect(await runPipeline(config, quiet)).toMatchObject({ summary: { total: 2, passed: 2 } });
+});
+
+const savedRoutes = (): Record<string, { lastSlash?: boolean }> => JSON.parse(git('show', 'frontguard-baselines:manifest.json')).routes;
+const START = { links: ['/a'], text: 'Home' };
+
+/** The baseline is `/docs`, and the app now has the page only at `/docs/`, without a link to it. */
+async function movedPage(docs: object): Promise<void> {
+  start();
+  app.site = { '/': { links: ['/docs', '/a'], text: 'Home' }, '/docs': docs, '/a': {} };
+  setUp('crawl');
+  await save('crawl');
+  app.site = { '/': START, '/docs/': docs, '/a': {} };
+}
+
+it('gives plugins the address that was opened', async () => {
+  await movedPage({ text: 'Docs' });
+  const config = await load('crawl');
+  config.plugins = [createTextSnapshotPlugin({ aria: true })];
+  const result = await runPipeline(config, quiet);
+  expect(result.textSnapshots!.find(({ route }) => route === '/docs')!.body).toContain('Docs');
+  expect(result.diffs.find(({ route }) => route.path === '/docs')!.route).toMatchObject({ path: '/docs', lastSlash: true });
+});
+
+it('finds the violations of the page that was opened', async () => {
+  await movedPage({ text: 'Docs<img src="x.png">' });
+  const config = await load('crawl');
+  config.plugins = [createAccessibilityPlugin({ failOnViolation: true, rules: ['image-alt'] } as never)];
+  expect((await runPipeline(config, quiet)).accessibilityFailure).toContain('image-alt');
+});
+
+it('opens a page of --routes as the last save did', async () => {
+  await movedPage({ text: 'Docs' });
+  const named = async () => {
+    const config = await load('--routes', '/docs');
+    return runPipeline(config, quiet);
+  };
+  expect(await named()).toMatchObject({ summary: { total: 1, passed: 1 } });
+  // The same picture, but the baseline now knows its address, so a dev server that shows its start page is no problem.
+  await save('crawl');
+  expect(savedRoutes()['/docs']).toMatchObject({ lastSlash: true });
+  app.site = { ...devServer('/docs/', { text: 'Docs' }), '/a': {} };
+  expect(await named()).toMatchObject({ summary: { total: 1, passed: 1 } });
+  expect(savedRoutes()['/a']!.lastSlash).toBeUndefined();
+});
+
+it('does not save the start page for a page of --routes', async () => {
+  await movedPage({ text: 'Docs' });
+  app.site = { ...devServer('/docs/', { text: 'Docs' }), '/a': {} };
+  await expect(save('--routes', '/docs')).rejects.toThrow('use --routes /docs/');
+  expect(await save('--routes', '/docs/')).toMatchObject({ baselineUpdate: true });
+  expect(savedRoutes()['/docs']).toMatchObject({ lastSlash: true });
+});
+
+it('reviews a page at the address that was opened, with its settings', async () => {
+  start();
+  const fixed = [{ type: 'click', selector: '#ok' }];
+  app.site = { '/': { text: 'Home' }, '/docs/': { text: 'Docs' }, '/docs': { status: 404, text: 'Not found<img src="x.png">' } };
+  setUp('files', { routes: ['/', '/docs/'] });
+  await save('files');
+  setUp('files', { routes: ['/', { path: '/docs', actions: fixed }] });
+  // Only a click makes it right, and `/docs/` no longer answers.
+  const broken = `<img id="x" src="x.png"><button id="ok" onclick="document.getElementById('x').remove()">OK</button>`;
+  app.site = { '/': { text: 'Home' }, '/docs': { text: `Docs, new${broken}` }, '/docs/': { status: 404, text: 'Not found<img src="x.png">' } };
+  const config = await load('files');
+  config.plugins = [createAccessibilityPlugin({ failOnViolation: true, rules: ['image-alt'] } as never)];
+  const reportDir = join(app.dir, 'frontguard-report');
+  const result = await runPipeline(config, { ...quiet, onComplete: (done) => new HTMLReporter().writeReport(done, reportDir) });
+  expect(result.accessibilityFailure).toBeUndefined();
+  expect(statusOf(result, '/docs/')).toBe('regression');
+  const outcome = await runReview({ cwd: app.dir, reportDir, all: true, confirmBaselines: true, config, ask: async () => 'accept' });
+  expect(outcome).toMatchObject({ exitCode: 0, written: ['/docs/'] });
+  expect(savedRoutes()['/docs/']).toMatchObject({ lastSlash: false });
+});
+
+it.each([['/docs', '/docs/'], ['http://localhost:1/docs', 'http://localhost:1/docs/']])('knows the baseline of %s for %s', (saved, opened) => {
+  const shot = (path: string) => ({ route: { path }, viewport: 400, browser: 'chromium', buffer: Buffer.from('x') }) as ScreenshotResult;
+  const manifest = stampBaselineManifest(emptyBaselineManifest(), [shot(saved)]);
+  const accum = createFingerprintAccum();
+  noteComparedFingerprint(accum, manifest, true, shot(opened));
+  expect(accum).toMatchObject({ compared: 1, withFingerprint: 1 });
+  const found = { leftOut: new Map<string, string>() } as Discovery;
+  noteTakenOut([{ path: saved }], [{ path: opened }], manifest, found);
+  expect([...found.leftOut]).toEqual([]);
+});
+
+it('names the address in the config when the page is under the other one', () => {
+  const said = statusProblem({ path: '/docs', lastSlash: true, discoveredVia: 'config' }, 404);
+  expect(said).toContain('Your config opens /docs/, and the baseline is called /docs. Try /docs in routes.');
+  expect(said).not.toContain('prune-baselines');
 });

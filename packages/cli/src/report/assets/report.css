@@ -347,7 +347,9 @@ h2:focus { outline: none; }
   .dock-actions, .dock-same { order: 2; }
 }
 /* All of them together, so that the picture always has room. */
-.js .notices { flex: none; max-height: clamp(4.5rem, 100vh - 34rem, 34vh); overflow-y: auto; }
+.js .notices { flex: none; max-height: clamp(5.5rem, 100vh - 34rem, 34vh); overflow-y: auto; }
+/* Over the last line, so that the box never looks complete when it is not. */
+.js .notices.has-more::after { content: "More below"; display: block; position: sticky; bottom: 0; height: 1.25rem; margin-top: -1.25rem; padding-inline: var(--s4); border-top: 1px solid var(--line); background: var(--sheet); font-size: var(--t-xs); line-height: 1.25rem; text-align: right; }
 .notices:focus-visible { outline-offset: -2px; }
 /* The box cuts off what is outside of it, so the ring goes inside. */
 .notice > summary { margin-inline: calc(-1 * var(--s1)); padding-inline: var(--s1); }
@@ -484,6 +486,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .rail-list, .rail-filter, .rail-foot, .progress, .toolbar, .copy-fix-btn, .page .btn, .js .dock.is-open, .undo, .rail-toggle { display: none; }
   .rail { border: 0; }
   .js .notices { max-height: none; }
+  .js .notices::after { display: none; }
   .notice::details-content { display: block; content-visibility: visible; }
   .js .shot:not([data-status="pass"]) { display: block; }
   .shift, .shift b { print-color-adjust: exact; }
@@ -497,5 +500,6 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   /* The heading, the pictures and a few lines about them fit on one sheet of A4 or Letter. */
   .frame img { max-height: 160mm; width: auto; }
   .shot-head, .pane figcaption { break-after: avoid; }
-  .shot-head, .pane { break-inside: avoid; }
+  .shot-head, .pane, tr { break-inside: avoid; }
+  :is(h1, h2, h3, h4) { break-after: avoid; }
 }

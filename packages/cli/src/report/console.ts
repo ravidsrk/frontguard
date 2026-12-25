@@ -583,7 +583,8 @@ export class ConsoleReporter implements Reporter {
         ...(changed.some(inReview) ? [`accept their pages with \`${CLI_COMMAND} review --confirm-baselines\``] : []),
         ...(changed.some((row) => !inReview(row)) ? [`run \`${CLI_COMMAND} update-baselines --confirm-baselines\` for pages whose picture is within the limit`] : []),
       ];
-      if (ways.length > 0 && !isCi()) console.log(chalk.dim(`  To save the texts, ${ways.join(', and ')}.`));
+      // Nothing can be saved while the accessibility check fails.
+      if (ways.length > 0 && !isCi() && !result.accessibilityFailure) console.log(chalk.dim(`  To save the texts, ${ways.join(', and ')}.`));
     }
     console.log('');
   }

@@ -14,7 +14,7 @@ const result = (heights: (number | undefined)[]): RunResult => ({
   timing: { discovery: 0, render: 0, compare: 0, ai: 0, total: 0 },
   config: { baseUrl: 'http://localhost', viewports: [375], browsers: ['chromium'], threshold: 0.1, maxHeight: 5_000, outputDir: 'out' } as FrontguardConfig,
 });
-const note = 'Only the first 5000 px of a page are checked. These go on below that: /p0 @ 375px (6300 px tall). Raise maxHeight in your config to check all of them.';
+const note = 'Only the first 5000 px of a page are checked. These go on below that: /p0 @ 375px (6300 px tall). Raise maxHeight in your config to check more of them.';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -36,4 +36,13 @@ it('says in every output that the end of a page was not checked', () => {
 it('names five pages at most, and says nothing when every page is whole', () => {
   expect(cutPagesNote(result(Array.from({ length: 7 }, () => 9000)))).toContain('/p4 @ 375px (9000 px tall) and 2 more.');
   expect(cutPagesNote(result([undefined]))).toBeUndefined();
+});
+
+it('does not say to raise a limit that is the highest, and says that wide pages are cut sooner', () => {
+  const highest = result([60_000]);
+  highest.config = { ...highest.config, maxHeight: 50_000 };
+  expect(cutPagesNote(highest)).not.toContain('Raise maxHeight');
+  expect(cutPagesNote(highest)).not.toContain('where the page is wide');
+  highest.diffs[0]!.viewport = 2560;
+  expect(cutPagesNote(highest)).toContain('or fewer where the page is wide');
 });

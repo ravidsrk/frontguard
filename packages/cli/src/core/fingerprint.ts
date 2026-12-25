@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { CLI_VERSION } from '../version.js';
+import { slashForms } from '../discovery/story-url.js';
 import type {
   BaselineManifest,
   BaselineSnapshot,
@@ -314,10 +315,12 @@ export function stampBaselineManifest(
         modeSettings.colorScheme ?? shot.route.colorScheme ?? globalColorScheme ?? 'light',
     };
     // Only the time would be new. Such a save would add a commit that says nothing.
-    if (previous && stableString({ ...snapshot, updatedAt: '' }) === stableString({ ...previous, updatedAt: '' })) continue;
+    const isSameForm = existing?.lastSlash === shot.route.lastSlash;
+    if (previous && isSameForm && stableString({ ...snapshot, updatedAt: '' }) === stableString({ ...previous, updatedAt: '' })) continue;
     isChanged = true;
     routes[shot.route.path] = {
       ...(existing?.folder ? { folder: existing.folder } : {}),
+      ...(shot.route.lastSlash === undefined ? {} : { lastSlash: shot.route.lastSlash }),
       viewports: [...new Set([...(existing?.viewports ?? []), shot.viewport])],
       browsers: [...new Set([...(existing?.browsers ?? []), shot.browser])],
       lastUpdated: now,
@@ -420,7 +423,7 @@ function snapshotFingerprint(
   browser: string,
   mode?: string,
 ): RendererFingerprint | undefined {
-  const snapshots = manifest?.routes?.[route]?.snapshots;
+  const snapshots = slashForms(route).map((name) => manifest?.routes?.[name]?.snapshots).find(Boolean);
   if (!snapshots || typeof snapshots !== 'object') return undefined;
   const snapshot = snapshots[baselineSnapshotKey(viewport, browser, mode)];
   if (!snapshot || typeof snapshot !== 'object') return undefined;

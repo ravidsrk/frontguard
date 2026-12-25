@@ -111,6 +111,13 @@ describe('visualTest', () => {
     vi.restoreAllMocks();
   });
 
+  it('saves no baseline that is too large to compare later', async () => {
+    const tall = Buffer.from(createPNG(10, 10));
+    tall.writeUInt32BE(60_199, 20);
+    await expect(visualTest(createMockPage(tall), 'tall', { baselineDir: TEST_BASELINE_DIR })).rejects.toThrow('fullPage: false');
+    expect(fs.existsSync(TEST_BASELINE_DIR) ? fs.readdirSync(TEST_BASELINE_DIR, { recursive: true }).filter((f) => String(f).endsWith('.png')) : []).toEqual([]);
+  });
+
   it('first run creates a new baseline', async () => {
     const img = createPNG(100, 100, [128, 128, 128, 255]);
     const page = createMockPage(img);

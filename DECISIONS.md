@@ -431,3 +431,6 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   A page that no link leads to any more is opened in the other form when the app answers 404 for its name.
 - **A page of more than 50,000 px is captured only down to `maxHeight`.** All other pages are captured whole and cropped, as before, so no
   existing baseline changes.
+- **The manifest keeps how a page was opened (`lastSlash`), when its name does not say it.** `--routes` gets a name from a report, and some
+  servers answer the wrong form with their start page and 200. Saving stops when a page of `--routes` now has exactly the picture of `/`.
+- **A test compares the limits in `openapi.json` with the zod schemas.** Limits were kept in both by hand, and 6 of 13 requests differed.

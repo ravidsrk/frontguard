@@ -531,7 +531,13 @@ describe('HTML report in a browser', () => {
     const [picture, question] = [await box('.shot.is-active .stage'), await box('.dock')];
     expect(picture.height).toBeGreaterThan(height * 0.1);
     expect(picture.y + picture.height).toBeLessThanOrEqual(question.y + 1);
-    expect(await page.locator('.notices').getAttribute('tabindex')).toBe('0');
+    const notices = page.locator('.notices');
+    expect(await notices.getAttribute('tabindex')).toBe('0');
+    // It says that there is more, until the end is in view.
+    const said = () => notices.evaluate((el) => getComputedStyle(el, '::after').content);
+    expect(await said()).toBe('"More below"');
+    await notices.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect.poll(said).toBe('none');
   });
 
   it('shows the verdict and the progress above an opened list on a phone', async () => {

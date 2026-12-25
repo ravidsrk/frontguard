@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import {
   GUIDE_TOPICS,
@@ -5,6 +6,8 @@ import {
   formatGuideIndex,
 } from '../../src/cli/guide.js';
 import { main, buildConfig } from '../../src/cli/index.js';
+import { createTempDir, writeFiles } from '../fixtures/helpers.js';
+import { logger } from '../../src/utils/logger.js';
 
 describe('CLI guide command & topics', () => {
   it('exposes all 5 canonical guide topics', () => {
@@ -89,6 +92,21 @@ describe('buildConfig CLI flags for stability, redaction, and colorScheme', () =
     expect(enabled.includeAllRoutes).toBeUndefined();
     expect(allRoutes.smartRender).toBe(true);
     expect(allRoutes.includeAllRoutes).toBe(true);
+  });
+
+  it('says that fixes need a model in the config', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const { dir, cleanup } = createTempDir();
+    writeFiles(dir, { 'none.json': '{}', 'ai.json': '{"ai":{"provider":"openai"}}' });
+    const said = async (name: string) => {
+      warn.mockClear();
+      await buildConfig({ url: 'http://localhost:3000', verifyFixes: true, config: join(dir, name) });
+      return warn.mock.calls.flat().join(' ');
+    };
+    expect(await said('none.json')).toContain('No fixes: they need a model');
+    expect(await said('ai.json')).not.toContain('No fixes');
+    warn.mockRestore();
+    cleanup();
   });
 
   it('skips pages only when --only-changed asks for it', async () => {

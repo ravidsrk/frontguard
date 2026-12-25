@@ -914,3 +914,28 @@ Paths without a package are under packages/cli/src.
 | R-668 | cloud-api/src/scheduler.ts:89 | A paused monitor says that the check is tried again | audit 24 design 3 | cosmetic | Fixed |
 | R-669 | cli/report/assets/report.css:499 | Print can separate the name of a page from its result | audit 24 design 4 | cosmetic | Fixed |
 | R-670 | apps/web/src/styles.css:1028 | Print splits a row of a docs table across two sheets | audit 24 design 5 | cosmetic | Fixed |
+| R-671 | cli/core/fingerprint.ts:416 | `monitor` with a slash at the end of the address looks up no fingerprint, so `strict` does nothing | audit 25 docs 1 | medium | Fixed: Open pages at one address everywhere |
+| R-672 | web/public/openapi.json:488 | The contract does not say that approving needs `confirmHumanReview` | audit 25 docs 2 | low | Fixed: bc6e893 |
+| R-673 | cli/report/verdict.ts:163 | "Raise maxHeight" at its maximum, and a wrong number for very wide pages | audit 25 docs 3 | low | Fixed: Open pages at one address everywhere |
+| R-674 | cli/core/pipeline-pages.ts:283 | The 404 message names the saved form of the address, not the one it opened | audit 25 docs 4 | low | Fixed: Open pages at one address everywhere |
+| R-675 | web/public/openapi.json:4497 | The contract allows an invitation as `owner` | audit 25 docs 5 | low | Fixed: bc6e893 |
+| R-676 | web/public/openapi.json | The contract lacks limits of monitors and runs that the API enforces | audit 25 docs 6 | low | Fixed: bc6e893 |
+| R-677 | skills/frontguard/references/ci.md | The workflow of the skill posts no comment and keeps no report | audit 25 docs 7 | low | Fixed: Open pages at one address everywhere |
+| R-678 | cli/report/console.ts:586 | The hint for text snapshots gives a command that is refused | audit 25 docs 8 | low | Fixed: Open pages at one address everywhere |
+| R-679 | web/public/openapi.json:3078 | One text about team members describes every 409 | audit 25 docs 9 | cosmetic | Fixed: bc6e893 |
+| R-680 | cli/plugins/figma.ts:35 | A comment promises page names of Figma | audit 25 docs 10 | cosmetic | Fixed: Open pages at one address everywhere |
+| R-681 | cloud-api/src/outcome.ts:16 | A comment stands above the wrong constant | audit 25 docs 11 | cosmetic | Fixed: bc6e893 |
+| R-682 | cli/report/assets/report.css:350 | In low windows the box of notices ends right below the first one, so nothing says that there are more | audit 25 design 1 | low | Fixed: Open pages at one address everywhere |
+| R-683 | cloud-api/src/dashboard/render.ts:702 | A new page shows its picture twice after it was saved or taken back | audit 25 design 2 | cosmetic | Fixed: bc6e893 |
+| R-684 | cloud-api/src/dashboard/render.ts notes | A run still asks to save a picture that was just saved | audit 25 design 3 | cosmetic | Fixed: bc6e893 |
+| R-685 | cli/report/assets/report.css:499; apps/web/src/styles.css:1031 | Print can separate a heading from its table, and h4 from its text | audit 25 design 4 | cosmetic | Fixed: Open pages at one address everywhere |
+| R-686 | cli/render/playwright.ts:604 | Plugins open the 404 page of a page that a run found in the other slash form | audit 25 cli 1 | high | Fixed: Open pages at one address everywhere |
+| R-687 | cli/cli/index.ts:128 | `--routes` with the name of the report opens another address than the run, and can save another page as its baseline | audit 25 cli 2 | high | Fixed: Open pages at one address everywhere |
+| R-688 | cli/cli/review-command.ts:360 | `review` checks accessibility at the wrong address and without the settings of the page | audit 25 cli 3 | medium | Fixed: Open pages at one address everywhere |
+| R-689 | cli/cli/index.ts:178 | `--generate-fixes` and `--verify-fixes` say nothing when the config has no `ai` | audit 25 cli 4 | low | Fixed: Open pages at one address everywhere |
+| R-690 | playwright/src/visual-test.ts:687 | The plugin saves a picture of more than 50,000 px that it can never compare | audit 25 cli 5 | low | Fixed: Open pages at one address everywhere |
+| R-691 | cli/core/pipeline-pages.ts:246 | A monitored page in the other slash form counts as taken out by a plugin | audit 25 cli 6 | cosmetic | Fixed: Open pages at one address everywhere |
+| R-692 | cloud-api/src/billing/cancel.ts:67 | A team subscribed under another Stripe mode can never be deleted, the advice does not help, and an account's screenshots are deleted before that is found | audit 25 cloud 1 | medium | Open |
+| R-693 | cloud-api/src/expected-pages.ts:45 | A run deleted during its first check reports that storing failed, and the re-run then blocks | audit 25 cloud 2 | low | Open |
+| R-694 | integrations/netlify/lib/core.js:287 | The Netlify plugin gives up on one 5xx answer | audit 25 cloud 3 | low | Open |
+| R-695 | cloud-api/src/expected-pages.ts BASELINE_LOST | A page whose picture was not stored says to save it, without a form | audit 25 cloud 4 | cosmetic | Open |
