@@ -5,6 +5,7 @@ import { issueApiKey } from '../src/auth/keys.js';
 import { InMemoryStore, type Store } from '../src/db/store.js';
 import { app } from '../src/index.js';
 import { executeRun, masksForRun } from '../src/run-pipeline.js';
+import { assertSafeRoutePaths } from '../src/security/render-target.js';
 import { runScheduledChecks } from '../src/scheduler.js';
 import { image, makeRun, result, sandboxAnswer, setupApp } from './helpers/d1-app.js';
 import { nodeSqliteAvailable } from './helpers/node-sqlite-d1.js';
@@ -187,6 +188,28 @@ describe('the pages of a monitor', () => {
   it('can have a long query', async () => {
     const { status, monitor } = await call('POST', '', { name: 'Shop', url: `${site}/?q=${'a'.repeat(300)}` });
     expect([status, monitor.routes]).toEqual([201, [`/?q=${'a'.repeat(300)}`]]);
+  });
+
+  // R-832: its page is named after the whole address, and that name was measured before each check.
+  it.each([['Cyrillic', `/s?q=${'ф'.repeat(400)}`], ['long', `/s?q=${'a'.repeat(2500)}`]])('can have a query in its address that is %s, and is checked', async (_what, page) => {
+    executeInSandbox.mockReset().mockImplementation(async ({ url, routes }: { url: string; routes: Array<{ path: string; opens?: string }> }) => {
+      // The first line of the real one.
+      assertSafeRoutePaths(url, routes.map(({ path, opens = path }) => opens));
+      return sandboxAnswer([result(routes[0]!.path, 'new')], [image(routes[0]!.path, 'current', 1)]);
+    });
+    const { status, monitor } = await call('POST', '', { name: 'Shop', url: `${site}${page}` });
+    expect(status).toBe(201);
+    expect(await runScheduledChecks(ctx.env)).toMatchObject({ processed: 1, errors: 0 });
+    expect((await call('PATCH', `/${monitor.id}`, { url: `${site}${page}&more=1` })).status).toBe(200);
+    expect((await ctx.visit('ann', '/dashboard/monitors', { name: 'Form', url: `${site}${page}`, routes: '' })).status).toBe(302);
+    const env = { ...ctx.env, ENVIRONMENT: 'production' };
+    const res = await app.request('/v1/run/validate', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ url: `${site}${page}`, projectId: 'p' }) }, env);
+    expect(await res.json()).toMatchObject({ valid: true });
+  });
+
+  it('are refused without showing a secret that is in their address', async () => {
+    const { monitor } = await call('POST', '', { name: 'M', url: site, routes: [`/?token=S3CRET123&f=${'x'.repeat(2100)}`] });
+    expect(monitor.error).toMatch(/^The path \/\?f=x+… is too long\. It takes 21\d\d characters/);
   });
 
   it('take a new first picture without an alert when the address gets a query', async () => {

@@ -74,6 +74,7 @@ import {
   assertSafeSlackWebhookUrl,
   isSafeRelativeRoutePath,
   pathTooLong,
+  shownPath,
 } from '../security/render-target.js';
 import {
   MAX_ALERT_EMAILS,
@@ -629,7 +630,7 @@ sessionDashboardRoutes.post('/monitors', async (c) => {
   if (tooLong) return sendBack(400, { error: tooLong }, 'routes');
   const notAPath = routes.find((path) => !isSafeRelativeRoutePath(path, url));
   if (notAPath !== undefined) {
-    return sendBack(400, { error: `Each path has to start with /, such as /pricing. This one does not work: ${notAPath}` }, 'routes');
+    return sendBack(400, { error: `Each path has to start with /, such as /pricing. This one does not work: ${shownPath(notAPath)}` }, 'routes');
   }
   try {
     assertSeparateBaselines(namePages(url, routes).routes);

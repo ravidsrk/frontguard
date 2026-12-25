@@ -786,12 +786,12 @@ export async function main(argv?: string[]): Promise<number> {
         if (opts.debug) setLogLevel('debug');
         else if (opts.verbose) setVerbose(true);
 
+        const limit = wholeNumber('--limit', opts.limit) ?? 20;
         let telemetryConfig: boolean | undefined;
 
         // ----- --history: print stored history and exit (no checks) -----
         if (opts.history) {
           const historyDir = opts.historyDir as string;
-          const limit = wholeNumber('--limit', opts.limit) ?? 20;
           const records = readRecentHistory(historyDir, limit);
           logger.info(`Recent monitoring history (${historyDir}):`);
           // Print the table to stdout so it can be piped/captured cleanly.

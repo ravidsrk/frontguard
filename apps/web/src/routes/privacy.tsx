@@ -29,9 +29,9 @@ function PrivacyPage() {
         <p>
           Enable <code>redactSensitive: true</code> in <code>frontguard.config.ts</code> (or pass{' '}
           <code><Unsplit text="--redact-sensitive" /></code> on the CLI) to mask password, credit-card (<code>autocomplete=&quot;cc-*&quot;</code>),
-          one-time-code, and <code><Unsplit text="[data-frontguard-redact]" /></code> / <code><Unsplit text="[data-sensitive]" /></code> inputs and scrub{' '}
-          <code>domSnapshot</code> input <code>value</code> attributes locally before screenshots are captured or sent
-          to an AI provider.
+          one-time-code, and <code><Unsplit text="[data-frontguard-redact]" /></code> / <code><Unsplit text="[data-sensitive]" /></code> elements with everything in them,
+          and to write over their values, texts, labels and link addresses. That happens on your machine, before
+          anything is saved or sent to an AI provider.
         </p>
       </InfoSection>
       <InfoSection title="Telemetry">

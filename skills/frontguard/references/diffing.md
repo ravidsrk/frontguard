@@ -34,6 +34,6 @@ When `redactSensitive: true` (or `--redact-sensitive`) is enabled:
   - `input[name*="card" i]`, `input[name*="cvv" i]` and `input[name*="cvc" i]`
   - Any element with `[data-frontguard-redact]` or `[data-sensitive]`
   - Any custom CSS selectors provided in `redactSensitive: ['...']`
-- **Layout-Preserving**: Applies `color: transparent !important; text-shadow: none !important; caret-color: transparent !important;` without altering `width`, `height`, `padding`, or `border`, preventing false layout shifts.
-- **Shadow DOM Traversal**: Recursively traverses open `shadowRoot` trees.
-- **HTML Snapshot Scrubbing**: Scrubs `value="..."` attributes to `value="[REDACTED]"` on sensitive `<input>` tags in `domSnapshot` before persisting snapshots or transmitting DOM context to AI vision models.
+- **Everything in the element**: Text, background images and drawings become invisible. Images, videos and frames become a black box (invisible in the Playwright plugin). Sizes stay as they are, so the layout does not move.
+- **Shadow DOM, frames and changing pages**: Goes through open `shadowRoot` trees and frames of the same origin, and covers elements that the page adds during the capture.
+- **Saved text**: Writes `[REDACTED]` over texts, field values, `alt`, `title`, ARIA labels and link addresses before text snapshots, accessibility results and the DOM snapshot are read.

@@ -8,6 +8,8 @@
  * IP (Daytona/infra change) — out of scope for cloud-api; track as OPS follow-up.
  */
 
+import { readableName, startPage } from '../cli/discovery/story-url.js';
+import { withoutSecretParams } from '../cli/utils/redact.js';
 import { cut, isolate } from '../page-text.js';
 
 const DOH_TIMEOUT_MS = 10_000;
@@ -478,11 +480,19 @@ function lengthInAddress(routePath: string, baseUrl = 'https://example.invalid')
   return Math.max(routePath.length, (pathname + search + hash).length);
 }
 
+/** A path for a message. It can hold a login, and a message goes to chats and build logs. */
+export const shownPath = (routePath: string): string => isolate(cut(readableName(withoutSecretParams(cut(routePath, 20_000))), 60));
+
+/** The page that the address itself leads to is named after the whole address, but opened as it stands. */
+function isStartPage(routePath: string, baseUrl?: string): boolean {
+  return baseUrl !== undefined && URL.canParse(baseUrl) && readableName(routePath) === readableName(startPage(baseUrl));
+}
+
 /** Says that a path is too long, and what the limit is. */
 export function pathTooLong(routePath: string, baseUrl?: string): string | undefined {
   const length = lengthInAddress(routePath, baseUrl);
-  if (length <= MAX_PATH_LENGTH) return undefined;
-  return `The path ${isolate(cut(routePath, 60))} is too long. It takes ${length} characters in an address, and the limit is ${MAX_PATH_LENGTH}.`;
+  if (length <= MAX_PATH_LENGTH || isStartPage(routePath, baseUrl)) return undefined;
+  return `The path ${shownPath(routePath)} is too long. It takes ${length} characters in an address, and the limit is ${MAX_PATH_LENGTH}.`;
 }
 
 /**
@@ -524,7 +534,7 @@ export function assertSafeRoutePaths(
     if (!isSafeRelativeRoutePath(routePath, baseUrl)) {
       throw new SafeRenderTargetError(
         'invalid_url',
-        `Route path must be an origin-bound relative path starting with '/': ${routePath}`,
+        `Route path must be an origin-bound relative path starting with '/': ${shownPath(routePath)}`,
       );
     }
   }

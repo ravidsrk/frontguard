@@ -198,7 +198,7 @@ async function compareVisual(
   }
 
   // Seed Math.random with deterministic Mulberry32 PRNG if requested.
-  if (opts.seedRandom) {
+  if (opts.seedRandom !== undefined && opts.seedRandom !== false) {
     const seed = typeof opts.seedRandom === 'number' ? opts.seedRandom : 42;
     await page
       .evaluate((initialSeed: number) => {

@@ -111,6 +111,7 @@ describe('CLI', () => {
     [['run', '--output', 'xml'], 'Invalid --output value "xml": expected "console" or "json"'],
     [['monitor', '--interval', 'abc'], 'Invalid --interval value "abc": expected a whole number'],
     [['monitor', '--history', '--limit', 'many'], 'Invalid --limit value "many": expected a whole number'],
+    [['monitor', '--url', 'http://127.0.0.1:9', '--once', '--limit', 'many'], 'Invalid --limit value "many": expected a whole number'],
   ])('%j says what is wrong and exits 2', (args, message) => {
     const { exitCode, stdout, stderr } = runCli([...args, '--url', 'http://127.0.0.1:1']);
     expect(exitCode).toBe(2);

@@ -75,6 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cloud: a message about a path that does not work leaves out secrets that are in it.
+- Playwright plugin: `seedRandom: 0` is a seed like any other. The README shows how to update the baseline of one test.
+- `frontguard monitor` refuses a wrong `--limit` also without `--history`.
 - API: a request body with a typing mistake is refused with 400. Before, it counted as empty, so `{"confirmHumanReview": false,}` saved baselines.
 - Cloud: Slack no longer refuses alerts of a monitor with a very long address, and an email subject never has a line break.
 - API and dashboard: a path that is too long to open is refused before the run is charged, with its length and the limit.

@@ -182,18 +182,14 @@ When you intentionally change your UI:
 FRONTGUARD_UPDATE=1 npm exec -- playwright test
 ```
 
-Or update a single baseline in a test:
+Or update the baselines of some tests, by their title:
 
-```typescript
-import { test, expect } from '@playwright/test';
-import { visualTest } from '@frontguard/playwright';
-
-test('accept an intentional homepage change', async ({ page }) => {
-  await page.goto('https://myapp.com');
-  const result = await visualTest(page, 'homepage', { update: true });
-  expect(result.passed).toBe(true);
-});
+```bash
+FRONTGUARD_UPDATE=1 npm exec -- playwright test -g "homepage"
 ```
+
+Each test has baselines of its own. If you rename a test or move it to another file, it needs a new baseline, and
+`visualTest(page, 'homepage', { update: true })` in another test does not change the baseline of this one.
 
 ## Result Object
 

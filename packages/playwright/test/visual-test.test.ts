@@ -551,6 +551,10 @@ describe('visualTest', () => {
       seedRandom: 1337,
     });
     expect(page2.evaluate).toHaveBeenCalledWith(expect.any(Function), 1337);
+
+    const page3 = createMockPage(img);
+    await visualTest(page3, 'seed-zero', { baselineDir: TEST_BASELINE_DIR, seedRandom: 0 });
+    expect(page3.evaluate).toHaveBeenCalledWith(expect.any(Function), 0);
   });
 
   it('intercepts and aborts matched URLs when blockUrls is provided and cleans up in finally', async () => {
