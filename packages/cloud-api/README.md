@@ -64,13 +64,19 @@ and does not turn billing on.
   opens again.
 - **When Frontguard stops a monitor.** Every channel hears why, also while the monitor is snoozed, and so do the history and
   the page of the monitor. An open PagerDuty incident is replaced by one that says so. `stopMonitor` in the store is the only
-  way: it changes the monitor, its history and `monitor_alert_state.stop` in one batch, and the cron tick (`tellOfStops`) sends
-  the messages. A channel that does not answer is tried up to 8 times within a day. A Slack message whose answer is lost can
-  arrive twice. Email and PagerDuty recognize the repeat. A monitor is turned off when its owner may no longer run tests in its
-  project, is not in the team any more, or deleted their account while the team has no paid plan. It then stays off, and the
-  incident open, until you resume or delete it. When the plan of its owner has no monitoring any more, the monitor stays on, is
-  not checked, and goes on by itself when the plan is back. Pausing it closes the incident. No message is
-  sent about a plan that ended more than two days ago. When its project or team is deleted, a monitor goes on without the project.
+  way: it changes the monitor, its history and `monitor_alert_state.stop` in one batch, and the cron tick (`tellOfStops`)
+  sends the messages. A channel that does not answer is tried up to 8 times within a day. A Slack message whose answer is
+  lost can arrive twice. Email and PagerDuty recognize the repeat. A monitor is turned off when its owner may no longer run
+  tests in its project, is not in the team any more, or deleted their account while the team has no paid plan. It then stays
+  off, and the incident open, until you resume or delete it. When the plan of its owner has no monitoring any more, the
+  monitor stays on, is not checked, and goes on by itself when the plan is back. Pausing it closes the incident. After a
+  resume, and once the plan is back, the monitor is due at the next cron tick, whatever its interval. That check ends the
+  stop: the channels hear how the page looks, and the incident closes. A stop, a pause and a resume take the lease of a check
+  that is queued or running. A check without its lease changes neither the channels nor the result of the monitor, and stays
+  in the history. The history shows a stop as "Not checked", and stability does not count it. The first cron tick after the
+  plan ended notes it, and the next one sends the messages. There is none for a monitor whose next check was due more than
+  two days before that tick (last check plus interval), so one that has not been checked for a long time stays silent. When
+  its project or team is deleted, a monitor goes on without the project.
 - **When a page is new.** Once. The table `known_pages` keeps every page that a monitor compared, or that somebody
   answered about, for each project, site and monitor. When such a page has no baseline, because of a no, a deleted run,
   old history that went, or an erased account, it is an error until somebody saves a picture of it. It is never new again,
