@@ -9,9 +9,9 @@ import type { BaselineManifest, CaptureRunnerName, FrontguardConfig, Route, RunR
 import { resolveRouteModes } from './config.js';
 import { STORY_PATH_RE, selectedCaptureRunner } from '../discovery/capture-runner.js';
 import { canonicalize } from '../discovery/canonical.js';
-import { isLeftOut, PATTERN_ADVICE, slashForms, uselessPatterns } from '../discovery/left-out.js';
+import { isLeftOut, PATTERN_ADVICE, uselessPatterns } from '../discovery/left-out.js';
 import { nameWithoutHash } from '../discovery/page-names.js';
-import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, routeUrl, startPage } from '../discovery/story-url.js';
+import { baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, routeUrl, startPage, slashForms } from '../discovery/story-url.js';
 import { hasLogin, shotsFromManifest } from '../storage/prune-baselines.js';
 import type { ProjectFolder } from '../storage/project-folder.js';
 import { pruneAdvice, type Origins } from '../storage/saved-from.js';
@@ -92,8 +92,8 @@ export function lostStories(manifest: BaselineManifest, config: FrontguardConfig
 }
 
 /**
- * `routes`, where a page that the app now gives with or without a last slash keeps the name of its baseline. `/docs` and
- * `/docs/` have one baseline file, so they are one page. It is still opened as the app gives it, because some servers
+ * `routes`, where a page that the app or the config now gives with or without a last slash keeps the name of its baseline. `/docs` and
+ * `/docs/` have one baseline file, so they are one page. It is still opened as given, because some servers
  * answer one of the two with something else.
  */
 export function withSavedNames(routes: Route[], manifest: BaselineManifest | null, found: Discovery): Route[] {
@@ -101,7 +101,7 @@ export function withSavedNames(routes: Route[], manifest: BaselineManifest | nul
   return routes.map((route) => {
     const { path, label } = route;
     const saved = slashForms(path)[1];
-    if (!wasFound(route) || !saved || manifest?.routes?.[path] || !manifest?.routes?.[saved] || names.has(saved)) return route;
+    if (!(wasFound(route) || route.discoveredVia === 'config') || !saved || manifest?.routes?.[path] || !manifest?.routes?.[saved] || names.has(saved)) return route;
     for (const pages of [found.failing, found.withFile]) if (pages.has(path)) pages.add(saved);
     return { ...route, path: saved, lastSlash: saved.length < path.length, ...(label === path ? { label: saved } : {}) };
   });

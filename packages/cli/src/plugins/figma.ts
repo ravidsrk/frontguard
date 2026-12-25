@@ -10,6 +10,7 @@
 
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type { DiffResult, ScreenshotResult, RunResult } from '../core/types.js';
+import { slashForms } from '../discovery/story-url.js';
 import { logger } from '../utils/logger.js';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
@@ -272,7 +273,7 @@ export function createFigmaPlugin(config: FigmaConfig): FrontguardPlugin {
       const toFetch = new Map<string, { nodeId: string; viewport: number; routePath: string }>();
 
       for (const shot of shots) {
-        const nodeId = config.pages[shot.route.path];
+        const nodeId = slashForms(shot.route.path).map((page) => config.pages[page]).find(Boolean);
         if (!nodeId) continue;
 
         const key = `${shot.route.path}:${shot.viewport}`;

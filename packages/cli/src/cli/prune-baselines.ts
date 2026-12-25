@@ -17,7 +17,7 @@ import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
 import { isLeftOut, NOTHING_LEFT } from '../discovery/left-out.js';
 import { whyLeftOut } from '../discovery/story-match.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
-import { assertHttpUrl, baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl } from '../discovery/story-url.js';
+import { assertHttpUrl, baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl, slashForms } from '../discovery/story-url.js';
 import { certificateOptions, fetchFrom, signedIn } from '../utils/local-https.js';
 import { getLogLevel, setLogLevel } from '../utils/logger.js';
 import { decoded, redact } from '../utils/redact.js';
@@ -166,10 +166,15 @@ async function stillThere(
     const open = [...asked];
     const ask = async (): Promise<void> => {
       for (let page = open.shift(); page !== undefined; page = open.shift()) {
-        const answer = await read(pageUrl(config.baseUrl, page, via));
+        // A run keeps this name when the app links the page with or without the last slash now, so one that answers is enough.
+        const statuses: (number | undefined)[] = [];
+        for (const name of slashForms(page)) {
+          statuses.push((await read(pageUrl(config.baseUrl, name, via)))?.status);
+          if (statuses.at(-1) !== 404 && statuses.at(-1) !== 410) break;
+        }
         // One that does not answer can answer next time, so its baseline stays.
-        if (answer) answers++;
-        if (answer?.status === 404 || answer?.status === 410) missing.push(page);
+        if (statuses.some(Boolean)) answers++;
+        if (statuses.every((status) => status === 404 || status === 410)) missing.push(page);
       }
     };
     await Promise.all([ask(), ask(), ask(), ask()]);

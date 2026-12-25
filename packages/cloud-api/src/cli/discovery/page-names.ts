@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import type { Route, RouteEntry } from '../core/types.js';
 import { withoutSecretParams } from '../utils/redact.js';
-import { isHttpUrl, pageUrl, startPage } from './story-url.js';
+import { isHttpUrl, pageUrl, slashForms, startPage } from './story-url.js';
 
 /**
  * Names the pages, in the same order. `/` gets a name of its own when `baseUrl` leads to more than a folder.
@@ -55,7 +55,8 @@ export function routeNames(entries: readonly RouteEntry[], baseUrl: string): str
 /** The entries of a config that `page` means, by the path in the config or by the name in a report, and their names. */
 export function entriesNamed(entries: readonly RouteEntry[], page: string, baseUrl: string): { entry: RouteEntry; name: string }[] {
   const names = routeNames(entries, baseUrl);
-  return entries
-    .map((entry, i) => ({ entry, name: names[i]! }))
-    .filter(({ entry, name }) => page === name || page === (typeof entry === 'string' ? entry : entry.path));
+  const named = entries.map((entry, i) => ({ entry, name: names[i]! }));
+  const pick = (wanted: string) => named.filter(({ entry, name }) => wanted === name || wanted === (typeof entry === 'string' ? entry : entry.path));
+  const [exact, other] = slashForms(page).map(pick);
+  return exact!.length > 0 ? exact! : other ?? [];
 }

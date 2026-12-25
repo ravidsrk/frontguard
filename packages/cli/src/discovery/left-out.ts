@@ -63,13 +63,6 @@ export function isExcluded(url: string, patterns: readonly string[]): boolean {
   return patterns.some((pattern) => matches(pattern, texts));
 }
 
-/** The name of a page and the same one with or without the last slash. A link can have either. */
-export function slashForms(page: string): string[] {
-  const [, path = page, rest = ''] = /^([^?#]*)(.*)$/s.exec(page) ?? [];
-  if (path === '/') return [page];
-  return [page, (path.endsWith('/') ? path.slice(0, -1) : `${path}/`) + rest];
-}
-
 /** With nothing to check, a run would pass whatever the pages look like. */
 export const NOTHING_LEFT = 'discover.exclude leaves out every page that was found, so there is nothing to check. Take a pattern out of it, or list the pages to check under routes.';
 

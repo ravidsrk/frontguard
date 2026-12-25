@@ -70,7 +70,7 @@ export const CAPTURE_SCREENSHOT_OPTIONS = {
  */
 export const CAPTURE_DEVICE_SCALE_FACTOR = 1;
 
-const MISSING_FINGERPRINT_WARNING =
+export const MISSING_FINGERPRINT_WARNING =
   'Some baselines do not say which browser and system made them, because an older version saved them. ' +
   'They are compared as usual.';
 

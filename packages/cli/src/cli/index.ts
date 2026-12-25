@@ -48,7 +48,7 @@ import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
 import { knowLogins } from '../utils/known-logins.js';
 import { redact } from '../utils/redact.js';
 import { approveInCiUrl, fromAnotherSystem, isCi } from '../utils/approve.js';
-import { CLI_COMMAND, plural, withoutLogs } from '../utils/text.js';
+import { CLI_COMMAND, closest, plural, withoutLogs } from '../utils/text.js';
 import { beforePush, pushCommand } from '../storage/baseline-state.js';
 import { FixPatternDB } from '../storage/fix-patterns.js';
 import {
@@ -1106,12 +1106,14 @@ export async function main(argv?: string[]): Promise<number> {
   // `--url` can have several, with a comma between them. The preview of a deployment comes from the environment.
   knowLogins([...(argv ?? process.argv), ...Object.entries(process.env).flatMap(([name, value = '']) => (/^FRONTGUARD_|URL$/.test(name) ? [value] : []))]
     .flatMap((text) => [text.replace(/^--[\w-]+=/, ''), ...text.replace(/^--[\w-]+=/, '').split(',')]));
-  const word = (argv ?? process.argv)[2];
+  const args = (argv ?? process.argv).slice(2);
+  // Options in front belong to `run`. One with a value ends the search, because its value is not a command.
+  const flags = [...program.options, ...program.commands[0]!.options].filter(({ required, optional }) => !required && !optional).map(({ long }) => long);
+  const word = args.find((arg) => !flags.includes(arg));
   const names = program.commands.map((command) => command.name());
   if (word && /^[a-z]/i.test(word) && ![...names, 'help'].includes(word)) {
     // Without this, it is an argument too many for `run`, the default.
-    const start = word.toLowerCase().slice(0, 2);
-    const meant = names.find((name) => name.startsWith(start));
+    const meant = closest(word.toLowerCase(), names);
     logger.error(`There is no command ${word}.${meant ? ` Did you mean ${meant}?` : ''} See all with \`${CLI_COMMAND} --help\`.`);
     return 2;
   }

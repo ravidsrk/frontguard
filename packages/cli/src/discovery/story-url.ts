@@ -169,6 +169,13 @@ export function pageUrl(base: string, path: string, discoveredVia?: string): str
   return page.href;
 }
 
+/** The name of a page and the same one with or without the last slash. A link can have either. */
+export function slashForms(page: string): string[] {
+  const [, path = page, rest = ''] = /^([^?#]*)(.*)$/s.exec(page) ?? [];
+  if (path === '/') return [page];
+  return [page, (path.endsWith('/') ? path.slice(0, -1) : `${path}/`) + rest];
+}
+
 /** What to open for a route: its own address when the path leaves out a secret, and with the last slash that the app gives it. */
 export function routeUrl(base: string, route: Pick<Route, 'path' | 'address' | 'lastSlash' | 'discoveredVia'>): string {
   const address = route.address ?? pageUrl(base, route.path, route.discoveredVia);

@@ -898,3 +898,8 @@ Paths without a package are under packages/cli/src.
 | R-652 | apps/web/src/styles.css | On phones a `$` stands alone on its line in the Slack article | audit 23 design 5 | cosmetic | Fixed |
 | R-653 | cli/cli/index.ts | A mistyped command is not named as one | audit 23 design 6 | cosmetic | Fixed |
 | R-654 | cli/cli/review-command.ts | The question of `review` does not say that the page showed a login | audit 23 design, suspicion 2 | low | Fixed |
+| R-655 | cli/cli/prune-baselines.ts:169 | `prune-baselines` deletes a baseline that runs still use when the app now links the page with or without its last slash | audit 24 docs 1 | high | Fixed |
+| R-656 | cli/core/fingerprint.ts:74 | A listed page in the other slash form gives a false warning that an older version saved its baseline | audit 24 docs 2 | low | Fixed |
+| R-657 | cli/cli/index.ts:1113 | The suggested command is often not the one that was meant | audit 24 docs 3 | cosmetic | Fixed |
+| R-658 | apps/web/src/lib/docs-content.ts:1286 | `otherPages` holds sentences, and the docs say page names | audit 24 docs 4 | cosmetic | Fixed |
+| R-659 | docs/retention.md:5 | Old date | audit 24 docs 5 | cosmetic | Fixed |

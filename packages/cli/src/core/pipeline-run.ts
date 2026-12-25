@@ -12,7 +12,7 @@ import type {
   AccessibilityResult,
   AccessibilityViolation,
 } from './types.js';
-import { slashForms } from '../discovery/left-out.js';
+import { slashForms } from '../discovery/story-url.js';
 import { withCliTrace, type CliTrace } from '../utils/otel.js';
 import {
   mkdtempSync,

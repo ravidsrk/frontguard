@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { resolveRouteModes } from '../core/config.js';
 import { isNamedMode, parseBaselineManifest } from '../core/fingerprint.js';
 import type { BaselineManifest, CaptureModeConfig, RouteEntry, SavedFrom } from '../core/types.js';
-import { isHttpUrl } from '../discovery/story-url.js';
+import { isHttpUrl, slashForms } from '../discovery/story-url.js';
 import { BASELINE_GIT_ARGS, gitEnv } from '../utils/git.js';
 import { baselineStoragePath, projectPrefix } from './baseline-path.js';
 import { BASELINE_BRANCH } from './baseline-state.js';
@@ -73,11 +73,11 @@ export interface PrunePlan {
   unreachableApprovalHashes: string[];
 }
 
+/** The baseline of a shot. `/docs` and `/docs/` share one, as in a run. */
 export function targetKey(shot: Pick<PruneShot, 'route' | 'viewport' | 'browser' | 'mode'>): string {
   const mode = isNamedMode(shot.mode) ? shot.mode.trim() : '';
-  return mode
-    ? `${shot.route}\0${shot.viewport}\0${mode}\0${shot.browser}`
-    : `${shot.route}\0${shot.viewport}\0${shot.browser}`;
+  const page = isHttpUrl(shot.route) ? shot.route : slashForms(shot.route).sort()[0];
+  return [page, shot.viewport, ...(mode ? [mode] : []), shot.browser].join('\0');
 }
 
 export function parseSnapshotKey(

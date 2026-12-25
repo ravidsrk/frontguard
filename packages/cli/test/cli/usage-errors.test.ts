@@ -33,10 +33,15 @@ describe('the command line', () => {
 
   it('names a command that does not exist', async () => {
     const said = vi.spyOn(console, 'error').mockImplementation(() => {});
-    for (const word of ['revie', 'xyz']) expect(await run(word)).toBe(2);
-    const text = said.mock.calls.flat().join('\n');
-    expect(text).toContain('There is no command revie. Did you mean review?');
-    expect(text).toMatch(/There is no command xyz\. See all with/);
+    const meant = { revie: 'review', reveiw: 'review', reject: 'reject-fix', rnu: 'run', 'udpate-baselines': 'update-baselines', update: 'update-baselines', prune: 'prune-baselines', RUN: 'run' };
+    for (const [word, name] of Object.entries(meant)) {
+      expect(await run(word)).toBe(2);
+      expect(said.mock.lastCall!.join()).toContain(`There is no command ${word}. Did you mean ${name}?`);
+    }
+    expect(await run('xyz')).toBe(2);
+    expect(said.mock.lastCall!.join()).toMatch(/There is no command xyz\. See all with/);
+    expect(await run('--verbose', 'runn')).toBe(2);
+    expect(said.mock.lastCall!.join()).toContain('Did you mean run?');
   });
 
   it('exits 0 for help and version', async () => {

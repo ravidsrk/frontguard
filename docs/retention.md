@@ -2,7 +2,7 @@
 
 This document records the storage, retention, and deletion behavior currently implemented by the local CLI and pre-release cloud code.
 
-_Last updated: 2026-12-19._
+_Last updated: 2026-12-25._
 
 ## Local CLI
 
