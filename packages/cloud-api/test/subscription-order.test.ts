@@ -69,7 +69,7 @@ const databases: Array<[string, () => Promise<object>]> = [
     ? [['D1', async () => {
         const { db } = createNodeSqliteD1();
         await migrate(db);
-        return { DB: db };
+        return { DB: slowly(db) };
       }] as [string, () => Promise<object>]]
     : []),
 ];
@@ -81,8 +81,29 @@ async function seed(env: object) {
   return store;
 }
 
+/** The store of a database whose answers overtake each other, as those of a real one can. */
+let wait = () => 0;
+const slowly = <T extends object>(target: T): T =>
+  new Proxy(target, {
+    get(object, name) {
+      const value = Reflect.get(object, name) as unknown;
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => {
+        const result = value.apply(object, args) as unknown;
+        if (name === 'runNow') return result;
+        if (name === 'prepare' || name === 'bind') return slowly(result as object);
+        return Promise.resolve(result).then(async (answered) => {
+          for (let turns = wait(); turns > 0; turns--) await new Promise((done) => setImmediate(done));
+          return answered;
+        });
+      };
+    },
+  });
+
 let subscriptions: () => FakeSubscription[] = () => [];
 let answer: (() => Response) | undefined;
+/** What a test does. One that takes too long goes on after its end, so the next one waits until it noticed. */
+let running: Promise<void> | undefined;
 beforeEach(() => {
   answer = undefined;
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -92,7 +113,10 @@ beforeEach(() => {
     return response;
   });
 });
-afterEach(() => {
+afterEach(async () => {
+  await running?.catch(() => {});
+  running = undefined;
+  wait = () => 0;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -102,12 +126,13 @@ describe.each(databases)('events of Stripe in every order (%s)', (_kind, open) =
     ['late, when all has happened', () => Infinity],
     ['at once', (seen: Step[]) => Math.max(...seen.map(({ at }) => at))],
   ])('%s', (_when, now) => {
-    it.each(histories)('%s', async (_name, history, [plan, subscription]) => {
+    it.for(histories)('%s', { timeout: 120_000 }, ([, history, [plan, subscription]], { signal }) => (running = (async () => {
       const env = { ...settings, ...(await open()) };
       const store = await seed(env);
       const steps = history();
       const wrong: string[] = [];
       for (const [run, order] of orders(steps).entries()) {
+        signal.throwIfAborted();
         await store.updateTeam('t1', { plan: 'free', stripeSubscriptionId: undefined, stripeCustomerId: undefined, stripeLastEventCreated: 0 });
         for (const [i, { event }] of order.entries()) {
           subscriptions = () => subscriptionsAt(steps, now(order.slice(0, i + 1)));
@@ -119,7 +144,48 @@ describe.each(databases)('events of Stripe in every order (%s)', (_kind, open) =
         if (JSON.stringify(got) !== JSON.stringify([plan, subscription, plan])) wrong.push(`${order.map((s) => steps.indexOf(s)).join('')}: ${got}`);
       }
       expect(wrong).toEqual([]);
+    })()));
+  });
+
+  it.for(histories)('gives the same when all come at once and every answer takes its time: %s', { timeout: 120_000 }, ([, history, [plan, subscription]], { signal }) => (running = (async () => {
+    const env = { ...settings, ...(await open()) };
+    const store = await seed(env);
+    const steps = history();
+    subscriptions = () => subscriptionsAt(steps, Infinity);
+    let answers = 0;
+    wait = () => (answers++ * 7) % 23;
+    vi.stubGlobal('fetch', slowly({ fetch: globalThis.fetch }).fetch);
+    const wrong: string[] = [];
+    for (let run = 0; run < 20; run++) {
+      signal.throwIfAborted();
+      await store.updateTeam('t1', { plan: 'free', stripeSubscriptionId: undefined, stripeCustomerId: undefined, stripeLastEventCreated: 0 });
+      await Promise.all(steps.map(async ({ event }, i) => {
+        // Stripe sends an event again until it is taken.
+        while ((await deliver({ ...event, id: `evt_${run}_${i}` }, env)).status !== 200) signal.throwIfAborted();
+      }));
+      const [team, owner] = [await store.getTeam('t1'), await store.getUser('u1')];
+      const got = [team?.plan, team?.stripeSubscriptionId, owner?.plan];
+      if (JSON.stringify(got) !== JSON.stringify([plan, subscription, plan])) wrong.push(`${run}: ${got}`);
+    }
+    expect(wrong).toEqual([]);
+  })()));
+
+  it('gives the owner the plan that the team has in the end, when two events overtake each other', async () => {
+    const env = { ...settings, ...(await open()) };
+    const store = await seed(env);
+    const steps = [changed(10, 'created', 'active', 'pp'), changed(20, 'updated', 'active', 'pb')];
+    let second = 10;
+    subscriptions = () => subscriptionsAt(steps, second);
+    const type = Object.getPrototypeOf(store) as typeof store;
+    const save = type.updateUserPlan;
+    vi.spyOn(type, 'updateUserPlan').mockImplementationOnce(async function (this: typeof store, ...args) {
+      // The upgrade is handled while the owner is about to get the plan from before it.
+      second = 20;
+      await deliver(steps[1]!.event, env);
+      return save.apply(this, args);
     });
+    await deliver(steps[0]!.event, env);
+    expect([(await store.getTeam('t1'))?.plan, (await store.getUser('u1'))?.plan]).toEqual(['business', 'business']);
   });
 
   it('asks Stripe to send the event again when it does not say how the subscription is', async () => {

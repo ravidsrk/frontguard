@@ -629,8 +629,11 @@ describe('a person with a browser', () => {
     await tabTo(page, /^Save \/later @/);
     await page.keyboard.press('Space');
     await tabTo(page, /^Save as baselines$/);
+    // The answer comes back on a new page. Only then can another one be opened.
+    const answered = page.waitForEvent('framenavigated');
     await page.keyboard.press('Enter');
-    await expect.poll(() => savedPages(id)).toHaveLength(3);
+    await answered;
+    expect(await savedPages(id)).toHaveLength(3);
     // The button is still there for who means it.
     await page.goto(`${origin}/dashboard/runs/${id}`);
     await tabTo(page, /^Take back$/);

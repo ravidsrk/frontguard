@@ -16,13 +16,20 @@ import { sendUsageWarningEmail, type AlertEnv, type AlertDeliveryResult } from '
  * Recomputes a user's denormalized `users.plan` from all teams they currently
  * own so cancelling or leaving one team never downgrades an owner who still
  * has another active paid team.
+ *
+ * Reads the teams again after writing: a plan that changed in between may have been
+ * written before this older one.
  */
 export async function syncUserPlanFromTeams(store: Store, userId: string): Promise<PlanId> {
-  const teams = await store.listTeamsForUser(userId);
-  const ownedPlans = teams.filter((t) => t.role === 'owner').map((t) => t.plan);
-  const effective = highestPlanId(ownedPlans);
-  await store.updateUserPlan(userId, effective);
-  return effective;
+  const ownedPlan = async () =>
+    highestPlanId((await store.listTeamsForUser(userId)).filter((t) => t.role === 'owner').map((t) => t.plan));
+  let effective = await ownedPlan();
+  for (;;) {
+    await store.updateUserPlan(userId, effective);
+    const now = await ownedPlan();
+    if (now === effective) return effective;
+    effective = now;
+  }
 }
 
 /** The thresholds we alert at, in ascending order. */
