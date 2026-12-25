@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[15:06] Phase 7 of 7: Fix until done
+Done: all of audit 25 is fixed: 25 findings and one more problem that the reviewer only suspected. The full run passes except one website test, which wanted an internal setting documented; fixed, and all website tests pass again.
+Now: audit 26, with four fresh reviewers.
+Next: fix what they find. Clean audits in a row are still 0; two are needed.
+Issues: 884 fixed / 0 open / 3 blocked / 888 total (1 more is on the roadmap)
+Checks: build, types, lint pass; 7,032 tests pass (1 of them after the fix); 332 page views and 18 browser journeys without an error; Lighthouse 98 to 100; no known vulnerabilities
+Decisions or problems: the pull request comment is now loaded only when a run posts one, because the CLI file was over its size budget.
+Commit: ba15c7f List the pages of --routes with the settings that only the CLI sets
+
 [14:38] Phase 7 of 7: Fix until done
 Done: audit 25 is in: 25 new issues, 2 high. 21 are fixed. The high ones were left over from the change to names with a last slash: plugins could check the "not found" page, and `--routes /docs` could save the start page as another baseline.
 Now: four are left in the hosted service.
