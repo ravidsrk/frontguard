@@ -90,7 +90,9 @@ export function pagesNotChecked({ notChecked = [], notCheckedReasons = {} }: Pic
   return [...byReason(notChecked, reasonOf)].map(([reason, pages]) => {
     const named = pages.slice(0, MAX_NAMED).map((page) => `<span class="mono">${escapeHtml(page)}</span>`).join(', ');
     const each = pages.length > 1 && isAboutOne(reason) ? 'each ' : '';
-    return `${count(countPages(pages), 'page')} not checked, ${each}because ${escapeHtml(reason)}: ${named}${andMore(countPages(pages.slice(MAX_NAMED)))}.`;
+    // The CLI sends only a number for pages that it did not reach, and the sentence has it already.
+    const list = pages.length === 1 && /^\d+ more linked pages?$/.test(pages[0]!) ? '' : `: ${named}${andMore(countPages(pages.slice(MAX_NAMED)))}`;
+    return `${count(countPages(pages), 'page')} not checked, ${each}because ${escapeHtml(reason)}${list}.`;
   });
 }
 

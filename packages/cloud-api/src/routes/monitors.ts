@@ -78,7 +78,7 @@ const baseShape = {
   enabled: z.boolean(),
 };
 
-const createSchema = z.object({
+export const createSchema = z.object({
   ...baseShape,
   routes: baseShape.routes.default(["/"]),
   viewports: baseShape.viewports.default([1440]),
@@ -100,7 +100,7 @@ async function shownWithReason(store: Store, monitors: Monitor[]) {
   return monitors.map((monitor) => ({ ...shown(monitor), ...(notChecked[monitor.id] ? { notChecked: notChecked[monitor.id] } : {}) }));
 }
 
-const updateSchema = z.object(baseShape).partial();
+export const updateSchema = z.object(baseShape).partial();
 
 monitorRoutes.get("/", async (c) => {
   const store = c.get("store");
@@ -354,7 +354,7 @@ monitorRoutes.post("/:id/test-alert", async (c) => {
 });
 
 // POST /v1/monitors/:id/snooze — suppress alerts for N hours (Task 6.2).
-const snoozeSchema = z.object({
+export const snoozeSchema = z.object({
   hours: z.number().min(0).max(720).default(24),
 });
 monitorRoutes.post("/:id/snooze", async (c) => {

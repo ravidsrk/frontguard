@@ -97,8 +97,8 @@ async function requireCap(
   return { ok: true, role };
 }
 
-const createTeamSchema = z.object({ name: z.string().min(1).max(100) });
-const inviteSchema = z
+export const createTeamSchema = z.object({ name: z.string().min(1).max(100) });
+export const inviteSchema = z
   .object({
     email: z.email().optional(),
     githubLogin: z.string().min(1).max(100).optional(),
@@ -107,12 +107,12 @@ const inviteSchema = z
   .refine((d) => !!d.email || !!d.githubLogin, {
     message: "Either email or githubLogin is required",
   });
-const acceptSchema = z.object({ token: z.string().min(1) });
-const roleSchema = z.object({
+export const acceptSchema = z.object({ token: z.string().min(1) });
+export const roleSchema = z.object({
   role: z.enum(["owner", "admin", "member", "viewer"]),
 });
-const reviewerSchema = z.object({ reviewer: z.boolean() });
-const reviewSchema = z.object({
+export const reviewerSchema = z.object({ reviewer: z.boolean() });
+export const reviewSchema = z.object({
   status: z.enum(["approved", "rejected"]),
   comment: z.string().max(2000).optional(),
   actorKind: z.enum(["human", "agent", "model"]).optional(),
@@ -122,7 +122,7 @@ const reviewSchema = z.object({
   axeViolationSummary: z.string().max(500).optional(),
   saveNotCompared: z.boolean().optional(),
 });
-const projectSchema = z.object({
+export const projectSchema = z.object({
   name: z.string().min(1).max(100),
   repoUrl: z.url().optional(),
   config: z.string().optional(),

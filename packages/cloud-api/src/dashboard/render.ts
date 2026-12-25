@@ -699,8 +699,9 @@ export function renderScreenshotComparison(
     const viewer = sessioned && diffShot ? `/dashboard/runs/${ridPath}/diffs/${encodePathSegment(diffShot.id)}` : '';
     const name = `${escapeHtml(route)} @ ${viewport}px`;
 
-    // Without a difference there is one picture to show, not a comparison with gaps.
-    const types = diffShot ? SHOT_TYPES : SHOT_TYPES.filter(([type]) => shots.some((shot) => shot.type === type));
+    // Without a difference there is one picture to show, not a comparison with gaps. After an answer its baseline is a copy of it.
+    const has = (type: string) => shots.some((shot) => shot.type === type);
+    const types = diffShot ? SHOT_TYPES : SHOT_TYPES.filter(([type]) => (has('current') ? type === 'current' : has(type)));
     const pictures = types.map(([type, label]) => {
       const shot = shots.find((s) => s.type === type);
       if (!shot) return `<figure><figcaption>${label}</figcaption><div class="none">None</div></figure>`;
@@ -806,7 +807,7 @@ export function renderScreenshotComparison(
     ...(opts.notCompared?.length
       ? [`<p class="notice">${pagesNotCompared(opts.notCompared)}${firstRun ? '' : ` ${opts.toSave === runId ? 'Select the pictures below that look right and save them.' : howToSave(opts.toSave, !!opts.paused)}`}</p>`]
       : []),
-    ...[...pagesInError(errors), ...pagesNotChecked(opts.run ?? {})].map((note) => `<p class="notice">${note}</p>`),
+    ...[...pagesInError(errors.filter((result) => !isDone(result))), ...pagesNotChecked(opts.run ?? {})].map((note) => `<p class="notice">${note}</p>`),
     ...(alike > 0 && !missing
       ? [`<p class="same">${alike < results.length ? `${count(alike, 'page')} look${alike === 1 ? 's' : ''} the same. ` : ''}Pages without a difference keep no screenshots.</p>`]
       : []),

@@ -508,8 +508,8 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "actorKind": { "type": "string", "enum": ["human", "agent", "model"] },
-                  "confirmHumanReview": { "type": "boolean" },
+                  "actorKind": { "type": "string", "enum": ["human", "agent", "model"], "default": "human", "description": "Who decided. Only a person can approve, so any other value is refused with 409." },
+                  "confirmHumanReview": { "type": "boolean", "default": true, "description": "A person has looked at the screenshots. `false` is refused with 409." },
                   "judgeMode": { "type": "boolean" },
                   "axeBlocked": { "type": "boolean" },
                   "axeViolationSummary": { "type": "string", "maxLength": 500 },
@@ -558,7 +558,14 @@
             "$ref": "#/components/responses/NotFoundError"
           },
           "409": {
-            "description": "Promotion blocked by review policy, judge mode, or accessibility violations, or the run is a check that nothing is compared with any more, such as one of an earlier address of its monitor."
+            "description": "Promotion blocked by review policy, judge mode, or accessibility violations, or the run is a check that nothing is compared with any more, such as one of an earlier address of its monitor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRefused"
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -2584,7 +2591,14 @@
             "$ref": "#/components/responses/NotFoundError"
           },
           "409": {
-            "description": "Promotion blocked by review policy, judge mode, or accessibility violations, or the run is a check that nothing is compared with any more, such as one of an earlier address of its monitor."
+            "description": "Promotion blocked by review policy, judge mode, or accessibility violations, or the run is a check that nothing is compared with any more, such as one of an earlier address of its monitor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRefused"
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/RateLimitError"
@@ -3075,7 +3089,7 @@
         }
       },
       "ConflictError": {
-        "description": "The requested team membership change violates role invariants.",
+        "description": "The request does not fit what exists, such as a limit that is reached, a key that was used for another request, or the last owner of a team. `error` says which.",
         "headers": {
           "X-RateLimit-Limit": {
             "$ref": "#/components/headers/XRateLimitLimit"
@@ -3309,14 +3323,16 @@
           },
           "routes": {
             "type": "array",
+            "minItems": 1,
             "maxItems": 50,
-            "description": "The pages to test. Without it, that is the page of `url`. `/` is the address itself, and is named after its file, query and hash page, such as `/?plan=pro`. In a folder, such as `https://example.com/shop`, `/cart` is the page `/shop/cart`. Without `projectId` or `github` the run then keeps the origin as its `url` and the whole paths as its `routes`, so that the pages of a site have separate baselines. A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400.",
+            "description": "The pages to test. Without it, that is the page of `url`. `/` is the address itself, and is named after its file, query and hash page, such as `/?plan=pro`. In a folder, such as `https://example.com/shop`, `/cart` is the page `/shop/cart`. Without `projectId` or `github` the run then keeps the origin as its `url` and the whole paths as its `routes`, so that the pages of a site have separate baselines. A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400. A run takes at most 100 screenshots: pages times widths times browsers.",
             "items": {
               "$ref": "#/components/schemas/RunRouteRequest"
             }
           },
           "viewports": {
             "type": "array",
+            "minItems": 1,
             "maxItems": 6,
             "items": {
               "type": "integer",
@@ -3327,6 +3343,7 @@
           },
           "browsers": {
             "type": "array",
+            "minItems": 1,
             "maxItems": 3,
             "items": {
               "$ref": "#/components/schemas/Browser"
@@ -3372,6 +3389,7 @@
         "properties": {
           "path": {
             "type": "string",
+            "minLength": 1,
             "example": "/pricing"
           },
           "name": {
@@ -3945,13 +3963,15 @@
           },
           "email": {
             "type": "array",
+            "maxItems": 10,
             "items": {
               "type": "string",
               "format": "email"
             }
           },
           "pagerduty": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "additionalProperties": false
@@ -4060,15 +4080,18 @@
           "routes": {
             "type": "array",
             "minItems": 1,
-            "description": "A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400.",
+            "maxItems": 50,
+            "description": "Paths that begin with `/`. A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400. A check takes at most 100 screenshots: pages times widths.",
             "items": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "default": ["/"]
           },
           "viewports": {
             "type": "array",
             "minItems": 1,
+            "maxItems": 6,
             "items": {
               "type": "integer",
               "minimum": 320,
@@ -4120,14 +4143,17 @@
           "routes": {
             "type": "array",
             "minItems": 1,
-            "description": "A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400.",
+            "maxItems": 50,
+            "description": "Paths that begin with `/`. A path listed twice counts once. Two paths that would share a baseline file, such as `/v1.2` and `/v1_2` or `/about` and `/about/`, are refused with 400. A check takes at most 100 screenshots: pages times widths.",
             "items": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             }
           },
           "viewports": {
             "type": "array",
             "minItems": 1,
+            "maxItems": 6,
             "items": {
               "type": "integer",
               "minimum": 320,
@@ -4507,7 +4533,9 @@
             "maxLength": 100
           },
           "role": {
-            "$ref": "#/components/schemas/TeamRole"
+            "type": "string",
+            "enum": ["admin", "member", "viewer"],
+            "default": "member"
           }
         },
         "anyOf": [
@@ -4553,6 +4581,7 @@
         "properties": {
           "token": {
             "type": "string",
+            "minLength": 1,
             "example": "inv_xxx"
           }
         },
@@ -4653,6 +4682,75 @@
         },
         "additionalProperties": false
       },
+      "ApprovalRefused": {
+        "type": "object",
+        "required": ["approved", "runId", "error", "tally"],
+        "properties": {
+          "approved": {
+            "type": "boolean",
+            "enum": [false]
+          },
+          "runId": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string",
+            "description": "Why the baselines stay as they are."
+          },
+          "tally": {
+            "type": "object",
+            "description": "The ids of the people who have approved and rejected the run.",
+            "required": ["approvals", "rejections"],
+            "properties": {
+              "approvals": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "rejections": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
+      },
+      "ReviewRefused": {
+        "type": "object",
+        "required": ["reviewed", "status", "promoted", "error", "tally"],
+        "properties": {
+          "reviewed": {
+            "type": "boolean",
+            "enum": [false]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["approved"]
+          },
+          "promoted": {
+            "type": "boolean",
+            "enum": [false]
+          },
+          "error": {
+            "type": "string",
+            "description": "Why the baselines stay as they are."
+          },
+          "tally": {
+            "type": "object",
+            "description": "The ids of the people who have approved and rejected the run.",
+            "required": ["approvals", "rejections"],
+            "properties": {
+              "approvals": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "rejections": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
+      },
       "BaselineReviewRequest": {
         "type": "object",
         "required": ["status"],
@@ -4667,10 +4765,14 @@
           },
           "actorKind": {
             "type": "string",
-            "enum": ["human", "agent"]
+            "enum": ["human", "agent", "model"],
+            "default": "human",
+            "description": "Who decided. Only a person can approve, so any other value is refused with 409."
           },
           "confirmHumanReview": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": true,
+            "description": "A person has looked at the screenshots. An approval with `false` is refused with 409."
           },
           "judgeMode": {
             "type": "boolean"

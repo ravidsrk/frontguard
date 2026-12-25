@@ -46,9 +46,6 @@ import { billingRoutes } from "./routes/billing.js";
 import { checkLimit, getPlan } from "./billing/plans.js";
 import { teamsToName, teamThatPays, usageOfPlan } from "./billing/usage.js";
 import {
-  MAX_ROUTES,
-  MAX_VIEWPORTS,
-  MAX_BROWSERS,
   MAX_FAN_OUT,
   clampLimit,
   plannedScreenshotCount,
@@ -57,7 +54,8 @@ import { consumeRunQueue } from "./queue.js";
 import { runVerdict } from "./outcome.js";
 import { pagesOfRun } from "./run-identity.js";
 import { cancelQueuedRun, executeRun, failStaleRuns, giveUpRun, tellChecksOfErasedRuns, tellWaitingChecks } from "./run-pipeline.js";
-import { assertComparable, distinct } from "./page-selection.js";
+import { assertComparable } from "./page-selection.js";
+import { approveBaselineOptionsSchema, runRequestSchema } from "./request-schemas.js";
 import { evaluateSpendCap } from "./billing/spend-cap.js";
 import { deleteLeftoverMonitorRuns } from "./monitor-cleanup.js";
 import { runScheduledChecks } from "./scheduler.js";
@@ -95,75 +93,6 @@ const LOCALHOST_ORIGIN_RE = /^http:\/\/localhost(:\d+)?$/;
 const VERCEL_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
-
-// ---------------------------------------------------------------------------
-// Zod validation schema for POST /v1/run
-// ---------------------------------------------------------------------------
-const runRequestSchema = z.object({
-  url: z.url("url must be a valid URL"),
-  routes: z
-    .array(
-      z.object({
-        path: z.string().min(1),
-        name: z.string().optional(),
-      }),
-    )
-    .min(1)
-    .max(MAX_ROUTES)
-    .transform((routes) =>
-      routes.filter(({ path }, i) => routes.findIndex((route) => route.path === path) === i),
-    )
-    .optional(),
-  viewports: z
-    .array(z.number().int().min(320).max(3840))
-    .min(1)
-    .max(MAX_VIEWPORTS)
-    .transform(distinct)
-    .optional(),
-  browsers: z
-    .array(z.enum(["chromium", "firefox", "webkit"]))
-    .min(1)
-    .max(MAX_BROWSERS)
-    .transform(distinct)
-    .optional(),
-  threshold: z.number().min(0).max(1).optional(),
-  ai: z
-    .object({
-      // Another name would use up AI quota without a key to call it with.
-      provider: z
-        .string()
-        .transform((name) => name.toLowerCase())
-        .pipe(z.enum(["openai", "anthropic"])),
-      model: z.string().trim().min(1).optional(),
-    })
-    .nullable()
-    .optional(),
-  projectId: z.string().optional(),
-  // CI linkage (Tasks 7.1/7.2): forwarded by the integrations. It names the site
-  // of a run, and the Check Run that the GitHub App completes afterwards.
-  github: z
-    .object({
-      owner: z.string(),
-      repo: z.string(),
-      prNumber: z.number().int().optional(),
-      commitSha: z.string().optional(),
-    })
-    .optional(),
-  checkRunId: z.number().int().optional(),
-  installationId: z.number().int().optional(),
-});
-
-/** Headers of a message page. The API's own policy would block its styles. */
-const approveBaselineOptionsSchema = z
-  .object({
-    actorKind: z.enum(["human", "agent", "model"]).optional(),
-    confirmHumanReview: z.boolean().optional(),
-    judgeMode: z.boolean().optional(),
-    axeBlocked: z.boolean().optional(),
-    axeViolationSummary: z.string().max(500).optional(),
-    saveNotCompared: z.boolean().optional(),
-  })
-  .optional();
 
 // ---------------------------------------------------------------------------
 // Middleware — CORS (explicit origins; localhost allowed strictly outside prod)
