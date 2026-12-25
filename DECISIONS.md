@@ -362,3 +362,10 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
   History clean-up keeps the picture that the active setting compares with.
 - **Prune treats stories like pages**: what the config leaves out for good loses its baseline, with the reason in the dry run. Stories with
   `frontguard.skip` keep theirs, because a skip is often meant for a while.
+- **What a role may destroy is never more than what it may decide.** Deleting a project needs an admin or owner, and deleting the run
+  behind baselines needs the right to review them. No setting brings the old behaviour back, because it let a member remove what only a
+  reviewer may change.
+- **An admin may still cancel the subscription of the team.** Admins manage billing, as the API says, and subscribing again undoes it.
+  Deleting the team, which nothing undoes, stays with the owner.
+- **The alert about a stop is tried again by the cron tick**, 8 times in about 21 hours, because no later check sends it. Resend knows its
+  key for 24 hours, so no email comes twice. Slack has no such key and can get it twice when only the answer is lost.

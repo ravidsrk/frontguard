@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Cloud: only an admin or owner of a team can delete a project. A member could before, and all runs and baselines went with it. The team activity records the deletion.
+- Cloud: a member who is not a reviewer can no longer delete a run whose screenshots are baselines.
 - Cloud: approving a run saves only the pictures it names. `POST /v1/baselines/:runId/approve` and the team review leave out pages that were not compared, list them in `notSaved`, and save them with `saveNotCompared: true`.
 - Cloud: `POST /v1/run/validate` says whether `/v1/run` would take these settings, without starting a run.
 - A missing page no longer fails other branches when a branch that is not merged added it. The report names it, and `prune-baselines` keeps its baseline. Frontguard needs proof: the file of the page is new on that branch, its baseline was added to an existing set from a clean working tree, and nothing here had the page. Otherwise the run fails and says what is not known. CI needs the whole history for this (`fetch-depth: 0`).
@@ -91,6 +93,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud: deleting a team or account cancels all of its subscriptions, also a second one that was paid by mistake.
 - Cloud: the PagerDuty incident that says a monitor was turned off stays open until somebody resumes or deletes the monitor.
 - Cloud: checks no longer wait when PagerDuty does not answer.
+- Cloud: when Frontguard turns a monitor off, a channel that does not answer is tried again for up to a day.
+- The check of a pull request that sets a `projectId` of a team that does not pay here says so and blocks. Before, it was neutral and blamed the account.
+- Cloud: deleting a team no longer stops at a subscription that expired unpaid. A payment that arrives after the deletion is cancelled whatever its price.
 - Cloud: a run prints without the bar of buttons that covered part of it, with dark captions that stay with their pictures.
 - Cloud: the title of a run counts regressions and changes that pass separately, as its table does.
 - `frontguard review` prints its audit lines only for scripts, not at a terminal.
