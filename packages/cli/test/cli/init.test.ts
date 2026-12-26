@@ -547,6 +547,10 @@ describe('init --ci in a project that is already set up', () => {
     ['a server that concurrently starts', { start: 'concurrently -k "npm run css" "eleventy --serve"', css: 'sass' }, {}, 8080],
     ['vite behind concurrently and npm run', { dev: 'concurrently "npm run dev:web -- --port 4001" "npm run dev:api"', 'dev:web': 'vite', 'dev:api': 'node api.js' }, {}, 4001],
     ['vite', { dev: 'concurrently "npm:dev:*"', 'dev:docs': 'astro dev --port 4001', 'dev:web': 'vite --port 4002' }, {}, 4002],
+    // R-1046
+    ['next', { dev: 'run-p dev:*', 'dev:web': 'run-p web:*', 'web:a': 'next dev -p 4402' }, {}, 4402],
+    ['next', { dev: 'concurrently "cross-env PORT=4601 npm run web" "node api.js"', web: 'next dev' }, {}, 4601],
+    ['a script that starts itself', { start: 'run-p start eleven', eleven: 'eleventy --serve' }, {}, 8080],
     ['vite that yarn finds', { start: 'concurrently "yarn vite --port 4000" "node api.js"' }, {}, 4000],
     ['vitepress without a command', { start: 'vitepress --host' }, {}, 5173],
     ['the preview of vitepress', { start: 'vitepress build && vitepress preview' }, {}, 3000],

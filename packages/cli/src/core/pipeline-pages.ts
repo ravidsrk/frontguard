@@ -206,7 +206,7 @@ function findLost(
   const runner = config.routes?.length ? null : selectedCaptureRunner(config);
   if (runner) {
     const name = RUNNER_NAMES[runner];
-    const why = found.stories ? `it is not in the ${name} any more` : `the ${name} could not be read`;
+    const why = found.stories ? `it is not in ${name} any more` : `${name} could not be read`;
     const compared = new Set([...(found.stories ?? [])].filter((story) => !found.storiesLeftOut?.has(story)));
     for (const story of lostStories(manifest, config, compared, folder())) found.leftOut.set(story, found.storiesLeftOut?.get(story) ?? why);
   }

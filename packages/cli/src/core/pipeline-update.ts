@@ -26,6 +26,7 @@ import { noteSavedTexts, savedStates, warnMissing, type TextFile } from '../stor
 import { logger } from '../utils/logger.js';
 import { knowLogins } from '../utils/known-logins.js';
 import { plural } from '../utils/text.js';
+import { excludeSetting } from '../discovery/left-out.js';
 import { captureSummary, reportCaptures, timed } from './pipeline-batch.js';
 import { baselineClash, discoverAllRoutes } from './pipeline-discover.js';
 import { SetupError, UnreachableBaseUrlError, isUnreachableHostError } from './pipeline-errors.js';
@@ -177,11 +178,15 @@ async function captureAndSave(
         shot.httpStatus === undefined ? [] : [`${shot.route.path}: ${statusProblem(shot, config)}`],
       ),
     );
+    // The search found this page by a link. It may be none that anyone wants to check.
+    const unopened = failedCaptures.find((shot) => shot.httpStatus === undefined && shot.route.discoveredVia === 'crawl')?.route.path;
+    const crawled = unopened !== undefined && captured.some((shot) => !isFailed(shot));
     throw new (answers.size > 0 ? SetupError : Error)(
       [
         `Cannot update baselines: ${failureCount} capture${failureCount === 1 ? '' : 's'} failed`,
         ...[...answers].slice(0, 10),
         ...(answers.size > 10 ? [`and ${answers.size - 10} more`] : []),
+        ...(crawled ? [`To save the other pages, leave ${unopened} out with ${excludeSetting(unopened, routes.map(({ path }) => path), config)}`] : []),
       ].join('\n'),
     );
   }

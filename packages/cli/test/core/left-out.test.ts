@@ -25,6 +25,13 @@ async function prune(confirmGone = false): Promise<string> {
 
 beforeEach(start);
 
+// R-1047
+it('says how to save the other pages when one that the search found never opens', async () => {
+  app.site = { '/': { links: ['/loop', '/a'] }, '/a': {}, '/loop': { to: '/loop' } };
+  setUp('crawl');
+  await expect(save('crawl')).rejects.toThrow(/captures? failed\nTo save the other pages, leave \/loop out with discover\.exclude: \[/);
+});
+
 /** A server that keeps folders under their name with a slash. */
 const folders = (): Record<string, SitePage> => ({
   '/': { links: ['/docs', '/docs/one/', '/a'], text: 'Home' },

@@ -1,3 +1,6 @@
+/** `JSON.parse`, also for a file that an editor on Windows saved with a byte order mark. */
+export const parseJson = (text: string): unknown => JSON.parse(text.replace(/^\uFEFF/, ''));
+
 /** `plural(1, 'route')` is "1 route" and `plural(2, 'route')` is "2 routes". */
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;

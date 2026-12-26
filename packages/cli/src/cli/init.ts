@@ -40,7 +40,7 @@ import { gitEnv } from '../utils/git.js';
 import { SetupError } from '../core/pipeline-errors.js';
 import { isLocalHost } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
-import { CLI_COMMAND, errorText } from '../utils/text.js';
+import { CLI_COMMAND, errorText, parseJson } from '../utils/text.js';
 
 /** Storybook config filenames init looks for, in order. */
 const STORYBOOK_CONFIG_FILES = [
@@ -133,7 +133,7 @@ function foldersUpToTop({ folder }: Place): string[] {
 /** What `packageManager` of a package.json names, if it is one of ours. */
 function packageManagerIn(dir: string): PackageManager | undefined {
   try {
-    const { packageManager } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')) as { packageManager?: unknown };
+    const { packageManager } = parseJson(readFileSync(join(dir, 'package.json'), 'utf-8')) as { packageManager?: unknown };
     return /^(npm|pnpm|yarn|bun)(?:@|$)/.exec(String(packageManager))?.[1] as PackageManager | undefined;
   } catch {
     return undefined;
@@ -168,18 +168,26 @@ const usualPort = (command: string, servers: typeof USUAL_PORTS): number | undef
 const APP_SERVERS = /(?:^|\s)(?:next|nuxt|nuxi|astro|vite|remix|react-router|react-scripts|ng)(?!\s+(?:build|preview|test|lint|check|export)\b)(?:\s|$)/;
 
 /** What a command such as `run-p dev:*` or `concurrently "vite" "npm:api"` starts, as commands. */
-function startedBy(command: string, scripts: readonly string[], commandOf: (name: string) => string): string[] {
+const STARTS_OTHERS = /\b(?:run-p|run-s|npm-run-all2?|concurrently)\b/;
+
+function startedBy(command: string, scripts: readonly string[], commandOf: (name: string) => string, depth = 0): string[] {
   const isConcurrently = /\bconcurrently\b/.test(command);
   const parts = isConcurrently
     ? [...command.matchAll(/"([^"]+)"|'([^']+)'|(\S+)/g)].map((match) => match[1] ?? match[2] ?? match[3]!)
     : command.replace(/["']/g, '').split(/\s+/);
   return parts.flatMap((part) => {
-    const [, name = isConcurrently ? undefined : part, more = ''] = /^(?:(?:npm|pnpm|yarn|bun|node):|(?:npm|pnpm|yarn|bun) (?:run )?)(\S+)(.*)/.exec(part) ?? [];
+    const [, env = '', name = isConcurrently ? undefined : part, more = ''] = /^((?:cross-env\s+)?(?:\w+=\S+\s+)*)(?:(?:npm|pnpm|yarn|bun|node):|(?:npm|pnpm|yarn|bun) (?:run )?)(\S+)(.*)/.exec(part) ?? [];
     if (name === undefined) return part.includes(' ') || APP_SERVERS.test(part) || OTHER_SERVERS.some(([server]) => server.test(part)) ? [part] : [];
     const pattern = new RegExp(`^${name.split('*').map((text) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
     const names = scripts.filter((script) => pattern.test(script));
     // `yarn vite` starts a command when no script has that name.
-    return names.length > 0 ? names.map((script) => commandOf(script) + more) : [name + more];
+    if (names.length === 0) return [env + name + more];
+    // These can start others in turn.
+    return names.flatMap((script) =>
+      STARTS_OTHERS.test(commandOf(script)) && depth < 5
+        ? startedBy(commandOf(script), scripts, commandOf, depth + 1).map((one) => env + one)
+        : [env + commandOf(script) + more],
+    );
   });
 }
 
@@ -194,7 +202,7 @@ function findStart(cwd: string, framework: string | null, { target, address, dir
 
   let pkg: Record<string, unknown>;
   try {
-    const parsed = JSON.parse(readFileSync(packagePath, 'utf-8')) as unknown;
+    const parsed = parseJson(readFileSync(packagePath, 'utf-8'));
     if (!isRecord(parsed)) throw new Error('package.json must contain an object');
     pkg = parsed;
   } catch {
@@ -206,7 +214,7 @@ function findStart(cwd: string, framework: string | null, { target, address, dir
   const wanted = localPort(address);
   /** `run-p dev:*` starts other scripts. The one with the app is the server to wait for, or else one that is known. */
   const startedPort = (command: string): number | undefined => {
-    if (!/\b(?:run-p|run-s|npm-run-all2?|concurrently)\b/.test(command)) return undefined;
+    if (!STARTS_OTHERS.test(command)) return undefined;
     const parts = startedBy(command, Object.keys(scripts), commandOf);
     const apps = parts.filter((part) => APP_SERVERS.test(part));
     const app = apps.find((part) => part.split(/\s+/).includes(getFrameworkInfo(framework).devCommand.split(' ')[0]!)) ?? apps[0];
@@ -355,7 +363,7 @@ function isEsModuleProject(cwd: string): boolean {
     const path = join(dir, 'package.json');
     if (existsSync(path)) {
       try {
-        return (JSON.parse(readFileSync(path, 'utf-8')) as { type?: unknown } | null)?.type === 'module';
+        return (parseJson(readFileSync(path, 'utf-8')) as { type?: unknown } | null)?.type === 'module';
       } catch {
         return false;
       }

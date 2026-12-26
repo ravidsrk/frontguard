@@ -430,7 +430,7 @@ describe('a story with a baseline', () => {
     const path = (id: string): string => `/iframe.html?id=${id}&viewMode=story`;
     expect(pages()).toContain(path('button--three'));
     index('button--one', 'button--two');
-    expect(reasons(await run('routes'))).toEqual({ [path('button--three')]: 'it is not in the Storybook any more' });
+    expect(reasons(await run('routes'))).toEqual({ [path('button--three')]: 'it is not in Storybook any more' });
     const log = vi.spyOn(console, 'log').mockImplementation((...args) => void app.printed.push(args.join(' ')));
     setLogLevel('info');
     expect((await prune()).exit).toBe(0);

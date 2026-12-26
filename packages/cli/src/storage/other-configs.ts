@@ -13,6 +13,7 @@ import { comparedAddress, comparedRunner } from '../discovery/capture-runner.js'
 import { isLeftOut } from '../discovery/left-out.js';
 import { routeNames } from '../discovery/page-names.js';
 import { getLogLevel, setLogLevel } from '../utils/logger.js';
+import { parseJson } from '../utils/text.js';
 import { declaredTargetKeys, targetKey, type PruneShot } from './prune-baselines.js';
 import { gitIn, lines, pruneAdvice } from './saved-from.js';
 
@@ -75,7 +76,7 @@ function foundByItself(folder: string): string | undefined {
   const file = CONFIG_FILES.find((name) => existsSync(join(folder, name)));
   if (file) return file;
   try {
-    return (JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as { frontguard?: unknown }).frontguard ? 'package.json' : undefined;
+    return (parseJson(readFileSync(join(folder, 'package.json'), 'utf8')) as { frontguard?: unknown }).frontguard ? 'package.json' : undefined;
   } catch {
     return undefined;
   }

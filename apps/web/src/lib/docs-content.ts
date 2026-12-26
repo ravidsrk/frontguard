@@ -736,7 +736,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
     'Configuration',
     'Command line',
     `${lead(
-      `Everything lives in ${ic('frontguard.config.ts')} at the root of your project. Only ${ic('baseUrl')} is required, and ${ic('frontguard init')} writes a first version for you.`,
+      `Everything lives in ${ic('frontguard.config.ts')} at the root of your project. Only ${ic('baseUrl')} is required, and ${ic('frontguard init')} writes a first version for you. The file can also end in ${ic('.js')}, ${ic('.mjs')}, ${ic('.cjs')}, ${ic('.mts')}, ${ic('.cts')} or ${ic('.json')}, and the settings can be under ${ic('frontguard')} in your ${ic('package.json')}.`,
     )}${npmNote(
       `${PUBLISHED_VERSION} ignores settings it does not know, without a warning.`,
     )}${h2('Start small')}${code(

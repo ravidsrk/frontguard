@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `FRONTGUARD_DEBUG=1` shows the line of a plugin that failed, and an error of a plugin that could not reach a server says why. A plugin that never finishes its `teardown` no longer hides the error that ended the run.
 - The Playwright plugin says what to do about a missing baseline before the long path of it, and its pictures also show in Playwright's report when the name is very long.
 - The run history of a monitor shows a hundred checks at a time, says how far back it goes and leads to older ones. Before it covered the last 30 without a word. A check older than a day shows its time.
+- The search for pages also follows links inside web components (open shadow roots) and SVG pictures. Such pages were left out before without a word, so a run can find new ones. Look at them and save their baselines.
+- `frontguard.config.cjs`, `.mts` and `.cts` are found without `-c`. A JSON config with a byte order mark loads, and an error in one names the file.
 - `init` knows the ports of Eleventy, VuePress, VitePress and Hexo, and starts their server in CI.
 - `init --storybook-url` writes a config for Storybook also when no `.storybook` folder is found. Before, the address was ignored.
 - The accessibility check leaves out the addresses in `blockUrls`, as the screenshots do. Before, a chat widget that kept loading could stop it, and with `failOnViolation` no baseline was saved.

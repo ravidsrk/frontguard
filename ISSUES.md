@@ -1284,3 +1284,10 @@ Paths without a package are under packages/cli/src.
 | R-1038 | mcp/src/tools/verify-css-patch.ts and texts for agents | Most places that tell an agent to run again do not say that a local report has to be written again | audit 43 docs 2 | low | Fixed: done, with a test where it is behavior; the logo and the printed page were looked at or measured in Chromium |
 | R-1039 | cli/src/core/types.ts | Comments say that discover works together with routes, which it does not, and nothing warns | audit 43 docs 3 | cosmetic | Fixed: done, with a test where it is behavior; the logo and the printed page were looked at or measured in Chromium |
 | R-1040 | cli/scripts/sync-root-action.mjs | A comment in action.yml names a tag without its v | audit 43 docs 4 | cosmetic | Fixed: done, with a test where it is behavior; the logo and the printed page were looked at or measured in Chromium |
+| R-1041 | cli/src/render/redaction.ts | A placeholder whose transition is !important in a cascade layer stays readable in redacted pictures (gap of R-1023) | audit 43 command 1 | medium | Open |
+| R-1042 | cli/src/discovery/crawler.ts, readPage | Links in open shadow roots and in SVG are not seen, so those pages are left out without a word | audit 43 command 2 | medium | Open |
+| R-1043 | cli/src/core/config.ts, CONFIG_FILES | frontguard.config.cjs, .cts and .mts are called missing, and ignored without a word with --url | audit 43 command 3 | low | Open |
+| R-1044 | cli/src/core/config.ts | A JSON config with a byte order mark does not load, JSON errors do not name the file, a broken package.json counts as no config | audit 43 command 4 | low | Open |
+| R-1045 | cli/src, story messages | "in the Ladle any more" and "the Histoire" | audit 43 command 5 | cosmetic | Open |
+| R-1046 | cli/src/cli/init*, startedBy | init --ci writes port 3000 when scripts run through two levels or the port is set in front of the script | audit 43 command, suspicions 1 and 2 | low | Open |
+| R-1047 | cli/src/discovery/crawler.ts | A page that redirects to itself stops the search without saying that discover.exclude leaves it out | audit 43 command, suspicion 3 | low | Open |

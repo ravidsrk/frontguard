@@ -141,6 +141,11 @@ export function redactInPage(selectors: string[], what: 'mask' | 'scrub', option
     // A background that is cut out in the shape of the text would still show the text.
     if (typeof getComputedStyle === 'function' && getComputedStyle(el).backgroundClip?.includes('text')) set({ 'background-clip': 'border-box' });
     set(TEXT);
+    // The transition of a placeholder is not among the animations of the page. One that an important rule keeps would show it.
+    const placeholder = el.getAttribute('placeholder');
+    if (placeholder?.trim() && el.ownerDocument.defaultView?.getComputedStyle?.(el, '::placeholder').transitionDuration !== '0s') {
+      write(el, 'placeholder', placeholder.replace(/\S/g, '\u00a0'), () => el.getAttribute('placeholder'), (value) => el.setAttribute('placeholder', value));
+    }
     if (inSvg(el)) set({ opacity: '0' });
     else if (MEDIA.includes(tagOf(el))) set(tagOf(el) === 'PICTURE' && !options.hideMedia ? { filter: 'brightness(0)' } : BOX);
   };

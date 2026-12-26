@@ -55,6 +55,8 @@ describe.each(WAYS)('for %s', (_name, options) => {
     ['text with a color that the page insists on', `<style>#x #y b{color:red!important;-webkit-text-stroke:1px blue}</style><p id="y" data-sensitive><b>${SECRET}</b></p>`],
     ['text that cuts out a background', `<p data-sensitive style="background:red;-webkit-background-clip:text;background-clip:text;color:transparent;font-size:30px">${SECRET}</p>`],
     ['text before an element', `<style>#y::before{content:"${SECRET}";color:red;-webkit-text-fill-color:red;font-size:30px}</style><p id="y" data-sensitive></p>`],
+    // R-1041
+    ...['all 3s', 'all .3s', 'all 1s 2s', 'color 3s'].map((how) => [`a placeholder that a layer of the page lets fade: ${how}`, `<style>input{border:0}@layer a{input::placeholder{color:#000;font-size:30px;transition:${how}!important}}</style><input data-sensitive placeholder="${SECRET}">`]),
     ['a signature', `<img data-sensitive src="${PICTURE}">`],
     ['a picture in a container', `<div data-sensitive><img src="${PICTURE}"></div>`],
     ['a background', `<div data-sensitive style="height:60px;background:url(&quot;${PICTURE}&quot;)"></div>`],
@@ -174,6 +176,24 @@ describe('the page of a test', () => {
     expect(JSON.stringify(boxes)).not.toContain(SECRET);
   });
 });
+
+// R-1041
+it('puts a placeholder back that it had to empty', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<style>@layer a{input::placeholder{transition:all 3s!important}}</style><input id="a" data-sensitive placeholder="Your card">');
+    const placeholder = () => page.locator('#a').getAttribute('placeholder');
+    await coverPage(page, selectors);
+    // Still not empty, because a page can move a label for that.
+    expect((await placeholder())!.trim()).toBe('');
+    expect(await page.locator('#a:placeholder-shown').count()).toBe(1);
+    await uncoverPage(page);
+    expect(await placeholder()).toBe('Your card');
+  } finally {
+    await browser.close();
+  }
+}, 30_000);
 
 // R-837
 it('keeps its stylesheets when the page sets its own list', async () => {

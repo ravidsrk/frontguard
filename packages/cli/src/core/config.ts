@@ -19,7 +19,7 @@ import {
 } from "../discovery/story-url.js";
 import { reachableUrl } from "../utils/docker-host.js";
 import { defaultWorkers } from "./default-workers.js";
-import { closestName } from "../utils/text.js";
+import { closestName, parseJson } from "../utils/text.js";
 import { isFirstTime, logger } from "../utils/logger.js";
 import { knowLogins, loginOf } from "../utils/known-logins.js";
 import { containsSecret } from "../utils/redact.js";
@@ -840,6 +840,9 @@ export const CONFIG_FILES = [
   "frontguard.config.ts",
   "frontguard.config.js",
   "frontguard.config.mjs",
+  "frontguard.config.cjs",
+  "frontguard.config.mts",
+  "frontguard.config.cts",
   "frontguard.config.json",
 ] as const;
 
@@ -912,13 +915,22 @@ function resolveModuleExport(mod: unknown): unknown {
  */
 async function loadConfigFile(filePath: string): Promise<unknown> {
   const resolved = resolve(filePath);
-  if (resolved.endsWith(".ts") || resolved.endsWith(".mts")) {
+  if (/\.[mc]?ts$/.test(resolved)) {
     const mod = await tsImport(resolved, import.meta.url);
     return resolveModuleExport(mod);
   }
   const fileUrl = pathToFileURL(resolved).href;
   const mod = await import(fileUrl);
   return resolveModuleExport(mod);
+}
+
+/** Reads a config in JSON. `name` is what an error calls the file. */
+function readJsonConfig(raw: string, name: string): unknown {
+  try {
+    return parseJson(raw);
+  } catch (err) {
+    throw new SetupError(`${name} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /**
@@ -931,13 +943,10 @@ async function loadFromPackageJson(dir: string): Promise<unknown | null> {
   const pkgPath = join(dir, "package.json");
   if (!existsSync(pkgPath)) return null;
 
-  try {
-    const raw = await readFile(pkgPath, "utf-8");
-    const pkg = JSON.parse(raw) as Record<string, unknown>;
-    return pkg.frontguard ?? null;
-  } catch {
-    return null;
-  }
+  const raw = await readFile(pkgPath, "utf-8");
+  // A broken file without our key is not for us to report.
+  if (!raw.includes('"frontguard"')) return null;
+  return (readJsonConfig(raw, "package.json") as Record<string, unknown> | null)?.frontguard ?? null;
 }
 
 /**
@@ -976,7 +985,7 @@ export function configError(error: z.ZodError): SetupError {
  * 1. Explicit `configPath` argument (e.g. from `--config` CLI flag).
  * 2. `frontguard.config.ts`
  * 3. `frontguard.config.js`
- * 4. `frontguard.config.mjs`
+ * 4. `frontguard.config.mjs`, `.cjs`, `.mts` and `.cts`
  * 5. `frontguard.config.json`
  * 6. `package.json` → `"frontguard"` key.
  *
@@ -999,8 +1008,7 @@ export async function loadConfig(
     }
 
     if (fullPath.endsWith(".json")) {
-      const raw = await readFile(fullPath, "utf-8");
-      rawConfig = JSON.parse(raw);
+      rawConfig = readJsonConfig(await readFile(fullPath, "utf-8"), configPath);
     } else {
       rawConfig = await loadConfigFile(fullPath);
     }
@@ -1012,8 +1020,7 @@ export async function loadConfig(
       const fullPath = join(cwd, filename);
       if (existsSync(fullPath)) {
         if (filename.endsWith(".json")) {
-          const raw = await readFile(fullPath, "utf-8");
-          rawConfig = JSON.parse(raw);
+          rawConfig = readJsonConfig(await readFile(fullPath, "utf-8"), filename);
         } else {
           rawConfig = await loadConfigFile(fullPath);
         }

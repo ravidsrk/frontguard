@@ -7,6 +7,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { parseJson } from '../utils/text.js';
 
 interface FrameworkSigns {
   /** Packages in package.json that name it. */
@@ -37,7 +38,7 @@ const CONFIG_EXTENSIONS = ['ts', 'js', 'mjs', 'cjs', 'mts'];
 /** The packages that `package.json` names. None when there is no file, or when it is broken. */
 function packagesOf(proj: string): Set<string> {
   try {
-    const pkg = JSON.parse(readFileSync(join(proj, 'package.json'), 'utf-8')) as Record<string, unknown> | null;
+    const pkg = parseJson(readFileSync(join(proj, 'package.json'), 'utf-8')) as Record<string, unknown> | null;
     return new Set([pkg?.dependencies, pkg?.devDependencies].flatMap((deps) => (deps && typeof deps === 'object' ? Object.keys(deps) : [])));
   } catch {
     return new Set();

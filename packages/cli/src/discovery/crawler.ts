@@ -99,11 +99,23 @@ async function readPage(page: Page, settled: () => Promise<unknown>): Promise<{ 
   for (let tries = 1; ; tries++) {
     try {
       const title = await page.title().catch(() => '');
-      const links = await page.evaluate(() =>
-        Array.from(document.querySelectorAll('a[href]'))
-          .map((a) => (a as HTMLAnchorElement).href)
-          .filter((href) => href && !/^(?:javascript|mailto|tel|data|blob):/.test(href)),
-      );
+      const links = await page.evaluate(() => {
+        const found: string[] = [];
+        // A menu can be a web component.
+        const visit = (root: Document | ShadowRoot): void => {
+          for (const el of root.querySelectorAll('*')) {
+            if (el.localName === 'a') {
+              const { href } = el as HTMLAnchorElement | SVGAElement;
+              // That of a link in an SVG is an object, and as it is written.
+              const written = typeof href === 'string' ? href : href?.baseVal;
+              if (written && URL.canParse(written, document.baseURI)) found.push(new URL(written, document.baseURI).href);
+            }
+            if (el.shadowRoot) visit(el.shadowRoot);
+          }
+        };
+        visit(document);
+        return found.filter((href) => !/^(?:javascript|mailto|tel|data|blob):/.test(href));
+      });
       return { title, links };
     } catch (err) {
       if (tries === 3 || !/context was destroyed|navigat/i.test(String(err))) throw err;

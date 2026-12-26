@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { logger } from '../../src/utils/logger.js';
 import { detectPreviewUrl } from '../../src/utils/preview-url.js';
-import { loadConfig } from '../../src/core/config.js';
+import { loadConfig, loadConfigOr } from '../../src/core/config.js';
 import { createTempDir, writeFiles } from '../fixtures/helpers.js';
 
 describe('loadConfig: TypeScript config files', () => {
@@ -44,6 +44,49 @@ describe('loadConfig: TypeScript config files', () => {
     try {
       const config = await loadConfig('custom.config.ts');
       expect(config.baseUrl).toBe('http://localhost:4000');
+    } finally {
+      process.chdir(originalCwd);
+    }
+  });
+
+  // R-1043
+  it.each([
+    ['cjs', 'module.exports = { baseUrl: "http://localhost:3000" };'],
+    ['mts', 'const baseUrl: string = "http://localhost:3000"; export default { baseUrl };'],
+    ['cts', 'const baseUrl: string = "http://localhost:3000"; module.exports = { baseUrl };'],
+  ])('finds frontguard.config.%s, also when only an address is given', async (ending, code) => {
+    const { dir, cleanup: c } = createTempDir();
+    cleanup = c;
+    writeFiles(dir, { [`frontguard.config.${ending}`]: code, 'package.json': '{"type":"module"}' });
+    const originalCwd = process.cwd();
+    process.chdir(dir);
+    try {
+      expect(await loadConfigOr(undefined, 'http://localhost:4000')).toMatchObject({ baseUrl: 'http://localhost:3000' });
+    } finally {
+      process.chdir(originalCwd);
+    }
+  });
+
+  // R-1044
+  it('reads JSON with a byte order mark, and names a file that is not valid', async () => {
+    const { dir, cleanup: c } = createTempDir();
+    cleanup = c;
+    const originalCwd = process.cwd();
+    process.chdir(dir);
+    try {
+      const config = { baseUrl: 'http://localhost:3000' };
+      writeFiles(dir, { 'package.json': `\uFEFF${JSON.stringify({ frontguard: config })}` });
+      expect(await loadConfig()).toMatchObject(config);
+      writeFiles(dir, { 'package.json': '{"frontguard":{},}' });
+      await expect(loadConfigOr(undefined, 'http://localhost:4000')).rejects.toThrow('package.json is not valid JSON: ');
+      // Without a word about Frontguard in it, it is not for us to report.
+      writeFiles(dir, { 'package.json': '{"name":"a",}' });
+      expect(await loadConfigOr(undefined, 'http://localhost:4000')).toMatchObject({ baseUrl: 'http://localhost:4000', noConfigFile: true });
+      writeFiles(dir, { 'frontguard.config.json': `\uFEFF${JSON.stringify(config)}` });
+      expect(await loadConfig()).toMatchObject(config);
+      expect(await loadConfig('frontguard.config.json')).toMatchObject(config);
+      writeFiles(dir, { 'frontguard.config.json': '{ // The app\n}' });
+      await expect(loadConfig()).rejects.toThrow('frontguard.config.json is not valid JSON: ');
     } finally {
       process.chdir(originalCwd);
     }
