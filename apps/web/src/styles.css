@@ -463,7 +463,7 @@ summary { cursor: pointer; }
   white-space: nowrap;
 }
 .fg-split-seam > span + span { right: auto; left: var(--s3); }
-.fg-split-seam i { position: absolute; top: 38%; left: -23px; display: grid; place-items: center; width: 48px; height: 52px; background: var(--film); }
+.fg-split-seam i { position: absolute; top: 38%; left: -23px; display: grid; place-items: center; width: 48px; height: 52px; background: var(--film); scroll-margin: var(--s3); }
 .fg-split:has(input:focus-visible) i { outline: 2px solid var(--ink); outline-offset: 3px; }
 
 /* ---- Home: hero ----------------------------------------------------------- */
