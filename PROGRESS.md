@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[01:29] Phase 7 of 7: Fix until done
+Done: audit 37 answered: 10 findings, all fixed. My first fix for `actions` did not wait for pictures, and `monitor` had stopped following 307 and 308 webhooks.
+Now: all checks on b532114 (about 15 minutes)
+Next: audit 38 with four fresh reviewers
+Issues: 1125 fixed / 0 open / 3 blocked / 1 on the roadmap / 1129 total
+Checks: build pass, types pass, lint pass, tests running, browser running
+Decisions or problems: clean audits in a row: 0 of 2.
+Commit: b532114 Open the next shot at its name on low screens, and say Loading on paper
+
 [01:10] Phase 7 of 7: Fix until done
 Done: all checks on c484120 pass
 Now: audit 37 with four fresh reviewers (hosted service, command line, docs, design)
