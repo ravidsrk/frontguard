@@ -1201,3 +1201,16 @@ Paths without a package are under packages/cli/src.
 | R-955 | cloud-api, hosted full report | The full report of a hosted run says to keep a change with a command that saves local baselines, and has no way back to the run | audit 39 hosted 2 | low | Fixed: done, with a test |
 | R-956 | cloud-api/src/routes/keys.ts, billing.ts | The API keys page calls a key never used when only keys or billing requests used it | audit 39 hosted 3 | cosmetic | Fixed: done, with a test |
 | R-957 | integrations/netlify | A 429 on submitting says to fix something, although waiting a minute is enough | audit 39 hosted, suspicion | low | Fixed: done, with a test |
+| R-958 | cli/src/cli/init.ts, portOf | init --ci still writes port 3000 for npx @11ty/eleventy | audit 39 docs 1 | low | Fixed: done, with a test |
+| R-959 | cli/src/cli/init.ts | init --storybook-url takes an address that the config refuses | audit 39 docs 2 | low | Fixed: done, with a test |
+| R-960 | cli/src/core/pipeline-pages.ts, statusProblem | When actions lead to an error page, the error blames the route and gives advice that would remove a good baseline | audit 39 docs 3 | low | Fixed: done, with a test |
+| R-961 | cli/src/cli/init.ts:750 | init --ci says the workflow waits for the published Storybook although it starts the local one | audit 39 docs 4 | cosmetic | Fixed: done, with a test |
+| R-962 | cli/src/graph/resolver.ts, getChangedPaths | onlyChanged passes a broken page in a clone with depth 1 that sits on a branch | audit 39 command 1 | high | Fixed: done, with a test |
+| R-963 | cli/src/cli/init.ts, portOf | init --ci can start the build script instead of the server | audit 39 command 2 | medium | Fixed: done, with a test |
+| R-964 | cli/src/cli/init.ts, findStart | Hexo and VuePress projects with their usual script names do not get their port, and Hexo no workflow | audit 39 command 3 | low | Fixed: done, with a test |
+| R-965 | cli/src/graph/resolver.ts | A pull request with a checkout of depth 1 is called the branch that others are compared with | audit 39 command 4 | low | Fixed: done, with a test |
+| R-966 | cli/src/report | A read-only project folder ends with ENOENT for the report folder | audit 39 command 5 | cosmetic | Fixed: done, with a test |
+| R-967 | cli/src/report/assets/report.css, .jump-name | At 1440 and 1480 px the pictures jump 40 px between the views, and around 1024 px between shots with one and several changes | audit 39 design 1 | low | Fixed: done, with a test |
+| R-968 | apps/web/src/components/run/Compare.tsx | The focused slider of the comparison is outside the window on phones and at 400% zoom | audit 39 design 2 | low | Fixed: done, with a test |
+| R-969 | cli/src/report/assets/report.client.js, listOf | A right-to-left page name reads in the opposite order in the list of shots still to review | audit 39 design 3 | cosmetic | Fixed: done, with a test |
+| R-970 | cloud-api/src/dashboard/render.ts, setPaintMode | On a phone only a strip of the picture shows after Ignore a region, although one is to draw on it | audit 39 design, suspicion | low | Fixed: looked at, left as it is: the picture starts right below the form, and drawing and saving by touch work |

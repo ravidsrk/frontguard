@@ -37,6 +37,7 @@ import { beforePush, pushCommand } from '../storage/baseline-state.js';
 import { isOwnFile } from '../storage/own-files.js';
 import { gitIn } from '../storage/saved-from.js';
 import { gitEnv } from '../utils/git.js';
+import { SetupError } from '../core/pipeline-errors.js';
 import { isLocalHost } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { CLI_COMMAND, errorText } from '../utils/text.js';
@@ -142,13 +143,25 @@ function packageManagerIn(dir: string): PackageManager | undefined {
 /** What a workflow has to run before the pages answer. */
 type Start = Pick<CiWorkflowConfig, 'devScript' | 'scriptPort' | 'buildScript' | 'serveFolder'>;
 
+/** Dev servers without a template of their own, with the port that they use when nobody names one. Their builds are no servers. */
+const OTHER_SERVERS: ReadonlyArray<[RegExp, number]> = [
+  [/\beleventy\b.*\s--serve\b/, 8080],
+  [/\bvuepress(?:-\w+)? (?:dev|serve)\b/, 8080],
+  [/\bvitepress dev\b/, 5173],
+  [/\bhexo (?:server|s)\b/, 4000],
+];
+
 /** Ports of commands that say none. Those of dev servers are in the templates of the frameworks. */
 const USUAL_PORTS: ReadonlyArray<[RegExp, number]> = [
   [/\bvite preview\b/, 4173],
   [/\bastro preview\b/, 4321],
   [/\b(?:next start|nuxt preview|nuxi preview|remix-serve|react-router-serve|serve)\b/, 3000],
   [/\bhttp-server\b/, 8080],
+  ...OTHER_SERVERS,
 ];
+
+const usualPort = (command: string, servers: typeof USUAL_PORTS): number | undefined =>
+  /(?:^|\s)(?:-p|--port)\b|\bPORT=/.test(command) ? undefined : servers.find(([server]) => server.test(command))?.[1];
 
 /** A server for what a build made. */
 const SERVES_BUILD = /\bpreview\b|\bnext start\b|\b(?:remix|react-router)-serve\b|(?:^|\s)(?:serve|http-server)\b/;
@@ -173,14 +186,14 @@ function findStart(cwd: string, framework: string | null, { target, address, dir
   const wanted = localPort(address);
   if (target === 'app') {
     const expectedScripts = getFrameworkInfo(framework).ciScripts;
-    const devScript = expectedScripts.find(commandOf);
-    const devPort = devScript && (portOf(commandOf(devScript)) ?? (/\bnext\b/.test(commandOf(devScript)) ? undefined : portInConfig(cwd) ?? (/\bremix vite:dev\b/.test(commandOf(devScript)) ? 5173 : undefined)));
+    const devScript = expectedScripts.find(commandOf) ?? Object.keys(scripts).find((name) => OTHER_SERVERS.some(([server]) => server.test(commandOf(name))));
+    const devPort = devScript && (portOf(commandOf(devScript)) ?? usualPort(commandOf(devScript), OTHER_SERVERS) ?? (/\bnext\b/.test(commandOf(devScript)) ? undefined : portInConfig(cwd) ?? (/\bremix vite:dev\b/.test(commandOf(devScript)) ? 5173 : undefined)));
     // `vite preview` answers on a port of its own, and a config that names that port means the built app.
     const other =
       wanted !== undefined && wanted !== (devPort || getFrameworkInfo(framework).defaultPort)
         ? Object.keys(scripts).find((name) => {
             const command = commandOf(name);
-            return (portOf(command) ?? USUAL_PORTS.find(([server]) => server.test(command))?.[1]) === wanted;
+            return (portOf(command) ?? usualPort(command, USUAL_PORTS)) === wanted;
           })
         : undefined;
     if (other) {
@@ -281,10 +294,8 @@ function resolveCiWorkflowConfig(
 /** The port in a command such as `next dev -p 4000`. A command that starts several programs does not say whose port it is. */
 function portOf(command: string): number | undefined {
   if (/["'|]|\bconcurrently\b|\brun-p\b|(?<!&)&(?!&)/.test(command)) return undefined;
-  // Tools without a template of their own.
-  const usual = { eleventy: 8080, vuepress: 8080, hexo: 4000 }[/(?:^|\s)(eleventy|vuepress|hexo)(?=\s|$)/.exec(command)?.[1] ?? ''];
   const port = /(?:^|\s)(?:-p[ =]?|--port[ =])(\d+)\b/.exec(command) ?? /\bPORT=(\d+)\b/.exec(command);
-  return port ? Number(port[1]) : usual;
+  return port ? Number(port[1]) : undefined;
 }
 
 /** The port that a config sets for the dev server: `server: { port: 8080 }` of Vite and Astro, `devServer` of Nuxt. */
@@ -554,6 +565,10 @@ function printCommands(purpose: string, commands: string[]): void {
 export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   const cwd = resolve(opts.cwd ?? process.cwd());
   const format: 'ts' | 'js' | 'json' = opts.format ?? 'ts';
+  // The config refuses anything else.
+  if (opts.storybookUrl !== undefined && !(URL.canParse(opts.storybookUrl) && /^https?:\/\//i.test(opts.storybookUrl))) {
+    throw new SetupError(`Invalid --storybook-url value "${opts.storybookUrl}": expected an address such as ${DEFAULT_STORYBOOK_URL}`);
+  }
 
   // --- Detect framework + Storybook -----------------------------------------
   const framework = detectFramework(cwd);
@@ -723,7 +738,8 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   const found = resolveCiWorkflowConfig(cwd, place, framework, planned);
   const script = 'config' in found ? found.config : found.devScript ? { packageManager: 'npm', devScript: found.devScript } : null;
   const startScript = script ? `: ${script.packageManager} run ${script.devScript}` : useStorybook ? ', for example with npm run storybook' : '';
-  const start: Array<[text: string, command?: string]> = useStorybook
+  const isPublished = useStorybook && !isLocalHost(new URL(storybookUrl).hostname);
+  const start: Array<[text: string, command?: string]> = isPublished ? [] : useStorybook
     ? [[`Start your Storybook in another terminal${startScript}. It should answer at ${storybookUrl}`]]
     : [
         [`Check baseUrl and routes in ${fileName}`],
@@ -747,7 +763,9 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   }
   if (opts.ci && existsSync(workflowPath)) {
     logger.newline();
-    logger.plain(`${workflowFile} waits for the same address as ${fileName}. If you change the address later, delete the workflow and run ${CLI_COMMAND} init --ci again.`);
+    const own = serverFor(planned, framework, scriptPort);
+    if (isPublished) logger.plain(`${workflowFile} does not use ${storybookUrl}. It starts the Storybook of the pull request and compares ${own.address}.`);
+    else logger.plain(`${workflowFile} waits for the same address as ${fileName}. If you change the address later, delete the workflow and run ${CLI_COMMAND} init --ci again.`);
   }
   printPush('To compare in CI', `git add ${commitPaths.join(' ')} && git commit -m "Add Frontguard"`);
   if (!opts.ci) addWorkflow();

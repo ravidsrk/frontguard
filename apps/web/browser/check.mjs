@@ -173,6 +173,19 @@ const JOURNEYS = {
       await page.context().close();
     }
   },
+  'the handle of the comparison is in view while it has the focus': async (browser, base, faults) => {
+    for (const [width, height] of [[390, 844], [427, 267], [320, 256]]) {
+      const page = await open(browser, 'phone', faults, { viewport: { width, height } });
+      await page.goto(base, { waitUntil: 'networkidle' });
+      await page.locator('.fg-strip .fg-frame').last().focus();
+      for (let i = 0; i < 10 && !(await page.locator('.fg-split input:focus').count()); i++) await page.keyboard.press('Tab');
+      await page.waitForFunction(() => {
+        const handle = document.querySelector('.fg-split:has(input:focus) i')?.getBoundingClientRect();
+        return handle && handle.top >= 0 && handle.bottom <= innerHeight;
+      }, undefined, { timeout: 5000 }).catch(() => assert.fail(`the handle is not in view at ${width}x${height}`));
+      await page.context().close();
+    }
+  },
   'a frame that is cut off can be tapped': async (browser, base, faults) => {
     const page = await open(browser, 'phone', faults, { hasTouch: true });
     await page.goto(base, { waitUntil: 'networkidle' });

@@ -506,6 +506,14 @@ describe('init --ci in a project that is already set up', () => {
     expect(found.output).not.toContain('seems to answer');
   });
 
+  // R-963
+  it.each([
+    ['http://localhost:4000', { build: 'hexo generate', clean: 'hexo clean', deploy: 'hexo deploy', server: 'hexo server' }, 'server'],
+    ['http://localhost:8080', { build: 'eleventy', serve: 'http-server _site' }, 'serve'],
+  ])('starts the server and not the build of the same tool, for %s', async (baseUrl, scripts, name) => {
+    expect((await serverOf(`export default { baseUrl: '${baseUrl}' }`, scripts)).script).toBe(name);
+  });
+
   it('warns when nothing uses the port of baseUrl', async () => {
     const { output, script } = await serverOf("export default { baseUrl: 'http://localhost:8123' }", { dev: 'vite --port 5200' });
     expect(script).toBe('dev');
@@ -517,8 +525,14 @@ describe('init --ci in a project that is already set up', () => {
     ['next', { dev: 'next dev -p4000' }, {}, 4000],
     // R-945
     ['@11ty/eleventy', { start: 'eleventy --serve' }, {}, 8080],
+    ['@11ty/eleventy', { start: 'npx @11ty/eleventy --serve' }, {}, 8080],
     ['@11ty/eleventy', { start: 'npx eleventy --serve --port=4000' }, {}, 4000],
     ['next', { dev: 'cross-env PORT=4001 next dev' }, {}, 4001],
+    // R-963, R-964: a build is no server, whatever port its tool uses.
+    ['a build beside another server', { start: 'eleventy && serve _site' }, {}, 3000],
+    ['hexo', { build: 'hexo generate', clean: 'hexo clean', server: 'hexo server' }, {}, 4000],
+    ['vuepress', { 'docs:build': 'vuepress build docs', 'docs:dev': 'vuepress dev docs' }, {}, 8080],
+    ['vitepress', { 'docs:build': 'vitepress build docs', 'docs:dev': 'vitepress dev docs' }, {}, 5173],
     ['vite', { dev: 'vite --port 8080' }, {}, 8080],
     ['vite', { dev: 'vite' }, { 'vite.config.ts': "export default {\n  // server: { port: 1 },\n  server: { proxy: { '/api': { target: 'x', port: 2 } }, port: 8081 },\n  preview: { port: 3 },\n};\n" }, 8081],
     ['nuxt', { dev: 'nuxt dev' }, { 'nuxt.config.ts': 'export default defineNuxtConfig({ devServer: { port: 8082 } });\n' }, 8082],
@@ -543,6 +557,15 @@ describe('init --ci in a project that is already set up', () => {
     await initWithOutput({ cwd: dir, ci: true, storybook: true, storybookUrl: 'http://localhost:7100' });
     expect(readFileSync(join(dir, 'frontguard.config.ts'), 'utf-8')).toContain("url: 'http://localhost:7100'");
     expect(readFileSync(workflow(), 'utf-8')).toContain("const u='http://localhost:7100'");
+
+    // R-961: a published Storybook is not what the workflow compares.
+    rmSync(workflow());
+    rmSync(join(dir, 'frontguard.config.ts'));
+    const { output } = await initWithOutput({ cwd: dir, ci: true, storybookUrl: 'https://sb.example.com' });
+    expect(readFileSync(workflow(), 'utf-8')).toContain("const u='http://localhost:7007'");
+    expect(output).toContain('does not use https://sb.example.com. It starts the Storybook of the pull request and compares http://localhost:7007.');
+    expect(output).not.toContain('It should answer at');
+    expect(output).not.toContain('waits for the same address');
   });
 
   it.each([

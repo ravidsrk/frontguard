@@ -12,7 +12,7 @@
 
 import { createHash } from 'node:crypto';
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Reporter, PipelineStage, RunResult, DiffResult } from '../core/types.js';
 import { loadReview } from '../cli/load-review.js';
 import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, setupNote } from '../utils/approve.js';
@@ -150,7 +150,12 @@ ${renderNotices(result, this.errors)}
    * If that folder cannot be created they are embedded as data URIs instead.
    */
   writeReport(result: RunResult, outputDir: string): Promise<void> {
-    mkdirSync(outputDir, { recursive: true });
+    try {
+      mkdirSync(outputDir, { recursive: true });
+    } catch (err) {
+      // On a read-only disk Node says that the folder does not exist.
+      throw new Error(`Could not make the folder for the report, ${resolve(outputDir)}. Can this user write there? (${(err as Error).message})`, { cause: err });
+    }
 
     let resolveImage: ImageResolver = inlineImage;
     const imagesDir = join(outputDir, 'images');

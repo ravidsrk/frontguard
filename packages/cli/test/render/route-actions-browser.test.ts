@@ -1,5 +1,6 @@
 /** What the screenshot of a page with `actions` shows (R-914, R-915, R-916). */
 import { createServer, type Server } from 'node:http';
+import { statusProblem } from '../../src/core/pipeline-pages.js';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { chromium, type Browser } from 'playwright';
@@ -114,7 +115,10 @@ describe('a page with actions', () => {
 
   it('does not take an error page for the page', async () => {
     vi.spyOn(logger, 'warn').mockImplementation(() => {});
-    expect((await capture([click('broken')])).httpStatus).toBe(500);
+    const broken = await capture([click('broken')]);
+    expect(broken).toMatchObject({ httpStatus: 500, openedByActions: true });
+    // R-960: the page itself is fine, so nothing about pruning it.
+    expect(statusProblem(broken)).toBe('The actions of the route led to a page that answered HTTP 500. Check the actions. If you want to see that page, set status: 500 on the route.');
     // R-931
     const warn = vi.spyOn(logger, 'warn').mockClear();
     expect((await capture([click('broken')], { status: 500 })).httpStatus).toBeUndefined();

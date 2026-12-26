@@ -3,6 +3,7 @@
  * and the commands it builds from those decisions.
  */
 import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -755,7 +756,7 @@ describe('HTML report in a browser', () => {
   });
 
   it('names the change in the toolbar, and keeps the handle off it', async () => {
-    await open([shot('/a', 390)], 1440, 900);
+    await open([shot('/a', 390)], 1600, 900);
     const name = page.locator('.shot.is-active .jump-name');
     await expect.poll(() => name.textContent()).toBe('button.pay');
     await page.keyboard.press('n');
@@ -946,6 +947,14 @@ describe('HTML report in a browser', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   });
 
+  // R-966: a file in the way stands for a disk that nobody can write to.
+  it('says which folder it could not make', async () => {
+    const { dir, cleanup } = createTempDir();
+    cleanups.push(cleanup);
+    writeFileSync(join(dir, 'file'), '');
+    expect(() => new HTMLReporter().writeReport({ diffs: [], config: {} } as unknown as RunResult, join(dir, 'file', 'report'))).toThrow(`Could not make the folder for the report, ${join(dir, 'file', 'report')}. Can this user write there?`);
+  });
+
   // R-949
   it('keeps the parts of a Hebrew address in order in the undo line and the next steps', async () => {
     const route = '/מוצרים/abc/דף-1';
@@ -954,10 +963,28 @@ describe('HTML report in a browser', () => {
     expect(await page.locator('#undo bdi').textContent()).toBe(route);
     expect(await page.locator('#undo span').textContent()).toContain(': ' + route);
     expect(await page.locator('#next-steps p bdi').allTextContents()).toEqual([route]);
+    // R-969
+    expect(await page.locator('#next-steps .to-list bdi').allTextContents()).toEqual([route]);
   });
 
   // R-948: the pictures must not move while you step through the changes.
-  it.each([901, 1100, 1280, 1366, 1440])('keeps the pictures in place for a long, a short and no name of the change, at %i px', async (width) => {
+  // R-967: nor when somebody changes the view, or goes to a shot with one change.
+  it.each([901, 960, 980, 1024, 1135, 1136, 1232, 1233, 1280, 1365, 1366, 1440, 1535, 1536])('keeps the toolbar on one row in every view, at %i px', async (width) => {
+    const one = shot('/one', 390);
+    await open([shot('/a', 390), { ...one, clusters: one.clusters!.slice(0, 1) }], width, 800);
+    const heights = new Set<number>();
+    for (const id of await page.locator('.shot').evaluateAll((all) => all.map((el) => el.id))) {
+      await page.evaluate((hash) => { location.hash = hash; }, id);
+      await page.locator(`[id="${id}"].is-active`).waitFor();
+      for (const key of ['1', '2', '3', '4', '5']) {
+        await page.keyboard.press(key);
+        heights.add(await page.locator('.shot.is-active .toolbar').evaluate((el) => (el as HTMLElement).offsetHeight));
+      }
+    }
+    expect(heights.size).toBe(1);
+  });
+
+  it.each([901, 1100, 1280, 1366, 1440, 1600])('keeps the pictures in place for a long, a short and no name of the change, at %i px', async (width) => {
     const names = ['main > section.checkout-summary > ul', 'nav.top'];
     await open([shot('/a', 390, { clusters: names.map((targetSelector, i) => ({ ...shot('/a', 390).clusters![0], targetSelector })) })], width, 800);
     const top = () => page.evaluate(() => Math.round(document.querySelector('.shot.is-active .stage')!.getBoundingClientRect().top + scrollY));

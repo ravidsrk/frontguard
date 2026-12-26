@@ -119,6 +119,19 @@ describe('changed files', () => {
     expect(changed()).toEqual(['app/page.tsx']);
   });
 
+  // R-962: a clone with depth 1 on a branch looks like a repository with one commit. A file that CI writes is not all that differs.
+  it.each([[[]], [['--detach']]])('does not take a clone that was cut off for the whole history (%j)', (detach) => {
+    git('checkout', '--quiet', '-b', 'pr');
+    commit({ 'app/page.tsx': page('new home') });
+    git('checkout', '--quiet', 'master');
+    const clone = mkdtempSync(join(tmpdir(), 'fg-shallow-'));
+    execFileSync('git', ['clone', '--quiet', '--depth', '1', '--branch', 'pr', `file://${dir}`, clone]);
+    if (detach.length > 0) execFileSync('git', ['checkout', '--quiet', ...detach], { cwd: clone });
+    writeFileSync(join(clone, 'generated.css'), 'a{}');
+    expect(getChangedPaths(clone, { GITHUB_BASE_REF: 'master' }).unknownBase).toMatch(/does not have the history.*fetch-depth: 0.*rendering all routes/);
+    rmSync(clone, { recursive: true, force: true });
+  });
+
   it('says so when there is nothing to compare with', () => {
     git('branch', '-m', 'master', 'trunk');
     commit({ 'app/page.tsx': page('new home') });

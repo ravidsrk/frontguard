@@ -169,6 +169,12 @@ describe('runInit — Storybook auto-detection', () => {
     expect(JSON.parse(readFileSync(join(tempDir, 'frontguard.config.json'), 'utf-8'))).toMatchObject({ baseUrl: 'http://localhost:7007', storybook: { url: 'http://localhost:7007' } });
   });
 
+  // R-959
+  it.each(['localhost:5650', 'banana', 'file:///tmp'])('refuses the address %s, which the config would refuse', async (storybookUrl) => {
+    await expect(runInit({ cwd: tempDir, storybookUrl })).rejects.toThrow(`Invalid --storybook-url value "${storybookUrl}": expected an address such as http://localhost:6006`);
+    expect(existsSync(join(tempDir, 'frontguard.config.ts'))).toBe(false);
+  });
+
   it('emits a JSON config with the storybook block when format=json', async () => {
     mkdirSync(join(tempDir, '.storybook'), { recursive: true });
     writeFileSync(join(tempDir, '.storybook', 'main.ts'), 'export default {};');

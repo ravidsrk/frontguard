@@ -359,8 +359,22 @@ h2:focus { outline: none; }
   .dock-q { font-size: var(--t-sm); }
   .dock-actions .btn { padding-inline: var(--s2); }
 }
-/* The name would need a second row. The finding above has it too. */
-@media (max-width: 85.3125em) { .jump-name { display: none; } }
+/* The toolbar keeps one row in every view, or the pictures would move when somebody changes the view or the shot.
+   The name of the change goes first, since the finding above has it too. */
+@media (max-width: 95.9375em) { .jump-name { display: none; } }
+@media (min-width: 56.3125em) and (max-width: 85.3125em) {
+  .toolbar { column-gap: var(--s1); }
+  .toolbar :is(.tool, .seg button) { padding-inline: var(--s2); }
+}
+@media (min-width: 56.3125em) and (max-width: 77em) {
+  .toolbar .seg button { padding-inline: var(--s1); }
+  .toolbar .long { display: none; }
+  .toolbar .short { display: inline; }
+  .slider input { width: 4rem; }
+}
+@media (min-width: 56.3125em) and (max-width: 61.25em) {
+  .shot:is([data-view-mode="swipe"], [data-view-mode="flip"], [data-view-mode="onion"]) .jump span { display: none; }
+}
 /* No room for one row: the position stays beside the question, and the answers get the second row. */
 @media (min-width: 40.0625em) and (max-width: 79.3125em) {
   .toolbar { column-gap: var(--s1); }
@@ -419,7 +433,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .notice:has(> summary) { padding-block: 0; }
   .notice[open] { padding-bottom: var(--s3); }
 }
-@media (max-width: 62.9375em) { .wide-only { display: none; } }
+@media (max-width: 70.9375em) { .wide-only { display: none; } }
 @media (min-width: 56.3125em) { .rail-toggle { display: none; } }
 
 /* On a phone the picture comes first: one row for the page, one for the reason, one for the tools. */

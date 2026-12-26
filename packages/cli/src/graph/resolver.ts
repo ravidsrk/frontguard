@@ -355,6 +355,10 @@ export function getChangedPaths(
     const base = findBaseBranch(resolvedDir, env);
     const branchFiles = base && gitDiff(resolvedDir, `${base}...HEAD`);
     if (branchFiles) committed = branchFiles;
+    // A clone that was cut off looks like a repository with one commit, and that commit can have changes.
+    else if (!base && gitLines(resolvedDir, ['rev-parse', '--is-shallow-repository'])?.[0] === 'true') {
+      return unknown('this checkout does not have the history to compare with (in GitHub Actions, set fetch-depth: 0)');
+    }
     // One commit and no other branch: only the working tree can differ.
     else if (base || gitLines(resolvedDir, ['rev-parse', '--verify', '--quiet', 'HEAD~1'])) {
       return unknown(base ? `could not compare with ${base}` : 'found no base branch to compare with');

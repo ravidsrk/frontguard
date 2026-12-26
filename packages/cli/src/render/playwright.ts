@@ -649,6 +649,7 @@ export async function executeTask(
       }
     }
     const expected = task.route.status;
+    let openedByActions = false;
     let httpStatus = (expected === undefined ? status >= 400 : status !== expected) ? status : undefined;
     const sayStatus = (): void => logger.warn(`Route ${task.route.path} returned HTTP ${status}`);
     // The status in the settings can be the one of the page that the actions lead to.
@@ -686,6 +687,7 @@ export async function executeTask(
         if (opened === expected || (expected === undefined && opened < 400)) httpStatus = undefined;
         else if (opened >= 400) {
           httpStatus = opened;
+          openedByActions = true;
           logger.warn(`The actions of ${task.route.path} led to a page that returned HTTP ${opened}`);
         }
         // Another document has none of what was added to the first one.
@@ -898,7 +900,7 @@ export async function executeTask(
       ...(domElements.length > 0 ? { domElements } : {}),
       ...(hx ? { horizontalOverflow: hx } : {}),
       ...(perfMetrics ? { perfMetrics } : {}),
-      ...(httpStatus !== undefined ? { httpStatus } : {}),
+      ...(httpStatus !== undefined ? { httpStatus, ...(openedByActions ? { openedByActions } : {}) } : {}),
       ...(landed && canonicalize(landed) !== canonicalize(url) ? { landed } : {}),
       ...(blockUrls.length > 0 || blockedRequestsCount > 0 ? { blockedRequestsCount } : {}),
     };

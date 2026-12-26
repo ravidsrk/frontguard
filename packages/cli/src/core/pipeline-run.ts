@@ -413,7 +413,7 @@ async function runCapturedPipeline(
           let diff: DiffResult;
           const gone = await goneProblem(shot, baselineManifest, found, origins);
           const isRenamed = renamed.has(shot.route.path);
-          const answered = shot.httpStatus === undefined ? undefined : statusProblem(shot.route, shot.httpStatus, config) + (gone.note ?? '');
+          const answered = shot.httpStatus === undefined ? undefined : statusProblem(shot, config) + (gone.note ?? '');
           const problem = answered ?? (isRenamed ? RENAMED : undefined);
 
           // Resolve the effective threshold: per-route override wins over global.

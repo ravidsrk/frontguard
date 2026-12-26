@@ -118,6 +118,10 @@ function Split({ shot }: { shot: SampleShot }) {
         aria-label="Move the line between the approved page and this change"
         value={Math.round(seam ?? rest)}
         onChange={(event) => setSeam(Number(event.target.value))}
+        // The focus shows on the handle, which can be below the window.
+        onFocus={(event) => {
+          if (event.target.matches(':focus-visible')) event.target.parentElement?.querySelector('i')?.scrollIntoView({ block: 'nearest' })
+        }}
       />
     </div>
   )

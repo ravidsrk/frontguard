@@ -699,6 +699,8 @@ export interface ScreenshotResult {
   modeConfig?: CaptureModeConfig;
   /** Set when the page answered with a status that it should not have. The picture is not of the page then. */
   httpStatus?: number;
+  /** The page itself answered as it should. Its `actions` opened the one with `httpStatus`. */
+  openedByActions?: true;
   /** The address that the app showed in the end, when it is another page than the one that was opened. */
   landed?: string;
   /** Performance metrics collected directly from `page.evaluate`, immune to DOM spoofing. */

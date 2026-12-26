@@ -290,7 +290,10 @@ export async function goneProblem(
 }
 
 /** What is wrong with a page that answered, but not with the status that it should have. */
-export function statusProblem(route: Route, status: number, config?: FrontguardConfig): string {
+export function statusProblem({ route, httpStatus: status = 0, openedByActions }: Pick<ScreenshotResult, 'route' | 'httpStatus' | 'openedByActions'>, config?: FrontguardConfig): string {
+  if (openedByActions) {
+    return `The actions of the route led to a page that answered HTTP ${status}${route.status === undefined ? '' : `, and the route has status: ${route.status}`}. Check the actions. If you want to see that page, set status: ${status} on the route.`;
+  }
   const what = `The page answered HTTP ${status}.`;
   if (route.status !== undefined) return `The page answered HTTP ${status}, and its route has status: ${route.status}.`;
   if (status === 401 || status === 403) return `${what} If it needs a login, set auth.storageState.`;
