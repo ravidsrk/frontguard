@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[06:19] Phase 7 of 7: Fix until done
+Done: three of the four audit 43 reviewers are finished: 13 issues, all fixed. Medium, caused by my own fix of round 42: for a monitor moved out of a project, approving a run of the old project also cancelled a later rejection, so a rejected bug could become the baseline without an alert. The page now remembers which rejection it waits for. The rest was low or cosmetic (cut-off advice in Playwright's report, no times in old run history, a logo invisible with forced colors).
+Now: waiting for the command line reviewer, looking at the printed dashboard again.
+Next: the full check, then audit 44. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1228 fixed / 0 open / 3 blocked / 1 on the roadmap / 1232 total
+Checks: types and lint pass; tests of the changed parts pass; full build, tests and website in the browser not run since these fixes
+Commit: 6d6bd58 Shorter plugin advice, times in the run history, and the reason behind a failed request
+
 [06:07] Phase 7 of 7: Fix until done
 Done: the full check of the audit 42 fixes, all green: 7778 unit and integration tests, 8 end-to-end tests, 144 page views, 188 with large text, 20 browser journeys, Lighthouse 98 to 100.
 Now: audit 43 with four fresh reviewers.
