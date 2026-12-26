@@ -310,6 +310,12 @@ export interface ResolvedRouteMode {
   settings?: CaptureModeConfig;
 }
 
+/** Whether a word has the letters of `name` in another order or case, or all but one. */
+function isMisspelled(word: string, name: string): boolean {
+  const [a, b] = [word, name].map((text) => [...text.toLowerCase()].sort().join(""));
+  return a === b || [...b].some((_, i) => b.slice(0, i) + b.slice(i + 1) === a);
+}
+
 function lookupModeSettings(
   name: string,
   globalModes?: Record<string, CaptureModeConfig>,
@@ -780,10 +786,10 @@ export const configSchema = z.object({
   const known = [...new Set([...Object.keys(config.modes ?? {}), "light", "dark"])];
   for (const [i, entry] of (config.routes ?? []).entries()) {
     if (typeof entry === "string") continue;
-    // `mode` can also be a new name, which keeps two entries of one path apart. Only a likely mistake is one there.
+    // `mode` can also be a new name, such as cart beside dark, which keeps two entries of one path apart.
     const wrong = Array.isArray(entry.modes)
       ? entry.modes.find((name) => !known.includes(name))
-      : entry.mode !== undefined && entry.modes === undefined && !known.includes(entry.mode) && closestName(entry.mode, known) ? entry.mode : undefined;
+      : entry.mode !== undefined && entry.modes === undefined && !known.includes(entry.mode) && known.some((name) => isMisspelled(entry.mode!, name)) ? entry.mode : undefined;
     if (wrong === undefined) continue;
     const meant = closestName(wrong, known);
     ctx.addIssue({

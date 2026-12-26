@@ -695,6 +695,25 @@ describe('runPollingLoop / createPollingController', () => {
     }
   });
 
+  // R-1072
+  it('sends the login of a webhook address as a header, and never prints it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 307, headers: { location: '/new' } }))
+      .mockRejectedValue(new TypeError('fetch failed'));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await sendWebhookAlert('https://us%40er:p%3Aw@hooks.example.com/x?token=sek', { tool: 'frontguard-monitor', timestamp: '', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
+      expect(fetchMock.mock.calls.map(([url, init]) => [url, init.headers.Authorization])).toEqual(
+        ['https://hooks.example.com/x?token=sek', 'https://hooks.example.com/new'].map((url) => [url, `Basic ${Buffer.from('us@er:p:w').toString('base64')}`]));
+      expect(warn.mock.calls.flat().join()).toMatch(/hooks\.example\.com failed: fetch failed$/);
+      expect(() => createMonitorPlugin({ urls: ['https://a.test'], alerts: { webhook: 'ftp://user:pw@a.test' } }).setup!(makeContext())).toThrow(/^(?!.*pw@)/);
+    } finally {
+      vi.unstubAllGlobals();
+      warn.mockRestore();
+    }
+  });
+
   it('goes on with a warning when the webhook cannot be reached', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed', { cause: new Error('ECONNREFUSED') }));

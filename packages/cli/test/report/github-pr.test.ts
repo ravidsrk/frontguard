@@ -54,6 +54,26 @@ describe('GitHubPRReporter', () => {
     expect(plain.body).toMatch(/^<!-- frontguard-report -->\n\n### ✅ Frontguard: /);
   });
 
+  // R-1074
+  it('replaces the comment of an earlier run when a run cannot start, and writes no new one', async () => {
+    vi.stubEnv('GITHUB_TOKEN', 'token');
+    const user = { login: 'github-actions[bot]', type: 'Bot' };
+    let comments = [{ id: 7, body: renderComment(result), user }];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => new Response(init?.method ? '' : JSON.stringify(comments), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const reporter = new GitHubPRReporter({ owner: 'test', repo: 'repo', prNumber: 1 });
+    await reporter.onFailure('Invalid Frontguard config:\nviewports: <b>@someone</b> sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789');
+    const [url, init] = fetchMock.mock.lastCall!;
+    expect([url, init!.method]).toEqual([expect.stringMatching(/\/comments\/7$/), 'PATCH']);
+    const { body } = JSON.parse(String(init!.body)) as { body: string };
+    expect(body).toMatch(/^<!-- frontguard-report -->\n\n### ❌ Frontguard: the run could not start\n/);
+    expect(body).toContain('Invalid Frontguard config:\nviewports: &lt;b&gt;');
+    expect(body).not.toContain('abcdefghijklmnop');
+    comments = [];
+    await reporter.onFailure('Invalid');
+    expect(fetchMock.mock.calls.filter(([, options]) => options?.method)).toHaveLength(1);
+  });
+
   it('uses the GitHub Enterprise API URL from the Actions environment', async () => {
     vi.stubEnv('GITHUB_TOKEN', 'token');
     vi.stubEnv('GITHUB_API_URL', 'https://github.example.com/api/v3');

@@ -63,6 +63,9 @@ it('reads a local report that PowerShell wrote, and names one that is not comple
       writeFileSync(file, broken);
       await expect(recentRuns(createLocalReportClient(file), {})).rejects.toThrow(`The Frontguard report "${file}" is ${what}. A run may still be writing it`);
     }
+    // R-1075
+    writeFileSync(file, '\n> x@1.0.0 vr\n> frontguard run\n\n{"diffs":[]}');
+    await expect(recentRuns(createLocalReportClient(file), {})).rejects.toThrow('has other text before the report');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

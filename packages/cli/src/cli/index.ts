@@ -42,7 +42,7 @@ import { HTMLReporter } from '../report/html.js';
 import { comparedAddress, comparedRunner } from '../discovery/capture-runner.js';
 import { entriesNamed, routeNames } from '../discovery/page-names.js';
 import { atAddress, inPreview } from '../core/pipeline-plugins.js';
-import { createReporter } from '../report/factory.js';
+import { createReporter, reportFailure } from '../report/factory.js';
 import { cutPagesNote, resultExitCode, sharedError, verdict } from '../report/verdict.js';
 import { logger, setLogLevel, setVerbose } from '../utils/logger.js';
 import { knowLogins } from '../utils/known-logins.js';
@@ -556,6 +556,7 @@ export async function main(argv?: string[]): Promise<number> {
       } catch (err) {
         logger.error(formatFatalError(err));
         exitCode = 2;
+        if (!opts.updateBaselines && opts.mode !== 'judge') await reportFailure(formatFatalError(err).replace(/\n {4}/g, '\n'));
         await emitTelemetry(
           {
             command: 'run',

@@ -51,7 +51,10 @@ describe('configSchema', () => {
     expect(problem({ modes: ['day', 'nigth'] }, modes)).toContain('routes.0.modes: / asks for the mode "nigth", which is not under modes in the config. Did you mean "night"?');
     expect(problem({ mode: 'nigth' }, modes)).toContain('Did you mean "night"?');
     expect(problem({ modes: ['compact'] })).toContain('It has light, dark.');
-    for (const route of [{ modes: ['day', 'dark'] }, { modes: false }, { modes: [] }, { modes: { nigth: {} } }, { mode: 'night' }, { mode: 'menu-open' }]) expect(problem(route, modes)).toBeUndefined();
+    for (const mode of ['nigt', 'Night', 'Dark']) expect(problem({ mode }, modes)).toContain('Did you mean');
+    // R-1071
+    for (const mode of ['cart', 'card', 'park', 'right', 'light2']) expect(problem({ mode })).toBeUndefined();
+    for (const route of [{ modes: ['day', 'dark'] }, { modes: false }, { modes: [] }, { modes: { nigth: {} } }, { mode: 'night' }, { mode: 'menu-open' }, { mode: 'dark2' }]) expect(problem(route, modes)).toBeUndefined();
   });
 
   it('throws ZodError when threshold is a string', () => {

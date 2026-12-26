@@ -139,14 +139,20 @@ const WEBHOOK_TIMEOUT_MS = 10_000;
 export async function sendWebhookAlert(webhookUrl: string, payload: AlertPayload): Promise<void> {
   assertHttpUrl(webhookUrl, 'monitor webhook');
   try {
-    const send = (address: string): Promise<Response> => fetch(reachableUrl(address), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(redactDeep(payload)),
-      signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
-      // Following a 301 or 302 would send a GET without the alert.
-      redirect: 'manual',
-    });
+    const send = (address: string): Promise<Response> => {
+      // `fetch` refuses an address with a login in it.
+      const url = new URL(reachableUrl(address));
+      const login = [url.username, url.password].map(decodeURIComponent).join(':');
+      url.username = url.password = '';
+      return fetch(url.href, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(login === ':' ? {} : { Authorization: `Basic ${Buffer.from(login).toString('base64')}` }) },
+        body: JSON.stringify(redactDeep(payload)),
+        signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+        // Following a 301 or 302 would send a GET without the alert.
+        redirect: 'manual',
+      });
+    };
     let address = webhookUrl;
     let response = await send(address);
     // These ask for the same request at another address.
@@ -298,7 +304,7 @@ export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
         }
       }
       if (config.alerts?.webhook && !isHttpUrl(config.alerts.webhook)) {
-        throw new Error(`[frontguard-monitor] Invalid webhook URL: ${config.alerts.webhook}`);
+        throw new Error('[frontguard-monitor] Invalid webhook URL: it must start with http:// or https://');
       }
 
       if (config.historyDir) {

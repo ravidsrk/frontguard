@@ -500,6 +500,19 @@ function footer(result: RunResult, started: boolean, linked: boolean): string {
   return `<sub>${took}${linked ? '' : ` ${where}`}</sub>`;
 }
 
+/** What replaces the comment of an earlier run when this one could not start, for example because of a mistake in the config. */
+export function renderFailure(message: string, commentKey?: string): string {
+  const key = cleanCommentKey(commentKey);
+  const run = runPage();
+  return [
+    commentMarker(key),
+    `### ❌ Frontguard${key ? ` (${words(key)})` : ''}: the run could not start`,
+    'Nothing was checked, so earlier results on this pull request do not count for its last commit.',
+    `<pre>${escapeHtml(message.slice(0, 5_000))}</pre>`,
+    run && `<sub>[See the log of the run](${run})</sub>`,
+  ].filter(Boolean).join('\n\n');
+}
+
 export function renderComment(result: RunResult, commentKey?: string): string {
   const key = cleanCommentKey(commentKey);
   const title = verdict(result);

@@ -149,6 +149,18 @@ const JOURNEYS = {
     await page.goto(base);
     const looks = await page.getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => getComputedStyle(tab).backgroundColor));
     assert.equal(new Set(looks).size, 2);
+    // R-1077: and so does the focus on it.
+    await page.getByRole('tab', { selected: true }).focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    assert.ok(await page.getByRole('tab', { selected: true }).evaluate((el) => {
+      const { outlineColor, backgroundColor } = getComputedStyle(el);
+      return el.matches(':focus-visible') && outlineColor !== backgroundColor && outlineColor === getComputedStyle(el).color;
+    }));
+    // R-1080
+    await page.goto(`${base}/brand`);
+    const swatches = await page.locator('.fg-colors li > span:first-child').evaluateAll((all) => all.map((el) => getComputedStyle(el).backgroundColor));
+    assert.ok(new Set(swatches).size > 3, 'the colors of /brand are empty');
     await page.goto(`${base}/docs/quick-start`);
     for (const link of await page.locator('.fg-drawer li a[aria-current]:visible').all()) {
       const [color, system] = await link.evaluate((el) => {
@@ -170,6 +182,23 @@ const JOURNEYS = {
         assert.ok(left >= 0 && (right <= width || size > width), `frame ${i + 1} at ${width}px goes from ${left} to ${right}`);
         await page.keyboard.press('Tab');
       }
+      await page.context().close();
+    }
+  },
+  'the footer is easy to tap on a wide tablet': async (browser, base, faults) => {
+    const page = await open(browser, 'phone', faults, { viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
+    await page.goto(base);
+    const heights = await page.locator('.fg-footer li a').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height));
+    assert.ok(heights.length > 5 && Math.min(...heights) >= 43.5, `a link in the footer is ${Math.min(...heights)}px high`);
+  },
+  'the focus on the comparison shows on a white screenshot': async (browser, base, faults) => {
+    for (const colorScheme of ['light', 'dark']) {
+      const page = await open(browser, 'desktop', faults, { colorScheme });
+      await page.goto(base);
+      await page.locator('.fg-split input').focus();
+      await page.keyboard.press('ArrowRight');
+      const ring = await page.locator('.fg-split-seam i').evaluate((el) => getComputedStyle(el).outlineColor.match(/[\d.]+/g).slice(0, 3).map(Number));
+      assert.ok(Math.max(...ring) < 90, `the ring is ${ring} in ${colorScheme}`);
       await page.context().close();
     }
   },

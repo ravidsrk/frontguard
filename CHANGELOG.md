@@ -111,6 +111,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `init --ci` finds the port of the server when `dev` runs another script.
 - The skill for agents saves baselines with the options that it compares with, `--wait-for-stability --redact-sensitive`. Without them, private text was saved uncovered and showed as a change. If you used the skill, look at the saved pictures for secrets.
 - MCP server: a local report that is empty or not complete is named, instead of an error about the Cloud API. Reports that PowerShell wrote with `>` can be read.
+- The comment on a pull request says so when a later run could not start, for example because of a mistake in the config. It kept the result of the run before.
+- `monitor`: a webhook address with a user name and password works, and is never printed.
+- Website and report: the keyboard focus shows on the comparison of the home page in the dark theme, and on what is selected in contrast themes. The links in the footer are 44 px high on every touch screen.
 - `create-frontguard-plugin` takes `--template=reporter`, and refuses options that it does not know. It ignored both.
 - `--docker` says to start Docker when it is installed but not running. It printed how to build an image.
 - Website: links on a line of their own are 44 px high on touch screens.

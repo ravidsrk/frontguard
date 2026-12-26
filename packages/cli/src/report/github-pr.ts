@@ -10,7 +10,7 @@
 import type { Reporter, PipelineStage, RunResult } from '../core/types.js';
 import { logger } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
-import { commentMarker, renderComment } from './pr-comment.js';
+import { commentMarker, renderComment, renderFailure } from './pr-comment.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -109,8 +109,17 @@ export class GitHubPRReporter implements Reporter {
   }
 
   async onComplete(result: RunResult): Promise<void> {
+    await this.tryTo(() => this.postComment(this.generateComment(result)));
+  }
+
+  /** Replaces the comment of an earlier run when this one could not start. Without one, the red check says enough. */
+  async onFailure(message: string): Promise<void> {
+    await this.tryTo(() => this.postComment(renderFailure(message, this.commentKey), true));
+  }
+
+  private async tryTo(post: () => Promise<void>): Promise<void> {
     try {
-      await this.postComment(this.generateComment(result));
+      await post();
     } catch (err) {
       const lines = [`No comment on the pull request. ${redact(err instanceof Error ? err.message : String(err))}`];
       if (err instanceof GitHubApiError && (err.status === 403 || err.status === 404) && !/rate limit/i.test(err.message)) {
@@ -129,7 +138,7 @@ export class GitHubPRReporter implements Reporter {
   // GitHub API — Post / Update Comment
   // -----------------------------------------------------------------------
 
-  async postComment(markdown: string): Promise<void> {
+  async postComment(markdown: string, onlyReplace = false): Promise<void> {
     const token = process.env.GITHUB_TOKEN;
 
     if (!token) {
@@ -159,7 +168,7 @@ export class GitHubPRReporter implements Reporter {
     if (existingId) {
       await this.updateComment(existingId, markdown, headers);
       logger.info('Updated the comment on the pull request');
-    } else {
+    } else if (!onlyReplace) {
       await this.createComment(markdown, headers);
       logger.info('Commented on the pull request');
     }

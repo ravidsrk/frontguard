@@ -752,6 +752,9 @@ export function loadLocalReportAsRun(
   try {
     parsed = JSON.parse(rawText);
   } catch {
+    if (/^\s*[^\s{[]/.test(rawText)) {
+      throw new Error(`The Frontguard report "${filePath}" has other text before the report, such as the lines that npm prints. Write it again with npx, or with npm run --silent.`);
+    }
     throw new Error(
       `The Frontguard report "${filePath}" is ${rawText.trim() ? 'not complete' : 'empty'}. A run may still be writing it, or it stopped with an error. Write it again.`,
     );

@@ -46,7 +46,8 @@ export function parseArgs(argv: string[]): ScaffoldArgs {
   let parsed;
   try {
     parsed = parseOptions({
-      args: argv,
+      // npx and pnpm pass on a `--` that is only meant for them.
+      args: argv.filter((arg, i) => arg !== '--' || i !== argv.indexOf('--')),
       allowPositionals: true,
       options: {
         help: { type: 'boolean', short: 'h' },

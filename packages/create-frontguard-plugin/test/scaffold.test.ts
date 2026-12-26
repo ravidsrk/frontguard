@@ -128,6 +128,8 @@ describe('parseArgs', () => {
     expect(parseArgs(['x', '--description']).problem).toContain('--description');
     expect(parseArgs(['x', 'y']).problem).toContain('"y"');
     expect(run(['x', '--templat', 'reporter'])).toBe(1);
+    // R-1073
+    expect(parseArgs(['x', '--', '--template', 'reporter'])).toMatchObject({ name: 'x', template: 'reporter' });
   });
 
   it('parses name and flags', () => {

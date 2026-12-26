@@ -321,6 +321,10 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .keys-switch { display: flex; align-items: center; gap: var(--s2); min-height: var(--target); margin-bottom: var(--s4); cursor: pointer; }
 .keys-switch input { width: 18px; height: 18px; accent-color: var(--ink); }
 .keys { max-height: 96vh; overflow-y: auto; }
+@media (max-width: 25em) {
+  .keys { padding: var(--s4); }
+  .keys dl { column-gap: var(--s3); }
+}
 /* A heading takes the focus when what had it is gone. It is not a control, so it needs no ring. */
 h2:focus { outline: none; }
 
@@ -526,7 +530,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .progress ::-webkit-progress-bar { background: Canvas; }
   .progress ::-webkit-progress-value { background: Highlight; }
   .progress ::-moz-progress-bar { background: Highlight; }
-  .rail .seg button[aria-pressed="true"]:focus-visible { outline-color: HighlightText; }
+  :is(.rail .seg button[aria-pressed="true"], .shot-link[aria-current="true"], .sizes a[aria-current="true"]):focus-visible { outline-color: HighlightText; }
   .dock-actions .btn[aria-pressed="true"]:focus-visible { outline-color: CanvasText; }
   .frame, .seam, .areas-layer { forced-color-adjust: none; }
   .dock { border-top: 1px solid CanvasText; }

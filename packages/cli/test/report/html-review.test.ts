@@ -664,6 +664,17 @@ describe('HTML report in a browser', () => {
     const backgrounds = await page.locator('.shot.is-active .seg button').evaluateAll((buttons) =>
       buttons.map((button) => getComputedStyle(button).backgroundColor));
     expect(new Set(backgrounds).size).toBe(2);
+    // R-1077: also while it has the focus.
+    for (const selector of ['.shot-link[aria-current="true"]', '.shot.is-active .sizes a[aria-current="true"]']) {
+      await page.setViewportSize({ width: selector.startsWith('.shot.') ? 390 : 1280, height: 800 });
+      const link = page.locator(selector).first();
+      await link.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      const [ring, text, back] = await link.evaluate((el) => [getComputedStyle(el).outlineColor, getComputedStyle(el).color, getComputedStyle(el).backgroundColor]);
+      expect(ring).toBe(text);
+      expect(ring).not.toBe(back);
+    }
   });
 
   it('is large enough for a finger on a wide tablet', async () => {
@@ -800,6 +811,10 @@ describe('HTML report in a browser', () => {
         expect(sizes.y >= text.y + text.height, name).toBe(isBelow);
         expect(sizes.x + sizes.width).toBeLessThanOrEqual(390);
         expect(text.height).toBeLessThanOrEqual(isBelow ? 110 : 40);
+        // R-1079
+        await twice.setViewportSize({ width: 320, height: 640 });
+        await twice.keyboard.press('?');
+        expect(await twice.locator('#keys').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
       }
     } finally {
       await large.close();

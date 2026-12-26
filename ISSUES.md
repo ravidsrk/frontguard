@@ -1314,3 +1314,13 @@ Paths without a package are under packages/cli/src.
 | R-1068 | apps/web/src/lib/docs-content.ts, options | The docs do not say that a page's own viewport and colorScheme win over the options of a run | audit 45 docs 3 | low | Fixed: done |
 | R-1069 | apps/web/src/lib/docs-content.ts, label | The docs give a wrong default label for the start page | audit 45 docs 4 | cosmetic | Fixed: done |
 | R-1070 | cli/src/cli/init.ts, followed | init --ci misses the port when dev runs the other script with an option of npm, or after another command | audit 45 docs, observation | low | Fixed: done, with a test |
+| R-1071 | cli/src/core/config.ts, modes check | A route with a new mode name such as cart is refused, because it is near to dark (from my fix of R-1054) | audit 45 command 1 | medium | Fixed: done, with a test |
+| R-1072 | cli/src/plugins/monitor.ts | A webhook address with a user name and password gets no alert, and is printed whole | audit 45 command 2 | low | Fixed: done, with a test |
+| R-1073 | create-frontguard-plugin/src/index.ts, parseArgs | Options after -- are taken as names (from my fix of R-1058) | audit 45 command 3 | low | Fixed: done, with a test |
+| R-1074 | cli/action-run.sh | The pull request comment keeps saying that everything matches when a later commit breaks the config | audit 45 command 4 | low | Fixed: done, with a test |
+| R-1075 | mcp/src/client/cloud.ts | A report with other lines before it is called not complete, with advice that does not help | audit 45 command 5 | cosmetic | Fixed: done, with a test |
+| R-1076 | apps/web/src/styles.css, .fg-split | In dark theme the keyboard focus on the comparison of the home page cannot be seen | audit 45 design 1 | low | Fixed: done, with a test |
+| R-1077 | report.css and apps/web/src/styles.css | In contrast themes the focus ring cannot be seen on a selected shot, width and tab | audit 45 design 2 | low | Fixed: done, with a test |
+| R-1078 | apps/web/src/styles.css, footer | The links in the footer are 32 px high on wide touch screens | audit 45 design 3 | low | Fixed: done, with a test |
+| R-1079 | cli/src/report/assets/report.css, .keys | The list of keys is cut at the right on a 320 px phone with 200% text | audit 45 design 4 | cosmetic | Fixed: done, with a test |
+| R-1080 | apps/web/src/routes/brand.tsx | The color swatches of /brand are empty in contrast themes | audit 45 design 5 | cosmetic | Fixed: done, with a test |
