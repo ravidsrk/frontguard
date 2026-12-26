@@ -390,14 +390,65 @@ describe('HTML report in a browser', () => {
       expect(await page.evaluate(paint)).toBe('rgb(255, 255, 255)');
       await context.route('**/images/**', (route) => route.abort());
       await page.reload();
-      await page.locator('.shot.is-active .pane-current .lost-note').waitFor();
-      expect(await page.locator('.shot.is-active .pane-current .lost-note').innerText()).toBe('This picture could not be loaded. Keep the folder images next to report.html.');
+      const note = page.locator('.shot.is-active .lost-note');
+      await expect.poll(() => note.textContent()).toBe('Not loaded: baseline and current. Keep the folder images next to report.html.');
       expect(await page.evaluate(paint)).not.toBe('rgb(255, 255, 255)');
       expect(await page.locator('.shot.is-active .seam').isVisible()).toBe(false);
       expect(await page.locator('.shot.is-active .ring:visible').count()).toBe(0);
       if (process.env.REPORT_SHOTS) await page.screenshot({ path: `${process.env.REPORT_SHOTS}/lost-${width}.png` });
       await context.close();
     }
+  });
+
+  // R-893, R-894
+  it.each([['baseline', 'current'], ['current', 'baseline']])('says in view that the %s is missing, and shows the %s whole', async (lost, other) => {
+    for (const width of [1280, 390]) {
+      await open([shot('/checkout', 390)], width, 844);
+      await context.route(new RegExp(`images/[^/]*${lost}`), (route) => route.abort());
+      await page.reload();
+      const active = page.locator('.shot.is-active');
+      await active.locator('.lost-note').waitFor();
+      await page.waitForTimeout(300);
+      for (const mode of ['side-by-side', 'swipe', 'onion']) {
+        const button = active.locator(`.view-mode-btn[data-view-mode="${mode}"]`);
+        if (await button.isVisible()) await button.click();
+        else continue;
+        const note = (await active.locator('.lost-note').boundingBox())!;
+        expect(await active.locator('.lost-note').textContent()).toContain(`Not loaded: ${lost}.`);
+        expect(note.y).toBeGreaterThan(0);
+        expect(note.y + note.height).toBeLessThan(844);
+        if (process.env.REPORT_SHOTS) await page.screenshot({ path: `${process.env.REPORT_SHOTS}/lost-${lost}-${mode}-${width}.png` });
+        const [clip, opacity] = await active.locator(`.pane-${other} img`).evaluate((img) => [getComputedStyle(img.closest('.frame')!).clipPath, getComputedStyle(img).opacity]);
+        expect([clip, opacity]).toEqual(['none', '1']);
+        expect(await active.locator(`.pane-${lost}`).isVisible()).toBe(mode === 'side-by-side');
+      }
+      await context.close();
+    }
+  });
+
+  // R-900
+  it('goes to the change also when the pictures take long', async () => {
+    await open([shot('/checkout', 390)], 390, 500);
+    const place = () => page.locator('.shot.is-active .stage').evaluate((stage) => stage.scrollTop);
+    await expect.poll(place).toBeGreaterThan(0);
+    const usual = await place();
+    await context.route('**/images/**', async (route) => { await new Promise((done) => setTimeout(done, 2_500)); await route.continue(); });
+    await page.reload();
+    await page.waitForTimeout(1_800);
+    expect(await place()).toBeCloseTo(usual, -1);
+  });
+
+  // R-892
+  it('shows the focus on the chosen view, whose ring stands on the page', async () => {
+    await open([shot('/checkout', 390)]);
+    const chosen = page.locator('.shot.is-active .view-mode-btn[aria-pressed="true"]');
+    await chosen.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    expect(await chosen.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+    const [ring, ground] = await chosen.evaluate((el) => [getComputedStyle(el).outlineColor, getComputedStyle(document.body).backgroundColor]);
+    expect(ring).not.toBe('rgb(255, 255, 255)');
+    expect(ring).not.toBe(ground);
   });
 
   // R-869

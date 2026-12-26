@@ -169,6 +169,14 @@ export class DockerNotInstalledError extends Error {
   }
 }
 
+/** Docker is there, but nothing answers it, for example because Docker Desktop is closed. */
+export class DockerNotRunningError extends DockerNotInstalledError {
+  constructor() {
+    super('Docker is installed but not running. Start it and try again, or remove --docker to use the local browser.');
+    this.name = 'DockerNotRunningError';
+  }
+}
+
 /**
  * Error thrown when the render image is neither in the local Docker cache nor
  * pullable from any registry. Until `frontguard/render` is published to Docker
@@ -472,6 +480,8 @@ export async function runDocker(opts: RunDockerOptions): Promise<number> {
     const { available: imageAvailable } =
       await imageIsAvailableLocallyOrInRegistry(runner, image);
     if (!imageAvailable) {
+      // `docker --version` works without the daemon. Then no image is found, and none can be built.
+      if (!(await dockerCommandSucceeds(runner, ['info']))) throw new DockerNotRunningError();
       throw new DockerImageUnavailableError(image);
     }
   }

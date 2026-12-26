@@ -65,7 +65,7 @@ export function WhatWeTested() {
               <li>The packaged GitHub Action in a project that is not ours.</li>
             </ul>
             <p>
-              <Link to="/docs/$" params={{ _splat: 'results' }} className="fg-link">
+              <Link to="/docs/$" params={{ _splat: 'results' }} className="fg-link fg-link-alone">
                 Read the full results
               </Link>
             </p>

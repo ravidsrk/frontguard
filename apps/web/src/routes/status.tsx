@@ -25,7 +25,7 @@ function State({ level, children }: { level: 'full' | 'half' | 'none'; children:
 function DocsLink({ to, hash, children }: { to: string; hash?: string; children: string }) {
   return (
     <p>
-      <Link to="/docs/$" params={{ _splat: to }} hash={hash} className="fg-link">
+      <Link to="/docs/$" params={{ _splat: to }} hash={hash} className="fg-link fg-link-alone">
         {children}
       </Link>
     </p>

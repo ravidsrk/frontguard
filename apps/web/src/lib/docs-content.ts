@@ -2305,7 +2305,7 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       'your team wants to review and approve together in a web app that somebody else runs. Frontguard has nothing like it today.',
     )}${h2('Choose Frontguard if')}${p(
       'you want no account and no uploads, or you want a coding agent to read the results on your machine.',
-    )}${p(`${a('/comparisons', 'Compare all six tools')}`)}`,
+    )}${p('<a class="fg-link-alone" href="/comparisons">Compare all six tools</a>')}`,
   ),
 
   makeArticle(
@@ -2326,7 +2326,7 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       'you want many browsers without running them yourself, and a mature review tool for a larger team. Frontguard has neither.',
     )}${h2('Choose Frontguard if')}${p(
       'your pages must not leave your own machines, or you do not want to count screenshots.',
-    )}${p(`${a('/comparisons', 'Compare all six tools')}`)}`,
+    )}${p('<a class="fg-link-alone" href="/comparisons">Compare all six tools</a>')}`,
   ),
 
   makeArticle(
@@ -2347,7 +2347,7 @@ export function createStorageStatePlugin(options: StorageStateOptions): Frontgua
       'your design system lives in Storybook, and designers should look at it and comment in the browser.',
     )}${h2('Choose Frontguard if')}${p(
       `you mostly care about the pages of your app, or you want to check your ${a('/docs/integrations/storybook', 'Storybook')} without uploading it.`,
-    )}${p(`${a('/comparisons', 'Compare all six tools')}`)}`,
+    )}${p('<a class="fg-link-alone" href="/comparisons">Compare all six tools</a>')}`,
   ),
 
   makeArticle(

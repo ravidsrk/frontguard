@@ -165,6 +165,21 @@
 
   let waitingFor = null;
 
+  /** One line above the pictures of a shot says which are missing. */
+  function sayLost(shot) {
+    const lost = $$('.pane', shot).filter((pane) => $('.is-lost', pane)).map((pane) => $('figcaption', pane).textContent.trim().toLowerCase());
+    let note = $('.lost-note', shot);
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'lost-note';
+      note.setAttribute('role', 'status');
+      $('.stage', shot).prepend(note);
+    }
+    const names = lost.length < 3 ? lost.join(' and ') : `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}`;
+    note.textContent = `Not loaded: ${names}. ${location.protocol === 'file:' ? 'Keep the folder images next to report.html.' : 'Reload the page to try again.'}`;
+    if (shot === active) note.scrollIntoView({ block: 'nearest' });
+  }
+
   /** A picture that is not there would look like a white page, and somebody would judge it. */
   $$('.frame img').forEach((img) => {
     const frame = img.closest('.frame');
@@ -172,11 +187,7 @@
       frame.classList.remove('is-waiting');
       if (img.naturalWidth > 0 || frame.classList.contains('is-lost')) return;
       frame.classList.add('is-lost');
-      const note = document.createElement('p');
-      note.className = 'lost-note';
-      note.setAttribute('role', 'status');
-      note.textContent = `This picture could not be loaded. ${location.protocol === 'file:' ? 'Keep the folder images next to report.html.' : 'Reload the page to try again.'}`;
-      frame.append(note);
+      sayLost(frame.closest('.shot'));
     };
     if (img.complete && img.getAttribute('src') && img.naturalWidth > 0) return;
     frame.classList.add('is-waiting');
@@ -194,7 +205,14 @@
     await Promise.race([Promise.allSettled(pictures.map((img) => img.decode())), tooLong]);
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
     // Nothing to do when someone has already moved on.
-    if (waitingFor === shot && active === shot) goToArea(0);
+    if (waitingFor === shot && active === shot) showArea(0);
+  }
+
+  /** After another view or shot. The line about a missing picture is more important than the change. */
+  function showArea(index = areaIndex) {
+    const note = $('.lost-note', active);
+    if (note) note.scrollIntoView({ block: 'nearest' });
+    else goToArea(index);
   }
 
   function goToArea(index) {
@@ -546,7 +564,7 @@
     zoom: () => {
       const full = $('.stage', active).classList.toggle('zoom-full');
       $('[data-action="zoom"]', active)?.setAttribute('aria-pressed', String(full));
-      goToArea(areaIndex);
+      showArea();
     },
     rail: () => {
       const open = rail.classList.toggle('is-open');
@@ -576,7 +594,7 @@
     }
     if (button.dataset.viewMode) {
       chooseMode(button.dataset.viewMode);
-      goToArea(areaIndex);
+      showArea();
     } else if (button.dataset.action) actions[button.dataset.action]();
     else if (button.dataset.list) {
       onlyOpen = button.dataset.list === 'open';
@@ -664,7 +682,7 @@
     else if (!active?.classList.contains('shot')) return;
     else if (MODES[key]) {
       chooseMode(MODES[key]);
-      goToArea(areaIndex);
+      showArea();
     } else if (key === 'f') {
       if (active.dataset.viewMode === 'flip') flip();
       else if ($('.flip-btn', active)) {

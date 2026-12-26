@@ -684,17 +684,17 @@ describe('a person with a browser', () => {
   });
 
   // R-871, R-875
-  it.each([[720, 2400, true], [720, 300, true], [720, 2400, false]])('keeps the changes in their place while pictures of %i×%i load, and says when one is missing (size known: %s)', async (width, height, isKnown) => {
+  it.each([[720, 2400, true, 1280], [720, 300, true, 1280], [720, 2400, false, 1280], [720, 300, true, 390]])('keeps the changes in their place while pictures of %i×%i load, and says when one is missing (size known: %s, screen: %ipx)', async (width, height, isKnown, screen) => {
     const store = getMemoryStore();
-    const id = `room-${height}-${isKnown}`;
+    const id = `room-${height}-${isKnown}-${screen}`;
     await store.createRun(run(id, { results: ['/a', '/b', '/c'].map((route) => result(route, 'regression', 4)) }), 'ann');
-    for (const route of ['/a', '/b', '/c']) for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot({ id: `${id}${route}-${type}`, runId: id, route, type, viewport: 1440, browser: 'chromium', r2Key: 'x', ...(isKnown ? { width, height } : {}), createdAt: ago(9) });
+    for (const route of ['/a', '/b', '/c']) for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot({ id: `${id}${route}-${type}`, runId: id, route, type, viewport: 1440, browser: 'chromium', r2Key: `${id}${route}-${type}`, ...(isKnown ? { width, height } : {}), createdAt: ago(9) });
     const { page } = await open('/dashboard', { width: 1280, scheme: 'light' });
     let go = (): void => {};
     const loaded = new Promise<void>((done) => { go = done; });
     await page.setViewportSize({ width, height });
     const picture = await page.screenshot();
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize({ width: screen, height: 900 });
     let first = true;
     await page.route('**/raw', async (route) => {
       const isFirst = first;
@@ -706,6 +706,9 @@ describe('a person with a browser', () => {
     const places = () => page.locator('.group').evaluateAll((all) => all.slice(0, 3).map((el) => Math.round(el.getBoundingClientRect().top + scrollY)));
     const before = await places();
     expect(await page.locator('.shots .waiting').count()).toBeGreaterThan(1);
+    // R-896: over the picture, whose background would cover it.
+    expect(await page.locator('.shots .waiting').first().evaluate((el) => getComputedStyle(el, '::before').zIndex)).toBe('1');
+    if (shots) await page.screenshot({ path: join(shots, `waiting-${screen}-${height}-${isKnown}.png`) });
     go();
     await page.getByText('Not loaded').first().waitFor();
     await expect.poll(() => page.locator('.shots .waiting').evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().top < innerHeight).length)).toBe(0);

@@ -260,12 +260,49 @@ describe('discoverRoutes: the links of the start page', () => {
     expect(Date.now() - from).toBeLessThan(6_000);
   }, 40_000);
 
-  it('are read once a page has loaded for as long as a capture may take, with a warning, and later pages do not wait again', async () => {
+  it('are read once a page has loaded for as long as a capture may take, with a warning, and later pages wait two seconds', async () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
     const from = Date.now();
     expect(await crawl({ '/': `<script>fetch('/poll')</script>${NEXT}<a href="/b">B</a>`, '/new': "<script>fetch('/poll')</script>", '/b': "<script>fetch('/poll')</script>", '/poll': '' }, 4_000, { '/poll': 60_000 })).toEqual(['/', '/new', '/b']);
-    expect(Date.now() - from).toBeLessThan(7_500);
+    expect(Date.now() - from).toBeLessThan(11_000);
+    expect(warn.mock.calls.map(String)).toContain('/new, /b still loaded it too when their links were read, so links can be missing');
     expect(warn.mock.calls.map(String).filter((line) => /^\/ still loads http:.*\/poll\. Links that appear only after that are not found\. .*blockUrls/.test(line))).toHaveLength(1);
+  }, 40_000);
+
+  // R-898: apps can have one address for all of their data.
+  it('are read on the pages after one whose request was slow', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const app = createHttpServer((req, res) => {
+      const { pathname, searchParams } = new URL(req.url!, 'http://x');
+      const from = searchParams.get('from');
+      if (pathname === '/data') return void setTimeout(() => res.end(from === '/' ? ['slow', 'a', 'b', 'c'].map((name) => `<a href="/${name}">${name}</a>`).join('') : `<a href="${from}/more">more</a>`), from === '/slow' ? 60_000 : 300);
+      res.setHeader('content-type', 'text/html').end(/more/.test(pathname) ? 'More' : `<body><h1>Loading</h1><script>fetch('/data?from=${pathname}').then((r) => r.text()).then((text) => { document.body.innerHTML = text; })</script>`);
+    });
+    await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
+    try {
+      const found = await discoverRoutes(testConfig({ baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, pageTimeout: 4_000, discover: { startUrl: '/', maxDepth: 2, maxRoutes: 20, exclude: [] } }));
+      expect(found.map(({ path }) => path)).toEqual(['/', '/slow', '/a', '/b', '/c', '/a/more', '/b/more', '/c/more']);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      app.closeAllConnections();
+      app.close();
+    }
+  }, 40_000);
+
+  // R-899: Chrome can leave out the idle callback of a page that has painted.
+  it('are read soon after the data of a page is there', async () => {
+    const page = "<body><h1>Loading</h1><script>fetch('/data').then((r) => r.text()).then((text) => { document.body.innerHTML = text; })</script>";
+    const links = Array.from({ length: 12 }, (_, i) => `/p${i}`);
+    const from = Date.now();
+    await crawl({ '/': `${links.map((link) => `<a href="${link}">p</a>`).join('')}`, ...Object.fromEntries(links.map((link) => [link, page])), '/data': 'Data' }, 20_000, { '/data': 60 }, { discover: { startUrl: '/', maxDepth: 1, maxRoutes: 20, exclude: [] } });
+    expect(Date.now() - from).toBeLessThan(12_000);
+  }, 40_000);
+
+  // R-902
+  it('are read while the page asks for news all the time', async () => {
+    const from = Date.now();
+    expect(await crawl({ '/': `<script>setInterval(() => fetch('/news'), 200)</script>${NEXT}`, '/new': 'New', '/news': '' })).toEqual(['/', '/new']);
+    expect(Date.now() - from).toBeLessThan(12_000);
   }, 40_000);
 
   it('are read after a script that keeps a slow machine busy', async () => {

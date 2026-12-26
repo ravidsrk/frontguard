@@ -11,7 +11,7 @@ export function Closing({ title, children }: { title: string; children: ReactNod
           <h2>{title}</h2>
           <p>{children}</p>
           <Command>npx -p @frontguard/cli frontguard init --ci</Command>
-          <Link to="/docs/$" params={{ _splat: 'quick-start' }} className="fg-link">
+          <Link to="/docs/$" params={{ _splat: 'quick-start' }} className="fg-link fg-link-alone">
             Follow the quick start
           </Link>
         </div>

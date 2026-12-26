@@ -160,7 +160,7 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
   const current = isAsking ? await withoutNewer(reader, request.reportDir, candidates) : candidates;
   if (current.length === 0) return { exitCode: 2, message: refused, audits: [], written: [] };
   const open = isAsking && !request.from ? await withoutSaved(reader, request.reportDir, current) : current;
-  if (open.length === 0) return { exitCode: 0, message: 'Every shot of this report is saved already.', audits: [], written: [] };
+  if (open.length === 0) return { exitCode: 0, message: `Every shot of this report is saved already. If CI does not have them yet, push them:\n    ${pushCommand(request.cwd)}`, audits: [], written: [] };
   for (const line of manifest.otherPages) logger.warn(line);
   const selected = await selectShots(request, open);
   if (selected.exitCode) {

@@ -96,14 +96,14 @@ function Brand() {
           <ul className="fg-plain-list fg-downloads">
             {DOWNLOADS.map(({ file, label }) => (
               <li key={file}>
-                <a href={file} download className="fg-link">
+                <a href={file} download className="fg-link fg-link-alone">
                   {label}
                 </a>{' '}
                 SVG
               </li>
             ))}
             <li>
-              <a href="/logo.png" download="frontguard-mark.png" className="fg-link">
+              <a href="/logo.png" download="frontguard-mark.png" className="fg-link fg-link-alone">
                 App icon
               </a>{' '}
               PNG, 512 pixels

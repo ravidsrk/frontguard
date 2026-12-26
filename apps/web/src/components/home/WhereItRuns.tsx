@@ -174,7 +174,7 @@ export function WhereItRuns() {
           >
             <div className="fg-place-text">
               {place.text}
-              <Link to="/docs/$" params={{ _splat: place.doc }} className="fg-link">
+              <Link to="/docs/$" params={{ _splat: place.doc }} className="fg-link fg-link-alone">
                 {place.docLabel}
               </Link>
             </div>

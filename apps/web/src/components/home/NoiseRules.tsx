@@ -113,7 +113,7 @@ export function NoiseRules() {
             ))}
           </div>
           <p>
-            <Link to="/docs/$" params={{ _splat: 'cli/configuration' }} className="fg-link">
+            <Link to="/docs/$" params={{ _splat: 'cli/configuration' }} className="fg-link fg-link-alone">
               See every setting
             </Link>
           </p>

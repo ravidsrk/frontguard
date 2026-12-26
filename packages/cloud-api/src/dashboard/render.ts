@@ -925,6 +925,8 @@ export function renderScreenshotComparison(
       var none = document.createElement('div');
       none.className = 'none';
       none.textContent = 'Not loaded';
+      // As much room as the picture has, so nothing below it moves.
+      if (img.width && img.getAttribute('height')) none.style.minHeight = Math.min(460, box.clientWidth * img.getAttribute('height') / img.getAttribute('width')) + 'px';
       box.classList.remove('waiting');
       box.replaceChildren(none);
     }

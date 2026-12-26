@@ -178,7 +178,7 @@ function Comparisons() {
                 <div>
                   <h3>{tool.name}</h3>
                   <p>{tool.about}</p>
-                  <Link to="/docs/$" params={{ _splat: tool.link.doc }} className="fg-link">
+                  <Link to="/docs/$" params={{ _splat: tool.link.doc }} className="fg-link fg-link-alone">
                     {tool.link.label}
                   </Link>
                 </div>

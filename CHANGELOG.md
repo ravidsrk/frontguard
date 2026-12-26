@@ -75,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `--docker` says to start Docker when it is installed but not running. It printed how to build an image.
+- Website: links on a line of their own are 44 px high on touch screens.
 - The search for pages follows `blockUrls`, waits for the start page as long as a capture may take, and warns when a page still loads after that. A page that a script sends to another site is left out.
 - A run says when it found one page only and why, and names linked pages outside the folder of `baseUrl`. Both were printed with `--verbose` alone.
 - `frontguard review` does not ask again about shots that it saved from the same report.

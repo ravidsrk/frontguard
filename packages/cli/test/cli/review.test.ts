@@ -552,7 +552,7 @@ describe('frontguard review', () => {
     expect((await review('accept')).asked).toEqual(['/other']);
     const last = await review();
     expect(last.asked).toEqual([]);
-    const done = { exitCode: 0, message: 'Every shot of this report is saved already.', written: [] };
+    const done = { exitCode: 0, message: expect.stringMatching(/^Every shot of this report is saved already\. If CI does not have them yet, push them:\n +git push origin frontguard-baselines$/), written: [] };
     expect(last.out).toMatchObject(done);
     // R-889: the command itself passes no `ask`. It opens the terminal later.
     expect(await runReview({ cwd: repoDir, reportDir, confirmBaselines: true, config: baseConfig(reportDir), interactive: true })).toMatchObject(done);

@@ -775,6 +775,12 @@ html:has(.fg-drawer:popover-open) { overflow: hidden; }
 .fg-choices p { margin-top: var(--s1); }
 .fg-choices .fg-link { display: inline-block; margin-top: var(--s2); }
 
+/* Links on a line of their own are as easy to tap as buttons. */
+@media (pointer: coarse) {
+  .fg-link-alone, .fg-doc-edit, .fg-release-version h2 a { display: inline-flex; align-items: center; min-height: 44px; }
+  .fg-questions .fg-link-alone { display: flex; }
+}
+
 /* ---- Changelog ------------------------------------------------------------------ */
 
 .fg-releases { padding-bottom: var(--s8); }

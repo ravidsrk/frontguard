@@ -99,42 +99,74 @@ type Settling = (quiet: number, limit: number) => Promise<string[]>;
 
 const ADDS_LINKS = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
 
+/** How long a page waits for an address that kept an earlier page loading. After three such pages, none waits for it. */
+const SLOW_LIMIT = 2000;
+const SLOW_PAGES = 3;
+/** A page that sends the same request so often asks for news, not for its links. */
+const POLLS = 10;
+
 /**
  * Follows the requests of a page from the start, for {@link Settling}. Pictures and frames add no links.
- * `endless` has the addresses that kept an earlier page loading. No page waits for them again.
+ * `slow` counts, for each address, the pages that it kept loading. Apps can have one address for all of their data,
+ * so a slow answer on one page says little about the next: an address that answers counts as slow once.
  */
-function settling(page: Page, endless: Set<string>): Settling {
+function settling(page: Page, slow: Map<string, number>): Settling {
   if (typeof page.on !== 'function') return async () => [];
   const open = new Set<Request>();
+  const sent = new Map<string, number>();
   let last = Date.now();
+  let lastAddress = '';
   const isOwn = (request: Request): boolean => {
     try {
-      return ADDS_LINKS.has(request.resourceType()) && !endless.has(withoutQuery(request.url())) && request.frame() === page.mainFrame();
+      return ADDS_LINKS.has(request.resourceType()) && request.frame() === page.mainFrame();
     } catch {
       return false; // Of a service worker, which has no frame.
     }
   };
+  const timesSlow = (request: Request): number => slow.get(withoutQuery(request.url())) ?? 0;
+  const touch = (request: Request): void => {
+    if (timesSlow(request) >= SLOW_PAGES) return;
+    last = Date.now();
+    lastAddress = withoutQuery(request.url());
+  };
   page.on('request', (request) => {
     if (!isOwn(request)) return;
+    const key = `${request.method()} ${request.url()} ${request.postData() ?? ''}`;
+    const times = (sent.get(key) ?? 0) + 1;
+    sent.set(key, times);
+    if (times > POLLS) return;
     open.add(request);
-    last = Date.now();
+    touch(request);
   });
-  const ends = (request: Request): void => {
-    if (open.delete(request)) last = Date.now();
-  };
-  page.on('requestfinished', ends);
-  page.on('requestfailed', ends);
+  page.on('requestfinished', (request) => {
+    if (!open.delete(request)) return;
+    if (timesSlow(request) > 0) slow.set(withoutQuery(request.url()), 1);
+    touch(request);
+  });
+  page.on('requestfailed', (request) => {
+    if (open.delete(request)) touch(request);
+  });
   return async (quiet, limit) => {
     const from = Date.now();
-    const isBusy = (): boolean => open.size > 0 || Date.now() - Math.max(last, from) < quiet;
+    const patience = (request: Request): number => {
+      const times = timesSlow(request);
+      return times === 0 ? limit : times < SLOW_PAGES ? Math.min(limit, SLOW_LIMIT) : 0;
+    };
+    const isBusy = (): boolean => {
+      const now = Date.now();
+      return [...open].some((request) => now - from < patience(request)) || now - Math.max(last, from) < quiet;
+    };
     while (Date.now() - from < limit && isBusy()) {
       await sleep(25);
       // A script that still runs can send the next request, and on a slow machine that takes a while.
-      if (!isBusy()) await page.evaluate(() => new Promise<void>((done) => ('requestIdleCallback' in window ? requestIdleCallback(() => done(), { timeout: 1000 }) : setTimeout(done)))).catch(() => {});
+      // Chrome can leave out this callback on a page that has painted, so the limit is short. It still waits for a script that runs.
+      if (!isBusy()) await page.evaluate(() => new Promise<void>((done) => ('requestIdleCallback' in window ? requestIdleCallback(() => done(), { timeout: 100 }) : setTimeout(done)))).catch(() => {});
     }
-    const waiting = [...new Set([...open].map((request) => withoutQuery(request.url())))];
-    for (const address of waiting) endless.add(address);
-    return waiting;
+    const waiting = new Set([...open].map((request) => withoutQuery(request.url())));
+    // One request after the other, each of them short.
+    if (waiting.size === 0 && isBusy()) waiting.add(lastAddress);
+    for (const address of waiting) slow.set(address, (slow.get(address) ?? 0) + 1);
+    return [...waiting];
   };
 }
 
@@ -280,7 +312,10 @@ export async function discoverRoutes(
   if (blockUrls.length > 0) {
     await context.route((url) => matchesBlockedUrl(url.href, blockUrls), (route) => route.abort('blockedbyclient').catch(() => {}));
   }
-  const endless = new Set<string>();
+  const slow = new Map<string, number>();
+  /** The addresses that a warning has named, and the pages after it that were read before one of them answered. */
+  const named = new Set<string>();
+  const readEarly: string[] = [];
 
   const visited = new Set<string>();
   const routes: Route[] = [];
@@ -309,7 +344,7 @@ export async function discoverRoutes(
     // The crawl goes on with this page. A slow one would take as long again, and could fail then.
     let start: { page: Page; response: Response; waits: Settling } | undefined;
     try {
-      const waits = settling(testPage, endless);
+      const waits = settling(testPage, slow);
       const testResponse = await testPage.goto(resolvedStartUrl, {
         waitUntil: 'domcontentloaded',
         timeout: config.pageTimeout ?? 30_000,
@@ -364,7 +399,7 @@ export async function discoverRoutes(
         const first = start;
         start = undefined;
         page = first?.page ?? (await context.newPage());
-        const waits = first?.waits ?? settling(page, endless);
+        const waits = first?.waits ?? settling(page, slow);
         page.on?.('request', (request) => {
           if (request.isNavigationRequest() && !request.frame().parentFrame()) opened = request.url();
         });
@@ -430,9 +465,12 @@ export async function discoverRoutes(
         // Everything depends on the start page, so it gets as long as in the capture. Of the others there can be hundreds.
         const settled = (): Promise<string[]> => (depth === 0 ? waits(500, config.pageTimeout ?? 30_000) : waits(100, discoveryTimeout));
         const waiting = await settled();
-        if (waiting.length > 0) {
+        const unnamed = waiting.filter((address) => !named.has(address));
+        for (const address of unnamed) named.add(address);
+        if (waiting.length > 0 && unnamed.length === 0) readEarly.push(nameOf(currentUrl));
+        if (unnamed.length > 0) {
           logger.warn(
-            `${nameOf(currentUrl)} still loads ${waiting.slice(0, 3).map((address) => withoutSecretParams(address)).join(', ')}${waiting.length > 3 ? ', …' : ''}. ` +
+            `${nameOf(currentUrl)} still loads ${unnamed.slice(0, 3).map((address) => withoutSecretParams(address)).join(', ')}${unnamed.length > 3 ? ', …' : ''}. ` +
               'Links that appear only after that are not found. If the page does not need it, add it to blockUrls. If it does, list your pages under routes',
           );
         }
@@ -538,6 +576,12 @@ export async function discoverRoutes(
   } finally {
     await context.close();
     await browser.close();
+  }
+
+  if (readEarly.length > 0) {
+    logger.warn(
+      `${readEarly.slice(0, 3).join(', ')}${readEarly.length > 3 ? ` and ${plural(readEarly.length - 3, 'more page')}` : ''} still loaded it too when ${readEarly.length === 1 ? 'its' : 'their'} links were read, so links can be missing`,
+    );
   }
 
   if (outside.size > 0) {

@@ -478,7 +478,7 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **The page of a run shows what was compared, not what is saved now.** A baseline with the key of the new picture is the copy that an approval made.
 - **A run stops when the search for pages fails.** It went on with `/` and the pages that have a baseline, so it could pass while new pages were
   never opened. `update-baselines` already stopped there. A server that fails on its start page also stops the run now, with the reason.
-- **The crawl waits for a quiet page before it reads links**: half a second without requests on the start page, a tenth on others, with a limit of `pageTimeout` and 10 seconds. An address that kept one page loading is not waited for again. It makes
+- **The crawl waits for a quiet page before it reads links**: half a second without requests on the start page, a tenth on others, with a limit of `pageTimeout` and 10 seconds. An address that kept a page loading gets two seconds on the next pages, and none after three such pages. Apps can have one address for all of their data, so an address that answers counts as slow once. It makes
   a crawl of 50 pages about 5 seconds longer. Reading at once was faster, but missed menus that a script draws. A site whose only page is the start page gets a line that says so.
 - **Dashboard pages are not stored by the browser, but a page that answers a form is**: Back then shows the refused form with what was typed, and never sends it again. An approval that
   counts for a part of the pages now leads to the page of the run instead of answering the form itself.

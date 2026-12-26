@@ -185,7 +185,7 @@ function Pricing() {
                 <dd>
                   {faq.a}
                   {faq.more && (
-                    <Link to="/docs/$" params={{ _splat: faq.more.doc }} className="fg-link">
+                    <Link to="/docs/$" params={{ _splat: faq.more.doc }} className="fg-link fg-link-alone">
                       {faq.more.label}
                     </Link>
                   )}

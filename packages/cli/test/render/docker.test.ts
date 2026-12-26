@@ -265,6 +265,7 @@ describe('runDocker', () => {
       versionExit?: number;
       imageInspectExit?: number;
       manifestInspectExit?: number;
+      infoExit?: number;
       runExit?: number;
     } = {},
   ) {
@@ -276,6 +277,7 @@ describe('runDocker', () => {
         return opts.imageInspectExit ?? 0;
       if (args[0] === 'manifest' && args[1] === 'inspect')
         return opts.manifestInspectExit ?? 0;
+      if (args[0] === 'info') return opts.infoExit ?? 0;
       return opts.runExit ?? 0;
     };
     return { runner, calls };
@@ -468,6 +470,15 @@ describe('runDocker', () => {
   });
 
   describe('runDocker preflight', () => {
+    // R-901
+    it('says that Docker is not running, instead of how to build an image', async () => {
+      const { runner, calls } = makeRunner({ imageInspectExit: 1, manifestInspectExit: 1, infoExit: 1 });
+      const run = runDocker({ argv: ['run'], workspaceDir: process.cwd(), env: {}, runner });
+      await expect(run).rejects.toBeInstanceOf(DockerNotInstalledError);
+      await expect(run).rejects.toThrow(/^Docker is installed but not running\. Start it/);
+      expect(calls.some(({ args }) => args[0] === 'run')).toBe(false);
+    });
+
     it('throws DockerImageUnavailableError when both image inspect and manifest inspect fail', async () => {
       // Simulates the v0.2.0 reality: the image is neither cached locally nor
       // pullable from any registry (Docker Hub still 404s frontguard/render).

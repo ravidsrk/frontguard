@@ -68,12 +68,18 @@ async function checkPages(browser, base) {
     for (let next = queue.shift(); next; next = queue.shift()) {
       const [path, size] = next;
       const faults = [];
-      const page = await open(browser, size, faults);
+      const page = await open(browser, size, faults, { hasTouch: size === 'phone' });
       const response = await page.goto(base + path);
       if (response.status() !== 200) faults.push(`status ${response.status()}`);
       await page.evaluate(() => document.fonts.ready.then(() => null));
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (wide > 0) faults.push(`${wide}px wider than the screen`);
+      // R-897: a link on a line of its own is as easy to tap as a button.
+      if (size === 'phone' && path !== '/sample-report/') {
+        faults.push(...await page.evaluate(() => [...document.querySelectorAll('main a')]
+          .filter((a) => a.checkVisibility() && getComputedStyle(a, '::after').position !== 'absolute' && (getComputedStyle(a).display !== 'inline' || a.parentElement.textContent.trim() === a.textContent.trim()) && a.getBoundingClientRect().height < 43.5)
+          .map((a) => `the link ${a.textContent.trim()} is ${Math.round(a.getBoundingClientRect().height)}px high`)));
+      }
       faults.push(...(await page.evaluate(brokenWords)).map((text) => `a line breaks inside ${text}`));
       if (size === 'narrow') {
         problems.push(...faults.map((fault) => `${path} (${size}) ${fault}`));
