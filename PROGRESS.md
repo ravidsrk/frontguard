@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[03:26] Phase 7 of 7: Fix until done
+Done: the full check of the audit 39 fixes. Every suite passes; one of the browser journeys, new in this round, failed first. The check started in the wrong place, and the fix it tests cut off the focus ring. Both are corrected, and the browser suite, the report tests and the website tests pass on the rebuilt site.
+Now: audit 40 with four fresh reviewers (hosted service, command line, docs, design).
+Next: fix what they find. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1158 fixed / 0 open / 3 blocked / 1 on the roadmap / 1162 total
+Checks: build, types, lint, tests, browser: pass (all suites 03:21; build, static checks, browser, report and website tests again after the last fix)
+Commit: 1bcfa34 Rebuild the sample report
+
 [03:04] Phase 7 of 7: Fix until done
 Done: audit 39 (four reviewers) found 15 things and 2 suspicions: 1 high, 1 medium, the rest low or cosmetic. All are fixed. High: with `onlyChanged`, a clone cut off at depth 1 on a branch could leave out pages that the commit changed, and pass.
 Now: full rebuild, then every suite, the browser journeys and Lighthouse.
