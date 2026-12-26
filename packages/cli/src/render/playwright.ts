@@ -650,7 +650,10 @@ export async function executeTask(
     }
     const expected = task.route.status;
     let httpStatus = (expected === undefined ? status >= 400 : status !== expected) ? status : undefined;
-    if (httpStatus !== undefined) logger.warn(`Route ${task.route.path} returned HTTP ${httpStatus}`);
+    const sayStatus = (): void => logger.warn(`Route ${task.route.path} returned HTTP ${status}`);
+    // The status in the settings can be the one of the page that the actions lead to.
+    const canStillFit = status < 400 && (task.route.actions?.length ?? 0) > 0;
+    if (httpStatus !== undefined && !canStillFit) sayStatus();
 
     // --- Smart render: freeze animations, wait for fonts -----------------------
     if (config.smartRender !== false) {
@@ -679,7 +682,6 @@ export async function executeTask(
         logger.warn(`${task.route.path} @ ${task.viewport}px: still loads ${loading.join(', ')} after its actions, so the picture can show too little. End the actions with a \`waitForSelector\` step`);
       }
       if (opened !== undefined) {
-        // The status in the settings can be the one of the page that the actions lead to.
         if (opened === expected) httpStatus = undefined;
         else if (opened >= 400) {
           httpStatus = opened;
@@ -692,6 +694,7 @@ export async function executeTask(
         }
         for (const content of extras.css ?? []) await addCss(page, content);
       }
+      if (canStillFit && httpStatus === status) sayStatus();
       // They can log in, and the app then goes back to the page.
       if (landed && canonicalize(page.url()) === canonicalize(url)) landed = undefined;
     }

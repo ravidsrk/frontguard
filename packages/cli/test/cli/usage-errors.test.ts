@@ -44,6 +44,14 @@ describe('the command line', () => {
     expect(said.mock.lastCall!.join()).toContain('Did you mean run?');
   });
 
+  // R-932: `frontguard run | head`
+  it('goes on when nobody reads the output any more', () => {
+    for (const stream of [process.stdout, process.stderr]) {
+      expect(() => stream.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))).not.toThrow();
+      expect(() => stream.emit('error', Object.assign(new Error('disk full'), { code: 'ENOSPC' }))).toThrow('disk full');
+    }
+  });
+
   it('exits 0 for help and version', async () => {
     expect(await run('--help')).toBe(0);
     expect(await run('run', '--help')).toBe(0);

@@ -10,7 +10,10 @@ import type { Page, Request } from 'playwright';
 /** Waits until a page has stopped loading what can change it. Returns what it still loads after `limit` milliseconds. */
 export type Settling = (quiet: number, limit: number) => Promise<string[]>;
 
-const CHANGES_PAGE = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
+/** What can add links to a page. */
+const ADDS_LINKS = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
+/** What a picture of the page shows, in frames too. */
+const SHOWS = new Set([...ADDS_LINKS, 'image', 'font']);
 
 /** How long a page waits for an address that kept an earlier page loading. After three such pages, none waits for it. */
 const SLOW_LIMIT = 2000;
@@ -19,19 +22,20 @@ const SLOW_PAGES = 3;
 const POLLS = 10;
 
 /**
- * Follows the requests of a page from the start, for {@link Settling}. Pictures and frames do not count.
+ * Follows the requests of a page from the start, for {@link Settling}. Pictures, fonts and frames count only when `forPicture` is set.
  * `slow` counts, for each address, the pages that it kept loading. Apps can have one address for all of their data,
  * so a slow answer on one page says little about the next: an address that answers counts as slow once.
  */
-export function settling(page: Page, slow: Map<string, number>): Settling {
+export function settling(page: Page, slow: Map<string, number>, forPicture = false): Settling {
   if (typeof page.on !== 'function') return async () => [];
   const open = new Set<Request>();
   const sent = new Map<string, number>();
   let last = Date.now();
   let lastAddress = '';
   const isOwn = (request: Request): boolean => {
+    if (forPicture) return SHOWS.has(request.resourceType());
     try {
-      return CHANGES_PAGE.has(request.resourceType()) && request.frame() === page.mainFrame();
+      return ADDS_LINKS.has(request.resourceType()) && request.frame() === page.mainFrame();
     } catch {
       return false; // Of a service worker, which has no frame.
     }

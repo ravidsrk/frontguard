@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { chromium, type Browser } from 'playwright';
+import { PNG } from 'pngjs';
 import type { RouteAction } from '../../src/core/types.js';
 import { executeTask } from '../../src/render/playwright.js';
 import { logger } from '../../src/utils/logger.js';
@@ -11,8 +12,12 @@ const PAGES: Record<string, string> = {
   '/': `<button id="load" onclick="fetch('/data').then((r) => r.text()).then((t) => (out.textContent = t))">Load</button>
     <button id="hang" onclick="fetch('/never')">Hang</button><button id="menu" onclick="out.textContent = 'menu'">Menu</button>
     <button id="sign-in" onclick="fetch('/data').then(() => (location.href = '/account'))">Sign in</button>
+    <button id="picture" onclick="out.innerHTML = '<img src=/slow.svg>'">Picture</button>
+    <button id="ground" onclick="out.style.cssText = 'height:100px;background:url(/slow.svg)'">Ground</button>
+    <button id="frame" onclick="out.innerHTML = '<iframe src=/framed></iframe>'">Frame</button>
     <a id="broken" href="/broken">Broken</a><a id="refused" href="http://127.0.0.1:9/">Refused</a><p id="out"></p>`,
   '/account': '<style>@keyframes spin { to { rotate: 360deg } } h1 { animation: spin 1s linear infinite }</style><h1>Account</h1>',
+  '/framed': '<body style="margin:0"><img src="/slow.svg">',
   '/broken': '<h1>Boom</h1>',
 };
 
@@ -25,6 +30,7 @@ describe('a page with actions', () => {
     browser = await chromium.launch();
     server = createServer((req, res) => {
       if (req.url === '/never') return;
+      if (req.url === '/slow.svg') return void setTimeout(() => res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' }).end('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#ff0000"/></svg>'), 900);
       if (req.url === '/data') return void setTimeout(() => res.end('loaded data'), 900);
       res.writeHead(req.url === '/broken' ? 500 : 200, { 'content-type': 'text/html' }).end(PAGES[req.url!] ?? '');
     });
@@ -53,6 +59,14 @@ describe('a page with actions', () => {
     expect((await capture([click('load')])).domSnapshot).toContain('loaded data');
   }, 60_000);
 
+  // R-929
+  it.each(['picture', 'ground', 'frame'])('waits for the %s that a click loads', async (id) => {
+    const { data } = PNG.sync.read((await capture([click(id)])).buffer);
+    let red = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] === 255 && data[i + 1] === 0) red++;
+    expect(red).toBeGreaterThan(5000);
+  }, 60_000);
+
   it('waits for the page that a click opens, and stops its animations too', async () => {
     const shot = await capture([click('sign-in')]);
     expect(shot.domSnapshot).toContain('<h1>Account</h1>');
@@ -75,7 +89,12 @@ describe('a page with actions', () => {
   it('does not take an error page for the page', async () => {
     vi.spyOn(logger, 'warn').mockImplementation(() => {});
     expect((await capture([click('broken')])).httpStatus).toBe(500);
+    // R-931
+    const warn = vi.spyOn(logger, 'warn').mockClear();
     expect((await capture([click('broken')], { status: 500 })).httpStatus).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+    expect((await capture([click('menu')], { status: 500 })).httpStatus).toBe(200);
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Route / returned HTTP 200');
     await expect(capture([click('refused')])).rejects.toThrow(/The actions led to a page that could not be opened: http:\/\/127\.0\.0\.1:9\/: net::ERR_/);
   }, 60_000);
 });

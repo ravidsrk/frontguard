@@ -1172,3 +1172,7 @@ Paths without a package are under packages/cli/src.
 | R-926 | cloud-api/src/report-html.ts:70 | On wide screens the hosted report breaks short page names in the middle | audit 36 design 7 | low | Fixed: with a test; see the audit 36 commit |
 | R-927 | report.client.js, sayLost | Not loaded: this run reads as if the whole run had not loaded | audit 36 design 8 | cosmetic | Fixed: with a test; see the audit 36 commit |
 | R-928 | netlify/lib/core.js, triggerRun | routes written as text instead of a list gives an unreadable error | audit 37 hosted 1 | cosmetic | Fixed: one route may be text; test in core.test.js |
+| R-929 | cli/src/render/settling.ts | After actions the screenshot does not wait for pictures, fonts and frames that the steps started | audit 37 docs 1 | medium | Fixed: with a test; docs corrected |
+| R-930 | docs-content.ts, CHANGELOG.md | The docs say an error page after actions always fails, but not when it is the baseline already | audit 37 docs 2 | low | Fixed: with a test; docs corrected |
+| R-931 | cli/src/render/playwright.ts:652 | A route whose status names the page its actions lead to warns about HTTP 200 on every run | audit 37 docs 3 | cosmetic | Fixed: with a test; docs corrected |
+| R-932 | cli/src/cli | Piping the output into head ends the run with an error | audit 37 docs 4 | cosmetic | Fixed: with a test; docs corrected |

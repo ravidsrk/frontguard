@@ -29,7 +29,7 @@ export async function executeRouteActions(
   actions: RouteAction[],
   timeoutMs: number,
 ): Promise<ActionsOutcome> {
-  const settled = settling(page, new Map());
+  const settled = settling(page, new Map(), true);
   const outcome: ActionsOutcome = { loading: [] };
   let failure: string | undefined;
   if (typeof page.on === 'function') {

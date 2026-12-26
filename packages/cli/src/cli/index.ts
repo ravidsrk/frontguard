@@ -73,6 +73,13 @@ process.on('unhandledRejection', (reason) => {
   process.exitCode = 2;
 });
 
+// `frontguard run | head` stops reading. The run goes on, and its exit code still counts.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+  });
+}
+
 process.on('uncaughtException', (error) => {
   console.error('[frontguard] Uncaught exception:', withoutLogs(redact(error.message)));
   process.exit(2);
