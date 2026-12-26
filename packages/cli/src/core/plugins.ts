@@ -229,6 +229,7 @@ export class PluginManager {
   async runHook(hook: string, ...args: unknown[]): Promise<any> {
     if (hook === 'onError') {
       let handled = false;
+      failure = args[0];
       for (const plugin of this.plugins) {
         const hookFn = (plugin as unknown as Record<string, unknown>)[hook];
         if (typeof hookFn === 'function') {
@@ -240,7 +241,7 @@ export class PluginManager {
           }
         }
       }
-      failure = handled ? undefined : args[0];
+      if (handled) failure = undefined;
       return handled ? true : args[0];
     }
 

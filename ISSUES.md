@@ -1265,3 +1265,9 @@ Paths without a package are under packages/cli/src.
 | R-1019 | cli/src/cli/init.ts, startedBy | init --ci loses a port named inside concurrently, behind npm run or yarn vite | audit 42 docs 3 | low | Fixed: done, with a test |
 | R-1020 | cli/src/cli/guide, mcp | An agent that runs frontguard run again after a fix can read the old report | audit 42 docs, suspicion | low | Fixed: the guide and the MCP server say that the report has to be written again |
 | R-1021 | cli/src/core/plugins.ts, teardown | A plugin that never finishes its teardown hides the error that ended the run | audit 42 docs, suspicion | low | Fixed: done, with a test |
+| R-1022 | cli/src/render/page-scripts.ts, holdTransitionsInPage | After mask or redactSensitive the next picture is faded when the page's transition is !important in a layer or inline | audit 42 command 1 | high | Fixed: done, with a test |
+| R-1023 | cli/src/render/redaction.ts, playwright.ts | The placeholder of a redacted field stays readable when ::placeholder has its own transition | audit 42 command 2 | medium | Fixed: done, with a test |
+| R-1024 | cli/src/core/pipeline-run.ts | Ctrl-C while comparing big pages waits for a whole batch, and writing the report does not hear it | audit 42 command 3 | medium | Fixed: a test, and tried with pages of 1280×4300: Ctrl-C ends the run after 4.5 s while comparing and 0.7 s while the report is written |
+| R-1025 | cli/src/cli, "Done in" | The time at the end leaves out writing the report | audit 42 command 5 | cosmetic | Fixed: the time of the report is added before it is shown |
+| R-1026 | cli/src/core/plugins.ts, onError | A plugin that never finishes onError hides the error that ended the run | audit 42 command, suspicion | low | Fixed: done, with a test |
+| R-1027 | cli/src/cli/init.ts, startedPort | With two app servers init takes the port of the first script, not of the project's framework | audit 42 command, suspicion | low | Fixed: done, with a test |

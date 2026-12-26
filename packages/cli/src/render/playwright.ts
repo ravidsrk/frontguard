@@ -292,7 +292,7 @@ export function projectedCaptureCount(
 
 /** Freezes animations and transitions. */
 const FREEZE_ANIMATIONS_CSS =
-  '*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important;}';
+  '*,*::before,*::after,*::placeholder{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important;}';
 
 /**
  * Runs before the page's own scripts, because browsers report these two only to an observer.

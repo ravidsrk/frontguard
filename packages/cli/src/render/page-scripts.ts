@@ -29,18 +29,22 @@ export function inPage(fn: (...args: never[]) => unknown, ...args: unknown[]): s
 /**
  * Elements whose styles are put back after a picture must not fade back in, or the next picture shows them half
  * transparent. `hold` stops the transitions of all that have one of these `marks`, and `release` lets them go again,
- * once the browser has seen the old styles.
+ * once the browser has seen the old styles. An important rule in a layer of the page, or in the style of an element,
+ * is stronger than the stylesheet here, so what began all the same is brought to its end.
  */
 export function holdTransitionsInPage(marks: string[], isHeld: boolean): void {
   type Root = Document | ShadowRoot;
-  const store = globalThis as unknown as Record<symbol, Array<() => void> | undefined>;
+  /** Each lets the elements of one root go, and gives what ends their transitions. */
+  const store = globalThis as unknown as Record<symbol, Array<() => () => void> | undefined>;
   const key = Symbol.for('frontguard.held');
   if (!isHeld) {
-    for (const undo of store[key] ?? []) undo();
+    const ends = (store[key] ?? []).map((undo) => undo());
     delete store[key];
+    // The end of one can start one of an element inside.
+    for (let i = 0; i < 3; i++) for (const end of ends) end();
     return;
   }
-  const undo: Array<() => void> = (store[key] = []);
+  const undo: Array<() => () => void> = (store[key] = []);
   const visit = (root: Root, isInside: boolean): void => {
     const all = [...root.querySelectorAll('*')];
     const held = all.filter((el) => isInside || marks.some((mark) => el.closest(`[${mark}]`)));
@@ -49,7 +53,7 @@ export function holdTransitionsInPage(marks: string[], isHeld: boolean): void {
       const sheet = new view.CSSStyleSheet();
       const at = '[data-frontguard-held]';
       // In a layer, because an important rule there beats one of the page.
-      sheet.replaceSync(`@layer frontguard-held{${at},${at}::before,${at}::after{transition:none!important}}`);
+      sheet.replaceSync(`@layer frontguard-held{${at},${at}::before,${at}::after,${at}::placeholder{transition:none!important}}`);
       for (const el of held) el.setAttribute('data-frontguard-held', '');
       root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
       undo.push(() => {
@@ -57,9 +61,14 @@ export function holdTransitionsInPage(marks: string[], isHeld: boolean): void {
           void view.getComputedStyle(el).opacity;
           void view.getComputedStyle(el, '::before').opacity;
           void view.getComputedStyle(el, '::after').opacity;
+          void view.getComputedStyle(el, '::placeholder').opacity;
         }
         for (const el of held) el.removeAttribute('data-frontguard-held');
         root.adoptedStyleSheets = root.adoptedStyleSheets.filter((one) => one !== sheet);
+        const those = new Set<unknown>(held);
+        return () => {
+          for (const one of root.getAnimations()) if ('transitionProperty' in one && those.has((one.effect as KeyframeEffect).target)) one.finish();
+        };
       });
     }
     for (const el of all) {

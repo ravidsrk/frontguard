@@ -116,7 +116,7 @@ describe('a page that looks the same, through a whole run', () => {
         count();
       },
     });
-    expect(turns).toBeGreaterThanOrEqual(pages / 5);
+    expect(turns).toBeGreaterThanOrEqual(pages);
   });
 
   it('raises no alert in a monitor', async () => {

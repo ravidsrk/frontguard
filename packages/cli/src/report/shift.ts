@@ -38,8 +38,19 @@ function uniqueRows(rows: readonly string[], from: number): Map<string, number> 
   return at;
 }
 
+const found = new WeakMap<Buffer, { baseline: Buffer; shift: Shift | null }>();
+
+/** Reading two large pictures takes a second or more, so the answer is kept with the picture. */
 export function findShift(baseline: Buffer | undefined, current: Buffer | undefined): Shift | null {
   if (!baseline?.length || !current?.length) return null;
+  const known = found.get(current);
+  if (known?.baseline === baseline) return known.shift;
+  const shift = lookForShift(baseline, current);
+  found.set(current, { baseline, shift });
+  return shift;
+}
+
+function lookForShift(baseline: Buffer, current: Buffer): Shift | null {
   try {
     const before = rowsOf(baseline);
     const after = rowsOf(current);

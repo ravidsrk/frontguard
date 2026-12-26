@@ -200,7 +200,7 @@ export function redactInPage(selectors: string[], what: 'mask' | 'scrub', option
     const css = (whole ? [':host', '*'] : wanted).map((one) => {
       const at = `:is(${one})`;
       const all = `${at},${at} *`;
-      return `${all}{${inlineRules(TEXT)}}${at}::before,${at}::after,${at} *::before,${at} *::after{${inlineRules(TEXT)}}
+      return `${all}{${inlineRules(TEXT)}}${['before', 'after', 'placeholder'].map((part) => `${at}::${part},${at} *::${part}`).join()}{${inlineRules(TEXT)}}
 ${at}:is(${media}),${at} :is(${media}){${inlineRules(BOX)}}${at}:is(svg,svg *),${at} :is(svg,svg *){opacity:0!important}`;
     });
     const sheet = new view.CSSStyleSheet();
@@ -250,6 +250,10 @@ ${at}:is(${media}),${at} :is(${media}){${inlineRules(BOX)}}${at}:is(svg,svg *),$
       for (const el of root.querySelectorAll('*')) for (const one of inner(el)) visitRoot(one);
     };
     visitRoot(document);
+    // A rule of the page can be stronger than the one here that stops the transition of a `::before`.
+    if (what === 'mask') for (const root of watched) for (const one of root.getAnimations?.() ?? []) {
+      if ('transitionProperty' in one && ((one.effect as KeyframeEffect).target)?.hasAttribute('data-frontguard-redacted')) one.finish();
+    }
     return count;
   };
 

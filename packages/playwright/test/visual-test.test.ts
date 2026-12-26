@@ -47,7 +47,7 @@ function createPNG(
 
 /** What ran in the page, without the call that loads lazy pictures before every full-page shot. */
 const callsForMasks = (page: { evaluate: ReturnType<typeof vi.fn> }) =>
-  page.evaluate.mock.calls.filter(([script]) => script !== loadLazyInPage && !String(script).includes('frontguard.held'));
+  page.evaluate.mock.calls.filter(([script]) => script !== loadLazyInPage && !String(script).includes('data-frontguard-held'));
 
 /** Create a mock Playwright Page object */
 function createMockPage(

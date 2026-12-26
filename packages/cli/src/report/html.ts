@@ -19,7 +19,7 @@ import { approveInCiUrl, differsFromCi, fromAnotherSystem, isCi, setupNote } fro
 import { logger } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { renderChecks, type CheckPage } from './html-checks.js';
-import { captureName, renderShot, shotSummary, type ImageResolver, type Shot } from './html-shot.js';
+import { captureName, renderShot, shiftOf, shotSummary, type ImageResolver, type Shot } from './html-shot.js';
 import {
   MARK_SVG,
   breakable,
@@ -67,7 +67,15 @@ export class HTMLReporter implements Reporter {
   }
 
   async onComplete(result: RunResult): Promise<void> {
+    const began = performance.now();
+    // The slow part, before anything is written. Ctrl-C is heard in between.
+    for (const diff of result.diffs) {
+      shiftOf(diff);
+      await new Promise((done) => setImmediate(done));
+    }
     await this.writeReport(result, result.config.outputDir);
+    // The time that the terminal shows is the whole one.
+    result.timing.total += Math.round(performance.now() - began);
     await this.delegate?.onComplete(result);
   }
 

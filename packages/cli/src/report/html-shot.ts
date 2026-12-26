@@ -69,6 +69,10 @@ export function shotSummary(diff: DiffResult, result: RunResult): string {
   }
 }
 
+/** What moved the rest of the page, if this shot is one that says so. */
+export const shiftOf = (diff: DiffResult): Shift | null =>
+  !diff.design && (diff.status === 'regression' || diff.status === 'changed') ? findShift(diff.baselineImage, diff.currentImage) : null;
+
 export function renderShot(
   shot: Shot,
   siblings: readonly Shot[],
@@ -91,7 +95,7 @@ export function renderShot(
   // Of the box that holds both versions. A sheet of paper limits its height.
   const slim = Number((widest / Math.max(1, ...both.map((size) => size?.height ?? 0))).toFixed(5));
   const clusters = diff.clusters ?? [];
-  const shift = !diff.design && (diff.status === 'regression' || diff.status === 'changed') ? findShift(diff.baselineImage, diff.currentImage) : null;
+  const shift = shiftOf(diff);
   const details = renderDetails(shot, result);
   // A model's explanation or a suggested fix is worth showing without a click.
   const openDetails = Boolean(diff.aiAnalysis ?? diff.suggestedFix ?? diff.aiError) || diff.stability?.settled === false;

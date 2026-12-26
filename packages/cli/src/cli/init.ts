@@ -208,7 +208,8 @@ function findStart(cwd: string, framework: string | null, { target, address, dir
   const startedPort = (command: string): number | undefined => {
     if (!/\b(?:run-p|run-s|npm-run-all2?|concurrently)\b/.test(command)) return undefined;
     const parts = startedBy(command, Object.keys(scripts), commandOf);
-    const app = parts.find((part) => APP_SERVERS.test(part));
+    const apps = parts.filter((part) => APP_SERVERS.test(part));
+    const app = apps.find((part) => part.split(/\s+/).includes(getFrameworkInfo(framework).devCommand.split(' ')[0]!)) ?? apps[0];
     if (app) return portOf(app);
     const known = parts.map((part) => ({ part, server: OTHER_SERVERS.find(([server]) => server.test(part)) })).find(({ server }) => server);
     return known && (portOf(known.part) ?? known.server![1]);

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { PNG } from 'pngjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { RunResult } from '../../src/core/types.js';
+import { HTMLReporter } from '../../src/report/html.js';
 import { findShift } from '../../src/report/shift.js';
 
 /** A page made of rows: each number is a shade, so a row can be told from the next. */
@@ -39,5 +44,24 @@ describe('findShift', () => {
   it('is not fooled by empty space, which looks the same everywhere', () => {
     const blank = Array<number>(100).fill(0);
     expect(findShift(pageOf([...blank, 1, 2, 3]), pageOf([...blank.slice(0, 80), 1, 2, 3, ...blank]))).toBeNull();
+  });
+
+  // R-1024: reading the pictures takes most of the time of a report, and Ctrl-C is heard only in between.
+  it('lets Node do other work between two pages while a report is written', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-shift-'));
+    try {
+      const diffs = Array.from({ length: 6 }, (_, i) => ({
+        route: { path: `/${i}` }, viewport: 40, browser: 'chromium', status: 'regression', diffPercentage: 1, baselineImage: pageOf(page), currentImage: pageOf([...page, 1]),
+      }));
+      let turns = 0;
+      const count = (): void => { turns++; if (turns < 50) setImmediate(count); };
+      setImmediate(count);
+      const result = { diffs, config: { baseUrl: 'http://localhost', outputDir: dir, viewports: [40], browsers: ['chromium'] }, timing: { total: 0 }, summary: {} };
+      const rp = new HTMLReporter();
+      await rp.onComplete(result as unknown as RunResult).catch(() => {});
+      expect(turns).toBeGreaterThanOrEqual(6);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

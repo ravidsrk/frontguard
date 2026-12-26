@@ -235,14 +235,19 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
   }, 60_000);
 
   // R-1002, R-1007
+  // R-1022: an important rule in a layer of the page, or in the style of the element, is stronger than a stylesheet of ours.
   it.each([
-    ['mask', { mask: ['.card'] }],
-    ['redactSensitive', { redactSensitive: ['.card'] }],
-  ])('leaves nothing half faded for the next picture after %s', async (name, options) => {
+    ['mask', { mask: ['.card'] }, '', ''],
+    ['redactSensitive', { redactSensitive: ['.card'] }, '', ''],
+    ['mask, important in a layer', { mask: ['.card'] }, '*,*::before{transition:all 5s!important}', ''],
+    ['redactSensitive, important in a layer', { redactSensitive: ['.card'] }, '*,*::before{transition:all 5s!important}', ''],
+    ['mask, important inline', { mask: ['.card'] }, '', 'transition:all 5s!important'],
+    ['both, important inline', { mask: ['.card'], redactSensitive: ['.card'] }, '', 'transition:all 5s!important'],
+  ])('leaves nothing half faded for the next picture after %s', async (name, options, layer, inline) => {
     const page = await browser.newPage({ viewport: { width: 400, height: 200 } });
     try {
-      await page.setContent(`<style>*,*::before{transition:all 5s} .card{background:#06c;color:#fff;font-size:30px} .card::before{content:"!!"}</style>
-        <div class="card">Price <b>12</b><i id="host"></i></div>
+      await page.setContent(`<style>@layer one{${layer}} *,*::before{transition:all 5s} .card{background:#06c;color:#fff;font-size:30px} .card::before{content:"!!"}</style>
+        <div class="card"${inline && ` style="${inline}"`}>Price <b${inline && ` style="${inline}"`}>12</b>${'<u>'.repeat(12)}deep${'</u>'.repeat(12)}<i id="host"></i></div>
         <script>host.attachShadow({ mode: 'open' }).innerHTML = '<style>*{transition:all 5s}</style><u>shadow</u>'</script>`);
       const before = await page.screenshot();
       const hidden = await visualTest(page, `faded-${name}`, { baselineDir, ...options });
@@ -253,6 +258,22 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
       for (let i = 0; i < width * 30 * 4; i += 4) colors.add(data.subarray(i, i + 3).join());
       expect(colors.size).toBeLessThanOrEqual(2);
       expect(await page.content()).not.toMatch(/data-frontguard/);
+      expect(await page.locator('.card').getAttribute('style')).toBe(inline || null);
+    } finally {
+      await page.close();
+    }
+  });
+
+  // R-1023
+  it('hides a placeholder that has a transition of its own', async () => {
+    const page = await browser.newPage({ viewport: { width: 300, height: 60 } });
+    try {
+      await page.setContent('<style>body{margin:0} input{width:280px;height:40px;border:0;background:#fff} input::placeholder{transition:all 5s;color:#000}</style><input type="password" placeholder="4242 4242">');
+      const before = await page.screenshot();
+      const hidden = await visualTest(page, 'faded-placeholder', { baselineDir, redactSensitive: true });
+      const { data } = PNG.sync.read(fs.readFileSync(hidden.baselinePath));
+      expect(data.every((value) => value === 255)).toBe(true);
+      expect((await page.screenshot()).equals(before)).toBe(true);
     } finally {
       await page.close();
     }
