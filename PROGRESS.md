@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[04:16] Phase 7 of 7: Fix until done
+Done: the full check of the audit 40 fixes, all green: 7732 unit and integration tests, 8 end-to-end tests, 144 page views, 188 with large text, 20 browser journeys, Lighthouse 99 to 100.
+Now: audit 41 with four fresh reviewers (hosted service, command line, docs, design).
+Next: fix what they find, or a second round that has to find nothing too. So far 0 of 2.
+Issues: 1177 fixed / 0 open / 3 blocked / 1 on the roadmap / 1181 total
+Checks: build, types, lint, tests, browser: pass (04:13); no known vulnerabilities; mock evals pass
+Commit: 48be6b9 Rebuild the sample report
+
 [03:57] Phase 7 of 7: Fix until done
 Done: audit 40 (four reviewers) found 15 things and 4 suspicions: 1 high, 3 medium, the rest low or cosmetic. All 19 are fixed. High: a run whose plugin never finishes ended with exit 0 and without results. Medium: budgets measured nothing with freezeTime; children of an ignored element could stay visible; an invitation to a second GitHub address gave a wrong reason.
 Now: full rebuild, then every suite, the browser journeys and Lighthouse.
