@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[00:30] Phase 7 of 7: Fix until done
+Done: all checks on 42a47cb pass
+Now: audit 36 with four fresh reviewers (hosted service, command line, docs, design)
+Next: fix what they find, then audit again until two rounds in a row find nothing
+Issues: 1091 fixed / 0 open / 3 blocked / 1 on the roadmap / 1095 total
+Checks: build, types, lint, tests, browser: all pass (7602 tests; Lighthouse 98 to 100; 0 known vulnerabilities)
+Decisions or problems: none. Clean audits in a row: 0 of 2.
+Commit: 42a47cb Find the pages after one with a slow request, and say above the pictures what is missing
+
 [00:14] Phase 7 of 7: Fix until done
 Done: audit 35 answered: 19 findings, all fixed
 Now: all checks on 42a47cb (about 14 minutes)
