@@ -14,8 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Report: on a low or strongly zoomed screen, the next shot opens at its name and not below its picture.
 - Pictures in the pull request comment also work with the GitHub Action and `--docker`: the S3 package is found in your project.
 - `init --storybook-url` writes a config for Storybook also when no `.storybook` folder is found. Before, the address was ignored.
+- The accessibility check leaves out the addresses in `blockUrls`, as the screenshots do. Before, a chat widget that kept loading could stop it, and with `failOnViolation` no baseline was saved.
+- In the report, the pictures stay in place while you step through the changes of a page, and Hebrew and Arabic addresses keep the order of their parts.
 - `frontguard run | head` no longer ends with an error.
-- `frontguard monitor` reports a webhook that answers with a redirect of kind 301, 302 or 303. Before, the alert was lost without a word. It follows a 307 or 308 with the alert, as before.
+- `frontguard monitor` says when a webhook answers with a 301 or 302, because the alert may not have arrived. Before, it said nothing. It follows a 307 or 308 with the alert, as before.
 - A mistake inside a route in the config names the setting. Before, it said only `routes.0: Invalid input`.
 - Cloud: a run or a check gives back its quota when Daytona could not start a sandbox.
 - API: `POST /v1/baselines/{runId}/approve` refuses fields it does not know.

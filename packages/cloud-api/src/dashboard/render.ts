@@ -1177,7 +1177,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
     <label class="switch"><input type="checkbox" id="keys-on" checked/>Letter keys</label>
   </div>
 
-  <form id="region-form" class="sheet" hidden>
+  <form id="region-form" class="sheet" tabindex="-1" aria-label="Ignore a region" hidden>
     <p id="region-help">Draw a rectangle on the picture, or enter it here in pixels of the screenshot. Later comparisons of <bdi>${route}</bdi> at ${viewport}px in this project or site skip it.</p>
     <div class="fields narrow section" style="margin-top:var(--s4)">
       <div><label for="region-x">Left</label><input id="region-x" name="x" type="number" min="0" step="1" required aria-describedby="region-help"/></div>
@@ -1404,7 +1404,8 @@ ${scriptOpen(data.cspNonce)}
         fields.x.value = String(Math.round(w * 3 / 8));
         fields.y.value = String(Math.round(Math.min(h, 800) * 3 / 8));
       }
-      fields.x.focus();
+      // A finger draws on the picture. A number field would open the keyboard over it.
+      (matchMedia('(pointer: coarse)').matches ? regionForm : fields.x).focus();
     } else {
       paintButton.focus();
     }
@@ -1469,7 +1470,12 @@ ${scriptOpen(data.cspNonce)}
     senders.forEach(function(b){ b.setAttribute('aria-busy', String(on)); b.setAttribute('aria-disabled', String(on)); });
   }
 
-  function setStatus(text){ document.getElementById('viewer-status').textContent = text; }
+  function setStatus(text){
+    var status = document.getElementById('viewer-status');
+    status.textContent = text;
+    // In a very low window the bar with this line waits at the end of the page.
+    if (text && text !== 'Saving' && getComputedStyle(status.closest('.dock')).position === 'static') status.scrollIntoView({ block: 'nearest' });
+  }
 
   // Answers with the JSON of a successful request. Says what went wrong otherwise.
   function send(path, body){

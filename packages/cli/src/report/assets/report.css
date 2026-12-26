@@ -182,7 +182,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
 .jump { display: inline-flex; align-items: center; gap: var(--s1); }
 /* In the toolbar, because on the picture a name covers what is next to the change. */
-.jump-name { overflow: hidden; max-width: 24ch; color: var(--body); text-overflow: ellipsis; white-space: nowrap; }
+.jump-name { overflow: hidden; width: 24ch; color: var(--body); text-overflow: ellipsis; white-space: nowrap; }
 .jump span { padding: 0 var(--s2); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
 .push { margin-left: auto; }
 .slider, .flip-btn { display: none; }
@@ -359,6 +359,8 @@ h2:focus { outline: none; }
   .dock-q { font-size: var(--t-sm); }
   .dock-actions .btn { padding-inline: var(--s2); }
 }
+/* The name would need a second row. The finding above has it too. */
+@media (max-width: 85.3125em) { .jump-name { display: none; } }
 /* No room for one row: the position stays beside the question, and the answers get the second row. */
 @media (min-width: 40.0625em) and (max-width: 79.3125em) {
   .toolbar { column-gap: var(--s1); }

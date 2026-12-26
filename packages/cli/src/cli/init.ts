@@ -281,8 +281,10 @@ function resolveCiWorkflowConfig(
 /** The port in a command such as `next dev -p 4000`. A command that starts several programs does not say whose port it is. */
 function portOf(command: string): number | undefined {
   if (/["'|]|\bconcurrently\b|\brun-p\b|(?<!&)&(?!&)/.test(command)) return undefined;
+  // Tools without a template of their own.
+  const usual = { eleventy: 8080, vuepress: 8080, hexo: 4000 }[/(?:^|\s)(eleventy|vuepress|hexo)(?=\s|$)/.exec(command)?.[1] ?? ''];
   const port = /(?:^|\s)(?:-p[ =]?|--port[ =])(\d+)\b/.exec(command) ?? /\bPORT=(\d+)\b/.exec(command);
-  return port ? Number(port[1]) : undefined;
+  return port ? Number(port[1]) : usual;
 }
 
 /** The port that a config sets for the dev server: `server: { port: 8080 }` of Vite and Astro, `devServer` of Nuxt. */

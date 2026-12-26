@@ -1095,6 +1095,34 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-947: there the bar with the answer is at the end of the page.
+  it.each([500, 200])('shows the answer to a saved region in a window 320 px high (%i)', async (status) => {
+    const { page } = await open('/dashboard/runs/earlier/diffs/earlier-diff', { user: 'mover', width: 568, height: 320, scheme: 'light' });
+    await page.route('**/dashboard/masks', (route) => route.fulfill({ status, json: status === 200 ? { mask: { x: 1, y: 1, width: 20, height: 20 } } : { error: 'Try again' } }));
+    await page.getByRole('button', { name: 'Ignore a region' }).click();
+    await page.getByRole('button', { name: 'Save region' }).click();
+    await page.getByText(status === 200 ? 'Region saved.' : 'Not saved: Try again').waitFor();
+    const box = (await page.locator('#viewer-status').boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(Math.floor(box.y + box.height)).toBeLessThanOrEqual(320);
+    await page.context().close();
+  });
+
+  // R-946
+  it.each([320, 340, 360])('reads the time of a run in one piece beside two results, at %i px', async (width) => {
+    const { page } = await open('/dashboard', { width, scheme: 'light' });
+    const lines = await page.locator('.lines').first().evaluate((list) => {
+      const when = list.querySelector('.when')!;
+      const result = when.parentElement!.lastElementChild!;
+      result.textContent = '1 regression · 2 not compared';
+      const range = document.createRange();
+      range.selectNodeContents(when);
+      return range.getClientRects().length;
+    });
+    expect(lines).toBe(1);
+    await page.context().close();
+  });
+
   it('sees what is selected in a contrast theme', async () => {
     const colors = (page: Page, selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).backgroundColor);
     const history = await open('/dashboard/monitors/shop/history?status=passed', { width: 1280, scheme: 'light', forced: true });

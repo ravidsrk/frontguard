@@ -661,7 +661,11 @@ describe('runPollingLoop / createPollingController', () => {
     try {
       await sendWebhookAlert('http://hooks.example.com/T0/secret', { tool: 'frontguard-monitor', timestamp: '2026-01-01T00:00:00.000Z', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
       expect(fetchMock.mock.calls[0]![1].redirect).toBe('manual');
-      expect(warn.mock.calls).toEqual([['[frontguard-monitor] Webhook alert failed: hooks.example.com answered with a redirect (301). Use the address it leads to']]);
+      expect(warn.mock.calls).toEqual([['[frontguard-monitor] hooks.example.com answered the webhook alert with a redirect (301), so it is not certain that the alert arrived. Look there. If the webhook has moved, use its new address']]);
+      // R-943: "done, see the result there".
+      fetchMock.mockResolvedValue({ ok: false, status: 303 });
+      await sendWebhookAlert('http://hooks.example.com/T0/secret', { tool: 'frontguard-monitor', timestamp: '2026-01-01T00:00:00.000Z', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
+      expect(warn).toHaveBeenCalledOnce();
     } finally {
       vi.unstubAllGlobals();
       warn.mockRestore();
@@ -684,7 +688,7 @@ describe('runPollingLoop / createPollingController', () => {
       fetchMock.mockReset().mockImplementation(async () => new Response(null, { status: 307, headers: { location: '/again' } }));
       await sendWebhookAlert('https://hooks.example.com/hook', { tool: 'frontguard-monitor', timestamp: '2026-01-01T00:00:00.000Z', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
       expect(fetchMock).toHaveBeenCalledTimes(4);
-      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('answered with a redirect (307)'));
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('with a redirect (307)'));
     } finally {
       vi.unstubAllGlobals();
       warn.mockRestore();

@@ -1185,3 +1185,12 @@ Paths without a package are under packages/cli/src.
 | R-939 | cli/src/cli/init.ts:562 | init --storybook-url is ignored without a word when no .storybook folder is found | audit 38 docs 2 | low | Fixed: done; code changes with a test |
 | R-940 | docs/ARCHITECTURE.md | Lists too few of the modules that integrations import from the cloud API | audit 38 docs 3 | cosmetic | Fixed: done; code changes with a test |
 | R-941 | cli/package.json, docker | A second npm pack after the documented build steps would put the first tarball into the new one | audit 38 docs, suspicion | cosmetic | Fixed: done; code changes with a test |
+| R-942 | cli/src/plugins/accessibility.ts, auditUrl | The accessibility check ignores blockUrls, so a widget that keeps loading stops the baselines of a healthy project | audit 38 command 1 | medium | Fixed: done, with a test |
+| R-943 | cli/src/plugins/monitor.ts | A webhook that takes the alert and then answers 302 or 303 is reported as failed, with wrong advice | audit 38 command 2 | low | Fixed: done, with a test |
+| R-944 | mcp, verify_css_patch | Valid nested CSS is called invalid syntax | audit 38 command, suspicion 1 | low | Fixed: done, with a test |
+| R-945 | cli/src/templates | init --ci writes port 3000 for Eleventy, which serves on 8080 | audit 38 command, suspicion 3 | low | Fixed: done, with a test |
+| R-946 | cloud-api/src/dashboard/styles.ts, .lines .when | Between 316 and 360 px the time in Recent runs breaks into single letters | audit 38 design 1 | low | Fixed: done, with a test |
+| R-947 | cloud-api/src/dashboard/render.ts, setStatus | In a window 320 px high or less, saving an ignored region gives no visible answer | audit 38 design 2 | low | Fixed: done, with a test |
+| R-948 | cli/src/report/assets/report.css, .toolbar | From 901 to about 1350 px the length of the change's name decides whether the toolbar has one row or two, so the pictures move | audit 38 design 3 | low | Fixed: done, with a test |
+| R-949 | cli/src/report/assets/report.client.js:327, 424 | A right-to-left page name with Latin parts reads in another order in the undo line and in Next steps | audit 38 design 4 | cosmetic | Fixed: done, with a test |
+| R-950 | cloud-api/src/dashboard/render.ts, setPaintMode | Ignore a region puts the focus in a number field, which opens the keyboard of a phone over the picture | audit 38 design, suspicion | low | Fixed: a finger now gets the focus on the form, not on a field; not tried on a real phone |

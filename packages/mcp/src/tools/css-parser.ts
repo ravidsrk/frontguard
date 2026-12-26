@@ -467,7 +467,7 @@ function parseDeclarations(
 
   for (const t of tokens) {
     if (t.type === 'lbrace' || t.type === 'rbrace') {
-      return { ok: false, error: 'Unexpected brace inside declaration block.' };
+      return { ok: false, error: 'There is a brace inside a rule. Nested rules are not checked here, so write each one as a rule of its own.' };
     }
     if (t.type === 'function' || t.type === 'lparen') parenDepth++;
     else if (t.type === 'rparen') {

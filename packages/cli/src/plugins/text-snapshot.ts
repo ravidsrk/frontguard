@@ -14,7 +14,7 @@ import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type { BrowserEngine, ScreenshotResult, TextSnapshotReport } from '../core/types.js';
 import { routeUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
-import { matchesBlockedUrl } from '../render/chromium-args.js';
+import { blockAddresses } from '../render/chromium-args.js';
 import { launchBrowser } from '../render/launch.js';
 import { freezeTimeBeforeLoad, seedRandomBeforeLoad } from '../render/page-scripts.js';
 import {
@@ -222,20 +222,7 @@ async function captureShot(
   };
   const context = await browser.newContext(contextOptions);
   try {
-    const blockUrls = [...(ctx.config.blockUrls ?? []), ...(shot.route.blockUrls ?? [])];
-    if (blockUrls.length > 0 && typeof context.route === 'function') {
-      await context.route('**/*', async (route) => {
-        try {
-          if (matchesBlockedUrl(route.request().url(), blockUrls)) {
-            await route.abort('blockedbyclient');
-          } else {
-            await route.continue();
-          }
-        } catch {
-          // Ignore errors when context closes mid-flight
-        }
-      });
-    }
+    await blockAddresses(context, [...(ctx.config.blockUrls ?? []), ...(shot.route.blockUrls ?? [])]);
     const page = await context.newPage();
     await freezeTimeBeforeLoad(page, shot.route.freezeTime ?? ctx.config.freezeTime);
     await seedRandomBeforeLoad(page, shot.route.seedRandom ?? ctx.config.seedRandom);

@@ -7,11 +7,13 @@ import type { PluginContext } from '../../src/core/plugins.js';
 import type { FrontguardConfig, ScreenshotResult } from '../../src/core/types.js';
 
 const goto = vi.hoisted(() => vi.fn(async () => undefined));
+const route = vi.hoisted(() => vi.fn(async (_matches: (url: URL) => boolean) => undefined));
 
 vi.mock('playwright', () => ({
   chromium: {
     launch: async () => ({
       newContext: async () => ({
+        route,
         newPage: async () => ({ goto, waitForSelector: async () => undefined }),
         close: async () => undefined,
       }),
@@ -70,6 +72,19 @@ describe('accessibility audit URL', () => {
       'https://example.com/components/?story=control--first&mode=preview',
       'https://example.com/components/__sandbox.html?storyId=button&variantId=primary',
     ]);
+  });
+
+  // R-942: a chat widget that never stops loading would hold up the audit.
+  it('leaves out what blockUrls names for the project and for the page', async () => {
+    const plugin = createAccessibilityPlugin();
+    const ctx = context('https://example.com');
+    ctx.config.blockUrls = ['**/chat/**'];
+    await plugin.setup!(ctx);
+    const page = shot('/pricing', 'config');
+    page.route.blockUrls = ['ads.example.net'];
+    await plugin.afterRender!([page], ctx);
+    const blocked = route.mock.calls[0][0];
+    expect(['https://example.com/chat/poll', 'https://ads.example.net/a.js', 'https://example.com/app.js'].map((url) => blocked(new URL(url)))).toEqual([true, true, false]);
   });
 
   it('opens a normal route and a Storybook iframe where the capture does', async () => {

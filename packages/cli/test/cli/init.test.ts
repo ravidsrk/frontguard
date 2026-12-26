@@ -515,6 +515,9 @@ describe('init --ci in a project that is already set up', () => {
   it.each([
     ['next', { dev: 'next dev -p 4000' }, {}, 4000],
     ['next', { dev: 'next dev -p4000' }, {}, 4000],
+    // R-945
+    ['@11ty/eleventy', { start: 'eleventy --serve' }, {}, 8080],
+    ['@11ty/eleventy', { start: 'npx eleventy --serve --port=4000' }, {}, 4000],
     ['next', { dev: 'cross-env PORT=4001 next dev' }, {}, 4001],
     ['vite', { dev: 'vite --port 8080' }, {}, 8080],
     ['vite', { dev: 'vite' }, { 'vite.config.ts': "export default {\n  // server: { port: 1 },\n  server: { proxy: { '/api': { target: 'x', port: 2 } }, port: 8081 },\n  preview: { port: 3 },\n};\n" }, 8081],

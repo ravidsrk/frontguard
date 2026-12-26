@@ -755,7 +755,7 @@ describe('HTML report in a browser', () => {
   });
 
   it('names the change in the toolbar, and keeps the handle off it', async () => {
-    await open([shot('/a', 390)], 1280, 800);
+    await open([shot('/a', 390)], 1440, 900);
     const name = page.locator('.shot.is-active .jump-name');
     await expect.poll(() => name.textContent()).toBe('button.pay');
     await page.keyboard.press('n');
@@ -944,6 +944,30 @@ describe('HTML report in a browser', () => {
     const { x, width } = (await page.locator('#undo button').boundingBox())!;
     expect(x + width).toBeLessThanOrEqual(320);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
+
+  // R-949
+  it('keeps the parts of a Hebrew address in order in the undo line and the next steps', async () => {
+    const route = '/מוצרים/abc/דף-1';
+    await open([shot(route, 390), shot(route, 768)]);
+    await page.locator('.dock-actions .btn').first().click();
+    expect(await page.locator('#undo bdi').textContent()).toBe(route);
+    expect(await page.locator('#undo span').textContent()).toContain(': ' + route);
+    expect(await page.locator('#next-steps p bdi').allTextContents()).toEqual([route]);
+  });
+
+  // R-948: the pictures must not move while you step through the changes.
+  it.each([901, 1100, 1280, 1366, 1440])('keeps the pictures in place for a long, a short and no name of the change, at %i px', async (width) => {
+    const names = ['main > section.checkout-summary > ul', 'nav.top'];
+    await open([shot('/a', 390, { clusters: names.map((targetSelector, i) => ({ ...shot('/a', 390).clusters![0], targetSelector })) })], width, 800);
+    const top = () => page.evaluate(() => Math.round(document.querySelector('.shot.is-active .stage')!.getBoundingClientRect().top + scrollY));
+    const [name, first] = [page.locator('.shot.is-active .jump-name'), await top()];
+    await expect.poll(() => name.textContent()).toBe(names[0]);
+    await page.keyboard.press('n');
+    expect(await name.textContent()).toBe(names[1]);
+    expect(await top()).toBe(first);
+    await name.evaluate((el) => { el.textContent = ''; });
+    expect(await top()).toBe(first);
   });
 
   it('says how many pages a search found', async () => {

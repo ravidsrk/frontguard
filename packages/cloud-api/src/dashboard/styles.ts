@@ -378,7 +378,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 }
 /* The address of a run and the text of a region get a line of their own, below the rest. */
 @media (max-width: 30em) {
-  .lines .when { flex: 1; }
+  .lines .when { flex: 1 0 auto; white-space: nowrap; }
   .lines :is(.when, .swatch) ~ .what { order: 1; flex: 1 0 100%; }
   .lines .swatch ~ .btn { margin-left: auto; }
 }

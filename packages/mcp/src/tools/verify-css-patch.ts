@@ -190,7 +190,7 @@ export async function verifyCssPatch(
   let nextStep: string;
 
   if (!validSyntax) {
-    reason = 'CSS patch has invalid syntax or unbalanced braces.';
+    reason = cssAst.error ? `CSS patch has invalid syntax: ${capSingleLine(cssAst.error, 200)}` : 'CSS patch has invalid syntax or unbalanced braces.';
     nextStep = VERIFY_CSS_SYNTAX_NEXT_STEP;
   } else if (dangerousProperties.length > 0) {
     reason = `CSS patch contains dangerous properties or directives: ${dangerousProperties.join(', ')}.`;

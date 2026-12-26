@@ -22,7 +22,7 @@ import { isExcluded, isLeftOut, NOTHING_LEFT } from './left-out.js';
 import { nameRoutes } from './page-names.js';
 import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl, readableName, slashForms } from './story-url.js';
 import { plural } from '../utils/text.js';
-import { matchesBlockedUrl } from '../render/chromium-args.js';
+import { blockAddresses } from '../render/chromium-args.js';
 import { launchBrowser } from '../render/launch.js';
 
 export { canonicalize };
@@ -230,10 +230,7 @@ export async function discoverRoutes(
 
   const context = await browser.newContext(contextOptions);
   // As in the capture. A request that never ends would keep each page waiting here too.
-  const { blockUrls = [] } = config;
-  if (blockUrls.length > 0) {
-    await context.route((url) => matchesBlockedUrl(url.href, blockUrls), (route) => route.abort('blockedbyclient').catch(() => {}));
-  }
+  await blockAddresses(context, config.blockUrls ?? []);
   const slow = new Map<string, number>();
   /** The addresses that a warning has named, and the pages after it that were read before one of them answered. */
   const named = new Set<string>();

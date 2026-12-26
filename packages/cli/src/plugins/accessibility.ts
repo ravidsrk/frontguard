@@ -33,6 +33,7 @@ import type {
 import { resolveRedactSelectors, scrubPage } from '../render/redaction.js';
 import { routeUrl } from '../discovery/story-url.js';
 import { launchBrowser } from '../render/launch.js';
+import { blockAddresses } from '../render/chromium-args.js';
 import { executeRouteActions } from '../render/route-actions.js';
 import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
@@ -216,6 +217,7 @@ interface AuditPageSetup {
   pageTimeout?: number;
   waitForSelector?: string;
   actions?: RouteAction[];
+  blockUrls: string[];
   redactSensitive?: boolean | string[];
 }
 
@@ -250,6 +252,7 @@ async function auditUrl(
     if (setup.locale) contextOptions.locale = setup.locale;
     if (setup.timezoneId) contextOptions.timezoneId = setup.timezoneId;
     const context = await browser.newContext(contextOptions);
+    await blockAddresses(context, setup.blockUrls);
     const page = await context.newPage();
     await page.goto(url, { waitUntil: 'networkidle', timeout: timeoutMs });
     if (setup.waitForSelector) {
@@ -389,6 +392,7 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
               pageTimeout: ctx.config.pageTimeout,
               waitForSelector: shot.route.waitForSelector,
               actions: shot.route.actions,
+              blockUrls: [...(ctx.config.blockUrls ?? []), ...(shot.route.blockUrls ?? [])],
               redactSensitive: ctx.config.redactSensitive,
             },
           );

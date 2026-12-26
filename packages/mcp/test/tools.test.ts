@@ -567,6 +567,15 @@ describe('verify_css_patch', () => {
     });
     expect(badProp.validSyntax).toBe(false);
     expect(badProp.staticCheck).toBe('fail');
+
+    // R-944: nested rules are valid CSS, so the answer says what to do instead.
+    const nested = await verifyCssPatch(client, {
+      diff_id: 'run_pr42:/pricing:1280',
+      target_selector: '.pricing-card',
+      css_patch: '.pricing-card { color: red; &:hover { color: blue; } }',
+    });
+    expect(nested.staticCheck).toBe('fail');
+    expect(nested.reason).toContain('Nested rules are not checked here');
   });
 
   it('rejects dangerous @import and external url() injection', async () => {

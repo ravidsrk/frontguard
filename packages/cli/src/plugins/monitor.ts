@@ -155,7 +155,9 @@ export async function sendWebhookAlert(webhookUrl: string, payload: AlertPayload
       assertHttpUrl(address, 'monitor webhook');
       response = await send(address);
     }
-    if (response.status >= 300 && response.status < 400) console.warn(`[frontguard-monitor] Webhook alert failed: ${new URL(webhookUrl).host} answered with a redirect (${response.status}). Use the address it leads to`);
+    // 303 says: done, and the result is at another address.
+    if (response.status === 303) return;
+    if (response.status >= 300 && response.status < 400) console.warn(`[frontguard-monitor] ${new URL(webhookUrl).host} answered the webhook alert with a redirect (${response.status}), so it is not certain that the alert arrived. Look there. If the webhook has moved, use its new address`);
     else if (!response.ok) console.warn(`[frontguard-monitor] Webhook alert failed: ${response.status}`);
   } catch (err) {
     const { message, cause } = err as Error;
