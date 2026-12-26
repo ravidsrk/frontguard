@@ -137,14 +137,24 @@ const WEBHOOK_TIMEOUT_MS = 10_000;
 export async function sendWebhookAlert(webhookUrl: string, payload: AlertPayload): Promise<void> {
   assertHttpUrl(webhookUrl, 'monitor webhook');
   try {
-    const response = await fetch(reachableUrl(webhookUrl), {
+    const send = (address: string): Promise<Response> => fetch(reachableUrl(address), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(redactDeep(payload)),
       signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
-      // Following it would send a GET without the alert.
+      // Following a 301 or 302 would send a GET without the alert.
       redirect: 'manual',
     });
+    let address = webhookUrl;
+    let response = await send(address);
+    // These ask for the same request at another address.
+    for (let hops = 0; hops < 3 && (response.status === 307 || response.status === 308); hops++) {
+      const next = response.headers.get('location');
+      if (!next) break;
+      address = new URL(next, address).href;
+      assertHttpUrl(address, 'monitor webhook');
+      response = await send(address);
+    }
     if (response.status >= 300 && response.status < 400) console.warn(`[frontguard-monitor] Webhook alert failed: ${new URL(webhookUrl).host} answered with a redirect (${response.status}). Use the address it leads to`);
     else if (!response.ok) console.warn(`[frontguard-monitor] Webhook alert failed: ${response.status}`);
   } catch (err) {

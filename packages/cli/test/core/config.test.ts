@@ -436,6 +436,7 @@ describe('configError', () => {
     [{ path: '/', viewport: ['wide'] }, 'routes.0.viewport.0: Invalid input: expected number, received string'],
     [{ path: 'about' }, "routes.0.path: route.path must start with '/' and stay within baseUrl origin"],
     ['about', "routes.0: route.path must start with '/' and stay within baseUrl origin"],
+    [7, 'routes.0: must be a path such as "/pricing", or an object with a path'],
   ])('says what is wrong inside a route: %j', (route, line) => {
     const { error } = configSchema.safeParse({ baseUrl: 'http://localhost:3000', routes: [route] });
     expect(configError(error!).message).toBe(`Invalid Frontguard config:\n  ${line}`);

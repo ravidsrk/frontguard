@@ -679,10 +679,11 @@ export async function executeTask(
     if (task.route.actions && task.route.actions.length > 0) {
       const { opened, loading } = await executeRouteActions(page, task.route.actions, config.pageTimeout ?? 30_000);
       if (loading.length > 0) {
-        logger.warn(`${task.route.path} @ ${task.viewport}px: still loads ${loading.join(', ')} after its actions, so the picture can show too little. End the actions with a \`waitForSelector\` step`);
+        logger.warn(`${task.route.path} @ ${task.viewport}px: still loads ${loading.join(', ')} after its actions, so the picture can show too little. End the actions with a \`waitForSelector\` step, or put the address in \`blockUrls\``);
       }
       if (opened !== undefined) {
-        if (opened === expected) httpStatus = undefined;
+        // A login can answer 401 first.
+        if (opened === expected || (expected === undefined && opened < 400)) httpStatus = undefined;
         else if (opened >= 400) {
           httpStatus = opened;
           logger.warn(`The actions of ${task.route.path} led to a page that returned HTTP ${opened}`);

@@ -668,6 +668,29 @@ describe('runPollingLoop / createPollingController', () => {
     }
   });
 
+  // R-933
+  it('sends the alert again to where a 307 or 308 leads', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 308, headers: { location: '/hook/' } }))
+      .mockResolvedValueOnce(new Response('ok'));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await sendWebhookAlert('https://hooks.example.com/hook', { tool: 'frontguard-monitor', timestamp: '2026-01-01T00:00:00.000Z', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
+      expect(fetchMock.mock.calls.map(([address, init]) => [String(address), init.method, init.body.length > 50])).toEqual([
+        ['https://hooks.example.com/hook', 'POST', true], ['https://hooks.example.com/hook/', 'POST', true],
+      ]);
+      expect(warn).not.toHaveBeenCalled();
+      fetchMock.mockReset().mockImplementation(async () => new Response(null, { status: 307, headers: { location: '/again' } }));
+      await sendWebhookAlert('https://hooks.example.com/hook', { tool: 'frontguard-monitor', timestamp: '2026-01-01T00:00:00.000Z', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('answered with a redirect (307)'));
+    } finally {
+      vi.unstubAllGlobals();
+      warn.mockRestore();
+    }
+  });
+
   it('goes on with a warning when the webhook cannot be reached', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed', { cause: new Error('ECONNREFUSED') }));

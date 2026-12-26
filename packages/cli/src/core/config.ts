@@ -303,7 +303,7 @@ const routeConfigSchema = z.object({
 });
 
 /** A route entry — either a plain string path or a {@link routeConfigSchema}. */
-const routeEntrySchema = z.union([routePathSchema, routeConfigSchema]);
+const routeEntrySchema = z.union([routePathSchema, routeConfigSchema], { error: 'must be a path such as "/pricing", or an object with a path' });
 
 export interface ResolvedRouteMode {
   name?: string;

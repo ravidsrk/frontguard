@@ -483,6 +483,6 @@ Branch `claude/focused-darwin-4xg32e`. Issue numbers refer to [ISSUES.md](ISSUES
 - **Dashboard pages are not stored by the browser, but a page that answers a form is**: Back then shows the refused form with what was typed, and never sends it again. An approval that
   counts for a part of the pages now leads to the page of the run instead of answering the form itself.
 - **Pictures are stored with their width and height** (two empty columns in migration 011): the run page then keeps the exact room for each one. Frames of one height were tried and left short screenshots in a large black box.
-- **Frontguard waits after the `actions` of a route** until the page has loaded what they started, up to `pageTimeout`. If the last step waits, only that counts, so configs that already say what to wait for keep their speed. An error page they lead to
+- **Frontguard waits after the `actions` of a route** until the page has loaded what they started, up to `pageTimeout`. If the last step waits, only pictures and frames are waited for after it, so configs that already say what to wait for keep their speed. An error page they lead to
   fails the check, like an error on the first load. Asking people to add a wait step was not enough: without it, a change passed unseen.
 - **A run or check that got no sandbox costs nothing.** A server without a key for sandboxes still counts its runs, so that limits also hold there.

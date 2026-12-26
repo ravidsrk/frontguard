@@ -1176,3 +1176,6 @@ Paths without a package are under packages/cli/src.
 | R-930 | docs-content.ts, CHANGELOG.md | The docs say an error page after actions always fails, but not when it is the baseline already | audit 37 docs 2 | low | Fixed: with a test; docs corrected |
 | R-931 | cli/src/render/playwright.ts:652 | A route whose status names the page its actions lead to warns about HTTP 200 on every run | audit 37 docs 3 | cosmetic | Fixed: with a test; docs corrected |
 | R-932 | cli/src/cli | Piping the output into head ends the run with an error | audit 37 docs 4 | cosmetic | Fixed: with a test; docs corrected |
+| R-933 | cli/src/plugins/monitor.ts | monitor no longer follows a webhook that answers 307 or 308, so the alert is lost (from c484120) | audit 37 command 1 | medium | Fixed: with a test |
+| R-934 | cli/src/render/playwright.ts | A page that answers 401 fails although its actions sign in and end on a page that answers 200 | audit 37 command 2 | low | Fixed: with a test |
+| R-935 | cli/src/render/route-actions.ts | After a last waitForSelector the screenshot does not wait for the picture of that element | audit 37 command 3 | medium | Fixed: with a test |

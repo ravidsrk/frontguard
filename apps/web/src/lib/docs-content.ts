@@ -835,7 +835,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ['wait', ic('ms'), 'Waits this many milliseconds, up to 30000. Prefer waiting for an element.'],
       ],
     )}${p(
-      `After the last step, Frontguard waits until the page has loaded what the steps started. If yours ends with ${ic('waitForSelector')} or ${ic('wait')}, it waits only for that. A step can lead to another page, such as after a login. If that page answers with an error, the check fails, unless ${ic('status')} on the route names it. If the error page is your baseline already, the run passes with a warning. Save a new baseline then.`,
+      `After the last step, Frontguard waits until the page has loaded what the steps started. If yours ends with ${ic('waitForSelector')} or ${ic('wait')}, it waits after that only for pictures and frames. A step can lead to another page, such as after a login. If that page answers with an error, the check fails, unless ${ic('status')} on the route names it. If the error page is your baseline already, the run passes with a warning. Save a new baseline then.`,
     )}${h2('Pages behind a login')}${p(
       'Sign in once in a browser that Playwright opens, and save the session to a file:',
     )}${code(

@@ -14,9 +14,12 @@ const PAGES: Record<string, string> = {
     <button id="sign-in" onclick="fetch('/data').then(() => (location.href = '/account'))">Sign in</button>
     <button id="picture" onclick="out.innerHTML = '<img src=/slow.svg>'">Picture</button>
     <button id="ground" onclick="out.style.cssText = 'height:100px;background:url(/slow.svg)'">Ground</button>
+    <button id="chat" onclick="out.innerHTML = '<iframe src=/chat></iframe>'">Chat</button>
     <button id="frame" onclick="out.innerHTML = '<iframe src=/framed></iframe>'">Frame</button>
     <a id="broken" href="/broken">Broken</a><a id="refused" href="http://127.0.0.1:9/">Refused</a><p id="out"></p>`,
   '/account': '<style>@keyframes spin { to { rotate: 360deg } } h1 { animation: spin 1s linear infinite }</style><h1>Account</h1>',
+  '/chat': '<script>fetch("/never")</script>',
+  '/closed': `<button id="sign-in" onclick="location.href = '/account'">Sign in</button>`,
   '/framed': '<body style="margin:0"><img src="/slow.svg">',
   '/broken': '<h1>Boom</h1>',
 };
@@ -32,7 +35,7 @@ describe('a page with actions', () => {
       if (req.url === '/never') return;
       if (req.url === '/slow.svg') return void setTimeout(() => res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' }).end('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#ff0000"/></svg>'), 900);
       if (req.url === '/data') return void setTimeout(() => res.end('loaded data'), 900);
-      res.writeHead(req.url === '/broken' ? 500 : 200, { 'content-type': 'text/html' }).end(PAGES[req.url!] ?? '');
+      res.writeHead({ '/broken': 500, '/closed': 401 }[req.url!] ?? 200, { 'content-type': 'text/html' }).end(PAGES[req.url!] ?? '');
     });
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -44,9 +47,9 @@ describe('a page with actions', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const capture = (actions: RouteAction[], { status, pageTimeout = 20_000 }: { status?: number; pageTimeout?: number } = {}) =>
+  const capture = (actions: RouteAction[], { status, path = '/', pageTimeout = 20_000 }: { status?: number; path?: string; pageTimeout?: number } = {}) =>
     executeTask(
-      { route: { path: '/', discoveredVia: 'config', actions, ...(status ? { status } : {}) }, viewport: 300, browser: 'chromium' },
+      { route: { path, discoveredVia: 'config', actions, ...(status ? { status } : {}) }, viewport: 300, browser: 'chromium' },
       {
         version: 1, baseUrl, viewports: [300], browsers: ['chromium'], threshold: 0.1, ignore: [],
         workers: 1, pageTimeout, maxHeight: 0, outputDir: './report',
@@ -65,6 +68,29 @@ describe('a page with actions', () => {
     let red = 0;
     for (let i = 0; i < data.length; i += 4) if (data[i] === 255 && data[i + 1] === 0) red++;
     expect(red).toBeGreaterThan(5000);
+  }, 60_000);
+
+  // R-935: the element is there before its picture.
+  it('waits for a picture after a last step that waits', async () => {
+    const { data } = PNG.sync.read((await capture([click('picture'), { type: 'waitForSelector', selector: '#out img', state: 'attached' }])).buffer);
+    let red = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] === 255 && data[i + 1] === 0) red++;
+    expect(red).toBeGreaterThan(5000);
+  }, 60_000);
+
+  it('does not wait for the data of a frame', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    await capture([click('chat')]);
+    expect(warn).not.toHaveBeenCalled();
+  }, 60_000);
+
+  // R-934
+  it('counts the page that a login ends on, not the one that asked for it', async () => {
+    vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const shot = await capture([click('sign-in')], { path: '/closed' });
+    expect(shot.domSnapshot).toContain('<h1>Account</h1>');
+    expect(shot.httpStatus).toBeUndefined();
+    expect((await capture([{ type: 'wait', ms: 1 }], { path: '/closed' })).httpStatus).toBe(401);
   }, 60_000);
 
   it('waits for the page that a click opens, and stops its animations too', async () => {

@@ -11,6 +11,8 @@ import { settling, withoutQuery } from './settling.js';
 
 /** How long a page has to be quiet after the last action, like Playwright's `networkidle`. */
 const QUIET_MS = 500;
+/** An element can be there before its picture is. */
+const QUIET_PICTURES_MS = 100;
 
 /** What the actions of a route led to. */
 export interface ActionsOutcome {
@@ -22,14 +24,16 @@ export interface ActionsOutcome {
 
 /**
  * Does the actions of a route, then waits until what they started has loaded. Actions that end with a step that waits say
- * themselves what to wait for.
+ * themselves which data to wait for, so only pictures and frames are waited for then.
  */
 export async function executeRouteActions(
   page: Page,
   actions: RouteAction[],
   timeoutMs: number,
 ): Promise<ActionsOutcome> {
-  const settled = settling(page, new Map(), true);
+  const last = actions.at(-1)?.type;
+  const saysWhat = last === 'wait' || last === 'waitForSelector';
+  const settled = settling(page, new Map(), saysWhat ? 'pictures' : 'screenshot');
   const outcome: ActionsOutcome = { loading: [] };
   let failure: string | undefined;
   if (typeof page.on === 'function') {
@@ -86,8 +90,7 @@ export async function executeRouteActions(
       }
     }
   }
-  const last = actions.at(-1)?.type;
-  if (last !== 'wait' && last !== 'waitForSelector') outcome.loading = await settled(QUIET_MS, timeoutMs);
+  outcome.loading = await settled(saysWhat ? QUIET_PICTURES_MS : QUIET_MS, timeoutMs);
   if (failure) throw new Error(`The actions led to a page that could not be opened: ${failure}`);
   return outcome;
 }
