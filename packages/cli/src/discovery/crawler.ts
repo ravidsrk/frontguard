@@ -103,15 +103,19 @@ function linksInPage(): string[] {
     for (const el of root.querySelectorAll('*')) {
       if (el.localName === 'a') {
         const { href } = el as HTMLAnchorElement | SVGAElement;
-        // That of a link in an SVG is an object, and as it is written.
-        const written = typeof href === 'string' ? href : href?.baseVal;
-        if (written && URL.canParse(written, document.baseURI)) found.push(new URL(written, document.baseURI).href);
+        if (typeof href === 'string') found.push(href);
+        else if (href?.baseVal) {
+          // That of a link in an SVG is as it is written. Not with `URL`: a page can have something else by that name.
+          const link = document.createElement('a');
+          link.href = href.baseVal;
+          found.push(link.href);
+        }
       }
       if (el.shadowRoot) visit(el.shadowRoot);
     }
   };
   visit(document);
-  return found.filter((href) => !/^(?:javascript|mailto|tel|data|blob):/.test(href));
+  return found.filter((href) => href && !/^(?:javascript|mailto|tel|data|blob):/.test(href));
 }
 
 /** The title and the links of a page. When it goes on to another page meanwhile, those of that one. */

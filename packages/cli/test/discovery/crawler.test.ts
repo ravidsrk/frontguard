@@ -202,7 +202,8 @@ describe('discoverRoutes', () => {
 
   // R-1042
   it('sees the links of a web component and of an SVG', async () => {
-    const script = `const nav = document.querySelector('site-nav').attachShadow({ mode: 'open' });
+    // R-1053: the page has a `URL` of its own.
+    const script = `const URL = 1; const nav = document.querySelector('site-nav').attachShadow({ mode: 'open' });
       nav.innerHTML = '<a href="/pricing">Pricing</a><span></span>';
       nav.querySelector('span').attachShadow({ mode: 'open' }).innerHTML = '<a href="contact">Contact</a>';`;
     const start = `<site-nav></site-nav><a href="/about">About</a><svg><a href="chart"><text>Chart</text></a><a xlink:href="/old"></a><a></a></svg><a href="mailto:a@b.test">Mail</a><a href="http://[">Broken</a><script>${script}</script>`;

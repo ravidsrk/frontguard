@@ -49,6 +49,25 @@ describe('recent_runs on a local report', () => {
   });
 });
 
+// R-1055
+it('reads a local report that PowerShell wrote, and names one that is not complete', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'frontguard-mcp-report-'));
+  try {
+    const file = join(dir, 'report.json');
+    const text = `\uFEFF${JSON.stringify({ timing: { total: 3184 }, diffs: [{ route: '/ü', viewport: 375, status: 'pass' }] })}`;
+    for (const encoding of ['utf8', 'utf16le'] as const) {
+      writeFileSync(file, text, encoding);
+      expect((await recentRuns(createLocalReportClient(file), {})).runs).toMatchObject([{ routesCount: 1, durationMs: 3184 }]);
+    }
+    for (const [broken, what] of [['', 'empty'], ['{"diffs":[', 'not complete']] as const) {
+      writeFileSync(file, broken);
+      await expect(recentRuns(createLocalReportClient(file), {})).rejects.toThrow(`The Frontguard report "${file}" is ${what}. A run may still be writing it`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 describe('list_regressions on a run that did not finish', () => {
   it.each(['queued', 'running'] as const)('says that a %s run is not a clean result', async (status) => {
     const result = await listRegressions(clientWith({ status }), { pr_id: 'latest' });

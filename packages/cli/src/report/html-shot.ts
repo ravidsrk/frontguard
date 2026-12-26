@@ -108,8 +108,8 @@ export function renderShot(
 
   return `<article class="shot${openDetails ? ' show-details' : ''}" id="${id}" data-status="${safeCssToken(diff.status)}" data-route="${path}" data-label="${label}" data-summary="${escapeHtml(shotSummary(diff, result))}" data-change="${escapeHtml(changeKey(diff))}" data-before="${before}" data-view-mode="side-by-side" aria-labelledby="${id}-title">
   <header class="shot-head">
-    <div class="shot-title${siblings.length > 1 && diff.route.path.length > 40 ? ' is-long' : ''}">
-      <h2 id="${id}-title">${breakable(diff.route.path)}</h2>
+    <div class="shot-title">
+      <h2 id="${id}-title" style="--letters:${diff.route.path.length}">${breakable(diff.route.path)}</h2>
       ${sizes}
     </div>
     <p class="finding">${statusIcon(diff.status)} <span class="sr-only">${diff.design && diff.status === 'changed' ? 'Differs from the design' : (STATUS_WORD[diff.status] ?? '')}.</span> ${renderFinding(diff, result)}${shift ? ` ${renderShift(shift)}` : ''}</p>

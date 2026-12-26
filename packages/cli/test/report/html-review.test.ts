@@ -233,6 +233,11 @@ describe('HTML report in a browser', () => {
     expect(await active()).toBe('/a at 390 px');
     await page.keyboard.press('Escape');
     expect(await page.locator('#keys').isVisible()).toBe(false);
+    // R-1061: from the start also where the window is low.
+    await page.setViewportSize({ width: 640, height: 400 });
+    await page.keyboard.press('?');
+    expect(await page.locator('#keys').evaluate((el) => el.scrollTop)).toBe(0);
+    expect(await page.evaluate(() => document.activeElement!.textContent)).toBe('Keyboard shortcuts');
   });
 
   it('has no accessibility faults, in light and dark, on a phone and a desktop', async () => {
@@ -777,6 +782,25 @@ describe('HTML report in a browser', () => {
       const [verdict, button] = [(await twice.locator('.verdict').first().boundingBox())!, (await twice.locator('.rail-top button:visible').first().boundingBox())!];
       expect(button.y).toBeGreaterThanOrEqual(verdict.y + verdict.height - 1);
       expect(await twice.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    } finally {
+      await large.close();
+    }
+  });
+
+  // R-1060
+  it('puts the widths below the name of a page with text of twice the size, unless it is short', async () => {
+    const large = await chromium.launch({ args: ['--blink-settings=defaultFontSize=32'] });
+    try {
+      for (const [name, isBelow] of [['/account/organisations/settings', true], ['/a', false]] as const) {
+        await open([shot(name, 390), shot(name, 1280)], 390, 844);
+        const twice = await large.newPage({ viewport: { width: 390, height: 844 } });
+        await twice.goto(page.url());
+        const title = twice.locator('.shot.is-active .shot-title');
+        const [text, sizes] = [(await title.locator('h2').boundingBox())!, (await title.locator('.sizes').boundingBox())!];
+        expect(sizes.y >= text.y + text.height, name).toBe(isBelow);
+        expect(sizes.x + sizes.width).toBeLessThanOrEqual(390);
+        expect(text.height).toBeLessThanOrEqual(isBelow ? 110 : 40);
+      }
     } finally {
       await large.close();
     }

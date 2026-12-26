@@ -498,6 +498,7 @@ export class CloudClient {
           );
         }
         const msg = redactSecrets(err instanceof Error ? err.message : String(err), secret);
+        if (this.mode === 'local-report') throw new Error(msg);
         throw new Error(`Frontguard cloud-api ${method} ${path} failed: ${msg}`);
       }
 
@@ -643,7 +644,10 @@ function readLocalReportTextSafe(reportPath: string, maxBytes: number): { filePa
         `Local Frontguard report "${filePath}" (${stat.size} bytes) exceeds the ${maxBytes}-byte limit.`,
       );
     }
-    return { filePath, text: readFileSync(fd, 'utf8') };
+    const bytes = readFileSync(fd);
+    // `>` in Windows PowerShell 5 writes UTF-16.
+    const text = new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : 'utf-8').decode(bytes);
+    return { filePath, text };
   } finally {
     closeSync(fd);
   }
@@ -744,7 +748,14 @@ export function loadLocalReportAsRun(
 ): CloudRun {
   const maxBytes = opts.maxBytes ?? MAX_LOCAL_REPORT_BYTES;
   const { filePath, text: rawText } = readLocalReportTextSafe(reportPath, maxBytes);
-  const parsed = JSON.parse(rawText) as unknown;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error(
+      `The Frontguard report "${filePath}" is ${rawText.trim() ? 'not complete' : 'empty'}. A run may still be writing it, or it stopped with an error. Write it again.`,
+    );
+  }
   const now = new Date().toISOString();
 
   if (Array.isArray(parsed)) {

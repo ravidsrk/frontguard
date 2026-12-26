@@ -475,6 +475,19 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  // R-1056
+  it('says [REDACTED] for a placeholder that the mask had to empty', async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    try {
+      await page.setContent('<style>@layer a{input::placeholder{transition:all 3s!important}}</style><input data-sensitive placeholder="Jane Doe">');
+      const res = await visualTest(page, 'redact-placeholder', { baselineDir, update: true, redactSensitive: true, captureAriaSnapshot: true });
+      expect(res.ariaSnapshot).toContain('textbox "[REDACTED]"');
+      expect(await page.locator('input').getAttribute('placeholder')).toBe('Jane Doe');
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   it('keeps everything in a redacted container out of the saved text, and gives the page back as it was', async () => {
     const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
     try {

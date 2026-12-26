@@ -121,6 +121,15 @@ describe('generateFiles', () => {
 });
 
 describe('parseArgs', () => {
+  // R-1058
+  it('takes a value after =, and refuses what it does not know', () => {
+    expect(parseArgs(['--template=reporter', '--directory=out', 'x'])).toMatchObject({ name: 'x', template: 'reporter', directory: 'out' });
+    expect(parseArgs(['x', '--templat', 'reporter']).problem).toContain("Unknown option '--templat'");
+    expect(parseArgs(['x', '--description']).problem).toContain('--description');
+    expect(parseArgs(['x', 'y']).problem).toContain('"y"');
+    expect(run(['x', '--templat', 'reporter'])).toBe(1);
+  });
+
   it('parses name and flags', () => {
     const args = parseArgs(['my-plugin', '--description', 'Hi', '--author', 'Jane', '--force']);
     expect(args).toEqual({ name: 'my-plugin', description: 'Hi', author: 'Jane', force: true });

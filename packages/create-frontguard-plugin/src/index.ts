@@ -16,6 +16,7 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs as parseOptions } from 'node:util';
 import {
   buildSpec,
   generateFiles,
@@ -36,30 +37,36 @@ export interface ScaffoldArgs {
   help?: boolean;
   version?: boolean;
   invalidTemplate?: string;
+  /** What is wrong with the other arguments. */
+  problem?: string;
 }
 
 /** Parses argv (excluding node + script) into {@link ScaffoldArgs}. */
 export function parseArgs(argv: string[]): ScaffoldArgs {
-  const args: ScaffoldArgs = { name: '' };
-  const positionals: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '--help' || a === '-h') args.help = true;
-    else if (a === '--version' || a === '-V') args.version = true;
-    else if (a === '--description' || a === '-d') args.description = argv[++i];
-    else if (a === '--author' || a === '-a') args.author = argv[++i];
-    else if (a === '--directory' || a === '-C') args.directory = argv[++i];
-    else if (a === '--template' || a === '-t') {
-      const value = argv[++i] ?? '';
-      if (VALID_TEMPLATES.has(value as PluginTemplate)) {
-        args.template = value as PluginTemplate;
-      } else {
-        args.invalidTemplate = value;
-      }
-    } else if (a === '--force' || a === '-f') args.force = true;
-    else if (!a.startsWith('-')) positionals.push(a);
+  let parsed;
+  try {
+    parsed = parseOptions({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        help: { type: 'boolean', short: 'h' },
+        version: { type: 'boolean', short: 'V' },
+        description: { type: 'string', short: 'd' },
+        author: { type: 'string', short: 'a' },
+        directory: { type: 'string', short: 'C' },
+        template: { type: 'string', short: 't' },
+        force: { type: 'boolean', short: 'f' },
+      },
+    });
+  } catch (err) {
+    return { name: '', problem: (err as Error).message.split('\n')[0] };
   }
-  args.name = positionals[0] ?? '';
+  const { values, positionals } = parsed;
+  const { template, ...rest } = values;
+  const args: ScaffoldArgs = { ...rest, name: positionals[0] ?? '' };
+  if (positionals.length > 1) args.problem = `Only one name is expected, but there is also "${positionals[1]}"`;
+  if (VALID_TEMPLATES.has(template as PluginTemplate)) args.template = template as PluginTemplate;
+  else if (template !== undefined) args.invalidTemplate = template;
   return args;
 }
 
@@ -122,6 +129,10 @@ export function run(argv: string[]): number {
   if (args.version) {
     process.stdout.write(`${readOwnVersion()}\n`);
     return 0;
+  }
+  if (args.problem !== undefined) {
+    process.stderr.write(`Error: ${args.problem}\n${USAGE}`);
+    return 1;
   }
   if (args.invalidTemplate !== undefined) {
     process.stderr.write(

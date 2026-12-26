@@ -315,7 +315,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 
 .keys { margin: auto; padding: var(--s6); border: 1px solid var(--line-strong); background: var(--sheet); color: var(--body); }
 .keys::backdrop { background: var(--film); opacity: 0.6; }
-.keys h2 { font-size: var(--t-xl); font-stretch: 82%; }
+.keys h2 { outline: 0; font-size: var(--t-xl); font-stretch: 82%; }
 .keys dl { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s5); align-items: center; margin: var(--s5) 0; }
 .keys dt { white-space: nowrap; }
 .keys-switch { display: flex; align-items: center; gap: var(--s2); min-height: var(--target); margin-bottom: var(--s4); cursor: pointer; }
@@ -447,11 +447,10 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .page td::before { content: attr(data-label); display: block; color: var(--mute); font-size: var(--t-xs); }
   .page td:is([data-label="Route"], [data-label="Size"], [data-label="Element"], [data-label="What to do"]) { grid-column: 1 / -1; }
   .shot-head { padding-top: var(--s1); }
-  .shot-title { flex-wrap: nowrap; justify-content: space-between; }
-  .shot-title h2 { min-width: 0; font-size: var(--t-sm); line-height: 1.2; }
-  .sizes { flex: none; flex-wrap: nowrap; max-width: 66%; overflow-x: auto; scrollbar-width: none; }
-  .shot-title.is-long { flex-wrap: wrap; }
-  .is-long .sizes { max-width: 100%; }
+  /* The widths go below a name that would need more than about two lines beside them. */
+  .shot-title { justify-content: space-between; }
+  .shot-title h2 { flex: 1 1 calc(var(--letters) * 0.3em); min-width: 0; font-size: var(--t-sm); line-height: 1.2; }
+  .sizes { flex: none; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .sizes a { flex: none; padding-inline: var(--s2); }
   /* The row cuts off what is outside of it, so the ring goes inside. */
   .sizes a:focus-visible { outline-offset: -4px; }

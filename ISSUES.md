@@ -1296,3 +1296,13 @@ Paths without a package are under packages/cli/src.
 | R-1050 | cloud-api/src/dashboard/render.ts | "The only check does not match" on an older page of the history | audit 44 hosted 3 | cosmetic | Fixed: done, with a test |
 | R-1051 | cli/src/cli/init.ts | init does not see settings in package.json, writes a config file with defaults over them, and routes drop out without a word | audit 44 docs 1 | medium | Fixed: done, with a test |
 | R-1052 | integrations/github-app/src/github-api.ts, CONFIG_PATHS | A repository with a .cjs, .cts or .mts config, or settings in package.json, counts as one without a config and gets a pull request that adds one | audit 44 docs 2 | low | Fixed: done, with a test |
+| R-1053 | cli/src/discovery/crawler.ts, linksInPage | The search for pages stops on a page that has a global URL of its own (from my fix of R-1042) | audit 44 command 1 | medium | Fixed: done, with a test |
+| R-1054 | cli/src/core/config.ts, lookupModeSettings | A mistyped mode name of a route is captured without its settings, and passes | audit 44 command 2 | medium | Fixed: done, with a test |
+| R-1055 | mcp/src/client/cloud.ts | A broken local report is blamed on the cloud API, and one with a byte order mark or in UTF-16 cannot be read | audit 44 command 3 | low | Fixed: done, with a test |
+| R-1056 | cli/src/render/redaction.ts | The saved accessibility text of the Playwright plugin has blanks instead of [REDACTED] for a placeholder that the mask emptied (from my fix of R-1041) | audit 44 command 4 | low | Fixed: done, with a test |
+| R-1057 | cli/src/cli/init.ts, startedPort | init --ci misses the port behind a script that only runs another one | audit 44 command 5 | low | Fixed: done, with a test |
+| R-1058 | create-frontguard-plugin/src/index.ts, parseArgs | --option=value and unknown options are ignored without a word | audit 44 command 6 | low | Fixed: done, with a test |
+| R-1059 | cloud-api/src/dashboard/styles.ts, run history | With 200% text the dates of the run history make the page scroll sideways or squeeze the last column (from my fix of R-1033) | audit 44 design 1 | low | Fixed: done, with a test |
+| R-1060 | cli/src/report/html-shot.ts and report.css | With 200% text on a phone, page names of up to 40 characters are squeezed beside the widths (gap of R-1032) | audit 44 design 2 | low | Fixed: done, with a test |
+| R-1061 | cli/src/report/assets/report.client.js, showKeys | In a low window the dialog with the keys opens scrolled to its end | audit 44 design 3 | low | Fixed: done, with a test |
+| R-1062 | cloud-api/src/dashboard/render.ts, run history | The printed run history does not say which monitor it is of | audit 44 design 5 | cosmetic | Fixed: done, with a test |

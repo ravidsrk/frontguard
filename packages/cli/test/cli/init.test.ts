@@ -550,6 +550,11 @@ describe('init --ci in a project that is already set up', () => {
     // R-1046
     ['next', { dev: 'run-p dev:*', 'dev:web': 'run-p web:*', 'web:a': 'next dev -p 4402' }, {}, 4402],
     ['next', { dev: 'concurrently "cross-env PORT=4601 npm run web" "node api.js"', web: 'next dev' }, {}, 4601],
+    // R-1057
+    ['next', { dev: 'npm run serve', serve: 'next dev -p 4000' }, {}, 4000],
+    ['next', { dev: 'PORT=4003 yarn serve', serve: 'next dev' }, {}, 4003],
+    ['vite', { dev: 'npm run start:all', 'start:all': 'concurrently "npm run web -- --port 4200" "node api.js"', web: 'vite' }, {}, 4200],
+    ['next', { dev: 'npm run dev' }, {}, 3000],
     ['a script that starts itself', { start: 'run-p start eleven', eleven: 'eleventy --serve' }, {}, 8080],
     ['vite that yarn finds', { start: 'concurrently "yarn vite --port 4000" "node api.js"' }, {}, 4000],
     ['vitepress without a command', { start: 'vitepress --host' }, {}, 5173],

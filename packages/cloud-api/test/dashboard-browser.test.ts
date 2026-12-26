@@ -105,6 +105,12 @@ beforeAll(async () => {
   await store.addMonitorRun({ id: 'n0', monitorId: 'refused', userId: 'ann', runId: 'new-again', status: 'error', regressionsCount: 0, attempts: 1,
     screenshots: ['/', '/pricing'].map((route) => ({ r2Key: `x${route}`, route, viewport: 1440, browser: 'chromium', type: 'baseline', answer: 'needed', rejected: true })), createdAt: ago(30) });
   await store.addMonitorRun({ id: 'n1', monitorId: 'refused', userId: 'ann', runId: 'same', status: 'passed', regressionsCount: 0, attempts: 1, createdAt: ago(90) });
+  // R-1059: old checks, of an address that the monitor had before.
+  await store.createMonitor(monitor('moved', 'Moved', { addressSince: ago(20) }));
+  for (const [i, status] of (['passed', 'error'] as const).entries()) {
+    await store.addMonitorRun({ id: `v${i}`, monitorId: 'moved', userId: 'ann', runId: 'same', status, regressionsCount: 0, attempts: 1, createdAt: ago(9000 + i),
+      ...(status === 'error' ? { error: '1 of 1 screenshot could not be compared: / (The page answered with HTTP 503.)' } : {}) });
+  }
   await store.createRun(run('gone-baseline', { results: [result('/checkout', 'regression', 4.21), { ...result('/pricing', 'error', 0), error: BASELINE_GONE }, result('/', 'pass', 0)] }), 'ann');
   await store.createRun(run('failed', { status: 'failed', results: null, error: 'net::ERR_NAME_NOT_RESOLVED at https://shop.example/a-long-path-that-does-not-wrap-by-itself' }), 'ann', undefined, { monitorId: 'shop' });
   await store.createRun(run('accepted', { status: 'failed', error: NO_COMPARISON_ERROR, results: [result('/', 'new', 0)], baselinesApproved: true }), 'ann');
@@ -198,6 +204,8 @@ const PAGES: [name: string, path: string, user?: string | null][] = [
   ['paid', '/dashboard?billing=paid'],
   ['paid-signed-out', '/dashboard?billing=cancelled', null],
   ['history', '/dashboard/monitors/shop/history?status=passed'],
+  ['moved', '/dashboard/monitors/moved'],
+  ['moved-history', '/dashboard/monitors/moved/history'],
   ['delete', '/dashboard/monitors/shop/delete'],
   ['run', '/dashboard/runs/r1'],
   ['first-run', '/dashboard/runs/first'],
@@ -314,7 +322,7 @@ describe('a person with a browser', () => {
     const { page } = await open('/dashboard', { width: 1280, scheme: 'light' });
     const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Refused', exact: true }) });
     expect((await row.getByRole('cell').nth(1).innerText()).trim()).toBe('2 pages not compared');
-    expect(await page.locator('h1').innerText()).toBe('2 of 5 sites need a look');
+    expect(await page.locator('h1').innerText()).toBe('2 of 6 sites need a look');
     await page.context().close();
   });
 
@@ -379,6 +387,10 @@ describe('a person with a browser', () => {
     // R-1036: the paper says which filter it has.
     await page.goto(`${origin}/dashboard/monitors/shop/history?status=passed`);
     expect(await page.locator('.filters a:visible').allTextContents()).toEqual(['Passed', 'All']);
+    // R-1062: and which monitor it is of.
+    expect(await page.locator('.on-paper').innerText()).toContain('Shop');
+    await page.emulateMedia({ media: 'screen' });
+    expect(await page.locator('.on-paper').isVisible()).toBe(false);
     await page.context().close();
   });
 

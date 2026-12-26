@@ -155,7 +155,8 @@ jobs:
         #   entry at 257518 bytes, so its ceiling was 262KB. With the smart filter in
         #   dist/smart-filter.js, loaded when used, the library entry is
         #   231786 bytes and the published bin 378265, so the ceilings are
-        #   245KB and 400KB. The pull request comment is in dist/github-pr.js
+        #   250KB (245KB until checks of modes in the config were added)
+        #   and 400KB. The pull request comment is in dist/github-pr.js
         #   for the same reason. The report's
         #   script, styles and font are files next to the bundle, not in it.
         #   No dependency is inlined.
@@ -182,7 +183,7 @@ jobs:
             fi
           }
           status=0
-          check packages/cli/dist/index.js     245000 "library entry" || status=1
+          check packages/cli/dist/index.js     250000 "library entry" || status=1
           check packages/cli/dist/cli/index.js 400000 "published bin" || status=1
           exit $status
 

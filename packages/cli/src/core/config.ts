@@ -777,6 +777,21 @@ export const configSchema = z.object({
       });
     }
   }
+  const known = [...new Set([...Object.keys(config.modes ?? {}), "light", "dark"])];
+  for (const [i, entry] of (config.routes ?? []).entries()) {
+    if (typeof entry === "string") continue;
+    // `mode` can also be a new name, which keeps two entries of one path apart. Only a likely mistake is one there.
+    const wrong = Array.isArray(entry.modes)
+      ? entry.modes.find((name) => !known.includes(name))
+      : entry.mode !== undefined && entry.modes === undefined && !known.includes(entry.mode) && closestName(entry.mode, known) ? entry.mode : undefined;
+    if (wrong === undefined) continue;
+    const meant = closestName(wrong, known);
+    ctx.addIssue({
+      code: "custom",
+      message: `${entry.path} asks for the mode "${wrong}", which is not under modes in the config.${meant ? ` Did you mean "${meant}"?` : ` It has ${known.join(", ")}.`}`,
+      path: ["routes", i, Array.isArray(entry.modes) ? "modes" : "mode"],
+    });
+  }
   const message = duplicateBaselineKeyMessage(config);
   if (!message) return;
   ctx.addIssue({ code: "custom", message, path: ["routes"] });

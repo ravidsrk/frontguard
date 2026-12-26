@@ -118,7 +118,7 @@ th { color: var(--mute); font-size: var(--t-xs); font-weight: 500; }
 .badge.new::before { content: "★" / ""; color: var(--new); }
 .badge.idle::before { content: none; }
 
-:is([data-label="Last run"], [data-label="When"]) { white-space: nowrap; }
+:is([data-label="Last run"], [data-label="When"] time) { white-space: nowrap; }
 
 /* A phone or a tablet gets rows of its own, not a table to scroll sideways or squeeze. */
 @media (max-width: 56.25em) {
@@ -126,7 +126,7 @@ th { color: var(--mute); font-size: var(--t-xs); font-weight: 500; }
   table, tbody { display: block; }
   tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--line-strong); }
   td { display: block; min-width: 0; padding: 0; border: 0; }
-  .badge { white-space: normal; }
+  .badge, [data-label="When"] time { white-space: normal; }
   td:first-child, td:last-child:not([data-label]), td:has(.reason) { grid-column: 1 / -1; }
   td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; color: var(--mute); font-size: var(--t-xs); }
 }
@@ -399,7 +399,9 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   :is(td, .lines) a:not(.btn), .site, .nobody { display: inline-flex; align-items: center; min-height: var(--target); }
 }
 /* On paper there is nothing to press, and a bar that stays would cover what is below it. */
+.on-paper { display: none; }
 @media print {
+  .on-paper { display: block; }
   :root, .film { color-scheme: light; }
   .film { background: none; }
   .strip { flex-wrap: wrap; overflow: visible; break-inside: avoid; }

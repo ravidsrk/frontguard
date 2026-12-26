@@ -107,11 +107,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A route that asks for a mode the config does not have, such as `modes: ['nigth']`, is a config error. It was compared without the settings of the mode, and passed.
+- `init --ci` finds the port of the server when `dev` only runs another script.
+- MCP server: a local report that is empty or not complete is named, instead of an error about the Cloud API. Reports that PowerShell wrote with `>` can be read.
+- `create-frontguard-plugin` takes `--template=reporter`, and refuses options that it does not know. It ignored both.
 - `--docker` says to start Docker when it is installed but not running. It printed how to build an image.
 - Website: links on a line of their own are 44 px high on touch screens.
 - The search for pages follows `blockUrls`, waits for the start page as long as a capture may take, and warns when a page still loads after that. A page that a script sends to another site is left out.
 - A run says when it found one page only and why, and names linked pages outside the folder of `baseUrl`. Both were printed with `--verbose` alone.
 - `frontguard review` does not ask again about shots that it saved from the same report.
+- Report, with large text: the widths go below the name of a page when both do not fit, and the list of keys opens at its start in a low window.
+- Dashboard: the run history fits the window with large text, and says on paper which monitor it is of.
 - Report: a picture that is missing says so. It looked like a white page. Tables fit a phone and paper, and a filter that is on shows the focus.
 - Dashboard: selected pages stay selected by name after the Back button, unless they were answered since, a refused form stays filled in, and the changes of a run keep their place while the pictures load.
 - Dashboard: the Back button shows your last answer. The page of a change says whether it is a regression and how much differs, also on paper.

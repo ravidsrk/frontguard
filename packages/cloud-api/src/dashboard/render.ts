@@ -284,7 +284,7 @@ const timeOf = ({ createdAt }: MonitorRun, now: Date): string =>
 
 /** When a check was, and whether it was of an address that the monitor had before. */
 const whenOf = (monitor: Monitor, check: MonitorRun, now: Date): string =>
-  `${timeOf(check, now)}${isOfThisAddress(monitor, check) ? '' : '<span class="mute">, earlier address</span>'}`;
+  `<time datetime="${escapeHtml(check.createdAt)}">${timeOf(check, now)}</time>${isOfThisAddress(monitor, check) ? '' : '<span class="mute">, earlier address</span>'}`;
 
 /** Human-friendly relative time (e.g. "5m ago"). */
 export function relativeTime(iso: string | undefined, now = new Date()): string {
@@ -1083,7 +1083,7 @@ export function renderMonitorHistory(
     `${monitor.name} history`,
     `<main class="wrap" id="main-content">
   <a class="back" href="/dashboard/monitors/${id}">${escapeHtml(monitor.name)}</a>
-  <div class="head"><div><h1>Run history</h1>${outcomes.length ? `<p>Stability across last ${count(outcomes.length, 'run')}: ${renderFlakeBadge(flakeScore(outcomes))}</p><p class="mute">It drops when a run fails, and a little when a page needed a second try.</p>` : ''}</div></div>
+  <div class="head"><div><h1>Run history</h1><p class="on-paper">${escapeHtml(monitor.name)}, ${escapeHtml(monitor.url)}</p>${outcomes.length ? `<p>Stability across last ${count(outcomes.length, 'run')}: ${renderFlakeBadge(flakeScore(outcomes))}</p><p class="mute">It drops when a run fails, and a little when a page needed a second try.</p>` : ''}</div></div>
   ${filters.before ? '' : renderStrip(filtered.filter((r) => isOfThisAddress(monitor, r)), now)}
   <div class="filters">
     <div role="group" aria-label="Result"><span>Result</span>

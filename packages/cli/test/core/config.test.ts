@@ -41,6 +41,19 @@ describe('configSchema', () => {
     ).toThrow(ZodError);
   });
 
+  // R-1054
+  it('refuses a mode of a route that is not in the config', () => {
+    const problem = (route: object, modes?: object) => {
+      const result = configSchema.safeParse({ baseUrl: 'http://localhost:3000', modes, routes: [{ path: '/', ...route }] });
+      return result.success ? undefined : configError(result.error).message;
+    };
+    const modes = { day: { colorScheme: 'light' }, night: { colorScheme: 'dark' } };
+    expect(problem({ modes: ['day', 'nigth'] }, modes)).toContain('routes.0.modes: / asks for the mode "nigth", which is not under modes in the config. Did you mean "night"?');
+    expect(problem({ mode: 'nigth' }, modes)).toContain('Did you mean "night"?');
+    expect(problem({ modes: ['compact'] })).toContain('It has light, dark.');
+    for (const route of [{ modes: ['day', 'dark'] }, { modes: false }, { modes: [] }, { modes: { nigth: {} } }, { mode: 'night' }, { mode: 'menu-open' }]) expect(problem(route, modes)).toBeUndefined();
+  });
+
   it('throws ZodError when threshold is a string', () => {
     expect(() =>
       configSchema.parse({

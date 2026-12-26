@@ -564,7 +564,7 @@
       const rows = KEYS.map(([keys, what]) =>
         `<dt>${keys.split(' ').map((key) => (key === 'to' ? key : `<kbd>${key}</kbd>`)).join(' ')}</dt><dd>${what}</dd>`);
       document.body.insertAdjacentHTML('beforeend', `<dialog class="keys" id="keys" aria-labelledby="keys-title">
-        <h2 id="keys-title">Keyboard shortcuts</h2><dl>${rows.join('')}</dl>
+        <h2 id="keys-title" tabindex="-1" autofocus>Keyboard shortcuts</h2><dl>${rows.join('')}</dl>
         <label class="keys-switch"><input type="checkbox" id="keys-on"${keysOn ? ' checked' : ''}><span>Use these keys</span></label>
         <form method="dialog"><button class="btn btn-main">Close</button></form></dialog>`);
       dialog = $('#keys');

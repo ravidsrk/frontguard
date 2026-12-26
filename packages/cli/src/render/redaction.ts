@@ -168,6 +168,13 @@ export function redactInPage(selectors: string[], what: 'mask' | 'scrub', option
       if (field.type !== 'file' && !(options.emptyFields && SAME_VALUE.includes(field.type))) write(el, '.value', options.emptyFields ? '' : HIDDEN, () => field.value, (value) => { field.value = value; });
       if (!options.emptyFields || el.hasAttribute('value')) attribute('value');
       if (el.hasAttribute('placeholder')) {
+        // The mask of the picture may have emptied it. That is not what the text is to say.
+        const names = state.written.get(el);
+        const emptied = names?.get('placeholder');
+        if (emptied && !emptied.now?.trim() && el.getAttribute('placeholder') === emptied.now) {
+          names!.delete('placeholder');
+          el.setAttribute('placeholder', emptied.was!);
+        }
         if (options.keepPlaceholders || options.emptyFields) attribute('placeholder');
         else el.removeAttribute('placeholder');
       }
