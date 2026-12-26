@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[00:14] Phase 7 of 7: Fix until done
+Done: audit 35 answered: 19 findings, all fixed
+Now: all checks on 42a47cb (about 14 minutes)
+Next: audit 36 with four fresh reviewers
+Issues: 1091 fixed / 0 open / 3 blocked / 1 on the roadmap / 1095 total
+Checks: build pass, types pass, lint pass, tests running, browser running
+Decisions or problems: my last change to the page search could miss pages after one slow request, and made the search of client-rendered apps about twice as slow. Both are fixed and measured on the reviewer's sites. Clean audits in a row: 0 of 2.
+Commit: 42a47cb Find the pages after one with a slow request, and say above the pictures what is missing
+
 [23:58] Phase 7 of 7: Fix until done
 Done: two of the four reviewers of audit 35 found 7 problems, all fixed. The worst: a change you rejected stayed ticked after Back, and Accept selected made it a baseline.
 Now: waiting for the command-line and design reviewers
