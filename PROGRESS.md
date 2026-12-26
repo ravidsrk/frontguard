@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[05:34] Phase 7 of 7: Fix until done
+Done: three of four reviewers of audit 42 are finished. Hosted service 2, docs 3 and 2 suspicions, design 5 and 1 suspicion: all 13 fixed. The worst are medium: the run history of a monitor left out everything older than 30 checks without saying so, and FRONTGUARD_DEBUG=1 no longer showed the line of a plugin that failed (from the last round).
+Now: waiting for the command line reviewer.
+Next: fix what they find, then the full check and audit 43. So far 0 of 2 clean audits in a row.
+Issues: 1209 fixed / 0 open / 3 blocked / 1 on the roadmap / 1213 total
+Checks: build not run since the change; types, lint and the changed tests pass; full check last passed at 05:11
+Commit: 22922d2 Fix what the design and docs reviews found: run history, plugin messages and traces, long names, init with concurrently
+
 [05:11] Phase 7 of 7: Fix until done
 Done: the full check of the audit 41 fixes, all green: 7762 unit and integration tests, 8 end-to-end tests, 144 page views, 188 with large text, 20 browser journeys, Lighthouse 98 to 100.
 Now: audit 42 with four fresh reviewers (hosted service, command line, docs, design).
