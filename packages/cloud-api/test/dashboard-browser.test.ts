@@ -376,6 +376,9 @@ describe('a person with a browser', () => {
     expect(onScreen.rest).toBeGreaterThanOrEqual(44);
     await page.emulateMedia({ media: 'print' });
     expect(await measure()).toMatchObject({ cut: false, rest: 0 });
+    // R-1036: the paper says which filter it has.
+    await page.goto(`${origin}/dashboard/monitors/shop/history?status=passed`);
+    expect(await page.locator('.filters a:visible').allTextContents()).toEqual(['Passed', 'All']);
     await page.context().close();
   });
 

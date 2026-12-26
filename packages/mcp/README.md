@@ -145,7 +145,7 @@ Approving in a Cloud API makes the screenshots of that run the baselines of that
 - _"What regressed in my latest local run?"_ → calls `list_regressions` with `{"pr_id": "latest"}`.
 - _"What regressed on PR 42 in acme/shop?"_ → calls `list_regressions` with `{"pr_id": 42, "repo": "acme/shop"}`.
 - _"Inspect the DOM around the first diff cluster and show the suggested fix."_ → calls `inspect_diff_cluster_dom` with `{"diff_id": "run_local:/pricing:1440:chromium"}`, then `get_suggested_fix` with the same `diff_id`.
-- _"Check this candidate CSS patch against the diff cluster."_ → calls `verify_css_patch` with `{"diff_id": "run_local:/pricing:1440:chromium", "target_selector": ".pricing-card", "css_patch": ".pricing-card { min-width: 0; }"}`. A static `pass` is not a visual fix; re-run `npx -p @frontguard/cli frontguard run` to confirm the pixels.
+- _"Check this candidate CSS patch against the diff cluster."_ → calls `verify_css_patch` with `{"diff_id": "run_local:/pricing:1440:chromium", "target_selector": ".pricing-card", "css_patch": ".pricing-card { min-width: 0; }"}`. A static `pass` is not a visual fix; re-run `npx -p @frontguard/cli frontguard run` to confirm the pixels, and write the report file again if you read one.
 - _"Record approval for the reviewed cloud run."_ → an agent should not do this. With writes enabled (`FRONTGUARD_MCP_WRITES=1`), `promote_baseline` and `accept_baseline` change the baselines of the Cloud API, and refuse to work with a local report. A human uses the CLI `npx -p @frontguard/cli frontguard update-baselines --confirm-baselines` workflow for local baseline writes.
 
 ## Modes: Local Report Mode vs Cloud API Mode

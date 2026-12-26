@@ -402,7 +402,8 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 @media print {
   :root, .film { color-scheme: light; }
   .film { background: none; }
-  .strip { flex-wrap: wrap; overflow: visible; }
+  .strip { flex-wrap: wrap; overflow: visible; break-inside: avoid; }
+  .filters a:not([aria-current]) { display: none; }
   .facts details::details-content { height: auto; content-visibility: visible; }
   .facts summary { display: none; }
   body:has(> .viewer), .viewer { display: block; }
@@ -414,7 +415,7 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .viewer .shots img { width: calc(var(--share, 1) * min(100%, var(--wide, 100%), 200mm * var(--slim, 99))); }
   .group { break-inside: avoid; }
   .group-head, .shots figcaption { break-after: avoid; }
-  .pick-hint, .bar nav, .bar-end, .skip-link, .back, .dock, .pick, .filters, .viewer-toolbar, .nav-arrows, .add, button, .btn { display: none; }
+  .pick-hint, .bar nav, .bar-end, .skip-link, .back, .dock, .pick, .viewer-toolbar, .nav-arrows, .add, button, .btn { display: none; }
 }
 /* These only work with the scripts of the page. */
 @media (scripting: none) {

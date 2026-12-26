@@ -56,7 +56,7 @@ const header = `# Repo-root composite-action shim.
 # GENERATED BODY — do not edit the steps below. Edit \`packages/cli/action.template.yml\`
 # and run \`node packages/cli/scripts/sync-root-action.mjs\`.
 #
-# Sub-path consumers (\`uses: ravidsrk/frontguard/packages/cli@${version}\`) continue
+# Sub-path consumers (\`uses: ravidsrk/frontguard/packages/cli@v${version}\`) continue
 # to resolve against \`packages/cli/action.yml\` — that file is intentionally
 # preserved.
 `;

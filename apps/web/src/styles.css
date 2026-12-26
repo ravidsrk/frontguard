@@ -1056,7 +1056,7 @@ h1:focus { outline: none; }
   .fg-nav-links a:not([aria-current]) { border-color: Canvas; }
   .fg-frame-shot::before { border-color: Canvas; }
   .fg-frame[aria-pressed='true'] .fg-frame-shot::before { border-color: Highlight; }
-  .fg-split-seam, .fg-ring { forced-color-adjust: none; }
+  .fg-split-seam, .fg-ring, .fg-lockups > div { forced-color-adjust: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

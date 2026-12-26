@@ -15,6 +15,7 @@ import type {
   Route,
 } from './types.js';
 import { logger as defaultLogger } from '../utils/logger.js';
+import { causeOf } from '../utils/text.js';
 
 // ---------------------------------------------------------------------------
 // Plugin Context
@@ -151,7 +152,7 @@ export async function callHook<T>(plugin: FrontguardPlugin, hook: string, call: 
     }
     return result;
   } catch (err) {
-    const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : '';
+    const cause = causeOf(err);
     const message = `${err instanceof Error ? err.message : String(err)}${cause && err instanceof TypeError ? ` (${cause})` : ''}`;
     // The run goes on after this one, and shows the message as it is.
     if (message.startsWith('Accessibility check failed:')) throw err;

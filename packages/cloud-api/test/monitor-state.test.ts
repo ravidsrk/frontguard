@@ -199,6 +199,16 @@ describe('the history', () => {
     expect((await visit('/dashboard/monitors/m/history?before=nonsense')).querySelectorAll('tbody tr')).toHaveLength(100);
   });
 
+  // R-1033
+  it('says the time of a check that is older than a day', async () => {
+    await add(['passed']);
+    const at = new Date(Date.now() - 4 * 86_400_000);
+    await ctx.store.addMonitorRun({ ...entry('old', 0, { status: 'passed', attempts: 1 }), createdAt: at.toISOString() });
+    const when = [...(await visit('/dashboard/monitors/m/history')).querySelectorAll('tbody [data-label=When]')].map(text);
+    expect(when[0]).toMatch(/ago$/);
+    expect(when[1]).toMatch(new RegExp(`^${at.getUTCDate()} \\w+ \\d{4}, \\d\\d:\\d\\d UTC$`));
+  });
+
   it('gives the same stability as the list and the page', async () => {
     // Two failures that are older than the last 30 checks.
     await add([...Array<'passed'>(30).fill('passed'), 'regression', 'regression']);

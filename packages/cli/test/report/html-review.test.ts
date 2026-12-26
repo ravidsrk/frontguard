@@ -869,7 +869,8 @@ describe('HTML report in a browser', () => {
 
   // R-1013
   it('gives a long page name the whole row on a phone, and a short one shares it with the widths', async () => {
-    const long = '/account/organisations/north-european-logistics-department/warehouses/rotterdam-harbour-district/2026-archive';
+    // R-1032: from 41 characters on.
+    const long = '/account/organisations/settings/members/1';
     await open([shot(long, 390), shot(long, 1280), shot('/z', 390), shot('/z', 1280)], 320, 640);
     const boxes = async () => {
       const title = page.locator('.shot.is-active .shot-title');
@@ -877,7 +878,7 @@ describe('HTML report in a browser', () => {
     };
     const [name, sizes, whole] = await boxes();
     expect(name.y + name.height).toBeLessThanOrEqual(sizes.y);
-    expect(whole.height).toBeLessThan(130);
+    expect(whole.height).toBeLessThan(100);
     await page.keyboard.press('j');
     await page.keyboard.press('j');
     const [shortName, besides] = await boxes();

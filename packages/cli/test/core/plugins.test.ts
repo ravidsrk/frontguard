@@ -422,6 +422,14 @@ describe('an error in a plugin', () => {
       .rejects.toThrow('The plugin "mine" failed in afterRun: The operation was aborted due to timeout');
   });
 
+  // R-1037
+  it('says why a server could not be reached, also one with two addresses', async () => {
+    const refused = (cause: unknown) => run('afterRun', () => Promise.reject(new TypeError('fetch failed', { cause })));
+    await expect(refused(new Error('connect ECONNREFUSED'))).rejects.toThrow('failed in afterRun: fetch failed (connect ECONNREFUSED)');
+    await expect(refused(new AggregateError([new Error('connect ECONNREFUSED ::1:5')]))).rejects.toThrow('fetch failed (connect ECONNREFUSED ::1:5)');
+    await expect(refused(Object.assign(new AggregateError([]), { code: 'EX' }))).rejects.toThrow('fetch failed (EX)');
+  });
+
   // R-995
   it('in onError or teardown names them too, and leaves the first error to end the run', async () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});

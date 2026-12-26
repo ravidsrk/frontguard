@@ -152,7 +152,7 @@ describe('tool semantics (#383)', () => {
           nextStep: VERIFY_CSS_PASS_NEXT_STEP,
         });
         expect(VERIFY_CSS_PASS_NEXT_STEP).toBe(
-          'Apply the patch locally and re-run `npx -p @frontguard/cli frontguard run` to confirm the pixels.',
+          'Apply the patch locally and re-run `npx -p @frontguard/cli frontguard run` to confirm the pixels, and write the report file again if you read one.',
         );
         expect(textOf(res)).not.toMatch(/recommendation|"apply"/);
       } finally {

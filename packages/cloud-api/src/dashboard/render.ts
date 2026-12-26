@@ -268,7 +268,7 @@ function renderStrip(runs: MonitorRun[], now: Date): string {
     .slice(0, FRAMES)
     .map((r) => {
       const [tone, label, sign] = RESULTS[stateOfEntry(r)] ?? RESULTS.error;
-      const name = `${label}, ${relativeTime(r.createdAt, now)}`;
+      const name = `${label}, ${timeOf(r, now)}`;
       return r.runId
         ? `<li><a class="${tone}" href="/dashboard/runs/${encodePathSegment(r.runId)}" title="${name}" aria-label="${name}">${sign}</a></li>`
         : `<li><span class="${tone}" role="img" title="${name}" aria-label="${name}">${sign}</span></li>`;
@@ -278,9 +278,13 @@ function renderStrip(runs: MonitorRun[], now: Date): string {
   return `<ol class="film strip" aria-label="Last runs, newest first"${focus}>${frames.join('')}</ol>`;
 }
 
+/** From a day on with the time, or a whole day of checks would read the same. */
+const timeOf = ({ createdAt }: MonitorRun, now: Date): string =>
+  now.getTime() - Date.parse(createdAt) < 86_400_000 ? relativeTime(createdAt, now) : dateTime(createdAt);
+
 /** When a check was, and whether it was of an address that the monitor had before. */
 const whenOf = (monitor: Monitor, check: MonitorRun, now: Date): string =>
-  `${relativeTime(check.createdAt, now)}${isOfThisAddress(monitor, check) ? '' : '<span class="mute">, earlier address</span>'}`;
+  `${timeOf(check, now)}${isOfThisAddress(monitor, check) ? '' : '<span class="mute">, earlier address</span>'}`;
 
 /** Human-friendly relative time (e.g. "5m ago"). */
 export function relativeTime(iso: string | undefined, now = new Date()): string {

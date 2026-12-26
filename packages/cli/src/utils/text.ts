@@ -104,3 +104,9 @@ function mistakesIn(a: string, b: string): number {
   }
   return rows[a.length]![b.length]!;
 }
+
+/** Why a request failed. The message of `fetch` never says it, and that of a host with two addresses is in a list. */
+export function causeOf(err: unknown): string {
+  const cause = err instanceof Error ? (err.cause as { message?: string; code?: string; errors?: Error[] } | undefined) : undefined;
+  return cause?.message || cause?.errors?.[0]?.message || cause?.code || '';
+}

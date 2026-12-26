@@ -17,6 +17,7 @@ import { nameRoutes } from '../discovery/page-names.js';
 import { assertHttpUrl, isHttpUrl, pageUrl, startUrl } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
 import { redactDeep } from '../utils/redact.js';
+import { causeOf } from '../utils/text.js';
 import { warnAboutOptions } from './options.js';
 
 // ---------------------------------------------------------------------------
@@ -161,8 +162,8 @@ export async function sendWebhookAlert(webhookUrl: string, payload: AlertPayload
     if (response.status >= 300 && response.status < 400) console.warn(`[frontguard-monitor] ${new URL(webhookUrl).host} answered the webhook alert with a redirect (${response.status}), so it is not certain that the alert arrived. Look there. If the webhook has moved, use its new address`);
     else if (!response.ok) console.warn(`[frontguard-monitor] Webhook alert failed: ${response.status}`);
   } catch (err) {
-    const { message, cause } = err as Error;
-    const why = cause instanceof Error ? `${message} (${cause.message})` : message;
+    const { message } = err as Error;
+    const why = causeOf(err) ? `${message} (${causeOf(err)})` : message;
     // The address can hold a secret, so only its host is named.
     console.warn(`[frontguard-monitor] Webhook alert to ${new URL(webhookUrl).host} failed: ${why}`);
   }

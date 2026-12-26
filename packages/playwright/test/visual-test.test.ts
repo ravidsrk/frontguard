@@ -794,19 +794,21 @@ describe('visualTest', () => {
     process.env.CI = 'true';
     const res = await visualTest(createMockPage(img), 'per-system', { baselineDir: TEST_BASELINE_DIR });
     // R-1012: the advice comes before the long path, on a line of its own.
-    expect(res.message).toMatch(/^Missing visual baseline for "per-system" in CI\.\nEach operating .*\nIt belongs at .*\.png$/);
-    expect(res.message).toContain(`Each operating system has its own baselines, and there is only one for ${other === 'darwin' ? 'macOS' : 'Windows'}`);
+    expect(res.message).toMatch(/^Missing visual baseline for "per-system" in CI\.\nRun the tests once in CI .*\nEach operating .*\nIt belongs at .*\.png$/);
+    // R-1031: Playwright's report does not break lines.
+    for (const line of res.message!.split('\n').slice(0, -1)) expect(line.length).toBeLessThanOrEqual(100);
+    expect(res.message).toContain(`, and there is only one for ${other === 'darwin' ? 'macOS' : 'Windows'}`);
     expect(warn).toHaveBeenCalledWith(`[frontguard] ${res.message}`);
 
     // Baselines from a Mac would not help a Linux runner, so it says where to make them.
     const none = await visualTest(createMockPage(img), 'nowhere', { baselineDir: TEST_BASELINE_DIR });
     expect(none.message).not.toContain('there is only one for');
-    expect(none.message).toMatch(/run the tests once in CI with FRONTGUARD_UPDATE=1 and commit the baselines/);
+    expect(none.message).toMatch(/Run the tests once in CI with FRONTGUARD_UPDATE=1 and commit the baselines/);
 
     warn.mockClear();
     await expect(
       expectVisual(createMockPage(img), 'per-system', { baselineDir: TEST_BASELINE_DIR }),
-    ).rejects.toThrow('Each operating system has its own baselines');
+    ).rejects.toThrow('Each operating system has its own.');
     expect(warn).not.toHaveBeenCalled();
 
     await visualTest(createMockPage(img), 'changes', { baselineDir: TEST_BASELINE_DIR, update: true });

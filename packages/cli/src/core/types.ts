@@ -175,8 +175,7 @@ export type PipelineStage =
 /**
  * Options controlling automatic route discovery via crawling.
  *
- * Used when `FrontguardConfig.discover` is set instead of (or alongside)
- * an explicit `routes` list.
+ * Pages are looked for only when `FrontguardConfig.routes` is not set.
  */
 export interface DiscoverOptions {
   /** Starting URL for the crawler (e.g. the homepage). With it, the pages are found by links and not by the files of the project. */
@@ -377,7 +376,7 @@ export interface FrontguardConfig {
    * threshold/ignore/viewport overrides. Mixed arrays are allowed.
    */
   routes?: RouteEntry[];
-  /** Auto-discovery configuration — mutually usable with `routes`. */
+  /** How to look for pages. Not used when `routes` is set. */
   discover?: DiscoverOptions;
   /** Viewport widths (in px) to capture at (default `[375, 768, 1440]`). */
   viewports: number[];

@@ -515,10 +515,14 @@ async function compareVisual(
     const others = (Object.keys(SYSTEMS) as NodeJS.Platform[]).filter(
       (platform) => platform !== process.platform && storage.readBaseline(getBaselineKey(page, caller, platform)) !== null,
     );
-    const why =
+    const system = SYSTEMS[process.platform] ?? process.platform;
+    // Playwright's report does not break lines, so each one has to be short.
+    const why = [
+      'Run the tests once in CI with FRONTGUARD_UPDATE=1 and commit the baselines from that run.',
       others.length > 0
-        ? `Each operating system has its own baselines, and there is only one for ${others.map((one) => SYSTEMS[one]).join(' and ')}. This is ${SYSTEMS[process.platform] ?? process.platform}, so make the baseline there, for example in a CI run with FRONTGUARD_UPDATE=1.`
-        : `Each operating system has its own baselines, so make this one on ${SYSTEMS[process.platform] ?? process.platform} too: run the tests once in CI with FRONTGUARD_UPDATE=1 and commit the baselines from that run. Baselines that you make locally only count if your computer runs the same system.`;
+        ? `Each operating system has its own. This is ${system}, and there is only one for ${others.map((one) => SYSTEMS[one]).join(' and ')}.`
+        : `Each operating system has its own. Yours only count if your computer runs ${system} too.`,
+    ].join('\n');
     return {
       passed: false,
       message: `Missing visual baseline for "${name}" in CI.\n${why}\nIt belongs at ${storage.getPath(baselineKey)}`,
