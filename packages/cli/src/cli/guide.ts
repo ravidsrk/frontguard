@@ -137,7 +137,7 @@ Generate \`./frontguard-report/report.json\` with \`mkdir -p frontguard-report &
 ## 3. Agent Loop
 1. Call \`list_regressions\` with \`{"pr_id": "latest"}\`.
 2. For each row, call \`inspect_diff_cluster_dom\` with \`{"diff_id": "<diffId>"}\`.
-3. Check a candidate fix with \`verify_css_patch\`, apply it, and re-run \`npx -p @frontguard/cli frontguard run\` to confirm the pixels.
+3. Check a candidate fix with \`verify_css_patch\`, apply it, and re-run \`npx -p @frontguard/cli frontguard run\` to confirm the pixels. With a local report, write it again with the command above, or you read the old one.
 4. Stop. A human reviews the report and updates baselines.`,
   },
   {

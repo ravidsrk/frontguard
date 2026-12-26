@@ -64,7 +64,7 @@ import type { FrontguardConfig, BrowserEngine, RouteEntry } from '../core/types.
 import { realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { unfinishedHook } from '../core/plugins.js';
+import { failureBefore, unfinishedHook } from '../core/plugins.js';
 import { CLI_VERSION as VERSION } from '../version.js';
 
 // Global error handlers (operational/uncaught errors exit 2, never 1)
@@ -311,6 +311,7 @@ function formatFatalError(err: unknown): string {
   const lines = redact(debug ? error.message : withoutLogs(error.message)).split('\n');
   if (debug) {
     lines.push('', ...redact(error.stack ?? '(no stack)').split('\n'));
+    for (let { cause } = error; cause instanceof Error; { cause } = cause) lines.push(...redact(`Caused by ${cause.stack ?? cause.message}`).split('\n'));
   } else if (!('isSetup' in error)) {
     lines.push('Set FRONTGUARD_DEBUG=1 for the full stack trace.');
   }
@@ -1187,6 +1188,7 @@ if (isDirectExecution()) {
   process.once('beforeExit', () => {
     process.exitCode = 2;
     const hook = unfinishedHook();
+    if (failureBefore()) console.error(`[frontguard] ${formatFatalError(failureBefore())}`);
     console.error(`[frontguard] Stopped before it was done, because ${hook ? `${hook} never finished` : 'something it waits for never finished'}.`);
   });
   main(process.argv).then((code) => exitWhenWritten(code)).catch((err) => {

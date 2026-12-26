@@ -167,17 +167,19 @@ const usualPort = (command: string, servers: typeof USUAL_PORTS): number | undef
 /** Servers whose usual port is in the template of their framework. */
 const APP_SERVERS = /(?:^|\s)(?:next|nuxt|nuxi|astro|vite|remix|react-router|react-scripts|ng)(?!\s+(?:build|preview|test|lint|check|export)\b)(?:\s|$)/;
 
-/** What a command such as `run-p dev:*` or `concurrently "vite" "npm:api"` starts: names of scripts, or commands. */
-function startedBy(command: string, scripts: readonly string[]): string[] {
+/** What a command such as `run-p dev:*` or `concurrently "vite" "npm:api"` starts, as commands. */
+function startedBy(command: string, scripts: readonly string[], commandOf: (name: string) => string): string[] {
   const isConcurrently = /\bconcurrently\b/.test(command);
   const parts = isConcurrently
     ? [...command.matchAll(/"([^"]+)"|'([^']+)'|(\S+)/g)].map((match) => match[1] ?? match[2] ?? match[3]!)
     : command.replace(/["']/g, '').split(/\s+/);
   return parts.flatMap((part) => {
-    const name = /^(?:(?:npm|pnpm|yarn|bun|node):|(?:npm|pnpm|yarn|bun) (?:run )?)(\S+)/.exec(part)?.[1] ?? (isConcurrently ? undefined : part);
+    const [, name = isConcurrently ? undefined : part, more = ''] = /^(?:(?:npm|pnpm|yarn|bun|node):|(?:npm|pnpm|yarn|bun) (?:run )?)(\S+)(.*)/.exec(part) ?? [];
     if (name === undefined) return part.includes(' ') || APP_SERVERS.test(part) || OTHER_SERVERS.some(([server]) => server.test(part)) ? [part] : [];
     const pattern = new RegExp(`^${name.split('*').map((text) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
-    return scripts.filter((script) => pattern.test(script));
+    const names = scripts.filter((script) => pattern.test(script));
+    // `yarn vite` starts a command when no script has that name.
+    return names.length > 0 ? names.map((script) => commandOf(script) + more) : [name + more];
   });
 }
 
@@ -205,7 +207,7 @@ function findStart(cwd: string, framework: string | null, { target, address, dir
   /** `run-p dev:*` starts other scripts. The one with the app is the server to wait for, or else one that is known. */
   const startedPort = (command: string): number | undefined => {
     if (!/\b(?:run-p|run-s|npm-run-all2?|concurrently)\b/.test(command)) return undefined;
-    const parts = startedBy(command, Object.keys(scripts)).map((name) => commandOf(name) || name);
+    const parts = startedBy(command, Object.keys(scripts), commandOf);
     const app = parts.find((part) => APP_SERVERS.test(part));
     if (app) return portOf(app);
     const known = parts.map((part) => ({ part, server: OTHER_SERVERS.find(([server]) => server.test(part)) })).find(({ server }) => server);

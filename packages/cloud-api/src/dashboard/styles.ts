@@ -173,10 +173,12 @@ export const DASHBOARD_STYLES = `${TOKENS}${BASE}
 .section > h2 { margin-bottom: var(--s3); }
 .section > p { max-width: 68ch; margin-bottom: var(--s4); }
 .facts { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s6); margin-bottom: var(--s6); padding: var(--s4) 0; border-block: 1px solid var(--line-strong); }
+.facts summary { width: fit-content; min-height: var(--target); align-content: center; color: var(--ink); font-family: var(--sans); text-decoration: underline; cursor: pointer; }
 .facts dt { color: var(--mute); font-size: var(--t-xs); }
 .facts dd { color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (max-width: 37.5em) {
   .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facts .wide { grid-column: 1 / -1; }
 }
 
 /* ---- Buttons and fields ------------------------------------------------ */
@@ -400,6 +402,9 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
 @media print {
   :root, .film { color-scheme: light; }
   .film { background: none; }
+  .strip { flex-wrap: wrap; overflow: visible; }
+  .facts details::details-content { height: auto; content-visibility: visible; }
+  .facts summary { display: none; }
   body:has(> .viewer), .viewer { display: block; }
   /* The versions side by side, each on the sheet with the name of the page. */
   .viewer-stage { display: none; }

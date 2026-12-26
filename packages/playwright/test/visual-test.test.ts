@@ -793,7 +793,8 @@ describe('visualTest', () => {
 
     process.env.CI = 'true';
     const res = await visualTest(createMockPage(img), 'per-system', { baselineDir: TEST_BASELINE_DIR });
-    expect(res.message).toMatch(/^Missing visual baseline for "per-system" in CI/);
+    // R-1012: the advice comes before the long path, on a line of its own.
+    expect(res.message).toMatch(/^Missing visual baseline for "per-system" in CI\.\nEach operating .*\nIt belongs at .*\.png$/);
     expect(res.message).toContain(`Each operating system has its own baselines, and there is only one for ${other === 'darwin' ? 'macOS' : 'Windows'}`);
     expect(warn).toHaveBeenCalledWith(`[frontguard] ${res.message}`);
 

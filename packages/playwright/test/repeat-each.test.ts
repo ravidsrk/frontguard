@@ -57,7 +57,8 @@ describe('visualTest with --repeat-each', () => {
   }, 60_000);
 
   // R-988
-  it('gives the three pictures of a change to the report of Playwright', () => {
+  // R-1016: a name is also that of a file, which has a limit.
+  it.each(['home', 'é'.repeat(130)])('gives the three pictures of a change to the report of Playwright: %s', (name) => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(
       path.join(dir, 'page.spec.ts'),
@@ -68,7 +69,7 @@ describe('visualTest with --repeat-each', () => {
        png.data.fill(process.env.COLOR === 'white' ? 255 : 0);
        for (let i = 3; i < png.data.length; i += 4) png.data[i] = 255;
        const page = { viewportSize: () => ({ width: 40, height: 40 }), context: () => ({ browser: () => null }), screenshot: async () => PNG.sync.write(png), evaluate: async () => undefined };
-       test('home', async () => { await expectVisual(page as never, 'home', { baselineDir: process.env.BASELINES }); });`,
+       test('home', async () => { await expectVisual(page as never, '${name}', { baselineDir: process.env.BASELINES }); });`,
     );
     fs.writeFileSync(path.join(dir, 'playwright.config.ts'), `export default { testDir: '.', outputDir: './results', reporter: 'json' };`);
     const run = (color: string): { name: string; path: string }[] => {
@@ -79,7 +80,9 @@ describe('visualTest with --repeat-each', () => {
     };
     expect(run('white')).toEqual([]);
     const pictures = run('black');
-    expect(pictures.map(({ name }) => name)).toEqual(['home-expected.png', 'home-actual.png', 'home-diff.png']);
+    const shown = name === 'home' ? name : expect.stringMatching(/^é+-[0-9a-f]{8}$/);
+    expect(pictures.map((one) => one.name.replace(/-(expected|actual|diff)\.png$/, ''))).toEqual([shown, shown, shown]);
+    expect(new Set(pictures.map((one) => one.name.replace(/^.*-/, '')))).toEqual(new Set(['expected.png', 'actual.png', 'diff.png']));
     expect(pictures.every((one) => fs.statSync(one.path).size > 0)).toBe(true);
   }, 60_000);
 });

@@ -38,6 +38,7 @@ import {
   renderLogin,
   renderMessage,
   renderMonitorDetail,
+  HISTORY_PAGE,
   renderMonitorHistory,
   renderScreenshotComparison,
   renderDiffViewer,
@@ -818,7 +819,7 @@ sessionDashboardRoutes.get('/monitors/:id', async (c) => {
   return monitorPage(c, session, m);
 });
 
-// GET /dashboard/monitors/:id/history — last 30 runs with filters (Task 15.1).
+// GET /dashboard/monitors/:id/history — the checks, a hundred at a time, with filters (Task 15.1).
 sessionDashboardRoutes.get('/monitors/:id/history', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? loginPage(c);
@@ -826,11 +827,15 @@ sessionDashboardRoutes.get('/monitors/:id/history', async (c) => {
   const id = c.req.param('id');
   const m = await store.getMonitor(id);
   if (!m || m.userId !== userId) return notFound(c, 'Monitor');
-  const [runs, outcomes] = await Promise.all([store.listMonitorRuns(id, 30), outcomesOf(store, m)]);
+  const at = new Date(c.req.query('before') ?? '');
+  const before = Number.isNaN(at.getTime()) ? undefined : at.toISOString();
+  // One more than the page shows, which tells whether there are older ones.
+  const [runs, outcomes] = await Promise.all([store.listMonitorRuns(id, HISTORY_PAGE + 1, before), outcomesOf(store, m)]);
   const filters: HistoryFilters = {
     status: (c.req.query('status') as HistoryFilters['status']) ?? 'all',
     attempts: (c.req.query('attempts') as HistoryFilters['attempts']) ?? 'all',
     sort: (c.req.query('sort') as HistoryFilters['sort']) ?? 'newest',
+    before,
   };
   return renderHtmlWithCsp(c, renderMonitorHistory(m, runs, filters, new Date(), session, outcomes));
 });

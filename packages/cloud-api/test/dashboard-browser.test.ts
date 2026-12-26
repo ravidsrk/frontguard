@@ -353,6 +353,32 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-1014, R-1015
+  it('lists many pages over the whole width on a phone, and prints all of them and every frame', async () => {
+    const { page } = await open('/dashboard/monitors/shop', { width: 390, scheme: 'light' });
+    await page.evaluate(() => {
+      const pages = document.querySelectorAll('.facts > div')[2]!;
+      pages.className = 'wide';
+      pages.querySelector('dd')!.innerHTML = '/a, /b<details><summary>and 40 more</summary>/c, /d</details>';
+      const strip = document.querySelector('.strip')!;
+      strip.innerHTML = strip.children[0]!.outerHTML.repeat(40);
+    });
+    const measure = () => page.evaluate(() => {
+      const strip = document.querySelector('.strip')!;
+      return {
+        share: document.querySelector('.facts .wide')!.getBoundingClientRect().width / document.querySelector('.facts')!.getBoundingClientRect().width,
+        cut: strip.scrollWidth > strip.clientWidth,
+        rest: document.querySelector('.facts details')!.getBoundingClientRect().height > 0 && document.querySelector('.facts summary')!.getBoundingClientRect().height,
+      };
+    });
+    const onScreen = await measure();
+    expect(onScreen.share).toBeCloseTo(1, 1);
+    expect(onScreen.rest).toBeGreaterThanOrEqual(44);
+    await page.emulateMedia({ media: 'print' });
+    expect(await measure()).toMatchObject({ cut: false, rest: 0 });
+    await page.context().close();
+  });
+
   it('selects a change and accepts it', async () => {
     const { page, problems } = await open('/dashboard/runs/r1', { width: 1280, scheme: 'light' });
     await page.getByRole('button', { name: 'Accept selected' }).click();

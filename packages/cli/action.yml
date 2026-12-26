@@ -49,7 +49,7 @@ outputs:
     value: ${{ steps.frontguard.outputs.regressions }}
   status:
     description: 'pass, fail, or error'
-    value: ${{ steps.frontguard.outputs.status }}
+    value: ${{ steps.frontguard.outputs.status || 'error' }}
 
 runs:
   using: 'composite'

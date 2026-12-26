@@ -297,8 +297,8 @@ export interface MonitorStore {
   // Monitor run history (Task 6.1) ------------------------------------------
   /** Records a completed monitor execution. */
   addMonitorRun(run: MonitorRun): Promise<void>;
-  /** Lists recent runs for a monitor, newest first. */
-  listMonitorRuns(monitorId: string, limit?: number): Promise<MonitorRun[]>;
+  /** Lists recent runs for a monitor, newest first. With `before`, only those that began earlier. */
+  listMonitorRuns(monitorId: string, limit?: number, before?: string): Promise<MonitorRun[]>;
   /**
    * Deletes monitor runs older than `cutoff` (ISO string), scoped to a single
    * user. Used to enforce per-plan history retention without touching other

@@ -104,7 +104,7 @@ export function renderShot(
 
   return `<article class="shot${openDetails ? ' show-details' : ''}" id="${id}" data-status="${safeCssToken(diff.status)}" data-route="${path}" data-label="${label}" data-summary="${escapeHtml(shotSummary(diff, result))}" data-change="${escapeHtml(changeKey(diff))}" data-before="${before}" data-view-mode="side-by-side" aria-labelledby="${id}-title">
   <header class="shot-head">
-    <div class="shot-title">
+    <div class="shot-title${siblings.length > 1 && diff.route.path.length > 60 ? ' is-long' : ''}">
       <h2 id="${id}-title">${breakable(diff.route.path)}</h2>
       ${sizes}
     </div>

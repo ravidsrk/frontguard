@@ -250,12 +250,22 @@ function monitorResult(state: MonitorState, notCompared: number): string {
   return state === 'regression' ? `${statusBadge(state)} ${badge}` : badge;
 }
 
+function renderPages(routes: Monitor['routes']): string {
+  const names = routes.map(pageHtml);
+  if (names.length <= PAGES_AT_ONCE + 1) return names.join(', ');
+  return `${names.slice(0, PAGES_AT_ONCE).join(', ')}<details><summary>and ${names.length - PAGES_AT_ONCE} more</summary>${names.slice(PAGES_AT_ONCE).join(', ')}</details>`;
+}
+
+/** How many frames the strip has. The table has the other ones. */
+const FRAMES = 50;
+
 /** The last runs of a monitor, newest first, each a link to its pictures if it has any. */
 function renderStrip(runs: MonitorRun[], now: Date): string {
   if (runs.length === 0) return '';
   const frames = runs
     .slice()
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .slice(0, FRAMES)
     .map((r) => {
       const [tone, label, sign] = RESULTS[stateOfEntry(r)] ?? RESULTS.error;
       const name = `${label}, ${relativeTime(r.createdAt, now)}`;
@@ -601,14 +611,14 @@ export function renderMonitorDetail(
   <dl class="facts">
     <div><dt>Result</dt><dd>${monitorResult(state, notCompared.length)}</dd></div>
     <div><dt>Stability</dt><dd>${outcomes.length ? renderFlakeBadge(flakeScore(outcomes)) : 'Not known yet'}</dd></div>
-    <div><dt>Pages</dt><dd class="mono">${monitor.routes.map(pageHtml).join(', ')}</dd></div>
+    <div${monitor.routes.length > 3 ? ' class="wide"' : ''}><dt>Pages</dt><dd class="mono">${renderPages(monitor.routes)}</dd></div>
     <div><dt>Checks</dt><dd>${notChecked ? 'Stopped' : !monitor.enabled ? 'Paused' : `Every ${interval(monitor.intervalMinutes)}${startsSoon ? '. The next check starts within 15 minutes.' : ''}`}</dd></div>
   </dl>
   ${renderStrip(ofThisAddress, nowDate)}
 
   <section class="section"><h2>Run timeline</h2>
   ${timeline.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], timeline) : `<p class="empty">${waiting}</p>`}
-  ${runs.length ? `<p><a class="back" style="margin-top:0" href="/dashboard/monitors/${id}/history">Filter the last 30 runs</a></p>` : ''}</section>
+  ${runs.length ? `<p><a class="back" style="margin-top:0" href="/dashboard/monitors/${id}/history">All checks, with filters</a></p>` : ''}</section>
 
   <section class="section" id="alerts"><h2>Alerts</h2>
     <form class="sheet" method="post" action="/dashboard/monitors/${id}/alerts">
@@ -1000,29 +1010,36 @@ export interface HistoryFilters {
   status?: 'all' | EntryState;
   attempts?: 'all' | 'first-try' | 'retried';
   sort?: 'newest' | 'oldest';
+  /** Only checks that began before this time. */
+  before?: string;
 }
 
+/** How many checks a page of the history covers. */
+export const HISTORY_PAGE = 100;
+/** The pages of a monitor that are listed at once, and the other ones behind a button. */
+const PAGES_AT_ONCE = 12;
+
 /**
- * Renders the 30-run history page for a monitor. Each row shows status,
- * stability score, attempts, and a link to the run. Filterable by status +
- * retry state; sortable newest/oldest.
+ * Renders a page of the history of a monitor. Each row shows status, attempts, and a link to the
+ * run. Filterable by status + retry state; sortable newest/oldest.
  *
- * Filtering and sorting happen in the renderer so the route can pass the raw
- * run list — keeps the store API simple.
+ * Filtering and sorting happen in the renderer so the route can pass the raw run list — keeps the
+ * store API simple. A list longer than {@link HISTORY_PAGE} means that there are older ones.
  */
 export function renderMonitorHistory(
   monitor: Monitor,
-  runs: MonitorRun[],
+  found: MonitorRun[],
   filters: HistoryFilters = {},
   now = new Date(),
   security?: RenderSecurityOptions,
-  outcomes: Outcomes = runs.filter(checkedSomething),
+  outcomes: Outcomes = found.filter(checkedSomething),
 ): string {
   const status = filters.status ?? 'all';
   const attempts = filters.attempts ?? 'all';
   const sort = filters.sort ?? 'newest';
   const id = encodePathSegment(monitor.id);
 
+  const runs = found.slice(0, HISTORY_PAGE);
   let filtered = runs.slice();
   if (status !== 'all') filtered = filtered.filter((r) => stateOfEntry(r) === status);
   if (attempts === 'first-try') filtered = filtered.filter((r) => r.attempts === 1);
@@ -1033,15 +1050,20 @@ export function renderMonitorHistory(
     return sort === 'newest' ? -t : t;
   });
 
+  const link = (change: HistoryFilters): string => {
+    const all = { status, attempts, sort, before: filters.before, ...change };
+    return escapeHtml(`?${new URLSearchParams(Object.entries(all).filter((entry): entry is [string, string] => Boolean(entry[1])))}`);
+  };
   function chipLink(group: 'status' | 'attempts', value: string, label: string): string {
     const active = (group === 'status' ? status : attempts) === value;
-    const params = new URLSearchParams();
-    params.set('status', group === 'status' ? value : status);
-    params.set('attempts', group === 'attempts' ? value : attempts);
-    params.set('sort', sort);
-    return `<a${active ? ' aria-current="true"' : ''} href="?${escapeHtml(params.toString())}">${escapeHtml(label)}</a>`;
+    return `<a${active ? ' aria-current="true"' : ''} href="${link({ [group]: value })}">${escapeHtml(label)}</a>`;
   }
-  const otherOrder = new URLSearchParams({ status, attempts, sort: sort === 'newest' ? 'oldest' : 'newest' });
+  const oldest = found.length > HISTORY_PAGE ? runs.at(-1)!.createdAt : undefined;
+  const covered = `${filters.before ? '' : oldest ? 'the last ' : 'all '}${count(runs.length, 'check')}${filters.before ? ` before ${escapeHtml(dateTime(filters.before))}` : ''}`;
+  const turns = [
+    filters.before ? `<a class="btn" href="${link({ before: undefined })}">Newest checks</a>` : '',
+    oldest ? `<a class="btn" href="${link({ before: oldest })}">Older checks</a>` : '',
+  ].join('');
 
   const rows = filtered.map(
     (r) => `<tr role="row">
@@ -1058,7 +1080,7 @@ export function renderMonitorHistory(
     `<main class="wrap" id="main-content">
   <a class="back" href="/dashboard/monitors/${id}">${escapeHtml(monitor.name)}</a>
   <div class="head"><div><h1>Run history</h1>${outcomes.length ? `<p>Stability across last ${count(outcomes.length, 'run')}: ${renderFlakeBadge(flakeScore(outcomes))}</p><p class="mute">It drops when a run fails, and a little when a page needed a second try.</p>` : ''}</div></div>
-  ${renderStrip(filtered.filter((r) => isOfThisAddress(monitor, r)), now)}
+  ${filters.before ? '' : renderStrip(filtered.filter((r) => isOfThisAddress(monitor, r)), now)}
   <div class="filters">
     <div role="group" aria-label="Result"><span>Result</span>
     ${chipLink('status', 'all', 'All')}
@@ -1070,9 +1092,11 @@ export function renderMonitorHistory(
     ${chipLink('attempts', 'all', 'All')}
     ${chipLink('attempts', 'first-try', 'First try')}
     ${chipLink('attempts', 'retried', 'Retried')}</div>
-    <div><a href="?${escapeHtml(otherOrder.toString())}">Show ${sort === 'newest' ? 'oldest' : 'newest'} first</a></div>
+    <div><a href="${link({ sort: sort === 'newest' ? 'oldest' : 'newest' })}">Show ${sort === 'newest' ? 'oldest' : 'newest'} first</a></div>
   </div>
-  ${rows.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], rows) : `<p class="empty">${runs.length ? 'No runs match these filters.' : 'Nothing has run yet.'}</p>`}
+  ${rows.length ? `<p class="mute">${rows.length === runs.length ? `${covered[0]!.toUpperCase()}${covered.slice(1)}` : `${rows.length} of ${covered}`}</p>` : ''}
+  ${rows.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], rows) : `<p class="empty">${runs.length ? `None of ${filters.before ? `the ${covered}` : covered.replace(/^all /, 'the ')} ${runs.length === 1 ? 'matches' : 'match'} these filters.` : filters.before ? `No checks before ${escapeHtml(dateTime(filters.before))}.` : 'Nothing has run yet.'}</p>`}
+  ${turns ? `<div class="actions" style="margin-top:var(--s6)">${turns}</div>` : ''}
 </main>`,
     { current: 'monitors', csrfToken: security?.csrfToken },
   );

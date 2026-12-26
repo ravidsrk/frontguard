@@ -108,8 +108,10 @@ function firstRunId(testInfo: TestInfo): string {
 async function attachPictures(name: string, { baselinePath, currentPath, diffPath }: VisualTestResult): Promise<void> {
   const testInfo = currentTestInfo();
   if (typeof testInfo?.attach !== 'function') return;
+  // The name becomes the name of a file, and those have a limit of 255 bytes.
+  const short = Buffer.byteLength(name) <= 150 ? name : `${Buffer.from(name).subarray(0, 140).toString().replace(/\uFFFD+$/, '')}-${createHash('sha1').update(name).digest('hex').slice(0, 8)}`;
   for (const [part, file] of [['expected', baselinePath], ['actual', currentPath], ['diff', diffPath]] as const) {
-    if (file) await testInfo.attach(`${name}-${part}.png`, { path: file, contentType: 'image/png' }).catch(() => {});
+    if (file) await testInfo.attach(`${short}-${part}.png`, { path: file, contentType: 'image/png' }).catch(() => {});
   }
 }
 
@@ -515,11 +517,11 @@ async function compareVisual(
     );
     const why =
       others.length > 0
-        ? ` Each operating system has its own baselines, and there is only one for ${others.map((one) => SYSTEMS[one]).join(' and ')}. This is ${SYSTEMS[process.platform] ?? process.platform}, so make the baseline there, for example in a CI run with FRONTGUARD_UPDATE=1.`
-        : ` Each operating system has its own baselines, so make this one on ${SYSTEMS[process.platform] ?? process.platform} too: run the tests once in CI with FRONTGUARD_UPDATE=1 and commit the baselines from that run. Baselines that you make locally only count if your computer runs the same system.`;
+        ? `Each operating system has its own baselines, and there is only one for ${others.map((one) => SYSTEMS[one]).join(' and ')}. This is ${SYSTEMS[process.platform] ?? process.platform}, so make the baseline there, for example in a CI run with FRONTGUARD_UPDATE=1.`
+        : `Each operating system has its own baselines, so make this one on ${SYSTEMS[process.platform] ?? process.platform} too: run the tests once in CI with FRONTGUARD_UPDATE=1 and commit the baselines from that run. Baselines that you make locally only count if your computer runs the same system.`;
     return {
       passed: false,
-      message: `Missing visual baseline for "${name}" in CI (${storage.getPath(baselineKey)}).${why}`,
+      message: `Missing visual baseline for "${name}" in CI.\n${why}\nIt belongs at ${storage.getPath(baselineKey)}`,
       diffPercentage: 1,
       baselinePath: storage.getPath(baselineKey),
       currentPath: storage.getPath(baselineKey, 'current'),

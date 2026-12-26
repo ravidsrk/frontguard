@@ -183,6 +183,22 @@ describe('the history', () => {
     expect(chips).toEqual(['All', 'Passed', 'Regression', 'Error', 'Not checked']);
   });
 
+  // R-1011
+  it('says how far back it goes, and leads to older checks with the same filters', async () => {
+    await add(['regression', ...Array<'passed'>(119).fill('passed'), 'error']);
+    const first = await visit('/dashboard/monitors/m/history?status=error');
+    expect(text(first.querySelector('.empty'))).toBe('None of the last 100 checks match these filters.');
+    const older = [...first.querySelectorAll('a')].find((a) => text(a) === 'Older checks')!.getAttribute('href')!;
+    const second = await visit(`/dashboard/monitors/m/history${older}`);
+    expect(second.querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(text(second.body)).toMatch(/1 of 21 checks before /);
+    expect(text(second.body)).not.toContain('Older checks');
+    const newest = [...second.querySelectorAll('a')].find((a) => text(a) === 'Newest checks')!.getAttribute('href')!;
+    expect(newest).toBe('?status=error&attempts=all&sort=newest');
+    expect(text((await visit('/dashboard/monitors/m/history')).body)).toContain('The last 100 checks');
+    expect((await visit('/dashboard/monitors/m/history?before=nonsense')).querySelectorAll('tbody tr')).toHaveLength(100);
+  });
+
   it('gives the same stability as the list and the page', async () => {
     // Two failures that are older than the last 30 checks.
     await add([...Array<'passed'>(30).fill('passed'), 'regression', 'regression']);

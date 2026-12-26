@@ -1254,3 +1254,14 @@ Paths without a package are under packages/cli/src.
 | R-1008 | cli/src/render/redaction.ts | Text that the page fades (`transition: all`) can still be read in a picture of the Playwright plugin that has to hide it | seen while fixing R-1007 | high | Fixed: done, with a test |
 | R-1009 | cloud-api/src/monitor-baselines.ts | Taking back a mistaken no in a project does not free a monitor that has left it, so it raises a false alarm later | audit 42 hosted 1 | low | Fixed: done, with a test |
 | R-1010 | cloud-api/src/routes/teams.ts | PATCH of a team still shows stripeLastEventCreated | audit 42 hosted 2 | cosmetic | Fixed: done, with a test |
+| R-1011 | cloud-api/src/routes/dashboard.ts, run history | The history covers only the last 30 checks without saying so, fewer than the monitor page shows | audit 42 design 1 | medium | Fixed: done, with a test |
+| R-1012 | playwright/src/visual-test.ts, missing baseline | The advice is out of sight in Playwright's HTML report, because the message is one long line | audit 42 design 2 | low | Fixed: done, with a test |
+| R-1013 | cli/src/report/assets/report.css, .shot-title | On a phone a long page name is squeezed beside the width buttons and pushes the picture away | audit 42 design 3 | low | Fixed: done, with a test |
+| R-1014 | cloud-api/src/dashboard/styles.ts, .strip | The printed run history cuts the film strip in half | audit 42 design 4 | cosmetic | Fixed: done, with a test |
+| R-1015 | cloud-api/src/dashboard/styles.ts, .facts | On a phone the list of pages of a monitor takes half the width, one path per line | audit 42 design 5 | cosmetic | Fixed: done, with a test |
+| R-1016 | playwright/src/visual-test.ts, attachPictures | With a very long name the pictures are missing in Playwright's report | audit 42 design, suspicion | low | Fixed: done, with a test |
+| R-1017 | cli/src/core/plugins.ts, callHook | FRONTGUARD_DEBUG=1 no longer shows the line where a plugin failed | audit 42 docs 1 | medium | Fixed: done, with a test |
+| R-1018 | cli/action.template.yml | With a wrong browsers input the Action's status output stays empty | audit 42 docs 2 | low | Fixed: done, with a test |
+| R-1019 | cli/src/cli/init.ts, startedBy | init --ci loses a port named inside concurrently, behind npm run or yarn vite | audit 42 docs 3 | low | Fixed: done, with a test |
+| R-1020 | cli/src/cli/guide, mcp | An agent that runs frontguard run again after a fix can read the old report | audit 42 docs, suspicion | low | Fixed: the guide and the MCP server say that the report has to be written again |
+| R-1021 | cli/src/core/plugins.ts, teardown | A plugin that never finishes its teardown hides the error that ended the run | audit 42 docs, suspicion | low | Fixed: done, with a test |

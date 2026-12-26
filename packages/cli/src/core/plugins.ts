@@ -134,6 +134,9 @@ export interface FrontguardPlugin {
 /** The hook that somebody waits for. A promise that never settles lets Node end, and then this says why. */
 let waitsFor: string | undefined;
 export const unfinishedHook = (): string | undefined => waitsFor;
+/** What the plugins were told has gone wrong. A cleaning up that never ends would keep it from being shown. */
+let failure: unknown;
+export const failureBefore = (): unknown => failure;
 
 const LIST_HOOKS = ['afterDiscover', 'afterRender', 'afterCompare'];
 
@@ -148,7 +151,8 @@ export async function callHook<T>(plugin: FrontguardPlugin, hook: string, call: 
     }
     return result;
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : '';
+    const message = `${err instanceof Error ? err.message : String(err)}${cause && err instanceof TypeError ? ` (${cause})` : ''}`;
     // The run goes on after this one, and shows the message as it is.
     if (message.startsWith('Accessibility check failed:')) throw err;
     const named = `The plugin "${plugin.name}" failed in ${hook}: ${message}`;
@@ -236,6 +240,7 @@ export class PluginManager {
           }
         }
       }
+      failure = handled ? undefined : args[0];
       return handled ? true : args[0];
     }
 

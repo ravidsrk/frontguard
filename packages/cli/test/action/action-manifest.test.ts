@@ -186,7 +186,8 @@ describe('Action launch contract', () => {
       const yml = readAction(path);
       expect(yml).toMatch(/result:\n\s+description:.*\n\s+value: \$\{\{ steps\.frontguard\.outputs\.result \}\}/);
       expect(yml).toMatch(/regressions:\n\s+description:.*\n\s+value: \$\{\{ steps\.frontguard\.outputs\.regressions \}\}/);
-      expect(yml).toMatch(/status:\n\s+description:.*\n\s+value: \$\{\{ steps\.frontguard\.outputs\.status \}\}/);
+      // R-1018: a step before that one can fail too.
+      expect(yml).toMatch(/status:\n\s+description:.*\n\s+value: \$\{\{ steps\.frontguard\.outputs\.status \|\| 'error' \}\}/);
     }
   });
 

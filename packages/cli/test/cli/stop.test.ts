@@ -82,3 +82,18 @@ it.each([['run'], ['run', '--output', 'json'], ['update-baselines', '--confirm-b
   expect(await new Promise((done) => child.on('close', done))).toBe(2);
   expect(told).toContain('Stopped before it was done, because setup of the plugin "my-plugin" never finished.\n');
 }, 60_000);
+
+// R-1021
+it('shows the error that ended the run when a plugin never finishes its teardown', () => {
+  writeFiles(dir, { 'frontguard.config.mjs': "export default { baseUrl: 'http://127.0.0.1:9', routes: ['/'], plugins: [{ name: 'stuck', teardown: () => new Promise(() => {}) }, { name: 'bad', beforeDiscover() { throw new Error('the first error'); } }] };" });
+  const { status, stderr } = spawnSync(process.execPath, ['--import', tsx, cli, 'run', '--config', 'frontguard.config.mjs'], { cwd: dir, encoding: 'utf8', env: { ...process.env, CI: '', GITHUB_ACTIONS: '', FRONTGUARD_TELEMETRY: '0', TMPDIR: dir } });
+  expect(status).toBe(2);
+  expect(stderr).toMatch(/The plugin "bad" failed in beforeDiscover: the first error[\s\S]*because teardown of the plugin "stuck" never finished/);
+}, 60_000);
+
+// R-1017
+it('shows the line of the plugin that failed with FRONTGUARD_DEBUG=1', () => {
+  writeFiles(dir, { 'frontguard.config.mjs': "export default { baseUrl: 'http://127.0.0.1:9', routes: ['/'], plugins: [{ name: 'bad', beforeDiscover() { throw new Error('the first error'); } }] };" });
+  const { stdout, stderr } = spawnSync(process.execPath, ['--import', tsx, cli, 'run', '--config', 'frontguard.config.mjs'], { cwd: dir, encoding: 'utf8', env: { ...process.env, CI: '', GITHUB_ACTIONS: '', FRONTGUARD_TELEMETRY: '0', TMPDIR: dir, FRONTGUARD_DEBUG: '1' } });
+  expect(stdout + stderr).toMatch(/Caused by Error: the first error\n.*frontguard\.config\.mjs:1:/);
+}, 60_000);

@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Comparing many changed pages needs far less memory (200 pages took over 3 GB before), and Ctrl-C works meanwhile.
 - Built-in plugins, and the Playwright plugin, name an option that they do not have. Before, a mistyped one was ignored without a word.
 - The Playwright plugin: an element with a CSS transition no longer fades back in after `mask` or `redactSensitive`, where the next picture could show it half transparent. Text that `redactSensitive` hides no longer fades out while the picture is taken. If you used either on elements with a transition, look at the saved pictures for secrets.
+- `FRONTGUARD_DEBUG=1` shows the line of a plugin that failed, and an error of a plugin that could not reach a server says why. A plugin that never finishes its `teardown` no longer hides the error that ended the run.
+- The Playwright plugin says what to do about a missing baseline before the long path of it, and its pictures also show in Playwright's report when the name is very long.
+- The run history of a monitor shows a hundred checks at a time, says how far back it goes and leads to older ones. Before it covered the last 30 without a word.
 - `init` knows the ports of Eleventy, VuePress, VitePress and Hexo, and starts their server in CI.
 - `init --storybook-url` writes a config for Storybook also when no `.storybook` folder is found. Before, the address was ignored.
 - The accessibility check leaves out the addresses in `blockUrls`, as the screenshots do. Before, a chat widget that kept loading could stop it, and with `failOnViolation` no baseline was saved.

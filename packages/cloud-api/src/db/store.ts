@@ -1646,10 +1646,10 @@ export class InMemoryStore implements Store {
   async addMonitorRun(run: MonitorRun): Promise<void> {
     this.monitorRuns.push({ ...run });
   }
-  async listMonitorRuns(monitorId: string, limit = 50): Promise<MonitorRun[]> {
+  async listMonitorRuns(monitorId: string, limit = 50, before?: string): Promise<MonitorRun[]> {
     const safeLimit = clampLimit(limit, 50, 200);
     return this.monitorRuns
-      .filter((r) => r.monitorId === monitorId)
+      .filter((r) => r.monitorId === monitorId && (!before || r.createdAt < before))
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, safeLimit);
   }

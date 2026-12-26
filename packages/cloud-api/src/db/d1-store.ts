@@ -1861,11 +1861,11 @@ export class D1Store implements Store {
       )
       .run();
   }
-  async listMonitorRuns(monitorId: string, limit = 50): Promise<MonitorRun[]> {
+  async listMonitorRuns(monitorId: string, limit = 50, before?: string): Promise<MonitorRun[]> {
     const safeLimit = clampLimit(limit, 50, 200);
     const { results } = await this.db
-      .prepare(`SELECT * FROM monitor_runs WHERE monitor_id = ? ORDER BY created_at DESC LIMIT ?`)
-      .bind(monitorId, safeLimit)
+      .prepare(`SELECT * FROM monitor_runs WHERE monitor_id = ?${before ? ' AND created_at < ?' : ''} ORDER BY created_at DESC LIMIT ?`)
+      .bind(monitorId, ...(before ? [before] : []), safeLimit)
       .all<Record<string, unknown>>();
     return results.map(monitorRunFromRow);
   }

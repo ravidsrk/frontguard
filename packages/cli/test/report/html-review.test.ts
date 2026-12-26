@@ -867,6 +867,23 @@ describe('HTML report in a browser', () => {
     expect(row.bottom).toBeLessThanOrEqual((await top('.rail-foot')).top);
   });
 
+  // R-1013
+  it('gives a long page name the whole row on a phone, and a short one shares it with the widths', async () => {
+    const long = '/account/organisations/north-european-logistics-department/warehouses/rotterdam-harbour-district/2026-archive';
+    await open([shot(long, 390), shot(long, 1280), shot('/z', 390), shot('/z', 1280)], 320, 640);
+    const boxes = async () => {
+      const title = page.locator('.shot.is-active .shot-title');
+      return [(await title.locator('h2').boundingBox())!, (await title.locator('.sizes').boundingBox())!, (await title.boundingBox())!] as const;
+    };
+    const [name, sizes, whole] = await boxes();
+    expect(name.y + name.height).toBeLessThanOrEqual(sizes.y);
+    expect(whole.height).toBeLessThan(130);
+    await page.keyboard.press('j');
+    await page.keyboard.press('j');
+    const [shortName, besides] = await boxes();
+    expect(shortName.x + shortName.width).toBeLessThanOrEqual(besides.x);
+  });
+
   it('shows the size you are looking at, on a phone and on paper', async () => {
     const widths = [320, 390, 768, 1024, 1280, 1440];
     await open(widths.map((width) => shot('/a', width)), 390, 844);
