@@ -242,8 +242,13 @@ export async function runReview(request: ReviewRequest): Promise<ReviewOutcome> 
 async function withoutNewer(storage: GitOrphanStorage, reportDir: string, shots: readonly ReviewShot[]): Promise<ReviewShot[]> {
   const read = (file?: string): Buffer | null => readReportFile(reportDir, file);
   const newer = new Set<ReviewShot>();
+  const lost = new Set<ReviewShot>();
   for (const shot of shots) {
     const { route, viewport, browser, mode, texts = [] } = shot;
+    if ([shot.baseline, shot.current].some((file) => file && !read(file))) {
+      lost.add(shot);
+      continue;
+    }
     const saved = shot.current ? await storage.readBaseline(route, viewport, browser, mode) : null;
     if (saved && ![shot.baseline, shot.current].some((file) => read(file)?.equals(saved))) newer.add(shot);
     for (const { suffix, body, before } of texts) {
@@ -251,10 +256,13 @@ async function withoutNewer(storage: GitOrphanStorage, reportDir: string, shots:
       if (text !== null && ![body, before].includes(redact(text))) newer.add(shot);
     }
   }
+  if (lost.size > 0) {
+    logger.warn(`Not saved, because the pictures are missing from the report folder:\n${[...lost].map((shot) => `    ${label(shot)}`).join('\n')}\n  Get the whole folder, with its images.`);
+  }
   if (newer.size > 0) {
     logger.warn(`Not saved, because this report does not show the baselines that are saved now:\n${[...newer].map((shot) => `    ${label(shot)}`).join('\n')}\n  Run the check again and review its new report.`);
   }
-  return shots.filter((shot) => !newer.has(shot));
+  return shots.filter((shot) => !newer.has(shot) && !lost.has(shot));
 }
 
 /** Leaves out the shots that an earlier review of the same report has saved, so that nobody is asked twice. */

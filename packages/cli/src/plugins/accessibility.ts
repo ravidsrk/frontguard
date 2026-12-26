@@ -36,6 +36,7 @@ import { launchBrowser } from '../render/launch.js';
 import { executeRouteActions } from '../render/route-actions.js';
 import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
+import { withoutColors } from '../utils/text.js';
 
 /** Metadata key under which a11y results are stored on the context. */
 export const ACCESSIBILITY_RESULTS_KEY = 'accessibility:results';
@@ -396,7 +397,7 @@ export function createAccessibilityPlugin(config: AccessibilityConfig = {}): Fro
             ...(modeName ? { mode: modeName } : {}),
           });
         } catch (err) {
-          const error = err instanceof Error ? err.message : String(err);
+          const error = withoutColors(err instanceof Error ? err.message : String(err));
           auditFailures.push({
             route: shot.route.path,
             viewport: shot.viewport,

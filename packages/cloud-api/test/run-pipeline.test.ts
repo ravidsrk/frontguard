@@ -294,6 +294,21 @@ describe.each([
     expect(await store.getRun('run-1')).toMatchObject({ status: 'failed', error: STALE_RUN_ERROR });
   });
 
+  // R-912
+  it.each([['no sandbox could be started', undefined, 0], ['the sandbox failed after a minute', 60_000, 1]])('gives back the quota only when no sandbox was used: %s', async (_what, duration, runsCount) => {
+    const { env, store } = await setup();
+    const bodies = callbacks();
+    await store.createRun(storedRun(), 'u1', job);
+    vi.spyOn(processor, 'processRun').mockImplementation(async (run) => {
+      Object.assign(run, { status: 'failed', error: '503 no sandbox is free', ...(duration ? { duration } : {}) });
+    });
+    await executeRun(env, 'run-1');
+    await executeRun(env, 'run-1');
+    expect(await store.getRun('run-1')).toMatchObject({ status: 'failed', error: '503 no sandbox is free' });
+    expect(await store.getUsage('u1', month)).toMatchObject({ runsCount, screenshotsCount: runsCount * 2 });
+    expect(bodies).toHaveLength(1);
+  });
+
   it('refunds the pool of a paid team', async () => {
     const { env, store } = await setup();
     callbacks();

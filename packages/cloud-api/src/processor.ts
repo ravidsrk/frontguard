@@ -18,6 +18,13 @@ export type ScreenshotSink = (screenshots: PendingScreenshot[]) => Promise<void>
 /** Error of a run on a server that has no sandbox to take screenshots in. */
 export const NO_SANDBOX_ERROR = 'No screenshots were taken, because this server has no DAYTONA_API_KEY';
 
+/**
+ * Whether a run failed because no sandbox could be started, which costs nothing. A server without a key for sandboxes does
+ * not count here: it never takes a picture.
+ */
+export const usedNoSandbox = ({ status, duration, error }: Pick<Run, 'status' | 'duration' | 'error'>): boolean =>
+  status === 'failed' && duration === undefined && error !== NO_SANDBOX_ERROR;
+
 /** Subset of the Worker env that `processRun` reads. */
 export interface ProcessorEnv {
   DAYTONA_API_KEY?: string;

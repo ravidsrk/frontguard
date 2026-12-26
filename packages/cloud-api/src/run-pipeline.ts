@@ -19,7 +19,7 @@ import { BASELINE_GONE, NO_IMAGE_STORAGE, pagesNotNew, shotKey, shotsOfRun } fro
 import { historyOfRun } from './known-pages.js';
 import { completeCheckRun } from './github-callback.js';
 import { emitRunTelemetry, runMetricsFromRun, type OtelEnv } from './otel/index.js';
-import { processRun, type ProcessorEnv } from './processor.js';
+import { processRun, usedNoSandbox, type ProcessorEnv } from './processor.js';
 import { byteLength, MAX_RUNNING_MINUTES, MAX_VALUE_BYTES } from './limits.js';
 import { DELETED_RUN_ERROR, DELETED_RUNNING_ERROR, STALE_RUN_ERROR } from './outcome.js';
 import { generateReportHtml, linkReportImages } from './report-html.js';
@@ -101,6 +101,9 @@ export async function executeRun(env: PipelineEnv, runId: string, store: Store =
     const hasBaseline = Boolean(run.hasBaseline) || (await mayHaveBaseline(store, runId));
     Object.assign(run, { status: 'failed', error: DELETED_RUNNING_ERROR, results: null, reportHtml: undefined, hasBaseline });
   }
+
+  // No sandbox was started, which is not the fault of who asked. The run gives back what it reserved, once.
+  if (usedNoSandbox(run) && !(await store.failUnfinishedRun(runId, run.error ?? STALE_RUN_ERROR, run.hasBaseline))) return;
 
   // A closed erasure lock parks the finished run and applies it if writes reopen.
   // A finished erasure skips the write so this cannot recreate rows.

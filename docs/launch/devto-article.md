@@ -37,7 +37,7 @@ optional plain-English triage when something actually breaks.**
 ## Why the existing options fall short
 
 - **Percy** is solid but hits a pricing cliff fast — desktop entry starts around
-  $199/mo with quote-walled overages. Visual testing shouldn't be a luxury good.
+  $199/mo plus $0.036 per extra screenshot. Visual testing shouldn't be a luxury good.
 - **Chromatic** is excellent *if your world is Storybook* (Starter at $179/mo).
   If you want to test real, deployed pages with real data and real routing,
   you're fighting the tool.

@@ -490,6 +490,20 @@ describe('frontguard review', () => {
     const review = (over: Partial<Parameters<typeof runReview>[0]> = {}) =>
       runReview({ cwd: repoDir, reportDir, all: true, confirmBaselines: true, config: baseConfig(reportDir), ...over });
 
+    // R-919
+    it('says when the pictures of the report are missing', async () => {
+      const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await save('/moved', a);
+      writeManifest([{ ...row('/moved', a), baseline: 'images/none.png' }]);
+      const out = await review();
+      const text = said.mock.calls.flat().join('\n');
+      said.mockRestore();
+      expect(out).toMatchObject({ exitCode: 2, written: [] });
+      expect(await stored('/moved')).toEqual(a);
+      expect(text).toMatch(/the pictures are missing from the report folder.*\n.*\/moved @ 800px/);
+      expect(text).not.toContain('does not show the baselines');
+    });
+
     it('keeps a newer baseline, names the shot, and saves the others', async () => {
       const said = vi.spyOn(console, 'error').mockImplementation(() => {});
       await save('/newer', c);

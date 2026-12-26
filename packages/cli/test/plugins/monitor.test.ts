@@ -653,6 +653,21 @@ describe('runPollingLoop / createPollingController', () => {
     expect(sleeps).toEqual([5000]);
   });
 
+  // R-917
+  it('reports a webhook that redirects, and does not follow it without the alert', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 301 });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await sendWebhookAlert('http://hooks.example.com/T0/secret', { tool: 'frontguard-monitor', timestamp: '2026-01-01T00:00:00.000Z', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
+      expect(fetchMock.mock.calls[0]![1].redirect).toBe('manual');
+      expect(warn.mock.calls).toEqual([['[frontguard-monitor] Webhook alert failed: hooks.example.com answered with a redirect (301). Use the address it leads to']]);
+    } finally {
+      vi.unstubAllGlobals();
+      warn.mockRestore();
+    }
+  });
+
   it('goes on with a warning when the webhook cannot be reached', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed', { cause: new Error('ECONNREFUSED') }));

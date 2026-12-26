@@ -162,6 +162,9 @@ external services or secrets are required.
 The handler is a Cloudflare Worker. Hosting it as a Vercel function is not supported,
 because it keeps installations, API keys and processed deliveries in Workers KV.
 
+First replace the two `[[routes]]` in `wrangler.toml`. They name `frontguard.dev`, and
+`wrangler deploy` refuses a zone that is not yours.
+
 ```sh
 # From integrations/vercel/
 wrangler kv namespace create frontguard-vercel   # then add the binding in wrangler.toml

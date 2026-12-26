@@ -81,6 +81,24 @@ describe('scheduler', () => {
     expect(usage.runsCount).toBe(1);
   });
 
+  // R-912
+  it('counts no check whose sandbox never started', async () => {
+    const store = getMemoryStore();
+    const monitor = makeMonitor();
+    await store.createMonitor(monitor);
+    const now = new Date('2026-01-01T12:00:00Z');
+    const process = vi.spyOn(processor, 'processRun').mockImplementation(async (run) => {
+      Object.assign(run, { status: 'failed', error: '503 no sandbox is free' });
+    });
+    await runMonitor({}, store, monitor, now);
+    expect((await store.getUsage('u1', currentMonth(now))).runsCount).toBe(0);
+    process.mockImplementation(async (run) => {
+      Object.assign(run, { status: 'failed', error: 'the sandbox stopped', duration: 5000 });
+    });
+    await runMonitor({}, store, monitor, now);
+    expect((await store.getUsage('u1', currentMonth(now))).runsCount).toBe(1);
+  });
+
   it('retries once then marks the run as error on persistent failure', async () => {
     const store = getMemoryStore();
     const monitor = makeMonitor();

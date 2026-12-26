@@ -104,6 +104,7 @@
     $$('.view-mode-btn', active).forEach((btn) =>
       btn.setAttribute('aria-pressed', String(btn.dataset.viewMode === usable)));
     flip(false);
+    sayLost(active);
     if (usable === 'swipe') centerSeamOn(currentAreas()[areaIndex]);
   }
 
@@ -129,7 +130,9 @@
   /** Outlines are repeated per image, so read them from whichever image is on screen. */
   function currentAreas() {
     if (!active) return [];
-    const pane = { diff: '.pane-diff', flip: active.classList.contains('is-flipped') ? '.pane-baseline' : '.pane-current' }[active.dataset.viewMode] ?? '.pane-current';
+    let pane = { diff: '.pane-diff', flip: active.classList.contains('is-flipped') ? '.pane-baseline' : '.pane-current' }[active.dataset.viewMode] ?? '.pane-current';
+    // Where the new picture is missing, the old one shows them.
+    if (['side-by-side', 'swipe', 'onion'].includes(active.dataset.viewMode) && $('.pane-current .is-lost', active) && $('.pane-baseline .area', active)) pane = '.pane-baseline';
     return $$(`${pane} .area`, active);
   }
 
@@ -165,10 +168,13 @@
 
   let waitingFor = null;
 
-  /** One line above the pictures of a shot says which are missing. */
+  /** One line above the pictures of a shot says which of this view are missing. */
   function sayLost(shot) {
-    const lost = $$('.pane', shot).filter((pane) => $('.is-lost', pane)).map((pane) => $('figcaption', pane).textContent.trim().toLowerCase());
+    const inView = shot.dataset.viewMode === 'diff' ? '.pane-diff' : '.pane:not(.pane-diff)';
+    const lost = $$(inView, shot).filter((pane) => $('.is-lost', pane)).map((pane) => $('figcaption', pane).textContent.trim().toLowerCase().replace('this run', 'the screenshot'));
     let note = $('.lost-note', shot);
+    if (note) note.hidden = lost.length === 0;
+    if (lost.length === 0) return;
     if (!note) {
       note = document.createElement('p');
       note.className = 'lost-note';
@@ -210,7 +216,7 @@
 
   /** After another view or shot. The line about a missing picture is more important than the change. */
   function showArea(index = areaIndex) {
-    const note = $('.lost-note', active);
+    const note = $('.lost-note:not([hidden])', active);
     if (note) note.scrollIntoView({ block: 'nearest' });
     else goToArea(index);
   }

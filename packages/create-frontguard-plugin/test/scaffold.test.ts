@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { toShortName, buildSpec, generateFiles, pascal } from '../src/templates.js';
 import { parseArgs, writeProject, run } from '../src/index.js';
@@ -258,6 +258,18 @@ describe('a new project', () => {
     // Where its package.json says that they are.
     expect(existsSync(join(dir, 'dist/index.js'))).toBe(true);
     expect(existsSync(join(dir, 'dist/index.d.ts'))).toBe(true);
+  }, 120_000);
+
+  // R-905
+  it('writes the numbers of a run also when the folder is not there yet', async () => {
+    writeProject(dir, generateFiles(buildSpec('slack', { template: 'reporter' })));
+    expect(build(dir)).toEqual([]);
+    const { default: create } = await import(pathToFileURL(join(dir, 'dist/index.js')).href);
+    const outputPath = join(dir, 'out/numbers/run.json');
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await create({ outputPath }).afterRun({ summary: { regressions: 2 } });
+    said.mockRestore();
+    expect(JSON.parse(readFileSync(outputPath, 'utf8'))).toEqual({ regressions: 2 });
   }, 120_000);
 
   it('declares the hooks as the CLI calls them', () => {

@@ -30,7 +30,7 @@ Once red "usually means nothing," the tool is dead.
 
 **3/ (why existing tools don't cut it)**
 
-Percy → starts ~$199/mo, quote-walled overages.
+Percy → starts ~$199/mo, then $0.036 per extra screenshot.
 Chromatic → great, but Storybook-centered ($179/mo).
 BackstopJS → low activity.
 Lost Pixel → archived April 2026.

@@ -64,7 +64,7 @@ vi.mock('playwright', () => ({
           newPage: async () => ({
             goto: async (url: string, opts: { timeout: number }) => {
               mocks.pageCalls.push(`goto:${opts.timeout}`);
-              if (mocks.failUrls.includes(url)) throw new Error('navigation failed');
+              if (mocks.failUrls.includes(url)) throw new Error('navigation \u001b[2mfailed\u001b[22m');
             },
             waitForSelector: async (selector: string, opts: { timeout: number }) => {
               mocks.pageCalls.push(`wait:${selector}:${opts.timeout}`);

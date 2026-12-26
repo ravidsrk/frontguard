@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- After the `actions` of a route, Frontguard waits until the page has loaded what they started. Before, the screenshot could show the page as it was before the click, and miss a change. If the last step is `waitForSelector` or `wait`, only that counts. Pictures of such pages can change once: look at them and save them.
+- `actions` that lead to a page answering with an error fail the check. Before, the error page was saved as the baseline. If the error is what you want to see, set `status` on the route. Animations stop on the page they lead to, too.
+- `frontguard monitor` reports a webhook that answers with a redirect. Before, the alert was lost without a word.
+- A mistake inside a route in the config names the setting. Before, it said only `routes.0: Invalid input`.
+- Cloud: a run or a check gives back its quota when Daytona could not start a sandbox.
 - API: `POST /v1/baselines/{runId}/approve` refuses fields it does not know.
 - Cloud: only an admin or owner of a team can delete a project. A member could before, and all runs and baselines went with it. The team activity records the deletion.
 - Cloud: a member who is not a reviewer can no longer delete a run whose screenshots are baselines.
@@ -459,7 +464,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Secrets are hidden in more places, and page addresses such as `/risk-assessment` are no longer taken for keys.
 - `frontguard doctor` checks the settings, browser and AI key that a run really uses.
 - Comparing long pages takes about a third less time.
-- The JSON report says why a run failed when no page did: `perfBudgetFailed`, `fingerprintCheck` and `accessibilityIncomplete`.
+- The JSON report says why a run failed when no page did: `perfBudgetFailed`, `fingerprintCheck` and `accessibilityFailure`. `accessibilityIncomplete` lists pages whose accessibility check did not finish.
 - `@frontguard/playwright` can put a page back as it was after a check with `restoreAfter`. It is off by default.
 - AI review of a tall page says how much of the page it saw.
 - A monitor whose checks begin and never finish shows an error and alerts, instead of staying "Passed".

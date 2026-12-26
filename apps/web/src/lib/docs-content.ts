@@ -530,7 +530,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
     )}${p(
       `Every page is checked. To save time, ${ic('onlyChanged')} or ${ic('--only-changed')} skips pages that your changed files do not seem to reach. It reads your code to tell, and can miss a change, so it is off by default. The report names the pages that were not checked.`,
     )}${h2('Take the pictures')}${p(
-      `Four to eight pages are open at a time by default, depending on your machine (${ic('workers')}). Frontguard opens a page, waits until its requests are done and its fonts are loaded, and stops animations. Then it does your ${ic('actions')}, such as opening a menu, hides what you told it to ignore, and takes a screenshot of the whole page, up to 5,000 pixels tall.`,
+      `Four to eight pages are open at a time by default, depending on your machine (${ic('workers')}). Frontguard opens a page, waits until its requests are done and its fonts are loaded, and stops animations. Then it does your ${ic('actions')}, such as opening a menu, and waits until what they load is there. It hides what you told it to ignore, and takes a screenshot of the whole page, up to 5,000 pixels tall.`,
     )}${p(
       'A frame from another website, such as a map or a video, stays blank in the picture when it is below the first screen. Chromium does not draw it there, so Frontguard cannot see changes in it.',
     )}${p(
@@ -834,6 +834,8 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
         ['wait', ic('ms'), 'Waits this many milliseconds, up to 30000. Prefer waiting for an element.'],
       ],
+    )}${p(
+      `After the last step, Frontguard waits until the page has loaded what the steps started. If yours ends with ${ic('waitForSelector')} or ${ic('wait')}, it waits only for that. A step can lead to another page, such as after a login. If that page answers with an error, the check fails, unless ${ic('status')} on the route names it.`,
     )}${h2('Pages behind a login')}${p(
       'Sign in once in a browser that Playwright opens, and save the session to a file:',
     )}${code(

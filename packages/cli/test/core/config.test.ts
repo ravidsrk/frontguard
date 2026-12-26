@@ -429,6 +429,18 @@ describe('baseline keys', () => {
 });
 
 describe('configError', () => {
+  // R-918
+  it.each([
+    [{ path: '/', actions: [{ type: 'tap', selector: '#m' }] }, 'routes.0.actions.0.type: must be "click", "hover", "fill", "press", "waitForSelector" or "wait"'],
+    [{ path: '/', actions: [{ type: 'click' }] }, 'routes.0.actions.0.selector: Invalid input: expected string, received undefined'],
+    [{ path: '/', viewport: ['wide'] }, 'routes.0.viewport.0: Invalid input: expected number, received string'],
+    [{ path: 'about' }, "routes.0.path: route.path must start with '/' and stay within baseUrl origin"],
+    ['about', "routes.0: route.path must start with '/' and stay within baseUrl origin"],
+  ])('says what is wrong inside a route: %j', (route, line) => {
+    const { error } = configSchema.safeParse({ baseUrl: 'http://localhost:3000', routes: [route] });
+    expect(configError(error!).message).toBe(`Invalid Frontguard config:\n  ${line}`);
+  });
+
   it('gives one line per setting, without repeating its name', () => {
     const { error } = configSchema.safeParse({ baseUrl: 'localhost:3000', viewports: [] });
     expect(configError(error!).message).toBe(

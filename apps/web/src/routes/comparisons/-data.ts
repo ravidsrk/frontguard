@@ -36,7 +36,7 @@ export const MATRIX_GROUPS: { name: string; rows: MatrixRow[] }[] = [
       { capability: 'Free screenshots', cells: ['No limit', '5,000/mo', '5,000/mo, Chrome', 'No limit', '✕', '5,000/mo'] },
       { capability: 'First paid plan', cells: ['Waitlist', '$199/mo', '$179/mo', 'None', 'None', '$100/mo'] },
       { capability: 'Each extra screenshot', cells: ['Free', '$0.036', '$0.008', 'Free', '—', '$0.003'] },
-      { capability: 'Single sign-on (SAML)', cells: ['✕', '✓ costs extra', '✓ Enterprise', '✕', '✕', '✓ costs extra'] },
+      { capability: 'Single sign-on (SAML)', cells: ['✕', 'Not confirmed', '✓ Enterprise', '✕', '✕', '✓ costs extra'] },
       { capability: 'Development', cells: ['Active', 'Active', 'Active', 'Low activity', 'Ended', 'Active'] },
     ],
   },

@@ -649,12 +649,11 @@ export async function executeTask(
       }
     }
     const expected = task.route.status;
-    const httpStatus = (expected === undefined ? status >= 400 : status !== expected) ? status : undefined;
+    let httpStatus = (expected === undefined ? status >= 400 : status !== expected) ? status : undefined;
     if (httpStatus !== undefined) logger.warn(`Route ${task.route.path} returned HTTP ${httpStatus}`);
 
     // --- Smart render: freeze animations, wait for fonts -----------------------
     if (config.smartRender !== false) {
-      // Inject animation-freezing CSS
       await addCss(page, FREEZE_ANIMATIONS_CSS);
 
       // Wait for web fonts, but do not let a stuck document.fonts.ready hang the run.
@@ -675,7 +674,24 @@ export async function executeTask(
     }
 
     if (task.route.actions && task.route.actions.length > 0) {
-      await executeRouteActions(page, task.route.actions, config.pageTimeout ?? 30_000);
+      const { opened, loading } = await executeRouteActions(page, task.route.actions, config.pageTimeout ?? 30_000);
+      if (loading.length > 0) {
+        logger.warn(`${task.route.path} @ ${task.viewport}px: still loads ${loading.join(', ')} after its actions, so the picture can show too little. End the actions with a \`waitForSelector\` step`);
+      }
+      if (opened !== undefined) {
+        // The status in the settings can be the one of the page that the actions lead to.
+        if (opened === expected) httpStatus = undefined;
+        else if (opened >= 400) {
+          httpStatus = opened;
+          logger.warn(`The actions of ${task.route.path} led to a page that returned HTTP ${opened}`);
+        }
+        // Another document has none of what was added to the first one.
+        if (config.smartRender !== false) {
+          await addCss(page, FREEZE_ANIMATIONS_CSS);
+          await waitForDocumentFonts(page, task.route.path);
+        }
+        for (const content of extras.css ?? []) await addCss(page, content);
+      }
       // They can log in, and the app then goes back to the page.
       if (landed && canonicalize(page.url()) === canonicalize(url)) landed = undefined;
     }

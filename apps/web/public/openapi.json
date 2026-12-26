@@ -4239,6 +4239,27 @@
           "type": {
             "type": "string",
             "enum": ["baseline", "current", "diff"]
+          },
+          "comparedWith": {
+            "type": ["string", "null"],
+            "description": "The run whose picture this one was compared with. Null when there was none, missing in old checks."
+          },
+          "answer": {
+            "type": "string",
+            "enum": ["yes", "no", "needed"],
+            "description": "The last answer of a reviewer. `needed` when the page still differs after a no."
+          },
+          "rejected": {
+            "type": "boolean",
+            "description": "No later check is compared with this picture."
+          },
+          "first": {
+            "type": "boolean",
+            "description": "The first picture of the page."
+          },
+          "leftOut": {
+            "type": "boolean",
+            "description": "The run is approved without this picture."
           }
         },
         "additionalProperties": false

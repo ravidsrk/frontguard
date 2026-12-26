@@ -58,6 +58,7 @@ export function generateReportHtml(run: Run): string {
 .facts dt { color: var(--mute); }
 .facts dd { color: var(--ink); }
 .note { margin-bottom: var(--s5); padding: var(--s3) var(--s4); border-left: 4px solid var(--warn); background: var(--warn-tint); color: var(--ink); overflow-wrap: anywhere; }
+@media (min-width: 56.3125em) { td:first-child { min-width: 12rem; } }
 footer { margin-top: var(--s6); color: var(--mute); font-size: var(--t-xs); }
   </style>
 </head>

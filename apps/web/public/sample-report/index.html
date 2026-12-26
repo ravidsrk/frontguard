@@ -208,8 +208,8 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .frame img { display: block; max-width: 100%; height: auto; }
 /* No white paper, because a page can be white. */
 .frame.is-waiting, .frame.is-lost { outline: 1px dashed var(--line-strong); outline-offset: -1px; background: var(--raised); color: var(--body); }
-.frame.is-waiting::before { content: "Loading"; position: absolute; z-index: 3; top: var(--s2); left: var(--s2); padding: var(--s1) var(--s2); background: var(--raised); animation: appear 0s 0.4s both; }
-.pane-current .frame.is-waiting::before { right: var(--s2); left: auto; }
+.frame.is-waiting::before { content: "Loading"; display: block; position: sticky; z-index: 3; top: 2.5rem; width: fit-content; height: 1.75rem; margin-bottom: -1.75rem; padding: var(--s1) var(--s2); background: var(--raised); animation: appear 0s 0.4s both; }
+.pane-current .frame.is-waiting::before { margin-left: auto; }
 .frame.is-lost::before { content: "Not loaded"; display: block; padding: var(--s6) var(--s4); text-align: center; }
 @keyframes appear { from { visibility: hidden; } }
 .frame.is-waiting .areas-layer { visibility: hidden; }
@@ -243,7 +243,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .seam svg { position: sticky; bottom: var(--s2); flex: none; width: 44px; height: 48px; transform: translateX(-21px); padding: var(--s2); background: var(--film); }
 .shot[data-view-mode="onion"] .pane-current img { opacity: var(--mix); }
 .shot[data-view-mode="onion"] .pane-current .frame { background: none; }
-.shot[data-view-mode="swipe"] .pane-baseline .areas-layer, .shot[data-view-mode="onion"] .pane-baseline .areas-layer { display: none; }
+.shot:is([data-view-mode="swipe"], [data-view-mode="onion"]) .panes:not(:has(.pane-current .is-lost)) .pane-baseline .areas-layer { display: none; }
 .zoom-full .panes { justify-content: safe center; width: max-content; min-width: 100%; }
 .zoom-full .pane { flex-shrink: 0; }
 .zoom-full .frame img { max-width: none; }
@@ -360,6 +360,7 @@ h2:focus { outline: none; }
 .js .stage, .js .details { overflow: auto; }
 .js .pane figcaption { position: sticky; top: 0; z-index: 4; background: var(--bg); }
 .js .shot[data-view-mode="swipe"] .pane-current figcaption, .js .shot[data-view-mode="onion"] .pane-current figcaption { background: none; }
+.js .shot[data-view-mode] .panes:has(.pane-baseline .is-lost) .pane-current figcaption { background: var(--bg); }
 .js .shot:not(.show-details) .details { display: none; }
 .js .dock.is-open { display: flex; }
 @media (min-width: 56.3125em) and (max-width: 85.3125em) {
@@ -515,6 +516,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .progress ::-webkit-progress-value { background: Highlight; }
   .progress ::-moz-progress-bar { background: Highlight; }
   .rail .seg button[aria-pressed="true"]:focus-visible { outline-color: HighlightText; }
+  .dock-actions .btn[aria-pressed="true"]:focus-visible { outline-color: CanvasText; }
   .frame, .seam, .areas-layer { forced-color-adjust: none; }
   .dock { border-top: 1px solid CanvasText; }
 }
@@ -610,7 +612,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 1.9s. Discovery 0.0s, Render 1.2s, Compare 0.6s.</p>
+      <p class="timing">Completed in 2.1s. Discovery 0.0s, Render 1.2s, Compare 0.8s.</p>
     </div>
   </nav>
   <main class="main" id="main">

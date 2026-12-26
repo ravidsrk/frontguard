@@ -18,6 +18,7 @@ Re-checked on 24 December 2026, on the vendors' own pages. The rest of this docu
 |---|---|---|
 | 1.1 Percy | Prices are public: from $199/month billed yearly for 10,000 screenshots, then $0.036 each (Desktop) | https://www.browserstack.com/pricing?product=percy |
 | 1.1 Percy | Has MCP tools, including build approval, and a beta plugin in which your coding agent fixes and re-runs | https://www.browserstack.com/docs/browserstack-mcp-server/tools/percy, https://www.browserstack.com/docs/percy/ai-agents/visual-testing-plugin |
+| 1.1 Percy | BrowserStack sells single sign-on in an enterprise add-on, on request. The page does not say that it covers Percy, and does not name SAML (read on 26 December 2026) | https://www.browserstack.com/pricing?product=percy |
 | 1.2 Chromatic | Has an MCP server and agent skills, both beta | https://www.chromatic.com/docs/mcp/, https://www.chromatic.com/blog/chromatic-for-agents-beta/ |
 | 1.3 Applitools | Lists prices: Starter from $667/month billed yearly. Its MCP server also resolves differences | https://applitools.com/pricing/, https://applitools.com/whats-new/ |
 | 1.4 Argos | An extra screenshot costs $0.003, or $0.0015 from Storybook | https://argos-ci.com/changelog/2026-12-18-lower-screenshot-pricing |

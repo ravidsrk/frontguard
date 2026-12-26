@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { app } from '../src/index.js';
+import type { MonitorScreenshotRef } from '../src/monitor-screenshots.js';
 import { OPENAPI_SPEC } from '../src/openapi-spec.js';
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
@@ -74,4 +75,14 @@ it('resolves every reference', () => {
     return value;
   });
   expect(missing).toEqual([]);
+});
+
+// R-911: the schema allows no other fields, so a client that checks the answer would refuse them.
+it('describes every field of a screenshot in the history of a monitor', () => {
+  const every: Required<MonitorScreenshotRef> = {
+    r2Key: 'k', route: '/', viewport: 1440, browser: 'chromium', type: 'current',
+    comparedWith: null, answer: 'needed', rejected: true, first: true, leftOut: true,
+  };
+  const { properties } = (OPENAPI_SPEC as unknown as { components: { schemas: Record<string, { properties: object }> } }).components.schemas.MonitorScreenshotRef!;
+  expect(Object.keys(properties).sort()).toEqual(Object.keys(every).sort());
 });

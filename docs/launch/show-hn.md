@@ -14,8 +14,8 @@ I've watched a lot of teams add visual regression tests and then quietly mute th
 channel they post to. The reason is usually the same: noisy renders and painful
 baseline management — a 2px font shift, a ticking clock, a third-party widget, or
 hundreds of megabytes of baseline PNGs committed onto main. Existing options
-didn't fit how I wanted to work: Percy starts around $199/mo with quote-walled
-overages, Chromatic is great but Storybook-centered ($179/mo), BackstopJS has low
+didn't fit how I wanted to work: Percy starts around $199/mo plus $0.036 per extra
+screenshot, Chromatic is great but Storybook-centered ($179/mo), BackstopJS has low
 activity, and Lost Pixel was archived in April 2026. So I built Frontguard — a
 CLI-first, Playwright-native visual regression toolkit under MIT.
 

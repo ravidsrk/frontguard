@@ -276,10 +276,9 @@ main > p + .group { margin-top: var(--s5); }
 .shots figcaption { margin-bottom: var(--s2); overflow-wrap: anywhere; color: var(--ink); font-size: var(--t-xs); font-weight: 600; }
 .shots :is(a, .pic) { display: block; max-height: 460px; overflow: hidden; }
 /* The size of the picture on its element keeps its room. Older pictures have none. */
-.shots .waiting { position: relative; display: grid; place-items: center; }
+.shots .waiting { position: relative; }
 .shots .waiting:has(img:not([height])) { height: 460px; }
-.shots .waiting::before { content: "Loading"; z-index: 1; grid-area: 1 / 1; color: var(--mute); }
-.shots .waiting img { grid-area: 1 / 1; align-self: start; }
+.shots .waiting::before { content: "Loading"; display: grid; position: absolute; z-index: 1; inset: 0; place-items: center; color: var(--mute); }
 .shots img { display: block; width: 100%; height: auto; background: var(--film-line); }
 .shots .none { display: grid; place-items: center; min-height: 120px; border: 1px dashed var(--film-line); color: var(--mute); }
 

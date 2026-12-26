@@ -1147,3 +1147,27 @@ Paths without a package are under packages/cli/src.
 | R-901 | cli/src/render/docker.ts:379 | --docker with Docker installed but not running says to build an image | audit 35 command 4 | low | Fixed: Asks docker info, and says to start Docker; test with a fake |
 | R-902 | cli/src/discovery/crawler.ts | A start page that polls more often than every 500 ms costs the whole pageTimeout without a word | audit 35 command, suspicion 1 | low | Fixed: The eleventh same request is not waited for, and a page that is still busy at the limit is named; test |
 | R-903 | cli/src/cli/review-command.ts | Every shot is saved already does not say that a push can be missing | audit 35 command, suspicion 2 | low | Fixed: Prints the push command; test |
+| R-904 | cli/README.md:152, CHANGELOG.md:462 | accessibilityIncomplete is named as a reason that a run failed, but it fails none | audit 36 docs 1 | low | Fixed: with a test; see the audit 36 commit |
+| R-905 | create-frontguard-plugin/src/templates.ts:188 | The reporter template stops the run when the folder of outputPath is not there | audit 36 docs 2 | low | Fixed: with a test; see the audit 36 commit |
+| R-906 | docs/launch | Drafts say that Percy has quote-walled overages, but its prices are public | audit 36 docs 3 | low | Fixed: with a test; see the audit 36 commit |
+| R-907 | apps/web/src/routes/comparisons/-data.ts | The answer about SAML of Percy has no source | audit 36 docs 4 | low | Fixed: with a test; see the audit 36 commit |
+| R-908 | integrations/netlify/README.md:83 | Points to an Install section on the website that does not exist | audit 36 docs 5 | cosmetic | Fixed: with a test; see the audit 36 commit |
+| R-909 | integrations/vercel/README.md | Deploying does not say to replace the two routes of frontguard.dev | audit 36 docs, suspicion 1 | low | Fixed: with a test; see the audit 36 commit |
+| R-910 | cli/src/plugins/accessibility.ts | accessibilityIncomplete errors hold the color codes of a terminal | audit 36 docs, side note | cosmetic | Fixed: with a test; see the audit 36 commit |
+| R-911 | openapi.json, MonitorScreenshotRef | The contract refuses the real answer of GET /v1/monitors/{id}/runs | audit 36 hosted 1 | low | Fixed: with a test; see the audit 36 commit |
+| R-912 | cloud-api/src/run-pipeline.ts | A run whose sandbox never started uses up the plan | audit 36 hosted 2 | low | Fixed: with a test; see the audit 36 commit |
+| R-913 | cloud-api/src/routes/dashboard.ts:896 | The address of a refused monitor form shows Page not found | audit 36 hosted 3 | cosmetic | Fixed: with a test; see the audit 36 commit |
+| R-914 | cli/src/render/playwright.ts:677 | Nothing waits after actions, so a screenshot shows the page before a click has taken effect | audit 36 command 1 | high | Fixed: with a test; see the audit 36 commit |
+| R-915 | cli/src/render/playwright.ts:634 | An action that leads to an error page is saved as a baseline and passes | audit 36 command 2 | medium | Fixed: with a test; see the audit 36 commit |
+| R-916 | cli/src/render/playwright.ts:656 | After an action opens another page, animations are not stopped | audit 36 command 3 | medium | Fixed: with a test; see the audit 36 commit |
+| R-917 | cli/src/plugins/monitor.ts | A webhook that redirects loses the alert without a word | audit 36 command 4 | low | Fixed: with a test; see the audit 36 commit |
+| R-918 | cli/src/core/config.ts:306 | A mistake in the settings of a route says only Invalid input | audit 36 command 5 | low | Fixed: with a test; see the audit 36 commit |
+| R-919 | cli/src/cli/review-command.ts | A report without its images folder is refused with the wrong reason | audit 36 command, suspicion 1 | low | Fixed: with a test; see the audit 36 commit |
+| R-920 | report.css:203 | Over a slow connection the report shows blank boxes, Loading is out of sight | audit 36 design 1 | medium | Fixed: with a test; see the audit 36 commit |
+| R-921 | cloud-api/src/dashboard/styles.ts, .waiting | On the run page Loading is invisible for tall screenshots | audit 36 design 2 | low | Fixed: with a test; see the audit 36 commit |
+| R-922 | report.css:224 | With the baseline missing, Current is printed over the screenshot in Swipe and Fade | audit 36 design 3 | low | Fixed: with a test; see the audit 36 commit |
+| R-923 | report.css:501 | In a light contrast theme the answer you gave shows no focus ring | audit 36 design 4 | low | Fixed: with a test; see the audit 36 commit |
+| R-924 | report.client.js, showArea | Once Changed pixels has failed to load, the other views no longer go to the change | audit 36 design 5 | low | Fixed: with a test; see the audit 36 commit |
+| R-925 | report.client.js, currentAreas | With the new screenshot missing, Show change does nothing and Swipe and Fade show no outline | audit 36 design 6 | low | Fixed: with a test; see the audit 36 commit |
+| R-926 | cloud-api/src/report-html.ts:70 | On wide screens the hosted report breaks short page names in the middle | audit 36 design 7 | low | Fixed: with a test; see the audit 36 commit |
+| R-927 | report.client.js, sayLost | Not loaded: this run reads as if the whole run had not loaded | audit 36 design 8 | cosmetic | Fixed: with a test; see the audit 36 commit |

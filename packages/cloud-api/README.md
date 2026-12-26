@@ -119,7 +119,8 @@ and does not turn billing on.
 - **API keys.** The first sign-in at `/auth/github` shows one. After that, `/dashboard/settings/keys` lists,
   creates and revokes them, also for a person who lost the only key. `/v1/keys` does the same with a key.
   An account has up to 10. Only a hash is stored, so a key can be read once, when it is created.
-- **When something fails half way.** Quota that was reserved for a run or an upload is given back. A
+- **When something fails half way.** Quota that was reserved for a run or an upload is given back, also when Daytona
+  cannot start a sandbox. A
   result that GitHub did not take is sent again for 24 hours. A run or account is only
   deleted once its images are, so a 503 there means: send it again. A project or team is out of reach at once, and the
   scheduler deletes its images and records within a few hours. A paid subscription is cancelled before that.

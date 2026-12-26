@@ -140,7 +140,7 @@ function indexTs(spec: PluginSpec): string {
  * required. See https://frontguard.dev/docs/guides/create-plugin for the full
  * hook reference.
  */
-${template === 'reporter' ? "\nimport { writeFile } from 'node:fs/promises';\n" : ''}
+${template === 'reporter' ? "\nimport { mkdir, writeFile } from 'node:fs/promises';\nimport { dirname } from 'node:path';\n" : ''}
 // NOTE: when @frontguard/cli is installed, import the real types instead:
 //   import type { FrontguardPlugin, PluginContext } from '@frontguard/cli';
 export interface FrontguardPlugin {
@@ -185,6 +185,7 @@ export function ${fnName}(options: ${typeName}Options = {}): FrontguardPlugin {
       // Standard output is for \`--output json\`, so write messages to standard error.
       console.error('[${spec.shortName}] run complete — regressions:', regressions);${template === 'reporter' ? `
       if (options.outputPath) {
+        await mkdir(dirname(options.outputPath), { recursive: true });
         await writeFile(options.outputPath, JSON.stringify(r.summary ?? {}, null, 2));
       }` : ''}
     },

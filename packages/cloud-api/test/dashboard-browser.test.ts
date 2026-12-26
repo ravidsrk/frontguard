@@ -651,6 +651,19 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-913
+  it('leads from the address of a form to its page', async () => {
+    const { page } = await open('/dashboard', { width: 1280, scheme: 'light' });
+    for (const [form, home] of [
+      ['/dashboard/monitors', '/dashboard'], ['/dashboard/monitors/shop/alerts', '/dashboard/monitors/shop'], ['/dashboard/monitors/shop/snooze', '/dashboard/monitors/shop'],
+      ['/dashboard/runs/r1/take-back', '/dashboard/runs/r1'], ['/dashboard/runs/swipe/diffs/swipe-checkout-diff/reject', '/dashboard/runs/swipe/diffs/swipe-checkout-diff'],
+    ]) {
+      await page.goto(origin + form);
+      expect(new URL(page.url()).pathname).toBe(home);
+    }
+    await page.context().close();
+  });
+
   // R-887
   it('says of a picture that failed before the script ran that it is not loaded', async () => {
     const { page } = await open('/dashboard', { width: 1280, scheme: 'light' });
@@ -708,6 +721,9 @@ describe('a person with a browser', () => {
     expect(await page.locator('.shots .waiting').count()).toBeGreaterThan(1);
     // R-896: over the picture, whose background would cover it.
     expect(await page.locator('.shots .waiting').first().evaluate((el) => getComputedStyle(el, '::before').zIndex)).toBe('1');
+    // R-921: in the middle of what is on screen, also of a picture that is cut.
+    const [word, box] = await page.locator('.shots .waiting').first().evaluate((el) => [parseFloat(getComputedStyle(el, '::before').height), el.clientHeight]);
+    expect(Math.abs(word! - box!)).toBeLessThan(2);
     if (shots) await page.screenshot({ path: join(shots, `waiting-${screen}-${height}-${isKnown}.png`) });
     go();
     await page.getByText('Not loaded').first().waitFor();

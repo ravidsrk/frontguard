@@ -896,6 +896,14 @@ sessionDashboardRoutes.get('/runs/:runId', async (c) => {
 for (const form of ['approve', 'take-back']) {
   sessionDashboardRoutes.get(`/runs/:runId/${form}`, (c) => c.redirect(`/dashboard/runs/${encodeURIComponent(c.req.param('runId')!)}`, 302));
 }
+for (const form of ['accept', 'reject']) {
+  sessionDashboardRoutes.get(`/runs/:runId/diffs/:diffId/${form}`, (c) =>
+    c.redirect(`/dashboard/runs/${encodeURIComponent(c.req.param('runId')!)}/diffs/${encodeURIComponent(c.req.param('diffId')!)}`, 302));
+}
+for (const form of ['toggle', 'delete', 'alerts', 'snooze']) {
+  sessionDashboardRoutes.get(`/monitors/:id/${form}`, (c) => c.redirect(`/dashboard/monitors/${encodeURIComponent(c.req.param('id')!)}`, 302));
+}
+sessionDashboardRoutes.get('/monitors', (c) => c.redirect('/dashboard', 302));
 
 // GET /dashboard/runs/:runId/report — the report file, with images this session may load.
 sessionDashboardRoutes.get('/runs/:runId/report', async (c) => {

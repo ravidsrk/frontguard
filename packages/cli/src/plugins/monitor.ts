@@ -142,8 +142,11 @@ export async function sendWebhookAlert(webhookUrl: string, payload: AlertPayload
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(redactDeep(payload)),
       signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+      // Following it would send a GET without the alert.
+      redirect: 'manual',
     });
-    if (!response.ok) console.warn(`[frontguard-monitor] Webhook alert failed: ${response.status}`);
+    if (response.status >= 300 && response.status < 400) console.warn(`[frontguard-monitor] Webhook alert failed: ${new URL(webhookUrl).host} answered with a redirect (${response.status}). Use the address it leads to`);
+    else if (!response.ok) console.warn(`[frontguard-monitor] Webhook alert failed: ${response.status}`);
   } catch (err) {
     const { message, cause } = err as Error;
     const why = cause instanceof Error ? `${message} (${cause.message})` : message;

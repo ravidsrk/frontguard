@@ -426,6 +426,64 @@ describe('HTML report in a browser', () => {
     }
   });
 
+  // R-922, R-925
+  it('keeps the name of the picture readable, and goes to the change on the picture that is there', async () => {
+    for (const lost of ['baseline', 'current']) {
+      await open([shot('/checkout', 390)], 390, 500);
+      await context.route(new RegExp(`images/[^/]*${lost}`), (route) => route.abort());
+      await page.reload();
+      const active = page.locator('.shot.is-active');
+      await active.locator('.lost-note').waitFor();
+      await page.waitForTimeout(300);
+      if (lost === 'baseline') {
+        const ground = await active.locator('.pane-current figcaption').evaluate((el) => getComputedStyle(el).backgroundColor);
+        expect(ground).toBe(await active.locator('.stage').evaluate((el) => getComputedStyle(el).backgroundColor));
+      }
+      await page.keyboard.press('n');
+      await expect.poll(async () => { const box = await active.locator('.ring:visible').boundingBox(); return box !== null && box.y > 0 && box.y + box.height < 500; }, { message: lost }).toBe(true);
+      await context.close();
+    }
+  });
+
+  // R-924
+  it('says only what is missing in the chosen view', async () => {
+    await open([shot('/checkout', 390)], 1280, 500);
+    await context.route(/images\/[^/]*diff/, (route) => route.abort());
+    await page.reload();
+    const active = page.locator('.shot.is-active');
+    const choose = (mode: string) => active.locator(`.view-mode-btn[data-view-mode="${mode}"]`).click();
+    await choose('diff');
+    await active.locator('.lost-note').waitFor();
+    expect(await active.locator('.lost-note').textContent()).toContain('Not loaded: changed pixels.');
+    await choose('swipe');
+    expect(await active.locator('.lost-note').isVisible()).toBe(false);
+    await expect.poll(() => active.locator('.stage').evaluate((stage) => stage.scrollTop)).toBeGreaterThan(0);
+    await context.close();
+  });
+
+  // R-927
+  it('does not say that the run is missing when its screenshot is', async () => {
+    await open([newPage('/new-page', 390)]);
+    await context.route('**/images/**', (route) => route.abort());
+    await page.reload();
+    expect(await page.locator('.shot.is-active .lost-note').textContent()).not.toContain('this run');
+    await context.close();
+  });
+
+  // R-923
+  it('shows the focus on the answer that was given, in a light contrast theme', async () => {
+    await open([shot('/checkout', 390)]);
+    await page.emulateMedia({ forcedColors: 'active', colorScheme: 'light' });
+    await page.locator('.dock-actions .btn').first().click();
+    const pressed = page.locator('.dock-actions .btn[aria-pressed="true"]');
+    if ((await pressed.count()) === 0) await page.locator('.shot-link').first().click();
+    await pressed.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    const [ring, dock] = await pressed.evaluate((el) => [getComputedStyle(el).outlineColor, getComputedStyle(el.closest('.dock')!).backgroundColor]);
+    expect([ring, dock]).toEqual(['rgb(0, 0, 0)', 'rgb(255, 255, 255)']);
+  });
+
   // R-900
   it('goes to the change also when the pictures take long', async () => {
     await open([shot('/checkout', 390)], 390, 500);
@@ -433,9 +491,16 @@ describe('HTML report in a browser', () => {
     await expect.poll(place).toBeGreaterThan(0);
     const usual = await place();
     await context.route('**/images/**', async (route) => { await new Promise((done) => setTimeout(done, 2_500)); await route.continue(); });
-    await page.reload();
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1_800);
     expect(await place()).toBeCloseTo(usual, -1);
+    // R-920: the word stays in view although the page starts above the window.
+    const isStuck = await page.locator('.shot.is-active .pane-current .frame').evaluate((el) => {
+      const word = getComputedStyle(el, '::before');
+      return [word.position, word.content, el.getBoundingClientRect().height > 1000 || el.getBoundingClientRect().top < 200];
+    });
+    expect(isStuck).toEqual(['sticky', '"Loading"', true]);
+    if (process.env.REPORT_SHOTS) await page.screenshot({ path: `${process.env.REPORT_SHOTS}/slow-390.png` });
   });
 
   // R-892

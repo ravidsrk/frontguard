@@ -81,8 +81,7 @@ Then add it to `netlify.toml`:
 ## Plugin manifest
 
 The full manifest is in [`manifest.yml`](./manifest.yml). There is no
-marketplace listing. Install it via `netlify.toml` using the in-repo manifest
-(see the docs site Install section).
+marketplace listing. Install the plugin as described under [Install](#install).
 
 ```yaml
 name: "@frontguard/netlify-plugin"

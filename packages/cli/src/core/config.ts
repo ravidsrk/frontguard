@@ -235,7 +235,7 @@ const routeActionSchema = z.discriminatedUnion("type", [
     type: z.literal("wait"),
     ms: z.number().int().nonnegative(),
   }),
-]);
+], { error: 'must be "click", "hover", "fill", "press", "waitForSelector" or "wait"' });
 
 /** Stability convergence schema. */
 const stabilityConfigSchema = z.object({
@@ -940,15 +940,28 @@ async function loadFromPackageJson(dir: string): Promise<unknown | null> {
   }
 }
 
+/**
+ * A value that can have several forms only says "Invalid input". The form it comes closest to says what is wrong inside it:
+ * the only one with a problem deeper than the value itself.
+ */
+function closestProblems(issue: z.core.$ZodIssue): Pick<z.core.$ZodIssue, 'path' | 'message'>[] {
+  if (issue.code !== 'invalid_union') return [issue];
+  const inside = issue.errors.filter((problems) => problems.length > 0 && problems.every(({ path }) => path.length > 0));
+  if (inside.length !== 1) return [issue];
+  return inside[0]!.flatMap((problem) => closestProblems({ ...problem, path: [...issue.path, ...problem.path] }));
+}
+
 /** One line per setting, with the first thing wrong with it. */
 export function configError(error: z.ZodError): SetupError {
   const problems = new Map<string, string>();
-  for (const { path, message } of error.issues) {
+  for (const { path, message } of error.issues.flatMap(closestProblems)) {
     const setting = path.length > 0 ? path.join(".") : "(root)";
     // Schema messages name the setting too, for people who call the schema themselves.
     if (!problems.has(setting)) problems.set(setting, message.replace(/^Config error at `[^`]+`: /, ""));
   }
-  const lines = [...problems].map(([setting, message]) => `  ${setting}: ${message}`);
+  // What is wrong inside a setting says more than that the setting is wrong.
+  const settings = [...problems.keys()];
+  const lines = [...problems].filter(([setting]) => !settings.some((other) => other.startsWith(`${setting}.`))).map(([setting, message]) => `  ${setting}: ${message}`);
   return new SetupError(`Invalid Frontguard config:\n${lines.join("\n")}`);
 }
 

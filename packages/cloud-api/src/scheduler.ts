@@ -24,7 +24,7 @@ import { isOfThisAddress, newsOfCheck, newStop, type DueMonitor, type Monitor, t
 import type { Store } from './db/store.js';
 import { currentMonth } from './db/store.js';
 import { can, type PayerReads } from './db/teams.js';
-import { processRun, type ProcessorEnv } from './processor.js';
+import { processRun, usedNoSandbox, type ProcessorEnv } from './processor.js';
 import {
   endIncidentsWhileStopped,
   stopAlert,
@@ -523,6 +523,7 @@ export async function runMonitor(
   /** What the last try could not compare, when it had an answer for the pages. */
   let notCompared: MonitorAlert | undefined;
   let attempts = 0;
+  let isCounted = false;
   let succeeded = false;
   let screenshotRefs: MonitorScreenshotRef[] = [];
   let seen: string[] = [];
@@ -547,6 +548,8 @@ export async function runMonitor(
       const { run, hasPriorBaseline } = attempt;
       lastRunId = run.id;
       ({ screenshotRefs, seen } = attempt);
+      // A check whose sandbox never started costs nothing.
+      if (!usedNoSandbox(run)) isCounted = true;
       if (typeof run.duration === 'number' && Number.isFinite(run.duration) && run.duration > 0) {
         totalDurationMs += run.duration;
       }
@@ -608,7 +611,7 @@ export async function runMonitor(
   const attempt = (work: Promise<unknown>) => work.catch((err: unknown) => void failures.push(err));
   await attempt(finishAndTell(env, store, monitor, status, alerts, now, fetchImpl, lastRunId));
   await attempt(dropRejectedMeanwhile(store, monitorRun));
-  if (attempts > 0) await attempt(countCheck(store, monitor, meterTeamId, month, totalDurationMs));
+  if (isCounted) await attempt(countCheck(store, monitor, meterTeamId, month, totalDurationMs));
   for (const err of failures.slice(1)) console.error(`[scheduler] a check of monitor ${monitor.id} was not finished`, err);
   if (failures.length > 0) throw failures[0];
 
