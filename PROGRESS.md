@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[06:07] Phase 7 of 7: Fix until done
+Done: the full check of the audit 42 fixes, all green: 7778 unit and integration tests, 8 end-to-end tests, 144 page views, 188 with large text, 20 browser journeys, Lighthouse 98 to 100.
+Now: audit 43 with four fresh reviewers.
+Next: fix what they find. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1215 fixed / 0 open / 3 blocked / 1 on the roadmap / 1219 total
+Checks: build, types, lint, tests, browser: pass (06:07); no known vulnerabilities; mock evals pass
+Commit: b199438 Rebuild the sample report
+
 [05:51] Phase 7 of 7: Fix until done
 Done: audit 42 is finished: 19 issues, all fixed. High: my fix for hidden elements that fade back in did not hold for pages whose transition is !important in a cascade layer, as Tailwind can write it. Medium: a placeholder with its own transition stayed readable in pictures that hide it; Ctrl-C on very large pages took over 20 s (now 4.5 s while comparing, 0.7 s while the report is written).
 Now: the full check.
