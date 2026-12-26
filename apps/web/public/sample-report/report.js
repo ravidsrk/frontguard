@@ -281,7 +281,9 @@
   }
 
   /** The label of a shot. A name in Hebrew or Arabic must not reorder the words around it. */
-  const isolated = ({ dataset: { route, label } }) => (label.startsWith(route) ? [el('bdi', { textContent: route }), label.slice(route.length)] : [label]);
+  const isolated = ({ dataset: { route, label } }) => (label.startsWith(route) ? [el('bdi', {}, ...breakable(route)), label.slice(route.length)] : [label]);
+  /** A long address can break after each slash. */
+  const breakable = (route) => route.split(/(?<=.\/)/).flatMap((part) => [part, el('wbr')]);
 
   function decide(value) {
     if (!queue.includes(active)) return;
@@ -462,7 +464,7 @@
     }
 
     const listOf = (list) => el('div', { className: 'to-list' }, ...list.map((shot) =>
-      el('a', { href: `#${shot.id}` }, el('code', {}, ...shot.dataset.label.split(/(?<=.\/)/).flatMap((part) => [part, el('wbr')])), el('span', { textContent: shot.dataset.summary }))));
+      el('a', { href: `#${shot.id}` }, el('code', {}, ...isolated(shot)), el('span', { textContent: shot.dataset.summary }))));
     if (left.length > 0) {
       out.push(
         el('h3', { textContent: `${left.length === 1 ? '1 shot' : `${left.length} shots`} still to review` }),

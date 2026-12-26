@@ -367,8 +367,22 @@ h2:focus { outline: none; }
   .dock-q { font-size: var(--t-sm); }
   .dock-actions .btn { padding-inline: var(--s2); }
 }
-/* The name would need a second row. The finding above has it too. */
-@media (max-width: 85.3125em) { .jump-name { display: none; } }
+/* The toolbar keeps one row in every view, or the pictures would move when somebody changes the view or the shot.
+   The name of the change goes first, since the finding above has it too. */
+@media (max-width: 95.9375em) { .jump-name { display: none; } }
+@media (min-width: 56.3125em) and (max-width: 85.3125em) {
+  .toolbar { column-gap: var(--s1); }
+  .toolbar :is(.tool, .seg button) { padding-inline: var(--s2); }
+}
+@media (min-width: 56.3125em) and (max-width: 77em) {
+  .toolbar .seg button { padding-inline: var(--s1); }
+  .toolbar .long { display: none; }
+  .toolbar .short { display: inline; }
+  .slider input { width: 4rem; }
+}
+@media (min-width: 56.3125em) and (max-width: 61.25em) {
+  .shot:is([data-view-mode="swipe"], [data-view-mode="flip"], [data-view-mode="onion"]) .jump span { display: none; }
+}
 /* No room for one row: the position stays beside the question, and the answers get the second row. */
 @media (min-width: 40.0625em) and (max-width: 79.3125em) {
   .toolbar { column-gap: var(--s1); }
@@ -427,7 +441,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .notice:has(> summary) { padding-block: 0; }
   .notice[open] { padding-bottom: var(--s3); }
 }
-@media (max-width: 62.9375em) { .wide-only { display: none; } }
+@media (max-width: 70.9375em) { .wide-only { display: none; } }
 @media (min-width: 56.3125em) { .rail-toggle { display: none; } }
 
 /* On a phone the picture comes first: one row for the page, one for the reason, one for the tools. */
@@ -615,7 +629,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 1.8s. Discovery 0.0s, Render 1.1s, Compare 0.6s.</p>
+      <p class="timing">Completed in 1.9s. Discovery 0.0s, Render 1.2s, Compare 0.7s.</p>
     </div>
   </nav>
   <main class="main" id="main">
