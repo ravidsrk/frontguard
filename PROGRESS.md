@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[04:28] Phase 7 of 7: Fix until done
+Done: three of four reviewers of audit 41 are finished: 8 findings (3 medium, 5 low or cosmetic) and 3 more things to tidy up. All are fixed with a test. Medium: a yes in a project lifted the no on a monitor that had left it; a timed-out request in a plugin hid its own cause; the advice for a missing MCP report led nowhere.
+Now: the full check. The command line reviewer is still working.
+Next: its findings, then audit 42. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1189 fixed / 0 open / 3 blocked / 1 on the roadmap / 1193 total
+Checks: types, lint and the changed tests pass; the full check is running
+Decisions or problems: a script of a reviewer sent 2 to 6 requests with the made-up key "k" to the real Daytona (refused with 401). The tests now refuse every such connection.
+Commit: 8e427fa Fix what audit 41 found: answers about a project a monitor has left, plugin errors that hid their cause, advice that did not work
+
 [04:16] Phase 7 of 7: Fix until done
 Done: the full check of the audit 40 fixes, all green: 7732 unit and integration tests, 8 end-to-end tests, 144 page views, 188 with large text, 20 browser journeys, Lighthouse 99 to 100.
 Now: audit 41 with four fresh reviewers (hosted service, command line, docs, design).
