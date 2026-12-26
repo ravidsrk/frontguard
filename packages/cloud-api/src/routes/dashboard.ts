@@ -560,7 +560,7 @@ function invitationRefused(
 ): Response {
   const help =
     status === 403
-      ? 'This invitation is for another person. Sign in with the GitHub account or email address it was sent to.'
+      ? 'This invitation is for another GitHub account or email address. Of an account, only the primary email address at GitHub counts. If you got it at another address, ask for an invitation to your GitHub login.'
       : status === 404
         ? 'It has expired or was already used. Ask the person who invited you for a new one.'
         : error;

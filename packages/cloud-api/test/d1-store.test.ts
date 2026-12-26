@@ -39,6 +39,14 @@ describe('D1Store (SQLite-backed)', () => {
     expect(r?.ai?.provider).toBe('openai');
   });
 
+  // R-980: two browsers of one person, at the same time.
+  it.each(['d1', 'memory'])('keeps one user for a GitHub account that is created twice (%s)', async (kind) => {
+    const users = kind === 'd1' ? store : new InMemoryStore();
+    for (const id of ['first', 'second']) await users.createUser({ id, githubId: 'gh9', plan: 'free', createdAt: 'now' });
+    expect((await users.getUserByGithubId('gh9'))?.id).toBe('first');
+    expect(await users.getUser('second')).toBeNull();
+  });
+
   it('round-trips users and api keys', async () => {
     await store.createUser({ id: 'u1', githubId: 'gh1', email: 'a@b.com', plan: 'pro', createdAt: 'now' });
     expect((await store.getUserByGithubId('gh1'))?.email).toBe('a@b.com');

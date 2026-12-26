@@ -147,17 +147,18 @@ type Start = Pick<CiWorkflowConfig, 'devScript' | 'scriptPort' | 'buildScript' |
 const OTHER_SERVERS: ReadonlyArray<[RegExp, number]> = [
   [/\beleventy\b.*\s--serve\b/, 8080],
   [/\bvuepress(?:-\w+)? (?:dev|serve)\b/, 8080],
-  [/\bvitepress dev\b/, 5173],
+  [/\bvitepress(?:\s+dev\b|\s+-|\s*(?:$|&&))/, 5173],
   [/\bhexo (?:server|s)\b/, 4000],
 ];
 
 /** Ports of commands that say none. Those of dev servers are in the templates of the frameworks. */
 const USUAL_PORTS: ReadonlyArray<[RegExp, number]> = [
-  [/\bvite preview\b/, 4173],
+  // Before `serve`, a server of its own that some of these have as an option.
+  ...OTHER_SERVERS,
+  [/\b(?:vite|vitepress) preview\b|\bvitepress serve\b/, 4173],
   [/\bastro preview\b/, 4321],
   [/\b(?:next start|nuxt preview|nuxi preview|remix-serve|react-router-serve|serve)\b/, 3000],
   [/\bhttp-server\b/, 8080],
-  ...OTHER_SERVERS,
 ];
 
 const usualPort = (command: string, servers: typeof USUAL_PORTS): number | undefined =>
@@ -184,10 +185,15 @@ function findStart(cwd: string, framework: string | null, { target, address, dir
   const scripts = isRecord(pkg.scripts) ? pkg.scripts : {};
   const commandOf = (name: string): string => (typeof scripts[name] === 'string' ? scripts[name].trim() : '');
   const wanted = localPort(address);
+  /** `run-p dev:*` starts other scripts. One of them can be a server that is known. */
+  const startedPort = (command: string): number | undefined =>
+    /\b(?:run-p|run-s|npm-run-all2?|concurrently)\b/.test(command)
+      ? Object.keys(scripts).map((name) => usualPort(commandOf(name), OTHER_SERVERS) && (portOf(commandOf(name)) ?? usualPort(commandOf(name), OTHER_SERVERS))).find(Boolean)
+      : undefined;
   if (target === 'app') {
     const expectedScripts = getFrameworkInfo(framework).ciScripts;
     const devScript = expectedScripts.find(commandOf) ?? Object.keys(scripts).find((name) => OTHER_SERVERS.some(([server]) => server.test(commandOf(name))));
-    const devPort = devScript && (portOf(commandOf(devScript)) ?? usualPort(commandOf(devScript), OTHER_SERVERS) ?? (/\bnext\b/.test(commandOf(devScript)) ? undefined : portInConfig(cwd) ?? (/\bremix vite:dev\b/.test(commandOf(devScript)) ? 5173 : undefined)));
+    const devPort = devScript && (portOf(commandOf(devScript)) ?? usualPort(commandOf(devScript), OTHER_SERVERS) ?? startedPort(commandOf(devScript)) ?? (/\bnext\b/.test(commandOf(devScript)) ? undefined : portInConfig(cwd) ?? (/\bremix vite:dev\b/.test(commandOf(devScript)) ? 5173 : undefined)));
     // `vite preview` answers on a port of its own, and a config that names that port means the built app.
     const other =
       wanted !== undefined && wanted !== (devPort || getFrameworkInfo(framework).defaultPort)

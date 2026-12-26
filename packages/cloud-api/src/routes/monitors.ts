@@ -102,7 +102,8 @@ async function shownWithReason(store: Store, monitors: Monitor[]) {
   return monitors.map((monitor) => ({ ...shown(monitor), ...(notChecked[monitor.id] ? { notChecked: notChecked[monitor.id] } : {}) }));
 }
 
-export const updateSchema = z.strictObject(baseShape).partial();
+/** With `null`, the monitor leaves its project. */
+export const updateSchema = z.strictObject({ ...baseShape, projectId: z.string().min(1).nullable() }).partial();
 
 monitorRoutes.get("/", async (c) => {
   const store = c.get("store");
@@ -271,7 +272,8 @@ monitorRoutes.patch("/:id", async (c) => {
     throw err;
   }
   const pages = parsed.data.url || parsed.data.routes ? { routes: nextRoutes } : {};
-  await store.updateMonitor(id, { ...parsed.data, ...pages });
+  const { projectId, ...data } = parsed.data;
+  await store.updateMonitor(id, { ...data, ...(projectId === undefined ? {} : { projectId: projectId ?? undefined }), ...pages });
   const changed = await store.getMonitor(id);
   if (changed && changed.enabled !== m.enabled) await endIncidentsAfterToggle(store, changed, changed.enabled);
   return c.json(changed && (await shownWithReason(store, [changed]))[0]);

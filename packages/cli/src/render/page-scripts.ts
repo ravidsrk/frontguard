@@ -144,6 +144,24 @@ export function coverRectsInPage(arg: {
   }
 }
 
+/** Hides the elements of `ignore`. They keep their space, and are not in the accessibility tree. */
+export async function hideIgnored(page: Pick<Page, 'evaluate'>, rules: readonly { selector?: string }[]): Promise<void> {
+  const selectors = rules.flatMap(({ selector }) => (selector ? [selector] : []));
+  if (selectors.length === 0) return;
+  await page.evaluate((list: string[]) => {
+    for (const selector of list) {
+      for (const el of document.querySelectorAll<HTMLElement>(selector)) {
+        // A child can have a visibility of its own. What is in its shadow root cannot be seen through opacity 0.
+        for (const part of [el, ...el.querySelectorAll<HTMLElement>('*')]) {
+          part.style?.setProperty('transition', 'none', 'important');
+          part.style?.setProperty('visibility', 'hidden', 'important');
+        }
+        el.style.setProperty('opacity', '0', 'important');
+      }
+    }
+  }, selectors);
+}
+
 /** How long pictures further down the page may take. A picture that hangs must not hold up the run. */
 const LAZY_TIMEOUT_MS = 10_000;
 

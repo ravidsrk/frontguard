@@ -261,11 +261,13 @@ async function compareVisual(
         for (const sel of selectors) {
           try {
             document.querySelectorAll(sel).forEach((el) => {
-              const htmlEl = el as HTMLElement;
-              if (!htmlEl.hasAttribute('data-frontguard-prev-style')) {
-                htmlEl.setAttribute('data-frontguard-prev-style', htmlEl.getAttribute('style') ?? '');
+              // A child can have a visibility of its own. What is in its shadow root cannot be seen through opacity 0.
+              for (const part of [el, ...el.querySelectorAll('*')] as HTMLElement[]) {
+                if (!part.hasAttribute('data-frontguard-prev-style')) {
+                  part.setAttribute('data-frontguard-prev-style', part.getAttribute('style') ?? '');
+                }
+                part.style.cssText += `;transition:none!important;visibility:hidden!important;${part === el ? 'opacity:0!important;' : ''}`;
               }
-              htmlEl.style.cssText += 'visibility:hidden!important;';
             });
           } catch {
             // Ignore malformed individual mask selector

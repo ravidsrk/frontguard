@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 import type { FrontguardConfig, Route } from '../../src/core/types.js';
 import { compareScreenshot, createNewPageResult } from '../../src/diff/pixel.js';
 import { executeTask } from '../../src/render/playwright.js';
-import { freezeDateScript, freezeTimeBeforeLoad } from '../../src/render/page-scripts.js';
+import { freezeDateScript, freezeTimeBeforeLoad, hideIgnored } from '../../src/render/page-scripts.js';
 
 const PAGE = `<!doctype html><body style="margin:0;background:#fff"><div style="height:2000px"></div><p id="out"></p>
 <script>document.getElementById('out').textContent = [Date().slice(0, 15), new Date() instanceof Date, Date.now()].join('|')</script></body>`;
@@ -93,3 +93,16 @@ describe('scripts that run in the page', () => {
     expect(scripts).toHaveLength(1);
   });
 });
+
+// R-976
+it('hides what is in an ignored element, also with a visibility of its own', async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 100, height: 100 } });
+  await page.setContent(`<style>body{margin:0}div{height:20px;background:red}.on{visibility:visible!important;transition:all 9s}</style>
+    <section><div class="on"></div><div style="visibility:visible"></div><div id="host"></div></section>`);
+  await page.evaluate(() => { document.querySelector('#host')!.attachShadow({ mode: 'open' }).innerHTML = '<p style="visibility:visible;margin:0;height:20px;background:blue"></p>'; });
+  await hideIgnored(page, [{ selector: 'section' }]);
+  const { data } = PNG.sync.read(await page.screenshot());
+  await browser.close();
+  expect(data.every((value) => value === 255)).toBe(true);
+}, 60_000);

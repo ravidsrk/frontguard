@@ -460,6 +460,7 @@ export class InMemoryStore implements Store {
   private backgroundFailures: BackgroundFailure[] = [];
 
   async createUser(user: User): Promise<void> {
+    if (user.githubId && (await this.getUserByGithubId(user.githubId))) return;
     this.users.set(user.id, { ...user });
   }
   async getUser(id: string): Promise<User | null> {

@@ -16,7 +16,7 @@ import { routeUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
 import { blockAddresses } from '../render/chromium-args.js';
 import { launchBrowser } from '../render/launch.js';
-import { freezeTimeBeforeLoad, seedRandomBeforeLoad } from '../render/page-scripts.js';
+import { freezeTimeBeforeLoad, hideIgnored, seedRandomBeforeLoad } from '../render/page-scripts.js';
 import {
   resolveRedactSelectors,
   scrubPage,
@@ -237,13 +237,14 @@ async function captureShot(
     if (shot.route.discoveredVia === 'storybook') await waitForStorybook(page, shot, timeoutMs);
     const redactSelectors = resolveRedactSelectors(ctx.config.redactSensitive);
     await scrubPage(page, redactSelectors);
-    const out: Captured[] = [];
-    if (config.aria) out.push(await readAria(page));
     const texts = await Promise.all([
       ...(config.json ? [readText(page, 'json', config.json)] : []),
       ...(config.markdown ? [readText(page, 'markdown', config.markdown)] : []),
     ]);
-    return [...out, ...texts];
+    if (!config.aria) return texts;
+    // After the texts, whose element may be hidden on purpose.
+    await hideIgnored(page, [...(ctx.config.ignore ?? []), ...(shot.route.ignore ?? [])]);
+    return [await readAria(page), ...texts];
   } finally {
     await context.close();
   }

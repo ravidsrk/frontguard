@@ -131,6 +131,35 @@ export interface FrontguardPlugin {
 // Plugin Manager
 // ---------------------------------------------------------------------------
 
+/** The hook that somebody waits for. A promise that never settles lets Node end, and then this says why. */
+let waitsFor: string | undefined;
+export const unfinishedHook = (): string | undefined => waitsFor;
+
+const LIST_HOOKS = ['afterDiscover', 'afterRender', 'afterCompare'];
+
+/** Calls a hook. When it fails, the error says which plugin and which hook. */
+export async function callHook<T>(plugin: FrontguardPlugin, hook: string, call: () => T | Promise<T>): Promise<T> {
+  const before = waitsFor;
+  waitsFor = `${hook} of the plugin "${plugin.name}"`;
+  try {
+    const result = await call();
+    if (LIST_HOOKS.includes(hook) && (result ?? undefined) !== undefined && !Array.isArray(result)) {
+      throw new Error(`it has to return a list or nothing, and returned a value of the type ${typeof result}.`);
+    }
+    return result;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    // The run goes on after this one, and shows the message as it is.
+    if (message.startsWith('Accessibility check failed:')) throw err;
+    const named = `The plugin "${plugin.name}" failed in ${hook}: ${message}`;
+    if (!(err instanceof Error)) throw new Error(named, { cause: err });
+    err.message = named;
+    throw err;
+  } finally {
+    waitsFor = before;
+  }
+}
+
 /**
  * Manages plugin registration and lifecycle hook execution.
  *
@@ -178,7 +207,7 @@ export class PluginManager {
       // Include the currently setting-up plugin so partial setup can clean up.
       this.setupPlugins.push(plugin);
       if (plugin.setup) {
-        await plugin.setup(this.context);
+        await callHook(plugin, 'setup', () => plugin.setup!(ctx));
       }
     }
   }
@@ -212,8 +241,8 @@ export class PluginManager {
     for (const plugin of this.plugins) {
       const hookFn = (plugin as unknown as Record<string, unknown>)[hook];
       if (typeof hookFn === 'function') {
-        const result = await hookFn.call(plugin, ...currentArgs);
-        if (result !== undefined) {
+        const result = await callHook(plugin, hook, () => hookFn.call(plugin, ...currentArgs));
+        if (result !== undefined && result !== null) {
           currentArgs[0] = result;
         }
       }

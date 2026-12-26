@@ -49,6 +49,7 @@ import {
   addCss,
   coverRectsInPage,
   freezeTimeBeforeLoad,
+  hideIgnored,
   loadLazyPictures,
   seedRandomBeforeLoad,
 } from './page-scripts.js';
@@ -299,6 +300,7 @@ const FREEZE_ANIMATIONS_CSS =
  * without a shift, and after five seconds at the latest: https://web.dev/articles/cls
  */
 const OBSERVE_WEB_VITALS = `{
+  window.__fg_entries = performance.getEntriesByType.bind(performance);
   try {
     window.__fg_cls = 0;
     new PerformanceObserver((list) => {
@@ -607,6 +609,13 @@ export async function executeTask(
     }
 
     await extras.prepareContext?.(context);
+
+    // --- Observe LCP & CLS when the perf plugin is active ---------------------
+    const hasPerfScript = typeof (config as { _perfScript?: string })._perfScript === 'string';
+    // On the context and before the clock, which replaces `performance` with one that lists no requests.
+    if (hasPerfScript && typeof (context as { addInitScript?: unknown }).addInitScript === 'function') {
+      await context.addInitScript(OBSERVE_WEB_VITALS);
+    }
     page = await context.newPage();
 
     // --- Collect console errors ------------------------------------------------
@@ -619,12 +628,6 @@ export async function executeTask(
     // --- Fixed clock and seeded random numbers (must be before navigation) ----
     await freezeTimeBeforeLoad(page, task.route.freezeTime ?? config.freezeTime);
     await seedRandomBeforeLoad(page, task.route.seedRandom ?? config.seedRandom);
-
-    // --- Observe LCP & CLS before navigation when perf plugin is active -------
-    const hasPerfScript = typeof (config as { _perfScript?: string })._perfScript === 'string';
-    if (hasPerfScript && typeof (page as { addInitScript?: unknown }).addInitScript === 'function') {
-      await page.addInitScript(OBSERVE_WEB_VITALS);
-    }
 
     // --- Navigate --------------------------------------------------------------
     let url = routeUrl(config.baseUrl, task.route);
@@ -764,17 +767,7 @@ export async function executeTask(
     // Merge global ignore rules with any per-route ignore rules. Per-route
     // rules ADD to the global set, they do not replace it.
     const mergedIgnore = [...(config.ignore ?? []), ...(task.route.ignore ?? [])];
-    const selectorRules = mergedIgnore.filter(r => r.selector);
-    if (selectorRules.length > 0) {
-      await page.evaluate((rules: { selector: string }[]) => {
-        for (const rule of rules) {
-          const elements = document.querySelectorAll(rule.selector);
-          for (const el of elements) {
-            (el as HTMLElement).style.visibility = 'hidden';
-          }
-        }
-      }, selectorRules.map(r => ({ selector: r.selector! })));
-    }
+    await hideIgnored(page, mergedIgnore);
 
     // --- Apply rect-based ignore rules (cover boxes at page coordinates) ------
     const ignoredRects = mergedIgnore.flatMap((r) => (r.rect ? [r.rect] : []));

@@ -514,6 +514,11 @@ describe('init --ci in a project that is already set up', () => {
     expect((await serverOf(`export default { baseUrl: '${baseUrl}' }`, scripts)).script).toBe(name);
   });
 
+  // R-972: `serve` alone is a server on port 3000.
+  it.each(['eleventy --serve', 'vuepress serve docs', 'vitepress'])('warns when the config has port 3000 and the script is %s', async (start) => {
+    expect((await serverOf(`export default { baseUrl: 'http://localhost:3000' }`, { start })).output).toMatch(/seems to answer on port (8080|5173)/);
+  });
+
   it('warns when nothing uses the port of baseUrl', async () => {
     const { output, script } = await serverOf("export default { baseUrl: 'http://localhost:8123' }", { dev: 'vite --port 5200' });
     expect(script).toBe('dev');
@@ -532,6 +537,9 @@ describe('init --ci in a project that is already set up', () => {
     ['a build beside another server', { start: 'eleventy && serve _site' }, {}, 3000],
     ['hexo', { build: 'hexo generate', clean: 'hexo clean', server: 'hexo server' }, {}, 4000],
     ['vuepress', { 'docs:build': 'vuepress build docs', 'docs:dev': 'vuepress dev docs' }, {}, 8080],
+    ['a server that run-p starts', { start: 'run-p dev:*', 'dev:css': 'sass --watch a.scss', 'dev:11ty': 'eleventy --serve' }, {}, 8080],
+    ['vitepress without a command', { start: 'vitepress --host' }, {}, 5173],
+    ['the preview of vitepress', { start: 'vitepress build && vitepress preview' }, {}, 3000],
     ['vitepress', { 'docs:build': 'vitepress build docs', 'docs:dev': 'vitepress dev docs' }, {}, 5173],
     ['vite', { dev: 'vite --port 8080' }, {}, 8080],
     ['vite', { dev: 'vite' }, { 'vite.config.ts': "export default {\n  // server: { port: 1 },\n  server: { proxy: { '/api': { target: 'x', port: 2 } }, port: 8081 },\n  preview: { port: 3 },\n};\n" }, 8081],

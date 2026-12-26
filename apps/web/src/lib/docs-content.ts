@@ -1949,7 +1949,7 @@ export default {
     )}${reference(
       ['Option', 'Default', 'What it does'],
       [
-        ['aria', 'false', `Saves the names and roles a screen reader gets, and what is in the form fields. Set ${ic('redactSensitive')} if a page shows a password or a card number.`],
+        ['aria', 'false', `Saves the names and roles a screen reader gets, and what is in the form fields. Elements that ${ic('ignore')} hides are not in it. Set ${ic('redactSensitive')} if a page shows a password or a card number.`],
         ['json', 'none', `Saves the text of this selector as ${ic('.json')}.`],
         ['markdown', 'none', `Saves the text of this selector as ${ic('.md')}.`],
       ],

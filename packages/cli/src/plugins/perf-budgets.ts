@@ -127,8 +127,10 @@ export interface BudgetViolation {
 export const PERF_COLLECTION_SCRIPT = `
   (function() {
     try {
-      var entries = performance.getEntriesByType('resource');
-      var navEntries = performance.getEntriesByType('navigation');
+      // With \`freezeTime\`, the page's own \`performance\` lists nothing.
+      var list = window.__fg_entries || function(type) { return performance.getEntriesByType(type); };
+      var entries = list('resource');
+      var navEntries = list('navigation');
       var nav = navEntries[0] || {};
       // Browsers report these two only to an observer. The renderer starts one before the page loads.
       var lcpVal = window.__fg_lcp;

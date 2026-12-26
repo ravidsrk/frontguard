@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pictures in the pull request comment also work with the GitHub Action and `--docker`: the S3 package is found in your project.
 - `onlyChanged` checks every page in a clone that was cut off (`git clone --depth 1`) on a branch. Before, it could leave out pages that the commit changed, and pass.
 - When `actions` lead to an error page, the error names the actions. Before, it advised to take the page out of `routes` and prune its baseline.
+- A run whose plugin never finishes ends with exit code 2 and names the plugin and its hook. Before, it ended with 0 and without results. Every other error in a plugin names them too.
+- `ignore`, and `mask` of the Playwright plugin, also hide children that set `visibility: visible`, such as the slides of a carousel. Such pages show as changed once.
+- With `aria: true`, the accessibility tree leaves out what `ignore` hides. Such a text shows as changed once.
+- Performance budgets for requests, weight, first byte and blocking time are measured with `freezeTime` too. Before, they always passed.
 - `init` knows the ports of Eleventy, VuePress, VitePress and Hexo, and starts their server in CI.
 - `init --storybook-url` writes a config for Storybook also when no `.storybook` folder is found. Before, the address was ignored.
 - The accessibility check leaves out the addresses in `blockUrls`, as the screenshots do. Before, a chat widget that kept loading could stop it, and with `failOnViolation` no baseline was saved.

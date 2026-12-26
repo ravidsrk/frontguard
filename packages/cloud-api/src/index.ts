@@ -34,7 +34,7 @@ import { getScreenshotStore, type R2Bucket } from "./storage/screenshots.js";
 import { monitorRoutes } from "./routes/monitors.js";
 import { dashboardRoutes, sessionDashboardRoutes } from "./routes/dashboard.js";
 import { messagePage, wantsHtml } from "./message-page.js";
-import { REPORT_CSP } from "./report-html.js";
+import { REPORT_CSP, withRunPage } from "./report-html.js";
 import { hasValidSessionSecret } from "./auth/session.js";
 import { teamRoutes } from "./routes/teams.js";
 import { can, roleAtLeast } from "./db/teams.js";
@@ -854,7 +854,7 @@ app.get("/v1/reports/:id", async (c) => {
   }
   if (run.reportHtml) {
     c.header("Content-Security-Policy", REPORT_CSP);
-    return c.html(run.reportHtml);
+    return c.html(withRunPage(run.reportHtml, id, c.env?.PUBLIC_BASE_URL || new URL(c.req.url).origin));
   }
   return c.json({ error: "No report available" }, 404);
 });

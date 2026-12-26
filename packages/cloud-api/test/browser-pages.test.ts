@@ -60,9 +60,13 @@ describe('signing in with GitHub', () => {
     expect(await pageOf(await get(late, OAUTH), 403)).toContain('href="/auth/github"');
   });
 
-  it('forgets the page of an earlier sign-in that was not finished', async () => {
-    const res = await get('/auth/github', OAUTH, 'fg_oauth_redirect=/dashboard');
-    expect(res.headers.getSetCookie().join()).toMatch(/fg_oauth_redirect=;[^,]*Max-Age=0/);
+  it('does not take the page of an earlier sign-in that was not finished', async () => {
+    globalThis.fetch = github({ id: 6, login: 'early', email: 'e@example.com' });
+    const earlier = await start('/dashboard');
+    const { cookie, state } = await start();
+    const res = await get(`/auth/github/callback?code=x&state=${state}`, OAUTH, `${earlier.cookie}; ${cookie}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('location')).toBeNull();
   });
 
   it('says that sign-in is not set up', async () => {

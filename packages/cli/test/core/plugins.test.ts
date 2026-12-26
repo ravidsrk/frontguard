@@ -395,3 +395,24 @@ describe('PluginManager', () => {
     });
   });
 });
+
+// R-977
+describe('an error in a plugin', () => {
+  const run = async (hook: string, call: () => unknown): Promise<unknown> => {
+    const manager = new PluginManager();
+    manager.register({ name: 'mine', [hook]: call });
+    return manager.runHook(hook, []);
+  };
+
+  it('names the plugin and the hook, and stays the same error', async () => {
+    const error = new TypeError('no includes');
+    await expect(run('afterDiscover', () => { throw error; })).rejects.toBe(error);
+    expect(error.message).toBe('The plugin "mine" failed in afterDiscover: no includes');
+    await expect(run('afterRun', () => Promise.reject('text'))).rejects.toThrow('The plugin "mine" failed in afterRun: text');
+  });
+
+  it.each(['afterDiscover', 'afterRender', 'afterCompare'])('says that %s has to return a list', async (hook) => {
+    await expect(run(hook, () => ({ routes: [] }))).rejects.toThrow(`The plugin "mine" failed in ${hook}: it has to return a list or nothing`);
+    expect(await run(hook, () => null)).toEqual([]);
+  });
+});

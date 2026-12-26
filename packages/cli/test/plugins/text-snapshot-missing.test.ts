@@ -82,3 +82,14 @@ it('refuses to save when a selector is wrong, and names it and the page', { time
   expect(textSnapshots!.map(({ status, excerpt }) => [status, excerpt])).toEqual([['error', expect.stringContaining('p[[')], ['error', expect.stringContaining('p[[')]]);
   expect(app.printed.join('\n')).not.toContain('typing mistake');
 });
+
+// R-973
+it('leaves an element of ignore out of the accessibility tree, and not out of a text that names it', { timeout: 60_000 }, async () => {
+  const changing = (n: number) => ({ text: `<div class="live"><p id="notes">note ${n}</p></div><p>rest</p>` });
+  const all = async () => ({ ...(await config({ aria: true, markdown: '#notes' })), ignore: [{ selector: '.live' }] });
+  app.site!['/'] = changing(1);
+  await updateBaselines(await all(), quiet);
+  app.site!['/'] = changing(2);
+  const result = await runPipeline(await all(), quiet);
+  expect(rows(result)).toEqual(['/ aria match', '/ markdown mismatch', '/b aria match']);
+});

@@ -4160,9 +4160,9 @@
             "description": "The site. When it changes, the route of the old address becomes the page of the new one. Answers leave out secrets such as `token`, so send them again with a new address."
           },
           "projectId": {
-            "type": "string",
+            "type": ["string", "null"],
             "minLength": 1,
-            "description": "Optional team project ID to scope this monitor's baselines and runs."
+            "description": "Team project ID to scope this monitor's baselines and runs. With `null`, the monitor leaves its project and goes on in your own account."
           },
           "routes": {
             "type": "array",

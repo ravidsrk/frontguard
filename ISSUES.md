@@ -1214,3 +1214,15 @@ Paths without a package are under packages/cli/src.
 | R-968 | apps/web/src/components/run/Compare.tsx | The focused slider of the comparison is outside the window on phones and at 400% zoom | audit 39 design 2 | low | Fixed: done, with a test |
 | R-969 | cli/src/report/assets/report.client.js, listOf | A right-to-left page name reads in the opposite order in the list of shots still to review | audit 39 design 3 | cosmetic | Fixed: done, with a test |
 | R-970 | cloud-api/src/dashboard/render.ts, setPaintMode | On a phone only a strip of the picture shows after Ignore a region, although one is to draw on it | audit 39 design, suspicion | low | Fixed: the form goes to the top of the window and its four fields take one row, so more than 200 px of the picture are in view (test at three phone sizes) |
+| R-971 | cli/src/plugins/perf-budgets.ts | With freezeTime the budgets for requests, weight, TTFB and blocking time measure nothing and pass | audit 40 docs 1 | medium | Open |
+| R-972 | cli/src/cli/init.ts, USUAL_PORTS | init --ci takes eleventy --serve and vuepress serve for a server on port 3000 and does not warn | audit 40 docs 2 | low | Open |
+| R-973 | cli/src/plugins/text-snapshot.ts | An element under ignore is still in the accessibility tree of the text check | audit 40 docs 3 | low | Open |
+| R-974 | cli/src/cli/init.ts | "vitepress" without "dev" is the dev server too and gets port 3000 | audit 40 docs, suspicion | low | Open |
+| R-975 | cli/src/cli/index.ts | A plugin whose promise never settles ends the run with exit 0 and without results, although pages changed | audit 40 command 1 | high | Open |
+| R-976 | cli/src/render/page-scripts.ts, hideIgnored; playwright/src/visual-test.ts, mask | A child with visibility: visible of an ignored element stays in the picture | audit 40 command 2 | medium | Open |
+| R-977 | cli/src/core/plugins.ts, pipeline-plugins.ts | An error in a plugin does not name the plugin and the hook | audit 40 command 3 | low | Open |
+| R-978 | cli/src/cli/init.ts | A start script that starts others (run-p) hides a known server, so init writes port 3000 | audit 40 command 4 | low | Open |
+| R-979 | cloud-api/src/auth, teams/invitation-match.ts | An invitation to a verified address that is not the primary one at GitHub is refused as one for another person | audit 40 hosted 1 | medium | Open |
+| R-980 | cloud-api/src/routes/auth.ts | Two sign-ins at the same time get in each other's way: two tabs both fail, and a new person can get a 500 | audit 40 hosted 2 | low | Open |
+| R-981 | cloud-api/src/index.ts, GET /v1/reports/:id | The report over the API does not name the page of the run | audit 40 hosted 3 | cosmetic | Open |
+| R-982 | cloud-api, PATCH /v1/monitors/:id | A monitor cannot be taken out of its project | audit 40 hosted 4 | cosmetic | Open |

@@ -64,6 +64,7 @@ import type { FrontguardConfig, BrowserEngine, RouteEntry } from '../core/types.
 import { realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { unfinishedHook } from '../core/plugins.js';
 import { CLI_VERSION as VERSION } from '../version.js';
 
 // Global error handlers (operational/uncaught errors exit 2, never 1)
@@ -1182,6 +1183,12 @@ export async function exitWhenWritten(
 }
 
 if (isDirectExecution()) {
+  // Node ends when nothing is left that can go on, with 0 unless somebody says otherwise.
+  process.exitCode = 2;
+  process.once('beforeExit', () => {
+    const hook = unfinishedHook();
+    console.error(`[frontguard] Stopped before it was done, because ${hook ? `${hook} never finished` : 'something it waits for never finished'}. There is no result.`);
+  });
   main(process.argv).then((code) => exitWhenWritten(code)).catch((err) => {
     console.error('[frontguard] Fatal:', redact(err instanceof Error ? err.message : String(err)));
     process.exit(2);

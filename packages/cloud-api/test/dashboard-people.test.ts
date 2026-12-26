@@ -301,7 +301,7 @@ describe('invitations', () => {
     const res = await app.request('/dashboard/invite/tok');
     expect(await res.text()).toContain('redirect=/dashboard/invite/tok"');
     const login = await app.request('/auth/github?redirect=/dashboard/invite/tok', {}, { GITHUB_CLIENT_ID: 'x', GITHUB_CLIENT_SECRET: 'y' });
-    expect(decodeURIComponent(login.headers.get('set-cookie') ?? '')).toContain('fg_oauth_redirect=/dashboard/invite/tok');
+    expect(decodeURIComponent(login.headers.get('set-cookie') ?? '')).toMatch(/^fg_oauth_[0-9a-f-]{36}=\/dashboard\/invite\/tok;/);
   });
 
   it('do not work for someone else', async () => {
@@ -309,6 +309,7 @@ describe('invitations', () => {
     const { status, doc } = await visit('/dashboard/invite/tok');
     expect(status).toBe(403);
     expect(doc.body.textContent).not.toContain('Acme');
+    expect(doc.body.textContent).toContain('only the primary email address at GitHub counts');
     expect((await visit('/dashboard/invite/tok', {})).status).toBe(403);
     expect(await store.getMember('t', 'ann')).toBeNull();
   });
@@ -334,6 +335,13 @@ describe('reports', () => {
     const { doc } = await visit('/dashboard/runs/r1/report');
     expect(doc.body.textContent).toBe('aTo keep a change, open the page of this run.b');
     expect(doc.querySelector('a')!.getAttribute('href')).toBe('/dashboard/runs/r1');
+    // R-981: the file from the API is saved somewhere, so its link has the whole address.
+    const store = getMemoryStore();
+    await store.createRun({ ...(await store.getRun('r1'))!, id: 'of-key' }, await allocateDemoUserId(store, 'fg_report'));
+    for (const [env, base] of [[{}, 'http://localhost'], [{ PUBLIC_BASE_URL: 'https://frontguard.test/' }, 'https://frontguard.test']] as const) {
+      const file = await (await app.request('/v1/reports/of-key', { headers: { Authorization: 'Bearer fg_report' } }, env)).text();
+      expect(file).toContain(`<a href="${base}/dashboard/runs/of-key">`);
+    }
   });
 
   it('open from the run page, without scripts', async () => {

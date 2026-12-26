@@ -5,7 +5,7 @@
  */
 
 import type { DiffResult, FrontguardConfig, Route, RunResult, ScreenshotResult } from './types.js';
-import { PluginManager, type FrontguardPlugin, type PluginContext } from './plugins.js';
+import { callHook, PluginManager, type FrontguardPlugin, type PluginContext } from './plugins.js';
 import { baseFolder, hashRoute, isHttpUrl, isInFolder, startPage, startUrl } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
 import { comparedRunner } from '../discovery/capture-runner.js';
@@ -86,7 +86,7 @@ export class PipelinePlugins {
   async afterRender(shots: ScreenshotResult[]): Promise<ScreenshotResult[]> {
     for (const plugin of this.manager.getPlugins()) {
       try {
-        shots = (await plugin.afterRender?.(shots, this.ctx)) ?? shots;
+        if (plugin.afterRender) shots = (await callHook(plugin, 'afterRender', () => plugin.afterRender!(shots, this.ctx))) ?? shots;
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         if (!message.startsWith('Accessibility check failed:')) throw err;

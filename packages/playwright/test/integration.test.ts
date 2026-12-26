@@ -218,6 +218,22 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  // R-976
+  it('masks what is in an element too, and puts its styles back', async () => {
+    const file = join(workDir, 'inside.html');
+    fs.writeFileSync(file, '<!doctype html><style>.on{visibility:visible;transition:all 9s}</style><body style="margin:0;background:#fff"><section><div class="on" style="height:50px;background:red"></div></section></body>');
+    const page = await browser.newPage({ viewport: { width: 60, height: 60 } });
+    try {
+      await page.goto(pathToFileURL(file).href);
+      const { baselinePath } = await visualTest(page, 'mask-inside', { baselineDir, update: true, mask: ['section'] });
+      expect(PNG.sync.read(fs.readFileSync(baselinePath)).data.every((value) => value === 255)).toBe(true);
+      expect(await page.locator('.on').getAttribute('style')).toBe('height:50px;background:red');
+      expect(await page.locator('section').getAttribute('style')).toBeNull();
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   it('covers a masked region at page coordinates on a scrolled page', async () => {
     const file = join(workDir, 'tall.html');
     fs.writeFileSync(file, '<!doctype html><body style="margin:0;background:#fff"><div style="height:2000px"></div></body>');

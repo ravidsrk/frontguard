@@ -408,6 +408,21 @@ describeBase.skipIf(!nodeSqliteAvailable)('PATCH /v1/monitors/:id', () => {
     expect(Object.keys(body)).not.toEqual(expect.arrayContaining(['lastStatus']));
     for (const key of ['lastStatus', 'lastRunAt', 'leasedUntil', 'changedAt', 'addressSince']) expect(body).not.toHaveProperty(key);
   });
+
+  // R-982
+  it('takes a monitor out of its project with null, and leaves it there without the field', async () => {
+    await setup('d1');
+    const owner = (await store.getMonitor('m'))!.userId;
+    await store.createTeam({ id: 'crew', name: 'Crew', plan: 'free', createdAt: '2026-01-01T00:00:00.000Z' }, owner);
+    await store.createProject({ id: 'crew-site', teamId: 'crew', name: 'Site', createdAt: '2026-01-01T00:00:00.000Z' });
+    expect(await (await api('PATCH', '/v1/monitors/m', { projectId: 'crew-site' })).json()).toMatchObject({ projectId: 'crew-site' });
+    await api('PATCH', '/v1/monitors/m', { name: 'Same' });
+    expect((await store.getMonitor('m'))!.projectId).toBe('crew-site');
+    const res = await api('PATCH', '/v1/monitors/m', { projectId: null });
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty('projectId');
+    expect((await store.getMonitor('m'))!.projectId).toBeUndefined();
+  });
 });
 
 function randomFrom(seed: number): () => number {

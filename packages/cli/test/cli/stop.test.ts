@@ -65,3 +65,13 @@ it.each([
   expect(existsSync(join(dir, 'frontguard-report/review.json'))).toBe(false);
   expect(alerts).toBe(0);
 }, 60_000);
+
+// R-975: Node ends with 0 when nothing is left that can go on.
+it.each([['run'], ['run', '--output', 'json'], ['update-baselines', '--confirm-baselines']])('%s %s fails when a hook of a plugin never finishes, and names it', async (...args) => {
+  writeFiles(dir, { 'frontguard.config.mjs': "export default { baseUrl: 'http://127.0.0.1:9', routes: ['/'], plugins: [{ name: 'my-plugin', setup: () => new Promise(() => {}) }] };" });
+  const child = spawn(process.execPath, ['--import', tsx, cli, ...args, '--config', 'frontguard.config.mjs'], { cwd: dir, env: { ...process.env, CI: '', GITHUB_ACTIONS: '', FRONTGUARD_TELEMETRY: '0', TMPDIR: dir } });
+  let told = '';
+  child.stderr.on('data', (chunk) => { told += chunk; });
+  expect(await new Promise((done) => child.on('close', done))).toBe(2);
+  expect(told).toContain('Stopped before it was done, because setup of the plugin "my-plugin" never finished.');
+}, 60_000);

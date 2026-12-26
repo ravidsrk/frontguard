@@ -328,7 +328,7 @@ export class D1Store implements Store {
   async createUser(user: User): Promise<void> {
     await this.db
       .prepare(
-        `INSERT INTO users (id, github_id, github_login, email, plan, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO users (id, github_id, github_login, email, plan, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (github_id) DO NOTHING`,
       )
       .bind(
         user.id,
