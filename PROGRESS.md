@@ -3,7 +3,7 @@
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
 [04:28] Phase 7 of 7: Fix until done
-Done: three of four reviewers of audit 41 are finished: 8 findings (3 medium, 5 low or cosmetic) and 3 more things to tidy up. All are fixed with a test. Medium: a yes in a project lifted the no on a monitor that had left it; a timed-out request in a plugin hid its own cause; the advice for a missing MCP report led nowhere.
+Done: three of four reviewers of audit 41 are finished: 9 findings (3 medium, 6 low or cosmetic) and 3 more things to tidy up. All are fixed with a test. Medium: a yes in a project lifted the no on a monitor that had left it; a timed-out request in a plugin hid its own cause; the advice for a missing MCP report led nowhere.
 Now: the full check. The command line reviewer is still working.
 Next: its findings, then audit 42. Two rounds in a row have to find nothing; so far 0 of 2.
 Issues: 1189 fixed / 0 open / 3 blocked / 1 on the roadmap / 1193 total
