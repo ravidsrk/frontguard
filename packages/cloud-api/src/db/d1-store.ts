@@ -1978,13 +1978,15 @@ export class D1Store implements Store {
     for (let i = 0; i < all.length; i += 50) parts.push(this.db.prepare(statement).bind(JSON.stringify(Object.fromEntries(all.slice(i, i + 50))), ...values));
     if (parts.length > 0) await this.db.batch(parts);
   }
-  async awaitYes(pages: PagesOfMonitors, since: string): Promise<void> {
+  async awaitYes(pages: PagesOfMonitors, since: string, pastRunId?: string): Promise<void> {
     await this.forPages(
       pages,
-      `INSERT INTO monitor_pages_awaiting_yes (monitor_id, page, since)
-       SELECT m.id, page.value, ?2 FROM json_each(?1) of_monitor JOIN monitors m ON m.id = of_monitor.key, json_each(of_monitor.value) page WHERE 1
-       ON CONFLICT(monitor_id, page) DO UPDATE SET since = excluded.since`,
+      `INSERT INTO monitor_pages_awaiting_yes (monitor_id, page, since, past_run_id)
+       SELECT m.id, page.value, ?2, ?3 FROM json_each(?1) of_monitor JOIN monitors m ON m.id = of_monitor.key, json_each(of_monitor.value) page WHERE 1
+       ON CONFLICT(monitor_id, page) DO UPDATE SET since = excluded.since,
+         past_run_id = CASE WHEN past_run_id = excluded.past_run_id THEN past_run_id END`,
       since,
+      pastRunId ?? null,
     );
   }
   async stopAwaitingYes(pages: PagesOfMonitors, until?: string): Promise<void> {
@@ -1994,6 +1996,15 @@ export class D1Store implements Store {
        WHERE (monitor_id, page) IN (SELECT of_monitor.key, page.value FROM json_each(?1) of_monitor, json_each(of_monitor.value) page)
          AND (?2 IS NULL OR since <= ?2)`,
       until ?? null,
+    );
+  }
+  async stopAwaitingYesTo(pastRunId: string, pages: PagesOfMonitors): Promise<void> {
+    await this.forPages(
+      await this.withStoredSpellings(pages),
+      `DELETE FROM monitor_pages_awaiting_yes
+       WHERE (monitor_id, page) IN (SELECT of_monitor.key, page.value FROM json_each(?1) of_monitor, json_each(of_monitor.value) page)
+         AND past_run_id = ?2`,
+      pastRunId,
     );
   }
   /** Adds the names under which these pages wait since before a page had one spelling. */

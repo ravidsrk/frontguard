@@ -250,6 +250,7 @@ CREATE TABLE IF NOT EXISTS monitor_pages_awaiting_yes (
   monitor_id TEXT NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
   page TEXT NOT NULL,            -- viewport and route
   since TEXT NOT NULL,           -- time of the last no
+  past_run_id TEXT,              -- set while the only no is to this run, which the monitor has left
   PRIMARY KEY (monitor_id, page)
 );
 

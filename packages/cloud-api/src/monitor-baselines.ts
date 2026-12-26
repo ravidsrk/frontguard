@@ -85,7 +85,11 @@ export async function recordAnswer(store: Store, run: Run, answer: 'yes' | 'no',
   if (answer === 'no') await store.awaitYes(counts, new Date().toISOString());
   let passes = 0;
   while (passes++ < MAX_PASSES && (await updateHistories(store, histories, run, answer, approvedAt, saves)) > 0);
-  if (answer === 'yes') await store.stopAwaitingYes(counts);
+  if (answer === 'yes') {
+    await store.stopAwaitingYes(counts);
+    // Also where the monitor has left the run. Another no that it has got since stays.
+    await store.stopAwaitingYesTo(run.id, new Map([...histories].map(([id, { pages }]) => [id, [...pages]])));
+  }
 }
 
 /** A monitor, and which of its pages the answer is about. */
@@ -123,8 +127,6 @@ async function updateHistories(
     ]),
   );
   let changes = 0;
-  const freed = new Map<string, Set<string>>();
-  const refused = new Map<string, Set<string>>();
   let after: MonitorRun | undefined;
   for (;;) {
     const checks = await store.listPicturedChecks([...histories.keys()], run.createdAt, after, PAGE_SIZE);
@@ -161,41 +163,27 @@ async function updateHistories(
       if (pictures.some(({ from, to }) => from !== to)) changed.set(check.id, pictures);
     }
     // First, so that no check is taken meanwhile that would become the baseline.
-    if (answer === 'no') await store.awaitYes(pagesOfPast(histories, checks, changed, ({ from, to }) => Boolean(to.rejected) && !from.rejected), new Date().toISOString());
-    else {
-      collect(freed, pagesOfPast(histories, checks, changed, ({ from, to }) => Boolean(from.rejected) && !to.rejected));
-      collect(refused, pagesOfPast(histories, checks, changed, ({ to }) => to.answer === 'no'));
-    }
+    if (answer === 'no') await store.awaitYes(newlyRejected(histories, checks, changed), new Date().toISOString(), run.id);
     if (changed.size > 0) await store.setCheckScreenshots(changed);
     changes += changed.size;
     const last = checks.at(-1)?.check;
-    if (!last || checks.length < PAGE_SIZE) {
-      // A no that the monitor got for a check of its own stays.
-      await store.stopAwaitingYes(new Map([...freed].map(([id, pages]) => [id, [...pages].filter((page) => !refused.get(id)?.has(page))])));
-      return changes;
-    }
+    if (!last || checks.length < PAGE_SIZE) return changes;
     after = last;
   }
 }
 
-const collect = (all: Map<string, Set<string>>, some: ReadonlyMap<string, string[]>): void => {
-  for (const [id, pages] of some) all.set(id, new Set([...(all.get(id) ?? []), ...pages]));
-};
-
-/** The pages of monitors that have left the run, but have pictures of their address now that are as `isWanted` says. */
-function pagesOfPast(
+/** The pages of monitors that have left the run, but still had a picture that was compared with what is now rejected. */
+function newlyRejected(
   histories: ReadonlyMap<string, Answered>,
   checks: Array<{ check: MonitorRun }>,
   changed: ReadonlyMap<string, PictureChange[]>,
-  isWanted: (change: PictureChange) => boolean,
 ): Map<string, string[]> {
   const pages = new Map<string, string[]>();
   for (const { check } of checks) {
     const monitor = histories.get(check.monitorId)?.pastOf;
     if (!monitor || !isOfThisAddress(monitor, check)) continue;
-    const pictures = changed.get(check.id) ?? parseMonitorScreenshots(check.screenshots, monitor.routes).map((ref) => ({ from: ref, to: ref }));
-    const wanted = pictures.filter(isWanted).map(({ to }) => pageOf(to));
-    if (wanted.length > 0) pages.set(monitor.id, [...new Set([...(pages.get(monitor.id) ?? []), ...wanted])]);
+    const rejected = (changed.get(check.id) ?? []).filter(({ from, to }) => to.rejected && !from.rejected).map(({ to }) => pageOf(to));
+    if (rejected.length > 0) pages.set(monitor.id, [...new Set([...(pages.get(monitor.id) ?? []), ...rejected])]);
   }
   return pages;
 }

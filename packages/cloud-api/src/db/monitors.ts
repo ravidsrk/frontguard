@@ -343,10 +343,15 @@ export interface MonitorStore {
    * a check that has lost its pictures stays without. Older checks list only keys; they need all pictures.
    */
   setCheckScreenshots(changes: Map<string, PictureChange[]>): Promise<void>;
-  /** From `since` (ISO string) on, checks of these pages need a yes. They are listed by monitor id. Nothing happens when a monitor is gone. */
-  awaitYes(pages: PagesOfMonitors, since: string): Promise<void>;
+  /**
+   * From `since` (ISO string) on, checks of these pages need a yes. They are listed by monitor id. Nothing happens when a
+   * monitor is gone. `pastRunId` is the run of the answer when the monitor has left it: a yes to that run alone ends it.
+   */
+  awaitYes(pages: PagesOfMonitors, since: string, pastRunId?: string): Promise<void>;
   /** Ends that for these pages, or only where it began no later than `until`. */
   stopAwaitingYes(pages: PagesOfMonitors, until?: string): Promise<void>;
+  /** Ends it where the only no was to this run, see {@link awaitYes}. */
+  stopAwaitingYesTo(pastRunId: string, pages: PagesOfMonitors): Promise<void>;
   /** The pages of a monitor whose checks need a yes. */
   listPagesAwaitingYes(monitorId: string): Promise<Set<string>>;
   /** The same for all monitors of a person, by monitor id. One without such pages is not in it. */

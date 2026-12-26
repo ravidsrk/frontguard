@@ -460,6 +460,55 @@ describe('taking an approval back', () => {
       await approve('r1');
       expect(await awaiting()).toHaveLength(1);
     });
+
+    // R-1028
+    it('a yes in a project that the monitor has left does not end a no of the project it is in, or an older one of its own', async () => {
+      await ctx.store.createMonitor(makeMonitor());
+      at(1);
+      await check(1, ...captured(1));
+      at(2);
+      const { runId: older } = await check(2, ...compared('changed', 1, 2));
+      await saveInProject(3, 'r1', 2);
+      await ctx.store.updateMonitor('m', { projectId: 'p' });
+      at(4);
+      await check(4, ...compared('changed', 2, 3));
+      at(5);
+      await change({ projectId: null });
+      await reject('r1');
+      await reject(older);
+      await approve('r1');
+      expect(await awaiting()).toHaveLength(1);
+      await approve(older);
+      expect(await awaiting()).toEqual([]);
+
+      const [page] = ['1440 /'];
+      const { store } = ctx;
+      await store.awaitYes(new Map([['m', [page!]]]), 'a', 'r1');
+      await store.stopAwaitingYesTo('r2', new Map([['m', [page!]]]));
+      expect(await awaiting()).toHaveLength(1);
+      await store.awaitYes(new Map([['m', [page!]]]), 'b', 'r2');
+      await store.stopAwaitingYesTo('r2', new Map([['m', [page!]]]));
+      expect(await awaiting()).toHaveLength(1);
+      await store.awaitYes(new Map([['m', [page!]]]), 'c', 'r1');
+      await store.stopAwaitingYesTo('r1', new Map([['m', [page!]]]));
+      expect(await awaiting()).toHaveLength(1);
+    });
+
+    // R-1029
+    it('a yes that failed half way can be sent again', async () => {
+      await saveInProject(1, 'r1', 1);
+      await ctx.store.createMonitor(makeMonitor({ projectId: 'p' }));
+      at(2);
+      await check(2, ...compared('changed', 1, 2));
+      at(3);
+      await change({ projectId: null });
+      await reject('r1');
+      vi.spyOn(ctx.store, 'stopAwaitingYesTo').mockRejectedValueOnce(new Error('D1 is away'));
+      await approve('r1').catch(() => {});
+      expect(await awaiting()).toHaveLength(1);
+      await approve('r1');
+      expect(await awaiting()).toEqual([]);
+    });
   });
 
   it('takes new pictures when the very first ones were rejected', async () => {

@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS monitor_pages_awaiting_yes (
   monitor_id TEXT NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
   page TEXT NOT NULL,
   since TEXT NOT NULL,
+  past_run_id TEXT,
   PRIMARY KEY (monitor_id, page)
 );
 CREATE TABLE IF NOT EXISTS known_pages (

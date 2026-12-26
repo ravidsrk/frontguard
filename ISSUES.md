@@ -1271,3 +1271,6 @@ Paths without a package are under packages/cli/src.
 | R-1025 | cli/src/cli, "Done in" | The time at the end leaves out writing the report | audit 42 command 5 | cosmetic | Fixed: the time of the report is added before it is shown |
 | R-1026 | cli/src/core/plugins.ts, onError | A plugin that never finishes onError hides the error that ended the run | audit 42 command, suspicion | low | Fixed: done, with a test |
 | R-1027 | cli/src/cli/init.ts, startedPort | With two app servers init takes the port of the first script, not of the project's framework | audit 42 command, suspicion | low | Fixed: done, with a test |
+| R-1028 | cloud-api/src/monitor-baselines.ts | A yes in a project that a monitor has left cancels a no that still stands, so a rejected bug becomes the baseline without an alert | audit 43 hosted 1 | medium | Fixed: done, with a test; the page remembers which no it waits for, and the reviewer's scripts now end right |
+| R-1029 | cloud-api/src/monitor-baselines.ts | When the database fails once during that yes, repeating it does not free the monitor | audit 43 hosted 2 | low | Fixed: done, with a test; the page remembers which no it waits for, and the reviewer's scripts now end right |
+| R-1030 | cloud-api/src/dashboard/render.ts | "All 1 check" in the run history of a new monitor | audit 43 hosted 3 | cosmetic | Fixed: done |

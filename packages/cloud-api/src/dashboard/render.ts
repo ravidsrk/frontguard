@@ -1059,7 +1059,7 @@ export function renderMonitorHistory(
     return `<a${active ? ' aria-current="true"' : ''} href="${link({ [group]: value })}">${escapeHtml(label)}</a>`;
   }
   const oldest = found.length > HISTORY_PAGE ? runs.at(-1)!.createdAt : undefined;
-  const covered = `${filters.before ? '' : oldest ? 'the last ' : 'all '}${count(runs.length, 'check')}${filters.before ? ` before ${escapeHtml(dateTime(filters.before))}` : ''}`;
+  const covered = `${filters.before ? '' : oldest ? 'the last ' : runs.length > 1 ? 'all ' : ''}${count(runs.length, 'check')}${filters.before ? ` before ${escapeHtml(dateTime(filters.before))}` : ''}`;
   const turns = [
     filters.before ? `<a class="btn" href="${link({ before: undefined })}">Newest checks</a>` : '',
     oldest ? `<a class="btn" href="${link({ before: oldest })}">Older checks</a>` : '',
@@ -1095,7 +1095,7 @@ export function renderMonitorHistory(
     <div><a href="${link({ sort: sort === 'newest' ? 'oldest' : 'newest' })}">Show ${sort === 'newest' ? 'oldest' : 'newest'} first</a></div>
   </div>
   ${rows.length ? `<p class="mute">${rows.length === runs.length ? `${covered[0]!.toUpperCase()}${covered.slice(1)}` : `${rows.length} of ${covered}`}</p>` : ''}
-  ${rows.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], rows) : `<p class="empty">${runs.length ? `None of ${filters.before ? `the ${covered}` : covered.replace(/^all /, 'the ')} ${runs.length === 1 ? 'matches' : 'match'} these filters.` : filters.before ? `No checks before ${escapeHtml(dateTime(filters.before))}.` : 'Nothing has run yet.'}</p>`}
+  ${rows.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], rows) : `<p class="empty">${runs.length ? runs.length === 1 ? 'The only check does not match these filters.' : `None of ${filters.before ? `the ${covered}` : covered.replace(/^all /, 'the ')} match these filters.` : filters.before ? `No checks before ${escapeHtml(dateTime(filters.before))}.` : 'Nothing has run yet.'}</p>`}
   ${turns ? `<div class="actions" style="margin-top:var(--s6)">${turns}</div>` : ''}
 </main>`,
     { current: 'monitors', csrfToken: security?.csrfToken },
