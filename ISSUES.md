@@ -1197,3 +1197,7 @@ Paths without a package are under packages/cli/src.
 | R-951 | cloud-api migration 011, down | After undoing migration 011, the older code compares a monitor with the changed picture of the last failed check and passes | audit 38 hosted 1 | medium | Fixed: done, with a test |
 | R-952 | cloud-api/src/routes/dashboard.ts:1002, 1074 | A person who lost the right to review only reads "Forbidden" | audit 38 hosted 2 | cosmetic | Fixed: done, with a test |
 | R-953 | integrations/slack-app/src/events.ts, cleanSlackLink | An & that Slack sends as &amp; stays in the address to test | audit 38 hosted, suspicion | low | Fixed: done, with a test |
+| R-954 | cloud-api migration 011, down | After undoing 011, a monitor takes the page of a taken-back approval as new and passes | audit 39 hosted 1 | medium | Fixed: done, with a test |
+| R-955 | cloud-api, hosted full report | The full report of a hosted run says to keep a change with a command that saves local baselines, and has no way back to the run | audit 39 hosted 2 | low | Fixed: done, with a test |
+| R-956 | cloud-api/src/routes/keys.ts, billing.ts | The API keys page calls a key never used when only keys or billing requests used it | audit 39 hosted 3 | cosmetic | Fixed: done, with a test |
+| R-957 | integrations/netlify | A 429 on submitting says to fix something, although waiting a minute is enough | audit 39 hosted, suspicion | low | Fixed: done, with a test |

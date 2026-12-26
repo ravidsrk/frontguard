@@ -101,7 +101,7 @@ import { OUTCOMES_THAT_COUNT, type Outcomes } from '../monitor-state.js';
 import { findRunToSave, listPagesNotCompared, pagesAwaitingYes, whyNoMonitoring, whyNotChecked } from '../scheduler.js';
 import { endIncidentsAfterToggle } from '../alerts/index.js';
 import { deleteMonitorAndRuns } from '../monitor-cleanup.js';
-import { REPORT_CSP } from '../report-html.js';
+import { REPORT_CSP, withRunPage } from '../report-html.js';
 import { acceptInvitation, findInvitation } from '../teams/accept-invitation.js';
 
 type Variables = { store: Store; userId: string };
@@ -914,7 +914,7 @@ sessionDashboardRoutes.get('/runs/:runId/report', async (c) => {
   const run = await session.store.getRun(runId);
   if (!run?.reportHtml) return notFound(c, 'Report');
   c.header('Content-Security-Policy', REPORT_CSP);
-  return c.html(run.reportHtml);
+  return c.html(withRunPage(run.reportHtml, runId));
 });
 
 // GET /dashboard/runs/:runId/diffs/:diffId — full-screen diff viewer (Task 15.3).

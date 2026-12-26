@@ -293,6 +293,12 @@ export async function triggerRun(opts, fetchImpl = fetch) {
     await defaultSleep(pause);
   }
   res ??= await send();
+  // Many previews can share one key. The API says how long to wait, at most a minute.
+  const wait = res.status === 429 ? Number(res.headers.get('Retry-After')) : 0;
+  if (wait > 0 && wait <= 60) {
+    await defaultSleep(wait * 1000);
+    res = await send();
+  }
   if (!res.ok) {
     const body = /** @type {{ error?: unknown, reason?: unknown, teams?: Array<{ id?: unknown }> }} */ (
       (await res.json().catch(() => null)) ?? {}

@@ -55,6 +55,7 @@ keyRoutes.use('*', async (c, next) => {
       return c.json({ error: 'Invalid API key' }, 401);
     }
     userId = record.userId;
+    await store.touchApiKey(await hashKey(apiKey), new Date().toISOString());
   } else {
     userId = await allocateDemoUserId(store, apiKey);
     if (!(await store.getUser(userId))) {

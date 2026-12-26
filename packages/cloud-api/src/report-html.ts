@@ -22,6 +22,11 @@ export function linkReportImages(html: string, runId: string, screenshots: reado
   );
 }
 
+/** The CLI's report says which command saves a change. The baselines of a hosted run are saved on its page instead. */
+export const withRunPage = (html: string, runId: string): string =>
+  html.replace(/<p class="no-js">To keep a change,[^]*?<\/p>/, () =>
+    `<p class="no-js">To keep a change, <a href="/dashboard/runs/${encodeURIComponent(runId)}">open the page of this run</a>.</p>`);
+
 /** The report of a run whose CLI sent none: the numbers, without pictures. */
 export function generateReportHtml(run: Run): string {
   const results = run.results ?? [];

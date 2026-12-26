@@ -208,6 +208,25 @@ describe('triggerRun', () => {
     }
   });
 
+  // R-957
+  it('waits as long as the API asks when there were too many requests, once', async () => {
+    const pauses = vi.spyOn(globalThis, 'setTimeout').mockImplementation((run) => (queueMicrotask(run), 0));
+    const keys = [];
+    const answers = (...statuses) => async (_url, init) => {
+      keys.push(init.headers['Idempotency-Key']);
+      return new Response('{"id":"r"}', { status: statuses.shift(), headers: { 'Retry-After': '42' } });
+    };
+    const opts = { apiUrl: 'https://api', apiKey: 'k', previewUrl: 'https://p' };
+    try {
+      expect(await triggerRun(opts, answers(429, 202))).toEqual({ id: 'r' });
+      expect(pauses.mock.calls.map(([, ms]) => ms)).toContain(42_000);
+      expect([keys.length, new Set(keys).size]).toEqual([2, 1]);
+      await expect(triggerRun(opts, answers(429, 429, 202))).rejects.toThrow('429');
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('sends a request that got no answer once more, as the same run', async () => {
     const keys = [];
     const fakeFetch = async (_u, init) => {

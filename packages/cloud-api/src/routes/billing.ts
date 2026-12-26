@@ -120,7 +120,9 @@ async function resolveUser(env: BillingEnv | undefined, apiKey: string | undefin
   if (!apiKey) return null;
   const store = getStore(env);
   if (isProduction(env)) {
-    const rec = await store.getApiKey(await hashKey(apiKey));
+    const hash = await hashKey(apiKey);
+    const rec = await store.getApiKey(hash);
+    if (rec) await store.touchApiKey(hash, new Date().toISOString());
     return rec?.userId ?? null;
   }
   const userId = await allocateDemoUserId(store, apiKey);

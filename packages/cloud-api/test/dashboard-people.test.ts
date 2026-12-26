@@ -1,5 +1,6 @@
 // What people meet in the browser: errors, deletions, invitations, reports and the
 // viewer without a mouse (C-15, C-22, C-24, C-25, C-38, C-42, C-52, C-54, V-16, V-17, V-18).
+import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { allocateDemoUserId } from '../src/auth/demo-user.js';
@@ -323,6 +324,16 @@ describe('reports', () => {
         { name: '0_a_1440_chromium_0_current', type: 'current', bytes },
       ]),
     ).toBe('<img src="/dashboard/screenshots/r%201/s1/raw"><img src="images/0_a_1440_chromium_0_current.png">');
+  });
+
+  // R-955: the command in it saves baselines of a folder on this computer.
+  it('say where a change of a hosted run is kept', async () => {
+    const source = readFileSync(new URL('../../cli/src/report/html.ts', import.meta.url), 'utf8');
+    expect(source).toContain('<p class="no-js">To keep a change, ${approve');
+    await getMemoryStore().createRun(run({ reportHtml: '<p>a</p><p class="no-js">To keep a change, run <code>npx frontguard review</code>.</p><p>b</p>' }), 'ann');
+    const { doc } = await visit('/dashboard/runs/r1/report');
+    expect(doc.body.textContent).toBe('aTo keep a change, open the page of this run.b');
+    expect(doc.querySelector('a')!.getAttribute('href')).toBe('/dashboard/runs/r1');
   });
 
   it('open from the run page, without scripts', async () => {

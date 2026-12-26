@@ -457,6 +457,9 @@ describe('migrate (DM-1)', () => {
       INSERT INTO screenshots (id, run_id, route, viewport, browser, type, r2_key, left_out, created_at) VALUES
         ('1', 'r', '/a', 1440, 'chromium', 'current', 'k', 0, '2026-01-02'), ('2', 'r', '/b', 1440, 'chromium', 'current', 'k', 1, '2026-01-02');
       INSERT INTO baseline_approvals (id, run_id, reviewer_user_id, status, created_at) VALUES ('yes', 'r', 'u1', 'approved', '2026-01-03');
+      INSERT INTO runs (id, user_id, status, config, baselines_approved, created_at) VALUES ('mistake', 'u1', 'completed', '{}', 0, '2026-01-06');
+      INSERT INTO baseline_approvals (id, run_id, reviewer_user_id, status, created_at) VALUES ('taken-back', 'mistake', 'u1', 'approved', '2026-01-06');
+      INSERT INTO monitor_runs (id, monitor_id, user_id, run_id, status, screenshots, created_at) VALUES ('taken-back', 'm1', 'u1', 'mistake', 'regression', '${JSON.stringify([ref('/', { rejected: true })])}', '2026-01-06');
       INSERT INTO monitor_runs (id, monitor_id, user_id, run_id, status, screenshots, created_at) VALUES ('c1', 'm1', 'u1', 'r', 'passed', '${JSON.stringify(refs)}', '2026-01-02');
       INSERT INTO monitor_runs (id, monitor_id, user_id, status, screenshots, created_at) VALUES
         ('good', 'm1', 'u1', 'passed', '${JSON.stringify([ref('/')])}', '2026-01-03'), ('no', 'm1', 'u1', 'passed', '${JSON.stringify([ref('/', { rejected: true })])}', '2026-01-04'),
@@ -477,7 +480,7 @@ describe('migrate (DM-1)', () => {
     ]);
     expect(ofCheck('c1')).toEqual(refs);
     expect(ofCheck('c2')).toEqual(['u1/x/a.png']);
-    expect(withPictures()).toEqual(['good', 'no', 'open']);
+    expect(withPictures()).toEqual(['good', 'no', 'open', 'taken-back']);
     expect(ofCheck('no')).toEqual([ref('/', { rejected: true })]);
   });
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { app } from '../src/index.js';
+import { D1Store } from '../src/db/d1-store.js';
 import { resetMemoryStore } from '../src/db/factory.js';
 import { hashKey, MAX_KEYS_PER_USER } from '../src/auth/keys.js';
 import { migrate } from '../src/db/migrate.js';
@@ -104,6 +105,18 @@ describe('production auth — bearer tokens are validated against the store', ()
     }, { ENVIRONMENT: 'production', DB: db });
     expect(res.status).toBe(401);
     raw.close();
+  });
+
+  // R-956: a key that only reads its usage must not look unused.
+  it.each(['/v1/keys', '/v1/billing/usage'])('notes that a key was used at %s', async (path) => {
+    const { db } = createSqliteD1();
+    await migrate(db);
+    const store = new D1Store(db);
+    await store.createUser({ id: 'ann', plan: 'free', createdAt: '2026-01-01' });
+    await store.createApiKey({ keyHash: await hashKey('fg_used'), userId: 'ann', name: 'k', createdAt: '2026-01-01' });
+    const res = await app.request(path, { headers: { Authorization: 'Bearer fg_used' } }, { ENVIRONMENT: 'production', DB: db });
+    expect(res.status).toBe(200);
+    expect((await store.getApiKey(await hashKey('fg_used')))?.lastUsedAt).toMatch(/^20/);
   });
 
   it('accepts a hashed-and-stored key', async () => {

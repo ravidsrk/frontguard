@@ -20,7 +20,7 @@
  *   A file or a page behind the hash has a name of its own, which has no pictures yet.
  * - `screenshots.left_out`: a picture of an approved run that nobody chose, so it is no baseline.
  *   The rollback keeps such pictures, and rejected ones, under another type, so that the older code does not compare with them.
- *   It sets aside the pictures of failed checks that nobody approved, in `pictures_set_aside`: the older code would compare the next
+ *   It sets aside the pictures of failed checks whose approval does not stand, in `pictures_set_aside`: the older code would compare the next
  *   check with the changed picture and pass. So it compares with an earlier check. The next upgrade puts them back. A page that was rejected while others of its check were
  *   approved has no baseline in the older code, so look at such pages after a rollback.
  * - `screenshot_decisions`: a no to a whole run is a no to each of its pages from now on, so every no to a run that was
@@ -213,7 +213,7 @@ ${hiddenShot(`'${HIDDEN}' || ${SHOT_TYPE}`, `(json_extract(shot.value, '$.leftOu
 ${SET_ASIDE}
 INSERT INTO pictures_set_aside (check_id, screenshots) SELECT id, screenshots FROM monitor_runs
   WHERE screenshots IS NOT NULL AND (status = 'regression' OR screenshots LIKE '%"type":"${HIDDEN}%')
-    AND NOT EXISTS (SELECT 1 FROM baseline_approvals yes WHERE yes.run_id = monitor_runs.run_id AND yes.status = 'approved');
+    AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.id = monitor_runs.run_id AND runs.baselines_approved = 1);
 UPDATE monitor_runs SET screenshots = NULL WHERE id IN (SELECT check_id FROM pictures_set_aside);
 DROP INDEX IF EXISTS idx_teams_deleted;
 DROP INDEX IF EXISTS idx_masks_scope;
