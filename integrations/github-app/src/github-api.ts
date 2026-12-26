@@ -611,8 +611,8 @@ async function settingsInPackage(getPackage: Promise<FileContents | null>): Prom
     const settings = (JSON.parse(text) as { frontguard?: unknown } | null)?.frontguard;
     return settings ? { path, format: 'data', content: JSON.stringify(settings) } : null;
   } catch {
-    // Settings that nobody can read are not the same as none.
-    return /"frontguard"\s*:/.test(text) ? { path, format: 'data', content: text } : null;
+    // Settings that nobody can read are not the same as none. A script of that name is a text.
+    return /"frontguard"\s*:\s*\{/.test(text) ? { path, format: 'data', content: text } : null;
   }
 }
 

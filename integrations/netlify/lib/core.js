@@ -374,6 +374,13 @@ function defaultSleep(ms) {
 }
 
 /**
+ * Cutting a text can leave half an emoji, which GitHub does not take.
+ *
+ * @param {string} text
+ */
+const withoutHalves = (text) => text.replace(/[\ud800-\udbff](?![\udc00-\udfff])/g, '');
+
+/**
  * Posts a results comment to a GitHub PR. Best-effort; returns false on any
  * failure rather than throwing (build plugins should not crash on comment IO).
  *
@@ -401,7 +408,7 @@ export async function postPrComment(opts, fetchImpl = fetch) {
           'Content-Type': 'application/json',
           'User-Agent': 'frontguard-netlify-plugin',
         },
-        body: JSON.stringify({ body: opts.body }),
+        body: JSON.stringify({ body: withoutHalves(opts.body) }),
         signal: AbortSignal.timeout(opts.requestTimeoutMs ?? DEFAULT_GITHUB_TIMEOUT_MS),
       },
     );
@@ -459,7 +466,7 @@ export async function postCommitStatus(opts, fetchImpl = fetch) {
           state: opts.state,
           context: opts.context,
           // GitHub refuses a longer one.
-          description: opts.description.length > 140 ? `${opts.description.slice(0, 139)}…` : opts.description,
+          description: withoutHalves(opts.description.length > 140 ? `${opts.description.slice(0, 139)}…` : opts.description),
           ...(opts.targetUrl ? { target_url: opts.targetUrl } : {}),
         }),
         signal: AbortSignal.timeout(DEFAULT_GITHUB_TIMEOUT_MS),

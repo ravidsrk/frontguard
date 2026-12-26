@@ -246,6 +246,11 @@ describe('onSuccess — verdict', () => {
     const description = (await deploy({ failBuild: true })).status?.body.description;
     expect(description).toHaveLength(140);
     expect(description).toMatch(/…$/);
+    // R-1085: also with an emoji where the text ends.
+    for (const more of ['', 'x']) {
+      run.results = [{ status: 'error', route: '/a', error: more + '🙂'.repeat(250) }];
+      expect((await deploy({ failBuild: true })).status?.body.description).not.toMatch(/\p{Surrogate}/u);
+    }
   });
 
   it.each([

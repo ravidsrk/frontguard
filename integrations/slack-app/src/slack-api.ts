@@ -53,7 +53,7 @@ export function escapeSlackCodeSpan(input: string): string {
 }
 
 /** Slack refuses a whole message when one text in it is too long. */
-export const shorten = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+export const shorten = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).replace(/[\ud800-\udbff]$/, '')}…` : text);
 
 /** How to go on after a first run. */
 export const FIRST_RUN_HELP = 'Open the run and save the screenshots as baselines. Later runs are compared with them.';

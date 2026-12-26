@@ -8,7 +8,7 @@
  * @module outcome
  */
 
-import { isolate } from './page-text.js';
+import { cut, isolate } from './page-text.js';
 import { count } from './count.js';
 import type { Run, RunResult } from './types.js';
 
@@ -49,7 +49,7 @@ export function isResultError(result: Pick<RunResult, 'status'>): boolean {
 export const isNewPage = (result: Pick<RunResult, 'status'>): boolean => result.status === 'new' || result.status === 'new_baseline';
 
 /** Why a page was not compared, in one line: the browser adds a log that nobody needs here. */
-export const errorReason = (result: Pick<RunResult, 'error'>): string => (result.error ?? '').trim().split('\n')[0]!.slice(0, 200);
+export const errorReason = (result: Pick<RunResult, 'error'>): string => cut((result.error ?? '').trim().split('\n')[0]!, 200);
 
 /** Statuses that mean a page was compared with a baseline. `new` / `new_baseline` are no comparison. */
 const COMPARISON_STATUSES = new Set(['pass', 'changed', 'regression', 'unchanged', 'warning', 'flaky']);

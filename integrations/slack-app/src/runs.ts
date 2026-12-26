@@ -353,7 +353,7 @@ export function summarizeRun(
   const failed = (run.results ?? [])
     .filter((r) => (r?.status === 'error' || r?.status === 'failed') && r.route && r.error)
     .slice(0, MAX_NAMED_PAGES)
-    .map((r) => `${shorten(r.route!, 200)}: ${r.error!.trim().split('\n')[0]!.slice(0, 200)}`);
+    .map((r) => `${shorten(r.route!, 200)}: ${shorten(r.error!.trim().split('\n')[0]!, 200)}`);
   return {
     // As the person wrote it: the API keeps the site and the page apart.
     url: requestedUrl,

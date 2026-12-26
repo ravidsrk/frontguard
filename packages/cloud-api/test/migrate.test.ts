@@ -377,6 +377,9 @@ describe('migrate (DM-1)', () => {
       { id: 'q-keys', run_id: null }, { id: 'q-no-query', run_id: null }, { id: 'q-refs', run_id: null }, { id: 'unlinked', run_id: null },
     ]);
     const upSchema = describeSchema(raw);
+    // R-1081
+    raw.exec(`INSERT INTO masks (id, user_id, route, viewport, x, y, width, height, created_at, scope)
+      SELECT v.column1, id, '/', 1440, 0, 0, 9, 9, '2026-01-01', v.column2 FROM (SELECT id FROM users LIMIT 1), (VALUES ('of-p', 'p'), ('of-all', NULL)) v`);
 
     expect(await rollbackLatest(db)).toBe('011');
     const { teams, runs, masks, team_usage, team_member_usage, monitor_pages_awaiting_yes, known_pages, monitor_alert_state, monitors, account_write_locks } = describeSchema(raw);
@@ -399,6 +402,7 @@ describe('migrate (DM-1)', () => {
     assertLedger(raw, ALL_VERSIONS);
     expect(rows()).toEqual(expected);
     expect(pages()).toEqual(older);
+    expect(raw.prepare("SELECT id, scope FROM masks WHERE id LIKE 'of-%' ORDER BY id").all()).toEqual([{ id: 'of-all', scope: null }, { id: 'of-p', scope: 'p' }]);
     expect(describeSchema(raw)).toEqual(upSchema);
     expect(raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });

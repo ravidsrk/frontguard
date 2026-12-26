@@ -1508,17 +1508,20 @@ export class D1Store implements Store {
       lastAlertAt: row.last_alert_at != null ? String(row.last_alert_at) : undefined,
     };
   }
-  async setUsageAlertState(state: UsageAlertState): Promise<void> {
-    await this.db
+  async claimUsageWarning(userId: string, month: string, tier: 80 | 95, at: string): Promise<boolean> {
+    const result = await this.db
       .prepare(
-        `INSERT INTO usage_alert_state (user_id, month, last_tier, last_alert_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(user_id, month) DO UPDATE SET
-           last_tier = excluded.last_tier,
-           last_alert_at = excluded.last_alert_at`,
+        `INSERT INTO usage_alert_state (user_id, month, last_tier, last_alert_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(user_id, month) DO UPDATE SET last_tier = excluded.last_tier, last_alert_at = excluded.last_alert_at
+         WHERE last_tier < excluded.last_tier`,
       )
-      .bind(state.userId, state.month, state.lastTier, state.lastAlertAt ?? null)
+      .bind(userId, month, tier, at)
       .run();
+    return (result.meta?.changes ?? 0) > 0;
+  }
+
+  async releaseUsageWarning(userId: string, month: string, tier: 80 | 95): Promise<void> {
+    await this.db.prepare(`UPDATE usage_alert_state SET last_tier = ?3 - 1 WHERE user_id = ?1 AND month = ?2 AND last_tier = ?3`).bind(userId, month, tier).run();
   }
 
   // Masks --------------------------------------------------------------------

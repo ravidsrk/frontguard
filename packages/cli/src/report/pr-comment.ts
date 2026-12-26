@@ -204,7 +204,7 @@ function whatChanged(row: Row): string {
 }
 
 function shorten(text: string, max = 300): string {
-  return text.length > max ? `${text.slice(0, max)}…` : text;
+  return text.length > max ? `${text.slice(0, max).replace(/[\ud800-\udbff]$/, '')}…` : text;
 }
 
 function changes(result: RunResult): string {
@@ -508,7 +508,7 @@ export function renderFailure(message: string, commentKey?: string): string {
     commentMarker(key),
     `### ❌ Frontguard${key ? ` (${words(key)})` : ''}: the run could not start`,
     'Nothing was checked, so earlier results on this pull request do not count for its last commit.',
-    `<pre>${escapeHtml(message.slice(0, 5_000))}</pre>`,
+    `<pre>${escapeHtml(shorten(message, 5_000))}</pre>`,
     run && `<sub>[See the log of the run](${run})</sub>`,
   ].filter(Boolean).join('\n\n');
 }

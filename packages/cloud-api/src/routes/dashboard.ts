@@ -1378,11 +1378,11 @@ sessionDashboardRoutes.post('/runs/:runId/attachments', async (c) => {
   const kind = (allowedKinds as readonly string[]).includes(kindRaw)
     ? (kindRaw as (typeof allowedKinds)[number])
     : 'other';
-  const file = form.file as unknown as File | undefined;
-  const name = sanitizeDownloadFilename(
-    String(form.name ?? (file && 'name' in file ? file.name : 'attachment')),
-  );
+  const file = form.file as unknown as File | string | undefined;
   if (!file || typeof file === 'string') return c.json({ error: 'Missing file' }, 400);
+  const name = sanitizeDownloadFilename(
+    String(form.name ?? file.name ?? 'attachment'),
+  );
   if (typeof file.size === 'number' && file.size > MAX_ATTACHMENT_BYTES) {
     return c.json(
       { error: `Attachment exceeds maximum size of ${MAX_ATTACHMENT_BYTES} bytes` },

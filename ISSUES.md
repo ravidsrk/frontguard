@@ -1324,3 +1324,8 @@ Paths without a package are under packages/cli/src.
 | R-1078 | apps/web/src/styles.css, footer | The links in the footer are 32 px high on wide touch screens | audit 45 design 3 | low | Fixed: done, with a test |
 | R-1079 | cli/src/report/assets/report.css, .keys | The list of keys is cut at the right on a 320 px phone with 200% text | audit 45 design 4 | cosmetic | Fixed: done, with a test |
 | R-1080 | apps/web/src/routes/brand.tsx | The color swatches of /brand are empty in contrast themes | audit 45 design 5 | cosmetic | Fixed: done, with a test |
+| R-1081 | cloud-api/src/db/migrations/011 | After a rollback and the next upgrade, an ignored region of one project hides changes on every site of its owner | audit 46 hosted 1 | low | Fixed: done, with a test |
+| R-1082 | cloud-api/src/billing/spend-cap.ts | A person on a personal plan gets a usage warning several times when runs start together | audit 46 hosted 2 | low | Fixed: done, with a test |
+| R-1083 | integrations/github-app/src/github-api.ts, settingsInPackage | A script named frontguard counts as settings when package.json does not parse (from my fix of R-1063) | audit 46 hosted 3 | cosmetic | Fixed: done, with a test |
+| R-1084 | cloud-api/src/routes/dashboard.ts, attachments | An upload whose file field is text answers 500 instead of 400 | audit 46 hosted 4 | cosmetic | Fixed: done, with a test |
+| R-1085 | integrations/netlify/lib/core.js | Texts for GitHub can be cut in the middle of an emoji | audit 46 hosted, suspicion | cosmetic | Fixed: done, with a test |

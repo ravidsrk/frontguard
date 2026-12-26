@@ -571,6 +571,15 @@ describe('attachments upload + download', () => {
     expect(res.headers.get('Content-Disposition')).toBe(disposition);
   });
 
+  // R-1084
+  it('refuses a file that is only text', async () => {
+    await getMemoryStore().createRun(makeRunForUser(), 'u1');
+    const form = new FormData();
+    form.set('file', 'text');
+    const res = await app.request('/dashboard/runs/r1/attachments', { method: 'POST', headers: await sessionHeader('u1'), body: form });
+    expect([res.status, await res.json()]).toEqual([400, { error: 'Missing file' }]);
+  });
+
   it('rejects download by a non-owner', async () => {
     const store = getMemoryStore();
     await store.createRun(makeRunForUser(), 'u1');

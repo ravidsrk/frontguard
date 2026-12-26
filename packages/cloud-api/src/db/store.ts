@@ -352,8 +352,10 @@ export interface Store extends MonitorStore, TeamStore, MaskStore, AttachmentSto
   getUsage(userId: string, month: string): Promise<UsageRecord>;
   /** Returns the spend-cap warning tier already alerted for (user, month), or null. */
   getUsageAlertState(userId: string, month: string): Promise<UsageAlertState | null>;
-  /** Upserts the spend-cap warning tier for (user, month). */
-  setUsageAlertState(state: UsageAlertState): Promise<void>;
+  /** Whether the caller is the one that sends this usage warning. Only one is, and none after a higher one. */
+  claimUsageWarning(userId: string, month: string, tier: 80 | 95, at: string): Promise<boolean>;
+  /** Gives the claim back when the warning did not go out. */
+  releaseUsageWarning(userId: string, month: string, tier: 80 | 95): Promise<void>;
 
   // Screenshot decisions (bulk approve/reject, Task 15.4) -------------------
   /** Records a per-screenshot accept/reject decision. */
@@ -456,7 +458,7 @@ export class InMemoryStore implements Store {
   private activity: TeamActivity[] = [];
   private masks = new Map<string, IgnoreMask>();
   private attachments = new Map<string, RunAttachment>();
-  private usageAlertState = new Map<string, UsageAlertState>(); // key: `${userId}:${month}`
+  private usageAlertState = new Map<string, { lastTier: number; lastAlertAt: string }>(); // key: `${userId}:${month}`
   private decisions: ScreenshotDecision[] = [];
   private backgroundFailures: BackgroundFailure[] = [];
 
@@ -1414,10 +1416,19 @@ export class InMemoryStore implements Store {
     );
   }
   async getUsageAlertState(userId: string, month: string): Promise<UsageAlertState | null> {
-    return this.usageAlertState.get(`${userId}:${month}`) ?? null;
+    const state = this.usageAlertState.get(`${userId}:${month}`);
+    return state ? { userId, month, ...state, lastTier: state.lastTier === 80 || state.lastTier === 95 ? state.lastTier : 0 } : null;
   }
-  async setUsageAlertState(state: UsageAlertState): Promise<void> {
-    this.usageAlertState.set(`${state.userId}:${state.month}`, { ...state });
+  async claimUsageWarning(userId: string, month: string, tier: 80 | 95, at: string): Promise<boolean> {
+    const key = `${userId}:${month}`;
+    if ((this.usageAlertState.get(key)?.lastTier ?? 0) >= tier) return false;
+    this.usageAlertState.set(key, { lastTier: tier, lastAlertAt: at });
+    return true;
+  }
+  async releaseUsageWarning(userId: string, month: string, tier: 80 | 95): Promise<void> {
+    const key = `${userId}:${month}`;
+    const state = this.usageAlertState.get(key);
+    if (state?.lastTier === tier) this.usageAlertState.set(key, { ...state, lastTier: tier - 1 });
   }
 
   // Masks --------------------------------------------------------------------

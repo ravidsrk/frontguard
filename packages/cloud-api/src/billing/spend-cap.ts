@@ -103,27 +103,11 @@ export async function evaluateSpendCap(
     return { reason: 'sent', tier, delivery };
   }
 
-  const state = await store.getUsageAlertState(user.id, month);
-  if (state && state.lastTier >= tier) {
-    // Already alerted at this (or a higher) tier this month — don't re-spam.
-    return { reason: 'unchanged', tier };
-  }
-
-  if (!user.email) {
-    // Persist the tier so we won't keep retrying when there's no inbox.
-    await store.setUsageAlertState({ userId: user.id, month, lastTier: tier, lastAlertAt: now.toISOString() });
-    return { reason: 'no-email', tier };
-  }
-
-  const delivery = await sendUsageWarningEmail(
-    env,
-    [user.email],
-    usage,
-    fetchImpl,
-  );
+  // First the claim, because several runs can start at the same time. Without an address it stands too, so that nobody tries again.
+  if (!(await store.claimUsageWarning(user.id, month, tier, now.toISOString()))) return { reason: 'unchanged', tier };
+  if (!user.email) return { reason: 'no-email', tier };
+  const delivery = await sendUsageWarningEmail(env, [user.email], usage, fetchImpl);
   // One that did not go out is tried again with the next run.
-  if (delivery.ok) {
-    await store.setUsageAlertState({ userId: user.id, month, lastTier: tier, lastAlertAt: now.toISOString() });
-  }
+  if (!delivery.ok) await store.releaseUsageWarning(user.id, month, tier);
   return { reason: 'sent', tier, delivery };
 }

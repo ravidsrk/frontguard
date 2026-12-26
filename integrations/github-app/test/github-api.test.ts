@@ -275,6 +275,8 @@ describe('getRepoConfig', () => {
     expect(await inPackage('{"name":"web","frontguard":{"threshold":0.02}}')).toEqual({ path: 'package.json', format: 'data', content: '{"threshold":0.02}' });
     expect(await inPackage('{"name":"web"}')).toBeNull();
     expect(await inPackage('{"name":')).toBeNull();
+    // R-1083
+    expect(await inPackage('{"scripts":{"frontguard":"frontguard run"},}')).toBeNull();
 
     // R-1063: settings that cannot be read are not the same as none, also where YAML would read the file.
     for (const broken of ['{"frontguard":{"routes":["/"]},}', '{"frontguard":{\n<<<<<<< HEAD\n"threshold":0.02}}']) {

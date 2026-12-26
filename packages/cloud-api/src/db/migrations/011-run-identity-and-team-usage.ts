@@ -7,7 +7,8 @@
  * - `runs.idempotency_key`: a repeated submission finds the run of the first one.
  * - `runs.check_due`: a GitHub check still waits for the result of the run.
  * - `masks.scope`: the project or site an ignored region belongs to. Older regions have
- *   none and still apply to every site of their owner.
+ *   none and still apply to every site of their owner. The older code applies all of them everywhere, so the rollback
+ *   keeps the project or site of each in `scopes_set_aside`, and the next upgrade puts it back.
  * - `team_usage.alert_tier` and `team_member_usage`: one usage warning per team, and
  *   what each member used of the team's pool.
  * - `monitor_runs.screenshots` and `run_id`: emptied where the run and so its images were
@@ -79,6 +80,12 @@ const SET_ASIDE = `CREATE TABLE IF NOT EXISTS pictures_set_aside (
   screenshots TEXT NOT NULL
 );`;
 
+/** The same for what an ignored region belongs to. */
+const SCOPES_SET_ASIDE = `CREATE TABLE IF NOT EXISTS scopes_set_aside (
+  mask_id TEXT PRIMARY KEY REFERENCES masks(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL
+);`;
+
 /** A route as `shotKey` writes it. */
 const routeKey = (route: string): string => `CASE WHEN ${route} LIKE '/%' THEN '' ELSE '/' END || ${route}`;
 
@@ -94,6 +101,9 @@ ALTER TABLE runs ADD COLUMN monitor_id TEXT;
 ALTER TABLE runs ADD COLUMN idempotency_key TEXT;
 ALTER TABLE runs ADD COLUMN check_due TEXT;
 ALTER TABLE masks ADD COLUMN scope TEXT;
+${SCOPES_SET_ASIDE}
+UPDATE masks SET scope = (SELECT scope FROM scopes_set_aside WHERE mask_id = masks.id);
+DROP TABLE scopes_set_aside;
 ALTER TABLE monitor_alert_state ADD COLUMN told TEXT;
 ALTER TABLE monitor_alert_state ADD COLUMN stop TEXT;
 ALTER TABLE monitor_alert_state ADD COLUMN news TEXT;
@@ -228,6 +238,8 @@ DROP TABLE IF EXISTS known_pages;
 DROP TABLE IF EXISTS installation;
 DROP TABLE IF EXISTS checks_of_erased_runs;
 ALTER TABLE team_usage DROP COLUMN alert_tier;
+${SCOPES_SET_ASIDE}
+INSERT INTO scopes_set_aside (mask_id, scope) SELECT id, scope FROM masks WHERE scope IS NOT NULL;
 ALTER TABLE masks DROP COLUMN scope;
 ALTER TABLE users DROP COLUMN former_names;
 ALTER TABLE account_write_locks DROP COLUMN sweep_due;
