@@ -85,6 +85,7 @@ The app reads the first of these files from the base branch:
 
 1. `.github/frontguard.yml` or `.github/frontguard.yaml`
 2. `frontguard.config.json`
+3. `package.json`, when it has a `frontguard` key and there is no other config
 
 and passes on `routes`, `viewports`, `browsers`, `threshold` and `projectId`. `previewMatch` stays
 with the app and [chooses the preview to test](#several-previews-of-one-commit). The check names
@@ -96,7 +97,7 @@ A pull request that would break the file is blocked before the merge. One that r
 blocked by the broken one, is not tested, and counts after the merge. It is only called a repair when the Cloud API
 accepts the new settings. One that replaces a mistake with another one is blocked, with both reasons.
 
-`frontguard.config.ts`, `.js` and `.mjs` are code. The app does not execute code
+`frontguard.config.ts`, `.js`, `.mjs`, `.cjs`, `.mts` and `.cts` are code. The app does not execute code
 from a repository, so the check then says that the file was not read and that the
 defaults were used. Add one of the files above to change the settings of cloud runs.
 

@@ -82,7 +82,7 @@ export async function recordAnswer(store: Store, run: Run, answer: 'yes' | 'no',
   }
   if (histories.size === 0) return;
   // Before the history, so that no check is taken meanwhile that would become the baseline.
-  if (answer === 'no') await store.awaitYes(counts, new Date().toISOString());
+  if (answer === 'no') await store.awaitYes(counts, new Date().toISOString(), run.id);
   let passes = 0;
   while (passes++ < MAX_PASSES && (await updateHistories(store, histories, run, answer, approvedAt, saves)) > 0);
   if (answer === 'yes') {

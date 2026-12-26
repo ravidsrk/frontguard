@@ -437,7 +437,8 @@ export class InMemoryStore implements Store {
   private monitorRuns: MonitorRun[] = [];
   private alertState = new Map<string, MonitorAlertState>();
   /** By monitor and page: the time of the last no. */
-  private awaitingYes = new Map<string, Map<string, { since: string; pastRunId?: string }>>();
+  /** By monitor, page and the run of the no: since when. */
+  private awaitingYes = new Map<string, Map<string, Map<string, string>>>();
   /** By history. */
   /** The addresses and logins that a person had before. */
   private formerNames = new Map<string, Set<string>>();
@@ -1729,27 +1730,28 @@ export class InMemoryStore implements Store {
       });
     }
   }
-  async awaitYes(pages: PagesOfMonitors, since: string, pastRunId?: string): Promise<void> {
+  async awaitYes(pages: PagesOfMonitors, since: string, runId: string): Promise<void> {
     for (const [monitorId, some] of pages) {
       if (!this.monitors.has(monitorId)) continue;
-      const waiting = this.awaitingYes.get(monitorId) ?? new Map<string, { since: string; pastRunId?: string }>();
-      for (const page of some.map(pageKey)) {
-        const before = waiting.get(page);
-        waiting.set(page, { since, pastRunId: !before || before.pastRunId === pastRunId ? pastRunId : undefined });
-      }
+      const waiting = this.awaitingYes.get(monitorId) ?? new Map<string, Map<string, string>>();
+      for (const page of some.map(pageKey)) waiting.set(page, (waiting.get(page) ?? new Map<string, string>()).set(runId, since));
       this.awaitingYes.set(monitorId, waiting);
     }
   }
   async stopAwaitingYes(pages: PagesOfMonitors, until?: string): Promise<void> {
-    for (const [monitorId, some] of pages) {
-      const waiting = this.awaitingYes.get(monitorId);
-      for (const page of some.map(pageKey)) if (until === undefined || (waiting?.get(page)?.since ?? '') <= until) waiting?.delete(page);
-    }
+    this.dropNoes(pages, (_, since) => until === undefined || since <= until);
   }
-  async stopAwaitingYesTo(pastRunId: string, pages: PagesOfMonitors): Promise<void> {
+  async stopAwaitingYesTo(runId: string, pages: PagesOfMonitors): Promise<void> {
+    this.dropNoes(pages, (id) => id === runId);
+  }
+  private dropNoes(pages: PagesOfMonitors, isOver: (runId: string, since: string) => boolean): void {
     for (const [monitorId, some] of pages) {
       const waiting = this.awaitingYes.get(monitorId);
-      for (const page of some.map(pageKey)) if (waiting?.get(page)?.pastRunId === pastRunId) waiting.delete(page);
+      for (const page of some.map(pageKey)) {
+        const noes = waiting?.get(page);
+        for (const [runId, since] of noes ?? []) if (isOver(runId, since)) noes!.delete(runId);
+        if (noes?.size === 0) waiting!.delete(page);
+      }
     }
   }
   async listAllPagesAwaitingYes(userId: string): Promise<Map<string, Set<string>>> {

@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The search for pages also follows links inside web components (open shadow roots) and SVG pictures. Such pages were left out before without a word, so a run can find new ones. Look at them and save their baselines.
 - `frontguard.config.cjs`, `.mts` and `.cts` are found without `-c`. A JSON config with a byte order mark loads, and an error in one names the file.
 - `init` knows the ports of Eleventy, VuePress, VitePress and Hexo, and starts their server in CI.
+- `init` keeps settings that are in `package.json`. Before, it wrote a config file with defaults, which counts instead of them. The GitHub App reads them there too, and knows the configs that end in `.cjs`, `.mts` and `.cts`.
 - `init --storybook-url` writes a config for Storybook also when no `.storybook` folder is found. Before, the address was ignored.
 - The accessibility check leaves out the addresses in `blockUrls`, as the screenshots do. Before, a chat widget that kept loading could stop it, and with `failOnViolation` no baseline was saved.
 - In the report, the pictures stay in place while you step through the changes of a page, and Hebrew and Arabic addresses keep the order of their parts.

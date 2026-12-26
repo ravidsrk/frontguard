@@ -589,7 +589,19 @@ export const CONFIG_PATHS: ReadonlyArray<Pick<RepoConfig, 'path' | 'format'>> = 
   { path: 'frontguard.config.ts', format: 'code' },
   { path: 'frontguard.config.js', format: 'code' },
   { path: 'frontguard.config.mjs', format: 'code' },
+  { path: 'frontguard.config.cjs', format: 'code' },
+  { path: 'frontguard.config.mts', format: 'code' },
+  { path: 'frontguard.config.cts', format: 'code' },
 ];
+
+/** What the CLI reads from the `frontguard` key of a package.json, when there is no other config. */
+function settingsInPackage(text = ''): unknown {
+  try {
+    return (JSON.parse(text.replace(/^\uFEFF/, '')) as { frontguard?: unknown } | null)?.frontguard ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Reads a repo's Frontguard configuration: the first one found, or `null`. */
 export async function getRepoConfig(
@@ -603,7 +615,8 @@ export async function getRepoConfig(
     const file = await getFileContents(token, owner, repo, candidate.path, ref, fetchImpl);
     if (file) return { path: candidate.path, format: candidate.format, content: file.content };
   }
-  return null;
+  const settings = settingsInPackage((await getFileContents(token, owner, repo, 'package.json', ref, fetchImpl))?.content);
+  return settings === undefined ? null : { path: 'package.json', format: 'data', content: JSON.stringify(settings) };
 }
 
 /**

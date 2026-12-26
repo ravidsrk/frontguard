@@ -1099,7 +1099,7 @@ export function renderMonitorHistory(
     <div><a href="${link({ sort: sort === 'newest' ? 'oldest' : 'newest' })}">Show ${sort === 'newest' ? 'oldest' : 'newest'} first</a></div>
   </div>
   ${rows.length ? `<p class="mute">${rows.length === runs.length ? `${covered[0]!.toUpperCase()}${covered.slice(1)}` : `${rows.length} of ${covered}`}</p>` : ''}
-  ${rows.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], rows) : `<p class="empty">${runs.length ? runs.length === 1 ? 'The only check does not match these filters.' : `None of ${filters.before ? `the ${covered}` : covered.replace(/^all /, 'the ')} match these filters.` : filters.before ? `No checks before ${escapeHtml(dateTime(filters.before))}.` : 'Nothing has run yet.'}</p>`}
+  ${rows.length ? table(['When', 'Result', 'Regressions', 'Attempts', '<span class="sr">Screenshots</span>'], rows) : `<p class="empty">${runs.length ? runs.length === 1 ? `The only check${filters.before ? ` before ${escapeHtml(dateTime(filters.before))}` : ''} does not match these filters.` : `None of ${filters.before ? `the ${covered}` : covered.replace(/^all /, 'the ')} match these filters.` : filters.before ? `No checks before ${escapeHtml(dateTime(filters.before))}.` : 'Nothing has run yet.'}</p>`}
   ${turns ? `<div class="actions" style="margin-top:var(--s6)">${turns}</div>` : ''}
 </main>`,
     { current: 'monitors', csrfToken: security?.csrfToken },
@@ -1589,6 +1589,7 @@ export function renderMasksSettings(
   security?: RenderSecurityOptions,
   projectNames: Record<string, string> = {},
   done?: string,
+  isDeletable: (mask: IgnoreMask) => boolean = () => true,
 ): string {
   const rows = masks.map((m) => {
     // Where the region is, on a page drawn as wide as the swatch.
@@ -1598,7 +1599,7 @@ export function renderMasksSettings(
     return `<li>
         <span class="swatch" aria-hidden="true"><i style="${where}"></i></span>
         <span class="what"><strong class="mono"><bdi>${escapeHtml(m.route)}</bdi></strong>${m.label ? ` ${escapeHtml(m.label)}` : ''}<br/><span class="mute nums">${m.width}×${m.height}px, ${m.x} from the left and ${m.y} from the top, on ${m.viewport}px screens. For ${m.scope ? escapeHtml(projectNames[m.scope] ?? m.scope) : 'all your sites'}. Added ${relativeTime(m.createdAt, now)}.</span></span>
-        <a class="btn" href="/dashboard/settings/masks/${encodePathSegment(m.id)}/delete" aria-label="Delete the region on ${escapeHtml(isolate(m.route))} at ${m.x}, ${m.y}">Delete</a>
+        ${isDeletable(m) ? `<a class="btn" href="/dashboard/settings/masks/${encodePathSegment(m.id)}/delete" aria-label="Delete the region on ${escapeHtml(isolate(m.route))} at ${m.x}, ${m.y}">Delete</a>` : ''}
       </li>`;
   });
   return page('Ignored regions', `<main class="wrap" id="main-content">

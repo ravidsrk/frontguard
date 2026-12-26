@@ -569,6 +569,24 @@ describe('init --ci in a project that is already set up', () => {
     expect(output).toMatch(/If you change the address later, delete the workflow and run .* init --ci again\./);
   });
 
+  // R-1051
+  it.each([[{ baseUrl: 'http://localhost:5600', routes: ['/', '/pricing'] }, undefined], [{ baseUrl: 'http://localhost:5600', viewports: 'no' }, /Could not load package\.json/]])('keeps settings that are in package.json: %j', async (frontguard, problem) => {
+    const text = JSON.stringify({ scripts: { dev: 'vite --port 5600', storybook: 'storybook dev' }, devDependencies: { vite: '1' }, frontguard });
+    writeFileSync(join(dir, 'package.json'), text);
+    const plain = await initWithOutput({ cwd: dir });
+    expect(plain.exitCode).toBe(1);
+    expect(plain.output).toContain('package.json has settings under "frontguard" already, so nothing was written. Take them out first to start over.');
+    const { exitCode, output } = await initWithOutput({ cwd: dir, ci: true });
+    expect(exitCode).toBe(0);
+    if (problem) expect(output).toMatch(problem);
+    expect(output).toContain('Kept package.json as it is');
+    expect(output).toContain('git add package.json');
+    expect(readFileSync(workflow(), 'utf-8')).toContain("const u='http://localhost:5600'");
+    expect(existsSync(join(dir, 'frontguard.config.ts'))).toBe(false);
+    expect(readFileSync(join(dir, 'package.json'), 'utf-8')).toBe(text);
+    expect((await initWithOutput({ cwd: dir, ci: true })).output).toContain('Delete the workflow to write it again.');
+  });
+
   it('does the same for Storybook, unless --storybook-url says otherwise', async () => {
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { storybook: 'storybook dev -p 7007' } }));
     await initWithOutput({ cwd: dir, ci: true, storybook: true });

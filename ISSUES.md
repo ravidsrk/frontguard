@@ -1291,3 +1291,8 @@ Paths without a package are under packages/cli/src.
 | R-1045 | cli/src, story messages | "in the Ladle any more" and "the Histoire" | audit 43 command 5 | cosmetic | Fixed: reworded |
 | R-1046 | cli/src/cli/init*, startedBy | init --ci writes port 3000 when scripts run through two levels or the port is set in front of the script | audit 43 command, suspicions 1 and 2 | low | Fixed: done, with a test |
 | R-1047 | cli/src/discovery/crawler.ts | A page that redirects to itself stops the search without saying that discover.exclude leaves it out | audit 43 command, suspicion 3 | low | Fixed: done, with a test |
+| R-1048 | cloud-api/src/monitor-baselines.ts | A yes no longer frees a monitor that left the project after the no, or after two noes (gap of my fix of R-1028) | audit 44 hosted 1 | low | Fixed: done, with a test |
+| R-1049 | cloud-api/src/dashboard, ignored regions | A viewer gets a Delete button that ends in "Region not found", and the page can say deleted when nothing was | audit 44 hosted 2 | low | Fixed: done, with a test |
+| R-1050 | cloud-api/src/dashboard/render.ts | "The only check does not match" on an older page of the history | audit 44 hosted 3 | cosmetic | Fixed: done, with a test |
+| R-1051 | cli/src/cli/init.ts | init does not see settings in package.json, writes a config file with defaults over them, and routes drop out without a word | audit 44 docs 1 | medium | Fixed: done, with a test |
+| R-1052 | integrations/github-app/src/github-api.ts, CONFIG_PATHS | A repository with a .cjs, .cts or .mts config, or settings in package.json, counts as one without a config and gets a pull request that adds one | audit 44 docs 2 | low | Fixed: done, with a test |

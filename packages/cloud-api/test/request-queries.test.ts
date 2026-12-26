@@ -55,7 +55,7 @@ const manyMonitors = async (userId: string) => {
     await ctx.store.createMonitor(makeMonitor({ id: `m${i}`, userId, projectId: `p${i}` }));
   });
   for (let i = 0; i < MANY; i += 3) await ctx.store.stopMonitor(`m${i}`, newStop('It was stopped.', new Date(at)));
-  await ctx.store.awaitYes(new Map(Array.from({ length: MANY / 3 }, (_, i) => [`m${3 * i + 1}`, ['1440 /']])), at);
+  await ctx.store.awaitYes(new Map(Array.from({ length: MANY / 3 }, (_, i) => [`m${3 * i + 1}`, ['1440 /']])), at, 'r');
 };
 
 describe('a request of somebody with 300 monitors, each in a project of its own', () => {

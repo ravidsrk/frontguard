@@ -62,6 +62,22 @@ describe('an ignored region', () => {
     expect(await skipped('ann', { projectId: 'p' })).toBe(0);
   });
 
+  // R-1049
+  it('of a project is only looked at by a viewer', async () => {
+    await ctx.store.createRun(makeRun('r1', { projectId: 'p' }), 'ann');
+    const { id } = (await save('ann', 'r1')).body.mask;
+    const path = `/dashboard/settings/masks/${id}/delete`;
+    expect(await page('bob')).toContain(path);
+    await ctx.store.updateMemberRole('t', 'bob', 'viewer');
+    expect(await page('bob')).toContain('For shop.');
+    expect(await page('bob')).not.toContain(path);
+    for (const answer of [await ctx.visit('bob', path), await ctx.visit('bob', path, {})]) {
+      expect(answer.status).toBe(403);
+      expect(await answer.text()).toContain('Your role in this team can only look');
+    }
+    expect(await skipped('ann', { projectId: 'p' })).toBe(1);
+  });
+
   it('goes with its project', async () => {
     await ctx.store.createRun(makeRun('r1', { projectId: 'p' }), 'ann');
     await save('bob', 'r1');

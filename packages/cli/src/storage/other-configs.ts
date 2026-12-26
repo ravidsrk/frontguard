@@ -72,7 +72,7 @@ function looksLikeConfig(path: string): boolean {
 }
 
 /** The config that Frontguard would find in a folder by itself. */
-function foundByItself(folder: string): string | undefined {
+export function foundByItself(folder: string): string | undefined {
   const file = CONFIG_FILES.find((name) => existsSync(join(folder, name)));
   if (file) return file;
   try {

@@ -163,6 +163,8 @@ async function refuse(
   return page ? page() : renderHtmlWithCsp(c, renderMessage('That did not work', body.error), status);
 }
 
+const ONLY_LOOK = 'Your role in this team can only look';
+
 const notFound = (c: Context, what: string): Response =>
   renderHtmlWithCsp(
     c,
@@ -1164,7 +1166,7 @@ sessionDashboardRoutes.post('/masks', async (c) => {
   const run = runId && (await isRunAccessibleByUser(store, runId, userId)) ? await store.getRun(runId) : null;
   if (runId && !run) return c.json({ error: 'Run not found' }, 404);
   if (runId && !(await canUserMutateRun(store, runId, userId))) {
-    return c.json({ error: 'Your role in this team can only look' }, 403);
+    return c.json({ error: ONLY_LOOK }, 403);
   }
   if ((await store.listMasks(userId)).length >= MAX_MASKS_PER_USER) {
     return c.json({ error: `An account can have up to ${MAX_MASKS_PER_USER} ignored regions` }, 409);
@@ -1190,27 +1192,31 @@ sessionDashboardRoutes.post('/masks', async (c) => {
 sessionDashboardRoutes.get('/settings/masks', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? loginPage(c);
-  const masks = await session.store.listVisibleMasks(session.userId);
-  const projects = await session.store.getProjects([...new Set(masks.flatMap((m) => m.scope ?? []))]);
-  const projectNames = Object.fromEntries(projects.map((p) => [p.id, p.name]));
-  return renderHtmlWithCsp(c, renderMasksSettings(masks, new Date(), session, projectNames, c.req.query('done')));
+  const { masks, projectNames, isDeletable } = await regionsOf(session.store, session.userId);
+  return renderHtmlWithCsp(c, renderMasksSettings(masks, new Date(), session, projectNames, c.req.query('done'), isDeletable));
 });
 
-/** A region of the user, or one in a project where they may run tests. */
-async function deletableMask(store: Store, userId: string, id: string): Promise<IgnoreMask | null> {
-  const mask = (await store.listVisibleMasks(userId)).find((m) => m.id === id);
-  const project = mask?.scope ? await store.getProjectById(mask.scope) : null;
-  if (!mask || !project) return mask ?? null;
-  const member = await store.getMember(project.teamId, userId);
-  return member && can(member.role, 'run_tests') ? mask : null;
+/** The regions that a person sees. They can delete their own, and those of a project where they may run tests. */
+async function regionsOf(store: Store, userId: string) {
+  const masks = await store.listVisibleMasks(userId);
+  const projects = await store.getProjects([...new Set(masks.flatMap((m) => m.scope ?? []))]);
+  const roles = new Map((projects.length > 0 ? await store.listTeamsForUser(userId) : []).map((team) => [team.id, team.role]));
+  const isDeletable = ({ scope }: IgnoreMask): boolean => {
+    const project = projects.find((p) => p.id === scope);
+    const role = project && roles.get(project.teamId);
+    return !project || (role !== undefined && can(role, 'run_tests'));
+  };
+  return { masks, projectNames: Object.fromEntries(projects.map((p) => [p.id, p.name])), isDeletable };
 }
 
 // GET /dashboard/settings/masks/:id/delete — ask before deleting.
 sessionDashboardRoutes.get('/settings/masks/:id/delete', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? loginPage(c);
-  const mask = await deletableMask(session.store, session.userId, c.req.param('id'));
+  const { masks, isDeletable } = await regionsOf(session.store, session.userId);
+  const mask = masks.find((m) => m.id === c.req.param('id'));
   if (!mask) return notFound(c, 'Region');
+  if (!isDeletable(mask)) return refuse(c, 403, { error: ONLY_LOOK });
   return renderHtmlWithCsp(
     c,
     renderConfirmDelete(
@@ -1231,7 +1237,10 @@ sessionDashboardRoutes.post('/settings/masks/:id/delete', async (c) => {
   if (!session.ok) return session.rateLimited ?? c.redirect('/dashboard', 302);
   const csrfRejection = await verifyDashboardCsrf(c, session.sessionCookie);
   if (csrfRejection) return csrfRejection;
-  const mask = await deletableMask(session.store, session.userId, c.req.param('id'));
+  const { masks, isDeletable } = await regionsOf(session.store, session.userId);
+  // One that is gone already was deleted by a second click, or by somebody else.
+  const mask = masks.find((m) => m.id === c.req.param('id'));
+  if (mask && !isDeletable(mask)) return refuse(c, 403, { error: ONLY_LOOK });
   if (mask) await session.store.deleteMask(mask.id, mask.userId);
   return c.redirect('/dashboard/settings/masks?done=region-deleted#title', 302);
 });

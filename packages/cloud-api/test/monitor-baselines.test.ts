@@ -481,17 +481,34 @@ describe('taking an approval back', () => {
       await approve(older);
       expect(await awaiting()).toEqual([]);
 
-      const [page] = ['1440 /'];
       const { store } = ctx;
-      await store.awaitYes(new Map([['m', [page!]]]), 'a', 'r1');
-      await store.stopAwaitingYesTo('r2', new Map([['m', [page!]]]));
+      const pages = new Map([['m', ['1440 /']]]);
+      await store.awaitYes(pages, '2', 'r1');
+      await store.awaitYes(pages, '1', 'r2');
+      await store.awaitYes(pages, '3', 'r2');
+      await store.stopAwaitingYesTo('r3', pages);
+      await store.stopAwaitingYes(pages, '2');
+      await store.stopAwaitingYesTo('r1', pages);
       expect(await awaiting()).toHaveLength(1);
-      await store.awaitYes(new Map([['m', [page!]]]), 'b', 'r2');
-      await store.stopAwaitingYesTo('r2', new Map([['m', [page!]]]));
+      await store.stopAwaitingYesTo('r2', pages);
+      expect(await awaiting()).toEqual([]);
+    });
+
+    // R-1048
+    it('a yes takes a no back that came before the monitor left, also one of two', async () => {
+      await saveInProject(1, 'r1', 1);
+      await saveInProject(2, 'r2', 1);
+      await ctx.store.createMonitor(makeMonitor({ projectId: 'p' }));
+      at(3);
+      await check(3, ...compared('changed', 1, 2));
+      await reject('r1');
+      await reject('r2');
+      await change({ projectId: null });
       expect(await awaiting()).toHaveLength(1);
-      await store.awaitYes(new Map([['m', [page!]]]), 'c', 'r1');
-      await store.stopAwaitingYesTo('r1', new Map([['m', [page!]]]));
+      await approve('r1');
       expect(await awaiting()).toHaveLength(1);
+      await approve('r2');
+      expect(await awaiting()).toEqual([]);
     });
 
     // R-1029

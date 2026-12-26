@@ -242,9 +242,9 @@ CREATE TABLE IF NOT EXISTS monitor_alert_state (
 CREATE TABLE IF NOT EXISTS monitor_pages_awaiting_yes (
   monitor_id TEXT NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
   page TEXT NOT NULL,            -- viewport and route
+  run_id TEXT NOT NULL,          -- the run of the no. Once the monitor has left it, a yes to it ends only this no
   since TEXT NOT NULL,           -- time of the last no
-  past_run_id TEXT,              -- set while the only no is to this run, which the monitor has left
-  PRIMARY KEY (monitor_id, page)
+  PRIMARY KEY (monitor_id, page, run_id)
 );
 
 -- Pages that were compared, saved or answered about before. Without a usable baseline they need a yes: they are not new.

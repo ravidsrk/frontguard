@@ -22,7 +22,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import chalk from 'chalk';
-import { CONFIG_FILES, detectFramework, generateDefaultConfig, loadConfigFrom } from '../core/config.js';
+import { detectFramework, generateDefaultConfig, loadConfigFrom } from '../core/config.js';
 import { browserInstallCommand } from '../core/pipeline-errors.js';
 import type { CaptureRunnerName } from '../core/types.js';
 import { comparedAddress, comparedRunner } from '../discovery/capture-runner.js';
@@ -41,6 +41,7 @@ import { SetupError } from '../core/pipeline-errors.js';
 import { isLocalHost } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { CLI_COMMAND, errorText, parseJson } from '../utils/text.js';
+import { foundByItself } from '../storage/other-configs.js';
 
 /** Storybook config filenames init looks for, in order. */
 const STORYBOOK_CONFIG_FILES = [
@@ -409,7 +410,8 @@ async function readCompared(cwd: string, configFile: string): Promise<Compared &
     const stories = target === 'ladle' || target === 'histoire' ? config[target] : undefined;
     return { target, outputDir: config.outputDir, address: comparedAddress(config), ...(stories?.dir && !stories.url ? { dir: stories.dir } : {}) };
   } catch (err) {
-    const source = readFileSync(join(cwd, configFile), 'utf-8').replace(/^\s*(?:\/\/.*$|\/\*[\s\S]*?\*\/)/gm, '');
+    const written = readFileSync(join(cwd, configFile), 'utf-8');
+    const source = (configFile === 'package.json' ? JSON.stringify((parseJson(written) as { frontguard?: unknown }).frontguard) : written).replace(/^\s*(?:\/\/.*$|\/\*[\s\S]*?\*\/)/gm, '');
     const has = (key: string): boolean => new RegExp(`\\b${key}['"]?\\s*:`).test(source);
     const target = has('routes') ? 'app' : ((['storybook', 'ladle', 'histoire'] as const).find(has) ?? 'app');
     const setting = (key: string, value: string): string | undefined =>
@@ -661,7 +663,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   const addWorkflow = () =>
     printCommands('To check every pull request on GitHub, add the workflow', [`${CLI_COMMAND} init --ci`]);
 
-  const existingConfig = CONFIG_FILES.find((name) => existsSync(join(cwd, name)));
+  const existingConfig = foundByItself(cwd);
   if (existingConfig) {
     const stopped = { exitCode: 1, framework, storybookConfig, storybookScaffolded: false };
     const { problem, needsInstall, outputDir, ...compared } = await readCompared(cwd, existingConfig);
@@ -669,15 +671,20 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     if (ignored) done(`Added to .gitignore: ${ignored}`);
     const nothing = ignored ? 'nothing else' : 'nothing';
     if (!opts.ci) {
-      logger.warn(`${existingConfig} already exists, so ${nothing} was written. Delete it first to start over.`);
+      logger.warn(
+        existingConfig === 'package.json'
+          ? `package.json has settings under "frontguard" already, so ${nothing} was written. Take them out first to start over.`
+          : `${existingConfig} already exists, so ${nothing} was written. Delete it first to start over.`,
+      );
       if (!existsSync(workflowPath)) addWorkflow();
       logger.newline();
       return stopped;
     }
     if (existsSync(workflowPath)) {
       logger.warn(
-        `${existingConfig} and ${workflowFile} already exist, so ${nothing} was written. ` +
-          'Delete the one you want to write again.',
+        existingConfig === 'package.json'
+          ? `package.json has settings under "frontguard", and ${workflowFile} already exists, so ${nothing} was written. Delete the workflow to write it again.`
+          : `${existingConfig} and ${workflowFile} already exist, so ${nothing} was written. Delete the one you want to write again.`,
       );
       return stopped;
     }

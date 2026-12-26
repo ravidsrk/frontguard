@@ -216,7 +216,7 @@ describe('the store in memory', () => {
     const [coded, named] = ['/%C3%BCber', '/über'].map((route) => ({ route, viewport: 1440, browser: 'chromium' }));
     await store.rememberPages(history, ['1440 chromium /%C3%BCber']);
     expect([...(await store.listKnownPages([history]))]).toEqual([shotKey(named!)]);
-    await store.awaitYes(new Map([['m', ['1440 /%C3%BCber']]]), '2026-06-01');
+    await store.awaitYes(new Map([['m', ['1440 /%C3%BCber']]]), '2026-06-01', 'r');
     expect([...(await store.listPagesAwaitingYes('m'))]).toEqual([pageOf(named!)]);
     await store.stopAwaitingYes(new Map([['m', [pageOf(coded!)]]]));
     expect([...(await store.listPagesAwaitingYes('m'))]).toEqual([]);

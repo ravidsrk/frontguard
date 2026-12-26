@@ -12,6 +12,7 @@ import {
   createBranch,
   createOrUpdateFile,
   createPullRequest,
+  CONFIG_PATHS,
   getRepoConfig,
   bootstrapConfigPr,
   DEFAULT_CONFIG_JSON,
@@ -257,6 +258,22 @@ describe('getRepoConfig', () => {
     const cfg = await getRepoConfig('t', 'acme', 'web', undefined, fakeFetch);
     expect(cfg!.format).toBe('data');
     expect(cfg!.content).toContain('threshold');
+  });
+
+  // R-1052
+  it('knows every config that the command line finds by itself', async () => {
+    const { CONFIG_FILES } = await import('../../../packages/cli/src/core/config.js');
+    const paths = CONFIG_PATHS.map(({ path }) => path);
+    expect(CONFIG_FILES.filter((name) => !paths.includes(name))).toEqual([]);
+
+    const inPackage = (text: string) =>
+      getRepoConfig('t', 'acme', 'web', 'main', (async (url: string) =>
+        url.includes('package.json')
+          ? new Response(JSON.stringify({ sha: 's', content: Buffer.from(text).toString('base64'), encoding: 'base64' }), { status: 200 })
+          : new Response('nope', { status: 404 })) as unknown as typeof fetch);
+    expect(await inPackage('{"name":"web","frontguard":{"threshold":0.02}}')).toEqual({ path: 'package.json', format: 'data', content: '{"threshold":0.02}' });
+    expect(await inPackage('{"name":"web"}')).toBeNull();
+    expect(await inPackage('{"name":')).toBeNull();
   });
 
   it('returns null when no config exists', async () => {
