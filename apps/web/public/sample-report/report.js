@@ -280,6 +280,9 @@
     renderDecisions();
   }
 
+  /** The label of a shot. A name in Hebrew or Arabic must not reorder the words around it. */
+  const isolated = ({ dataset: { route, label } }) => (label.startsWith(route) ? [el('bdi', { textContent: route }), label.slice(route.length)] : [label]);
+
   function decide(value) {
     if (!queue.includes(active)) return;
     if (value === 'noise' && active.dataset.status !== 'regression') return;
@@ -291,7 +294,7 @@
     undoStack.push({
       before,
       shot: active,
-      text: decisions[active.id] ? `${DECISION_LABEL[value]}: ${label}` : `No decision: ${label}`,
+      text: [decisions[active.id] ? `${DECISION_LABEL[value]}: ` : 'No decision: ', ...(others.length > 0 ? [label] : isolated(active))],
     });
     save();
     if (!decisions[active.id]) return updateDock();
@@ -325,7 +328,7 @@
     }
     const last = undoStack.at(-1);
     $('#undo').hidden = !last;
-    if (last) $('#undo span').textContent = last.text;
+    if (last) $('#undo span').replaceChildren(...last.text);
     filterRail();
     const button = $('#next-steps-link');
     if (button) {
@@ -422,7 +425,7 @@
         }
         if (partial.length > 0) {
           out.push(
-            el('p', { textContent: `You kept some sizes of ${partial.join(', ')} but not all of them. To pick one shot at a time, run:` }),
+            el('p', {}, 'You kept some sizes of ', ...partial.flatMap((route, i) => [i > 0 ? ', ' : '', el('bdi', { textContent: route })]), ' but not all of them. To pick one shot at a time, run:'),
             commandBlock(`${review} --confirm-baselines`, 'Copy command that reviews one shot at a time'));
         }
         out.push(
