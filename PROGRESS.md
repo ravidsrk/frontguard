@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[07:49] Phase 7 of 7: Fix until done
+Done: the full check on commit 97e7675.
+Now: audit 45, four fresh reviewers.
+Next: fix what they find. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1250 fixed / 0 open / 3 blocked / 1 on the roadmap / 1254 total
+Checks: build, types, lint, tests (7,830), browser (144 page views, 188 with large text, 20 journeys): all pass
+Commit: 97e7675 Rebuild the sample report
+
 [07:32] Phase 7 of 7: Fix until done
 Done: audit 44, 15 findings, all fixed with tests.
 Now: the full check on everything together.
