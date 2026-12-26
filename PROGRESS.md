@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[02:06] Phase 7 of 7: Fix until done
+Done: reports on docs, command line and design handled: 9 findings and 4 suspicions fixed
+Now: waiting for the last reviewer of audit 38 (hosted service)
+Next: fix what it finds, run all checks, start audit 39
+Issues: 1138 fixed / 0 open / 3 blocked / 1 on the roadmap / 1142 total
+Checks: lint and types pass; tests of the changed parts pass; build, all tests and browser: not run since b532114
+Decisions or problems: one finding was my own slip, the warning about redirected webhooks. Clean audits in a row: 0 of 2.
+Commit: 32d7579 Let the low-window test stand on its own
+
 [01:45] Phase 7 of 7: Fix until done
 Done: all checks on b532114 pass
 Now: audit 38 with four fresh reviewers (hosted service, command line, docs, design)
