@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[04:54] Phase 7 of 7: Fix until done
+Done: audit 41 is finished: 13 findings and 5 more things seen on the way. All 19 issues are fixed. High: after mask in the Playwright plugin, the next picture could show the element half faded in, so a blank baseline was saved and later changes passed; text that redactSensitive hides could still be read while it faded out; comparing 200 changed pages took 3.3 GB and did not hear Ctrl-C (389 MB now, ends within 2 s).
+Now: the full check.
+Next: audit 42. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1196 fixed / 0 open / 3 blocked / 1 on the roadmap / 1200 total
+Checks: build, types, lint and the changed tests pass; the full check is running
+Decisions or problems: built-in plugins and the Playwright plugin now warn about options that they do not have.
+Commit: 3a720d9 Fix what the command line review found: pictures after a mask, memory and Ctrl-C while comparing, options that are ignored
+
 [04:28] Phase 7 of 7: Fix until done
 Done: three of four reviewers of audit 41 are finished: 9 findings (3 medium, 6 low or cosmetic) and 3 more things to tidy up. All are fixed with a test. Medium: a yes in a project lifted the no on a monitor that had left it; a timed-out request in a plugin hid its own cause; the advice for a missing MCP report led nowhere.
 Now: the full check. The command line reviewer is still working.
