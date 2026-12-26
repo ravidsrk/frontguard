@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[06:47] Phase 7 of 7: Fix until done
+Done: audit 43 is finished: 20 issues, all fixed. Three were medium: a rejected bug on a monitor could become the baseline (from my fix of round 42), a placeholder in redacted pictures stayed readable when a cascade layer kept it fading (a gap in my fix of round 42), and links inside web components and SVG were not followed.
+Now: the full check.
+Next: audit 44. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1235 fixed / 0 open / 3 blocked / 1 on the roadmap / 1239 total
+Checks: types, lint and the command line tests pass after two corrections; full build, all tests and website in the browser running
+Commit: Follow links in web components also under a TypeScript loader
+
 [06:19] Phase 7 of 7: Fix until done
 Done: three of the four audit 43 reviewers are finished: 13 issues, all fixed. Medium, caused by my own fix of round 42: for a monitor moved out of a project, approving a run of the old project also cancelled a later rejection, so a rejected bug could become the baseline without an alert. The page now remembers which rejection it waits for. The rest was low or cosmetic (cut-off advice in Playwright's report, no times in old run history, a logo invisible with forced colors).
 Now: waiting for the command line reviewer, looking at the printed dashboard again.

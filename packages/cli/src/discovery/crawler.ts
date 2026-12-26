@@ -24,6 +24,7 @@ import { assertHttpUrl, baseFolder, hashRoute, isHttpUrl, isInFolder, isOriginBo
 import { plural } from '../utils/text.js';
 import { blockAddresses } from '../render/chromium-args.js';
 import { launchBrowser } from '../render/launch.js';
+import { inPage } from '../render/page-scripts.js';
 
 export { canonicalize };
 
@@ -94,28 +95,31 @@ function nameOf(url: string): string {
   return readableName(withoutSecretParams(pathname + search + hashRoute(url)));
 }
 
+/** Runs in the page. */
+function linksInPage(): string[] {
+  const found: string[] = [];
+  // A menu can be a web component.
+  const visit = (root: Document | ShadowRoot): void => {
+    for (const el of root.querySelectorAll('*')) {
+      if (el.localName === 'a') {
+        const { href } = el as HTMLAnchorElement | SVGAElement;
+        // That of a link in an SVG is an object, and as it is written.
+        const written = typeof href === 'string' ? href : href?.baseVal;
+        if (written && URL.canParse(written, document.baseURI)) found.push(new URL(written, document.baseURI).href);
+      }
+      if (el.shadowRoot) visit(el.shadowRoot);
+    }
+  };
+  visit(document);
+  return found.filter((href) => !/^(?:javascript|mailto|tel|data|blob):/.test(href));
+}
+
 /** The title and the links of a page. When it goes on to another page meanwhile, those of that one. */
 async function readPage(page: Page, settled: () => Promise<unknown>): Promise<{ title: string; links: string[] }> {
   for (let tries = 1; ; tries++) {
     try {
       const title = await page.title().catch(() => '');
-      const links = await page.evaluate(() => {
-        const found: string[] = [];
-        // A menu can be a web component.
-        const visit = (root: Document | ShadowRoot): void => {
-          for (const el of root.querySelectorAll('*')) {
-            if (el.localName === 'a') {
-              const { href } = el as HTMLAnchorElement | SVGAElement;
-              // That of a link in an SVG is an object, and as it is written.
-              const written = typeof href === 'string' ? href : href?.baseVal;
-              if (written && URL.canParse(written, document.baseURI)) found.push(new URL(written, document.baseURI).href);
-            }
-            if (el.shadowRoot) visit(el.shadowRoot);
-          }
-        };
-        visit(document);
-        return found.filter((href) => !/^(?:javascript|mailto|tel|data|blob):/.test(href));
-      });
+      const links = await page.evaluate<string[]>(inPage(linksInPage));
       return { title, links };
     } catch (err) {
       if (tries === 3 || !/context was destroyed|navigat/i.test(String(err))) throw err;
