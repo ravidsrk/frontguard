@@ -1097,7 +1097,7 @@ describe('a person with a browser', () => {
 
   // R-947: there the bar with the answer is at the end of the page.
   it.each([500, 200])('shows the answer to a saved region in a window 320 px high (%i)', async (status) => {
-    const { page } = await open('/dashboard/runs/earlier/diffs/earlier-diff', { user: 'mover', width: 568, height: 320, scheme: 'light' });
+    const { page } = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width: 568, height: 320, scheme: 'light' });
     await page.route('**/dashboard/masks', (route) => route.fulfill({ status, json: status === 200 ? { mask: { x: 1, y: 1, width: 20, height: 20 } } : { error: 'Try again' } }));
     await page.getByRole('button', { name: 'Ignore a region' }).click();
     await page.getByRole('button', { name: 'Save region' }).click();
