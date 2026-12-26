@@ -49,8 +49,8 @@ const FILE_EDITS: Array<{ file: string; edits: RequiredEdit[] }> = [
         expected: 2,
       },
       {
-        find: /packages\/cli@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/g,
-        replace: `packages/cli@${version}`,
+        find: /packages\/cli@v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/g,
+        replace: `packages/cli@v${version}`,
         label: "sub-path comment",
         expected: 1,
       },
