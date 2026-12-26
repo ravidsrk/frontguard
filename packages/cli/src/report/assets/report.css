@@ -534,6 +534,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   /* The heading, the pictures and a few lines about them fit on one sheet of A4 or Letter. */
   .frame img { max-height: 160mm; width: auto; }
   .frame:is(.is-waiting, .is-lost) { background: none; color: var(--ink); }
+  .frame.is-waiting::before { animation: none; }
   /* Both versions at one scale, that of the taller one. "Actual size" is for a screen. */
   .panes, .zoom-full .panes { width: auto; min-width: 0; }
   .pane, .zoom-full .pane { flex-shrink: 1; }

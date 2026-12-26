@@ -445,6 +445,33 @@ describe('HTML report in a browser', () => {
     }
   });
 
+  // R-936
+  it.each([[320, 200], [640, 400], [844, 390], [390, 844], [1280, 800]])('starts the next shot at its name at %i x %i', async (width, height) => {
+    await open([shot('/one', 390), shot('/two', 390)], width, height);
+    const answer = page.getByRole('button', { name: /^Yes, keep it/ });
+    await answer.scrollIntoViewIfNeeded();
+    await answer.click();
+    const inView = async () => { const box = (await page.locator('.shot.is-active h2, .page.is-active h2').first().boundingBox())!; return box.y >= 0 && box.y < height; };
+    expect(await page.locator('.shot.is-active h2').textContent()).toContain('/two');
+    await page.waitForTimeout(1200);
+    expect(await inView()).toBe(true);
+    if (process.env.REPORT_SHOTS) await page.screenshot({ path: `${process.env.REPORT_SHOTS}/next-${width}.png` });
+    await answer.scrollIntoViewIfNeeded();
+    await answer.click();
+    expect(await page.locator('.shot.is-active').count()).toBe(0);
+    expect(await inView()).toBe(true);
+  });
+
+  // R-937
+  it('says on paper too which pictures were still loading', async () => {
+    await open([shot('/one', 390), shot('/two', 390)]);
+    await context.route(/images\/[^/]*current/, () => {});
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.emulateMedia({ media: 'print' });
+    const words = await page.locator('.pane-current .frame').evaluateAll((all) => all.map((el) => getComputedStyle(el, '::before').animationName));
+    expect(words).toEqual(['none', 'none']);
+  });
+
   // R-924
   it('says only what is missing in the chosen view', async () => {
     await open([shot('/checkout', 390)], 1280, 500);

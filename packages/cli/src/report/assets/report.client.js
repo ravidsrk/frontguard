@@ -82,7 +82,11 @@
       live.textContent = `${target.dataset.label}. ${position < 0 ? '' : `Shot ${position + 1} of ${queue.length} to review.`}`;
     }
     updateDock();
-    if (!opening) keepFocus();
+    if (!opening) {
+      keepFocus();
+      // On a low screen the page scrolls, and the question below the last shot must not be asked before the next one is seen.
+      if (document.documentElement.scrollHeight > innerHeight) target.scrollIntoView({ block: 'start' });
+    }
   }
 
   /** What had the focus may be gone now: the list closes on a phone, and the question ends after the last shot. */
@@ -93,7 +97,6 @@
     if (!heading) return;
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
-    scrollTo(0, 0);
   }
 
   function setMode(next) {

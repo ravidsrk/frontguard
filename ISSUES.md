@@ -1179,3 +1179,5 @@ Paths without a package are under packages/cli/src.
 | R-933 | cli/src/plugins/monitor.ts | monitor no longer follows a webhook that answers 307 or 308, so the alert is lost (from c484120) | audit 37 command 1 | medium | Fixed: with a test |
 | R-934 | cli/src/render/playwright.ts | A page that answers 401 fails although its actions sign in and end on a page that answers 200 | audit 37 command 2 | low | Fixed: with a test |
 | R-935 | cli/src/render/route-actions.ts | After a last waitForSelector the screenshot does not wait for the picture of that element | audit 37 command 3 | medium | Fixed: with a test |
+| R-936 | report.client.js, show | On low screens the next shot opens with its picture scrolled out of view while the question is asked | audit 37 design 1 | medium | Fixed: with a test in html-review.test.ts |
+| R-937 | report.css, print | A report printed while pictures load shows empty boxes without Loading | audit 37 design 2 | cosmetic | Fixed: with a test in html-review.test.ts |
