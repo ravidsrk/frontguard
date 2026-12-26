@@ -1095,6 +1095,22 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-952
+  it('tells a person who may no longer review why the answer is not saved', async () => {
+    const store = getMemoryStore();
+    for (const id of ['asks', 'reviews']) await store.createUser({ id, plan: 'business', createdAt: ago(9000) });
+    await store.createTeam({ id: 'pair', name: 'Pair', plan: 'business', createdAt: ago(9000) }, 'asks');
+    await store.addMember({ teamId: 'pair', userId: 'reviews', role: 'member', reviewer: true, createdAt: ago(8000) });
+    await store.createProject({ id: 'pair-site', teamId: 'pair', name: 'Site', createdAt: ago(8000) });
+    await store.createRun({ ...run('demoted'), projectId: 'pair-site' }, 'asks');
+    for (const type of ['baseline', 'current', 'diff'] as const) await store.addScreenshot({ id: `demoted-${type}`, runId: 'demoted', route: '/', viewport: 1440, browser: 'chromium', type, r2Key: 'x', createdAt: ago(28) });
+    const { page } = await open('/dashboard/runs/demoted/diffs/demoted-diff', { user: 'reviews', width: 1280, scheme: 'light' });
+    await store.setReviewer('pair', 'reviews', false);
+    await page.locator('#reject').click();
+    await page.getByText('Not saved: Only a reviewer, admin or owner of the team can decide about changes.').waitFor();
+    await page.context().close();
+  });
+
   // R-947: there the bar with the answer is at the end of the page.
   it.each([500, 200])('shows the answer to a saved region in a window 320 px high (%i)', async (status) => {
     const { page } = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width: 568, height: 320, scheme: 'light' });

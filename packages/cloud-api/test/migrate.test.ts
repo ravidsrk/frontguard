@@ -456,7 +456,11 @@ describe('migrate (DM-1)', () => {
       INSERT INTO runs (id, user_id, status, config, baselines_approved, created_at) VALUES ('r', 'u1', 'completed', '{}', 1, '2026-01-02');
       INSERT INTO screenshots (id, run_id, route, viewport, browser, type, r2_key, left_out, created_at) VALUES
         ('1', 'r', '/a', 1440, 'chromium', 'current', 'k', 0, '2026-01-02'), ('2', 'r', '/b', 1440, 'chromium', 'current', 'k', 1, '2026-01-02');
-      INSERT INTO monitor_runs (id, monitor_id, user_id, status, screenshots, created_at) VALUES ('c1', 'm1', 'u1', 'passed', '${JSON.stringify(refs)}', '2026-01-02');
+      INSERT INTO baseline_approvals (id, run_id, reviewer_user_id, status, created_at) VALUES ('yes', 'r', 'u1', 'approved', '2026-01-03');
+      INSERT INTO monitor_runs (id, monitor_id, user_id, run_id, status, screenshots, created_at) VALUES ('c1', 'm1', 'u1', 'r', 'passed', '${JSON.stringify(refs)}', '2026-01-02');
+      INSERT INTO monitor_runs (id, monitor_id, user_id, status, screenshots, created_at) VALUES
+        ('good', 'm1', 'u1', 'passed', '${JSON.stringify([ref('/')])}', '2026-01-03'), ('no', 'm1', 'u1', 'passed', '${JSON.stringify([ref('/', { rejected: true })])}', '2026-01-04'),
+        ('open', 'm1', 'u1', 'regression', '${JSON.stringify([ref('/')])}', '2026-01-05');
       INSERT INTO monitor_runs (id, monitor_id, user_id, status, screenshots, created_at) VALUES ('c2', 'm1', 'u1', 'passed', '["u1/x/a.png"]', '2026-01-02');
     `);
     const shots = () => raw.prepare('SELECT id, type FROM screenshots ORDER BY id').all();
@@ -464,12 +468,17 @@ describe('migrate (DM-1)', () => {
     expect(await rollbackLatest(db)).toBe('011');
     expect(shots()).toEqual([{ id: '1', type: 'current' }, { id: '2', type: 'left_out:current' }]);
     expect(ofCheck('c1').map((shot: { type: string }) => shot.type)).toEqual(['current', 'left_out:current', 'left_out:current']);
+    // R-951: the older code compares with the newest check that has pictures and is no error. A failed one would let the changed page pass.
+    const withPictures = () => raw.prepare("SELECT id FROM monitor_runs WHERE screenshots IS NOT NULL AND created_at > '2026-01-02' ORDER BY id").all().map(({ id }) => id);
+    expect(withPictures()).toEqual(['good']);
     await migrate(db);
     expect(raw.prepare('SELECT id, type, left_out FROM screenshots ORDER BY id').all()).toEqual([
       { id: '1', type: 'current', left_out: 0 }, { id: '2', type: 'current', left_out: 1 },
     ]);
     expect(ofCheck('c1')).toEqual(refs);
     expect(ofCheck('c2')).toEqual(['u1/x/a.png']);
+    expect(withPictures()).toEqual(['good', 'no', 'open']);
+    expect(ofCheck('no')).toEqual([ref('/', { rejected: true })]);
   });
 
   it('turns a standing no to a whole run into a no to each of its pages with 011, once', async () => {

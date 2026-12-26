@@ -999,7 +999,7 @@ async function decideDiff(c: Context<{ Bindings: Bindings }>, decision: 'accepte
   if (!(await isRunAccessibleByUser(store, runId, userId))) return refuse(c, 404, { error: 'Not found' }, () => notFound(c, 'Run'));
   if (!(await canUserApproveRun(store, runId, userId))) {
     const problem = { error: 'Only a reviewer, admin or owner of the team can decide about changes.' };
-    return refuse(c, 403, { error: 'Forbidden' }, () => runPage(c, session, runId, 403, problem));
+    return refuse(c, 403, problem, () => runPage(c, session, runId, 403, problem));
   }
   const shots = await store.listScreenshots(runId);
   const run = await store.getRun(runId);
@@ -1071,7 +1071,7 @@ sessionDashboardRoutes.post('/runs/:runId/approve', async (c) => {
   }
   if (!(await canUserApproveRun(store, runId, userId))) {
     const problem = { error: 'Only a reviewer, admin or owner of the team can accept baselines.' };
-    return refuse(c, 403, { error: 'Forbidden' }, () => runPage(c, session, runId, 403, problem));
+    return refuse(c, 403, problem, () => runPage(c, session, runId, 403, problem));
   }
 
   if (diffIds.length + saveIds.length === 0 && !wholeRun) {
@@ -1124,7 +1124,7 @@ sessionDashboardRoutes.post('/runs/:runId/take-back', async (c) => {
   }
   if (!(await canUserApproveRun(store, runId, userId))) {
     const problem = { error: 'Only a reviewer, admin or owner of the team can take baselines back.' };
-    return refuse(c, 403, { error: 'Forbidden' }, () => runPage(c, session, runId, 403, problem));
+    return refuse(c, 403, problem, () => runPage(c, session, runId, 403, problem));
   }
   const run = await store.getRun(runId);
   if (run?.baselinesApproved) await rejectRun(store, run, userId, { onlySaved: true });

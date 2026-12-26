@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `init --storybook-url` writes a config for Storybook also when no `.storybook` folder is found. Before, the address was ignored.
 - The accessibility check leaves out the addresses in `blockUrls`, as the screenshots do. Before, a chat widget that kept loading could stop it, and with `failOnViolation` no baseline was saved.
 - In the report, the pictures stay in place while you step through the changes of a page, and Hebrew and Arabic addresses keep the order of their parts.
+- Hosted service: undoing the newest database migration no longer lets the older version accept a change to a monitored page that nobody approved. The pictures are set aside, and come back with the next upgrade.
 - `frontguard run | head` no longer ends with an error.
 - `frontguard monitor` says when a webhook answers with a 301 or 302, because the alert may not have arrived. Before, it said nothing. It follows a 307 or 308 with the alert, as before.
 - A mistake inside a route in the config names the setting. Before, it said only `routes.0: Invalid input`.

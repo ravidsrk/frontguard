@@ -57,6 +57,7 @@ describe('cleanSlackLink', () => {
     expect(cleanSlackLink('<https://example.com>')).toBe('https://example.com');
     expect(cleanSlackLink('<https://example.com|example.com>')).toBe('https://example.com');
     expect(cleanSlackLink('https://example.com')).toBe('https://example.com');
+    expect(cleanSlackLink('<https://example.com/?a=1&amp;b=2>')).toBe('https://example.com/?a=1&b=2');
   });
 });
 

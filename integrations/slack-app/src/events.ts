@@ -142,11 +142,11 @@ export function decideCommand(cmd: SlackCommand): CommandDecision {
 
 /**
  * Slack wraps URLs in `<https://…|label>` when it auto-links text inside
- * slash-command bodies. Strip the wrapper so the cloud-api receives the raw URL.
+ * slash-command bodies, and writes `&` as `&amp;`. The cloud-api receives the raw URL.
  */
 export function cleanSlackLink(raw: string): string {
   const m = raw.match(/^<([^|>]+)(?:\|[^>]*)?>$/);
-  return (m ? m[1] : raw).trim();
+  return (m ? m[1] : raw).replaceAll('&amp;', '&').trim();
 }
 
 /** Help text reused by the immediate ack and by `status_invalid`. */
