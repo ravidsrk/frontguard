@@ -369,18 +369,18 @@ h2:focus { outline: none; }
 }
 /* The toolbar keeps one row in every view, or the pictures would move when somebody changes the view or the shot.
    The name of the change goes first, since the finding above has it too. */
-@media (max-width: 95.9375em) { .jump-name { display: none; } }
+@media (max-width: 98.9375em) { .jump-name { display: none; } }
 @media (min-width: 56.3125em) and (max-width: 85.3125em) {
   .toolbar { column-gap: var(--s1); }
   .toolbar :is(.tool, .seg button) { padding-inline: var(--s2); }
 }
-@media (min-width: 56.3125em) and (max-width: 77em) {
+@media (min-width: 56.3125em) and (max-width: 79.9375em) {
   .toolbar .seg button { padding-inline: var(--s1); }
   .toolbar .long { display: none; }
   .toolbar .short { display: inline; }
   .slider input { width: 4rem; }
 }
-@media (min-width: 56.3125em) and (max-width: 61.25em) {
+@media (min-width: 56.3125em) and (max-width: 65.9375em) {
   .shot:is([data-view-mode="swipe"], [data-view-mode="flip"], [data-view-mode="onion"]) .jump span { display: none; }
 }
 /* No room for one row: the position stays beside the question, and the answers get the second row. */
@@ -441,7 +441,9 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .notice:has(> summary) { padding-block: 0; }
   .notice[open] { padding-bottom: var(--s3); }
 }
-@media (max-width: 70.9375em) { .wide-only { display: none; } }
+/* Without the room, the key `b` still does it. */
+@media (max-width: 70.9375em) { .toggle-bboxes-btn { display: none; } }
+@media (max-width: 62.9375em) { .wide-only { display: none; } }
 @media (min-width: 56.3125em) { .rail-toggle { display: none; } }
 
 /* On a phone the picture comes first: one row for the page, one for the reason, one for the tools. */
@@ -629,7 +631,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 1.9s. Discovery 0.0s, Render 1.2s, Compare 0.6s.</p>
+      <p class="timing">Completed in 1.8s. Discovery 0.0s, Render 1.2s, Compare 0.6s.</p>
     </div>
   </nav>
   <main class="main" id="main">
@@ -649,8 +651,8 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <label class="slider slider-onion"><input type="range" class="onion-slider" min="0" max="100" value="50" aria-label="How much of the current screenshot shows"></label>
       <button type="button" class="tool flip-btn" data-action="flip">Show baseline</button>
       <div class="jump jump-one push" role="group" aria-label="Changes on this page"><button type="button" class="tool" data-action="next">Show change</button></div>
-      <button type="button" class="tool toggle-bboxes-btn wide-only" data-action="outlines" aria-pressed="true">Outlines</button>
-      <button type="button" class="tool wide-only" data-action="zoom" aria-pressed="false">Actual size</button>
+      <button type="button" class="tool toggle-bboxes-btn" data-action="outlines" aria-pressed="true">Outlines</button>
+      <button type="button" class="tool wide-only" data-action="zoom" aria-pressed="false" aria-label="1:1, actual size"><span class="long">Actual size</span><span class="short">1:1</span></button>
       <button type="button" class="tool" data-action="details" aria-pressed="false">Details</button>
     </div>
   </header>
@@ -689,8 +691,8 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <label class="slider slider-onion"><input type="range" class="onion-slider" min="0" max="100" value="50" aria-label="How much of the current screenshot shows"></label>
       <button type="button" class="tool flip-btn" data-action="flip">Show baseline</button>
       <div class="jump jump-one push" role="group" aria-label="Changes on this page"><button type="button" class="tool" data-action="next">Show change</button></div>
-      <button type="button" class="tool toggle-bboxes-btn wide-only" data-action="outlines" aria-pressed="true">Outlines</button>
-      <button type="button" class="tool wide-only" data-action="zoom" aria-pressed="false">Actual size</button>
+      <button type="button" class="tool toggle-bboxes-btn" data-action="outlines" aria-pressed="true">Outlines</button>
+      <button type="button" class="tool wide-only" data-action="zoom" aria-pressed="false" aria-label="1:1, actual size"><span class="long">Actual size</span><span class="short">1:1</span></button>
       <button type="button" class="tool" data-action="details" aria-pressed="false">Details</button>
     </div>
   </header>
@@ -724,7 +726,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
     <div class="toolbar view-mode-toolbar js-only" role="toolbar" aria-label="View">
       
       <span class="push"></span>
-      <button type="button" class="tool wide-only" data-action="zoom" aria-pressed="false">Actual size</button>
+      <button type="button" class="tool wide-only" data-action="zoom" aria-pressed="false" aria-label="1:1, actual size"><span class="long">Actual size</span><span class="short">1:1</span></button>
       <button type="button" class="tool" data-action="details" aria-pressed="false">Details</button>
     </div>
   </header>
@@ -749,7 +751,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
     <div class="toolbar view-mode-toolbar js-only" role="toolbar" aria-label="View">
       
       <span class="push"></span>
-      <button type="button" class="tool wide-only" data-action="zoom" aria-pressed="false">Actual size</button>
+      <button type="button" class="tool wide-only" data-action="zoom" aria-pressed="false" aria-label="1:1, actual size"><span class="long">Actual size</span><span class="short">1:1</span></button>
       <button type="button" class="tool" data-action="details" aria-pressed="false">Details</button>
     </div>
   </header>
