@@ -17,6 +17,7 @@ import { nameRoutes } from '../discovery/page-names.js';
 import { assertHttpUrl, isHttpUrl, pageUrl, startUrl } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
 import { redactDeep } from '../utils/redact.js';
+import { warnAboutOptions } from './options.js';
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -263,6 +264,8 @@ export function applyAlertThreshold(diffs: DiffResult[], threshold: number): voi
  * @returns A FrontguardPlugin instance
  */
 export function createMonitorPlugin(config: MonitorConfig): FrontguardPlugin {
+  warnAboutOptions('Monitor plugin', config, { urls: 1, interval: 1, alerts: 1, alertThreshold: 1, historyDir: 1, maxHistory: 1 });
+  if (config.alerts) warnAboutOptions('Monitor plugin, alerts', config.alerts, { webhook: 1, email: 1 });
   const threshold = config.alertThreshold ?? 0.05;
   const maxHistory = config.maxHistory ?? 100;
   const alerts: AlertEntry[] = [];

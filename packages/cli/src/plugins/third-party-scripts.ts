@@ -23,6 +23,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
 import type { ScreenshotResult, RunResult, ThirdPartyScriptResult } from '../core/types.js';
+import { warnAboutOptions } from './options.js';
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -142,6 +143,7 @@ function saveInventory(historyDir: string, inventory: ScriptInventory): void {
 export function createThirdPartyScriptPlugin(
   config: ThirdPartyScriptConfig = {},
 ): FrontguardPlugin {
+  warnAboutOptions('Third-party script plugin', config, { historyDir: 1 });
   const historyDir = config.historyDir ?? '.frontguard/script-inventory';
   let collected: ThirdPartyScriptResult[] = [];
   let nextInventory: ScriptInventory | null = null;

@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Playwright plugin: a failure says how to keep an intended change, and Playwright's own report shows the three pictures as one comparison.
 - Hosted service: an answer about a run of a project no longer changes what a monitor expects that has left the project or moved to another address.
 - The GitHub Action sets `status` to `error` also when it refuses its inputs.
+- Comparing many changed pages needs far less memory (200 pages took over 3 GB before), and Ctrl-C works meanwhile.
+- Built-in plugins, and the Playwright plugin, name an option that they do not have. Before, a mistyped one was ignored without a word.
+- The Playwright plugin: an element with a CSS transition no longer fades back in after `mask` or `redactSensitive`, where the next picture could show it half transparent. Text that `redactSensitive` hides no longer fades out while the picture is taken. If you used either on elements with a transition, look at the saved pictures for secrets.
 - `init` knows the ports of Eleventy, VuePress, VitePress and Hexo, and starts their server in CI.
 - `init --storybook-url` writes a config for Storybook also when no `.storybook` folder is found. Before, the address was ignored.
 - The accessibility check leaves out the addresses in `blockUrls`, as the screenshots do. Before, a chat widget that kept loading could stop it, and with `failOnViolation` no baseline was saved.

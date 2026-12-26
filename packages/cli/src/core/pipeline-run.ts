@@ -537,6 +537,8 @@ async function runCapturedPipeline(
             shots.length,
             `${shot.route.path} @ ${shot.viewport}px → ${diff.status} (${diff.diffPercentage.toFixed(2)}%)`,
           );
+          // Comparing never waits for anything, and Node frees the pictures and hears Ctrl-C only in between.
+          await new Promise((done) => setImmediate(done));
 
           return { diff, index: i };
         },

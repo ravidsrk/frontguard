@@ -47,7 +47,7 @@ function createPNG(
 
 /** What ran in the page, without the call that loads lazy pictures before every full-page shot. */
 const callsForMasks = (page: { evaluate: ReturnType<typeof vi.fn> }) =>
-  page.evaluate.mock.calls.filter(([script]) => script !== loadLazyInPage);
+  page.evaluate.mock.calls.filter(([script]) => script !== loadLazyInPage && !String(script).includes('frontguard.held'));
 
 /** Create a mock Playwright Page object */
 function createMockPage(
@@ -480,6 +480,15 @@ describe('visualTest', () => {
     expect(keep).toMatch(/^If the change is meant, run this test once in CI with FRONTGUARD_UPDATE=1 and commit the baseline from that run\. This is (Linux|macOS|Windows),/);
   });
 
+  // R-1006
+  it('names an option that it does not have, once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const page = createMockPage(createPNG(20, 20, [1, 2, 3, 255]));
+    for (let i = 0; i < 2; i++) await visualTest(page, 'typo', { baselineDir: TEST_BASELINE_DIR, treshold: 0.5, threshold: 0.1 } as never);
+    expect(warn.mock.calls.flat().filter((text) => String(text).includes('has no option'))).toEqual([expect.stringMatching(/no option "treshold", so it does nothing\. It has: threshold, /)]);
+    warn.mockRestore();
+  });
+
   it('captures component-scoped screenshot when selector option is provided', async () => {
     const pageImg = createPNG(100, 100, [255, 0, 0, 255]);
     const componentImg = createPNG(40, 20, [0, 255, 0, 255]);
@@ -870,7 +879,7 @@ describe('visualTest', () => {
       .fn()
       .mockResolvedValueOnce(0) // lazy pictures
       .mockResolvedValueOnce(undefined) // mask apply succeeds
-      .mockRejectedValueOnce(new Error('Target page, context or browser has been closed')); // finally cleanup fails
+      .mockRejectedValue(new Error('Target page, context or browser has been closed')); // finally cleanup fails
     page.screenshot = vi.fn().mockRejectedValueOnce(new Error('real screenshot failure'));
 
     await expect(

@@ -10,6 +10,7 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FrontguardPlugin, PluginContext } from '../core/plugins.js';
+import { warnAboutOptions } from './options.js';
 import type {
   BrowserEngine,
   ScreenshotResult,
@@ -296,6 +297,8 @@ function saveMetricsHistory(historyDir: string, history: MetricsHistory): void {
  * @returns A FrontguardPlugin instance
  */
 export function createPerfBudgetPlugin(config: PerfBudgetConfig): FrontguardPlugin {
+  warnAboutOptions('Performance budget plugin', config, { budgets: 1, failOnBudgetExceeded: 1, trackRegressions: 1, historyDir: 1, regressionThreshold: 1 });
+  warnAboutOptions('Performance budget plugin, budgets', config.budgets, { lcp: 1, cls: 1, fid: 1, tbt: 1, ttfb: 1, maxPageWeight: 1, maxRequests: 1 });
   const metricsMap = new Map<string, PerfMetrics>();
   const budgetResults: Array<BudgetCheckResult & { key: string }> = [];
   let hasBudgetFailures = false;

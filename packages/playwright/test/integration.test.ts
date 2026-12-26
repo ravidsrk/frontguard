@@ -234,6 +234,30 @@ describe.skipIf(skipBrowserTests)('visualTest real-browser integration', () => {
     }
   }, 60_000);
 
+  // R-1002, R-1007
+  it.each([
+    ['mask', { mask: ['.card'] }],
+    ['redactSensitive', { redactSensitive: ['.card'] }],
+  ])('leaves nothing half faded for the next picture after %s', async (name, options) => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 200 } });
+    try {
+      await page.setContent(`<style>*,*::before{transition:all 5s} .card{background:#06c;color:#fff;font-size:30px} .card::before{content:"!!"}</style>
+        <div class="card">Price <b>12</b><i id="host"></i></div>
+        <script>host.attachShadow({ mode: 'open' }).innerHTML = '<style>*{transition:all 5s}</style><u>shadow</u>'</script>`);
+      const before = await page.screenshot();
+      const hidden = await visualTest(page, `faded-${name}`, { baselineDir, ...options });
+      expect((await page.screenshot()).equals(before)).toBe(true);
+      // Nor is it still there in the picture that hides it.
+      const { data, width } = PNG.sync.read(fs.readFileSync(hidden.baselinePath));
+      const colors = new Set<string>();
+      for (let i = 0; i < width * 30 * 4; i += 4) colors.add(data.subarray(i, i + 3).join());
+      expect(colors.size).toBeLessThanOrEqual(2);
+      expect(await page.content()).not.toMatch(/data-frontguard/);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('covers a masked region at page coordinates on a scrolled page', async () => {
     const file = join(workDir, 'tall.html');
     fs.writeFileSync(file, '<!doctype html><body style="margin:0;background:#fff"><div style="height:2000px"></div></body>');

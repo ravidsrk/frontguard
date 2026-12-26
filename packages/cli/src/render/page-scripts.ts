@@ -26,6 +26,55 @@ export function inPage(fn: (...args: never[]) => unknown, ...args: unknown[]): s
   return `(() => { const __name = (f) => f; return (${fn.toString()})(${args.map((arg) => JSON.stringify(arg)).join(', ')}); })()`;
 }
 
+/**
+ * Elements whose styles are put back after a picture must not fade back in, or the next picture shows them half
+ * transparent. `hold` stops the transitions of all that have one of these `marks`, and `release` lets them go again,
+ * once the browser has seen the old styles.
+ */
+export function holdTransitionsInPage(marks: string[], isHeld: boolean): void {
+  type Root = Document | ShadowRoot;
+  const store = globalThis as unknown as Record<symbol, Array<() => void> | undefined>;
+  const key = Symbol.for('frontguard.held');
+  if (!isHeld) {
+    for (const undo of store[key] ?? []) undo();
+    delete store[key];
+    return;
+  }
+  const undo: Array<() => void> = (store[key] = []);
+  const visit = (root: Root, isInside: boolean): void => {
+    const all = [...root.querySelectorAll('*')];
+    const held = all.filter((el) => isInside || marks.some((mark) => el.closest(`[${mark}]`)));
+    const view = (root.nodeType === 9 ? (root as Document) : root.ownerDocument)?.defaultView as (Window & typeof globalThis) | null | undefined;
+    if (held.length > 0 && view?.CSSStyleSheet && 'adoptedStyleSheets' in root) {
+      const sheet = new view.CSSStyleSheet();
+      const at = '[data-frontguard-held]';
+      // In a layer, because an important rule there beats one of the page.
+      sheet.replaceSync(`@layer frontguard-held{${at},${at}::before,${at}::after{transition:none!important}}`);
+      for (const el of held) el.setAttribute('data-frontguard-held', '');
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+      undo.push(() => {
+        for (const el of held) {
+          void view.getComputedStyle(el).opacity;
+          void view.getComputedStyle(el, '::before').opacity;
+          void view.getComputedStyle(el, '::after').opacity;
+        }
+        for (const el of held) el.removeAttribute('data-frontguard-held');
+        root.adoptedStyleSheets = root.adoptedStyleSheets.filter((one) => one !== sheet);
+      });
+    }
+    for (const el of all) {
+      if (el.shadowRoot) visit(el.shadowRoot, held.includes(el));
+      try {
+        const frame = (el as HTMLIFrameElement).contentDocument;
+        if (frame) visit(frame, held.includes(el));
+      } catch {
+        // Another origin.
+      }
+    }
+  };
+  visit(document, false);
+}
+
 /** Adds a stylesheet to a page. A strict Content-Security-Policy turns a `<style>` element away, but not this. */
 export async function addCss(page: Pick<Page, 'evaluate' | 'addStyleTag'>, css: string): Promise<void> {
   // Only a `<style>` element can load other stylesheets.

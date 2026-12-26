@@ -38,6 +38,7 @@ import { executeRouteActions } from '../render/route-actions.js';
 import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { withoutColors } from '../utils/text.js';
+import { warnAboutOptions } from './options.js';
 
 /** Metadata key under which a11y results are stored on the context. */
 export const ACCESSIBILITY_RESULTS_KEY = 'accessibility:results';
@@ -286,14 +287,7 @@ async function auditUrl(
  * @returns A {@link FrontguardPlugin}.
  */
 export function createAccessibilityPlugin(config: AccessibilityConfig = {}): FrontguardPlugin {
-  const supported = ['impact', 'rules', 'excludeRules', 'failOnViolation'];
-  const unknown = Object.keys(config).filter((key) => !supported.includes(key));
-  if (unknown.length > 0) {
-    logger.warn(
-      `Accessibility plugin: unknown option(s): ${unknown.join(', ')}. ` +
-      `Supported options: ${supported.join(', ')}.`,
-    );
-  }
+  warnAboutOptions('Accessibility plugin', config, { impact: 1, rules: 1, excludeRules: 1, failOnViolation: 1 });
   let axeAvailable = false;
   // Results collected during `afterRender`, surfaced onto the RunResult in
   // `afterRun`. Kept in closure scope so `afterRun` is the canonical delivery

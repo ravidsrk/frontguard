@@ -1184,8 +1184,8 @@ export async function exitWhenWritten(
 
 if (isDirectExecution()) {
   // Node ends when nothing is left that can go on, with 0 unless somebody says otherwise.
-  process.exitCode = 2;
   process.once('beforeExit', () => {
+    process.exitCode = 2;
     const hook = unfinishedHook();
     console.error(`[frontguard] Stopped before it was done, because ${hook ? `${hook} never finished` : 'something it waits for never finished'}.`);
   });

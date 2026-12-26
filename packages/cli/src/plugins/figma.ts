@@ -17,6 +17,7 @@ import { PNG } from 'pngjs';
 import { readPngSafe } from '../diff/png-safe.js';
 import { markRecolored } from '../diff/recolor.js';
 import { compareDiffToThreshold } from '../diff/threshold.js';
+import { warnAboutOptions } from './options.js';
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -218,6 +219,8 @@ function resizeToMatch(buffer: Buffer, targetWidth: number, targetHeight: number
  * ```
  */
 export function createFigmaPlugin(config: FigmaConfig): FrontguardPlugin {
+  warnAboutOptions('Figma plugin', config, { accessToken: 1, fileKey: 1, pages: 1, scale: 1, tolerance: 1 });
+
   // ---- Validate required config up front ------------------------------------
   if (!config.fileKey || typeof config.fileKey !== 'string') {
     throw new Error('FigmaPlugin: "fileKey" is required and must be a non-empty string.');

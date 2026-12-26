@@ -109,6 +109,8 @@ export function redactInPage(selectors: string[], what: 'mask' | 'scrub', option
   const SAME_VALUE = ['hidden', 'submit', 'image', 'reset', 'button', 'checkbox', 'radio'];
   const MEDIA = ['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'OBJECT', 'EMBED', 'IFRAME'];
   const TEXT = {
+    // First, or the text would fade out while the picture is taken.
+    transition: 'none',
     color: 'transparent', '-webkit-text-fill-color': 'transparent', '-webkit-text-stroke-color': 'transparent', 'text-shadow': 'none',
     'caret-color': 'transparent', 'background-image': 'none', fill: 'transparent', stroke: 'transparent',
   };

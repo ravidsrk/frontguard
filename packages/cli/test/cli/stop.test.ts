@@ -1,5 +1,5 @@
 /** Ctrl+C and a cancelled job, on a real process. The browsers get the signal as well, as in a terminal. */
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -64,6 +64,13 @@ it.each([
   expect(readdirSync(dir).filter((name) => name.startsWith('frontguard-compare-'))).toEqual([]);
   expect(existsSync(join(dir, 'frontguard-report/review.json'))).toBe(false);
   expect(alerts).toBe(0);
+}, 60_000);
+
+// R-1005
+it('ends the command `help` with 0', () => {
+  const { status, stdout } = spawnSync(process.execPath, ['--import', tsx, cli, 'help', 'run'], { cwd: dir, encoding: 'utf8' });
+  expect(stdout).toContain('--output');
+  expect(status).toBe(0);
 }, 60_000);
 
 // R-975: Node ends with 0 when nothing is left that can go on.

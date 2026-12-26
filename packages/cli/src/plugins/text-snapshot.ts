@@ -28,6 +28,7 @@ import { textSuffix, warnMissing, type SavedState, type TextFile } from '../stor
 import { logger } from '../utils/logger.js';
 import { redact } from '../utils/redact.js';
 import { textChange } from '../utils/text-change.js';
+import { warnAboutOptions } from './options.js';
 import { elementText, firstLine } from './page-text.js';
 
 export interface TextSnapshotConfig {
@@ -60,6 +61,7 @@ type PlaywrightEngines = Partial<Record<BrowserEngine, { launch?: (opts: { headl
  * Creates the text-snapshot plugin. Off unless `aria`, `json`, or `markdown` is set.
  */
 export function createTextSnapshotPlugin(config: TextSnapshotConfig = {}): FrontguardPlugin {
+  warnAboutOptions('Text snapshot plugin', config, { aria: 1, json: 1, markdown: 1 });
   let reports: TextSnapshotReport[] = [];
   const kinds: Array<{ kind: TextSnapshotReport['kind']; selector?: string }> = [];
   if (config.aria) kinds.push({ kind: 'aria' });

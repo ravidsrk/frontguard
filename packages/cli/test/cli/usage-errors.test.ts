@@ -56,6 +56,8 @@ describe('the command line', () => {
     expect(await run('--help')).toBe(0);
     expect(await run('run', '--help')).toBe(0);
     expect(await run('--version')).toBe(0);
+    expect(await run('help')).toBe(0);
+    expect(await run('help', 'run')).toBe(0);
   });
 
   it('writes no config for a format it does not know', async () => {

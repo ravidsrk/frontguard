@@ -14,6 +14,8 @@ import {
   coverRectsInPage,
   freezeDateInPage,
   freezeDateScript,
+  holdTransitionsInPage,
+  inPage,
   loadLazyPictures,
 } from '../../cli/src/render/page-scripts.js';
 
@@ -174,6 +176,14 @@ async function restoreTimeAndRandom(page: Page, wasFrozen: boolean): Promise<voi
     .catch(() => {});
 }
 
+/** Every option. Playwright does not check types, so a mistyped one would have no effect without a word. */
+const OPTIONS: Record<keyof Required<VisualTestOptions>, 1> = {
+  threshold: 1, fullPage: 1, mask: 1, maskRegions: 1, ai: 1, freezeTime: 1, seedRandom: 1, restoreAfter: 1, blockUrls: 1,
+  captureAriaSnapshot: 1, textSnapshot: 1, baselineDir: 1, update: 1, selector: 1, redactSensitive: 1, waitForStable: 1,
+};
+/** The unknown ones that were named already. */
+const told = new Set<string>();
+
 async function compareVisual(
   page: Page,
   name: string,
@@ -188,6 +198,12 @@ async function compareVisual(
     update: process.env.FRONTGUARD_UPDATE === '1',
     ...options,
   };
+
+  for (const option of Object.keys(options)) {
+    if (option in OPTIONS || told.has(option)) continue;
+    told.add(option);
+    console.warn(`[frontguard] visualTest has no option "${option}", so it does nothing. It has: ${Object.keys(OPTIONS).join(', ')}.`);
+  }
 
   const storage = new BaselineStorage(opts.baselineDir);
 
@@ -405,6 +421,14 @@ async function compareVisual(
       else markdownText = read;
     }
   } finally {
+    const hold = async (isHeld: boolean): Promise<void> => {
+      try {
+        await page.evaluate(inPage(holdTransitionsInPage, ['data-frontguard-prev-style', 'data-frontguard-redact-prev-style'], isHeld));
+      } catch {
+        // The page can be closed. What went wrong before that is what the test has to say.
+      }
+    };
+    if (hasMasks) await hold(true);
     if (redactSelectors.length > 0) await uncoverPage(page).catch(() => {});
     if (hasMasks) {
       await page
@@ -446,6 +470,7 @@ async function compareVisual(
           restoreRoot(document);
         })
         .catch(() => {});
+      await hold(false);
     }
     if (routeInterceptor && typeof page.unroute === 'function') {
       await page.unroute('**/*', routeInterceptor).catch(() => {});
@@ -671,7 +696,7 @@ async function compareVisual(
     const pct = (diff.diffPercentage * 100).toFixed(2);
     const windowNote = diff.windowMax > 64 && diff.diffPercentage <= opts.threshold ? `, packed into one spot: ${diff.windowMax} of 256 pixels in a 16×16 square (limit 64)` : '';
     // Playwright's report does not wrap a line, so what to do has one of its own.
-    const toKeep = process.env.CI
+    const toKeep = isCIEnv()
       ? `run this test once in CI with FRONTGUARD_UPDATE=1 and commit the baseline from that run. This is ${SYSTEMS[process.platform] ?? process.platform}, and each operating system has its own.`
       : 'run this test with FRONTGUARD_UPDATE=1 to keep it.';
     result.message = `Visual regression detected for "${name}": ${pct}% diff${windowNote}.

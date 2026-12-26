@@ -1245,3 +1245,10 @@ Paths without a package are under packages/cli/src.
 | R-999 | playwright/src/visual-test.ts | The advice to keep a change does not work when CI runs on another system than yours | audit 41 design 1 | low | Fixed: done, with a test |
 | R-1000 | playwright/src/visual-test.ts | The advice is out of sight in Playwright's HTML report, because the message is one long line | audit 41 design 2 | low | Fixed: done, with a test |
 | R-1001 | playwright/src/visual-test.ts | "Packed into one spot" is said about a change of the whole page | audit 41 design 3 | cosmetic | Fixed: done, with a test |
+| R-1002 | playwright/src/visual-test.ts, mask | After `mask`, the next picture of a test shows the element half faded in, so a blank baseline is saved and later changes pass | audit 41 command 1 | high | Fixed: done, with a test |
+| R-1003 | cli/src/core/pipeline-run.ts, compare | Memory grows with every changed page (3.3 GB at 200), and Ctrl-C does nothing while comparing | audit 41 command 2 | high | Fixed: a test, and measured on 200 changed pages: 389 MB instead of 3.3 GB, and Ctrl-C ends the run within 2 s |
+| R-1004 | cli/src/cli/init.ts, startedPort | `init --ci` takes the port of a docs script that the start command does not run, and loses a port that the started script names | audit 41 command 3 | medium | Fixed: done, with a test |
+| R-1005 | cli/src/cli/index.ts | `frontguard help` ends with exit code 2 | audit 41 command 4 | low | Fixed: done, with a test |
+| R-1006 | cli/src/plugins | A mistyped option of a built-in plugin is ignored without a word, so a gate can be off | audit 41 command, suspicion | medium | Fixed: done, with a test |
+| R-1007 | playwright/src/visual-test.ts, redactSensitive | After `redactSensitive` the text fades back in, so the next picture can show it half transparent | audit 41 command 1 | medium | Fixed: done, with a test |
+| R-1008 | cli/src/render/redaction.ts | Text that the page fades (`transition: all`) can still be read in a picture of the Playwright plugin that has to hide it | seen while fixing R-1007 | high | Fixed: done, with a test |

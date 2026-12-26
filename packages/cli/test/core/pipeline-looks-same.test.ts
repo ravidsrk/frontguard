@@ -97,6 +97,28 @@ describe('a page that looks the same, through a whole run', () => {
     expect(resultExitCode(result)).toBe(1);
   });
 
+  // R-1003: else the memory of every picture is kept to the end, and Ctrl-C is heard only then.
+  it('lets Node do other work between two comparisons', async () => {
+    const pages = 12;
+    mocks.renderPages.mockResolvedValue(Array.from({ length: pages }, (_, i) => ({ ...shot(shots.edited), route: { path: `/${i}` } })));
+    mocks.readBaseline.mockResolvedValue(shots.before);
+    let turns = 0;
+    let isComparing = false;
+    const count = (): void => {
+      if (!isComparing) return;
+      turns++;
+      setImmediate(count);
+    };
+    await runPipeline({ ...config(0), routes: Array.from({ length: pages }, (_, i) => ({ path: `/${i}` })) }, {
+      ...reporter,
+      onStageStart: (stage) => {
+        isComparing = stage === 'compare';
+        count();
+      },
+    });
+    expect(turns).toBeGreaterThanOrEqual(pages / 5);
+  });
+
   it('raises no alert in a monitor', async () => {
     const limit = (await percent(shots.moved)) / 100 / 1.5;
     const monitor = (): FrontguardPlugin[] => [

@@ -538,6 +538,13 @@ describe('init --ci in a project that is already set up', () => {
     ['hexo', { build: 'hexo generate', clean: 'hexo clean', server: 'hexo server' }, {}, 4000],
     ['vuepress', { 'docs:build': 'vuepress build docs', 'docs:dev': 'vuepress dev docs' }, {}, 8080],
     ['a server that run-p starts', { start: 'run-p dev:*', 'dev:css': 'sass --watch a.scss', 'dev:11ty': 'eleventy --serve' }, {}, 8080],
+    // R-1004: only what the command starts counts, and the app before the rest.
+    ['next', { dev: 'concurrently "next dev" "npm:worker"', worker: 'node w.js', 'docs:dev': 'vitepress dev docs' }, {}, 3000],
+    ['next', { dev: 'concurrently "next dev" "npm:docs:*"', 'docs:dev': 'vitepress dev docs' }, {}, 3000],
+    ['vite', { dev: 'run-p dev:*', 'dev:web': 'vite', docs: 'vuepress dev docs' }, {}, 5173],
+    ['vite', { dev: 'run-p dev:*', 'dev:web': 'vite --port 4100' }, {}, 4100],
+    ['a server on its own port that run-p starts', { start: 'run-p dev:*', 'dev:css': 'vite build --watch', 'dev:11ty': 'eleventy --serve --port 3001' }, {}, 3001],
+    ['a server that concurrently starts', { start: 'concurrently -k "npm run css" "eleventy --serve"', css: 'sass' }, {}, 8080],
     ['vitepress without a command', { start: 'vitepress --host' }, {}, 5173],
     ['the preview of vitepress', { start: 'vitepress build && vitepress preview' }, {}, 3000],
     ['vitepress', { 'docs:build': 'vitepress build docs', 'docs:dev': 'vitepress dev docs' }, {}, 5173],
