@@ -59,10 +59,11 @@ vi.mock('playwright', () => {
           mocks.contextOptions = options;
           return {
             route: async (
-              _pattern: string,
+              matches: (url: URL) => boolean,
               handler: NonNullable<typeof mocks.routeHandler>,
             ) => {
-              mocks.routeHandler = handler;
+              // As a browser does: what does not match is loaded.
+              mocks.routeHandler = (route) => (matches(new URL(route.request().url())) ? handler(route) : route.continue());
             },
             newPage: async () => ({
               goto: async (url: string) => {
