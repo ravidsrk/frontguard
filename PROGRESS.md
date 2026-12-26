@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[03:04] Phase 7 of 7: Fix until done
+Done: audit 39 (four reviewers) found 15 things and 2 suspicions: 1 high, 1 medium, the rest low or cosmetic. All are fixed. High: with `onlyChanged`, a clone cut off at depth 1 on a branch could leave out pages that the commit changed, and pass.
+Now: full rebuild, then every suite, the browser journeys and Lighthouse.
+Next: audit 40. The round needs to find nothing, twice in a row; so far 0 of 2.
+Issues: 1158 fixed / 0 open / 3 blocked / 1 on the roadmap / 1162 total
+Checks: types and lint pass; build, all tests and browser are running
+Decisions or problems: the medium one (CI could start a build instead of the server) came from my own fix one round earlier. I first marked R-970 as fixed without a change, noticed it, and then fixed it.
+Commit: 9ee44f4 Show the picture when a region is to be drawn on a phone
+
 [02:39] Phase 7 of 7: Fix until done
 Done: audit 38 finished and fixed; all checks pass (one outdated fake in a test was corrected and the suite run again)
 Now: audit 39 with four fresh reviewers (hosted service, command line, docs, design)
