@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[03:57] Phase 7 of 7: Fix until done
+Done: audit 40 (four reviewers) found 15 things and 4 suspicions: 1 high, 3 medium, the rest low or cosmetic. All 19 are fixed. High: a run whose plugin never finishes ended with exit 0 and without results. Medium: budgets measured nothing with freezeTime; children of an ignored element could stay visible; an invitation to a second GitHub address gave a wrong reason.
+Now: full rebuild, then every suite, the browser journeys and Lighthouse.
+Next: audit 41. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1177 fixed / 0 open / 3 blocked / 1 on the roadmap / 1181 total
+Checks: types pass, hosted service 2653 tests pass, the changed command line and plugin tests pass; the full check is running
+Decisions or problems: one of my last toolbar fixes had taken "Actual size" away from tablets; it is back, and the toolbar is now also tested with touch.
+Commit: 3b95cb3 Bring back the actual size on tablets, print every shot side by side, and give the plugin's pictures to Playwright's report
+
 [03:26] Phase 7 of 7: Fix until done
 Done: the full check of the audit 39 fixes. Every suite passes; one of the browser journeys, new in this round, failed first. The check started in the wrong place, and the fix it tests cut off the focus ring. Both are corrected, and the browser suite, the report tests and the website tests pass on the rebuilt site.
 Now: audit 40 with four fresh reviewers (hosted service, command line, docs, design).
