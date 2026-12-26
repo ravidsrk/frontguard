@@ -577,7 +577,7 @@ export async function main(argv?: string[]): Promise<number> {
     .option('--ci', 'Also generate a GitHub Actions workflow in .github/workflows')
     .option('--storybook', 'Force-emit a Storybook-aware config (auto-detected when .storybook/main.* exists)')
     .option('--no-storybook', 'Skip Storybook scaffolding even when .storybook/main.* is present')
-    .option('--storybook-url <url>', 'Address of your Storybook. Without it, the port in your storybook script, or else 6006')
+    .option('--storybook-url <url>', 'Address of your Storybook, also when it is not found. Without it, the port in your storybook script, or else 6006')
     .action(async (opts) => {
       try {
         oneOf('--format', opts.format, ['ts', 'js', 'json']);

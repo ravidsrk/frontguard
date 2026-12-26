@@ -20,10 +20,14 @@
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ImageUploadConfig } from '../core/types.js';
 import { reachableUrl } from '../utils/docker-host.js';
+
+/** A package of the project. A CLI that is installed globally, as in the GitHub Action and the render image, does not see those. */
+const ofProject = (name: string) => createRequire(join(process.cwd(), 'package.json'))(name);
 
 function sanitizeKeySegment(raw: string, fallback: string): string {
   const cleaned = raw
@@ -226,11 +230,11 @@ export class S3CompatibleUploader implements ImageUploader {
   }> {
     let mod: typeof import('@aws-sdk/client-s3');
     try {
-      mod = await import('@aws-sdk/client-s3');
+      mod = await import('@aws-sdk/client-s3').catch(() => ofProject('@aws-sdk/client-s3'));
     } catch {
       throw new Error(
         'The "@aws-sdk/client-s3" package is required for R2/S3 image upload. ' +
-          'Install it: npm install @aws-sdk/client-s3',
+          'Install it in the folder you run Frontguard in: npm install --save-dev @aws-sdk/client-s3',
       );
     }
 

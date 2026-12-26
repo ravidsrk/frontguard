@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   buildImageKey,
   createUploader,
@@ -7,7 +7,7 @@ import {
   S3CompatibleUploader,
   type ImageUploader,
 } from '../../src/storage/image-upload.js';
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -142,6 +142,31 @@ describe('createUploader factory', () => {
     delete process.env.FRONTGUARD_S3_SECRET_KEY;
     expect(() => createUploader({ provider: 's3', bucket: 'b' })).toThrow(/credentials/i);
     process.env = saved;
+  });
+});
+
+// R-938: a CLI that is installed globally, as in the Action and the render image.
+describe('the S3 package of the project', () => {
+  afterEach(() => {
+    vi.doUnmock('@aws-sdk/client-s3');
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+
+  it('is used when the CLI has none of its own', async () => {
+    const dir = tmp();
+    const place = join(dir, 'node_modules', '@aws-sdk', 'client-s3');
+    vi.spyOn(process, 'cwd').mockReturnValue(dir);
+    vi.doMock('@aws-sdk/client-s3', () => { throw new Error('not here'); });
+    vi.resetModules();
+    const { createUploader: create } = await import('../../src/storage/image-upload.js');
+    const upload = () => create({ provider: 's3', bucket: 'b', accessKeyId: 'AK', secretAccessKey: 'SK' }).upload('k.png', Buffer.from('a'));
+    await expect(upload()).rejects.toThrow('Install it in the folder you run Frontguard in: npm install --save-dev @aws-sdk/client-s3');
+    mkdirSync(place, { recursive: true });
+    writeFileSync(join(place, 'index.js'), "exports.S3Client = class { async send(cmd) { require('node:fs').writeFileSync(__dirname + '/sent', cmd.input.Key); } };\nexports.PutObjectCommand = exports.DeleteObjectCommand = class { constructor(input) { this.input = input; } };");
+    expect(await upload()).toContain('k.png');
+    expect(readFileSync(join(place, 'sent'), 'utf8')).toBe('k.png');
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 

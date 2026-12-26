@@ -31,7 +31,8 @@ missing below, or when a backticked type name is not exported from a workspace `
 
 Three workspaces import another: `integrations/github-app`, `integrations/slack-app` and
 `integrations/vercel` import the SSRF guard from `@frontguard/cloud-api/render-target`. The last two also
-import `@frontguard/cloud-api/message-page`, the page people see when an install goes wrong. The MCP server reads the CLI's JSON report
+import `@frontguard/cloud-api/message-page`, the page people see when an install goes wrong. All three import
+`refusal` (why a run was refused), and the first two `outcome` (what a run means) and `redact`. The MCP server reads the CLI's JSON report
 format rather than importing the CLI, and `packages/playwright` carries its own diff code. Its AI
 classification compiles in the CLI's `diff/ai-provider.ts` at build time, so both packages send the
 same prompt, schema and default models.

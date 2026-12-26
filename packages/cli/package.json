@@ -62,6 +62,7 @@
     "action-run.sh",
     "Dockerfile",
     "docker",
+    "!docker/*.tgz",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"

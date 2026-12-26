@@ -6,7 +6,7 @@
  * without paying the `tsx` cold-start cost.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTempDir } from '../fixtures/helpers.js';
 import {
@@ -158,6 +158,15 @@ describe('runInit — Storybook auto-detection', () => {
     const text = readFileSync(join(tempDir, 'frontguard.config.ts'), 'utf-8');
     expect(text).toContain(`url: '${customUrl}'`);
     expect(text).toContain(`baseUrl: '${customUrl}'`);
+  });
+
+  // R-939
+  it('writes the storybook block for an address alone, unless told not to', async () => {
+    const asked = { cwd: tempDir, format: 'json', storybookUrl: 'http://localhost:7007' } as const;
+    expect((await runInit({ ...asked, noStorybook: true })).storybookScaffolded).toBe(false);
+    rmSync(join(tempDir, 'frontguard.config.json'), { force: true });
+    expect((await runInit(asked)).storybookScaffolded).toBe(true);
+    expect(JSON.parse(readFileSync(join(tempDir, 'frontguard.config.json'), 'utf-8'))).toMatchObject({ baseUrl: 'http://localhost:7007', storybook: { url: 'http://localhost:7007' } });
   });
 
   it('emits a JSON config with the storybook block when format=json', async () => {

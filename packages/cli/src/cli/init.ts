@@ -557,9 +557,9 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   const framework = detectFramework(cwd);
   const storybookConfig = detectStorybook(cwd);
   // Storybook scaffolding fires when EITHER `.storybook/main.*` exists OR
-  // the user explicitly opts in via `--storybook`, and isn't explicitly
+  // the user explicitly opts in via `--storybook` or names its address, and isn't explicitly
   // opted out via `--no-storybook`.
-  const useStorybook = !opts.noStorybook && (opts.storybook || storybookConfig !== null);
+  const useStorybook = !opts.noStorybook && (opts.storybook || opts.storybookUrl !== undefined || storybookConfig !== null);
 
   // A script that names a port answers there, so the config and the workflow have to say the same.
   const target: Target = useStorybook ? 'storybook' : 'app';

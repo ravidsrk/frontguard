@@ -1181,3 +1181,7 @@ Paths without a package are under packages/cli/src.
 | R-935 | cli/src/render/route-actions.ts | After a last waitForSelector the screenshot does not wait for the picture of that element | audit 37 command 3 | medium | Fixed: with a test |
 | R-936 | report.client.js, show | On low screens the next shot opens with its picture scrolled out of view while the question is asked | audit 37 design 1 | medium | Fixed: with a test in html-review.test.ts |
 | R-937 | report.css, print | A report printed while pictures load shows empty boxes without Loading | audit 37 design 2 | cosmetic | Fixed: with a test in html-review.test.ts |
+| R-938 | cli/src/storage/image-upload.ts:229 | A global CLI, as in the Action and the render image, does not find the S3 package of the project, and advises to install it | audit 38 docs 1 | low | Fixed: done; code changes with a test |
+| R-939 | cli/src/cli/init.ts:562 | init --storybook-url is ignored without a word when no .storybook folder is found | audit 38 docs 2 | low | Fixed: done; code changes with a test |
+| R-940 | docs/ARCHITECTURE.md | Lists too few of the modules that integrations import from the cloud API | audit 38 docs 3 | cosmetic | Fixed: done; code changes with a test |
+| R-941 | cli/package.json, docker | A second npm pack after the documented build steps would put the first tarball into the new one | audit 38 docs, suspicion | cosmetic | Fixed: done; code changes with a test |

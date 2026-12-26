@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After the `actions` of a route, Frontguard waits until the page has loaded what they started. Before, the screenshot could show the page as it was before the click, and miss a change. If the last step is `waitForSelector` or `wait`, that step says which data to wait for, and only pictures and frames are waited for after it. A page that answers 401 and is signed in to by its actions counts by the page they end on. Pictures of such pages can change once: look at them and save them.
 - `actions` that lead to a page answering with an error fail the check. Before, the error page was saved as the baseline. If the error is what you want to see, set `status` on the route. If the error page is your baseline already, the run passes with a warning until you save a new one. Animations stop on the page they lead to, too.
 - Report: on a low or strongly zoomed screen, the next shot opens at its name and not below its picture.
+- Pictures in the pull request comment also work with the GitHub Action and `--docker`: the S3 package is found in your project.
+- `init --storybook-url` writes a config for Storybook also when no `.storybook` folder is found. Before, the address was ignored.
 - `frontguard run | head` no longer ends with an error.
 - `frontguard monitor` reports a webhook that answers with a redirect of kind 301, 302 or 303. Before, the alert was lost without a word. It follows a 307 or 308 with the alert, as before.
 - A mistake inside a route in the config names the setting. Before, it said only `routes.0: Invalid input`.
