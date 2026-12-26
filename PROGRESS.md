@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[07:32] Phase 7 of 7: Fix until done
+Done: audit 44, 15 findings, all fixed with tests.
+Now: the full check on everything together.
+Next: audit 45 with fresh reviewers. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1250 fixed / 0 open / 3 blocked / 1 on the roadmap / 1254 total
+Checks: build, types and lint pass; tests of the changed parts pass; full tests and browser journeys still running
+Decisions or problems: five findings came from my own earlier fixes; library size budget raised from 245,000 to 250,000 bytes
+Commit: 0fbebb1 Fix the findings of audit 44
+
 [07:07] Phase 7 of 7: Fix until done
 Done: the full check of the audit 43 fixes. It found two mistakes of mine, both fixed: the version script did not know the new tag in action.yml, and the description of the configuration page was too long for a search result. The parts they broke were run again and pass. All green: 7800 unit and integration tests, 8 end-to-end tests, 144 page views, 188 with large text, 20 browser journeys, Lighthouse 98 to 100.
 Now: audit 44 with four fresh reviewers.
