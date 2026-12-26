@@ -1252,3 +1252,5 @@ Paths without a package are under packages/cli/src.
 | R-1006 | cli/src/plugins | A mistyped option of a built-in plugin is ignored without a word, so a gate can be off | audit 41 command, suspicion | medium | Fixed: done, with a test |
 | R-1007 | playwright/src/visual-test.ts, redactSensitive | After `redactSensitive` the text fades back in, so the next picture can show it half transparent | audit 41 command 1 | medium | Fixed: done, with a test |
 | R-1008 | cli/src/render/redaction.ts | Text that the page fades (`transition: all`) can still be read in a picture of the Playwright plugin that has to hide it | seen while fixing R-1007 | high | Fixed: done, with a test |
+| R-1009 | cloud-api/src/monitor-baselines.ts | Taking back a mistaken no in a project does not free a monitor that has left it, so it raises a false alarm later | audit 42 hosted 1 | low | Fixed: done, with a test |
+| R-1010 | cloud-api/src/routes/teams.ts | PATCH of a team still shows stripeLastEventCreated | audit 42 hosted 2 | cosmetic | Fixed: done, with a test |

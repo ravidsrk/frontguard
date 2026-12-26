@@ -194,7 +194,7 @@ teamRoutes.patch("/:id", async (c) => {
     .safeParse(await readJson(c.req));
   if (!parsed.success) return c.json({ error: "Invalid update", details: fieldErrorsOf(parsed.error) }, 400);
   await store.updateTeam(id, parsed.data);
-  return c.json(await store.getTeam(id));
+  return c.json(shown(await store.getTeam(id)));
 });
 
 teamRoutes.delete("/:id", async (c) => {

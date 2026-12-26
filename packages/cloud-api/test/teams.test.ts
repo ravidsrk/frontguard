@@ -132,6 +132,9 @@ describe('/v1/teams routes (dev mode)', () => {
       expect(body).toContain(id);
       expect(body).not.toContain('stripeLastEventCreated');
     }
+    const renamed = await app.request(`/v1/teams/${id}`, { method: 'PATCH', headers: auth('alice'), body: JSON.stringify({ name: 'New' }) });
+    expect(await renamed.json()).toMatchObject({ name: 'New' });
+    expect(await (await app.request(`/v1/teams/${id}`, { method: 'PATCH', headers: auth('alice'), body: JSON.stringify({ name: 'New' }) })).text()).not.toContain('stripeLastEventCreated');
   });
 
   it('non-members cannot view a team', async () => {

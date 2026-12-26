@@ -449,6 +449,16 @@ describe('taking an approval back', () => {
       await change({ projectId: null });
       await reject('r1');
       expect(await awaiting()).toHaveLength(1);
+      // R-1009: until somebody takes the no back, unless the monitor has one of its own.
+      at(4);
+      await approve('r1');
+      expect(await awaiting()).toEqual([]);
+      at(5);
+      const { runId } = await check(5, ...compared('changed', 2, 3));
+      await reject('r1');
+      await reject(runId);
+      await approve('r1');
+      expect(await awaiting()).toHaveLength(1);
     });
   });
 
