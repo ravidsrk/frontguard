@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[02:39] Phase 7 of 7: Fix until done
+Done: audit 38 finished and fixed; all checks pass (one outdated fake in a test was corrected and the suite run again)
+Now: audit 39 with four fresh reviewers (hosted service, command line, docs, design)
+Next: fix what they find, then audit again until two rounds in a row find nothing
+Issues: 1141 fixed / 0 open / 3 blocked / 1 on the roadmap / 1145 total
+Checks: build, types, lint, tests, browser: all pass (7659 tests; Lighthouse 99 to 100; 0 known vulnerabilities)
+Decisions or problems: none. Clean audits in a row: 0 of 2.
+Commit: 3630fbf Teach a test's fake browser which addresses it hands over
+
 [02:06] Phase 7 of 7: Fix until done
 Done: reports on docs, command line and design handled: 9 findings and 4 suspicions fixed
 Now: waiting for the last reviewer of audit 38 (hosted service)
