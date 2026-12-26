@@ -560,7 +560,7 @@ function resolveReportFileFromPath(candidatePath: string): string {
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'ENOENT') {
-      throw new Error(`Local Frontguard report not found at "${candidatePath}".`);
+      throw new Error(`Local Frontguard report not found at "${candidatePath}". Run \`npx -p @frontguard/cli frontguard run\` first, or set FRONTGUARD_LOCAL_REPORT to the folder of the report.`);
     }
     throw err;
   }

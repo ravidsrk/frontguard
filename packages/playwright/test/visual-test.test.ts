@@ -460,7 +460,7 @@ describe('visualTest', () => {
       expectVisual(createMockPage(img2), 'expect-visual', {
         baselineDir: TEST_BASELINE_DIR,
       })
-    ).rejects.toThrow(/Visual regression detected for "expect-visual": .+% diff, 16×16 window \d+ > 64/);
+    ).rejects.toThrow(/Visual regression detected for "expect-visual": .+% diff, packed into one spot: \d+ of 256 pixels .*If the change is meant, run this test with FRONTGUARD_UPDATE=1/);
   });
 
   it('captures component-scoped screenshot when selector option is provided', async () => {

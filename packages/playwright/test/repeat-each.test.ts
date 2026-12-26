@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createRequire } from 'node:module';
@@ -54,5 +54,32 @@ describe('visualTest with --repeat-each', () => {
     expect(run('--repeat-each', '3')).toEqual(once);
     expect(fs.readdirSync(baselines).filter((name) => /^[^.]+\.png$/.test(name))).toHaveLength(4);
     expect(fs.readdirSync(baselines).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  }, 60_000);
+
+  // R-988
+  it('gives the three pictures of a change to the report of Playwright', () => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'page.spec.ts'),
+      `import { test } from '@playwright/test';
+       import { PNG } from 'pngjs';
+       import { expectVisual } from '../../src/visual-test.js';
+       const png = new PNG({ width: 40, height: 40 });
+       png.data.fill(process.env.COLOR === 'white' ? 255 : 0);
+       for (let i = 3; i < png.data.length; i += 4) png.data[i] = 255;
+       const page = { viewportSize: () => ({ width: 40, height: 40 }), context: () => ({ browser: () => null }), screenshot: async () => PNG.sync.write(png), evaluate: async () => undefined };
+       test('home', async () => { await expectVisual(page as never, 'home', { baselineDir: process.env.BASELINES }); });`,
+    );
+    fs.writeFileSync(path.join(dir, 'playwright.config.ts'), `export default { testDir: '.', outputDir: './results', reporter: 'json' };`);
+    const run = (color: string): { name: string; path: string }[] => {
+      const env: NodeJS.ProcessEnv = { ...process.env, BASELINES: path.join(dir, 'baselines'), COLOR: color, CI: '' };
+      delete env.NODE_OPTIONS;
+      const { stdout } = spawnSync(process.execPath, [cli, 'test'], { cwd: dir, env, encoding: 'utf8' });
+      return JSON.parse(stdout).suites[0].specs[0].tests[0].results[0].attachments.filter((one: { contentType: string }) => one.contentType === 'image/png');
+    };
+    expect(run('white')).toEqual([]);
+    const pictures = run('black');
+    expect(pictures.map(({ name }) => name)).toEqual(['home-expected.png', 'home-actual.png', 'home-diff.png']);
+    expect(pictures.every((one) => fs.statSync(one.path).size > 0)).toBe(true);
   }, 60_000);
 });

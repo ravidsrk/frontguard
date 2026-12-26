@@ -968,10 +968,51 @@ describe('HTML report in a browser', () => {
   });
 
   // R-948: the pictures must not move while you step through the changes.
+  // R-983
+  it('shows the actual size at 1024 px, and turns it off where there is no button for it', async () => {
+    await open([shot('/a', 390)], 1024, 800);
+    const zoom = page.locator('.shot.is-active [data-action="zoom"]');
+    const isFull = () => page.locator('.zoom-full').count();
+    expect(await zoom.isVisible()).toBe(true);
+    await zoom.click();
+    expect(await isFull()).toBe(1);
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect.poll(isFull).toBe(0);
+    expect(await zoom.isVisible()).toBe(false);
+    expect(await zoom.getAttribute('aria-pressed')).toBe('false');
+    for (const expected of [1, 0]) {
+      await page.keyboard.press('z');
+      expect(await isFull()).toBe(expected);
+    }
+  });
+
+  // R-984
+  it('prints every shot side by side, also those that somebody has looked at in another view', async () => {
+    await open([shot('/a', 390), shot('/b', 390), shot('/c', 390)], 1280, 800);
+    const views = () => page.locator('.shot').evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.viewMode));
+    for (const key of ['2', 'a', '3', 'a', '4']) await page.keyboard.press(key);
+    const before = await views();
+    expect(new Set(before).size).toBeGreaterThan(1);
+    await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
+    await expect.poll(views).toEqual(before.map(() => 'side-by-side'));
+    await page.emulateMedia({ media: 'screen', reducedMotion: 'reduce' });
+    await expect.poll(views).toEqual(before);
+  });
+
+  // R-986
+  it('keeps the parts of a right-to-left address together in a command, and copies it as it is', async () => {
+    const route = '/منتجات/أحذية/جديد';
+    await open([shot(route, 390)], 390, 844);
+    await page.keyboard.press('a');
+    const command = page.locator('#next-steps .cmd pre').first();
+    expect(await command.textContent()).toContain(`--filter '${route}'`);
+    expect(await command.locator('bdi').allTextContents()).toEqual([route]);
+  });
+
   // R-967: nor when somebody changes the view, or goes to a shot with one change.
-  it.each([901, 960, 980, 1024, 1135, 1136, 1232, 1233, 1280, 1365, 1366, 1440, 1535, 1536])('keeps the toolbar on one row in every view, at %i px', async (width) => {
+  it.each([901, 960, 980, 1007, 1008, 1024, 1055, 1056, 1135, 1136, 1279, 1280, 1365, 1366, 1440, 1583, 1584].flatMap((width) => [[width, false], [width, true]] as const))('keeps the toolbar on one row in every view, at %i px (touch: %s)', async (width, hasTouch) => {
     const one = shot('/one', 390);
-    await open([shot('/a', 390), { ...one, clusters: one.clusters!.slice(0, 1) }], width, 800);
+    await open([shot('/a', 390), { ...one, clusters: one.clusters!.slice(0, 1) }], width, 800, undefined, { hasTouch, isMobile: hasTouch });
     const heights = new Set<number>();
     for (const id of await page.locator('.shot').evaluateAll((all) => all.map((el) => el.id))) {
       await page.evaluate((hash) => { location.hash = hash; }, id);

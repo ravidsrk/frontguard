@@ -567,7 +567,7 @@ summary { cursor: pointer; }
 .fg-tested { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--s7) var(--s8); margin-top: var(--s7); }
 .fg-tested h3 { font-size: var(--t-lg); font-stretch: 100%; padding-bottom: var(--s3); border-bottom: 1px solid var(--line-strong); }
 .fg-tested dl { margin-block: var(--s5); }
-.fg-tested dl > div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--s5); }
+.fg-tested dl > div { display: grid; grid-template-columns: minmax(11rem, max-content) minmax(0, 1fr); gap: var(--s5); }
 .fg-tested dl > div + div { margin-top: var(--s6); }
 .fg-tested dt { color: var(--ink); font-weight: 700; font-stretch: 75%; font-size: var(--t-3xl); line-height: 0.85; letter-spacing: -0.03em; white-space: nowrap; }
 .fg-tested details { margin-top: var(--s3); }

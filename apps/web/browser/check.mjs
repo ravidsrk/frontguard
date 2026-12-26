@@ -173,6 +173,16 @@ const JOURNEYS = {
       await page.context().close();
     }
   },
+  'larger text spacing (WCAG 1.4.12) lets no number cover the text beside it': async (browser, base, faults) => {
+    for (const width of [1024, 1280]) {
+      const page = await open(browser, 'desktop', faults, { viewport: { width, height: 800 } });
+      await page.goto(base);
+      await page.addStyleTag({ content: '* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; }' });
+      const cut = await page.locator('.fg-tested dt').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent));
+      assert.deepEqual(cut, [], `wider than its column at ${width}px`);
+      await page.context().close();
+    }
+  },
   'the handle of the comparison is in view while it has the focus': async (browser, base, faults) => {
     for (const [width, height] of [[390, 844], [427, 267], [320, 256]]) {
       const page = await open(browser, 'phone', faults, { viewport: { width, height } });

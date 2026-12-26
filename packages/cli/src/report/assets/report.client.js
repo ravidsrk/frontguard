@@ -375,12 +375,17 @@
     return node;
   };
 
+  /** An address that reads from right to left goes in a box of its own, or a line break mixes up its parts. */
+  const inOrder = (word) => (/[\u0590-\u08ff]/.test(word)
+    ? word.split(/(\/[^',@]*)/).map((part, i) => (i % 2 === 1 ? el('bdi', {}, ...breakable(part)) : part))
+    : [word]);
+
   function commandBlock(text, label) {
     const button = el('button', { type: 'button', textContent: 'Copy' });
     button.setAttribute('aria-label', label);
     button.addEventListener('click', () => copy(text, button));
     // Each word is a box of its own, so a line never breaks inside --confirm-baselines.
-    const words = text.split(/(\S+)/).map((part, i) => (i % 2 === 1 ? el('span', { textContent: part }) : part));
+    const words = text.split(/(\S+)/).map((part, i) => (i % 2 === 1 ? el('span', {}, ...inOrder(part)) : part));
     return el('div', { className: 'cmd' }, el('pre', {}, ...words), button);
   }
 
@@ -547,6 +552,7 @@
     ['x', 'No, it’s a bug'],
     ['u', 'Undo the last decision'],
     ['b d', 'Outlines, details'],
+    ['z', 'Actual size'],
     ['/', 'Find a page, in a long list'],
     ['?', 'This list'],
   ];
@@ -705,6 +711,7 @@
       }
     } else if (key === 'b') actions.outlines();
     else if (key === 'd') actions.details();
+    else if (key === 'z') actions.zoom();
     else if (key === 'n') actions.next();
     else if (key === 'p') actions.prev();
     else if (key === 'a') decide('accept');
@@ -719,14 +726,21 @@
   // Paper has no slider, so it gets the pictures side by side, whatever the screen shows.
   let onScreen;
   const toPaper = (isPaper) => {
-    if (isPaper && !onScreen && active?.dataset.viewMode) {
-      onScreen = { shot: active, view: active.dataset.viewMode };
-      active.dataset.viewMode = 'side-by-side';
+    if (isPaper && !onScreen) {
+      onScreen = $$('.shot[data-view-mode]').map((shot) => [shot, shot.dataset.viewMode]);
+      onScreen.forEach(([shot]) => { shot.dataset.viewMode = 'side-by-side'; });
     } else if (!isPaper && onScreen) {
-      onScreen.shot.dataset.viewMode = onScreen.view;
+      onScreen.forEach(([shot, view]) => { shot.dataset.viewMode = view; });
       onScreen = undefined;
     }
   };
+  // There, the button that turns it off again is gone.
+  matchMedia('screen and (max-width: 62.9375em)').addEventListener('change', (event) => {
+    if (!event.matches) return;
+    $$('.zoom-full').forEach((stage) => stage.classList.remove('zoom-full'));
+    $$('[data-action="zoom"]').forEach((button) => button.setAttribute('aria-pressed', 'false'));
+  });
+
   window.addEventListener('beforeprint', () => toPaper(true));
   window.addEventListener('afterprint', () => toPaper(false));
   matchMedia('print').addEventListener('change', (event) => toPaper(event.matches));

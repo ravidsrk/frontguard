@@ -322,14 +322,13 @@ describe('executeTask', () => {
     const scripts: string[] = [];
     const page = {
       on: vi.fn(),
-      addInitScript: vi.fn(async (script: string) => void scripts.push(script)),
       goto: vi.fn().mockResolvedValue({ status: () => 200 }),
       evaluate: vi.fn().mockResolvedValue(undefined),
       screenshot: vi.fn().mockResolvedValue(Buffer.from('fake-png')),
       content: vi.fn().mockResolvedValue('<html></html>'),
       close: vi.fn().mockResolvedValue(undefined),
     };
-    const browser = { newContext: async () => ({ newPage: async () => page, close: async () => {} }) };
+    const browser = { newContext: async () => ({ addInitScript: async (script: string) => void scripts.push(script), newPage: async () => page, close: async () => {} }) };
     await executeTask(
       { route: { path: '/' }, viewport: 1440, browser: 'chromium' },
       {
@@ -349,7 +348,7 @@ describe('executeTask', () => {
         observers.push({ type, notify: this.notify });
       }
     }
-    for (const script of scripts) runInNewContext(script, { window, PerformanceObserver });
+    for (const script of scripts) runInNewContext(script, { window, PerformanceObserver, performance });
     // One entry per call, as a browser reports shifts that are apart.
     for (const { at, value, afterInput = false } of shifts) {
       const entry = { startTime: at, value, hadRecentInput: afterInput };

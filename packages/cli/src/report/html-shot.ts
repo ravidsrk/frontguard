@@ -213,12 +213,12 @@ function renderToolbar(has: {
         <button type="button" class="tool" data-action="next" aria-label="Next change">›</button>`
           : '<button type="button" class="tool" data-action="next">Show change</button>'
       }</div>
-      <button type="button" class="tool toggle-bboxes-btn wide-only" data-action="outlines" aria-pressed="true">Outlines</button>`
+      <button type="button" class="tool toggle-bboxes-btn" data-action="outlines" aria-pressed="true">Outlines</button>`
     : '<span class="push"></span>';
   return `<div class="toolbar view-mode-toolbar js-only" role="toolbar" aria-label="View">
       ${modes}
       ${jump}
-      ${has.hasImage ? '<button type="button" class="tool wide-only" data-action="zoom" aria-pressed="false">Actual size</button>' : ''}
+      ${has.hasImage ? '<button type="button" class="tool wide-only" data-action="zoom" aria-pressed="false" aria-label="1:1, actual size"><span class="long">Actual size</span><span class="short">1:1</span></button>' : ''}
       ${has.details ? `<button type="button" class="tool" data-action="details" aria-pressed="${has.openDetails}">Details</button>` : ''}
     </div>`;
 }

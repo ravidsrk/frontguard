@@ -102,6 +102,15 @@ function firstRunId(testInfo: TestInfo): string {
   return idOf(`${test} (repeat:${testInfo.repeatEachIndex})`) === testInfo.testId ? idOf(test) : testInfo.testId;
 }
 
+/** The three pictures, under the names that Playwright's own report shows as one comparison. A test that is over takes none. */
+async function attachPictures(name: string, { baselinePath, currentPath, diffPath }: VisualTestResult): Promise<void> {
+  const testInfo = currentTestInfo();
+  if (typeof testInfo?.attach !== 'function') return;
+  for (const [part, file] of [['expected', baselinePath], ['actual', currentPath], ['diff', diffPath]] as const) {
+    if (file) await testInfo.attach(`${name}-${part}.png`, { path: file, contentType: 'image/png' }).catch(() => {});
+  }
+}
+
 /** The operating systems that Playwright runs on, as people call them. */
 const SYSTEMS: Partial<Record<NodeJS.Platform, string>> = { linux: 'Linux', darwin: 'macOS', win32: 'Windows' };
 
@@ -660,8 +669,9 @@ async function compareVisual(
 
   if (!diff.passed) {
     const pct = (diff.diffPercentage * 100).toFixed(2);
-    const windowNote = diff.windowMax > 64 ? `, 16×16 window ${diff.windowMax} > 64` : '';
-    result.message = `Visual regression detected for "${name}": ${pct}% diff${windowNote} (${result.diffPath ?? result.currentPath})`;
+    const windowNote = diff.windowMax > 64 ? `, packed into one spot: ${diff.windowMax} of 256 pixels in a 16×16 square (limit 64)` : '';
+    result.message = `Visual regression detected for "${name}": ${pct}% diff${windowNote} (${result.diffPath ?? result.currentPath}). If the change is meant, run this test with FRONTGUARD_UPDATE=1 to keep it.`;
+    await attachPictures(name, result);
   }
 
   // AI analysis if enabled and diff detected
