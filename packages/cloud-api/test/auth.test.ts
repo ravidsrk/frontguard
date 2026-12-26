@@ -205,6 +205,12 @@ describe('/auth/github routes', () => {
     expect(body.note).toMatch(/not be shown again/);
   });
 
+  it('starts a sign-in for a page whose address does not fit into a cookie', async () => {
+    const page = `/dashboard/projects/${'x'.repeat(5000)}`;
+    const res = await app.request(`/auth/github?redirect=${page}`, {}, oauthEnv);
+    expect(res.headers.get('set-cookie')).toMatch(/^fg_oauth_[0-9a-f-]{36}=%2Fdashboard;/);
+  });
+
   it('GET /auth/github/callback sets a session cookie and redirects when redirect=/dashboard', async () => {
     globalThis.fetch = (async (url: string) => {
       if (url.includes('oauth/access_token')) {

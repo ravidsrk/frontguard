@@ -124,6 +124,16 @@ describe('/v1/teams routes (dev mode)', () => {
     expect((await list.json()).total).toBe(1);
   });
 
+  it('shows members nothing that only the server needs', async () => {
+    const id = await createTeam('alice');
+    await getMemoryStore().updateTeam(id, { stripeLastEventCreated: 5 } as never);
+    for (const path of ['', `/${id}`]) {
+      const body = await (await app.request(`/v1/teams${path}`, { headers: auth('alice') })).text();
+      expect(body).toContain(id);
+      expect(body).not.toContain('stripeLastEventCreated');
+    }
+  });
+
   it('non-members cannot view a team', async () => {
     const id = await createTeam('alice');
     const res = await app.request(`/v1/teams/${id}`, { headers: auth('bob') });

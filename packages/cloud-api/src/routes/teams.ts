@@ -29,6 +29,7 @@ import {
   can,
   roleAtLeast,
   type Capability,
+  type Team,
   type TeamRole,
 } from "../db/teams.js";
 import { sendInviteEmail } from "../teams/invite-email.js";
@@ -49,6 +50,13 @@ export const teamRoutes = new Hono<{
   Bindings: Bindings;
   Variables: Variables;
 }>();
+
+/** What members see of a team. When Stripe last wrote is only for the order of its messages. */
+function shown<T extends Team | null>(team: T): T {
+  if (!team) return team;
+  const { stripeLastEventCreated: _created, ...rest } = team;
+  return rest as T;
+}
 
 /** Best-effort activity recorder — never blocks the request on failure. */
 async function logActivity(
@@ -155,12 +163,12 @@ teamRoutes.post("/", async (c) => {
   await logActivity(store, team.id, userId, "team.created", team.id, {
     name: team.name,
   });
-  return c.json({ ...team, role: "owner" }, 201);
+  return c.json({ ...shown(team), role: "owner" }, 201);
 });
 
 teamRoutes.get("/", async (c) => {
   const teams = await c.get("store").listTeamsForUser(c.get("userId"));
-  return c.json({ teams, total: teams.length });
+  return c.json({ teams: teams.map(shown), total: teams.length });
 });
 
 teamRoutes.get("/:id", async (c) => {
@@ -173,7 +181,7 @@ teamRoutes.get("/:id", async (c) => {
     store.listMembers(id),
     store.listProjects(id),
   ]);
-  return c.json({ team, members, projects, role: guard.role });
+  return c.json({ team: shown(team), members, projects, role: guard.role });
 });
 
 teamRoutes.patch("/:id", async (c) => {

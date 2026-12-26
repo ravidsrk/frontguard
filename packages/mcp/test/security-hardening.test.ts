@@ -186,6 +186,18 @@ describe('#410 local-report explicit opt-in, directory support, lstat, size cap,
     }
   });
 
+  // R-993
+  it('says which command writes the report when there is none, in the file or the folder', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-mcp-none-'));
+    try {
+      for (const where of ['report.json', '.']) {
+        expect(() => resolveLocalReportPath({ FRONTGUARD_LOCAL_REPORT: where }, dir)).toThrow('frontguard run --output json > frontguard-report/report.json');
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('resolves explicit FRONTGUARD_LOCAL_REPORT directories to report.json / results.json and refuses symlinks', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fg-mcp-dir-'));
     try {

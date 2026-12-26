@@ -669,8 +669,14 @@ async function compareVisual(
 
   if (!diff.passed) {
     const pct = (diff.diffPercentage * 100).toFixed(2);
-    const windowNote = diff.windowMax > 64 ? `, packed into one spot: ${diff.windowMax} of 256 pixels in a 16×16 square (limit 64)` : '';
-    result.message = `Visual regression detected for "${name}": ${pct}% diff${windowNote} (${result.diffPath ?? result.currentPath}). If the change is meant, run this test with FRONTGUARD_UPDATE=1 to keep it.`;
+    const windowNote = diff.windowMax > 64 && diff.diffPercentage <= opts.threshold ? `, packed into one spot: ${diff.windowMax} of 256 pixels in a 16×16 square (limit 64)` : '';
+    // Playwright's report does not wrap a line, so what to do has one of its own.
+    const toKeep = process.env.CI
+      ? `run this test once in CI with FRONTGUARD_UPDATE=1 and commit the baseline from that run. This is ${SYSTEMS[process.platform] ?? process.platform}, and each operating system has its own.`
+      : 'run this test with FRONTGUARD_UPDATE=1 to keep it.';
+    result.message = `Visual regression detected for "${name}": ${pct}% diff${windowNote}.
+If the change is meant, ${toKeep}
+Difference: ${result.diffPath ?? result.currentPath}`;
     await attachPictures(name, result);
   }
 

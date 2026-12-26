@@ -1187,7 +1187,7 @@ if (isDirectExecution()) {
   process.exitCode = 2;
   process.once('beforeExit', () => {
     const hook = unfinishedHook();
-    console.error(`[frontguard] Stopped before it was done, because ${hook ? `${hook} never finished` : 'something it waits for never finished'}. There is no result.`);
+    console.error(`[frontguard] Stopped before it was done, because ${hook ? `${hook} never finished` : 'something it waits for never finished'}.`);
   });
   main(process.argv).then((code) => exitWhenWritten(code)).catch((err) => {
     console.error('[frontguard] Fatal:', redact(err instanceof Error ? err.message : String(err)));

@@ -17,7 +17,7 @@
  */
 
 import type { Bindings } from './db/factory.js';
-import { isOfThisAddress, type MonitorRun, type PictureChange } from './db/monitors.js';
+import { isOfThisAddress, type Monitor, type MonitorRun, type PictureChange } from './db/monitors.js';
 import type { ScreenshotRecord, Store } from './db/store.js';
 import { buildMonitorScreenshotRefs, MONITOR_BROWSER, pageOf, parseMonitorScreenshots, type MonitorScreenshotRef } from './monitor-screenshots.js';
 import { answerByShot, readAnswers } from './page-answers.js';
@@ -74,9 +74,10 @@ export async function recordAnswer(store: Store, run: Run, answer: 'yes' | 'no',
     if (pages.size === 0) continue;
     // Another run of the project says something about this monitor only as its baseline.
     const wasBaseline = pagesIn(run.baselinesApproved ? shots.filter((shot) => !shot.leftOut) : []);
-    histories.set(id, { routes, pages, wasBaseline });
-    // A check of an address that the monitor had before says nothing about it any more, unless its project has the baseline.
-    const isPast = isCheck && !run.projectId && !!monitor && !isOfThisAddress(monitor, run);
+    // What the monitor compares with now: the baselines of its project, and its own checks of the address it has.
+    const isOfProject = Boolean(run.projectId) && monitor?.projectId === run.projectId;
+    const isPast = !!monitor && !isOfProject && (isCheck ? !isOfThisAddress(monitor, run) : Boolean(run.projectId));
+    histories.set(id, { routes, pages, wasBaseline, ...(isPast ? { pastOf: monitor } : {}) });
     counts.set(id, isPast ? [] : [...(isCheck || (answer === 'yes' && saves) ? pages : answer === 'no' ? wasBaseline : [])]);
   }
   if (histories.size === 0) return;
@@ -93,6 +94,8 @@ interface Answered {
   pages: Set<string>;
   /** Those that the approval of the run had saved before the answer. */
   wasBaseline: Set<string>;
+  /** Set when the monitor has left the project or the address of the run. Only what it still has from there is affected. */
+  pastOf?: Monitor;
 }
 
 /**
@@ -155,12 +158,30 @@ async function updateHistories(
       const pictures = refs.map((from, i) => ({ from, to: next[i]! }));
       if (pictures.some(({ from, to }) => from !== to)) changed.set(check.id, pictures);
     }
+    // First, so that no check is taken meanwhile that would become the baseline.
+    if (answer === 'no') await store.awaitYes(newlyRejected(histories, checks, changed), new Date().toISOString());
     if (changed.size > 0) await store.setCheckScreenshots(changed);
     changes += changed.size;
     const last = checks.at(-1)?.check;
     if (!last || checks.length < PAGE_SIZE) return changes;
     after = last;
   }
+}
+
+/** The pages of monitors that have left the run, but still had a picture that was compared with what is now rejected. */
+function newlyRejected(
+  histories: ReadonlyMap<string, Answered>,
+  checks: Array<{ check: MonitorRun }>,
+  changed: ReadonlyMap<string, PictureChange[]>,
+): Map<string, string[]> {
+  const pages = new Map<string, string[]>();
+  for (const { check } of checks) {
+    const monitor = histories.get(check.monitorId)?.pastOf;
+    if (!monitor || !isOfThisAddress(monitor, check)) continue;
+    const rejected = (changed.get(check.id) ?? []).filter(({ from, to }) => to.rejected && !from.rejected).map(({ to }) => pageOf(to));
+    if (rejected.length > 0) pages.set(monitor.id, [...new Set([...(pages.get(monitor.id) ?? []), ...rejected])]);
+  }
+  return pages;
 }
 
 /** Marks the pictures of pages that somebody said no to. A page that looks as before has none. */

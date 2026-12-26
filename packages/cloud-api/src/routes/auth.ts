@@ -101,10 +101,12 @@ authRoutes.get('/github', (c) => {
   if (!config) return notConfigured(c);
   // A random state mitigates CSRF. It is in the name of an httpOnly cookie, and
   // the callback needs that cookie, which rejects forged and replayed logins.
-  const redirect = c.req.query('redirect');
-  const toDashboard = isSafeDashboardRedirect(redirect);
+  const page = c.req.query('redirect');
+  const toDashboard = isSafeDashboardRedirect(page);
+  // A browser refuses a cookie of more than 4096 bytes, and then nobody could sign in.
+  const redirect = toDashboard && encodeURIComponent(page).length > 3500 ? '/dashboard' : page;
   const state = `${toDashboard ? '' : KEY_STATE}${crypto.randomUUID()}`;
-  setCookie(c, signInCookie(state), toDashboard ? redirect : 'key', {
+  setCookie(c, signInCookie(state), toDashboard ? redirect! : 'key', {
     httpOnly: true,
     sameSite: 'Lax',
     path: '/',

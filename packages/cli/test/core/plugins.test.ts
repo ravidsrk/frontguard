@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { PluginManager } from '../../src/core/plugins.js';
+import { PluginManager, unfinishedHook } from '../../src/core/plugins.js';
+import { logger } from '../../src/utils/logger.js';
 import type { FrontguardPlugin, PluginContext } from '../../src/core/plugins.js';
 import type { Route, FrontguardConfig, DiffResult } from '../../src/core/types.js';
 
@@ -404,11 +405,46 @@ describe('an error in a plugin', () => {
     return manager.runHook(hook, []);
   };
 
-  it('names the plugin and the hook, and stays the same error', async () => {
+  it('names the plugin and the hook, and keeps the error as the cause', async () => {
     const error = new TypeError('no includes');
-    await expect(run('afterDiscover', () => { throw error; })).rejects.toBe(error);
-    expect(error.message).toBe('The plugin "mine" failed in afterDiscover: no includes');
+    await expect(run('afterDiscover', () => { throw error; })).rejects.toMatchObject({
+      message: 'The plugin "mine" failed in afterDiscover: no includes',
+      cause: error,
+    });
     await expect(run('afterRun', () => Promise.reject('text'))).rejects.toThrow('The plugin "mine" failed in afterRun: text');
+  });
+
+  // R-992
+  it('also when the message cannot be changed, as that of a request that took too long', async () => {
+    const slow = AbortSignal.timeout(1);
+    await new Promise((done) => setTimeout(done, 20));
+    await expect(run('afterRun', () => fetch('http://127.0.0.1:9', { signal: slow })))
+      .rejects.toThrow('The plugin "mine" failed in afterRun: The operation was aborted due to timeout');
+  });
+
+  // R-995
+  it('in onError or teardown names them too, and leaves the first error to end the run', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const manager = new PluginManager();
+    const fail = (text: string) => () => { throw new Error(text); };
+    const seen = vi.fn(() => true);
+    manager.register({ name: 'mine', onError: fail('second'), teardown: fail('third') });
+    manager.register({ name: 'other', onError: seen });
+    expect(await manager.runHook('onError', new Error('first'), 'pipeline')).toBe(true);
+    await manager.teardown();
+    expect(seen).toHaveBeenCalledOnce();
+    expect(warn.mock.calls.flat()).toEqual(['The plugin "mine" failed in onError: second', 'The plugin "mine" failed in teardown: third']);
+  });
+
+  it.each(['onError', 'teardown'])('says which plugin has not finished %s', async (hook) => {
+    let finish!: () => void;
+    const manager = new PluginManager();
+    manager.register({ name: 'mine', [hook]: () => new Promise<void>((done) => { finish = done; }) });
+    const waiting = hook === 'onError' ? manager.runHook(hook, new Error('x'), 'pipeline') : manager.teardown();
+    expect(unfinishedHook()).toBe(`${hook} of the plugin "mine"`);
+    finish();
+    await waiting;
+    expect(unfinishedHook()).toBeUndefined();
   });
 
   it.each(['afterDiscover', 'afterRender', 'afterCompare'])('says that %s has to return a list', async (hook) => {

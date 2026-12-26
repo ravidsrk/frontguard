@@ -13,6 +13,13 @@ write_github_output() {
   } >> "$GITHUB_OUTPUT"
 }
 
+# Ends before the comparison, and says so to the steps that come after.
+refuse() {
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then write_github_output status "error"; fi
+  echo "$2" >&2
+  exit "$1"
+}
+
 IN_URL="${IN_URL:-}"
 IN_PREVIEW_URL="${IN_PREVIEW_URL:-}"
 IN_ROUTES="${IN_ROUTES:-}"
@@ -23,16 +30,13 @@ IN_CONFIG="${IN_CONFIG:-}"
 IN_UPDATE_BASELINES="${IN_UPDATE_BASELINES:-}"
 
 if [ -n "$IN_VIEWPORTS" ] && ! echo "$IN_VIEWPORTS" | grep -Eq '^[0-9]+(,[0-9]+)*$'; then
-  echo "Invalid viewports input: $IN_VIEWPORTS" >&2
-  exit 1
+  refuse 1 "Invalid viewports input: $IN_VIEWPORTS"
 fi
 if [ -n "$IN_BROWSERS" ] && ! echo "$IN_BROWSERS" | grep -Eq '^(chromium|firefox|webkit)(,(chromium|firefox|webkit))*$'; then
-  echo "Invalid browsers input: $IN_BROWSERS" >&2
-  exit 1
+  refuse 1 "Invalid browsers input: $IN_BROWSERS"
 fi
 if [ -n "$IN_THRESHOLD" ] && ! echo "$IN_THRESHOLD" | grep -Eq '^([0-9]+\.?[0-9]*|\.[0-9]+)$'; then
-  echo "Invalid threshold input: $IN_THRESHOLD" >&2
-  exit 1
+  refuse 1 "Invalid threshold input: $IN_THRESHOLD"
 fi
 
 # pull_request and pull_request_target do not write baselines unless
@@ -46,15 +50,13 @@ WRITE_BASELINES=0
 if [ "${IN_UPDATE_BASELINES:-}" = "true" ]; then
   case "$BASELINE_EVENT" in
     merge_group)
-      echo "Refusing update-baselines on merge_group. Queue runs never write baselines, even if allow-baseline-writes is true. No baselines were written and nothing was pushed." >&2
-      exit 2
+      refuse 2 "Refusing update-baselines on merge_group. Queue runs never write baselines, even if allow-baseline-writes is true. No baselines were written and nothing was pushed."
       ;;
     pull_request|pull_request_target)
       if [ "$BASELINE_OVERRIDE" = "true" ]; then
         WRITE_BASELINES=1
       else
-        echo "Refusing update-baselines on ${BASELINE_EVENT}. Set allow-baseline-writes to the string true to opt in. The override is a human opt-in, not an agent default. No baselines were written and nothing was pushed." >&2
-        exit 2
+        refuse 2 "Refusing update-baselines on ${BASELINE_EVENT}. Set allow-baseline-writes to the string true to opt in. The override is a human opt-in, not an agent default. No baselines were written and nothing was pushed."
       fi
       ;;
     *)

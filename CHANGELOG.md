@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Performance budgets for requests, weight, first byte and blocking time are measured with `freezeTime` too. Before, they always passed.
 - The report: the key `z` shows pictures in their actual size, and a printed report shows every shot side by side.
 - The Playwright plugin: a failure says how to keep an intended change, and Playwright's own report shows the three pictures as one comparison.
+- Hosted service: an answer about a run of a project no longer changes what a monitor expects that has left the project or moved to another address.
+- The GitHub Action sets `status` to `error` also when it refuses its inputs.
 - `init` knows the ports of Eleventy, VuePress, VitePress and Hexo, and starts their server in CI.
 - `init --storybook-url` writes a config for Storybook also when no `.storybook` folder is found. Before, the address was ignored.
 - The accessibility check leaves out the addresses in `blockUrls`, as the screenshots do. Before, a chat widget that kept loading could stop it, and with `failOnViolation` no baseline was saved.

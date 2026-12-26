@@ -553,6 +553,9 @@ export class CloudClient {
 // Local CLI report resolution & read-only adapter
 // ---------------------------------------------------------------------------
 
+const HOW_TO_WRITE =
+  'Write it from your project directory with `mkdir -p frontguard-report` and `npx -p @frontguard/cli frontguard run --output json > frontguard-report/report.json`, and set FRONTGUARD_LOCAL_REPORT to that file.';
+
 function resolveReportFileFromPath(candidatePath: string): string {
   let st;
   try {
@@ -560,7 +563,7 @@ function resolveReportFileFromPath(candidatePath: string): string {
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'ENOENT') {
-      throw new Error(`Local Frontguard report not found at "${candidatePath}". Run \`npx -p @frontguard/cli frontguard run\` first, or set FRONTGUARD_LOCAL_REPORT to the folder of the report.`);
+      throw new Error(`Local Frontguard report not found at "${candidatePath}". ${HOW_TO_WRITE}`);
     }
     throw err;
   }
@@ -590,7 +593,7 @@ function resolveReportFileFromPath(candidatePath: string): string {
       }
     }
     throw new Error(
-      `No report.json or results.json regular file found in local report directory "${candidatePath}".`,
+      `No report.json or results.json regular file found in local report directory "${candidatePath}". ${HOW_TO_WRITE}`,
     );
   }
 

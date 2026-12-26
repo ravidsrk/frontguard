@@ -460,7 +460,24 @@ describe('visualTest', () => {
       expectVisual(createMockPage(img2), 'expect-visual', {
         baselineDir: TEST_BASELINE_DIR,
       })
-    ).rejects.toThrow(/Visual regression detected for "expect-visual": .+% diff, packed into one spot: \d+ of 256 pixels .*If the change is meant, run this test with FRONTGUARD_UPDATE=1/);
+    ).rejects.toThrow(/Visual regression detected for "expect-visual": .+% diff\./);
+
+    // R-999 to R-1001: a baseline that is made on another system does not count in CI.
+    const big = createPNG(200, 200, [255, 255, 255, 255]);
+    const dot = createPNG(200, 200, [255, 255, 255, 255]);
+    const spot = PNG.sync.read(dot);
+    for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) spot.data.fill(0, (y * 200 + x) * 4, (y * 200 + x) * 4 + 3);
+    await visualTest(createMockPage(big), 'said', { baselineDir: TEST_BASELINE_DIR });
+    const said = async (png: Buffer) => (await visualTest(createMockPage(png), 'said', { baselineDir: TEST_BASELINE_DIR })).message!.split('\n');
+    expect(await said(PNG.sync.write(spot))).toEqual([
+      expect.stringMatching(/^Visual regression detected for "said": 0\.\d+% diff, packed into one spot: \d+ of 256 pixels in a 16×16 square \(limit 64\)\.$/),
+      'If the change is meant, run this test with FRONTGUARD_UPDATE=1 to keep it.',
+      expect.stringMatching(/^Difference: .*\.png$/),
+    ]);
+    process.env.CI = 'true';
+    const [what, keep] = await said(createPNG(200, 200, [0, 0, 0, 255]));
+    expect(what).toBe('Visual regression detected for "said": 100.00% diff.');
+    expect(keep).toMatch(/^If the change is meant, run this test once in CI with FRONTGUARD_UPDATE=1 and commit the baseline from that run\. This is (Linux|macOS|Windows),/);
   });
 
   it('captures component-scoped screenshot when selector option is provided', async () => {

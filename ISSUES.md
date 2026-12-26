@@ -1233,3 +1233,15 @@ Paths without a package are under packages/cli/src.
 | R-987 | playwright/src/visual-test.ts | A failure does not say how to accept an intended change, and uses jargon | audit 40 design, suspicion | low | Fixed: done, with a test |
 | R-988 | playwright/src/visual-test.ts | The pictures are not attached to the test, so the HTML report of Playwright shows none | audit 40 design, suspicion | low | Fixed: done, with a test |
 | R-989 | mcp/src/client/cloud.ts | Without a report the MCP server does not say to run frontguard first | audit 40 design, suspicion | cosmetic | Fixed: the message says what to run |
+| R-990 | cloud-api/src/monitor-baselines.ts, recordAnswer | An approval in a project lifts the no on a monitor that has left the project, so later changes pass | audit 41 hosted 1 | medium | Fixed: done, with a test |
+| R-991 | cloud-api/src/monitor-baselines.ts, recordAnswer | A no in a project blocks a monitor that has moved to another site | audit 41 hosted 2 | low | Fixed: done, with a test |
+| R-992 | cli/src/core/plugins.ts, callHook | A fetch that timed out in a plugin gives a TypeError that hides the plugin and the cause | audit 41 docs 1 | medium | Fixed: done, with a test |
+| R-993 | mcp/src/client/cloud.ts | The advice for a missing report does not lead to one: a plain run writes no report.json | audit 41 docs 2 | medium | Fixed: done, with a test |
+| R-994 | cli/src/cli/index.ts, beforeExit | "There is no result" is printed although baselines or the report were saved | audit 41 docs 3 | low | Fixed: done, with a test |
+| R-995 | cli/src/core/plugins.ts, teardown and onError | Errors in teardown and onError do not name the plugin, and one in onError hides the first | audit 41 docs 4 | low | Fixed: done, with a test |
+| R-996 | cli/action-run.sh | When the Action refuses its inputs, the output status stays empty | audit 41 docs, suspicion | low | Fixed: done, with a test |
+| R-997 | cloud-api, teams answers | Members see the internal field stripeLastEventCreated | audit 41 docs, suspicion | cosmetic | Fixed: done, with a test |
+| R-998 | cloud-api/test/helpers/d1-app.ts | A test that does not stub the sandbox can reach the real Daytona | audit 41 docs, side finding | medium | Fixed: done, with a test |
+| R-999 | playwright/src/visual-test.ts | The advice to keep a change does not work when CI runs on another system than yours | audit 41 design 1 | low | Fixed: done, with a test |
+| R-1000 | playwright/src/visual-test.ts | The advice is out of sight in Playwright's HTML report, because the message is one long line | audit 41 design 2 | low | Fixed: done, with a test |
+| R-1001 | playwright/src/visual-test.ts | "Packed into one spot" is said about a change of the whole page | audit 41 design 3 | cosmetic | Fixed: done, with a test |

@@ -73,5 +73,5 @@ it.each([['run'], ['run', '--output', 'json'], ['update-baselines', '--confirm-b
   let told = '';
   child.stderr.on('data', (chunk) => { told += chunk; });
   expect(await new Promise((done) => child.on('close', done))).toBe(2);
-  expect(told).toContain('Stopped before it was done, because setup of the plugin "my-plugin" never finished.');
+  expect(told).toContain('Stopped before it was done, because setup of the plugin "my-plugin" never finished.\n');
 }, 60_000);

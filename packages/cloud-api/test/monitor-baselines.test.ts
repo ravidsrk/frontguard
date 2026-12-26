@@ -390,6 +390,68 @@ describe('taking an approval back', () => {
     expect((await check(9, ...small)).comparedWith).toEqual(expect.arrayContaining([['/', 5], ['/x', 8]]));
   });
 
+  // R-990, R-991
+  describe('in a project that the monitor has left', () => {
+    /** Somebody saves a picture of `/` as the baseline of the project. */
+    const saveInProject = async (day: number, id: string, byte: number) => {
+      at(day);
+      executeInSandbox.mockResolvedValueOnce(sandboxAnswer(...captured(byte)));
+      await ctx.store.createRun(makeRun(id, { projectId: 'p', createdAt: onDay(day).toISOString() }), 'ann');
+      await executeRun(ctx.env, id, ctx.store);
+      await approve(id);
+    };
+    const change = async (body: object) => {
+      await ctx.store.createApiKey({ keyHash: await hashKey('fg_ann'), userId: 'ann', name: 'k', createdAt: '2026-01-01T00:00:00Z' });
+      const headers = { Authorization: 'Bearer fg_ann', 'Content-Type': 'application/json' };
+      const res = await app.request('/v1/monitors/m', { method: 'PATCH', headers, body: JSON.stringify(body) }, { ...ctx.env, ENVIRONMENT: 'production' } as never);
+      expect(res.status).toBe(200);
+    };
+    const awaiting = async () => [...(await ctx.store.listPagesAwaitingYes('m'))];
+
+    it('a yes does not end the no that the monitor has got since', async () => {
+      await ctx.store.createMonitor(makeMonitor({ projectId: 'p' }));
+      at(1);
+      await check(1, ...captured(1));
+      at(2);
+      await change({ projectId: null });
+      at(3);
+      const { runId } = await check(3, ...compared('changed', 1, 2));
+      await reject(runId);
+      expect(await awaiting()).toHaveLength(1);
+      await saveInProject(4, 'r4', 9);
+      expect(await awaiting()).toHaveLength(1);
+      // A yes to its own check still does.
+      await approve(runId);
+      expect(await awaiting()).toEqual([]);
+    });
+
+    it.each(['the approval of a run', 'its own check'])('a no to %s does not hold back a new address', async (what) => {
+      if (what !== 'its own check') await saveInProject(1, 'r1', 1);
+      await ctx.store.createMonitor(makeMonitor({ projectId: 'p' }));
+      at(2);
+      await check(2, ...captured(1));
+      at(3);
+      const { runId } = await check(3, ...compared('regression', 1, 2));
+      at(4);
+      await change({ projectId: null, url: 'https://other.test' });
+      await reject(what === 'its own check' ? runId : 'r1');
+      expect(await awaiting()).toEqual([]);
+      at(5);
+      expect(await check(5, ...captured(7))).toMatchObject({ status: 'passed', comparedWith: [] });
+    });
+
+    it('a no still holds back what the monitor has compared with that baseline', async () => {
+      await saveInProject(1, 'r1', 1);
+      await ctx.store.createMonitor(makeMonitor({ projectId: 'p' }));
+      at(2);
+      await check(2, ...compared('changed', 1, 2));
+      at(3);
+      await change({ projectId: null });
+      await reject('r1');
+      expect(await awaiting()).toHaveLength(1);
+    });
+  });
+
   it('takes new pictures when the very first ones were rejected', async () => {
     await ctx.store.createMonitor(makeMonitor());
     at(1);

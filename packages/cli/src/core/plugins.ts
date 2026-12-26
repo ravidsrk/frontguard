@@ -152,9 +152,8 @@ export async function callHook<T>(plugin: FrontguardPlugin, hook: string, call: 
     // The run goes on after this one, and shows the message as it is.
     if (message.startsWith('Accessibility check failed:')) throw err;
     const named = `The plugin "${plugin.name}" failed in ${hook}: ${message}`;
-    if (!(err instanceof Error)) throw new Error(named, { cause: err });
-    err.message = named;
-    throw err;
+    // Not every error can be changed: that of a request that timed out has a message that cannot be set.
+    throw new Error(named, { cause: err });
   } finally {
     waitsFor = before;
   }
@@ -229,8 +228,12 @@ export class PluginManager {
       for (const plugin of this.plugins) {
         const hookFn = (plugin as unknown as Record<string, unknown>)[hook];
         if (typeof hookFn === 'function') {
-          const result = await hookFn.call(plugin, ...args);
-          if (result === true) handled = true;
+          try {
+            if ((await callHook(plugin, hook, () => hookFn.call(plugin, ...args))) === true) handled = true;
+          } catch (err) {
+            // The error that the plugins were told about stays the one that ends the run.
+            (this.context?.logger ?? defaultLogger).warn((err as Error).message);
+          }
         }
       }
       return handled ? true : args[0];
@@ -265,12 +268,9 @@ export class PluginManager {
     for (const plugin of reversed) {
       if (plugin.teardown) {
         try {
-          await plugin.teardown();
+          await callHook(plugin, 'teardown', () => plugin.teardown!());
         } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          (this.context?.logger ?? defaultLogger).warn(
-            `Plugin "${plugin.name}" teardown failed: ${msg}`,
-          );
+          (this.context?.logger ?? defaultLogger).warn((err as Error).message);
         }
       }
     }

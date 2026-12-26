@@ -145,7 +145,8 @@ describe('threshold input of the Action', () => {
   });
 
   it.each(['.', '-1', '1,5', '0.1; rm x', '$(id)'])('refuses %s before anything runs', (value) => {
-    const { status, stderr, args } = runAction({ IN_THRESHOLD: value });
+    const { status, stderr, args, outputs } = runAction({ IN_THRESHOLD: value });
+    expect(outputs).toMatch(/^status<<(\S+)\nerror\n\1$/m);
     expect(status).toBe(1);
     expect(stderr).toContain('Invalid threshold input');
     expect(args).toBe('');
@@ -162,6 +163,7 @@ describe('action baseline write guard', () => {
     expect(result.status).toBe(2);
     expect(result.stderr).toMatch(/Refusing update-baselines on pull_request/);
     expect(result.stderr).toMatch(/human opt-in/);
+    expect(result.outputs).toMatch(/^status<<(\S+)\nerror\n\1$/m);
     expect(result.args).toBe('');
     expect(result.pushed).toBe(false);
   });
