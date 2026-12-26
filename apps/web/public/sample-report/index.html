@@ -458,6 +458,8 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
   .shot-title { flex-wrap: nowrap; justify-content: space-between; }
   .shot-title h2 { min-width: 0; font-size: var(--t-sm); line-height: 1.2; }
   .sizes { flex: none; flex-wrap: nowrap; max-width: 66%; overflow-x: auto; scrollbar-width: none; }
+  .shot-title.is-long { flex-wrap: wrap; }
+  .is-long .sizes { max-width: 100%; }
   .sizes a { flex: none; padding-inline: var(--s2); }
   /* The row cuts off what is outside of it, so the ring goes inside. */
   .sizes a:focus-visible { outline-offset: -4px; }
