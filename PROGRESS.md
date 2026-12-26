@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[00:54] Phase 7 of 7: Fix until done
+Done: audit 36 answered: 24 findings, all fixed. The worst: after a click in `actions`, the screenshot was taken before the click's data had loaded, so a change could pass unseen.
+Now: all checks on c484120 (about 15 minutes)
+Next: audit 37 with four fresh reviewers
+Issues: 1115 fixed / 0 open / 3 blocked / 1 on the roadmap / 1119 total
+Checks: build pass, types pass, lint pass, tests running, browser running
+Decisions or problems: pages with `actions` can show as changed once, because their old baselines may show the page before the click. Clean audits in a row: 0 of 2.
+Commit: c484120 Fix the findings of audit 36
+
 [00:30] Phase 7 of 7: Fix until done
 Done: all checks on 42a47cb pass
 Now: audit 36 with four fresh reviewers (hosted service, command line, docs, design)
