@@ -142,6 +142,9 @@ It works with github.com only. GitHub Enterprise Server is not supported yet.
 
 ### Deploy target
 
+Use a Workers Paid plan. The free plan allows 50 requests to other services for one event, and a pull request that
+changes the settings needs about 40 to GitHub.
+
 ```bash
 cd integrations/github-app
 wrangler deploy

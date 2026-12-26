@@ -511,6 +511,19 @@ describe('taking an approval back', () => {
       expect(await awaiting()).toEqual([]);
     });
 
+    // R-1065
+    it('a yes takes a no back also from a monitor that left before its first check there', async () => {
+      await ctx.store.createMonitor(makeMonitor());
+      await check(1, ...captured(1));
+      await saveInProject(2, 'r1', 1);
+      await ctx.store.updateMonitor('m', { projectId: 'p' });
+      await reject('r1');
+      await change({ projectId: null });
+      expect(await awaiting()).toHaveLength(1);
+      await approve('r1');
+      expect(await awaiting()).toEqual([]);
+    });
+
     // R-1029
     it('a yes that failed half way can be sent again', async () => {
       await saveInProject(1, 'r1', 1);

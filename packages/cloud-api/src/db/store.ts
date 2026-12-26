@@ -1701,6 +1701,7 @@ export class InMemoryStore implements Store {
       for (const m of this.monitors.values()) if (m.projectId === projectId) ids.push(m.id);
       for (const { run, origin } of this.runs.values()) if (run.projectId === projectId && origin?.monitorId) ids.push(origin.monitorId);
     }
+    for (const [id, pages] of this.awaitingYes) if ([...pages.values()].some((noes) => noes.has(runId))) ids.push(id);
     const isCheck = (id: string) => this.monitorRuns.some((r) => r.runId === runId && r.monitorId === id && r.screenshots);
     return [...new Set(ids)].map((id) => ({ id, isCheck: isCheck(id) }));
   }

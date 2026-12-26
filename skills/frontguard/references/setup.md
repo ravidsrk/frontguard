@@ -10,10 +10,10 @@ npx -p @frontguard/cli frontguard doctor
 npx -p @frontguard/cli frontguard init --yes --ci
 
 # 3. Review your app, then record initial baselines on the git orphan branch (frontguard-baselines)
-npx -p @frontguard/cli frontguard update-baselines --confirm-baselines --url http://localhost:3000
+npx -p @frontguard/cli frontguard update-baselines --confirm-baselines --url http://localhost:3000 --wait-for-stability --redact-sensitive
 
 # 4. Run visual comparison
-npx -p @frontguard/cli frontguard run --url http://localhost:3000
+npx -p @frontguard/cli frontguard run --url http://localhost:3000 --wait-for-stability --redact-sensitive
 ```
 
 ## Full Configuration Schema (`frontguard.config.ts`)

@@ -36,7 +36,8 @@ export function readRepoConfig(file: RepoConfig | null): CloudRunConfig {
 
   let data: unknown;
   try {
-    data = parse(file.content); // JSON is valid YAML
+    // JSON is valid YAML. YAML also takes a package.json that npm refuses.
+    data = file.path === 'package.json' ? JSON.parse(file.content) : parse(file.content);
   } catch (err) {
     throw new Error(`\`${file.path}\` could not be parsed: ${err instanceof Error ? err.message : err}`);
   }

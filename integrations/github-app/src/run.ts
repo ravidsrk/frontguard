@@ -112,7 +112,7 @@ export function otherPreviewsNote(tested: ObservedPreview, seen: ObservedPreview
   return (
     `This check tested ${hostOf(tested)}, the first preview of this commit. Also deployed: ${[...others.values()].join(', ')}. ` +
     `To choose the one to test, set ${SETTING} in the Frontguard configuration on the base branch: ` +
-    '`.github/frontguard.yml`, or `frontguard.config.json` if the repository uses that. ' +
+    '`.github/frontguard.yml`, or in `frontguard.config.json` or under `frontguard` in `package.json` if the settings are there. ' +
     'It is the deployment environment or the host, with `*` for any text.'
   );
 }

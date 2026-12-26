@@ -391,6 +391,8 @@ export interface FileContents {
   content: string;
 }
 
+class NotATextFile extends Error {}
+
 /**
  * Fetches a file's contents via the Contents API.
  *
@@ -420,7 +422,7 @@ export async function getFileContents(
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Failed to get file contents (${path}): ${res.status}`);
   const data = (await res.json()) as { sha: string; content?: string; encoding?: string };
-  if (data.encoding !== 'base64' || typeof data.content !== 'string') throw new Error(`\`${path}\` is not a file of up to 1 MB`);
+  if (data.encoding !== 'base64' || typeof data.content !== 'string') throw new NotATextFile(`\`${path}\` is not a file of up to 1 MB`);
   const content = new TextDecoder().decode(Uint8Array.from(atob(data.content.replace(/\n/g, '')), (c) => c.charCodeAt(0)));
   return { path, sha: data.sha, content };
 }
@@ -595,11 +597,22 @@ export const CONFIG_PATHS: ReadonlyArray<Pick<RepoConfig, 'path' | 'format'>> = 
 ];
 
 /** What the CLI reads from the `frontguard` key of a package.json, when there is no other config. */
-function settingsInPackage(text = ''): unknown {
+async function settingsInPackage(getPackage: Promise<FileContents | null>): Promise<RepoConfig | null> {
+  let text: string;
   try {
-    return (JSON.parse(text.replace(/^\uFEFF/, '')) as { frontguard?: unknown } | null)?.frontguard ?? undefined;
+    text = (await getPackage)?.content.replace(/^\uFEFF/, '') ?? '{}';
+  } catch (err) {
+    // Every repository can have one that is not for us, so a link or a very large one says nothing.
+    if (err instanceof NotATextFile) return null;
+    throw err;
+  }
+  const path = 'package.json';
+  try {
+    const settings = (JSON.parse(text) as { frontguard?: unknown } | null)?.frontguard;
+    return settings ? { path, format: 'data', content: JSON.stringify(settings) } : null;
   } catch {
-    return undefined;
+    // Settings that nobody can read are not the same as none.
+    return /"frontguard"\s*:/.test(text) ? { path, format: 'data', content: text } : null;
   }
 }
 
@@ -615,8 +628,7 @@ export async function getRepoConfig(
     const file = await getFileContents(token, owner, repo, candidate.path, ref, fetchImpl);
     if (file) return { path: candidate.path, format: candidate.format, content: file.content };
   }
-  const settings = settingsInPackage((await getFileContents(token, owner, repo, 'package.json', ref, fetchImpl))?.content);
-  return settings === undefined ? null : { path: 'package.json', format: 'data', content: JSON.stringify(settings) };
+  return settingsInPackage(getFileContents(token, owner, repo, 'package.json', ref, fetchImpl));
 }
 
 /**

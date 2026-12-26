@@ -20,7 +20,7 @@ Frontguard takes screenshots of a web app and compares them with approved ones. 
 3. **Writing or running Playwright E2E / component visual assertions?**
    Use `@frontguard/playwright` (`visualTest`) with `selector`, `waitForStable`, and `redactSensitive`.
 4. **Operating as an AI coding agent inspecting visual regressions?**
-   Stop at evidence. Use `@frontguard/mcp` reads: start with `list_regressions` and `{"pr_id": "latest"}`, then `inspect_diff_cluster_dom` → `verify_css_patch` (a static check that renders nothing; re-run `npx -p @frontguard/cli frontguard run` to confirm the pixels, and write the report file again if you read one). Do not call `promote_baseline` or `accept_baseline`, and do not run `update-baselines`. Tell a human to run `npx -p @frontguard/cli frontguard update-baselines --confirm-baselines` after they review the report. `confirm_reviewed: true` is UX only; an agent setting it on itself is not a human review.
+   Stop at evidence. Use `@frontguard/mcp` reads: start with `list_regressions` and `{"pr_id": "latest"}`, then `inspect_diff_cluster_dom` → `verify_css_patch` (a static check that renders nothing; re-run `npx -p @frontguard/cli frontguard run` to confirm the pixels, and write the report file again if you read one). Do not call `promote_baseline` or `accept_baseline`, and do not run `update-baselines`. Tell a human to run `npx -p @frontguard/cli frontguard update-baselines --confirm-baselines --wait-for-stability --redact-sensitive` after they review the report, with the same options as the check. `confirm_reviewed: true` is UX only; an agent setting it on itself is not a human review.
 
 ---
 
@@ -32,9 +32,10 @@ Frontguard takes screenshots of a web app and compares them with approved ones. 
 npx -p @frontguard/cli frontguard doctor
 
 # A human records or updates baselines on the git orphan branch (frontguard-baselines).
+# With the options of the check below. Without them, private text is saved as it is and pages show as changed.
 # The agent stops before this command. Judge mode and an advisory caption cannot confirm it.
 # An agent setting confirm_reviewed: true on itself is not a human review.
-npx -p @frontguard/cli frontguard update-baselines --confirm-baselines --url http://localhost:3000
+npx -p @frontguard/cli frontguard update-baselines --confirm-baselines --url http://localhost:3000 --wait-for-stability --redact-sensitive
 ```
 
 ### 2. Running Deterministic Visual Regression Checks
@@ -44,7 +45,7 @@ npx -p @frontguard/cli frontguard run --url http://localhost:3000 --wait-for-sta
 
 # Emulate dark mode and emit machine-readable JSON.
 # Uses the same baseline files as the default scheme unless named capture modes (`modes` in frontguard.config.ts) are configured. A stored scheme that differs warns; the exit code stays a pixel result.
-npx -p @frontguard/cli frontguard run --url http://localhost:3000 --color-scheme dark --output json
+npx -p @frontguard/cli frontguard run --url http://localhost:3000 --wait-for-stability --redact-sensitive --color-scheme dark --output json
 ```
 
 ### 3. Pre-Capture Route Actions & Sensitive Input Redaction

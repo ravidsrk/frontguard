@@ -1915,6 +1915,7 @@ export class D1Store implements Store {
       .prepare(
         `SELECT id, EXISTS (SELECT 1 FROM monitor_runs WHERE run_id = ?1 AND monitor_id = of_run.id AND screenshots IS NOT NULL) AS is_check FROM (
            SELECT monitor_id AS id FROM monitor_runs WHERE run_id = ?1
+           UNION SELECT monitor_id FROM monitor_pages_awaiting_yes WHERE run_id = ?1
            UNION SELECT id FROM monitors WHERE project_id = (SELECT project_id FROM runs WHERE id = ?1)
            UNION SELECT monitor_id FROM runs WHERE monitor_id IS NOT NULL AND project_id = (SELECT project_id FROM runs WHERE id = ?1)) of_run`,
       )

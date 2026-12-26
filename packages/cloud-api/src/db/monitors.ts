@@ -326,7 +326,7 @@ export interface MonitorStore {
    * They are looked up on their own, because a long outage fills the history with errors.
    */
   listMonitorBaselines(monitorId: string, fixed: boolean): Promise<{ approved: MonitorRun[]; passed: MonitorRun[] }>;
-  /** Monitors with checks that can have been compared with a run: those of its project, and the one whose check it is (`isCheck`, if that has pictures). */
+  /** Monitors with checks that can have been compared with a run: those of its project, those with a page that waits for a yes since it, and the one whose check it is (`isCheck`, if that has pictures). */
   listMonitorsOfRun(runId: string): Promise<Array<{ id: string; isCheck: boolean }>>;
   /**
    * The checks of these monitors since `since` (ISO string) that have screenshots, one monitor after the other,

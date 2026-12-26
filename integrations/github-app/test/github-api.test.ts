@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { generateKeyPairSync, createVerify } from 'node:crypto';
+import { readRepoConfig } from '../src/repo-config.js';
 import {
   base64url,
   createAppJwt,
@@ -274,6 +275,20 @@ describe('getRepoConfig', () => {
     expect(await inPackage('{"name":"web","frontguard":{"threshold":0.02}}')).toEqual({ path: 'package.json', format: 'data', content: '{"threshold":0.02}' });
     expect(await inPackage('{"name":"web"}')).toBeNull();
     expect(await inPackage('{"name":')).toBeNull();
+
+    // R-1063: settings that cannot be read are not the same as none, also where YAML would read the file.
+    for (const broken of ['{"frontguard":{"routes":["/"]},}', '{"frontguard":{\n<<<<<<< HEAD\n"threshold":0.02}}']) {
+      const file = await inPackage(broken);
+      expect(file).toMatchObject({ path: 'package.json' });
+      expect(() => readRepoConfig(file)).toThrow('`package.json` could not be parsed');
+    }
+    // R-1064: a link or a file over 1 MB is no reason to stop, but an outage is.
+    const answer = (status: number, body: unknown) =>
+      getRepoConfig('t', 'acme', 'web', 'main', (async (url: string) =>
+        url.includes('package.json') ? new Response(JSON.stringify(body), { status }) : new Response('nope', { status: 404 })) as unknown as typeof fetch);
+    expect(await answer(200, { sha: 's', content: '', encoding: 'none' })).toBeNull();
+    expect(await answer(200, [])).toBeNull();
+    await expect(answer(503, {})).rejects.toThrow('503');
   });
 
   it('returns null when no config exists', async () => {

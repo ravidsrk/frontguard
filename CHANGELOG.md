@@ -108,7 +108,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A route that asks for a mode the config does not have, such as `modes: ['nigth']`, is a config error. It was compared without the settings of the mode, and passed.
-- `init --ci` finds the port of the server when `dev` only runs another script.
+- `init --ci` finds the port of the server when `dev` runs another script.
+- The skill for agents saves baselines with the options that it compares with, `--wait-for-stability --redact-sensitive`. Without them, private text was saved uncovered and showed as a change. If you used the skill, look at the saved pictures for secrets.
 - MCP server: a local report that is empty or not complete is named, instead of an error about the Cloud API. Reports that PowerShell wrote with `>` can be read.
 - `create-frontguard-plugin` takes `--template=reporter`, and refuses options that it does not know. It ignored both.
 - `--docker` says to start Docker when it is installed but not running. It printed how to build an image.

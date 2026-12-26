@@ -62,7 +62,7 @@ jobs:
 Font hinting and anti-aliasing differ between macOS (CoreText) and Linux (FreeType). If developers record baselines on macOS and CI runs on Ubuntu, build the repository-source renderer image locally (see `https://frontguard.dev/docs/cross-os-rendering`) and run Frontguard inside the Linux container:
 
 ```bash
-npx -p @frontguard/cli frontguard run --docker --url http://localhost:3000
+npx -p @frontguard/cli frontguard run --docker --url http://localhost:3000 --wait-for-stability --redact-sensitive
 ```
 
 When `--docker` is passed, Frontguard automatically rewrites `localhost` / `127.0.0.1` URLs to `host.docker.internal` inside the container.

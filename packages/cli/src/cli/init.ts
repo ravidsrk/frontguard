@@ -216,7 +216,7 @@ function findStart(cwd: string, framework: string | null, { target, address, dir
   /** What a script does in the end, when it only runs another one: `npm run serve -- --port 4000`. */
   const followed = (command: string): string => {
     for (let i = 0; i < 5; i++) {
-      const [, env = '', name = '', more = ''] = /^((?:cross-env\s+)?(?:\w+=\S+\s+)*)(?:npm|pnpm|yarn|bun) (?:run )?([^\s&|;]+)((?:\s[^&|;]*)?)$/.exec(command) ?? [];
+      const [, env = '', name = '', more = ''] = /^((?:.*&&\s*)?(?:cross-env\s+)?(?:\w+=\S+\s+)*)(?:npm|pnpm|yarn|bun) (?:run )?(?:-\S+ )*([^\s&|;]+)((?:\s[^&|;]*)?)$/.exec(command) ?? [];
       if (!commandOf(name)) break;
       command = env + commandOf(name) + more.replace(/^\s+--(?=\s)/, '');
     }
