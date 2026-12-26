@@ -1171,3 +1171,4 @@ Paths without a package are under packages/cli/src.
 | R-925 | report.client.js, currentAreas | With the new screenshot missing, Show change does nothing and Swipe and Fade show no outline | audit 36 design 6 | low | Fixed: with a test; see the audit 36 commit |
 | R-926 | cloud-api/src/report-html.ts:70 | On wide screens the hosted report breaks short page names in the middle | audit 36 design 7 | low | Fixed: with a test; see the audit 36 commit |
 | R-927 | report.client.js, sayLost | Not loaded: this run reads as if the whole run had not loaded | audit 36 design 8 | cosmetic | Fixed: with a test; see the audit 36 commit |
+| R-928 | netlify/lib/core.js, triggerRun | routes written as text instead of a list gives an unreadable error | audit 37 hosted 1 | cosmetic | Fixed: one route may be text; test in core.test.js |

@@ -279,7 +279,7 @@ export async function triggerRun(opts, fetchImpl = fetch) {
     },
     body: JSON.stringify({
       url: opts.previewUrl,
-      routes: (opts.routes ?? ['/']).map((path) => ({ path })),
+      routes: [opts.routes ?? '/'].flat().map((path) => ({ path })),
       ...(opts.projectId ? { projectId: opts.projectId } : {}),
       ...(opts.github ? { github: opts.github } : {}),
     }),

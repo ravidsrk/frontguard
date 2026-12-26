@@ -176,6 +176,9 @@ describe('triggerRun', () => {
     };
     await triggerRun({ apiUrl: 'https://api', apiKey: 'k', previewUrl: 'https://p' }, fakeFetch);
     expect(body.routes).toEqual([{ path: '/' }]);
+    // R-928: `routes = "/pricing"` in netlify.toml.
+    await triggerRun({ apiUrl: 'https://api', apiKey: 'k', previewUrl: 'https://p', routes: '/pricing' }, fakeFetch);
+    expect(body.routes).toEqual([{ path: '/pricing' }]);
   });
 
   it('tries three times when the API is down, as the same run', async () => {
