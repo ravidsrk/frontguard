@@ -8,7 +8,7 @@ Now: the full check on everything together.
 Next: audit 46 with fresh reviewers. Two rounds in a row have to find nothing; so far 0 of 2.
 Issues: 1268 fixed / 0 open / 3 blocked / 1 on the roadmap / 1272 total
 Checks: types, lint, tests of the changed parts and the website in a browser pass; full tests still running
-Decisions or problems: seven findings came from my own fixes of the last two rounds, two of them medium
+Decisions or problems: eight findings came from my own fixes of the last two rounds, two of them medium
 
 [07:49] Phase 7 of 7: Fix until done
 Done: the full check on commit 97e7675.
