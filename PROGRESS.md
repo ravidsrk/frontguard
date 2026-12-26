@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[01:10] Phase 7 of 7: Fix until done
+Done: all checks on c484120 pass
+Now: audit 37 with four fresh reviewers (hosted service, command line, docs, design)
+Next: fix what they find, then audit again until two rounds in a row find nothing
+Issues: 1115 fixed / 0 open / 3 blocked / 1 on the roadmap / 1119 total
+Checks: build, types, lint, tests, browser: all pass (7627 tests; Lighthouse 99 to 100; 0 known vulnerabilities)
+Decisions or problems: none. Clean audits in a row: 0 of 2.
+Commit: c484120 Fix the findings of audit 36
+
 [00:54] Phase 7 of 7: Fix until done
 Done: audit 36 answered: 24 findings, all fixed. The worst: after a click in `actions`, the screenshot was taken before the click's data had loaded, so a change could pass unseen.
 Now: all checks on c484120 (about 15 minutes)
