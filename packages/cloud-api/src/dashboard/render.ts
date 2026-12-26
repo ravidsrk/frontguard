@@ -1405,7 +1405,10 @@ ${scriptOpen(data.cspNonce)}
         fields.y.value = String(Math.round(Math.min(h, 800) * 3 / 8));
       }
       // A finger draws on the picture. A number field would open the keyboard over it.
-      (matchMedia('(pointer: coarse)').matches ? regionForm : fields.x).focus();
+      var touch = matchMedia('(pointer: coarse)').matches;
+      (touch ? regionForm : fields.x).focus();
+      // The picture is below the form, and most of it has to be in view to draw on it.
+      if (touch) regionForm.scrollIntoView();
     } else {
       paintButton.focus();
     }

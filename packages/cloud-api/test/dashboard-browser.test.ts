@@ -166,7 +166,7 @@ afterAll(async () => {
   server.close();
 });
 
-async function open(path: string, options: { user?: string | null; width: number; height?: number; scheme: 'light' | 'dark'; forced?: boolean; script?: boolean; large?: boolean }): Promise<{ page: Page; problems: string[] }> {
+async function open(path: string, options: { user?: string | null; width: number; height?: number; scheme: 'light' | 'dark'; forced?: boolean; script?: boolean; large?: boolean; touch?: boolean }): Promise<{ page: Page; problems: string[] }> {
   apiRateLimiter.reset();
   const context = await (options.large ? largeText : browser).newContext({
     viewport: { width: options.width, height: options.height ?? (options.width < 600 ? 844 : 900) },
@@ -174,6 +174,8 @@ async function open(path: string, options: { user?: string | null; width: number
     colorScheme: options.scheme,
     javaScriptEnabled: options.script ?? true,
     deviceScaleFactor: shots ? 2 : 1,
+    hasTouch: options.touch ?? false,
+    isMobile: options.touch ?? false,
   });
   const page = await context.newPage();
   const problems: string[] = [];
@@ -1108,6 +1110,19 @@ describe('a person with a browser', () => {
     await store.setReviewer('pair', 'reviews', false);
     await page.locator('#reject').click();
     await page.getByText('Not saved: Only a reviewer, admin or owner of the team can decide about changes.').waitFor();
+    await page.context().close();
+  });
+
+  // R-970
+  it.each([[390, 844], [390, 664], [360, 740]])('leaves room to draw on the picture with a finger, at %i x %i px', async (width, height) => {
+    const { page } = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width, height, scheme: 'light', touch: true });
+    await page.getByRole('button', { name: 'Ignore a region' }).tap();
+    const room = await page.evaluate(() => {
+      const picture = document.getElementById('mask-layer')!.getBoundingClientRect();
+      return Math.min(picture.bottom, document.querySelector('.dock')!.getBoundingClientRect().top) - picture.top;
+    });
+    if (shots) await page.screenshot({ path: join(shots, `region-${width}-${height}.png`) });
+    expect(room).toBeGreaterThan(200);
     await page.context().close();
   });
 

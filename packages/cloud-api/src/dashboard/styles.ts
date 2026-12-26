@@ -359,6 +359,8 @@ label.switch { display: inline-flex; align-items: center; gap: var(--s2); min-he
   .nav-arrows { width: 100%; margin: 0; }
   .nav-arrows > * { flex: 1; justify-content: center; }
   #region-form, .viewer .shots { margin-inline: var(--s4); }
+  /* All in one row, so that more of the picture is in view. */
+  #region-form .fields { grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr)); gap: var(--s2); }
   .shots { gap: var(--s2); padding: var(--s2); }
   .shots:not(:has(> :nth-child(2))) { grid-template-columns: minmax(0, 1fr); }
   .dock { margin-inline: calc(-1 * var(--s4)); padding: var(--s3) var(--s4); }
