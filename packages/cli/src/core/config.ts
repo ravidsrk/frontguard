@@ -310,10 +310,20 @@ export interface ResolvedRouteMode {
   settings?: CaptureModeConfig;
 }
 
-/** Whether a word has the letters of `name` in another order or case, or all but one. */
+/**
+ * Whether a word is `name` with letters in another order or case, or with one missing or doubled. Short names are near many other
+ * words, such as `flight` and `right` near `light`, so only in a long one another letter, or one more, is a mistake too.
+ */
 function isMisspelled(word: string, name: string): boolean {
-  const [a, b] = [word, name].map((text) => [...text.toLowerCase()].sort().join(""));
-  return a === b || [...b].some((_, i) => b.slice(0, i) + b.slice(i + 1) === a);
+  const [a, b] = [word.toLowerCase(), name.toLowerCase()];
+  const without = (text: string, i: number): string => text.slice(0, i) + text.slice(i + 1);
+  const sorted = (text: string): string => [...text].sort().join("");
+  const isLong = b.length > 5;
+  return (
+    sorted(a) === sorted(b) ||
+    [...b].some((_, i) => sorted(without(b, i)) === sorted(a) || (isLong && a.length === b.length && without(a, i) === without(b, i))) ||
+    [...a].some((letter, i) => (isLong ? /\p{L}/u.test(letter) : letter === a[i - 1]) && without(a, i) === b)
+  );
 }
 
 function lookupModeSettings(

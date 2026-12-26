@@ -74,9 +74,11 @@ const TRACKED_METRICS: Array<{
   unit: string;
   /** Returns the comparable value (e.g. bytes → KB), or undefined if absent. */
   valueOf: (m: PerfMetrics) => number | undefined;
+  /** From here on, a value counts as worse when the last one was 0. Without it, 0 says that nothing was measured. */
+  worseThanNone?: number;
 }> = [
   { key: 'lcp', unit: 'ms', valueOf: (m) => m.lcp },
-  { key: 'cls', unit: '', valueOf: (m) => m.cls },
+  { key: 'cls', unit: '', valueOf: (m) => m.cls, worseThanNone: 0.01 },
   { key: 'ttfb', unit: 'ms', valueOf: (m) => m.ttfb },
   { key: 'pageWeight', unit: 'KB', valueOf: (m) => (m.pageWeight !== undefined ? m.pageWeight / 1024 : undefined) },
 ];
@@ -246,8 +248,8 @@ function metricKey(shot: Pick<DiffResult, 'route' | 'viewport' | 'browser' | 'mo
 /**
  * Computes run-over-run regressions: tracked metrics whose value increased by
  * more than `threshold` (a fraction) relative to the previous run. Pure function,
- * exposed for testing. Metrics absent on either run, or with a non-positive
- * previous value, are skipped (no meaningful baseline to compare against).
+ * exposed for testing. Metrics absent on either run are skipped, and so are those
+ * that were 0, except layout shift: 0 is the normal value of a good page.
  */
 export function computePerfRegressions(
   prev: PerfMetrics,
@@ -258,7 +260,7 @@ export function computePerfRegressions(
   for (const t of TRACKED_METRICS) {
     const prevV = t.valueOf(prev);
     const currV = t.valueOf(curr);
-    if (prevV === undefined || currV === undefined || prevV <= 0) continue;
+    if (prevV === undefined || currV === undefined || (prevV <= 0 && currV < (t.worseThanNone ?? Infinity))) continue;
     const deltaPct = (currV - prevV) / prevV;
     if (deltaPct > threshold) {
       regressions.push({ metric: t.key, previous: prevV, current: currV, deltaPct, unit: t.unit });

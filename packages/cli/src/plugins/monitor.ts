@@ -16,7 +16,7 @@ import { compareDiffToThreshold } from '../diff/threshold.js';
 import { nameRoutes } from '../discovery/page-names.js';
 import { assertHttpUrl, isHttpUrl, pageUrl, startUrl } from '../discovery/story-url.js';
 import { reachableUrl } from '../utils/docker-host.js';
-import { redactDeep } from '../utils/redact.js';
+import { decoded, redactDeep } from '../utils/redact.js';
 import { causeOf } from '../utils/text.js';
 import { warnAboutOptions } from './options.js';
 
@@ -142,7 +142,7 @@ export async function sendWebhookAlert(webhookUrl: string, payload: AlertPayload
     const send = (address: string): Promise<Response> => {
       // `fetch` refuses an address with a login in it.
       const url = new URL(reachableUrl(address));
-      const login = [url.username, url.password].map(decodeURIComponent).join(':');
+      const login = [url.username, url.password].map(decoded).join(':');
       url.username = url.password = '';
       return fetch(url.href, {
         method: 'POST',

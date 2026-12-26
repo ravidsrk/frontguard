@@ -217,6 +217,9 @@ export async function buildConfig(
       throw new SetupError(`Invalid --color-scheme value "${String(opts.colorScheme)}": expected "light" or "dark"`);
     }
     config.colorScheme = opts.colorScheme;
+    if (Object.values(config.modes ?? {}).some((mode) => mode.colorScheme)) {
+      logger.warn(`--color-scheme ${opts.colorScheme} changes nothing where a mode of your config sets a color scheme.`);
+    }
   }
 
   if (opts.freezeTime !== undefined && opts.freezeTime !== false) {
@@ -422,6 +425,9 @@ export async function main(argv?: string[]): Promise<number> {
       // prevents an unreadable `telemetry: false` config from leaking an event.
       let telemetryConfig: boolean | undefined = false;
       try {
+        // The Action refused one of its inputs. The run ends here, so that the pull request hears of it.
+        if (process.env.FRONTGUARD_REFUSED) throw new SetupError(process.env.FRONTGUARD_REFUSED);
+
         // Set log level
         if (opts.debug) {
           setLogLevel('debug');

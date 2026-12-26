@@ -620,8 +620,10 @@
       onlyOpen = button.dataset.list === 'open';
       $$('[data-list]').forEach((other) => other.setAttribute('aria-pressed', String(other === button)));
       filterRail();
-    } else if (button.dataset.decide) decide(button.dataset.decide);
-    else if (button.dataset.go) step(Number(button.dataset.go));
+    } else if (button.dataset.decide) {
+      // The same button answers the next change, so the second click of a double click would answer one that nobody has seen.
+      if (event.detail < 2) decide(button.dataset.decide);
+    } else if (button.dataset.go) step(Number(button.dataset.go));
     else if (button.dataset.copyFrom) copy(document.getElementById(button.dataset.copyFrom).textContent, button);
   });
 
@@ -685,6 +687,8 @@
     if (event.target.matches('.sizes a')) event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
   document.addEventListener('keydown', (event) => {
+    // The same for a key that is held.
+    if (event.repeat && !event.target.matches('input:not([type="range"], [type="checkbox"]), textarea, select') && (/^[axru]$/.test(event.key) || (event.key === 'Enter' && event.target.closest('[data-decide]')))) return event.preventDefault();
     if (!keysOn || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target.matches('input:not([type="range"], [type="checkbox"]), textarea, select')) {
       if (event.key === 'Escape') event.target.blur();
@@ -715,7 +719,7 @@
     else if (key === 'n') actions.next();
     else if (key === 'p') actions.prev();
     else if (key === 'a') decide('accept');
-    else if (key === 'x') decide('bug');
+    else if (key === 'x' || key === 'r') decide('bug');
   });
 
   window.addEventListener('hashchange', () => {

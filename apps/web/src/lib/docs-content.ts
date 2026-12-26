@@ -651,7 +651,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
         ],
       ],
     )}${h2('Options for run')}${p(
-      `These replace the matching setting in your config for one run. A page that has a ${ic('viewport')}, ${ic('colorScheme')} or ${ic('modes')} of its own keeps it. ${ic('frontguard run --help')} lists nearly all of them, and ${ic('frontguard --help')} has ${ic('--no-telemetry')}.`,
+      `These replace the matching setting in your config for one run. A page that has a ${ic('viewport')}, ${ic('colorScheme')} or ${ic('modes')} of its own keeps it, and a color scheme in the ${ic('modes')} of your config wins over ${ic('--color-scheme')}. ${ic('frontguard run --help')} lists nearly all of them, and ${ic('frontguard --help')} has ${ic('--no-telemetry')}.`,
     )}${reference(
       ['Option', 'Value', 'What it does'],
       [
@@ -910,7 +910,7 @@ $ npx -p @frontguard/cli playwright install chromium`,
       ['Setting', 'Default', 'What it does'],
       [
         ['viewports', '375, 768, 1440', 'Widths in pixels.'],
-        ['viewportHeight', '720', 'Height of the browser window.'],
+        ['viewportHeight', '720', 'Height of the browser window. When a part of your page scrolls, and not the page itself, only what fits in this height is checked, and the run says so.'],
         ['maxHeight', '5000', `Longer pages are cut off here. The most is 50,000, and 100 million pixels for the whole picture. The rest is not checked, and the run says which pages that is. Lazy images are loaded down to here. Images that a script loads on scroll are not. Hover over the box around them first, in ${ic('actions')}: that scrolls there.`],
         ['browsers', 'chromium', `Also ${ic('firefox')} and ${ic('webkit')}. Install the ones you add.`],
         ['colorScheme', 'light', `${ic('light')} or ${ic('dark')}. Both use the same baselines.`],
@@ -1868,7 +1868,7 @@ export default {
         ['maxRequests', 'count', 'Number of files the page loads, without the HTML itself.'],
       ],
     )}${h2('Compare with the last run')}${p(
-      `Set ${ic('trackRegressions: true')} to also hear when LCP, CLS, TTFB or the page weight got more than 20% worse since the last run. ${ic('regressionThreshold')} changes the 20%.`,
+      `Set ${ic('trackRegressions: true')} to also hear when LCP, CLS, TTFB or the page weight got more than 20% worse since the last run, or when the page did not shift before and now does. ${ic('regressionThreshold')} changes the 20%.`,
     )}${p(
       `${ic('failOnBudgetExceeded: true')} makes the run fail, and ${ic('frontguard monitor')} too. Your laptop, your CI and your users are not equally fast, so expect numbers to move, and keep the performance check you trust for releases.`,
     )}`,

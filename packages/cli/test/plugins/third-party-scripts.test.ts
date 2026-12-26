@@ -63,6 +63,13 @@ function makeRunResult(): RunResult {
 // ---------------------------------------------------------------------------
 
 describe('extractScriptOrigins', () => {
+  // R-1089
+  it('leaves out scripts that a consent manager holds back', () => {
+    const html = `<script type="text/plain" data-src="https://a.example/x.js"></script><script type="text/plain" src="https://b.example/x.js"></script>
+      <script data-x="1 > 0" type="module" src='https://c.example/x.js'></script><script type="text/javascript" src="https://d.example/x.js"></script>`;
+    expect(extractScriptOrigins(html, 'https://shop.example.com').thirdParty).toEqual(['https://c.example', 'https://d.example']);
+  });
+
   it('classifies first-party vs third-party by origin', () => {
     const html = `
       <script src="/static/app.js"></script>

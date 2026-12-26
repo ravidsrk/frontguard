@@ -214,6 +214,16 @@ describe.each((Object.keys(CLONES) as Clone[]).flatMap((kind) => [['origin', kin
     });
   });
 
+  // R-1095
+  it('says how to get older baselines when the last save was itself an undo', async () => {
+    await inState(kind, 'ahead');
+    await undoLastBaselines(join(root, 'clone'));
+    git('clone', 'push', '-q', remote, BRANCH);
+    const url = `file://${join(root, 'origin.git')}`;
+    git('', 'clone', '-q', '--depth', '1', '--no-single-branch', '--origin', remote, url, `cut-${name}-${kind.replace(/\W/g, '')}`);
+    await expect(undoLastBaselines(join(root, `cut-${name}-${kind.replace(/\W/g, '')}`))).rejects.toThrow(`git fetch --unshallow ${remote} +refs`);
+  });
+
   it('review stops where it would begin a second branch, and goes on after the command that it prints', async () => {
     await STATES.none(kind);
     await share('/one');

@@ -75,6 +75,8 @@ interface SerializedDiff {
   redactedCount?: number;
   /** Height of the whole page, when only its first `config.maxHeight` px were captured. */
   truncatedHeight?: number;
+  /** Pixels below what shows of a part of the page that scrolls for itself. They are not in the screenshot. */
+  hiddenBelow?: number;
   aiAnalysis?: {
     classification: string;
     explanation: string;
@@ -225,6 +227,7 @@ function serializeDiff(diff: DiffResult): SerializedDiff {
   }
 
   if (diff.truncatedHeight !== undefined) serialized.truncatedHeight = diff.truncatedHeight;
+  if (diff.hiddenBelow !== undefined) serialized.hiddenBelow = diff.hiddenBelow;
   if (diff.redactedCount !== undefined) {
     serialized.redactedCount = diff.redactedCount;
   }

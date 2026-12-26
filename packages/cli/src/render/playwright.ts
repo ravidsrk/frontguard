@@ -35,7 +35,7 @@ import { executeRouteActions } from './route-actions.js';
 import { certificateOptions } from '../utils/local-https.js';
 import { logger } from '../utils/logger.js';
 import { oneLineError, plural, withoutColors } from '../utils/text.js';
-import { cropToMaxHeight, pngHeight, tallerThanAPng } from './crop.js';
+import { cropToMaxHeight, pngHeight, hiddenInside, tallerThanAPng } from './crop.js';
 import { canonicalize } from '../discovery/canonical.js';
 import { routeUrl } from '../discovery/story-url.js';
 import { STORYBOOK_READY_SCRIPT } from '../discovery/storybook.js';
@@ -849,6 +849,7 @@ export async function executeTask(
 
     // --- Crop to maxHeight if configured ---------------------------------------
     let truncatedHeight: number | undefined;
+    const hiddenBelow = await hiddenInside(page);
     if (config.maxHeight && config.maxHeight > 0) {
       const pageHeight = tall?.height ?? pngHeight(screenshotBuffer);
       if (pageHeight > config.maxHeight) truncatedHeight = pageHeight;
@@ -889,6 +890,7 @@ export async function executeTask(
       duration,
       ...(redactedCount !== undefined ? { redactedCount } : {}),
       ...(truncatedHeight !== undefined ? { truncatedHeight } : {}),
+      ...(hiddenBelow > 0 ? { hiddenBelow } : {}),
       ...(stabilityMetadata !== undefined ? { stability: stabilityMetadata } : {}),
       ...(domElements.length > 0 ? { domElements } : {}),
       ...(hx ? { horizontalOverflow: hx } : {}),

@@ -506,8 +506,8 @@ export function renderFailure(message: string, commentKey?: string): string {
   const run = runPage();
   return [
     commentMarker(key),
-    `### ❌ Frontguard${key ? ` (${words(key)})` : ''}: the run could not start`,
-    'Nothing was checked, so earlier results on this pull request do not count for its last commit.',
+    `### ❌ Frontguard${key ? ` (${words(key)})` : ''}: the run stopped with an error`,
+    'It has no result, so earlier results on this pull request do not count for its last commit.',
     `<pre>${escapeHtml(shorten(message, 5_000))}</pre>`,
     run && `<sub>[See the log of the run](${run})</sub>`,
   ].filter(Boolean).join('\n\n');

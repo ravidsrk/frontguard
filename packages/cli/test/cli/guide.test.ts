@@ -85,6 +85,19 @@ describe('buildConfig CLI flags for stability, redaction, and colorScheme', () =
     expect(config.colorScheme).toBe('dark');
   });
 
+  // R-1090
+  it('says that --color-scheme changes nothing where the modes of the config set one', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const { dir, cleanup } = createTempDir();
+    writeFiles(dir, { 'modes.json': '{"baseUrl":"http://localhost:3000","modes":{"day":{"colorScheme":"light"}}}', 'other.json': '{"baseUrl":"http://localhost:3000","modes":{"contrast":{"contrast":"more"}}}' });
+    await buildConfig({ colorScheme: 'dark', config: join(dir, 'other.json') });
+    expect(warn).not.toHaveBeenCalled();
+    await buildConfig({ colorScheme: 'dark', config: join(dir, 'modes.json') });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('--color-scheme dark changes nothing'));
+    warn.mockRestore();
+    cleanup();
+  });
+
   it('requests every route without turning off capture stabilization', async () => {
     const enabled = await buildConfig({ url: 'http://localhost:3000' });
     const allRoutes = await buildConfig({ url: 'http://localhost:3000', allRoutes: true });

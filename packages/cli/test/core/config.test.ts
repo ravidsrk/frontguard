@@ -52,8 +52,12 @@ describe('configSchema', () => {
     expect(problem({ mode: 'nigth' }, modes)).toContain('Did you mean "night"?');
     expect(problem({ modes: ['compact'] })).toContain('It has light, dark.');
     for (const mode of ['nigt', 'Night', 'Dark']) expect(problem({ mode }, modes)).toContain('Did you mean');
+    // R-1096
+    for (const mode of ['darkk', 'lightt']) expect(problem({ mode })).toContain('Did you mean');
+    for (const mode of ['high-contrasr', 'high-contraste', 'high-contrst']) expect(problem({ mode }, { 'high-contrast': {} })).toContain('Did you mean "high-contrast"');
+    expect(problem({ mode: 'high-contrast2' }, { 'high-contrast': {} })).toBeUndefined();
     // R-1071
-    for (const mode of ['cart', 'card', 'park', 'right', 'light2']) expect(problem({ mode })).toBeUndefined();
+    for (const mode of ['cart', 'card', 'park', 'right', 'flight', 'light2']) expect(problem({ mode })).toBeUndefined();
     for (const route of [{ modes: ['day', 'dark'] }, { modes: false }, { modes: [] }, { modes: { nigth: {} } }, { mode: 'night' }, { mode: 'menu-open' }, { mode: 'dark2' }]) expect(problem(route, modes)).toBeUndefined();
   });
 

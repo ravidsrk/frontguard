@@ -144,12 +144,16 @@ function renderHtmlWithCsp(
   // when something was sent since. A page that answers a form stays as it is: loading it would send the form once more.
   const isOpened = c.req.method === 'GET';
   if (isOpened) c.header('Cache-Control', 'no-store');
-  const nonce = cspNonce ?? (isOpened && html.includes('<nav ') ? generateCspNonce() : undefined);
+  const nonce = cspNonce ?? (/<nav |<form [^>]*method="post"/.test(html) ? generateCspNonce() : undefined);
+  // A double click sends a form once. After ten seconds without an answer, somebody can try again.
+  const once = nonce
+    ? `<script nonce="${nonce}">(function(){ var sent = 0; addEventListener('submit', function(e){ if (e.defaultPrevented) return; if (Date.now() - sent < 10000) e.preventDefault(); else sent = Date.now(); }); addEventListener('pageshow', function(){ sent = 0; }); })();</script>`
+    : '';
   const again = nonce && isOpened
     ? `<script nonce="${nonce}">(function(){ var shown = Date.now(); addEventListener('submit', function(){ try { sessionStorage.setItem('fg-sent', Date.now()); } catch (e) {} }, true); addEventListener('pageshow', function(e){ var sent = 0; try { sent = Number(sessionStorage.getItem('fg-sent')); } catch (e) {} if (e.persisted && sent >= shown) location.reload(); }); })();</script>`
     : '';
   c.header('Content-Security-Policy', buildDashboardCsp(nonce));
-  return c.html(again ? html.replace(/<\/body>(?![\s\S]*<\/body>)/, `${again}</body>`) : html, status);
+  return c.html(nonce ? html.replace(/<\/body>(?![\s\S]*<\/body>)/, `${once}${again}</body>`) : html, status);
 }
 
 /** Answers a refused request: with a page for a person, with JSON for everything else. */
@@ -559,8 +563,10 @@ sessionDashboardRoutes.post('/invite/:token', async (c) => {
 
 function invitationRefused(
   c: Context,
-  { status, error }: { status: ContentfulStatusCode; error: string },
+  { status, error, isIn }: { status: ContentfulStatusCode; error: string; isIn?: { team: string; role: string } },
 ): Response {
+  // A second click, or the link once more.
+  if (isIn) return renderHtmlWithCsp(c, renderMessage(`You are in ${isIn.team}`, `You have accepted this invitation. Your role is ${isIn.role}.`));
   const help =
     status === 403
       ? 'This invitation is for another GitHub account or email address. Of an account, only the primary email address at GitHub counts. If you got it at another address, ask for an invitation to your GitHub login.'
@@ -684,12 +690,14 @@ sessionDashboardRoutes.post('/monitors/:id/toggle', async (c) => {
   const { userId, store } = session;
   const id = c.req.param('id');
   const m = await store.getMonitor(id);
-  if (m && m.userId === userId) {
-    await store.updateMonitor(id, { enabled: !m.enabled });
-    await endIncidentsAfterToggle(store, m, !m.enabled);
-  }
   // The button is in the list and on the page of the monitor. Either way the person stays there.
-  const { from } = await c.req.parseBody();
+  const { from, enabled } = await c.req.parseBody();
+  // What the button said, which an old tab or a second click must not turn around.
+  const wanted = enabled === undefined ? !m?.enabled : enabled === '1';
+  if (m && m.userId === userId && m.enabled !== wanted) {
+    await store.updateMonitor(id, { enabled: wanted });
+    await endIncidentsAfterToggle(store, m, wanted);
+  }
   const page = from === 'monitor' && m?.userId === userId ? `/dashboard/monitors/${encodeURIComponent(id)}` : '/dashboard';
   return c.redirect(`${page}#toggle-${encodeURIComponent(id)}`, 302);
 });
@@ -862,6 +870,7 @@ async function runPage(
   const newest = monitor ? await findRunToSave(store, monitor, notCompared) : undefined;
   const toSave = newest && (await isRunAccessibleByUser(store, newest, userId)) ? newest : undefined;
   const noUse = run ? await whyNoAnswerCounts(store, run) : undefined;
+  const mayAnswer = await canUserApproveRun(store, runId, userId);
   const lastTry = run && noUse === NOT_IN_HISTORY && monitor ? (await store.listMonitorRuns(monitor.id, 100)).find((check) => check.createdAt === run.createdAt)?.runId : undefined;
   const done = problem ? undefined : c.req.query('done');
   const notice = run && done === 'partly' ? await rejectedByOthers(store, run, userId) : undefined;
@@ -873,6 +882,7 @@ async function runPage(
       notCompared,
       toSave,
       paused: monitor?.enabled === false,
+      mayAnswer,
       sessioned: true,
       decisions: counting,
       lapsed,
@@ -965,6 +975,8 @@ sessionDashboardRoutes.get('/runs/:runId/diffs/:diffId', async (c) => {
       monitor: monitor?.userId === userId ? monitor : undefined,
       masks,
       noUse: run ? await whyNoAnswerCounts(store, run) : undefined,
+      mayAnswer: await canUserApproveRun(store, runId, userId),
+      mayIgnore: await canUserMutateRun(store, runId, userId),
       csrfToken,
       cspNonce,
       done: c.req.query('done'),
@@ -1193,7 +1205,8 @@ sessionDashboardRoutes.get('/settings/masks', async (c) => {
   const session = await resolveDashboardSession(c);
   if (!session.ok) return session.rateLimited ?? loginPage(c);
   const { masks, projectNames, isDeletable } = await regionsOf(session.store, session.userId);
-  return renderHtmlWithCsp(c, renderMasksSettings(masks, new Date(), session, projectNames, c.req.query('done'), isDeletable));
+  const isViewer = (await session.store.listTeamsForUser(session.userId)).some(({ role }) => !can(role, 'run_tests'));
+  return renderHtmlWithCsp(c, renderMasksSettings(masks, new Date(), session, projectNames, c.req.query('done'), isDeletable, isViewer));
 });
 
 /** The regions that a person sees. They can delete their own, and those of a project where they may run tests. */

@@ -426,6 +426,10 @@ const JOURNEYS = {
     assert.equal(await withDocs(), 0, 'the homepage loads the text of every article');
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Docs' }).click();
     await page.getByRole('searchbox', { name: 'Search the docs' }).fill('marketplace');
+    // R-1101: the button that goes leaves the focus in the search.
+    await page.getByRole('button', { name: 'Show all' }).press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Search the docs');
+    await page.getByRole('searchbox', { name: 'Search the docs' }).fill('marketplace');
     await page.getByRole('link', { name: 'Where to find Frontguard' }).first().click();
     await page.waitForURL(/\/docs\/distribution/);
     await page.locator('article').getByText(lastArticle).waitFor();

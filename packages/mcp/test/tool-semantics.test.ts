@@ -118,7 +118,7 @@ describe('tool semantics (#383)', () => {
         const description = tools.get('verify_css_patch')?.description ?? '';
         expect(description).toMatch(/^Statically check/);
         expect(description).toMatch(/renders nothing/);
-        expect(description).toMatch(/re-run `npx -p @frontguard\/cli frontguard run` to confirm the pixels/);
+        expect(description).toMatch(/re-run `npx -p @frontguard\/cli frontguard run` with the same options as before to confirm the pixels/);
         expect(description).not.toMatch(/\bapply\b.*recommend|recommendation/i);
         expect(tools.get('verify_css_patch')?.title).toBe('Statically check a candidate CSS patch');
       } finally {
@@ -152,7 +152,7 @@ describe('tool semantics (#383)', () => {
           nextStep: VERIFY_CSS_PASS_NEXT_STEP,
         });
         expect(VERIFY_CSS_PASS_NEXT_STEP).toBe(
-          'Apply the patch locally and re-run `npx -p @frontguard/cli frontguard run` to confirm the pixels, and write the report file again if you read one.',
+          'Apply the patch locally and re-run `npx -p @frontguard/cli frontguard run` with the same options as before to confirm the pixels, and write the report file again if you read one.',
         );
         expect(textOf(res)).not.toMatch(/recommendation|"apply"/);
       } finally {

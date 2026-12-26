@@ -150,3 +150,22 @@ it('judge mode names patterns that match nothing, and does not judge a page that
   vi.unstubAllGlobals();
   expect(judgements!.map(({ error }) => error).join()).toContain('leaves out every page');
 });
+
+// R-1091
+it.each(runners)('keeps a story of %s whose id has letters outside ASCII, and prunes one that is gone', async (runner) => {
+  const path = RUNNERS[runner];
+  stories('größe--one', 'größe--two', 'кнопка--one', 'button--one');
+  setUp('routes', { routes: undefined, [runner]: { url: app.baseUrl } });
+  await save('routes');
+  const saved = ['größe--one', 'größe--two', 'кнопка--one', 'button--one'].map(path).sort();
+  expect(pages()).toEqual(saved);
+  expect((await prune()).text).toContain('Stale shots: none');
+  expect(pages()).toEqual(saved);
+  expect((await run('routes')).exit).toBe(0);
+  settings(runner, { exclude: ['größe--two'] });
+  expect((await prune()).text).toMatch(new RegExp(`größe--two\\S* 400 chromium \\w+, because ${runner}\\.exclude leaves it out`));
+  settings(runner);
+  stories('größe--one', 'button--one');
+  await prune();
+  expect(pages()).toEqual(['größe--one', 'button--one'].map(path).sort());
+});

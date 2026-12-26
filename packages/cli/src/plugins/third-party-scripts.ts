@@ -76,10 +76,12 @@ export function extractScriptOrigins(
   const firstParty = new Set<string>();
   const thirdParty = new Set<string>();
 
-  const re = /<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(domSnapshot)) !== null) {
-    const origin = safeOrigin(m[1], baseUrl);
+  for (const [, attributes] of domSnapshot.matchAll(/<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi)) {
+    // Tools for consent hold a script back with `data-src`, or with a type that no browser runs.
+    const read = (name: string) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(attributes!)?.[1]?.trim();
+    const src = read('src');
+    if (!src || !/^$|javascript|^module$/i.test(read('type') ?? '')) continue;
+    const origin = safeOrigin(src, baseUrl);
     if (!origin) continue;
     if (baseOrigin && origin === baseOrigin) firstParty.add(origin);
     else thirdParty.add(origin);

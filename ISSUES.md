@@ -1329,3 +1329,22 @@ Paths without a package are under packages/cli/src.
 | R-1083 | integrations/github-app/src/github-api.ts, settingsInPackage | A script named frontguard counts as settings when package.json does not parse (from my fix of R-1063) | audit 46 hosted 3 | cosmetic | Fixed: done, with a test |
 | R-1084 | cloud-api/src/routes/dashboard.ts, attachments | An upload whose file field is text answers 500 instead of 400 | audit 46 hosted 4 | cosmetic | Fixed: done, with a test |
 | R-1085 | integrations/netlify/lib/core.js | Texts for GitHub can be cut in the middle of an emoji | audit 46 hosted, suspicion | cosmetic | Fixed: done, with a test |
+| R-1086 | skills/frontguard SKILL.md:23, references/mcp.md, MCP messages | After saving with the options of the skill, the bare re-check shows regressions that are not real (gap in R-1066) | audit 46 docs 1 | medium | Fixed: done, with a test |
+| R-1087 | packages/cli/action-run.sh, refuse | The pull request comment stays green when the Action refuses an input (gap in R-1074) | audit 46 docs 2 | low | Fixed: done, with a test |
+| R-1088 | plugins/perf-budgets.ts trackRegressions | A layout shift that starts from 0 is never reported | audit 46 docs 3 | low | Fixed: done, with a test |
+| R-1089 | plugins/third-party-scripts.ts | A script with data-src, which the page does not load, is listed | audit 46 docs 4 | low | Fixed: done, with a test |
+| R-1090 | run --color-scheme | Does nothing, without a word, when modes of the config set a color scheme | audit 46 docs 5 | low | Fixed: done, with a test |
+| R-1091 | cli/prune-baselines.ts stillStories | prune-baselines --apply deletes the baselines of living stories whose id has letters outside ASCII | audit 46 command 1 | high | Fixed: done, with a test |
+| R-1092 | render/crop.ts, page-scripts.ts | A page that scrolls inside an element is checked only down to the window height, and the run passes without a word | audit 46 command 2 | medium | Fixed: done, with a test |
+| R-1093 | plugins/monitor.ts webhook login | A password with a plain % gets no alert, only "URI malformed" (gap of R-1072) | audit 46 command 3 | low | Fixed: done, with a test |
+| R-1094 | cli/init.ts portOf | init takes a port published by Docker or named in wait-on for that of the app | audit 46 command 4 | low | Fixed: done, with a test |
+| R-1095 | storage/undo-baselines.ts broughtBack | --undo prints a raw git error in a shallow clone when the last save was an undo | audit 46 command 5 | low | Fixed: done, with a test |
+| R-1096 | core/config.ts isMisspelled | A mode name with one letter added or replaced passes without a word (from my fix of R-1071) | audit 46 command 6 | low | Fixed: done, with a test |
+| R-1097 | report.client.js decide | A double click or a held key on Yes, keep it also accepts the next change, which nobody has seen | audit 46 design 1 | medium | Fixed: done, with a test |
+| R-1098 | cloud dashboard/render.ts renderDiffViewer keys | Holding A accepts one change after another, and each answer is saved | audit 46 design 2 | medium | Fixed: done, with a test |
+| R-1099 | cloud dashboard forms | A double click on Pause, Create key, Create monitor or Join is carried out twice; Pause in an old tab resumes; an accepted invitation says it has expired | audit 46 design 3 | medium | Fixed: done, with a test |
+| R-1100 | cloud dashboard, roles | Viewers and members of a team get buttons that can only fail | audit 46 design 4 | low | Fixed: done, with a test |
+| R-1101 | apps/web DocsNav.tsx | Show all in the docs search loses the keyboard focus | audit 46 design 5 | cosmetic | Fixed: done, with a test |
+| R-1102 | apps/web styles.css comparison table | Two words break in the middle at 320 px with large text | audit 46 design 6 | cosmetic | Fixed: done, with a test |
+| R-1103 | report.client.js, render.ts keys | No, it is a bug has the key x in the report and R in the dashboard | audit 46 design 7 | cosmetic | Fixed: done, with a test |
+| R-1104 | pr-comment.ts renderFailure | The comment says that nothing was checked also when a run breaks after comparing | audit 46 command and design, suspicion | cosmetic | Fixed: done, with a test |

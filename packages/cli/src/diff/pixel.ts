@@ -91,6 +91,7 @@ export function compareScreenshot(
       ...(current.stability ? { stability: current.stability } : {}),
       ...(current.redactedCount !== undefined ? { redactedCount: current.redactedCount } : {}),
       ...(current.truncatedHeight ? { truncatedHeight: current.truncatedHeight } : {}),
+      ...(current.hiddenBelow ? { hiddenBelow: current.hiddenBelow } : {}),
       ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
     };
   }
@@ -213,6 +214,7 @@ export function compareScreenshot(
     ...(current.stability ? { stability: current.stability } : {}),
     ...(current.redactedCount !== undefined ? { redactedCount: current.redactedCount } : {}),
     ...(current.truncatedHeight ? { truncatedHeight: current.truncatedHeight } : {}),
+    ...(current.hiddenBelow ? { hiddenBelow: current.hiddenBelow } : {}),
     ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
   };
   if (wmax > 64) result.windowMax = wmax;
@@ -316,6 +318,7 @@ export function createNewPageResult(current: ScreenshotResult): DiffResult {
     ...(current.stability ? { stability: current.stability } : {}),
     ...(current.redactedCount !== undefined ? { redactedCount: current.redactedCount } : {}),
     ...(current.truncatedHeight ? { truncatedHeight: current.truncatedHeight } : {}),
+    ...(current.hiddenBelow ? { hiddenBelow: current.hiddenBelow } : {}),
     ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
   };
 }
@@ -341,6 +344,7 @@ function errorResult(current: ScreenshotResult, message: string): DiffResult {
     ...(current.stability ? { stability: current.stability } : {}),
     ...(current.redactedCount !== undefined ? { redactedCount: current.redactedCount } : {}),
     ...(current.truncatedHeight ? { truncatedHeight: current.truncatedHeight } : {}),
+    ...(current.hiddenBelow ? { hiddenBelow: current.hiddenBelow } : {}),
     ...(current.blockedRequestsCount !== undefined ? { blockedRequestsCount: current.blockedRequestsCount } : {}),
   };
 }

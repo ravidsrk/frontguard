@@ -231,6 +231,13 @@ function runWarning(run: CloudRun): string | undefined {
         'A change below that is not in this list.',
     );
   }
+  const inside = run.baselineUpdate ? 0 : (run.results ?? []).filter((r) => r.hiddenBelow).length;
+  if (inside > 0) {
+    notes.push(
+      `Only the part that shows without scrolling of ${inside} ${inside === 1 ? 'shot was' : 'shots were'} compared, because an element of the page scrolls, not the page itself. ` +
+        'A larger "viewportHeight" shows more of it. A change below that is not in this list.',
+    );
+  }
   const left = new Map<string, number>();
   for (const page of run.notChecked ?? []) {
     const reason = run.notCheckedReasons?.[page] ?? '';

@@ -72,11 +72,17 @@ export async function undoLastBaselines(
       return false;
     }
   };
+  /** A clone with `--depth 1` has the last commit only. */
+  const cutOff = (): Error => {
+    const remote = baselineRemote(gitIn(repoDir)) ?? 'origin';
+    return new SetupError(`This clone does not have the older baselines, so it cannot bring them back. Get them, and then run the same command again:\ngit fetch --unshallow ${remote} +refs/heads/${branch}:refs/remotes/${remote}/${branch}`);
+  };
   /** The state that an undo brought back. Pruning gives commits new names, so then the files tell. */
-  const broughtBack = (undo: string, undid: string): string | null =>
-    find(`${undid}^{commit}`)
-      ? find(`${undid}^`)
-      : (git('rev-list', `${undo}^`).split('\n').find((commit) => commit && sameFiles(commit, undo)) ?? null);
+  const broughtBack = (undo: string, undid: string): string | null => {
+    if (find(`${undid}^{commit}`)) return find(`${undid}^`);
+    if (!find(`${undo}^`)) throw cutOff();
+    return (git('rev-list', `${undo}^`).split('\n').find((commit) => commit && sameFiles(commit, undo)) ?? null);
+  };
 
   const tip = find(`refs/heads/${branch}^{commit}`);
   let save = lastSave(tip);
@@ -85,11 +91,8 @@ export async function undoLastBaselines(
     save = lastSave(broughtBack(save, undid[1]!));
   }
   const before = save && find(`${save}^`);
-  // A clone with `--depth 1` has the last commit only, and that commit still names the one before it.
-  if (save && !before && /^parent /m.test(git('cat-file', '-p', save).split('\n\n', 1)[0]!)) {
-    const remote = baselineRemote(gitIn(repoDir)) ?? 'origin';
-    throw new SetupError(`This clone does not have the older baselines, so it cannot bring them back. Get them, and then run the same command again:\ngit fetch --unshallow ${remote} +refs/heads/${branch}:refs/remotes/${remote}/${branch}`);
-  }
+  // In a clone that is cut off, a commit still names the one before it.
+  if (save && !before && /^parent /m.test(git('cat-file', '-p', save).split('\n\n', 1)[0]!)) throw cutOff();
   if (!tip || !save || !before) return null;
 
   /** `tree` with the entry `name` as it is in `source`, or without it. */

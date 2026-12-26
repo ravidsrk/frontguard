@@ -10,7 +10,8 @@ import type { Store } from '../db/store.js';
 import type { Team, TeamInvitation, TeamRole } from '../db/teams.js';
 import { invitationIsExpired, userMatchesInvitation } from './invitation-match.js';
 
-type Refusal = { ok: false; status: 402 | 403 | 404 | 409; error: string };
+/** `isIn`: this person has accepted the invitation before, and is in the team. */
+type Refusal = { ok: false; status: 402 | 403 | 404 | 409; error: string; isIn?: { team: string; role: TeamRole } };
 
 /** Finds an open invitation for this user, or says why there is none. */
 export async function findInvitation(
@@ -20,14 +21,18 @@ export async function findInvitation(
 ): Promise<{ ok: true; invitation: TeamInvitation; team: Team } | Refusal> {
   const invitation = await store.getInvitationByToken(token);
   const team = invitation && (await store.getTeam(invitation.teamId));
-  if (!invitation || !team || invitation.acceptedAt) {
-    return { ok: false, status: 404, error: 'Invalid or already-accepted invitation' };
-  }
+  if (!invitation || !team) return { ok: false, status: 404, error: 'Invalid or already-accepted invitation' };
+  if (invitation.acceptedAt) return alreadyAccepted(store, userId, invitation, team);
   if (invitationIsExpired(invitation)) return { ok: false, status: 404, error: 'Invitation expired' };
   if (!userMatchesInvitation(await store.getUser(userId), invitation)) {
     return { ok: false, status: 403, error: 'Invitation is not for this user' };
   }
   return { ok: true, invitation, team };
+}
+
+async function alreadyAccepted(store: Store, userId: string, invitation: TeamInvitation, team: Team): Promise<Refusal> {
+  const member = userMatchesInvitation(await store.getUser(userId), invitation) && (await store.getMember(team.id, userId));
+  return { ok: false, status: 404, error: 'Invalid or already-accepted invitation', ...(member ? { isIn: { team: team.name, role: member.role } } : {}) };
 }
 
 /** Adds the user to the team and uses up the invitation, both or neither. */
@@ -57,7 +62,7 @@ export async function acceptInvitation(
   const now = new Date().toISOString();
   const joined = await store.acceptInvitation(token, now, { userId, memberLimit: plan.limits.teamMembers });
   const member = joined && (await store.getMember(team.id, userId));
-  if (!member) return { ok: false, status: 404, error: 'Invalid or already-accepted invitation' };
+  if (!member) return alreadyAccepted(store, userId, invitation, team);
 
   await store
     .recordActivity({

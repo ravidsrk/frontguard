@@ -212,6 +212,24 @@ describe('HTML report in a browser', () => {
     expect(await versions()).toEqual(['Current']);
   });
 
+  // R-1097
+  it('answers one change with a double click or a key that is held', async () => {
+    await open(Array.from({ length: 6 }, (_, i) => shot(`/p${i}`, 390)));
+    const progress = page.locator('#progress span');
+    await page.getByRole('button', { name: 'Yes, keep it' }).dblclick();
+    expect(await progress.textContent()).toBe('1 of 6 decided');
+    for (let i = 0; i < 4; i++) await page.keyboard.down('a');
+    await page.keyboard.up('a');
+    expect(await progress.textContent()).toBe('2 of 6 decided');
+    await page.getByRole('button', { name: 'Yes, keep it' }).focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    expect(await progress.textContent()).toBe('3 of 6 decided');
+    // R-1103: the letter of the dashboard.
+    await page.keyboard.press('r');
+    expect(await page.locator('#undo span').textContent()).toMatch(/^Bug: /);
+  });
+
   it('lists what is still to decide', async () => {
     await open([...Array.from({ length: 9 }, (_, i) => shot(`/p${i}`, 390)), passed('/ok')]);
     await page.getByRole('button', { name: 'Still to decide' }).click();

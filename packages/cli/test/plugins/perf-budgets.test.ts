@@ -1,3 +1,4 @@
+import { formatDeltaPct } from '../../src/utils/text.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -502,6 +503,15 @@ describe('computePerfRegressions', () => {
     expect(weight!.unit).toBe('KB');
     expect(weight!.previous).toBe(500);
     expect(weight!.current).toBe(800);
+  });
+
+  // R-1088
+  it('reports a layout shift that starts from none, but not a tiny one', () => {
+    const regressed = (cls: number) => computePerfRegressions({ ...base, cls: 0 }, { ...base, cls }, 0.2);
+    expect(regressed(0.2)).toEqual([{ metric: 'cls', previous: 0, current: 0.2, deltaPct: Infinity, unit: '' }]);
+    expect(formatDeltaPct(regressed(0.2)[0]!.deltaPct)).toBe('from 0');
+    expect(regressed(0.005)).toEqual([]);
+    expect(regressed(0)).toEqual([]);
   });
 
   it('skips metrics with a non-positive previous value', () => {

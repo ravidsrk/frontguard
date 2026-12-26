@@ -204,6 +204,9 @@ const RESULTS: Record<string, [tone: 'ok' | 'err' | 'idle', label: string, sign:
   waiting: ['idle', 'Not checked yet', ''],
 };
 
+/** Said in place of the buttons for an answer. */
+const ONLY_REVIEWERS = 'Only a reviewer, admin or owner of the team can answer here.';
+
 function statusBadge(status: string): string {
   const [tone, label] = RESULTS[status] ?? RESULTS.error;
   return `<span class="badge ${tone}">${label}</span>`;
@@ -393,7 +396,7 @@ export function renderDashboard(
     const name = escapeHtml(m.name);
     const actions = sessioned
       ? `<td role="cell"><div class="actions">
-          <form class="inline" method="post" action="/dashboard/monitors/${mid}/toggle">${hiddenCsrf}<button type="submit" id="toggle-${mid}" aria-label="${m.enabled ? 'Pause' : 'Resume'} ${name}">${m.enabled ? 'Pause' : 'Resume'}</button></form>
+          <form class="inline" method="post" action="/dashboard/monitors/${mid}/toggle">${hiddenCsrf}<input type="hidden" name="enabled" value="${m.enabled ? 0 : 1}"/><button type="submit" id="toggle-${mid}" aria-label="${m.enabled ? 'Pause' : 'Resume'} ${name}">${m.enabled ? 'Pause' : 'Resume'}</button></form>
           <a class="btn" href="/dashboard/monitors/${mid}/delete" aria-label="Delete ${name}">Delete</a>
         </div></td>`
       : '';
@@ -609,7 +612,7 @@ export function renderMonitorDetail(
   ${hasChannel(monitor) ? '' : '<p class="notice">Nobody is alerted about this monitor. <a href="#alerts">Add an email address or a Slack webhook</a></p>'}
   <div class="head">
     <div><h1>${escapeHtml(monitor.name)}</h1><p><a class="mono site" href="${escapeHtml(monitor.url)}" rel="noreferrer">${escapeHtml(monitor.url)}</a></p></div>
-    <form class="inline" method="post" action="/dashboard/monitors/${id}/toggle">${hiddenCsrf}<input type="hidden" name="from" value="monitor"/><button type="submit" id="toggle-${id}">${monitor.enabled ? 'Pause' : 'Resume'}</button></form>
+    <form class="inline" method="post" action="/dashboard/monitors/${id}/toggle">${hiddenCsrf}<input type="hidden" name="enabled" value="${monitor.enabled ? 0 : 1}"/><input type="hidden" name="from" value="monitor"/><button type="submit" id="toggle-${id}">${monitor.enabled ? 'Pause' : 'Resume'}</button></form>
     ${latest ? `<a class="btn primary" href="/dashboard/runs/${encodePathSegment(latest.runId!)}">See the ${isLatest ? 'latest' : 'last finished'} run</a>` : ''}
   </div>
   <dl class="facts">
@@ -696,12 +699,14 @@ export function renderScreenshotComparison(
     noUse?: { reason: string; lastTry?: string };
     /** Whether that monitor is paused. */
     paused?: boolean;
+    /** False for a person whose role in the team does not let them answer. */
+    mayAnswer?: boolean;
   } = {},
 ): string {
   const rid = escapeHtml(runId);
   const ridPath = encodePathSegment(runId);
   const sessioned = !!opts.sessioned;
-  const canAnswer = sessioned && !opts.noUse;
+  const canAnswer = sessioned && !opts.noUse && opts.mayAnswer !== false;
   const byShot = answerByShot(opts.decisions ?? []);
   const answerOf = (page: PagePictures) => (page.isChange ? answerTo(opts.noUse ? undefined : opts.run, page, byShot) : undefined);
 
@@ -851,6 +856,7 @@ export function renderScreenshotComparison(
   const { github } = opts.run ?? {};
   const checks = github && `https://github.com/${encodeURIComponent(github.owner)}/${encodeURIComponent(github.repo)}/${github.prNumber ? `pull/${github.prNumber}/checks` : `commit/${encodeURIComponent(github.commitSha ?? '')}`}`;
   const notes = [
+    ...(opts.mayAnswer === false && !opts.noUse && !busy && (open > 0 || toSave.length > 0) ? [`<p>${ONLY_REVIEWERS}</p>`] : []),
     ...(opts.noUse && !busy
       ? [`<p class="notice">${opts.noUse.lastTry ? `The monitor tried this check again, so nothing can be saved here. <a href="/dashboard/runs/${encodePathSegment(opts.noUse.lastTry)}">Look at the last try</a>` : opts.noUse.reason}</p>`]
       : []),
@@ -1146,6 +1152,9 @@ export interface DiffViewerData {
   masks: IgnoreMask[];
   /** Why no answer changes anything, if that is so. */
   noUse?: string;
+  /** False for a person whose role in the team does not let them answer, or ignore a region. */
+  mayAnswer?: boolean;
+  mayIgnore?: boolean;
   csrfToken?: string;
   cspNonce?: string;
   /** What the person did just now, as a key of {@link DONE}. */
@@ -1201,7 +1210,7 @@ export function renderDiffViewer(data: DiffViewerData): string {
       ${modes.map((mode, i) => `<label><input type="radio" name="mode" value="${mode.toLowerCase()}"${i === 0 ? ' checked' : ''}/>${mode}</label>`).join('\n      ')}
     </fieldset>
     <label class="slide"><span id="slider-name">Strength</span><input type="range" id="stage-slider" min="0" max="100" value="50"/></label>` : ''}
-    <button type="button" id="paint" aria-expanded="false" aria-controls="region-form">Ignore a region <kbd>I</kbd></button>
+    <button type="button" id="paint" aria-expanded="false" aria-controls="region-form"${data.mayIgnore === false ? ' hidden' : ''}>Ignore a region <kbd>I</kbd></button>
     <label class="switch"><input type="checkbox" id="keys-on" checked/>Letter keys</label>
   </div>
 
@@ -1232,8 +1241,8 @@ export function renderDiffViewer(data: DiffViewerData): string {
 
   <div class="film shots">${picture('Baseline', baselineUrl)}${picture('Current', currentUrl)}${picture('Difference', diffUrl)}</div>
 
-  ${data.noUse
-    ? `<div class="film dock"><span>${data.noUse}</span><span id="viewer-status" role="status"></span></div>`
+  ${data.noUse || data.mayAnswer === false
+    ? `<div class="film dock"><span>${data.noUse ?? ONLY_REVIEWERS}</span>${!data.noUse && data.answer ? `<span id="viewer-answer">${data.answer}</span>` : ''}<span id="viewer-status" role="status"></span></div>`
     : `<form class="film dock" method="post">
     ${csrfInput(data.csrfToken)}
     <span${data.hasNoPicture ? '' : ' class="dock-q"'}>${data.hasNoPicture ? pagesWithoutPicture([data.about], startAgain(data.monitor)) : 'Meant to look like this?'}</span>
@@ -1557,12 +1566,14 @@ ${scriptOpen(data.cspNonce)}
 
   document.addEventListener('keydown', function(e){
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (keysSwitch.checked && /^[ari]$/i.test(e.key)) {
+    if (keysSwitch.checked && /^[arxi]$/i.test(e.key)) {
+      // A key that is held would answer the next change too, which nobody has seen.
+      if (e.repeat) return;
       // After a click on a view, the slider or a box that has the focus. Only a field for text or numbers needs the letters.
       if (e.target.matches('input:not([type=radio], [type=range], [type=checkbox]), textarea, select')) return;
       if (e.key === 'a' || e.key === 'A') approve();
-      else if (e.key === 'r' || e.key === 'R') reject();
-      else { e.preventDefault(); setPaintMode(!painting); }
+      else if (/^[rx]$/i.test(e.key)) reject();
+      else if (!paintButton.hidden) { e.preventDefault(); setPaintMode(!painting); }
     } else if (/input|textarea|select/i.test(e.target.tagName)) {
       return;
     } else if (e.key === 'ArrowLeft' && prevHref) location.href = prevHref;
@@ -1590,6 +1601,7 @@ export function renderMasksSettings(
   projectNames: Record<string, string> = {},
   done?: string,
   isDeletable: (mask: IgnoreMask) => boolean = () => true,
+  isViewer = false,
 ): string {
   const rows = masks.map((m) => {
     // Where the region is, on a page drawn as wide as the swatch.
@@ -1603,7 +1615,7 @@ export function renderMasksSettings(
       </li>`;
   });
   return page('Ignored regions', `<main class="wrap" id="main-content">
-  <div class="head"><div><h1 id="title" tabindex="-1">Ignored regions</h1><p>Comparisons skip these parts of a page, such as a clock or an ad. To add one, open a change and choose “Ignore a region”.</p></div></div>
+  <div class="head"><div><h1 id="title" tabindex="-1">Ignored regions</h1><p>Comparisons skip these parts of a page, such as a clock or an ad. To add one, open a change and choose “Ignore a region”.${isViewer ? ' In a team where you are a viewer, you cannot.' : ''}</p></div></div>
   ${renderDone(done)}
   ${rows.length ? `<ul class="lines">${rows.join('\n')}</ul>` : '<p class="empty">No ignored regions yet.</p>'}
 </main>`, { current: 'regions', csrfToken: security?.csrfToken });

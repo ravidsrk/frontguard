@@ -1154,6 +1154,77 @@ describe('a person with a browser', () => {
     await page.context().close();
   });
 
+  // R-1099
+  it('sends a form once after a double click, and pauses what an old tab says it pauses', async () => {
+    const store = getMemoryStore();
+    await store.createUser({ id: 'twice', plan: 'business', email: 'twice@example.com', createdAt: ago(9000) });
+    await store.createMonitor({ ...monitor('twice', 'Twice'), userId: 'twice' });
+    const { page } = await open('/dashboard/settings/keys', { user: 'twice', width: 1280, scheme: 'light' });
+    await page.getByLabel('Name').fill('CI');
+    await page.getByRole('button', { name: 'Create key' }).dblclick();
+    await page.getByText('Copy your new key now').waitFor();
+    expect(await store.listApiKeys('twice')).toHaveLength(1);
+
+    await page.goto(`${origin}/dashboard/monitors/twice`);
+    const old = await page.context().newPage();
+    await old.goto(`${origin}/dashboard/monitors/twice`);
+    await page.getByRole('button', { name: 'Pause' }).dblclick();
+    await page.getByRole('button', { name: 'Resume' }).waitFor();
+    await old.getByRole('button', { name: 'Pause' }).click();
+    await old.getByRole('button', { name: 'Resume' }).waitFor();
+    expect((await store.getMonitor('twice'))!.enabled).toBe(false);
+
+    await store.createTeam({ id: 'joined', name: 'Joined', plan: 'business', createdAt: ago(9000) }, 'ann');
+    await store.createInvitation({ id: 'i', teamId: 'joined', email: 'twice@example.com', role: 'viewer', token: 'tok-twice', createdAt: ago(9), expiresAt: ago(-900) });
+    await page.goto(`${origin}/dashboard/invite/tok-twice`);
+    await page.getByRole('button', { name: /^Join/ }).dblclick();
+    await page.getByText('You joined Joined').waitFor();
+    await page.goto(`${origin}/dashboard/invite/tok-twice`);
+    await page.getByText('You are in Joined').waitFor();
+    await page.context().close();
+  });
+
+  // R-1098, R-1100
+  it('answers one change with a key that is held, and shows people only what their role lets them do', async () => {
+    const store = getMemoryStore();
+    for (const id of ['looks', 'runs-only', 'decides']) await store.createUser({ id, plan: 'business', createdAt: ago(9000) });
+    await store.createTeam({ id: 'roles', name: 'Roles', plan: 'business', createdAt: ago(9000) }, 'decides');
+    await store.addMember({ teamId: 'roles', userId: 'looks', role: 'viewer', reviewer: false, createdAt: ago(8000) });
+    await store.addMember({ teamId: 'roles', userId: 'runs-only', role: 'member', reviewer: false, createdAt: ago(8000) });
+    await store.createProject({ id: 'roles-site', teamId: 'roles', name: 'Site', createdAt: ago(8000) });
+    await store.createRun({ ...run('held'), projectId: 'roles-site' }, 'decides');
+    for (const route of ['/a', '/b', '/c', '/d']) for (const type of ['baseline', 'current', 'diff'] as const)
+      await store.addScreenshot({ id: `held-${route.slice(1)}-${type}`, runId: 'held', route, viewport: 1440, browser: 'chromium', type, r2Key: 'x', createdAt: ago(28) });
+    for (const user of ['looks', 'runs-only']) {
+      const { page } = await open('/dashboard/runs/held', { user, width: 1280, scheme: 'light' });
+      const only = page.getByText('Only a reviewer, admin or owner of the team can answer here.');
+      await only.waitFor();
+      expect(await page.locator('.dock, .pick').count()).toBe(0);
+      await page.goto(`${origin}/dashboard/runs/held/diffs/held-a-diff`);
+      await only.waitFor();
+      expect(await page.locator('#approve, #reject').count()).toBe(0);
+      expect(await page.getByRole('button', { name: 'Ignore a region' }).count()).toBe(user === 'looks' ? 0 : 1);
+      await page.keyboard.press('i');
+      expect(await page.locator('#region-form').isVisible()).toBe(user !== 'looks');
+      await page.goto(`${origin}/dashboard/settings/masks`);
+      expect(await page.getByText('where you are a viewer, you cannot').count()).toBe(user === 'looks' ? 1 : 0);
+      await page.context().close();
+    }
+    const { page } = await open('/dashboard/runs/held/diffs/held-a-diff', { user: 'decides', width: 1280, scheme: 'light' });
+    await page.keyboard.down('a');
+    for (let i = 0; i < 40; i++) {
+      await page.waitForTimeout(30);
+      await page.keyboard.down('a');
+    }
+    await page.keyboard.up('a');
+    expect(await store.listScreenshotDecisions('held')).toHaveLength(1);
+    // R-1103: the letter of the report.
+    await page.keyboard.press('x');
+    await page.waitForURL(/held-c-diff/);
+    expect((await store.listScreenshotDecisions('held')).map(({ decision }) => decision).sort()).toEqual(['accepted', 'rejected']);
+    await page.context().close();
+  });
+
   // R-970
   it.each([[390, 844], [390, 664], [360, 740]])('leaves room to draw on the picture with a finger, at %i x %i px', async (width, height) => {
     const { page } = await open('/dashboard/runs/r1/diffs/r1-checkout-diff', { width, height, scheme: 'light', touch: true });

@@ -690,6 +690,8 @@ export interface ScreenshotResult {
    * `maxHeight`, so a change below that is not seen. Absent when the image shows the whole page.
    */
   truncatedHeight?: number;
+  /** Pixels below what shows of a part of the page that scrolls for itself. They are not in the screenshot. */
+  hiddenBelow?: number;
   /** Number of network requests aborted via `blockUrls` rules during capture. */
   blockedRequestsCount?: number;
   /** Named capture mode used for this screenshot, when non-default. */
@@ -838,6 +840,8 @@ export interface DiffResult {
    * `maxHeight`, so a change below that is not seen. Absent when the image shows the whole page.
    */
   truncatedHeight?: number;
+  /** Pixels below what shows of a part of the page that scrolls for itself. They are not in the screenshot. */
+  hiddenBelow?: number;
   /** Number of network requests aborted via `blockUrls` rules during capture. */
   blockedRequestsCount?: number;
   /** Named capture mode used for this screenshot, when non-default. */

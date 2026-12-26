@@ -33,6 +33,18 @@ it('says in every output that the end of a page was not checked', () => {
   expect(renderComment(result([6300, undefined]))).toContain('Only the first 5000 px of a page');
 });
 
+// R-1092
+it('says in every output that a page scrolls inside an element', () => {
+  const run = result([undefined, 6300]);
+  run.diffs[0]!.hiddenBelow = 1280;
+  const said = 'only what shows without scrolling is checked: /p0 at 375px (1280 px more). Raise viewportHeight in your config by that much to check all of it.';
+  expect(cutPagesNote(run)).toMatch(/^Only the first 5000 px.*\/p1 at 375px/);
+  expect(cutPagesNote(run)).toContain(said);
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  void new JSONReporter().onComplete(run);
+  expect((JSON.parse(log.mock.calls.join('')) as { diffs: { hiddenBelow?: number }[] }).diffs.map((diff) => diff.hiddenBelow)).toEqual([1280, undefined]);
+});
+
 it('names five pages at most, and says nothing when every page is whole', () => {
   expect(cutPagesNote(result(Array.from({ length: 7 }, () => 9000)))).toContain('/p4 at 375px (9000 px tall) and 2 more.');
   expect(cutPagesNote(result([undefined]))).toBeUndefined();

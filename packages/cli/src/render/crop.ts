@@ -14,6 +14,7 @@ import { PNG } from 'pngjs';
 import type { Page } from 'playwright';
 import { assertSafePngBounds, MAX_PNG_DIMENSION, MAX_PNG_PIXELS } from '../diff/png-safe.js';
 import { logger } from '../utils/logger.js';
+import { inPage } from './page-scripts.js';
 
 /**
  * Crop a PNG buffer to a maximum height, preserving width.
@@ -64,6 +65,17 @@ export async function cropToMaxHeight(buffer: Buffer, maxHeight: number): Promis
 /** The height in a PNG's header, or 0 when the buffer is not a PNG. */
 export function pngHeight(buffer: Buffer): number {
   return buffer.length >= 24 && buffer.toString('latin1', 12, 16) === 'IHDR' ? buffer.readUInt32BE(20) : 0;
+}
+
+/** How many pixels a part of the page that fills most of the window, and scrolls for itself, has below what shows. */
+export async function hiddenInside(page: Page): Promise<number> {
+  return page.evaluate(inPage(() => {
+    const hidden = [...document.querySelectorAll('body, body *')].map((el) =>
+      el.scrollHeight - el.clientHeight > 20 && el.clientHeight >= innerHeight / 2 && el.clientWidth >= innerWidth / 2 && /auto|scroll/.test(getComputedStyle(el).overflowY)
+        && el !== document.scrollingElement && el.checkVisibility()
+        ? el.scrollHeight - el.clientHeight : 0);
+    return hidden.reduce((most, next) => Math.max(most, next), 0);
+  })).then(Number, () => 0);
 }
 
 /**

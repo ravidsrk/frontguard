@@ -153,6 +153,16 @@ describe('threshold input of the Action', () => {
   });
 });
 
+// R-1087
+it('has the CLI say on the pull request that an input was refused', () => {
+  const bin = mkdtempSync(join(tmpdir(), 'frontguard-refused-'));
+  writeFileSync(join(bin, 'frontguard'), '#!/usr/bin/env bash\nprintf "%s|%s" "$FRONTGUARD_REFUSED" "$*" > "$0.said"\nexit 2\n', { mode: 0o755 });
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, GITHUB_ACTIONS: 'true', GITHUB_OUTPUT: '', IN_THRESHOLD: '1%' };
+  expect(() => execFileSync('bash', [runner], { env, stdio: 'pipe' })).toThrow('Invalid threshold input: 1%');
+  expect(readFileSync(join(bin, 'frontguard.said'), 'utf8')).toBe('Invalid threshold input: 1%|run');
+  rmSync(bin, { recursive: true });
+});
+
 describe('action baseline write guard', () => {
   it('refuses update-baselines on pull_request without the human override', () => {
     const result = runAction({

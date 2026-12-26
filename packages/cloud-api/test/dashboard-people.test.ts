@@ -294,7 +294,11 @@ describe('invitations', () => {
     const joined = await visit(doc.querySelector('form')!.getAttribute('action')!, {});
     expect(joined.doc.body.textContent).toContain('You joined Acme');
     expect(await store.getMember('t', 'ann')).toMatchObject({ role: 'member' });
-    expect((await visit('/dashboard/invite/tok')).status).toBe(404);
+    // R-1099: the person who used it reads that they are in the team, as long as they are.
+    const again = await visit('/dashboard/invite/tok');
+    expect([again.status, again.doc.querySelector('h1')?.textContent]).toEqual([200, expect.stringMatching(/^You are in /)]);
+    await store.removeMember('t', 'ann');
+    expect((await visit('/dashboard/invite/tok', {})).status).toBe(404);
   });
 
   it('keep the token through sign-in', async () => {

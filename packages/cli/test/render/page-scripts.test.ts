@@ -56,6 +56,20 @@ describe('scripts that run in the page', () => {
     expect(createNewPageResult(cut)).toMatchObject({ truncatedHeight: pageHeight });
   }, 60_000);
 
+  // R-1092
+  it('says when a page scrolls inside an element', async () => {
+    const inner = (style: string) => createServer((_req, res) => res.setHeader('content-type', 'text/html').end(
+      `<!doctype html><body style="margin:0"><nav style="position:fixed;width:50px;height:100vh;overflow:auto"><div style="height:9000px"></div></nav><main style="${style}"><div style="height:2000px"></div></main></body>`));
+    for (const [style, hidden] of [['height:100vh;overflow-y:auto', 2000 - 720], ['height:200px;overflow-y:auto', undefined], ['', undefined]] as const) {
+      const app = inner(style);
+      await new Promise<void>((done) => app.listen(0, '127.0.0.1', done));
+      const shot = await capture({}, { baseUrl: `http://127.0.0.1:${(app.address() as AddressInfo).port}` });
+      app.close();
+      expect(shot.hiddenBelow).toBe(hidden);
+      if (hidden) expect(compareScreenshot(shot, shot.buffer, 0.1)).toMatchObject({ status: 'pass', hiddenBelow: hidden });
+    }
+  }, 60_000);
+
   it('covers an ignored rectangle at page coordinates after a scroll', async () => {
     const shot = await capture(
       // Hovering the text at the bottom scrolls the page.

@@ -343,7 +343,10 @@ function resolveCiWorkflowConfig(
 /** The port in a command such as `next dev -p 4000`. A command that starts several programs does not say whose port it is. */
 function portOf(command: string): number | undefined {
   if (/["'|]|\bconcurrently\b|\brun-p\b|(?<!&)&(?!&)/.test(command)) return undefined;
-  const port = /(?:^|\s)(?:-p[ =]?|--port[ =])(\d+)\b/.exec(command) ?? /\bPORT=(\d+)\b/.exec(command);
+  // What runs before the app, such as Docker or wait-on, has ports of its own.
+  const steps = command.split(/&&|;/);
+  const app = steps.reverse().find((step) => APP_SERVERS.test(step)) ?? steps[0]!;
+  const port = /(?:^|\s)(?:-p[ =]?|--port[ =])(\d+)\b/.exec(app) ?? /\bPORT=(\d+)\b/.exec(app) ?? /\bexport PORT=(\d+)\b/.exec(command);
   return port ? Number(port[1]) : undefined;
 }
 

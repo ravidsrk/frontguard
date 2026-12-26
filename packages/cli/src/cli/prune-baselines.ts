@@ -17,6 +17,7 @@ import { discoverHistoireRoutesForConfig } from '../discovery/histoire.js';
 import { discoverLadleRoutesForConfig } from '../discovery/ladle.js';
 import { isLeftOut, NOTHING_LEFT } from '../discovery/left-out.js';
 import { whyLeftOut } from '../discovery/story-match.js';
+import { readableName } from '../discovery/story-url.js';
 import { discoverStorybookRoutesForConfig } from '../discovery/storybook.js';
 import { assertHttpUrl, baseFolder, isHttpUrl, isInFolder, isOriginBoundPath, pageUrl, slashForms } from '../discovery/story-url.js';
 import { certificateOptions, fetchFrom, signedIn } from '../utils/local-https.js';
@@ -216,14 +217,16 @@ async function stillStories(
   if (!found?.known.length) {
     return { keys: new Set(), complete: false, reason: `The index of ${name} could not be read or has no stories, so this command cannot tell which stories are gone.` };
   }
-  const gone = lostStories(manifest, config, new Set(found.known), folder);
   const all = lostStories(manifest, config, new Set(), folder);
+  // Baselines have readable names, and the index gives addresses, where each letter outside ASCII is encoded.
+  const known = new Set(found.known.map(readableName));
+  const gone = all.filter((story) => !known.has(readableName(story)));
   const { excluded, kept, leaveOut } = leftOutPages(config, isConfirmed);
   let isAnyLeft = false;
   for (const [story, targets] of found.targets) {
     const why = whyLeftOut(runner, config[runner]!, targets);
     if (!why) isAnyLeft = true;
-    else if (all.includes(story)) leaveOut(story, why);
+    else for (const saved of all) if (readableName(saved) === readableName(story)) leaveOut(saved, why);
   }
   if (!isAnyLeft && !isConfirmed) return { keys: new Set(), complete: false, reason: `${noStoryLeft(runner)} To remove the baselines of all of them, add --confirm-gone.` };
   const where = config[runner]?.url ?? `${name} (${plural(found.known.length, 'story', 'stories')})`;

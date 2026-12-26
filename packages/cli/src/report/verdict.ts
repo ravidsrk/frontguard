@@ -150,17 +150,20 @@ export function sharedError(result: RunResult): string | undefined {
   return reasons.size === 1 ? [...reasons][0] || undefined : undefined;
 }
 
-/** Pages that are taller than the screenshots of them. Nothing in the pictures shows that. */
+/** Pages that go on below the screenshots of them. Nothing in the pictures shows that. */
 export function cutPagesNote(result: RunResult): string | undefined {
-  const cut = new Map(
-    result.diffs.flatMap((diff): [string, string][] =>
-      diff.truncatedHeight ? [[`${isolate(diff.route.path)} at ${diff.viewport}px`, `${diff.truncatedHeight} px tall`]] : [],
-    ),
-  );
-  if (cut.size === 0) return undefined;
-  const names = [...cut].map(([name, height]) => `${name} (${height})`);
-  const more = names.length > 5 ? ` and ${names.length - 5} more` : '';
+  /** The pages where `height` gives a number, as text. */
+  const pagesWith = (height: 'truncatedHeight' | 'hiddenBelow', unit: string): string => {
+    const names = [...new Map(result.diffs.flatMap((diff): [string, string][] =>
+      diff[height] ? [[`${isolate(diff.route.path)} at ${diff.viewport}px`, `${diff[height]} px ${unit}`]] : []))].map(([name, text]) => `${name} (${text})`);
+    return names.slice(0, 5).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '');
+  };
   const { maxHeight } = result.config;
+  const cut = pagesWith('truncatedHeight', 'tall');
   const advice = maxHeight < MAX_PNG_DIMENSION ? 'Raise maxHeight in your config to check more of them.' : 'A screenshot cannot be taller. Check the rest as a page of its own, or with a selector in the Playwright plugin.';
-  return `Only the first ${maxHeight} px of a page are checked${maxHeight * Math.max(...result.diffs.map(({ viewport }) => viewport)) > MAX_PNG_PIXELS ? ', or fewer where the page is wide' : ''}. These go on below that: ${names.slice(0, 5).join(', ')}${more}. ${advice}`;
+  const inside = pagesWith('hiddenBelow', 'more');
+  return [
+    cut && `Only the first ${maxHeight} px of a page are checked${maxHeight * Math.max(...result.diffs.map(({ viewport }) => viewport)) > MAX_PNG_PIXELS ? ', or fewer where the page is wide' : ''}. These go on below that: ${cut}. ${advice}`,
+    inside && `These pages scroll inside a part of the page, and only what shows without scrolling is checked: ${inside}. Raise viewportHeight in your config by that much to check all of it.`,
+  ].filter(Boolean).join(' ') || undefined;
 }

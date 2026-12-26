@@ -544,7 +544,7 @@ describe('verify_css_patch', () => {
     expect(out.normalizedPatch).toContain('"a   b"');
     expect(out.staticCheck).toBe('pass');
     expect(out.rendered).toBe(false);
-    expect(out.nextStep).toMatch(/re-run `npx -p @frontguard\/cli frontguard run` to confirm the pixels/);
+    expect(out.nextStep).toMatch(/re-run `npx -p @frontguard\/cli frontguard run` with the same options as before to confirm the pixels/);
     expect(out).not.toHaveProperty('recommendation');
   });
 

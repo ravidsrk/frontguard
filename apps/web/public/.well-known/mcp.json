@@ -71,7 +71,7 @@
     },
     {
       "name": "verify_css_patch",
-      "description": "Statically check a candidate CSS patch for a diff from `list_regressions` using a CSS parser: brace balance and declaration syntax (including nested `@media`/`@supports`), a deny list (`@import`, `url()`, `image-set()`, `expression()`, `-moz-binding`, `behavior`, and hiding rules like `display: none`, `visibility: hidden`, `opacity: 0`, `clip-path`, zero-scale `transform`, `content-visibility: hidden`), and whether `target_selector` matches a recorded selector. It renders nothing and cannot confirm a visual fix: `staticCheck: \"pass\"` comes with `rendered: false`, so apply the patch locally and re-run `npx -p @frontguard/cli frontguard run` to confirm the pixels."
+      "description": "Statically check a candidate CSS patch for a diff from `list_regressions` using a CSS parser: brace balance and declaration syntax (including nested `@media`/`@supports`), a deny list (`@import`, `url()`, `image-set()`, `expression()`, `-moz-binding`, `behavior`, and hiding rules like `display: none`, `visibility: hidden`, `opacity: 0`, `clip-path`, zero-scale `transform`, `content-visibility: hidden`), and whether `target_selector` matches a recorded selector. It renders nothing and cannot confirm a visual fix: `staticCheck: \"pass\"` comes with `rendered: false`, so apply the patch locally and re-run `npx -p @frontguard/cli frontguard run` with the same options as before to confirm the pixels."
     },
     {
       "name": "promote_baseline",

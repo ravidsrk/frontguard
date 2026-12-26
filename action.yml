@@ -94,8 +94,8 @@ runs:
         set -euo pipefail
         BROWSERS="${IN_BROWSERS:-chromium,firefox,webkit}"
         if ! echo "$BROWSERS" | grep -Eq '^(chromium|firefox|webkit)(,(chromium|firefox|webkit))*$'; then
-          echo "Invalid browsers input: $BROWSERS" >&2
-          exit 1
+          echo "Invalid browsers input: $BROWSERS. The step that compares refuses it."
+          exit 0
         fi
         IFS=',' read -ra BROWSER_ARR <<< "$BROWSERS"
         npm exec --yes --package="@frontguard/cli@${FRONTGUARD_CLI_VERSION}" -- playwright install --with-deps "${BROWSER_ARR[@]}"

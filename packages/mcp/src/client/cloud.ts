@@ -50,6 +50,8 @@ export interface CloudRunResult {
   clusters?: CloudDiffCluster[];
   /** Only in a local report: height of the whole page, when only its top was captured. */
   truncatedHeight?: number;
+  /** Only in a local report: pixels that a part of the page hides, because it scrolls for itself. */
+  hiddenBelow?: number;
 }
 
 export interface CloudSuggestedFix {
@@ -734,6 +736,7 @@ function normalizeLocalDiffItem(
     ...(item.diffId ? { diffId: String(item.diffId) } : {}),
     ...(clusters ? { clusters } : {}),
     ...(typeof item.truncatedHeight === 'number' ? { truncatedHeight: item.truncatedHeight } : {}),
+    ...(typeof item.hiddenBelow === 'number' ? { hiddenBelow: item.hiddenBelow } : {}),
   };
 }
 

@@ -66,7 +66,7 @@ describe('GitHubPRReporter', () => {
     const [url, init] = fetchMock.mock.lastCall!;
     expect([url, init!.method]).toEqual([expect.stringMatching(/\/comments\/7$/), 'PATCH']);
     const { body } = JSON.parse(String(init!.body)) as { body: string };
-    expect(body).toMatch(/^<!-- frontguard-report -->\n\n### ❌ Frontguard: the run could not start\n/);
+    expect(body).toMatch(/^<!-- frontguard-report -->\n\n### ❌ Frontguard: the run stopped with an error\n/);
     expect(body).toContain('Invalid Frontguard config:\nviewports: &lt;b&gt;');
     expect(body).not.toContain('abcdefghijklmnop');
     comments = [];

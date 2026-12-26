@@ -13,8 +13,12 @@ write_github_output() {
   } >> "$GITHUB_OUTPUT"
 }
 
-# Ends before the comparison, and says so to the steps that come after.
+# Ends before the comparison, and says so to the steps that come after. The CLI compares nothing then
+# either: it only says it in the comment of an earlier run on the pull request.
 refuse() {
+  if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+    if FRONTGUARD_REFUSED="$2" frontguard run >/dev/null 2>&1; then :; fi
+  fi
   if [ -n "${GITHUB_OUTPUT:-}" ]; then write_github_output status "error"; fi
   echo "$2" >&2
   exit "$1"

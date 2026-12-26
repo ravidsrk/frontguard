@@ -2,6 +2,14 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[08:47] Phase 7 of 7: Fix until done
+Done: audit 46, 24 findings (1 high, 5 medium), all fixed.
+Now: the full check on everything together.
+Next: audit 47 with fresh reviewers. Two rounds in a row have to find nothing; so far 0 of 2.
+Issues: 1292 fixed / 0 open / 3 blocked / 1 on the roadmap / 1296 total
+Checks: types, lint and tests of the changed parts pass; full tests and the website in a browser still running
+Decisions or problems: prune-baselines could delete the baselines of living stories; see the changelog
+
 [08:29] Phase 7 of 7: Fix until done
 Done: the full check on commit ac369fd.
 Now: audit 46, four fresh reviewers.

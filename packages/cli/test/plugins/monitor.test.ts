@@ -714,6 +714,18 @@ describe('runPollingLoop / createPollingController', () => {
     }
   });
 
+  // R-1093
+  it('takes a plain % in the password of a webhook as it is', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('ok'));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await sendWebhookAlert('http://me:50%off@127.0.0.1:9/x', { tool: 'frontguard-monitor', timestamp: '', alerts: [], summary: { total: 1, passed: 0, alerted: 1 } });
+      expect(fetchMock.mock.calls[0]![1].headers.Authorization).toBe(`Basic ${Buffer.from('me:50%off').toString('base64')}`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('goes on with a warning when the webhook cannot be reached', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed', { cause: new Error('ECONNREFUSED') }));
