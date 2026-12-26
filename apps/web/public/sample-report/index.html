@@ -240,7 +240,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 var(--s1); border: 1px 
 .shot[data-view-mode="swipe"] .panes:has(.pane-current .is-lost) .pane-baseline .frame { clip-path: none; }
 .shot[data-view-mode="onion"] .panes:has(.pane-baseline .is-lost) .pane-current img { opacity: 1; }
 /* At the bottom, out of the way of the change. */
-.seam svg { position: sticky; bottom: var(--s2); flex: none; width: 44px; height: 48px; transform: translateX(-21px); padding: var(--s2); background: var(--film); }
+.seam svg { position: sticky; bottom: var(--s2); flex: none; width: 44px; height: 48px; transform: translateX(-21px); padding: var(--s2); background: var(--film); scroll-margin: var(--s2); }
 .shot[data-view-mode="onion"] .pane-current img { opacity: var(--mix); }
 .shot[data-view-mode="onion"] .pane-current .frame { background: none; }
 .shot:is([data-view-mode="swipe"], [data-view-mode="onion"]) .panes:not(:has(.pane-current .is-lost)) .pane-baseline .areas-layer { display: none; }
@@ -629,7 +629,7 @@ html:not(.js) .shot-head { padding-bottom: var(--s4); }
       <a class="btn js-only" id="next-steps-link" href="#next-steps">What to do next</a>
       <button type="button" class="text-btn keys-btn js-only" data-action="keys">Keyboard shortcuts</button>
       <p class="no-js">To keep a change, run <code>npx -p @frontguard/cli frontguard review --confirm-baselines</code>.</p>
-      <p class="timing">Completed in 1.9s. Discovery 0.0s, Render 1.2s, Compare 0.7s.</p>
+      <p class="timing">Completed in 1.9s. Discovery 0.0s, Render 1.2s, Compare 0.6s.</p>
     </div>
   </nav>
   <main class="main" id="main">
