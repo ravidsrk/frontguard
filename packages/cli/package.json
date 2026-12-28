@@ -87,7 +87,7 @@
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.6",
     "@types/pngjs": "^6.0.5",
-    "@vitest/coverage-v8": "^5.1.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.14.0",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
