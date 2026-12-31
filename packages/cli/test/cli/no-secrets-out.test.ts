@@ -177,6 +177,11 @@ it('gives nothing away in any command', async () => {
   await check(['update-baselines', '--undo', '--confirm-baselines'], 0);
   settings({ baseUrl: address('127.0.0.1:1') });
   await check(['run', '--debug'], 2);
+  // R-1161: what an earlier run said about the pull request does not hold any more, also when this one was to save baselines.
+  const lookups = () => sent.filter((request) => request.startsWith('GET /repos/a/b/issues/1/comments')).length;
+  const before = lookups();
+  await check(['run', '--update-baselines', '--confirm-baselines'], 2, pullRequest());
+  expect(lookups()).toBe(before + 1);
   await check(['doctor', '--url', address('127.0.0.1:1')], 1).catch(() => '');
 
   expect(sent.some((request) => request.startsWith('POST /hook'))).toBe(true);
