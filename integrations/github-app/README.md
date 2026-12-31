@@ -124,7 +124,9 @@ triggers the bootstrap flow.
 
 A run is compared with the baselines you approved in the Frontguard dashboard for the
 same repository, with the same API key. They stay when you rename the repository or move it to
-another owner, once it had a run with this version. To share the baselines of a team project, put its
+another owner, once it had a run with this version. Another owner has another installation id, so give
+that one the same API key, best before the move. Until then its checks are `neutral`, which a required
+check lets pass. To share the baselines of a team project, put its
 id in the configuration file. The owner of the API key has to be a member of that team:
 
 ```yaml

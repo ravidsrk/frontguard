@@ -238,7 +238,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud: a run that is deleted while it is running tells GitHub that it was deleted, instead of a storage error that also blocked the next check.
 - Cloud: a page whose new screenshot could not be stored no longer asks you to save it.
 - The Netlify plugin tries again when the Frontguard API is down for a moment.
-- GitHub App: a repository keeps its baselines when it is renamed or moved to another owner. Before, it started anew, and a known regression could be merged.
+- GitHub App: a repository keeps its baselines when it is renamed, or moved to another owner whose installation has the same API key. Before, it started anew, and a known regression could be merged.
 - GitHub App: a failure is no longer hidden when a newer check of the same commit ended first without a comparison.
 - A page of `--routes`, or one that nothing links to any more, that the app has only with or only without a last slash is opened at the right address, also when a dev server answers the other one with its start page. So `--routes /docs` finds `/docs/`, and no start page is saved for another page. `review` and plugins open a page at the address the run used, with its settings.
 - `--generate-fixes` and `--verify-fixes` say when the config has no `ai`, instead of doing nothing.

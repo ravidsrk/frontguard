@@ -1405,3 +1405,4 @@ Paths without a package are under packages/cli/src.
 | R-1159 | cli init.ts, templates/github-actions.ts | init --ci waits for the port of a Windows set command, which Linux ignores | Audit 50 docs | low | Fixed: done with a test |
 | R-1160 | openapi.json | The contract allows months such as 2026-13 | Audit 50 docs | cosmetic | Fixed: done with a test |
 | R-1161 | cli cli/index.ts | When saving baselines on a pull request fails, the comment of an earlier run still says that everything matches (gap of R-1074) | Audit 50 command line | low | Fixed: done with a test that fails without it |
+| R-1162 | integrations/github-app/README.md, CHANGELOG.md | The docs promise that a moved repository stays checked, but its new installation needs the API key first | Audit 51 hosted | low | Fixed: documented |
