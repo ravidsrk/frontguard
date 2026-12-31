@@ -1005,6 +1005,26 @@ describe('HTML report in a browser', () => {
     }
   });
 
+  // R-1227: the name and the tools went out of sight, although the change was in view.
+  it('leaves the name where it is when the change is in view after an answer', async () => {
+    await open(['/a', '/b'].map((path) => shot(path, 390)), 1366, 480, { accessibilityFailure: '3 violations: color-contrast, label, link-name' });
+    const top = async (): Promise<number> => (await page.locator('.shot.is-active h2').boundingBox())!.y;
+    const before = await top();
+    await page.getByRole('button', { name: 'Yes, keep it' }).click();
+    await page.waitForTimeout(500);
+    expect(await top()).toBeCloseTo(before, 0);
+  });
+
+  // R-1228
+  it('brings the change into view after an answer on a phone held sideways', async () => {
+    await open(['/a', `/${'long-name/'.repeat(12)}`].map((path) => shot(path, 390)), 667, 375);
+    await page.getByRole('button', { name: 'Yes, keep it' }).click();
+    await page.waitForTimeout(500);
+    const area = (await page.locator('.shot.is-active .area').first().boundingBox())!;
+    expect(area.y).toBeGreaterThan(0);
+    expect(area.y + area.height).toBeLessThanOrEqual(375);
+  });
+
   // R-1192
   it.each([390, 800])('prints the shots also while the list is open at %i px', async (width) => {
     await open([shot('/a', 390), shot('/b', 390)], width, 844);

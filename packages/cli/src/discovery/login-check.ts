@@ -22,50 +22,77 @@ export interface OpenedPage {
 /** Sent to the browser as text. */
 function lookInPage(): string[] {
   const lines = (document.body?.innerText ?? '').split('\n').map((line) => line.trim());
-  const fields = [...document.querySelectorAll<HTMLInputElement>('input:not([type="hidden"]), button')].map((el) => `\0field ${el.localName} ${el.type} ${el.name} ${el.placeholder ?? ''}`);
+  // Without its label, which is in the language of the page.
+  const fields = [...document.querySelectorAll<HTMLInputElement>('input:not([type="hidden"]), button')].map((el) => `\0field ${el.localName} ${el.type}`);
   return [document.title, ...lines, ...fields].filter(Boolean).slice(0, 2000).map((text) => text.slice(0, 200));
 }
 
 /** How the lines of a look begin that are not text. */
 const [AT, TO, FIELD] = ['\0at ', '\0to ', '\0field '];
-const isWayIn = (line: string): boolean => line.startsWith(AT) || line.startsWith(`${FIELD}input password`);
+/** Stand for a text that offers a login, or its end, whatever its words are. */
+const [SIGN_IN, SIGN_OUT] = ['\0sign-in', '\0sign-out'];
+const OFFERS_LOGIN = /\b(?:log[ -]?in|sign[ -]?in|anmelden|einloggen|se connecter|connexion|iniciar sesi[oó]n|accedi|inloggen|logga in)\b/i;
+const OFFERS_LOGOUT = /^(?:log[ -]?out|sign[ -]?out|abmelden|ausloggen|se déconnecter|déconnexion|cerrar sesión|esci|uitloggen|logga ut)$/i;
+const OWN_PAGE = /(?:log|sign)[-_]?(?:out|off)|abmelden|account|konto|profile?(?![a-z])/i;
+
+/** What only somebody without a login is offered, and what only somebody with one is. */
+const isWayIn = (line: string): boolean => line.startsWith(AT) || line === `${FIELD}input password` || line === SIGN_IN || (line.startsWith(TO) && LOGIN.test(line));
+const isWayOut = (line: string): boolean => line === SIGN_OUT || (line.startsWith(TO) && OWN_PAGE.test(line));
 
 const placeOf = (url: string): string => {
   const { origin, pathname, hash } = new URL(url);
   return origin + pathname + (hash.startsWith('#/') ? hash.split('?')[0] : '');
 };
 
+/** The same page in another language counts as the same place. */
+const withoutLanguage = (url: string): string => url.replace(/(?<=[^/]\/)[a-z]{2}(?:[-_][a-z]{2})?(?:\/|$)/i, '');
+
 async function lookOf(page: Page, links: readonly string[]): Promise<Look> {
   const text = await page.evaluate<string[]>(inPage(lookInPage));
-  // A clock or a counter is no other page.
-  return new Set([`${AT}${placeOf(page.url())}`, ...text.map((line) => line.replace(/\d+/g, '#')), ...links.map((link) => `${TO}${link.split('?')[0]}`)]);
+  const short = text.filter((line) => line.length < 60);
+  return new Set([
+    `${AT}${withoutLanguage(placeOf(page.url()))}`,
+    // A clock or a counter is no other page.
+    ...text.map((line) => line.replace(/\d+/g, '#')),
+    ...links.map((link) => `${TO}${withoutLanguage(link.split('?')[0]!)}`),
+    ...(short.some((line) => OFFERS_LOGIN.test(line)) ? [SIGN_IN] : []),
+    ...(short.some((line) => OFFERS_LOGOUT.test(line)) ? [SIGN_OUT] : []),
+  ]);
 }
 
 /**
- * What a page says about the login. Only what others saw at the time of `before` counts as a sign of its end, and only
- * with an address, a link or a password field in it: texts change by themselves, and the saved login can hold a language or
- * a cookie consent too, which outlast it. `isPaired` is false when `without` is from later. Then only the way in counts.
+ * What a page says about the login: `with` and `without` are the page at that time, and `now` is the page with the saved login
+ * after the search. Texts and links change by themselves, and the saved login can hold a language or a cookie consent too,
+ * which outlast it. So only what offers a login, or its end, counts.
  */
-export function loginOn(before: Look, now: Look, without: Look, isPaired = true): 'works' | 'ended' | undefined {
-  const outside = [...without].filter((line) => !before.has(line));
-  const came = outside.filter((line) => now.has(line));
+export function loginOn(withLogin: Look, now: Look, without: Look): 'works' | 'ended' | undefined {
+  const inside = [...withLogin].filter((line) => !without.has(line));
+  const came = [...without].filter((line) => !withLogin.has(line) && now.has(line));
   if (came.some(isWayIn)) return 'ended';
-  if (outside.some(isWayIn)) return [...before].some((line) => line.startsWith(AT) && now.has(line)) ? 'works' : undefined;
-  const gone = [...before].filter((line) => !without.has(line) && !now.has(line));
-  if (!isPaired || came.length === 0) return undefined;
-  const isEnd = gone.length > 0 ? [...gone, ...came].some((line) => line.startsWith(TO)) : came.some((line) => line.startsWith(TO) && LOGIN.test(line));
-  return isEnd ? 'ended' : undefined;
+  if (inside.some((line) => (line.startsWith(AT) || isWayOut(line)) && now.has(line))) return 'works';
+  if (came.length > 0 && inside.some(isWayOut)) return 'ended';
+  // It can lead to a page of its own, such as `/session-expired`.
+  const texts = inside.filter((line) => !line.startsWith(AT));
+  return texts.length > 0 && texts.length < inside.length && !texts.some((line) => now.has(line)) ? 'ended' : undefined;
 }
 
+/** True for an app that takes a saved login only once, for the search itself. */
+const isTakenOnce = (first: Look, again: Look, without: Look): boolean => loginOn(first, again, without) === 'ended' && ![...first].some((line) => !without.has(line) && again.has(line));
+
+const isSame = (a: Look, b: Look): boolean => a.size === b.size && [...a].every((line) => b.has(line));
+
 const KEPT = 4;
-type Seen = { look: Look; landed: string; isLoaded: boolean } | undefined;
+interface Seen { look: Look; landed: string; isLoaded: boolean }
+interface Kept { asked: string; limit: number; withLogin: Pick<Seen, 'look' | 'isLoaded'>; without?: Seen }
 
 /** Remembers the pages of a search as they were with the login. */
 export class LoginCheck {
   readonly opened: OpenedPage[] = [];
-  /** The first pages and the last ones, because the first can be for everybody. The first ones with what others saw at that time: opening pages can change a page for all. */
-  private readonly looks: Array<{ asked: string; before: Look; isLoaded: boolean; limit: number; without?: Seen }> = [];
-  private none?: Promise<BrowserContext>;
+  /**
+   * The first pages and the last ones, because the first can be for everybody. The first ones are opened twice more at that
+   * time, with the saved login and without: opening pages can change a page, and a new visitor sees other things.
+   */
+  private readonly pages: Kept[] = [];
   /** After `endedAt`: these pages are the same for somebody without a login. */
   changesNothing = false;
 
@@ -79,50 +106,42 @@ export class LoginCheck {
 
   /** `limit` is how long the search waits for this page. The other looks wait as long, or one of them would show an app that still loads. */
   async remember(asked: string, page: Page, links: readonly string[], isLoaded: boolean, limit: number): Promise<void> {
-    const isFirst = this.looks.length < KEPT;
-    const before = await lookOf(page, links);
-    this.looks.push({ asked, before, isLoaded, limit, without: isFirst ? await this.outside(asked, limit) : undefined });
-    if (this.looks.length > 2 * KEPT) this.looks.splice(KEPT, 1);
-  }
-
-  private async outside(asked: string, limit: number): Promise<Seen> {
-    this.none ??= this.open(false);
-    return this.look(this.none, asked, 500, limit);
+    const first = { look: await lookOf(page, links), isLoaded };
+    const [again, without] = this.pages.length < KEPT ? await Promise.all([this.look(true, asked, 500, limit), this.look(false, asked, 500, limit)]) : [];
+    const withLogin = again && without && !isTakenOnce(first.look, again.look, without.look) ? again : first;
+    this.pages.push({ asked, limit, withLogin, without });
+    if (this.pages.length > 2 * KEPT) this.pages.splice(KEPT, 1);
   }
 
   /** The page that somebody without a login sees, when the saved login has ended. */
   async endedAt(): Promise<string | undefined> {
-    const saved = this.open(true);
     let [compared, same] = [0, 0];
-    try {
-      for (const { asked, before, isLoaded, limit, without } of this.looks) {
-        const others = without ?? (await this.outside(asked, limit));
-        if (!others || others.isLoaded !== isLoaded) continue;
-        compared++;
-        if (before.size === others.look.size && [...before].every((line) => others.look.has(line))) same++;
-        let landed: string | undefined;
-        // An app can show its login page for a moment, so an end has to be seen three times.
-        for (let tries = 0; tries < 3; tries++) {
-          const now = await this.look(saved, asked, tries === 0 ? 100 : 1000, limit);
-          const login = now?.isLoaded === isLoaded ? loginOn(before, now.look, others.look, Boolean(without)) : undefined;
-          if (login === 'works') return undefined;
-          landed = login && now?.landed;
-          if (!landed) break;
-        }
-        if (landed) return landed;
+    for (const { asked, limit, withLogin, ...kept } of this.pages) {
+      const without = kept.without ?? (await this.look(false, asked, 500, limit));
+      if (!without) continue;
+      compared++;
+      if (isSame(withLogin.look, without.look)) same++;
+      let landed: string | undefined;
+      // An app can show its login page for a moment, and a page can have something else each time. So an end has to be seen three times.
+      for (let tries = 0; tries < 3; tries++) {
+        const now = await this.look(true, asked, tries === 0 ? 100 : 1000, limit);
+        // What an app shows while it loads can look like its login page.
+        const login = now && (now.isLoaded || !withLogin.isLoaded) ? loginOn(withLogin.look, now.look, without.look) : undefined;
+        if (login === 'works') return undefined;
+        landed = login && now?.landed;
+        if (!landed) break;
       }
-      this.changesNothing = compared > 0 && same === compared;
-      return undefined;
-    } finally {
-      for (const context of [saved, this.none]) await (await context?.catch(() => undefined))?.close();
+      if (landed) return landed;
     }
+    this.changesNothing = compared > 0 && same === compared;
+    return undefined;
   }
 
-  /** Undefined for a page that fails, which says nothing. */
-  private async look(context: Promise<BrowserContext>, address: string, quiet: number, limit: number): Promise<Seen> {
-    let page: Page | undefined;
+  /** The page as a new visitor sees it. Undefined for a page that fails, which says nothing. */
+  private async look(hasLogin: boolean, address: string, quiet: number, limit: number): Promise<Seen | undefined> {
+    const context = await this.open(hasLogin);
     try {
-      page = await (await context).newPage();
+      const page = await context.newPage();
       const waits = settling(page, this.slow);
       const status = (await page.goto(address, { waitUntil: 'domcontentloaded', timeout: this.timeout }))?.status() ?? 200;
       if (status === 429 || status >= 500) return undefined;
@@ -131,7 +150,7 @@ export class LoginCheck {
     } catch {
       return undefined;
     } finally {
-      await page?.close().catch(() => {});
+      await context.close().catch(() => {});
     }
   }
 }

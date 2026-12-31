@@ -592,6 +592,19 @@ describe('verify_css_patch', () => {
     expect(out.nextStep).toMatch(/^Remove @import, url\(\)/);
   });
 
+  // R-1229: `inspect_diff_cluster_dom` named the selector of the patch, and this tool refused it.
+  it('knows the target of a stored fix that names none', async () => {
+    const client = buildClient({ approved: [] });
+    const run = await client.getRun('run_pr42');
+    const diff = run.results.find(({ route }) => route === '/pricing')!;
+    diff.suggestedFix = { ...diff.suggestedFix!, target: undefined, patch: 'h1 { color: black; }' };
+    client.getRun = async () => run;
+    const input = { diff_id: 'run_pr42:/pricing:1280' };
+    const target = (await inspectDiffClusterDom(client, input)).suggestedFix!.target;
+    expect(target).toBe('h1');
+    expect((await verifyCssPatch(client, { ...input, target_selector: target, css_patch: 'h1 { color: black; }' })).staticCheck).toBe('pass');
+  });
+
   it('fails the static check when target_selector or rule selector does not match recorded diff target without splicing untrusted selectors into nextStep', async () => {
     const client = buildClient({ approved: [] });
     const out = await verifyCssPatch(client, {

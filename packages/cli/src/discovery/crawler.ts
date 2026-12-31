@@ -124,6 +124,8 @@ const DELETES = /^(?:[Dd]elete|[Rr]emove|[Dd]estroy|[Tt]rash|[Uu]nsubscribe|DELE
 /** Ids look different in each app, such as `7`, `item7` or `V1StGXR8_Z5jdHi6B-myT`, and nearly all have a digit. A version such as `v1.2` is none. */
 const hasId = (part: string): boolean => /\d/.test(part.replace(/%[\da-f]{2}/gi, '')) && !/^(?:v\d[\d.]*|\d+(?:\.\d+)+)$/i.test(part);
 
+const ARTICLES = /^(?:blog|news|posts?|articles?|guides?|docs|help|magazin|magazine)$/i;
+
 /**
  * Older apps act on a link such as `/delete/7`. Without an id it can be a page of docs, which does no harm unless there is a
  * login. Two or more words after the verb can be an article, such as `/blog/2024/05/delete-old-files`, when only a date is
@@ -135,7 +137,9 @@ export function deletesSomething(name: string, hasLogin: boolean): boolean {
   const parts = [...path.split('/'), ...hash.split(/[#/?&=]/)].filter(Boolean);
   return parts.some((part, i) => {
     const [verb] = DELETES.exec(part) ?? [];
-    if (!verb || /^trash[-_]?(?:can|bag|bin)s?(?![a-z])/i.test(part)) return false;
+    if (!verb) return false;
+    if (/^\w+\.(?:php|aspx?|jsp|cgi|do)$/.test(part)) return true;
+    if (/^trash[-_]?(?:can|bag|bin)s?(?![a-z])/i.test(part)) return false;
     const before = parts.slice(0, i);
     const words = part.slice(verb.length).replace(/\.[a-z]+$/, '').split(/[-_.]|(?=[A-Z][a-z])/).filter(Boolean);
     const nouns = words.filter((word) => !/\d/.test(word)).length;
@@ -145,8 +149,9 @@ export function deletesSomething(name: string, hasLogin: boolean): boolean {
     if (/^trash$/i.test(part) && parts.length < 3) return false;
     if (nouns < 2) return hasLogin;
     const year = before.findIndex((it) => /^(?:19|20)\d\d$/.test(it));
-    const isDate = (it: string, at: number): boolean => year >= 0 && at >= year && at < year + 3 && (at === year || /^\d\d?$/.test(it));
-    return before.some((it, at) => hasId(it) && !isDate(it, at)) || (hasLogin && nouns === 2 && year < 0);
+    const isPost = year === 0 || ARTICLES.test(before[year - 1] ?? '');
+    const isDate = (it: string, at: number): boolean => isPost && at >= year && at < year + 3 && (at === year || /^\d\d?$/.test(it));
+    return before.some((it, at) => hasId(it) && !isDate(it, at)) || (hasLogin && !isPost && !before.some((it) => ARTICLES.test(it)));
   });
 }
 

@@ -1465,3 +1465,12 @@ Paths without a package are under packages/cli/src.
 | R-1219 | cloud-api scheduler.ts | A monitor without its baseline whose page leads to a login checks twice each time (from R-1197) | Audit 55 hosted | low | Fixed: with a test |
 | R-1220 | slack-app events.ts | An address with a user name in it is refused as private or internal | Audit 55 hosted | cosmetic | Fixed: with a test |
 | R-1221 | apps/web docs-content.ts | npm run verify:static fails since R-1186: an example address in the docs looks like a broken link of our own site | Own check, missed in two full checks | medium | Fixed: another example address |
+| R-1222 | cli login-check.ts | An ended login is missed when the login page is in the saved language (gap of R-1208) | Audit 55 command line | high | Fixed: with a test |
+| R-1223 | cli login-check.ts | An ended login is missed in an app that keeps its menu and only says 'Please sign in' (from R-1208) | Audit 55 command line | high | Fixed: with a test |
+| R-1224 | cli login-check.ts | A good run stops where links are random, such as 'You may also like' (gap of R-1209) | Audit 55 command line | high | Fixed: with a test |
+| R-1225 | cli crawler.ts | Links such as /projects/7/delete-api-access-key and /delete.php are opened (from R-1210) | Audit 55 command line | high | Fixed: with a test |
+| R-1226 | cli login-check.ts | An ended login is missed, and explained wrongly, where only pages with a login ask for news (from R-1207) | Audit 55 command line | medium | Fixed: with a test |
+| R-1227 | cli report.client.js | In low windows an answer scrolls the name and the tools away although the change is in view (from R-1212) | Audit 55 design | low | Fixed: with a test |
+| R-1228 | cli report.client.js | On a phone held sideways the change can be below the window after an answer | Audit 55 design | low | Fixed: with a test |
+| R-1229 | mcp verify-css-patch.ts | It refuses the target that inspect_diff_cluster_dom names, when the model named none | Audit 55 command line | low | Fixed: with a test |
+| R-1230 | cli login-check.ts | The warning that the login makes no difference sounds wrong for saved settings such as a theme | Audit 55 command line | cosmetic | Fixed: with a test |

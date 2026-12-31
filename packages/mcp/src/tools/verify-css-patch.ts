@@ -21,6 +21,7 @@ import {
   MAX_PATCH_LENGTH,
   MAX_SELECTOR_LENGTH,
 } from './_sanitize.js';
+import { targetOfFix } from './inspect-diff-cluster-dom.js';
 import { detectDangerousCss, parseCssPatch } from './css-parser.js';
 
 export const verifyCssPatchInputSchema = z.object({
@@ -162,7 +163,7 @@ export async function verifyCssPatch(
   const dangerousProperties = detectDangerousCss(cssAst);
   const normalizedPatch = normalizeCssPatch(rawPatch, targetSelector, cssAst.hasBraces);
 
-  const recordedTarget = match.suggestedFix?.target?.trim();
+  const recordedTarget = targetOfFix(match);
   const clusterTargets = (match.clusters ?? [])
     .map((c) => (c && typeof c.targetSelector === 'string' ? c.targetSelector.trim() : ''))
     .filter((s): s is string => Boolean(s));

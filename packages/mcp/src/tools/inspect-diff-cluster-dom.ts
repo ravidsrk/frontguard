@@ -162,7 +162,8 @@ export function normalizeClusters(
   return items;
 }
 
-function inferTargetSelector(result: CloudRunResult): string {
+/** The element that a stored fix is for: the one the model named, or the first selector of its patch. */
+export function targetOfFix(result: CloudRunResult): string | undefined {
   if (result.suggestedFix?.target && result.suggestedFix.target.trim()) {
     return capSingleLine(result.suggestedFix.target, MAX_SELECTOR_LENGTH);
   }
@@ -173,7 +174,7 @@ function inferTargetSelector(result: CloudRunResult): string {
       if (candidate) return candidate;
     }
   }
-  return 'main';
+  return undefined;
 }
 
 export async function inspectDiffClusterDom(
@@ -197,7 +198,7 @@ export async function inspectDiffClusterDom(
     );
   }
 
-  const defaultTarget = inferTargetSelector(match);
+  const defaultTarget = targetOfFix(match) ?? 'main';
   let clusters = normalizeClusters(match.clusters as RawCluster[] | undefined, defaultTarget);
 
   if (input.cluster_id !== undefined) {
