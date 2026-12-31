@@ -132,7 +132,8 @@ the key belongs to several paid teams, or uses the paid team of somebody else.
 
 ### Baselines
 
-A preview is compared with the approved baselines of its GitHub repository. Previews that
+A preview is compared with the approved baselines of its GitHub repository. A renamed repository keeps
+them when Vercel sends its id (`githubRepoId` in the metadata of a deployment). Previews that
 were not deployed from GitHub have a new address each time, so nothing connects them with
 an earlier run. For those, or to use the baselines of a team project, name a Frontguard
 project next to the key:

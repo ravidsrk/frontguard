@@ -566,7 +566,7 @@ export async function main(argv?: string[]): Promise<number> {
       } catch (err) {
         logger.error(formatFatalError(err));
         exitCode = 2;
-        if (opts.mode !== 'judge') await reportFailure(formatFatalError(err).replace(/\n {4}/g, '\n'));
+        if (opts.mode !== 'judge' && !(err as { isReported?: boolean }).isReported) await reportFailure(formatFatalError(err).replace(/\n {4}/g, '\n'));
         await emitTelemetry(
           {
             command: 'run',

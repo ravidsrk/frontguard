@@ -175,6 +175,17 @@ it('gives nothing away in any command', async () => {
   await check(['update-baselines', '--confirm-baselines'], 0);
   await check(['prune-baselines', '--confirm-gone'], 0);
   await check(['update-baselines', '--undo', '--confirm-baselines'], 0);
+  // R-1163: a save that is refused has a comment with the details, which nothing replaces.
+  writeFiles(dir, {
+    'refused.config.ts': `import { createAccessibilityPlugin } from '${resolve(import.meta.dirname, '../../src/plugins/accessibility.ts')}';
+import settings from './frontguard.config.json';
+export default { ...settings, routes: ['/'], plugins: [createAccessibilityPlugin({ impact: 'minor', failOnViolation: true })] };\n`,
+  });
+  const start = sent.length;
+  await check(['run', '-c', 'refused.config.ts', '--update-baselines', '--confirm-baselines'], 2, pullRequest());
+  const github = sent.slice(start).filter((request) => request.includes('/repos/a/b/issues/1/comments'));
+  expect(github.map((request) => request.split(' ')[0])).toEqual(['GET', 'POST']);
+  expect(github[1]).toContain('baselines were not saved');
   settings({ baseUrl: address('127.0.0.1:1') });
   await check(['run', '--debug'], 2);
   // R-1161: what an earlier run said about the pull request does not hold any more, also when this one was to save baselines.

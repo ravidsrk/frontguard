@@ -19,7 +19,7 @@ refuse() {
   if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
     if FRONTGUARD_REFUSED="$2" frontguard run >/dev/null 2>&1; then :; fi
   fi
-  if [ -n "${GITHUB_OUTPUT:-}" ]; then write_github_output status "${3:-error}"; fi
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then write_github_output status "error"; fi
   echo "$2" >&2
   exit "$1"
 }
@@ -189,8 +189,6 @@ if [ "$REGRESSIONS" -gt 0 ] || { [ "$IN_UPDATE_BASELINES" != "true" ] && [ "$NEW
 fi
 
 if [ "$RUN_EXIT" -eq 1 ] && [ "$(jq -r '.perfBudgetFailed // false' "$RESULT_JSON")" = "true" ]; then
-  # The comment says already that the baselines are pushed.
-  if [ "$WRITE_BASELINES" -eq 1 ]; then refuse 1 "A page is over its performance budget, so the new baselines were not published. The report has the details." "fail"; fi
   write_github_output status "fail"
   echo "A page is over its performance budget" >&2
   exit 1

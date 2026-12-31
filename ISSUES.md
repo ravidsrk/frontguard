@@ -1406,3 +1406,5 @@ Paths without a package are under packages/cli/src.
 | R-1160 | openapi.json | The contract allows months such as 2026-13 | Audit 50 docs | cosmetic | Fixed: done with a test |
 | R-1161 | cli cli/index.ts | When saving baselines on a pull request fails, the comment of an earlier run still says that everything matches (gap of R-1074) | Audit 50 command line | low | Fixed: done with a test that fails without it |
 | R-1162 | integrations/github-app/README.md, CHANGELOG.md | The docs promise that a moved repository stays checked, but its new installation needs the API key first | Audit 51 hosted | low | Fixed: documented |
+| R-1163 | cli cli/index.ts | When a save on a pull request is refused for accessibility violations, a general error replaces the comment that lists them (from my fix of R-1161) | Audit 51 docs | low | Fixed: done |
+| R-1164 | cloud-api and vercel README, CHANGELOG.md | The docs do not say that the Vercel integration sends the id of the repository too | Audit 51 docs | cosmetic | Fixed: done |

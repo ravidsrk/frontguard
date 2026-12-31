@@ -367,7 +367,8 @@ async function captureAndSave(
   rp.onStageStart('report', 'Generating baseline update report…');
   await rp.onComplete(result);
   rp.onStageComplete('report', 'Done');
-  if (baselineBlock) throw new Error(baselineBlock);
+  // The report and the comment on the pull request say it already, with the details.
+  if (baselineBlock) throw Object.assign(new Error(baselineBlock), { isReported: true });
   return result;
 }
 

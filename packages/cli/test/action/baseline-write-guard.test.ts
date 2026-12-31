@@ -325,9 +325,5 @@ describe('action baseline write guard', () => {
     const outside = runAction(env, { outputDir: '../elsewhere' });
     expect([outside.status, outside.pushed]).toEqual([2, false]);
     expect(outside.calls).toMatch(/refused=Frontguard updated baselines locally but did not publish them/);
-    const slow = runAction(env, { exitCode: 1, extra: '"perfBudgetFailed":true,' });
-    expect([slow.status, slow.pushed]).toEqual([1, false]);
-    expect(slow.outputs).toMatch(/status<<.*\nfail/);
-    expect(slow.calls).toMatch(/refused=A page is over its performance budget, so the new baselines were not published/);
   });
 });

@@ -43,8 +43,9 @@ and does not turn billing on.
 
 - **What a run is compared with.** The newest approved screenshot of each page, width and browser,
   among the runs of the same site. A run belongs to its `projectId`, else to its GitHub repository,
-  else to the origin of its URL. With `github.repositoryId`, which the GitHub App sends, a repository
-  keeps its baselines when it is renamed or moved. Without a registered project the baselines stay in one account.
+  else to the origin of its URL. With `github.repositoryId`, which the GitHub App sends, and the
+  Vercel integration when Vercel names it, a repository keeps its baselines when it is renamed or moved.
+  Without a registered project the baselines stay in one account.
   A `projectId` that is neither a registered project nor the repository in `github` is a 404.
 - **Monitors** compare with the newest check somebody accepted, else the newest one that passed,
   never with a regression. A page somebody answered “No, it's a bug” for is left out, with what was
