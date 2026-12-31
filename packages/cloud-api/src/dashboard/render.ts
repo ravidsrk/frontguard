@@ -221,11 +221,11 @@ function checkCell(check: MonitorRun): string {
 }
 
 /** What to say when a monitor has pages that it cannot compare until somebody saves a picture. */
-function pagesNotCompared(pages: MonitorPage[]): string {
+function pagesNotCompared(pages: MonitorPage[], who = 'you save'): string {
   const [are, them] = pages.length === 1 ? ['is', 'it'] : ['are', 'them'];
   const named = pages.slice(0, 3).map((p) => `${pageHtml(p.route)} at ${p.viewport}px`).join(', ');
   const more = pages.length > 3 ? ` and ${pages.length - 3} more` : '';
-  return `${count(pages.length, 'page')} ${are} not compared until you save a picture of ${them}: ${named}${more}.`;
+  return `${count(pages.length, 'page')} ${are} not compared until ${who} a picture of ${them}: ${named}${more}.`;
 }
 
 /** "3 of 4 changes are the new baselines", "The change is rejected". */
@@ -886,7 +886,7 @@ export function renderScreenshotComparison(
           ? ['<p>No screenshots of this run are stored. Start a new run to see the pages as they are now.</p>']
           : []),
     ...(opts.notCompared?.length
-      ? [`<p class="notice">${pagesNotCompared(opts.notCompared)}${firstRun ? '' : ` ${opts.toSave === runId ? 'Select the pictures below that look right and save them.' : howToSave(opts.toSave, !!opts.paused)}`}</p>`]
+      ? [`<p class="notice">${pagesNotCompared(opts.notCompared, opts.mayAnswer === false ? 'a reviewer saves' : undefined)}${firstRun || (opts.mayAnswer === false && opts.toSave === runId) ? '' : ` ${opts.toSave === runId ? 'Select the pictures below that look right and save them.' : howToSave(opts.toSave, !!opts.paused)}`}</p>`]
       : []),
     ...[...pagesInError(errors.filter((result) => !isDone(result))), ...pagesNotChecked(opts.run ?? {})].map((note) => `<p class="notice">${note}</p>`),
     ...(alike > 0 && !missing

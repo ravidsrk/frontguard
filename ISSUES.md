@@ -1348,3 +1348,4 @@ Paths without a package are under packages/cli/src.
 | R-1102 | apps/web styles.css comparison table | Two words break in the middle at 320 px with large text | audit 46 design 6 | cosmetic | Fixed: done, with a test |
 | R-1103 | report.client.js, render.ts keys | No, it is a bug has the key x in the report and R in the dashboard | audit 46 design 7 | cosmetic | Fixed: done, with a test |
 | R-1104 | pr-comment.ts renderFailure | The comment says that nothing was checked also when a run breaks after comparing | audit 46 command and design, suspicion | cosmetic | Fixed: done, with a test |
+| R-1105 | cloud-api dashboard/render.ts | A member who may not answer is told to select and save pictures (gap of R-1100) | Audit 47: run page of a monitor, as a member without review rights | low | Fixed: done, with a test |

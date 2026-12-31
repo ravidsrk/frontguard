@@ -219,6 +219,16 @@ describe('renderScreenshotComparison sessioned', () => {
     { id: 'c2', runId: 'r1', route: '/about', viewport: 1440, browser: 'chromium', type: 'current', r2Key: 'k', createdAt: 'now' },
   ];
 
+  // R-1105
+  it('does not tell a person to save pictures when their role does not let them', () => {
+    const pages = { sessioned: true, toSave: 'r1', notCompared: [{ route: '/b', viewport: 1440 }] };
+    const picture = [{ id: 'b', runId: 'r1', route: '/b', viewport: 1440, browser: 'chromium', type: 'current' as const, r2Key: 'k', createdAt: '2026-01-01T00:00:00Z' }];
+    expect(renderScreenshotComparison('r1', picture, { ...pages, mayAnswer: true })).toContain('until you save a picture of it');
+    const html = renderScreenshotComparison('r1', picture, { ...pages, mayAnswer: false });
+    expect(html).toContain('1 page is not compared until a reviewer saves a picture of it');
+    expect(html).not.toMatch(/you save|Select the pictures/);
+  });
+
   it('renders bulk-select form + per-group checkboxes', () => {
     const html = renderScreenshotComparison('r1', shots, { sessioned: true });
     expect(html).toContain('id="bulk-approve-form"');
