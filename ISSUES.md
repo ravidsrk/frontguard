@@ -1385,3 +1385,5 @@ Paths without a package are under packages/cli/src.
 | R-1139 | cli core/pipeline-run.ts, diff | A change on every page of a large site takes very long to compare: 300 pages 750 s, on one core | Audit 48 command line | low | Fixed: done with a test |
 | R-1140 | cli init.ts portOf | init does not find the port in SET PORT= in capitals or with quotes | Audit 48 command line, suspicion | cosmetic | Fixed: done with a test |
 | R-1141 | cli report/console.ts | A CI log says nothing during a long stage | Audit 48 command line | low | Fixed: done with a test |
+| R-1142 | slack-app runs.ts | An answer of null shows a raw program error to the person | Audit 49 hosted, suspicion | cosmetic | Fixed: done with a test |
+| R-1143 | cloud-api routes/teams.ts usage | A mistyped month answers 200 with zeros | Audit 49 hosted, suspicion | cosmetic | Fixed: done with a test |

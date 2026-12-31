@@ -127,9 +127,9 @@ describe('submitCloudRun', () => {
     ).rejects.toThrow(/HTTP 402/);
   });
 
-  it('throws when the body has no run id', async () => {
+  it.each([{ status: 'queued' }, null])('throws when the body has no run id: %j', async (body) => {
     const { fetch } = recordingFetch([
-      () => new Response(JSON.stringify({ status: 'queued' }), { status: 202 }),
+      () => new Response(JSON.stringify(body), { status: 202 }),
     ]);
     await expect(
       submitCloudRun(

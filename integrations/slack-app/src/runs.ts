@@ -266,8 +266,8 @@ export async function submitCloudRun(
     const message = `The Cloud API answered HTTP ${res.status}${reason ? `: ${reason}` : ''}`;
     throw res.status >= 500 || res.status === 408 ? new Error(message) : new PermanentApiError(message);
   }
-  const data = (await res.json()) as CloudRunResponse;
-  if (!data.id) throw new Error('Cloud API run submission returned no run id');
+  const data = (await res.json()) as CloudRunResponse | null;
+  if (!data?.id) throw new Error('Cloud API run submission returned no run id');
   return data;
 }
 

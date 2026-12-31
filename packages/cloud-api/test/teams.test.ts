@@ -709,6 +709,9 @@ describe('team usage aggregation', () => {
     expect(body.memberCount).toBe(2);
     expect(body.runsCount).toBe(3);
     expect(body.perMember.length).toBe(2);
+    // R-1143: a mistyped month looked like a month without runs.
+    const months = ['2027-1', 'x', '2027-13', '2026-06'].map((month) => app.request(`/v1/teams/${teamId}/usage?month=${month}`, { headers: auth('alice') }));
+    expect((await Promise.all(months)).map((answer) => answer.status)).toEqual([400, 400, 400, 200]);
   });
 
   it('non-members cannot read usage (404)', async () => {

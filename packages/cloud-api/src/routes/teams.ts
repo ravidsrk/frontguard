@@ -647,6 +647,7 @@ teamRoutes.get("/:id/usage", async (c) => {
   const guard = await requireCap(store, id, c.get("userId"), "view");
   if (!guard.ok) return c.json({ error: "Team not found" }, guard.status);
   const month = c.req.query("month") || currentMonth();
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return c.json({ error: "month must look like 2026-06" }, 400);
   const usage = await store.getTeamUsage(id, month);
   return c.json(usage);
 });
