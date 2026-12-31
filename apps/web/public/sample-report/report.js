@@ -86,7 +86,7 @@
     if (!opening) {
       keepFocus();
       // On a low screen the page scrolls, and the question below the last shot must not be asked before the next one is seen.
-      if (document.documentElement.scrollHeight > innerHeight) target.scrollIntoView({ block: 'start' });
+      if ([document.documentElement, target.parentElement].some((el) => el.scrollHeight > el.clientHeight)) target.scrollIntoView({ block: 'start' });
     }
   }
 
