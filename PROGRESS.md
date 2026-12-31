@@ -2,6 +2,15 @@
 
 Newest first. To resume: read the top entry, then ISSUES.md for what is open.
 
+[22:27] Phase 7 of 7: Fix until done
+Done: audit 54, all 17 problems fixed (hosted service 6, docs 4, command line 4, design 3)
+Now: the full check of everything on e388d11
+Next: audit 55 with four fresh reviewers (clean audits in a row: 0 of 2)
+Issues: 1401 fixed / 0 open / 3 blocked / 1405 total (1 on the roadmap)
+Checks: types, lint, command-line build and the tests closest to the changes pass; full suites and browser checks running
+Decisions or problems: three of the command-line problems came from my login check of last round, two of them high; it is rewritten and tried on the reviewer's 11 example apps
+Commit: e388d11 The login check waits as long as the search and only counts ways in, and a low win
+
 [21:56] Phase 7 of 7: Fix until done
 Done: the full check of everything after audit 53
 Now: audit 54 with four fresh reviewers
